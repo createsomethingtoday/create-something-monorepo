@@ -57,24 +57,64 @@ before the successful remote retry. No preview migrations remain pending.
 - Schema-scoped preview readback found the operator-owned acceptance networks
   suspended and empty. The only preview video is
   `03865b3f-312b-4994-a98e-9d57951257cd`, **Long playback acceptance — TEST ONLY**,
-  ready but archived in the active default network. The selected account has no
-  membership there. No access or content setting was changed.
+  ready but archived in the active default network. At the pre-test baseline the
+  selected account had no membership there.
+
+## Completed temporary fixture acceptance
+
+Micah separately approved temporary regular-member access and members-only
+publication of the exact TEST ONLY video, followed by restoration of membership,
+publication and prior progress. The immediate audience check found zero other
+active members; the same count remained zero during testing. No owner/admin role
+was granted. Baseline membership, video metadata and this account's prior progress
+were saved before guarded activation.
+
+- The authorized lesson and reviewed synthetic source rendered in actual ChatGPT.
+  The source contains no educational or personal material; its literal script
+  tags remained plain text. No timestamped transcript was invented.
+- The actual protected Stream test pattern loaded at the saved 30-second position
+  and played through the approximately 125-second fixture. Playback continued past
+  the initial 60-second grant lifetime. Six playback-grant receipts were observed
+  during the test window, including reauthorization; no signed URL or token was
+  extracted or placed in model context. Exact manifest/segment origins were not
+  separately captured in a browser network trace.
+- ChatGPT used the attached transcript in its answer and explicitly said it was
+  not timestamp-aligned. A subsequent question returned **124 seconds** from the
+  selected lesson's attached saved-position context.
+- D1 readback confirmed progress writes. A full ChatGPT reload followed by
+  **Resume** showed **2:04**, and reopening the lesson showed the same persisted
+  position. Existing watched/practice activity remained activity, not mastery.
+- Actual ChatGPT at a 390-pixel emulated desktop viewport showed the stacked
+  library/lesson layout and wrapped title. This is responsive desktop coverage,
+  not a physical mobile-device or mobile-app acceptance result. The original
+  1343×746 desktop viewport was restored afterward.
+- Before restoration, the app was left so playback and save callbacks stopped.
+  The SQL-import endpoint returned Cloudflare authentication error 10000 before
+  any cleanup mutation. Retrying the identical approved SQL through the normal
+  Wrangler query endpoint succeeded.
+- Full post-cleanup readback matched every saved baseline result: zero other
+  active members; selected membership absent; video archived/members with its
+  original updated timestamp; prior position 30.011345, watched/practice timestamps
+  and progress updated timestamp restored exactly. Playback/audit receipts were
+  retained. Test progress does not remain; the synthetic test conversation remains
+  in the operator's ChatGPT history.
+- A fresh actual ChatGPT app launch after restoration returned **Network
+  membership required** again and exposed no test lesson/source.
 
 ## Remaining acceptance
 
-OAuth linking, actual desktop app rendering, membership denial and empty owner
-network navigation are confirmed. The agent did not enter credentials. Ego task
-space **2**, page **p1**, remains the active acceptance app; do not submit the stale
-Safari form or create another connection.
+OAuth linking, desktop app rendering, permitted source grounding, saved timestamp
+context, protected playback/renewal, durable resume and restored membership denial
+are confirmed. The agent did not enter credentials. The scoped ChatGPT connection
+remains installed; do not submit the stale Safari form or create another connection.
 
-Learner acceptance is blocked on a separately requested temporary preview fixture
-setup: add only selected-account member access to the isolated preview default
-network and publish only the named TEST ONLY lesson as members-only, then restore
-both settings after playback/progress verification. This request remains pending;
-the initial connection approval does not silently alter membership or content.
-Actual ChatGPT desktop/mobile layouts, signed playback, renewal, PiP,
-source/timestamp context and durable progress acceptance remain pending. Local
-tests and public endpoint checks do not establish those host/provider results.
+Physical mobile/mobile-app playback, actual Safari protected playback, PiP, and
+browser network-trace origin inspection remain unverified. Actual ordered-path
+learning and owner draft save acceptance were not performed against remote content;
+synthetic/local integration tests cover those flows and authorization/revision
+boundaries. One-hour expiry was not awaited in the host; expired-auth behavior is
+covered by local tests. No production launch or broad compatibility claim follows
+from this single desktop host acceptance.
 
 Production PCN deployment, member access, content and billing remain unchanged.
 Only preview PCN and the approved narrow preview policy in Identity were promoted.
