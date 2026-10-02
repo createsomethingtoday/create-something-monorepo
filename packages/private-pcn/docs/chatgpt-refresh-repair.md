@@ -47,3 +47,32 @@ Restore the prior Identity Worker version
 `authorization_code` grant metadata, and revoke only PCN preview families
 created during acceptance. Preserve additive schema and audit records.
 The previous policy denies preview offline/refresh grants after rollback.
+
+## Deployment and verification evidence
+
+Implementation commit: `5a46d2438` on `codex/pcn-chatgpt-extension`.
+Identity version: `27aa769f-6295-4c94-8039-a5ee416afac5`; deployed with
+`--keep-vars`. No migration was needed. The exact existing client row now
+registers `authorization_code` and `refresh_token`, and scope
+`openid profile email mcp offline_access`. Readback verified its original
+redirect, `none` authentication and `code` response type remained unchanged.
+The guarded update wrote only one client row.
+
+Final automated validation passed: 96 Identity tests, TypeScript noEmit,
+262 PCN tests, deployment dry run and diff check. Five new signed-token route
+tests cover initial PKCE exchange, rotation, fixed deadline expiry even with
+a future JWT expiration, reuse revocation, outstanding access rejection,
+online-only access revocation, request limits and scoped discovery.
+Independent review found no high or medium issue; 37 focused tests passed.
+
+Actual existing ChatGPT reconnect again requested
+`openid email offline_access mcp` and now reached Identity's sign-in/Authorize
+page rather than `invalid_scope`. Browser control was handed to Micah for
+fresh credentials and consent. Completed ChatGPT linking, actual host refresh
+and automatic Disconnect revocation are still pending. Automatic revocation
+is not established by the explicit endpoint tests: default issuer discovery
+is unchanged, while resource-query discovery advertises the PCN-only endpoint.
+
+No membership, lesson, progress or billing change was made. No LinkedIn post
+was published. Failed OAuth tabs were preserved; sensitive URLs/tokens are not
+part of this evidence.
