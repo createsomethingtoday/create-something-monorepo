@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PCN · Learning</title>
+    <style>
+      :root {
+        font-family: system-ui, sans-serif;
+        color-scheme: light dark;
+        --bg: #fafaf8;
+        --ink: #242620;
+        --muted: #686b61;
+        --line: #d9ddd2;
+        --accent: #3b5333;
+        --panel: #fff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      button,
+      input,
+      textarea {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0.65rem 0.85rem;
+        background: var(--panel);
+        color: var(--ink);
+      }
+      button:hover {
+        border-color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      button[aria-pressed='true'],
+      .primary {
+        background: var(--accent);
+        color: white;
+      }
+      input,
+      textarea {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--panel);
+        color: var(--ink);
+        padding: 0.65rem;
+      }
+      textarea {
+        min-height: 90px;
+      }
+      a {
+        color: var(--accent);
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        align-items: center;
+        padding: 1.1rem 1.4rem;
+        border-bottom: 1px solid var(--line);
+      }
+      header strong {
+        letter-spacing: 0.12em;
+        font-size: 0.8rem;
+      }
+      header span,
+      .muted {
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      .shell {
+        display: grid;
+        grid-template-columns: minmax(220px, 30%) 1fr;
+        min-height: 540px;
+      }
+      nav {
+        padding: 1.2rem;
+        border-right: 1px solid var(--line);
+      }
+      main {
+        padding: 1.5rem;
+        min-width: 0;
+      }
+      h1 {
+        font-size: 1.6rem;
+        font-weight: 550;
+        margin: 0.4rem 0 1rem;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 1.5rem 0 0.7rem;
+      }
+      p {
+        line-height: 1.5;
+      }
+      .stack {
+        display: grid;
+        gap: 0.65rem;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        align-items: center;
+      }
+      .item {
+        text-align: left;
+        width: 100%;
+        display: grid;
+        gap: 0.25rem;
+      }
+      .item small {
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      .section {
+        padding: 1rem 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .notice {
+        padding: 0.8rem 1.3rem;
+        border-bottom: 1px solid var(--line);
+        background: #f5e9ce;
+        color: #49370d;
+        white-space: pre-wrap;
+      }
+      .notice:empty {
+        display: none;
+      }
+      .source {
+        white-space: pre-wrap;
+        max-height: 280px;
+        overflow: auto;
+        font-size: 0.9rem;
+        padding: 1rem;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      video {
+        width: 100%;
+        max-height: 420px;
+        background: #151713;
+        border-radius: 10px;
+      }
+      .hidden,
+      [hidden] {
+        display: none !important;
+      }
+      label {
+        display: grid;
+        gap: 0.4rem;
+        margin: 0.75rem 0;
+      }
+      details {
+        margin-top: 1rem;
+      }
+      summary {
+        cursor: pointer;
+      }
+      ol {
+        padding-left: 1.5rem;
+      }
+      li {
+        margin: 0.5rem 0;
+      }
+      footer {
+        margin-top: 1.5rem;
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+      :focus-visible {
+        outline: 3px solid #779d66;
+        outline-offset: 3px;
+      }
+      @media (max-width: 640px) {
+        .shell {
+          grid-template-columns: 1fr;
+        }
+        nav {
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+        }
+        main,
+        nav {
+          padding: 1rem;
+        }
+        header {
+          padding: 1rem;
+        }
+        .stack.catalog {
+          max-height: 240px;
+          overflow: auto;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1b1e19;
+          --ink: #eceee7;
+          --muted: #adb4a6;
+          --line: #42493b;
+          --accent: #719061;
+          --panel: #252a21;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div><strong>PCN / LEARNING</strong><br /><span>Your network. Your learning.</span></div>
+      <button id="expand" hidden>Expand</button>
+    </header>
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <div class="shell">
+      <nav aria-label="Learning library">
+        <form id="network-form">
+          <label
+            >Network<input
+              id="network"
+              value="create-something"
+              maxlength="100"
+              autocomplete="off"
+              required /></label
+          ><button class="primary" type="submit">Open network</button>
+        </form>
+        <div class="section">
+          <div class="row">
+            <button id="browse" aria-pressed="true">Lessons</button
+            ><button id="paths" aria-pressed="false">Paths</button
+            ><button id="resume">Resume</button>
+          </div>
+        </div>
+        <div id="catalog" class="stack catalog" aria-live="polite"></div>
+      </nav>
+      <main id="main">
+        <div id="welcome">
+          <h1>Learn with PCN</h1>
+          <p>Open your authorized network to browse lessons and ordered learning paths.</p>
+          <p class="muted">
+            Connect your PCN account through ChatGPT. Membership and saved learning activity remain
+            in PCN.
+          </p>
+        </div>
+        <section id="path-view" hidden>
+          <h1 id="path-title"></h1>
+          <p id="path-outcome"></p>
+          <p id="path-prerequisites" class="muted"></p>
+          <ol id="path-lessons"></ol>
+        </section>
+        <section id="lesson-view" hidden>
+          <p id="lesson-series" class="muted"></p>
+          <h1 id="lesson-title"></h1>
+          <p id="lesson-description"></p>
+          <video
+            id="video"
+            controls
+            playsinline
+            preload="metadata"
+            aria-label="Protected lesson video"
+          ></video>
+          <p id="playback-status" class="muted"></p>
+          <div class="row">
+            <button id="play" class="primary">Load protected video</button
+            ><button id="watched">Mark watched</button
+            ><button id="practice" hidden>Start practice</button
+            ><button id="save-position">Save position</button>
+          </div>
+          <p id="progress-status" class="muted"></p>
+          <h2>Lesson material</h2>
+          <p id="outcome"></p>
+          <p id="prerequisites"></p>
+          <p id="tools"></p>
+          <p id="practice-text"></p>
+          <details>
+            <summary>Reviewed transcript</summary>
+            <p class="muted">
+              Plain-text source; timestamp alignment is unavailable. Playback alone does not supply
+              model understanding.
+            </p>
+            <div id="transcript" class="source"></div>
+          </details>
+          <form id="ask-form">
+            <label
+              >Ask about this lesson<textarea
+                id="question"
+                maxlength="2000"
+                required
+                placeholder="What should I try next?"
+              ></textarea></label
+            ><button type="submit">Ask in conversation</button>
+          </form>
+          <p id="context-status" class="muted"></p>
+        </section>
+        <section id="creator" hidden>
+          <h2>Creator review</h2>
+          <form id="path-draft-form" hidden>
+            <label>Path title<input id="edit-path-title" maxlength="160" required /></label
+            ><label>Outcome<textarea id="edit-path-outcome" maxlength="1000"></textarea></label
+            ><label
+              >Prerequisites<textarea
+                id="edit-path-prerequisites"
+                maxlength="2000"
+              ></textarea></label
+            ><label
+              >Estimated minutes<input
+                id="edit-path-minutes"
+                type="number"
+                min="1"
+                max="10000"
+                required /></label
+            ><label
+              >Ordered lesson IDs (one per line)<textarea
+                id="edit-path-lessons"
+                required
+              ></textarea></label
+            ><label
+              >Visibility<select id="edit-path-visibility">
+                <option value="draft">Draft</option>
+                <option value="published">Published</option>
+                <option value="archived">Archived</option>
+              </select></label
+            ><button type="submit">Prepare path draft</button>
+          </form>
+          <p>Prepare a change, inspect the draft, then explicitly approve the save.</p>
+          <form id="draft-form">
+            <label>Outcome<textarea id="edit-outcome" maxlength="1000"></textarea></label
+            ><label
+              >Prerequisites<textarea id="edit-prerequisites" maxlength="2000"></textarea></label
+            ><label>Tools and versions<textarea id="edit-tools" maxlength="1000"></textarea></label
+            ><label
+              >Reviewed transcript<textarea
+                id="edit-transcript"
+                maxlength="40000"
+              ></textarea></label
+            ><label>Practice task<textarea id="edit-practice" maxlength="4000"></textarea></label
+            ><button type="submit">Prepare draft</button>
+          </form>
+          <div id="draft-review" hidden>
+            <h2>Review proposed material</h2>
+            <div id="draft-preview" class="source"></div>
+            <div class="row">
+              <button id="approve" class="primary">Approve and save</button
+              ><button id="cancel">Cancel draft</button>
+            </div>
+          </div>
+        </section>
+        <footer>Watched and practice-started are activity records, not proof of mastery.</footer>
+      </main>
+    </div>
+    <script>
+      /* PCN_HLS */
+    </script>
+    <script>
+      /* PCN_RUNTIME */
+    </script>
+  </body>
+</html>

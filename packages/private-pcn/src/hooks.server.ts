@@ -1,4 +1,5 @@
 import { applyImpersonation } from '$lib/server/impersonation';
+import { dev } from '$app/environment';
 import { paidAccess } from '$lib/server/billing';
 import type { Handle } from '@sveltejs/kit';
 import { verifyIdentityToken } from '@create-something/canon/auth/server';
@@ -6,11 +7,47 @@ import { normalizeEmail } from '$lib/server/policy';
 import { networkRole, networkSlug, type Network } from '$lib/server/networks';
 
 export const handle: Handle = async ({ event, resolve }) => {
+  // The dev-only synthetic bridge harness contains no PCN records or API calls.
+  // Do not require a migrated D1 or evaluate ambient credentials to render fixtures.
+  if (dev && event.url.pathname === '/chatgpt/preview') {
+    event.locals.identity = null;
+    event.locals.network = null;
+    event.locals.impersonation = null;
+    const response = await resolve(event);
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
+  }
   if (event.url.hostname === 'private.createsomething.io') {
     const destination = new URL('https://private.createsomething.agency');
     destination.pathname = event.url.pathname;
     destination.search = event.url.search;
     return new Response(null, { status: 308, headers: { Location: destination.href } });
+  }
+  // MCP resolves exact-resource OAuth and fresh membership in its own transport.
+  // Ambient browser cookies and support impersonation cannot authorize these calls.
+  if (
+    event.url.pathname === '/mcp' ||
+    event.url.pathname === '/.well-known/oauth-protected-resource'
+  ) {
+    event.locals.identity = null;
+    event.locals.network = null;
+    event.locals.impersonation = null;
+    const limiter = event.platform?.env.PCN_RATE_LIMIT;
+    if (!limiter && event.platform?.env.ENVIRONMENT === 'production')
+      return new Response('Service configuration unavailable.', { status: 503 });
+    if (limiter) {
+      const client = event.request.headers.get('CF-Connecting-IP') || 'unknown';
+      if (!(await limiter.limit({ key: `private-pcn:mcp:${client}` })).success)
+        return new Response('Please wait a minute and try again.', {
+          status: 429,
+          headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' }
+        });
+    }
+    const response = await resolve(event);
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    return response;
   }
   if (
     event.url.pathname.startsWith('/api/') &&

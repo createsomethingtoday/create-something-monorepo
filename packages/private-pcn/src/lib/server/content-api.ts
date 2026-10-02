@@ -1,15 +1,11 @@
 import { learningGet, learningPost, progressFor } from './learning';
 import { lessonView, parseLesson } from './lessons';
-import { withinDeliveryAllowance } from '$lib/server/usage';
+import { grantPlayback } from '$lib/server/playback';
 import { paidAccess } from '$lib/server/billing';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
-import { canPlay, canRead, isSameOrigin, normalizeEmail } from '$lib/server/policy';
-import {
-  createTusDirectUpload,
-  createStreamPlaybackToken,
-  buildSignedHlsUrl
-} from '$lib/server/stream';
+import { canRead, isSameOrigin, normalizeEmail } from '$lib/server/policy';
+import { createTusDirectUpload } from '$lib/server/stream';
 import type { StreamConfigEnv } from '$lib/server/stream';
 import { boundedText } from '$lib/server/body';
 
@@ -184,32 +180,7 @@ export const POST: RequestHandler = async ({
   const networkId = locals.network?.id || 'default';
   const env = platform.env as unknown as StreamConfigEnv;
   if (path?.startsWith('learning/')) return learningPost(db, locals, path, body);
-  if (path === 'playback') {
-    if (locals.network && locals.network.status !== 'active')
-      return fail('Network is not active.', 403);
-    if (typeof body.id !== 'string') return fail('Choose a video.');
-    const video = await db
-      .prepare('SELECT * FROM videos WHERE id = ? AND network_id = ?')
-      .bind(body.id, networkId)
-      .first<Video>();
-    if (!video || !canPlay(video, role)) return fail('Video unavailable or access required.', 404);
-    try {
-      if (locals.network && !(await paidAccess(platform!.env, locals.network)))
-        return fail('This network needs an active subscription.', 403);
-      if (!(await withinDeliveryAllowance(platform!.env, networkId)))
-        return fail('This network has reached its monthly video delivery allowance.', 403);
-      // All Stream originals remain signed, even explicitly public previews.
-      const expiresAt = Math.floor(Date.now() / 1000) + 60;
-      const token = await createStreamPlaybackToken(env, video.stream_uid, expiresAt);
-      await db
-        .prepare('INSERT INTO playback_events (id, video_id, network_id) VALUES (?, ?, ?)')
-        .bind(crypto.randomUUID(), video.id, networkId)
-        .run();
-      return json({ hlsUrl: buildSignedHlsUrl(token.token), expiresAt });
-    } catch {
-      return fail('Playback is temporarily unavailable. Please try again.', 503);
-    }
-  }
+  if (path === 'playback') return grantPlayback(platform.env, locals, body);
   if (role !== 'admin') return fail('Administrator access required.', 403);
   const actor = locals.identity!.subject;
   const receipt = (action: string, target: string) =>

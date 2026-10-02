@@ -11,7 +11,9 @@ function context(
   const event = {
     url: new URL(url),
     request: new Request(url),
-    cookies: { get: (name: string) => name === '__Host-pcn_access' ? 'fixture-token' : undefined },
+    cookies: {
+      get: (name: string) => (name === '__Host-pcn_access' ? 'fixture-token' : undefined)
+    },
     locals: { identity: null },
     fetch: vi.fn(async () => new Response(JSON.stringify(current))),
     platform: {
@@ -43,6 +45,28 @@ beforeEach(() => {
   verify.mockResolvedValue({ subject: 'subject', email: 'member@example.com' });
 });
 describe('session and redirect boundaries', () => {
+  it('keeps MCP authorization independent of browser cookies and support sessions', async () => {
+    verify.mockClear();
+    const c = context('https://private.createsomething.agency/mcp');
+    c.event.cookies.get = vi.fn(() => 'ambient-browser-cookie');
+    c.event.locals.identity = { subject: 'ambient', email: 'owner@example.com', role: 'admin' };
+    c.event.locals.impersonation = { id: 'support', email: 'owner@example.com' };
+    const res = await handle(c);
+    expect(c.event.cookies.get).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    expect(c.event.fetch).not.toHaveBeenCalled();
+    expect(c.event.locals.identity).toBeNull();
+    expect(c.event.locals.impersonation).toBeNull();
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+  });
+  it('rate limits MCP and fails closed if production limiter is missing', async () => {
+    const c = context('https://private.createsomething.agency/mcp');
+    c.event.platform.env.PCN_RATE_LIMIT.limit.mockResolvedValue({ success: false });
+    expect((await handle(c)).status).toBe(429);
+    expect(c.resolve).not.toHaveBeenCalled();
+    delete c.event.platform.env.PCN_RATE_LIMIT;
+    expect((await handle(c)).status).toBe(503);
+  });
   it('reads changed membership on the next request', async () => {
     const c = context();
     await handle(c);
