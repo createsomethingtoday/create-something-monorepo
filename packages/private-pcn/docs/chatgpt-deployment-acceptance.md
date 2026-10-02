@@ -1,5 +1,11 @@
 # PCN ChatGPT preview deployment evidence
 
+This records the initial deployment and lesson acceptance. The later approved
+[reconnect repair](chatgpt-refresh-repair.md) supersedes its no-refresh policy
+for the exact preview client/resource pair and records the current Identity
+version and successful fresh linking. The lesson/progress cleanup below remains
+in effect.
+
 CRE-2208 · 2026-10-02 · Approved scope: [preview OAuth proposal](chatgpt-auth-approval.md).
 Source commits: `ff6be62f5` and `411225b89`.
 
