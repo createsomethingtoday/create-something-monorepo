@@ -1,8 +1,11 @@
-# Approval proposal: preview-only PCN OAuth acceptance
+# Approved proposal: preview-only PCN OAuth acceptance
 
-Prepared for Micah under CRE-2208. No policy, deployment, registration or grant
-changes have been performed. This proposal is separate from local-development
-approval.
+Prepared for Micah under CRE-2208 and subsequently approved. Execution is partial:
+the narrow Identity policy, preview PCN deployment/migration and explicit public
+OAuth client registration are complete. Linking and actual ChatGPT/video acceptance
+remain pending. See [deployment acceptance evidence](chatgpt-deployment-acceptance.md)
+for deployed versions, checks and rollback. The proposal below preserves the
+approved scope; its read-only evidence describes the state before execution.
 
 Read-only evidence on 2026-10-02:
 
@@ -70,7 +73,7 @@ versions; preserve additive data and receipts. Retire only acceptance-owned OAut
 client/grant records through the owning Identity workflow. One-hour access tokens
 remain bounded; existing buffered signed media cannot be recalled.
 
-Requested decision: approve the exact preview resource, narrowly scoped production
+Approved decision: the exact preview resource, narrowly scoped production
 Identity policy promotion, preview-only migration/deployment, and one explicit
 operator-owned ChatGPT OAuth DCR/linking test with the minimum scopes above.
 Production PCN deployment, production `/mcp` OAuth policy, broad distribution,
