@@ -113,3 +113,40 @@ Automatic ChatGPT Disconnect revocation cannot be meaningfully tested without
 disconnecting this working grant. It is deferred absent approval to disrupt it
 and perform any resulting new consent. Explicit endpoint revocation/reuse and
 fixed deadline expiry remain signed-token route test evidence.
+
+## Actual one-hour host renewal passed — 2026-10-02
+
+Before reloading the existing ChatGPT app after 14:30UTC, sanitized readback
+still showed only the original 13:24:20UTC access issuance, one authorization-code
+consumption and one active approved-client refresh family. No refresh consumption
+was present. The original one-hour access token was past its 14:24:20UTC expiry.
+
+The same global app was reloaded through the supported browser. It completed
+loading and rendered **Network membership required**, with the PCN library
+controls visible. No Connect prompt, credential entry, consent or new client
+registration occurred. This server-authorized membership denial confirms the
+request reached PCN's membership boundary with accepted authentication.
+
+Correlated post-request Identity readback showed:
+
+- One `oauth_refresh_token` consumption for the exact approved client.
+- Consumed refresh grant expiry `2026-10-03 13:24:20UTC`, exactly 24hours from
+  the original issuance; the later request did not replace the initial grant
+  with a newly authorized session. This is consumed-grant expiry evidence,
+  not an inspection of the rotated token's contents.
+- A new `oauth_application_access_token_issued` event at
+  `2026-10-02 14:31:35UTC`, scope `openid email offline_access mcp`,
+  lifetime3600seconds, alongside the original 13:24:20UTC event.
+
+The before/after records corroborate actual ChatGPT refresh rather than merely
+a cached widget/reload. No token was extracted. Membership, content, progress
+and billing were untouched. Browser control was returned with the working
+connection preserved. The deployed Identity version remains
+`0b956e92-9e92-4429-a803-c9635587e659`.
+
+This verifies one natural host renewal. Further rotations, reuse revocation,
+explicit endpoint revocation and fixed family-expiry enforcement remain
+signed-token route test evidence; actual 24-hour expiry and automatic ChatGPT
+Disconnect revocation were not exercised. A Disconnect test would disrupt the
+working grant and is deferred pending explicit approval. Physical mobile and
+Safari/PiP learning-playback acceptance remain outside this renewal result.
