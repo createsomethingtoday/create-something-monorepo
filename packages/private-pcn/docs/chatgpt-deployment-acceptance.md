@@ -129,3 +129,28 @@ Keep additive migration0027 schema, drafts and receipts in place; do not perform
 a destructive database restore. Retire any confirmed acceptance-owned OAuth
 records through the reviewed Identity workflow. Existing signed media already
 buffered by a client cannot be recalled.
+
+## Reconnect investigation — 2026-10-02
+
+A fresh reload of the existing ChatGPT app returned **App unavailable / Connect
+this app to open it**. Following Connect and Continue on the existing client
+reproduced Identity's `invalid_scope` response. The authorization request's scope
+parameter was `openid email offline_access mcp`. Thus the previously suspected
+offline-scope mismatch is now observed, not inferred. No authorization consent,
+credentials, replacement client or membership changes were submitted.
+
+Escape dismissed ChatGPT's stalled **Finishing connection…** dialog and restored
+the Connect screen. Existing plugin settings and details provided Connect and
+name/description management, but no requested-scope editor was visible. The
+failed OAuth tab was preserved and browser control returned to the operator.
+
+The deployed policy rejects offline scopes and refresh grants as approved.
+Repair that changes Identity's scope policy, enables refresh, or replaces client
+registration needs a separately reviewed approval; no such change was made.
+Desktop lesson acceptance remains historical evidence, not proof of successful
+reconnection. The approved LinkedIn copy remains unpublished.
+
+Diagnostic hygiene: the failed Identity page used its full authorization URL as
+its title, unexpectedly exposing authorization parameters in one tool output.
+Those values are omitted here. Further OAuth observations excluded page titles
+and full URLs and read only the scope parameter and visible error text.
