@@ -153,6 +153,7 @@ async function route(request: Request, env: Env, method: string, path: string): 
 	if (path === '/oauth/authorize' && method === 'GET') return handleOAuthAuthorizePage(request, env);
 	if (path === '/oauth/authorize' && method === 'POST') return handleOAuthAuthorize(request, env);
 	if (path === '/oauth/token' && method === 'POST') return handleOAuthToken(request, env);
+	if (path === '/oauth/revoke' && method === 'POST') return handlePcnOAuthRevoke(request, env);
 	if (path === '/oauth/userinfo' && method === 'GET') return handleOAuthUserInfo(request, env);
 	if (path === '/v1/auth/password/admin-get' && method === 'POST') return handleAdminGetPasswordUser(request, env);
 	if (path === '/v1/auth/password/admin-upsert' && method === 'POST') return handleAdminUpsertPasswordUser(request, env);
@@ -657,6 +658,7 @@ interface OAuthRefreshTokenClaims extends JWTPayload {
 	kind: 'oauth_refresh_token';
 	jti: string;
 	family_id: string;
+	family_expires_at?: number;
 	client_id: string;
 	scope: string;
 	resource: string;
@@ -671,6 +673,8 @@ interface OAuthRefreshTokenClaims extends JWTPayload {
 
 interface OAuthAccessTokenClaims extends JWTPayload {
 	kind: 'oauth_access_token';
+	family_id?: string;
+	family_expires_at?: number;
 	client_id: string;
 	scope: string;
 	resource: string;
@@ -922,6 +926,8 @@ const DEFAULT_MCP_LEGACY_KEY_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_MCP_LEGACY_KEY_TTL_SECONDS = 30 * 24 * 60 * 60;
 const MAX_LEGACY_COMPAT_SUNSET_DAYS = 90;
 
+export const PCN_PREVIEW_OAUTH_CLIENT = 'oauth_pcn-preview-chatgpt_85590966306a';
+export const PCN_PREVIEW_REFRESH_TTL_SECONDS = 24 * 60 * 60;
 export const PCN_PREVIEW_OAUTH_RESOURCE = 'https://cs-private-pcn-preview.createsomething.workers.dev/mcp';
 
 const OAUTH_APPLICATION_ACCESS_POLICIES = new Map<string, {
@@ -1012,13 +1018,70 @@ export function resolveOAuthApplicationAccessPolicy(resource: string, configured
 		: null;
 }
 
-/** Preview approval permits short-lived learning grants only, never offline access. */
-export function validateOAuthApplicationGrantPolicy(resource: string, scope: string, grantType = 'authorization_code'): string | null {
+/** Refresh approval is confined to one preview client and resource. */
+export function isPcnPreviewRefreshPair(resource: string, clientId?: string): boolean {
+  return resource === PCN_PREVIEW_OAUTH_RESOURCE && clientId === PCN_PREVIEW_OAUTH_CLIENT;
+}
+export function validateOAuthApplicationGrantPolicy(
+  resource: string,
+  scope: string,
+  grantType = 'authorization_code',
+  clientId?: string
+): string | null {
+  if (clientId === PCN_PREVIEW_OAUTH_CLIENT && resource !== PCN_PREVIEW_OAUTH_RESOURCE)
+    return 'invalid_target';
   if (resource !== PCN_PREVIEW_OAUTH_RESOURCE) return null;
-  if (grantType !== 'authorization_code') return 'unauthorized_client';
+  const refreshApproved = isPcnPreviewRefreshPair(resource, clientId);
+  if (grantType !== 'authorization_code' && !(refreshApproved && grantType === 'refresh_token'))
+    return 'unauthorized_client';
   const scopes = scope.split(/\s+/).filter(Boolean);
-  const allowed = new Set(['mcp', 'openid', 'email', 'profile']);
-  return !scopes.includes('mcp') || scopes.some(value => !allowed.has(value)) ? 'invalid_scope' : null;
+  const allowed = new Set([
+    'mcp',
+    'openid',
+    'email',
+    'profile',
+    ...(refreshApproved ? ['offline_access'] : [])
+  ]);
+  return !scopes.includes('mcp') || scopes.some((value) => !allowed.has(value))
+    ? 'invalid_scope'
+    : null;
+}
+export function validatePcnRegisteredGrant(
+  client: OAuthClientRecord,
+  resource: string,
+  scope: string,
+  grantType: string
+): string | null {
+  if (!isPcnPreviewRefreshPair(resource, client.client_id)) return null;
+  try {
+    const grants = JSON.parse(client.grant_types_json);
+    if (!Array.isArray(grants) || !grants.includes(grantType)) return 'unauthorized_client';
+    const allowed = new Set(client.scope.split(/\s+/));
+    return scope
+      .split(/\s+/)
+      .filter(Boolean)
+      .every((value) => allowed.has(value))
+      ? null
+      : 'invalid_scope';
+  } catch {
+    return 'unauthorized_client';
+  }
+}
+export function pcnRefreshDeadline(now: number, existing?: number): number {
+  return existing ?? now + PCN_PREVIEW_REFRESH_TTL_SECONDS;
+}
+export async function isPcnAccessFamilyActive(
+  db: D1Database,
+  payload: OAuthAccessTokenClaims,
+  now = Math.floor(Date.now() / 1000)
+): Promise<boolean> {
+  if (!isPcnPreviewRefreshPair(payload.resource, payload.client_id)) return true;
+  return (
+    typeof payload.family_id === 'string' &&
+    typeof payload.family_expires_at === 'number' &&
+    payload.family_expires_at > now &&
+    (await isOAuthRefreshFamilyActive(db, payload.family_id, payload.client_id, payload.sub))
+  );
 }
 
 export function resolveOAuthTokenAccessMode(
@@ -1162,7 +1225,7 @@ export function isOAuthAccessTokenClaimsForApplication(
 		&& Array.isArray(payload.aud)
 		&& payload.aud.includes(payload.resource)
 		&& resolveOAuthApplicationAccessPolicy(payload.resource, configuredControlResources) !== null
-		&& validateOAuthApplicationGrantPolicy(payload.resource, payload.scope) === null;
+		&& validateOAuthApplicationGrantPolicy(payload.resource, payload.scope, 'authorization_code', payload.client_id) === null;
 }
 
 export function isOAuthUserInfoIdentityActive(user: User | null): user is User {
@@ -1475,7 +1538,7 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 	} else {
 		return oauthErrorResponse('unsupported_grant_type', 400, 'Supported grant_types are authorization_code and refresh_token.');
 	}
-	const applicationGrantError = validateOAuthApplicationGrantPolicy(claims.resource, claims.scope, body.grant_type);
+	const applicationGrantError = validateOAuthApplicationGrantPolicy(claims.resource, claims.scope, body.grant_type, claims.client_id) ?? validatePcnRegisteredGrant(registeredClient, claims.resource, claims.scope, body.grant_type!);
 	if (applicationGrantError) return oauthErrorResponse(applicationGrantError, 400, 'This application permits only short-lived approved scopes.');
 	if (!grantKind || !(await consumeOAuthGrant(env.DB, {
 		grantId: claims.jti,
@@ -1490,6 +1553,7 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 		return oauthErrorResponse('invalid_grant', 400, 'Grant has already been used.');
 	}
 
+	if(isPcnPreviewRefreshPair(claims.resource,claims.client_id) && grantKind==='oauth_refresh_token' && (!('family_expires_at' in claims)||typeof claims.family_expires_at!=='number'||claims.family_expires_at<=Math.floor(Date.now()/1000)))return oauthErrorResponse('invalid_grant',400,'Refresh family expired.');
 	const user = await findUserById(env.DB, claims.sub);
 	if (!user || !isActiveVerifiedIdentity(user)) {
 		return oauthErrorResponse('invalid_grant', 400, 'User no longer exists.');
@@ -1508,6 +1572,10 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				'OAuth resource is not configured for managed or application access.'
 			);
 		}
+		const pcnRefresh=isPcnPreviewRefreshPair(claims.resource,claims.client_id);
+        const pcnFamilyId=pcnRefresh?('family_id' in claims && typeof claims.family_id==='string'?claims.family_id:generateUUID()):undefined;
+        const pcnFamilyDeadline=pcnRefresh?pcnRefreshDeadline(Math.floor(Date.now()/1000),'family_expires_at' in claims && typeof claims.family_expires_at==='number'?claims.family_expires_at:undefined):undefined;
+        if(pcnRefresh && !('family_id' in claims) && !(await createOAuthRefreshFamily(env.DB,{familyId:pcnFamilyId!,clientId:claims.client_id,userId:user.id})))return oauthErrorResponse('invalid_grant',401,'Identity is no longer active.');
 		let accessToken: string;
 		let expiresIn: number;
 		if (accessMode.type === 'application') {
@@ -1545,6 +1613,7 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				resource: applicationPolicy.resource,
 				scope: claims.scope,
 				...(controlClaims ?? {}),
+				...(pcnRefresh?{family_id:pcnFamilyId,family_expires_at:pcnFamilyDeadline}:{}),
 			} satisfies OAuthAccessTokenClaims);
 			await createMcpAuthEvent(env.DB, {
 				id: generateUUID(),
@@ -1611,10 +1680,10 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 		}
 		if (scopeIncludes(claims.scope, 'offline_access')) {
 			const now = Math.floor(Date.now() / 1000);
-			const refreshFamilyId = 'family_id' in claims && typeof claims.family_id === 'string'
+			const refreshFamilyId = pcnFamilyId ?? ('family_id' in claims && typeof claims.family_id === 'string'
 				? claims.family_id
-				: generateUUID();
-			if (!('family_id' in claims)) {
+				: generateUUID());
+			if (!pcnRefresh && !('family_id' in claims)) {
 				const created = await createOAuthRefreshFamily(env.DB, {
 					familyId: refreshFamilyId,
 					clientId: claims.client_id,
@@ -1629,7 +1698,8 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				iss: getOauthIssuer(new URL(request.url), env),
 				aud: ['oauth'],
 				iat: now,
-				exp: now + OAUTH_REFRESH_TOKEN_TTL_SECONDS,
+				exp: pcnFamilyDeadline ?? now + OAUTH_REFRESH_TOKEN_TTL_SECONDS,
+				...(pcnRefresh?{family_expires_at:pcnFamilyDeadline}:{}),
 				kind: 'oauth_refresh_token',
 				jti: generateUUID(),
 				family_id: refreshFamilyId,
@@ -1665,6 +1735,67 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 	}
 }
 
+/** RFC7009 response deliberately does not reveal whether a token was active. */
+async function handlePcnOAuthRevoke(request: Request, env: Env): Promise<Response> {
+  if (
+    !request.headers
+      .get('content-type')
+      ?.toLowerCase()
+      .startsWith('application/x-www-form-urlencoded')
+  )
+    return oauthErrorResponse('invalid_request', 415, 'Form-encoded revocation request required.');
+  if (Number(request.headers.get('content-length') || 0) > 16384)
+    return oauthErrorResponse('invalid_request', 413, 'Revocation request too large.');
+  let raw = '';
+  const reader = request.body?.getReader();
+  let bytes = 0;
+  const decoder = new TextDecoder();
+  if (reader) {
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > 16384) {
+          await reader.cancel();
+          return oauthErrorResponse('invalid_request', 413, 'Revocation request too large.');
+        }
+        raw += decoder.decode(value, { stream: true });
+      }
+      raw += decoder.decode();
+    } catch {
+      return oauthErrorResponse('invalid_request', 400, 'Invalid revocation body.');
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  const params = new URLSearchParams(raw);
+  const clientId = params.get('client_id');
+  const token = params.get('token');
+  if (
+    clientId !== PCN_PREVIEW_OAUTH_CLIENT ||
+    !token ||
+    params.get('client_secret') ||
+    request.headers.get('authorization')
+  )
+    return oauthErrorResponse('invalid_client', 400, 'Approved public client and token required.');
+  const client = await findOAuthClientById(env.DB, clientId);
+  if (!client || client.token_endpoint_auth_method !== 'none')
+    return oauthErrorResponse('invalid_client', 400, 'Approved public client required.');
+  const issuer = getOauthIssuer(new URL(request.url), env);
+  const claims =
+    (await validateOAuthRefreshToken(token, env, issuer)) ??
+    (await validateOAuthAccessToken(token, env, issuer));
+  if (
+    claims &&
+    isPcnPreviewRefreshPair(claims.resource, claims.client_id) &&
+    typeof claims.family_id === 'string' &&
+    (await isOAuthRefreshFamilyActive(env.DB, claims.family_id, clientId, claims.sub))
+  )
+    await revokeOAuthRefreshFamily(env.DB, claims.family_id);
+  return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store' } });
+}
+
 async function handleOAuthUserInfo(request: Request, env: Env): Promise<Response> {
 	const auth = request.headers.get('Authorization');
 	const token = auth?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
@@ -1680,7 +1811,7 @@ async function handleOAuthUserInfo(request: Request, env: Env): Promise<Response
 	);
 	if (oauthToken) {
 		const user = await findUserById(env.DB, oauthToken.sub);
-		if (!isOAuthUserInfoIdentityActive(user)) {
+		if (!isOAuthUserInfoIdentityActive(user) || !(await isPcnAccessFamilyActive(env.DB,oauthToken))) {
 			return oauthErrorResponse('invalid_token', 401, 'OAuth identity is no longer available.');
 		}
 		return json({
@@ -4508,6 +4639,7 @@ function buildOAuthAuthorizationServerMetadata(url: URL, env: Env) {
 		authorization_endpoint: `${issuer}/oauth/authorize`,
 		token_endpoint: `${issuer}/oauth/token`,
 		registration_endpoint: `${issuer}/oauth/register`,
+		...(url.searchParams.get('resource')===PCN_PREVIEW_OAUTH_RESOURCE?{revocation_endpoint:`${issuer}/oauth/revoke`,revocation_endpoint_auth_methods_supported:['none']}:{}),
 		userinfo_endpoint: `${issuer}/oauth/userinfo`,
 		jwks_uri: `${issuer}/.well-known/jwks.json`,
 		scopes_supported: OAUTH_SUPPORTED_SCOPES,
@@ -4535,6 +4667,7 @@ function buildOpenIdConfigurationMetadata(url: URL, env: Env) {
 		token_endpoint: `${issuer}/oauth/token`,
 		userinfo_endpoint: `${issuer}/oauth/userinfo`,
 		registration_endpoint: `${issuer}/oauth/register`,
+		...(url.searchParams.get('resource')===PCN_PREVIEW_OAUTH_RESOURCE?{revocation_endpoint:`${issuer}/oauth/revoke`,revocation_endpoint_auth_methods_supported:['none']}:{}),
 		jwks_uri: `${issuer}/.well-known/jwks.json`,
 		response_types_supported: ['code'],
 		grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -4577,7 +4710,7 @@ function validateOAuthAuthorizeRequest(params: URLSearchParams): string | null {
 	const redirectUri = params.get('redirect_uri');
 	if (!redirectUri || !isOAuthRedirectUriAllowed(redirectUri)) return 'invalid_redirect_uri';
 	const resource = params.get('resource');
-	const applicationGrantError = validateOAuthApplicationGrantPolicy(resource ?? '', normalizeScope(params.get('scope') ?? 'openid mcp'));
+	const applicationGrantError = validateOAuthApplicationGrantPolicy(resource ?? '', normalizeScope(params.get('scope') ?? 'openid mcp'), 'authorization_code', params.get('client_id') ?? undefined);
 	if (applicationGrantError) return applicationGrantError;
 	if (resource && !isValidHttpUrl(resource)) return 'invalid_target';
 	if (!params.get('code_challenge') || params.get('code_challenge_method') !== 'S256') {
@@ -4591,6 +4724,8 @@ async function validateRegisteredOAuthAuthorizeRequest(params: URLSearchParams, 
 	if (structuralError) return structuralError;
 	const client = await findOAuthClientById(db, params.get('client_id')!);
 	if (!client) return 'invalid_client';
+	const approvedScopeError=validatePcnRegisteredGrant(client,params.get('resource')??'',normalizeScope(params.get('scope')??'openid mcp'),'authorization_code');
+	if(approvedScopeError)return approvedScopeError;
 	return isOAuthClientRedirectAllowed(client, params.get('redirect_uri')!) ? null : 'invalid_redirect_uri';
 }
 
