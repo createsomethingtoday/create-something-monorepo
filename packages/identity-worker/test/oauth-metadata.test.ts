@@ -343,15 +343,13 @@ test('identity worker renders oauth authorize page', async () => {
 
   assert.equal(response.status, 200);
   const text = await response.text();
-  assert.match(text, /Authorize MCP Access/);
+  assert.match(text, /Connect your account/);
   assert.match(text, /name="client_id" value="chatgpt"/);
-  assert.match(text, /--color-performance-paper:\s*#f3f3f0/);
-  assert.match(text, /--color-performance-panel:\s*#ffffff/);
-  assert.match(text, /--color-performance-ink:\s*#090909/);
-  assert.match(text, /--color-performance-pressure:\s*#e54800/);
-  assert.match(text, /--radius-performance-sm:\s*0/);
-  assert.match(text, /background:\s*var\(--color-performance-paper\)/);
-  assert.match(text, /border-radius:\s*var\(--radius-performance-sm\)/);
+  assert.match(text, /--paper:\s*#f3f3f0/);
+  assert.match(text, /--ink:\s*#090909/);
+  assert.match(text, /background:\s*var\(--paper\)/);
+  assert.match(text, /border-radius:\s*0/);
+  assert.doesNotMatch(text, /fontshare|linear-gradient|class="card"/);
   assert.doesNotMatch(text, /--bg-1|--card-border|backdrop-filter/);
 });
 
@@ -366,10 +364,11 @@ test('Template Review authorize page describes the resource-bound application gr
 
   assert.equal(response.status, 200);
   const text = await response.text();
-  assert.match(text, /Application MCP Access/);
-  assert.match(text, /short-lived access token bound to this resource and the requested scopes/);
-  assert.match(text, new RegExp(`Resource: ${resource.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-  assert.match(text, /Scopes: openid profile email mcp template-review:queue-read/);
+  assert.match(text, /What you are authorizing/);
+  assert.match(text, /Access is limited to the resource and permissions shown below/);
+  assert.match(text, new RegExp(`${resource.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.match(text, /Permissions/);
+  assert.match(text, /openid profile email mcp template-review:queue-read/);
   assert.doesNotMatch(text, /managed MCP bearer token/);
   assert.doesNotMatch(text, /Hub:/);
 });

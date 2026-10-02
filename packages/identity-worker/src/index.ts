@@ -4739,210 +4739,125 @@ export function isOAuthClientRedirectAllowed(client: OAuthClientRecord, redirect
 	}
 }
 
-function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessage?: string): string {
+export function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessage?: string): string {
 	const hidden = Array.from(params.entries())
 		.map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}" />`)
 		.join('\n');
-	const hubUrl = escapeHtml(env.MCP_HUB_URL ?? DEFAULT_OAUTH_RESOURCE);
 	const requestedResource = normalizeOAuthResource(
 		params.get('resource') ?? env.MCP_HUB_URL ?? DEFAULT_OAUTH_RESOURCE,
 	);
-	const applicationPolicy = resolveOAuthApplicationAccessPolicy(
-		requestedResource,
-		env.CONTROL_RUNTIME_RESOURCES
-	);
+	const applicationPolicy = resolveOAuthApplicationAccessPolicy(requestedResource, env.CONTROL_RUNTIME_RESOURCES);
 	const requestedScopes = normalizeScope(params.get('scope') ?? 'openid mcp');
-	const accessEyebrow = applicationPolicy ? 'Application MCP Access' : 'Managed MCP Access';
+	const approvedPcn = params.get('resource') === PCN_PREVIEW_OAUTH_RESOURCE &&
+		isPcnPreviewRefreshPair(params.get('resource')!, params.get('client_id') ?? undefined);
+	const pcnOfflineAccess = approvedPcn && requestedScopes.split(/\s+/).includes('offline_access');
 	const accessDescription = applicationPolicy
-		? 'Sign in to CREATE SOMETHING to connect this MCP app. Authorization issues a short-lived access token bound to this resource and the requested scopes. Access remains subject to active identity and application policy.'
-		: 'Sign in to CREATE SOMETHING to connect this MCP app. The resulting access token is your managed MCP bearer token and remains subject to live entitlement checks.';
-	const accessMetadata = applicationPolicy
-		? `Resource: ${escapeHtml(applicationPolicy.resource)}<br />Scopes: ${escapeHtml(requestedScopes)}`
-		: `Hub: ${hubUrl}`;
+		? 'Sign in to CREATE SOMETHING to connect this app. Access is limited to the resource and permissions shown below, and remains subject to active identity and application policy.'
+		: 'Sign in to CREATE SOMETHING to connect this app. The resulting access token is your managed MCP bearer token and remains subject to live entitlement checks.';
+	const durationDescription = pcnOfflineAccess
+		? 'Access tokens last one hour. ChatGPT can renew access within a fixed 24-hour window from your initial authorization. Renewal does not extend that window. Sign in again after it expires. PCN checks current membership and permissions on every request.'
+		: applicationPolicy
+			? requestedScopes.split(/\s+/).includes('offline_access')
+				? 'Access tokens last one hour. The requested offline_access permission allows renewal under the application policy.'
+				: 'Access tokens last one hour. Sign in again when access expires.'
+			: 'Your managed connection remains subject to current account and entitlement policy.';
 	return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light" />
-  <style>@import url('https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap');</style>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f3f3f0'/%3E%3Cpath d='M20 20h24v24H20z' fill='none' stroke='%23090909' stroke-width='4'/%3E%3C/svg%3E" />
-  <title>Authorize CREATE SOMETHING MCP</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Connect your account · CREATE SOMETHING</title>
   <style>
     :root {
       color-scheme: light;
-      /* Canon Performance Lab tokens. Keep this subset synchronized with
-         @create-something/canon/styles/tokens.css. */
-      --color-performance-paper: #f3f3f0;
-      --color-performance-panel: #ffffff;
-      --color-performance-ink: #090909;
-      --color-performance-ink-soft: #262626;
-      --color-performance-muted: #5e6268;
-      --color-performance-line: #d7d7d2;
-      --color-performance-line-strong: #9c9c96;
-      --color-performance-grid: rgb(9 9 9 / 0.055);
-      --color-performance-pressure: #e54800;
-      --color-performance-risk: #c62026;
-      --color-performance-risk-soft: #f3dadd;
-      --shadow-performance-panel: none;
-      --radius-performance-sm: 0;
-      --radius-performance-md: 4px;
-      --font-performance-display: 'Satoshi', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      --font-performance-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+      /* Agency's Canon-owned local/system stack and editorial paper. */
+      --paper: #f3f3f0; --ink: #090909; --ink-soft: #262626;
+      --muted: #5e6268; --line: #d7d7d2; --line-strong: #9c9c96;
+      --risk: #c62026; --focus: #0057b8;
+      --sans: Arial, 'Helvetica Neue', Helvetica, system-ui, -apple-system, sans-serif;
+      --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
     }
     * { box-sizing: border-box; }
-    body {
-      font-family: var(--font-performance-display);
-      color: var(--color-performance-ink);
-      margin: 0;
-      min-height: 100vh;
-      padding: 32px;
-      background:
-        linear-gradient(90deg, var(--color-performance-grid) 1px, transparent 1px) 0 0 / 42px 42px,
-        var(--color-performance-paper);
-      display: grid;
-      place-items: center;
-    }
-    .shell {
-      width: 100%;
-      max-width: 980px;
-      display: grid;
-      gap: 24px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      color: var(--color-performance-ink);
-      font-family: var(--font-performance-mono);
-      font-weight: 700;
-      letter-spacing: 0;
-      text-transform: uppercase;
-      font-size: 0.8rem;
-    }
-    .mark {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--radius-performance-sm);
-      border: 1px solid var(--color-performance-line-strong);
-      background: var(--color-performance-panel);
-      display: grid;
-      place-items: center;
-      box-shadow: var(--shadow-performance-panel);
-    }
-    .mark::before {
-      content: "";
-      width: 18px;
-      height: 18px;
-      border: 2px solid var(--color-performance-ink);
-      display: block;
-    }
-    .card {
-      width: 100%;
-      max-width: 620px;
-      background: var(--color-performance-panel);
-      border: 1px solid var(--color-performance-line);
-      border-top: 4px solid var(--color-performance-pressure);
-      border-radius: var(--radius-performance-md);
-      padding: 28px;
-      box-shadow: var(--shadow-performance-panel);
-    }
-    .eyebrow {
-      margin: 0 0 12px;
-      color: var(--color-performance-pressure);
-      font-family: var(--font-performance-mono);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0;
-      font-size: 0.74rem;
-    }
-    h1 {
-      font-family: var(--font-performance-display);
-      font-size: clamp(2rem, 4vw, 2.7rem);
-      line-height: 1.02;
-      letter-spacing: -0.03em;
-      margin: 0 0 12px;
-    }
-    p { color: var(--color-performance-muted); line-height: 1.65; margin: 0; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+    .shell { width: min(100% - 3rem, 36rem); margin: 0 auto; padding: 3rem 0 4rem; }
+    .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
+    .brand strong { font-size: .8rem; font-weight: 600; letter-spacing: .06em; }
+    .brand span, .eyebrow { color: var(--muted); font: .72rem/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+    main { padding-top: clamp(2rem, 6vw, 3rem); }
+    .eyebrow { margin: 0 0 1rem; }
+    h1 { margin: 0 0 1rem; max-width: 14ch; font-size: clamp(2.4rem, 7vw, 3.5rem); font-weight: 500; letter-spacing: -.055em; line-height: 1.02; }
+    p { color: var(--ink-soft); font-size: .95rem; line-height: 1.65; margin: 0; }
     .lede { max-width: 52ch; }
-    label { display: block; margin-top: 18px; font-weight: 600; font-size: 0.96rem; }
-    input {
-      width: 100%;
-      margin-top: 8px;
-      border: 1px solid var(--color-performance-line-strong);
-      background: var(--color-performance-panel);
-      color: var(--color-performance-ink);
-      border-radius: var(--radius-performance-sm);
-      padding: 14px 16px;
-      font-family: var(--font-performance-mono);
-      font-size: 0.92rem;
-      outline: none;
-      box-shadow: none;
-    }
-    input:focus {
-      border-color: var(--color-performance-ink);
-      box-shadow: 0 0 0 3px var(--color-performance-paper);
-    }
-    button {
-      margin-top: 22px;
-      width: 100%;
-      border: 1px solid var(--color-performance-ink);
-      border-radius: var(--radius-performance-sm);
-      background: var(--color-performance-ink);
-      color: var(--color-performance-panel);
-      padding: 14px 18px;
-      font: inherit;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    button:hover { background: var(--color-performance-ink-soft); }
-    button:focus-visible { outline: 2px solid var(--color-performance-pressure); outline-offset: 3px; }
-    .meta {
-      margin-top: 14px;
-      padding: 14px;
-      border: 1px solid var(--color-performance-line);
-      border-inline-start: 4px solid var(--color-performance-pressure);
-      background: var(--color-performance-paper);
-      font-family: var(--font-performance-mono);
-      font-size: .92rem;
-      color: var(--color-performance-muted);
-      overflow-wrap: anywhere;
-    }
-    .error {
-      margin: 18px 0 0;
-      background: var(--color-performance-risk-soft);
-      border: 1px solid var(--color-performance-risk);
-      border-inline-start-width: 4px;
-      color: var(--color-performance-risk);
-      border-radius: var(--radius-performance-sm);
-      padding: 12px 14px;
-    }
-    @media (max-width: 640px) {
-      body { padding: 18px; }
-      .card { padding: 22px; }
-    }
+    .consent { margin: 1.75rem 0 2rem; padding: 1.25rem 0; border-block: 1px solid var(--line); }
+    .consent h2 { margin: 0 0 .9rem; font-size: 1rem; font-weight: 600; }
+    dl { margin: 0; }
+    dl > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .75rem; margin: .55rem 0; }
+    dt { color: var(--muted); font-size: .8rem; line-height: 1.6; }
+    dd { margin: 0; overflow-wrap: anywhere; font: .78rem/1.65 var(--mono); }
+    .duration { margin-top: 1rem; color: var(--muted); font-size: .85rem; }
+    label { display: block; margin: 1.2rem 0 .5rem; font-size: .9rem; font-weight: 600; }
+    input:not([type="hidden"]) { width: 100%; min-height: 48px; border: 1px solid var(--line-strong); border-radius: 0; background: #fff; color: var(--ink); padding: .8rem 1rem; font: 1rem var(--sans); }
+    button { width: 100%; min-height: 48px; margin-top: 1.5rem; border: 1px solid var(--ink); border-radius: 0; background: var(--ink); color: var(--paper); padding: .8rem 1rem; font: 500 .95rem var(--sans); cursor: pointer; }
+    button:hover { background: var(--ink-soft); }
+    button:disabled { opacity: .65; cursor: wait; }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    .error { margin: 1.5rem 0; padding: .75rem 0; border-block: 1px solid var(--risk); color: var(--risk); line-height: 1.5; }
+    .footnote, .status { margin-top: .9rem; color: var(--muted); font-size: .8rem; line-height: 1.6; }
+    .status:empty { display: none; }
+    @media (max-width: 480px) { .shell { width: calc(100% - 2rem); padding-top: 1.5rem; } dl > div { grid-template-columns: 1fr; gap: .2rem; margin: .8rem 0; } }
   </style>
 </head>
 <body>
   <div class="shell">
-    <div class="brand">
-      <div class="mark" aria-hidden="true"></div>
-      <div>CREATE SOMETHING</div>
-    </div>
-    <main class="card">
-    <p class="eyebrow">${accessEyebrow}</p>
-    <h1>Authorize MCP Access</h1>
-    <p class="lede">${accessDescription}</p>
-    ${errorMessage ? `<div class="error">${escapeHtml(errorMessage)}</div>` : ''}
-    <form method="post" action="/oauth/authorize">
-      ${hidden}
-      <label>Email<input type="email" name="email" autocomplete="username" required /></label>
-      <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
-      <button type="submit">Authorize</button>
-    </form>
-    <div class="meta">${accessMetadata}</div>
-  </main>
+    <header class="brand"><strong>CREATE SOMETHING</strong><span>Identity</span></header>
+    <main aria-labelledby="page-title">
+      <p class="eyebrow">${approvedPcn ? 'PCN / ChatGPT connection' : 'Account connection'}</p>
+      <h1 id="page-title">Connect your account.</h1>
+      <p class="lede">${accessDescription}</p>
+      <section class="consent" aria-labelledby="consent-title">
+        <h2 id="consent-title">What you are authorizing</h2>
+        <dl>
+          <div><dt>Resource</dt><dd>${escapeHtml(requestedResource)}</dd></div>
+          <div><dt>Permissions</dt><dd>${escapeHtml(requestedScopes)}</dd></div>
+        </dl>
+        <p class="duration" id="access-duration">${durationDescription}</p>
+      </section>
+      ${errorMessage ? `<div class="error" id="sign-in-error" role="alert" tabindex="-1" autofocus>${escapeHtml(errorMessage)}</div>` : ''}
+      <form method="post" action="/oauth/authorize" aria-describedby="access-duration" id="authorize-form">
+        ${hidden}
+        <label for="email">Email</label>
+        <input id="email" type="email" name="email" autocomplete="username" inputmode="email" required${errorMessage ? ' aria-describedby="sign-in-error"' : ''} />
+        <label for="password">Password</label>
+        <input id="password" type="password" name="password" autocomplete="current-password" required${errorMessage ? ' aria-describedby="sign-in-error"' : ''} />
+        <button type="submit" id="authorize-button">Sign in and authorize</button>
+        <p class="status" id="sign-in-status" role="status" aria-live="polite"></p>
+      </form>
+      <p class="footnote">If you do not want to connect, close this page.</p>
+    </main>
   </div>
+  <script>
+    (() => {
+      const form = document.getElementById('authorize-form');
+      const button = document.getElementById('authorize-button');
+      const status = document.getElementById('sign-in-status');
+      const error = document.getElementById('sign-in-error');
+      if (error) error.focus();
+      form.addEventListener('submit', () => {
+        form.setAttribute('aria-busy', 'true');
+        button.disabled = true;
+        button.textContent = 'Connecting…';
+        status.textContent = 'Verifying your account and requested access.';
+      });
+      window.addEventListener('pageshow', () => {
+        form.removeAttribute('aria-busy');
+        button.disabled = false;
+        button.textContent = 'Sign in and authorize';
+        status.textContent = '';
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }
