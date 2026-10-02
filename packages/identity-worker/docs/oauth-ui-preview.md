@@ -22,3 +22,34 @@ pnpm exec tsc --noEmit -p packages/identity-worker/tsconfig.json
 ```
 
 The UI tests cover exact-pair disclosure, online-only/other-client/other-resource exclusions, generic application renewal, managed resource/permissions, escaping, labels, alert focus markup and native form submission contract. Existing OAuth metadata tests continue to verify actual request validation and resource/scope disclosure.
+
+## Approved production promotion
+
+Micah approved the reviewed styling after receiving the local preview and
+its separate deployment gate. Identity version
+`0b956e92-9e92-4429-a803-c9635587e659` is deployed with `--keep-vars`; prior
+security-repair version `27aa769f-6295-4c94-8039-a5ee416afac5` is the styling
+rollback target. No database/client registration change accompanied styling.
+
+Before promotion, 22 affected UI/metadata/refresh tests and TypeScript validation
+passed; the complete reviewed suite has 100 tests passing and the build dry run
+passed. Live GET-only consent verification used synthetic state/PKCE values on
+the already approved client, without credentials or consent submission. Live
+desktop and 390px emulated mobile retained resource, scopes, one-hour/fixed24-hour
+disclosure, labels and username/current-password autocomplete. Both widths had
+no horizontal overflow. Local synthetic error/loading and keyboard checks remain
+fixture evidence, not real failed sign-in or physical mobile acceptance.
+
+The existing actual ChatGPT PCN connection survived a full reload after styling
+deployment and still denied absent membership. Its grant was not revoked or
+replaced. The synthetic local preview remains running at port4178 for review.
+
+Native Library screenshot creates succeeded:
+
+- Desktop: `libfile_4d691ed171b08191a4b00dc3932e3a4c`
+- Mobile: `libfile_54603cbe842881918b8a2d78514a636b`
+
+The prepared-upload helper was unavailable in this local runtime before upload
+started; the supported direct-create fallback returned both successful results.
+Local Library identity metadata was applied. The files contain only synthetic
+preview pixels, with no credentials or private lesson material.

@@ -91,3 +91,25 @@ The fixed24-hour deadline, rotation/reuse and explicit revocation behavior
 remain signed-token fixture evidence; automatic ChatGPT Disconnect revocation
 remains unverified. No claim of completed host refresh acceptance follows
 from the fresh-link/reload result.
+
+## Natural host renewal acceptance plan
+
+Safe issuance metadata bounds the fresh user grant at 2026-10-02 13:24:20UTC,
+with access lifetime3600seconds. Inspect after 14:30UTC (09:30America/Chicago),
+allowing time beyond the expected 14:24:20UTC access expiry. Do not busy-poll,
+extract tokens, revoke the working connection or create another grant.
+
+1. Resume the existing supported PCN browser task and reload the global app.
+2. Verify the widget renders and still reports Network membership required,
+   rather than Connect/invalid_scope. Make a normal network-open read if needed.
+3. Read only approved-client aggregate grant consumption counts and sanitized
+   issuance time/scope/lifetime. A new refresh consumption plus a subsequent
+   access issuance without new human consent corroborates host renewal. Compare
+   refresh consumption expiry metadata with the original fixed24-hour deadline.
+4. Preserve current membership/content/progress and hand browser control back.
+
+This will establish one actual host renewal, not an observed 24-hour expiry.
+Automatic ChatGPT Disconnect revocation cannot be meaningfully tested without
+disconnecting this working grant. It is deferred absent approval to disrupt it
+and perform any resulting new consent. Explicit endpoint revocation/reuse and
+fixed deadline expiry remain signed-token route test evidence.
