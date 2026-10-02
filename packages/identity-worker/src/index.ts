@@ -922,12 +922,15 @@ const DEFAULT_MCP_LEGACY_KEY_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_MCP_LEGACY_KEY_TTL_SECONDS = 30 * 24 * 60 * 60;
 const MAX_LEGACY_COMPAT_SUNSET_DAYS = 90;
 
+export const PCN_PREVIEW_OAUTH_RESOURCE = 'https://cs-private-pcn-preview.createsomething.workers.dev/mcp';
+
 const OAUTH_APPLICATION_ACCESS_POLICIES = new Map<string, {
 	applicationId: string;
 	resource: string;
 	expiresIn: number;
 	controlAccess?: true;
 }>([
+	[PCN_PREVIEW_OAUTH_RESOURCE, {applicationId: 'private-pcn-preview', resource: PCN_PREVIEW_OAUTH_RESOURCE, expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN}],
 	[
 		'https://gigi-connector.createsomething.workers.dev',
 		{
@@ -989,6 +992,7 @@ export function resolveOAuthApplicationAccessPolicy(resource: string, configured
 	expiresIn: number;
 	controlAccess?: true;
 } | null {
+	if (resource.trim().replace(/\/+$/, '') === PCN_PREVIEW_OAUTH_RESOURCE && resource !== PCN_PREVIEW_OAUTH_RESOURCE) return null;
 	const normalized = resource.trim().replace(/\/+$/, '');
 	const staticPolicy = OAUTH_APPLICATION_ACCESS_POLICIES.get(normalized);
 	if (staticPolicy) return staticPolicy;
@@ -1006,6 +1010,15 @@ export function resolveOAuthApplicationAccessPolicy(resource: string, configured
 			controlAccess: true,
 		}
 		: null;
+}
+
+/** Preview approval permits short-lived learning grants only, never offline access. */
+export function validateOAuthApplicationGrantPolicy(resource: string, scope: string, grantType = 'authorization_code'): string | null {
+  if (resource !== PCN_PREVIEW_OAUTH_RESOURCE) return null;
+  if (grantType !== 'authorization_code') return 'unauthorized_client';
+  const scopes = scope.split(/\s+/).filter(Boolean);
+  const allowed = new Set(['mcp', 'openid', 'email', 'profile']);
+  return !scopes.includes('mcp') || scopes.some(value => !allowed.has(value)) ? 'invalid_scope' : null;
 }
 
 export function resolveOAuthTokenAccessMode(
@@ -1148,7 +1161,8 @@ export function isOAuthAccessTokenClaimsForApplication(
 		&& Boolean(payload.resource)
 		&& Array.isArray(payload.aud)
 		&& payload.aud.includes(payload.resource)
-		&& resolveOAuthApplicationAccessPolicy(payload.resource, configuredControlResources) !== null;
+		&& resolveOAuthApplicationAccessPolicy(payload.resource, configuredControlResources) !== null
+		&& validateOAuthApplicationGrantPolicy(payload.resource, payload.scope) === null;
 }
 
 export function isOAuthUserInfoIdentityActive(user: User | null): user is User {
@@ -1461,6 +1475,8 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 	} else {
 		return oauthErrorResponse('unsupported_grant_type', 400, 'Supported grant_types are authorization_code and refresh_token.');
 	}
+	const applicationGrantError = validateOAuthApplicationGrantPolicy(claims.resource, claims.scope, body.grant_type);
+	if (applicationGrantError) return oauthErrorResponse(applicationGrantError, 400, 'This application permits only short-lived approved scopes.');
 	if (!grantKind || !(await consumeOAuthGrant(env.DB, {
 		grantId: claims.jti,
 		grantKind,
@@ -4561,6 +4577,8 @@ function validateOAuthAuthorizeRequest(params: URLSearchParams): string | null {
 	const redirectUri = params.get('redirect_uri');
 	if (!redirectUri || !isOAuthRedirectUriAllowed(redirectUri)) return 'invalid_redirect_uri';
 	const resource = params.get('resource');
+	const applicationGrantError = validateOAuthApplicationGrantPolicy(resource ?? '', normalizeScope(params.get('scope') ?? 'openid mcp'));
+	if (applicationGrantError) return applicationGrantError;
 	if (resource && !isValidHttpUrl(resource)) return 'invalid_target';
 	if (!params.get('code_challenge') || params.get('code_challenge_method') !== 'S256') {
 		return 'invalid_request';

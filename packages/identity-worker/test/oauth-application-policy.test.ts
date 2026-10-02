@@ -301,3 +301,21 @@ test('GiGi connector tokens are bound to the exact broker origin', () => {
  assert.equal(resolveOAuthApplicationAccessPolicy('https://gigi-connector.example.com'), null);
  assert.equal(resolveOAuthTokenAccessMode(resource, undefined).type, 'application');
 });
+
+test('PCN preview is an exact, one-hour application resource without Control or production PCN access', () => {
+ const resource='https://cs-private-pcn-preview.createsomething.workers.dev/mcp';
+ assert.deepEqual(resolveOAuthApplicationAccessPolicy(resource), {applicationId:'private-pcn-preview',resource,expiresIn:3600});
+ assert.equal(resolveOAuthTokenAccessMode(resource, undefined).type,'application');
+ for(const invalid of [resource+'/',resource+'/other','https://private.createsomething.agency/mcp','https://cs-private-pcn.createsomething.workers.dev/mcp'])assert.equal(resolveOAuthApplicationAccessPolicy(invalid),null);
+});
+
+test('PCN preview forbids offline scopes and refresh grants while existing application policies are unchanged', async () => {
+ const {validateOAuthApplicationGrantPolicy,PCN_PREVIEW_OAUTH_RESOURCE:resource}=await import('../src/index');
+ assert.equal(validateOAuthApplicationGrantPolicy(resource,'mcp openid email profile'),null);
+ for(const scope of ['mcp offline_access','mcp template-review:read','openid email'])assert.equal(validateOAuthApplicationGrantPolicy(resource,scope),'invalid_scope');
+ assert.equal(validateOAuthApplicationGrantPolicy(resource,'mcp','refresh_token'),'unauthorized_client');
+ assert.equal(validateOAuthApplicationGrantPolicy('https://webflow-template-review-mcp.createsomething.workers.dev/mcp','mcp offline_access','refresh_token'),null);
+ const claims={kind:'oauth_access_token',resource,aud:[resource],scope:'mcp offline_access'} as any;
+ assert.equal(isOAuthAccessTokenClaimsForApplication(claims),false);
+ assert.equal(isOAuthAccessTokenClaimsForApplication({...claims,scope:'mcp email'}),true);
+});

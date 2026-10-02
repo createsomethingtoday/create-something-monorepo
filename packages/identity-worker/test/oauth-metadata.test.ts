@@ -373,3 +373,13 @@ test('Template Review authorize page describes the resource-bound application gr
   assert.doesNotMatch(text, /managed MCP bearer token/);
   assert.doesNotMatch(text, /Hub:/);
 });
+
+test('PCN preview authorization explicitly rejects default offline access rather than widening its grant', async () => {
+ const resource='https://cs-private-pcn-preview.createsomething.workers.dev/mcp';
+ const params=new URLSearchParams({response_type:'code',client_id:'chatgpt',redirect_uri:'https://chat.openai.com/a/callback',resource,code_challenge:'synthetic-challenge',code_challenge_method:'S256',scope:'openid profile email mcp offline_access'});
+ const denied=await identityWorker.fetch(new Request(`https://id.createsomething.space/oauth/authorize?${params}`),makeEnv());
+ assert.equal(denied.status,400);assert.equal((await denied.json() as any).error,'invalid_scope');
+ params.set('scope','openid profile email mcp');
+ const allowed=await identityWorker.fetch(new Request(`https://id.createsomething.space/oauth/authorize?${params}`),makeEnv());
+ assert.equal(allowed.status,200);assert.match(await allowed.text(),/cs-private-pcn-preview/);
+});

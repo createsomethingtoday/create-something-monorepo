@@ -3,7 +3,9 @@
   "account_id": "9645bd52e640b8a4f40a3a55ff1dd75a",
   "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-06-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": ".svelte-kit/cloudflare",
     "binding": "ASSETS",
@@ -89,7 +91,8 @@
         "PCN_FREE_ASSETS_ENABLED": "true",
         "PCN_SUPPORT_ENABLED": "false",
         "PCN_REMOTE_SESSIONS_ENABLED": "false",
-        "PCN_SUPPORT_CONNECT_ENABLED": "false"
+        "PCN_SUPPORT_CONNECT_ENABLED": "false",
+        "PCN_MCP_RESOURCE": "https://cs-private-pcn-preview.createsomething.workers.dev/mcp"
       },
       "d1_databases": [
         {
