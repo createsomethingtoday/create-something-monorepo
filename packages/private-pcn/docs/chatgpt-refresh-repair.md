@@ -76,3 +76,18 @@ is unchanged, while resource-query discovery advertises the PCN-only endpoint.
 No membership, lesson, progress or billing change was made. No LinkedIn post
 was published. Failed OAuth tabs were preserved; sensitive URLs/tokens are not
 part of this evidence.
+
+## Fresh consent completed
+
+After Micah confirmed sign-in, the existing ChatGPT global PCN app rendered
+again and showed the expected **Network membership required**. A full app
+reload retained the connection and the same server-enforced denial. Sanitized
+Identity readback showed one active family for the approved client and a new
+`oauth_application_access_token_issued` event with
+`openid email offline_access mcp` and `expires_in=3600`. No token was extracted.
+
+Actual host renewal after the one-hour expiration has not yet been observed.
+The fixed24-hour deadline, rotation/reuse and explicit revocation behavior
+remain signed-token fixture evidence; automatic ChatGPT Disconnect revocation
+remains unverified. No claim of completed host refresh acceptance follows
+from the fresh-link/reload result.
