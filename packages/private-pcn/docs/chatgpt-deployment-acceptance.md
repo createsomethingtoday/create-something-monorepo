@@ -35,13 +35,24 @@ before the successful remote retry. No preview migrations remain pending.
   `https://chatgpt.com/connector/oauth/MmMH9aWJsJZm`; scopes:
   `openid profile email mcp`; grant types: `authorization_code` only;
   token endpoint authentication: `none`. No `client_secret` is present.
+- After Mac unlock and explicit final Create approval, native `cua_repl` was
+  unavailable. The installed Ego browser supplied a supported alternate route;
+  no profiles, sessions or credentials were imported.
+- Ego's personal PCN plugin search returned **No plugins found** before submission.
+  Its fresh form displayed the same callback, so the existing exact-matched
+  public client was reused and no additional client was registered.
+- ChatGPT accepted **Create** and **Continue to PCN Learning Preview**, then
+  navigated to Identity's **Authorize MCP Access** page. The page displayed the
+  exact preview resource and requested scopes `openid email mcp`.
 
 ## Remaining acceptance
 
-The Mac is locked, blocking UI automation before the client ID can be filled or
-ChatGPT **Create** can be clicked. Human unlock and mandatory action-time
-confirmation are required to continue. No OAuth link or authorization codes have
-been issued; account authorization and a working connection are not yet confirmed.
+Ego task space **2**, page **p1**, is handed to Micah at Identity's email/password
+form. Credential entry remains a human step. Account authorization, completed
+OAuth linking and a working connection are not yet confirmed; no credential entry
+or authorization submission has been performed by the agent. Resume that same
+task space after Micah confirms sign-in. Do not submit the stale Safari form or
+create another connection.
 Actual ChatGPT desktop/mobile layouts, signed playback, renewal, PiP,
 source/timestamp context and durable progress acceptance remain pending. Local
 tests and public endpoint checks do not establish those host/provider results.
