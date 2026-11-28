@@ -25,6 +25,8 @@ Read in this order when you need broad repo context:
 
 ## Navigation by task
 
+Choose a skill by the job you need to do in the [CREATE SOMETHING skill library](SKILL_LIBRARY.md).
+
 ### T3 Code
 
 - [T3 Code project workflow](./guides/T3_CODE_WORKFLOW.md) — shared actions, existing-checkout registration, bounded CTX retrieval, and rollback
