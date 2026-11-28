@@ -1,16 +1,16 @@
 # Webflow Marketplace skills
 
-Three skills for people who submit templates and Apps to the Webflow Marketplace. Each skill has a maintainer, a sample task with an answer key, and a measured result with and without the skill.
+Three skills for people who submit templates and Apps to the Webflow Marketplace. Each skill has a maintainer and a sample task with an answer key. The comparisons below use fictional submissions.
 
 These are independent CREATE SOMETHING tools. They are not official Webflow validators, and a clean result is not an approval.
 
-| Skill                                                                       | Use it                                | Sample task                                                                                                | Measured 2026-11-26 (problems caught: no skill → with skill) |
+| Skill                                                                       | Use it                                | Sample task                                                                                                | Problems caught in the sample (no skill → with skill) |
 | --------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | [`template-preflight`](template-preflight/SKILL.md)                         | Before you submit a template          | [task](evals/tasks/template-preflight/task.md), [answer key](evals/tasks/template-preflight/expected.json) | 12 to 13 of 22 → 22 of 22                                    |
 | [`webflow-app-preflight`](webflow-app-preflight/SKILL.md)                   | Before you submit an App              | [task](evals/tasks/app-preflight/task.md), [answer key](evals/tasks/app-preflight/expected.json)           | 11 to 13 of 14 → 14 of 14                                    |
-| [`webflow-app-review-remediation`](webflow-app-review-remediation/SKILL.md) | After you receive App review findings | none yet                                                                                                   | not measured                                                 |
+| [`webflow-app-review-remediation`](webflow-app-review-remediation/SKILL.md) | After you receive App review findings | [task](evals/tasks/app-remediation/task.md), [answer key](evals/tasks/app-remediation/expected.json) | Judge gave both 6/6. [Manual review found a missed criterion](evals/results/2026-11-28-remediation.md).                                                 |
 
-Full results and limits: [evals/results/2026-11-26.md](evals/results/2026-11-26.md). Maintainer, supported agents, sources and last review date for each skill: [pack.json](pack.json). For the two App skills, also read [WEBFLOW_APP_DEVELOPER_TOOLKIT.md](WEBFLOW_APP_DEVELOPER_TOOLKIT.md).
+See the [November 26 preflight comparisons](evals/results/2026-11-26.md) and the [November 28 remediation comparison](evals/results/2026-11-28-remediation.md) for the methods and limits. Maintainer, supported agents, sources and last review date for each skill: [pack.json](pack.json). For the two App skills, also read [WEBFLOW_APP_DEVELOPER_TOOLKIT.md](WEBFLOW_APP_DEVELOPER_TOOLKIT.md).
 
 ## Install
 
@@ -40,7 +40,7 @@ If a skill tells you to fix something that a reviewer or the Validator accepts, 
 ## Maintain
 
 - Each skill has one maintainer in `pack.json`.
-- `node skills/evals/check-pack.mjs` fails when a skill has no maintainer, no sample task, no dated source, a `SKILL.md` body longer than 500 lines, or a review date older than 45 days.
+- `node skills/evals/check-pack.mjs` checks the pack maintainer, each linked sample task, dated sources, a `SKILL.md` body limit of 500 lines, and a 45-day review window.
 - To review a skill: compare it with its sources, run the with/without test, then set `reviewed` in `pack.json`.
 - When the no-skill arm equals the skill arm on two runs in a row, cut the skill down to what still differs, or retire it.
 
@@ -51,6 +51,7 @@ Needs the `claude` CLI, signed in. The sessions use real tokens (about $0.15 to 
 ```bash
 node skills/evals/ablate.mjs run --task template-preflight --run my-run
 node skills/evals/ablate.mjs run --task app-preflight --run my-run
+node skills/evals/ablate.mjs run --task app-remediation --run my-run
 node skills/evals/ablate.mjs judge --run my-run
 node skills/evals/ablate.mjs report --run my-run
 ```
