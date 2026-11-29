@@ -234,3 +234,77 @@ test('native proposal fields retain exactly the SOUL scoped contract and all saf
   assert.ok(proposal.does.includes(request.clientBoundary.reason));
   assert.ok(proposal.does.includes('before any operational assignment'));
 });
+
+const ctxId = (n) => `019f0000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+const historyEvent = (assignment, n, kind = 'assignment') => ({
+  assignment, kind, sessionId: ctxId(1), eventId: ctxId(n),
+});
+test('history derives recurrence from distinct initiating jobs and keeps citations private', () => {
+  const req = base();
+  delete req.recurring;
+  delete req.recurrenceEvidence;
+  req.history = [historyEvent('week one', 2), historyEvent('week two', 3)];
+  const result = assess(req, roster);
+  assert.equal(result.decision, 'propose_bot');
+  assert.equal(result.historyEvidence.assignmentCount, 2);
+  assert.equal(result.historyEvidence.recurring, true);
+  assert.deepEqual(result.historyEvidence.citations, req.history.map(({ sessionId, eventId }) => ({ sessionId, eventId })));
+  assert.ok(!JSON.stringify(result.proposal).includes(ctxId(1)));
+  assert.match(result.proposal.watches, /2 distinct initiating assignments/);
+});
+test('duplicates, retries and followups cannot manufacture recurrence from one job', () => {
+  const req = base();
+  req.recurrenceEvidence = 'Hundreds of recurring assignments';
+  const first = historyEvent('One job', 2);
+  req.history = [first, { ...first }, historyEvent(' one   JOB ', 3), historyEvent('One job', 4, 'followup')];
+  const result = assess(req, roster);
+  assert.equal(result.decision, 'hold');
+  assert.equal(result.historyEvidence.assignmentCount, 1);
+  assert.equal(result.historyEvidence.eventCount, 3);
+  assert.equal(result.historyEvidence.recurring, false);
+});
+test('historical evidence overrides a false recurring flag and arbitrary free text', () => {
+  const req = base();
+  req.recurring = false;
+  req.recurrenceEvidence = 'arbitrary recurrence claim';
+  req.history = [historyEvent('job one', 2), historyEvent('job two', 3)];
+  const result = assess(req, roster);
+  assert.equal(result.decision, 'propose_bot');
+  assert.ok(!JSON.stringify(result.proposal).includes(req.recurrenceEvidence));
+});
+test('conflicting event identity and followup-only ambiguity hold', () => {
+  const first = historyEvent('job one', 2);
+  for (const conflicting of [
+    { ...first, assignment: 'another job' },
+    { ...first, kind: 'followup' },
+    { ...first, sessionId: ctxId(9) },
+  ]) {
+    const result = assess({ ...base(), history: [first, conflicting] }, roster);
+    assert.equal(result.decision, 'hold');
+    assert.match(result.reasons[0], /conflicting/);
+  }
+  for (const history of [
+    [historyEvent('job one', 2, 'followup')],
+    [first, historyEvent('job two', 3, 'followup')],
+  ]) {
+    const result = assess({ ...base(), history }, roster);
+    assert.equal(result.decision, 'hold');
+    assert.match(result.reasons[0], /followup-only/);
+  }
+  assert.equal(assess({ ...base(), history: [historyEvent('job one', 3, 'followup'), first] }, roster).historyEvidence.assignmentCount, 1);
+});
+test('history validates full canonical UUID references and nonempty records', () => {
+  for (const history of [[], null, {}, [null], [{ ...historyEvent('job', 2), eventId: 'abcd' }],
+    [{ ...historyEvent('job', 2), sessionId: ctxId(1).toUpperCase() }],
+    [{ ...historyEvent('job', 2), sessionId: [ctxId(1)] }],
+    [{ ...historyEvent('job', 2), eventId: [ctxId(2)] }],
+    [{ ...historyEvent('job', 2), assignment: '' }], [{ ...historyEvent('job', 2), kind: 'retry' }]]) {
+    assert.equal(assess({ ...base(), history }, roster).decision, 'hold');
+  }
+});
+test('ordinary requests retain the existing contract without history output', () => {
+  const result = assess(base(), roster);
+  assert.equal(result.decision, 'propose_bot');
+  assert.equal(result.historyEvidence, undefined);
+  assert.ok(result.proposal.watches.includes(base().recurrenceEvidence));
+});

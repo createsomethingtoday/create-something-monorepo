@@ -79,7 +79,54 @@ function validateComparisons(request, bots, active, assessments, missing) {
   }
 }
 
+// History is already interpreted by Canon: assignment is a stable job-occurrence
+// key shared by retries and followups. References stay outside the native card.
+function interpretHistory(history) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  if (!Array.isArray(history) || !history.length)
+    throw new Error('history must be a nonempty array');
+  const events = new Map(), assignments = new Map(), followed = new Set();
+  for (const item of history) {
+    if (!item || !filled(item.assignment) || !['assignment', 'followup'].includes(item.kind) ||
+        typeof item.sessionId !== 'string' || typeof item.eventId !== 'string' ||
+        !uuid.test(item.sessionId) || !uuid.test(item.eventId))
+      throw new Error('history requires assignment, kind and canonical full CTX sessionId/eventId UUIDs');
+    const key = item.assignment.trim().replace(/\s+/g, ' ').toLowerCase();
+    const identity = JSON.stringify([item.sessionId, key, item.kind]);
+    if (events.has(item.eventId) && events.get(item.eventId) !== identity)
+      throw new Error('history contains conflicting event identities');
+    events.set(item.eventId, identity);
+    if (item.kind === 'assignment' && !assignments.has(key))
+      assignments.set(key, { sessionId: item.sessionId, eventId: item.eventId });
+    if (item.kind === 'followup') followed.add(key);
+  }
+  if ([...followed].some((key) => !assignments.has(key)))
+    throw new Error('history contains followup-only assignment ambiguity');
+  return {
+    assignmentCount: assignments.size,
+    eventCount: events.size,
+    citations: [...assignments.values()],
+  };
+}
+
 export function assess(request, rosterData) {
+  if (request?.history === undefined) return assessRequest(request, rosterData);
+  let evidence;
+  try {
+    evidence = interpretHistory(request.history);
+  } catch (error) {
+    return hold(error.message, ['unambiguous interpreted assignment history']);
+  }
+  const recurring = evidence.assignmentCount >= 2;
+  const result = assessRequest({
+    ...request,
+    recurring,
+    recurrenceEvidence: `${evidence.assignmentCount} distinct initiating assignments in the supplied history`,
+  }, rosterData);
+  return { ...result, historyEvidence: { ...evidence, recurring } };
+}
+
+function assessRequest(request, rosterData) {
   let bots;
   try {
     bots = normalizeRoster(rosterData);
@@ -234,7 +281,7 @@ function loadRoster(fixturePath) {
 export function main(args) {
   if (args.includes('--help')) {
     console.log(
-      'Usage: node decide.mjs --request request.json|- [--roster roster.json]\nCanon supplies interpreted evidence, not a user form. Default roster: orca bot list --json (requires ok:true, result.bots and result.unreachable:[]). Fixtures accept an array or {bots:[]}; an explicit empty fixture asserts a complete reachable roster. Use --request - for stdin.\nRequest: work, recurring, independence/clientBoundary {required, reason?, compatibleBotIds?}, assessments [{botId, disposition: owns|skill|delegate|unsuitable, reason}], optional targetBotId.\nStanding owner also needs recurrenceEvidence, responsibility, audience, permissionBoundary, scope, success, retire, proposedName, trigger, output.\nOutput is advisory JSON; proposal {name,purpose,watches,does,reports,soul} is plain data for the owner-approved native card. No bot creation.',
+      'Usage: node decide.mjs --request request.json|- [--roster roster.json]\nCanon supplies interpreted evidence, not a user form. Default roster: orca bot list --json (requires ok:true, result.bots and result.unreachable:[]). Fixtures accept an array or {bots:[]}; an explicit empty fixture asserts a complete reachable roster. Use --request - for stdin.\nRequest: work, recurring, independence/clientBoundary {required, reason?, compatibleBotIds?}, assessments [{botId, disposition: owns|skill|delegate|unsuitable, reason}], optional targetBotId. Optional history: nonempty [{assignment,kind:assignment|followup,sessionId,eventId}] with canonical full CTX UUIDs; assignment is a stable interpreted job-occurrence key. History derives recurrence from at least two distinct initiating assignment keys, overriding recurring/recurrenceEvidence; citations remain in historyEvidence outside the proposal.\nStanding owner also needs recurrenceEvidence, responsibility, audience, permissionBoundary, scope, success, retire, proposedName, trigger, output.\nOutput is advisory JSON; proposal {name,purpose,watches,does,reports,soul} is plain data for the owner-approved native card. No bot creation.',
     );
     return;
   }

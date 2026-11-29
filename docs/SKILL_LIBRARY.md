@@ -25,7 +25,7 @@ These packages load in the Pi coding agent. The package guides include install c
 
 ## Decide whether to create an Orca bot
 
-Ask the coordinator, “Who should own this work as it recurs?” The [Orca bot design skill](../packages/dotfiles/codex/skills/orca-bot-design/SKILL.md) compares the job with the current roster and recommends an owner, a skill, a temporary worker or a new standing bot. A new bot proposal goes through Orca’s native creation card. To install it for an Orca coordinator, copy the entire `orca-bot-design` folder into that bot’s `.agents/skills/` directory. In its SOUL, direct requests for new or overlapping roles to this skill. It uses Node.js and the local Orca CLI.
+Ask the coordinator, “Who should own this work as it recurs?” The [Orca bot design skill](../packages/dotfiles/codex/skills/orca-bot-design/SKILL.md) compares the job with the current roster and recommends an owner, a skill, a temporary worker or a new standing bot. A new bot proposal goes through Orca’s native creation card. To install it for an Orca coordinator, copy the entire `orca-bot-design` folder into that bot’s `.agents/skills/` directory. In its SOUL, direct requests for new or overlapping roles and on-demand assignment retrospectives to this skill. For example, “Review the last 30 days of our internal bot-design sessions. Which recurring requests justify a skill or a bot?” The evaluator uses Node.js and the local Orca CLI. The retrospective also uses the local CTX index.
 
 ## Work inside the CREATE SOMETHING repository
 

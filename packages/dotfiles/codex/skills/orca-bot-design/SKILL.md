@@ -1,11 +1,15 @@
 ---
 name: orca-bot-design
-description: Decide whether a request needs a standing Orca bot, an existing owner, a shared skill or a temporary worker. Use before proposing a new bot and when a team's responsibilities overlap.
+description: Decide whether a request needs a standing Orca bot, an existing owner, a shared skill or a temporary worker. Use before proposing a new bot and when a team's responsibilities overlap. Review prior assignments in scoped CTX sessions on request.
 ---
 
 # Design an Orca bot
 
 Start with the job the requester wants done. “We need a bot” is a request for an outcome. Find the event that starts the work, the person waiting for the result, the deliverable they will use, and who owns it today. Do this work for the requester. Ask a focused follow-up only when the answer could change the decision.
+
+## Review past sessions
+
+When the owner asks what recurring work warrants a skill or bot, use the [CTX retrospective](references/retrospective.md). It shows how to find assignments, group follow-ups and cite the evidence when applying this policy. Return the review privately in the requesting chat.
 
 ## Choose the smallest workable arrangement
 
