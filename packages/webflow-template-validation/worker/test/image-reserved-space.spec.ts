@@ -521,6 +521,65 @@ describe('image space reserved by CSS', () => {
 	});
 });
 
+describe('hidden boxes cause no layout shift', () => {
+	beforeEach(() => clearStylesheetCache());
+
+	const TABS = `
+		.w-tab-pane { position: relative; display: none; }
+		.w--tab-active { display: block; }
+		.tile-image { width: 100%; max-width: 480px; aspect-ratio: 1 / 1; object-fit: cover; }
+	`;
+	const pane = (active: boolean, inner: string) => `<div class="w-tab-pane${active ? ' w--tab-active' : ''}">${inner}</div>`;
+
+	it('passes a percentage-width ratio image in a hidden tab pane, as in the active pane', async () => {
+		const body = `<div class="w-tab-content">${pane(true, '<img class="tile-image">')}${pane(false, '<img class="tile-image">')}${pane(false, '<img class="tile-image">')}</div>`;
+		expect(await verdicts(body, TABS)).toEqual([true, true, true]);
+	});
+
+	it('still fails a hidden pane that shrinks to its content', async () => {
+		const css = `${TABS} .w-tab-pane.shrink { display: none; position: absolute; }`;
+		const body = `<div class="w-tab-pane shrink"><img class="tile-image"></div>`;
+		expect(await verdicts(body, css)).toEqual([false]);
+	});
+
+	it('still fails an inline parent inside a hidden pane', async () => {
+		const body = pane(false, '<span><img class="tile-image"></span>');
+		expect(await verdicts(body, TABS)).toEqual([false]);
+	});
+
+	it('passes a width set on a box inside a hidden pane, and above it', async () => {
+		const css = `${TABS} .w-tabs { width: 600px; } .inner { width: 500px; } .pct { width: 100%; height: 100%; }`;
+		const body = `<div class="w-tabs">${pane(false, '<div class="inner"><img class="tile-image"></div>')}${pane(false, '<img class="tile-image">')}</div>`;
+		expect(await verdicts(body, css)).toEqual([true, true]);
+	});
+
+	it('settles a percentage height against a hidden box with a set height', async () => {
+		const css = `${TABS} .box { height: 300px; } .cover { width: 320px; height: 100%; }`;
+		expect(await verdicts(pane(false, '<div class="box"><img class="cover"></div>'), css)).toEqual([true]);
+		expect(await verdicts(pane(false, '<div><img class="cover"></div>'), css)).toEqual([false]);
+	});
+
+	it('passes an image that is display: none itself, even in a shrink-to-fit parent', async () => {
+		const css = `
+			.w-dyn-bind-empty, .w-condition-invisible { display: none !important; }
+			.tile-image { width: 100%; height: auto; }
+		`;
+		const body = `<span><img class="tile-image w-dyn-bind-empty"></span><span><img class="tile-image"></span>`;
+		expect(await verdicts(body, css)).toEqual([true, false]);
+	});
+
+	it('judges an image hidden at one breakpoint only where it shows', async () => {
+		const css = `
+			.tile-image { width: 100%; height: auto; }
+			@media (max-width: 767px) { .tile-image { display: none; } }
+		`;
+		expect(await verdicts('<span><img class="tile-image"></span>', css)).toEqual([false]);
+		clearStylesheetCache();
+		const hiddenEverywhere = `.tile-image { width: 100%; height: auto; display: none; }`;
+		expect(await verdicts('<span><img class="tile-image"></span>', hiddenEverywhere)).toEqual([true]);
+	});
+});
+
 describe('analyzeImageDimensions with page styles', () => {
 	beforeEach(() => clearStylesheetCache());
 
@@ -544,5 +603,27 @@ describe('analyzeImageDimensions with page styles', () => {
 		const attributesOnly = analyzeImageDimensions(parsed);
 		expect(attributesOnly.missing).toBe(2);
 		expect(attributesOnly.sizedByCss).toBe(0);
+	});
+
+	it('does not count images in non-active tab panes or empty CMS images', async () => {
+		const css = `
+			.w-tab-pane { position: relative; display: none; }
+			.w--tab-active { display: block; }
+			.w-dyn-bind-empty { display: none !important; }
+			.tile-image { width: 100%; max-width: 480px; aspect-ratio: 1 / 1; }
+		`;
+		const html = page(
+			`<div class="w-tab-content">
+				<div class="w-tab-pane w--tab-active"><img src="/one.webp" class="tile-image"></div>
+				<div class="w-tab-pane"><img src="" class="tile-image w-dyn-bind-empty"></div>
+				<div class="w-tab-pane"><img src="/three.webp" class="tile-image"></div>
+			</div>`,
+			css
+		);
+		const parsed = parseHTMLWorker(html);
+		const styles = await loadPageStyles(html, PAGE, async () => css);
+		const audit = analyzeImageDimensions(parsed, styles);
+		expect(audit.missing).toBe(0);
+		expect(audit.sizedByCss).toBe(3);
 	});
 });

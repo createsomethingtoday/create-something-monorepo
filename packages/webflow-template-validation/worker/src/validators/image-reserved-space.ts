@@ -208,6 +208,8 @@ export function imageSpaceReserved(img: StyledNode, styles: PageStyles): boolean
 function reservedIn(img: StyledNode, styles: PageStyles, active: ReadonlySet<string>): boolean {
 	const style = cascade(img, styles, active, true);
 	if (style.all) return false;
+	// A box with display: none takes no space, so it cannot shift the layout in this scenario.
+	if (keyword(style.display) === 'none') return true;
 	const position = style.position?.trim().toLowerCase();
 	if (position === 'absolute' || position === 'fixed') return true;
 	// Definite preferred dimensions do not defeat intrinsic min/max constraints.
@@ -236,8 +238,9 @@ function heightIsDefinite(
 	const parentStyle = cascade(parent, styles, active, false);
 	if (parentStyle.all) return false;
 	// Height and aspect-ratio do not apply to an inline box, so it settles nothing.
+	// A hidden box (display: none) is read as the block it becomes when shown.
 	const parentDisplay = boxDisplay(parent, parentStyle);
-	if (parentDisplay === 'inline' || parentDisplay === 'contents' || parentDisplay === 'none') return false;
+	if (parentDisplay === 'inline' || parentDisplay === 'contents') return false;
 	// A box that is not an image has no ratio of its own, so "auto 16 / 9" is 16 / 9.
 	if (isRatio(parentStyle['aspect-ratio'], true)) return true;
 	return heightIsDefinite(parent, parentStyle.height, styles, active, depth + 1);
@@ -279,8 +282,9 @@ function containerWidthIsDefinite(
 	if (position === 'absolute' || position === 'fixed') return false;
 	const float = keyword(style.float);
 	if (float === 'left' || float === 'right') return false;
+	// A hidden box (display: none, such as a closed tab pane) is read as the block it becomes when shown.
 	const display = boxDisplay(node, style);
-	if (display.startsWith('inline') || display === 'contents' || display === 'none') return false;
+	if (display.startsWith('inline') || display === 'contents') return false;
 	if (display.startsWith('table')) return false;
 
 	const parent = node.parent;
