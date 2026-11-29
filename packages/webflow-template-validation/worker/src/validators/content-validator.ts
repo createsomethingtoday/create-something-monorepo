@@ -1302,7 +1302,7 @@ export function generateContentIssues(
 			severity: 'error',
 			message: `${totalMissingDimensions} image(s) on ${pagesMissingDimensions.length} page(s) have no reserved width and height`,
 			description: 'The browser must know the size of every image before it loads. Without that, it cannot reserve the space, so the layout shifts.',
-			howToFix: 'Give the image a class that fixes its size: a width and a height, or an aspect ratio with a width or a height. Or select the image in the Designer and set its Width and Height in the image settings.',
+			howToFix: 'Give the image a class that fixes its size: a width and a height, or an aspect ratio with a width or a height. A percentage width needs a parent with a set width. Or select the image in the Designer and set its Width and Height in the image settings.',
 			details: {
 				imagesMissingDimensions: totalMissingDimensions,
 				pagesWithIssues: pagesMissingDimensions.map(page => ({
