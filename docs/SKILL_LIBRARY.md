@@ -23,6 +23,10 @@ These packages load in the Pi coding agent. The package guides include install c
 | Locate a failure across records, tool execution and approval policy | “Here is the stored request, the tool receipt and the approval rule. Where did the outcome first diverge from the request?” | [Three-Tier Framework for Pi](../packages/pi-three-tier-framework/README.md) |
 | Turn a bug report into a reproducible check and verified fix | “A retry creates a second record. Reproduce it through the normal caller and show what happens after the fix.” | [Policy OS for Pi](../packages/pi-policy-os/README.md), which includes the debug feedback loop and test-first vertical slices. |
 
+## Decide whether to create an Orca bot
+
+Ask the coordinator, “Who should own this work as it recurs?” The [Orca bot design skill](../packages/dotfiles/codex/skills/orca-bot-design/SKILL.md) compares the job with the current roster and recommends an owner, a skill, a temporary worker or a new standing bot. A new bot proposal goes through Orca’s native creation card. To install it for an Orca coordinator, copy the entire `orca-bot-design` folder into that bot’s `.agents/skills/` directory. In its SOUL, direct requests for new or overlapping roles to this skill. It uses Node.js and the local Orca CLI.
+
 ## Work inside the CREATE SOMETHING repository
 
 Use these skills in a checkout with access to the work under review. Each produces a different kind of evidence.
