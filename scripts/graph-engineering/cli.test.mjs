@@ -26,7 +26,9 @@ test('CLI projects local inputs to stdout and leaves source files unchanged', as
     assert.equal((await exec(process.execPath, args)).stdout, first.stdout);
     // Real export projection succeeds with filesystem writes and process spawning denied.
     const restricted = await exec(process.execPath, [
-      '--experimental-permission',
+      process.allowedNodeEnvironmentFlags.has('--permission')
+        ? '--permission'
+        : '--experimental-permission',
       '--allow-fs-read=*',
       ...args
     ]);
@@ -56,4 +58,42 @@ test('demo labels synthetic evidence and includes separate task, coordination, a
   assert.ok(demonstration.graph.nodes.some((node) => node.kind === 'task'));
   assert.ok(demonstration.graph.nodes.some((node) => node.kind === 'assignment'));
   assert.ok(demonstration.graph.nodes.some((node) => node.kind === 'receipt'));
+});
+
+test('Orca command is deterministic, read only and does not require a compiler runtime', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'orca-graph-cli-'));
+  try {
+    const input = join(root, 'observations.json');
+    const serialized = JSON.stringify({
+      schemaVersion: 'orca_evidence_input.v0.1',
+      scope: { accountId: 'local', tenantId: 'private', workspaceId: 'test' },
+      asOf: '2026-11-29T00:00:00.000Z',
+      maxAgeSeconds: 60,
+      observations: []
+    });
+    await writeFile(input, serialized);
+    const args = [cli, 'orca', '--input', input];
+    const first = await exec(process.execPath, args);
+    const graph = JSON.parse(first.stdout);
+    assert.equal(graph.schemaVersion, 'orca_evidence_graph.v0.1');
+    assert.equal(graph.authority, 'read_only');
+    assert.deepEqual(graph.nodes, []);
+    assert.ok(graph.unresolved.includes('runtime_execution'));
+    const restricted = await exec(process.execPath, [
+      process.allowedNodeEnvironmentFlags.has('--permission')
+        ? '--permission'
+        : '--experimental-permission',
+      '--allow-fs-read=*',
+      ...args
+    ]);
+    assert.equal(restricted.stdout, first.stdout);
+    assert.equal(await readFile(input, 'utf8'), serialized);
+    assert.deepEqual(await readdir(root), ['observations.json']);
+    await assert.rejects(
+      () => exec(process.execPath, [...args, '--publish']),
+      (error) => error.stdout === '' && /Usage/.test(error.stderr)
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

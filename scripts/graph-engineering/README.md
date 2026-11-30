@@ -178,3 +178,17 @@ and execution, while [PROV-O](https://www.w3.org/TR/prov-o/) and
 [PROV-AGENT](https://arxiv.org/abs/2508.02866) provide prior art for later
 interoperable provenance mappings. This pilot does not claim standards conformance
 or introduce a scheduler.
+
+## Project local Orca evidence
+
+Use a private input file to reconstruct a delivery decision from a bounded selection of Orca records:
+
+```sh
+node scripts/graph-engineering/cli.mjs orca --input /absolute/path/to/observations.json
+```
+
+The input uses `orca_evidence_input.v0.1`, a declared account/tenant/workspace scope, an ISO UTC `asOf` timestamp, a positive `maxAgeSeconds`, and an `observations` array. Each observation carries a unique source ID, local evidence path, scope, observation time and freshness, kind, canonical identity, status, SHA-256, artifact references and superseded source IDs. See the synthetic examples in [the adapter tests](orca.test.mjs).
+
+Preserve the initiating item or message ID in the source record. Capture exact artifact bytes and verify their hashes during collection. The offline projector reads the supplied JSON. It treats source paths, hashes, account labels and decisions as declarations. A bot's record of a relayed owner decision should identify that provenance. Keep exports containing private message text or artifact paths in the owning workspace's private receipt store.
+
+An Orca review task can complete with an adverse verdict. Place a decision gate on any outcome-dependent successor before marking the review complete. Record the blocked task, pending gate and ready queue. After a bounded repair, inspect the independent re-review, resolve the gate only within the recorded scope and capture the resulting task state. The projector itself performs no Orca operations.

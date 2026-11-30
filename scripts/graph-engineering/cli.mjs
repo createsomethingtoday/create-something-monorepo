@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { readFile, stat } from 'node:fs/promises';
-import { evidenceDigest, projectExecutionEvidence } from './evidence.mjs';
 
 const usage =
-  'Usage: graph:evidence project --input <export.json> --trusted-key <public.pem> | demo';
+  'Usage: graph:evidence project --input <export.json> --trusted-key <public.pem> | orca --input <local-observations.json> | demo';
 async function readBounded(path, maximum) {
   if ((await stat(path)).size > maximum) throw new TypeError('Input exceeds size limit');
   const bytes = await readFile(path);
@@ -16,6 +15,7 @@ async function main(args) {
     return;
   }
   if (args.length === 1 && args[0] === 'demo') {
+    const { evidenceDigest, projectExecutionEvidence } = await import('./evidence.mjs');
     const { createFixture } = await import('./fixtures.mjs');
     const { createReviewFixture } = await import('./review-fixture.mjs');
     const { input, trustedPublicKey } = await createFixture();
@@ -47,6 +47,12 @@ async function main(args) {
     );
     return;
   }
+  if (args.length === 3 && args[0] === 'orca' && args[1] === '--input') {
+    const { projectOrcaEvidence } = await import('./orca.mjs');
+    const input = JSON.parse(await readBounded(args[2], 32 * 1024 * 1024));
+    console.log(JSON.stringify(projectOrcaEvidence(input), null, 2));
+    return;
+  }
   if (args.length !== 5 || args[0] !== 'project') throw new TypeError(usage);
   const options = new Map();
   for (let index = 1; index < args.length; index += 2) {
@@ -61,6 +67,7 @@ async function main(args) {
   if (options.size !== 2) throw new TypeError(usage);
   const input = JSON.parse(await readBounded(options.get('--input'), 32 * 1024 * 1024));
   const trustedPublicKey = await readBounded(options.get('--trusted-key'), 16384);
+  const { projectExecutionEvidence } = await import('./evidence.mjs');
   const graph = await projectExecutionEvidence(input, { trustedPublicKey });
   console.log(JSON.stringify(graph, null, 2));
 }
