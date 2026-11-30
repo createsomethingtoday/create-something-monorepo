@@ -15,9 +15,10 @@
  * shorter list. No run named a style that the panel did not list. So a
  * finding is reliable, and an empty result is not proof of a clean site.
  *
- * One cause of a shorter list is known and fixed (2026-11-30): a deleted
- * interaction stays in the site data, and the Designer does not count a
- * class that only a deleted interaction names as used.
+ * Three causes of a shorter list are known and fixed (2026-11-30). The
+ * Designer lists a class that only a deleted interaction names, a class
+ * that only the default value of a component property has, and a second
+ * style with the selector of a style that only an interaction names.
  *
  * The Designer list is not the count. `adjustUnusedStyles` takes off the
  * styles that the template's own script adds in the browser, names each one
@@ -156,6 +157,24 @@ function withoutDeleted(list: unknown): unknown {
 	return Array.isArray(list) ? list.filter((entry) => !(entry && typeof entry === 'object' && (entry as { deleted?: unknown }).deleted === true)) : list;
 }
 
+/**
+ * Component elements without the default values of the component's
+ * properties. A default value can hold rich text with a class on a span. It
+ * is text, not an element, and the Designer does not count that class as
+ * used (measured 2026-11-30).
+ */
+function withoutPropertyDefaults(symbols: unknown): unknown {
+	if (!Array.isArray(symbols)) return symbols;
+	return symbols.map((node) => {
+		if (!node || typeof node !== 'object') return node;
+		const { dataType: _dataType, ...element } = node as Record<string, unknown>;
+		const data = element.data as { sym?: Record<string, unknown> } | undefined;
+		if (!data || typeof data !== 'object' || !data.sym || typeof data.sym !== 'object') return element;
+		const { defaultData: _defaultData, ...sym } = data.sym;
+		return { ...element, data: { ...data, sym } };
+	});
+}
+
 interface SiteStyles {
 	record: Record<string, unknown>;
 	stylesChecked: number;
@@ -181,24 +200,46 @@ function readSiteStyles(siteData: unknown): SiteStyles | null {
 	if (styles.length === 0) return null;
 
 	const { styles: _styles, ...rest } = record;
-	// The Designer does not count a class that only a deleted interaction
-	// names (measured 2026-11-30: listed on each site that had the case).
-	const restText = JSON.stringify({ ...rest, ix3Interactions: withoutDeleted(rest.ix3Interactions), ix3Timelines: withoutDeleted(rest.ix3Timelines) });
-	const referenced = new Set(restText.match(STYLE_ID) || []);
-	// Most style IDs are UUIDs. An older style has its class name as its ID,
-	// and that is searched for as a whole JSON string.
-	const isReferenced = (id: string) => referenced.has(id) || (!UUID.test(id) && restText.includes(JSON.stringify(id)));
-	const inDirectUse = (style: StyleBlock) => Object.keys(style.data.affects || {}).length > 0 || isReferenced(style._id);
+	const idsIn = (value: unknown) => {
+		const text = JSON.stringify(value) || '';
+		const ids = new Set(text.match(STYLE_ID) || []);
+		// Most style IDs are UUIDs. An older style has its class name as its
+		// ID, and that is searched for as a whole JSON string.
+		return (id: string) => ids.has(id) || (!UUID.test(id) && text.includes(JSON.stringify(id)));
+	};
+	// An interaction names a style as its target. The Designer does not count
+	// a class that only a deleted interaction names (measured 2026-11-30:
+	// listed on each site that had the case).
+	const { interactions, baseInteractions, ix3Interactions, ix3Timelines, symbols, ...elements } = rest;
+	const onElement = idsIn({ ...elements, symbols: withoutPropertyDefaults(symbols) });
+	const inInteraction = idsIn({ interactions, baseInteractions, ix3Interactions: withoutDeleted(ix3Interactions), ix3Timelines: withoutDeleted(ix3Timelines) });
+	const usedOnPage = (style: StyleBlock) => Object.keys(style.data.affects || {}).length > 0;
 
 	const directIds = new Set<string>();
 	const usedClassSets: Set<string>[] = [];
 	for (const style of styles) {
-		if (!inDirectUse(style)) continue;
+		const onAnElement = usedOnPage(style) || onElement(style._id);
+		if (!onAnElement && !inInteraction(style._id)) continue;
 		directIds.add(style._id);
-		usedClassSets.push(new Set(selectorClasses(style.data.sel)));
+		// A style that only an interaction names is in use, but no element
+		// has its classes. It keeps its parent styles in use, and no other
+		// style (measured 2026-11-30: the Designer lists a second style with
+		// the selector of such a style, and does not list its parent).
+		if (onAnElement) usedClassSets.push(new Set(selectorClasses(style.data.sel)));
 	}
 	// No style in use at all means the data is not what this check expects.
 	if (directIds.size === 0) return null;
+	const parentOf = new Map<string, string>();
+	for (const style of styles) {
+		for (const child of Array.isArray(style.data.children) ? style.data.children : []) parentOf.set(child, style._id);
+	}
+	for (const id of [...directIds]) {
+		let parent = parentOf.get(id);
+		for (let depth = 0; parent !== undefined && depth < 20 && !directIds.has(parent); depth++) {
+			directIds.add(parent);
+			parent = parentOf.get(parent);
+		}
+	}
 
 	const unused: StyleBlock[] = [];
 	for (const style of styles) {
@@ -223,11 +264,12 @@ const byName = (a: UnusedStyle, b: UnusedStyle) => a.name.localeCompare(b.name);
  * data does not have the expected shape.
  *
  * A class style is in direct use when a page uses it (`affects`), or when
- * its ID is anywhere in the site data outside the style list: on an element,
- * in a component, or as the target of an interaction that is not deleted. A
- * style is also in use when an element that has a style in direct use
- * matches its selector. That covers the parent of a combo class, two styles
- * with one selector, and the same combo classes in a different order.
+ * its ID is in the site data outside the style list: on an element, in a
+ * component, or as the target of an interaction that is not deleted. The
+ * parent of a style in direct use is in use. A style is also in use when an
+ * element that has a style in direct use matches its selector. That covers
+ * two styles with one selector, and the same combo classes in a different
+ * order.
  */
 export function findUnusedStylesInSiteData(siteData: unknown): UnusedStylesResult | null {
 	const site = readSiteStyles(siteData);

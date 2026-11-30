@@ -85,6 +85,33 @@ describe('findUnusedStylesInSiteData', () => {
 		expect(names(data)).toEqual(['pricing-price']);
 	});
 
+	it('lists a second style with the selector of a style that only an interaction names', () => {
+		const target = style('.social-row');
+		const data = site([style('.hero', { onPage: true }), target, style('.social-row')], { ix3Timelines: [{ id: 't-1', deleted: false, actions: [{ targets: [['wf:class', [target._id]]] }] }] });
+		// The interaction keeps its own target in use. No element has the class.
+		expect(names(data)).toEqual(['social-row']);
+	});
+
+	it('counts the parent of a combo class that only an interaction names as used', () => {
+		const combo = style('.plus.is-open');
+		const data = site([style('.hero', { onPage: true }), style('.plus', { children: [combo._id] }), combo], { interactions: { targets: [['wf:class', [combo._id]]] } });
+		expect(names(data)).toEqual([]);
+	});
+
+	it('lists a class that only the default rich text of a component property has', () => {
+		const sub = style('.footer-sub');
+		const used = style('.footer');
+		const data = site([style('.hero', { onPage: true }), sub, used], {
+			symbols: [{
+				_id: id(),
+				classes: [used._id],
+				dataType: JSON.stringify({ styleBlockIds: [sub._id] }),
+				data: { sym: { root: true, defaultData: JSON.stringify({ styleBlockIds: [sub._id] }) } }
+			}]
+		});
+		expect(names(data)).toEqual(['footer-sub']);
+	});
+
 	it('counts the parent of a used combo class as used', () => {
 		const combo = style('.card.is-dark', { onPage: true });
 		expect(names(site([style('.card', { children: [combo._id] }), combo]))).toEqual([]);
