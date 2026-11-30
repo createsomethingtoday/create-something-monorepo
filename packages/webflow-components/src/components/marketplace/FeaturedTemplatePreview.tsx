@@ -160,16 +160,16 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-pager { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; margin-left: 4px; padding-left: 16px; border-left: 1px solid #e6e6e6; }
 .tmfeatured-position { width: 84px; margin: 0; color: #080808; font-size: 14px; font-variant-numeric: tabular-nums; line-height: 1.2; text-align: center; white-space: nowrap; }
 .tmfeatured-meta { min-width: 0; flex: 1; padding-left: 4px; }
-.tmfeatured-name { margin: 0; overflow: hidden; font-size: 15px; font-weight: 600; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.tmfeatured-name { margin: 0; overflow: hidden; font-size: 18px; font-weight: 600; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-byline { margin: 3px 0 0; overflow: hidden; color: #5f5f5f; font-size: 13px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-devices { display: flex; gap: 4px; padding: 3px; border-radius: 7px; background: #f2f2f2; }
 .tmfeatured-device { min-width: 78px; min-height: 38px; border-color: transparent; background: transparent; }
 .tmfeatured-device { color: #3b3b3b; }
 .tmfeatured-device[aria-pressed="true"] { border-color: #b8b8b8; color: #080808; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-.tmfeatured-action[data-primary="true"],
-.tmfeatured-button[data-primary="true"] { border-color: #146ef5; color: #fff; background: #146ef5; }
-.tmfeatured-action[data-primary="true"]:hover,
-.tmfeatured-button[data-primary="true"]:hover { border-color: #0f55d9; background: #0f55d9; }
+.tmfeatured-action[data-primary="true"] { border-color: #146ef5; color: #fff; background: #146ef5; }
+.tmfeatured-action[data-primary="true"]:hover { border-color: #0f55d9; background: #0f55d9; }
+.tmfeatured-button[data-strong="true"] { border-color: #080808; color: #fff; background: #080808; }
+.tmfeatured-button[data-strong="true"]:hover { border-color: #2b2b2b; background: #2b2b2b; }
 .tmfeatured-toolbar .tmfeatured-action[data-primary="true"] { min-width: 148px; }
 .tmfeatured-action[data-compact="true"] { min-height: 36px; padding: 0 12px; }
 .tmfeatured-action-new-tab { font-size: 14px; line-height: 1; }
@@ -184,7 +184,7 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-unavailable { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: #5f5f5f; background: #fff; font-size: 14px; text-align: center; }
 .tmfeatured-loading p,
 .tmfeatured-unavailable p { margin: 0; }
-.tmfeatured-loading p { color: #3b3b3b; font-size: 15px; }
+.tmfeatured-loading p { color: #2b2b2b; font-size: 16px; font-weight: 600; }
 .tmfeatured-loading { pointer-events: none; }
 .tmfeatured-loading-bar { position: relative; width: 168px; height: 4px; overflow: hidden; border-radius: 2px; background: #e6e6e6; }
 .tmfeatured-loading-bar::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 2px; background: #146ef5; animation: tmfeatured-load 1.1s ease-in-out infinite; }
@@ -192,28 +192,28 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-unavailable-title { color: #080808; font-size: 18px; font-weight: 600; line-height: 1.25; }
 .tmfeatured-unavailable-text { max-width: 38ch; color: #3b3b3b; font-size: 15px; line-height: 1.5; }
 .tmfeatured-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.tmfeatured-caption { display: flex; min-height: 52px; flex: 0 0 auto; align-items: center; gap: 16px; color: #2b2b2b; font-size: 13px; line-height: 1.3; }
+.tmfeatured-caption { display: flex; min-height: 52px; flex: 0 0 auto; align-items: center; gap: 16px; color: #1f1f1f; font-size: 14px; line-height: 1.3; }
 .tmfeatured-caption p { margin: 0; }
 .tmfeatured-viewport { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tmfeatured-nav-hint { flex: 0 0 auto; color: #3b3b3b; }
+.tmfeatured-nav-hint { flex: 0 0 auto; color: #1f1f1f; }
 .tmfeatured-side { position: relative; min-height: 0; overflow: auto; padding: 16px 24px 0; border-left: 1px solid #dedede; background: #fff; }
 .tmfeatured-side::-webkit-scrollbar { width: 10px; }
 .tmfeatured-side::-webkit-scrollbar-thumb { border: 2px solid #fff; border-radius: 5px; background: #b8b8b8; }
 .tmfeatured-side-end { position: sticky; bottom: 0; height: 16px; margin: 0 -24px; background: linear-gradient(rgba(255,255,255,0), #fff); pointer-events: none; }
-.tmfeatured-side[data-more="true"] .tmfeatured-side-end { height: 48px; margin-top: -32px; background: linear-gradient(rgba(255,255,255,0), #fff 70%); box-shadow: inset 0 -1px 0 #d8d8d8, inset 0 -10px 12px -10px rgba(8,8,8,.18); }
+.tmfeatured-side[data-more="true"] .tmfeatured-side-end { height: 48px; margin-top: -32px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.92) 60%); box-shadow: inset 0 -1px 0 #c4c4c4, inset 0 -14px 14px -12px rgba(8,8,8,.3); }
 .tmfeatured-feedback { padding: 16px 18px; border: 1px solid #c9dbff; border-radius: 8px; background: #f7faff; box-shadow: inset 3px 0 0 #146ef5; }
 .tmfeatured-feedback-kicker { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: #146ef5; font-size: 12px; font-weight: 650; letter-spacing: .04em; line-height: 1.25; text-transform: uppercase; }
 .tmfeatured-feedback-mark { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: #146ef5; font-size: 10px; line-height: 1; }
 .tmfeatured-feedback-label { margin: 0 0 8px; color: #080808; font-size: 18px; font-weight: 600; letter-spacing: 0; line-height: 1.25; }
 .tmfeatured-feedback-text { margin: 0; font-size: 14px; line-height: 1.5; }
 .tmfeatured-feedback-text[data-clamped="true"] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 12; }
-.tmfeatured-feedback-more { min-height: 32px; margin: 8px 0 -4px -8px; padding: 0 8px; border: 0; border-radius: 4px; color: #146ef5; background: transparent; font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.tmfeatured-feedback-more { min-height: 40px; margin: 6px 0 -8px -8px; padding: 0 8px; border: 0; border-radius: 4px; color: #146ef5; background: transparent; font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .tmfeatured-feedback-more:hover { color: #0f55d9; }
 .tmfeatured-feedback-more:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; }
 .tmfeatured-details { margin-top: 20px; }
 .tmfeatured-details:first-child { margin-top: 0; }
 .tmfeatured-details-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
-.tmfeatured-details-heading { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.25; }
+.tmfeatured-details-heading { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.25; }
 .tmfeatured-details-summary { margin: 0 0 12px; color: #3b3b3b; font-size: 14px; line-height: 1.5; }
 .tmfeatured-detail-list { display: grid; margin: 0; border-top: 1px solid #ececec; }
 .tmfeatured-detail-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid #ececec; }
@@ -231,16 +231,16 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
   .tmfeatured-shell { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .tmfeatured-body { display: block; overflow: auto; }
   .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .64)); height: max(360px, calc((100dvh - 128px) * .64)); }
-  .tmfeatured-side { overflow: visible; padding-bottom: 20px; border-top: 1px solid #dedede; border-left: 0; }
-  .tmfeatured-side > * { max-width: 640px; margin-right: auto; margin-left: auto; }
+  .tmfeatured-side { overflow: visible; padding: 16px 12px 20px; border-top: 1px solid #dedede; border-left: 0; }
   .tmfeatured-side-end { display: none; }
-  .tmfeatured-pager { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; margin: 0; padding: 12px max(16px, calc((100% - 640px) / 2)) calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #dedede; border-left: 0; background: #fff; }
+  .tmfeatured-pager { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 160px) auto minmax(0, 160px); justify-content: center; gap: 8px; margin: 0; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #dedede; border-left: 0; background: #fff; }
 }
 @media (max-width: 767px) {
   .tmfeatured-toolbar { gap: 10px; padding: 8px 12px; }
   .tmfeatured-devices { display: none; }
-  .tmfeatured-stage { padding: 10px 10px 0; }
-  .tmfeatured-side { padding: 20px 16px; }
+  .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .74)); height: max(360px, calc((100dvh - 128px) * .74)); padding: 10px 10px 0; }
+  .tmfeatured-side { padding: 16px 10px 20px; }
+  .tmfeatured-pager { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .tmfeatured-viewport { visibility: hidden; }
   .tmfeatured-button,
   .tmfeatured-action,
@@ -627,11 +627,12 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                     {previewSlow ? (
                       <div className="tmfeatured-unavailable" role="status">
                         <p className="tmfeatured-unavailable-title">This preview did not load in time</p>
-                        <p className="tmfeatured-unavailable-text">Try again, or use Open live preview below to see the template in a new tab.</p>
+                        <p className="tmfeatured-unavailable-text">Try again, or open the template in a new tab.</p>
                         <div className="tmfeatured-unavailable-actions">
-                          <button type="button" className="tmfeatured-button" data-primary="true" onClick={() => setAttempt((current) => current + 1)}>
+                          <button type="button" className="tmfeatured-button" data-strong="true" onClick={() => setAttempt((current) => current + 1)}>
                             Try again
                           </button>
+                          {openSiteLink(false)}
                         </div>
                       </div>
                     ) : !previewLoaded ? (
@@ -673,7 +674,7 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
             <div className="tmfeatured-caption">
               <p className="tmfeatured-viewport">{previewUrl ? viewportLabel : ''}</p>
               <p className="tmfeatured-nav-hint">Use ← → keys to browse</p>
-              {openSiteLink(true)}
+              {previewSlow ? null : openSiteLink(true)}
             </div>
           </div>
 
