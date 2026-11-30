@@ -14,6 +14,45 @@ fn fixture() -> Value {
 }
 
 #[test]
+fn local_checkout_requires_explicit_root_and_editable_paths() {
+    let mut value = fixture();
+    value["local_checkout"] = json!({
+        "id": "grantbot", "label": "GiGi engineering",
+        "root": "/Users/example/Projects/client-checkout",
+        "editable_roots": ["src", "tests"]
+    });
+    // A config without a checkout serializes as before, so an existing enrollment digest stays valid.
+    let plain = Config::parse(&fixture().to_string()).unwrap();
+    assert!(!serde_json::to_string(&plain)
+        .unwrap()
+        .contains("local_checkout"));
+    let config = Config::parse(&value.to_string()).unwrap();
+    assert!(serde_json::to_string(&config)
+        .unwrap()
+        .contains("local_checkout"));
+    assert!(config
+        .runtime_env("b".repeat(64).as_str())
+        .contains_key("CLIENT_WORKSPACE_LOCAL_CHECKOUT"));
+    value["local_checkout"]["root"] = json!("/");
+    assert!(Config::parse(&value.to_string()).is_err());
+    value["local_checkout"]["root"] = json!("/Users/example/repo");
+    value["local_checkout"]["editable_roots"] = json!(["../private"]);
+    assert!(Config::parse(&value.to_string()).is_err());
+    // Git metadata is never an editable root: a write there (hooks, config) runs on the client's next git command.
+    for part in [".git", ".git/hooks", "src/.GIT"] {
+        value["local_checkout"]["editable_roots"] = json!([part]);
+        assert!(Config::parse(&value.to_string()).is_err(), "{part}");
+    }
+    // Editable roots must be disjoint.
+    for parts in [["src", "src/utils"], ["src/utils", "src"], ["src", "src"]] {
+        value["local_checkout"]["editable_roots"] = json!(parts);
+        assert!(Config::parse(&value.to_string()).is_err(), "{parts:?}");
+    }
+    value["local_checkout"]["editable_roots"] = json!(["src/utils", "tests"]);
+    assert!(Config::parse(&value.to_string()).is_ok());
+}
+
+#[test]
 fn explicit_config_is_required_and_unknown_authority_is_rejected() {
     let valid = fixture();
     for key in valid.as_object().unwrap().keys() {

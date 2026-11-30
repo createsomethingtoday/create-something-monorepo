@@ -1,10 +1,52 @@
 export const CAMERA_MAGIC_COPY = {
-  startLabel: "Make camera magic",
+  startLabel: "Try camera magic",
+  retryLabel: "Turn camera on",
+  retryAriaLabel: "Turn camera magic on again",
   requestingLabel: "Opening camera…",
-  idlePrompt: "Tap the camera, then wave to make sparkles!",
+  requestingPrompt: "Princess is opening the magic mirror…",
+  collapsedPrompt: "Camera is still optional. Keep playing!",
+  idlePrompt: "Camera stays optional. Royal moves still work!",
   activePrompt: "Wave to wake the sparkles.",
   movingPrompt: "Your movement makes sparkles!",
 } as const;
+
+export const CAMERA_MAGIC_PREFERENCE_KEY = "princess-pet-palace-camera-v2";
+export const CAMERA_PENDING_COLLAPSE_MS = 6500;
+
+export type CameraPreference = "unknown" | "enabled" | "disabled";
+
+export function shouldAutoStartCamera(preference: CameraPreference): boolean {
+  return preference !== "disabled";
+}
+
+/**
+ * True when an asynchronous camera setup step may still install its result: the component is
+ * mounted, a stream is live, and the camera was not released since the step started.
+ */
+export function isCurrentCameraSession(input: {
+  startedIn: number;
+  current: number;
+  mounted: boolean;
+  hasStream: boolean;
+}): boolean {
+  return input.mounted && input.hasStream && input.startedIn === input.current;
+}
+
+export function shouldOfferCameraRetry(status: string, preference: CameraPreference): boolean {
+  return status === "error" || (status === "idle" && preference === "disabled");
+}
+
+export function shouldCollapseCameraRequest(elapsedMs: number, status: string): boolean {
+  return status === "requesting" && elapsedMs >= CAMERA_PENDING_COLLAPSE_MS;
+}
+
+export function shouldCompactCamera(
+  status: string,
+  requestCollapsed: boolean,
+  preference: CameraPreference,
+): boolean {
+  return status === "error" || (status === "requesting" && requestCollapsed) || (status === "idle" && preference === "disabled");
+}
 
 export function measureMotion(
   previous: Uint8ClampedArray,
