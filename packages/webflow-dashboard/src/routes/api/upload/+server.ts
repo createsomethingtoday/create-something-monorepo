@@ -5,9 +5,8 @@ import {
 	validateWebP,
 	validateFileSize,
 	validateMimeType,
-	THUMBNAIL_ASPECT_RATIO,
-	getWebPDimensions,
-	validateThumbnailAspectRatio
+	getThumbnailFileError,
+	getThumbnailImageError
 } from '$lib/utils/upload-validation';
 
 /** Maximum file size: 10MB */
@@ -20,8 +19,10 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024;
  *
  * Form data:
  * - file: The file to upload (required, must be WebP)
- * - type: Upload type - 'thumbnail' | 'image' (optional, default: 'image')
- * When type=thumbnail, validates the 150:199 aspect ratio from decoded image bytes.
+ * - type: Upload type - 'thumbnail' | 'image' | 'carousel' (optional, default: 'image')
+ * When type=thumbnail (template main and hover thumbnail), the file gets the
+ * submission form's limits: WebP, exactly 750x995, max 300 KB, read from the
+ * image bytes. Other types keep the 10MB limit.
  */
 export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	// Require authentication
@@ -43,6 +44,16 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			throw error(400, 'No file uploaded');
 		}
 
+		// A template thumbnail (main and hover) has the submission form's limits.
+		// Only this route checks them, so a stored thumbnail is never re-checked.
+		const isThumbnail = uploadType === 'thumbnail';
+		if (isThumbnail) {
+			const fileError = getThumbnailFileError(file);
+			if (fileError) {
+				throw error(400, fileError);
+			}
+		}
+
 		// Validate MIME type
 		if (!validateMimeType(file.type)) {
 			throw error(400, 'Only WebP images are allowed');
@@ -53,25 +64,15 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			throw error(400, 'File size must be less than 10MB');
 		}
 
-		// Read file and validate WebP format
+		// Read file and validate from the actual image bytes (not client-provided metadata).
 		const arrayBuffer = await file.arrayBuffer();
-		if (!validateWebP(arrayBuffer)) {
+		if (isThumbnail) {
+			const imageError = getThumbnailImageError(arrayBuffer);
+			if (imageError) {
+				throw error(400, imageError);
+			}
+		} else if (!validateWebP(arrayBuffer)) {
 			throw error(400, 'Invalid WebP file format');
-		}
-
-		// Validate thumbnail aspect ratio from actual image bytes (not client-provided metadata).
-		if (uploadType === 'thumbnail') {
-			const dimensions = getWebPDimensions(arrayBuffer);
-			if (!dimensions) {
-				throw error(400, 'Unable to determine image dimensions');
-			}
-
-			if (!validateThumbnailAspectRatio(dimensions.width, dimensions.height)) {
-				throw error(
-					400,
-					`Invalid thumbnail aspect ratio (${dimensions.width}×${dimensions.height}). Expected ${THUMBNAIL_ASPECT_RATIO.width}:${THUMBNAIL_ASPECT_RATIO.height} ratio. Try 750×995px.`
-				);
-			}
 		}
 
 		// Extract origin for absolute URL construction (required for Airtable)
