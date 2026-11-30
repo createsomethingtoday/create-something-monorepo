@@ -73,14 +73,17 @@ for (const item of corpus.cases) {
   if (previous && previous !== item.split) throw new Error(`Meeting appears in both splits: ${item.id}`);
   meetings.set(meetingId, item.split);
 
+  // Lineage compares normalized page ids, so a query string or fragment cannot make the
+  // source meeting look like a separate record.
+  const evidenceId = item.historicalEvidenceUrl ? notionPageId(item.historicalEvidenceUrl) : null;
   if (item.evidenceKind === 'first_pass_record') {
     if (item.recordPhase !== 'first_pass_recap' || !item.historicalEvidenceUrl?.startsWith('https://app.notion.com/p/') ||
-        item.historicalEvidenceUrl === item.sourceMeetingUrl ||
+        !evidenceId || evidenceId === meetingId ||
         item.historicalLane === 'no_action' || item.historicalLane === 'needs_review') {
       throw new Error(`First-pass record lineage is incomplete: ${item.id}`);
     }
   } else if (item.evidenceKind === 'meeting_level_none_needed') {
-    if (item.historicalLane !== 'no_action' || item.historicalEvidenceUrl !== item.sourceMeetingUrl) {
+    if (item.historicalLane !== 'no_action' || evidenceId !== meetingId) {
       throw new Error(`Meeting-level negative has invalid lineage: ${item.id}`);
     }
   } else if (item.evidenceKind === 'analyst_only') {

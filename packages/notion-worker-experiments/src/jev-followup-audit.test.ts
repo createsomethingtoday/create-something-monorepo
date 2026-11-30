@@ -28,7 +28,7 @@ function resultFor(item: ReturnType<typeof makeCase>, candidateText = item.candi
   };
 }
 
-function audit(cases: ReturnType<typeof makeCase>[], results?: Record<string, unknown[]>) {
+function audit(cases: Record<string, unknown>[], results?: Record<string, unknown[]>) {
   const dir = mkdtempSync(join(tmpdir(), 'jev-audit-'));
   const corpus = join(dir, 'corpus.json');
   writeFileSync(corpus, JSON.stringify({ policyVersion: FOLLOWUP_POLICY_VERSION, cases }));
@@ -90,4 +90,29 @@ test('accepts matching results and counts URL variants as one meeting group', ()
   const summary = JSON.parse(run.stdout);
   assert.equal(summary.meetingGroups, 2);
   assert.deepEqual(summary.splitMeetingGroups, { development: 1, heldOut: 1 });
+});
+
+test('rejects a first-pass record whose evidence is the source meeting under another URL form', () => {
+  const record = (evidence: string) => ({
+    ...makeCase('a', 'development', PAGE), evidenceKind: 'first_pass_record', recordPhase: 'first_pass_recap',
+    historicalEvidenceUrl: `https://app.notion.com/p/${evidence}`
+  });
+  for (const evidence of [PAGE, `${PAGE}?source=copy_link`, `${PAGE}#section`, 'not-a-page']) {
+    const run = audit([record(evidence)]);
+    assert.notEqual(run.status, 0, evidence);
+    assert.match(run.stderr, /First-pass record lineage is incomplete: a/);
+  }
+  const ok = audit([record(OTHER)]);
+  assert.doesNotMatch(ok.stderr, /lineage/);
+});
+
+test('accepts a meeting-level negative whose evidence is the source meeting under another URL form', () => {
+  const negative = {
+    ...makeCase('a', 'development', PAGE), evidenceKind: 'meeting_level_none_needed', historicalLane: 'no_action',
+    historicalEvidenceUrl: `https://app.notion.com/p/${PAGE}?source=copy_link`
+  };
+  const run = audit([negative]);
+  assert.doesNotMatch(run.stderr, /lineage/);
+  const wrong = audit([{ ...negative, historicalEvidenceUrl: `https://app.notion.com/p/${OTHER}` }]);
+  assert.match(wrong.stderr, /Meeting-level negative has invalid lineage: a/);
 });
