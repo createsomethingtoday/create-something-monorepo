@@ -4,6 +4,8 @@ A shareable agent skill that guides a developer through building a **Webflow Mar
 
 It combines Webflow's official developer documentation with the recurring, real-world patterns that most often cause a submission to be rejected or escalated into deeper security review, so those patterns get designed out before they ship.
 
+The workflow classifies credential and scope authority before applying OAuth rules. It does not mistake an App-owned or third-party token, scope, session, or consent flow for Webflow OAuth merely because the same vocabulary appears in code.
+
 Use this skill before findings are issued. If the developer already has exact review findings or acceptance criteria, use `webflow-app-review-remediation` instead.
 
 ## What's inside
@@ -41,7 +43,7 @@ In our internal evaluation (July 2026), the skill was run against a fixture app 
 The unaided run got every issue inferable from general security instinct (hardcoded secret, credential harvesting, `eval`, the review-bypass loader) and then degraded on Webflow-specific governance — producing three confidently wrong recommendations now captured in the skill's **Anti-advice** section:
 
 - "Add exponential backoff and retry on the 401" (it's revocation — stop)
-- "Drop the extra scopes on uninstall" (you must retain cleanup scopes)
+- "Clean up after the 401 on uninstall" (the token is already revoked; uninstall removes API-applied code)
 - Accepting the claim that Webflow auto-removes injected scripts (it doesn't)
 
 The eval also caught two defects in the skill itself: a `redirect_uri` description that contradicted its own example, and a missing privacy/data-handling section. Re-run the evals in `evals/` before changing guidance.
@@ -57,6 +59,12 @@ node evals/run-static-evals.mjs
 Checks that the eval files parse and are internally consistent, that every `contains` assertion is groundable somewhere in the skill corpus, that `not_contains` phrasing appears only inside Anti-advice, that rubric weights sum to 100 and each criterion's vocabulary exists in the corpus, that the checklists haven't regressed below their item thresholds, that the partner checklist still covers every gate section and pitfall, that SKILL.md's backend exemplars stay grounded in the quality gate (and point to it as authoritative), that the load-bearing corrective phrases (revocation, retained cleanup scopes, site-and-page removal, CORS as defense-in-depth, site IDs in published page source) appear verbatim in SKILL.md, the gate, and the partner checklist, that the frontmatter contract holds (name, description length, sibling cross-reference), that each trigger-positive prompt routes to this skill's description rather than the sibling's, and that no internal tooling references or finding IDs have leaked into any shareable artifact (including the evals and this README). It answers "could a grounded model produce the expected output, and is this package self-consistent?" — not "did the model do it."
 
 **Coverage note.** The 24-violation fixture is bundle- and lifecycle-weighted. The **Backend and API surface** section — server-side identity resolution, object-level authorization, destination allowlisting, CORS as defense-in-depth, credential storage, upload validation, dependency-advisory hygiene, and production-only infrastructure — was added after that baseline was measured, and is exercised by quality cases 6–8 plus the `backend_authorization` rubric criterion. It has no unaided control figure yet. Those checks address the class of failure that review finds by _calling_ a service rather than by reading a bundle, so a static review of source alone cannot fully confirm them; the skill states them as requirements the developer must be able to demonstrate.
+
+**False-flag note.** Quality case 11 and the matching Anti-advice item were added after re-checking issued findings against the packages they cited: a `dist/development` source-map path (react-router 7.x routes every consumer there), a bare `localhost` literal in a URL fallback or hostname blocklist, and the `telemetry.global` block the Webflow CLI writes into `webflow.json` all ship in production builds. The skill now asks for a marker that differs from the dependency's production output before calling anything a development build.
+
+**Preflight alignment (2026-09-30).** Every statement about what App Review Preflight checks, labels, or blocks describes ruleset 1.6.0: finding labels Blocker / Required update / Suggested update / Manual review; readiness `ready` / `changes_required` / `needs_review`; the eight Blocker rules named in SKILL.md; insecure protocols and external iframes as Required updates; source maps shipped in the public bundle as a Required update; the private review ZIP accepted in two shapes (maps + `package.json` + lockfile, or unchanged source + README, with `SRC-REVIEW-FILES-MISMATCH` as a Required update when the source does not match the bundle); a bare `localhost` literal as a Suggested update (a port, path, or tunnel host stays Required); severity taken from the most severe live match; and production-runtime failures reported as blockers for every app (the review team, not Preflight, routes a Partner Program app's runtime blocker to the exceptions queue). Requirements Preflight does not detect (Designer DOM manipulation, excessive globals, credential-field access) are marked as self-checks.
+
+**OAuth `state` gate (2026-09-23).** Quality case 12 and two Anti-advice items encode the 2026-09-17 ruling: `state` is a pass/fail gate for Data Client/Hybrid Webflow OAuth installs (Designer Extension-only: `N/A`, no partner-owned Install URL or callback), the Install URL must be an endpoint the developer owns that mints a session-bound `state` per request (never a fixed authorize URL), and the callback verifies and consumes it in one operation. The Workspace Install button under Apps & Integrations sends no `state` and is documented as a developer-only shortcut outside the customer path, so a developer must not weaken the check to keep it working.
 
 ## Using it
 

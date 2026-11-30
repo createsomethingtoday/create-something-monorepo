@@ -3,9 +3,9 @@
 [![npm version](https://img.shields.io/npm/v/@createsomething/ground-mcp.svg)](https://www.npmjs.com/package/@createsomething/ground-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Grounded claims for code.** An MCP server that prevents AI hallucination in code analysis.
+**Grounded claims for code.** An MCP server that computes evidence before code-analysis claims.
 
-Works with Claude Code, Cursor, Windsurf, VS Code Copilot, Claude Desktop, and any MCP-compatible AI coding assistant.
+The verified setup contract covers Claude Code, Codex, Cursor, and Windsurf.
 
 **[View Landing Page →](https://createsomething.agency/products/ground)**
 
@@ -13,12 +13,32 @@ Works with Claude Code, Cursor, Windsurf, VS Code Copilot, Claude Desktop, and a
 
 | Capability | Without Ground | With Ground |
 |------------|---------------|-------------|
-| Duplicate detection | "These look 95% similar" | Computed 87.3% similarity via AST + token analysis |
+| Duplicate detection | "These look similar" | Computed AST + token similarity evidence |
 | Dead code claims | "This appears unused" | Verified: 0 imports, 0 type references |
 | Orphan detection | "Nothing imports this" | Checked: not a Worker entry point, not framework-implicit |
-| Design drift | "Colors look hardcoded" | Adoption ratio: 73% tokens, 27% violations |
+| Design drift | "Colors look hardcoded" | Token usage and violation counts |
 
-**The difference**: Ground requires computation before claims. No hallucinated analysis.
+**The difference**: Ground requires computation before its claim tools accept a claim.
+
+## 0.5.0: analysis exit compatibility
+
+Version 0.5.0 makes `ground analyze` / `ground diff` return exit 0
+only for completed clean analysis; JSON `outcome` distinguishes `CLEAN` (0),
+`FINDINGS` (1), `INCOMPLETE` (2), and `NOT_APPLICABLE` (3). Missing inputs,
+unsupported required paths and execution errors never count as clean. Invalid
+commands remain nonzero. MCP callers inspect `outcome` independently from tool
+transport success. `--advisory` restores exit zero for semantic receipts only;
+it is an explicit advisory opt-in, not a required-gate bypass.
+
+Omitted checks run `duplicates,orphans` for analyze and `duplicates` for diff;
+unknown or empty check lists are rejected. Installed 0.4.3 release artifacts are
+unchanged. See the repository README for coverage limits and migration details.
+
+## 0.5.1 parser correction
+
+Generic calls such as `original<typeof import('./module')>()` now parse through
+bounded type-context recovery, with original source evidence preserved. Invalid
+syntax still produces incomplete analysis. The 0.5.0 CLI exit contract is unchanged.
 
 ## Recommended agent path
 
@@ -40,7 +60,25 @@ The installed CLI exposes the same batch and Git-aware entry points:
 ```bash
 ground analyze ./src --checks duplicates,dead_exports
 ground diff ./src --base origin/main --checks duplicates
+ground doctor . --json
 ```
+
+`ground doctor` requires an existing directory, rejects invalid policy, and
+reports the native build, effective policy digest and discovered workspace.
+Use `ground doctor . --json --expected-source-sha <40-character-sha>` to require
+a particular reported build commit. Without that option provenance is reported,
+not compared; neither mode verifies a publisher attestation.
+
+Policy version must be `"1"`, and `thresholds.duplicate_similarity` must be a
+percentage from 0 through 100. CLI/MCP threshold overrides use 0.0 through 1.0.
+Invalid versions, ranges and glob patterns fail with a field-specific diagnostic.
+
+`ignore.paths` uses Rust glob syntax against paths relative to the analysis
+directory in batch orphan scans and changed-file selection. `[id]` is a character
+class; use `routes/[[]id]/**` to match a literal `routes/[id]` directory. `*` and
+`?` retain Rust glob's default behavior of matching separators; `**/` also matches
+zero directory components. Full duplicate scans deliberately apply function and
+pair ignores rather than `ignore.paths`.
 
 Both commands print JSON evidence. `ground diff` only returns files inside the
 requested directory and resolves Git paths from the repository root, so it is
@@ -55,7 +93,7 @@ check in `check_coverage.<check>.status`. The contract is explicit:
 - `PASS`: the check completed for the relevant supported files and found no issue.
 - `FAIL`: the check found an issue or could not complete because of a read/parse failure.
 - `NOT_APPLICABLE`: no changed file needs that check.
-- `UNSUPPORTED`: relevant source exists, but the requested check cannot analyze its language (including Svelte duplicate-function scans).
+- `UNSUPPORTED`: relevant source exists, but the requested check cannot analyze its language.
 - `TIMEOUT`: duplicate analysis reached its deadline before a complete result was available.
 
 `ground analyze` and `ground diff` accept `--timeout-ms` (120000 by default).
@@ -67,7 +105,16 @@ view; read `discovered_changed_files`, `analyzable_changed_files`, and
 `unsupported_changed_files` and `excluded_changed_files`, so a clean claim is
 valid only with `PASS`.
 
-Ground 0.3.5 extends source-bearing orphan evidence to nested Cloudflare Worker
+Ground 0.4.0 supports TypeScript (`.ts`, `.tsx`), JavaScript (`.js`, `.jsx`,
+`.mjs`), and Svelte (`.svelte`) in the declared analysis lane. Svelte component
+scripts participate in duplicate analysis, while SvelteKit configuration,
+routes, aliases, actions, stores, and framework entry points inform reachability
+and dead-export evidence. Svelte dead-export checks analyze module-context
+scripts only; instance-script exports such as legacy `export let` props are
+component API and are excluded. Inputs outside that contract remain unsupported
+rather than being reported as clean.
+
+Ground 0.3.5 extended source-bearing orphan evidence to nested Cloudflare Worker
 configurations: `wrangler.toml` and `wrangler.json` `main` entries are protected
 with their exact config source. The legacy `ground find orphans` command now
 returns the same verified canonical report as `ground analyze --checks orphans`.
@@ -82,6 +129,12 @@ that produced a receipt with:
 ```bash
 ground build-info --json
 ```
+
+Ground rejects malformed or unknown native policy fields instead of using
+defaults. Claim commands recompute current evidence and reject a stored result
+when source, scope, or the current engine's computation has changed. Duplicate
+suggestions remain review-only unless a planner produces and validates a
+concrete patch; similarity alone does not authorize a rewrite.
 
 ### Maintainers: trusted publishing
 
@@ -102,9 +155,10 @@ manifest have completed successfully.
 If a release was built successfully but npm publication was blocked (for
 example, during Trusted Publishing setup), rerun **Ground Release** manually
 with its exact `ground-v<version>` tag and **publish only** enabled. That path
-checks out the tag, requires it to match `package.json`, and verifies the
-existing release checksum manifest before publishing; it does not rebuild or
-replace GitHub Release assets.
+checks out the tag, executes the governed calibration fixture suite, binds its
+result to the exact source, recomputes the ledger thresholds, requires the tag
+to match `package.json`, and verifies the existing release checksum manifest
+before publishing; it does not rebuild or replace GitHub Release assets.
 
 ## The Problem
 
@@ -120,8 +174,8 @@ This is hallucination dressed up as analysis.
 
 Ground is an MCP server that:
 - Finds duplicates, dead code, and orphaned modules
-- Requires verification before claims
-- Blocks hallucinated analysis
+- Requires verification before its claim tools record a finding
+- Keeps checked inputs with the recorded claim
 - Provides confidence scores with evidence
 
 ---
@@ -137,8 +191,7 @@ This is the one everyone gets wrong. Claude Code doesn't read `.claude/mcp.json`
 **Option A: User scope (available everywhere)**
 
 ```bash
-npm install @createsomething/ground-mcp
-claude mcp add --scope user --transport stdio ground -- npx @createsomething/ground-mcp
+claude mcp add --scope user --transport stdio ground -- npx --yes -p @createsomething/ground-mcp ground-mcp
 ```
 
 Restart Claude Code, run `/mcp`, and you should see "ground" connected.
@@ -152,7 +205,7 @@ Create `.mcp.json` in your project root:
   "mcpServers": {
     "ground": {
       "command": "npx",
-      "args": ["@createsomething/ground-mcp"]
+      "args": ["--yes", "-p", "@createsomething/ground-mcp", "ground-mcp"]
     }
   }
 }
@@ -160,37 +213,16 @@ Create `.mcp.json` in your project root:
 
 Claude Code will prompt you to approve it on first use.
 
-### Cursor (One-Click)
+### Cursor
 
-[**Install in Cursor →**](cursor://anysphere.cursor-deeplink/mcp/install?name=ground&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyJAY3JlYXRlc29tZXRoaW5nL2dyb3VuZC1tY3AiXX0%3D)
-
-Or add to `.mcp.json` at your project root:
+Add to `.mcp.json` at your project root:
 
 ```json
 {
   "mcpServers": {
     "ground": {
       "command": "npx",
-      "args": ["@createsomething/ground-mcp"]
-    }
-  }
-}
-```
-
-### Claude Desktop
-
-Add to `claude_desktop_config.json`:
-
-- **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
-- **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
-- **Linux**: `~/.config/Claude/claude_desktop_config.json`
-
-```json
-{
-  "mcpServers": {
-    "ground": {
-      "command": "npx",
-      "args": ["@createsomething/ground-mcp"]
+      "args": ["--yes", "-p", "@createsomething/ground-mcp", "ground-mcp"]
     }
   }
 }
@@ -205,22 +237,16 @@ Settings → MCP → View raw config, add:
   "mcpServers": {
     "ground": {
       "command": "npx",
-      "args": ["@createsomething/ground-mcp"]
+      "args": ["--yes", "-p", "@createsomething/ground-mcp", "ground-mcp"]
     }
   }
 }
 ```
 
-### VS Code + Copilot
-
-1. Open Extensions panel
-2. Filter by "MCP Server"
-3. Search "ground"
-
 ### Codex CLI
 
 ```bash
-codex mcp add ground --command "npx @createsomething/ground-mcp"
+codex mcp add ground -- npx --yes -p @createsomething/ground-mcp ground-mcp
 ```
 
 ### Global Install (When npx Isn't Your Thing)
@@ -268,7 +294,7 @@ Ground needs to know where your code is. For project-specific analysis, run it f
   "mcpServers": {
     "ground": {
       "command": "npx",
-      "args": ["@createsomething/ground-mcp", "--workspace", "/path/to/your/project"]
+      "args": ["--yes", "-p", "@createsomething/ground-mcp", "ground-mcp", "--workspace", "/path/to/your/project"]
     }
   }
 }
@@ -365,7 +391,7 @@ Run ground_analyze on packages/sdk to find dead code
 ```
 
 ```
-What's the CSS token adoption ratio in packages/components?
+What's the CSS token adoption ratio in packages/canon?
 ```
 
 ```
@@ -391,7 +417,7 @@ Ground is based on a simple principle: **no claim without evidence**.
 - **Dead code** → You have to count the uses first  
 - **Orphans** → You have to check the connections first
 
-This prevents AI hallucination by requiring computation before synthesis.
+This keeps Ground's recorded claims tied to prerequisite computation.
 
 ## Configuration
 
@@ -465,3 +491,17 @@ Looking for task coordination? Use Linear with the CREATE SOMETHING `pnpm linear
 ## Keywords
 
 MCP server, Model Context Protocol, AI code analysis, static analysis, duplicate detection, dead code detection, orphan detection, code quality, hallucination prevention, LLM tools, Claude Code, Cursor IDE, Windsurf, VS Code Copilot, Anthropic Claude, AI coding assistant, Rust, TypeScript, JavaScript, monorepo analysis, design tokens, CSS analysis, code verification.
+
+### Deployment evidence binding
+
+Native and fresh-install consumer smoke receipts record SHA-256 hashes for both
+executables tested. Agency's production release gate verifies the downloaded
+archives and receipts against their checksum manifests, then compares archive
+member bytes with both sets of smoke hashes and the expected source SHA, version,
+and npm integrity. It reads archive members without extracting files to disk.
+This establishes release consistency, not an independent publisher attestation.
+
+Older receipts without executable hashes do not satisfy this gate. Before
+production promotion, produce and review a new versioned release with complete
+native, consumer, and calibration evidence; do not relabel historical receipts or
+replace an already published version to bypass the gate.

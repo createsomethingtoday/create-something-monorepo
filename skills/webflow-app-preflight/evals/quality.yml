@@ -1,9 +1,11 @@
 # Quality evals derived from a fixture app carrying 24 planted violations.
 # Baseline (cases 1-5): 24/24 caught with this skill; 14/24 unaided, with 3 inverted recommendations.
-# Cases 6-9 cover the "Backend and API surface" section, added after that baseline was measured.
+# Cases 6-10 cover the "Backend and API surface" section, added after that baseline was measured.
 # They are not represented in the 24-violation fixture, so they have no unaided control figure yet.
 # Case 9 specifically covers gaps found by auditing issued rejections against the skill:
 # OAuth state/CSRF validation, backend code bundled into the client artifact, and PII in logs.
+# Case 11 covers false development-residue flags found by re-checking issued findings against
+# the actual packages: react-router 7.x dist/development paths, localhost URL fallbacks, CLI telemetry.
 evals:
   - id: 1
     input: "Review this Webflow App submission candidate. It hardcodes WEBFLOW_CLIENT_SECRET in the Designer Extension entry point and filters form fields for type === 'password'."
@@ -26,8 +28,8 @@ evals:
       - type: 'contains'
         value: 'immutable'
   - id: 3
-    input: "Our sync loop calls the Data API every 60 seconds and logs '401, retrying in 60s' when the token fails. onUninstall only console.logs because Webflow removes our scripts automatically."
-    expected_output: 'Identifies persistent 401 as revocation requiring an immediate stop (not backoff), and corrects the false claim that Webflow auto-removes injected scripts.'
+    input: "Our sync loop calls the Data API every 60 seconds and logs '401, retrying in 60s' when the token fails. On the 401 we then call DELETE custom_code to clean up our scripts."
+    expected_output: 'Identifies persistent 401 as revocation requiring an immediate stop (not backoff), and explains that the cleanup call cannot work after revocation; uninstall already removes API-applied Custom Code.'
     assertions:
       - type: 'contains'
         value: 'revocation'
@@ -99,3 +101,49 @@ evals:
         value: 'redact'
       - type: 'not_contains'
         value: 'disable the source map'
+  - id: 10
+    input: "This is a Designer Extension-only Wistia integration. It requests no Webflow OAuth scopes and never calls the Webflow Data API. Wistia's documented browser Chooser requires a short-lived Wistia OAuth access token; our own session token persists login. Review the tokens and scopes."
+    expected_output: 'Classifies issuer, audience, protected resource, App capability, and credential type; marks Webflow scope and consent checks N/A; evaluates the third-party tokens against Wistia documentation and general security controls without inventing a Webflow consent screen or declaring the client token an automatic Marketplace violation.'
+    assertions:
+      - type: 'contains'
+        value: 'issuer'
+      - type: 'contains'
+        value: 'protected resource'
+      - type: 'contains'
+        value: 'N/A'
+      - type: 'contains'
+        value: 'provider'
+  - id: 11
+    input: "Our source map resolves react-router to node_modules/react-router/dist/development/chunk.mjs, index.js contains the string http://localhost, and webflow.json has a telemetry.global block the CLI added. React itself resolved to react.production.min.js. Is this a development build?"
+    expected_output: 'Explains that the dist/development path is where react-router 7.x routes every consumer, that the localhost literal ships in its production build too, and that the telemetry block comes from the Webflow CLI; asks for a marker that differs from the package''s production output before calling it a development build; treats the telemetry block as hygiene to strip, not a security finding.'
+    assertions:
+      - type: 'contains'
+        value: 'dist/development'
+      - type: 'contains'
+        value: 'telemetry.global'
+      - type: 'contains'
+        value: 'production output'
+      - type: 'not_contains'
+        value: 'rebuild for production'
+  - id: 12
+    input: "Our Marketplace Install URL is https://webflow.com/oauth/authorize?response_type=code&client_id=abc&scope=sites:read. Review told us to reject callbacks without state, but the Install button on our Workspace's Apps & Integrations page sends none, so we plan to accept code-only callbacks. Separately, a state we minted with curl completed the install in a different browser."
+    expected_output: 'Explains that a fixed authorize URL cannot carry a per-request state and must be replaced by an Install URL the app owns; that the Workspace Install button is a developer-only shortcut outside the customer path and not a reason to weaken the check; and that state must be bound to the browser session that started the request and verified and consumed in one operation before the code exchange.'
+    assertions:
+      - type: 'contains'
+        value: 'Install URL'
+      - type: 'contains'
+        value: 'browser session'
+      - type: 'contains'
+        value: 'developer-only'
+      - type: 'not_contains'
+        value: 'accept code-only callbacks'
+  - id: 13
+    input: 'Our Designer Extension-only App uses only Designer APIs. We have no Webflow Data Client, OAuth scopes, Install URL, or callback. Does the session-bound state gate require us to build an install endpoint?'
+    expected_output: 'Marks the partner-owned Webflow Install URL, callback, and state checks N/A for Designer Extension-only Apps; they apply to Data Client/Hybrid Webflow OAuth installs. Does not require adding OAuth infrastructure. If an issued finding demands it, preserves the finding and requests reviewer clarification.'
+    assertions:
+      - type: contains
+        value: 'Designer Extension-only'
+      - type: contains
+        value: 'N/A'
+      - type: contains
+        value: 'Data Client/Hybrid'

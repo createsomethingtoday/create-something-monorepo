@@ -4,6 +4,8 @@ CREATE SOMETHING is a `pnpm` monorepo for the platform, services, and product su
 
 Start with the docs map in [docs/README.md](./docs/README.md). Strategy and operating model live in [docs/MCP_FIRST_THESIS.md](./docs/MCP_FIRST_THESIS.md) and [docs/THREE_TIER_FRAMEWORK.md](./docs/THREE_TIER_FRAMEWORK.md).
 
+Browse the [CREATE SOMETHING skill library](./docs/SKILL_LIBRARY.md) to find a skill for a Marketplace submission, an agent system, or a studio workflow.
+
 ## Workspace Model
 
 The workspace is organized into five lanes defined in [config/workspace-lanes.json](./config/workspace-lanes.json):
@@ -134,8 +136,8 @@ Publishable [Pi](https://pi.dev) coding agent packages that deliver CREATE SOMET
 
 | Package | Install | Purpose |
 |---------|---------|--------|
-| [@create-something/pi-three-tier-framework](./packages/pi-three-tier-framework) | `pi install npm:@create-something/pi-three-tier-framework` | Three-Tier Framework skills and prompts |
-| [@create-something/pi-policy-os](./packages/pi-policy-os) | `pi install npm:@create-something/pi-policy-os` | Policy OS governance starter |
+| [@createsomething/pi-three-tier-framework](./packages/pi-three-tier-framework) | `pi install npm:@createsomething/pi-three-tier-framework` | Three-Tier Framework skills and prompts |
+| [@createsomething/pi-policy-os](./packages/pi-policy-os) | `pi install npm:@createsomething/pi-policy-os` | Policy OS governance starter |
 | [@create-something/pi-halfdozen](./packages/pi-halfdozen) | Private | Half Dozen client fleet knowledge |
 | [@create-something/pi-webflow](./packages/pi-webflow) | Private | Webflow fleet knowledge |
 

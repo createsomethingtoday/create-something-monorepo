@@ -21,6 +21,7 @@ const CANONICAL_KEY_COLUMN = 'record_key';
 type MarketplaceTableSchema = 'canonical' | 'legacy';
 
 export interface MarketplaceLeaderboardRecord {
+  templateId?: string;
 	templateName: string;
 	category: string;
 	creatorEmail: string;
@@ -29,6 +30,10 @@ export interface MarketplaceLeaderboardRecord {
 	avgRevenuePerSale: number;
 	salesRank: number;
 	revenueRank: number;
+	/** Part of totalSales30d through fulfillment links; absent in older snapshots. */
+	fulfillmentSales30d?: number;
+	/** Part of totalRevenue30d from Marketplace checkout; revenueRank uses it. Absent in older snapshots. */
+	checkoutRevenue30d?: number;
 }
 
 export interface MarketplaceCategoryRecord {
@@ -39,6 +44,15 @@ export interface MarketplaceCategoryRecord {
 	totalRevenue30d: number;
 	avgRevenuePerTemplate: number;
 	revenueRank: number;
+	/** Part of totalSales30d through fulfillment links; its revenue is counted at list price, an upper limit. */
+	fulfillmentSales30d?: number;
+	/** Templates listed now or sold in a window of the snapshot. Absent when the source has no supply. */
+	listedTemplates?: number;
+	/** 90-day window ending at the snapshot time. Absent when the source has no 90-day data. */
+	templatesWithSales90d?: number;
+	totalSales90d?: number;
+	totalRevenue90d?: number;
+	fulfillmentSales90d?: number;
 }
 
 export interface MarketplaceLeaderboardTrendRecord extends MarketplaceLeaderboardRecord {
@@ -207,9 +221,10 @@ export function enrichCategoryRecordsWithHistory(
 }
 
 export function buildLeaderboardSnapshotKey(
-	record: Pick<MarketplaceLeaderboardRecord, 'templateName' | 'category' | 'creatorEmail'>
+	record: Pick<MarketplaceLeaderboardRecord, 'templateId' | 'templateName' | 'category' | 'creatorEmail'>
 ): string {
-	return [
+	if (record.templateId) return `template:${record.templateId.toLowerCase()}`;
+  return [
 		normalizeKeyPart(record.templateName),
 		normalizeKeyPart(record.creatorEmail),
 		normalizeKeyPart(record.category)
@@ -576,6 +591,7 @@ function buildMetricPointMap<Row>(
 }
 
 function getLeaderboardHistoryKey(row: LeaderboardHistoryRow): string {
+  if (/^template:[a-f0-9]{24}$/.test(row.record_key ?? "")) return row.record_key!;
 	if (row.template_name && row.category && row.creator_email) {
 		return buildLeaderboardSnapshotKey({
 			templateName: row.template_name,

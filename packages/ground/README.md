@@ -2,6 +2,9 @@
 
 Grounded claims for code.
 
+For CREATE SOMETHING checkout setup, real CLI/MCP verification, and reviewed
+findings, see [Ground monorepo adoption](../../docs/guides/GROUND_MONOREPO_ADOPTION.md).
+
 ---
 
 ## The Problem
@@ -67,11 +70,72 @@ Record the exact artifact that produced a receipt:
 
 ```bash
 ground build-info --json
+ground doctor . --json
 ```
 
 ---
 
 ## Commands
+
+### Structured analysis exit contract
+
+`analyze` defaults to `duplicates,orphans`; `diff` defaults to `duplicates`.
+The CLI and MCP reject unknown check names and explicit empty check lists.
+Batch `dead_exports` cannot evaluate an unspecified module: use
+`find dead-exports MODULE --scope DIR` / `ground_find_dead_exports` instead.
+Environment analysis requires entry points.
+
+The additive JSON `outcome` separates execution coverage from findings:
+
+| Outcome | CLI exit | Meaning |
+|---|---:|---|
+| `CLEAN` | 0 | Applicable requested checks completed without findings |
+| `FINDINGS` | 1 | Applicable requested checks completed and found issues |
+| `INCOMPLETE` | 2 | Missing inputs, unsupported required paths, timeout, or incomplete/failed analysis |
+| `NOT_APPLICABLE` | 3 | None of the requested checks applies |
+
+Argument, configuration, initialization and command failures are nonzero (2 for
+`analyze`/`diff`) and may have stderr instead of a JSON receipt. Incomplete checks
+take precedence over findings, which remain in the receipt. Legitimate skips
+such as “no new files” for a diff orphan check do not invalidate completed checks;
+missing explicit inputs do. Inspect each check's coverage and exclusions.
+
+`--advisory` on `analyze`/`diff` restores exit zero for a returned semantic receipt
+without changing its outcome. It never suppresses invalid arguments or command
+failures. Use it only for explicitly advisory consumers, never as a substitute
+for a required gate. MCP transport success still means a tool response exists;
+MCP callers must inspect `outcome`. Existing `verification_status` values remain
+for compatibility. Legacy `find` commands keep their existing exit contracts.
+The repository's `ground:review` remains advisory and consumes both historical
+exit-zero reports and the new structured nonzero results.
+
+This compatibility change ships in 0.5.0. Previously installed 0.4.3 artifacts
+retain their old behavior. Shell callers that assumed every JSON result exits
+zero must handle the documented codes or explicitly opt into advisory behavior.
+
+Svelte analysis extracts scripts; it is not a compiler or template validator.
+The shared reader ignores HTML comments, quoted tag attributes and style text.
+Script-like text in Svelte expressions (`{@html ...}` or attribute expressions)
+and nested DOM script elements remain unverified boundary cases and can report
+incomplete analysis. Use the Svelte compiler for template correctness. Generic
+import-type compatibility projects only AST-proven type operands, keeps original
+byte/line spans for evidence, and reparses to reject remaining syntax errors.
+
+### 0.5.1 follow-up compatibility
+
+The source candidate recovers generic calls using `typeof import('module')`
+without changing original source spans. Recovery requires a complete single-string
+import operand and a reparsed type query inside a complete generic call; malformed
+syntax still fails. Import options (a second argument) are outside this bounded
+recovery and remain incomplete rather than being projected. Runtime
+import/comparison expressions are not projected.
+
+The advisory `ground:review` wrapper now uses explicit per-check completion
+rather than treating unrecognized native statuses as complete. A completed native
+`FAIL` with findings remains completed; false or missing completion evidence,
+timeouts and unsupported coverage cannot be clear. Historical receipts lacking
+per-check completion may now report partial. Process exits remain advisory.
+The installed 0.5.0 runtime is unchanged until a separately verified release.
 
 ### Verified agent loop
 
@@ -96,7 +160,7 @@ check in `check_coverage.<check>.status`. The contract is explicit:
 - `PASS`: the check completed for the relevant supported files and found no issue.
 - `FAIL`: the check found an issue or could not complete because of a read/parse failure.
 - `NOT_APPLICABLE`: no changed file needs that check.
-- `UNSUPPORTED`: relevant source exists, but the requested check cannot analyze its language (including Svelte duplicate-function scans).
+- `UNSUPPORTED`: relevant source exists, but the requested check cannot analyze its language.
 - `TIMEOUT`: duplicate analysis reached its deadline before a complete result was available.
 
 `ground analyze` and `ground diff` accept `--timeout-ms` (120000 by default).
@@ -108,12 +172,25 @@ view; read `discovered_changed_files`, `analyzable_changed_files`, and
 `unsupported_changed_files` and `excluded_changed_files`, so a clean claim is
 valid only with `PASS`.
 
-Ground 0.3.5 extends source-bearing orphan evidence to nested Cloudflare Worker
+Ground 0.4.0 supports TypeScript (`.ts`, `.tsx`), JavaScript (`.js`, `.jsx`,
+`.mjs`), and Svelte (`.svelte`) in the declared analysis lane. Svelte component
+scripts participate in duplicate analysis, while SvelteKit configuration,
+routes, aliases, actions, stores, and framework entry points inform reachability
+and dead-export evidence. Inputs outside that contract remain unsupported rather
+than being reported as clean.
+
+Ground 0.3.5 extended source-bearing orphan evidence to nested Cloudflare Worker
 configurations: `wrangler.toml` and `wrangler.json` `main` entries are protected
 with their exact config source. The legacy `ground find orphans` command now
 returns the same verified canonical report as `ground analyze --checks orphans`.
 Promptfoo and manual Ground configurations remain recognized alongside package
 scripts, and broad duplicate scans retain their explicit safety bound.
+
+Ground rejects malformed or unknown native policy fields instead of using
+defaults. Claim commands recompute current evidence and reject a stored result
+when source, scope, or the current engine's computation has changed. Duplicate
+suggestions remain review-only until a concrete patch, destination export, and
+import rewrites have been resolved and validated.
 
 ### Check Commands (do these first)
 
@@ -180,32 +257,17 @@ ground claim orphan ./old-module "nothing imports it"
 
 ## CREATE SOMETHING Monorepo Mode
 
-Ground knows our codebase. When you use `--monorepo`, it:
-
-- Suggests where to put shared code (`@create-something/components`)
-- Gives you the import statement to use
-- Generates a Linear command to create an issue
+Ground reads the declared pnpm workspace, including `apps/*`, nested packages,
+and exclusions. It parses internal manifest dependencies and package exports so
+reachability follows the workspace contract. Concrete refactor destinations are
+review-only until an export and patch have been resolved and validated.
 
 ```bash
 ground find duplicates ./packages --monorepo --linear
 ```
 
-Output:
-
-```
-Found 1 duplicate:
-
-1. 96.1% similar
-   design/+page.server.ts ↔ docs/+page.server.ts
-   ┌──────────────────────────────────────────
-   │ 📋 Create shared design page loader
-   │ 📁 packages/components/src/lib/auth/handlers.ts
-   │ 🎯 P1
-   └──────────────────────────────────────────
-
-Linear commands:
-pnpm linear:create -- --title "Extract shared design loader (96% duplicate)" --label "refactor" --label "dry" --priority "high"
-```
+Run `ground doctor . --json` to inspect the effective policy digest, discovered
+package count, and internal dependency count before a repository-wide check.
 
 ---
 
@@ -251,7 +313,7 @@ If installed via npm globally, just use `"command": "ground-mcp"`. For local pro
   "mcpServers": {
     "ground": {
       "command": "npx",
-      "args": ["@createsomething/ground-mcp"]
+      "args": ["--yes", "-p", "@createsomething/ground-mcp", "ground-mcp"]
     }
   }
 }
@@ -311,7 +373,7 @@ Applied to code analysis: **no claim without evidence**.
 - **Dead code** → You have to count the uses first
 - **Orphans** → You have to check the connections first
 
-This prevents AI hallucination by requiring computation before synthesis.
+This keeps Ground's recorded claims tied to prerequisite computation.
 
 ---
 
