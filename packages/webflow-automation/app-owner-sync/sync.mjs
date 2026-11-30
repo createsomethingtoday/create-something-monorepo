@@ -12,8 +12,8 @@
  * What it writes (only when the live value differs or the field is empty):
  *   👛Assets  👀🔄Workspace ID (Override)          live owner workspace when it differs from the rollup
  *   👛Assets  👀🎨📧 Creator WF Account Email (Override)  owner email when the field holds a non-email (URL)
- *   🎨Creators 🔑WF User ID                      owner user id when empty
- *   🎨Creators 📧WF Account Email                owner email when empty
+ *   🎨Creators 🔑WF User ID                      owner user id when empty, only if all the creator's apps have one live owner workspace
+ *   🎨Creators 📧WF Account Email                owner email when empty, same rule; skipped when the record already names a different owner
  *
  * Input: --owners <json> exported from Snowflake (see owners.sql), or run with --snowflake
  * to query it (SNOWFLAKE_USER; SNOWFLAKE_PAT if set, with Okta externalbrowser as the fallback). Dry run by default; --execute writes.
@@ -139,7 +139,7 @@ const creators = new Map((await listAll(CREATORS, Object.values(C))).filter((r) 
 log(`assets with client id: ${assets.length}; creators linked: ${creators.size}`);
 
 const plan = { assetWorkspaceOverride: [], assetEmailOverrideFix: [], creatorUserId: [], creatorEmail: [], unmatched: [], conflicts: [] };
-const creatorCandidates = new Map(); // creatorId → Map(workspaceId → {userId,email,count})
+const creatorCandidates = new Map(); // creatorId → Map(workspaceId → {userId,email,deleted,count})
 
 for (const asset of assets) {
   const f = asset.fields;
@@ -176,13 +176,18 @@ for (const asset of assets) {
 for (const [creatorId, byWs] of creatorCandidates) {
   const creator = creators.get(creatorId);
   if (!creator) continue;
-  // Pick the workspace that owns most of this creator's apps; ties → skip (ambiguous).
-  const ranked = [...byWs.entries()].sort((a, b) => b[1].count - a[1].count);
-  if (ranked.length > 1 && ranked[0][1].count === ranked[1][1].count) { plan.conflicts.push({ id: creatorId, reason: 'creator spans workspaces evenly' }); continue; }
-  const best = ranked[0][1];
+  // The creator email is an authentication field (any app of the creator accepts it), so fill the
+  // creator fields only when every matched app has the same live owner workspace and the creator
+  // record does not already name someone else. Transfer-derived identities stay on the assets.
+  if (byWs.size > 1) { plan.conflicts.push({ id: creatorId, reason: 'creator spans workspaces' }); continue; }
+  const best = [...byWs.values()][0];
   if (best.deleted) continue;
-  if (!str(creator.fields[C.wfUserId]) && HEX24.test(best.userId)) plan.creatorUserId.push({ id: creatorId, to: best.userId });
-  if (!str(creator.fields[C.wfEmail]) && EMAIL_RE.test(best.email)) plan.creatorEmail.push({ id: creatorId, to: best.email });
+  const haveUserId = str(creator.fields[C.wfUserId]), haveEmail = str(creator.fields[C.wfEmail]);
+  if ((haveUserId && HEX24.test(best.userId) && haveUserId !== best.userId) || (haveEmail && EMAIL_RE.test(best.email) && haveEmail.toLowerCase() !== best.email)) {
+    plan.conflicts.push({ id: creatorId, reason: 'creator identity differs from live owner' }); continue;
+  }
+  if (!haveUserId && HEX24.test(best.userId)) plan.creatorUserId.push({ id: creatorId, to: best.userId });
+  if (!haveEmail && EMAIL_RE.test(best.email)) plan.creatorEmail.push({ id: creatorId, to: best.email });
 }
 
 mkdirSync(join(HERE, 'runs'), { recursive: true });
