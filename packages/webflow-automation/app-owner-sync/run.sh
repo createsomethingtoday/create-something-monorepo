@@ -1,5 +1,5 @@
 #!/bin/bash
-# App owner sync — Webflow (Snowflake) → Airtable 👛Assets / 🎨Creators ownership fields.
+# App owner sync — Webflow (Snowflake) → Airtable 👛Assets ownership fields.
 # Dry run:  ./run.sh            Execute: ./run.sh --execute
 # Airtable PAT: AIRTABLE_API_KEY env → Infisical prod /webflow/app-reviewer-airtable-mcp → ~/.config/webflow-automation/airtable-marketplace-assets.key
 # Snowflake: SNOWFLAKE_USER required. SNOWFLAKE_PAT from keychain item snowflake-pat-popularity-sync (account in SNOWFLAKE_KEYCHAIN_ACCOUNT; unset = skip),

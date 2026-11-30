@@ -1,6 +1,8 @@
 # app-owner-sync
 
-Daily sync of Marketplace app ownership from Webflow (Snowflake `OAUTH_APPLICATIONS` + workspace owners) into the review base, so the submission form's ownership rule (`wf-app-form-cloud` `lib/submissionOwnership.js`) stays correct after app transfers and has creator identity to fall back on.
+Sync of Marketplace app ownership from Webflow (Snowflake `OAUTH_APPLICATIONS` + workspace owners) into the review base, so the submission form's ownership rule (`wf-app-form-cloud` `lib/submissionOwnership.js`) stays correct after app transfers.
+
+**Status:** the daily launchd job was retired on 2026-11-02. A Census sync now writes the asset workspace override each day. This tool stays for manual dry runs and one-time backfills. The plist in this folder is not loaded.
 
 Writes, only when the live value differs or the field is empty:
 
@@ -8,10 +10,8 @@ Writes, only when the live value differs or the field is empty:
 |---|---|---|
 | 👛Assets | 👀🔄Workspace ID (Override) | live owner workspace ≠ rollup/override |
 | 👛Assets | 👀🎨📧 Creator WF Account Email (Override) | the field holds a non-email (URL) |
-| 🎨Creators | 🔑WF User ID | empty |
-| 🎨Creators | 📧WF Account Email | empty |
 
-Creator fields are filled only when each app of that creator has a known workspace owner, all of them have the same live owner workspace, and the creator record does not already hold a different user id or email. A creator that spans workspaces, or whose existing identity differs from the live owner, gets nothing and is listed under `conflicts` in the run plan; transfer-derived identities stay on the assets. Apps whose client ID is no longer registered are listed under `unmatched` and untouched.
+The tool does not read or write creator fields. The creator email and user id are authentication fields that every asset of a creator accepts, so ownership identity stays on the asset. Apps whose client ID is no longer registered are listed under `unmatched` and untouched. Apps whose owner is not a workspace are listed under `conflicts` and untouched.
 
 Configuration (nothing identifying is committed):
 
@@ -20,4 +20,4 @@ Configuration (nothing identifying is committed):
 - `SNOWFLAKE_KEYCHAIN_ACCOUNT`: keychain account for the `snowflake-pat-popularity-sync` token; unset skips the lookup (SSO only).
 - PAT fallback: if a PAT is set and Snowflake rejects it as an authentication failure, the job logs one line and retries once with cached Okta SSO. Query errors are not retried.
 
-Run: `./run.sh` (dry run, writes `runs/plan-*.json`) or `./run.sh --execute`. Backfill 2026-10-26: 20 workspace overrides, 122 email-override fixes, 589 creator user ids, 550 creator emails.
+Run: `./run.sh` (dry run, writes `runs/plan-*.json`) or `./run.sh --execute`. Backfill 2026-10-26: 20 workspace overrides, 122 email-override fixes, 589 creator user ids, 550 creator emails. The creator counts came from an older version of this tool that also filled creator fields; the current version does not.

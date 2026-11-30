@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 /**
- * App owner sync: Webflow (Snowflake OAUTH_APPLICATIONS + workspace owners) → Airtable 👛Assets / 🎨Creators.
+ * App owner sync: Webflow (Snowflake OAUTH_APPLICATIONS + workspace owners) → Airtable 👛Assets ownership fields.
  *
  * Why: the submission form's ownership rule (wf-app-form-cloud lib/submissionOwnership.js)
- * matches the signed-in developer against the asset's 🔄Workspace ID, the creator's
- * 🔑WF User ID, or the creator's 📧WF Account Email. Those fields were mostly empty
- * (2026-10-26: 86 app assets had no workspace, only 298 had a creator email, 197 a user
- * id, and ~170 email overrides held a website URL), and the workspace rollup only moves
- * when a bundle is uploaded, so an app transfer left the listing refusing its new owner.
+ * matches the signed-in developer against the asset's 🔄Workspace ID, and the workspace rollup
+ * only moves when a bundle is uploaded, so an app transfer left the listing refusing its new owner.
  *
- * What it writes (only when the live value differs or the field is empty):
+ * What it writes (only when the live value differs):
  *   👛Assets  👀🔄Workspace ID (Override)          live owner workspace when it differs from the rollup
  *   👛Assets  👀🎨📧 Creator WF Account Email (Override)  owner email when the field holds a non-email (URL)
- *   🎨Creators 🔑WF User ID                      owner user id when empty, only if every app of the creator has a known owner and all have one live owner workspace
- *   🎨Creators 📧WF Account Email                owner email when empty, same rule; skipped when the record already names a different owner
+ *
+ * Creator-level fields are not read or written: the creator email and user id are authentication
+ * fields that every asset of a creator accepts, so ownership identity stays on the asset.
  *
  * Input: --owners <json> exported from Snowflake (see owners.sql), or run with --snowflake
  * to query it (SNOWFLAKE_USER; SNOWFLAKE_PAT if set, with Okta externalbrowser as the fallback). Dry run by default; --execute writes.
@@ -30,9 +28,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // APP_OWNER_SYNC_SCHEMA (JSON string), else the file APP_OWNER_SYNC_SCHEMA_FILE
 // (default ~/.config/webflow-automation/app-owner-sync.schema.json). See schema.example.json.
 const SCHEMA_SHAPE = {
-  base: 'app', tables: { assets: 'tbl', creators: 'tbl' },
-  assetFields: { name: 'fld', clientId: 'fld', creator: 'fld', workspaceId: 'fld', workspaceIdOverride: 'fld', wfEmailLookup: 'fld', wfEmailOverride: 'fld', wfUserIdLookup: 'fld', status: 'fld' },
-  creatorFields: { wfEmail: 'fld', wfUserId: 'fld', workspaceIdOverride: 'fld' },
+  base: 'app', tables: { assets: 'tbl' },
+  assetFields: { name: 'fld', clientId: 'fld', workspaceId: 'fld', workspaceIdOverride: 'fld', wfEmailOverride: 'fld' },
 };
 function loadSchema() {
   const file = process.env.APP_OWNER_SYNC_SCHEMA_FILE || join(homedir(), '.config/webflow-automation/app-owner-sync.schema.json');
@@ -55,9 +52,7 @@ function loadSchema() {
 const SCHEMA = loadSchema();
 const BASE = SCHEMA.base;
 const ASSETS = SCHEMA.tables.assets;
-const CREATORS = SCHEMA.tables.creators;
 const A = SCHEMA.assetFields;
-const C = SCHEMA.creatorFields;
 
 const args = process.argv.slice(2);
 const EXECUTE = args.includes('--execute');
@@ -134,22 +129,14 @@ if (CHECK) { log('check ok; no Airtable calls'); process.exit(0); }
 if (!KEY) { console.error('AIRTABLE_API_KEY missing'); process.exit(1); }
 
 const assets = await listAll(ASSETS, Object.values(A), `{${A.clientId}} != ''`);
-const creatorIds = new Set(assets.flatMap((r) => (r.fields[A.creator] || []).map((l) => (typeof l === 'string' ? l : l.id))));
-const creators = new Map((await listAll(CREATORS, Object.values(C))).filter((r) => creatorIds.has(r.id)).map((r) => [r.id, r]));
-log(`assets with client id: ${assets.length}; creators linked: ${creators.size}`);
-
-const plan = { assetWorkspaceOverride: [], assetEmailOverrideFix: [], creatorUserId: [], creatorEmail: [], unmatched: [], conflicts: [] };
-const creatorCandidates = new Map(); // creatorId → Map(workspaceId → {userId,email,deleted,count})
-const creatorUnresolved = new Set(); // creators with an app whose live owner is unknown or not a workspace
-const linkedCreators = (f) => (f[A.creator] || []).map((l) => (typeof l === 'string' ? l : l.id));
-
+const plan = { assetWorkspaceOverride: [], assetEmailOverrideFix: [], unmatched: [], conflicts: [] };
 for (const asset of assets) {
   const f = asset.fields;
   const cid = str(f[A.clientId]).toLowerCase();
   const live = owners.get(cid);
   const name = str(f[A.name]);
-  if (!live) { plan.unmatched.push({ id: asset.id, name, cid }); for (const c of linkedCreators(f)) creatorUnresolved.add(c); continue; }
-  if (live.ownerType !== 'Workspace' || !HEX24.test(live.workspaceId)) { plan.conflicts.push({ id: asset.id, name, reason: `owner type ${live.ownerType}` }); for (const c of linkedCreators(f)) creatorUnresolved.add(c); continue; }
+  if (!live) { plan.unmatched.push({ id: asset.id, name, cid }); continue; }
+  if (live.ownerType !== 'Workspace' || !HEX24.test(live.workspaceId)) { plan.conflicts.push({ id: asset.id, name, reason: `owner type ${live.ownerType}` }); continue; }
 
   const rollup = str(f[A.workspaceId]);
   const override = str(f[A.workspaceIdOverride]);
@@ -165,33 +152,6 @@ for (const asset of assets) {
   if (emailOverride && !EMAIL_RE.test(emailOverride) && live.email && !live.deleted) {
     plan.assetEmailOverrideFix.push({ id: asset.id, name, from: emailOverride, to: live.email });
   }
-
-  for (const link of f[A.creator] || []) {
-    const creatorId = typeof link === 'string' ? link : link.id;
-    if (!creatorCandidates.has(creatorId)) creatorCandidates.set(creatorId, new Map());
-    const byWs = creatorCandidates.get(creatorId);
-    const entry = byWs.get(live.workspaceId) || { userId: live.userId, email: live.email, deleted: live.deleted, count: 0 };
-    entry.count += 1; byWs.set(live.workspaceId, entry);
-  }
-}
-
-for (const [creatorId, byWs] of creatorCandidates) {
-  const creator = creators.get(creatorId);
-  if (!creator) continue;
-  // The creator email is an authentication field (any app of the creator accepts it), so fill the
-  // creator fields only when every matched app has the same live owner workspace and the creator
-  // record does not already name someone else. Transfer-derived identities stay on the assets.
-  // An app with no known workspace owner blocks the fill too: the creator email would apply to it.
-  if (creatorUnresolved.has(creatorId)) { plan.conflicts.push({ id: creatorId, reason: 'creator has an app with unresolved ownership' }); continue; }
-  if (byWs.size > 1) { plan.conflicts.push({ id: creatorId, reason: 'creator spans workspaces' }); continue; }
-  const best = [...byWs.values()][0];
-  if (best.deleted) continue;
-  const haveUserId = str(creator.fields[C.wfUserId]), haveEmail = str(creator.fields[C.wfEmail]);
-  if ((haveUserId && HEX24.test(best.userId) && haveUserId !== best.userId) || (haveEmail && EMAIL_RE.test(best.email) && haveEmail.toLowerCase() !== best.email)) {
-    plan.conflicts.push({ id: creatorId, reason: 'creator identity differs from live owner' }); continue;
-  }
-  if (!haveUserId && HEX24.test(best.userId)) plan.creatorUserId.push({ id: creatorId, to: best.userId });
-  if (!haveEmail && EMAIL_RE.test(best.email)) plan.creatorEmail.push({ id: creatorId, to: best.email });
 }
 
 mkdirSync(join(HERE, 'runs'), { recursive: true });
@@ -205,8 +165,4 @@ if (!EXECUTE) { log('dry run; pass --execute to write'); process.exit(0); }
 
 await patchAll(ASSETS, plan.assetWorkspaceOverride.map((r) => ({ id: r.id, fields: { [A.workspaceIdOverride]: r.to } })));
 await patchAll(ASSETS, plan.assetEmailOverrideFix.map((r) => ({ id: r.id, fields: { [A.wfEmailOverride]: r.to } })));
-const creatorPatches = new Map();
-for (const r of plan.creatorUserId) creatorPatches.set(r.id, { ...(creatorPatches.get(r.id) || {}), [C.wfUserId]: r.to });
-for (const r of plan.creatorEmail) creatorPatches.set(r.id, { ...(creatorPatches.get(r.id) || {}), [C.wfEmail]: r.to });
-await patchAll(CREATORS, [...creatorPatches].map(([id, fields]) => ({ id, fields })));
-log('written:', { assets: plan.assetWorkspaceOverride.length + plan.assetEmailOverrideFix.length, creators: creatorPatches.size });
+log('written:', { assets: plan.assetWorkspaceOverride.length + plan.assetEmailOverrideFix.length });

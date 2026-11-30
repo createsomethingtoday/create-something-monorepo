@@ -21,10 +21,10 @@ echo '[{"CLIENT_ID":"x"}]'
 chmodSync(join(dir, 'uvx'), 0o755);
 
 const id = (p, c) => p + c.repeat(14); // built at run time: no id-shaped literals in the repo
+const ASSET_KEYS = ['name', 'clientId', 'workspaceId', 'workspaceIdOverride', 'wfEmailOverride'];
 const schema = JSON.stringify({
-  base: id('app', 'A'), tables: { assets: id('tbl', 'A'), creators: id('tbl', 'B') },
-  assetFields: Object.fromEntries(['name', 'clientId', 'creator', 'workspaceId', 'workspaceIdOverride', 'wfEmailLookup', 'wfEmailOverride', 'wfUserIdLookup', 'status'].map((k) => [k, id('fld', 'A')])),
-  creatorFields: Object.fromEntries(['wfEmail', 'wfUserId', 'workspaceIdOverride'].map((k) => [k, id('fld', 'A')])),
+  base: id('app', 'A'), tables: { assets: id('tbl', 'A') },
+  assetFields: Object.fromEntries(ASSET_KEYS.map((k) => [k, id('fld', 'A')])),
 });
 const run = (env) => spawnSync('node', [join(HERE, 'sync.mjs'), '--check'], {
   encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, SNOWFLAKE_USER: 'u', ...env },
@@ -41,10 +41,10 @@ test('missing schema fails closed', () => {
   assert.match(r.stderr, /schema unavailable/);
 });
 test('missing key is named', () => {
-  const s = JSON.parse(schema); delete s.assetFields.status;
+  const s = JSON.parse(schema); delete s.assetFields.wfEmailOverride;
   const r = run({ APP_OWNER_SYNC_SCHEMA: JSON.stringify(s) });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /assetFields\.status \(missing\)/);
+  assert.match(r.stderr, /assetFields\.wfEmailOverride \(missing\)/);
 });
 test('rejected PAT retries once with SSO', () => {
   writeFileSync(calls, '');
@@ -60,20 +60,32 @@ test('query error is not retried', () => {
   assert.equal(readFileSync(calls, 'utf8'), 'pat\n');
 });
 
-// Creator-level identity: dry run with a stubbed Airtable fetch (no network).
-const ws = (c) => c.repeat(24), uid = (c) => c.repeat(24);
-const F = Object.fromEntries(['name', 'clientId', 'creator', 'workspaceId', 'workspaceIdOverride', 'wfEmailLookup', 'wfEmailOverride', 'wfUserIdLookup', 'status', 'wfEmail', 'wfUserId'].map((k, i) => [k, id('fld', String.fromCharCode(97 + i))]));
-const planSchema = JSON.stringify({
-  base: id('app', 'A'), tables: { assets: id('tbl', 'A'), creators: id('tbl', 'B') },
-  assetFields: Object.fromEntries(['name', 'clientId', 'creator', 'workspaceId', 'workspaceIdOverride', 'wfEmailLookup', 'wfEmailOverride', 'wfUserIdLookup', 'status'].map((k) => [k, F[k]])),
-  creatorFields: { wfEmail: F.wfEmail, wfUserId: F.wfUserId, workspaceIdOverride: id('fld', 'z') },
+test('schema with old extra keys (creators table, creatorFields) still loads', () => {
+  const s = JSON.parse(schema);
+  s.tables.creators = id('tbl', 'B');
+  s.assetFields.creator = id('fld', 'A');
+  s.creatorFields = Object.fromEntries(['wfEmail', 'wfUserId', 'workspaceIdOverride'].map((k) => [k, id('fld', 'A')]));
+  const r = run({ APP_OWNER_SYNC_SCHEMA: JSON.stringify(s) });
+  assert.equal(r.status, 0, r.stderr);
 });
-function dryRun(assetRows, creatorRows, ownerRows) {
+
+// Dry run with a stubbed Airtable fetch (no network). The stub records every requested URL.
+const ws = (c) => c.repeat(24);
+const F = Object.fromEntries(ASSET_KEYS.map((k, i) => [k, id('fld', String.fromCharCode(97 + i))]));
+const planSchema = JSON.stringify({
+  base: id('app', 'A'), tables: { assets: id('tbl', 'A') },
+  assetFields: F,
+});
+function dryRun(assetRows, ownerRows) {
   const tmp = mkdtempSync(join(tmpdir(), 'aos-plan-'));
+  const urlLog = join(tmp, 'urls.log');
   writeFileSync(join(tmp, 'stub.mjs'), `
-const pages = ${JSON.stringify({ [id('tbl', 'A')]: assetRows, [id('tbl', 'B')]: creatorRows })};
+import { appendFileSync } from 'node:fs';
+const pages = ${JSON.stringify({ [id('tbl', 'A')]: assetRows })};
 globalThis.fetch = async (url) => {
+  appendFileSync(${JSON.stringify(urlLog)}, String(url) + '\\n');
   const t = Object.keys(pages).find((k) => String(url).includes('/' + k + '?'));
+  if (!t) return { ok: false, status: 404, text: async () => 'unexpected table' };
   return { ok: true, status: 200, json: async () => ({ records: pages[t] }) };
 };`);
   writeFileSync(join(tmp, 'owners.json'), JSON.stringify(ownerRows));
@@ -86,41 +98,34 @@ globalThis.fetch = async (url) => {
   const files = existsSync(runs) ? readdirSync(runs).filter((n) => n.startsWith('plan-')) : [];
   const newest = files.sort().pop();
   const plan = newest ? JSON.parse(readFileSync(join(runs, newest), 'utf8')) : null;
+  const urls = existsSync(urlLog) ? readFileSync(urlLog, 'utf8').split('\n').filter(Boolean) : [];
   rmSync(tmp, { recursive: true, force: true });
-  return { r, plan };
+  return { r, plan, urls };
 }
-const asset = (n, cid, creator) => ({ id: id('rec', n), fields: { [F.name]: 'app ' + n, [F.clientId]: cid, [F.creator]: [creator] } });
-const creatorRow = (fields = {}) => ({ id: id('rec', 'C'), fields });
-const owner = (cid, w, u, e) => ({ CLIENT_ID: cid, OWNER_WORKSPACE_ID: ws(w), OWNER_TYPE: 'Workspace', WS_OWNER_USER_ID: uid(u), WS_OWNER_EMAIL: e, WS_OWNER_DELETED: false });
-const cr = id('rec', 'C');
+const asset = (n, cid, fields = {}) => ({ id: id('rec', n), fields: { [F.name]: 'app ' + n, [F.clientId]: cid, ...fields } });
+const owner = (cid, w, e) => ({ CLIENT_ID: cid, OWNER_WORKSPACE_ID: ws(w), OWNER_TYPE: 'Workspace', WS_OWNER_USER_ID: ws('b'), WS_OWNER_EMAIL: e, WS_OWNER_DELETED: false });
 
-test('creator with one live owner and empty fields is filled', () => {
-  const { r, plan } = dryRun([asset('1', 'c1', cr), asset('2', 'c2', cr)], [creatorRow()], [owner('c1', 'a', 'b', 'a@example.com'), owner('c2', 'a', 'b', 'a@example.com')]);
+test('dry run requests only the assets table, never creators', () => {
+  const { r, urls } = dryRun([asset('1', 'c1')], [owner('c1', 'a', 'a@example.com')]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /creatorUserId: 1,\s+creatorEmail: 1,/);
-  assert.equal(plan.conflicts.length, 0);
+  assert.ok(urls.length > 0);
+  assert.ok(urls.every((u) => u.includes('/' + id('tbl', 'A') + '?')), urls.join('\n'));
 });
-test('creator spanning workspaces gets nothing, even with a majority owner', () => {
-  const { r, plan } = dryRun([asset('1', 'c1', cr), asset('2', 'c2', cr), asset('3', 'c3', cr)], [creatorRow()],
-    [owner('c1', 'a', 'b', 'b@example.com'), owner('c2', 'a', 'b', 'b@example.com'), owner('c3', 'c', 'd', 'a@example.com')]);
+test('plan has no creator keys', () => {
+  const { r, plan } = dryRun([asset('1', 'c1')], [owner('c1', 'a', 'a@example.com')]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /creatorUserId: 0,\s+creatorEmail: 0,/);
-  assert.deepEqual(plan.conflicts.map((c) => c.reason), ['creator spans workspaces']);
+  assert.deepEqual(Object.keys(plan).sort(), ['assetEmailOverrideFix', 'assetWorkspaceOverride', 'conflicts', 'unmatched']);
+  assert.ok(!('creatorUserId' in plan) && !('creatorEmail' in plan));
+  assert.doesNotMatch(r.stdout, /creator/i);
 });
-test('creator with an app of unknown ownership gets nothing', () => {
-  const { r, plan } = dryRun([asset('1', 'c1', cr), asset('2', 'c9', cr)], [creatorRow()], [owner('c1', 'a', 'b', 'b@example.com')]);
+test('workspace override is planned when the live owner workspace differs', () => {
+  const { r, plan } = dryRun([asset('1', 'c1', { [F.workspaceId]: ws('d') })], [owner('c1', 'a', 'a@example.com')]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /creatorUserId: 0,\s+creatorEmail: 0,/);
-  assert.deepEqual(plan.conflicts.map((c) => c.reason), ['creator has an app with unresolved ownership']);
+  assert.deepEqual(plan.assetWorkspaceOverride.map((x) => [x.from, x.to]), [[ws('d'), ws('a')]]);
 });
-test('creator whose existing user id differs gets no email', () => {
-  const { r, plan } = dryRun([asset('1', 'c1', cr)], [creatorRow({ [F.wfUserId]: uid('e') })], [owner('c1', 'a', 'b', 'a@example.com')]);
+test('email-override fix is planned when the field holds a URL', () => {
+  const { r, plan } = dryRun([asset('1', 'c1', { [F.workspaceId]: ws('a'), [F.wfEmailOverride]: 'https://example.com' })], [owner('c1', 'a', 'a@example.com')]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /creatorUserId: 0,\s+creatorEmail: 0,/);
-  assert.deepEqual(plan.conflicts.map((c) => c.reason), ['creator identity differs from live owner']);
-});
-test('creator whose existing email differs (any case) gets no user id', () => {
-  const { r, plan } = dryRun([asset('1', 'c1', cr)], [creatorRow({ [F.wfEmail]: 'Other@Example.com' })], [owner('c1', 'a', 'b', 'a@example.com')]);
-  assert.match(r.stdout, /creatorUserId: 0,\s+creatorEmail: 0,/);
-  assert.equal(plan.conflicts.length, 1);
+  assert.equal(plan.assetWorkspaceOverride.length, 0);
+  assert.deepEqual(plan.assetEmailOverrideFix.map((x) => x.to), ['a@example.com']);
 });
