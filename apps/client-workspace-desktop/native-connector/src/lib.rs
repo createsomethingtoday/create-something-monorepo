@@ -49,6 +49,12 @@ impl LocalCheckout {
             && self.label.len() <= 100
             && absolute(&self.root)
             && !self.editable_roots.is_empty()
+            // Editable roots must be disjoint: no duplicate and no root inside another.
+            && self.editable_roots.iter().enumerate().all(|(i, a)| {
+                self.editable_roots.iter().enumerate().all(|(j, b)| {
+                    i == j || !Path::new(a).starts_with(Path::new(b))
+                })
+            })
             && self.editable_roots.iter().all(|part| {
                 !part.is_empty()
                     && part != "."

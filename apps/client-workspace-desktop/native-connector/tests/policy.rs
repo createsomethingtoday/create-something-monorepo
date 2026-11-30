@@ -35,6 +35,13 @@ fn local_checkout_requires_explicit_root_and_editable_paths() {
         value["local_checkout"]["editable_roots"] = json!([part]);
         assert!(Config::parse(&value.to_string()).is_err(), "{part}");
     }
+    // Editable roots must be disjoint.
+    for parts in [["src", "src/utils"], ["src/utils", "src"], ["src", "src"]] {
+        value["local_checkout"]["editable_roots"] = json!(parts);
+        assert!(Config::parse(&value.to_string()).is_err(), "{parts:?}");
+    }
+    value["local_checkout"]["editable_roots"] = json!(["src/utils", "tests"]);
+    assert!(Config::parse(&value.to_string()).is_ok());
 }
 
 #[test]

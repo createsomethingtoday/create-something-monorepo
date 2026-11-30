@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 
 import type { WorkspaceDefinition } from './registry.js';
 
@@ -26,14 +26,22 @@ export function loadLocalCheckout(raw: string | undefined): WorkspaceDefinition 
     (!statSync(join(root, '.git')).isDirectory() && !statSync(join(root, '.git')).isFile())) {
     throw new Error('invalid_local_checkout');
   }
+  const canonicalRoots: string[] = [];
   for (const part of item.editableRoots as string[]) {
     const path = resolve(root, part);
     if (!statSync(path).isDirectory()) throw new Error('invalid_local_checkout');
-    // A symlink must not lead into Git metadata either.
-    const inside = realpathSync(path).slice(root.length).split(/[\\/]/);
-    if (!realpathSync(path).startsWith(root) || inside.some((segment) => segment.toLowerCase() === '.git')) {
+    // Each editable root must be a strict descendant of the checkout (a symlink must not lead
+    // back to the checkout itself, out of it, or into Git metadata).
+    const actual = realpathSync(path);
+    if (!actual.startsWith(root + sep) ||
+      actual.slice(root.length).split(sep).some((segment) => segment.toLowerCase() === '.git')) {
       throw new Error('invalid_local_checkout');
     }
+    canonicalRoots.push(actual);
+  }
+  // Editable roots must be disjoint: the session baseline copies each root once.
+  if (canonicalRoots.some((a, i) => canonicalRoots.some((b, j) => i !== j && (a === b || a.startsWith(b + sep))))) {
+    throw new Error('invalid_local_checkout');
   }
   return {
     id: item.id, label: item.label, sourceRoot: root,

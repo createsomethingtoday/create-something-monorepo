@@ -123,6 +123,9 @@ pub fn preflight(c: &Config) -> Result<()> {
         {
             return Err("local_checkout_unavailable");
         }
+        // Each editable root must resolve to a strict descendant of the checkout, outside Git
+        // metadata, and the resolved roots must be disjoint (a symlink could point anywhere).
+        let mut resolved: Vec<std::path::PathBuf> = Vec::new();
         for part in &checkout.editable_roots {
             let path = root.join(part);
             let actual = fs::canonicalize(&path).map_err(|_| "local_checkout_unavailable")?;
@@ -133,9 +136,13 @@ pub fn preflight(c: &Config) -> Result<()> {
                         .eq_ignore_ascii_case(".git")
                 })
             });
-            if in_git || !actual.is_dir() {
+            let overlaps = resolved
+                .iter()
+                .any(|seen| actual.starts_with(seen) || seen.starts_with(&actual));
+            if in_git || overlaps || actual == root || !actual.is_dir() {
                 return Err("local_checkout_unavailable");
             }
+            resolved.push(actual);
         }
     }
     TcpListener::bind(("127.0.0.1", c.port)).map_err(|_| "origin_port_unavailable")?;

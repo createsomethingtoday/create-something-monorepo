@@ -34,6 +34,16 @@ test('enrolled checkout requires a canonical repo and explicit editable roots', 
     }
     await symlink(join(root, '.git', 'hooks'), join(root, 'linked-hooks'));
     assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: ['linked-hooks'] })));
+    // A link back to the checkout itself would make the whole checkout the writable cwd.
+    await symlink(config.root, join(root, 'linked-root'));
+    assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: ['linked-root'] })));
+    // Overlapping or duplicate roots cannot be captured as a baseline.
+    await mkdir(join(root, 'src', 'utils'), { recursive: true });
+    for (const roots of [['src', 'src/utils'], ['src/utils', 'src'], ['src', 'src']]) {
+      assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: roots })), roots.join(','));
+    }
+    await mkdir(join(root, 'tests'), { recursive: true });
+    assert.ok(loadLocalCheckout(JSON.stringify({ ...config, editableRoots: ['src/utils', 'tests'] })));
     const link = `${root}-link`;
     await symlink(root, link);
     try { assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, root: link }))); }
