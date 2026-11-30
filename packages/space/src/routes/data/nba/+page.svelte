@@ -424,6 +424,16 @@
     padding: 0 var(--space-performance-md);
   }
 
+  /* Dashboard controls form one task, rather than separate marketing sections. */
+  .status-section,
+  .summary-section,
+  .date-section,
+  .games-section,
+  .highlight-section,
+  .analysis-section {
+    padding-top: 0;
+  }
+
   /* Header */
   .page-header {
     padding: var(--space-performance-xl) 0 var(--space-performance-lg);
