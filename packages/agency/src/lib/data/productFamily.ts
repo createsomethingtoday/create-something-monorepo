@@ -15,6 +15,7 @@ export interface PublicProductDefinition {
   includes: PublicProductId[];
   subscriptionCadences: SubscriptionCadence[];
   pricingState: ProductPricingState;
+  accessLabel: string;
   internalCompatibilityNames: string[];
   checkoutPlanIds: string[];
 }
@@ -30,12 +31,13 @@ export const PUBLIC_PRODUCT_FAMILY: Record<PublicProductId, PublicProductDefinit
     shortName: 'Map',
     kind: 'subscription',
     route: '/map',
-    customerJob: 'Understand and design one human-agent workflow before implementation.',
-    outcome: 'A living, typed workflow definition that is ready to share, version, and build.',
+    customerJob: 'Plan how people and AI will share a task before building it.',
+    outcome: 'A workflow plan you can update, share, and use to guide the build.',
     purchasableStandalone: true,
     includes: [],
     subscriptionCadences: [...SUBSCRIPTION_CADENCES],
     pricingState: 'configuration-required',
+    accessLabel: PUBLIC_PRICING.map.workspaceLabel,
     internalCompatibilityNames: ['Atlas'],
     checkoutPlanIds: ['map-monthly', 'map-yearly']
   },
@@ -45,12 +47,13 @@ export const PUBLIC_PRODUCT_FAMILY: Record<PublicProductId, PublicProductDefinit
     shortName: 'Build',
     kind: 'service',
     route: '/services',
-    customerJob: 'Turn an approved workflow map into an owned, connected system.',
-    outcome: 'A scoped implementation with operating boundaries, handoff, and verification.',
+    customerJob: 'Build the agreed workflow and connect the tools it needs.',
+    outcome: 'A tested system with clear permissions and instructions your team keeps.',
     purchasableStandalone: false,
     includes: [],
     subscriptionCadences: [],
     pricingState: 'not-applicable',
+    accessLabel: 'Scoped and quoted separately',
     internalCompatibilityNames: ['Workflow Pilot'],
     checkoutPlanIds: []
   },
@@ -60,12 +63,15 @@ export const PUBLIC_PRODUCT_FAMILY: Record<PublicProductId, PublicProductDefinit
     shortName: 'Control',
     kind: 'subscription',
     route: '/control',
-    customerJob: 'Operate delegated work with explicit authority, approvals, evidence, and recovery.',
-    outcome: 'A governed execution surface with Inbox, Map, Proof, runbooks, and recurring review.',
+    customerJob:
+      'Keep live AI work monitored, reviewed, and supported when something fails.',
+    outcome:
+      'A managed system with a workflow plan, work history, recovery instructions, and regular reviews.',
     purchasableStandalone: true,
     includes: ['map'],
     subscriptionCadences: [...SUBSCRIPTION_CADENCES],
     pricingState: 'configuration-required',
+    accessLabel: PUBLIC_PRICING.managedControl.longLabel,
     internalCompatibilityNames: ['Policy OS', 'policy_os_trial', 'policy_os_core'],
     checkoutPlanIds: ['control-monthly', 'control-yearly']
   }
@@ -74,3 +80,4 @@ export const PUBLIC_PRODUCT_FAMILY: Record<PublicProductId, PublicProductDefinit
 export function getPublicProduct(productId: PublicProductId): PublicProductDefinition {
   return PUBLIC_PRODUCT_FAMILY[productId];
 }
+import { PUBLIC_PRICING } from './publicPricing';

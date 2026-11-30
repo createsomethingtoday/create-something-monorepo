@@ -1,14 +1,26 @@
 import { describe, it, expect } from 'vitest';
 import {
+  normalizePreviewLink,
   escapeHtml,
   decodeCommonHtmlEntities,
   ensureHttps,
+  filterRetiredAccessibilityIssues,
   getSlugPathname,
   isInternalCmsTemplateSlug,
   isHtmlTagStyleName,
   normalizeSiteInfo,
   selectValidationDomain,
 } from '../src/utils';
+
+describe('filterRetiredAccessibilityIssues', () => {
+  it('removes only legacy color-contrast findings', () => {
+    const missingAltIssue = { id: 'missing-alt-text-critical', severity: 'error' };
+    expect(filterRetiredAccessibilityIssues([
+      { id: 'color-contrast-violations', severity: 'error' },
+      missingAltIssue,
+    ])).toEqual([missingAltIssue]);
+  });
+});
 
 describe('escapeHtml', () => {
   it('escapes markup-significant characters', () => {
@@ -27,6 +39,7 @@ describe('ensureHttps', () => {
   it('upgrades http and adds missing protocols', () => {
     expect(ensureHttps('http://example.webflow.io')).toBe('https://example.webflow.io');
     expect(ensureHttps('example.webflow.io')).toBe('https://example.webflow.io');
+    expect(ensureHttps('preview.example.com:8443')).toBe('https://preview.example.com:8443');
     expect(ensureHttps('https://example.webflow.io')).toBe('https://example.webflow.io');
   });
 });
@@ -97,5 +110,29 @@ describe('selectValidationDomain', () => {
 
   it('returns null with no domains and no shortName', () => {
     expect(selectValidationDomain(normalizeSiteInfo({})).url).toBeNull();
+  });
+});
+
+describe('normalizePreviewLink', () => {
+  const token = '0123456789abcdef0123456789abcdef';
+
+  it('keeps a Webflow preview link', () => {
+    const link = `https://preview.webflow.com/preview/my-template?utm_medium=preview_link&preview=${token}&locale=en`;
+    expect(normalizePreviewLink(`  ${link}  `)).toBe(link);
+  });
+
+  it('gives undefined for other text', () => {
+    for (const value of [
+      '',
+      null,
+      'my-template',
+      'https://my-template.webflow.io/',
+      `http://preview.webflow.com/preview/my-template?preview=${token}`,
+      `https://preview.webflow.com.example.com/preview/my-template?preview=${token}`,
+      'https://preview.webflow.com/preview/my-template',
+      'https://preview.webflow.com/preview/my-template?preview=short',
+    ]) {
+      expect(normalizePreviewLink(value)).toBeUndefined();
+    }
   });
 });

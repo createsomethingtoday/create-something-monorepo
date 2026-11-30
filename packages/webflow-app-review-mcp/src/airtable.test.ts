@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AirtableClient, AirtableClientError, assertScopedTable, type CollaboratorRef } from './airtable.js';
+import { AirtableClient, AirtableClientError, assertScopedTable, compareExceptionItems, findRawHtmlTag, type CollaboratorRef } from './airtable.js';
 import { FIELD_IDS, GOVERNANCE_FINDING_FIELD_NAMES, TABLE_IDS } from './schema.js';
 
 function jsonResponse(body: unknown, status = 200) {
@@ -66,6 +66,57 @@ describe('AirtableClient scope and validation', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  it('rejects a backend declaration select value outside the Airtable options', async () => {
+    const fetchFn = vi.fn();
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    await expect(
+      client.updateAssetMetadata('recAsset', { backend_hosting_model: 'Heroku' }),
+    ).rejects.toMatchObject({ code: 'INVALID_BACKEND_HOSTING_MODEL' });
+    await expect(
+      client.updateAssetMetadata('recAsset', { backend_runtime: 'Perl' }),
+    ).rejects.toMatchObject({ code: 'INVALID_BACKEND_RUNTIME' });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('writes the backend declaration to the asset field IDs and maps it back', async () => {
+    const requests: { url: string; body: { records: Array<{ id: string; fields: Record<string, unknown> }> } }[] = [];
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { records: Array<{ id: string; fields: Record<string, unknown> }> };
+      requests.push({ url: String(input), body });
+      return jsonResponse({ records: [assetRecord('recAsset', body.records[0]!.fields)] });
+    });
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    const asset = await client.updateAssetMetadata('recAsset', {
+      backend_hosting_model: 'Own server / VPS',
+      backend_runtime: 'PHP',
+      backend_runtime_version: '8.3',
+      backend_hosting_provider: 'api.example.com (Hetzner)',
+      backend_declared_at: '2026-10-30T15:00:00.000Z',
+    });
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(requests[0]!.url).toContain(`/${TABLE_IDS.assets}?`);
+    expect(requests[0]!.body.records[0]).toEqual({
+      id: 'recAsset',
+      fields: {
+        [FIELD_IDS.assets.backendHostingModel]: 'Own server / VPS',
+        [FIELD_IDS.assets.backendRuntime]: 'PHP',
+        [FIELD_IDS.assets.backendRuntimeVersion]: '8.3',
+        [FIELD_IDS.assets.backendHostingProvider]: 'api.example.com (Hetzner)',
+        [FIELD_IDS.assets.backendDeclaredAt]: '2026-10-30T15:00:00.000Z',
+      },
+    });
+    expect(asset.backend).toEqual({
+      hostingModel: 'Own server / VPS',
+      runtime: 'PHP',
+      runtimeVersion: '8.3',
+      hostingProvider: 'api.example.com (Hetzner)',
+      declaredAt: '2026-10-30T15:00:00.000Z',
+    });
+  });
+
   it('rejects read-only asset metadata keys', async () => {
     const fetchFn = vi.fn();
     const client = new AirtableClient({
@@ -77,6 +128,640 @@ describe('AirtableClient scope and validation', () => {
       client.updateAssetMetadata('recAsset', { latest_review_status: '✅Approved' }),
     ).rejects.toMatchObject({ code: 'READ_ONLY_ASSET_FIELDS' });
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+describe('AirtableClient exception handling', () => {
+  it('paces every pending-version page after the first', async () => {
+    const sleeps: number[] = [];
+    let page = 0;
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      expect(url.pathname.endsWith(`/${TABLE_IDS.assetVersions}`)).toBe(true);
+      page += 1;
+      return jsonResponse({
+        records: [],
+        ...(page < 6 ? { offset: `page-${page + 1}` } : {}),
+      });
+    });
+    const client = new AirtableClient({
+      apiKey: 'token',
+      fetchFn,
+      sleepFn: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+
+    await expect(client.listPendingExceptionQueue()).resolves.toEqual([]);
+
+    expect(fetchFn).toHaveBeenCalledTimes(6);
+    expect(sleeps).toEqual([250, 250, 250, 250, 250]);
+  });
+
+  it('paces pending exception queue asset hydration sequentially', async () => {
+    let activeAssetRequests = 0;
+    let maxActiveAssetRequests = 0;
+    const sleeps: number[] = [];
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}`)) {
+        return jsonResponse({
+          records: [
+            {
+              ...versionRecord('recVersionA'),
+              fields: {
+                ...versionRecord('recVersionA').fields,
+                [FIELD_IDS.versions.assetLink]: ['recAssetA'],
+                [FIELD_IDS.versions.assetRecordIdRollup]: ['recAssetA'],
+                [FIELD_IDS.versions.exceptionStatus]: '🆕Requested',
+                [FIELD_IDS.versions.exceptionItemsLink]: Array.from(
+                  { length: 101 },
+                  (_, index) => `recException${index}`,
+                ),
+              },
+            },
+            {
+              ...versionRecord('recVersionB'),
+              fields: {
+                ...versionRecord('recVersionB').fields,
+                [FIELD_IDS.versions.assetLink]: ['recAssetB'],
+                [FIELD_IDS.versions.assetRecordIdRollup]: ['recAssetB'],
+                [FIELD_IDS.versions.exceptionStatus]: '👀Under Review',
+              },
+            },
+          ],
+        });
+      }
+
+      const assetMatch = url.pathname.match(new RegExp(`/${TABLE_IDS.assets}/(recAsset[AB])$`));
+      if (assetMatch) {
+        activeAssetRequests += 1;
+        maxActiveAssetRequests = Math.max(maxActiveAssetRequests, activeAssetRequests);
+        await Promise.resolve();
+        activeAssetRequests -= 1;
+        return jsonResponse(assetRecord(assetMatch[1]!));
+      }
+
+      if (url.pathname.endsWith(`/${TABLE_IDS.exceptions}`)) {
+        return jsonResponse({ records: [] });
+      }
+
+      return new Response('not found', { status: 404 });
+    });
+    const client = new AirtableClient({
+      apiKey: 'token',
+      fetchFn,
+      sleepFn: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+
+    const queue = await client.listPendingExceptionQueue();
+
+    expect(queue).toHaveLength(2);
+    expect(maxActiveAssetRequests).toBe(1);
+    expect(sleeps).toEqual([250, 250, 250, 250, 250]);
+    const exceptionReads = fetchFn.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname.endsWith(`/${TABLE_IDS.exceptions}`));
+    expect(exceptionReads).toHaveLength(3);
+  });
+
+  it('queues versions with undecided items even when the aggregate status is decided or unset', async () => {
+    let capturedFormula: string | undefined;
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}`)) {
+        capturedFormula = url.searchParams.get('filterByFormula') ?? undefined;
+        return jsonResponse({
+          records: [
+            {
+              ...versionRecord('recVersionDeniedAggregate'),
+              fields: {
+                ...versionRecord('recVersionDeniedAggregate').fields,
+                [FIELD_IDS.versions.assetLink]: ['recAssetA'],
+                [FIELD_IDS.versions.assetRecordIdRollup]: ['recAssetA'],
+                [FIELD_IDS.versions.exceptionStatus]: '❌Denied',
+                [FIELD_IDS.versions.undecidedExceptionItems]: 9,
+              },
+            },
+            {
+              ...versionRecord('recVersionNoAggregate'),
+              fields: {
+                ...versionRecord('recVersionNoAggregate').fields,
+                [FIELD_IDS.versions.assetLink]: ['recAssetB'],
+                [FIELD_IDS.versions.assetRecordIdRollup]: ['recAssetB'],
+                [FIELD_IDS.versions.undecidedExceptionItems]: 3,
+              },
+            },
+            {
+              ...versionRecord('recVersionSettled'),
+              fields: {
+                ...versionRecord('recVersionSettled').fields,
+                [FIELD_IDS.versions.assetLink]: ['recAssetA'],
+                [FIELD_IDS.versions.assetRecordIdRollup]: ['recAssetA'],
+                [FIELD_IDS.versions.exceptionStatus]: '❌Denied',
+                [FIELD_IDS.versions.undecidedExceptionItems]: 0,
+              },
+            },
+          ],
+        });
+      }
+
+      const assetMatch = url.pathname.match(new RegExp(`/${TABLE_IDS.assets}/(recAsset[AB])$`));
+      if (assetMatch) {
+        return jsonResponse(assetRecord(assetMatch[1]!));
+      }
+
+      if (url.pathname.endsWith(`/${TABLE_IDS.exceptions}`)) {
+        return jsonResponse({ records: [] });
+      }
+
+      return new Response('not found', { status: 404 });
+    });
+    const client = new AirtableClient({
+      apiKey: 'token',
+      fetchFn,
+      sleepFn: async () => {},
+    });
+
+    const queue = await client.listPendingExceptionQueue();
+
+    expect(capturedFormula).toContain(`{${FIELD_IDS.versions.undecidedExceptionItems}} > 0`);
+    expect(queue.map((entry) => entry.version.versionId)).toEqual([
+      'recVersionDeniedAggregate',
+      'recVersionNoAggregate',
+    ]);
+  });
+
+  it('writes rejection feedback to the field the rejection email reads, not to review feedback', async () => {
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body)) as {
+        records: Array<{ id: string; fields: Record<string, unknown> }>;
+      };
+      return jsonResponse({
+        records: [{ id: payload.records[0]!.id, fields: payload.records[0]!.fields }],
+      });
+    });
+
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+    await client.updateVersionReview('recVersion', {
+      review_status: '❌Rejected',
+      rejection_reason: 'Guideline Infringement',
+      rejection_feedback: 'Consolidate the overlapping Apps.',
+    });
+
+    const payload = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body)) as {
+      records: Array<{ fields: Record<string, unknown> }>;
+    };
+    expect(payload.records[0]?.fields).toMatchObject({
+      [FIELD_IDS.versions.rejectionFeedback]: 'Consolidate the overlapping Apps.',
+      [FIELD_IDS.versions.rejectionReason]: 'Guideline Infringement',
+    });
+    expect(payload.records[0]?.fields).not.toHaveProperty(FIELD_IDS.versions.reviewFeedback);
+  });
+
+  it('writes exception and hold fields via updateVersionReview', async () => {
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body)) as {
+        records: Array<{ id: string; fields: Record<string, unknown> }>;
+      };
+      return jsonResponse({
+        records: [{ id: payload.records[0]!.id, fields: payload.records[0]!.fields }],
+      });
+    });
+
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+    await client.updateVersionReview('recVersion', {
+      exception_status: '🆕Requested',
+      exception_type: 'Guideline',
+      exception_rationale: 'Pattern covered by 7/24 principles.',
+      hold_reason: 'Pending Exception Decision',
+      hold_notes: 'Awaiting partner-lead decision.',
+    });
+
+    const payload = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body)) as {
+      records: Array<{ fields: Record<string, unknown> }>;
+    };
+    expect(payload.records[0]?.fields).toMatchObject({
+      [FIELD_IDS.versions.exceptionStatus]: '🆕Requested',
+      [FIELD_IDS.versions.exceptionType]: 'Guideline',
+      [FIELD_IDS.versions.exceptionRationale]: 'Pattern covered by 7/24 principles.',
+      [FIELD_IDS.versions.holdReason]: 'Pending Exception Decision',
+      [FIELD_IDS.versions.holdNotes]: 'Awaiting partner-lead decision.',
+    });
+  });
+
+  it('writes the reviewer-observed backend to the version field and maps it back', async () => {
+    // 2026-11-03: 🖥️Backend Observed in Review (fldOVa3eJoScorAwU) is reviewer-written and never
+    // substitutes for the developer's declaration.
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body)) as {
+        records: Array<{ id: string; fields: Record<string, unknown> }>;
+      };
+      const base = versionRecord(payload.records[0]!.id, null);
+      return jsonResponse({
+        records: [{ ...base, fields: { ...base.fields, ...payload.records[0]!.fields } }],
+      });
+    });
+
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+    const updated = await client.updateVersionReview('recVersion', {
+      backend_observed_in_review: 'Bundle calls https://api.example.com/sync.php; declaration says no server-side code.',
+    });
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body)) as {
+      records: Array<{ fields: Record<string, unknown> }>;
+    };
+    expect(payload.records[0]?.fields).toEqual({
+      [FIELD_IDS.versions.backendObservedInReview]:
+        'Bundle calls https://api.example.com/sync.php; declaration says no server-side code.',
+    });
+    expect(updated.backend).toEqual({
+      hostingModel: undefined,
+      runtime: undefined,
+      runtimeVersion: undefined,
+      hostingProvider: undefined,
+      declaredAt: undefined,
+      observedInReview: 'Bundle calls https://api.example.com/sync.php; declaration says no server-side code.',
+    });
+  });
+
+  it('rejects invalid exception status and hold reason without calling Airtable', async () => {
+    const fetchFn = vi.fn();
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    await expect(
+      client.updateVersionReview('recVersion', { exception_status: 'Approved' }),
+    ).rejects.toMatchObject({ code: 'INVALID_EXCEPTION_STATUS' });
+    await expect(
+      client.updateVersionReview('recVersion', { hold_reason: 'Vacation' }),
+    ).rejects.toMatchObject({ code: 'INVALID_HOLD_REASON' });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('creates exception items linked to a version without setting status', async () => {
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body)) as {
+        records: Array<{ fields: Record<string, unknown> }>;
+      };
+      return jsonResponse({
+        records: [{ id: 'recItem1', fields: payload.records[0]!.fields }],
+      });
+    });
+
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+    const item = await client.createExceptionItem({
+      asset_version_id: 'recVersion',
+      item: 'Remote-hosted mutable consent engine',
+      exception_type: 'Guideline',
+      rationale: 'Covered by the Consent Pro v45 precedent.',
+    });
+
+    const callUrl = new URL(String(fetchFn.mock.calls[0]?.[0]));
+    expect(callUrl.pathname).toContain(`/${TABLE_IDS.exceptions}`);
+
+    const payload = JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body)) as {
+      records: Array<{ fields: Record<string, unknown> }>;
+    };
+    expect(payload.records[0]?.fields).toMatchObject({
+      [FIELD_IDS.exceptions.item]: 'Remote-hosted mutable consent engine',
+      [FIELD_IDS.exceptions.assetVersionLink]: ['recVersion'],
+      [FIELD_IDS.exceptions.type]: 'Guideline',
+    });
+    expect(payload.records[0]?.fields).not.toHaveProperty(FIELD_IDS.exceptions.status);
+    expect(item.exceptionItemId).toBe('recItem1');
+  });
+
+  it('validates exception item status on update', async () => {
+    const fetchFn = vi.fn();
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    await expect(
+      client.updateExceptionItem('recItem1', { exception_status: 'Denied' }),
+    ).rejects.toMatchObject({ code: 'INVALID_EXCEPTION_STATUS' });
+    await expect(client.updateExceptionItem('recItem1', {})).rejects.toMatchObject({
+      code: 'NO_MUTATION_FIELDS',
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('appends a dated decision note and keeps the earlier notes', async () => {
+    const E = FIELD_IDS.exceptions;
+    const existing = 'Granted with conditions: scoped allow list.';
+    const writes: Array<Record<string, unknown>> = [];
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { records: Array<{ id: string; fields: Record<string, unknown> }> };
+        writes.push(body.records[0]!.fields);
+        return jsonResponse({ records: [{ id: body.records[0]!.id, fields: body.records[0]!.fields }] });
+      }
+      if (url.pathname.includes(`/${TABLE_IDS.exceptions}/recItem1`)) {
+        return jsonResponse({ id: 'recItem1', fields: { [E.status]: '✅Approved', [E.decisionNotes]: existing } });
+      }
+      if (url.pathname.includes(`/${TABLE_IDS.exceptions}/recItemEmpty`)) {
+        return jsonResponse({ id: 'recItemEmpty', fields: { [E.status]: '🆕Requested' } });
+      }
+      return jsonResponse({ error: { type: 'NOT_FOUND' } }, 404);
+    });
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+    const now = new Date('2026-11-13T21:00:00.000Z');
+
+    const updated = await client.updateExceptionItem('recItem1', {
+      append_decision_note: '  New build checked: the allow list is scoped.  ',
+      noted_by: 'Shea Sisco',
+      now,
+    });
+
+    expect(writes[0]).toEqual({
+      [E.decisionNotes]: `${existing}\n\nNote (2026-11-13, Shea Sisco): New build checked: the allow list is scoped.`,
+    });
+    expect(updated.decisionNotes).toContain(existing);
+
+    // A row with no notes gets the line alone, and the note can go with a status change in one write.
+    // A name that is blank or holds a line break cannot add a second line.
+    await client.updateExceptionItem('recItemEmpty', {
+      exception_status: '👀Under Review',
+      append_decision_note: 'First note.',
+      noted_by: ' \n ',
+      now,
+    });
+    expect(writes[1]).toEqual({
+      [E.status]: '👀Under Review',
+      [E.decisionNotes]: 'Note (2026-11-13): First note.',
+    });
+
+    // Refused before any read or write: replace and append together, and an empty note.
+    const callsBefore = fetchFn.mock.calls.length;
+    await expect(
+      client.updateExceptionItem('recItem1', { decision_notes: 'Replace.', append_decision_note: 'Add.' }),
+    ).rejects.toMatchObject({ code: 'DECISION_NOTES_CONFLICT' });
+    await expect(
+      client.updateExceptionItem('recItem1', { append_decision_note: '   ' }),
+    ).rejects.toMatchObject({ code: 'DECISION_NOTE_REQUIRED' });
+    expect(fetchFn.mock.calls).toHaveLength(callsBefore);
+
+    await client.updateExceptionItem('recItemEmpty', { append_decision_note: 'x', noted_by: 'A\n\nNote (2026-01-01, B', now });
+    expect(writes[2]).toEqual({ [E.decisionNotes]: 'Note (2026-11-13, A Note (2026-01-01, B): x' });
+
+    // An invalid status with a note fails before the read.
+    const callsBeforeInvalid = fetchFn.mock.calls.length;
+    await expect(
+      client.updateExceptionItem('recItem1', { exception_status: 'Denied', append_decision_note: 'Add.' }),
+    ).rejects.toMatchObject({ code: 'INVALID_EXCEPTION_STATUS' });
+    expect(fetchFn.mock.calls).toHaveLength(callsBeforeInvalid);
+
+    // An unknown row is reported, and nothing is written.
+    await expect(
+      client.updateExceptionItem('recItemMissing', { append_decision_note: 'Add.' }),
+    ).rejects.toMatchObject({ code: 'EXCEPTION_ITEM_NOT_FOUND' });
+    expect(writes).toHaveLength(3);
+  });
+
+  describe('resolveExceptionItem (resolved in resubmission)', () => {
+    const E = FIELD_IDS.exceptions;
+    const V = FIELD_IDS.versions;
+
+    function itemRecord(overrides: Record<string, unknown> = {}) {
+      return {
+        id: 'recItem1',
+        createdTime: '2026-08-11T16:10:07.000Z',
+        fields: {
+          [E.item]: 'Sentry hidden iframes',
+          [E.status]: '👀Under Review',
+          [E.assetVersionLink]: ['recV99'],
+          [E.assetLink]: ['recAsset'],
+          [E.decisionNotes]: 'Partner-lead recommendation: DENY (8/18).',
+          [E.undecided]: 1,
+          ...overrides,
+        },
+      };
+    }
+
+    function stub(options: { item?: Record<string, unknown>; version?: Record<string, unknown> | null }) {
+      const writes: Array<Record<string, unknown>> = [];
+      const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (init?.method === 'PATCH') {
+          const body = JSON.parse(String(init.body)) as { records: Array<{ id: string; fields: Record<string, unknown> }> };
+          writes.push(body.records[0]!);
+          return jsonResponse({
+            records: [
+              {
+                id: 'recItem1',
+                fields: { ...itemRecord().fields, ...(options.item ?? {}), ...body.records[0]!.fields, [E.undecided]: 0 },
+              },
+            ],
+          });
+        }
+        if (url.pathname.includes(`/${TABLE_IDS.exceptions}/recItem1`)) {
+          return jsonResponse(itemRecord(options.item));
+        }
+        if (url.pathname.includes(`/${TABLE_IDS.assetVersions}/recV102`)) {
+          if (options.version === null) return jsonResponse({ error: { type: 'NOT_FOUND' } }, 404);
+          return jsonResponse({
+            id: 'recV102',
+            fields: {
+              [V.assetLink]: ['recAsset'],
+              [V.assetRecordIdRollup]: ['recAsset'],
+              [V.versionNumber]: 102,
+              ...(options.version ?? {}),
+            },
+          });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      });
+      return { fetchFn, writes };
+    }
+
+    it('closes the row as Withdrawn with version link, notes, and appended history', async () => {
+      const { fetchFn, writes } = stub({});
+      const client = new AirtableClient({ apiKey: 'token', fetchFn });
+
+      const result = await client.resolveExceptionItem('recItem1', {
+        resolved_in_version_id: 'recV102',
+        resolution_notes: 'Sentry removed; no iframe creation in v102 index.js.',
+        resolved_by: 'Micah Johnson',
+        now: new Date('2026-09-16T21:00:00.000Z'),
+      });
+
+      expect(writes).toHaveLength(1);
+      const fields = (writes[0] as { fields: Record<string, unknown> }).fields;
+      expect(fields[E.status]).toBe('🔙Withdrawn');
+      expect(fields[E.resolvedInVersionLink]).toEqual(['recV102']);
+      expect(fields[E.resolutionNotes]).toBe('Sentry removed; no iframe creation in v102 index.js.');
+      // decision_notes OVERWRITES in Airtable — the client must resend history + the new line.
+      expect(String(fields[E.decisionNotes])).toContain('Partner-lead recommendation: DENY (8/18).');
+      expect(String(fields[E.decisionNotes])).toContain('Resolved in v102');
+      expect(String(fields[E.decisionNotes])).toContain('2026-09-16');
+      expect(String(fields[E.decisionNotes])).toContain('Micah Johnson');
+      expect(result.exceptionStatus).toBe('🔙Withdrawn');
+      expect(result.resolvedInVersionId).toBe('recV102');
+      expect(result.isResolved).toBe(true);
+    });
+
+    it('refuses to resolve a row that already carries a decision', async () => {
+      const { fetchFn, writes } = stub({ item: { [E.status]: '❌Denied', [E.undecided]: 0 } });
+      const client = new AirtableClient({ apiKey: 'token', fetchFn });
+      await expect(
+        client.resolveExceptionItem('recItem1', { resolved_in_version_id: 'recV102', resolution_notes: 'x' }),
+      ).rejects.toMatchObject({ code: 'EXCEPTION_ALREADY_DECIDED', status: 409 });
+      expect(writes).toHaveLength(0);
+    });
+
+    it('refuses a resolving version that belongs to a different app', async () => {
+      const { fetchFn, writes } = stub({ version: { [V.assetLink]: ['recOtherApp'], [V.assetRecordIdRollup]: ['recOtherApp'] } });
+      const client = new AirtableClient({ apiKey: 'token', fetchFn });
+      await expect(
+        client.resolveExceptionItem('recItem1', { resolved_in_version_id: 'recV102', resolution_notes: 'x' }),
+      ).rejects.toMatchObject({ code: 'VERSION_ASSET_MISMATCH', status: 400 });
+      expect(writes).toHaveLength(0);
+    });
+
+    it('requires resolution notes and an existing version', async () => {
+      const { fetchFn } = stub({ version: null });
+      const client = new AirtableClient({ apiKey: 'token', fetchFn });
+      await expect(
+        client.resolveExceptionItem('recItem1', { resolved_in_version_id: 'recV102', resolution_notes: '   ' }),
+      ).rejects.toMatchObject({ code: 'RESOLUTION_NOTES_REQUIRED', status: 400 });
+      await expect(
+        client.resolveExceptionItem('recItem1', { resolved_in_version_id: 'recV102', resolution_notes: 'ok' }),
+      ).rejects.toMatchObject({ code: 'VERSION_NOT_FOUND', status: 404 });
+    });
+
+    it('maps the resolution evidence on read', async () => {
+      const fetchFn = vi.fn(async () =>
+        jsonResponse({
+          records: [
+            {
+              id: 'recItem9',
+              fields: {
+                [E.item]: 'Fixed thing',
+                [E.status]: '🔙Withdrawn',
+                [E.resolvedInVersionLink]: ['recV102'],
+                [E.resolutionNotes]: 'verified',
+                [E.resolvedDatetime]: '2026-09-16T21:00:00.000Z',
+                [E.undecided]: 0,
+              },
+            },
+            { id: 'recItem8', fields: { [E.item]: 'Plain withdrawal', [E.status]: '🔙Withdrawn', [E.undecided]: 0 } },
+          ],
+        }),
+      );
+      const client = new AirtableClient({ apiKey: 'token', fetchFn });
+      const [resolved, withdrawn] = await client.listAllExceptionItems();
+      expect(resolved).toMatchObject({ resolvedInVersionId: 'recV102', resolutionNotes: 'verified', resolvedDatetime: '2026-09-16T21:00:00.000Z', isResolved: true });
+      expect(withdrawn?.isResolved).toBe(false);
+      expect(withdrawn?.resolvedInVersionId).toBeUndefined();
+    });
+  });
+
+  it('lists exception items via the version link field', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.includes(`/${TABLE_IDS.assetVersions}/`)) {
+        return jsonResponse({
+          id: 'recVersion',
+          fields: {
+            [FIELD_IDS.versions.assetLink]: ['recAsset'],
+            [FIELD_IDS.versions.exceptionItemsLink]: ['recItem1', 'recItem2'],
+          },
+        });
+      }
+      expect(url.pathname).toContain(`/${TABLE_IDS.exceptions}`);
+      expect(url.searchParams.get('filterByFormula')).toContain("RECORD_ID() = 'recItem1'");
+      return jsonResponse({
+        records: [
+          {
+            id: 'recItem1',
+            fields: {
+              [FIELD_IDS.exceptions.item]: 'Item A',
+              [FIELD_IDS.exceptions.assetVersionLink]: ['recVersion'],
+              [FIELD_IDS.exceptions.status]: '🆕Requested',
+              [FIELD_IDS.exceptions.undecided]: 1,
+              [FIELD_IDS.exceptions.denied]: 0,
+            },
+          },
+          {
+            id: 'recItem2',
+            fields: {
+              [FIELD_IDS.exceptions.item]: 'Item B',
+              [FIELD_IDS.exceptions.assetVersionLink]: ['recVersion'],
+              [FIELD_IDS.exceptions.status]: '❌Denied',
+              [FIELD_IDS.exceptions.undecided]: 0,
+              [FIELD_IDS.exceptions.denied]: 1,
+            },
+          },
+        ],
+      });
+    });
+
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+    const items = await client.listExceptionItems('recVersion');
+
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      exceptionItemId: 'recItem1',
+      item: 'Item A',
+      exceptionStatus: '🆕Requested',
+      isUndecided: true,
+      isDenied: false,
+    });
+    expect(items[1]).toMatchObject({ isUndecided: false, isDenied: true });
+  });
+});
+
+describe('raw HTML feedback guard', () => {
+  it('findRawHtmlTag detects tag-shaped sequences but not autolinks or comparisons', () => {
+    // The truncation cases: backtick-wrapped raw tags still truncate today
+    // (Onart ZD 1170959; Wistia ZD 1170775 cut off at a literal <script> reference).
+    expect(findRawHtmlTag('A `<script type="application/ld+json">` block now appears on every page')).toBe(
+      '<script type="application/ld+json">',
+    );
+    expect(findRawHtmlTag('Your extension dynamically creates a `<script>` tag')).toBe('<script>');
+    expect(findRawHtmlTag('close the </div> properly')).toBe('</div>');
+    expect(findRawHtmlTag('use <br/> sparingly')).toBe('<br/>');
+
+    expect(findRawHtmlTag('see <https://example.com/a?b=1> for details')).toBeNull();
+    expect(findRawHtmlTag('when x < y the loop exits')).toBeNull();
+    expect(findRawHtmlTag('rated <3 by users')).toBeNull();
+    expect(findRawHtmlTag('plain feedback with `backticked code` and **bold**')).toBeNull();
+  });
+
+  it('updateVersionReview rejects raw HTML tags in creator-facing feedback before calling Airtable', async () => {
+    const fetchFn = vi.fn();
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    await expect(
+      client.updateVersionReview('recVersion', {
+        review_feedback: 'Remove the `<script type="application/ld+json">` block from every page.',
+      }),
+    ).rejects.toMatchObject({
+      code: 'RAW_HTML_IN_FEEDBACK',
+      details: { field: 'review_feedback', tag: '<script type="application/ld+json">' },
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('updateVersionReview accepts feedback that references tags without angle brackets', async () => {
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body)) as {
+        records: Array<{ id: string; fields: Record<string, unknown> }>;
+      };
+      return jsonResponse({
+        records: [{ id: payload.records[0]!.id, fields: payload.records[0]!.fields }],
+      });
+    });
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    await client.updateVersionReview('recVersion', {
+      review_feedback: 'Remove the `script type="application/ld+json"` block; see <https://example.com/docs>.',
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -107,7 +792,7 @@ describe('AirtableClient retry behavior', () => {
     expect(health.ok).toBe(true);
     expect(callCount).toBe(3);
     expect(sleeps.length).toBe(2);
-    expect(sleeps[0]).toBeGreaterThan(0);
+    expect(sleeps).toEqual([30_000, 400]);
   });
 });
 
@@ -314,6 +999,265 @@ describe('AirtableClient app review context and queue helpers', () => {
     expect(context.reviewer?.id).toBe('usr_pablo');
   });
 
+  it('surfaces version preflight in review context, falling back to the asset', async () => {
+    const { client } = createClient();
+
+    const empty = await client.getReviewContext('rec-version-self');
+    expect(empty.preflight).toBeNull();
+
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}/rec-version-pf`)) {
+        const base = versionRecord('rec-version-pf', null);
+        return jsonResponse({
+          ...base,
+          fields: {
+            ...base.fields,
+            [FIELD_IDS.versions.preflightReceipt]: 'wfpre_abc123',
+            [FIELD_IDS.versions.preflightReadiness]: 'changes_required',
+            [FIELD_IDS.versions.preflightRuntimeStatus]: 'blocked',
+            [FIELD_IDS.versions.preflightInstallUrlStatus]: 'block',
+            [FIELD_IDS.versions.preflightInstallUrlProbe]: 'no_oauth_handoff',
+            [FIELD_IDS.versions.preflightInstallUrlCheckedBy]: 'developer',
+          },
+        });
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}/rec-version-asset-only`)) {
+        return jsonResponse(versionRecord('rec-version-asset-only', null));
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.assets}/recAsset`)) {
+        return jsonResponse(assetRecord('recAsset', {
+          [FIELD_IDS.assets.preflightReceipt]: 'wfpre_asset',
+          [FIELD_IDS.assets.preflightInstallUrlStatus]: 'pass',
+        }));
+      }
+      return new Response('not found', { status: 404 });
+    });
+    const pfClient = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    const fromVersion = await pfClient.getReviewContext('rec-version-pf');
+    expect(fromVersion.preflight).toMatchObject({
+      source: 'version',
+      receipt: 'wfpre_abc123',
+      readiness: 'changes_required',
+      runtimeStatus: 'blocked',
+      installUrlStatus: 'block',
+      installUrlProbe: 'no_oauth_handoff',
+      installUrlCheckedBy: 'developer',
+    });
+    expect(fromVersion.version.preflight?.receipt).toBe('wfpre_abc123');
+    expect(fromVersion.asset?.preflight?.receipt).toBe('wfpre_asset');
+
+    const fromAsset = await pfClient.getReviewContext('rec-version-asset-only');
+    expect(fromAsset.version.preflight).toBeNull();
+    expect(fromAsset.preflight).toMatchObject({ source: 'asset', receipt: 'wfpre_asset', installUrlStatus: 'pass' });
+  });
+
+  it('surfaces the backend declaration snapshot on the version and the live declaration on the asset', async () => {
+    const { client } = createClient();
+    const empty = await client.getReviewContext('rec-version-self');
+    expect(empty.version.backend).toBeNull();
+    expect(empty.asset?.backend).toBeNull();
+
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}/rec-version-be`)) {
+        const base = versionRecord('rec-version-be', null);
+        return jsonResponse({
+          ...base,
+          fields: {
+            ...base.fields,
+            [FIELD_IDS.versions.backendHostingModel]: 'Serverless / PaaS',
+            [FIELD_IDS.versions.backendRuntime]: 'Node.js',
+            [FIELD_IDS.versions.backendRuntimeVersion]: '18.20.4',
+            [FIELD_IDS.versions.backendHostingProvider]: 'api.example.com',
+            [FIELD_IDS.versions.backendFrameworks]: 'Express, Next.js',
+            [FIELD_IDS.versions.backendWebServers]: 'nginx, Cloudflare',
+          },
+        });
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.assets}/recAsset`)) {
+        return jsonResponse(assetRecord('recAsset', {
+          [FIELD_IDS.assets.backendHostingModel]: 'Serverless / PaaS',
+          [FIELD_IDS.assets.backendRuntime]: 'Node.js',
+          [FIELD_IDS.assets.backendRuntimeVersion]: '22.11.0',
+          [FIELD_IDS.assets.backendHostingProvider]: 'api.example.com',
+          [FIELD_IDS.assets.backendDeclaredAt]: '2026-10-30T15:00:00.000Z',
+        }));
+      }
+      return new Response('not found', { status: 404 });
+    });
+    const beClient = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    const context = await beClient.getReviewContext('rec-version-be');
+    expect(context.version.backend).toEqual({
+      hostingModel: 'Serverless / PaaS',
+      runtime: 'Node.js',
+      runtimeVersion: '18.20.4',
+      hostingProvider: 'api.example.com',
+      frameworks: 'Express, Next.js',
+      webServers: 'nginx, Cloudflare',
+      declaredAt: undefined,
+      observedInReview: null,
+    });
+    expect(context.asset?.backend).toMatchObject({ runtimeVersion: '22.11.0', declaredAt: '2026-10-30T15:00:00.000Z' });
+  });
+
+  it('reads the legacy "None" hosting model and the reviewer-observed backend on a version', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}/rec-version-obs`)) {
+        const base = versionRecord('rec-version-obs', null);
+        return jsonResponse({
+          ...base,
+          fields: {
+            ...base.fields,
+            [FIELD_IDS.versions.backendHostingModel]: 'None (browser-only Designer Extension)',
+            [FIELD_IDS.versions.backendRuntime]: 'None',
+            [FIELD_IDS.versions.backendObservedInReview]: 'Extension posts to https://bot.example.com/chat (chatbot backend).',
+          },
+        });
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.assets}/recAsset`)) {
+        return jsonResponse(assetRecord('recAsset'));
+      }
+      return new Response('not found', { status: 404 });
+    });
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    const version = await client.getVersionById('rec-version-obs');
+    expect(version?.backend).toMatchObject({
+      hostingModel: 'None (browser-only Designer Extension)',
+      runtime: 'None',
+      observedInReview: 'Extension posts to https://bot.example.com/chat (chatbot backend).',
+    });
+    const asset = await client.getAssetById('recAsset');
+    expect(asset?.backend).toBeNull();
+  });
+
+  it("lists the app's exception rows from every version in review context", async () => {
+    let approvedNotes = 'Granted. Conditions apply to every later build.';
+    const exceptionRow = (id: string, versionId: string, fields: Record<string, unknown>) => ({
+      id,
+      createdTime: '2026-03-01T00:00:00.000Z',
+      fields: { [FIELD_IDS.exceptions.assetVersionLink]: [versionId], ...fields },
+    });
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}/rec-version-next`)) {
+        const base = versionRecord('rec-version-next', null);
+        return jsonResponse({
+          ...base,
+          fields: {
+            ...base.fields,
+            [FIELD_IDS.versions.assetExceptionHistory]: ['recItemWithdrawn', 'recItemApproved'],
+            [FIELD_IDS.versions.exceptionItemsLink]: ['recItemNew'],
+          },
+        });
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}/rec-version-plain`)) {
+        return jsonResponse(versionRecord('rec-version-plain', null));
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.assets}/recAsset`)) {
+        return jsonResponse(assetRecord('recAsset'));
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.exceptions}`)) {
+        return jsonResponse({
+          records: [
+            exceptionRow('recItemWithdrawn', 'rec-version-old', {
+              [FIELD_IDS.exceptions.item]: 'Pasted embed',
+              [FIELD_IDS.exceptions.status]: '🔙Withdrawn',
+              [FIELD_IDS.exceptions.resolutionNotes]: 'Fixed.',
+            }),
+            exceptionRow('recItemApproved', 'rec-version-old', {
+              [FIELD_IDS.exceptions.item]: 'Vendor iframe player',
+              [FIELD_IDS.exceptions.status]: '✅Approved',
+              [FIELD_IDS.exceptions.type]: 'Security',
+              [FIELD_IDS.exceptions.rationale]: 'Long finding text.',
+              [FIELD_IDS.exceptions.decisionNotes]: approvedNotes,
+              [FIELD_IDS.exceptions.decisionDatetime]: '2026-03-02T00:00:00.000Z',
+            }),
+            exceptionRow('recItemNew', 'rec-version-next', {
+              [FIELD_IDS.exceptions.item]: 'New finding',
+              [FIELD_IDS.exceptions.status]: '🆕Requested',
+            }),
+          ],
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+    const exceptionReads = () =>
+      fetchFn.mock.calls.filter(([input]) => new URL(String(input)).pathname.endsWith(`/${TABLE_IDS.exceptions}`));
+
+    const context = await client.getReviewContext('rec-version-next');
+
+    // Pending rows first, then approved, then withdrawn.
+    expect(context.assetExceptions.map((row) => row.exceptionItemId)).toEqual([
+      'recItemNew',
+      'recItemApproved',
+      'recItemWithdrawn',
+    ]);
+    expect(context.assetExceptions[0]).toMatchObject({ onThisVersion: true });
+    expect(context.assetExceptions[1]).toMatchObject({
+      item: 'Vendor iframe player',
+      exceptionStatus: '✅Approved',
+      exceptionType: 'Security',
+      decisionNotes: 'Granted. Conditions apply to every later build.',
+      assetVersionId: 'rec-version-old',
+      onThisVersion: false,
+    });
+    expect(context.assetExceptions[1]).not.toHaveProperty('rationale');
+    expect(context.assetExceptionNotesOmitted).toBe(false);
+    expect(exceptionReads()).toHaveLength(1);
+
+    const plain = await client.getReviewContext('rec-version-plain');
+    expect(plain.assetExceptions).toEqual([]);
+    expect(exceptionReads()).toHaveLength(1);
+
+    // The budget counts decision and resolution notes together: 7,994 + 'Fixed.' is exactly 8,000.
+    approvedNotes = 'x'.repeat(7994);
+    const atBudget = await client.getReviewContext('rec-version-next');
+    expect(atBudget.assetExceptionNotesOmitted).toBe(false);
+    expect(atBudget.assetExceptions[1]?.decisionNotes).toHaveLength(7994);
+    expect(atBudget.assetExceptions[2]?.resolutionNotes).toBe('Fixed.');
+
+    // One character more: every note is left out and the rows stay.
+    approvedNotes = 'x'.repeat(7995);
+    const overBudget = await client.getReviewContext('rec-version-next');
+    expect(overBudget.assetExceptionNotesOmitted).toBe(true);
+    expect(overBudget.assetExceptions).toHaveLength(3);
+    expect(overBudget.assetExceptions[1]).not.toHaveProperty('decisionNotes');
+    expect(overBudget.assetExceptions[2]).not.toHaveProperty('resolutionNotes');
+  });
+
+  it('orders exception rows by status, then oldest first', () => {
+    const row = (exceptionItemId: string, exceptionStatus?: string, decisionDatetime?: string) => ({
+      exceptionItemId,
+      exceptionStatus,
+      decisionDatetime,
+    });
+    const sorted = [
+      row('noStatus'),
+      row('withdrawn', '🔙Withdrawn'),
+      row('denied', '❌Denied'),
+      row('approvedLate', '✅Approved', '2026-03-05T00:00:00.000Z'),
+      row('approvedEarly', '✅Approved', '2026-03-01T00:00:00.000Z'),
+      row('underReview', '👀Under Review'),
+      row('requested', '🆕Requested'),
+    ].sort(compareExceptionItems);
+
+    expect(sorted.map((item) => item.exceptionItemId)).toEqual([
+      'requested',
+      'underReview',
+      'approvedEarly',
+      'approvedLate',
+      'denied',
+      'withdrawn',
+      'noStatus',
+    ]);
+  });
+
   it('finds app_id matches across paginated asset results', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
@@ -405,5 +1349,207 @@ describe('AirtableClient app review context and queue helpers', () => {
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0]?.isAssigned).toBe(true);
+  });
+});
+
+describe('AirtableClient queue stats aggregation', () => {
+  function statsVersionRecord(
+    id: string,
+    assetId: string,
+    submissionDatetime: string,
+    reviewType: string,
+    reviewStatus: string,
+    versionNumber = 1,
+  ) {
+    return {
+      id,
+      createdTime: submissionDatetime,
+      fields: {
+        [FIELD_IDS.versions.assetLink]: [assetId],
+        [FIELD_IDS.versions.assetRecordIdRollup]: [assetId],
+        [FIELD_IDS.versions.versionNumber]: versionNumber,
+        [FIELD_IDS.versions.reviewStatus]: reviewStatus,
+        [FIELD_IDS.versions.reviewType]: reviewType,
+        [FIELD_IDS.versions.submissionDatetime]: submissionDatetime,
+      },
+    };
+  }
+
+  function createStatsClient(versions: unknown[], assets: unknown[]) {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}`)) {
+        return jsonResponse({ records: versions });
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.assets}`)) {
+        return jsonResponse({ records: assets });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    return { client: new AirtableClient({ apiKey: 'token', fetchFn }), fetchFn };
+  }
+
+  it('aggregates in-window app submissions across two dimensions and excludes out-of-scope versions', async () => {
+    const { client, fetchFn } = createStatsClient(
+      [
+        statsVersionRecord('verJun', 'recAsset', '2026-06-15T12:00:00.000Z', 'New Asset', '✅Approved'),
+        statsVersionRecord('verJul', 'recAsset2', '2026-07-10T12:00:00.000Z', 'Meta Update', '🚫Rejected'),
+        statsVersionRecord('verTemplate', 'recTemplate', '2026-07-01T12:00:00.000Z', 'New Asset', '✅Approved'),
+        // Returned by the (slack-widened) formula pre-filter but outside the exact window.
+        statsVersionRecord('verOld', 'recAsset', '2026-01-05T12:00:00.000Z', 'New Asset', '✅Approved'),
+      ],
+      [
+        assetRecord('recAsset'),
+        assetRecord('recAsset2'),
+        { id: 'recTemplate', fields: { [FIELD_IDS.assets.name]: 'Template Record' } },
+      ],
+    );
+
+    const stats = await client.getQueueStats({
+      groupBy: ['month', 'review_type'],
+      submittedAfter: '2026-06-01',
+      submittedBefore: '2026-08-20',
+    });
+
+    expect(stats.total).toBe(2);
+    expect(stats.outOfScopeVersionsExcluded).toBe(1);
+    expect(stats.window).toEqual({
+      submittedAfter: '2026-06-01T00:00:00.000Z',
+      submittedBefore: '2026-08-20T23:59:59.999Z',
+    });
+    expect(stats.groups).toEqual([
+      { key: '2026-06', count: 1, breakdown: [{ key: 'New Asset', count: 1 }] },
+      { key: '2026-07', count: 1, breakdown: [{ key: 'Meta Update', count: 1 }] },
+    ]);
+
+    const versionsCall = fetchFn.mock.calls
+      .map((call) => new URL(String(call[0])))
+      .find((url) => url.pathname.endsWith(`/${TABLE_IDS.assetVersions}`));
+    const formula = versionsCall?.searchParams.get('filterByFormula') ?? '';
+    expect(formula).toContain('IS_BEFORE');
+    expect(formula).toContain('IS_AFTER');
+    expect(formula).toContain(FIELD_IDS.versions.submissionDatetime);
+  });
+
+  it('counts latest version per asset when count mode is assets', async () => {
+    const { client } = createStatsClient(
+      [
+        statsVersionRecord('ver1', 'recAsset', '2026-06-01T12:00:00.000Z', 'New Asset', '✅Approved', 1),
+        statsVersionRecord('ver2', 'recAsset', '2026-07-01T12:00:00.000Z', 'Asset Update', '✅Approved', 2),
+      ],
+      [assetRecord('recAsset')],
+    );
+
+    const stats = await client.getQueueStats({ groupBy: ['review_type'], countMode: 'assets' });
+
+    expect(stats.total).toBe(1);
+    expect(stats.groups).toEqual([{ key: 'Asset Update', count: 1 }]);
+  });
+
+  it('rejects malformed window bounds before calling Airtable', async () => {
+    const { client, fetchFn } = createStatsClient([], []);
+
+    await expect(client.getQueueStats({ submittedAfter: 'not-a-date' })).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('reviewer assignment is read-only at the writer', () => {
+  it.each([{ id: 'usrMicah' }, null])('rejects %j before contacting Airtable', async (reviewer) => {
+    const fetchFn = vi.fn().mockResolvedValue(jsonResponse({ records: [versionRecord('recVersion')] }));
+    const client = new AirtableClient({ apiKey: 'token', fetchFn });
+    await expect(client.updateVersionReview('recVersion', { reviewer, review_status: '🏃🏾In Review' })).rejects.toMatchObject({ code: 'REVIEWER_ASSIGNMENT_READ_ONLY' });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+describe('setVersionZendeskTicket', () => {
+  it('enforces a fresh-read precondition and patches only 🧘ZD ID', async () => {
+    const calls: Array<{ method: string; url: string; body?: unknown }> = [];
+    const versionRecord = (zd?: string) => ({ id: 'recAppVersion', createdTime: '2026-09-29T00:00:00.000Z', fields: { [FIELD_IDS.versions.assetLink]: ['recAppAsset'], ...(zd ? { [FIELD_IDS.versions.zendeskTicketId]: zd } : {}) } });
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (method === 'PATCH') return new Response(JSON.stringify({ records: [versionRecord('1200001')] }), { status: 200 });
+      return new Response(JSON.stringify(versionRecord('1188879')), { status: 200 });
+    });
+    const client = new AirtableClient({ apiKey: 'k', baseId: 'appTest', fetchFn: fetchFn as unknown as typeof fetch });
+    await expect(client.setVersionZendeskTicket('recAppVersion', '1200001', null)).rejects.toMatchObject({ code: 'VERSION_TICKET_CONFLICT' });
+    await expect(client.setVersionZendeskTicket('recAppVersion', 'abc', '1188879')).rejects.toMatchObject({ code: 'INVALID_TICKET_ID' });
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(0);
+    const result = await client.setVersionZendeskTicket('recAppVersion', '1200001', '1188879');
+    const patch = calls.find((c) => c.method === 'PATCH');
+    expect(patch?.body).toEqual({ records: [{ id: 'recAppVersion', fields: { [FIELD_IDS.versions.zendeskTicketId]: '1200001' } }] });
+    expect(patch?.url).toContain('returnFieldsByFieldId=true');
+    expect(result.previousTicketId).toBe('1188879');
+  });
+});
+
+describe('AirtableClient.getVersionTicketCcContext (CRE-2567)', () => {
+  const V = FIELD_IDS.versions;
+  const A = FIELD_IDS.assets;
+
+  function clientFor(version: Record<string, unknown> | null, asset: Record<string, unknown> | null) {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(`/${TABLE_IDS.assetVersions}/recVersion1`)) {
+        return version ? jsonResponse({ id: 'recVersion1', fields: version }) : jsonResponse({ error: 'NOT_FOUND' }, 404);
+      }
+      if (url.includes(`/${TABLE_IDS.assets}/recAsset1`)) {
+        return asset ? jsonResponse({ id: 'recAsset1', fields: asset }) : jsonResponse({ error: 'NOT_FOUND' }, 404);
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    return new AirtableClient({ apiKey: 'token', fetchFn: fetchFn as unknown as typeof fetch });
+  }
+
+  it('reads the ticket ID from the version and the account email from its app asset', async () => {
+    const client = clientFor(
+      { [V.assetLink]: ['recAsset1'], [V.zendeskTicketId]: '1000001' },
+      { [A.clientId]: 'client_123', [A.creatorWfAccountEmail]: ['account@acme.example'] },
+    );
+
+    expect(await client.getVersionTicketCcContext('recVersion1')).toEqual({
+      versionId: 'recVersion1',
+      assetId: 'recAsset1',
+      isApp: true,
+      zendeskTicketId: '1000001',
+      wfAccountEmails: ['account@acme.example'],
+    });
+  });
+
+  it('uses the override when it is set', async () => {
+    const client = clientFor(
+      { [V.assetLink]: ['recAsset1'], [V.zendeskTicketId]: '1000001' },
+      {
+        [A.clientId]: 'client_123',
+        [A.creatorWfAccountEmail]: ['account@acme.example'],
+        [A.creatorWfAccountEmailOverride]: 'owner@acme.example',
+      },
+    );
+
+    expect((await client.getVersionTicketCcContext('recVersion1'))?.wfAccountEmails).toEqual(['owner@acme.example']);
+  });
+
+  it('marks a template or library asset as not an app', async () => {
+    const client = clientFor(
+      { [V.assetLink]: ['recAsset1'], [V.zendeskTicketId]: '1000001' },
+      { [A.name]: 'A template', [A.creatorWfAccountEmail]: ['account@acme.example'] },
+    );
+
+    expect((await client.getVersionTicketCcContext('recVersion1'))?.isApp).toBe(false);
+  });
+
+  it('returns null for a missing version and no emails for a missing asset', async () => {
+    expect(await clientFor(null, null).getVersionTicketCcContext('recVersion1')).toBeNull();
+    expect(
+      await clientFor({ [V.assetLink]: ['recAsset1'], [V.zendeskTicketId]: '1000001' }, null).getVersionTicketCcContext(
+        'recVersion1',
+      ),
+    ).toEqual({ versionId: 'recVersion1', assetId: 'recAsset1', isApp: false, zendeskTicketId: '1000001', wfAccountEmails: [] });
   });
 });

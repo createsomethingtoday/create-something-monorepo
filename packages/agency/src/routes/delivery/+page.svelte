@@ -7,6 +7,7 @@
     SEO,
     type PerformanceEvidenceItem
   } from '@create-something/canon';
+  import { paperAttachedReceiptMedia } from '$lib/data/performanceMedia';
 
   const deliveryRecords: PerformanceEvidenceItem[] = [
     {
@@ -24,7 +25,7 @@
 
 <SEO
   title="Delivery Records | CREATE SOMETHING .agency"
-  description="Client-safe CREATE SOMETHING delivery records for active workflow pilots, handoffs, proof pages, and owner decisions."
+  description="Public project updates showing what was delivered, what was tested, and what still needs a decision."
   keywords="CREATE SOMETHING delivery records, workflow proof, client-safe delivery pages"
   canonical="https://createsomething.agency/delivery"
   ogImage="/og-image.png"
@@ -34,14 +35,11 @@
 
 <PerformanceCampaignOpening
   eyebrow="Delivery records"
+  expression="editorial"
   title="Published work lives here."
-  lede="Each record says what changed, what remains private, what is blocked, and who decides next. Open the work directly; private evidence stays outside the public page."
+  lede="Read what changed, what is blocked, and who decides next. Private client information is kept out of these public records."
   density="compact"
-  media={{
-    src: '/images/performance-lab/trace-wake-natural.webp',
-    mobileSrc: '/images/performance-lab/trace-wake-natural-mobile.webp',
-    alt: 'Black-and-white aerial trace of a wake continuing behind a moving vessel'
-  }}
+  media={paperAttachedReceiptMedia}
   proof={[
     { label: 'Records', value: String(deliveryRecords.length).padStart(2, '0') },
     { label: 'Boundary', value: 'Client-safe only' },
@@ -56,15 +54,16 @@
 <PerformanceEvidenceIndex
   id="delivery-records"
   eyebrow="Published records"
-  title="Choose the delivery record that owns the proof."
-  description="Every destination keeps the business outcome, operating boundary, validation state, and unresolved owner decisions together."
+  title="Read a project update."
+  description="Each update shows the intended result, checks completed, limits, and decisions still needed."
   items={deliveryRecords}
   ariaLabel="Published client-safe delivery records"
 />
 
 <PerformanceConversionHandoff
+  expression="editorial"
   eyebrow="No record yet"
-  title="Map the workflow before publishing its proof."
+  title="A delivery record is published only when it is safe to read."
   description="A new delivery record should appear only after its boundary, owner decisions, and validation evidence are safe and clear."
   handoff={{
     owner: 'Workflow owner',
@@ -74,6 +73,6 @@
   }}
 >
   {#snippet actions()}
-    <Button href="/contact?intent=workflow-map">Map one workflow</Button>
+    <Button href="/map">Map your workflow</Button>
   {/snippet}
 </PerformanceConversionHandoff>

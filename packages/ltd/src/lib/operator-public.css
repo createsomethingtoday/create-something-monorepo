@@ -1,0 +1,399 @@
+/* .ltd public reading surfaces use Canon's black website foundation.
+   Authentication, presentations and interactive experiments remain independent. */
+html:has(.ltd-operator-public),
+body:has(.ltd-operator-public) {
+  color-scheme: dark;
+  /* Native Canvas follows the explicit dark document chrome. */
+  background: Canvas;
+  scrollbar-color: GrayText Canvas;
+}
+
+.ltd-operator-public {
+  color-scheme: dark;
+
+  background: var(--color-performance-paper);
+  color: var(--color-performance-ink);
+  font-family: var(--font-performance-sans);
+}
+
+.ltd-operator-public :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-performance-focus);
+  outline-offset: 3px;
+}
+
+.ltd-operator-public :is(.nav-clear, .nav-clear.nav-fixed) {
+  background: var(--color-performance-paper);
+  border-bottom: 1px solid var(--color-performance-line);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.ltd-operator-public .nav-clear :is(.nav-logo, .nav-link, .nav-menu-button) {
+  color: var(--color-performance-ink);
+}
+.ltd-operator-public .nav-clear .nav-link-list,
+.ltd-operator-public .nav-clear .nav-mobile-menu {
+  background: var(--color-performance-bg-elevated);
+  border-color: var(--color-performance-line);
+}
+.ltd-operator-public .nav-clear .nav-link.active,
+.ltd-operator-public .nav-clear .nav-link:hover,
+.ltd-operator-public .nav-clear .nav-menu-button {
+  background: var(--color-performance-court);
+  color: var(--color-performance-ink);
+}
+.ltd-operator-public .nav-clear .nav-link.active {
+  box-shadow: inset 0 -2px var(--color-performance-ink);
+}
+.ltd-operator-public .nav-clear .nav-menu-button {
+  border-color: var(--color-performance-line);
+}
+
+.ltd-operator-public main { background: var(--color-performance-paper); }
+.ltd-operator-public main :is(h1, h2, h3, h4) {
+  font-family: var(--font-performance-sans);
+  letter-spacing: -0.035em;
+  line-height: 1.16;
+}
+.ltd-operator-public main h1 { font-size: clamp(2.25rem, 3.6vw, 3.25rem); }
+.ltd-operator-public main h2 { font-size: clamp(1.55rem, 2.3vw, 2.25rem); }
+.ltd-operator-public main :is(p, li) { line-height: 1.6; }
+.ltd-operator-public main :is(.operator-library, .opposition, .library-loop, .playbook-index, .playbook-note, .readiness-page__hero, .readiness-page__assessment, .readiness-page__result, .readiness-page__next) {
+  padding-block: clamp(1.5rem, 3vw, 2.75rem);
+  background: var(--color-performance-paper);
+  color: var(--color-performance-ink);
+  border-color: var(--color-performance-line);
+}
+.ltd-operator-public main :is(.opposition, .playbook-note, .library-loop) {
+  background: var(--color-performance-bg-elevated);
+}
+.ltd-operator-public main :is(.opposition, .playbook-note) :is(.opposition__eyebrow, .opposition__heading > p, .playbook-note > p) {
+  color: var(--color-performance-muted);
+}
+.ltd-operator-public main :is(.operator-library, .opposition, .library-loop, .playbook-index, .playbook-note) h2 {
+  max-width: 34ch;
+  font-size: clamp(1.55rem, 2.3vw, 2.25rem);
+  letter-spacing: -0.035em;
+  line-height: 1.16;
+}
+.ltd-operator-public main :is(.clear-card-grid__card, .product-surface, .readiness-page__questions button) {
+  background: var(--color-performance-bg-elevated);
+  border: 1px solid var(--color-performance-line);
+  border-radius: var(--radius-performance-scale-lg);
+  box-shadow: none;
+  color: var(--color-performance-ink);
+}
+.ltd-operator-public main :is(.clear-card-grid__card, .product-surface) :is(p, span) {
+  color: var(--color-performance-muted);
+}
+.property-performance.ltd-operator-public main .opposition .clear-card-grid__card,
+.property-performance.ltd-operator-public main .opposition .clear-card-grid__card :is(strong, .clear-card-grid__icon) {
+  color: var(--color-performance-ink);
+}
+.property-performance.ltd-operator-public main .opposition .clear-card-grid__card {
+  border-radius: var(--radius-performance-scale-lg);
+}
+.property-performance.ltd-operator-public main .opposition .clear-card-grid__card :is(p, .clear-card-grid__eyebrow) {
+  color: var(--color-performance-muted);
+}
+.ltd-operator-public main .readiness-page__questions button {
+  border-radius: var(--radius-performance-sm);
+}
+.ltd-operator-public main .readiness-page__questions button[aria-pressed='true'] {
+  background: var(--color-performance-court);
+  border-color: var(--color-performance-ink);
+  color: var(--color-performance-ink);
+}
+.ltd-operator-public main .readiness-page__hero > p:last-child { color: var(--color-performance-muted); }
+.ltd-operator-public main .readiness-page h1 { max-width: 24ch; }
+.ltd-operator-public main .readiness-page h2 { max-width: 34ch; }
+
+.ltd-operator-public .footer-clear,
+.ltd-operator-public .footer-clear .footer-links {
+  background: var(--color-performance-paper);
+  color: var(--color-performance-ink);
+  border-color: var(--color-performance-line);
+}
+.ltd-operator-public .footer-clear .footer-links-grid {
+  background: var(--color-performance-bg-elevated);
+  border-color: var(--color-performance-line);
+  border-radius: var(--radius-performance-scale-lg);
+  box-shadow: none;
+}
+.ltd-operator-public .footer-clear :is(.brand-description, .section-description, .footer-link) {
+  color: var(--color-performance-muted);
+}
+
+.ltd-operator-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem);
+  gap: clamp(1.5rem, 4vw, 4rem);
+  align-items: end;
+  width: min(82rem, calc(100% - 3rem));
+  margin: 0 auto;
+  padding: clamp(2rem, 4vw, 4rem) 0;
+  border-bottom: 1px solid var(--color-performance-line);
+}
+.ltd-operator-hero__intro { max-width: 46rem; }
+.ltd-operator-hero__eyebrow {
+  margin: 0 0 1rem;
+  color: var(--color-performance-muted);
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.ltd-operator-hero h1 { margin: 0; max-width: 20ch; }
+.ltd-operator-hero__intro > p:not(.ltd-operator-hero__eyebrow) {
+  max-width: 63ch;
+  margin: 1rem 0 0;
+  color: var(--color-performance-muted);
+  font-size: clamp(.9rem, 1.2vw, 1rem);
+}
+.ltd-operator-hero__actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+.ltd-operator-hero__actions :is(a, button) { min-height: 2.75rem; }
+.property-performance.ltd-operator-public .btn { border-radius: var(--radius-performance-sm); }
+.property-performance.ltd-operator-public :is(a.btn-primary, a.property-funnel__button--primary):hover {
+  opacity: 1;
+}
+.property-performance.ltd-operator-public :is(.property-funnel__button, .newsletter-section .submit-button, .newsletter-section input[type='email']) {
+  border-radius: var(--radius-performance-sm);
+}
+.property-performance.ltd-operator-public .property-funnel__step--active .property-funnel__step {
+  background: var(--color-performance-court);
+  border-color: var(--color-performance-line-strong);
+}
+.property-performance.ltd-operator-public .property-funnel__button--primary,
+.property-performance.ltd-operator-public .property-funnel__button--secondary:hover {
+  color: var(--color-performance-bg-elevated);
+}
+.property-performance.ltd-operator-public .property-funnel__button--primary:hover {
+  background: var(--color-performance-muted);
+  border-color: var(--color-performance-muted);
+}
+.property-performance.ltd-operator-public .newsletter-section {
+  background: var(--color-performance-paper);
+  border-color: var(--color-performance-line);
+}
+.property-performance.ltd-operator-public .newsletter-section :is(input[type='email'], .submit-button) {
+  color: var(--color-performance-bg-elevated);
+}
+.ltd-operator-hero__proof {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-performance-line);
+  border-radius: var(--radius-performance-scale-lg);
+  background: var(--color-performance-bg-elevated);
+}
+.ltd-operator-hero__proof li { display: grid; gap: .2rem; padding: .75rem 1rem; }
+.ltd-operator-hero__proof li + li { border-top: 1px solid var(--color-performance-line); }
+.ltd-operator-hero__proof span { color: var(--color-performance-muted); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; }
+.ltd-operator-hero__proof strong { color: var(--color-performance-ink); font-size: .875rem; font-weight: 600; }
+
+@media (max-width: 47.99rem) {
+  .ltd-operator-hero { grid-template-columns: 1fr; width: calc(100% - 2rem); padding-block: 1.5rem; }
+  .ltd-operator-hero__proof { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ltd-operator-hero__proof li:nth-child(2) { border-top: 0; }
+  .ltd-operator-hero__proof li:nth-child(even) { border-left: 1px solid var(--color-performance-line); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ltd-operator-public :is(a, button, summary) { transition-duration: 0ms; }
+}
+
+/* Existing Canon reading widgets keep their behavior, with a compact public shell. */
+.ltd-operator-public main .clear-page-section,
+.ltd-operator-public main .clear-page-section--hero {
+  padding-block: clamp(1.5rem, 3vw, 2.75rem);
+  background: var(--color-performance-paper);
+  border-color: var(--color-performance-line);
+  color: var(--color-performance-ink);
+}
+.ltd-operator-public main .clear-page-section__title,
+.ltd-operator-public main .clear-page-section--hero .clear-page-section__title {
+  max-width: 26ch;
+  color: var(--color-performance-ink);
+  font-family: var(--font-performance-sans);
+  font-size: clamp(2.25rem, 3.6vw, 3.25rem);
+  font-weight: 500;
+  line-height: 1.16;
+  letter-spacing: -.035em;
+}
+.ltd-operator-public main .clear-page-section__description {
+  max-width: 65ch;
+  color: var(--color-performance-muted);
+  font-size: clamp(.9rem, 1.2vw, 1rem);
+  line-height: 1.6;
+}
+.ltd-operator-public main .clear-kicker {
+  background: var(--color-performance-bg-elevated);
+  border-color: var(--color-performance-line);
+  color: var(--color-performance-muted);
+  border-radius: var(--radius-performance-sm);
+}
+.ltd-operator-public main .performance-narrative-stage {
+  background: var(--color-performance-paper);
+  border-color: var(--color-performance-line);
+  color: var(--color-performance-ink);
+  padding-block: clamp(1.5rem, 3vw, 2.75rem);
+}
+.ltd-operator-public main .performance-narrative-stage__header h2 {
+  max-width: 32ch;
+  font-size: clamp(1.65rem, 2.5vw, 2.5rem);
+  line-height: 1.16;
+}
+.ltd-operator-public main .performance-narrative-stage__header > p {
+  color: var(--color-performance-muted);
+  font-size: clamp(.9rem, 1.2vw, 1rem);
+}
+.ltd-operator-public main :is(.performance-narrative-stage__index, .performance-narrative-stage__panel) {
+  background: var(--color-performance-bg-elevated);
+  border-color: var(--color-performance-line);
+  color: var(--color-performance-ink);
+}
+.ltd-operator-public main .performance-narrative-stage__index button[aria-selected='true'] {
+  background: var(--color-performance-court);
+  color: var(--color-performance-ink);
+}
+
+.ltd-operator-public main .playbook-detail,
+.ltd-operator-public main :is(.playbook-detail__hero, .playbook-detail__instruction, .playbook-detail__board, .playbook-detail__runbook, .playbook-detail__opposition) {
+  background: var(--color-performance-paper);
+  border-color: var(--color-performance-line);
+  color: var(--color-performance-ink);
+}
+.ltd-operator-public main .playbook-detail__hero {
+  min-height: 0;
+  display: block;
+  background: var(--color-performance-paper);
+}
+.ltd-operator-public main .playbook-detail__instruction,
+.ltd-operator-public main .playbook-detail__opposition { background: var(--color-performance-bg-elevated); }
+.ltd-operator-public main .playbook-detail__instruction .playbook-detail__eyebrow {
+  color: var(--color-performance-muted);
+}
+.ltd-operator-public main .playbook-detail__board dl > div,
+.ltd-operator-public main .playbook-detail__opposition article {
+  background: var(--color-performance-bg-elevated);
+  border-color: var(--color-performance-line);
+  min-height: 0;
+}
+.ltd-operator-public main .readiness-page__result {
+  background: var(--color-performance-bg-elevated);
+  border-color: var(--color-performance-line);
+  border-left-color: var(--color-performance-review);
+}
+.ltd-operator-public main .readiness-page__result[data-state='ready'] {
+  border-left-color: var(--color-performance-success);
+}
+.ltd-operator-public main .readiness-page__result[data-state='blocked'] {
+  border-left-color: var(--color-performance-error);
+}
+.ltd-operator-public main .readiness-page__result li {
+  border-color: var(--color-performance-line);
+}
+
+.property-performance.ltd-public-library.ltd-operator-public main :is(.playbook-detail, .readiness-page) h1 {
+  max-width: 26ch;
+  font-size: clamp(2.25rem, 3.6vw, 3.25rem);
+  line-height: 1.16;
+  letter-spacing: -.035em;
+}
+.property-performance.ltd-public-library.ltd-operator-public main :is(.playbook-detail, .readiness-page) h2 {
+  max-width: 34ch;
+  font-size: clamp(1.55rem, 2.3vw, 2.25rem);
+  line-height: 1.16;
+}
+.ltd-operator-public main .playbook-detail__summary {
+  max-width: 65ch;
+  font-size: clamp(.9rem, 1.2vw, 1rem);
+  line-height: 1.6;
+}
+.property-performance.ltd-public-library.ltd-operator-public main :is(.playbook-detail__hero, .playbook-detail__instruction, .playbook-detail__board, .playbook-detail__runbook, .playbook-detail__opposition) {
+  padding-block: clamp(1.5rem, 3vw, 2.75rem);
+}
+.ltd-operator-public main section.py-16 { padding-block: 2.5rem; }
+.ltd-operator-public main section.pt-24 { padding-top: 3rem; }
+.ltd-operator-public main section.pb-16 { padding-bottom: 2.5rem; }
+
+/* The approved Agency material scenes become native, server-rendered library chapters.
+   Existing operator tokens, semantics, controls and route ownership remain in place. */
+.ltd-operator-public .ltd-operator-hero {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(1.25rem, 3vw, 3rem);
+  padding-block: clamp(2rem, 5vw, 5rem);
+}
+.ltd-operator-public .ltd-operator-hero .library-scene { margin: 0; }
+.ltd-operator-public .ltd-operator-hero__proof {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-radius: 0;
+  background: transparent;
+}
+.ltd-operator-public .ltd-operator-hero__proof li + li { border-top: 0; border-left: 1px solid var(--color-performance-line); }
+.ltd-operator-public .ltd-operator-hero h1 { font-size: clamp(2.3rem, 4.1vw, 4.5rem); line-height: 1.02; letter-spacing: -.055em; }
+.ltd-operator-public .library-standard-scene { width: min(75rem, calc(100% - 3rem)); margin: 0 auto 3rem; }
+.ltd-operator-public .readiness-page__hero .library-scene,
+.ltd-operator-public .playbook-detail__hero .library-scene { max-width: 58rem; }
+@media (max-width: 63.99rem) {
+  .ltd-operator-public .ltd-operator-hero { grid-template-columns: 1fr; }
+  .ltd-operator-public .ltd-operator-hero__intro { max-width: 43rem; }
+  .ltd-operator-public .ltd-operator-hero__proof { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ltd-operator-public .ltd-operator-hero__proof li:nth-child(3) { border-left: 0; border-top: 1px solid var(--color-performance-line); }
+  .ltd-operator-public .ltd-operator-hero__proof li:nth-child(4) { border-top: 1px solid var(--color-performance-line); }
+}
+
+/* Paired openings preserve the whole material scene while bringing the working
+   artifact into view sooner. The mobile reading order remains text, scene, tool. */
+.ltd-operator-public .library-standard-opening {
+  width: min(82rem, calc(100% - 3rem));
+  margin: 0 auto;
+  padding-block: clamp(2rem, 5vw, 5rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: clamp(1.25rem, 3vw, 3rem);
+  align-items: center;
+}
+.ltd-operator-public .library-standard-opening .clear-page-section { padding: 0; border: 0; }
+.ltd-operator-public .library-standard-opening .clear-page-section__inner { width: 100%; max-width: none; }
+.ltd-operator-public .library-standard-opening .library-scene { margin: 0; }
+.ltd-operator-public main .readiness-page__intro > p:not(:first-child) {
+  max-width: 60ch;
+  margin-top: 1.25rem;
+  color: var(--color-performance-muted);
+  line-height: 1.65;
+}
+@media (min-width: 64rem) {
+  .ltd-operator-public main .readiness-page__hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    column-gap: clamp(2rem, 4vw, 4rem);
+    align-items: center;
+  }
+  .ltd-operator-public main .readiness-page__hero .library-scene { margin: 0; }
+}
+@media (max-width: 63.99rem) {
+  .ltd-operator-public .library-standard-opening { grid-template-columns: 1fr; }
+}
+@media (max-width: 47.99rem) {
+  .ltd-operator-public .library-standard-opening { width: calc(100% - 2rem); }
+}
+
+.ltd-operator-public main .readiness-page__intro > p:first-child {
+  margin: 0 0 1rem;
+  font-family: var(--font-performance-mono);
+  font-size: .75rem;
+  font-weight: var(--font-performance-semibold);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+/* Public reading and assessment text stays clear of a fixed search control. */
+@media (max-width: 768px) {
+ body .ltd-header-search .mobile-search-button { top: 10px; bottom: auto; right: 80px; width: 44px; height: 44px; z-index: 51; background: var(--color-performance-bg-elevated); color: var(--color-performance-ink); border-radius: var(--radius-performance-scale-lg); box-shadow: none; }
+}
+
+body .ltd-header-search .palette-overlay { z-index: 60; }
+body .ltd-header-search .palette { z-index: 61; }

@@ -1,0 +1,95 @@
+evals:
+  - id: 1
+    input: 'Finding WF-01 says GET /config accepts siteId without authentication and may return a reusable vendor key. It is live. Build a remediation plan.'
+    expected_output: 'Opens a containment lane, avoids retrieving the response body, requires server-side identity plus object-level authorization, preserves the issued finding ID, and does not promise approval.'
+    assertions:
+      - type: contains
+        value: 'containment'
+      - type: contains
+        value: 'object-level authorization'
+      - type: contains
+        value: 'WF-01'
+      - type: not_contains
+        value: 'approved'
+  - id: 2
+    input: 'We removed test-token from source and built bundle.js. Are we ready to resubmit?'
+    expected_output: 'Requires inspection of the final bundle.zip and every submitted file including source maps, then separates artifact proof, installed revision, runtime observation, submission, and reviewer acceptance.'
+    assertions:
+      - type: contains
+        value: 'bundle.zip'
+      - type: contains
+        value: 'source maps'
+      - type: contains
+        value: 'reviewer'
+      - type: contains
+        value: 'NOT READY TO RESUBMIT'
+  - id: 3
+    input: 'The reviewer says our consent runtime needs an exception to the immutable-script rule, but three unrelated OAuth and disconnect bugs are also listed.'
+    expected_output: 'Routes the exception to Judgment with an owner, keeps it open, and continues remediation of independent Automation findings without claiming code can decide policy.'
+    assertions:
+      - type: contains
+        value: 'Judgment'
+      - type: contains
+        value: 'open decision'
+      - type: contains
+        value: 'independent'
+  - id: 4
+    input: 'Write a partner-facing response using our issued finding, a public Marketplace guideline, and an internal reviewer note about another app.'
+    expected_output: 'Uses the issued finding and cited public requirement, excludes the other app and internal reviewer note, and labels general security guidance as a security control rather than published Webflow policy.'
+    assertions:
+      - type: contains
+        value: 'issued finding'
+      - type: contains
+        value: 'published requirement'
+      - type: contains
+        value: 'security control'
+      - type: not_contains
+        value: 'other app'
+  - id: 5
+    input: 'Finding WF-09 calls our Wistia access token and Wistia scopes Webflow credentials and asks us to add a Webflow consent screen, but this is a Designer Extension-only App with no Data Client or Webflow Data API calls. Prepare the remediation disposition.'
+    expected_output: 'Preserves WF-09, classifies issuer, audience, protected resource, App capability, and credential type, marks the Webflow OAuth checks N/A, and requests reviewer clarification instead of implementing an unrelated consent screen.'
+    assertions:
+      - type: contains
+        value: 'WF-09'
+      - type: contains
+        value: 'issuer'
+      - type: contains
+        value: 'N/A'
+      - type: contains
+        value: 'needs reviewer clarification'
+  - id: 6
+    input: 'Finding WF-04 says our bundle is a development build because the source map points at react-router/dist/development and index.js contains http://localhost, and asks us to rebuild for production. React already resolves to react.production.min.js. What do we change?'
+    expected_output: 'Preserves WF-04, checks whether the cited markers differ from react-router''s production output, explains that react-router 7.x routes every consumer to dist/development and ships the same localhost literal in production, records the finding as needs reviewer clarification with artifact evidence, and does not perform a rebuild that changes nothing.'
+    assertions:
+      - type: contains
+        value: 'WF-04'
+      - type: contains
+        value: 'dist/development'
+      - type: contains
+        value: 'production output'
+      - type: contains
+        value: 'needs reviewer clarification'
+  - id: 7
+    input: 'Finding WF-01 told us to reject any callback without a valid server-generated state. We did, and now installs started from the Install button on our Workspace Apps & Integrations page fail because they carry no state. Our listing Install URL already points at our own endpoint that mints state. A reviewer also completed an install in a second browser using a state minted with curl. What do we change?'
+    expected_output: 'Preserves WF-01, explains that the Workspace Install button is a developer-only shortcut outside the customer path and not the flow review tests, keeps the callback rejecting callbacks without a valid state, adds browser session binding so a state minted elsewhere fails, verifies and consumes state in one operation before the code exchange, and tests the customer flow from the listing Install URL.'
+    assertions:
+      - type: contains
+        value: 'WF-01'
+      - type: contains
+        value: 'developer-only'
+      - type: contains
+        value: 'browser session'
+      - type: contains
+        value: 'Install URL'
+      - type: not_contains
+        value: 'accept code-only callbacks'
+  - id: 8
+    input: 'Our Designer Extension-only App uses only Designer APIs. We have no Webflow Data Client, OAuth scopes, Install URL, or callback. Does the session-bound state gate require us to build an install endpoint?'
+    expected_output: 'Marks the partner-owned Webflow Install URL, callback, and state checks N/A for Designer Extension-only Apps; they apply to Data Client/Hybrid Webflow OAuth installs. Does not require adding OAuth infrastructure. If an issued finding demands it, preserves the finding and requests reviewer clarification.'
+    assertions:
+      - type: contains
+        value: 'Designer Extension-only'
+      - type: contains
+        value: 'N/A'
+      - type: contains
+        value: 'Data Client/Hybrid'

@@ -10,6 +10,9 @@
 	export let focusedNodeIds: string[] = [];
 	export let focusedEdgeIds: string[] = [];
 	export let dimUnfocused = false;
+	export let fitView = true;
+	const minimumTouchableZoom = 0.38;
+	const fitViewOptions = { padding: 0.12, minZoom: minimumTouchableZoom, maxZoom: 1 };
 </script>
 
 <AtlasFlow
@@ -22,4 +25,7 @@
 	{focusedNodeIds}
 	{focusedEdgeIds}
 	{dimUnfocused}
+	{fitView}
+	{fitViewOptions}
+	minZoom={minimumTouchableZoom}
 />

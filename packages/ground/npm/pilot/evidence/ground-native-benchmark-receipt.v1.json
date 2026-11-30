@@ -1,0 +1,192 @@
+{
+  "documentType": "create-something.ground-native-benchmark-receipt",
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2026-09-05T21:37:30.753Z",
+  "source": {
+    "gitSha": "eccc1170164342cd9a1c2953f6eb63266544fb61",
+    "gitDirty": true,
+    "platform": "darwin",
+    "arch": "arm64",
+    "nodeVersion": "v22.21.1"
+  },
+  "configuration": {
+    "workspace": "/private/var/folders/5v/bcpy60z558b1y2jctfx6108m0000gq/T/cre-1942-agent-worktree",
+    "targetDirectory": "packages/mcp-core/src",
+    "checks": [
+      "duplicates"
+    ],
+    "samples": 5,
+    "warmupSamples": 1,
+    "timeoutMs": 60000
+  },
+  "nativeMcp": {
+    "server": {
+      "name": "ground",
+      "version": "0.4.0"
+    },
+    "tool": "ground_analyze",
+    "protocolPassed": true,
+    "binary": {
+      "path": "packages/ground/target/release/ground-mcp",
+      "bytes": 9190864,
+      "sha256": "987a41c5321276d06826a149ec18c4a6ea2ec88d0273c45a18ef4cda16a4ca7b",
+      "standalone": true
+    },
+    "samples": [
+      {
+        "index": 1,
+        "status": "passed",
+        "connectMs": 8.991,
+        "discoveryMs": 0.521,
+        "analysisMs": 9.523,
+        "totalMs": 27.979,
+        "peakRssBytes": 12189696,
+        "semanticFingerprint": "b9b7eb3670804375c827e593f3ce3219bc4ae1062341332dcecc7603049b6a45",
+        "error": null
+      },
+      {
+        "index": 2,
+        "status": "passed",
+        "connectMs": 7.644,
+        "discoveryMs": 0.448,
+        "analysisMs": 9.595,
+        "totalMs": 25.909,
+        "peakRssBytes": 12353536,
+        "semanticFingerprint": "b9b7eb3670804375c827e593f3ce3219bc4ae1062341332dcecc7603049b6a45",
+        "error": null
+      },
+      {
+        "index": 3,
+        "status": "passed",
+        "connectMs": 8.486,
+        "discoveryMs": 0.465,
+        "analysisMs": 9.88,
+        "totalMs": 27.751,
+        "peakRssBytes": 12238848,
+        "semanticFingerprint": "b9b7eb3670804375c827e593f3ce3219bc4ae1062341332dcecc7603049b6a45",
+        "error": null
+      },
+      {
+        "index": 4,
+        "status": "passed",
+        "connectMs": 7.596,
+        "discoveryMs": 0.432,
+        "analysisMs": 9.295,
+        "totalMs": 25.428,
+        "peakRssBytes": 12337152,
+        "semanticFingerprint": "b9b7eb3670804375c827e593f3ce3219bc4ae1062341332dcecc7603049b6a45",
+        "error": null
+      },
+      {
+        "index": 5,
+        "status": "passed",
+        "connectMs": 7.42,
+        "discoveryMs": 0.396,
+        "analysisMs": 9.368,
+        "totalMs": 26.245,
+        "peakRssBytes": 12271616,
+        "semanticFingerprint": "b9b7eb3670804375c827e593f3ce3219bc4ae1062341332dcecc7603049b6a45",
+        "error": null
+      }
+    ],
+    "summary": {
+      "attempted": 5,
+      "passed": 5,
+      "failed": 0,
+      "resultConsistent": true,
+      "fingerprints": [
+        "b9b7eb3670804375c827e593f3ce3219bc4ae1062341332dcecc7603049b6a45"
+      ],
+      "latencyMs": {
+        "min": 25.428,
+        "median": 26.245,
+        "p95": 27.979,
+        "max": 27.979
+      },
+      "peakRssBytes": 12353536
+    }
+  },
+  "typescriptBaseline": {
+    "mode": "existing-ground-duplicates-script",
+    "artifact": {
+      "path": "scripts/ground-duplicates.ts",
+      "bytes": 14369,
+      "standalone": false,
+      "runtime": "node+tsx+workspace-dependencies"
+    },
+    "samples": [
+      {
+        "index": 1,
+        "status": "passed",
+        "exitCode": 1,
+        "totalMs": 474.352,
+        "peakRssBytes": 61358080,
+        "semanticFingerprint": "e9d603fb5a50e2044e6586019ce5d07ff50caae7c9cddc0bc9c0b061ca14fc73",
+        "error": null
+      },
+      {
+        "index": 2,
+        "status": "passed",
+        "exitCode": 1,
+        "totalMs": 474.552,
+        "peakRssBytes": 61603840,
+        "semanticFingerprint": "e9d603fb5a50e2044e6586019ce5d07ff50caae7c9cddc0bc9c0b061ca14fc73",
+        "error": null
+      },
+      {
+        "index": 3,
+        "status": "passed",
+        "exitCode": 1,
+        "totalMs": 470.274,
+        "peakRssBytes": 61423616,
+        "semanticFingerprint": "e9d603fb5a50e2044e6586019ce5d07ff50caae7c9cddc0bc9c0b061ca14fc73",
+        "error": null
+      },
+      {
+        "index": 4,
+        "status": "passed",
+        "exitCode": 1,
+        "totalMs": 474.81,
+        "peakRssBytes": 61308928,
+        "semanticFingerprint": "e9d603fb5a50e2044e6586019ce5d07ff50caae7c9cddc0bc9c0b061ca14fc73",
+        "error": null
+      },
+      {
+        "index": 5,
+        "status": "passed",
+        "exitCode": 1,
+        "totalMs": 475.034,
+        "peakRssBytes": 61276160,
+        "semanticFingerprint": "e9d603fb5a50e2044e6586019ce5d07ff50caae7c9cddc0bc9c0b061ca14fc73",
+        "error": null
+      }
+    ],
+    "summary": {
+      "attempted": 5,
+      "passed": 5,
+      "failed": 0,
+      "resultConsistent": true,
+      "fingerprints": [
+        "e9d603fb5a50e2044e6586019ce5d07ff50caae7c9cddc0bc9c0b061ca14fc73"
+      ],
+      "latencyMs": {
+        "min": 470.274,
+        "median": 474.552,
+        "p95": 475.034,
+        "max": 475.034
+      },
+      "peakRssBytes": 61603840
+    }
+  },
+  "comparison": {
+    "scope": "directional-only",
+    "claims": [
+      "Native Ground MCP retained 5/5 passing samples with semantic consistency=true.",
+      "Native median total latency was 26.245 ms and observed peak RSS was 12353536 bytes on this target.",
+      "The existing TypeScript script retained 5/5 passing samples with median total latency 474.552 ms and observed peak RSS 61603840 bytes.",
+      "Cross-implementation metrics are directional only: both paths scan the same directory for duplicate-analysis intent, but their parsers and algorithms differ."
+    ],
+    "adoptionDecision": "adopt-native-kernel-behind-mcp",
+    "rationale": "Adopt the native Ground kernel behind the stable MCP adapter for bounded analysis workloads; retain TypeScript as the control plane and keep rollout decisions separate."
+  }
+}

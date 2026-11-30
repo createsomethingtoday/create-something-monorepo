@@ -21,6 +21,8 @@
   export let ogType: 'website' | 'article' | 'profile' = 'website';
   export let twitterCard: 'summary' | 'summary_large_image' = 'summary_large_image';
   export let author: string = 'Create Something';
+  export let authorType: 'Person' | 'Organization' = 'Organization';
+  export let authorUrl: string = '';
   export let publishedTime: string = '';
   export let modifiedTime: string = '';
   export let articleSection: string = '';
@@ -49,50 +51,69 @@
     space: {
       domain: 'https://createsomething.space',
       name: 'CREATE SOMETHING SPACE',
-      tagline: 'Interactive Tutorials for AI-Native Development - Learn by doing with runnable code examples',
+      tagline: 'The public workshop for useful tools, workflows, skills, and building blocks. Inspect the source and make them your own.',
       color: '#000000',
     },
     agency: {
       domain: 'https://createsomething.agency',
       name: 'CREATE SOMETHING Agency',
-      tagline: 'Calm, transparent AI workflow systems with MCP connectivity, operating boundaries, and evidence-backed delivery',
+      tagline: 'AI-native technical support for your team’s tools and workflows: diagnosis, engineering improvements and help using what we deliver',
       color: '#000000',
     },
     ltd: {
       domain: 'https://createsomething.ltd',
       name: 'CREATE SOMETHING',
-      tagline: 'Weniger, aber besser',
+      tagline: 'The operating library for AI work: practical playbooks to name the owner, set the boundary, and leave proof behind.',
       color: '#000000',
     }
   };
 
-  const config = propertyConfig[propertyName];
-  const fullTitle = title ? title.includes('CREATE SOMETHING') ? title : `${title} | ${config.name}` : config.name;
-  const fullDescription = description || config.tagline;
-  const canonicalPath = $page.url.pathname === '/' ? '/' : $page.url.pathname.replace(/\/$/, '');
-  const canonicalUrl = canonical || `${config.domain}${canonicalPath === '/' ? '' : canonicalPath}`;
-  const fullOgImage = ogImage.startsWith('http') ? ogImage : `${config.domain}${ogImage}`;
-  const effectiveBreadcrumbs = breadcrumbs.length > 0 ? breadcrumbs : createBreadcrumbs(canonicalPath);
+  const organizationId = 'https://createsomething.ltd/#organization';
+  const organizationLogoUrl = 'https://createsomething.ltd/icon-512.png';
+  // Keep page- and prop-derived head data live during SvelteKit navigation.
+  $: config = propertyConfig[propertyName];
+  $: fullTitle = title ? title.includes('CREATE SOMETHING') ? title : `${title} | ${config.name}` : config.name;
+  $: fullDescription = description || config.tagline;
+  $: canonicalPath = $page.url.pathname === '/' ? '/' : $page.url.pathname.replace(/\/$/, '');
+  $: canonicalUrl = canonical || `${config.domain}${canonicalPath === '/' ? '' : canonicalPath}`;
+  $: fullOgImage = ogImage.startsWith('http') ? ogImage : `${config.domain}${ogImage}`;
+  $: effectiveBreadcrumbs = breadcrumbs.length > 0 ? breadcrumbs : createBreadcrumbs(canonicalPath, config.domain);
 
-  // Schema.org Organization
+  $: websiteId = `${config.domain}/#website`;
+  $: webPageId = `${canonicalUrl}#webpage`;
+  $: socialImageId = `${fullOgImage}#image`;
+  const organizationReference = { '@id': organizationId };
+  $: socialImage = {
+    '@type': 'ImageObject',
+    '@id': socialImageId,
+    url: fullOgImage,
+    contentUrl: fullOgImage,
+    width: 1200,
+    height: 630
+  };
+
+  // Schema.org Organization. This remains intentionally property-neutral so
+  // answer engines receive one entity graph across every public surface.
   const organizationSchema = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
+    '@id': organizationId,
     name: 'CREATE SOMETHING',
     alternateName: 'Create Something Agency',
-    url: config.domain,
-    logo: `${config.domain}/favicon.png`,
+    url: 'https://createsomething.ltd',
+    logo: {
+      '@type': 'ImageObject',
+      '@id': `${organizationLogoUrl}#image`,
+      url: organizationLogoUrl,
+      contentUrl: organizationLogoUrl,
+      width: 512,
+      height: 512
+    },
     sameAs: [
       'https://www.linkedin.com/in/micahryanjohnson/',
       'https://github.com/createsomethingtoday'
     ],
-    description: propertyName === 'agency'
-      ? 'CREATE SOMETHING builds calm, transparent AI workflow systems with MCP connectivity, operating boundaries, and evidence-backed delivery.'
-      : propertyName === 'io'
-      ? 'Research papers on AI-native development with tracked experiments and rigorous methodology'
-      : propertyName === 'space'
-      ? 'Interactive tutorials for learning AI-native development by doing'
-      : 'Design and technology practice',
+    description: 'CREATE SOMETHING makes delegated work trustworthy with practical playbooks, operating boundaries, and evidence-backed delivery.',
     founder: {
       '@type': 'Person',
       name: 'Micah Johnson',
@@ -102,7 +123,7 @@
     knowsAbout: [
       'Model Context Protocol (MCP)',
       'MCP Server Development',
-      'Workflow Control Layer',
+      'Governed Workflow Operation',
       'AI Workflow Systems',
       'Controlled Automation',
       'Owned Agent Runtimes',
@@ -120,86 +141,101 @@
   };
 
   // Schema.org WebSite
-  const websiteSchema = {
+  $: websiteSchema = {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
+    '@id': websiteId,
     name: config.name,
     url: config.domain,
     description: config.tagline,
-    publisher: organizationSchema,
+    publisher: organizationReference,
     inLanguage: 'en-US'
   };
 
-  const webPageSchema = {
+  $: webPageSchema = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
+    '@id': webPageId,
     name: title,
     headline: title,
     description: fullDescription,
     url: canonicalUrl,
-    isPartOf: {
-      '@type': 'WebSite',
-      name: config.name,
-      url: config.domain
-    },
-    publisher: organizationSchema,
+    isPartOf: { '@id': websiteId },
+    publisher: organizationReference,
+    primaryImageOfPage: socialImage,
     inLanguage: 'en-US',
     about: propertyName === 'agency'
       ? [
         { '@type': 'Thing', name: 'AI workflow systems' },
         { '@type': 'Thing', name: 'Model Context Protocol' },
-        { '@type': 'Thing', name: 'Policy OS' },
+        { '@type': 'Thing', name: 'CREATE SOMETHING Control' },
         { '@type': 'Thing', name: 'Governed automation' }
       ]
       : undefined
   };
 
   // Article schema (if applicable)
-  const articleSchema = ogType === 'article' ? {
+  $: articleSchema = ogType === 'article' ? {
     '@context': 'https://schema.org',
     '@type': 'Article',
     headline: title,
     description: description,
-    image: fullOgImage,
+    image: socialImage,
     ...(publishedTime && { datePublished: publishedTime }),
     ...((modifiedTime || publishedTime) && { dateModified: modifiedTime || publishedTime }),
-    author: {
-      '@type': 'Organization',
-      name: author
-    },
-    publisher: organizationSchema,
+    author: authorType === 'Organization'
+      ? { '@id': organizationId, name: author }
+      : {
+          '@type': 'Person',
+          name: author,
+          ...(authorUrl && { url: authorUrl })
+        },
+    publisher: organizationReference,
     mainEntityOfPage: {
-      '@type': 'WebPage',
-      '@id': canonicalUrl
+      '@id': webPageId
     },
     ...(articleSection && { articleSection }),
     ...(articleTags.length > 0 && { keywords: articleTags.join(', ') })
   } : null;
 
+  // Schema prices are amounts, never display labels such as "From $900/month".
+  // Keep bare decimal strings compatible with existing callers, including zero.
+  function servicePrice(value: unknown): number | undefined {
+    const amount = typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim())
+        ? Number(value.trim())
+        : undefined;
+    return amount !== undefined && Number.isFinite(amount) && amount >= 0 ? amount : undefined;
+  }
+
+  function serviceOffer(service: { price?: unknown; priceDescription?: string }) {
+    const price = servicePrice(service.price);
+    if (price === undefined && !service.priceDescription) return undefined;
+    return {
+      '@type': 'Offer',
+      ...(price !== undefined && { price, priceCurrency: 'USD' }),
+      ...(service.priceDescription && { description: service.priceDescription })
+    };
+  }
+
   // Service schema (for .agency services page)
-  const serviceSchemas = services.length > 0 ? services.map(service => ({
+  $: serviceSchemas = services.length > 0 ? services.map(service => ({
     '@context': 'https://schema.org',
     '@type': 'Service',
     name: service.name,
     description: service.description,
-    provider: organizationSchema,
+    provider: organizationReference,
     serviceType: service.type || 'Professional Service',
     areaServed: {
       '@type': 'Place',
       name: 'Worldwide'
     },
-    ...(service.price && {
-      offers: {
-        '@type': 'Offer',
-        price: service.price,
-        priceCurrency: 'USD',
-        description: service.priceDescription
-      }
-    })
+    offers: serviceOffer(service)
   })) : [];
 
   // FAQ schema (for AEO)
-  const faqSchema = faqItems.length > 0 ? {
+  $: faqSchema = faqItems.length > 0 ? {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
     mainEntity: faqItems.map(item => ({
@@ -213,7 +249,7 @@
   } : null;
 
   // Breadcrumb schema
-  const breadcrumbSchema = effectiveBreadcrumbs.length > 0 ? {
+  $: breadcrumbSchema = effectiveBreadcrumbs.length > 0 ? {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: effectiveBreadcrumbs.map((item, index) => ({
@@ -225,7 +261,7 @@
   } : null;
 
   // AggregateRating schema (from reviews)
-  const aggregateRatingSchema = reviews.length > 0 ? {
+  $: aggregateRatingSchema = reviews.length > 0 ? {
     '@context': 'https://schema.org',
     '@type': ogType === 'article' ? 'Article' : 'Product',
     name: title,
@@ -254,7 +290,7 @@
   } : null;
 
   // VideoObject schema
-  const videoSchema = video ? {
+  $: videoSchema = video ? {
     '@context': 'https://schema.org',
     '@type': 'VideoObject',
     name: video.name || title,
@@ -268,16 +304,12 @@
   } : null;
 
   // Course schema
-  const courseSchema = course ? {
+  $: courseSchema = course ? {
     '@context': 'https://schema.org',
     '@type': 'Course',
     name: course.name || title,
     description: course.description || description,
-    provider: {
-      '@type': 'Organization',
-      name: config.name,
-      url: config.domain
-    },
+    provider: organizationReference,
     ...(course.instructor && {
       instructor: {
         '@type': 'Person',
@@ -296,7 +328,7 @@
   } : null;
 
   // Robots directive
-  const robotsContent = [
+  $: robotsContent = [
     noindex ? 'noindex' : 'index',
     nofollow ? 'nofollow' : 'follow'
   ].join(', ');
@@ -305,19 +337,19 @@
     return `<script type="application/ld+json">${JSON.stringify(schema)}</scr` + 'ipt>';
   }
 
-  function createBreadcrumbs(pathname: string): Array<{ name: string; url: string }> {
+  function createBreadcrumbs(pathname: string, domain: string): Array<{ name: string; url: string }> {
     if (pathname === '/') {
       return [];
     }
 
     const segments = pathname.split('/').filter(Boolean);
     return [
-      { name: 'Home', url: config.domain },
+      { name: 'Home', url: domain },
       ...segments.map((segment, index) => {
         const path = `/${segments.slice(0, index + 1).join('/')}`;
         return {
           name: titleCaseSegment(segment),
-          url: `${config.domain}${path}`
+          url: `${domain}${path}`
         };
       })
     ];
@@ -361,6 +393,11 @@
   <meta property="og:title" content={fullTitle} />
   <meta property="og:description" content={fullDescription} />
   <meta property="og:image" content={fullOgImage} />
+  <meta property="og:image:secure_url" content={fullOgImage} />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content={fullTitle} />
   <meta property="og:site_name" content={config.name} />
   {#if ogType === 'article'}
     {#if publishedTime}
@@ -378,11 +415,12 @@
   {/if}
 
   <!-- Twitter -->
-  <meta property="twitter:card" content={twitterCard} />
-  <meta property="twitter:url" content={canonicalUrl} />
-  <meta property="twitter:title" content={fullTitle} />
-  <meta property="twitter:description" content={fullDescription} />
-  <meta property="twitter:image" content={fullOgImage} />
+  <meta name="twitter:card" content={twitterCard} />
+  <meta name="twitter:url" content={canonicalUrl} />
+  <meta name="twitter:title" content={fullTitle} />
+  <meta name="twitter:description" content={fullDescription} />
+  <meta name="twitter:image" content={fullOgImage} />
+  <meta name="twitter:image:alt" content={fullTitle} />
 
   <!-- Schema.org JSON-LD -->
   {@html jsonLd(organizationSchema)}
@@ -423,8 +461,6 @@
   {/if}
 
   <!-- Additional SEO -->
-  <link rel="icon" href="/favicon.png" type="image/png" />
-  <link rel="apple-touch-icon" href="/favicon.png" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="format-detection" content="telephone=no" />
   <meta http-equiv="x-ua-compatible" content="IE=edge" />

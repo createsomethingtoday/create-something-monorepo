@@ -1,6 +1,6 @@
 {
   "name": "@create-something/webflow-components",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Canon-first React code components library for Webflow",
   "private": true,
   "type": "module",
@@ -14,9 +14,10 @@
     "share:marketplace": "test -n \"$WEBFLOW_WORKSPACE_KEY\" || { echo 'ERROR: WEBFLOW_WORKSPACE_KEY not set. Run under: infisical run --path=/webflow/template-marketplace --env=prod -- ...'; exit 1; }; pnpm run share:preflight -- --manifest webflow.marketplace.json --forbid cato,control,business && WEBFLOW_WORKSPACE_API_TOKEN=\"$WEBFLOW_WORKSPACE_KEY\" WEBFLOW_SKIP_UPDATE_CHECKS=true npx webflow library share --no-input --manifest webflow.marketplace.json",
     "check": "pnpm run typecheck && pnpm run test",
     "lint": "pnpm run typecheck",
-    "test": "pnpm exec tsx --test test/*.test.tsx test/*.test.mjs",
+    "test": "pnpm exec tsx --test test/*.test.ts test/*.test.tsx test/*.test.mjs",
     "typecheck": "tsc --noEmit",
-    "verify": "pnpm run check && pnpm run bundle"
+    "verify": "pnpm run check && pnpm run bundle",
+    "test:browser": "python3 test/browser/template-chat-smoke.py"
   },
   "dependencies": {
     "@create-something/delivery-schema": "workspace:*",
@@ -25,6 +26,7 @@
     "react-dom": "^18.2.0"
   },
   "devDependencies": {
+    "@babel/core": "7.29.7",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "@webflow/webflow-cli": "^1.0.0",

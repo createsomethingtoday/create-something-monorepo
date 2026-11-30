@@ -1,7 +1,10 @@
 "use strict";
 (() => {
   // src/utils.ts
-  var EXTENSION_VERSION = "1.2.0";
+  var EXTENSION_VERSION = "1.3.14";
+  function filterRetiredAccessibilityIssues(issues) {
+    return issues.filter((issue) => issue.id !== "color-contrast-violations");
+  }
   function escapeHtml(value) {
     return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
@@ -9,13 +12,10 @@
     return value.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&#x27;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">");
   }
   function ensureHttps(url) {
-    if (url.startsWith("http://")) {
-      return url.replace("http://", "https://");
-    }
-    if (!url.startsWith("https://") && !url.startsWith("http://")) {
-      return `https://${url}`;
-    }
-    return url;
+    const trimmed = url.trim();
+    if (/^https:\/\//i.test(trimmed)) return trimmed;
+    if (/^http:\/\//i.test(trimmed)) return `https:${trimmed.slice(trimmed.indexOf(":") + 1)}`;
+    return `https://${trimmed.replace(/^\/\//, "")}`;
   }
   function getSlugPathname(value) {
     const trimmed = value.trim();
@@ -108,6 +108,86 @@
     }
     return { url: null, source: "no published domain found" };
   }
+  function normalizePreviewLink(value) {
+    const text = (value || "").trim();
+    if (!text) return void 0;
+    let url;
+    try {
+      url = new URL(text);
+    } catch {
+      return void 0;
+    }
+    if (url.protocol !== "https:" || url.hostname !== "preview.webflow.com") return void 0;
+    if (!/^\/preview\/[a-z0-9][a-z0-9-]*\/?$/.test(url.pathname)) return void 0;
+    if (!/^[0-9a-f]{32}$/.test(url.searchParams.get("preview") || "")) return void 0;
+    return url.href;
+  }
+
+  // src/page-metadata-details.ts
+  function renderDetails(label, items) {
+    if (items.length === 0) return "";
+    return `
+    <details class="issue-subitems-details">
+      <summary class="issue-subitems-summary">
+        <strong>${label} (${items.length})</strong>
+      </summary>
+      <div class="issue-subitems-list">
+        ${items.map((item) => `<div class="subitem">\u2022 ${escapeHtml(item)}</div>`).join("")}
+      </div>
+    </details>
+  `;
+  }
+  function formatPageDetail(page) {
+    if (typeof page === "string") return page.replace(/\s+/g, " ").trim();
+    if (!page || typeof page !== "object") return "";
+    const { url, detail } = page;
+    return [url, detail].filter((part) => typeof part === "string" && part.trim() !== "").map((part) => part.replace(/\s+/g, " ").trim()).join(" \u2014 ");
+  }
+  function createPageMetadataDetailsHTML(details) {
+    if (!details) return "";
+    const pages = Array.isArray(details.pages) ? details.pages.map(formatPageDetail).filter((page) => page !== "") : [];
+    const duplicates = Array.isArray(details.duplicates) ? details.duplicates.filter((group) => Array.isArray(group)).map(
+      (group) => group.filter((page) => typeof page === "string" && page.trim() !== "").join(" \xB7 ")
+    ).filter(Boolean) : [];
+    return [
+      renderDetails(`View affected page${pages.length === 1 ? "" : "s"}`, pages),
+      renderDetails(`View duplicate group${duplicates.length === 1 ? "" : "s"}`, duplicates)
+    ].join("");
+  }
+
+  // src/run-timings.ts
+  function createRunTimer(now = () => performance.now()) {
+    const startedAt = now();
+    let lastLap = startedAt;
+    const steps = {};
+    const counts = {};
+    return {
+      lap(step) {
+        const current = now();
+        steps[step] = (steps[step] || 0) + Math.max(0, Math.round(current - lastLap));
+        lastLap = current;
+      },
+      count(name, items) {
+        if (typeof items === "number" && Number.isFinite(items)) counts[name] = Math.max(0, Math.floor(items));
+      },
+      result() {
+        return { steps: { ...steps, total: Math.max(0, Math.round(now() - startedAt)) }, counts: { ...counts } };
+      }
+    };
+  }
+  function formatSeconds(ms) {
+    return ms >= 1e4 ? `${Math.round(ms / 1e3)} s` : `${(ms / 1e3).toFixed(1)} s`;
+  }
+  function formatRunTimings(timings) {
+    if (!timings || typeof timings.steps !== "object") return null;
+    const { total, ...steps } = timings.steps;
+    const parts = Object.entries(steps).filter(([, ms]) => typeof ms === "number" && Number.isFinite(ms)).sort(([, a], [, b]) => b - a).map(([step, ms]) => {
+      const items = timings.counts?.[step];
+      return `${step} ${formatSeconds(ms)}${typeof items === "number" ? ` (${items} items)` : ""}`;
+    });
+    if (typeof total !== "number" && parts.length === 0) return null;
+    return [typeof total === "number" ? `total ${formatSeconds(total)}` : null, ...parts].filter(Boolean).join(" \xB7 ");
+  }
 
   // src/report.ts
   function buildReportMarkdown(input) {
@@ -121,6 +201,7 @@
       input.extensionVersion ? `- Validator: extension v${input.extensionVersion}${input.workerVersion ? ` \xB7 worker v${input.workerVersion}` : ""}` : null,
       input.outcomeBadge ? `- Outcome: ${input.outcomeBadge}${input.outcomeTitle ? ` \u2014 ${input.outcomeTitle}` : ""}` : null,
       `- Errors: ${input.errors} \xB7 Warnings: ${input.warnings} \xB7 Info: ${input.infos}`,
+      formatRunTimings(input.timings) ? `- Run time: ${formatRunTimings(input.timings)}` : null,
       ""
     ];
     for (const category of input.categories) {
@@ -132,14 +213,808 @@
         if (location) lines.push(`  - Location: ${location}`);
         const howToFix = issue.howToFix || issue.details?.howToFix;
         if (howToFix) lines.push(`  - Fix: ${howToFix}`);
+        for (const page of issue.details?.pages || []) {
+          const label = formatPageDetail(page);
+          if (label) lines.push(`  - Affected page: ${label}`);
+        }
+        for (const group of issue.details?.duplicates || []) {
+          const labels = group.map(formatPageDetail).filter(Boolean);
+          if (labels.length > 0) lines.push(`  - Duplicate group: ${labels.join(" \xB7 ")}`);
+        }
       }
       lines.push("");
     }
     return lines.filter((line) => line !== null).join("\n");
   }
 
+  // src/page-seo.ts
+  async function collectPageSeoData(page) {
+    if (!page.getTitle && !page.getDescription) {
+      return null;
+    }
+    const title = page.getTitle ? await page.getTitle() : null;
+    const description = page.getDescription ? await page.getDescription() : null;
+    const openGraphTitle = page.getOpenGraphTitle ? await page.getOpenGraphTitle() : null;
+    const openGraphDescription = page.getOpenGraphDescription ? await page.getOpenGraphDescription() : null;
+    const openGraphImage = page.getOpenGraphImage ? await page.getOpenGraphImage() : null;
+    const usesTitleAsOG = page.usesTitleAsOpenGraphTitle ? await page.usesTitleAsOpenGraphTitle() : false;
+    const usesDescAsOG = page.usesDescriptionAsOpenGraphDescription ? await page.usesDescriptionAsOpenGraphDescription() : false;
+    return {
+      title,
+      titleLength: title ? title.length : 0,
+      description,
+      descriptionLength: description ? description.length : 0,
+      openGraphTitle,
+      openGraphDescription,
+      openGraphImage,
+      usesTitleAsOpenGraphTitle: usesTitleAsOG,
+      usesDescriptionAsOpenGraphDescription: usesDescAsOG,
+      hasCustomOpenGraphTitle: !usesTitleAsOG && !!openGraphTitle,
+      hasCustomOpenGraphDescription: !usesDescAsOG && !!openGraphDescription
+    };
+  }
+
+  // src/concurrency.ts
+  async function mapWithConcurrency(items, limit, fn, onProgress) {
+    const results = new Array(items.length);
+    const workers = Math.max(1, Math.min(Math.floor(limit) || 1, items.length));
+    let next = 0;
+    let done = 0;
+    async function work() {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await fn(items[index], index);
+        done += 1;
+        onProgress?.(done, items.length);
+      }
+    }
+    await Promise.all(Array.from({ length: workers }, work));
+    return results;
+  }
+
+  // src/validation-submit-payload.ts
+  function buildValidationSubmitIssue(issue) {
+    const pages = Array.isArray(issue.details?.pages) ? issue.details.pages : void 0;
+    const duplicates = Array.isArray(issue.details?.duplicates) ? issue.details.duplicates : void 0;
+    return {
+      id: issue.id,
+      severity: issue.severity,
+      message: issue.message,
+      howToFix: issue.howToFix || issue.details?.howToFix,
+      location: issue.location || issue.details?.location,
+      details: pages || duplicates ? { pages, duplicates } : void 0
+    };
+  }
+
+  // src/style-metadata.ts
+  var STYLE_TYPES = /* @__PURE__ */ new Set(["global", "combo", "tag", "element", "descendant"]);
+  var BREAKPOINT_PROPERTY_WHITELIST = ["width", "min-width", "max-width"];
+  function safeRead(read) {
+    try {
+      return read();
+    } catch {
+      return void 0;
+    }
+  }
+  function errorMessage(error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  function readStyleMetadata(style) {
+    if (!style || typeof style !== "object") return { type: null, source: null };
+    const target = style;
+    let type = safeRead(() => target.type);
+    if (typeof type !== "string" && typeof target.getType === "function") {
+      type = safeRead(() => target.getType());
+    }
+    let source = safeRead(() => target.source);
+    if (typeof source !== "string" && typeof target.isFromLibrary === "function") {
+      const fromLibrary = safeRead(() => target.isFromLibrary());
+      if (typeof fromLibrary === "boolean") source = fromLibrary ? "library" : "site";
+    }
+    return {
+      type: typeof type === "string" && STYLE_TYPES.has(type) ? type : null,
+      source: source === "site" || source === "library" ? source : null
+    };
+  }
+  async function readStyleName(style) {
+    if (!style || typeof style !== "object") return null;
+    const target = style;
+    const syncName = safeRead(() => target.name);
+    if (typeof syncName === "string") return syncName || null;
+    if (typeof target.getName !== "function") return null;
+    try {
+      const name = await target.getName();
+      return typeof name === "string" && name ? name : null;
+    } catch {
+      return null;
+    }
+  }
+  function shouldIncludeStyle(meta, name) {
+    if (meta.type === "element") return true;
+    return !!name && !name.startsWith("_");
+  }
+  function isTagStyle(meta, name) {
+    if (meta.type !== null) return meta.type === "tag";
+    return isHtmlTagStyleName(name);
+  }
+  function toPayloadStyleType(meta) {
+    return meta.type ?? "class";
+  }
+  function shouldReadBreakpoints(meta) {
+    return meta.type === null || meta.type === "global" || meta.type === "combo";
+  }
+  async function readMediaQueries(webflow) {
+    const api = webflow;
+    if (!api || typeof api.getAllMediaQueries !== "function") return { mediaQueries: [] };
+    try {
+      const result = await api.getAllMediaQueries();
+      if (!Array.isArray(result)) return { mediaQueries: [] };
+      const mediaQueries = result.filter((mq) => !!mq && typeof mq === "object" && typeof mq.id === "string").map((mq) => ({
+        id: mq.id,
+        name: typeof mq.name === "string" ? mq.name : String(mq.id),
+        minWidth: typeof mq.minWidth === "number" ? mq.minWidth : null,
+        maxWidth: typeof mq.maxWidth === "number" ? mq.maxWidth : null,
+        isBase: mq.isBase === true
+      }));
+      return { mediaQueries };
+    } catch (error) {
+      return { mediaQueries: [], error: errorMessage(error) };
+    }
+  }
+  async function readBreakpointProperties(style, mediaQueries) {
+    const target = style;
+    if (!target || typeof target.getProperties !== "function") return void 0;
+    const bounded = mediaQueries.filter((mq) => !mq.isBase && mq.maxWidth !== null);
+    if (bounded.length === 0) return void 0;
+    const errors = [];
+    const entries = await Promise.all(
+      bounded.map(async (mq) => {
+        try {
+          const props = await target.getProperties({ breakpoint: mq.id });
+          if (!props || typeof props !== "object") return null;
+          const kept = {};
+          for (const key of BREAKPOINT_PROPERTY_WHITELIST) {
+            const value = props[key];
+            if (typeof value === "string" || typeof value === "number") kept[key] = String(value);
+          }
+          return Object.keys(kept).length > 0 ? [mq.id, kept] : null;
+        } catch (error) {
+          errors.push(errorMessage(error));
+          return null;
+        }
+      })
+    );
+    const result = {};
+    for (const entry of entries) {
+      if (entry) result[entry[0]] = entry[1];
+    }
+    return { properties: Object.keys(result).length > 0 ? result : void 0, errors };
+  }
+  function summarizeBreakpointReadFailures(failures) {
+    if (failures.length === 0) return null;
+    const count = failures.length;
+    return {
+      source: "Style Breakpoints",
+      message: `Failed to read breakpoint properties for ${count} ${count === 1 ? "style" : "styles"}`,
+      error: failures[0]
+    };
+  }
+  async function readStyleProperties(style, meta, mediaQueries) {
+    const target = style;
+    const canReadBase = !!target && typeof target.getProperties === "function" && meta.type !== "element";
+    const basePromise = (async () => {
+      if (!canReadBase) return {};
+      try {
+        const props = await target.getProperties();
+        return props && typeof props === "object" ? props : {};
+      } catch (propertyError) {
+        console.warn("Error getting style properties:", propertyError);
+        return {};
+      }
+    })();
+    const breakpointPromise = mediaQueries.length > 0 && shouldReadBreakpoints(meta) ? readBreakpointProperties(style, mediaQueries) : Promise.resolve(void 0);
+    const [properties, breakpoints] = await Promise.all([basePromise, breakpointPromise]);
+    return { properties, breakpoints };
+  }
+
+  // src/component-metadata.ts
+  function readField(source, key) {
+    if (!source || typeof source !== "object") return void 0;
+    try {
+      return source[key];
+    } catch {
+      return void 0;
+    }
+  }
+  function asBoolean(value) {
+    return typeof value === "boolean" ? value : null;
+  }
+  function asString(value) {
+    return typeof value === "string" ? value : null;
+  }
+  function readComponentMetadata(component) {
+    const library = readField(component, "library");
+    let libraryMetadata = null;
+    if (library && typeof library === "object") {
+      libraryMetadata = {
+        id: asString(readField(library, "id")),
+        name: asString(readField(library, "name"))
+      };
+    }
+    return {
+      readOnly: asBoolean(readField(component, "readOnly")),
+      codeComponent: asBoolean(readField(component, "codeComponent")),
+      library: libraryMetadata
+    };
+  }
+  async function componentContainsComponentInstance(component, maxDepth = 4) {
+    if (readComponentMetadata(component).readOnly === true) return false;
+    const root = await component.getRootElement();
+    if (!root) return false;
+    let frontier = [root];
+    for (let depth = 0; depth < maxDepth && frontier.length > 0; depth++) {
+      const next = [];
+      for (const element of frontier) {
+        if (element.type === "ComponentInstance") return true;
+        if ("children" in element && element.children && typeof element.getChildren === "function") {
+          next.push(...await element.getChildren());
+        }
+      }
+      frontier = next;
+    }
+    return false;
+  }
+
+  // src/variable-mode-metadata.ts
+  var UNAVAILABLE = { available: false, breakpointId: null };
+  async function readVariableModeBreakpoint(mode) {
+    if (!mode || typeof mode !== "object") return UNAVAILABLE;
+    try {
+      const getBreakpoint = mode.getBreakpoint;
+      if (typeof getBreakpoint !== "function") return UNAVAILABLE;
+      const breakpoint = await getBreakpoint.call(mode);
+      if (breakpoint === null) return { available: true, breakpointId: null };
+      if (typeof breakpoint === "string" && breakpoint !== "") return { available: true, breakpointId: breakpoint };
+      return UNAVAILABLE;
+    } catch {
+      return UNAVAILABLE;
+    }
+  }
+
+  // src/run-storage.ts
+  var LAST_RUN_KEY_PREFIX = "webflow_validator_last_run";
+  var FIX_LIST_KEY_PREFIX = "webflow_validator_submission_fix_list";
+  var LEGACY_STORAGE_KEYS = [LAST_RUN_KEY_PREFIX, FIX_LIST_KEY_PREFIX];
+  function getLastRunStorageKey(siteId) {
+    return `${LAST_RUN_KEY_PREFIX}:${siteId}`;
+  }
+  function getFixListStorageKey(siteId) {
+    return `${FIX_LIST_KEY_PREFIX}:${siteId}`;
+  }
+  function parseStoredValidationRun(raw, siteId) {
+    if (!raw) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!parsed || typeof parsed !== "object") return null;
+    const candidate = parsed;
+    if (candidate.siteId !== siteId) return null;
+    if (!candidate.data || typeof candidate.data !== "object") return null;
+    if (!Array.isArray(candidate.data.categories)) return null;
+    if (typeof candidate.generatedAt !== "string") return null;
+    return {
+      siteId,
+      data: candidate.data,
+      correlationId: typeof candidate.correlationId === "string" ? candidate.correlationId : null,
+      generatedAt: candidate.generatedAt
+    };
+  }
+  function pruneLegacyRunStorage(storage) {
+    for (const key of LEGACY_STORAGE_KEYS) {
+      try {
+        storage.removeItem(key);
+      } catch {
+      }
+    }
+  }
+  function describeRequestFailure(error) {
+    if (error instanceof DOMException && error.name === "AbortError") return "request timed out";
+    if (typeof error === "object" && error !== null) {
+      const status = error.status;
+      if (typeof status === "number") return `server responded ${status}`;
+    }
+    if (error instanceof TypeError) return "network request blocked or offline";
+    if (error instanceof Error && error.message) return error.message.slice(0, 120);
+    return "unknown error";
+  }
+
+  // ../shared/designer-enhancements.ts
+  function deriveCollectionMetadata(data) {
+    const metadata = {
+      variableCollections: 0,
+      totalVariables: 0,
+      totalComponents: data.components?.length ?? 0,
+      totalStyles: data.styles?.length ?? 0,
+      totalPages: data.pages?.length ?? 0,
+      totalAssets: 0,
+      totalFonts: 0,
+      totalCollections: 0
+    };
+    const collections = data.variables?.collections ?? [];
+    if (collections.length > 0) {
+      metadata.variableCollections = collections.length;
+      metadata.totalVariables = collections.reduce((n, c) => n + c.variables.length, 0);
+      metadata.totalVariableModes = collections.reduce((n, c) => n + (Array.isArray(c.modes) ? c.modes.length : 0), 0);
+    }
+    return metadata;
+  }
+  function deriveEnhancedValidation(data) {
+    const result = {
+      variableOrganization: {
+        hasColorVariables: false,
+        hasTypographyVariables: false,
+        hasSpacingVariables: false,
+        hasOrderedCollections: false
+      },
+      componentArchitecture: {
+        hasNavbarComponent: false,
+        hasFooterComponent: false,
+        hasCTAComponents: false,
+        hasNestedComponents: false
+      },
+      styleSystem: {
+        hasHtmlTagStyles: false,
+        hasConsistentNaming: false,
+        usesVariablesInStyles: false,
+        hasPercentageLineHeights: false
+      },
+      pageStructure: {
+        hasStyleGuidePage: false,
+        hasInstructionsPage: false,
+        hasLicensePage: false,
+        hasTitleCaseNaming: false,
+        hasMatchingSlugs: false,
+        pagesNotTitleCase: [],
+        pagesWithMismatchedSlugs: []
+      },
+      seoCompliance: {
+        currentPageHasValidTitle: false,
+        currentPageHasValidDescription: false,
+        hasOpenGraphData: false,
+        titleWithinLimits: false,
+        descriptionWithinLimits: false
+      }
+    };
+    const variableOrganization = result.variableOrganization;
+    for (const collection of data.variables?.collections ?? []) {
+      for (const variable of collection.variables) {
+        if (!variable.name) continue;
+        const lowerName = variable.name.toLowerCase();
+        if (lowerName.includes("color") || lowerName.includes("bg") || lowerName.includes("text") || lowerName.includes("primary") || lowerName.includes("secondary")) {
+          variableOrganization.hasColorVariables = true;
+        }
+        if (lowerName.includes("font") || lowerName.includes("text") || lowerName.includes("heading") || lowerName.includes("body") || lowerName.includes("size")) {
+          variableOrganization.hasTypographyVariables = true;
+        }
+        if (lowerName.includes("space") || lowerName.includes("margin") || lowerName.includes("padding") || lowerName.includes("gap")) {
+          variableOrganization.hasSpacingVariables = true;
+        }
+      }
+    }
+    const componentArchitecture = result.componentArchitecture;
+    for (const component of data.components ?? []) {
+      if (!component.name) continue;
+      const lowerName = component.name.toLowerCase();
+      if (lowerName.includes("nav") || lowerName.includes("header") || lowerName.includes("menu")) {
+        componentArchitecture.hasNavbarComponent = true;
+      }
+      if (lowerName.includes("footer")) {
+        componentArchitecture.hasFooterComponent = true;
+      }
+      if (lowerName.includes("cta") || lowerName.includes("button") || lowerName.includes("call")) {
+        componentArchitecture.hasCTAComponents = true;
+      }
+      if (component.isNested) {
+        componentArchitecture.hasNestedComponents = true;
+      }
+    }
+    const styleSystem = result.styleSystem;
+    for (const style of data.styles ?? []) {
+      if (style.isHtmlTag) styleSystem.hasHtmlTagStyles = true;
+      if (style.hasVariables) styleSystem.usesVariablesInStyles = true;
+      const lineHeightValue = style.properties?.["line-height"];
+      if (lineHeightValue) {
+        const lineHeight = String(lineHeightValue);
+        if (lineHeight.includes("%") || !lineHeight.includes("px") && !lineHeight.includes("rem") && !isNaN(parseFloat(lineHeight))) {
+          styleSystem.hasPercentageLineHeights = true;
+        }
+      }
+    }
+    styleSystem.hasConsistentNaming = hasConsistentNaming(data);
+    const pageStructure = result.pageStructure;
+    const pages = data.pages ?? [];
+    for (const page of pages) {
+      const { name, slug } = page;
+      const lowerName = name.toLowerCase();
+      const lowerSlug = slug.toLowerCase();
+      if (lowerName.includes("style guide") || lowerSlug.includes("style-guide") || lowerSlug.includes("styleguide")) {
+        pageStructure.hasStyleGuidePage = true;
+      }
+      if (lowerName.includes("instructions") || lowerSlug.includes("instructions")) {
+        pageStructure.hasInstructionsPage = true;
+      }
+      if (lowerName.includes("license") || lowerSlug.includes("license") || slug === "/licenses") {
+        pageStructure.hasLicensePage = true;
+      }
+      const isTitleCase = /^[A-Z][a-z]*(?:\s[A-Z][a-z]*)*$/.test(name) || name.split(" ").every((word) => word.charAt(0) === word.charAt(0).toUpperCase());
+      if (!isTitleCase) {
+        pageStructure.pagesNotTitleCase.push(name);
+      }
+      const expectedSlug = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+      const actualSlug = slug.replace(/^\//, "").toLowerCase();
+      if (!page.isCmsTemplate && expectedSlug !== actualSlug && !(page.isHomePage && actualSlug === "")) {
+        pageStructure.pagesWithMismatchedSlugs.push(`${name} (/${actualSlug})`);
+      }
+    }
+    pageStructure.hasTitleCaseNaming = pages.length > 0 && pageStructure.pagesNotTitleCase.length === 0;
+    pageStructure.hasMatchingSlugs = pages.length > 0 && pageStructure.pagesWithMismatchedSlugs.length === 0;
+    const seo = data.currentPage?.seo;
+    if (seo) {
+      const seoCompliance = result.seoCompliance;
+      seoCompliance.currentPageHasValidTitle = seo.hasValidTitle || false;
+      seoCompliance.currentPageHasValidDescription = seo.hasValidDescription || false;
+      seoCompliance.titleWithinLimits = (seo.titleLength || 0) <= 60;
+      seoCompliance.descriptionWithinLimits = (seo.descriptionLength || 0) >= 150 && (seo.descriptionLength || 0) <= 160;
+      seoCompliance.hasOpenGraphData = !!(seo.openGraphTitle || seo.openGraphDescription || seo.openGraphImage);
+    }
+    return result;
+  }
+  function hasConsistentNaming(data) {
+    const allNames = [];
+    if (data.components) {
+      allNames.push(...data.components.map((c) => c.name));
+    }
+    if (data.styles) {
+      allNames.push(...data.styles.filter((s) => !s.isHtmlTag).map((s) => s.name));
+    }
+    for (const collection of data.variables?.collections ?? []) {
+      allNames.push(...collection.variables.map((v) => v.name));
+    }
+    if (allNames.length === 0) return false;
+    const namingPatterns = {
+      titleCase: 0,
+      camelCase: 0,
+      pascalCase: 0,
+      snakeCase: 0,
+      kebabCase: 0,
+      bem: 0
+    };
+    for (const name of allNames) {
+      if (!name) continue;
+      if (/^[A-Z][a-z]*(?:\s[A-Z][a-z]*)*$/.test(name)) {
+        namingPatterns.titleCase++;
+      } else if (/^[a-z][a-zA-Z0-9]*$/.test(name)) {
+        namingPatterns.camelCase++;
+      } else if (/^[A-Z][a-zA-Z0-9]*$/.test(name)) {
+        namingPatterns.pascalCase++;
+      } else if (/^[a-z][a-z0-9_]*$/.test(name)) {
+        namingPatterns.snakeCase++;
+      } else if (/^[a-z][a-z0-9-]*$/.test(name)) {
+        namingPatterns.kebabCase++;
+      } else if (/^[a-z][a-z0-9-]*(__[a-z][a-z0-9-]*)?(--[a-z][a-z0-9-]*)?$/.test(name)) {
+        namingPatterns.bem++;
+      }
+    }
+    const totalNames = allNames.length;
+    return Object.values(namingPatterns).some((count) => count / totalNames >= 0.8);
+  }
+  function hasNoErrors(issues) {
+    return issues.filter((i) => i.severity === "error").length === 0;
+  }
+  function upsertCategory(results, category, issues, stats) {
+    const existing = results.categories.find((cat) => cat.category === category);
+    if (!existing) {
+      results.categories.push({ category, passed: hasNoErrors(issues), issues, stats });
+      return;
+    }
+    existing.issues.push(...issues);
+    existing.passed = hasNoErrors(existing.issues);
+    existing.stats = stats;
+  }
+  var REQUIRED_TAGS = ["body", "h1", "h2", "h3", "h4", "h5", "h6", "p", "a"];
+  function addStyleSystemValidation(results, data) {
+    const issues = [];
+    const styles = data.styles;
+    if (Array.isArray(styles)) {
+      const existingTagStyles = [];
+      const tagStylesWithVariables = [];
+      for (const style of styles) {
+        const styleName = style.name?.toLowerCase() || "";
+        for (const tag of REQUIRED_TAGS) {
+          if (styleName === tag || styleName === `all ${tag}`) {
+            existingTagStyles.push(tag);
+            if (style.hasVariables) tagStylesWithVariables.push(tag);
+          }
+        }
+      }
+      const missingTags = REQUIRED_TAGS.filter((tag) => !existingTagStyles.includes(tag));
+      if (missingTags.length > 0) {
+        issues.push({
+          id: "missing-html-tag-styles",
+          category: "Style System",
+          severity: "error",
+          message: `Missing base styles for HTML tags: ${missingTags.join(", ")}`,
+          details: {
+            howToFix: "Create base styles for all HTML tags (body, h1-h6, p, a)",
+            samples: missingTags
+          }
+        });
+      }
+      const tagsWithoutVariables = existingTagStyles.filter((tag) => !tagStylesWithVariables.includes(tag));
+      if (tagsWithoutVariables.length > 0) {
+        issues.push({
+          id: "html-tags-without-variables",
+          category: "Style System",
+          severity: "error",
+          message: `HTML tag styles not using variables: ${tagsWithoutVariables.join(", ")}`,
+          details: {
+            howToFix: "Update HTML tag styles to use variables for colors, typography, and spacing",
+            samples: tagsWithoutVariables
+          }
+        });
+      }
+      const totalStyles2 = styles.length;
+      const stylesWithVariables2 = styles.filter((s) => s.hasVariables).length;
+      const variableUsagePercent = totalStyles2 > 0 ? Math.round(stylesWithVariables2 / totalStyles2 * 100) : 0;
+      if (variableUsagePercent < 50) {
+        issues.push({
+          id: "low-variable-usage",
+          category: "Style System",
+          severity: "warning",
+          message: `Only ${variableUsagePercent}% of styles use variables (${stylesWithVariables2}/${totalStyles2})`,
+          details: {
+            howToFix: "Increase variable usage in styles for better maintainability (aim for 80%+)"
+          }
+        });
+      }
+    }
+    const totalStyles = styles?.length || 0;
+    const stylesWithVariables = styles?.filter((s) => s.hasVariables).length || 0;
+    upsertCategory(results, "Style System", issues, {
+      totalStyles,
+      htmlTagStyles: {
+        found: styles?.filter((s) => s.isHtmlTag).length || 0,
+        required: REQUIRED_TAGS.length
+      },
+      stylesWithVariables,
+      variableUsagePercent: totalStyles > 0 ? Math.round(stylesWithVariables / totalStyles * 100) : 0
+    });
+  }
+  function normalizeVariableModesCategory(results) {
+    const variableModesCategory = results.categories.find((cat) => cat.category === "Variable Modes");
+    if (!variableModesCategory?.stats) return;
+    const totalModes = typeof variableModesCategory.stats.totalModes === "number" ? variableModesCategory.stats.totalModes : 0;
+    if (totalModes <= 0) return;
+    let convertedWarning = false;
+    variableModesCategory.issues = (variableModesCategory.issues || []).map((issue) => {
+      const isNameOnlyModeWarning = issue.id === "modes.no-responsive" || /modes found, but none appear to be for responsive breakpoints/i.test(issue.message || "");
+      if (!isNameOnlyModeWarning) return issue;
+      convertedWarning = true;
+      return {
+        ...issue,
+        id: "modes.good",
+        severity: "info",
+        message: `${totalModes} modes configured across ${variableModesCategory.stats?.collectionsWithModes || 1} collections.`,
+        howToFix: void 0
+      };
+    });
+    if (convertedWarning) {
+      variableModesCategory.passed = true;
+      variableModesCategory.stats.modeDataAvailable = true;
+    }
+  }
+  var CANVAS_CHECKS_CATEGORY = "Canvas Checks (Current Page)";
+  var CANVAS_NOT_COLLECTED_REASON = "Canvas checks did not run for this result, so heading order and image alt text in the Designer were not checked.";
+  function evaluateCanvasAccessibility(input) {
+    const elementRefs = /* @__PURE__ */ new Map();
+    const headingIssues = [];
+    let headingsChecked = 0;
+    let lastLevel = 0;
+    for (const { level, ref } of input.headings) {
+      if (!level) continue;
+      headingsChecked++;
+      let issue;
+      if (headingsChecked === 1 && level !== 1) {
+        issue = `First heading on the canvas is H${level} \u2014 it should be H1`;
+      } else if (headingsChecked > 1 && level > lastLevel + 1) {
+        issue = `H${level} follows H${lastLevel}, skipping H${lastLevel + 1}`;
+      }
+      if (issue) {
+        const elementKey = `canvas-heading-${headingsChecked}`;
+        elementRefs.set(elementKey, ref);
+        headingIssues.push({ issue, position: headingsChecked, level, elementKey });
+      }
+      lastLevel = level;
+    }
+    let imagesMissingAlt = 0;
+    const missingAltElementKeys = [];
+    for (const { altText, ref } of input.images) {
+      if (altText && altText.trim()) continue;
+      imagesMissingAlt++;
+      if (missingAltElementKeys.length < 10) {
+        const elementKey = `canvas-image-${imagesMissingAlt}`;
+        elementRefs.set(elementKey, ref);
+        missingAltElementKeys.push(elementKey);
+      }
+    }
+    return {
+      result: {
+        available: true,
+        pageName: input.pageName,
+        headingsChecked,
+        headingIssues,
+        imagesChecked: input.images.length,
+        imagesMissingAlt,
+        missingAltElementKeys
+      },
+      elementRefs
+    };
+  }
+  function addCanvasChecksCategory(results, canvas) {
+    if (!canvas) {
+      results.categories.push({
+        category: CANVAS_CHECKS_CATEGORY,
+        passed: true,
+        issues: [{
+          id: "canvas-checks-unavailable",
+          category: CANVAS_CHECKS_CATEGORY,
+          severity: "info",
+          message: CANVAS_NOT_COLLECTED_REASON,
+          details: {
+            howToFix: "Run validation again, or run the Validator app in the Designer to check the current page canvas."
+          }
+        }],
+        stats: { available: false, reason: CANVAS_NOT_COLLECTED_REASON }
+      });
+      return;
+    }
+    if (!canvas.available) return;
+    const issues = [];
+    for (const headingIssue of canvas.headingIssues) {
+      issues.push({
+        id: `canvas-heading-${headingIssue.position}`,
+        category: CANVAS_CHECKS_CATEGORY,
+        severity: "warning",
+        message: headingIssue.issue,
+        details: {
+          howToFix: "Adjust the heading level in the element settings so levels increase one step at a time.",
+          location: `${canvas.pageName} \u2014 heading ${headingIssue.position} of ${canvas.headingsChecked}`,
+          canvasElementKeys: headingIssue.elementKey ? [headingIssue.elementKey] : void 0
+        }
+      });
+    }
+    if (canvas.imagesMissingAlt > 0) {
+      issues.push({
+        id: "canvas-images-missing-alt",
+        category: CANVAS_CHECKS_CATEGORY,
+        severity: "info",
+        message: `${canvas.imagesMissingAlt} of ${canvas.imagesChecked} image(s) on this page have no alt text in the Designer.`,
+        details: {
+          howToFix: "Add descriptive alt text in each image's settings, or mark purely decorative images as decorative.",
+          canvasElementKeys: canvas.missingAltElementKeys.length > 0 ? canvas.missingAltElementKeys : void 0
+        }
+      });
+    }
+    results.categories.push({
+      category: CANVAS_CHECKS_CATEGORY,
+      passed: issues.filter((issue) => issue.severity === "error" || issue.severity === "warning").length === 0,
+      issues,
+      stats: {
+        page: canvas.pageName,
+        headingsChecked: canvas.headingsChecked,
+        imagesChecked: canvas.imagesChecked,
+        note: "Reflects current Designer state, including unpublished changes"
+      }
+    });
+  }
+  function addRepublishHints(results, canvas) {
+    if (!canvas || !canvas.available) return;
+    const hint = (dimension) => `The current page's canvas passes the ${dimension} check \u2014 if you've already fixed this in the Designer, republish the site and re-run validation to update this result.`;
+    const headingIssueIds = /* @__PURE__ */ new Set(["heading-hierarchy-errors", "heading-structure-errors"]);
+    const altIssueIds = /* @__PURE__ */ new Set(["missing-alt-text-critical", "missing-alt-text", "images-missing-alt"]);
+    for (const category of results.categories) {
+      for (const issue of category.issues || []) {
+        if (issue.id.startsWith("canvas-")) continue;
+        if (canvas.headingsChecked > 0 && canvas.headingIssues.length === 0 && headingIssueIds.has(issue.id)) {
+          issue.details = { ...issue.details, republishHint: hint("heading hierarchy") };
+        }
+        if (canvas.imagesChecked > 0 && canvas.imagesMissingAlt === 0 && altIssueIds.has(issue.id)) {
+          issue.details = { ...issue.details, republishHint: hint("image alt text") };
+        }
+      }
+    }
+  }
+  function rewritePageStructureCategory(results, data) {
+    const pageStructureCategory = results.categories.find((cat) => cat.category === "Page Structure");
+    const pages = data.pages;
+    if (!pageStructureCategory || !pages || pages.length === 0) return;
+    const hasHomePage = pages.some((p) => p.slug === "/" || p.isHomePage);
+    if (pageStructureCategory.stats) {
+      pageStructureCategory.stats.totalPages = pages.length;
+      pageStructureCategory.stats.totalFolders = 0;
+      pageStructureCategory.stats.hasHomePage = hasHomePage;
+    } else {
+      pageStructureCategory.stats = { totalPages: pages.length, totalFolders: 0, hasHomePage };
+    }
+    const issues = [];
+    const pageStructure = data.enhancedValidation?.pageStructure;
+    if (pageStructure) {
+      const pagesNotTitleCase = pageStructure.pagesNotTitleCase || [];
+      if (pagesNotTitleCase.length > 0) {
+        issues.push({
+          id: "page-naming",
+          category: "Page Structure",
+          severity: "warning",
+          message: `${pagesNotTitleCase.length} page(s) don't use Title Case naming convention.`,
+          details: {
+            howToFix: 'Use Title Case for page names (e.g., "Style Guide", "Contact Us")',
+            samples: pagesNotTitleCase.slice(0, 10)
+          }
+        });
+      }
+      const pagesWithMismatchedSlugs = pageStructure.pagesWithMismatchedSlugs || [];
+      if (pagesWithMismatchedSlugs.length > 0) {
+        issues.push({
+          id: "page-slug-mismatch",
+          category: "Page Structure",
+          severity: "warning",
+          message: `${pagesWithMismatchedSlugs.length} page(s) have slugs that don't match their names.`,
+          details: {
+            howToFix: 'Keep page slugs aligned with page names (e.g., "Style Guide" \u2192 /style-guide)',
+            samples: pagesWithMismatchedSlugs.slice(0, 10)
+          }
+        });
+      }
+    }
+    pageStructureCategory.issues = issues;
+    pageStructureCategory.passed = hasNoErrors(issues);
+  }
+  function sortCategories(results) {
+    results.categories.sort((a, b) => {
+      const aErrors = a.issues?.filter((i) => i.severity === "error").length || 0;
+      const bErrors = b.issues?.filter((i) => i.severity === "error").length || 0;
+      const aWarnings = a.issues?.filter((i) => i.severity === "warning").length || 0;
+      const bWarnings = b.issues?.filter((i) => i.severity === "warning").length || 0;
+      if (aErrors > 0 && bErrors === 0) return -1;
+      if (aErrors === 0 && bErrors > 0) return 1;
+      if (aErrors === 0 && bErrors === 0) {
+        if (aWarnings > 0 && bWarnings === 0) return -1;
+        if (aWarnings === 0 && bWarnings > 0) return 1;
+      }
+      if (!a.passed && b.passed) return -1;
+      if (a.passed && !b.passed) return 1;
+      return 0;
+    });
+  }
+  function enhanceValidationResults(results, data, canvasAccessibility) {
+    addStyleSystemValidation(results, data);
+    normalizeVariableModesCategory(results);
+    addCanvasChecksCategory(results, canvasAccessibility);
+    addRepublishHints(results, canvasAccessibility);
+    rewritePageStructureCategory(results, data);
+    sortCategories(results);
+    const allIssues = results.categories.flatMap((cat) => cat.issues || []);
+    results.summary.totalErrors = allIssues.filter((issue) => issue.severity === "error").length;
+    results.summary.totalWarnings = allIssues.filter((issue) => issue.severity === "warning").length;
+    results.summary.totalInfo = allIssues.filter((issue) => issue.severity === "info").length;
+    results.summary.passedCategories = results.categories.filter((c) => c.passed).length;
+    results.summary.failedCategories = results.categories.filter((c) => !c.passed).length;
+  }
+
   // src/index.ts
-  var API_BASE = "https://webflow-way-validator.vercel.app";
   var WORKER_API_BASE = "https://validation-worker.createsomething.workers.dev";
   var APP_VALIDATOR_BASE = "https://validation-worker.createsomething.workers.dev";
   var REVIEW_START_URL = `${APP_VALIDATOR_BASE}/app-validator/review/start`;
@@ -154,7 +1029,6 @@
   var bridgeStatus = null;
   var lastValidationReport = null;
   var canvasElementRegistry = /* @__PURE__ */ new Map();
-  var LAST_RUN_STORAGE_KEY = "webflow_validator_last_run";
   function initializeExtension() {
     if (extensionInitialized) return;
     extensionInitialized = true;
@@ -187,9 +1061,9 @@
     rotateBtn?.addEventListener("click", () => rotateBridgeToken());
     recheckBtn?.addEventListener("click", () => refreshBridgeStatus());
     copyBtn?.addEventListener("click", () => void copyBridgeSnippetFromCurrentStatus());
+    pruneLegacyRunStorage(localStorage);
     void bootstrapBridgePanel();
     void fetchWorkerVersion();
-    restoreLastValidationReport();
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initializeExtension, { once: true });
@@ -214,15 +1088,26 @@
     hideError();
     hideResults();
     setValidationProgress({ status: "queued", progress: 2, message: "Preparing validation run..." });
+    setToolbarStatus("Running the Validator...", "neutral");
     try {
       const webflow = window.webflow;
       if (!webflow) {
         throw new Error("Webflow Designer API not available. Please ensure this extension is running in Webflow Designer.");
       }
-      const projectData = await collectProjectData(webflow);
+      const timer = createRunTimer();
+      const projectData = await collectProjectData(webflow, timer, (step, done, total) => {
+        const { base, label } = COLLECT_PROGRESS[step];
+        if (done !== total && done % 10 !== 0) return;
+        setValidationProgress({
+          status: "running",
+          progress: Math.round(base + (total > 0 ? done / total * 4 : 4)),
+          message: `Reading ${label} (${done} of ${total})...`
+        });
+      });
       const designerContext = await collectDesignerContext(webflow);
       projectData.designerContext = designerContext;
       projectData.canvasChecks = await collectCanvasAccessibility(webflow, designerContext.canAccessCanvas);
+      timer.lap("canvas");
       if (designerContext.message) {
         setToolbarStatus(designerContext.message, designerContext.canAccessCanvas === false ? "warning" : "neutral");
       }
@@ -275,9 +1160,12 @@
         );
         setBridgeSetupStep("install");
         setToolbarStatus("Validator script required for submission checks", "warning");
+        timer.lap("setup");
         const designerResults = await runDesignerValidation(projectData, siteUrl, correlationId);
+        timer.lap("worker");
+        designerResults.timings = timer.result();
         designerResults.collectedData = [projectData];
-        enhanceValidationResults(designerResults, projectData);
+        enhanceValidationResults(designerResults, projectData, projectData.canvasChecks);
         if (!designerResults.categories) designerResults.categories = [];
         designerResults.categories.push({
           category: "Published Site Checks (Requires Validator Script)",
@@ -324,14 +1212,17 @@
       hideBridgeDrawer();
       setBridgeSetupStep("run");
       setToolbarStatus("Running full Validator checks...", "active");
+      timer.lap("setup");
       const validationResults = await runUnifiedValidation({
         siteUrl,
         projectData,
         pageSlugs: pageSlugScope.pageSlugs,
         correlationId
       });
+      timer.lap("worker");
+      validationResults.timings = timer.result();
       validationResults.collectedData = [projectData];
-      enhanceValidationResults(validationResults, projectData);
+      enhanceValidationResults(validationResults, projectData, projectData.canvasChecks);
       registerValidationReport(validationResults, correlationId);
       showResults(validationResults);
       void notifyValidationOutcome(webflow, validationResults);
@@ -355,7 +1246,8 @@
         btn.disabled = false;
         btn.setAttribute("aria-busy", "false");
       }
-      if (btnLabel) btnLabel.textContent = "Run Validator";
+      syncRunButton();
+      if (bridgeStatus?.status === "active") setToolbarStatus("Validator script detected", "active");
     }
   }
   function getPageSlugScope(projectData) {
@@ -562,17 +1454,25 @@
     throw lastError instanceof Error ? lastError : new Error("Request failed");
   }
   function buildValidationSubmitPayload(validationResults) {
+    const projectData = Array.isArray(validationResults.collectedData) ? validationResults.collectedData[0] : void 0;
+    const scope = projectData?.validationScope;
     return {
       url: validationResults.url,
       summary: validationResults.summary,
+      timings: validationResults.timings,
       categories: Array.isArray(validationResults.categories) ? validationResults.categories.map((category) => ({
         category: category.category,
         passed: category.passed,
-        issues: Array.isArray(category.issues) ? category.issues.map((issue) => ({
-          severity: issue.severity,
-          message: issue.message
-        })) : []
-      })) : []
+        issues: Array.isArray(category.issues) ? category.issues.map(buildValidationSubmitIssue) : []
+      })) : [],
+      // The marketplace form uses this to reject partial runs (skipped checks or
+      // current-page scope) — a 100% pass only counts when the full suite ran.
+      scope: scope ? {
+        selectedChecks: scope.selectedChecks,
+        pageScope: scope.pageScope,
+        publishedChecks: scope.publishedChecks,
+        pageSlugsCount: scope.pageSlugsCount
+      } : void 0
     };
   }
   async function submitValidationResults({
@@ -703,7 +1603,11 @@
     const includeStyleGuide = !isOptionEnabled("opt-exclude-style-guide", true);
     const pageScopeCurrent = isOptionEnabled("opt-page-scope-current", false);
     const excludePageSlugs = includeStyleGuide ? [] : getStyleGuideExclusionSlugs(projectData);
+    const previewInput = document.getElementById("opt-preview-url");
+    const previewUrl = normalizePreviewLink(previewInput?.value);
+    previewInput?.setAttribute("aria-invalid", String(Boolean(previewInput.value.trim()) && !previewUrl));
     return {
+      ...previewUrl ? { previewUrl } : {},
       skipAssets: !runAssets,
       skipContent: !runContent,
       skipAccessibility: !runContent,
@@ -904,7 +1808,8 @@
   }
   async function runDesignerValidation(projectData, siteUrl, correlationId) {
     const body = JSON.stringify({ designerData: projectData, siteUrl });
-    const endpoints = [`${APP_VALIDATOR_BASE}/api/validate`, `${API_BASE}/api/validate`];
+    const endpoints = [`${APP_VALIDATOR_BASE}/api/validate`];
+    let lastError;
     for (const endpoint of endpoints) {
       try {
         const result = await fetchJsonWithRetry(
@@ -924,9 +1829,10 @@
         return result;
       } catch (error) {
         console.warn(`Designer validation failed via ${endpoint}:`, error);
+        lastError = error;
       }
     }
-    throw new Error("Designer validation failed on all configured backends.");
+    throw new Error(`Designer validation failed on all configured backends (${describeRequestFailure(lastError)}).`);
   }
   async function runLegacyEnhancedValidation(siteUrl, projectData, pageSlugs, correlationId, workerOptions) {
     try {
@@ -952,6 +1858,13 @@
       return null;
     }
   }
+  var PROGRESS_STATE_LABELS = {
+    queued: "Starting the run",
+    running: "Running checks",
+    completed: "Checks complete",
+    failed: "Run failed",
+    cancelled: "Run cancelled"
+  };
   function setValidationProgress({
     status,
     progress,
@@ -963,7 +1876,7 @@
     const fillEl = document.getElementById("bridge-progress-fill");
     const messageEl = document.getElementById("bridge-progress-message");
     if (progressWrap) progressWrap.style.display = "flex";
-    if (stateEl) stateEl.textContent = status;
+    if (stateEl) stateEl.textContent = PROGRESS_STATE_LABELS[status];
     if (percentEl) percentEl.textContent = `${Math.max(0, Math.min(100, Math.round(progress)))}%`;
     if (fillEl) fillEl.style.width = `${Math.max(0, Math.min(100, progress))}%`;
     if (messageEl) messageEl.textContent = message;
@@ -990,6 +1903,7 @@
       }
       bridgeContext = { siteId, siteName, siteUrl: siteUrl || void 0 };
       setBridgeActionsDisabled(false);
+      restoreLastValidationReport(siteId);
       await refreshBridgeStatus();
     } catch (error) {
       console.warn("Bridge bootstrap failed:", error);
@@ -1082,7 +1996,7 @@
       console.warn("Bridge install failed:", error);
       setBridgeBadge("failed");
       setBridgeMessage(
-        "Could not prepare the Validator script. Try again, then publish and re-check."
+        `Could not prepare the Validator script (${describeRequestFailure(error)}). Try again, then publish and re-check.`
       );
       setBridgeSetupStep("install");
       setToolbarStatus("Validator script setup failed", "failed");
@@ -1127,7 +2041,7 @@
     setBridgeMessage(getValidatorScriptStatusMessage(status));
     if (status.status === "active") {
       setBridgeSetupStep("run");
-      setToolbarStatus("Validator script detected. Run Validator.", "active");
+      setToolbarStatus(lastValidationReport ? "Validator script detected" : "Validator script detected. Run Validator.", "active");
       hideBridgeDrawer();
     } else {
       const snippet = status.snippet;
@@ -1249,10 +2163,12 @@
   function showBridgeDrawer() {
     const drawer = document.getElementById("review-bridge");
     if (drawer) drawer.style.display = "flex";
+    syncEmptyState();
   }
   function hideBridgeDrawer() {
     const drawer = document.getElementById("review-bridge");
     if (drawer) drawer.style.display = "none";
+    syncEmptyState();
   }
   function setToolbarStatus(text, type) {
     const statusText = document.getElementById("toolbar-status-text");
@@ -1379,7 +2295,9 @@
     }
   }
   function getSurfacedAccessibilityIssues(accessibilityAnalysis, contentAnalysisIncluded) {
-    const issues = Array.isArray(accessibilityAnalysis?.issues) ? accessibilityAnalysis.issues : [];
+    const issues = filterRetiredAccessibilityIssues(
+      Array.isArray(accessibilityAnalysis?.issues) ? accessibilityAnalysis.issues : []
+    );
     if (!contentAnalysisIncluded) {
       return issues;
     }
@@ -1409,9 +2327,7 @@
         webflow.getCurrentPage()
       ]);
       const pageName = await currentPage?.getName?.() || "Current Page";
-      const headingIssues = [];
-      let headingsChecked = 0;
-      let lastLevel = 0;
+      const headings = [];
       for (const element of elements) {
         if (element.type !== "Heading") continue;
         let level = null;
@@ -1425,131 +2341,39 @@
           level = null;
         }
         if (!level) continue;
-        headingsChecked++;
-        if (headingsChecked === 1 && level !== 1) {
-          const elementKey = `canvas-heading-${headingsChecked}`;
-          canvasElementRegistry.set(elementKey, element);
-          headingIssues.push({
-            issue: `First heading on the canvas is H${level} \u2014 it should be H1`,
-            position: headingsChecked,
-            level,
-            elementKey
-          });
-        } else if (headingsChecked > 1 && level > lastLevel + 1) {
-          const elementKey = `canvas-heading-${headingsChecked}`;
-          canvasElementRegistry.set(elementKey, element);
-          headingIssues.push({
-            issue: `H${level} follows H${lastLevel}, skipping H${lastLevel + 1}`,
-            position: headingsChecked,
-            level,
-            elementKey
-          });
-        }
-        lastLevel = level;
+        headings.push({ level, ref: element });
       }
-      let imagesChecked = 0;
-      let imagesMissingAlt = 0;
-      const missingAltElementKeys = [];
+      const images = [];
       for (const element of elements) {
         if (element.type !== "Image") continue;
-        imagesChecked++;
         try {
-          const altText = await element.getAltText();
-          if (!altText || !altText.trim()) {
-            imagesMissingAlt++;
-            if (missingAltElementKeys.length < 10) {
-              const elementKey = `canvas-image-${imagesMissingAlt}`;
-              canvasElementRegistry.set(elementKey, element);
-              missingAltElementKeys.push(elementKey);
-            }
-          }
+          images.push({ altText: await element.getAltText(), ref: element });
         } catch {
-          imagesChecked--;
         }
       }
-      return {
-        available: true,
-        pageName,
-        headingsChecked,
-        headingIssues,
-        imagesChecked,
-        imagesMissingAlt,
-        missingAltElementKeys
-      };
+      const { result, elementRefs } = evaluateCanvasAccessibility({ pageName, headings, images });
+      for (const [elementKey, element] of elementRefs) canvasElementRegistry.set(elementKey, element);
+      return result;
     } catch (error) {
       console.warn("Canvas accessibility collection failed:", error);
       return unavailable(error instanceof Error ? error.message : "Canvas analysis failed");
     }
   }
-  async function componentContainsComponentInstance(component, maxDepth = 4) {
-    const root = await component.getRootElement();
-    if (!root) return false;
-    let frontier = [root];
-    for (let depth = 0; depth < maxDepth && frontier.length > 0; depth++) {
-      const next = [];
-      for (const element of frontier) {
-        if (element.type === "ComponentInstance") return true;
-        if ("children" in element && element.children) {
-          next.push(...await element.getChildren());
-        }
-      }
-      frontier = next;
-    }
-    return false;
-  }
-  async function collectProjectData(webflow) {
+  var COLLECT_CONCURRENCY = 8;
+  var COLLECT_PROGRESS = {
+    variables: { base: 2, label: "variables" },
+    components: { base: 6, label: "components" },
+    styles: { base: 10, label: "styles" },
+    pages: { base: 14, label: "pages" }
+  };
+  async function collectProjectData(webflow, timer, onProgress) {
+    const report = (step) => (done, total) => onProgress?.(step, done, total);
     const data = {
       variables: void 0,
       components: [],
       styles: [],
       pages: [],
       siteInfo: void 0,
-      collectionMetadata: {
-        variableCollections: 0,
-        totalVariables: 0,
-        totalComponents: 0,
-        totalStyles: 0,
-        totalPages: 0,
-        totalAssets: 0,
-        totalFonts: 0,
-        totalCollections: 0
-      },
-      enhancedValidation: {
-        variableOrganization: {
-          hasColorVariables: false,
-          hasTypographyVariables: false,
-          hasSpacingVariables: false,
-          hasOrderedCollections: false
-        },
-        componentArchitecture: {
-          hasNavbarComponent: false,
-          hasFooterComponent: false,
-          hasCTAComponents: false,
-          hasNestedComponents: false
-        },
-        styleSystem: {
-          hasHtmlTagStyles: false,
-          hasConsistentNaming: false,
-          usesVariablesInStyles: false,
-          hasPercentageLineHeights: false
-        },
-        pageStructure: {
-          hasStyleGuidePage: false,
-          hasInstructionsPage: false,
-          hasLicensePage: false,
-          hasTitleCaseNaming: false,
-          hasMatchingSlugs: false,
-          pagesNotTitleCase: [],
-          pagesWithMismatchedSlugs: []
-        },
-        seoCompliance: {
-          currentPageHasValidTitle: false,
-          currentPageHasValidDescription: false,
-          hasOpenGraphData: false,
-          titleWithinLimits: false,
-          descriptionWithinLimits: false
-        }
-      },
       collectionWarnings: []
     };
     console.log("Starting project data collection...");
@@ -1566,46 +2390,36 @@
             const variableList = [];
             const modeList = [];
             let modeDataAvailable = false;
-            for (const variable of variables) {
+            const variableResults = await mapWithConcurrency(variables, COLLECT_CONCURRENCY, async (variable) => {
               try {
                 const variableName = await variable.getName() || null;
                 const variableType = variable.type || null;
-                if (variableName) {
-                  const lowerName = variableName.toLowerCase();
-                  if (lowerName.includes("color") || lowerName.includes("bg") || lowerName.includes("text") || lowerName.includes("primary") || lowerName.includes("secondary")) {
-                    data.enhancedValidation.variableOrganization.hasColorVariables = true;
-                  }
-                  if (lowerName.includes("font") || lowerName.includes("text") || lowerName.includes("heading") || lowerName.includes("body") || lowerName.includes("size")) {
-                    data.enhancedValidation.variableOrganization.hasTypographyVariables = true;
-                  }
-                  if (lowerName.includes("space") || lowerName.includes("margin") || lowerName.includes("padding") || lowerName.includes("gap")) {
-                    data.enhancedValidation.variableOrganization.hasSpacingVariables = true;
-                  }
-                }
                 let variableValue = null;
                 try {
                   variableValue = await variable.get();
                 } catch {
                   variableValue = null;
                 }
-                variableList.push({
+                return {
                   id: variable.id,
                   name: variableName,
                   type: variableType,
                   value: variableValue ?? null
-                });
+                };
               } catch (variableError) {
                 console.warn("Error processing variable:", variableError);
                 if (variable.id) {
-                  variableList.push({
+                  return {
                     id: variable.id,
                     name: null,
                     type: variable.type || null,
                     value: null
-                  });
+                  };
                 }
+                return null;
               }
-            }
+            }, report("variables"));
+            variableList.push(...variableResults.filter((variable) => variable !== null));
             try {
               const modes = typeof collection.getAllVariableModes === "function" ? await collection.getAllVariableModes() : void 0;
               if (Array.isArray(modes)) {
@@ -1613,10 +2427,15 @@
                 for (const mode of modes) {
                   try {
                     const modeName = await mode.getName() || mode.id || "Unnamed Mode";
-                    modeList.push({
+                    const modeEntry = {
                       id: String(mode.id),
                       name: String(modeName)
-                    });
+                    };
+                    const breakpoint = await readVariableModeBreakpoint(mode);
+                    if (breakpoint.available) {
+                      modeEntry.breakpointId = breakpoint.breakpointId;
+                    }
+                    modeList.push(modeEntry);
                   } catch (modeError) {
                     console.warn("Error processing variable mode:", modeError);
                   }
@@ -1649,9 +2468,6 @@
         }
         if (variableData.length > 0) {
           data.variables = { collections: variableData };
-          data.collectionMetadata.variableCollections = variableData.length;
-          data.collectionMetadata.totalVariables = totalVariables;
-          data.collectionMetadata.totalVariableModes = totalVariableModes;
           console.log(`Variable collections collected: ${variableData.length}, Total variables: ${totalVariables}, Total modes: ${totalVariableModes}`);
         }
       }
@@ -1663,52 +2479,45 @@
         error: error instanceof Error ? error.message : String(error)
       });
     }
+    timer?.lap("variables");
     try {
       if (webflow.getAllComponents) {
         const components = await webflow.getAllComponents() || [];
         const componentData = [];
-        for (const component of components) {
+        const componentResults = await mapWithConcurrency(components, COLLECT_CONCURRENCY, async (component) => {
           try {
             const name = await component.getName() || null;
             const id = component.id;
             if (name) {
-              const lowerName = name.toLowerCase();
               let instances = 0;
               let isNested = false;
-              if (lowerName.includes("nav") || lowerName.includes("header") || lowerName.includes("menu")) {
-                data.enhancedValidation.componentArchitecture.hasNavbarComponent = true;
-              }
-              if (lowerName.includes("footer")) {
-                data.enhancedValidation.componentArchitecture.hasFooterComponent = true;
-              }
-              if (lowerName.includes("cta") || lowerName.includes("button") || lowerName.includes("call")) {
-                data.enhancedValidation.componentArchitecture.hasCTAComponents = true;
-              }
+              const metadata = readComponentMetadata(component);
               try {
                 if (typeof component.getInstanceCount === "function") {
                   instances = await component.getInstanceCount();
                 }
                 isNested = await componentContainsComponentInstance(component);
-                if (isNested) {
-                  data.enhancedValidation.componentArchitecture.hasNestedComponents = true;
-                }
               } catch (nestedError) {
                 console.warn("Error analyzing component nesting:", nestedError);
               }
-              componentData.push({
+              return {
                 id,
                 name,
                 type: "component",
                 instances,
-                isNested
-              });
+                isNested,
+                readOnly: metadata.readOnly,
+                codeComponent: metadata.codeComponent,
+                library: metadata.library
+              };
             }
           } catch (compError) {
             console.warn("Error processing component:", compError);
           }
-        }
+          return null;
+        }, report("components"));
+        componentData.push(...componentResults.filter((component) => component !== null));
         data.components = componentData;
-        data.collectionMetadata.totalComponents = componentData.length;
         console.log(`Components collected: ${componentData.length}`);
       }
     } catch (error) {
@@ -1719,57 +2528,80 @@
         error: error instanceof Error ? error.message : String(error)
       });
     }
+    timer?.lap("components");
     try {
       if (webflow.getAllStyles) {
         const styles = await webflow.getAllStyles() || [];
         const styleData = [];
-        for (const style of styles) {
+        const mediaQueryResult = await readMediaQueries(webflow);
+        const mediaQueries = mediaQueryResult.mediaQueries;
+        if (mediaQueries.length > 0) {
+          data.mediaQueries = mediaQueries;
+        }
+        if (mediaQueryResult.error !== void 0) {
+          console.warn("Could not fetch media queries:", mediaQueryResult.error);
+          data.collectionWarnings.push({
+            source: "Media Queries",
+            message: "Failed to collect site breakpoints",
+            error: mediaQueryResult.error
+          });
+        }
+        const breakpointReadFailures = [];
+        const styleResults = await mapWithConcurrency(styles, COLLECT_CONCURRENCY, async (style) => {
           try {
-            const name = await style.getName() || null;
             const id = style.id;
-            const styleType = "class";
-            if (name && !name.startsWith("_")) {
-              let properties = {};
+            const meta = readStyleMetadata(style);
+            const name = await readStyleName(style);
+            const styleType = toPayloadStyleType(meta);
+            if (shouldIncludeStyle(meta, name)) {
               let isHtmlTag = false;
               let hasVariables = false;
-              if (isHtmlTagStyleName(name)) {
+              let breakpointProperties;
+              if (isTagStyle(meta, name ?? "")) {
                 isHtmlTag = true;
-                data.enhancedValidation.styleSystem.hasHtmlTagStyles = true;
               }
-              try {
-                if (style.getProperties) {
-                  properties = await style.getProperties() || {};
-                  Object.values(properties).forEach((value) => {
-                    if (typeof value === "object" && value !== null && (value.type === "variable" || value.id)) {
-                      hasVariables = true;
-                      data.enhancedValidation.styleSystem.usesVariablesInStyles = true;
-                    }
-                  });
-                  if (properties["line-height"]) {
-                    const lineHeight = String(properties["line-height"]);
-                    if (lineHeight.includes("%") || !lineHeight.includes("px") && !lineHeight.includes("rem") && !isNaN(parseFloat(lineHeight))) {
-                      data.enhancedValidation.styleSystem.hasPercentageLineHeights = true;
-                    }
-                  }
+              const { properties, breakpoints } = await readStyleProperties(style, meta, mediaQueries);
+              Object.values(properties).forEach((value) => {
+                if (typeof value === "object" && value !== null && (value.type === "variable" || value.id)) {
+                  hasVariables = true;
                 }
-              } catch (propertyError) {
-                console.warn("Error getting style properties:", propertyError);
+              });
+              let breakpointError;
+              if (breakpoints) {
+                breakpointProperties = breakpoints.properties;
+                if (breakpoints.errors.length > 0) {
+                  breakpointError = breakpoints.errors[0];
+                }
               }
-              styleData.push({
+              return { breakpointError, style: {
                 id,
-                name,
+                // Element-scoped styles may have no usable name; the worker
+                // falls back to `style.name || style.id`.
+                name: name ?? "",
                 type: styleType,
                 properties,
                 isHtmlTag,
-                hasVariables
-              });
+                hasVariables,
+                ...meta.source ? { source: meta.source } : {},
+                ...breakpointProperties ? { breakpointProperties } : {}
+              } };
             }
           } catch (styleError) {
             console.warn("Error processing style:", styleError);
           }
+          return null;
+        }, report("styles"));
+        for (const result of styleResults) {
+          if (!result) continue;
+          styleData.push(result.style);
+          if (result.breakpointError) breakpointReadFailures.push(result.breakpointError);
+        }
+        const breakpointWarning = summarizeBreakpointReadFailures(breakpointReadFailures);
+        if (breakpointWarning) {
+          console.warn("Breakpoint property reads failed:", breakpointWarning.message);
+          data.collectionWarnings.push(breakpointWarning);
         }
         data.styles = styleData;
-        data.collectionMetadata.totalStyles = styleData.length;
         console.log(`Styles collected: ${styleData.length}`);
       }
     } catch (error) {
@@ -1780,12 +2612,13 @@
         error: error instanceof Error ? error.message : String(error)
       });
     }
+    timer?.lap("styles");
     try {
       if (webflow.getAllPagesAndFolders) {
         const pagesAndFolders = await webflow.getAllPagesAndFolders() || [];
         const pageData = [];
         const items = Array.isArray(pagesAndFolders) ? pagesAndFolders : [];
-        for (const item of items) {
+        const pageResults = await mapWithConcurrency(items, COLLECT_CONCURRENCY, async (item) => {
           try {
             if (item.type === "Page") {
               const name = await item.getName() || "Unnamed";
@@ -1826,15 +2659,6 @@
               let hasValidNaming = false;
               const lowerName = name.toLowerCase();
               const lowerSlug = slug.toLowerCase();
-              if (lowerName.includes("style guide") || lowerSlug.includes("style-guide") || lowerSlug.includes("styleguide")) {
-                data.enhancedValidation.pageStructure.hasStyleGuidePage = true;
-              }
-              if (lowerName.includes("instructions") || lowerSlug.includes("instructions")) {
-                data.enhancedValidation.pageStructure.hasInstructionsPage = true;
-              }
-              if (lowerName.includes("license") || lowerSlug.includes("license") || slug === "/licenses") {
-                data.enhancedValidation.pageStructure.hasLicensePage = true;
-              }
               try {
                 if (typeof item.isHomepage === "function") {
                   isHomePage = await item.isHomepage();
@@ -1848,49 +2672,22 @@
               const isTitleCase = /^[A-Z][a-z]*(?:\s[A-Z][a-z]*)*$/.test(name) || name.split(" ").every((word) => word.charAt(0) === word.charAt(0).toUpperCase());
               if (isTitleCase) {
                 hasValidNaming = true;
-              } else {
-                data.enhancedValidation.pageStructure.pagesNotTitleCase.push(name);
-              }
-              const expectedSlug = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
-              const actualSlug = slug.replace(/^\//, "").toLowerCase();
-              if (!isCmsTemplate && expectedSlug !== actualSlug && !(isHomePage && actualSlug === "")) {
-                data.enhancedValidation.pageStructure.pagesWithMismatchedSlugs.push(`${name} (/${actualSlug})`);
               }
               let seoData = null;
               try {
-                if (item.type === "Page") {
-                  console.log(`Collecting SEO data for page: ${name}`);
-                  const title = item.getSearchTitle ? await item.getSearchTitle() : null;
-                  const description = item.getSearchDescription ? await item.getSearchDescription() : null;
-                  const openGraphTitle = item.getOpenGraphTitle ? await item.getOpenGraphTitle() : null;
-                  const openGraphDescription = item.getOpenGraphDescription ? await item.getOpenGraphDescription() : null;
-                  const openGraphImage = item.getOpenGraphImage ? await item.getOpenGraphImage() : null;
-                  const usesTitleAsOG = item.usesTitleAsOpenGraphTitle ? await item.usesTitleAsOpenGraphTitle() : false;
-                  const usesDescAsOG = item.usesDescriptionAsOpenGraphDescription ? await item.usesDescriptionAsOpenGraphDescription() : false;
-                  seoData = {
-                    title,
-                    titleLength: title ? title.length : 0,
-                    description,
-                    descriptionLength: description ? description.length : 0,
-                    openGraphTitle,
-                    openGraphDescription,
-                    openGraphImage,
-                    usesTitleAsOpenGraphTitle: usesTitleAsOG,
-                    usesDescriptionAsOpenGraphDescription: usesDescAsOG,
-                    hasCustomOpenGraphTitle: !usesTitleAsOG && !!openGraphTitle,
-                    hasCustomOpenGraphDescription: !usesDescAsOG && !!openGraphDescription
-                  };
+                seoData = await collectPageSeoData(item);
+                if (seoData) {
                   console.log(`SEO data collected for ${name}:`, {
-                    hasTitle: !!title,
-                    hasDescription: !!description,
-                    titleLength: title?.length || 0,
-                    descriptionLength: description?.length || 0
+                    hasTitle: !!seoData.title,
+                    hasDescription: !!seoData.description,
+                    titleLength: seoData.titleLength,
+                    descriptionLength: seoData.descriptionLength
                   });
                 }
               } catch (seoError) {
                 console.warn(`SEO data collection failed for page ${name}:`, seoError);
               }
-              pageData.push({
+              return {
                 id: item.id,
                 name,
                 slug,
@@ -1905,16 +2702,15 @@
                 isHomePage,
                 hasValidNaming,
                 seo: seoData
-              });
+              };
             }
           } catch (pageError) {
             console.warn("Error processing page:", pageError);
           }
-        }
-        data.enhancedValidation.pageStructure.hasTitleCaseNaming = pageData.length > 0 && data.enhancedValidation.pageStructure.pagesNotTitleCase.length === 0;
-        data.enhancedValidation.pageStructure.hasMatchingSlugs = pageData.length > 0 && data.enhancedValidation.pageStructure.pagesWithMismatchedSlugs.length === 0;
+          return null;
+        }, report("pages"));
+        pageData.push(...pageResults.filter((page) => page !== null));
         data.pages = pageData;
-        data.collectionMetadata.totalPages = pageData.length;
         console.log(`Pages collected: ${pageData.length}`);
       }
     } catch (error) {
@@ -1925,26 +2721,12 @@
         error: error instanceof Error ? error.message : String(error)
       });
     }
+    timer?.lap("pages");
     try {
       console.log("Collecting current page SEO data...");
       const currentPageData = await collectCurrentPageSEOData(webflow);
       if (currentPageData) {
         data.currentPage = currentPageData;
-        data.enhancedValidation.seoCompliance.currentPageHasValidTitle = currentPageData.seo.hasValidTitle || false;
-        data.enhancedValidation.seoCompliance.currentPageHasValidDescription = currentPageData.seo.hasValidDescription || false;
-        data.enhancedValidation.seoCompliance.titleWithinLimits = (currentPageData.seo.titleLength || 0) <= 60;
-        data.enhancedValidation.seoCompliance.descriptionWithinLimits = (currentPageData.seo.descriptionLength || 0) >= 150 && (currentPageData.seo.descriptionLength || 0) <= 160;
-        const hasOpenGraphData = !!(currentPageData.seo.openGraphTitle || currentPageData.seo.openGraphDescription || currentPageData.seo.openGraphImage);
-        data.enhancedValidation.seoCompliance.hasOpenGraphData = hasOpenGraphData;
-        console.log("SEO compliance analysis:", {
-          hasValidTitle: data.enhancedValidation.seoCompliance.currentPageHasValidTitle,
-          hasValidDescription: data.enhancedValidation.seoCompliance.currentPageHasValidDescription,
-          titleWithinLimits: data.enhancedValidation.seoCompliance.titleWithinLimits,
-          descriptionWithinLimits: data.enhancedValidation.seoCompliance.descriptionWithinLimits,
-          hasOpenGraphData,
-          usesCustomOGTitle: currentPageData.seo.hasCustomOpenGraphTitle,
-          usesCustomOGDescription: currentPageData.seo.hasCustomOpenGraphDescription
-        });
         console.log(`Current page SEO collected: ${currentPageData.name}`);
       }
     } catch (error) {
@@ -1966,281 +2748,16 @@
         error: error instanceof Error ? error.message : String(error)
       });
     }
-    analyzeNamingConsistency(data);
+    timer?.lap("siteInfo");
+    timer?.count("variables", data.variables?.collections?.reduce((sum, collection) => sum + (collection.variables?.length || 0), 0));
+    timer?.count("components", data.components?.length);
+    timer?.count("styles", data.styles?.length);
+    timer?.count("pages", data.pages?.length);
+    data.collectionMetadata = deriveCollectionMetadata(data);
+    data.enhancedValidation = deriveEnhancedValidation(data);
     console.log("Project data collection complete:", data.collectionMetadata);
     console.log("Enhanced validation results:", data.enhancedValidation);
     return data;
-  }
-  function addStyleSystemValidation(results, projectData) {
-    const issues = [];
-    if (projectData.styles && Array.isArray(projectData.styles)) {
-      const requiredTags2 = ["body", "h1", "h2", "h3", "h4", "h5", "h6", "p", "a"];
-      const existingTagStyles = [];
-      const tagStylesWithVariables = [];
-      projectData.styles.forEach((style) => {
-        const styleName = style.name?.toLowerCase() || "";
-        requiredTags2.forEach((tag) => {
-          if (styleName === tag || styleName === `all ${tag}`) {
-            existingTagStyles.push(tag);
-            if (style.hasVariables) {
-              tagStylesWithVariables.push(tag);
-            }
-          }
-        });
-      });
-      const missingTags = requiredTags2.filter((tag) => !existingTagStyles.includes(tag));
-      if (missingTags.length > 0) {
-        issues.push({
-          id: "missing-html-tag-styles",
-          category: "Style System",
-          severity: "error",
-          message: `Missing base styles for HTML tags: ${missingTags.join(", ")}`,
-          details: {
-            howToFix: "Create base styles for all HTML tags (body, h1-h6, p, a)",
-            samples: missingTags
-          }
-        });
-      }
-      const tagsWithoutVariables = existingTagStyles.filter((tag) => !tagStylesWithVariables.includes(tag));
-      if (tagsWithoutVariables.length > 0) {
-        issues.push({
-          id: "html-tags-without-variables",
-          category: "Style System",
-          severity: "error",
-          message: `HTML tag styles not using variables: ${tagsWithoutVariables.join(", ")}`,
-          details: {
-            howToFix: "Update HTML tag styles to use variables for colors, typography, and spacing",
-            samples: tagsWithoutVariables
-          }
-        });
-      }
-      const totalStyles2 = projectData.styles.length;
-      const stylesWithVariables2 = projectData.styles.filter((s) => s.hasVariables).length;
-      const variableUsagePercent2 = totalStyles2 > 0 ? Math.round(stylesWithVariables2 / totalStyles2 * 100) : 0;
-      if (variableUsagePercent2 < 50) {
-        issues.push({
-          id: "low-variable-usage",
-          category: "Style System",
-          severity: "warning",
-          message: `Only ${variableUsagePercent2}% of styles use variables (${stylesWithVariables2}/${totalStyles2})`,
-          details: {
-            howToFix: "Increase variable usage in styles for better maintainability (aim for 80%+)"
-          }
-        });
-      }
-    }
-    const totalStyles = projectData.styles?.length || 0;
-    const stylesWithVariables = projectData.styles?.filter((s) => s.hasVariables).length || 0;
-    const variableUsagePercent = totalStyles > 0 ? Math.round(stylesWithVariables / totalStyles * 100) : 0;
-    const requiredTags = ["body", "h1", "h2", "h3", "h4", "h5", "h6", "p", "a"];
-    const htmlTagStylesFound = projectData.styles?.filter((s) => s.isHtmlTag).length || 0;
-    let styleSystemCategory = results.categories.find((cat) => cat.category === "Style System");
-    if (!styleSystemCategory) {
-      styleSystemCategory = {
-        category: "Style System",
-        passed: issues.filter((i) => i.severity === "error").length === 0,
-        issues,
-        stats: {
-          totalStyles,
-          htmlTagStyles: {
-            found: htmlTagStylesFound,
-            required: requiredTags.length
-          },
-          stylesWithVariables,
-          variableUsagePercent
-        }
-      };
-      results.categories.push(styleSystemCategory);
-    } else {
-      styleSystemCategory.issues.push(...issues);
-      styleSystemCategory.passed = styleSystemCategory.issues.filter((i) => i.severity === "error").length === 0;
-      styleSystemCategory.stats = {
-        totalStyles,
-        htmlTagStyles: {
-          found: htmlTagStylesFound,
-          required: requiredTags.length
-        },
-        stylesWithVariables,
-        variableUsagePercent
-      };
-    }
-  }
-  function normalizeVariableModesCategory(results) {
-    const variableModesCategory = results.categories.find((cat) => cat.category === "Variable Modes");
-    if (!variableModesCategory?.stats) return;
-    const totalModes = typeof variableModesCategory.stats.totalModes === "number" ? variableModesCategory.stats.totalModes : 0;
-    if (totalModes <= 0) return;
-    let convertedWarning = false;
-    variableModesCategory.issues = (variableModesCategory.issues || []).map((issue) => {
-      const isNameOnlyModeWarning = issue.id === "modes.no-responsive" || /modes found, but none appear to be for responsive breakpoints/i.test(issue.message || "");
-      if (!isNameOnlyModeWarning) return issue;
-      convertedWarning = true;
-      return {
-        ...issue,
-        id: "modes.good",
-        severity: "info",
-        message: `${totalModes} modes configured across ${variableModesCategory.stats?.collectionsWithModes || 1} collections.`,
-        howToFix: void 0
-      };
-    });
-    if (convertedWarning) {
-      variableModesCategory.passed = true;
-      variableModesCategory.stats.modeDataAvailable = true;
-    }
-  }
-  function addCanvasChecksCategory(results, projectData) {
-    const canvas = projectData.canvasChecks;
-    if (!canvas || !canvas.available) return;
-    const issues = [];
-    for (const headingIssue of canvas.headingIssues) {
-      issues.push({
-        id: `canvas-heading-${headingIssue.position}`,
-        category: "Canvas Checks (Current Page)",
-        severity: "warning",
-        message: headingIssue.issue,
-        details: {
-          howToFix: "Adjust the heading level in the element settings so levels increase one step at a time.",
-          location: `${canvas.pageName} \u2014 heading ${headingIssue.position} of ${canvas.headingsChecked}`,
-          canvasElementKeys: headingIssue.elementKey ? [headingIssue.elementKey] : void 0
-        }
-      });
-    }
-    if (canvas.imagesMissingAlt > 0) {
-      issues.push({
-        id: "canvas-images-missing-alt",
-        category: "Canvas Checks (Current Page)",
-        severity: "info",
-        message: `${canvas.imagesMissingAlt} of ${canvas.imagesChecked} image(s) on this page have no alt text in the Designer.`,
-        details: {
-          howToFix: "Add descriptive alt text in each image's settings, or mark purely decorative images as decorative.",
-          canvasElementKeys: canvas.missingAltElementKeys.length > 0 ? canvas.missingAltElementKeys : void 0
-        }
-      });
-    }
-    results.categories.push({
-      category: "Canvas Checks (Current Page)",
-      passed: issues.filter((issue) => issue.severity === "error" || issue.severity === "warning").length === 0,
-      issues,
-      stats: {
-        page: canvas.pageName,
-        headingsChecked: canvas.headingsChecked,
-        imagesChecked: canvas.imagesChecked,
-        note: "Reflects current Designer state, including unpublished changes"
-      }
-    });
-  }
-  function addRepublishHints(results, projectData) {
-    const canvas = projectData.canvasChecks;
-    if (!canvas || !canvas.available) return;
-    const hint = (dimension) => `The current page's canvas passes the ${dimension} check \u2014 if you've already fixed this in the Designer, republish the site and re-run validation to update this result.`;
-    const headingIssueIds = /* @__PURE__ */ new Set(["heading-hierarchy-errors", "heading-structure-errors"]);
-    const altIssueIds = /* @__PURE__ */ new Set(["missing-alt-text-critical", "missing-alt-text", "images-missing-alt"]);
-    for (const category of results.categories) {
-      for (const issue of category.issues || []) {
-        if (issue.id.startsWith("canvas-")) continue;
-        if (canvas.headingsChecked > 0 && canvas.headingIssues.length === 0 && headingIssueIds.has(issue.id)) {
-          issue.details = { ...issue.details, republishHint: hint("heading hierarchy") };
-        }
-        if (canvas.imagesChecked > 0 && canvas.imagesMissingAlt === 0 && altIssueIds.has(issue.id)) {
-          issue.details = { ...issue.details, republishHint: hint("image alt text") };
-        }
-      }
-    }
-  }
-  function enhanceValidationResults(results, projectData) {
-    console.log("Enhancing validation results with client-side analysis...");
-    addStyleSystemValidation(results, projectData);
-    normalizeVariableModesCategory(results);
-    addCanvasChecksCategory(results, projectData);
-    addRepublishHints(results, projectData);
-    const pageStructureCategory = results.categories.find((cat) => cat.category === "Page Structure");
-    if (pageStructureCategory && projectData.pages && projectData.pages.length > 0) {
-      console.log(`Found ${projectData.pages.length} pages, updating Page Structure validation...`);
-      pageStructureCategory.issues = [];
-      pageStructureCategory.passed = true;
-      if (pageStructureCategory.stats) {
-        pageStructureCategory.stats.totalPages = projectData.pages.length;
-        pageStructureCategory.stats.totalFolders = 0;
-        pageStructureCategory.stats.hasHomePage = projectData.pages.some((p) => p.slug === "/" || p.isHomePage);
-      } else {
-        pageStructureCategory.stats = {
-          totalPages: projectData.pages.length,
-          totalFolders: 0,
-          hasHomePage: projectData.pages.some((p) => p.slug === "/" || p.isHomePage)
-        };
-      }
-      const issues = [];
-      if (projectData.enhancedValidation) {
-        const pageStructure = projectData.enhancedValidation.pageStructure;
-        const pagesNotTitleCase = pageStructure.pagesNotTitleCase || [];
-        if (pagesNotTitleCase.length > 0) {
-          issues.push({
-            id: "page-naming",
-            category: "Page Structure",
-            severity: "warning",
-            message: `${pagesNotTitleCase.length} page(s) don't use Title Case naming convention.`,
-            details: {
-              howToFix: 'Use Title Case for page names (e.g., "Style Guide", "Contact Us")',
-              samples: pagesNotTitleCase.slice(0, 10)
-            }
-          });
-        }
-        const pagesWithMismatchedSlugs = pageStructure.pagesWithMismatchedSlugs || [];
-        if (pagesWithMismatchedSlugs.length > 0) {
-          issues.push({
-            id: "page-slug-mismatch",
-            category: "Page Structure",
-            severity: "warning",
-            message: `${pagesWithMismatchedSlugs.length} page(s) have slugs that don't match their names.`,
-            details: {
-              howToFix: 'Keep page slugs aligned with page names (e.g., "Style Guide" \u2192 /style-guide)',
-              samples: pagesWithMismatchedSlugs.slice(0, 10)
-            }
-          });
-        }
-      }
-      pageStructureCategory.issues = issues;
-      pageStructureCategory.passed = issues.filter((i) => i.severity === "error").length === 0;
-      const errorCount = issues.filter((i) => i.severity === "error").length;
-      const warningCount = issues.filter((i) => i.severity === "warning").length;
-      if (pageStructureCategory.passed) {
-        results.summary.passedCategories = Math.max(
-          results.summary.passedCategories,
-          results.categories.filter((c) => c.passed).length
-        );
-        results.summary.failedCategories = Math.max(
-          0,
-          results.categories.filter((c) => !c.passed).length
-        );
-      }
-      console.log(`Page Structure validation updated: ${pageStructureCategory.passed ? "PASSED" : "FAILED"}, ${errorCount} errors, ${warningCount} warnings`);
-    }
-    console.log("SEO validation now handled by Cloudflare Worker - accurate validation via published content analysis");
-    results.categories.sort((a, b) => {
-      const aErrors = a.issues?.filter((i) => i.severity === "error").length || 0;
-      const bErrors = b.issues?.filter((i) => i.severity === "error").length || 0;
-      const aWarnings = a.issues?.filter((i) => i.severity === "warning").length || 0;
-      const bWarnings = b.issues?.filter((i) => i.severity === "warning").length || 0;
-      if (aErrors > 0 && bErrors === 0) return -1;
-      if (aErrors === 0 && bErrors > 0) return 1;
-      if (aErrors === 0 && bErrors === 0) {
-        if (aWarnings > 0 && bWarnings === 0) return -1;
-        if (aWarnings === 0 && bWarnings > 0) return 1;
-      }
-      if (!a.passed && b.passed) return -1;
-      if (a.passed && !b.passed) return 1;
-      return 0;
-    });
-    const allIssues = results.categories.flatMap((cat) => cat.issues || []);
-    const totalErrors = allIssues.filter((issue) => issue.severity === "error").length;
-    const totalWarnings = allIssues.filter((issue) => issue.severity === "warning").length;
-    const totalInfo = allIssues.filter((issue) => issue.severity === "info").length;
-    results.summary.totalErrors = totalErrors;
-    results.summary.totalWarnings = totalWarnings;
-    results.summary.totalInfo = totalInfo;
-    results.summary.passedCategories = results.categories.filter((c) => c.passed).length;
-    results.summary.failedCategories = results.categories.filter((c) => !c.passed).length;
-    console.log(`Enhanced validation complete: ${totalErrors} errors, ${totalWarnings} warnings, ${totalInfo} info across ${results.categories.length} categories`);
   }
   async function collectCurrentPageSEOData(webflow) {
     try {
@@ -2270,34 +2787,26 @@
         hasCustomOpenGraphDescription: false
       };
       try {
-        if (currentPage.getSearchDescription) {
-          const description = await currentPage.getSearchDescription();
+        if (currentPage.getDescription) {
+          const description = await currentPage.getDescription();
           if (description && description.trim()) {
             seoData.description = description;
             seoData.descriptionLength = description.length;
             seoData.hasValidDescription = description.length >= 150 && description.length <= 160;
-            console.log(`Search description found: ${description.length} characters`);
+            console.log(`Meta description found: ${description.length} characters`);
           }
         }
       } catch (descError) {
-        console.warn("Error getting search description:", descError);
+        console.warn("Error getting meta description:", descError);
       }
       try {
-        if (currentPage.getSearchTitle) {
-          const title = await currentPage.getSearchTitle();
-          if (title && title.trim()) {
-            seoData.title = title;
-            seoData.titleLength = title.length;
-            seoData.hasValidTitle = title.length > 0 && title.length <= 60;
-            console.log(`Search title found: ${title.length} characters - "${title}"`);
-          }
-        } else if (currentPage.getTitle) {
+        if (currentPage.getTitle) {
           const title = await currentPage.getTitle();
           if (title && title.trim()) {
             seoData.title = title;
             seoData.titleLength = title.length;
             seoData.hasValidTitle = title.length > 0 && title.length <= 60;
-            console.log(`Page title found: ${title.length} characters - "${title}"`);
+            console.log(`SEO title found: ${title.length} characters - "${title}"`);
           }
         }
       } catch (titleError) {
@@ -2352,52 +2861,22 @@
       return null;
     }
   }
-  function analyzeNamingConsistency(data) {
-    const allNames = [];
-    if (data.components) {
-      allNames.push(...data.components.map((c) => c.name));
-    }
-    if (data.styles) {
-      allNames.push(...data.styles.filter((s) => !s.isHtmlTag).map((s) => s.name));
-    }
-    if (data.variables?.collections) {
-      data.variables.collections.forEach((collection) => {
-        allNames.push(...collection.variables.map((v) => v.name));
-      });
-    }
-    if (allNames.length === 0) return;
-    const namingPatterns = {
-      titleCase: 0,
-      camelCase: 0,
-      pascalCase: 0,
-      snakeCase: 0,
-      kebabCase: 0,
-      bem: 0
-    };
-    allNames.forEach((name) => {
-      if (!name) return;
-      if (/^[A-Z][a-z]*(?:\s[A-Z][a-z]*)*$/.test(name)) {
-        namingPatterns.titleCase++;
-      } else if (/^[a-z][a-zA-Z0-9]*$/.test(name)) {
-        namingPatterns.camelCase++;
-      } else if (/^[A-Z][a-zA-Z0-9]*$/.test(name)) {
-        namingPatterns.pascalCase++;
-      } else if (/^[a-z][a-z0-9_]*$/.test(name)) {
-        namingPatterns.snakeCase++;
-      } else if (/^[a-z][a-z0-9-]*$/.test(name)) {
-        namingPatterns.kebabCase++;
-      } else if (/^[a-z][a-z0-9-]*(__[a-z][a-z0-9-]*)?(--[a-z][a-z0-9-]*)?$/.test(name)) {
-        namingPatterns.bem++;
-      }
-    });
-    const totalNames = allNames.length;
-    const dominantPattern = Object.entries(namingPatterns).find(
-      ([, count]) => count / totalNames >= 0.8
-    );
-    if (dominantPattern) {
-      data.enhancedValidation.styleSystem.hasConsistentNaming = true;
-    }
-    console.log("Naming pattern analysis:", namingPatterns, `Total names: ${totalNames}`);
+  function syncRunButton() {
+    const btn = document.getElementById("validate-btn");
+    if (!btn) return;
+    const hasReport = document.getElementById("results-display")?.classList.contains("show") === true;
+    const inSetup = document.getElementById("review-bridge")?.style.display === "flex";
+    btn.classList.toggle("is-secondary", hasReport || inSetup);
+    const label = btn.querySelector(".btn-label");
+    if (label && !isValidating) label.textContent = hasReport ? "Run again" : "Run Validator";
+  }
+  function syncEmptyState() {
+    const emptyDisplay = document.getElementById("empty-display");
+    if (!emptyDisplay) return;
+    const isShown = (id) => document.getElementById(id)?.classList.contains("show") === true;
+    const inSetup = document.getElementById("review-bridge")?.style.display === "flex";
+    emptyDisplay.hidden = inSetup || isShown("loading-display") || isShown("results-display") || isShown("error-display");
+    syncRunButton();
   }
   function showLoading() {
     const loadingDisplay = document.getElementById("loading-display");
@@ -2405,6 +2884,7 @@
       loadingDisplay.style.display = "flex";
       loadingDisplay.classList.add("show");
     }
+    syncEmptyState();
   }
   function hideLoading() {
     const loadingDisplay = document.getElementById("loading-display");
@@ -2412,15 +2892,17 @@
       loadingDisplay.style.display = "none";
       loadingDisplay.classList.remove("show");
     }
+    syncEmptyState();
   }
   function showError(message) {
     const errorDisplay = document.getElementById("error-display");
-    const errorMessage = document.getElementById("error-message");
-    if (errorMessage) errorMessage.textContent = message;
+    const errorMessage2 = document.getElementById("error-message");
+    if (errorMessage2) errorMessage2.textContent = message;
     if (errorDisplay) {
       errorDisplay.style.display = "block";
       errorDisplay.classList.add("show");
     }
+    syncEmptyState();
   }
   function hideError() {
     const errorDisplay = document.getElementById("error-display");
@@ -2428,6 +2910,7 @@
       errorDisplay.style.display = "none";
       errorDisplay.classList.remove("show");
     }
+    syncEmptyState();
   }
   function hideResults() {
     const resultsDisplay = document.getElementById("results-display");
@@ -2435,6 +2918,7 @@
       resultsDisplay.style.display = "none";
       resultsDisplay.classList.remove("show");
     }
+    syncEmptyState();
   }
   function updateMetaDisplay(projectLabel, projectData) {
     const metaDisplay = document.getElementById("meta-display");
@@ -2478,17 +2962,21 @@
     metaDisplay.style.display = "block";
   }
   function registerValidationReport(data, correlationId) {
+    const siteId = bridgeContext?.siteId || null;
     lastValidationReport = {
+      siteId,
       data,
       correlationId,
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       restored: false
     };
+    if (!siteId) return;
+    const storageKey = getLastRunStorageKey(siteId);
     try {
-      localStorage.setItem(LAST_RUN_STORAGE_KEY, JSON.stringify(lastValidationReport));
+      localStorage.setItem(storageKey, JSON.stringify(lastValidationReport));
     } catch {
       try {
-        localStorage.setItem(LAST_RUN_STORAGE_KEY, JSON.stringify({
+        localStorage.setItem(storageKey, JSON.stringify({
           ...lastValidationReport,
           data: { ...data, collectedData: void 0 }
         }));
@@ -2497,14 +2985,16 @@
       }
     }
   }
-  function restoreLastValidationReport() {
+  function restoreLastValidationReport(siteId) {
+    if (isValidating || lastValidationReport) return false;
     try {
-      const saved = localStorage.getItem(LAST_RUN_STORAGE_KEY);
+      const saved = parseStoredValidationRun(
+        localStorage.getItem(getLastRunStorageKey(siteId)),
+        siteId
+      );
       if (!saved) return false;
-      const parsed = JSON.parse(saved);
-      if (!parsed?.data?.categories) return false;
-      lastValidationReport = { ...parsed, restored: true };
-      showResults(parsed.data);
+      lastValidationReport = { ...saved, restored: true };
+      showResults(saved.data);
       return true;
     } catch (error) {
       console.warn("Could not restore last validation results:", error);
@@ -2515,7 +3005,7 @@
     const element = canvasElementRegistry.get(elementKey);
     const webflow = window.webflow;
     if (!element || !webflow) {
-      void notifyDesigner(webflow, "Info", "Element reference expired \u2014 re-run the validator to refresh canvas checks.");
+      void notifyDesigner(webflow, "Info", "Element reference expired. Run the Validator again to refresh canvas checks.");
       return;
     }
     void webflow.setSelectedElement(element).catch((error) => {
@@ -2542,7 +3032,8 @@
       categories: data.categories,
       domainLastPublished: scope?.domainLastPublished || null,
       extensionVersion: EXTENSION_VERSION,
-      workerVersion: knownWorkerVersion
+      workerVersion: knownWorkerVersion,
+      timings: data.timings
     };
     return buildReportMarkdown(input);
   }
@@ -2572,7 +3063,7 @@
         })
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      void notifyDesigner(webflow, "Success", "Thanks \u2014 this issue was flagged for review by the validator team.");
+      void notifyDesigner(webflow, "Success", "Thanks. This issue was flagged for review by the Validator team.");
     } catch (error) {
       console.warn("Issue feedback failed:", error);
       void notifyDesigner(webflow, "Error", "Could not send feedback. Please try again later.");
@@ -2587,7 +3078,7 @@
     }
     try {
       await navigator.clipboard.writeText(markdown);
-      void notifyDesigner(webflow, "Success", "Validation report copied \u2014 paste it into a support ticket or document.");
+      void notifyDesigner(webflow, "Success", "Validation report copied. Paste it into a support ticket or document.");
     } catch (error) {
       console.warn("Copy report failed:", error);
       void notifyDesigner(webflow, "Error", "Could not copy the report to the clipboard.");
@@ -2604,69 +3095,25 @@
     <!-- Tabs Navigation -->
     <div class="validation-tabs" role="tablist" aria-label="Validation report sections">
       <button id="overview-tab-button" class="tab-button active" data-tab="overview" type="button" role="tab" aria-selected="true" aria-controls="overview-tab" tabindex="0">Overview</button>
-      <button id="checklist-tab-button" class="tab-button" data-tab="checklist" type="button" role="tab" aria-selected="false" aria-controls="checklist-tab" tabindex="-1">Fix List${blockingCount > 0 ? ` (${blockingCount})` : ""}</button>
+      <button id="checklist-tab-button" class="tab-button" data-tab="checklist" type="button" role="tab" aria-selected="false" aria-controls="checklist-tab" tabindex="-1">Fix List${blockingCount > 0 ? ` <span class="tab-count">${blockingCount}</span>` : ""}</button>
     </div>
 
     <!-- Overview Tab Content -->
     <div id="overview-tab" class="tab-content active" role="tabpanel" aria-labelledby="overview-tab-button" tabindex="0">
-      ${isRestored ? `
-        <div class="restored-banner" role="status">
-          Restored from last run (${generatedAt.toLocaleString()}) \u2014 results may be stale. Run Validator to refresh.
-        </div>
-      ` : ""}
-      <!-- Project Overview -->
-      <div class="project-overview">
-      <div class="project-header">
-        <h2 class="project-title">Validation Report: ${escapeHtml(data.url || "")}</h2>
-        <div class="validation-timestamp">${generatedAt.toLocaleString()}</div>
-        <button type="button" id="copy-report-btn" class="secondary-btn copy-report-btn">Copy report</button>
-      </div>
-    </div>
-
-    ${createMarketplaceOutcomeHTML(data)}
-    ${createValidationScopeHTML(data)}
-
-    <!-- Summary Stats -->
-    <div class="results-summary">
-      <div class="summary-stat">
-        <div class="stat-number error">${data.summary.totalErrors || data.summary.errors || 0}</div>
-        <div class="stat-label">Errors</div>
-      </div>
-      <div class="summary-stat">
-        <div class="stat-number warning">${data.summary.totalWarnings || data.summary.warnings || 0}</div>
-        <div class="stat-label">Warnings</div>
-      </div>
-      <div class="summary-stat">
-        <div class="stat-number info">${data.summary.totalInfo || data.summary.infos || 0}</div>
-        <div class="stat-label">Info</div>
-      </div>
-      <div class="summary-stat">
-        <div class="stat-number success">${data.summary.passedCategories} <span style="font-size:12px; color:#6b7280">(${calculateOverallScore(data.summary)}%)</span></div>
-        <div class="stat-label">Categories Passed</div>
-      </div>
-    </div>
-
-    <!-- Submission State -->
-    <div class="submission-state ${blockingCount > 0 ? "is-blocked" : "is-ready"}">
-      <div class="submission-state-headline">
-        ${blockingCount > 0 ? `${blockingCount} blocker${blockingCount === 1 ? "" : "s"} remaining before submission` : "Submission gate clear"}
-      </div>
-      <div class="submission-state-sub">
-        Categories passed: ${data.summary.passedCategories}/${data.categories.length} \xB7 Score ${calculateOverallScore(data.summary)}%
-      </div>
-    </div>
+      ${createReportSummaryHTML(data, generatedAt, isRestored)}
+      ${createValidationScopeHTML(data)}
 
     <!-- Category Results with Enhanced Details -->
     ${(() => {
       console.log("Rendering categories in UI. Total categories:", data.categories.length);
       console.log("Category names:", data.categories.map((cat) => cat.category));
-      return data.categories.map((cat, idx) => createCategoryHTML(cat, idx, data.collectedData)).join("");
+      return createCategoriesHTML(data);
     })()}
 
     <!-- Webflow Way Guidelines Reference -->
     <div class="guidelines-reference">
       <div class="reference-header">
-        <h3>Webflow Way Guidelines</h3>
+        <h3>Webflow Way guidelines</h3>
         <p>This validation follows official Webflow Way best practices for template submission and design system consistency.</p>
       </div>
       <div class="reference-links">
@@ -2684,9 +3131,6 @@
         </div>
       </div>
     </div>
-
-      <!-- Action Items Summary -->
-      ${createActionItemsHTML(data)}
     </div>
 
     <!-- Submission Fix List Tab Content -->
@@ -2697,6 +3141,15 @@
     resultsDisplay.innerHTML = resultsHTML;
     resultsDisplay.style.display = "block";
     resultsDisplay.classList.add("show");
+    syncEmptyState();
+    resultsDisplay.querySelector("[data-open-fix-list]")?.addEventListener("click", () => openFixList());
+    resultsDisplay.querySelectorAll("[data-show-more-issues]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const rest = button.previousElementSibling;
+        if (rest) rest.hidden = false;
+        button.remove();
+      });
+    });
     initializeTabs();
     resultsDisplay.querySelectorAll("[data-canvas-element]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -2722,61 +3175,112 @@
     console.log("Resetting isExplicitRefresh to false after rendering");
     isExplicitRefresh = false;
   }
+  function getCategorySortRank(cat) {
+    const issues = Array.isArray(cat.issues) ? cat.issues : [];
+    if (issues.some((issue) => issue.severity === "error" || issue.id === "validator-script-required")) return 0;
+    if (cat.passed !== true) return 1;
+    if (issues.some((issue) => issue.severity === "warning")) return 2;
+    if (issues.length > 0) return 3;
+    return 4;
+  }
+  function sortCategoriesForReport(categories) {
+    return categories.map((cat, index) => ({ cat, index })).sort((a, b) => getCategorySortRank(a.cat) - getCategorySortRank(b.cat) || a.index - b.index).map(({ cat }) => cat);
+  }
+  var SEVERITIES = ["error", "warning", "info"];
+  var SEVERITY_ORDER = { error: 0, warning: 1, info: 2 };
+  var SEVERITY_NOUNS = {
+    error: ["error", "errors"],
+    warning: ["warning", "warnings"],
+    info: ["note", "notes"]
+  };
+  function countIssuesBySeverity(issues) {
+    const counts = { error: 0, warning: 0, info: 0 };
+    for (const issue of issues) {
+      if (issue.severity in counts) counts[issue.severity] += 1;
+    }
+    return counts;
+  }
+  function formatSeverityCount(severity, count) {
+    return `${count} ${SEVERITY_NOUNS[severity][count === 1 ? 0 : 1]}`;
+  }
+  function createSeverityCountsHTML(counts, showZero = false) {
+    return SEVERITIES.filter((severity) => showZero || counts[severity] > 0).map((severity) => `<span class="count-pill ${severity}${counts[severity] === 0 ? " is-zero" : ""}"><span class="count-dot" aria-hidden="true"></span>${formatSeverityCount(severity, counts[severity])}</span>`).join("");
+  }
   function createCategoryHTML(cat, idx, collectedData) {
     const status = getCategoryStatus(cat);
     const categoryAnchorId = getCategoryAnchorId(cat.category);
-    if (cat.passed && cat.issues.length === 0) {
-      return `
-      <details id="${categoryAnchorId}" class="category-section category-collapsed ${idx === 0 ? "first" : ""}">
-        <summary class="category-header category-summary">
-          <h3 class="category-title">${cat.category}</h3>
-          <div class="category-status ${status.className}">
-            ${status.label}
-          </div>
-          ${cat.stats ? `<span class="category-stats">${formatCategoryStats(cat.stats)}</span>` : ""}
-        </summary>
-        ${createSuccessHTML()}
-        ${cat.stats ? createMetadataHTML(cat.category, cat.stats) : ""}
-        ${createDataCollectedSection(cat.category, collectedData)}
-      </details>
-    `;
-    }
+    const issues = Array.isArray(cat.issues) ? cat.issues : [];
+    const hasWork = issues.some((issue) => issue.severity !== "info") || cat.passed !== true;
     return `
-    <div id="${categoryAnchorId}" class="category-section ${idx === 0 ? "first" : ""}">
-      <div class="category-header">
-        <h3 class="category-title">${cat.category}</h3>
-        <div class="category-status ${status.className}">
-          ${status.label}
-        </div>
+    <details id="${categoryAnchorId}" class="category-section ${idx === 0 ? "first" : ""}" ${hasWork ? "open" : ""}>
+      <summary class="category-header category-summary">
+        <h3 class="category-title">${escapeHtml(cat.category)}</h3>
+        <span class="category-counts">${createSeverityCountsHTML(countIssuesBySeverity(issues))}</span>
+        <span class="category-status ${status.className}">${status.label}</span>
         ${cat.stats ? `<span class="category-stats">${formatCategoryStats(cat.stats)}</span>` : ""}
-      </div>
-
-      ${cat.issues.length > 0 ? createIssuesHTML(cat.issues) : createSuccessHTML()}
-
+      </summary>
+      ${issues.length > 0 ? createIssuesHTML(issues) : createSuccessHTML()}
       ${cat.stats ? createMetadataHTML(cat.category, cat.stats) : ""}
       ${createDataCollectedSection(cat.category, collectedData)}
+    </details>
+  `;
+  }
+  function createCategoriesHTML(data) {
+    const sorted = sortCategoriesForReport(data.categories);
+    const withFindings = sorted.filter((cat) => getCategorySortRank(cat) < 4);
+    const clean = sorted.filter((cat) => getCategorySortRank(cat) === 4);
+    const render = (cats) => cats.map((cat, idx) => createCategoryHTML(cat, idx, data.collectedData)).join("");
+    if (clean.length < 3) return render(sorted);
+    return `
+    ${render(withFindings)}
+    <details class="clean-categories">
+      <summary class="clean-categories-summary">
+        <span class="clean-categories-title">${clean.length} categories with no findings</span>
+        <span class="clean-categories-names">${clean.map((cat) => escapeHtml(cat.category)).join(", ")}</span>
+      </summary>
+      <div class="clean-categories-body">${render(clean)}</div>
+    </details>
+  `;
+  }
+  var ISSUES_SHOWN_FIRST = 8;
+  function createIssuesHTML(issues) {
+    const sorted = issues.map((issue, index) => ({ issue, index })).sort((a, b) => (SEVERITY_ORDER[a.issue.severity] ?? 3) - (SEVERITY_ORDER[b.issue.severity] ?? 3) || a.index - b.index).map(({ issue }) => issue);
+    const splitAt = sorted.length > ISSUES_SHOWN_FIRST + 2 ? ISSUES_SHOWN_FIRST : sorted.length;
+    const rest = sorted.slice(splitAt);
+    const restCounts = countIssuesBySeverity(rest);
+    const restSummary = SEVERITIES.filter((severity) => restCounts[severity] > 0).map((severity) => formatSeverityCount(severity, restCounts[severity])).join(", ");
+    return `
+    <div class="issues-list">
+      ${sorted.slice(0, splitAt).map((issue) => createIssueHTML(issue)).join("")}
+      ${rest.length > 0 ? `
+        <div class="issues-rest" hidden>
+          ${rest.map((issue) => createIssueHTML(issue)).join("")}
+        </div>
+        <button type="button" class="show-more-btn" data-show-more-issues>Show ${rest.length} more (${restSummary})</button>
+      ` : ""}
     </div>
   `;
   }
-  function createIssuesHTML(issues) {
-    return `
-    <div class="issues-list">
-      ${issues.map((issue) => createIssueHTML(issue)).join("")}
-    </div>
-  `;
+  function formatIssueLocation(location) {
+    if (!/^https?:\/\//i.test(location)) return { text: location };
+    try {
+      const url = new URL(location);
+      return { text: `${url.pathname}${url.search}`, title: location };
+    } catch {
+      return { text: location };
+    }
   }
   function createIssueHTML(issue) {
     const howToFix = getIssueHowToFix(issue);
     const location = getIssueLocation(issue);
+    const shownLocation = location ? formatIssueLocation(location) : void 0;
     const policy = getIssuePolicy(issue);
     const republishHint = issue.details?.republishHint;
     const canvasElementKeys = Array.isArray(issue.details?.canvasElementKeys) ? issue.details.canvasElementKeys : [];
     return `
     <div class="issue-item ${issue.severity}">
       <div class="issue-content">
-        <span class="issue-severity ${issue.severity}">
-          ${getIssueSeverityLabel(issue)}
-        </span>
+        <span class="issue-severity ${issue.severity}">${getIssueSeverityLabel(issue)}</span>
         <div class="issue-details">
           <div class="issue-message">${escapeHtml(issue.message)}</div>
           ${policy ? createIssuePolicyHTML(issue) : ""}
@@ -2785,12 +3289,12 @@
           ` : ""}
           ${howToFix ? `
             <div class="issue-fix">
-              <strong>${policy ? "Required fix:" : issue.severity === "warning" ? "Suggestion:" : issue.severity === "info" ? "Recommendation:" : "How to fix:"}</strong> ${escapeHtml(howToFix)}
+              <strong>${policy ? "Required fix:" : issue.severity === "warning" ? "Suggestion:" : issue.severity === "info" ? "Recommendation:" : "Fix:"}</strong> ${escapeHtml(howToFix)}
             </div>
           ` : ""}
-          ${location ? `
-            <div class="issue-location">
-              <strong>Location:</strong> ${escapeHtml(location)}
+          ${shownLocation ? `
+            <div class="issue-location" ${shownLocation.title ? `title="${escapeHtml(shownLocation.title)}"` : ""}>
+              <strong>${shownLocation.title ? "Page:" : "Location:"}</strong> <span class="issue-location-path">${escapeHtml(shownLocation.text)}</span>
             </div>
           ` : ""}
           ${canvasElementKeys.length > 0 ? `
@@ -2803,29 +3307,56 @@
             </div>
           ` : ""}
           ${createDetailsHTML(issue.details)}
-          <button type="button" class="issue-flag-btn" data-flag-issue="${escapeHtml(issue.id)}" data-flag-category="${escapeHtml(issue.category)}" title="Report this as a validator false positive">
-            Flag as incorrect
-          </button>
         </div>
+        <button type="button" class="issue-flag-btn" data-flag-issue="${escapeHtml(issue.id)}" data-flag-category="${escapeHtml(issue.category)}" title="Tell the Validator team this result is wrong for your site">Flag as incorrect</button>
       </div>
     </div>
   `;
   }
-  function createMarketplaceOutcomeHTML(data) {
+  function getHostLabel(url) {
+    if (!url) return "";
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  }
+  function createReportSummaryHTML(data, generatedAt, isRestored) {
     const outcome = getMarketplaceOutcome(data);
+    const counts = {
+      error: data.summary.totalErrors || data.summary.errors || 0,
+      warning: data.summary.totalWarnings || data.summary.warnings || 0,
+      info: data.summary.totalInfo || data.summary.infos || 0
+    };
+    const host = getHostLabel(data.url);
+    const runTime = generatedAt.toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" });
     return `
-    <div class="marketplace-outcome ${outcome.className}">
-      <div class="marketplace-outcome-main">
-        <span class="marketplace-outcome-kicker">Marketplace outcome</span>
-        <div class="marketplace-outcome-title">${outcome.title}</div>
-        <p class="marketplace-outcome-copy">${outcome.copy}</p>
+    <section class="report-summary ${outcome.className}" aria-label="Validation result">
+      <div class="report-summary-head">
+        <div class="report-summary-main">
+          <div class="report-summary-title-row">
+            <span class="report-summary-badge">${outcome.badge}</span>
+            <h2 class="report-summary-title">${outcome.title}</h2>
+          </div>
+          <p class="report-summary-copy">${outcome.copy}</p>
+        </div>
+        <div class="report-summary-actions">
+          ${outcome.showFixListAction ? '<button type="button" class="validate-btn" data-open-fix-list>Open Fix List</button>' : ""}
+          <button type="button" id="copy-report-btn" class="secondary-btn copy-report-btn">Copy report</button>
+        </div>
       </div>
-      <div class="marketplace-outcome-meta">
-        <span class="marketplace-outcome-badge">${outcome.badge}</span>
-        <span class="marketplace-outcome-time">Validated ${(lastValidationReport?.generatedAt ? new Date(lastValidationReport.generatedAt) : /* @__PURE__ */ new Date()).toLocaleTimeString()}</span>
-        ${outcome.showFixListAction ? '<button type="button" class="marketplace-outcome-action" onclick="openFixList()">Open Fix List</button>' : ""}
+      <div class="report-summary-stats">
+        ${createSeverityCountsHTML(counts, true)}
+        <span class="report-summary-stat">${data.summary.passedCategories} of ${data.categories.length} categories passed</span>
+        <span class="report-summary-stat">Score ${calculateOverallScore(data.summary)}%</span>
       </div>
-    </div>
+      <div class="report-summary-meta">
+        ${host ? `<span class="report-summary-host" title="${escapeHtml(data.url || "")}">${escapeHtml(host)}</span>` : ""}
+        <span ${isRestored ? 'class="report-summary-restored" role="status"' : ""}>
+          ${isRestored ? `Saved result from ${escapeHtml(runTime)}. Run Validator to refresh it.` : `Validated ${escapeHtml(runTime)}`}
+        </span>
+      </div>
+    </section>
   `;
   }
   function getMarketplaceOutcome(data) {
@@ -2851,7 +3382,7 @@
       return {
         className: "is-blocked",
         title: hasSetupBlocker && errors === 0 ? "Published-site checks required" : "Blocked by validation errors",
-        copy: hasSetupBlocker && errors === 0 ? "Add and publish the Validator script so the marketplace form has a complete validation result." : "Resolve every error-level issue, publish the site again, and re-run validation before submitting the template.",
+        copy: hasSetupBlocker && errors === 0 ? "Add and publish the Validator script so the marketplace form has a complete validation result." : "Fix every error, publish the site again, then run the Validator again before you submit the template.",
         badge: "Blocked",
         showFixListAction: true
       };
@@ -2867,17 +3398,17 @@
     }
     if (warnings > 0) {
       return {
-        className: "is-review",
-        title: "Ready with non-blocking warnings",
-        copy: "The submission gate is clear, but the warnings below should be reviewed before handoff.",
+        className: "is-ready",
+        title: "Ready, with warnings to review",
+        copy: "No error blocks submission. Review the warnings below before you submit. Warnings are not added to the Fix List.",
         badge: "Ready",
         showFixListAction: false
       };
     }
     return {
       className: "is-ready",
-      title: "Ready for marketplace review",
-      copy: "No blocking errors or warnings were found. Re-run validation after any Designer changes and after publishing.",
+      title: "Ready for Marketplace review",
+      copy: "No errors or warnings. You can submit the template. Run the Validator again after each Designer change and each publish.",
       badge: "Ready",
       showFixListAction: false
     };
@@ -2941,11 +3472,11 @@
       });
     }
     return `
-    <div class="validation-scope">
-      <div class="validation-scope-header">
-        <h3>Validation Scope</h3>
-        <span>${scope?.publishedChecks === "full" ? "Full coverage" : "Partial coverage"}</span>
-      </div>
+    <details class="validation-scope">
+      <summary class="validation-scope-header">
+        <h3>Validation scope</h3>
+        <span>${scope ? `${scope.pageScope === "current" ? "Current page" : "All published pages"}, ${scope.publishedChecks === "full" ? "full coverage" : "partial coverage"}` : ""}</span>
+      </summary>
       <div class="validation-scope-grid">
         ${scopeRows.map((row) => `
           <div class="validation-scope-row">
@@ -2954,7 +3485,7 @@
           </div>
         `).join("")}
       </div>
-    </div>
+    </details>
   `;
   }
   function getCategoryStatus(cat) {
@@ -2976,9 +3507,9 @@
   function getIssueSeverityLabel(issue) {
     if (issue.id === "validator-script-required") return "Setup required";
     if (getIssuePolicy(issue)) return "Rejected policy";
-    if (issue.severity === "warning") return "Review";
-    if (issue.severity === "info") return "Advisory";
-    return "Blocked";
+    if (issue.severity === "warning") return "Warning";
+    if (issue.severity === "info") return "Note";
+    return "Error";
   }
   function getIssuePolicy(issue) {
     const policy = issue.details?.policy;
@@ -2991,9 +3522,6 @@
     return data.categories.flatMap(
       (category) => (Array.isArray(category.issues) ? category.issues : []).filter(isSubmissionBlockingIssue).map((issue) => ({ category: category.category, issue }))
     );
-  }
-  function getSubmissionBlockingCategoryCount(data) {
-    return new Set(getSubmissionBlockingIssues(data).map(({ category }) => category)).size;
   }
   function createIssuePolicyHTML(issue) {
     const details = issue.details;
@@ -3106,6 +3634,7 @@
     html += createStructuredArrayDetails(details, "unoptimizedAssets", "View asset to optimize", formatAssetItem);
     html += createStructuredArrayDetails(details, "unusedAssets", "View unused asset", formatAssetItem);
     html += createStructuredArrayDetails(details, "missingTags", "View missing tag", formatStructuredItem);
+    html += createPageMetadataDetailsHTML(details);
     html += createSeoDetailHTML(details);
     return html;
   }
@@ -3252,52 +3781,6 @@
     </div>
   `;
   }
-  function createActionItemsHTML(data) {
-    const summary = data.summary;
-    const errors = summary.totalErrors || summary.errors || 0;
-    const warnings = summary.totalWarnings || summary.warnings || 0;
-    const failedCategories = summary.failedCategories || 0;
-    const score = calculateOverallScore(summary);
-    const blockingIssues = getSubmissionBlockingIssues(data);
-    const blockingCategoryCount = getSubmissionBlockingCategoryCount(data);
-    const hasScoreReview = blockingIssues.length === 0 && (failedCategories > 0 || score < 100);
-    const warningStepNumber = blockingIssues.length > 0 || hasScoreReview ? "2" : "1";
-    if (blockingIssues.length === 0 && errors === 0 && warnings === 0 && failedCategories === 0) return "";
-    return `
-    <div class="action-items">
-      <h3>Next Steps</h3>
-      <div class="action-priorities">
-        ${blockingIssues.length > 0 ? `
-          <div class="action-priority error">
-            <strong>1. Fix ${blockingIssues.length} Blocking Item${blockingIssues.length === 1 ? "" : "s"}</strong>
-            <p>Open the Fix List for the ${blockingCategoryCount} categor${blockingCategoryCount === 1 ? "y" : "ies"} preventing template submission.</p>
-          </div>
-        ` : ""}
-        ${hasScoreReview ? `
-          <div class="action-priority warning">
-            <strong>1. Review Score Details</strong>
-            <p>No error-level blockers were returned, but the run is below 100%. Review warning categories and re-run validation after publishing.</p>
-          </div>
-        ` : ""}
-        ${errors > 0 && blockingIssues.length === 0 ? `
-          <div class="action-priority error">
-            <strong>1. Fix ${errors} Critical Error${errors > 1 ? "s" : ""}</strong>
-            <p>Address all error-level issues before template submission</p>
-          </div>
-        ` : ""}
-        ${warnings > 0 ? `
-          <div class="action-priority warning">
-            <strong>${warningStepNumber}. Review ${warnings} Warning${warnings > 1 ? "s" : ""}</strong>
-            <p>Warnings are review targets. They should be cleaned up, but they are not added to the blocking Fix List unless paired with an error-level issue.</p>
-          </div>
-        ` : ""}
-        <div class="action-priority info">
-          <strong>Re-run Validation:</strong> Use this panel again after making changes to track your progress
-        </div>
-      </div>
-    </div>
-  `;
-  }
   function createDataCollectedSection(category, collectedData) {
     if (!collectedData || collectedData.length === 0) return "";
     const data = collectedData[0];
@@ -3437,24 +3920,34 @@
       if (categorySection instanceof HTMLDetailsElement) {
         categorySection.open = true;
       }
+      const group = categorySection.closest("details.clean-categories");
+      if (group instanceof HTMLDetailsElement) group.open = true;
       categorySection.scrollIntoView({ block: "start", behavior: "smooth" });
       categorySection.classList.add("is-targeted");
       window.setTimeout(() => categorySection.classList.remove("is-targeted"), 1400);
     }
   }
-  function getFixListStorageKey() {
-    return "webflow_validator_submission_fix_list";
+  function getFixListStorageKey2() {
+    const siteId = bridgeContext?.siteId;
+    return siteId ? getFixListStorageKey(siteId) : null;
   }
   function saveFixList(fixItems) {
+    const storageKey = getFixListStorageKey2();
+    if (!storageKey) return;
     const data = {
       fixItems,
       timestamp: Date.now()
     };
-    localStorage.setItem(getFixListStorageKey(), JSON.stringify(data));
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(data));
+    } catch (error) {
+      console.warn("Could not persist fix list:", error);
+    }
   }
   function loadFixList() {
     try {
-      const saved = localStorage.getItem(getFixListStorageKey());
+      const storageKey = getFixListStorageKey2();
+      const saved = storageKey ? localStorage.getItem(storageKey) : null;
       if (saved) {
         const data = JSON.parse(saved);
         return data.fixItems || data.errors || [];
@@ -3476,6 +3969,7 @@
       const fixItemMessage = fixListItem.querySelector(".fix-item-message");
       const updatedFixItem = updated.find((item) => item.id === fixItemId);
       if (checkbox && fixItemMessage && updatedFixItem) {
+        checkbox.parentElement?.setAttribute("aria-checked", updatedFixItem.completed ? "true" : "false");
         if (updatedFixItem.completed) {
           checkbox.classList.remove("unchecked");
           checkbox.classList.add("checked");
@@ -3565,8 +4059,8 @@
         <div class="checklist-title">
           <h3>Submission Fix List</h3>
           <p class="checklist-description">
-            Fix these items to reach the confirmed 100% Validator pass required by the submission form.
-            Checkboxes are local planning only; Refresh Validation confirms real fixes.
+            Fix these items to reach the 100% Validator pass that the submission form needs.
+            The checkboxes are your own notes. Run again to confirm the real fixes.
           </p>
           <div class="checklist-progress">
             <span class="progress-text">${completedCount} of ${totalCount} completed (${progressPercent}%)</span>
@@ -3575,30 +4069,28 @@
             </div>
           </div>
         </div>
-        <button class="resync-button" onclick="resyncValidation()">Refresh Validation</button>
+        <button class="resync-button" onclick="resyncValidation()">Run again</button>
       </div>
       
       ${Object.entries(fixItemsByCategory).map(([categoryName, fixItems]) => `
         <div class="checklist-category">
           <h4 class="category-name">
-            <span>${categoryName}</span>
+            <span>${escapeHtml(categoryName)}</span>
             <span class="category-name-meta">${fixItems.length} item${fixItems.length === 1 ? "" : "s"}</span>
           </h4>
           <div class="checklist-items">
             ${fixItems.map((fixItem) => `
               <div class="checklist-item ${fixItem.severity} ${fixItem.completed ? "completed" : ""}" data-fix-item-id="${fixItem.id}">
-                <div class="fix-item-content">
-                  <div class="fix-item-meta">
-                    <span class="fix-item-badge ${fixItem.severity}">${fixItem.blockingReason}</span>
-                  </div>
-                  <div class="fix-item-message ${fixItem.completed ? "completed" : ""}">${fixItem.message}</div>
-                  <div class="fix-item-guidance">Fix: ${fixItem.howToFix}</div>
-                  ${fixItem.location ? `<div class="fix-item-guidance">Location: ${fixItem.location}</div>` : ""}
-                  <button type="button" class="fix-item-detail-button" onclick="openOverviewCategory('${fixItem.categoryAnchorId}')">View details</button>
-                  ${fixItem.detailsHtml || ""}
-                </div>
-                <div class="checkbox-wrapper" onclick="toggleFixItemCompleted('${fixItem.id}')">
+                <div class="checkbox-wrapper" role="checkbox" tabindex="0" aria-checked="${fixItem.completed ? "true" : "false"}" aria-label="Mark as done" onclick="toggleFixItemCompleted('${fixItem.id}')" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();this.click();}">
                   <div class="fix-item-checkbox ${fixItem.completed ? "checked" : "unchecked"}"></div>
+                </div>
+                <span class="fix-item-badge ${fixItem.severity}">${fixItem.blockingReason}</span>
+                <div class="fix-item-content">
+                  <div class="fix-item-message ${fixItem.completed ? "completed" : ""}">${escapeHtml(fixItem.message)}</div>
+                  <div class="fix-item-guidance"><strong>Fix:</strong> ${escapeHtml(fixItem.howToFix)}</div>
+                  ${fixItem.location ? `<div class="fix-item-guidance" title="${escapeHtml(fixItem.location)}"><strong>Page:</strong> <span class="issue-location-path">${escapeHtml(formatIssueLocation(fixItem.location).text)}</span></div>` : ""}
+                  ${fixItem.detailsHtml || ""}
+                  <button type="button" class="fix-item-detail-button" onclick="openOverviewCategory('${fixItem.categoryAnchorId}')">Show in Overview</button>
                 </div>
               </div>
             `).join("")}
@@ -3619,9 +4111,9 @@
       return "Error";
     }
     if (issue.severity === "warning") {
-      return "Review";
+      return "Warning";
     }
-    return "Advisory";
+    return "Note";
   }
   function updateProgressDisplay() {
     const savedFixItems = loadFixList();
@@ -3686,7 +4178,16 @@
       case "Variable Modes":
         addMetadataStat(details, "Modes", stats.totalModes);
         addMetadataStat(details, "Collections with modes", stats.collectionsWithModes);
-        if (stats.responsiveModeNamesDetected !== void 0) {
+        if (stats.responsiveModeSource === "breakpoint" || stats.responsiveModeSource === "mixed") {
+          const label = stats.responsiveModeSource === "mixed" ? "Responsive modes" : "Breakpoint modes";
+          addMetadataStat(details, label, formatBooleanStat(stats.hasResponsiveModes), { tone: booleanTone(stats.hasResponsiveModes) });
+          if (Array.isArray(stats.breakpointBoundModeNames) && stats.breakpointBoundModeNames.length > 0) {
+            addMetadataStat(details, "Breakpoint-bound", stats.breakpointBoundModeNames.slice(0, 5).join(", "));
+          }
+          if (Array.isArray(stats.nameMatchedModeNames) && stats.nameMatchedModeNames.length > 0) {
+            addMetadataStat(details, "Name-matched", stats.nameMatchedModeNames.slice(0, 5).join(", "));
+          }
+        } else if (stats.responsiveModeNamesDetected !== void 0) {
           addMetadataStat(details, "Responsive names", formatBooleanStat(stats.responsiveModeNamesDetected), { tone: booleanTone(stats.responsiveModeNamesDetected) });
         } else if (stats.hasResponsiveModes !== void 0) {
           addMetadataStat(details, "Responsive names", formatBooleanStat(stats.hasResponsiveModes), { tone: booleanTone(stats.hasResponsiveModes) });
@@ -3702,6 +4203,8 @@
         addMetadataStat(details, "Navigation", stats.navComponents);
         addMetadataStat(details, "Footer", stats.footerComponents);
         addMetadataStat(details, "CTA", stats.ctaComponents);
+        addMetadataStat(details, "Code components", stats.codeComponents);
+        addMetadataStat(details, "Library components", stats.libraryComponents);
         break;
       case "Styles":
         addMetadataStat(details, "Classes", stats.totalClasses);

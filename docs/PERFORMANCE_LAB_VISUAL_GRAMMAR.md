@@ -48,7 +48,7 @@ Use on homepage, services, editorial, case-study, and social surfaces.
 
 Must include:
 
-1. One original human-motion, system-motion, or material-study image.
+1. One original Playbook field or content-specific performance study; Agency may use the approved graphite workshop story described below.
 2. One technical annotation or integrated measurement layer.
 3. Decisive scale contrast and a non-uniform composition.
 4. A named translation into workflow pressure, testing, or proof.
@@ -57,19 +57,85 @@ Must include:
 Campaign mode does not remove proof. It integrates proof into the field image,
 sequence, caption, trace, or receipt.
 
-### Material identity: controlled water
+### Operating identity: Playbook field
 
-CREATE SOMETHING uses water under designed conditions as its primary natural-material subject.
-Flow, channel, pressure, boundary, wake, trace, clarity, turbulence, and settlement map directly to
-governed delegation. Prefer flumes, spillways, wave tanks, test basins, refraction rigs, droplets,
-and measured surface studies over generic oceans or static wave motifs. On campaign surfaces, the
-water photography is intentionally decorative and kinetic: it plays the role that the runner plays
-in a performance campaign by making motion, force, and recovery felt before the operating artifact
-explains them. The photograph is never presented as evidence of a real workflow run.
+CREATE SOMETHING uses court-like Playbook notation for operating maps and workflow explanations. The field
+gives operators and approved AI the same picture: actors, routes, authority, constraints, evidence,
+and the next decision. Offense shows how approved work creates advantage. Defense shows how the
+operation protects authority, quality, evidence, and recovery.
 
-Water carries the material story in black and white. Semantic color remains thin and functional:
-an index rail, node edge, state mark, or intervention line. The full boundary and Evermind
-foundation audit lives in `docs/PERFORMANCE_LAB_FOUNDATION_AUDIT.md`.
+The marks have one stable operating vocabulary:
+
+| Mark | Workflow meaning | Required visual evidence |
+| --- | --- | --- |
+| O = owner | a person or approved agent with a named role | ring plus visible role label |
+| X = opposition | ambiguity, AI out of reach, or untrusted automation | cross plus visible condition label |
+| Route = delegated work | expected movement of context or action | directional path plus action label |
+| Gate = human decision | authority automation cannot pass alone | stop geometry plus decision label |
+| Receipt = proof | evidence attached to the run state | record geometry plus proof label |
+| Zone = boundary | permission, system, environment, or risk region | bounded field plus context label |
+
+The visual must describe an actual Play. X marks name ambiguity, AI out of reach, or untrusted
+automation—not a person, customer, or competitor. Generic X/O decoration, hardwood texture, team branding,
+jerseys, whistles, scoreboards, motivational slogans, or basketball clip art do not pass. A reader
+must understand the operating meaning without sports knowledge.
+
+### Agency campaign story: graphite workshop
+
+The November 6, 2026 [measured whimsy foundation](CREATE_SOMETHING_MEASURED_WHIMSY_FOUNDATION.md)
+extends this story with a black shell, white structure, meaningful numbered
+wayfinding, and character-led warmth. Its first implementation is the Agency
+homepage; other surfaces keep their current contracts until adopted explicitly.
+
+The approved Agency commercial direction pairs **“Put AI to work. Bring your team with it.”**
+with original graphite workshop scenes. These are conceptual illustrations of learning,
+connection, inspection, and handoff. They are not product screenshots, delivered hardware,
+live agent runs, or evidence of client outcomes.
+
+- Let the subject determine the composition: a wide shared task, a close connection,
+  a completed tool in use, and a portrait handoff with a working guide.
+- Preserve the relationship between actors and the task on phones. Record the full frame,
+  focal point, mobile crop, and copy-safe area with each asset.
+- Use live DOM for the proposition, action, state, and caption. Put actual recordings,
+  source artifacts, or receipts next to claims about delivered work.
+- Keep the original near-black/ivory/graphite material family. Do not add decorative state
+  colors or fake instruments to make a conceptual scene resemble verified evidence.
+- Booking, forms, legal pages, and canvases give their primary space to the task or text.
+  Product examples must be real permitted states or explicitly synthetic and read-only.
+
+The first approved narrative sequence and provenance are recorded under
+`packages/agency/content/assets/brand/agency-image-led-20261030/`. Playbook notation remains
+available where it makes authority, routes, and proof clearer; the commercial hero need not
+repeat a court diagram.
+
+#### Scale rule: shared picture, not tactics theater
+
+Show one bounded Play at a useful inspection scale. Actors, routes, gates, constraints, and proof
+must retain readable labels and a clear relationship. Reserve a separate live-DOM lane for the
+proposition and action; no route, mark, annotation, or field line may pass through essential copy.
+
+| Prefer | Reject |
+| --- | --- |
+| One route-specific Play with named actors, authority, and proof | Generic formation or repeated X/O wallpaper |
+| Visible route, gate, constraint, boundary, and receipt | Court lines with no operational meaning |
+| Quiet near-black field plus semantic state color | Hardwood nostalgia or decorative team colors |
+| Route-specific state mapped to its decision | One identical field cloned across every route |
+
+#### Signature device: called route
+
+The primary device is a route that meets authority and leaves evidence: a signal reaches an owner,
+an approved agent advances work, a constraint redirects the route, a human gate holds a protected
+action, and a receipt records the result. Semantic color is diegetic: signal blue identifies owned
+control, review gold marks a decision, growth green marks approved progression, and risk red marks a
+stop. Color never substitutes for the state word or artifact.
+
+Agency owns the reference Playbook field implementation. It uses semantic SVG and live text to keep
+the complete static field available in SSR, no-JavaScript, and reduced-motion states. Each route
+selects a distinct Play while the component owns the stable legend and responsive geometry.
+
+Paper remains available for editorial and historical material, including source records, research,
+receipts, and prior campaign studies. The prior controlled-water and Paper families are not the
+primary Agency commercial hero identity and must not return as generic brand backgrounds.
 
 ### Product mode
 
@@ -147,3 +213,35 @@ page, not only the component:
 - reduced motion preserves meaning and settled state;
 - no implementation-caused console or request errors;
 - campaign and product surfaces satisfy their different mode contracts.
+
+## Scroll entrances for campaign pages
+
+Use `scrollEntrance` from `@create-something/canon/motion` to introduce an
+independent chapter heading, scene, proof group, or handoff as it enters view.
+Apply it to a stable root (`use:scrollEntrance` in Svelte); mark the authored
+children with `data-scroll-entrance`. For plain HTML call `scrollEntrance(root)`
+after mounting and call the returned `destroy()` when removing the surface.
+
+- Preserve native scroll speed, document flow, anchors, and browser restoration.
+- Keep the hero and initially visible content immediate. Entrance targets remain
+  visible in SSR, without JavaScript, and when browser animation APIs are absent.
+- Introduce each offscreen group once per mount: 16px upward travel, opacity
+  from 0 to 1, `--duration-performance-slow` (700ms), a
+  `--duration-performance-instant` (100ms) lead-in, and
+  `--ease-performance-standard`. The operator retained this 700ms treatment
+  in the Agency interaction review. No blur, scaling, pinning, or looping.
+- Group related information. Do not mark every paragraph or nest targets; do not
+  animate a section containing a dialog or replace an existing transform.
+- Focus reveals its group immediately. Hash navigation settles pending entrances.
+  Reduced motion, including a preference change during playback, settles all
+  groups immediately. Do not hide or remove content from the accessibility tree.
+- Keep scene selection, disclosures, media playback, and approval states under
+  their owning controls. Scrolling must not change the selected scene or start
+  a video.
+
+Agency uses this pattern for its Learn/Build/Run introduction, delivered-work
+proof, qualifications, team handoff, plans, and closing invitation. It preserves
+the distinction between conceptual illustrations and recorded client work.
+Validate actual entrances, fast scrolling, reverse scrolling, keyboard access,
+hash arrivals, reduced motion, no JavaScript, and responsive boundaries before
+promotion. Screenshots establish composition; runtime checks establish motion.

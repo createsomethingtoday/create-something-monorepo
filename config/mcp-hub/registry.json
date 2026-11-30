@@ -1,10 +1,28 @@
 {
   "version": 1,
   "servers": {
+    "abundance-healthcare-mcp": {
+      "transport": "http",
+      "url": "https://abundance-healthcare-mcp.createsomething.workers.dev/mcp",
+      "description": "NPG healthcare coverage MCP backed by complete nationwide NPPES Family Nurse Practitioner snapshots, with exact-NPI public registry contact reads and an explicitly confirmed, bounded Exa professional-enrichment fallback.",
+      "bearer_token_env_var": "ABUNDANCE_MCP_BEARER_TOKEN",
+      "tags": [
+        "client",
+        "abundance",
+        "npg",
+        "healthcare",
+        "providers",
+        "nppes"
+      ],
+      "package_path": "packages/abundance-healthcare-mcp",
+      "catalog_exposure_mode": "direct",
+      "estimated_tool_count": 6,
+      "setupNotes": "Registry-first coverage and practitioner lookup. Monthly full NPPES dissemination files establish national completeness; weekly incrementals advance the successful snapshot. Bulk results omit contact fields. Exact-NPI contact reads classify public registry scope; the Exa fallback requires explicit paid-call confirmation and never grants outreach authority."
+    },
     "abundance-jobs-mcp": {
       "transport": "http",
       "url": "https://abundance-jobs-mcp.createsomething.workers.dev/mcp",
-      "description": "Abundance Jobs MCP for public healthcare and nursing job discovery, including list/search/read tools and a confirmation-gated funnel write action.",
+      "description": "Abundance Jobs MCP for public healthcare job discovery, nursing listings by state and a confirmation-gated funnel action.",
       "bearer_token_env_var": "ABUNDANCE_MCP_BEARER_TOKEN",
       "tags": [
         "client",
@@ -15,7 +33,7 @@
       ],
       "package_path": "packages/abundance-jobs-mcp",
       "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 4,
+      "estimated_tool_count": 7,
       "setupNotes": "Source-controlled Worker reads from the normalized abundance_public_jobs table and refreshes RapidAPI Active Jobs through an authenticated admin endpoint. Uses the shared Abundance MCP bearer from prod:/mcp-hub/hubs."
     },
     "abundance-staff-mcp": {
@@ -37,7 +55,7 @@
     "abundance-thenpgroup-hub": {
       "transport": "http",
       "url": "https://abundance-thenpgroup.mcp.createsomething.agency/mcp",
-      "description": "NPG-scoped MCP hub for Abundance review across Jotform, Mailchimp, WhatsApp, Staff MCP, and Jobs MCP boundaries.",
+      "description": "NPG-scoped MCP hub for Abundance review across Jotform, Mailchimp, WhatsApp, Staff, Jobs, and nationwide healthcare coverage boundaries.",
       "bearer_token_env_var": "CS_HUB_ABUNDANCE_THENPGROUP_API_TOKEN",
       "tags": [
         "client",
@@ -12713,13 +12731,15 @@
       "transport": "http",
       "url": "https://gmail-notion-mcp.createsomething.workers.dev/mcp",
       "description": "Dormant Gmail to Notion MCP prototype",
+      "bearer_token_env_var": "GMAIL_NOTION_MCP_API_KEY",
       "tags": [
         "dormant",
         "prototype",
         "cs"
       ],
       "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 0
+      "estimated_tool_count": 0,
+      "setupNotes": "Worker-side bearer secret is MCP_API_KEY; the Composio entity is configured only through MCP_ACCOUNT_ID and cannot be selected by callers."
     },
     "ground-mcp": {
       "transport": "stdio",
@@ -12744,6 +12764,7 @@
       "transport": "http",
       "url": "https://youtube.mcp.workway.co/mcp",
       "description": "Half Dozen YouTube sync MCP",
+      "bearer_token_env_var": "HALFDOZEN_YOUTUBE_SYNC_MCP_BEARER_TOKEN",
       "tags": [
         "halfdozen",
         "youtube",
@@ -12761,7 +12782,8 @@
         ]
       },
       "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 0
+      "estimated_tool_count": 0,
+      "setupNotes": "Worker-side bearer secret is MCP_BEARER_TOKEN; Hub retrieval secret is prod:/mcp-hub/hubs:HALFDOZEN_YOUTUBE_SYNC_MCP_BEARER_TOKEN."
     },
     "halfdozen-agent-analyzer-telemetry": {
       "transport": "http",
@@ -12829,13 +12851,13 @@
       "package_path": "packages/halfdozen-blondish-sync-mcp",
       "catalog_exposure_mode": "direct",
       "estimated_tool_count": 8,
-      "setupNotes": "Worker-side bearer secret is MCP_API_KEY. Optional Langfuse tracing uses LANGFUSE_SECRET_KEY with sanitized tool counts and drift summaries; validate with pnpm langfuse:eval:mcp:halfdozen-blondish-sync:local. Use this MCP for bounded operator reconciliation: source-owned ticket data to HD and mapped HD status back to source. Prefer scoped repair tools before broad reconcile; use Notion webhooks plus a persisted sync index for future high-volume incremental sync."
+      "setupNotes": "Worker-side bearer secret is MCP_API_KEY for Hub and existing Notion clients. Claude Enterprise connects directly through CREATE SOMETHING Identity OAuth discovery with resource-bound cracked-sync:read/write scopes and an exact OAUTH_ALLOWED_EMAILS allowlist. Optional Langfuse tracing uses LANGFUSE_SECRET_KEY with sanitized tool counts and drift summaries; validate with pnpm langfuse:eval:mcp:halfdozen-blondish-sync:local. Use this MCP for bounded operator reconciliation: source-owned ticket data to HD and mapped HD status back to source. Prefer scoped repair tools before broad reconcile; use Notion webhooks plus a persisted sync index for future high-volume incremental sync."
     },
     "halfdozen-dm-mcp": {
       "transport": "http",
       "url": "https://dm.mcp.workway.co/mcp",
       "bearer_token_env_var": "HALFDOZEN_DM_MCP_API_KEY",
-      "description": "Half Dozen DM MCP (Notion CRUD + DM-scoped Google Drive sync)",
+      "description": "Dormant Half Dozen DM MCP retained for controlled reactivation and historical telemetry",
       "tags": [
         "halfdozen",
         "dm",
@@ -12844,20 +12866,22 @@
         "composio",
         "workway"
       ],
-      "catalog_exposure_mode": "brokered",
-      "estimated_tool_count": 100
+      "lifecycle": "dormant",
+      "catalog_exposure_mode": "dormant",
+      "estimated_tool_count": 100,
+      "setupNotes": "Dormant since 2026-07-29 after no recorded tool activity since 2026-04-21. Keep deployed only for controlled reactivation; exclude from active fleet monitoring and bundles."
     },
     "halfdozen-gmail-sync-danny": {
       "transport": "http",
       "url": "https://gmail.mcp.workway.co/mcp",
-      "description": "Half Dozen Gmail sync MCP (Danny)",
+      "description": "Retired Half Dozen Gmail sync MCP (Danny)",
       "tags": [
         "halfdozen",
         "gmail",
         "workway"
       ],
       "catalog": {
-        "include": true,
+        "include": false,
         "name": "Gmail Sync",
         "slug": "gmail-sync",
         "category": "workway",
@@ -12867,32 +12891,38 @@
           "sse"
         ]
       },
-      "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 0
+      "lifecycle": "dormant",
+      "catalog_exposure_mode": "dormant",
+      "estimated_tool_count": 0,
+      "setupNotes": "Retired 2026-07-29 after the shared OAuth token and automation store was confirmed empty. Historical telemetry is retained."
     },
     "halfdozen-gmail-sync-fillip": {
       "transport": "http",
       "url": "https://fillip-gmail.mcp.workway.co/mcp",
-      "description": "Half Dozen Gmail sync MCP (Fillip)",
+      "description": "Retired Half Dozen Gmail sync MCP (Fillip)",
       "tags": [
         "halfdozen",
         "gmail",
         "workway"
       ],
-      "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 0
+      "lifecycle": "dormant",
+      "catalog_exposure_mode": "dormant",
+      "estimated_tool_count": 0,
+      "setupNotes": "Retired 2026-07-29 after the shared OAuth token and automation store was confirmed empty. No tool telemetry was ever recorded for this instance."
     },
     "halfdozen-gmail-sync-leah": {
       "transport": "http",
       "url": "https://leah-gmail.mcp.workway.co/mcp",
-      "description": "Half Dozen Gmail sync MCP (Leah)",
+      "description": "Retired Half Dozen Gmail sync MCP (Leah)",
       "tags": [
         "halfdozen",
         "gmail",
         "workway"
       ],
-      "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 0
+      "lifecycle": "dormant",
+      "catalog_exposure_mode": "dormant",
+      "estimated_tool_count": 0,
+      "setupNotes": "Retired 2026-07-29 after the shared OAuth token and automation store was confirmed empty. No tool telemetry was ever recorded for this instance."
     },
     "halfdozen-lightswitch-sync-mcp": {
       "transport": "http",
@@ -12930,18 +12960,21 @@
       "transport": "http",
       "url": "https://halfdozen-telemetry-mcp.half-dozen.workers.dev/mcp",
       "description": "Fleet telemetry MCP for WORKWAY account",
+      "bearer_token_env_var": "HALFDOZEN_TELEMETRY_OPERATOR_API_TOKEN",
       "tags": [
         "observability",
         "telemetry",
         "workway"
       ],
       "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 0
+      "estimated_tool_count": 0,
+      "setupNotes": "Worker-side bearer secret is MCP_BEARER_TOKEN; Hub retrieval uses HALFDOZEN_TELEMETRY_OPERATOR_API_TOKEN."
     },
     "halfdozen-zoom-sync": {
       "transport": "http",
       "url": "https://zoom.mcp.workway.co/mcp",
       "description": "Half Dozen Zoom sync MCP",
+      "bearer_token_env_var": "HALFDOZEN_ZOOM_SYNC_MCP_BEARER_TOKEN",
       "tags": [
         "halfdozen",
         "zoom",
@@ -12959,7 +12992,8 @@
         ]
       },
       "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 0
+      "estimated_tool_count": 0,
+      "setupNotes": "Worker-side bearer secret is MCP_BEARER_TOKEN; Hub retrieval secret is prod:/mcp-hub/hubs:HALFDOZEN_ZOOM_SYNC_MCP_BEARER_TOKEN."
     },
     "harness-mcp": {
       "transport": "stdio",
@@ -13564,7 +13598,9 @@
         ]
       },
       "catalog_exposure_mode": "direct",
-      "estimated_tool_count": 24
+      "estimated_tool_count": 31,
+      "exposure_exception_reason": "Existing Webflow reviewer clients depend on direct MCP tool names; this surface is limited to one governed Airtable review domain and protected by bearer and Cloudflare Access boundaries.",
+      "exposure_review_owner": "CRE-1867"
     },
     "webflow-local": {
       "transport": "http",
@@ -16594,7 +16630,11 @@
     "dormant": [
       "gmail-notion-mcp",
       "notion-sync-mcp",
-      "loom-mcp"
+      "loom-mcp",
+      "halfdozen-dm-mcp",
+      "halfdozen-gmail-sync-danny",
+      "halfdozen-gmail-sync-fillip",
+      "halfdozen-gmail-sync-leah"
     ],
     "finance": [
       "quickbooks-notion-mcp-server"
@@ -16611,7 +16651,6 @@
       "notion-halfdozen-lightswitch",
       "notion-halfdozen-phase-3",
       "notion-halfdozen-three-six-zero",
-      "halfdozen-dm-mcp",
       "halfdozen-operator-notion-mcp",
       "halfdozen-blondish-sync-mcp",
       "halfdozen-c3-management-sync-mcp",
@@ -16624,9 +16663,6 @@
       "halfdozen-telemetry"
     ],
     "halfdozen-sync": [
-      "halfdozen-gmail-sync-danny",
-      "halfdozen-gmail-sync-fillip",
-      "halfdozen-gmail-sync-leah",
       "halfdozen-zoom-sync",
       "halfdozen-blondish-sync-mcp",
       "halfdozen-c3-management-sync-mcp",

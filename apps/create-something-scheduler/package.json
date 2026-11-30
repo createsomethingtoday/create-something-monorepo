@@ -18,10 +18,14 @@
     "build": "pnpm build:room-client && wrangler deploy --dry-run --outdir dist",
     "check": "tsc --noEmit",
     "dev": "pnpm build:room-client && wrangler dev",
-    "test": "vitest run && vitest run --config vitest.worker.config.ts",
+    "sync:webflow-busy": "swift scripts/sync-webflow-busy-projection.swift",
+    "test": "pnpm test:canon-meet && vitest run && vitest run --config vitest.worker.config.ts && vitest run --config vitest.monitor.config.ts",
+    "test:canon-meet": "node --test scripts/canon-*.test.mjs scripts/canon-local-capture/*.test.mjs",
     "test:unit": "vitest run",
     "test:worker": "vitest run --config vitest.worker.config.ts",
-    "types": "wrangler types"
+    "types": "wrangler types",
+    "build:monitor": "wrangler deploy --config wrangler.monitor.jsonc --dry-run --outdir dist-monitor",
+    "types:monitor": "wrangler types --config wrangler.monitor.test.jsonc --env-interface SyncMonitorEnv --include-runtime false --strict-vars false src/monitor-env.d.ts"
   },
   "dependencies": {
     "@cloudflare/realtimekit": "2.0.0",
@@ -29,7 +33,7 @@
     "@cloudflare/realtimekit-virtual-background": "0.0.2",
     "@create-something/canon": "workspace:*",
     "@js-temporal/polyfill": "^0.5.1",
-    "@modelcontextprotocol/sdk": "^1.25.3",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {

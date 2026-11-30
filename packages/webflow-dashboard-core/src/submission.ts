@@ -26,7 +26,8 @@ export interface ExternalSubmissionStatus {
 export const SUBMISSION_LIMIT = 6;
 export const ROLLING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 export const WARNING_THRESHOLD = 2;
-export const SUBMISSION_STATUS_URL = 'https://check-asset-name.vercel.app/api/checkTemplateuser';
+export const SUBMISSION_STATUS_URL =
+  'https://check-asset-name.mcp.createsomething.agency/api/checkTemplateuser';
 
 export function formatTimeUntil(ms: number | null): string {
   if (ms === null || ms <= 0) return 'now';
@@ -43,8 +44,8 @@ export function formatTimeUntil(ms: number | null): string {
   return `${seconds}s`;
 }
 
-function daysUntil(date: Date): number {
-  const diffMs = date.getTime() - Date.now();
+function daysUntil(date: Date, now: Date): number {
+  const diffMs = date.getTime() - now.getTime();
   return Math.max(0, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
 }
 
@@ -58,16 +59,16 @@ export function calculateWarningLevel(
   return 'none';
 }
 
-export function calculateLocalSubmissionData(assets: AssetSubmissionLike[]) {
-  const now = new Date();
-  const thirtyDaysAgo = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 30, 0, 0, 0, 0)
-  );
+export function calculateLocalSubmissionData(
+  assets: AssetSubmissionLike[],
+  now: Date = new Date()
+) {
+  const thirtyDaysAgo = new Date(now.getTime() - ROLLING_WINDOW_MS);
 
   const submissions: Submission[] = [];
 
   for (const asset of assets) {
-    if (asset.status === 'Delisted' || !asset.submittedDate) continue;
+    if (!asset.submittedDate) continue;
 
     const submissionDate = new Date(asset.submittedDate);
     const submissionDateUTC = new Date(
@@ -81,6 +82,8 @@ export function calculateLocalSubmissionData(assets: AssetSubmissionLike[]) {
       )
     );
 
+    // Status does not waive a submission from the anti-gaming window. Only the
+    // exact 30-day timestamp expiry releases a slot.
     if (submissionDateUTC >= thirtyDaysAgo) {
       const expiryDate = new Date(submissionDateUTC.getTime() + ROLLING_WINDOW_MS);
       submissions.push({
@@ -89,7 +92,7 @@ export function calculateLocalSubmissionData(assets: AssetSubmissionLike[]) {
         submittedDate: submissionDateUTC,
         expiryDate,
         status: asset.status,
-        daysUntilExpiry: daysUntil(expiryDate)
+        daysUntilExpiry: daysUntil(expiryDate, now)
       });
     }
   }

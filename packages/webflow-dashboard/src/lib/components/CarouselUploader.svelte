@@ -117,6 +117,8 @@
 			return;
 		}
 
+		let progressInterval: ReturnType<typeof setInterval> | undefined;
+
 		try {
 			// Get dimensions for server-side validation
 			const dimensions = await getImageDimensions(item.file);
@@ -131,7 +133,7 @@
 			}
 
 			// Simulate progress for better UX
-			const progressInterval = setInterval(() => {
+			progressInterval = setInterval(() => {
 				if (item.progress < 90) {
 					item.progress += 10;
 				}
@@ -141,8 +143,6 @@
 				method: 'POST',
 				body: formData
 			});
-
-			clearInterval(progressInterval);
 
 			if (!response.ok) {
 				const errorData = (await response.json().catch(() => ({}))) as { message?: string };
@@ -160,6 +160,12 @@
 			const message = err instanceof Error ? err.message : 'Upload failed';
 			item.status = 'error';
 			item.error = message;
+		} finally {
+			// Always stop the progress simulation, including when fetch rejects
+			// (offline/abort/network) and control jumps straight to catch.
+			if (progressInterval !== undefined) {
+				clearInterval(progressInterval);
+			}
 		}
 	}
 
@@ -462,12 +468,12 @@
 
 	.upload-error {
 		font-size: var(--text-caption);
-		color: var(--color-error);
+		color: var(--color-error-ink);
 	}
 
 	.upload-success {
 		font-size: var(--text-caption);
-		color: var(--color-success);
+		color: var(--color-success-ink);
 	}
 
 	.upload-error-actions {
@@ -517,7 +523,7 @@
 	.image-remove:hover:not(:disabled) {
 		background: var(--color-error-muted);
 		border-color: var(--color-error-border);
-		color: var(--color-error);
+		color: var(--color-error-ink);
 	}
 
 	.image-remove:disabled {
@@ -592,7 +598,7 @@
 
 	.requirement-hint {
 		font-size: var(--text-body-sm);
-		color: var(--color-warning);
+		color: var(--color-warning-ink);
 		margin: 0;
 		text-align: center;
 	}

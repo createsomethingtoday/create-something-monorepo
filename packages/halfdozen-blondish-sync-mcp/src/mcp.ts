@@ -12,6 +12,7 @@ import {
 } from './sync.js';
 import { resolveRuntimeConfig } from './config.js';
 import { emitLangfuseToolInvocation } from './langfuse.js';
+import { effectiveSourceStatusMap } from './status-policy.js';
 import type { Env, ToolResponse } from './types.js';
 
 const optionalPageIdsSchema = z.object({
@@ -19,11 +20,22 @@ const optionalPageIdsSchema = z.object({
   page_id: z.string().optional().describe('Single Notion page ID or source Page ID value to reconcile.'),
 });
 
-export function createBlondishSyncMcpServer(env: Env): McpServer {
-  return createTicketSyncMcpServer(env);
+const optionalReverseStatusIdsSchema = z.object({
+  page_ids: z.array(z.string()).min(1).max(100).optional().describe('Optional target_page_id, source_page_id, or ext_page_id values from the audit reverse_status_drifts rows.'),
+  page_id: z.string().optional().describe('One target_page_id, source_page_id, or ext_page_id value from an audit reverse_status_drifts row.'),
+});
+
+export function createBlondishSyncMcpServer(
+  env: Env,
+  options: { allowWrites?: boolean } = {},
+): McpServer {
+  return createTicketSyncMcpServer(env, options);
 }
 
-export function createTicketSyncMcpServer(env: Env): McpServer {
+export function createTicketSyncMcpServer(
+  env: Env,
+  options: { allowWrites?: boolean } = {},
+): McpServer {
   const runtime = resolveRuntimeConfig(env);
   const tools = toolNames(runtime.toolPrefix);
   const server = new McpServer({
@@ -52,48 +64,50 @@ export function createTicketSyncMcpServer(env: Env): McpServer {
     async () => tracedJsonToolResponse(env, tools.planSourceToHdRepairs, () => planSourceToHalfDozenRepairs(env)),
   );
 
-  server.tool(
-    tools.repairMissingHdRows,
-    'Create only HD rows that are currently missing from the source-to-HD match. Does not update existing rows and never overwrites HD Status.',
-    {},
-    async () => tracedJsonToolResponse(env, tools.repairMissingHdRows, () => repairMissingHalfDozenRows(env)),
-  );
+  if (options.allowWrites !== false) {
+    server.tool(
+      tools.repairMissingHdRows,
+      'Create only HD rows that are currently missing from the source-to-HD match. Does not update existing rows and never overwrites HD Status.',
+      {},
+      async () => tracedJsonToolResponse(env, tools.repairMissingHdRows, () => repairMissingHalfDozenRows(env)),
+    );
 
-  server.tool(
-    tools.repairExternalUrlDrift,
-    'Repair only External URL drift on currently matched HD rows. Does not create rows, change page body, repair titles, or overwrite HD Status.',
-    {},
-    async () => tracedJsonToolResponse(env, tools.repairExternalUrlDrift, () => repairExternalUrlDrift(env)),
-  );
+    server.tool(
+      tools.repairExternalUrlDrift,
+      'Repair only External URL drift on currently matched HD rows. Does not create rows, change page body, repair titles, or overwrite HD Status.',
+      {},
+      async () => tracedJsonToolResponse(env, tools.repairExternalUrlDrift, () => repairExternalUrlDrift(env)),
+    );
 
-  server.tool(
-    tools.sourceToHd,
-    `Directly create or repair Half Dozen ticket rows from ${runtime.clientDisplayName} source rows. Never overwrites HD Status.`,
-    optionalPageIdsSchema.shape,
-    async (params) => tracedJsonToolResponse(
-      env,
+    server.tool(
       tools.sourceToHd,
-      () => syncSourceTicketsToHalfDozen(env, { sourcePageIds: normalizePageIds(params) }),
-    ),
-  );
+      `Directly create or repair Half Dozen ticket rows from ${runtime.clientDisplayName} source rows. Never overwrites HD Status.`,
+      optionalPageIdsSchema.extend({ client_only: z.boolean().optional().describe('Only append the configured Client relation to matched rows. Never creates rows or changes other fields.') }).shape,
+      async (params) => tracedJsonToolResponse(
+        env,
+        tools.sourceToHd,
+        () => syncSourceTicketsToHalfDozen(env, { sourcePageIds: normalizePageIds(params), clientOnly: params.client_only }),
+      ),
+    );
 
-  server.tool(
-    tools.hdStatusToSource,
-    `Directly write mapped Half Dozen Status values back to ${runtime.clientDisplayName}. Only mapped statuses are written.`,
-    optionalPageIdsSchema.shape,
-    async (params) => tracedJsonToolResponse(
-      env,
+    server.tool(
       tools.hdStatusToSource,
-      () => syncHalfDozenStatusToSource(env, { targetPageIds: normalizePageIds(params) }),
-    ),
-  );
+      `Directly write mapped Half Dozen Status values back to ${runtime.clientDisplayName}. Only mapped statuses are written. For a scoped repair, pass target_page_id, source_page_id, or ext_page_id from an audit reverse_status_drifts row as page_id.`,
+      optionalReverseStatusIdsSchema.shape,
+      async (params) => tracedJsonToolResponse(
+        env,
+        tools.hdStatusToSource,
+        () => syncHalfDozenStatusToSource(env, { targetPageIds: normalizePageIds(params, optionalReverseStatusIdsSchema) }),
+      ),
+    );
 
-  server.tool(
-    tools.full,
-    `Run source-to-HD reconciliation, then HD-status-to-${runtime.clientDisplayName} status reconciliation.`,
-    {},
-    async () => tracedJsonToolResponse(env, tools.full, () => fullReconcile(env)),
-  );
+    server.tool(
+      tools.full,
+      `Run source-to-HD reconciliation, then HD-status-to-${runtime.clientDisplayName} status reconciliation.`,
+      {},
+      async () => tracedJsonToolResponse(env, tools.full, () => fullReconcile(env)),
+    );
+  }
 
   const contractUri = `sync://${runtime.clientSlug}/contract`;
   server.resource(
@@ -107,7 +121,7 @@ export function createTicketSyncMcpServer(env: Env): McpServer {
       contents: [{
         uri: contractUri,
         mimeType: 'application/json',
-        text: JSON.stringify(buildContract(runtime.clientDisplayName), null, 2),
+        text: JSON.stringify(buildContract(runtime.clientDisplayName, runtime.sourceStatusMap), null, 2),
       }],
     }),
   );
@@ -159,21 +173,14 @@ function toolNames(prefix: string) {
   };
 }
 
-function buildContract(clientDisplayName: string) {
+function buildContract(clientDisplayName: string, sourceStatusMap: Record<string, string | null>) {
   return {
     source: `${clientDisplayName} Support Tickets [OS]`,
     target: 'Half Dozen Tickets [HD]',
     match_key: 'source Page ID -> target External Page ID or Ext Page ID',
     source_owned_fields: ['Ticket', 'Source', 'Owner', 'Client', 'External Page ID / Ext Page ID', 'External URL', 'External Files & Media', 'page body'],
     hd_owned_fields: ['Status'],
-    status_map: {
-      Assigned: 'Under Review',
-      'In Progress': 'In Progress',
-      'Client Action': 'Action Required',
-      Complete: 'Complete',
-      Archive: 'Archive',
-      Roadblock: 'Roadblock',
-    },
+    status_map: effectiveSourceStatusMap(sourceStatusMap),
     unsupported: ['generic arbitrary property sync', 'delete propagation', 'field-level conflict resolution', 'reverse syncing HD edits to title/body/external references'],
     scale_notes: [
       'Use audit and plan tools for operator sessions.',
@@ -183,8 +190,11 @@ function buildContract(clientDisplayName: string) {
   };
 }
 
-function normalizePageIds(params: unknown): string[] | undefined {
-  const parsed = optionalPageIdsSchema.parse(params);
+function normalizePageIds(
+  params: unknown,
+  schema: typeof optionalPageIdsSchema | typeof optionalReverseStatusIdsSchema = optionalPageIdsSchema,
+): string[] | undefined {
+  const parsed = schema.parse(params);
   if (parsed.page_ids?.length) return parsed.page_ids;
   if (parsed.page_id?.trim()) return [parsed.page_id.trim()];
   return undefined;

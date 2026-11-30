@@ -4,10 +4,57 @@ import test from 'node:test';
 
 import {
   getTemplateReviewPacketCompletion,
-  templateReviewFieldReport
+  templateReviewFieldReport,
+  upstreamContributionFieldReport
 } from '../src/lib/data/fieldReports.ts';
 
+test('upstream contribution report keeps acceptance evidence and relationship limits together', () => {
+  assert.equal(upstreamContributionFieldReport.id, '#FR-2026-02');
+  assert.equal(upstreamContributionFieldReport.relationship, 'Independent open-source contributor');
+  assert.deepEqual(
+    upstreamContributionFieldReport.contributions.map(({ project, state }) => ({ project, state })),
+    [
+      { project: 'CTX', state: 'merged' },
+      { project: 'OpenAI Codex Security', state: 'released' }
+    ]
+  );
+  assert.equal(upstreamContributionFieldReport.sources.length, 6);
+  assert.ok(
+    upstreamContributionFieldReport.sources.every(({ href }) =>
+      href.startsWith('https://github.com/')
+    )
+  );
+  const originalCodexSecurityProposal = upstreamContributionFieldReport.sources.find(
+    ({ id }) => id === '#OAI-71'
+  );
+  assert.equal(originalCodexSecurityProposal?.state, 'archived');
+  assert.match(originalCodexSecurityProposal?.detail ?? '', /closed as superseded by #88/i);
+  assert.equal(upstreamContributionFieldReport.sources.at(-1)?.id, '#OAI-0.1.9');
+  assert.match(upstreamContributionFieldReport.limits.join(' '), /do not establish a partnership/i);
+});
+
+test('upstream contribution page exposes primary receipts without implying endorsement', () => {
+  const routeUrl = new URL(
+    '../src/routes/field-reports/upstream-contributions/+page.svelte',
+    import.meta.url
+  );
+  assert.equal(existsSync(routeUrl), true);
+
+  const route = readFileSync(routeUrl, 'utf8');
+  assert.match(route, /title=\{upstreamContributionFieldReport\.title\}/);
+  assert.match(route, /CTX failed to compile on macOS ARM64/i);
+  assert.match(route, /OpenAI maintainers narrowed the security change/i);
+  assert.match(route, /Contributor does not mean partner\./i);
+  assert.match(route, /archived original proposal is marked as superseded/i);
+  assert.match(route, /upstreamContributionFieldReport\.sources/);
+  assert.match(route, /Independent contributor/);
+  assert.doesNotMatch(route, /OpenAI partner|trusted by OpenAI|endorsed by OpenAI/i);
+});
+
 test('template review Field Report separates packet completion, synthetic boundary checks, and business impact', () => {
+  assert.equal(templateReviewFieldReport.id, '#FR-2026-01');
+  assert.equal(templateReviewFieldReport.workflow, 'Marketplace template review');
+  assert.equal(templateReviewFieldReport.verifiedPeriod, 'May–June 2026');
   assert.equal(templateReviewFieldReport.evidence.selectedCases, 50);
   assert.equal(templateReviewFieldReport.evidence.usableCases, 49);
   assert.equal(getTemplateReviewPacketCompletion(templateReviewFieldReport), 98);
@@ -61,6 +108,9 @@ test('public Field Report leads with the decision and keeps eval scope explicit'
   assert.match(route, /title=\{templateReviewFieldReport\.title\}/);
   assert.match(route, /49 of 50 selected cases/i);
   assert.match(route, /promotion blocked/i);
+  assert.match(route, /class="failed-boundary__metric-value">1 \/ 2<\/span>/i);
+  assert.match(route, /class="failed-boundary__metric-qualifier">missed<\/span>/i);
+  assert.match(route, /container-type:\s*inline-size/i);
   assert.match(route, /missed one of two historical exceptional examples/i);
   assert.match(route, /synthetic/i);
   assert.match(route, /32 live boundary scenarios/i);
@@ -82,6 +132,28 @@ test('public Field Report leads with the decision and keeps eval scope explicit'
   assert.doesNotMatch(route, /eight reviewer buckets/i);
   assert.doesNotMatch(route, /One method\. One map\. Three operating surfaces\./i);
   assert.doesNotMatch(route, /layoff|head[ -]?count|replace(?:d|ment)? people/i);
+});
+
+test('Result metrics preserve the evidence and scale from their Performance cells', () => {
+  const route = readFileSync(
+    new URL('../src/routes/field-reports/template-review/+page.svelte', import.meta.url),
+    'utf8'
+  );
+  const metricCellRule = route.match(/\.field-result__metrics > div \{([\s\S]*?)\n\s*\}/)?.[1];
+  const metricValueRule = route.match(/\.field-result__metrics dd \{([\s\S]*?)\n\s*\}/)?.[1];
+
+  assert.match(route, /<dd>49 \/ 50<\/dd>/);
+  assert.match(route, /<dd>Blocked<\/dd>/);
+  assert.match(route, /<dd>Unmeasured<\/dd>/);
+  assert.ok(metricCellRule, 'Result metric cell rule is present');
+  assert.ok(metricValueRule, 'Result metric value rule is present');
+  assert.match(metricCellRule, /container-type:\s*inline-size;/);
+  assert.match(metricValueRule, /16cqi/);
+  assert.match(route, /var\(--space-performance-md/);
+  assert.match(route, /var\(--text-performance-display-sm/);
+  assert.match(route, /data-tone="growth"/);
+  assert.match(route, /data-tone="risk"/);
+  assert.doesNotMatch(metricValueRule, /4vw/);
 });
 
 test('public Field Report orders the evidence argument before one combined economics scene', () => {
@@ -167,6 +239,8 @@ test('Field Reports are a browsable proof chapter in the agency journey', () => 
   assert.match(index, /Automation prepared the evidence\. Human judgment still decided\./);
   assert.match(index, /49 of 50 selected cases/);
   assert.match(index, /href: '\/field-reports\/template-review'/);
+  assert.match(index, /href: '\/field-reports\/upstream-contributions'/);
+  assert.match(index, /upstreamContributionFieldReport\.title/);
   assert.match(layout, /label: 'Field Reports', href: '\/field-reports'/);
   assert.match(footer, /href="\/field-reports">Field Reports/);
 });
@@ -177,9 +251,13 @@ test('Products explains the product family and keeps operating surfaces inside C
     'utf8'
   );
 
-  assert.match(products, /Map -> Build -> Control/);
-  assert.match(products, /Two products and one implementation service\./);
-  assert.match(products, /Signal, Decision, and Proof are operator surfaces\./);
+  assert.match(products, /How we work together\./);
+  assert.match(products, /id: 'map'/);
+  assert.match(products, /id: 'build'/);
+  assert.match(products, /id: 'control'/);
+  assert.doesNotMatch(products, /id: 'proof'/);
+  assert.match(products, /Map and Control are subscriptions\./);
+  assert.match(products, /views for incoming work, approvals, and results\./);
   assert.match(products, /Control includes Map/);
   assert.doesNotMatch(products, /Four inspectable surfaces/);
   assert.doesNotMatch(products, /Four visible jobs/);
@@ -188,21 +266,50 @@ test('Products explains the product family and keeps operating surfaces inside C
 test('booking carries the Field Report handoff into the owned mapping scheduler', () => {
   const book = readFileSync(new URL('../src/routes/book/+page.svelte', import.meta.url), 'utf8');
 
-  assert.match(book, /Map the workflow before the build decision/);
+  assert.match(book, /Choose a time to talk through the task/);
   assert.match(book, /30- or 60-minute/);
-  assert.match(book, /Choose 30 or 60 minutes/);
+  assert.match(book, /30 or 60 minutes\./);
+  assert.match(book, /<Button href="#first-party-scheduler"[^>]*>Choose a time<\/Button>/);
+  assert.match(book, /href=\{schedulerHref\}[^>]*>Open full page/);
   assert.match(book, /first-party scheduler/);
-  assert.match(book, /schedulerHandoffContext/);
+  assert.match(book, /createBookingHandoffState/);
+  assert.doesNotMatch(book, /Review your booking context/);
 });
 
-test('the homepage keeps measured Field Report proof inside the consolidated service chapter', () => {
+test('homepage links to evidence while Services retains the qualified readback', () => {
   const home = readFileSync(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const readback = readFileSync(
+    new URL('../src/lib/components/AgencyPerformanceReadback.svelte', import.meta.url),
+    'utf8'
+  );
 
   assert.doesNotMatch(home, /PerformanceEvidenceIndex/);
-  assert.match(home, /class="service-proof-row"/);
-  assert.match(home, /See what passed—and what did not/);
-  assert.match(home, /href: '\/field-reports\/template-review'/);
-  assert.match(home, /49 of 50 selected cases/);
-  assert.match(home, /automated judgment remains blocked/i);
+  assert.doesNotMatch(home, /<AgencyPerformanceReadback/);
+  const services = readFileSync(new URL('../src/routes/services/+page.svelte', import.meta.url), 'utf8');
+  const builtWork = readFileSync(new URL('../src/lib/data/builtWork.ts', import.meta.url), 'utf8');
+  assert.match(services, /<AgencyPerformanceReadback embedded/);
+  assert.match(builtWork, /\/field-reports\/template-review/);
+  assert.doesNotMatch(home, /class="service-proof-row"/);
+  assert.doesNotMatch(home, /class="field-report"/);
+  const salesHome = readFileSync(new URL('../src/lib/components/AgencySalesHome.svelte', import.meta.url), 'utf8');
+  const content = readFileSync(new URL('../src/lib/content/agency-home.html', import.meta.url), 'utf8');
+  assert.match(home, /<AgencySalesHome/);
+  assert.match(salesHome, /\{@html content\}/);
+  assert.match(salesHome, /<BuiltWork sectionId="engineering-work"/);
+  assert.match(salesHome, /<noscript>[\s\S]*?href="\/field-reports"/);
+  assert.match(content, /href="\/case-studies\/webflow-marketplace"/);
+  assert.match(content, /src="\/films\/webflow-marketplace\/overview\.mp4"/);
+  assert.match(content, /Original conceptual illustration/);
+  assert.match(content, /no measured business outcome/);
+  assert.match(content, /not evidence of client adoption of OpenAI tools/);
+  assert.match(readback, /import \{ templateReviewFieldReport \} from '\$lib\/data\/fieldReports'/);
+  assert.match(readback, /templateReviewFieldReport\.id/);
+  assert.match(readback, /evidence\.usableCases/);
+  assert.match(readback, /evidence\.selectedCases/);
+  assert.match(readback, /The system cannot approve or reject submissions/i);
+  assert.match(
+    readback,
+    /reviewer time savings[^.]*(?:not|never|remain)[^.]*(?:measured|verified)/i
+  );
   assert.doesNotMatch(home, /<PerformanceCampaignOpening[\s\S]*?>\s*>\s*\{#snippet actions\(\)\}/);
 });

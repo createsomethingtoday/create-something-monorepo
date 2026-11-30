@@ -7,13 +7,15 @@ description: Webflow Zendesk reviewer workflow for Webflow asset and app review 
 
 Use this skill when working with the Webflow Zendesk MCP for Webflow asset/app reviewer support workflows.
 
+Before any ticket write, read `references/policy.webflow-zendesk-reviewer.v1.md`. Use `references/receipt-template.md` for every attempted private note, public reply, status change, or tag change. Authentication failures route through `references/authentication.md`; never print or probe a credential value.
+
 ## Tool Choice
 
 Use both first-class reviewer surfaces as state requires:
 
-| Need | Use |
-|------|-----|
-| Ticket conversation, requester context, public replies, private notes, ticket status | Webflow Zendesk MCP |
+| Need                                                                                           | Use                    |
+| ---------------------------------------------------------------------------------------------- | ---------------------- |
+| Ticket conversation, requester context, public replies, private notes, ticket status           | Webflow Zendesk MCP    |
 | Airtable review records, Asset Versions, app-review governance findings, review database state | Webflow App Review MCP |
 
 Do not treat Zendesk as a replacement for Airtable review state. If a decision depends on current app-review fields or governance findings, read the Webflow App Review MCP before writing a Zendesk reply.
@@ -47,6 +49,8 @@ Prefer ticket IDs and exact Zendesk evidence over memory or summary. If the tick
 ## Write Workflow
 
 Use `zendesk_add_ticket_comment` for both public replies and private internal notes.
+
+Tool confirmation flags prove that the caller selected a mutation path; they do not substitute for the policy's requirement for explicit approval from the user. Re-read the ticket and comments in the current run immediately before an approved mutation.
 
 Private internal note:
 
@@ -97,12 +101,12 @@ Before any public reply:
 
 Use narrow status changes:
 
-| Status | Use When |
-|--------|----------|
-| `open` | Reviewer or Webflow action is needed. |
-| `pending` | Waiting on requester/customer response. |
-| `hold` | Waiting on internal dependency or policy/platform decision. |
-| `solved` | The requester-facing issue is resolved and no further action is expected. |
+| Status    | Use When                                                                  |
+| --------- | ------------------------------------------------------------------------- |
+| `open`    | Reviewer or Webflow action is needed.                                     |
+| `pending` | Waiting on requester/customer response.                                   |
+| `hold`    | Waiting on internal dependency or policy/platform decision.               |
+| `solved`  | The requester-facing issue is resolved and no further action is expected. |
 
 Avoid `closed`; Zendesk generally manages closed state after solve.
 
@@ -118,3 +122,5 @@ For any non-trivial update, keep evidence explicit:
 - Status/tag changes made
 
 If evidence is incomplete, write a private note or ask for operator confirmation rather than sending a public reply.
+
+Do not write a private note merely to prove connectivity. When evidence is incomplete and no note was explicitly authorized, stop and return the missing evidence or approval instead.

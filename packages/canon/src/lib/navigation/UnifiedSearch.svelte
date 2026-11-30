@@ -14,7 +14,7 @@
 	 * />
 	 */
 
-	import { onMount, type Component } from 'svelte';
+	import { onMount, type Component, type Snippet } from 'svelte';
 	import FlaskConical from 'lucide-svelte/icons/flask-conical';
 	import BookOpen from 'lucide-svelte/icons/book-open';
 	import Hammer from 'lucide-svelte/icons/hammer';
@@ -106,6 +106,10 @@
 	// =============================================================================
 
 	interface Props {
+    /** Optional property-owned body. Owns search state, focus and result actions.
+     * Canon retains the dialog, mobile launcher, Cmd/Ctrl+K and Escape. */
+    content?: Snippet;
+
 		/** Whether the palette is open */
 		open?: boolean;
 		/** URL of the unified search API */
@@ -124,10 +128,13 @@
 		enableAnalytics?: boolean;
 		/** Show floating search button for mobile */
 		showMobileButton?: boolean;
+		/** Keep the floating search control clear of an opted-in campaign opening. */
+		deferMobileButtonUntilCampaignExit?: boolean;
 	}
 
 	let {
 		open = $bindable(false),
+    content,
 		searchApiUrl = 'https://unified-search.createsomething.workers.dev',
 		localItems = [],
 		placeholder = 'Search across all properties...',
@@ -135,14 +142,42 @@
 		onselect,
 		onclose,
 		enableAnalytics = true,
-		showMobileButton = true
+		showMobileButton = true,
+		deferMobileButtonUntilCampaignExit = false
 	}: Props = $props();
 
 	// Detect if device is touch-primary (mobile)
 	let isTouchDevice = $state(false);
+	let mobileButtonDeferred = $state<boolean | undefined>(undefined);
 	
 	onMount(() => {
 		isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+	});
+
+	// Campaign home pages opt in with a boundary on their hero. The button is
+	// withheld before this effect runs to avoid a first-paint overlap, then
+	// returns once the hero leaves view. An effect keeps that boundary current
+	// across client-side page navigation.
+	$effect(() => {
+		if (!deferMobileButtonUntilCampaignExit) {
+			mobileButtonDeferred = false;
+			return;
+		}
+
+		mobileButtonDeferred = true;
+
+		const boundary = document.querySelector<HTMLElement>('[data-mobile-search-boundary]');
+		if (!boundary || !('IntersectionObserver' in window)) {
+			mobileButtonDeferred = false;
+			return;
+		}
+
+		const observer = new IntersectionObserver(([entry]) => {
+			mobileButtonDeferred = entry?.isIntersecting ?? false;
+		});
+
+		observer.observe(boundary);
+		return () => observer.disconnect();
 	});
 
 	// =============================================================================
@@ -297,6 +332,8 @@
 			clearTimeout(debounceTimer);
 		}
 
+		if (content) return;
+
 		if (query.trim().length >= 2) {
 			debounceTimer = setTimeout(() => {
 				performSearch(query);
@@ -349,11 +386,13 @@
 			if (!open) {
 				trackEvent('search_opened', { trigger: 'keyboard' });
 			}
-			open = !open;
+			if (open && content) close(); else open = !open;
 			return;
 		}
 
 		if (!open) return;
+
+		if (content && event.key !== 'Escape') return;
 
 		const items = allItems();
 
@@ -395,22 +434,16 @@
 		selectedIndex = 0;
 	});
 
-	// Lock body scroll when open
+	// Own only this open interval, restoring the surrounding overlay policy.
 	$effect(() => {
-		if (typeof document !== 'undefined') {
-			if (open) {
-				document.body.style.overflow = 'hidden';
-			} else {
-				document.body.style.overflow = '';
-			}
-		}
+		if (!open || typeof document === 'undefined') return;
+		const previousOverflow=document.body.style.overflow;
+		document.body.style.overflow='hidden';
+		return ()=>{document.body.style.overflow=previousOverflow;};
 	});
 
 	onMount(() => {
 		return () => {
-			if (typeof document !== 'undefined') {
-				document.body.style.overflow = '';
-			}
 			if (debounceTimer) {
 				clearTimeout(debounceTimer);
 			}
@@ -421,7 +454,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 <!-- Mobile Search Button -->
-{#if showMobileButton && !open}
+{#if showMobileButton && !open && (!deferMobileButtonUntilCampaignExit || mobileButtonDeferred === false)}
 	<button
 		class="mobile-search-button"
 		onclick={() => {
@@ -449,7 +482,10 @@
 	></div>
 
 	<!-- Palette -->
-	<div class="palette" role="dialog" aria-modal="true" aria-label="Unified search">
+	<div class="palette" class:custom-content={!!content} role="dialog" aria-modal="true" aria-label="Unified search">
+    {#if content}
+      {@render content()}
+    {:else}
 		<div class="palette-input-wrapper">
 			<svg class="palette-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 				<circle cx="11" cy="11" r="8"/>
@@ -572,10 +608,12 @@
 				</span>
 			{/if}
 		</div>
+    {/if}
 	</div>
 {/if}
 
 <style>
+  .palette.custom-content { overflow: auto; background: var(--color-performance-paper); color: var(--color-performance-ink); }
 	.palette-overlay {
 		position: fixed;
 		inset: 0;
@@ -592,8 +630,10 @@
 		z-index: 51;
 		width: min(720px, 92vw);
 		max-height: 78vh;
-		background: color-mix(in srgb, var(--color-performance-shell-surface-tertiary) 92%, transparent);
-		backdrop-filter: blur(14px);
+		background:var(--color-performance-panel);
+		color:var(--color-performance-ink);
+		border:1px solid var(--color-performance-line);
+		backdrop-filter:none;
 		border-radius: var(--radius-performance-scale-xl, 16px);
 		box-shadow: var(--color-performance-shell-shadow-strong);
 		display: flex;
@@ -672,7 +712,7 @@
 		padding: var(--space-performance-xs, 0.5rem) var(--space-performance-sm, 0.75rem);
 		font-size: var(--text-performance-caption, 0.75rem);
 		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
-		text-transform: uppercase;
+		text-transform:none;
 		letter-spacing: 0.08em;
 	}
 

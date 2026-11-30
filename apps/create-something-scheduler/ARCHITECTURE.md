@@ -8,6 +8,8 @@ Concept: A provider-backed appointment booking link for one CREATE SOMETHING hos
 
 Current interface: The first-party scheduler owns the complete workflow. The repo's `schedule-mcp` owns internal D1 calendars, events, members, backfill, forecast, and conflict analysis. CLEARWAY owns facility/court reservations. Those systems remain separate from this secure Google-backed public booking lifecycle shared by Browser, JSON API, and MCP clients.
 
+Conflict policy: the scheduler combines its direct Google Calendar free/busy result with a busy-only projection from the Webflow account in macOS Calendar. The EventKit producer reads one exact source/calendar pair and discards every field except start, end, cancellation state, and free/busy availability. The projection stores only opaque start/end intervals plus source, coverage, observation, and expiry metadata. It is ingested through an operator-authenticated replacement contract; missing, stale, or range-incomplete projections expose no bookable slots. The local producer runs on a cadence and never sits on the synchronous public request path.
+
 Problem: Adding public appointment booking directly to `schedule-mcp` would make callers understand its unrelated member/unit/template model and would mix its authoritative internal calendar CRUD with Google Calendar's external authority. Reusing CLEARWAY would leak facility, court, payment, and reservation concepts. A separate UI plus separate MCP server would duplicate lifecycle behavior and deploy state.
 
 Proposed interface: One `BookingService` owns link reads, conflict-checked availability, booking lifecycle, receipt reads, and operator-owned availability overrides. HTTP API, MCP, Browser, and operator adapters translate to this interface and return the same typed outcomes and receipt identifiers.
@@ -156,3 +158,11 @@ Rejected conferencing alternatives:
 - Direct RealtimeKit calls from adapters: rejected because provider tokens, presets, idempotency, and lifecycle policy would leak across callers.
 - Provider participant token in the join URL: rejected because URLs leak through history, logs, referrals, and calendar forwarding; exchange a scoped application capability for a fresh token instead.
 - Recording/transcription in V1: rejected because it expands consent, retention, storage, cost, and deletion policy before the live one-to-one call loop is proven.
+
+### Visitor timezone
+
+The browser defaults to the device IANA timezone and exposes a persistent “Times shown in” selector. Explicit overrides are retained on the device; “Use device timezone” clears that override. Unavailable detection falls back visibly to America/Chicago, and blocked storage does not prevent booking. Changing the display zone regroups UTC slots without moving the selected instant or altering host availability.
+
+`prepareBooking` accepts an optional named IANA `timezone`, validates it in BookingService, includes the normalized value in the signed proposal, and persists it on commit. Confirmation, reminder and reschedule notification adapters format using the booking timezone. Legacy proposals/records default to America/Chicago. Reschedule accepts an optional replacement timezone; omission preserves the saved zone. Invalid zones are rejected before provider mutation. Host hours and Google Calendar event instants remain unchanged.
+
+Cloud refresh: the Worker cron queries the Webflow calendar through its free/busy-only share to the existing scheduler Google identity. It publishes the same bounded projection as the retained EventKit fallback; source access errors never become an empty successful projection. Separate cloud receipt provenance prevents a local refresh from being mistaken for cloud verification.

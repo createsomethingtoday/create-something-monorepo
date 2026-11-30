@@ -112,6 +112,7 @@ test('agency surface policy names Atlas proof and compact privacy paths', () => 
 	assert.equal(isAgencyAtlasProofPath('/practice/'), true);
 	assert.equal(isAgencyAtlasProofPath('/book'), false);
 	assert.equal(isAgencyDifyArticlePath('/dify/content-engine'), false);
+	assert.equal(usesCompactAgencyPrivacyPrompt('/login'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/services'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/dify/mcp-control-plane/'), true);
@@ -119,6 +120,7 @@ test('agency surface policy names Atlas proof and compact privacy paths', () => 
 	assert.equal(usesCompactAgencyPrivacyPrompt('/book'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/field-reports'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/field-reports/template-review/'), true);
+	assert.equal(usesCompactAgencyPrivacyPrompt('/field-reports/upstream-contributions/'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/contact'), false);
 });
 
@@ -128,23 +130,16 @@ test('Delegation Practice is a bounded Atlas proof surface, not an editable prod
 	assert.equal(practiceRoute.includes('<PublicAtlasCanvas'), false);
 });
 
-test('Map route presents the story canvas before the editable canvas', () => {
-	const storyCanvasIndex = mapRoute.indexOf('<PublicAtlasStoryCanvas');
-	const editableCanvasIndex = mapRoute.indexOf('<PublicAtlasCanvas');
-
-	assert.notEqual(storyCanvasIndex, -1);
-	assert.notEqual(editableCanvasIndex, -1);
-	assert.ok(storyCanvasIndex < editableCanvasIndex);
-	assert.ok(mapRoute.includes('starterId="marketplace-review-queue"'));
-	assert.ok(mapRoute.includes('storyId="map-page-marketplace-review-story"'));
+test('Map route keeps one editable map with a compact worked-example rail', () => {
+	assert.equal(mapRoute.includes('<PublicAtlasStoryCanvas'), false);
+	assert.equal(mapRoute.match(/<PublicAtlasCanvas/g)?.length, 1);
+	assert.ok(mapRoute.includes('<SystemContextRail'));
 	assert.ok(mapRoute.includes('bookingHref="/book"'));
-});
-
-test('Map route labels the story and mapping surfaces distinctly', () => {
-	assert.ok(mapRoute.includes('eyebrow="Workflow story"'));
-	assert.ok(mapRoute.includes('same graph contract'));
-	assert.ok(mapRoute.includes('eyebrow="Public mapping surface"'));
-	assert.ok(mapRoute.includes('The canvas turns curiosity into operating context.'));
+	assert.ok(mapRoute.includes('eyebrow="Private workflow draft"'));
+	assert.ok(mapRoute.includes('Map one real workflow before you connect AI to it.'));
+	assert.ok(mapRoute.includes('Start with a blank canvas or an industry starter.'));
+	assert.ok(mapRoute.includes('The canvas never connects to production'));
+	assert.ok(!mapRoute.includes('Cold readers'));
 });
 
 test('services route keeps one public Map canvas and one product-family grid', () => {
@@ -167,43 +162,49 @@ test('public Map keeps the existing booking warmup rhythm', () => {
 	assert.ok(agencyEditableCanvas.includes('font-family: var(--font-performance-mono)'));
 });
 
-test('public Performance routes use the natural water image series', () => {
+test('public Performance routes preserve owned natural media assignments', () => {
 	for (const route of [homeRoute, servicesRoute, productsRoute, bookRoute, mapRoute, difyControlPlaneRoute]) {
 		assert.equal(route.includes('/images/performance-lab/controlled-flow.webp'), false);
 		assert.equal(route.includes('/images/performance-lab/pressure-boundary.webp'), false);
 		assert.equal(route.includes('/images/performance-lab/trace-control-plane.webp'), false);
 	}
 
-	assert.ok(homeRoute.includes('/images/performance-lab/pressure-boundary-natural.webp'));
-	assert.ok(servicesRoute.includes('/images/performance-lab/trace-wake-natural.webp'));
-	assert.ok(productsRoute.includes('/images/performance-lab/product-system-natural.webp'));
-	assert.ok(productsRoute.includes('/images/performance-lab/product-system-natural-mobile.webp'));
+	assert.ok(homeRoute.includes("import { paperFoldedHandoffMedia }"));
+	assert.ok(homeRoute.includes('media={paperFoldedHandoffMedia}'));
+	assert.ok(servicesRoute.includes("import { paperClampedDecisionMedia }"));
+	assert.ok(servicesRoute.includes('media={paperClampedDecisionMedia}'));
+	assert.ok(productsRoute.includes("import { paperProductSystemMedia }"));
+	assert.ok(productsRoute.includes('media={paperProductSystemMedia}'));
+	assert.ok(productsRoute.includes('mode="paper"'));
 	assert.equal(productsRoute.includes('/images/performance-lab/controlled-flow-natural.webp'), false);
-	assert.equal(
-		existsSync(new URL('../static/images/performance-lab/product-system-natural.webp', import.meta.url)),
-		true
-	);
-	assert.equal(
-		existsSync(
-			new URL('../static/images/performance-lab/product-system-natural-mobile.webp', import.meta.url)
-		),
-		true
-	);
+	assert.ok(mapRoute.includes("import { paperFoldedHandoffMedia }"));
+	assert.ok(mapRoute.includes('media={paperFoldedHandoffMedia}'));
+	assert.ok(difyControlPlaneRoute.includes("import {\n    paperAttachedReceiptMedia,\n    paperClampedDecisionMedia\n  }"));
+	assert.ok(difyControlPlaneRoute.includes('media={paperClampedDecisionMedia}'));
+	assert.ok(difyControlPlaneRoute.includes('image: paperAttachedReceiptMedia.src'));
 });
 
 test('home route uses the shared canvas kernel as a transparent proof object', () => {
 	assert.ok(homeRoute.includes('<PublicSubstrateCanvas'));
 	assert.ok(homeRoute.includes("from '$lib/components/PublicSubstrateCanvas.svelte'"));
-	assert.ok(homeRoute.includes('Map the work before AI runs it.'));
-	assert.ok(homeRoute.includes('artifactPlacement="full-width"'));
+	assert.ok(homeRoute.includes('Map the play before AI runs it.'));
+	assert.ok(homeRoute.includes('artifactPlacement="sidecar"'));
 	assert.equal(homeRoute.includes('<PublicAtlasStoryCanvas'), false);
 	assert.equal(homeRoute.includes('<PublicAtlasCanvas'), false);
 });
 
-test('home route promotes the delegation object to a wide conversion proof surface', () => {
+test('home Map narrative uses the responsive court image pair instead of the procedural field render', () => {
+	assert.ok(homeRoute.includes("import { playbookHeroMedia, playbookHomeHeroMedia }"));
+	assert.ok(homeRoute.includes('srcset={playbookHeroMedia.map.mobileSrc}'));
+	assert.ok(homeRoute.includes('src={playbookHeroMedia.map.src}'));
+	assert.ok(homeRoute.includes('alt={playbookHeroMedia.map.alt}'));
+	assert.equal(homeRoute.includes('<PlaybookField variant="services" embedded />'), false);
+});
+
+test('home route keeps the delegation object beside a concise conversion handoff', () => {
 	assert.match(
 		homeRoute,
-		/<PerformanceConversionHandoff[\s\S]*?artifactPlacement="full-width"[\s\S]*?\{#snippet aside\(\)\}<HeroTrustArtifact \/>\{\/snippet\}/
+		/<PerformanceConversionHandoff[\s\S]*?artifactPlacement="sidecar"[\s\S]*?density="concise"[\s\S]*?\{#snippet aside\(\)\}<HeroTrustArtifact \/>\{\/snippet\}/
 	);
 	assert.ok(agencyDelegationArtifact.includes('container-type: inline-size'));
 	assert.ok(agencyDelegationArtifact.includes('grid-template-columns: repeat(4, minmax(0, 1fr))'));
@@ -316,8 +317,9 @@ test('editable Atlas flow uses stable overridable ids instead of fixed DOM ids',
 	assert.ok(canonFlowComponent.includes('aria-label={ariaLabel}'));
 	assert.equal(canonFlowComponent.includes('public-atlas-flow__surface'), false);
 	assert.equal(canonFlowComponent.includes('<svg'), false);
-	assert.equal(canonFlowComponent.includes('\n\t\t\tfitView\n'), false);
-	assert.equal(canonFlowComponent.includes('fitViewOptions={{ padding: 0.18, minZoom: 0.2'), false);
+	assert.ok(canonFlowComponent.includes('export let fitView = false'));
+	assert.ok(canonFlowComponent.includes('{fitView}'));
+	assert.ok(canonFlowComponent.includes('{fitViewOptions}'));
 	assert.equal(canonFlowComponent.includes('aria-label="Svelte Atlas workflow map"'), false);
 	assert.equal(canonFlowComponent.includes('id="public-atlas-flow-arrow"'), false);
 	assert.equal(canonFlowComponent.includes('marker-end="url(#public-atlas-flow-arrow)"'), false);
@@ -437,15 +439,22 @@ test('layout keeps privacy prompt compact on Atlas proof-heavy routes', () => {
 	assert.equal(layoutRoute.includes('services|atlas|methodology|stack|products'), false);
 });
 
-test('compact mobile privacy prompt stays below navigation and away from campaign proof', () => {
+test('Agency mobile privacy prompt uses an intentional safe corner away from campaign copy', () => {
 	assert.ok(agencyPrivacyAnalytics.includes('.privacy-choice--compact'));
+	assert.ok(layoutRoute.includes('mobilePlacement="safe-corner"'));
+	assert.ok(agencyPrivacyAnalytics.includes("mobilePlacement?: 'header-edge' | 'safe-corner'"));
+	assert.ok(
+		agencyPrivacyAnalytics.includes("class:privacy-choice--safe-corner={mobilePlacement === 'safe-corner'}")
+	);
 	assert.ok(agencyPrivacyAnalytics.includes('top: max(4.5rem, calc(4rem + env(safe-area-inset-top)))'));
-	assert.ok(agencyPrivacyAnalytics.includes('bottom: auto'));
+	assert.ok(agencyPrivacyAnalytics.includes('.privacy-choice.privacy-choice--safe-corner'));
+	assert.ok(agencyPrivacyAnalytics.includes('top: auto'));
+	assert.ok(agencyPrivacyAnalytics.includes('bottom: max(0.75rem, env(safe-area-inset-bottom))'));
 	assert.ok(agencyPrivacyAnalytics.includes('.privacy-choice:has(.privacy-panel)'));
 	assert.ok(agencyPrivacyAnalytics.includes("content: 'Privacy'"));
 	assert.match(
 		agencyPrivacyAnalytics,
-		/@media \(max-width: 640px\)[\s\S]*?\.privacy-pill \{[\s\S]*?min-height: 2\.75rem;[\s\S]*?border-color: transparent;[\s\S]*?background: transparent;[\s\S]*?box-shadow: none;/
+		/@media \(max-width: 640px\)[\s\S]*?\.privacy-choice--safe-corner \.privacy-pill \{[\s\S]*?border-right: 1px solid var\(--color-performance-line, #d7d7d2\);[\s\S]*?border-radius: var\(--radius-performance-sm, 4px\);[\s\S]*?box-shadow: 0 6px 18px/
 	);
 	assert.match(
 		agencyPrivacyAnalytics,
