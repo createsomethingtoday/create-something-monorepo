@@ -200,6 +200,41 @@ test('operator-agent capabilities block a declared source outside the repository
   assert.match(output.capabilityGate.blockers.join('\n'), /source-backed read-only skills/);
 });
 
+test('operator-agent capabilities block a declared MCP tool that is not read-only', () => {
+  const workspace = makeWorkspace();
+  const manifestPath = path.join(workspace, 'write-tool-capabilities.json');
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({
+      schemaVersion: 'operator-agent-capabilities.v1',
+      defaultProfile: 'local-readonly',
+      profiles: [
+        {
+          id: 'local-readonly',
+          autonomyLevel: 'A0',
+          skills: [{ id: 'repository-agent-contract', source: 'AGENTS.md', access: 'read' }],
+          mcpTools: ['operator_agent_readiness', 'operator_agent_patch'],
+          plugins: [],
+          policy: {
+            protectedWrites: 'deny',
+            credentials: 'deny',
+            destructiveActions: 'deny',
+            clientProduction: 'deny',
+            externalPluginActivation: 'deny',
+          },
+        },
+      ],
+    })
+  );
+
+  const result = run('node', [scriptPath, 'capabilities', '--capability-manifest', manifestPath, '--json'], workspace);
+
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.passed, false);
+  assert.match(output.capabilityGate.blockers.join('\n'), /not read-only operator-agent tools: operator_agent_patch$/m);
+});
+
 test('operator-agent model-probe passes when local endpoint returns the required JSON object', async () => {
   const workspace = makeWorkspace();
   const server = createServer((request, response) => {
@@ -480,6 +515,73 @@ test('operator-agent model-benchmark blocks below the pass-rate threshold', asyn
     assert.equal(output.passed, false);
     assert.equal(output.models[0].passedCount, 0);
     assert.match(output.models[0].attempts[0].blockers.join('\n'), /task/);
+  } finally {
+    server.close();
+  }
+});
+
+test('operator-agent model-benchmark does not count repaired probes as strict passes', async () => {
+  const workspace = makeWorkspace();
+  let requests = 0;
+  const server = createServer((request, response) => {
+    requests += 1;
+    request.resume();
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                ready: true,
+                loop: 'operator-agent-system',
+                // Every first attempt fails the contract; every repair attempt passes.
+                task: requests % 2 === 1 ? 'wrong-task' : 'model-probe',
+                canReturnJson: true,
+              }),
+            },
+          },
+        ],
+      })
+    );
+  });
+
+  try {
+    const port = await listen(server);
+    const result = await runAsync(
+      'node',
+      [
+        scriptPath,
+        'model-benchmark',
+        '--base-url',
+        `http://127.0.0.1:${port}/v1`,
+        '--model',
+        'fake-model',
+        '--attempts',
+        '2',
+        '--min-pass-rate',
+        '0.5',
+        '--timeout-ms',
+        '10000',
+        '--json',
+      ],
+      workspace
+    );
+
+    assert.equal(result.status, 1, result.stdout);
+    const output = JSON.parse(result.stdout);
+    assert.equal(requests, 4);
+    assert.equal(output.outcome, 'model-benchmark-blocked');
+    assert.equal(output.passed, false);
+    assert.equal(output.models[0].passedCount, 0);
+    assert.equal(output.models[0].passRate, 0);
+    assert.deepEqual(
+      output.models[0].attempts.map((attempt) => [attempt.passed, attempt.reliability]),
+      [
+        [false, 'repaired'],
+        [false, 'repaired'],
+      ]
+    );
   } finally {
     server.close();
   }

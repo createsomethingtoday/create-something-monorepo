@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import {
   buildRunPlan,
+  executeRunPlan,
   launchdDefinitions,
   parseArgs,
   plistForJob,
@@ -229,6 +230,32 @@ test('operator-agent schedule degrades model health when a model probe needs con
   assert.equal(report.scorecard.modelProbeReliability, 'repaired');
   assert.equal(report.scorecard.modelHealth, 'degraded');
   assert.match(report.scorecard.modelIssues.join('\n'), /retry\/repair/);
+});
+
+test('operator-agent schedule stops before model-backed steps when the capability audit fails', () => {
+  const options = parseArgs(['once', '--model-pattern-review', '--eval-limit', '1']);
+  const executed = [];
+  const runs = executeRunPlan(buildRunPlan(options), (step) => {
+    executed.push(step.id);
+    return { id: step.id, mode: step.mode, required: step.required, ok: step.id !== 'capabilities', report: { passed: false } };
+  });
+
+  assert.deepEqual(executed, ['capabilities']);
+  const report = scheduleReport(options, runs);
+  assert.equal(report.passed, false);
+  assert.equal(report.outcome, 'schedule-blocked');
+  assert.equal(report.scorecard.capabilityGatePassed, false);
+});
+
+test('operator-agent schedule runs every step when the capability audit passes', () => {
+  const options = parseArgs(['once', '--eval-limit', '1']);
+  const executed = [];
+  executeRunPlan(buildRunPlan(options), (step) => {
+    executed.push(step.id);
+    return { id: step.id, ok: true, report: { passed: true } };
+  });
+
+  assert.deepEqual(executed, ['capabilities', 'pattern-review', 'model-probe', 'batch-eval']);
 });
 
 test('operator-agent schedule marks model health degraded when model-backed scout falls back', () => {

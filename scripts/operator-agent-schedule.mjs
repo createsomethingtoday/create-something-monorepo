@@ -701,6 +701,21 @@ function forceNoModelForBatchStep(step) {
   };
 }
 
+export function executeRunPlan(plan, runPlanStep = runStep) {
+  const runs = [];
+  let forceNoModel = false;
+  for (const step of plan) {
+    const effectiveStep = forceNoModel && step.id === 'batch-eval' ? forceNoModelForBatchStep(step) : step;
+    const runResult = runPlanStep(effectiveStep);
+    if (effectiveStep.forcedNoModel) runResult.forcedNoModel = true;
+    runs.push(runResult);
+    // A failed capability audit stops the heartbeat before any model-backed step can run.
+    if (step.id === 'capabilities' && !runResult.ok) break;
+    if (step.id === 'model-probe' && !runResult.ok) forceNoModel = true;
+  }
+  return runs;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   let report;
@@ -721,15 +736,7 @@ async function main() {
           surface: options.evalSurface,
           task: 'Find one bounded, evidence-led improvement candidate. CTX citations are advisory and must be verified against current sources.',
         });
-    const runs = [];
-    let forceNoModel = false;
-    for (const step of buildRunPlan(options, contextPacket)) {
-      const effectiveStep = forceNoModel && step.id === 'batch-eval' ? forceNoModelForBatchStep(step) : step;
-      const runResult = runStep(effectiveStep);
-      if (effectiveStep.forcedNoModel) runResult.forcedNoModel = true;
-      runs.push(runResult);
-      if (step.id === 'model-probe' && !runResult.ok) forceNoModel = true;
-    }
+    const runs = executeRunPlan(buildRunPlan(options, contextPacket));
     report = scheduleReport(options, runs, contextPacket);
     report.receiptPath = writeReceipt(options, report);
   }

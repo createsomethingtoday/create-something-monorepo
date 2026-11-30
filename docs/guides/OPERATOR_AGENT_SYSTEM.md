@@ -129,8 +129,9 @@ read-only MCP tools. It declares no plugins and denies protected writes,
 credentials, destructive actions, client production, and external plugin
 activation. The manifest is an auditable constraint, not an authority grant:
 adding a skill, MCP, or plugin requires review and a separate promotion path.
-Every declared skill must reference an existing, repository-relative read source
-before the profile can pass.
+Every declared skill must reference an existing, repository-relative read source,
+and every declared MCP tool must be a read-only operator-agent tool, before the
+profile can pass.
 
 ## Context Adapter
 
@@ -154,7 +155,8 @@ live verification remain the sources of truth for claims and actions.
 
 Use `model-benchmark` when deciding whether an installed local model can be
 promoted into bounded model-backed work. It runs repeated strict-JSON probes per
-candidate model and writes one aggregate receipt with pass rate and latency:
+candidate model and writes one aggregate receipt with pass rate and latency.
+Only first-attempt `strict` probes count as passes; `repaired` probes do not:
 
 ```bash
 pnpm operator-agent:model-benchmark -- --attempts 3 --timeout-ms 120000 --json
@@ -185,7 +187,7 @@ pnpm operator-agent:schedule:once -- --model-pattern-review --json
 
 The command runs:
 
-1. the `local-readonly` capability audit
+1. the `local-readonly` capability audit; if it fails, the run stops here
 2. deterministic all-scope `pattern-review`
 3. `model-probe` when the heartbeat is model-backed
 4. bounded `batch-eval`, model-backed unless `--no-model` is supplied or the

@@ -13,6 +13,22 @@ const DEFAULT_CAPABILITY_MANIFEST = path.join(REPO_ROOT, 'config/operator-agent-
 const DEFAULT_MODEL = process.env.OPERATOR_AGENT_MODEL || 'ornith:9b';
 const DEFAULT_BASE_URL = process.env.OPERATOR_AGENT_BASE_URL || 'http://localhost:11434/v1';
 const DEFAULT_PATTERN_REVIEW_LIMIT = 80;
+// Read-only tools exposed by scripts/operator-agent-mcp.mjs. A capability profile may declare only these.
+const READ_ONLY_MCP_TOOLS = new Set([
+  'operator_agent_readiness',
+  'operator_agent_doctor',
+  'operator_agent_completion_audit',
+  'operator_agent_capabilities',
+  'operator_agent_pattern_review',
+  'operator_agent_model_probe',
+  'operator_agent_model_benchmark',
+  'operator_agent_batch_eval',
+  'operator_agent_memory_proposal',
+  'operator_agent_schedule_once',
+  'operator_agent_runtime_status',
+  'operator_agent_latest_receipt',
+  'operator_agent_access_preflight',
+]);
 const INTERNAL_PRODUCTION_TARGET = 'create-something-internal-production';
 const CLIENT_PRODUCTION_TARGET = 'client-production';
 const RISK_LEVELS = new Set(['low', 'medium', 'high', 'critical']);
@@ -421,6 +437,11 @@ function capabilityAudit(options) {
   }
   if (!Array.isArray(profile?.mcpTools) || profile.mcpTools.length === 0) {
     blockers.push('capability profile must declare one or more read-only MCP tools');
+  } else {
+    const unknownTools = profile.mcpTools.filter((tool) => !READ_ONLY_MCP_TOOLS.has(tool));
+    if (unknownTools.length > 0) {
+      blockers.push(`capability profile declares MCP tools that are not read-only operator-agent tools: ${unknownTools.join(', ')}`);
+    }
   }
   if (!Array.isArray(profile?.plugins) || profile.plugins.length !== 0) {
     blockers.push('capability profile must not activate plugins');
@@ -1123,10 +1144,13 @@ async function modelBenchmark(options) {
     const attempts = [];
     for (let attempt = 1; attempt <= options.benchmarkAttempts; attempt += 1) {
       const probe = await modelProbe({ ...options, model });
+      const reliability = probe.reliability?.disposition ?? null;
       attempts.push({
         attempt,
         generatedAt: probe.generatedAt,
-        passed: probe.passed,
+        // A probe that needed a repair retry is not strict-JSON evidence.
+        passed: probe.passed && reliability === 'strict',
+        reliability,
         outcome: probe.outcome,
         latencyMs: probe.latencyMs ?? null,
         blockers: probe.contractGate?.blockers ?? [],

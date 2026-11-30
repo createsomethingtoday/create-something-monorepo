@@ -211,6 +211,23 @@ test('operator-agent doctor allows bounded model-backed work only after strong r
   assert.match(report.evidence.modelAuthority.reason, /bounded reliability threshold/);
 });
 
+test('operator-agent doctor does not count repaired model probes as strict reliability evidence', () => {
+  const repaired = { ok: true, targetMode: 'model-probe', passed: true, outcome: 'model-probe-repaired', reliability: 'repaired' };
+  const report = summarizeDoctor(
+    baseChecks({
+      latestModelProbe: ok(repaired),
+      modelProbeReceipts: ok({ ok: true, targetMode: 'model-probe', recent: [repaired, repaired] }),
+    }),
+    { strictModel: true }
+  );
+
+  assert.equal(report.summary.modelProbePassed, false);
+  assert.equal(report.summary.modelProbePassRate, 0);
+  assert.equal(report.evidence.recentModelHistory.probeRepairedCount, 2);
+  assert.equal(report.summary.modelBackedAllowed, false);
+  assert.match(report.blockers.join('\n'), /latest model-probe receipt is missing or failed/);
+});
+
 test('operator-agent doctor marks completion audit complete only when model and public evidence are proven', () => {
   const report = summarizeDoctor(
     baseChecks({
