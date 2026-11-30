@@ -60,7 +60,8 @@ export function AssetEditor({ asset }: { asset: Asset }) {
         : asset.thumbnailUrl;
       const secondaryThumbnails =
         secondaryFiles.length > 0
-          ? await Promise.all(secondaryFiles.map((file) => uploadFile(file, 'image')))
+          ? // The hover thumbnail has the same limits as the main thumbnail.
+            await Promise.all(secondaryFiles.map((file) => uploadFile(file, 'thumbnail')))
           : existingSecondaryThumbnails;
       const carouselImages =
         carouselFiles.length > 0
@@ -206,7 +207,7 @@ export function AssetEditor({ asset }: { asset: Asset }) {
 
           <div className="field">
             <label className="field-label" htmlFor="thumbnail">
-              Primary thumbnail (WebP, 150:199)
+              Primary thumbnail (WebP only, exactly 750x995, under 300KB)
             </label>
             <input
               className="field-input"
@@ -227,7 +228,7 @@ export function AssetEditor({ asset }: { asset: Asset }) {
 
           <div className="field">
             <label className="field-label" htmlFor="secondaryThumbnails">
-              Secondary thumbnails (WebP)
+              Secondary thumbnails (WebP only, exactly 750x995, under 300KB)
             </label>
             <input
               className="field-input"
