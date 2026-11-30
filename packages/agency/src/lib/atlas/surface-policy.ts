@@ -26,6 +26,8 @@ export const AGENCY_ATLAS_PROOF_PATHS = [
 ] as const;
 
 export const AGENCY_COMPACT_PRIVACY_PATHS = [
+  '/privacy',
+  '/canon',
   ...AGENCY_WEBFLOW_PORTFOLIO_PATHS,
   '/scopefield',
   '/airtable-workflow-consulting',
@@ -43,6 +45,8 @@ export const AGENCY_COMPACT_PRIVACY_PATHS = [
   '/marketplace-review-automation',
   '/workflow-compiler-integration',
   '/workflows',
+  '/openai-dots',
+  '/dental-ai-agents',
   ...AGENCY_ATLAS_PROOF_PATHS
 ] as const;
 
@@ -84,8 +88,11 @@ export const AGENCY_ROUTE_OWNED_PERFORMANCE_ENDING_PATHS = [
   '/field-reports/upstream-contributions',
   '/marketplace-review-automation',
   '/workflows',
+  '/openai-dots',
+  '/dental-ai-agents',
   '/use-cases/business',
   '/use-cases/enterprise',
+  '/canon',
   '/about'
 ] as const;
 
@@ -109,6 +116,7 @@ export function isAgencyAtlasProofPath(pathname: string): boolean {
 export function usesCompactAgencyPrivacyPrompt(pathname: string): boolean {
   const normalized = normalizeAgencyPathname(pathname);
   return (
+    normalized === '/login' ||
     AGENCY_COMPACT_PRIVACY_PATHS.includes(
       normalized as (typeof AGENCY_COMPACT_PRIVACY_PATHS)[number]
     ) || isAgencyDifyArticlePath(normalized)

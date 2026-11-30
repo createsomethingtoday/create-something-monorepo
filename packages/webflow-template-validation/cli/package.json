@@ -1,6 +1,6 @@
 {
 	"name": "@create-something/webflow-template-validation-cli",
-	"version": "0.1.0",
+	"version": "0.3.3",
 	"private": true,
 	"description": "Creator CLI for the Webflow Way template validator: login, sites, validate",
 	"type": "module",
@@ -15,11 +15,14 @@
 	},
 	"scripts": {
 		"build": "esbuild src/cli.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/cli.js --banner:js=\"#!/usr/bin/env node\"",
-		"check": "tsc --noEmit"
+		"pack:download": "node scripts/pack.mjs",
+		"check": "tsc --noEmit",
+		"test": "vitest run"
 	},
 	"devDependencies": {
 		"@types/node": "24.10.9",
 		"esbuild": "^0.28.1",
-		"typescript": "^5.9.3"
+		"typescript": "^5.9.3",
+		"vitest": "^4.1.8"
 	}
 }
