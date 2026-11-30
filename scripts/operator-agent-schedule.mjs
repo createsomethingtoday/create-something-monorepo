@@ -465,8 +465,12 @@ function nextRecommendedRun() {
   return new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
 }
 
-function modelHealthForSchedule(options, patternRun, modelProbeRun, batchRun, batchScorecard) {
+function modelHealthForSchedule(options, capabilityRun, patternRun, modelProbeRun, batchRun, batchScorecard) {
   if (options.noModel) return { modelHealth: 'disabled', modelIssues: [] };
+  // executeRunPlan stops after a failed capability audit, so no model-backed step ran.
+  if (capabilityRun && !capabilityRun.ok) {
+    return { modelHealth: 'skipped', modelIssues: ['capability audit failed; model-backed steps did not run'] };
+  }
   const issues = [];
   if (!options.patternNoModel && patternRun?.report?.patternReviewSource !== 'model') {
     issues.push(`pattern review source was ${patternRun?.report?.patternReviewSource ?? 'unknown'}`);
@@ -496,7 +500,7 @@ export function scheduleReport(options, runs, contextPacket = null) {
   const batchRun = runs.find((run) => run.id === 'batch-eval');
   const batchScorecard = batchRun?.report?.scorecard ?? {};
   const passed = runs.every((run) => run.ok || run.required === false || run.id === 'model-probe');
-  const modelHealth = modelHealthForSchedule(options, patternRun, modelProbeRun, batchRun, batchScorecard);
+  const modelHealth = modelHealthForSchedule(options, capabilityRun, patternRun, modelProbeRun, batchRun, batchScorecard);
   return {
     generatedAt: new Date().toISOString(),
     mode: 'schedule-once',

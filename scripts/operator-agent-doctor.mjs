@@ -208,6 +208,7 @@ function strictProbePassed(receipt) {
   return Boolean(receipt?.passed) && (receipt.reliability ?? 'strict') === 'strict';
 }
 
+// `skipped` receipts (capability audit failed before any model step) are not model evidence.
 function summarizeRecentModelHistory(scheduleReceipts, modelProbeReceipts) {
   const modelBacked = (Array.isArray(scheduleReceipts?.recentModelBacked) ? scheduleReceipts.recentModelBacked : [])
     .filter((receipt) => ['ok', 'degraded', 'disabled'].includes(receipt.scorecard?.modelHealth));

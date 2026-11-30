@@ -198,7 +198,8 @@ The scorecard records whether pattern review passed, which source was used
 (`model`, `model-repair`, `deterministic`, or `deterministic-fallback`), how
 the model probe behaved, how many batch-eval candidates were proposed,
 whether any writes were performed, whether batch-eval had to be forced
-deterministic, and whether model health was `ok`, `degraded`, or `disabled`.
+deterministic, and whether model health was `ok`, `degraded`, `disabled`, or
+`skipped` (the capability audit failed, so no model step ran).
 It also records the capability profile and manifest digest. A model probe that
 requires its one bounded contract-repair retry is recorded as `repaired` and
 keeps `modelHealth: degraded`; only a first-attempt strict result is `strict`.

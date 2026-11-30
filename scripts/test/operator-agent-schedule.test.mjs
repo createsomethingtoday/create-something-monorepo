@@ -245,6 +245,21 @@ test('operator-agent schedule stops before model-backed steps when the capabilit
   assert.equal(report.passed, false);
   assert.equal(report.outcome, 'schedule-blocked');
   assert.equal(report.scorecard.capabilityGatePassed, false);
+  assert.equal(report.scorecard.modelHealth, 'skipped');
+});
+
+test('operator-agent schedule never reports a capability-aborted default heartbeat as model-healthy', () => {
+  const failedAudit = (step) => ({ id: step.id, ok: step.id !== 'capabilities', report: { passed: false } });
+  const options = parseArgs(['once', '--eval-limit', '1']);
+  const report = scheduleReport(options, executeRunPlan(buildRunPlan(options), failedAudit));
+
+  assert.equal(report.modelBacked, true);
+  assert.equal(report.scorecard.modelHealth, 'skipped');
+  assert.match(report.scorecard.modelIssues.join('\n'), /capability audit failed/);
+
+  const noModelOptions = parseArgs(['once', '--no-model', '--eval-limit', '1']);
+  const noModelReport = scheduleReport(noModelOptions, executeRunPlan(buildRunPlan(noModelOptions), failedAudit));
+  assert.equal(noModelReport.scorecard.modelHealth, 'disabled');
 });
 
 test('operator-agent schedule runs every step when the capability audit passes', () => {
