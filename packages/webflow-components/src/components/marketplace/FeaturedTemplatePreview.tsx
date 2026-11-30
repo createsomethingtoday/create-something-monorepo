@@ -159,13 +159,13 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-close { flex: 0 0 auto; }
 .tmfeatured-pager { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; margin-left: 4px; padding-left: 16px; border-left: 1px solid #e6e6e6; }
 .tmfeatured-position { width: 84px; margin: 0; color: #080808; font-size: 14px; font-variant-numeric: tabular-nums; line-height: 1.2; text-align: center; white-space: nowrap; }
-.tmfeatured-meta { min-width: 0; flex: 1; padding-left: 4px; }
+.tmfeatured-meta { min-width: 0; flex: 1; padding-left: 16px; }
 .tmfeatured-name { margin: 0; overflow: hidden; font-size: 18px; font-weight: 600; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-byline { margin: 3px 0 0; overflow: hidden; color: #5f5f5f; font-size: 13px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-devices { display: flex; gap: 4px; padding: 3px; border-radius: 7px; background: #f2f2f2; }
 .tmfeatured-device { min-width: 78px; min-height: 38px; border-color: transparent; background: transparent; }
 .tmfeatured-device { color: #3b3b3b; }
-.tmfeatured-device[aria-pressed="true"] { border-color: #b8b8b8; color: #080808; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.tmfeatured-device[aria-pressed="true"] { border-color: #080808; color: #080808; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .tmfeatured-action[data-primary="true"] { border-color: #146ef5; color: #fff; background: #146ef5; }
 .tmfeatured-action[data-primary="true"]:hover { border-color: #0f55d9; background: #0f55d9; }
 .tmfeatured-button[data-strong="true"] { border-color: #080808; color: #fff; background: #080808; }
@@ -175,7 +175,7 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-action-new-tab { font-size: 14px; line-height: 1; }
 .tmfeatured-nav-error { margin: 0; padding: 10px 16px; border-bottom: 1px solid #f1c8c2; color: #b42318; background: #fff5f3; font-size: 13px; line-height: 1.4; }
 .tmfeatured-body { display: grid; flex: 1; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(360px, 31.25vw, 400px); }
-.tmfeatured-stage { display: flex; min-width: 0; min-height: 0; flex-direction: column; padding: 16px 12px 0; background: #e9e9e9; }
+.tmfeatured-stage { display: flex; min-width: 0; min-height: 0; flex-direction: column; padding: 16px 16px 0; background: #e9e9e9; }
 .tmfeatured-canvas { display: flex; flex: 1; min-width: 0; min-height: 0; align-items: flex-start; justify-content: center; }
 .tmfeatured-frame-wrap { position: relative; flex: 0 0 auto; width: 100%; height: 100%; overflow: hidden; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px #d3d3d3, 0 8px 24px rgba(0,0,0,.1); }
 .tmfeatured-stage[data-device="mobile"] .tmfeatured-frame-wrap { border-radius: 18px; }
@@ -192,7 +192,7 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-unavailable-title { color: #080808; font-size: 18px; font-weight: 600; line-height: 1.25; }
 .tmfeatured-unavailable-text { max-width: 38ch; color: #3b3b3b; font-size: 15px; line-height: 1.5; }
 .tmfeatured-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.tmfeatured-caption { display: flex; min-height: 52px; flex: 0 0 auto; align-items: center; gap: 16px; color: #1f1f1f; font-size: 14px; line-height: 1.3; }
+.tmfeatured-caption { display: flex; width: 100%; min-height: 52px; margin: 0 auto; flex: 0 0 auto; align-items: center; gap: 16px; color: #1f1f1f; font-size: 14px; line-height: 1.3; }
 .tmfeatured-caption p { margin: 0; }
 .tmfeatured-viewport { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-nav-hint { flex: 0 0 auto; color: #1f1f1f; }
@@ -200,7 +200,7 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-side::-webkit-scrollbar { width: 10px; }
 .tmfeatured-side::-webkit-scrollbar-thumb { border: 2px solid #fff; border-radius: 5px; background: #b8b8b8; }
 .tmfeatured-side-end { position: sticky; bottom: 0; height: 16px; margin: 0 -24px; background: linear-gradient(rgba(255,255,255,0), #fff); pointer-events: none; }
-.tmfeatured-side[data-more="true"] .tmfeatured-side-end { height: 48px; margin-top: -32px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.92) 60%); box-shadow: inset 0 -1px 0 #c4c4c4, inset 0 -14px 14px -12px rgba(8,8,8,.3); }
+.tmfeatured-side[data-more="true"] .tmfeatured-side-end { height: 48px; margin-top: -32px; background: linear-gradient(rgba(255,255,255,0), #fff 75%); box-shadow: inset 0 -1px 0 #d8d8d8; }
 .tmfeatured-feedback { padding: 16px 18px; border: 1px solid #c9dbff; border-radius: 8px; background: #f7faff; box-shadow: inset 3px 0 0 #146ef5; }
 .tmfeatured-feedback-kicker { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: #146ef5; font-size: 12px; font-weight: 650; letter-spacing: .04em; line-height: 1.25; text-transform: uppercase; }
 .tmfeatured-feedback-mark { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: #146ef5; font-size: 10px; line-height: 1; }
@@ -231,20 +231,21 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
   .tmfeatured-shell { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .tmfeatured-body { display: block; overflow: auto; }
   .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .64)); height: max(360px, calc((100dvh - 128px) * .64)); }
-  .tmfeatured-side { overflow: visible; padding: 16px 12px 20px; border-top: 1px solid #dedede; border-left: 0; }
-  .tmfeatured-side-end { display: none; }
-  .tmfeatured-pager { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 160px) auto minmax(0, 160px); justify-content: center; gap: 8px; margin: 0; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #dedede; border-left: 0; background: #fff; }
-}
-@media (max-width: 767px) {
-  .tmfeatured-toolbar { gap: 10px; padding: 8px 12px; }
-  .tmfeatured-devices { display: none; }
-  .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .74)); height: max(360px, calc((100dvh - 128px) * .74)); padding: 10px 10px 0; }
-  .tmfeatured-side { padding: 16px 10px 20px; }
-  .tmfeatured-pager { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-  .tmfeatured-viewport { visibility: hidden; }
+  .tmfeatured-side { overflow: visible; padding: 16px 16px 20px; border-top: 1px solid #dedede; border-left: 0; }
   .tmfeatured-button,
   .tmfeatured-action,
   .tmfeatured-action[data-compact="true"] { min-height: 44px; }
+  .tmfeatured-device { min-height: 40px; }
+  .tmfeatured-side-end { display: none; }
+  .tmfeatured-pager { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 160px) auto minmax(0, 160px); justify-content: center; gap: 8px; margin: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #dedede; border-left: 0; background: #fff; }
+}
+@media (max-width: 767px) {
+  .tmfeatured-toolbar { gap: 10px; padding: 8px 16px; }
+  .tmfeatured-devices { display: none; }
+  .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .66)); height: max(360px, calc((100dvh - 128px) * .66)); padding: 12px 16px 0; }
+  .tmfeatured-side { padding: 16px 16px 20px; }
+  .tmfeatured-pager { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .tmfeatured-viewport { visibility: hidden; }
   .tmfeatured-toolbar .tmfeatured-action[data-primary="true"] { min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -671,8 +672,13 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                 )}
               </div>
             </div>
-            <div className="tmfeatured-caption">
-              <p className="tmfeatured-viewport">{previewUrl ? viewportLabel : ''}</p>
+            <div
+              className="tmfeatured-caption"
+              style={viewport && viewportMode !== 'desktop' && viewportMode !== 'fit'
+                ? { maxWidth: Math.max(Math.floor(viewport.width * viewport.scale), 560) }
+                : undefined}
+            >
+              <p className="tmfeatured-viewport">{previewUrl && previewLoaded ? viewportLabel : ''}</p>
               <p className="tmfeatured-nav-hint">Use ← → keys to browse</p>
               {previewSlow ? null : openSiteLink(true)}
             </div>
