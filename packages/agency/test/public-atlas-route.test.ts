@@ -112,6 +112,7 @@ test('agency surface policy names Atlas proof and compact privacy paths', () => 
 	assert.equal(isAgencyAtlasProofPath('/practice/'), true);
 	assert.equal(isAgencyAtlasProofPath('/book'), false);
 	assert.equal(isAgencyDifyArticlePath('/dify/content-engine'), false);
+	assert.equal(usesCompactAgencyPrivacyPrompt('/login'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/services'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/dify/mcp-control-plane/'), true);
@@ -119,6 +120,7 @@ test('agency surface policy names Atlas proof and compact privacy paths', () => 
 	assert.equal(usesCompactAgencyPrivacyPrompt('/book'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/field-reports'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/field-reports/template-review/'), true);
+	assert.equal(usesCompactAgencyPrivacyPrompt('/field-reports/upstream-contributions/'), true);
 	assert.equal(usesCompactAgencyPrivacyPrompt('/contact'), false);
 });
 
@@ -133,8 +135,11 @@ test('Map route keeps one editable map with a compact worked-example rail', () =
 	assert.equal(mapRoute.match(/<PublicAtlasCanvas/g)?.length, 1);
 	assert.ok(mapRoute.includes('<SystemContextRail'));
 	assert.ok(mapRoute.includes('bookingHref="/book"'));
-	assert.ok(mapRoute.includes('eyebrow="Public mapping surface"'));
-	assert.ok(mapRoute.includes('The canvas turns a starting sheet into operating context.'));
+	assert.ok(mapRoute.includes('eyebrow="Private workflow draft"'));
+	assert.ok(mapRoute.includes('Map one real workflow before you connect AI to it.'));
+	assert.ok(mapRoute.includes('Start with a blank canvas or an industry starter.'));
+	assert.ok(mapRoute.includes('The canvas never connects to production'));
+	assert.ok(!mapRoute.includes('Cold readers'));
 });
 
 test('services route keeps one public Map canvas and one product-family grid', () => {
@@ -182,10 +187,18 @@ test('public Performance routes preserve owned natural media assignments', () =>
 test('home route uses the shared canvas kernel as a transparent proof object', () => {
 	assert.ok(homeRoute.includes('<PublicSubstrateCanvas'));
 	assert.ok(homeRoute.includes("from '$lib/components/PublicSubstrateCanvas.svelte'"));
-	assert.ok(homeRoute.includes('Map the work before AI runs it.'));
+	assert.ok(homeRoute.includes('Map the play before AI runs it.'));
 	assert.ok(homeRoute.includes('artifactPlacement="sidecar"'));
 	assert.equal(homeRoute.includes('<PublicAtlasStoryCanvas'), false);
 	assert.equal(homeRoute.includes('<PublicAtlasCanvas'), false);
+});
+
+test('home Map narrative uses the responsive court image pair instead of the procedural field render', () => {
+	assert.ok(homeRoute.includes("import { playbookHeroMedia, playbookHomeHeroMedia }"));
+	assert.ok(homeRoute.includes('srcset={playbookHeroMedia.map.mobileSrc}'));
+	assert.ok(homeRoute.includes('src={playbookHeroMedia.map.src}'));
+	assert.ok(homeRoute.includes('alt={playbookHeroMedia.map.alt}'));
+	assert.equal(homeRoute.includes('<PlaybookField variant="services" embedded />'), false);
 });
 
 test('home route keeps the delegation object beside a concise conversion handoff', () => {

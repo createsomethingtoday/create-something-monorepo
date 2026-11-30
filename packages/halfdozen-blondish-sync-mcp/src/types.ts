@@ -25,6 +25,7 @@ export interface Env {
   SYNC_OWNER_EMAIL?: string;
   SYNC_OWNER_LABEL?: string;
   SYNC_CLIENT_LABEL?: string;
+  SYNC_CLIENT_PAGE_ID?: string;
   SYNC_SOURCE_LABEL?: string;
   LANGFUSE_PUBLIC_KEY?: string;
   LANGFUSE_SECRET_KEY?: string;
@@ -69,7 +70,7 @@ export interface SyncConfig {
   sourceSchema: DataSourceSchema;
   targetSchema: DataSourceSchema;
   sourceStatusProperty: string;
-  sourceStatusMap: Record<string, string>;
+  sourceStatusMap: Record<string, string | null>;
   targetExtPageIdProperty: string;
   clientDisplayName: string;
   sourceDataSourceTitle: string;
@@ -77,6 +78,7 @@ export interface SyncConfig {
   ownerEmail: string;
   ownerLabel: string;
   clientLabel: string;
+  clientPageId?: string;
   sourceLabel: string;
 }
 

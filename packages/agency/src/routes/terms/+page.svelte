@@ -1,4 +1,7 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
+  import AgencyLegalContent from '$lib/components/AgencyLegalContent.svelte';
+  import AgencyLegalPage from '$lib/components/AgencyLegalPage.svelte';
   import { PerformancePageSection, SEO, TermsOfServiceContent } from '@create-something/canon';
 </script>
 
@@ -9,19 +12,24 @@
   noindex={true}
 />
 
+<AgencyLegalPage>
+<AgencyHeroFrame compact={true}>
 <PerformancePageSection
   variant="hero"
+  expression="editorial"
   titleLevel="h1"
   eyebrow="Terms"
   title="Terms for using CREATE SOMETHING .agency."
-  description="These terms govern use of the agency site and services. The policy language stays direct so commercial and operating boundaries remain inspectable."
->
-  {#snippet after()}
-    <TermsOfServiceContent
-      property="agency"
-      domain="createsomething.agency"
-      lastUpdated="January 29, 2026"
-      contactEmail="legal@createsomething.io"
-    />
-  {/snippet}
-</PerformancePageSection>
+  description="These terms explain the conditions for using our website and services."
+/>
+</AgencyHeroFrame>
+<AgencyLegalContent sectionNavigation>
+      <TermsOfServiceContent
+        property="agency"
+        domain="createsomething.agency"
+        lastUpdated="January 29, 2026"
+        contactEmail="support@createsomething.io"
+      />
+</AgencyLegalContent>
+
+</AgencyLegalPage>

@@ -9,16 +9,53 @@ import {
   filterRetiredAccessibilityIssues,
   getSlugPathname,
   isInternalCmsTemplateSlug,
-  isHtmlTagStyleName,
+  normalizePreviewLink,
   normalizeSiteInfo,
   selectValidationDomain,
   type SiteDomainInfo,
   type NormalizedSiteInfo,
 } from './utils';
 import { buildReportMarkdown as buildReportMarkdownPure, type ReportInput } from './report';
+import { collectPageSeoData } from './page-seo';
+import { createPageMetadataDetailsHTML } from './page-metadata-details';
+import { createRunTimer, type RunTimer, type RunTimings } from './run-timings';
+import { mapWithConcurrency } from './concurrency';
+import { buildValidationSubmitIssue } from './validation-submit-payload';
+import {
+  isTagStyle,
+  readMediaQueries,
+  readStyleMetadata,
+  readStyleName,
+  readStyleProperties,
+  shouldIncludeStyle,
+  summarizeBreakpointReadFailures,
+  toPayloadStyleType,
+  type BreakpointProperties,
+  type MediaQueryInfo,
+} from './style-metadata';
+import { componentContainsComponentInstance, readComponentMetadata } from './component-metadata';
+import { readVariableModeBreakpoint } from './variable-mode-metadata';
+import {
+  describeRequestFailure,
+  getFixListStorageKey as getSiteFixListStorageKey,
+  getLastRunStorageKey,
+  parseStoredValidationRun,
+  pruneLegacyRunStorage,
+} from './run-storage';
+import {
+  deriveCollectionMetadata,
+  deriveEnhancedValidation,
+  enhanceValidationResults,
+  evaluateCanvasAccessibility,
+  type CanvasAccessibilityResult,
+  type CanvasHeadingInput,
+  type CanvasImageInput,
+  type CategoryResult,
+  type EnhancedValidation,
+  type ValidationIssue,
+} from '../../shared/designer-enhancements';
 
 // API Configuration
-const API_BASE = 'https://webflow-way-validator.vercel.app';
 const WORKER_API_BASE = 'https://validation-worker.createsomething.workers.dev';
 const APP_VALIDATOR_BASE = 'https://validation-worker.createsomething.workers.dev';
 const REVIEW_START_URL = `${APP_VALIDATOR_BASE}/app-validator/review/start`;
@@ -36,6 +73,7 @@ let bridgeStatus: SnippetStatusResponse | null = null;
 
 // Last completed run, kept for the copy-report action and restored-run display
 let lastValidationReport: {
+  siteId: string | null;
   data: ValidationResponse;
   correlationId: string | null;
   generatedAt: string;
@@ -46,36 +84,8 @@ let lastValidationReport: {
 // buttons can call webflow.setSelectedElement with the original object
 const canvasElementRegistry = new Map<string, AnyElement>();
 
-const LAST_RUN_STORAGE_KEY = 'webflow_validator_last_run';
 
 // Types for validation data
-interface ValidationIssue {
-  id: string;
-  category: string;
-  severity: 'error' | 'warning' | 'info';
-  message: string;
-  howToFix?: string;
-  location?: string;
-  details?: {
-    howToFix?: string;
-    location?: string;
-    sample?: string[] | string;
-    violations?: Array<string | Record<string, any>>;
-    locations?: string[];
-    issues?: string[];
-    images?: string[];
-    samples?: string[];
-    [key: string]: any;
-  };
-}
-
-interface CategoryResult {
-  category: string;
-  passed: boolean;
-  issues: ValidationIssue[];
-  stats?: Record<string, any>;
-}
-
 interface ValidationResponse {
   url: string;
   success: boolean;
@@ -91,6 +101,7 @@ interface ValidationResponse {
     totalInfo?: number;
   };
   collectedData?: any[];
+  timings?: RunTimings;
 }
 
 interface ReviewStartResponse {
@@ -164,6 +175,8 @@ interface ProjectData {
       modes?: Array<{
         id: string;
         name: string;
+        // Present only when the runtime supports VariableMode.getBreakpoint().
+        breakpointId?: string | null;
       }>;
     }>;
   };
@@ -173,6 +186,10 @@ interface ProjectData {
     type: string;
     instances?: number;
     isNested?: boolean;
+    // Designer API 2.2+; null when the runtime does not report the field.
+    readOnly?: boolean | null;
+    codeComponent?: boolean | null;
+    library?: { id: string | null; name: string | null } | null;
   }>;
   styles?: Array<{
     id: string;
@@ -181,7 +198,10 @@ interface ProjectData {
     properties?: Record<string, any>;
     isHtmlTag?: boolean;
     hasVariables?: boolean;
+    source?: 'site' | 'library';
+    breakpointProperties?: BreakpointProperties;
   }>;
+  mediaQueries?: MediaQueryInfo[];
   pages?: Array<{
     id: string;
     name: string;
@@ -228,42 +248,7 @@ interface ProjectData {
   designerContext?: DesignerContext;
   validationScope?: ValidationScope;
   collectionMetadata?: Record<string, any>;
-  enhancedValidation?: {
-    variableOrganization: {
-      hasColorVariables: boolean;
-      hasTypographyVariables: boolean;
-      hasSpacingVariables: boolean;
-      hasOrderedCollections: boolean;
-    };
-    componentArchitecture: {
-      hasNavbarComponent: boolean;
-      hasFooterComponent: boolean;
-      hasCTAComponents: boolean;
-      hasNestedComponents: boolean;
-    };
-    styleSystem: {
-      hasHtmlTagStyles: boolean;
-      hasConsistentNaming: boolean;
-      usesVariablesInStyles: boolean;
-      hasPercentageLineHeights: boolean;
-    };
-    pageStructure: {
-      hasStyleGuidePage: boolean;
-      hasInstructionsPage: boolean;
-      hasLicensePage: boolean;
-      hasTitleCaseNaming: boolean;
-      hasMatchingSlugs: boolean;
-      pagesNotTitleCase: string[];
-      pagesWithMismatchedSlugs: string[];
-    };
-    seoCompliance: {
-      currentPageHasValidTitle: boolean;
-      currentPageHasValidDescription: boolean;
-      hasOpenGraphData: boolean;
-      titleWithinLimits: boolean;
-      descriptionWithinLimits: boolean;
-    };
-  };
+  enhancedValidation?: EnhancedValidation;
   collectionWarnings?: Array<{
     source: string;
     message: string;
@@ -332,9 +317,12 @@ function initializeExtension(): void {
   recheckBtn?.addEventListener('click', () => refreshBridgeStatus());
   copyBtn?.addEventListener('click', () => void copyBridgeSnippetFromCurrentStatus());
 
+  // Pre-1.3.8 builds kept one global last-run key, so a report from another
+  // site could be restored here. Drop it; per-site restore happens once the
+  // bridge panel has resolved the current site ID.
+  pruneLegacyRunStorage(localStorage);
   void bootstrapBridgePanel();
   void fetchWorkerVersion();
-  restoreLastValidationReport();
 }
 
 if (document.readyState === 'loading') {
@@ -367,6 +355,7 @@ async function validateProject(): Promise<void> {
   hideError();
   hideResults();
   setValidationProgress({ status: 'queued', progress: 2, message: 'Preparing validation run...' });
+  setToolbarStatus('Running the Validator...', 'neutral');
 
   try {
     // Get Webflow Designer API
@@ -376,10 +365,21 @@ async function validateProject(): Promise<void> {
     }
 
     // Collect project data via Designer API
-    const projectData = await collectProjectData(webflow);
+    const timer = createRunTimer();
+    const projectData = await collectProjectData(webflow, timer, (step, done, total) => {
+      // Collection is the long part of a run on a large site: show which read is running and how far it is.
+      const { base, label } = COLLECT_PROGRESS[step];
+      if (done !== total && done % 10 !== 0) return;
+      setValidationProgress({
+        status: 'running',
+        progress: Math.round(base + (total > 0 ? (done / total) * 4 : 4)),
+        message: `Reading ${label} (${done} of ${total})...`,
+      });
+    });
     const designerContext = await collectDesignerContext(webflow);
     projectData.designerContext = designerContext;
     projectData.canvasChecks = await collectCanvasAccessibility(webflow, designerContext.canAccessCanvas);
+    timer.lap('canvas');
     if (designerContext.message) {
       setToolbarStatus(designerContext.message, designerContext.canAccessCanvas === false ? 'warning' : 'neutral');
     }
@@ -441,9 +441,12 @@ async function validateProject(): Promise<void> {
       setBridgeSetupStep('install');
       setToolbarStatus('Validator script required for submission checks', 'warning');
 
+      timer.lap('setup');
       const designerResults = await runDesignerValidation(projectData, siteUrl, correlationId);
+      timer.lap('worker');
+      designerResults.timings = timer.result();
       designerResults.collectedData = [projectData];
-      enhanceValidationResults(designerResults, projectData);
+      enhanceValidationResults(designerResults, projectData, projectData.canvasChecks);
 
       if (!designerResults.categories) designerResults.categories = [];
       designerResults.categories.push({
@@ -494,18 +497,21 @@ async function validateProject(): Promise<void> {
     hideBridgeDrawer();
     setBridgeSetupStep('run');
     setToolbarStatus('Running full Validator checks...', 'active');
+    timer.lap('setup');
     const validationResults = await runUnifiedValidation({
       siteUrl,
       projectData,
       pageSlugs: pageSlugScope.pageSlugs,
       correlationId,
     });
+    timer.lap('worker');
+    validationResults.timings = timer.result();
 
     // Add collected data for detailed display
     validationResults.collectedData = [projectData];
 
     // Enhance results with client-side validation
-    enhanceValidationResults(validationResults, projectData);
+    enhanceValidationResults(validationResults, projectData, projectData.canvasChecks);
 
     registerValidationReport(validationResults, correlationId);
     showResults(validationResults);
@@ -531,7 +537,9 @@ async function validateProject(): Promise<void> {
       btn.disabled = false;
       btn.setAttribute('aria-busy', 'false');
     }
-    if (btnLabel) btnLabel.textContent = 'Run Validator';
+    syncRunButton();
+    // The run is over: the status line goes back to the script state.
+    if (bridgeStatus?.status === 'active') setToolbarStatus('Validator script detected', 'active');
   }
 }
 
@@ -841,21 +849,34 @@ async function fetchJsonWithRetry<T>(
 }
 
 function buildValidationSubmitPayload(validationResults: ValidationResponse): Record<string, any> {
+  const projectData = Array.isArray(validationResults.collectedData)
+    ? (validationResults.collectedData[0] as ProjectData | undefined)
+    : undefined;
+  const scope = projectData?.validationScope;
+
   return {
     url: validationResults.url,
     summary: validationResults.summary,
+    timings: validationResults.timings,
     categories: Array.isArray(validationResults.categories)
       ? validationResults.categories.map((category) => ({
           category: category.category,
           passed: category.passed,
           issues: Array.isArray(category.issues)
-            ? category.issues.map((issue) => ({
-                severity: issue.severity,
-                message: issue.message,
-              }))
+            ? category.issues.map(buildValidationSubmitIssue)
             : [],
         }))
       : [],
+    // The marketplace form uses this to reject partial runs (skipped checks or
+    // current-page scope) — a 100% pass only counts when the full suite ran.
+    scope: scope
+      ? {
+          selectedChecks: scope.selectedChecks,
+          pageScope: scope.pageScope,
+          publishedChecks: scope.publishedChecks,
+          pageSlugsCount: scope.pageSlugsCount,
+        }
+      : undefined,
   };
 }
 
@@ -1018,8 +1039,13 @@ function getWorkerOptions(projectData: ProjectData): Record<string, any> {
   const pageScopeCurrent = isOptionEnabled('opt-page-scope-current', false);
 
   const excludePageSlugs = includeStyleGuide ? [] : getStyleGuideExclusionSlugs(projectData);
+  const previewInput = document.getElementById('opt-preview-url') as HTMLInputElement | null;
+  const previewUrl = normalizePreviewLink(previewInput?.value);
+  // Text that is not a preview link is not sent, and the field shows it.
+  previewInput?.setAttribute('aria-invalid', String(Boolean(previewInput.value.trim()) && !previewUrl));
 
   return {
+    ...(previewUrl ? { previewUrl } : {}),
     skipAssets: !runAssets,
     skipContent: !runContent,
     skipAccessibility: !runContent,
@@ -1272,7 +1298,8 @@ async function runDesignerValidation(
   correlationId: string
 ): Promise<ValidationResponse> {
   const body = JSON.stringify({ designerData: projectData, siteUrl });
-  const endpoints = [`${APP_VALIDATOR_BASE}/api/validate`, `${API_BASE}/api/validate`];
+  const endpoints = [`${APP_VALIDATOR_BASE}/api/validate`];
+  let lastError: unknown;
 
   for (const endpoint of endpoints) {
     try {
@@ -1293,10 +1320,11 @@ async function runDesignerValidation(
       return result;
     } catch (error) {
       console.warn(`Designer validation failed via ${endpoint}:`, error);
+      lastError = error;
     }
   }
 
-  throw new Error('Designer validation failed on all configured backends.');
+  throw new Error(`Designer validation failed on all configured backends (${describeRequestFailure(lastError)}).`);
 }
 
 async function runLegacyEnhancedValidation(
@@ -1330,6 +1358,14 @@ async function runLegacyEnhancedValidation(
   }
 }
 
+const PROGRESS_STATE_LABELS = {
+  queued: 'Starting the run',
+  running: 'Running checks',
+  completed: 'Checks complete',
+  failed: 'Run failed',
+  cancelled: 'Run cancelled',
+} as const;
+
 function setValidationProgress({
   status,
   progress,
@@ -1346,7 +1382,7 @@ function setValidationProgress({
   const messageEl = document.getElementById('bridge-progress-message');
 
   if (progressWrap) progressWrap.style.display = 'flex';
-  if (stateEl) stateEl.textContent = status;
+  if (stateEl) stateEl.textContent = PROGRESS_STATE_LABELS[status];
   if (percentEl) percentEl.textContent = `${Math.max(0, Math.min(100, Math.round(progress)))}%`;
   if (fillEl) fillEl.style.width = `${Math.max(0, Math.min(100, progress))}%`;
   if (messageEl) messageEl.textContent = message;
@@ -1377,6 +1413,7 @@ async function bootstrapBridgePanel(): Promise<void> {
 
     bridgeContext = { siteId, siteName, siteUrl: siteUrl || undefined };
     setBridgeActionsDisabled(false);
+    restoreLastValidationReport(siteId);
     await refreshBridgeStatus();
   } catch (error) {
     console.warn('Bridge bootstrap failed:', error);
@@ -1473,7 +1510,7 @@ async function installBridge(): Promise<void> {
     console.warn('Bridge install failed:', error);
     setBridgeBadge('failed');
     setBridgeMessage(
-      'Could not prepare the Validator script. Try again, then publish and re-check.'
+      `Could not prepare the Validator script (${describeRequestFailure(error)}). Try again, then publish and re-check.`
     );
     setBridgeSetupStep('install');
     setToolbarStatus('Validator script setup failed', 'failed');
@@ -1522,7 +1559,7 @@ function renderBridgeStatus(status: SnippetStatusResponse): void {
 
   if (status.status === 'active') {
     setBridgeSetupStep('run');
-    setToolbarStatus('Validator script detected. Run Validator.', 'active');
+    setToolbarStatus(lastValidationReport ? 'Validator script detected' : 'Validator script detected. Run Validator.', 'active');
     hideBridgeDrawer();
   } else {
     const snippet = (status as any).snippet;
@@ -1658,11 +1695,13 @@ async function copyBridgeSnippet(status: SnippetStatusResponse | null): Promise<
 function showBridgeDrawer(): void {
   const drawer = document.getElementById('review-bridge');
   if (drawer) drawer.style.display = 'flex';
+  syncEmptyState();
 }
 
 function hideBridgeDrawer(): void {
   const drawer = document.getElementById('review-bridge');
   if (drawer) drawer.style.display = 'none';
+  syncEmptyState();
 }
 
 function setToolbarStatus(
@@ -1837,18 +1876,6 @@ function getSurfacedAccessibilityIssues(
   return issues.filter((issue) => !duplicateIssueIds.has(issue.id));
 }
 
-// Collect comprehensive project data from Webflow Designer APIs
-interface CanvasAccessibilityResult {
-  available: boolean;
-  reason?: string;
-  pageName?: string;
-  headingsChecked: number;
-  headingIssues: Array<{ issue: string; position: number; level: number; elementKey?: string }>;
-  imagesChecked: number;
-  imagesMissingAlt: number;
-  missingAltElementKeys: string[];
-}
-
 // Canvas-accurate checks for the current page via the Designer element API.
 // Unlike the published-site checks, these reflect unpublished edits — closing
 // the gap where a creator fixes an issue but the published HTML still shows it.
@@ -1882,10 +1909,7 @@ async function collectCanvasAccessibility(
     ]);
     const pageName = (await currentPage?.getName?.()) || 'Current Page';
 
-    const headingIssues: CanvasAccessibilityResult['headingIssues'] = [];
-    let headingsChecked = 0;
-    let lastLevel = 0;
-
+    const headings: Array<CanvasHeadingInput<AnyElement>> = [];
     for (const element of elements) {
       if (element.type !== 'Heading') continue;
       let level: number | null = null;
@@ -1899,61 +1923,22 @@ async function collectCanvasAccessibility(
         level = null;
       }
       if (!level) continue;
-
-      headingsChecked++;
-      if (headingsChecked === 1 && level !== 1) {
-        const elementKey = `canvas-heading-${headingsChecked}`;
-        canvasElementRegistry.set(elementKey, element);
-        headingIssues.push({
-          issue: `First heading on the canvas is H${level} — it should be H1`,
-          position: headingsChecked,
-          level,
-          elementKey,
-        });
-      } else if (headingsChecked > 1 && level > lastLevel + 1) {
-        const elementKey = `canvas-heading-${headingsChecked}`;
-        canvasElementRegistry.set(elementKey, element);
-        headingIssues.push({
-          issue: `H${level} follows H${lastLevel}, skipping H${lastLevel + 1}`,
-          position: headingsChecked,
-          level,
-          elementKey,
-        });
-      }
-      lastLevel = level;
+      headings.push({ level, ref: element });
     }
 
-    let imagesChecked = 0;
-    let imagesMissingAlt = 0;
-    const missingAltElementKeys: string[] = [];
+    const images: Array<CanvasImageInput<AnyElement>> = [];
     for (const element of elements) {
       if (element.type !== 'Image') continue;
-      imagesChecked++;
       try {
-        const altText = await element.getAltText();
-        if (!altText || !altText.trim()) {
-          imagesMissingAlt++;
-          if (missingAltElementKeys.length < 10) {
-            const elementKey = `canvas-image-${imagesMissingAlt}`;
-            canvasElementRegistry.set(elementKey, element);
-            missingAltElementKeys.push(elementKey);
-          }
-        }
+        images.push({ altText: await element.getAltText(), ref: element });
       } catch {
         // Ignore unreadable images rather than miscounting them
-        imagesChecked--;
       }
     }
 
-    return {
-      available: true,
-      pageName,
-      headingsChecked,
-      headingIssues,
-      imagesChecked,
-      imagesMissingAlt,
-      missingAltElementKeys,
-    };
+    const { result, elementRefs } = evaluateCanvasAccessibility({ pageName, headings, images });
+    for (const [elementKey, element] of elementRefs) canvasElementRegistry.set(elementKey, element);
+    return result;
   } catch (error) {
     console.warn('Canvas accessibility collection failed:', error);
     return unavailable(error instanceof Error ? error.message : 'Canvas analysis failed');
@@ -1965,83 +1950,29 @@ async function collectCanvasAccessibility(
 // "All Links", "Body (All Pages)"
 
 
-// Breadth-first walk of a component's element tree looking for a nested
-// component instance. Depth-capped: nesting evidence is always near the root,
-// and unbounded canvas traversal is expensive in the Designer.
-async function componentContainsComponentInstance(
-  component: Component,
-  maxDepth = 4
-): Promise<boolean> {
-  const root = await component.getRootElement();
-  if (!root) return false;
+// Designer API reads in flight at once while collecting. Each read is a round
+// trip to the Designer, so one at a time made large sites take minutes.
+const COLLECT_CONCURRENCY = 8;
 
-  let frontier: AnyElement[] = [root];
-  for (let depth = 0; depth < maxDepth && frontier.length > 0; depth++) {
-    const next: AnyElement[] = [];
-    for (const element of frontier) {
-      if (element.type === 'ComponentInstance') return true;
-      if ('children' in element && element.children) {
-        next.push(...(await element.getChildren()));
-      }
-    }
-    frontier = next;
-  }
-  return false;
-}
+type CollectStep = 'variables' | 'components' | 'styles' | 'pages';
+type CollectProgress = (step: CollectStep, done: number, total: number) => void;
 
-async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
+const COLLECT_PROGRESS: Record<CollectStep, { base: number; label: string }> = {
+  variables: { base: 2, label: 'variables' },
+  components: { base: 6, label: 'components' },
+  styles: { base: 10, label: 'styles' },
+  pages: { base: 14, label: 'pages' },
+};
+
+async function collectProjectData(webflow: WebflowApi, timer?: RunTimer, onProgress?: CollectProgress): Promise<ProjectData> {
+  const report = (step: CollectStep) => (done: number, total: number) => onProgress?.(step, done, total);
+
   const data: ProjectData = {
     variables: undefined,
     components: [],
     styles: [],
     pages: [],
     siteInfo: undefined,
-    collectionMetadata: {
-      variableCollections: 0,
-      totalVariables: 0,
-      totalComponents: 0,
-      totalStyles: 0,
-      totalPages: 0,
-      totalAssets: 0,
-      totalFonts: 0,
-      totalCollections: 0
-    },
-    enhancedValidation: {
-      variableOrganization: {
-        hasColorVariables: false,
-        hasTypographyVariables: false,
-        hasSpacingVariables: false,
-        hasOrderedCollections: false
-      },
-      componentArchitecture: {
-        hasNavbarComponent: false,
-        hasFooterComponent: false,
-        hasCTAComponents: false,
-        hasNestedComponents: false
-      },
-      styleSystem: {
-        hasHtmlTagStyles: false,
-        hasConsistentNaming: false,
-        usesVariablesInStyles: false,
-        hasPercentageLineHeights: false
-      },
-      pageStructure: {
-        hasStyleGuidePage: false,
-        hasInstructionsPage: false,
-        hasLicensePage: false,
-        hasTitleCaseNaming: false,
-        hasMatchingSlugs: false,
-        pagesNotTitleCase: [],
-        pagesWithMismatchedSlugs: []
-      },
-      seoCompliance: {
-        currentPageHasValidTitle: false,
-        currentPageHasValidDescription: false,
-        hasOpenGraphData: false,
-        titleWithinLimits: false,
-        descriptionWithinLimits: false
-      }
-    },
     collectionWarnings: []
   };
 
@@ -2060,28 +1991,14 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
           const collectionName = (await collection.getName()) || 'Unnamed Collection';
           const variables = await collection.getAllVariables();
           const variableList: any[] = [];
-          const modeList: Array<{ id: string; name: string }> = [];
+          const modeList: Array<{ id: string; name: string; breakpointId?: string | null }> = [];
           let modeDataAvailable = false;
 
-          for (const variable of variables) {
+          const variableResults = await mapWithConcurrency(variables as any[], COLLECT_CONCURRENCY, async (variable: any) => {
             try {
               const variableName = (await variable.getName()) || null;
               const variableType = variable.type || null;
-              
-              // Enhanced variable analysis
-              if (variableName) {
-                const lowerName = variableName.toLowerCase();
-                if (lowerName.includes('color') || lowerName.includes('bg') || lowerName.includes('text') || lowerName.includes('primary') || lowerName.includes('secondary')) {
-                  data.enhancedValidation!.variableOrganization.hasColorVariables = true;
-                }
-                if (lowerName.includes('font') || lowerName.includes('text') || lowerName.includes('heading') || lowerName.includes('body') || lowerName.includes('size')) {
-                  data.enhancedValidation!.variableOrganization.hasTypographyVariables = true;
-                }
-                if (lowerName.includes('space') || lowerName.includes('margin') || lowerName.includes('padding') || lowerName.includes('gap')) {
-                  data.enhancedValidation!.variableOrganization.hasSpacingVariables = true;
-                }
-              }
-              
+
               // Variables expose values via get(), not a .value property
               let variableValue: unknown = null;
               try {
@@ -2090,24 +2007,26 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
                 variableValue = null;
               }
 
-              variableList.push({
+              return {
                 id: variable.id,
                 name: variableName,
                 type: variableType,
                 value: variableValue ?? null
-              });
+              };
             } catch (variableError) {
               console.warn('Error processing variable:', variableError);
               if (variable.id) {
-                variableList.push({
+                return {
                   id: variable.id,
                   name: null,
                   type: variable.type || null,
                   value: null
-                });
+                };
               }
+              return null;
             }
-          }
+          }, report('variables'));
+          variableList.push(...variableResults.filter((variable) => variable !== null));
 
           try {
             // getAllVariableModes may be absent on older Designer runtimes
@@ -2122,10 +2041,16 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
                 try {
                   const modeName = (await mode.getName()) || mode.id || 'Unnamed Mode';
 
-                  modeList.push({
+                  const modeEntry: { id: string; name: string; breakpointId?: string | null } = {
                     id: String(mode.id),
                     name: String(modeName)
-                  });
+                  };
+                  // Automatic modes are bound to a breakpoint (Designer API 2.2+)
+                  const breakpoint = await readVariableModeBreakpoint(mode);
+                  if (breakpoint.available) {
+                    modeEntry.breakpointId = breakpoint.breakpointId;
+                  }
+                  modeList.push(modeEntry);
                 } catch (modeError) {
                   console.warn('Error processing variable mode:', modeError);
                 }
@@ -2164,9 +2089,6 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
 
       if (variableData.length > 0) {
         data.variables = { collections: variableData };
-        data.collectionMetadata!.variableCollections = variableData.length;
-        data.collectionMetadata!.totalVariables = totalVariables;
-        data.collectionMetadata!.totalVariableModes = totalVariableModes;
         console.log(`Variable collections collected: ${variableData.length}, Total variables: ${totalVariables}, Total modes: ${totalVariableModes}`);
       }
     }
@@ -2179,33 +2101,23 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
     });
   }
 
+  timer?.lap('variables');
+
   // Components Collection
   try {
     if (webflow.getAllComponents) {
       const components = await webflow.getAllComponents() || [];
       const componentData: any[] = [];
 
-      for (const component of components) {
+      const componentResults = await mapWithConcurrency(components as any[], COLLECT_CONCURRENCY, async (component: any) => {
         try {
           const name = (await component.getName()) || null;
           const id = component.id;
 
           if (name) {
-            // Enhanced component analysis
-            const lowerName = name.toLowerCase();
             let instances = 0;
             let isNested = false;
-
-            // Detect component types for Webflow Way requirements
-            if (lowerName.includes('nav') || lowerName.includes('header') || lowerName.includes('menu')) {
-              data.enhancedValidation!.componentArchitecture.hasNavbarComponent = true;
-            }
-            if (lowerName.includes('footer')) {
-              data.enhancedValidation!.componentArchitecture.hasFooterComponent = true;
-            }
-            if (lowerName.includes('cta') || lowerName.includes('button') || lowerName.includes('call')) {
-              data.enhancedValidation!.componentArchitecture.hasCTAComponents = true;
-            }
+            const metadata = readComponentMetadata(component);
 
             try {
               // getInstanceCount may be absent on older Designer runtimes
@@ -2213,30 +2125,32 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
                 instances = await component.getInstanceCount();
               }
 
-              // A component is "nested" when its tree contains another component instance
+              // A component is "nested" when its tree contains another component instance.
+              // Read-only (library) components are skipped: their root element is unavailable.
               isNested = await componentContainsComponentInstance(component);
-              if (isNested) {
-                data.enhancedValidation!.componentArchitecture.hasNestedComponents = true;
-              }
             } catch (nestedError) {
               console.warn('Error analyzing component nesting:', nestedError);
             }
 
-            componentData.push({
+            return {
               id: id,
               name: name,
               type: 'component',
               instances: instances,
-              isNested: isNested
-            });
+              isNested: isNested,
+              readOnly: metadata.readOnly,
+              codeComponent: metadata.codeComponent,
+              library: metadata.library
+            };
           }
         } catch (compError) {
           console.warn('Error processing component:', compError);
         }
-      }
+        return null;
+      }, report('components'));
+      componentData.push(...componentResults.filter((component) => component !== null));
 
       data.components = componentData;
-      data.collectionMetadata!.totalComponents = componentData.length;
       console.log(`Components collected: ${componentData.length}`);
     }
   } catch (error) {
@@ -2248,72 +2162,106 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
     });
   }
 
+  timer?.lap('components');
+
   // Styles Collection
   try {
     if (webflow.getAllStyles) {
       const styles = await webflow.getAllStyles() || [];
       const styleData: any[] = [];
+      const mediaQueryResult = await readMediaQueries(webflow);
+      const mediaQueries = mediaQueryResult.mediaQueries;
+      if (mediaQueries.length > 0) {
+        data.mediaQueries = mediaQueries;
+      }
+      if (mediaQueryResult.error !== undefined) {
+        console.warn('Could not fetch media queries:', mediaQueryResult.error);
+        data.collectionWarnings!.push({
+          source: 'Media Queries',
+          message: 'Failed to collect site breakpoints',
+          error: mediaQueryResult.error
+        });
+      }
+      // One representative message per style whose breakpoint reads failed;
+      // aggregated into a single warning after the loop.
+      const breakpointReadFailures: string[] = [];
 
-      for (const style of styles) {
+      const styleResults = await mapWithConcurrency(styles as any[], COLLECT_CONCURRENCY, async (style: any) => {
         try {
-          const name = (await style.getName()) || null;
           const id = style.id;
-          const styleType = 'class';
+          // Read the sync taxonomy BEFORE any async Style operation: element-
+          // scoped styles reject most operations (resourceMissing), and the
+          // include/skip decision depends on the type.
+          const meta = readStyleMetadata(style);
+          const name = await readStyleName(style);
+          const styleType = toPayloadStyleType(meta);
 
-          if (name && !name.startsWith('_')) {
-            let properties: Record<string, any> = {};
+          if (shouldIncludeStyle(meta, name)) {
             let isHtmlTag = false;
             let hasVariables = false;
+            let breakpointProperties: BreakpointProperties | undefined;
 
             // Check if this is an HTML tag style (required by Webflow Way).
-            // Exact tag names or Webflow's tag-selector display names only —
-            // substring matching ("a", "p") would match nearly every class.
-            if (isHtmlTagStyleName(name)) {
+            // Prefer the Designer's own taxonomy; otherwise exact tag names or
+            // Webflow's tag-selector display names only — substring matching
+            // ("a", "p") would match nearly every class.
+            if (isTagStyle(meta, name ?? '')) {
               isHtmlTag = true;
-              data.enhancedValidation!.styleSystem.hasHtmlTagStyles = true;
             }
-            
-            try {
-              // Get style properties for enhanced validation
-              if (style.getProperties) {
-                properties = await style.getProperties() || {};
-                
-                // Check for variable usage in styles
-                Object.values(properties).forEach((value: any) => {
-                  if (typeof value === 'object' && value !== null && (value.type === 'variable' || value.id)) {
-                    hasVariables = true;
-                    data.enhancedValidation!.styleSystem.usesVariablesInStyles = true;
-                  }
-                });
-                
-                // Check for percentage-based line heights (Webflow Way requirement)
-                if (properties['line-height']) {
-                  const lineHeight = String(properties['line-height']);
-                  if (lineHeight.includes('%') || (!lineHeight.includes('px') && !lineHeight.includes('rem') && !isNaN(parseFloat(lineHeight)))) {
-                    data.enhancedValidation!.styleSystem.hasPercentageLineHeights = true;
-                  }
-                }
+
+            // Base properties and breakpoint overrides are independent reads;
+            // readStyleProperties issues them concurrently. Element-scoped
+            // styles issue no Style operations. A base read failure has
+            // already been logged and yields {}.
+            const { properties, breakpoints } = await readStyleProperties(style, meta, mediaQueries);
+
+            // Check for variable usage in styles
+            Object.values(properties).forEach((value: any) => {
+              if (typeof value === 'object' && value !== null && (value.type === 'variable' || value.id)) {
+                hasVariables = true;
               }
-            } catch (propertyError) {
-              console.warn('Error getting style properties:', propertyError);
+            });
+
+            let breakpointError: string | undefined;
+            if (breakpoints) {
+              breakpointProperties = breakpoints.properties;
+              if (breakpoints.errors.length > 0) {
+                breakpointError = breakpoints.errors[0];
+              }
             }
-            
-            styleData.push({
+
+            return { breakpointError, style: {
               id: id,
-              name: name,
+              // Element-scoped styles may have no usable name; the worker
+              // falls back to `style.name || style.id`.
+              name: name ?? '',
               type: styleType,
               properties: properties,
               isHtmlTag: isHtmlTag,
-              hasVariables: hasVariables
-            });
+              hasVariables: hasVariables,
+              ...(meta.source ? { source: meta.source } : {}),
+              ...(breakpointProperties ? { breakpointProperties } : {})
+            } };
           }
         } catch (styleError) {
           console.warn('Error processing style:', styleError);
         }
+        return null;
+      }, report('styles'));
+      // Kept in style order, so the reported failure does not depend on which read finished first.
+      for (const result of styleResults) {
+        if (!result) continue;
+        styleData.push(result.style);
+        if (result.breakpointError) breakpointReadFailures.push(result.breakpointError);
+      }
+
+      const breakpointWarning = summarizeBreakpointReadFailures(breakpointReadFailures);
+      if (breakpointWarning) {
+        console.warn('Breakpoint property reads failed:', breakpointWarning.message);
+        data.collectionWarnings!.push(breakpointWarning);
       }
 
       data.styles = styleData;
-      data.collectionMetadata!.totalStyles = styleData.length;
       console.log(`Styles collected: ${styleData.length}`);
     }
   } catch (error) {
@@ -2325,6 +2273,8 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
     });
   }
 
+  timer?.lap('styles');
+
   // Pages Collection
   try {
     if (webflow.getAllPagesAndFolders) {
@@ -2332,7 +2282,7 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
       const pageData: any[] = [];
       const items = Array.isArray(pagesAndFolders) ? pagesAndFolders : [];
 
-      for (const item of items) {
+      const pageResults = await mapWithConcurrency(items as any[], COLLECT_CONCURRENCY, async (item: any) => {
         try {
           // Filter out folders, only include pages
           if (item.type === 'Page') {
@@ -2387,23 +2337,12 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
               ))
             );
 
-            // Enhanced page analysis for Webflow Way requirements
+            // Per-page flags. Site-wide page-structure flags are derived after
+            // collection by deriveEnhancedValidation.
             let isHomePage = false;
             let hasValidNaming = false;
-
-            // Check for required pages
             const lowerName = name.toLowerCase();
             const lowerSlug = slug.toLowerCase();
-
-            if (lowerName.includes('style guide') || lowerSlug.includes('style-guide') || lowerSlug.includes('styleguide')) {
-              data.enhancedValidation!.pageStructure.hasStyleGuidePage = true;
-            }
-            if (lowerName.includes('instructions') || lowerSlug.includes('instructions')) {
-              data.enhancedValidation!.pageStructure.hasInstructionsPage = true;
-            }
-            if (lowerName.includes('license') || lowerSlug.includes('license') || slug === '/licenses') {
-              data.enhancedValidation!.pageStructure.hasLicensePage = true;
-            }
 
             // Prefer the API's homepage flag; fall back to name/slug heuristics
             try {
@@ -2422,59 +2361,28 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
                                name.split(' ').every((word: string) => word.charAt(0) === word.charAt(0).toUpperCase());
             if (isTitleCase) {
               hasValidNaming = true;
-            } else {
-              data.enhancedValidation!.pageStructure.pagesNotTitleCase.push(name);
             }
 
-            // Check if page name matches slug (Webflow Way requirement) per page.
-            // CMS template pages have fixed collection slugs; skip them.
-            const expectedSlug = name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
-            const actualSlug = slug.replace(/^\//, '').toLowerCase();
-            if (!isCmsTemplate && expectedSlug !== actualSlug && !(isHomePage && actualSlug === '')) {
-              data.enhancedValidation!.pageStructure.pagesWithMismatchedSlugs.push(`${name} (/${actualSlug})`);
-            }
-
-            // Collect SEO data for each page
+            // Collect SEO data for each page. collectPageSeoData reads the SEO
+            // Title Tag / Meta Description getters (not the site-search
+            // overrides) and returns null when the getters are unavailable so
+            // the worker reports the data as uncollected instead of missing.
             let seoData = null;
             try {
-              // Always try to collect SEO data for pages (not folders)
-              if (item.type === 'Page') {
-                console.log(`Collecting SEO data for page: ${name}`);
-
-                const title = item.getSearchTitle ? await item.getSearchTitle() : null;
-                const description = item.getSearchDescription ? await item.getSearchDescription() : null;
-                const openGraphTitle = item.getOpenGraphTitle ? await item.getOpenGraphTitle() : null;
-                const openGraphDescription = item.getOpenGraphDescription ? await item.getOpenGraphDescription() : null;
-                const openGraphImage = item.getOpenGraphImage ? await item.getOpenGraphImage() : null;
-                const usesTitleAsOG = item.usesTitleAsOpenGraphTitle ? await item.usesTitleAsOpenGraphTitle() : false;
-                const usesDescAsOG = item.usesDescriptionAsOpenGraphDescription ? await item.usesDescriptionAsOpenGraphDescription() : false;
-
-                seoData = {
-                  title: title,
-                  titleLength: title ? title.length : 0,
-                  description: description,
-                  descriptionLength: description ? description.length : 0,
-                  openGraphTitle: openGraphTitle,
-                  openGraphDescription: openGraphDescription,
-                  openGraphImage: openGraphImage,
-                  usesTitleAsOpenGraphTitle: usesTitleAsOG,
-                  usesDescriptionAsOpenGraphDescription: usesDescAsOG,
-                  hasCustomOpenGraphTitle: !usesTitleAsOG && !!openGraphTitle,
-                  hasCustomOpenGraphDescription: !usesDescAsOG && !!openGraphDescription
-                };
-
+              seoData = await collectPageSeoData(item);
+              if (seoData) {
                 console.log(`SEO data collected for ${name}:`, {
-                  hasTitle: !!title,
-                  hasDescription: !!description,
-                  titleLength: title?.length || 0,
-                  descriptionLength: description?.length || 0
+                  hasTitle: !!seoData.title,
+                  hasDescription: !!seoData.description,
+                  titleLength: seoData.titleLength,
+                  descriptionLength: seoData.descriptionLength
                 });
               }
             } catch (seoError) {
               console.warn(`SEO data collection failed for page ${name}:`, seoError);
             }
 
-            pageData.push({
+            return {
               id: item.id,
               name: name,
               slug: slug,
@@ -2489,22 +2397,16 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
               isHomePage: isHomePage,
               hasValidNaming: hasValidNaming,
               seo: seoData
-            });
+            };
           }
         } catch (pageError) {
           console.warn('Error processing page:', pageError);
         }
-      }
-
-      // "All collected pages pass" semantics: one well-named page must not
-      // mask badly-named ones.
-      data.enhancedValidation!.pageStructure.hasTitleCaseNaming =
-        pageData.length > 0 && data.enhancedValidation!.pageStructure.pagesNotTitleCase.length === 0;
-      data.enhancedValidation!.pageStructure.hasMatchingSlugs =
-        pageData.length > 0 && data.enhancedValidation!.pageStructure.pagesWithMismatchedSlugs.length === 0;
+        return null;
+      }, report('pages'));
+      pageData.push(...pageResults.filter((page) => page !== null));
 
       data.pages = pageData;
-      data.collectionMetadata!.totalPages = pageData.length;
       console.log(`Pages collected: ${pageData.length}`);
     }
   } catch (error) {
@@ -2516,35 +2418,15 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
     });
   }
 
+  timer?.lap('pages');
+
   // Current Page SEO Analysis
   try {
     console.log('Collecting current page SEO data...');
     const currentPageData = await collectCurrentPageSEOData(webflow);
     if (currentPageData) {
       data.currentPage = currentPageData;
-      
-      // Update SEO compliance flags
-      // Basic SEO compliance
-      data.enhancedValidation!.seoCompliance.currentPageHasValidTitle = currentPageData.seo.hasValidTitle || false;
-      data.enhancedValidation!.seoCompliance.currentPageHasValidDescription = currentPageData.seo.hasValidDescription || false;
-      data.enhancedValidation!.seoCompliance.titleWithinLimits = (currentPageData.seo.titleLength || 0) <= 60;
-      data.enhancedValidation!.seoCompliance.descriptionWithinLimits = 
-        (currentPageData.seo.descriptionLength || 0) >= 150 && (currentPageData.seo.descriptionLength || 0) <= 160;
-      
-      // Enhanced Open Graph compliance
-      const hasOpenGraphData = !!(currentPageData.seo.openGraphTitle || currentPageData.seo.openGraphDescription || currentPageData.seo.openGraphImage);
-      data.enhancedValidation!.seoCompliance.hasOpenGraphData = hasOpenGraphData;
-      
-      console.log('SEO compliance analysis:', {
-        hasValidTitle: data.enhancedValidation!.seoCompliance.currentPageHasValidTitle,
-        hasValidDescription: data.enhancedValidation!.seoCompliance.currentPageHasValidDescription,
-        titleWithinLimits: data.enhancedValidation!.seoCompliance.titleWithinLimits,
-        descriptionWithinLimits: data.enhancedValidation!.seoCompliance.descriptionWithinLimits,
-        hasOpenGraphData: hasOpenGraphData,
-        usesCustomOGTitle: currentPageData.seo.hasCustomOpenGraphTitle,
-        usesCustomOGDescription: currentPageData.seo.hasCustomOpenGraphDescription
-      });
-      
+
       console.log(`Current page SEO collected: ${currentPageData.name}`);
     }
   } catch (error) {
@@ -2569,617 +2451,20 @@ async function collectProjectData(webflow: WebflowApi): Promise<ProjectData> {
     });
   }
 
-  // Final analysis for consistent naming conventions
-  analyzeNamingConsistency(data);
-  
+  timer?.lap('siteInfo');
+  timer?.count('variables', data.variables?.collections?.reduce((sum, collection) => sum + (collection.variables?.length || 0), 0));
+  timer?.count('components', data.components?.length);
+  timer?.count('styles', data.styles?.length);
+  timer?.count('pages', data.pages?.length);
+
+  // Flags and totals derived from the collected data (shared with the
+  // headless collector)
+  data.collectionMetadata = deriveCollectionMetadata(data);
+  data.enhancedValidation = deriveEnhancedValidation(data);
+
   console.log('Project data collection complete:', data.collectionMetadata);
   console.log('Enhanced validation results:', data.enhancedValidation);
   return data;
-}
-
-// Full Coverage Validation: Variables Title Case and Categories
-function addVariableValidation(results: ValidationResponse, projectData: ProjectData): void {
-  const issues: ValidationIssue[] = [];
-
-  if (projectData.variables?.collections && Array.isArray(projectData.variables.collections)) {
-    // Flatten all variables from all collections
-    const allVariables: any[] = [];
-    projectData.variables.collections.forEach(collection => {
-      if (collection.variables && Array.isArray(collection.variables)) {
-        allVariables.push(...collection.variables);
-      }
-    });
-
-    if (allVariables.length > 0) {
-      // Check Title Case naming for variables
-      const nonTitleCaseVars = allVariables.filter(v => {
-        if (!v.name) return false;
-        // Title Case with spaces. Allow numbers and acronyms; disallow underscores/dashes.
-        // Valid: "Primary Color", "H1", "CTA Primary", "Spacing 200"
-        if (/[_-]/.test(v.name)) return true; // Has invalid chars, filter in
-        const parts = v.name.trim().split(/\s+/);
-        if (parts.length === 0) return true;
-        const isTitleCase = parts.every((p: string) => /^[A-Z][A-Za-z0-9]*$/.test(p));
-        return !isTitleCase;
-      });
-
-      if (nonTitleCaseVars.length > 0) {
-        issues.push({
-          id: 'variables-title-case',
-          category: 'Design System',
-          severity: 'error',
-          message: `${nonTitleCaseVars.length} variables don't use Title Case naming convention`,
-          details: {
-            howToFix: 'Rename variables to use Title Case (e.g., "Primary Color", "Body Font Size")',
-            samples: nonTitleCaseVars.slice(0, 5).map(v => v.name)
-          }
-        });
-      }
-
-      // Check for proper variable categories
-      const hasColorVars = allVariables.some(v =>
-        /color|bg|background|primary|secondary|accent|neutral/i.test(v.name || '')
-      );
-      const hasTypographyVars = allVariables.some(v =>
-        /font|text|heading|body|size|weight|line/i.test(v.name || '')
-      );
-      const hasSpacingVars = allVariables.some(v =>
-        /space|spacing|margin|padding|gap|gutter/i.test(v.name || '')
-      );
-
-      if (!hasColorVars) {
-        issues.push({
-          id: 'missing-color-variables',
-          category: 'Design System',
-          severity: 'error',
-          message: 'No color variables defined',
-          details: {
-            howToFix: 'Create color variables for primary, secondary, background, and text colors'
-          }
-        });
-      }
-
-      if (!hasTypographyVars) {
-        issues.push({
-          id: 'missing-typography-variables',
-          category: 'Design System',
-          severity: 'error',
-          message: 'No typography variables defined',
-          details: {
-            howToFix: 'Create typography variables for font sizes, weights, and line heights'
-          }
-        });
-      }
-
-      if (!hasSpacingVars) {
-        issues.push({
-          id: 'missing-spacing-variables',
-          category: 'Design System',
-          severity: 'error',
-          message: 'No spacing variables defined',
-          details: {
-            howToFix: 'Create spacing variables for consistent margins, padding, and gaps'
-          }
-        });
-      }
-    }
-  }
-
-  // Calculate stats for Design System category
-  const allVariables: any[] = [];
-  if (projectData.variables?.collections) {
-    projectData.variables.collections.forEach(collection => {
-      if (collection.variables && Array.isArray(collection.variables)) {
-        allVariables.push(...collection.variables);
-      }
-    });
-  }
-
-  const totalVariables = allVariables.length;
-  const withTitleCase = allVariables.filter(v => {
-    const name = v.name || '';
-    if (!name || /[_-]/.test(name)) return false;
-    const parts = name.trim().split(/\s+/);
-    if (parts.length === 0) return false;
-    return parts.every((p: string) => /^[A-Z][A-Za-z0-9]*$/.test(p));
-  }).length;
-  const hasColorVars = allVariables.some(v =>
-    /color|bg|background|primary|secondary|accent|neutral/i.test(v.name || '')
-  );
-  const hasTypographyVars = allVariables.some(v =>
-    /font|text|heading|body|size|weight|line/i.test(v.name || '')
-  );
-  const hasSpacingVars = allVariables.some(v =>
-    /space|spacing|margin|padding|gap|gutter/i.test(v.name || '')
-  );
-
-  // Update or create Design System category
-  let designSystemCategory = results.categories.find(cat => cat.category === 'Design System');
-  if (!designSystemCategory) {
-    designSystemCategory = {
-      category: 'Design System',
-      passed: issues.filter(i => i.severity === 'error').length === 0,
-      issues: issues,
-      stats: {
-        totalVariables,
-        withTitleCase,
-        hasColorVars,
-        hasTypographyVars,
-        hasSpacingVars
-      }
-    };
-    results.categories.push(designSystemCategory);
-  } else {
-    designSystemCategory.issues.push(...issues);
-    designSystemCategory.passed = designSystemCategory.issues.filter(i => i.severity === 'error').length === 0;
-    designSystemCategory.stats = {
-      totalVariables,
-      withTitleCase,
-      hasColorVars,
-      hasTypographyVars,
-      hasSpacingVars
-    };
-  }
-}
-
-// Full Coverage Validation: Nav, Footer, CTA Components
-function addComponentValidation(results: ValidationResponse, projectData: ProjectData): void {
-  const issues: ValidationIssue[] = [];
-
-  // Define required components structure
-  const requiredComponents = [
-    { name: 'nav', display: 'Navigation', patterns: ['nav', 'navbar', 'navigation', 'header'] },
-    { name: 'footer', display: 'Footer', patterns: ['footer'] },
-    { name: 'cta', display: 'CTA', patterns: ['cta', 'call to action', 'button'] }
-  ];
-
-  if (projectData.components && Array.isArray(projectData.components)) {
-
-    requiredComponents.forEach(req => {
-      const found = projectData.components!.find(c =>
-        req.patterns.some(pattern => c.name?.toLowerCase().includes(pattern))
-      );
-
-      if (!found) {
-        issues.push({
-          id: `missing-${req.name}-component`,
-          category: 'Component Architecture',
-          severity: 'error',
-          message: `Missing required ${req.display} component`,
-          details: {
-            howToFix: `Create a ${req.display} component with Title Case naming`
-          }
-        });
-      } else if (found.name) {
-        // Check Title Case naming (allow numbers and acronyms)
-        const name = found.name;
-        const hasInvalidChars = /[_-]/.test(name);
-        const parts = name.trim().split(/\s+/);
-        const isTitleCase = !hasInvalidChars && parts.length > 0 && parts.every(p => /^[A-Z][A-Za-z0-9]*$/.test(p));
-        if (!isTitleCase) {
-          issues.push({
-            id: `${req.name}-component-naming`,
-            category: 'Component Architecture',
-            severity: 'error',
-            message: `${req.display} component "${found.name}" doesn't use Title Case naming`,
-            details: {
-              howToFix: `Rename to use Title Case (e.g., "Main Navigation", "Site Footer", "Primary CTA")`
-            }
-          });
-        }
-
-        // Note: Component instance tracking removed as Designer API
-        // doesn't reliably provide instance counts across all pages
-        // This validation would need to be done via the Worker with full site analysis
-      }
-    });
-  }
-
-  // Calculate stats
-  const totalComponents = projectData.components?.length || 0;
-  const requiredComponentsFound = requiredComponents.reduce((acc: number, req: any) => {
-    const found = projectData.components?.find((comp: any) =>
-      req.patterns.some((pattern: string) => comp.name?.toLowerCase().includes(pattern))
-    );
-    return found ? acc + 1 : acc;
-  }, 0);
-  const componentsWithTitleCase = projectData.components?.filter((comp: any) => {
-    const name = comp.name || '';
-    if (!name || /[_-]/.test(name)) return false;
-    const parts = name.trim().split(/\s+/);
-    if (parts.length === 0) return false;
-    return parts.every((p: string) => /^[A-Z][A-Za-z0-9]*$/.test(p));
-  }).length || 0;
-
-  // Update or create Component Architecture category
-  let componentCategory = results.categories.find(cat => cat.category === 'Component Architecture');
-  if (!componentCategory) {
-    componentCategory = {
-      category: 'Component Architecture',
-      passed: issues.filter(i => i.severity === 'error').length === 0,
-      issues: issues,
-      stats: {
-        totalComponents,
-        requiredComponents: {
-          found: requiredComponentsFound,
-          total: requiredComponents.length
-        },
-        componentsWithTitleCase
-      }
-    };
-    results.categories.push(componentCategory);
-  } else {
-    componentCategory.issues.push(...issues);
-    componentCategory.passed = componentCategory.issues.filter(i => i.severity === 'error').length === 0;
-    componentCategory.stats = {
-      totalComponents,
-      requiredComponents: {
-        found: requiredComponentsFound,
-        total: requiredComponents.length
-      },
-      componentsWithTitleCase
-    };
-  }
-}
-
-// Full Coverage Validation: HTML Tag Styles and Variable Usage
-function addStyleSystemValidation(results: ValidationResponse, projectData: ProjectData): void {
-  const issues: ValidationIssue[] = [];
-
-  if (projectData.styles && Array.isArray(projectData.styles)) {
-    // Check for all required HTML tag styles
-    const requiredTags = ['body', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a'];
-    const existingTagStyles: string[] = [];
-    const tagStylesWithVariables: string[] = [];
-
-    projectData.styles.forEach(style => {
-      const styleName = style.name?.toLowerCase() || '';
-
-      // Check if this is an HTML tag style
-      requiredTags.forEach(tag => {
-        if (styleName === tag || styleName === `all ${tag}`) {
-          existingTagStyles.push(tag);
-
-          // Check if it uses variables
-          if (style.hasVariables) {
-            tagStylesWithVariables.push(tag);
-          }
-        }
-      });
-    });
-
-    // Find missing HTML tag styles
-    const missingTags = requiredTags.filter(tag => !existingTagStyles.includes(tag));
-    if (missingTags.length > 0) {
-      issues.push({
-        id: 'missing-html-tag-styles',
-        category: 'Style System',
-        severity: 'error',
-        message: `Missing base styles for HTML tags: ${missingTags.join(', ')}`,
-        details: {
-          howToFix: 'Create base styles for all HTML tags (body, h1-h6, p, a)',
-          samples: missingTags
-        }
-      });
-    }
-
-    // Check for variable usage in HTML tag styles
-    const tagsWithoutVariables = existingTagStyles.filter(tag => !tagStylesWithVariables.includes(tag));
-    if (tagsWithoutVariables.length > 0) {
-      issues.push({
-        id: 'html-tags-without-variables',
-        category: 'Style System',
-        severity: 'error',
-        message: `HTML tag styles not using variables: ${tagsWithoutVariables.join(', ')}`,
-        details: {
-          howToFix: 'Update HTML tag styles to use variables for colors, typography, and spacing',
-          samples: tagsWithoutVariables
-        }
-      });
-    }
-
-    // Check overall variable usage in styles
-    const totalStyles = projectData.styles.length;
-    const stylesWithVariables = projectData.styles.filter(s => s.hasVariables).length;
-    const variableUsagePercent = totalStyles > 0 ? Math.round((stylesWithVariables / totalStyles) * 100) : 0;
-
-    if (variableUsagePercent < 50) {
-      issues.push({
-        id: 'low-variable-usage',
-        category: 'Style System',
-        severity: 'warning',
-        message: `Only ${variableUsagePercent}% of styles use variables (${stylesWithVariables}/${totalStyles})`,
-        details: {
-          howToFix: 'Increase variable usage in styles for better maintainability (aim for 80%+)'
-        }
-      });
-    }
-  }
-
-  // Calculate stats
-  const totalStyles = projectData.styles?.length || 0;
-  const stylesWithVariables = projectData.styles?.filter(s => s.hasVariables).length || 0;
-  const variableUsagePercent = totalStyles > 0 ? Math.round((stylesWithVariables / totalStyles) * 100) : 0;
-  const requiredTags = ['body', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a'];
-  const htmlTagStylesFound = projectData.styles?.filter(s => s.isHtmlTag).length || 0;
-
-  // Update or create Style System category
-  let styleSystemCategory = results.categories.find(cat => cat.category === 'Style System');
-  if (!styleSystemCategory) {
-    styleSystemCategory = {
-      category: 'Style System',
-      passed: issues.filter(i => i.severity === 'error').length === 0,
-      issues: issues,
-      stats: {
-        totalStyles,
-        htmlTagStyles: {
-          found: htmlTagStylesFound,
-          required: requiredTags.length
-        },
-        stylesWithVariables,
-        variableUsagePercent
-      }
-    };
-    results.categories.push(styleSystemCategory);
-  } else {
-    styleSystemCategory.issues.push(...issues);
-    styleSystemCategory.passed = styleSystemCategory.issues.filter(i => i.severity === 'error').length === 0;
-    styleSystemCategory.stats = {
-      totalStyles,
-      htmlTagStyles: {
-        found: htmlTagStylesFound,
-        required: requiredTags.length
-      },
-      stylesWithVariables,
-      variableUsagePercent
-    };
-  }
-}
-
-function normalizeVariableModesCategory(results: ValidationResponse): void {
-  const variableModesCategory = results.categories.find(cat => cat.category === 'Variable Modes');
-  if (!variableModesCategory?.stats) return;
-
-  const totalModes = typeof variableModesCategory.stats.totalModes === 'number'
-    ? variableModesCategory.stats.totalModes
-    : 0;
-  if (totalModes <= 0) return;
-
-  let convertedWarning = false;
-  variableModesCategory.issues = (variableModesCategory.issues || []).map((issue) => {
-    const isNameOnlyModeWarning =
-      issue.id === 'modes.no-responsive' ||
-      /modes found, but none appear to be for responsive breakpoints/i.test(issue.message || '');
-
-    if (!isNameOnlyModeWarning) return issue;
-    convertedWarning = true;
-
-    return {
-      ...issue,
-      id: 'modes.good',
-      severity: 'info',
-      message: `${totalModes} modes configured across ${variableModesCategory.stats?.collectionsWithModes || 1} collections.`,
-      howToFix: undefined
-    };
-  });
-
-  if (convertedWarning) {
-    variableModesCategory.passed = true;
-    variableModesCategory.stats.modeDataAvailable = true;
-  }
-}
-
-// Enhance validation results with client-side analysis
-// Canvas checks reflect the current Designer state (including unpublished
-// edits), complementing the published-site checks which lag behind edits.
-function addCanvasChecksCategory(results: ValidationResponse, projectData: ProjectData): void {
-  const canvas = projectData.canvasChecks;
-  if (!canvas || !canvas.available) return;
-
-  const issues: ValidationIssue[] = [];
-
-  for (const headingIssue of canvas.headingIssues) {
-    issues.push({
-      id: `canvas-heading-${headingIssue.position}`,
-      category: 'Canvas Checks (Current Page)',
-      severity: 'warning',
-      message: headingIssue.issue,
-      details: {
-        howToFix: 'Adjust the heading level in the element settings so levels increase one step at a time.',
-        location: `${canvas.pageName} — heading ${headingIssue.position} of ${canvas.headingsChecked}`,
-        canvasElementKeys: headingIssue.elementKey ? [headingIssue.elementKey] : undefined
-      }
-    });
-  }
-
-  if (canvas.imagesMissingAlt > 0) {
-    issues.push({
-      id: 'canvas-images-missing-alt',
-      category: 'Canvas Checks (Current Page)',
-      severity: 'info',
-      message: `${canvas.imagesMissingAlt} of ${canvas.imagesChecked} image(s) on this page have no alt text in the Designer.`,
-      details: {
-        howToFix: 'Add descriptive alt text in each image\'s settings, or mark purely decorative images as decorative.',
-        canvasElementKeys: canvas.missingAltElementKeys.length > 0 ? canvas.missingAltElementKeys : undefined
-      }
-    });
-  }
-
-  results.categories.push({
-    category: 'Canvas Checks (Current Page)',
-    passed: issues.filter(issue => issue.severity === 'error' || issue.severity === 'warning').length === 0,
-    issues,
-    stats: {
-      page: canvas.pageName,
-      headingsChecked: canvas.headingsChecked,
-      imagesChecked: canvas.imagesChecked,
-      note: 'Reflects current Designer state, including unpublished changes'
-    }
-  });
-}
-
-// Published-site checks lag behind Designer edits. When the canvas passes a
-// dimension the published site fails, the creator has almost certainly fixed
-// it without republishing — say so on the published issue instead of letting
-// them re-fix or reinstall the app.
-function addRepublishHints(results: ValidationResponse, projectData: ProjectData): void {
-  const canvas = projectData.canvasChecks;
-  if (!canvas || !canvas.available) return;
-
-  const hint = (dimension: string) =>
-    `The current page's canvas passes the ${dimension} check — if you've already fixed this in the Designer, republish the site and re-run validation to update this result.`;
-
-  const headingIssueIds = new Set(['heading-hierarchy-errors', 'heading-structure-errors']);
-  const altIssueIds = new Set(['missing-alt-text-critical', 'missing-alt-text', 'images-missing-alt']);
-
-  for (const category of results.categories) {
-    for (const issue of category.issues || []) {
-      if (issue.id.startsWith('canvas-')) continue;
-      if (canvas.headingsChecked > 0 && canvas.headingIssues.length === 0 && headingIssueIds.has(issue.id)) {
-        issue.details = { ...issue.details, republishHint: hint('heading hierarchy') };
-      }
-      if (canvas.imagesChecked > 0 && canvas.imagesMissingAlt === 0 && altIssueIds.has(issue.id)) {
-        issue.details = { ...issue.details, republishHint: hint('image alt text') };
-      }
-    }
-  }
-}
-
-function enhanceValidationResults(results: ValidationResponse, projectData: ProjectData): void {
-  console.log('Enhancing validation results with client-side analysis...');
-
-  // REMOVED: These client-side validations duplicate the server-side "Variables" and "Components" categories
-  // addVariableValidation(results, projectData); // Creates duplicate "Design System" category
-  // addComponentValidation(results, projectData); // Creates duplicate "Component Architecture" category
-  addStyleSystemValidation(results, projectData);
-  normalizeVariableModesCategory(results);
-  addCanvasChecksCategory(results, projectData);
-  addRepublishHints(results, projectData);
-  
-  // Find Page Structure category
-  const pageStructureCategory = results.categories.find(cat => cat.category === 'Page Structure');
-  
-  if (pageStructureCategory && projectData.pages && projectData.pages.length > 0) {
-    console.log(`Found ${projectData.pages.length} pages, updating Page Structure validation...`);
-    
-    // Clear existing issues if we have pages
-    pageStructureCategory.issues = [];
-    pageStructureCategory.passed = true;
-    
-    // Update category stats
-    if (pageStructureCategory.stats) {
-      pageStructureCategory.stats.totalPages = projectData.pages.length;
-      pageStructureCategory.stats.totalFolders = 0; // We don't track folders yet
-      pageStructureCategory.stats.hasHomePage = projectData.pages.some(p => p.slug === '/' || p.isHomePage);
-    } else {
-      pageStructureCategory.stats = {
-        totalPages: projectData.pages.length,
-        totalFolders: 0,
-        hasHomePage: projectData.pages.some(p => p.slug === '/' || p.isHomePage)
-      };
-    }
-    
-    // Check for required pages based on enhanced validation
-    const issues: ValidationIssue[] = [];
-
-    if (projectData.enhancedValidation) {
-      const pageStructure = projectData.enhancedValidation.pageStructure;
-
-      // Note: Style Guide, Instructions, and License page checks are handled by the
-      // server in the "Required Pages" category to avoid duplication
-
-      // Check for Title Case naming — report the specific offending pages
-      const pagesNotTitleCase = pageStructure.pagesNotTitleCase || [];
-      if (pagesNotTitleCase.length > 0) {
-        issues.push({
-          id: 'page-naming',
-          category: 'Page Structure',
-          severity: 'warning',
-          message: `${pagesNotTitleCase.length} page(s) don't use Title Case naming convention.`,
-          details: {
-            howToFix: 'Use Title Case for page names (e.g., "Style Guide", "Contact Us")',
-            samples: pagesNotTitleCase.slice(0, 10)
-          }
-        });
-      }
-
-      // Check page-name/slug agreement — report the specific offending pages
-      const pagesWithMismatchedSlugs = pageStructure.pagesWithMismatchedSlugs || [];
-      if (pagesWithMismatchedSlugs.length > 0) {
-        issues.push({
-          id: 'page-slug-mismatch',
-          category: 'Page Structure',
-          severity: 'warning',
-          message: `${pagesWithMismatchedSlugs.length} page(s) have slugs that don't match their names.`,
-          details: {
-            howToFix: 'Keep page slugs aligned with page names (e.g., "Style Guide" → /style-guide)',
-            samples: pagesWithMismatchedSlugs.slice(0, 10)
-          }
-        });
-      }
-    }
-    
-    pageStructureCategory.issues = issues;
-    pageStructureCategory.passed = issues.filter(i => i.severity === 'error').length === 0;
-    
-    // Update summary counts
-    const errorCount = issues.filter(i => i.severity === 'error').length;
-    const warningCount = issues.filter(i => i.severity === 'warning').length;
-    
-    // Adjust summary counts
-    if (pageStructureCategory.passed) {
-      results.summary.passedCategories = Math.max(results.summary.passedCategories, 
-        results.categories.filter(c => c.passed).length);
-      results.summary.failedCategories = Math.max(0, 
-        results.categories.filter(c => !c.passed).length);
-    }
-    
-    console.log(`Page Structure validation updated: ${pageStructureCategory.passed ? 'PASSED' : 'FAILED'}, ${errorCount} errors, ${warningCount} warnings`);
-  }
-  
-  // SEO validation is now handled by the Cloudflare Worker
-  // This provides accurate validation by checking actual published HTML content
-  // rather than relying on Designer API limitations for non-current pages
-  console.log('SEO validation now handled by Cloudflare Worker - accurate validation via published content analysis');
-  
-  // Sort categories: failed ones with errors first, then warnings, then passed ones
-  results.categories.sort((a, b) => {
-    const aErrors = a.issues?.filter(i => i.severity === 'error').length || 0;
-    const bErrors = b.issues?.filter(i => i.severity === 'error').length || 0;
-    const aWarnings = a.issues?.filter(i => i.severity === 'warning').length || 0;
-    const bWarnings = b.issues?.filter(i => i.severity === 'warning').length || 0;
-    
-    // Primary sort: Categories with errors first
-    if (aErrors > 0 && bErrors === 0) return -1;
-    if (aErrors === 0 && bErrors > 0) return 1;
-    
-    // Secondary sort: Categories with warnings next
-    if (aErrors === 0 && bErrors === 0) {
-      if (aWarnings > 0 && bWarnings === 0) return -1;
-      if (aWarnings === 0 && bWarnings > 0) return 1;
-    }
-    
-    // Tertiary sort: Failed categories before passed ones
-    if (!a.passed && b.passed) return -1;
-    if (a.passed && !b.passed) return 1;
-    
-    return 0; // Keep original order if same priority
-  });
-  
-  // Recalculate accurate summary counts from all issues
-  const allIssues = results.categories.flatMap(cat => cat.issues || []);
-  const totalErrors = allIssues.filter(issue => issue.severity === 'error').length;
-  const totalWarnings = allIssues.filter(issue => issue.severity === 'warning').length;
-  const totalInfo = allIssues.filter(issue => issue.severity === 'info').length;
-  
-  // Update summary with accurate counts
-  results.summary.totalErrors = totalErrors;
-  results.summary.totalWarnings = totalWarnings;
-  results.summary.totalInfo = totalInfo;
-  results.summary.passedCategories = results.categories.filter(c => c.passed).length;
-  results.summary.failedCategories = results.categories.filter(c => !c.passed).length;
-  
-  console.log(`Enhanced validation complete: ${totalErrors} errors, ${totalWarnings} warnings, ${totalInfo} info across ${results.categories.length} categories`);
 }
 
 // Collect current page SEO data using getCurrentPage API
@@ -3215,39 +2500,32 @@ async function collectCurrentPageSEOData(webflow: WebflowApi): Promise<any> {
       hasCustomOpenGraphDescription: false
     };
     
-    // Get search description (meta description)
+    // Get meta description (page settings → SEO Settings). getSearchDescription
+    // is the site-search override — empty under the default toggle — so it must
+    // not be used to judge SEO metadata.
     try {
-      if (currentPage.getSearchDescription) {
-        const description = await currentPage.getSearchDescription();
+      if (currentPage.getDescription) {
+        const description = await currentPage.getDescription();
         if (description && description.trim()) {
           seoData.description = description;
           seoData.descriptionLength = description.length;
           seoData.hasValidDescription = description.length >= 150 && description.length <= 160;
-          console.log(`Search description found: ${description.length} characters`);
+          console.log(`Meta description found: ${description.length} characters`);
         }
       }
     } catch (descError) {
-      console.warn('Error getting search description:', descError);
+      console.warn('Error getting meta description:', descError);
     }
-    
-    // Try to get search title (meta title)
+
+    // Get SEO title tag (page settings → SEO Settings)
     try {
-      if (currentPage.getSearchTitle) {
-        const title = await currentPage.getSearchTitle();
-        if (title && title.trim()) {
-          seoData.title = title;
-          seoData.titleLength = title.length;
-          seoData.hasValidTitle = title.length > 0 && title.length <= 60;
-          console.log(`Search title found: ${title.length} characters - "${title}"`);
-        }
-      } else if (currentPage.getTitle) {
-        // Fallback to regular title
+      if (currentPage.getTitle) {
         const title = await currentPage.getTitle();
         if (title && title.trim()) {
           seoData.title = title;
           seoData.titleLength = title.length;
           seoData.hasValidTitle = title.length > 0 && title.length <= 60;
-          console.log(`Page title found: ${title.length} characters - "${title}"`);
+          console.log(`SEO title found: ${title.length} characters - "${title}"`);
         }
       }
     } catch (titleError) {
@@ -3317,88 +2595,38 @@ async function collectCurrentPageSEOData(webflow: WebflowApi): Promise<any> {
   }
 }
 
-// Analyze naming consistency across components, styles, and variables
-function analyzeNamingConsistency(data: ProjectData): void {
-  const allNames: string[] = [];
-  
-  // Collect all component names
-  if (data.components) {
-    allNames.push(...data.components.map(c => c.name));
-  }
-  
-  // Collect all style/class names (excluding HTML tags)
-  if (data.styles) {
-    allNames.push(...data.styles.filter(s => !s.isHtmlTag).map(s => s.name));
-  }
-  
-  // Collect all variable names
-  if (data.variables?.collections) {
-    data.variables.collections.forEach(collection => {
-      allNames.push(...collection.variables.map(v => v.name));
-    });
-  }
-  
-  if (allNames.length === 0) return;
-  
-  // Analyze naming patterns
-  const namingPatterns = {
-    titleCase: 0,
-    camelCase: 0,
-    pascalCase: 0,
-    snakeCase: 0,
-    kebabCase: 0,
-    bem: 0
-  };
-  
-  allNames.forEach(name => {
-    if (!name) return;
-    
-    // Title Case: "Hero Container Element"
-    if (/^[A-Z][a-z]*(?:\s[A-Z][a-z]*)*$/.test(name)) {
-      namingPatterns.titleCase++;
-    }
-    // camelCase: "heroContainerElement"
-    else if (/^[a-z][a-zA-Z0-9]*$/.test(name)) {
-      namingPatterns.camelCase++;
-    }
-    // PascalCase: "HeroContainerElement"
-    else if (/^[A-Z][a-zA-Z0-9]*$/.test(name)) {
-      namingPatterns.pascalCase++;
-    }
-    // snake_case: "hero_container_element"
-    else if (/^[a-z][a-z0-9_]*$/.test(name)) {
-      namingPatterns.snakeCase++;
-    }
-    // kebab-case: "hero-container-element"
-    else if (/^[a-z][a-z0-9-]*$/.test(name)) {
-      namingPatterns.kebabCase++;
-    }
-    // BEM: "block__element--modifier"
-    else if (/^[a-z][a-z0-9-]*(__[a-z][a-z0-9-]*)?(--[a-z][a-z0-9-]*)?$/.test(name)) {
-      namingPatterns.bem++;
-    }
-  });
-  
-  // Determine if there's consistent naming (80% or more use the same pattern)
-  const totalNames = allNames.length;
-  const dominantPattern = Object.entries(namingPatterns).find(
-    ([, count]) => count / totalNames >= 0.8
-  );
-  
-  if (dominantPattern) {
-    data.enhancedValidation!.styleSystem.hasConsistentNaming = true;
-  }
-  
-  console.log('Naming pattern analysis:', namingPatterns, `Total names: ${totalNames}`);
+// UI Helper Functions
+// With a report on screen the next action is in the report, so the run button
+// steps back to a secondary "Run again".
+function syncRunButton(): void {
+  const btn = document.getElementById('validate-btn');
+  if (!btn) return;
+  const hasReport = document.getElementById('results-display')?.classList.contains('show') === true;
+  // During script setup the primary action is in the setup steps.
+  const inSetup = document.getElementById('review-bridge')?.style.display === 'flex';
+  btn.classList.toggle('is-secondary', hasReport || inSetup);
+  const label = btn.querySelector('.btn-label');
+  if (label && !isValidating) label.textContent = hasReport ? 'Run again' : 'Run Validator';
 }
 
-// UI Helper Functions
+// The empty state shows only when the panel has nothing else to show.
+function syncEmptyState(): void {
+  const emptyDisplay = document.getElementById('empty-display');
+  if (!emptyDisplay) return;
+  const isShown = (id: string) => document.getElementById(id)?.classList.contains('show') === true;
+  // The setup steps already say what to do, so the empty state stays out of their way.
+  const inSetup = document.getElementById('review-bridge')?.style.display === 'flex';
+  emptyDisplay.hidden = inSetup || isShown('loading-display') || isShown('results-display') || isShown('error-display');
+  syncRunButton();
+}
+
 function showLoading(): void {
   const loadingDisplay = document.getElementById('loading-display');
   if (loadingDisplay) {
     loadingDisplay.style.display = 'flex';
     loadingDisplay.classList.add('show');
   }
+  syncEmptyState();
 }
 
 function hideLoading(): void {
@@ -3407,6 +2635,7 @@ function hideLoading(): void {
     loadingDisplay.style.display = 'none';
     loadingDisplay.classList.remove('show');
   }
+  syncEmptyState();
 }
 
 function showError(message: string): void {
@@ -3417,6 +2646,7 @@ function showError(message: string): void {
     errorDisplay.style.display = 'block';
     errorDisplay.classList.add('show');
   }
+  syncEmptyState();
 }
 
 function hideError(): void {
@@ -3425,6 +2655,7 @@ function hideError(): void {
     errorDisplay.style.display = 'none';
     errorDisplay.classList.remove('show');
   }
+  syncEmptyState();
 }
 
 function hideResults(): void {
@@ -3433,6 +2664,7 @@ function hideResults(): void {
     resultsDisplay.style.display = 'none';
     resultsDisplay.classList.remove('show');
   }
+  syncEmptyState();
 }
 
 function updateMetaDisplay(projectLabel: string, projectData: ProjectData): void {
@@ -3490,19 +2722,25 @@ function updateMetaDisplay(projectLabel: string, projectData: ProjectData): void
 // Register the completed run for copy-report and persist it so reopening the
 // panel restores the last report instead of forcing a 30-60s re-run.
 function registerValidationReport(data: ValidationResponse, correlationId: string | null): void {
+  const siteId = bridgeContext?.siteId || null;
   lastValidationReport = {
+    siteId,
     data,
     correlationId,
     generatedAt: new Date().toISOString(),
     restored: false,
   };
 
+  // Without a site ID there is no safe key: keep the run in memory only.
+  if (!siteId) return;
+  const storageKey = getLastRunStorageKey(siteId);
+
   try {
-    localStorage.setItem(LAST_RUN_STORAGE_KEY, JSON.stringify(lastValidationReport));
+    localStorage.setItem(storageKey, JSON.stringify(lastValidationReport));
   } catch {
     // Quota exceeded on large sites — retry without the bulky collected data
     try {
-      localStorage.setItem(LAST_RUN_STORAGE_KEY, JSON.stringify({
+      localStorage.setItem(storageKey, JSON.stringify({
         ...lastValidationReport,
         data: { ...data, collectedData: undefined },
       }));
@@ -3512,15 +2750,19 @@ function registerValidationReport(data: ValidationResponse, correlationId: strin
   }
 }
 
-function restoreLastValidationReport(): boolean {
+// Restores the last run for this site only. A run stored for a different
+// site (or a legacy run with no site ID) is never shown.
+function restoreLastValidationReport(siteId: string): boolean {
+  if (isValidating || lastValidationReport) return false;
   try {
-    const saved = localStorage.getItem(LAST_RUN_STORAGE_KEY);
+    const saved = parseStoredValidationRun<ValidationResponse>(
+      localStorage.getItem(getLastRunStorageKey(siteId)),
+      siteId
+    );
     if (!saved) return false;
-    const parsed = JSON.parse(saved);
-    if (!parsed?.data?.categories) return false;
 
-    lastValidationReport = { ...parsed, restored: true };
-    showResults(parsed.data);
+    lastValidationReport = { ...saved, restored: true };
+    showResults(saved.data);
     return true;
   } catch (error) {
     console.warn('Could not restore last validation results:', error);
@@ -3532,7 +2774,7 @@ function selectCanvasElement(elementKey: string): void {
   const element = canvasElementRegistry.get(elementKey);
   const webflow = (window as unknown as { webflow?: WebflowApi }).webflow;
   if (!element || !webflow) {
-    void notifyDesigner(webflow, 'Info', 'Element reference expired — re-run the validator to refresh canvas checks.');
+    void notifyDesigner(webflow, 'Info', 'Element reference expired. Run the Validator again to refresh canvas checks.');
     return;
   }
   void webflow.setSelectedElement(element).catch((error: unknown) => {
@@ -3562,6 +2804,7 @@ function buildReportMarkdown(): string {
     domainLastPublished: scope?.domainLastPublished || null,
     extensionVersion: EXTENSION_VERSION,
     workerVersion: knownWorkerVersion,
+    timings: data.timings,
   };
 
   return buildReportMarkdownPure(input);
@@ -3598,7 +2841,7 @@ async function submitIssueFeedback(issueId: string, category: string): Promise<v
       })
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    void notifyDesigner(webflow, 'Success', 'Thanks — this issue was flagged for review by the validator team.');
+    void notifyDesigner(webflow, 'Success', 'Thanks. This issue was flagged for review by the Validator team.');
   } catch (error) {
     console.warn('Issue feedback failed:', error);
     void notifyDesigner(webflow, 'Error', 'Could not send feedback. Please try again later.');
@@ -3614,7 +2857,7 @@ async function copyValidationReport(): Promise<void> {
   }
   try {
     await navigator.clipboard.writeText(markdown);
-    void notifyDesigner(webflow, 'Success', 'Validation report copied — paste it into a support ticket or document.');
+    void notifyDesigner(webflow, 'Success', 'Validation report copied. Paste it into a support ticket or document.');
   } catch (error) {
     console.warn('Copy report failed:', error);
     void notifyDesigner(webflow, 'Error', 'Could not copy the report to the clipboard.');
@@ -3635,71 +2878,25 @@ function showResults(data: ValidationResponse): void {
     <!-- Tabs Navigation -->
     <div class="validation-tabs" role="tablist" aria-label="Validation report sections">
       <button id="overview-tab-button" class="tab-button active" data-tab="overview" type="button" role="tab" aria-selected="true" aria-controls="overview-tab" tabindex="0">Overview</button>
-      <button id="checklist-tab-button" class="tab-button" data-tab="checklist" type="button" role="tab" aria-selected="false" aria-controls="checklist-tab" tabindex="-1">Fix List${blockingCount > 0 ? ` (${blockingCount})` : ''}</button>
+      <button id="checklist-tab-button" class="tab-button" data-tab="checklist" type="button" role="tab" aria-selected="false" aria-controls="checklist-tab" tabindex="-1">Fix List${blockingCount > 0 ? ` <span class="tab-count">${blockingCount}</span>` : ''}</button>
     </div>
 
     <!-- Overview Tab Content -->
     <div id="overview-tab" class="tab-content active" role="tabpanel" aria-labelledby="overview-tab-button" tabindex="0">
-      ${isRestored ? `
-        <div class="restored-banner" role="status">
-          Restored from last run (${generatedAt.toLocaleString()}) — results may be stale. Run Validator to refresh.
-        </div>
-      ` : ''}
-      <!-- Project Overview -->
-      <div class="project-overview">
-      <div class="project-header">
-        <h2 class="project-title">Validation Report: ${escapeHtml(data.url || '')}</h2>
-        <div class="validation-timestamp">${generatedAt.toLocaleString()}</div>
-        <button type="button" id="copy-report-btn" class="secondary-btn copy-report-btn">Copy report</button>
-      </div>
-    </div>
-
-    ${createMarketplaceOutcomeHTML(data)}
-    ${createValidationScopeHTML(data)}
-
-    <!-- Summary Stats -->
-    <div class="results-summary">
-      <div class="summary-stat">
-        <div class="stat-number error">${data.summary.totalErrors || data.summary.errors || 0}</div>
-        <div class="stat-label">Errors</div>
-      </div>
-      <div class="summary-stat">
-        <div class="stat-number warning">${data.summary.totalWarnings || data.summary.warnings || 0}</div>
-        <div class="stat-label">Warnings</div>
-      </div>
-      <div class="summary-stat">
-        <div class="stat-number info">${data.summary.totalInfo || data.summary.infos || 0}</div>
-        <div class="stat-label">Info</div>
-      </div>
-      <div class="summary-stat">
-        <div class="stat-number success">${data.summary.passedCategories} <span style="font-size:12px; color:#6b7280">(${calculateOverallScore(data.summary)}%)</span></div>
-        <div class="stat-label">Categories Passed</div>
-      </div>
-    </div>
-
-    <!-- Submission State -->
-    <div class="submission-state ${blockingCount > 0 ? 'is-blocked' : 'is-ready'}">
-      <div class="submission-state-headline">
-        ${blockingCount > 0
-          ? `${blockingCount} blocker${blockingCount === 1 ? '' : 's'} remaining before submission`
-          : 'Submission gate clear'}
-      </div>
-      <div class="submission-state-sub">
-        Categories passed: ${data.summary.passedCategories}/${data.categories.length} · Score ${calculateOverallScore(data.summary)}%
-      </div>
-    </div>
+      ${createReportSummaryHTML(data, generatedAt, isRestored)}
+      ${createValidationScopeHTML(data)}
 
     <!-- Category Results with Enhanced Details -->
     ${(() => {
       console.log('Rendering categories in UI. Total categories:', data.categories.length);
       console.log('Category names:', data.categories.map(cat => cat.category));
-      return data.categories.map((cat, idx) => createCategoryHTML(cat, idx, data.collectedData)).join('');
+      return createCategoriesHTML(data);
     })()}
 
     <!-- Webflow Way Guidelines Reference -->
     <div class="guidelines-reference">
       <div class="reference-header">
-        <h3>Webflow Way Guidelines</h3>
+        <h3>Webflow Way guidelines</h3>
         <p>This validation follows official Webflow Way best practices for template submission and design system consistency.</p>
       </div>
       <div class="reference-links">
@@ -3717,9 +2914,6 @@ function showResults(data: ValidationResponse): void {
         </div>
       </div>
     </div>
-
-      <!-- Action Items Summary -->
-      ${createActionItemsHTML(data)}
     </div>
 
     <!-- Submission Fix List Tab Content -->
@@ -3731,6 +2925,18 @@ function showResults(data: ValidationResponse): void {
   resultsDisplay.innerHTML = resultsHTML;
   resultsDisplay.style.display = 'block';
   resultsDisplay.classList.add('show');
+  syncEmptyState();
+
+  resultsDisplay.querySelector('[data-open-fix-list]')?.addEventListener('click', () => openFixList());
+
+  // Long categories show the first issues only; the button shows the rest.
+  resultsDisplay.querySelectorAll<HTMLButtonElement>('[data-show-more-issues]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const rest = button.previousElementSibling as HTMLElement | null;
+      if (rest) rest.hidden = false;
+      button.remove();
+    });
+  });
 
   // Initialize tab functionality
   initializeTabs();
@@ -3768,59 +2974,137 @@ function showResults(data: ValidationResponse): void {
   isExplicitRefresh = false;
 }
 
+// Work first: blocked categories, then review, then advisory notes, then clean ones.
+function getCategorySortRank(cat: CategoryResult): number {
+  const issues = Array.isArray(cat.issues) ? cat.issues : [];
+  if (issues.some((issue) => issue.severity === 'error' || issue.id === 'validator-script-required')) return 0;
+  if (cat.passed !== true) return 1;
+  if (issues.some((issue) => issue.severity === 'warning')) return 2;
+  if (issues.length > 0) return 3;
+  return 4;
+}
+
+function sortCategoriesForReport(categories: CategoryResult[]): CategoryResult[] {
+  return categories
+    .map((cat, index) => ({ cat, index }))
+    .sort((a, b) => getCategorySortRank(a.cat) - getCategorySortRank(b.cat) || a.index - b.index)
+    .map(({ cat }) => cat);
+}
+
+type SeverityCounts = Record<'error' | 'warning' | 'info', number>;
+const SEVERITIES = ['error', 'warning', 'info'] as const;
+const SEVERITY_ORDER: Record<string, number> = { error: 0, warning: 1, info: 2 };
+const SEVERITY_NOUNS: Record<string, [string, string]> = {
+  error: ['error', 'errors'],
+  warning: ['warning', 'warnings'],
+  info: ['note', 'notes'],
+};
+
+function countIssuesBySeverity(issues: ValidationIssue[]): SeverityCounts {
+  const counts: SeverityCounts = { error: 0, warning: 0, info: 0 };
+  for (const issue of issues) {
+    if (issue.severity in counts) counts[issue.severity] += 1;
+  }
+  return counts;
+}
+
+function formatSeverityCount(severity: (typeof SEVERITIES)[number], count: number): string {
+  return `${count} ${SEVERITY_NOUNS[severity][count === 1 ? 0 : 1]}`;
+}
+
+function createSeverityCountsHTML(counts: SeverityCounts, showZero = false): string {
+  return SEVERITIES
+    .filter((severity) => showZero || counts[severity] > 0)
+    .map((severity) => `<span class="count-pill ${severity}${counts[severity] === 0 ? ' is-zero' : ''}"><span class="count-dot" aria-hidden="true"></span>${formatSeverityCount(severity, counts[severity])}</span>`)
+    .join('');
+}
+
 function createCategoryHTML(cat: CategoryResult, idx: number, collectedData?: any[]): string {
   const status = getCategoryStatus(cat);
   const categoryAnchorId = getCategoryAnchorId(cat.category);
-
-  // Clean categories collapse to one line so report length tracks the work
-  // remaining, not the number of checks that ran.
-  if (cat.passed && cat.issues.length === 0) {
-    return `
-      <details id="${categoryAnchorId}" class="category-section category-collapsed ${idx === 0 ? 'first' : ''}">
-        <summary class="category-header category-summary">
-          <h3 class="category-title">${cat.category}</h3>
-          <div class="category-status ${status.className}">
-            ${status.label}
-          </div>
-          ${cat.stats ? `<span class="category-stats">${formatCategoryStats(cat.stats)}</span>` : ''}
-        </summary>
-        ${createSuccessHTML()}
-        ${cat.stats ? createMetadataHTML(cat.category, cat.stats) : ''}
-        ${createDataCollectedSection(cat.category, collectedData)}
-      </details>
-    `;
-  }
+  const issues = Array.isArray(cat.issues) ? cat.issues : [];
+  // A category opens when it has work in it. Clean and advisory-only
+  // categories stay one line, so report length tracks the work remaining.
+  const hasWork = issues.some((issue) => issue.severity !== 'info') || cat.passed !== true;
 
   return `
-    <div id="${categoryAnchorId}" class="category-section ${idx === 0 ? 'first' : ''}">
-      <div class="category-header">
-        <h3 class="category-title">${cat.category}</h3>
-        <div class="category-status ${status.className}">
-          ${status.label}
-        </div>
+    <details id="${categoryAnchorId}" class="category-section ${idx === 0 ? 'first' : ''}" ${hasWork ? 'open' : ''}>
+      <summary class="category-header category-summary">
+        <h3 class="category-title">${escapeHtml(cat.category)}</h3>
+        <span class="category-counts">${createSeverityCountsHTML(countIssuesBySeverity(issues))}</span>
+        <span class="category-status ${status.className}">${status.label}</span>
         ${cat.stats ? `<span class="category-stats">${formatCategoryStats(cat.stats)}</span>` : ''}
-      </div>
-
-      ${cat.issues.length > 0 ? createIssuesHTML(cat.issues) : createSuccessHTML()}
-
+      </summary>
+      ${issues.length > 0 ? createIssuesHTML(issues) : createSuccessHTML()}
       ${cat.stats ? createMetadataHTML(cat.category, cat.stats) : ''}
       ${createDataCollectedSection(cat.category, collectedData)}
+    </details>
+  `;
+}
+
+// Categories with findings are listed one by one. Categories with nothing to
+// report fold into one line, so a clean run does not read as a list of work.
+function createCategoriesHTML(data: ValidationResponse): string {
+  const sorted = sortCategoriesForReport(data.categories);
+  const withFindings = sorted.filter((cat) => getCategorySortRank(cat) < 4);
+  const clean = sorted.filter((cat) => getCategorySortRank(cat) === 4);
+  const render = (cats: CategoryResult[]) => cats.map((cat, idx) => createCategoryHTML(cat, idx, data.collectedData)).join('');
+  if (clean.length < 3) return render(sorted);
+  return `
+    ${render(withFindings)}
+    <details class="clean-categories">
+      <summary class="clean-categories-summary">
+        <span class="clean-categories-title">${clean.length} categories with no findings</span>
+        <span class="clean-categories-names">${clean.map((cat) => escapeHtml(cat.category)).join(', ')}</span>
+      </summary>
+      <div class="clean-categories-body">${render(clean)}</div>
+    </details>
+  `;
+}
+
+const ISSUES_SHOWN_FIRST = 8;
+
+function createIssuesHTML(issues: ValidationIssue[]): string {
+  const sorted = issues
+    .map((issue, index) => ({ issue, index }))
+    .sort((a, b) => (SEVERITY_ORDER[a.issue.severity] ?? 3) - (SEVERITY_ORDER[b.issue.severity] ?? 3) || a.index - b.index)
+    .map(({ issue }) => issue);
+  // One or two extra rows are not worth a button.
+  const splitAt = sorted.length > ISSUES_SHOWN_FIRST + 2 ? ISSUES_SHOWN_FIRST : sorted.length;
+  const rest = sorted.slice(splitAt);
+  const restCounts = countIssuesBySeverity(rest);
+  const restSummary = SEVERITIES
+    .filter((severity) => restCounts[severity] > 0)
+    .map((severity) => formatSeverityCount(severity, restCounts[severity]))
+    .join(', ');
+  return `
+    <div class="issues-list">
+      ${sorted.slice(0, splitAt).map(issue => createIssueHTML(issue)).join('')}
+      ${rest.length > 0 ? `
+        <div class="issues-rest" hidden>
+          ${rest.map(issue => createIssueHTML(issue)).join('')}
+        </div>
+        <button type="button" class="show-more-btn" data-show-more-issues>Show ${rest.length} more (${restSummary})</button>
+      ` : ''}
     </div>
   `;
 }
 
-
-function createIssuesHTML(issues: ValidationIssue[]): string {
-  return `
-    <div class="issues-list">
-      ${issues.map(issue => createIssueHTML(issue)).join('')}
-    </div>
-  `;
+// A location on the validated site reads better as its path. The full URL stays in the title.
+function formatIssueLocation(location: string): { text: string; title?: string } {
+  if (!/^https?:\/\//i.test(location)) return { text: location };
+  try {
+    const url = new URL(location);
+    return { text: `${url.pathname}${url.search}`, title: location };
+  } catch {
+    return { text: location };
+  }
 }
 
 function createIssueHTML(issue: ValidationIssue): string {
   const howToFix = getIssueHowToFix(issue);
   const location = getIssueLocation(issue);
+  const shownLocation = location ? formatIssueLocation(location) : undefined;
   const policy = getIssuePolicy(issue);
   const republishHint = issue.details?.republishHint;
   const canvasElementKeys: string[] = Array.isArray(issue.details?.canvasElementKeys)
@@ -3829,9 +3113,7 @@ function createIssueHTML(issue: ValidationIssue): string {
   return `
     <div class="issue-item ${issue.severity}">
       <div class="issue-content">
-        <span class="issue-severity ${issue.severity}">
-          ${getIssueSeverityLabel(issue)}
-        </span>
+        <span class="issue-severity ${issue.severity}">${getIssueSeverityLabel(issue)}</span>
         <div class="issue-details">
           <div class="issue-message">${escapeHtml(issue.message)}</div>
           ${policy ? createIssuePolicyHTML(issue) : ''}
@@ -3840,12 +3122,12 @@ function createIssueHTML(issue: ValidationIssue): string {
           ` : ''}
           ${howToFix ? `
             <div class="issue-fix">
-              <strong>${policy ? 'Required fix:' : issue.severity === 'warning' ? 'Suggestion:' : issue.severity === 'info' ? 'Recommendation:' : 'How to fix:'}</strong> ${escapeHtml(howToFix)}
+              <strong>${policy ? 'Required fix:' : issue.severity === 'warning' ? 'Suggestion:' : issue.severity === 'info' ? 'Recommendation:' : 'Fix:'}</strong> ${escapeHtml(howToFix)}
             </div>
           ` : ''}
-          ${location ? `
-            <div class="issue-location">
-              <strong>Location:</strong> ${escapeHtml(location)}
+          ${shownLocation ? `
+            <div class="issue-location" ${shownLocation.title ? `title="${escapeHtml(shownLocation.title)}"` : ''}>
+              <strong>${shownLocation.title ? 'Page:' : 'Location:'}</strong> <span class="issue-location-path">${escapeHtml(shownLocation.text)}</span>
             </div>
           ` : ''}
           ${canvasElementKeys.length > 0 ? `
@@ -3858,31 +3140,62 @@ function createIssueHTML(issue: ValidationIssue): string {
             </div>
           ` : ''}
           ${createDetailsHTML(issue.details)}
-          <button type="button" class="issue-flag-btn" data-flag-issue="${escapeHtml(issue.id)}" data-flag-category="${escapeHtml(issue.category)}" title="Report this as a validator false positive">
-            Flag as incorrect
-          </button>
         </div>
+        <button type="button" class="issue-flag-btn" data-flag-issue="${escapeHtml(issue.id)}" data-flag-category="${escapeHtml(issue.category)}" title="Tell the Validator team this result is wrong for your site">Flag as incorrect</button>
       </div>
     </div>
   `;
 }
 
-function createMarketplaceOutcomeHTML(data: ValidationResponse): string {
+function getHostLabel(url: string | undefined): string {
+  if (!url) return '';
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+// One block answers: can I submit, how much work is left, and what do I do next.
+function createReportSummaryHTML(data: ValidationResponse, generatedAt: Date, isRestored: boolean): string {
   const outcome = getMarketplaceOutcome(data);
+  const counts: SeverityCounts = {
+    error: data.summary.totalErrors || data.summary.errors || 0,
+    warning: data.summary.totalWarnings || data.summary.warnings || 0,
+    info: data.summary.totalInfo || data.summary.infos || 0,
+  };
+  const host = getHostLabel(data.url);
+  const runTime = generatedAt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
   return `
-    <div class="marketplace-outcome ${outcome.className}">
-      <div class="marketplace-outcome-main">
-        <span class="marketplace-outcome-kicker">Marketplace outcome</span>
-        <div class="marketplace-outcome-title">${outcome.title}</div>
-        <p class="marketplace-outcome-copy">${outcome.copy}</p>
+    <section class="report-summary ${outcome.className}" aria-label="Validation result">
+      <div class="report-summary-head">
+        <div class="report-summary-main">
+          <div class="report-summary-title-row">
+            <span class="report-summary-badge">${outcome.badge}</span>
+            <h2 class="report-summary-title">${outcome.title}</h2>
+          </div>
+          <p class="report-summary-copy">${outcome.copy}</p>
+        </div>
+        <div class="report-summary-actions">
+          ${outcome.showFixListAction ? '<button type="button" class="validate-btn" data-open-fix-list>Open Fix List</button>' : ''}
+          <button type="button" id="copy-report-btn" class="secondary-btn copy-report-btn">Copy report</button>
+        </div>
       </div>
-      <div class="marketplace-outcome-meta">
-        <span class="marketplace-outcome-badge">${outcome.badge}</span>
-        <span class="marketplace-outcome-time">Validated ${(lastValidationReport?.generatedAt ? new Date(lastValidationReport.generatedAt) : new Date()).toLocaleTimeString()}</span>
-        ${outcome.showFixListAction ? '<button type="button" class="marketplace-outcome-action" onclick="openFixList()">Open Fix List</button>' : ''}
+      <div class="report-summary-stats">
+        ${createSeverityCountsHTML(counts, true)}
+        <span class="report-summary-stat">${data.summary.passedCategories} of ${data.categories.length} categories passed</span>
+        <span class="report-summary-stat">Score ${calculateOverallScore(data.summary)}%</span>
       </div>
-    </div>
+      <div class="report-summary-meta">
+        ${host ? `<span class="report-summary-host" title="${escapeHtml(data.url || '')}">${escapeHtml(host)}</span>` : ''}
+        <span ${isRestored ? 'class="report-summary-restored" role="status"' : ''}>
+          ${isRestored
+            ? `Saved result from ${escapeHtml(runTime)}. Run Validator to refresh it.`
+            : `Validated ${escapeHtml(runTime)}`}
+        </span>
+      </div>
+    </section>
   `;
 }
 
@@ -3919,7 +3232,7 @@ function getMarketplaceOutcome(data: ValidationResponse): {
       title: hasSetupBlocker && errors === 0 ? 'Published-site checks required' : 'Blocked by validation errors',
       copy: hasSetupBlocker && errors === 0
         ? 'Add and publish the Validator script so the marketplace form has a complete validation result.'
-        : 'Resolve every error-level issue, publish the site again, and re-run validation before submitting the template.',
+        : 'Fix every error, publish the site again, then run the Validator again before you submit the template.',
       badge: 'Blocked',
       showFixListAction: true
     };
@@ -3937,9 +3250,9 @@ function getMarketplaceOutcome(data: ValidationResponse): {
 
   if (warnings > 0) {
     return {
-      className: 'is-review',
-      title: 'Ready with non-blocking warnings',
-      copy: 'The submission gate is clear, but the warnings below should be reviewed before handoff.',
+      className: 'is-ready',
+      title: 'Ready, with warnings to review',
+      copy: 'No error blocks submission. Review the warnings below before you submit. Warnings are not added to the Fix List.',
       badge: 'Ready',
       showFixListAction: false
     };
@@ -3947,8 +3260,8 @@ function getMarketplaceOutcome(data: ValidationResponse): {
 
   return {
     className: 'is-ready',
-    title: 'Ready for marketplace review',
-    copy: 'No blocking errors or warnings were found. Re-run validation after any Designer changes and after publishing.',
+    title: 'Ready for Marketplace review',
+    copy: 'No errors or warnings. You can submit the template. Run the Validator again after each Designer change and each publish.',
     badge: 'Ready',
     showFixListAction: false
   };
@@ -4017,11 +3330,11 @@ function createValidationScopeHTML(data: ValidationResponse): string {
   }
 
   return `
-    <div class="validation-scope">
-      <div class="validation-scope-header">
-        <h3>Validation Scope</h3>
-        <span>${scope?.publishedChecks === 'full' ? 'Full coverage' : 'Partial coverage'}</span>
-      </div>
+    <details class="validation-scope">
+      <summary class="validation-scope-header">
+        <h3>Validation scope</h3>
+        <span>${scope ? `${scope.pageScope === 'current' ? 'Current page' : 'All published pages'}, ${scope.publishedChecks === 'full' ? 'full coverage' : 'partial coverage'}` : ''}</span>
+      </summary>
       <div class="validation-scope-grid">
         ${scopeRows.map(row => `
           <div class="validation-scope-row">
@@ -4030,7 +3343,7 @@ function createValidationScopeHTML(data: ValidationResponse): string {
           </div>
         `).join('')}
       </div>
-    </div>
+    </details>
   `;
 }
 
@@ -4054,9 +3367,9 @@ function getCategoryStatus(cat: CategoryResult): { className: string; label: str
 function getIssueSeverityLabel(issue: ValidationIssue): string {
   if (issue.id === 'validator-script-required') return 'Setup required';
   if (getIssuePolicy(issue)) return 'Rejected policy';
-  if (issue.severity === 'warning') return 'Review';
-  if (issue.severity === 'info') return 'Advisory';
-  return 'Blocked';
+  if (issue.severity === 'warning') return 'Warning';
+  if (issue.severity === 'info') return 'Note';
+  return 'Error';
 }
 
 function getIssuePolicy(issue: ValidationIssue): string | undefined {
@@ -4074,10 +3387,6 @@ function getSubmissionBlockingIssues(data: ValidationResponse): Array<{ category
       .filter(isSubmissionBlockingIssue)
       .map((issue) => ({ category: category.category, issue }))
   );
-}
-
-function getSubmissionBlockingCategoryCount(data: ValidationResponse): number {
-  return new Set(getSubmissionBlockingIssues(data).map(({ category }) => category)).size;
 }
 
 function createIssuePolicyHTML(issue: ValidationIssue): string {
@@ -4202,6 +3511,7 @@ function createDetailsHTML(details?: ValidationIssue['details']): string {
   html += createStructuredArrayDetails(details, 'unoptimizedAssets', 'View asset to optimize', formatAssetItem);
   html += createStructuredArrayDetails(details, 'unusedAssets', 'View unused asset', formatAssetItem);
   html += createStructuredArrayDetails(details, 'missingTags', 'View missing tag', formatStructuredItem);
+  html += createPageMetadataDetailsHTML(details);
   html += createSeoDetailHTML(details);
 
   return html;
@@ -4395,55 +3705,6 @@ function createMetadataHTML(category: string, stats: Record<string, any>): strin
   `;
 }
 
-function createActionItemsHTML(data: ValidationResponse): string {
-  const summary = data.summary;
-  const errors = summary.totalErrors || summary.errors || 0;
-  const warnings = summary.totalWarnings || summary.warnings || 0;
-  const failedCategories = summary.failedCategories || 0;
-  const score = calculateOverallScore(summary);
-  const blockingIssues = getSubmissionBlockingIssues(data);
-  const blockingCategoryCount = getSubmissionBlockingCategoryCount(data);
-  const hasScoreReview = blockingIssues.length === 0 && (failedCategories > 0 || score < 100);
-  const warningStepNumber = blockingIssues.length > 0 || hasScoreReview ? '2' : '1';
-  
-  if (blockingIssues.length === 0 && errors === 0 && warnings === 0 && failedCategories === 0) return '';
-
-  return `
-    <div class="action-items">
-      <h3>Next Steps</h3>
-      <div class="action-priorities">
-        ${blockingIssues.length > 0 ? `
-          <div class="action-priority error">
-            <strong>1. Fix ${blockingIssues.length} Blocking Item${blockingIssues.length === 1 ? '' : 's'}</strong>
-            <p>Open the Fix List for the ${blockingCategoryCount} categor${blockingCategoryCount === 1 ? 'y' : 'ies'} preventing template submission.</p>
-          </div>
-        ` : ''}
-        ${hasScoreReview ? `
-          <div class="action-priority warning">
-            <strong>1. Review Score Details</strong>
-            <p>No error-level blockers were returned, but the run is below 100%. Review warning categories and re-run validation after publishing.</p>
-          </div>
-        ` : ''}
-        ${errors > 0 && blockingIssues.length === 0 ? `
-          <div class="action-priority error">
-            <strong>1. Fix ${errors} Critical Error${errors > 1 ? 's' : ''}</strong>
-            <p>Address all error-level issues before template submission</p>
-          </div>
-        ` : ''}
-        ${warnings > 0 ? `
-          <div class="action-priority warning">
-            <strong>${warningStepNumber}. Review ${warnings} Warning${warnings > 1 ? 's' : ''}</strong>
-            <p>Warnings are review targets. They should be cleaned up, but they are not added to the blocking Fix List unless paired with an error-level issue.</p>
-          </div>
-        ` : ''}
-        <div class="action-priority info">
-          <strong>Re-run Validation:</strong> Use this panel again after making changes to track your progress
-        </div>
-      </div>
-    </div>
-  `;
-}
-
 function createDataCollectedSection(category: string, collectedData?: any[]): string {
   if (!collectedData || collectedData.length === 0) return '';
 
@@ -4617,6 +3878,8 @@ function openOverviewCategory(categoryAnchorId: string): void {
     if (categorySection instanceof HTMLDetailsElement) {
       categorySection.open = true;
     }
+    const group = categorySection.closest('details.clean-categories');
+    if (group instanceof HTMLDetailsElement) group.open = true;
     categorySection.scrollIntoView({ block: 'start', behavior: 'smooth' });
     categorySection.classList.add('is-targeted');
     window.setTimeout(() => categorySection.classList.remove('is-targeted'), 1400);
@@ -4637,21 +3900,29 @@ interface SubmissionFixListItem {
   completed: boolean;
 }
 
-function getFixListStorageKey(): string {
-  return 'webflow_validator_submission_fix_list';
+function getFixListStorageKey(): string | null {
+  const siteId = bridgeContext?.siteId;
+  return siteId ? getSiteFixListStorageKey(siteId) : null;
 }
 
 function saveFixList(fixItems: SubmissionFixListItem[]): void {
+  const storageKey = getFixListStorageKey();
+  if (!storageKey) return;
   const data = {
     fixItems,
     timestamp: Date.now()
   };
-  localStorage.setItem(getFixListStorageKey(), JSON.stringify(data));
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(data));
+  } catch (error) {
+    console.warn('Could not persist fix list:', error);
+  }
 }
 
 function loadFixList(): SubmissionFixListItem[] {
   try {
-    const saved = localStorage.getItem(getFixListStorageKey());
+    const storageKey = getFixListStorageKey();
+    const saved = storageKey ? localStorage.getItem(storageKey) : null;
     if (saved) {
       const data = JSON.parse(saved);
       return data.fixItems || data.errors || [];
@@ -4677,6 +3948,7 @@ function toggleFixItemCompleted(fixItemId: string): void {
     const updatedFixItem = updated.find(item => item.id === fixItemId);
     
     if (checkbox && fixItemMessage && updatedFixItem) {
+      checkbox.parentElement?.setAttribute('aria-checked', updatedFixItem.completed ? 'true' : 'false');
       if (updatedFixItem.completed) {
         checkbox.classList.remove('unchecked');
         checkbox.classList.add('checked');
@@ -4793,8 +4065,8 @@ function createSubmissionFixListHTML(data: ValidationResponse): string {
         <div class="checklist-title">
           <h3>Submission Fix List</h3>
           <p class="checklist-description">
-            Fix these items to reach the confirmed 100% Validator pass required by the submission form.
-            Checkboxes are local planning only; Refresh Validation confirms real fixes.
+            Fix these items to reach the 100% Validator pass that the submission form needs.
+            The checkboxes are your own notes. Run again to confirm the real fixes.
           </p>
           <div class="checklist-progress">
             <span class="progress-text">${completedCount} of ${totalCount} completed (${progressPercent}%)</span>
@@ -4803,30 +4075,28 @@ function createSubmissionFixListHTML(data: ValidationResponse): string {
             </div>
           </div>
         </div>
-        <button class="resync-button" onclick="resyncValidation()">Refresh Validation</button>
+        <button class="resync-button" onclick="resyncValidation()">Run again</button>
       </div>
       
       ${Object.entries(fixItemsByCategory).map(([categoryName, fixItems]) => `
         <div class="checklist-category">
           <h4 class="category-name">
-            <span>${categoryName}</span>
+            <span>${escapeHtml(categoryName)}</span>
             <span class="category-name-meta">${fixItems.length} item${fixItems.length === 1 ? '' : 's'}</span>
           </h4>
           <div class="checklist-items">
             ${fixItems.map(fixItem => `
               <div class="checklist-item ${fixItem.severity} ${fixItem.completed ? 'completed' : ''}" data-fix-item-id="${fixItem.id}">
-                <div class="fix-item-content">
-                  <div class="fix-item-meta">
-                    <span class="fix-item-badge ${fixItem.severity}">${fixItem.blockingReason}</span>
-                  </div>
-                  <div class="fix-item-message ${fixItem.completed ? 'completed' : ''}">${fixItem.message}</div>
-                  <div class="fix-item-guidance">Fix: ${fixItem.howToFix}</div>
-                  ${fixItem.location ? `<div class="fix-item-guidance">Location: ${fixItem.location}</div>` : ''}
-                  <button type="button" class="fix-item-detail-button" onclick="openOverviewCategory('${fixItem.categoryAnchorId}')">View details</button>
-                  ${fixItem.detailsHtml || ''}
-                </div>
-                <div class="checkbox-wrapper" onclick="toggleFixItemCompleted('${fixItem.id}')">
+                <div class="checkbox-wrapper" role="checkbox" tabindex="0" aria-checked="${fixItem.completed ? 'true' : 'false'}" aria-label="Mark as done" onclick="toggleFixItemCompleted('${fixItem.id}')" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();this.click();}">
                   <div class="fix-item-checkbox ${fixItem.completed ? 'checked' : 'unchecked'}"></div>
+                </div>
+                <span class="fix-item-badge ${fixItem.severity}">${fixItem.blockingReason}</span>
+                <div class="fix-item-content">
+                  <div class="fix-item-message ${fixItem.completed ? 'completed' : ''}">${escapeHtml(fixItem.message)}</div>
+                  <div class="fix-item-guidance"><strong>Fix:</strong> ${escapeHtml(fixItem.howToFix)}</div>
+                  ${fixItem.location ? `<div class="fix-item-guidance" title="${escapeHtml(fixItem.location)}"><strong>Page:</strong> <span class="issue-location-path">${escapeHtml(formatIssueLocation(fixItem.location).text)}</span></div>` : ''}
+                  ${fixItem.detailsHtml || ''}
+                  <button type="button" class="fix-item-detail-button" onclick="openOverviewCategory('${fixItem.categoryAnchorId}')">Show in Overview</button>
                 </div>
               </div>
             `).join('')}
@@ -4851,10 +4121,10 @@ function getFixItemBadgeLabel(issue: ValidationIssue): string {
   }
 
   if (issue.severity === 'warning') {
-    return 'Review';
+    return 'Warning';
   }
 
-  return 'Advisory';
+  return 'Note';
 }
 
 function updateProgressDisplay(): void {
@@ -4961,7 +4231,18 @@ function getDetailedStatItems(category: string, stats: Record<string, any>): Met
     case 'Variable Modes':
       addMetadataStat(details, 'Modes', stats.totalModes);
       addMetadataStat(details, 'Collections with modes', stats.collectionsWithModes);
-      if (stats.responsiveModeNamesDetected !== undefined) {
+      if (stats.responsiveModeSource === 'breakpoint' || stats.responsiveModeSource === 'mixed') {
+        // 'mixed' = some modes reported a breakpoint binding, others fell back to the
+        // name heuristic. Show both evidence lists so the result is not read as name-based.
+        const label = stats.responsiveModeSource === 'mixed' ? 'Responsive modes' : 'Breakpoint modes';
+        addMetadataStat(details, label, formatBooleanStat(stats.hasResponsiveModes), { tone: booleanTone(stats.hasResponsiveModes) });
+        if (Array.isArray(stats.breakpointBoundModeNames) && stats.breakpointBoundModeNames.length > 0) {
+          addMetadataStat(details, 'Breakpoint-bound', stats.breakpointBoundModeNames.slice(0, 5).join(', '));
+        }
+        if (Array.isArray(stats.nameMatchedModeNames) && stats.nameMatchedModeNames.length > 0) {
+          addMetadataStat(details, 'Name-matched', stats.nameMatchedModeNames.slice(0, 5).join(', '));
+        }
+      } else if (stats.responsiveModeNamesDetected !== undefined) {
         addMetadataStat(details, 'Responsive names', formatBooleanStat(stats.responsiveModeNamesDetected), { tone: booleanTone(stats.responsiveModeNamesDetected) });
       } else if (stats.hasResponsiveModes !== undefined) {
         addMetadataStat(details, 'Responsive names', formatBooleanStat(stats.hasResponsiveModes), { tone: booleanTone(stats.hasResponsiveModes) });
@@ -4978,6 +4259,8 @@ function getDetailedStatItems(category: string, stats: Record<string, any>): Met
       addMetadataStat(details, 'Navigation', stats.navComponents);
       addMetadataStat(details, 'Footer', stats.footerComponents);
       addMetadataStat(details, 'CTA', stats.ctaComponents);
+      addMetadataStat(details, 'Code components', stats.codeComponents);
+      addMetadataStat(details, 'Library components', stats.libraryComponents);
       break;
 
     case 'Styles':

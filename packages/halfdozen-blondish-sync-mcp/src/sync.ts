@@ -15,10 +15,10 @@ import {
 import {
   DEFAULT_HD_STATUS,
   FILE_UPLOAD_TARGET_WORKSPACE,
-  HD_TO_OS_STATUS,
   TARGET_EXT_PAGE_ID_PROPERTIES,
 } from './constants.js';
 import { resolveRuntimeConfig, toolName } from './config.js';
+import { effectiveSourceStatusMap, mapHdStatusToOsStatus } from './status-policy.js';
 import type { AuditResult, DataSourceSchema, Env, NotionBlock, NotionPage, SyncConfig, SyncFile, SyncResult, Workspace } from './types.js';
 
 type WritableValue = string | Array<Record<string, unknown>>;
@@ -36,7 +36,17 @@ type SourceToHdOptions = {
   sourcePageIds?: string[];
   repairFields?: SourceToHdRepairField[];
   createMissing?: boolean;
+  clientOnly?: boolean;
 };
+
+type AttachmentFallback = {
+  name: string;
+  reason: 'notion_file_size_limit';
+  source_page_id: string;
+};
+
+const ATTACHMENT_FALLBACK_PREFIX = 'Attachment sync exception [source ';
+const ATTACHMENT_FALLBACK_REASON = ' exceeds the Half Dozen Notion file-size limit and was not copied. ';
 
 export async function preflight(env: Env): Promise<SyncResult> {
   const result = emptyResult('preflight');
@@ -85,6 +95,7 @@ export async function preflight(env: Env): Promise<SyncResult> {
       source_status_options: sourceStatusOptions,
       target_ext_page_id_property: config.targetExtPageIdProperty,
       target_client_property_present: Boolean(config.targetSchema.Client),
+      target_client_page_id: config.clientPageId ?? null,
       source_properties: Object.keys(config.sourceSchema).sort(),
       target_properties: Object.keys(config.targetSchema).sort(),
     };
@@ -150,7 +161,12 @@ export async function auditSync(env: Env): Promise<AuditResult> {
       }
       result.details.matched_rows += 1;
       const targetPage = targetMatches[0];
-      const patch = await buildExistingTargetPatch(env, config, sourcePage, targetPage, ownerUserId, { materializeFileUploads: false });
+      const targetBlocks = await listAllBlockChildren(env, 'halfdozen', targetPage.id);
+      const attachmentFallbacks = attachmentFallbacksFromTargetBlocks(targetBlocks, sourcePage);
+      const patch = await buildExistingTargetPatch(env, config, sourcePage, targetPage, ownerUserId, {
+        materializeFileUploads: false,
+        skipAttachmentNames: new Set(attachmentFallbacks.map((fallback) => fallback.name)),
+      });
       if (Object.keys(patch).length > 0) {
         result.details.contract_field_drifts.push({
           target_page_id: targetPage.id,
@@ -158,7 +174,7 @@ export async function auditSync(env: Env): Promise<AuditResult> {
           fields: Object.keys(patch),
         });
       }
-      if (await targetPageBodyDiffers(env, sourcePage, targetPage.id)) {
+      if (await targetPageBodyDiffers(env, sourcePage, targetPage.id, attachmentFallbacks, targetBlocks)) {
         result.details.body_drifts.push({ target_page_id: targetPage.id, ext_page_id: extPageId });
       }
     }
@@ -328,6 +344,7 @@ export async function syncSourceTicketsToHalfDozen(
   let titleRepairs = 0;
   let propertyRepairs = 0;
   let bodyRepairs = 0;
+  const attachmentFallbacks: AttachmentFallback[] = [];
   try {
     const config = await resolveSyncConfig(env);
     result.source_data_source_id = config.sourceDataSourceId;
@@ -337,15 +354,19 @@ export async function syncSourceTicketsToHalfDozen(
       resolveSourcePages(env, config.sourceDataSourceId, options.sourcePageIds),
       queryAllPages(env, 'halfdozen', config.targetDataSourceId),
     ]);
+    const duplicateExtIds = new Set<string>();
     const targetByExtPageId = new Map<string, NotionPage>();
     for (const page of targetPages) {
       const extPageId = readText(page, config.targetExtPageIdProperty);
+      if (extPageId && targetByExtPageId.has(extPageId)) duplicateExtIds.add(extPageId);
       if (extPageId && !targetByExtPageId.has(extPageId)) targetByExtPageId.set(extPageId, page);
     }
 
-    const ownerUserId = await findUserIdByEmail(env, 'halfdozen', config.ownerEmail);
+    if (options.clientOnly && !config.clientPageId) throw new Error('Client-only repair requires SYNC_CLIENT_PAGE_ID.');
+    const ownerUserId = options.clientOnly ? null : await findUserIdByEmail(env, 'halfdozen', config.ownerEmail);
     for (const sourcePage of sourcePages) {
       try {
+        const sourceAttachmentFallbacks: AttachmentFallback[] = [];
         if (!isPageInDataSource(sourcePage, config.sourceDataSourceId)) {
           result.skipped += 1;
           continue;
@@ -357,10 +378,29 @@ export async function syncSourceTicketsToHalfDozen(
           continue;
         }
 
+        if (duplicateExtIds.has(extPageId)) throw new Error(`Ambiguous target match for ${extPageId}; no repair applied.`);
         const existingTargetPage = targetByExtPageId.get(extPageId);
         if (existingTargetPage) {
+          if (options.clientOnly) {
+            const fresh = await retrievePage(env, 'halfdozen', existingTargetPage.id);
+            if (isTrashed(fresh) || fresh.parent?.data_source_id !== config.targetDataSourceId || readText(fresh, config.targetExtPageIdProperty) !== extPageId) {
+              throw new Error('Target match changed before Client repair.');
+            }
+            const patch = clientRelationPatch(config, fresh);
+            if (Object.keys(patch).length) {
+              await updatePage(env, 'halfdozen', fresh.id, patch);
+              result.updated += 1;
+              propertyRepairs += 1;
+            } else result.skipped += 1;
+            continue;
+          }
+          const existingTargetBlocks = await listAllBlockChildren(env, 'halfdozen', existingTargetPage.id);
+          const knownAttachmentFallbacks = attachmentFallbacksFromTargetBlocks(existingTargetBlocks, sourcePage);
           const externalPatch = filterTargetPatch(
-            await buildExistingTargetPatch(env, config, sourcePage, existingTargetPage, ownerUserId),
+            await buildExistingTargetPatch(env, config, sourcePage, existingTargetPage, ownerUserId, {
+              attachmentFallbacks: sourceAttachmentFallbacks,
+              skipAttachmentNames: new Set(knownAttachmentFallbacks.map((fallback) => fallback.name)),
+            }),
             config,
             options.repairFields,
           );
@@ -371,8 +411,12 @@ export async function syncSourceTicketsToHalfDozen(
             propertyRepairs += Object.keys(externalPatch).filter((propertyName) => propertyName !== 'Ticket').length;
             if (externalPatch['External URL'] || externalPatch['External Files & Media']) externalReferenceUpdates += 1;
           }
+          const bodyAttachmentFallbacks = uniqueAttachmentFallbacks([
+            ...knownAttachmentFallbacks,
+            ...sourceAttachmentFallbacks,
+          ]);
           const bodyUpdated = shouldRepairField(options.repairFields, 'page body')
-            ? await syncTargetPageBody(env, sourcePage, existingTargetPage.id)
+            ? await syncTargetPageBody(env, sourcePage, existingTargetPage.id, bodyAttachmentFallbacks, existingTargetBlocks)
             : false;
           if (bodyUpdated) bodyRepairs += 1;
           if (Object.keys(externalPatch).length > 0 || bodyUpdated) {
@@ -380,20 +424,24 @@ export async function syncSourceTicketsToHalfDozen(
           } else {
             result.skipped += 1;
           }
+          attachmentFallbacks.push(...bodyAttachmentFallbacks);
           continue;
         }
 
-        if (options.createMissing === false) {
+        if (options.clientOnly || options.createMissing === false) {
           result.skipped += 1;
           continue;
         }
 
         const latestSourcePage = await retrievePage(env, 'client', sourcePage.id);
-        const properties = await buildTargetCreateProperties(env, config, latestSourcePage, ownerUserId);
-        const children = await buildTicketBody(env, latestSourcePage);
+        const properties = await buildTargetCreateProperties(env, config, latestSourcePage, ownerUserId, sourceAttachmentFallbacks);
+        const children = await buildTicketBody(env, latestSourcePage, sourceAttachmentFallbacks);
         const created = await createPage(env, config.targetDataSourceId, properties, children);
 
-        const confirmationPatch = await buildExistingTargetPatch(env, config, latestSourcePage, created, ownerUserId);
+        const confirmationPatch = await buildExistingTargetPatch(env, config, latestSourcePage, created, ownerUserId, {
+          attachmentFallbacks: sourceAttachmentFallbacks,
+          skipAttachmentNames: new Set(sourceAttachmentFallbacks.map((fallback) => fallback.name)),
+        });
         if (Object.keys(confirmationPatch).length > 0) {
           await updatePage(env, 'halfdozen', created.id, confirmationPatch);
           if (confirmationPatch.Ticket) titleRepairs += 1;
@@ -403,6 +451,8 @@ export async function syncSourceTicketsToHalfDozen(
 
         result.created += 1;
         targetByExtPageId.set(extPageId, created);
+        attachmentFallbacks.push(...uniqueAttachmentFallbacks(sourceAttachmentFallbacks));
+        continue;
       } catch (error) {
         result.errors.push({
           scope: 'source_to_hd_page',
@@ -410,6 +460,7 @@ export async function syncSourceTicketsToHalfDozen(
           page_id: sourcePage.id,
           ext_page_id: readText(sourcePage, 'Page ID') || undefined,
         });
+        continue;
       }
     }
 
@@ -421,6 +472,7 @@ export async function syncSourceTicketsToHalfDozen(
       title_repairs: titleRepairs,
       property_repairs: propertyRepairs,
       body_repairs: bodyRepairs,
+      attachment_fallbacks: uniqueAttachmentFallbacks(attachmentFallbacks),
     };
     return result;
   } catch (error) {
@@ -530,17 +582,7 @@ export async function fullReconcile(env: Env): Promise<SyncResult> {
   };
 }
 
-export function mapHdStatusToOsStatus(value: string, overrides: Record<string, string> = {}): string | null {
-  const defaultStatus = HD_TO_OS_STATUS[value];
-  if (!defaultStatus) return null;
-  return overrides[value]?.trim() || defaultStatus;
-}
-
-function effectiveSourceStatusMap(overrides: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(
-    Object.keys(HD_TO_OS_STATUS).map((hdStatus) => [hdStatus, mapHdStatusToOsStatus(hdStatus, overrides)]),
-  ) as Record<string, string>;
-}
+export { mapHdStatusToOsStatus } from './status-policy.js';
 
 export function buildTicketTitle(ticket: string, clientDisplayName = 'BLONDISH'): string {
   return ticket.trim() || `${clientDisplayName} support ticket`;
@@ -641,6 +683,21 @@ async function resolveSyncConfig(env: Env): Promise<SyncConfig> {
     throw new Error('Target property "External Page ID" or "Ext Page ID" is missing.');
   }
 
+  if (runtime.clientPageId || targetSchema.Client?.type === 'relation') {
+    if (!runtime.clientPageId || !looksLikeNotionPageId(runtime.clientPageId)) {
+      throw new Error('Client relation requires a valid SYNC_CLIENT_PAGE_ID.');
+    }
+    if (targetSchema.Client?.type !== 'relation') {
+      throw new Error('Client relation is missing or inaccessible. Share Clients [HD] with the Half Dozen sync integration.');
+    }
+    const relation = targetSchema.Client.relation;
+    const relatedId = isRecord(relation) ? relation.data_source_id : undefined;
+    const clientPage = await retrievePage(env, 'halfdozen', runtime.clientPageId);
+    if (typeof relatedId !== 'string' || clientPage.parent?.data_source_id !== relatedId || isTrashed(clientPage)) {
+      throw new Error('Configured client page is not an active page in the Client related data source.');
+    }
+  }
+
   return {
     sourceDataSourceId,
     targetDataSourceId,
@@ -655,6 +712,7 @@ async function resolveSyncConfig(env: Env): Promise<SyncConfig> {
     ownerEmail: runtime.ownerEmail,
     ownerLabel: runtime.ownerLabel,
     clientLabel: runtime.clientLabel,
+    clientPageId: runtime.clientPageId,
     sourceLabel: runtime.sourceLabel,
   };
 }
@@ -737,6 +795,7 @@ async function buildTargetCreateProperties(
   config: SyncConfig,
   sourcePage: NotionPage,
   ownerUserId: string | null,
+  attachmentFallbacks: AttachmentFallback[] = [],
 ): Promise<Record<string, unknown>> {
   if (config.targetSchema.Owner?.type === 'people' && !ownerUserId) {
     throw new Error(`Could not find target Owner user ${config.ownerEmail}.`);
@@ -751,11 +810,12 @@ async function buildTargetCreateProperties(
   writeRequired(properties, config.targetSchema, 'Status', DEFAULT_HD_STATUS);
   writeRequired(properties, config.targetSchema, 'Source', config.sourceLabel);
   writeRequired(properties, config.targetSchema, 'Owner', config.ownerLabel, ownerUserId);
-  if (config.targetSchema.Client) writeRequired(properties, config.targetSchema, 'Client', config.clientLabel);
+  if (config.clientPageId) properties.Client = { relation: [{ id: config.clientPageId }] };
+  else if (config.targetSchema.Client) writeRequired(properties, config.targetSchema, 'Client', config.clientLabel);
   writeRequired(properties, config.targetSchema, config.targetExtPageIdProperty, readText(sourcePage, 'Page ID'));
   if (externalUrl) writeRequired(properties, config.targetSchema, 'External URL', externalUrl);
   if (sourceFiles.length > 0) {
-    writeRequired(properties, config.targetSchema, 'External Files & Media', await buildWritableFiles(env, sourceFiles));
+    writeRequired(properties, config.targetSchema, 'External Files & Media', await buildWritableFiles(env, sourceFiles, sourcePage.id, attachmentFallbacks));
   }
   return properties;
 }
@@ -766,7 +826,7 @@ async function buildExistingTargetPatch(
   sourcePage: NotionPage,
   targetPage: NotionPage,
   ownerUserId: string | null,
-  options: { materializeFileUploads?: boolean } = {},
+  options: { materializeFileUploads?: boolean; attachmentFallbacks?: AttachmentFallback[]; skipAttachmentNames?: Set<string> } = {},
 ): Promise<Record<string, unknown>> {
   if (config.targetSchema.Owner?.type === 'people' && !ownerUserId) {
     throw new Error(`Could not find target Owner user ${config.ownerEmail}.`);
@@ -774,7 +834,7 @@ async function buildExistingTargetPatch(
 
   const properties: Record<string, unknown> = {};
   const externalUrl = readExternalUrl(sourcePage);
-  const sourceFiles = readFiles(sourcePage, 'Files & Media');
+  const sourceFiles = readFiles(sourcePage, 'Files & Media').filter((file) => !options.skipAttachmentNames?.has(file.name));
   const ticket = readText(sourcePage, 'Ticket');
   const desiredTitle = buildTicketTitle(ticket, config.clientDisplayName);
   const currentTitle = readText(targetPage, 'Ticket');
@@ -783,18 +843,42 @@ async function buildExistingTargetPatch(
   if (currentTitle !== desiredTitle) writeRequired(properties, config.targetSchema, 'Ticket', desiredTitle);
   if (readText(targetPage, 'Source') !== config.sourceLabel) writeRequired(properties, config.targetSchema, 'Source', config.sourceLabel);
   if (config.targetSchema.Owner && readText(targetPage, 'Owner') !== config.ownerLabel) writeRequired(properties, config.targetSchema, 'Owner', config.ownerLabel, ownerUserId);
-  if (config.targetSchema.Client && readText(targetPage, 'Client') !== config.clientLabel) writeRequired(properties, config.targetSchema, 'Client', config.clientLabel);
+  if (config.clientPageId) Object.assign(properties, clientRelationPatch(config, targetPage));
+  else if (config.targetSchema.Client && readText(targetPage, 'Client') !== config.clientLabel) writeRequired(properties, config.targetSchema, 'Client', config.clientLabel);
   if (extPageId && readText(targetPage, config.targetExtPageIdProperty) !== extPageId) writeRequired(properties, config.targetSchema, config.targetExtPageIdProperty, extPageId);
   if (externalUrl && readText(targetPage, 'External URL') !== externalUrl) writeRequired(properties, config.targetSchema, 'External URL', externalUrl);
   if (sourceFiles.length > 0 && !externalFilesMatch(targetPage, config.targetSchema['External Files & Media']?.type, sourceFiles)) {
     if (options.materializeFileUploads === false) {
       properties['External Files & Media'] = { drift: true };
     } else {
-      writeRequired(properties, config.targetSchema, 'External Files & Media', await buildWritableFiles(env, sourceFiles));
+      writeRequired(properties, config.targetSchema, 'External Files & Media', await buildWritableFiles(
+        env,
+        sourceFiles,
+        sourcePage.id,
+        options.attachmentFallbacks,
+      ));
     }
   }
 
   return properties;
+}
+
+function clientRelationPatch(config: SyncConfig, page: NotionPage): Record<string, unknown> {
+  if (!config.clientPageId) throw new Error('Client relation requires SYNC_CLIENT_PAGE_ID.');
+  const property = page.properties?.Client;
+  if (property?.type !== 'relation' || !Array.isArray(property.relation) || property.has_more === true) {
+    throw new Error('Client relation is missing or incomplete; refusing to overwrite existing links.');
+  }
+  const ids = property.relation.map((entry: unknown) => {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || !looksLikeNotionPageId(entry.id)) {
+      throw new Error('Client relation contains an invalid page ID.');
+    }
+    return entry.id;
+  });
+  const canonical = (id: string) => id.replace(/-/g, '').toLowerCase();
+  if (ids.some((id) => canonical(id) === canonical(config.clientPageId!))) return {};
+  if (ids.length >= 100) throw new Error('Client relation exceeds the safe append limit.');
+  return { Client: { relation: [...ids, config.clientPageId].map((id) => ({ id })) } };
 }
 
 function filterTargetPatch(
@@ -814,25 +898,41 @@ function shouldRepairField(repairFields: SourceToHdRepairField[] | undefined, fi
   return !repairFields || repairFields.length === 0 || repairFields.includes(field);
 }
 
-async function targetPageBodyDiffers(env: Env, sourcePage: NotionPage, targetPageId: string): Promise<boolean> {
-  const desiredChildren = await buildTicketBody(env, sourcePage);
+async function targetPageBodyDiffers(
+  env: Env,
+  sourcePage: NotionPage,
+  targetPageId: string,
+  attachmentFallbacks: AttachmentFallback[] = [],
+  existingBlocks?: NotionBlock[],
+): Promise<boolean> {
+  const desiredChildren = await buildTicketBody(env, sourcePage, attachmentFallbacks);
   const desiredTexts = desiredChildren.map(blockPlainText).filter(Boolean);
-  const existingBlocks = await listAllBlockChildren(env, 'halfdozen', targetPageId);
-  const existingTexts = existingBlocks.map(blockPlainText).filter(Boolean);
+  const targetBlocks = existingBlocks ?? await listAllBlockChildren(env, 'halfdozen', targetPageId);
+  const existingTexts = targetBlocks.map(blockPlainText).filter(Boolean);
   return !stringArraysEqual(existingTexts, desiredTexts);
 }
 
-async function syncTargetPageBody(env: Env, sourcePage: NotionPage, targetPageId: string): Promise<boolean> {
-  if (!await targetPageBodyDiffers(env, sourcePage, targetPageId)) return false;
-  const existingBlocks = await listAllBlockChildren(env, 'halfdozen', targetPageId);
-  for (const block of existingBlocks) {
+async function syncTargetPageBody(
+  env: Env,
+  sourcePage: NotionPage,
+  targetPageId: string,
+  attachmentFallbacks: AttachmentFallback[] = [],
+  existingBlocks?: NotionBlock[],
+): Promise<boolean> {
+  const targetBlocks = existingBlocks ?? await listAllBlockChildren(env, 'halfdozen', targetPageId);
+  if (!await targetPageBodyDiffers(env, sourcePage, targetPageId, attachmentFallbacks, targetBlocks)) return false;
+  for (const block of targetBlocks) {
     await deleteBlock(env, 'halfdozen', block.id);
   }
-  await appendBlockChildren(env, 'halfdozen', targetPageId, await buildTicketBody(env, sourcePage));
+  await appendBlockChildren(env, 'halfdozen', targetPageId, await buildTicketBody(env, sourcePage, attachmentFallbacks));
   return true;
 }
 
-async function buildTicketBody(env: Env, sourcePage: NotionPage): Promise<Array<Record<string, unknown>>> {
+async function buildTicketBody(
+  env: Env,
+  sourcePage: NotionPage,
+  attachmentFallbacks: AttachmentFallback[] = [],
+): Promise<Array<Record<string, unknown>>> {
   const createdBy = readText(sourcePage, 'Created By') || 'Unknown';
   const details = await buildTicketDetailsText(env, sourcePage);
   const children: Array<Record<string, unknown>> = [
@@ -854,7 +954,53 @@ async function buildTicketBody(env: Env, sourcePage: NotionPage): Promise<Array<
       paragraph: { rich_text: [{ type: 'text', text: { content: chunk } }] },
     });
   }
+  for (const fallback of attachmentFallbacks) {
+    children.push({
+      object: 'block',
+      type: 'paragraph',
+      paragraph: {
+        rich_text: [
+          {
+            type: 'text',
+            text: {
+              content: `${ATTACHMENT_FALLBACK_PREFIX}${fallback.source_page_id}]: ${fallback.name}${ATTACHMENT_FALLBACK_REASON}`,
+            },
+          },
+          ...(sourcePage.url ? [{
+            type: 'text',
+            text: { content: 'Open the source ticket.', link: { url: sourcePage.url } },
+          }] : []),
+        ],
+      },
+    });
+  }
   return children;
+}
+
+function attachmentFallbacksFromTargetBlocks(blocks: NotionBlock[], sourcePage: NotionPage): AttachmentFallback[] {
+  const fallbackPrefix = `${ATTACHMENT_FALLBACK_PREFIX}${sourcePage.id}]: `;
+  const sourceAttachmentNames = new Set(readFiles(sourcePage, 'Files & Media').map((file) => file.name));
+  const fallbacks: AttachmentFallback[] = [];
+  for (const block of blocks) {
+    const text = blockPlainText(block);
+    if (!text.startsWith(fallbackPrefix)) continue;
+    const reasonIndex = text.indexOf(ATTACHMENT_FALLBACK_REASON, fallbackPrefix.length);
+    if (reasonIndex < 0) continue;
+    const name = text.slice(fallbackPrefix.length, reasonIndex).trim();
+    if (!name || !sourceAttachmentNames.has(name)) continue;
+    fallbacks.push({ name, reason: 'notion_file_size_limit', source_page_id: sourcePage.id });
+  }
+  return uniqueAttachmentFallbacks(fallbacks);
+}
+
+function uniqueAttachmentFallbacks(fallbacks: AttachmentFallback[]): AttachmentFallback[] {
+  const seen = new Set<string>();
+  return fallbacks.filter((fallback) => {
+    const key = `${fallback.source_page_id}\t${fallback.name}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 async function readSourcePageBodyText(env: Env, sourcePageId: string): Promise<string> {
@@ -862,7 +1008,12 @@ async function readSourcePageBodyText(env: Env, sourcePageId: string): Promise<s
   return blocks.map(blockPlainText).filter(Boolean).join('\n\n').trim();
 }
 
-async function buildWritableFiles(env: Env, sourceFiles: SyncFile[]): Promise<Array<Record<string, unknown>>> {
+async function buildWritableFiles(
+  env: Env,
+  sourceFiles: SyncFile[],
+  sourcePageId: string,
+  attachmentFallbacks: AttachmentFallback[] = [],
+): Promise<Array<Record<string, unknown>>> {
   const files: Array<Record<string, unknown>> = [];
   for (const file of sourceFiles) {
     if (file.sourceType === 'external' && file.url) {
@@ -871,17 +1022,30 @@ async function buildWritableFiles(env: Env, sourceFiles: SyncFile[]): Promise<Ar
     }
 
     if (file.url) {
-      const fileUploadId = await uploadFileToNotion(env, FILE_UPLOAD_TARGET_WORKSPACE as Workspace, {
-        name: file.name,
-        url: file.url,
-      });
-      files.push({ name: file.name, type: 'file_upload', file_upload: { id: fileUploadId } });
+      try {
+        const fileUploadId = await uploadFileToNotion(env, FILE_UPLOAD_TARGET_WORKSPACE as Workspace, {
+          name: file.name,
+          url: file.url,
+        });
+        files.push({ name: file.name, type: 'file_upload', file_upload: { id: fileUploadId } });
+      } catch (error) {
+        if (!isNotionFileSizeLimitError(error)) throw error;
+        attachmentFallbacks.push({
+          name: file.name,
+          reason: 'notion_file_size_limit',
+          source_page_id: sourcePageId,
+        });
+      }
       continue;
     }
 
     throw new Error(`Source attachment "${file.name}" does not have a retrievable URL.`);
   }
   return files;
+}
+
+function isNotionFileSizeLimitError(error: unknown): boolean {
+  return /file(?:_upload)?(?:\s+is)?\s+too\s+large|file_upload_invalid_size|file-size\s+limit|file\s+size\s+(?:is\s+)?(?:not\s+within|exceeds|over)|per-file\s+size/i.test(errorMessage(error));
 }
 
 function writeRequired(

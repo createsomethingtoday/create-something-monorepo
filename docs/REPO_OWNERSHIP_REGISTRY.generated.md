@@ -81,7 +81,7 @@
 | `packages/bundle-scanner` | `@create-something/bundle-scanner` | labs | `monorepo` |  |
 | `packages/bundle-scanner-core` | `@create-something/bundle-scanner-core` | labs | `monorepo` |  |
 | `packages/calm-operator-ink-bridge` | `@create-something/calm-operator-ink-bridge` |  | `monorepo` |  |
-| `packages/calm-operator-ink-firmware` | `@create-something/calm-operator-ink-firmware` |  | `monorepo` |  |
+| `packages/calm-operator-stopwatch-firmware` | `@create-something/calm-operator-stopwatch-firmware` |  | `monorepo` |  |
 | `packages/canon` | `@create-something/canon` | product | `monorepo` | Workspace dependencies must be published, vendored, or otherwise resolved before standalone extraction. |
 | `packages/canon-tokens` | `@createsomething/canon-tokens` | product | `monorepo` |  |
 | `packages/canvas-kernel` | `@create-something/canvas-kernel` |  | `monorepo` |  |
@@ -164,8 +164,8 @@
 | `packages/ona-agents` | `@create-something/ona-agents` |  | `monorepo` |  |
 | `packages/orchestration` | `@create-something/orchestration` | platform | `monorepo` | Workspace dependencies must be published, vendored, or otherwise resolved before standalone extraction. |
 | `packages/pi-halfdozen` | `@create-something/pi-halfdozen` |  | `monorepo` |  |
-| `packages/pi-policy-os` | `@create-something/pi-policy-os` |  | `monorepo` |  |
-| `packages/pi-three-tier-framework` | `@create-something/pi-three-tier-framework` |  | `monorepo` |  |
+| `packages/pi-policy-os` | `@createsomething/pi-policy-os` |  | `monorepo` |  |
+| `packages/pi-three-tier-framework` | `@createsomething/pi-three-tier-framework` |  | `monorepo` |  |
 | `packages/pi-webflow` | `@create-something/pi-webflow` |  | `monorepo` |  |
 | `packages/playbook-mcp` | `@create-something/playbook-mcp` | services | `mixed` | Multiple ownership signals exist; verify authority before migrating or cleaning. |
 | `packages/playbook-mcp/worker` | `playbook-mcp-worker` | services | `mixed` | Multiple ownership signals exist; verify authority before migrating or cleaning.<br>Workspace dependencies must be published, vendored, or otherwise resolved before standalone extraction. |

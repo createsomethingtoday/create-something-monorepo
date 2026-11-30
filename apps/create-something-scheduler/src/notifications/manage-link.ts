@@ -1,4 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
+import { normalizeSchedulerOfferIntent } from '../offers/intent.js';
 
 const BOOKING_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const ACTION_TOKEN = /^[A-Za-z0-9._~-]{16,4096}$/;
@@ -11,6 +12,7 @@ export function buildBookingManageUrl(input: {
   publicOrigin: string;
   bookingId: string;
   actionToken: string;
+  intent?: string;
 }): string {
   const origin = new URL(input.publicOrigin);
   if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || origin.hash) {
@@ -21,6 +23,10 @@ export function buildBookingManageUrl(input: {
 
   const url = new URL('/book', origin);
   url.searchParams.set('booking', input.bookingId);
+  const offerIntent = normalizeSchedulerOfferIntent(input.intent);
+  if (offerIntent) {
+    url.searchParams.set('intent', offerIntent);
+  }
   url.hash = `access=${input.actionToken}`;
   return url.toString();
 }

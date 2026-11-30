@@ -5,6 +5,77 @@ import type {
 } from '../../packages/canon/src/lib/components/performance/page-contract.ts';
 
 export const performancePageRegistry: PerformancePageRegistryGroup[] = [
+  group('agency-dental-ai-agents', 'agency', ['dental-ai-agents'], 'migrated',
+    contract('commercial', 'Decide whether one dental front-desk workflow fits a scoped OpenAI integration.',
+      'A captured working fictional demonstration and an illustrative request sequence show source reads, confirmation, synthetic records and measurement limits.',
+      'Book a mapping session for one front-desk workflow')),
+
+  group('agency-openai-dots', 'agency', ['openai-dots'], 'pending',
+    contract('learning', 'Understand personal dots and choose one useful task to try.',
+      'An explicitly illustrative Gather, Make, and Hand back example explains continuity and human review; official sources establish capability boundaries.',
+      'Book a mapping session or map one useful task')),
+
+  group('agency-scopefield', 'agency', ['scopefield'], 'pending',
+    contract('landing', 'Decide whether to try the Scopefield Mac public beta.',
+      'A labeled conceptual isometric story explains the browser/workspace direction; explicit beta facts and linked release notes establish current capability and limits.',
+      'Download Scopefield for Apple Silicon after reviewing requirements and limitations')),
+  group('agency-dfw-tech-support', 'agency', ['dfw-tech-support'], 'pending',
+    contract('commercial', 'Decide whether one software or workflow problem fits remote support.',
+      'A labeled recovery process and published engineering report explain scope and evidence limits.',
+      'Describe the support problem')),
+  group('agency-airtable-workflow-consulting', 'agency', ['airtable-workflow-consulting'], 'pending',
+    contract('commercial', 'Decide whether an Airtable operational workflow needs a scoped implementation.',
+      'The published review evaluation demonstrates bounded evidence preparation and human decision ownership.',
+      'Discuss the Airtable workflow')),
+
+  group(
+    'agency-dispatch',
+    'agency',
+    ['dispatch'],
+    'pending',
+    contract(
+      'editorial',
+      'Understand the publication schedule and its evidence.',
+      'The planned editions name the work and source behind each story.',
+      'Follow a relevant edition'
+    )
+  ),
+  group(
+    'io-newsletters',
+    'io',
+    ['newsletters'],
+    'pending',
+    contract(
+      'index',
+      'Choose a published newsletter edition.',
+      'The archive lists editions and their reading destinations.',
+      'Read an edition'
+    )
+  ),
+  group(
+    'io-newsletter-detail',
+    'io',
+    ['newsletters/[slug]'],
+    'pending',
+    contract(
+      'editorial',
+      'Read the edition and choose a useful next step.',
+      'The edition includes its argument and supporting resources.',
+      'Open a relevant resource'
+    )
+  ),
+  group(
+    'io-newsletter-analytics',
+    'io',
+    ['admin/newsletter-analytics'],
+    'pending',
+    contract(
+      'tool',
+      'Inspect newsletter delivery and reader activity.',
+      'The protected dashboard exposes delivery, activity, and measurement limits.',
+      'Review the next publication decision'
+    )
+  ),
   group(
     'agency-home',
     'agency',
@@ -12,24 +83,49 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
     'migrated',
     contract(
       'landing',
-      'Decide whether one workflow is ready to map.',
-      'The indexed operating stage binds the workflow map to Signal, Decision, and Proof.',
-      'Map one workflow'
+      'Decide whether AI-native technical support can help one task and the team that uses it.',
+      'Micah Johnson’s individual Webflow Marketplace portfolio connects preparation, intake, review, asset management and discovery through recorded interfaces and labeled offline replays, with clear personal-work attribution; labeled conceptual scenes explain learning, connection and reviewed operation, while explicit membership capacity preserves cost and responsibility boundaries.',
+      'Talk through the workflow'
     )
+  ),
+  group(
+    'agency-webflow-portfolio',
+    'agency',
+    ['case-studies/webflow-marketplace', 'case-studies/webflow-marketplace/[study]'],
+    'migrated',
+    contract(
+      'editorial',
+      'Inspect Micah Johnson’s individual work across the Webflow Marketplace lifecycle.',
+      'Real recorded interfaces and labeled offline replays place the contribution, design decisions and evidence limits beside each study.',
+      'Explore another study or discuss a workflow'
+    )
+  ),
+  group(
+    'agency-technical-review',
+    'agency',
+    ['technical-review'],
+    'pending',
+    contract('commercial', 'Decide whether one existing customer workflow needs technical review.', 'A clearly labeled sample report explains review scope and exclusions.', 'Discuss the existing project')
   ),
   group(
     'agency-commercial',
     'agency',
     [
       'about',
+      'agent-foundation',
+      'agent-readiness',
+      'ai-workflow-control',
+      'ai-workflow-recovery',
       'cloudflare',
       'contact',
       'control',
       'for-service-providers',
+      'marketplace-review-automation',
       'partners',
       'security',
       'services',
       'stack',
+      'workflow-compiler-integration',
       'use-cases/business',
       'use-cases/enterprise'
     ],
@@ -47,6 +143,7 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
     [
       'bearer-token-policy',
       'field-reports/template-review',
+      'field-reports/upstream-contributions',
       'methodology',
       'practice',
       'proof/marketplace-workflow'
@@ -86,7 +183,7 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
   group(
     'agency-public-index',
     'agency',
-    ['experiments', 'field-reports', 'products', 'workflows'],
+    ['arcs', 'experiments', 'field-reports', 'products', 'workflows'],
     'migrated',
     contract(
       'index',
@@ -100,6 +197,7 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
     'agency',
     [
       'experiments/[slug]',
+      'arc/[slug]',
       'products/decision',
       'products/ground',
       'products/loom',
@@ -119,6 +217,7 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
     'agency-public-tools',
     'agency',
     [
+      'arc/app-review-governance',
       'basketball-systems-lab',
       'book',
       'dashboard',
@@ -170,6 +269,7 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
       'admin/security/contracts',
       'admin/security/partners',
       'admin/security/seeds',
+      'admin/subscriber-reengagement',
       'admin/social'
     ],
     'pending',
@@ -233,9 +333,45 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
     'migrated',
     contract(
       'landing',
-      'Choose the canon lens that should govern the work.',
-      'The indexed canon stage pairs each principle with its source and consequence.',
-      'Continue through the property sequence'
+      'Choose one recurring workflow and its first operating playbook.',
+      'The library makes the owner, boundary, approved work, and receipt visible before the work runs.',
+      'Open a playbook or assess workflow readiness'
+    )
+  ),
+  group(
+    'ltd-playbook-library',
+    'ltd',
+    ['playbooks'],
+    'migrated',
+    contract(
+      'index',
+      'Choose the playbook that matches the work moment.',
+      'Each card exposes the operating outcome, approved work, and receipt to keep.',
+      'Open one playbook in context'
+    )
+  ),
+  group(
+    'ltd-playbook-details',
+    'ltd',
+    ['playbooks/[slug]'],
+    'migrated',
+    contract(
+      'editorial',
+      'Understand the operating decision and run it without losing the boundary.',
+      'The owner, approved work, wait point, receipt, runbook, and opposition are inspectable.',
+      'Assess readiness or return to the library'
+    )
+  ),
+  group(
+    'ltd-readiness',
+    'ltd',
+    ['readiness'],
+    'migrated',
+    contract(
+      'tool',
+      'Assess whether one workflow is ready to run with trust.',
+      'The check identifies ambiguity, missing access, unnamed ownership, mistrust, and absent proof.',
+      'Open the recommended playbook'
     )
   ),
   group(
@@ -504,7 +640,7 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
   group(
     'io-subscription',
     'io',
-    ['confirm', 'subscribe', 'unsubscribe'],
+    ['check-in', 'confirm', 'subscribe', 'unsubscribe'],
     'pending',
     contract(
       'commercial',
@@ -644,12 +780,60 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
     'space-home',
     'space',
     ['/'],
-    'pending',
+    'migrated',
     contract(
       'landing',
-      'Choose which material, data, or motion experiment to inspect.',
-      'The property index exposes current experiments and their operating states.',
-      'Open one experiment'
+      'Find a useful public tool or reusable method.',
+      'Selected projects link to public source and explain their use and boundaries.',
+      'Explore one project or open the Workbench'
+    )
+  ),
+  group(
+    'space-workshop-index',
+    'space',
+    ['projects'],
+    'migrated',
+    contract(
+      'index',
+      'Choose a relevant tool, skill, plugin, or building block.',
+      'The searchable collection exposes source distribution and practical purpose.',
+      'Open one project'
+    )
+  ),
+  group(
+    'space-workshop-detail',
+    'space',
+    ['projects/[slug]'],
+    'migrated',
+    contract(
+      'editorial',
+      'Decide whether this project fits the work.',
+      'Usage, limits, and public source make the project inspectable.',
+      'Open the source or installation instructions'
+    )
+  ),
+  group(
+    'space-workshop-about',
+    'space',
+    ['about'],
+    'migrated',
+    contract(
+      'editorial',
+      'Understand how to use and contribute to the workshop.',
+      'The publishing boundary distinguishes packages, source, and commissioned work.',
+      'Explore projects'
+    )
+  ),
+  group(
+    'space-workbench',
+    'space',
+    ['workbench'],
+    'migrated',
+    contract(
+      'landing',
+      'Choose a familiar interactive tool.',
+      'The retained tool collection exposes existing routes.',
+      'Open one tool'
     )
   ),
   group(
@@ -707,6 +891,18 @@ export const performancePageRegistry: PerformancePageRegistryGroup[] = [
       'Exercise the experiment and decide what its resulting state proves.',
       'The work surface, controls, and resulting state expose the experiment evidence.',
       'Continue to the next test or related concept'
+    )
+  ),
+  group(
+    'space-workway-tools',
+    'space',
+    ['workway/threshold-dwelling'],
+    'pending',
+    contract(
+      'tool',
+      'Inspect the local spatial package and decide what its proposal evidence supports.',
+      'The tabletop, massing, chapter, and decision receipts expose the current package state.',
+      'Continue to the next local spatial verification'
     )
   ),
 

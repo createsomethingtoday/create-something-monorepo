@@ -1,4 +1,9 @@
 <script lang="ts">
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import WorkflowSignalBand from '$lib/components/WorkflowSignalBand.svelte';
+  import AgencyWayfindingGroup from '$lib/components/AgencyWayfindingGroup.svelte';
+  import AgencyIllustratedOpening from '$lib/components/AgencyIllustratedOpening.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import {
     Button,
     PerformanceConversionHandoff,
@@ -12,34 +17,28 @@
   } from '@create-something/canon';
   import DelegationPracticeWorkbench from '$lib/components/DelegationPracticeWorkbench.svelte';
   import PublicAtlasStoryCanvas from '$lib/components/PublicAtlasStoryCanvas.svelte';
-
-  const openingHandoff = {
-    owner: 'Accountable operator',
-    authority: 'Observe one workflow',
-    proof: 'No evidence attached yet',
-    state: 'draft' as const
-  };
+  import AgencyPracticeSample from '$lib/components/AgencyPracticeSample.svelte';
 
   const systemConditions: PerformanceCondition[] = [
     {
       label: 'Database',
-      title: 'Is the operating truth available?',
+      title: 'Is the information correct?',
       detail:
-        'Inspect the records, state, policy versions, and proof artifacts the workflow is allowed to use.',
+        'Check the records, their dates, and the rules the task is allowed to use.',
       tone: 'signal'
     },
     {
       label: 'Automation',
-      title: 'Did the execution path succeed?',
+      title: 'Did the task run correctly?',
       detail:
-        'Trace the tools, stops, approvals, retries, and receipts without assigning judgment to motion alone.',
+        'Check the tools, approvals, retries, and results. A completed run does not always mean the result is correct.',
       tone: 'pressure'
     },
     {
       label: 'Judgment',
-      title: 'Was the right policy applied?',
+      title: 'Did it follow the right rules?',
       detail:
-        'Name who owns the decision, what boundary governed it, and when the system must escalate or stop.',
+        'Identify who decides, which rule applies, and when the agent should ask for help or stop.',
       tone: 'growth'
     }
   ];
@@ -60,7 +59,7 @@
       kind: 'Workflow model',
       title: 'Marketplace review queue',
       detail:
-        'A read-only Map story shows the signal, automated preparation, human review, stop condition, and proof landing zone.',
+        'A read-only Map story shows the signal, automated preparation, human review, stop condition, and result record.',
       state: 'verified',
       date: 'Representative local map',
       href: '/map'
@@ -93,7 +92,7 @@
       summary: 'Database → automation → judgment',
       title: 'Diagnose the system before changing the policy.',
       detail:
-        'The Three-Tier Framework keeps failures local: verify the Database, then the Automation, then the Judgment governing the next move.',
+        'Check three things in order: the information available, whether the task ran correctly, and whether it followed the right rules.',
       tone: 'review'
     },
     {
@@ -102,17 +101,17 @@
       summary: 'Run, wait, or stop',
       title: 'See where work may run, wait, or stop.',
       detail:
-        'The representative Marketplace review queue is a read-only teaching surface. It exposes a real operating shape without claiming production access or client proof.',
+        'This example shows a Marketplace review queue. It is for learning: it cannot access live systems and is not evidence of client results.',
       tone: 'block',
-      receipts: ['named owner', 'governed handoff', 'stop condition', 'proof landing zone']
+      receipts: ['named owner', 'governed handoff', 'stop condition', 'result record']
     },
     {
       id: 'rehearse',
       label: 'Rehearse',
       summary: 'Practice before authority',
-      title: 'Ten stages. Ten inspectable artifacts.',
+      title: 'Work through ten steps and review each result.',
       detail:
-        'The workbench turns the thesis into an operator journey whose workflow, authority, tests, evidence, and review state can be inspected before more authority is earned.',
+        'Use the workbench to plan a task, set permissions, and review tests and results before considering live access.',
       tone: 'allow'
     },
     {
@@ -123,46 +122,68 @@
       detail:
         'Verified, review, and draft records stay deliberately different. Governed Agent Delivery remains a proposed flagship defense until its artifacts, counterexamples, rollback, and independent verdict are examined.',
       tone: 'neutral',
-      actions: [{ label: 'Inspect the bounded proof', href: '/proof/marketplace-workflow' }]
+      actions: [{ label: 'Read the test results', href: '/proof/marketplace-workflow' }]
     }
   ];
+
+  // Concept art illustrates the opening; real workflow evidence remains below.
+  const openingScene = {
+    src: '/images/canon-agency-v1/practice-hero-20261116.webp',
+    aspectRatio: 1671 / 941,
+    position: 'right bottom',
+    description: "Concept illustration: Canon rehearses a task in a bounded tray with a stop gate and an unplugged connector."
+  };
 </script>
 
 <SEO
   title="The Delegation Practice | CREATE SOMETHING"
-  description="A working thesis and field school for accountable operators making delegated work trustworthy."
+  description="Practice planning an AI task, setting permissions, testing results, and reviewing what happened."
   keywords="AI workflow systems, accountable operators, delegated work, workflow governance, proof"
   propertyName="agency"
 />
 
 <main class="delegation-practice-page">
-  <PerformanceConversionHandoff
+  <AgencyIllustratedOpening>
+  <PerformanceCampaignOpening
+  background={openingScene}
     eyebrow="The Delegation Practice"
-    title="Make delegated work trustworthy."
-    description="Map the work. Bound the authority. Test the system. Prove what happened. Earn the right to do more."
-    handoff={openingHandoff}
-    headingLevel="h1"
+    title="Try an AI workflow before connecting your tools."
+    lede="Use a practice workflow to decide what AI can do, when it needs approval, and how to check its work."
+    density="compact"
+    expression="editorial"
+    artifactMobilePlacement="flow"
+    proof={[
+      { label: 'Owner', value: 'Accountable operator' },
+      { label: 'Authority', value: 'Observe one workflow' },
+      { label: 'Evidence', value: 'Draft' }
+    ]}
   >
     {#snippet actions()}
-      <Button href="#practice-workbench">Map one workflow</Button>
+      <Button href="#short-practice">Try a short example</Button>
       <Button href="#evidence" variant="secondary">Examine the evidence</Button>
     {/snippet}
-  </PerformanceConversionHandoff>
+  </PerformanceCampaignOpening>
+  </AgencyIllustratedOpening>
+
+  <AgencyPracticeSample />
+
+  <WorkflowSignalBand motionOnly quiet tall showMotionControl />
 
   <PerformanceNarrativeStage
     id="delegation-practice-argument"
-    eyebrow="One practice argument"
-    title="Locate the failure before rehearsing the fix."
-    description="The Practice is one learning spine: locate the failure, make authority visible, rehearse the operator journey, and attach every claim to a current evidence state."
+    eyebrow="Practice steps"
+    title="Find the problem, then practice the fix."
+    description="Start by checking the information and rules. Then walk through a sample task and review the result."
     scenes={practiceScenes}
     ariaLabel="Delegation Practice argument"
+    expression="editorial"
   >
     {#snippet artifact(scene: PerformanceNarrativeScene)}
       {#if scene.id === 'diagnose'}
         <PerformanceThesisConditions
           eyebrow="Delegated Work Control"
-          title="Check the layers in order, or motion will look like progress."
-          description="Check the layers in order so motion never substitutes for operating truth or policy."
+          title="Check the information, the task, and the rules."
+          description="This order helps you find the cause before changing the system."
           conditions={systemConditions}
           ariaLabel="Database Automation and Judgment diagnostic order"
         />
@@ -172,39 +193,51 @@
           storyId="delegation-practice-marketplace-story"
         />
       {:else if scene.id === 'rehearse'}
-        <DelegationPracticeWorkbench />
+        <AgencyWayfindingSign kind="map" label="Map one workflow" detail="Practice scenario · no live access or client result." href="#practice-workbench" direction="down" />
       {:else}
-        <div id="evidence" class="practice-evidence">
-          <PerformanceEvidenceIndex
-            eyebrow="Source evidence"
-            title="Verified, review, and draft are different states."
-            description="Open the owning surface before deciding what the system has earned."
-            items={evidenceRecords}
-            ariaLabel="Delegation Practice source evidence"
-          />
-          <article class="flagship-defense">
-            <span>Flagship defense · unresolved boundary</span>
-            <h3>Governed Agent Delivery: from Linear signal to production proof.</h3>
-            <p>
-              This case follows work from a Linear issue to production. At every step, it must keep
-              the owner, allowed actions, required checks, approval points, and rollback evidence
-              visible.
-            </p>
-            <strong>A proposed case is not a passed defense.</strong>
-            <p>
-              Passing still requires artifact inspection, counterexample review, a rollback check,
-              and an independent verdict with real consequences.
-            </p>
-          </article>
-        </div>
+        <AgencyWayfindingSign kind="proof" label="Examine the evidence" detail="Source records · verified, review, and draft remain distinct." href="#evidence" direction="down" />
       {/if}
     {/snippet}
   </PerformanceNarrativeStage>
 
+  <DelegationPracticeWorkbench />
+
+  <section id="evidence" class="practice-evidence" aria-label="Practice source evidence" tabindex="-1">
+    <PerformanceEvidenceIndex
+      eyebrow="Source evidence"
+      title="Verified, review, and draft are different states."
+      description="Read the source record and its limits before relying on a result."
+      items={evidenceRecords}
+      ariaLabel="Delegation Practice source evidence"
+    />
+    <article class="flagship-defense">
+      <span>Flagship defense · unresolved boundary</span>
+      <h3>Governed Agent Delivery: from Linear signal to production proof.</h3>
+      <p>
+        This case follows work from a Linear issue to production. At every step, it must keep
+        the owner, allowed actions, required checks, approval points, and rollback evidence
+        visible.
+      </p>
+      <strong>A proposed case is not a passed defense.</strong>
+      <p>
+        Passing still requires artifact inspection, counterexample review, a rollback check,
+        and an independent verdict with real consequences.
+      </p>
+    </article>
+  </section>
+
+  <section class="practice-wayfinding" aria-label="Continue from practice">
+    <p>Continue from the practice</p>
+    <AgencyWayfindingGroup label="Inspect the practice prototype">
+      <AgencyWayfindingSign kind="proof" label="Read the prototype results" detail="Representative fixtures; no production writes." href="/proof/marketplace-workflow" />
+    </AgencyWayfindingGroup>
+  </section>
+
   <PerformanceConversionHandoff
-    eyebrow="School + skeptical review"
-    title="Finish with a Practice Receipt, not a certificate."
-    description="Practice produces an inspectable workflow map, a tested authority envelope, and a review verdict you can act on. Skeptical review may support, revise, hold, or falsify the thesis. When you can name the workflow and accountable owner, the mapping-session path is ready."
+    expression="editorial"
+    eyebrow="Review your practice"
+    title="Leave with a plan and a record of your checks."
+    description="The practice result includes a workflow plan, tested permissions, and review notes. The review may call for changes or show that the approach does not work. When the task and person responsible are clear, bring the plan to a mapping session."
     handoff={{
       owner: 'Accountable practitioner',
       authority: 'One named workflow only',
@@ -219,9 +252,6 @@
           variant="secondary"
           fullWidth>Request a mapping session</Button
         >
-        <a class="practice-handoff-proof" href="/proof/marketplace-workflow">
-          Inspect the bounded proof <span aria-hidden="true">→</span>
-        </a>
         <a class="practice-handoff-audience" href="/for-service-providers">
           <span>For service providers</span>
           <strong>Use the Practice with clients <span aria-hidden="true">→</span></strong>
@@ -237,10 +267,32 @@
     color: var(--color-performance-ink, #090909);
   }
 
+  .delegation-practice-page :global(#practice-workbench),
+  .practice-evidence {
+    scroll-margin-top: var(--distance-performance-stage-sticky-offset);
+  }
+
   .practice-evidence {
     display: grid;
     gap: 1rem;
   }
+
+  .practice-wayfinding {
+    display: grid;
+    gap: var(--space-performance-md);
+    padding: clamp(2rem, 5vw, 4rem) max(1.25rem, calc((100% - var(--content-width-performance, 85rem)) / 2));
+    background: var(--color-performance-ink, #090909);
+    color: var(--color-performance-panel, #fff);
+  }
+
+  .practice-wayfinding > p {
+    margin: 0;
+    font-family: var(--font-performance-mono);
+    font-size: var(--text-performance-label, 0.72rem);
+    text-transform: uppercase;
+  }
+
+  .practice-wayfinding :global(.agency-wayfinding-group) { max-width: 42rem; }
 
   .flagship-defense {
     display: grid;
@@ -280,22 +332,10 @@
     gap: var(--space-performance-sm, 0.75rem);
   }
 
-  .practice-handoff-proof,
   .practice-handoff-audience {
     min-height: var(--height-performance-control-min, 2.75rem);
     color: var(--color-performance-panel, #fff);
     text-decoration: none;
-  }
-
-  .practice-handoff-proof {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-performance-sm, 0.75rem);
-    padding: var(--space-performance-sm, 0.75rem) var(--space-performance-md, 1.25rem);
-    border: 1px solid color-mix(in srgb, var(--color-performance-panel, #fff) 44%, transparent);
-    border-radius: var(--radius-performance-sm, 0);
-    font-weight: var(--font-performance-semibold, 600);
   }
 
   .practice-handoff-audience {
@@ -318,13 +358,11 @@
     font-size: var(--text-performance-body, 1rem);
   }
 
-  .practice-handoff-proof:hover,
   .practice-handoff-audience:hover strong {
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
 
-  .practice-handoff-proof:focus-visible,
   .practice-handoff-audience:focus-visible {
     outline: 2px solid var(--color-performance-signal, #1769ff);
     outline-offset: 2px;

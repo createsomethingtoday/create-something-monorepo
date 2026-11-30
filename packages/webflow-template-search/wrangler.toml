@@ -1,7 +1,7 @@
 name = "webflow-template-search"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
-account_id = "9645bd52e640b8a4f40a3a55ff1dd75a"
+account_id = "ac24bc906aca8307bdba8c2a85ff08c9"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 workers_dev = true
 
@@ -11,7 +11,14 @@ enabled = true
 [[d1_databases]]
 binding = "DB"
 database_name = "webflow-template-search"
-database_id = "bffab674-a86b-456b-a72d-f620b2755396"
+database_id = "14da3362-2807-404f-a1d6-0b10385bc83c"
+
+# Marketplace code-component telemetry fallback (see src/telemetry.ts). Analytics
+# Engine, not D1: beacon volume during a page-SDK outage would add write load to
+# the production search index, and AE is built for high-rate event ingestion.
+[[analytics_engine_datasets]]
+binding = "TELEMETRY_AE"
+dataset = "marketplace_component_telemetry"
 
 [vars]
 ENVIRONMENT = "development"
@@ -24,10 +31,22 @@ WEBFLOW_TEMPLATE_ASSET_SITE_ID = "5e593fb060cf87bbaf75dd20"
 WEBFLOW_TEMPLATE_COLLECTION_ID = "641b464e78789f611a5d4496"
 ALLOWED_ORIGINS = "https://webflow.com,https://www.webflow.com,https://templates.webflow.com,https://template-marketplace.webflow.io,*.webflow.com"
 DEFAULT_PAGE_SIZE = "24"
+# Popular browse order shuffles daily inside 3 bands of 24 ranks (src/popular-shuffle.ts). "0" = strict order.
+POPULAR_SHUFFLE_BANDS = "3"
 DEFAULT_CLIENT_MODE = "shadow"
+# CMS capability filter (has_cms=true|false). It was enabled in production on 2026-10-30
+# with a deploy-time --var, and the next plain deploy dropped it: search then ignored
+# has_cms again. The flag lives here so every deploy keeps it. While any
+# template_documents.has_cms is NULL, has_cms requests fail closed with 503 (see README).
+CMS_FILTER_ENABLED = "true"
+# Buyer → creator support requests (see src/supportRequest.ts). Security + Enterprise
+# AI Ops signed off 2026-10-06. Served only through the templates.webflow.com/templates-api
+# proxy (webflow-template-marketplace), which supplies SUPPORT_REQUEST_PROXY_TOKEN.
+# Set "0" to turn the route off (503).
+SUPPORT_REQUESTS_ENABLED = "1"
 
 [triggers]
-crons = ["*/5 * * * *", "17 * * * *", "47 3 * * *"]
+crons = ["*/5 * * * *", "7 * * * *", "17 * * * *", "37 * * * *", "47 3 * * *"]
 
 # Secrets:
 # - AIRTABLE_API_KEY

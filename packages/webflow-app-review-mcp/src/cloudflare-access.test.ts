@@ -58,11 +58,13 @@ async function signer() {
 }
 
 describe('Cloudflare Access boundary', () => {
-  it('keeps the future Webflow Access audience empty until the Cloud app is provisioned', () => {
+  it('pins the provisioned Access config in wrangler.toml so deploys cannot clobber it', () => {
     const wranglerConfig = readFileSync(new URL('../worker/wrangler.toml', import.meta.url), 'utf8');
 
     expect(wranglerConfig).toMatch(/CF_ACCESS_TEAM_DOMAIN = "https:\/\/webflow\.cloudflareaccess\.com"/);
-    expect(wranglerConfig).toMatch(/CF_ACCESS_AUD = ""/);
+    // Access app provisioned 2026-07 (app-review-mcp-access.wf.app). Deploys replace
+    // [vars] wholesale — an empty AUD here would ship 503 MISCONFIGURED to /access/*.
+    expect(wranglerConfig).toMatch(/CF_ACCESS_AUD = "[0-9a-f]{64}"/);
     expect(wranglerConfig).toMatch(/OAUTH_ALLOWED_EMAILS = "pablo\.miranda@webflow\.com,shea\.sisco@webflow\.com,micah@webflow\.com,micah@createsomething\.io"/);
   });
 

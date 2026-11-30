@@ -1,28 +1,111 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 
 import type { AirtableClient, AppReviewVersion, CollaboratorRef } from './airtable.js';
-import { AirtableClientError } from './airtable.js';
+import { AirtableClientError, assertReviewerAssignmentReadOnly, compareExceptionItems } from './airtable.js';
+import type { DeveloperDocsConfig } from './developer-docs.js';
+import { DOCS_SEARCH_MODES, searchDeveloperDocs } from './developer-docs.js';
+import type { LiveListing, LiveListingConfig } from './live-listing.js';
+import { LIVE_LISTING_STATUSES, LIVE_LISTING_VISIBILITIES, readLiveListing, writeLiveListing } from './live-listing.js';
+import type { ZendeskClient } from './zendesk.js';
+import { ZENDESK_WRITABLE_STATUSES, ZendeskClientError, renderCreatorFacingHtml } from './zendesk.js';
+import {
+  buildReleaseNotice,
+  ReviewCommentsClientError,
+  type ReleaseNotice,
+  type ReleaseNotification,
+  type ReviewComment,
+  type ReviewCommentsClient,
+  type ReviewOutcome,
+  splitCommentBody,
+} from './review-comments.js';
 import {
   APP_REVIEW_FIELD_MAP,
+  BACKEND_HOSTING_MODEL_OPTIONS,
+  BACKEND_RUNTIME_OPTIONS,
   CAPABILITIES_OPTIONS,
+  EXCEPTION_STATUS_OPTIONS,
+  EXCEPTION_TYPE_OPTIONS,
   GOVERNANCE_FINDING_CATEGORY_OPTIONS,
   GOVERNANCE_FINDING_PRIORITY_OPTIONS,
   GOVERNANCE_FINDING_STATUS_OPTIONS,
+  HOLD_REASON_OPTIONS,
   MARKETPLACE_STATUS_OPTIONS,
+  PENDING_EXCEPTION_STATUS_OPTIONS,
   REJECTION_REASON_OPTIONS,
   REVIEW_STATUS_OPTIONS,
   REVIEW_TYPE_OPTIONS,
+  TABLE_IDS,
   VISIBILITY_OPTIONS,
   getReadOnlyAssetWriteHint,
 } from './schema.js';
 
 type ClientFactory = () => AirtableClient;
-type ReviewerFactory = () => unknown;
+/** The signed-in reviewer. Only the Cloudflare Access route carries one; the legacy bearer route does not. */
+type ReviewerFactory = () => { email?: string | null } | null;
+type ZendeskFactory = () => ZendeskClient | null;
+type ReviewCommentsFactory = () => ReviewCommentsClient | null;
+/** Config for the live Marketplace listing route. No apiKey = the live listing tools refuse to run. */
+type LiveListingFactory = () => LiveListingConfig;
+/** Config for the developer docs search. No index = the search uses the docs site answer only. */
+type DeveloperDocsFactory = () => DeveloperDocsConfig;
 
 const collaboratorRefSchema = z.object({
   id: z.string().min(1),
 });
+
+const statusChangeSchema = z.object({
+  confirmed: z.literal(true).describe('True only when the operator explicitly requested this Airtable status change. A request to prepare, start, or kick off an MCP review cycle is not confirmation.'),
+  expected_status: z.string().nullable().describe('Exact current reviewStatus from a fresh app_review_get_review_context read; null only when unset.'),
+});
+
+const expectedDecisionDraftsSchema = z
+  .array(z.object({ id: z.string().min(1).max(64), edited_at: z.string().max(40).nullable() }))
+  .max(200)
+  .describe(
+    'Drafts the reviewer saw and confirmed. Changed drafts refuse the status write; release atomically checks these plus newly added feedback.'
+  );
+type DecisionDrafts = z.infer<typeof expectedDecisionDraftsSchema>;
+async function checkDecisionDrafts(
+  comments: ReviewCommentsClient | null,
+  versionId: string,
+  actor: string | null,
+  expected?: DecisionDrafts
+) {
+  if (!comments || !actor || expected === undefined) return;
+  const actual = (await comments.listVersion(versionId, actor))
+    .filter((c) => c.visibility === 'draft')
+    .map((c) => ({ id: c.id, edited_at: c.editedAt }));
+  const canonical = (drafts: DecisionDrafts) =>
+    JSON.stringify([...drafts].sort((a, b) => a.id.localeCompare(b.id)));
+  if (canonical(actual) !== canonical(expected))
+    throw new AirtableClientError(
+      'REVIEW_DRAFTS_CHANGED',
+      'Pending feedback changed. Read every draft and reconfirm the decision.',
+      409
+    );
+}
+
+type StatusChange = z.infer<typeof statusChangeSchema>;
+
+function ensureStatusChangeConfirmed(version: AppReviewVersion, confirmation?: StatusChange): void {
+  if (confirmation?.confirmed !== true || confirmation.expected_status === undefined) {
+    throw new AirtableClientError(
+      'REVIEW_STATUS_CONFIRMATION_REQUIRED',
+      'Review preparation does not change Airtable status. Use app_review_get_review_context and preserve owner/status. For an explicitly requested status change, supply status_change.confirmed=true and status_change.expected_status from a fresh read.',
+      400,
+    );
+  }
+  if (confirmation.expected_status !== (version.reviewStatus ?? null)) {
+    throw new AirtableClientError(
+      'REVIEW_STATUS_CONFLICT',
+      'The review status differs from the confirmed starting state. Read current context and reconfirm before writing.',
+      409,
+      { expectedStatus: confirmation.expected_status, currentStatus: version.reviewStatus ?? null },
+    );
+  }
+}
 
 const APP_REVIEW_QUEUE_STATUS_OPTIONS = [
   'ready_to_review',
@@ -34,12 +117,16 @@ const APP_REVIEW_QUEUE_STATUS_OPTIONS = [
   'archived',
 ] as const;
 
+const APP_REVIEW_STATS_GROUP_BY_OPTIONS = ['status', 'review_type', 'capability', 'month', 'reviewer'] as const;
+
 const APP_REVIEW_QUEUE_SORT_OPTIONS = [
   'submissionDatetime_desc',
   'submissionDatetime_asc',
   'versionNumber_desc',
   'versionNumber_asc',
 ] as const;
+
+const EXCEPTIONS_GRID_VIEW_ID = 'viwGawHG68xIIIDaQ';
 
 const REVIEWER_CONTROLLED_STATUS_OPTIONS = [
   '🏃🏾In Review',
@@ -68,7 +155,7 @@ function asSuccess(data: unknown) {
 }
 
 function asError(error: unknown) {
-  if (error instanceof AirtableClientError) {
+  if (error instanceof AirtableClientError || error instanceof ZendeskClientError || error instanceof ReviewCommentsClientError) {
     return jsonContent({
       ok: false,
       error: {
@@ -112,7 +199,7 @@ async function requireAppAsset(client: AirtableClient, assetId: string) {
   return asset;
 }
 
-async function requireAppVersion(client: AirtableClient, versionId: string): Promise<AppReviewVersion> {
+async function requireAppVersionWithAsset(client: AirtableClient, versionId: string) {
   const version = await client.getVersionById(versionId);
   if (!version) {
     throw new AirtableClientError('VERSION_NOT_FOUND', 'Version not found.', 404, { versionId });
@@ -120,13 +207,161 @@ async function requireAppVersion(client: AirtableClient, versionId: string): Pro
   if (!version.assetId) {
     throw new AirtableClientError('VERSION_SCOPE_ERROR', 'Version is missing linked asset ID.', 400, { versionId });
   }
-  await requireAppAsset(client, version.assetId);
-  return version;
+  return { version, asset: await requireAppAsset(client, version.assetId) };
 }
+
+async function requireAppVersion(client: AirtableClient, versionId: string): Promise<AppReviewVersion> {
+  return (await requireAppVersionWithAsset(client, versionId)).version;
+}
+
+/** Review comments are attributed by email, so the session must carry the reviewer's. */
+function requireReviewerEmail(getReviewer: ReviewerFactory): string {
+  const email = getReviewer()?.email?.trim();
+  if (!email) {
+    throw new AirtableClientError(
+      'REVIEWER_EMAIL_UNAVAILABLE',
+      'Review comments need a signed-in reviewer. Connect through the Cloudflare Access endpoint (/access/mcp); the shared bearer route carries no reviewer identity.',
+      503,
+    );
+  }
+  return email;
+}
+
+function requireVersionAssetId(version: AppReviewVersion): string {
+  if (!version.assetId) {
+    throw new AirtableClientError('VERSION_SCOPE_ERROR', 'Version is missing linked asset ID.', 400, { versionId: version.versionId });
+  }
+  return version.assetId;
+}
+
+/**
+ * The "send feedback" step after a decision. Posts the decision's feedback as
+ * a reviewer comment (once; a retried decision does not repeat it) and
+ * releases every draft on the version to the developer. Airtable is already
+ * updated when this runs, so a comments failure is reported in the result,
+ * never thrown.
+ */
+async function releaseFeedbackAfterDecision(
+  decisionTool: string,
+  comments: ReviewCommentsClient,
+  versionId: string,
+  assetId: string,
+  actorEmail: string,
+  feedback?: string,
+  notice?: ReleaseNotice,
+  expectedDrafts?: DecisionDrafts
+): Promise<Record<string, unknown>> {
+  try {
+    let added = false;
+    const expected = expectedDrafts?.map((d) => ({ id: d.id, editedAt: d.edited_at }));
+    const body = feedback?.trim();
+    if (body) {
+      const existing = await comments.listVersion(versionId, actorEmail);
+      const author = actorEmail.toLowerCase();
+      // An internal note with the same words is not feedback: it never reaches the creator.
+      // Feedback over the service limit goes out as several comments, in order. A repeat adds only the missing parts.
+      for (const part of splitCommentBody(body)) {
+        const alreadyPosted = existing.some(
+          (comment) =>
+            comment.visibility !== 'internal' &&
+            comment.authorEmail === author &&
+            comment.body === part
+        );
+        if (alreadyPosted) continue;
+        const created = await comments.add(versionId, actorEmail, {
+          assetRef: assetId,
+          body: part,
+          visibility: 'draft'
+        });
+        if (
+          expected &&
+          created.visibility === 'draft' &&
+          !expected.some((d) => d.id === created.id)
+        )
+          expected.push({ id: created.id, editedAt: created.editedAt });
+        added = true;
+      }
+    }
+    const { released, notification } = expected
+      ? await comments.release(versionId, actorEmail, notice, expected)
+      : await comments.release(versionId, actorEmail, ...(notice ? [notice] : []));
+    return { ok: true, feedback_comment_added: added, released, ...emailResult(notification) };
+  } catch (error) {
+    const known =
+      error instanceof ReviewCommentsClientError || error instanceof AirtableClientError;
+    return {
+      ok: false,
+      error: {
+        code: known ? error.code : 'UNEXPECTED_ERROR',
+        message: error instanceof Error ? error.message : String(error),
+        status: known ? (error.status ?? 500) : 500
+      },
+      next_step:
+        'The review status is saved. Do not repeat the decision. Inspect app_review_list_comments, add any missing feedback as a draft, then explicitly confirm app_review_release_feedback with the exact current expected_drafts.',
+      decision_tool: decisionTool
+    };
+  }
+}
+
+/**
+ * The developer address is the one review tickets go to today: the override on
+ * the asset when set, else the creator's. No usable address means no email.
+ */
+function appReleaseNotice(
+  asset: { appName?: string; creatorEmail?: string; creatorName?: string },
+  version: AppReviewVersion,
+  outcome?: ReviewOutcome,
+): ReleaseNotice | undefined {
+  return buildReleaseNotice({
+    email: asset.creatorEmail,
+    name: asset.creatorName,
+    assetName: asset.appName,
+    assetType: 'App',
+    versionNumber: version.versionNumber,
+    outcome,
+  });
+}
+
+/** How the "feedback is ready" email went, in the shape every release result carries. */
+function emailResult(notification: ReleaseNotification | undefined): Record<string, unknown> {
+  return {
+    developer_email_sent: notification?.status === 'sent',
+    ...(notification ? { notification } : {}),
+    ...(notification?.status === 'none' && notification.reason === 'no_recipient'
+      ? { email_note: 'No email was sent: the asset record has no usable creator email address.' }
+      : {}),
+    ...(notification?.status === 'failed'
+      ? { email_next_step: 'The feedback is released, but the email did not send. To retry the email, run app_review_release_feedback for this version with expected_drafts set to [].' }
+      : {}),
+  };
+}
+
+/** A "(No Notification)" status is deliberately silent: nothing may reach the developer. */
+const SILENT_DECISION_RESULT = {
+  ok: true,
+  skipped: 'no_notification_status',
+  feedback_comment_added: false,
+  released: 0,
+  developer_email_sent: false,
+} as const;
 
 function cleanObject<T extends Record<string, unknown>>(value: T): T {
   const entries = Object.entries(value).filter(([, v]) => v !== undefined);
   return Object.fromEntries(entries) as T;
+}
+
+// Mirror of exception-decisions-mcp v1.3.1's decide_version_exception refusal: the version-level
+// aggregate flipping to ❌Denied releases the developer-facing rejection email, so it must not
+// happen while per-item rows are still open.
+function ensureVersionDenialUnblocked(version: AppReviewVersion): void {
+  if ((version.undecidedExceptionItems ?? 0) > 0) {
+    throw new AirtableClientError(
+      'DENIAL_BLOCKED_UNDECIDED_ITEMS',
+      `Cannot set version-level ⚖️Exception Status to ❌Denied while ${version.undecidedExceptionItems} ⚖️Exceptions item(s) are undecided. Decide every item first, then flip the aggregate deliberately.`,
+      409,
+      { versionId: version.versionId, undecidedExceptionItems: version.undecidedExceptionItems ?? null },
+    );
+  }
 }
 
 const governanceFindingQuerySchema = {
@@ -225,7 +460,128 @@ function ensureRequestChangesStatus(value: string | undefined) {
   );
 }
 
-export function registerTools(server: McpServer, getClient: ClientFactory, _getReviewer: ReviewerFactory = () => null): void {
+/** Idempotency key for an outbound ticket: same asset + requester + subject + message → same ticket. */
+export const OUTBOUND_EXTERNAL_ID_PREFIX = 'app-review-mcp:';
+function outboundTicketExternalId(assetId: string, requesterEmail: string, subject: string, message: string): string {
+  const digest = createHash('sha256').update(`${requesterEmail.toLowerCase()}\n${subject}\n${message}`).digest('hex').slice(0, 24);
+  return `${OUTBOUND_EXTERNAL_ID_PREFIX}${assetId}:${digest}`;
+}
+
+/** Zendesk tag values: letters, digits, underscore, hyphen, dot. */
+const ZENDESK_TAG_VALUE = /^[A-Za-z0-9_.-]+$/;
+
+function requireZendesk(getZendesk: ZendeskFactory, verb: 'reads' | 'writes'): ZendeskClient {
+  const zendesk = getZendesk();
+  if (!zendesk) {
+    throw new ZendeskClientError(
+      'ZENDESK_NOT_CONFIGURED',
+      `Zendesk ${verb} are not configured on this deployment (ZENDESK_API_TOKEN / ZENDESK_API_EMAIL missing).`,
+      503,
+    );
+  }
+  return zendesk;
+}
+
+const APP_LISTING_RESOURCE_TYPE = 'INTEGRATION';
+
+type ListingAsset = { assetId?: string; listingProfileIds?: string[] };
+
+/**
+ * The Airtable `App ID` values of the asset. Checked against Snowflake 2026-11-17: the value is the listing
+ * profile (MRP) ID when the app has a listing, and the Webflow app ID when it has none yet.
+ */
+function assetListingIds(asset: ListingAsset): string[] {
+  return (asset.listingProfileIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * Picks the listing profile ID to call the route with. Without mrp_id, the asset must hold exactly one ID.
+ * With mrp_id, a read may target any listing; a write needs the asset to hold at least one ID, because
+ * ownership is proved against those IDs after the read.
+ */
+function resolveListingId(asset: ListingAsset, requested: string | undefined, isWrite: boolean): { mrpId: string; fromAsset: boolean } {
+  const linked = assetListingIds(asset);
+  const wanted = requested?.trim().toLowerCase();
+  if (wanted) {
+    if (isWrite && linked.length === 0) {
+      throw new AirtableClientError(
+        'LIVE_LISTING_ASSET_MISMATCH',
+        'The asset has no App ID in Airtable, so this listing cannot be matched to it. A write needs that match.',
+        409,
+        { assetId: asset.assetId ?? null, mrpId: wanted },
+      );
+    }
+    return { mrpId: wanted, fromAsset: linked.includes(wanted) };
+  }
+  if (linked.length === 1) return { mrpId: linked[0]!, fromAsset: true };
+  throw new AirtableClientError(
+    linked.length === 0 ? 'LIVE_LISTING_ID_UNAVAILABLE' : 'LIVE_LISTING_ID_AMBIGUOUS',
+    linked.length === 0
+      ? 'The asset has no App ID in Airtable, so no listing is linked. Supply mrp_id to read a listing.'
+      : 'The asset holds more than one App ID. Supply mrp_id to pick one.',
+    409,
+    { assetId: asset.assetId ?? null, assetAppIds: linked },
+  );
+}
+
+/** Reads the listing. A 404 on an ID taken from the asset means that ID is the Webflow app ID, not a listing. */
+async function readListingForAsset(config: LiveListingConfig, target: { mrpId: string; fromAsset: boolean }, asset: ListingAsset): Promise<LiveListing> {
+  try {
+    return await readLiveListing(config, target.mrpId);
+  } catch (error) {
+    if (target.fromAsset && error instanceof AirtableClientError && error.code === 'LIVE_LISTING_NOT_FOUND') {
+      throw new AirtableClientError(
+        'LIVE_LISTING_NOT_FOUND',
+        'No listing profile has the App ID on this asset. Airtable holds the Webflow app ID until the listing sync links the listing, so the app has no listing yet or the sync has not run. Supply mrp_id if the listing exists.',
+        404,
+        { assetId: asset.assetId ?? null, assetAppId: target.mrpId },
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * An app listing belongs to the asset when the asset's App ID is the listing profile ID, or is the Webflow
+ * app ID that the listing is for (a listing the daily sync has not linked yet).
+ */
+function listingMatchesAsset(listing: LiveListing, asset: ListingAsset): boolean {
+  const ids = assetListingIds(asset);
+  if (listing.resourceType !== APP_LISTING_RESOURCE_TYPE) return false;
+  const resourceId = listing.resourceId?.toLowerCase();
+  return ids.includes(listing.mrpId.toLowerCase()) || (resourceId !== undefined && ids.includes(resourceId));
+}
+
+/** A listing write must target the app listing of the asset under review, not a template, library, or other app. */
+function assertListingBelongsToAsset(listing: LiveListing, asset: ListingAsset): void {
+  if (!listingMatchesAsset(listing, asset)) {
+    throw new AirtableClientError(
+      'LIVE_LISTING_ASSET_MISMATCH',
+      'This listing does not belong to the asset. It must be an app listing (INTEGRATION) whose profile ID or app ID is the App ID on the Airtable asset.',
+      409,
+      {
+        assetId: asset.assetId ?? null,
+        assetAppIds: assetListingIds(asset),
+        listingMrpId: listing.mrpId,
+        listingResourceType: listing.resourceType,
+        listingResourceId: listing.resourceId,
+      },
+    );
+  }
+}
+
+export function registerTools(
+  server: McpServer,
+  getClient: ClientFactory,
+  getReviewer: ReviewerFactory = () => null,
+  getZendesk: ZendeskFactory = () => null,
+  getReviewComments: ReviewCommentsFactory = () => null,
+  getLiveListing: LiveListingFactory = () => ({}),
+  getDeveloperDocs: DeveloperDocsFactory = () => ({}),
+): void {
+  // Null until the comments Worker URL and key are set; every comment behaviour below is then off.
+  const reviewComments = getReviewComments();
+
   server.tool(
     'app_review_health',
     'Runtime health check for Webflow App Review MCP and Airtable connectivity.',
@@ -274,6 +630,56 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
   );
 
   server.tool(
+    'app_review_queue_stats',
+    'Aggregate app submission counts server-side over the full dataset — no 500-record cap, no raw record dumps. Groups by status, review_type, capability, month, or reviewer (up to two dimensions) within an optional submission-date window. Counts every submission (version) by default; count="assets" keeps only the latest version per app. Prefer this over app_review_list_queue for totals, trends, and reporting. When the user asks for a chart, graph, or visualization, render these counts as an interactive chart artifact (bar/line/pie) or a markdown table — do not re-pull raw records.',
+    {
+      group_by: z
+        .array(z.enum(APP_REVIEW_STATS_GROUP_BY_OPTIONS))
+        .min(1)
+        .max(2)
+        .optional()
+        .describe('Dimensions to group counts by, primary first. Default: ["status"].'),
+      submitted_after: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Inclusive window start: ISO date (YYYY-MM-DD) or datetime.'),
+      submitted_before: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Inclusive window end: ISO date (YYYY-MM-DD, covers the whole day) or datetime.'),
+      status: z.enum(APP_REVIEW_QUEUE_STATUS_OPTIONS).optional().describe('Only count submissions in this normalized status.'),
+      count: z
+        .enum(['submissions', 'assets'])
+        .optional()
+        .describe('"submissions" (default) counts every version; "assets" counts the latest version per app.'),
+    },
+    async ({ group_by, submitted_after, submitted_before, status, count }) => {
+      try {
+        const stats = await getClient().getQueueStats({
+          groupBy: group_by,
+          submittedAfter: submitted_after,
+          submittedBefore: submitted_before,
+          status,
+          countMode: count,
+        });
+        return asSuccess({
+          total: stats.total,
+          count_mode: stats.countMode,
+          group_by: stats.groupBy,
+          window: stats.window,
+          groups: stats.groups,
+          out_of_scope_versions_excluded: stats.outOfScopeVersionsExcluded,
+          note: 'Counts are aggregated server-side over all matching submissions. Render as a chart artifact or table on request.',
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
     'app_review_get_asset',
     'Get one app review payload by asset_id or app_id, including version history.',
     {
@@ -309,7 +715,7 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
 
   server.tool(
     'app_review_list_versions',
-    'List all submission versions for an app asset.',
+    'List all submission versions for an app asset, including separate reviewFeedback and rejectionFeedback. Empty reviewFeedback does not mean rejection findings are absent.',
     {
       asset_id: z.string().min(1),
       limit: z.number().int().min(1).max(500).optional(),
@@ -328,7 +734,7 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
 
   server.tool(
     'app_review_get_version',
-    'Get one version record by version_id (apps-only scoped).',
+    'Get one version record by version_id (apps-only scoped), including separate reviewFeedback and rejectionFeedback. Check both fields for findings.',
     {
       version_id: z.string().min(1),
     },
@@ -504,7 +910,7 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
 
   server.tool(
     'app_review_get_review_context',
-    'Get normalized review context for one app version without reviewer-session scoping.',
+    'Read-only starting point to prepare, start, or kick off a new MCP review cycle, including asset updates. Reads the existing reviewer and status without changing either. Wait for the bundle if it has not been uploaded. Never assign a reviewer or set In Review merely to prepare a review. Returns separate reviewFeedback and rejectionFeedback at both context and context.version. Check both fields for findings; reviewFeedback may be absent or empty even when rejectionFeedback contains rejection findings. context.assetExceptions lists the app\'s ⚖️Exceptions rows from every version with their decision notes. Read them before the review: a ✅Approved row can set conditions that apply to every later version, so check this version against each one and report any condition it does not meet. When context.assetExceptionNotesOmitted is true, the notes were too long to include: call app_review_list_asset_exceptions with the same version_id for them before the review.',
     {
       version_id: z.string().min(1),
     },
@@ -541,14 +947,16 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
 
   server.tool(
     'app_review_set_review_status',
-    'Set an app review status on an Asset Version record without reviewer-session scoping.',
+    'Change Airtable review status only on explicit operator request, with status_change confirmation and a fresh expected status. Preparing or kicking off an MCP review cycle does not authorize this write. Preserves reviewer assignment.',
     {
       version_id: z.string().min(1),
       review_status: z.enum(REVIEWER_CONTROLLED_STATUS_OPTIONS),
+      status_change: statusChangeSchema.optional(),
     },
-    async ({ version_id, review_status }) => {
+    async ({ version_id, review_status, status_change }) => {
       try {
-        await requireAppVersion(getClient(), version_id);
+        const version = await requireAppVersion(getClient(), version_id);
+        ensureStatusChangeConfirmed(version, status_change);
         const updated = await getClient().updateVersionReview(version_id, {
           review_status,
         });
@@ -564,20 +972,498 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
     'Set an app version to changes-requested and attach feedback without reviewer-session scoping.',
     {
       version_id: z.string().min(1),
+      expected_drafts: expectedDecisionDraftsSchema.optional(),
       review_feedback: z.string().min(1),
       rejection_reason: z.enum(REJECTION_REASON_OPTIONS).optional(),
       review_status: z.enum(REQUEST_CHANGES_STATUS_OPTIONS).optional(),
     },
-    async ({ version_id, review_feedback, rejection_reason, review_status }) => {
+    async ({ expected_drafts, version_id, review_feedback, rejection_reason, review_status }) => {
       try {
         ensureRequestChangesStatus(review_status);
-        await requireAppVersion(getClient(), version_id);
+        const status = review_status ?? '📤Changes Requested';
+        const silent = status.endsWith('(No Notification)');
+        // Checked before the write: a status change must not land without its feedback.
+        const actorEmail = reviewComments && !silent ? requireReviewerEmail(getReviewer) : null;
+        const { version, asset } = await requireAppVersionWithAsset(getClient(), version_id);
+        const assetId = requireVersionAssetId(version);
+        await checkDecisionDrafts(reviewComments, version_id, actorEmail, expected_drafts);
         const updated = await getClient().updateVersionReview(version_id, {
-          review_status: review_status ?? '📤Changes Requested',
+          review_status: status,
           rejection_reason,
           review_feedback,
         });
-        return asSuccess({ updated_version: updated });
+        return asSuccess({
+          updated_version: updated,
+          ...(reviewComments
+            ? {
+                review_comments: actorEmail
+                  ? await releaseFeedbackAfterDecision('app_review_request_changes', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'changes_requested'), expected_drafts)
+                  : SILENT_DECISION_RESULT,
+              }
+            : {}),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  /** Zendesk thread (when the version has one) plus the version's review comments. */
+  async function readThreadWithComments(
+    comments: ReviewCommentsClient,
+    versionId: string,
+    includeInternal: boolean,
+    limit: number,
+  ): Promise<Record<string, unknown>> {
+    const version = await requireAppVersion(getClient(), versionId);
+    const zendesk = getZendesk();
+    const ticketId = version.zendeskTicketId;
+    const thread = zendesk && ticketId ? await zendesk.getTicketThread(ticketId, { includeInternalNotes: includeInternal, limit }) : null;
+
+    const reviewerEmail = getReviewer()?.email?.trim();
+    let reviewComments: ReviewComment[] | null = null;
+    let reviewCommentsError: Record<string, unknown> | null = null;
+    if (reviewerEmail) {
+      try {
+        const all = await comments.listVersion(versionId, reviewerEmail);
+        reviewComments = includeInternal ? all : all.filter((comment) => comment.visibility === 'released');
+      } catch (error) {
+        // Keep the Zendesk thread already read; report the comments failure beside it.
+        if (!(error instanceof ReviewCommentsClientError)) throw error;
+        reviewCommentsError = { code: error.code, message: error.message, status: error.status ?? 500 };
+      }
+    }
+
+    return {
+      version_id: versionId,
+      asset_id: version.assetId,
+      version_number: version.versionNumber,
+      ticket_url: zendesk && ticketId ? `https://webflow2579.zendesk.com/agent/tickets/${ticketId}` : null,
+      thread,
+      ...(thread === null
+        ? { thread_note: ticketId ? 'Zendesk reads are not configured on this deployment.' : 'This version has no linked Zendesk ticket.' }
+        : {}),
+      review_comments: reviewComments,
+      ...(reviewCommentsError ? { review_comments_error: reviewCommentsError } : {}),
+      ...(reviewComments === null && !reviewCommentsError
+        ? { review_comments_note: 'Review comments need a signed-in reviewer (Cloudflare Access endpoint).' }
+        : {}),
+    };
+  }
+
+  if (reviewComments) {
+    const commentIdSchema = z.string().min(1).max(64);
+
+    server.tool(
+      'app_review_list_comments',
+      'Read-only: every review comment on an app version (drafts, internal notes, released feedback, and developer replies), oldest first. Needs a signed-in reviewer.',
+      { version_id: z.string().min(1) },
+      async ({ version_id }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const version = await requireAppVersion(getClient(), version_id);
+          return asSuccess({
+            version_id,
+            asset_id: version.assetId,
+            comments: await reviewComments.listVersion(version_id, actorEmail),
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'app_review_add_comment',
+      'Reviewer write: add a review comment to an app version. "draft" (default) is feedback for the developer; it stays hidden until app_review_release_feedback, request_changes, approve, or reject releases it. "internal" is a reviewer-only note; it is never shown to the developer. The asset comes from the version record, not from input.',
+      {
+        version_id: z.string().min(1),
+        body: z.string().min(1).max(20_000),
+        visibility: z.enum(['draft', 'internal']).default('draft'),
+        parent_id: commentIdSchema.optional().describe('Reply to this comment on the same version.'),
+        rubric_ref: commentIdSchema.optional().describe('Guideline or checklist item this comment is about.'),
+        request_key: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional().describe('One key for one save (8 to 64 letters, digits, hyphens or underscores). Send the same key when you repeat a save whose answer was lost: the first comment comes back and nothing is written twice.'),
+      },
+      async ({ version_id, body, visibility, parent_id, rubric_ref, request_key }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const version = await requireAppVersion(getClient(), version_id);
+          const comment = await reviewComments.add(version_id, actorEmail, {
+            assetRef: requireVersionAssetId(version),
+            body: body.trim(),
+            visibility,
+            ...(parent_id ? { parentId: parent_id } : {}),
+            ...(rubric_ref ? { rubricRef: rubric_ref } : {}),
+            ...(request_key ? { requestKey: request_key } : {}),
+          });
+          return asSuccess({ comment });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'app_review_edit_comment',
+      'Reviewer write: replace the text of your own draft or internal comment. Released comments cannot be edited.',
+      { comment_id: commentIdSchema, body: z.string().min(1).max(20_000) },
+      async ({ comment_id, body }) => {
+        try {
+          return asSuccess({ comment: await reviewComments.edit(comment_id, requireReviewerEmail(getReviewer), body.trim()) });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'app_review_delete_comment',
+      'Reviewer write: delete your own draft or internal comment. Released comments and comments with replies cannot be deleted.',
+      { comment_id: commentIdSchema },
+      async ({ comment_id }) => {
+        try {
+          return asSuccess(await reviewComments.remove(comment_id, requireReviewerEmail(getReviewer)));
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'app_review_release_feedback',
+      'Reviewer write (developer-facing): release every draft comment on an app version to the developer, and email the developer when the release makes new feedback visible and the email is configured. request_changes, approve, and reject already do this, except with a "(No Notification)" status, which stays silent. Use this tool only when the operator explicitly asks to send feedback without a status change, or to retry a failed release or a failed email. Does not change the review status. An agent calls this only when the reviewer asked for this exact send in this conversation, after it showed the reviewer the text of every draft that app_review_list_comments returned. A save of a draft or of an internal note is not an approval to send.',
+      {
+        version_id: z.string().min(1),
+        expected_drafts: z
+          .array(z.object({ id: commentIdSchema, edited_at: z.string().max(40).nullable() }))
+          .max(200)
+          .describe('Every draft on the version, as app_review_list_comments returned it just now: id and editedAt (null when never edited). Nothing is released when the drafts on the version are not exactly these. Send [] only to retry a failed email after a release.'),
+      },
+      async ({ version_id, expected_drafts }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const { version, asset } = await requireAppVersionWithAsset(getClient(), version_id);
+          // The dashboard hides a round in a "(No Notification)" status, so a release would email a link to feedback the developer cannot read.
+          if ((version.reviewStatus ?? '').endsWith('(No Notification)')) {
+            throw new AirtableClientError(
+              'NO_NOTIFICATION_STATUS',
+              'This version is in a "(No Notification)" status, so the developer cannot read feedback on it. Change the review status first, then release.',
+              409,
+              { version_id },
+            );
+          }
+          const notice = appReleaseNotice(asset, version);
+          const expected = expected_drafts.map((draft) => ({ id: draft.id, editedAt: draft.edited_at }));
+          const { released, notification } = await reviewComments.release(version_id, actorEmail, notice, expected);
+          return asSuccess({ version_id, released, ...emailResult(notification) });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'app_review_resolve_comment',
+      'Reviewer write: mark a review comment open, resolved, or carried_forward (still open on the next version).',
+      { comment_id: commentIdSchema, resolution: z.enum(['open', 'resolved', 'carried_forward']) },
+      async ({ comment_id, resolution }) => {
+        try {
+          return asSuccess({ comment: await reviewComments.resolve(comment_id, requireReviewerEmail(getReviewer), resolution) });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+  }
+
+  server.tool(
+    'app_review_get_ticket_thread',
+    'Read the conversation on an app version: the linked Zendesk ticket (subject, status, requester, developer replies and review-team messages, oldest to newest) and, when review comments are enabled on this deployment, the version\'s review comments in review_comments. Read-only; resolves the ticket from the version record, never from an arbitrary ticket ID. Public and released comments only by default — set include_internal_notes=true to also return private agent notes, drafts and internal review comments. Use this to answer "what did the developer say / were they notified / what did we send" before drafting any follow-up.',
+    {
+      version_id: z.string().min(1),
+      include_internal_notes: z.boolean().default(false),
+      limit: z.number().int().min(1).max(100).default(20),
+    },
+    async ({ version_id, include_internal_notes, limit }) => {
+      try {
+        if (reviewComments) {
+          return asSuccess(await readThreadWithComments(reviewComments, version_id, include_internal_notes, limit));
+        }
+        const zendesk = getZendesk();
+        if (!zendesk) {
+          throw new ZendeskClientError(
+            'ZENDESK_NOT_CONFIGURED',
+            'Zendesk reads are not configured on this deployment (ZENDESK_API_TOKEN / ZENDESK_API_EMAIL missing).',
+            503,
+          );
+        }
+        const version = await requireAppVersion(getClient(), version_id);
+        if (!version.zendeskTicketId) {
+          throw new ZendeskClientError(
+            'NO_ZENDESK_TICKET',
+            'This version has no linked Zendesk ticket.',
+            404,
+            { version_id },
+          );
+        }
+        const thread = await zendesk.getTicketThread(version.zendeskTicketId, {
+          includeInternalNotes: include_internal_notes,
+          limit,
+        });
+        return asSuccess({
+          version_id,
+          asset_id: version.assetId,
+          version_number: version.versionNumber,
+          ticket_url: `https://webflow2579.zendesk.com/agent/tickets/${version.zendeskTicketId}`,
+          thread,
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_search_tickets',
+    'Search Zendesk tickets. Read-only. Scoped by default to the Marketplace Review Team group (app and template submission tickets); pass scope="all" only when the reviewer explicitly asks to look outside review tickets. Combine free text with status, tags, requester email, assignee, and created-date filters. Returns ticket IDs to feed app_review_get_ticket_thread (via the version) or app_review_update_ticket_status.',
+    {
+      query: z.string().optional().describe('Free text or Zendesk search syntax, e.g. "CMS Smart Sync" or subject:"App submission".'),
+      status: z.enum(['new', 'open', 'pending', 'hold', 'solved', 'closed']).optional(),
+      tags: z.array(z.string().min(1)).optional(),
+      requester_email: z.string().email().optional(),
+      assignee_id: z.number().int().positive().optional(),
+      created_after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD'),
+      created_before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD'),
+      sort_by: z.enum(['updated_at', 'created_at', 'priority', 'status']).optional(),
+      sort_order: z.enum(['asc', 'desc']).optional(),
+      limit: z.number().int().min(1).max(100).default(25),
+      scope: z.enum(['marketplace_review', 'all']).default('marketplace_review'),
+    },
+    async (params) => {
+      try {
+        const zendesk = requireZendesk(getZendesk, 'reads');
+        const result = await zendesk.searchTickets({
+          query: params.query,
+          status: params.status,
+          tags: params.tags,
+          requesterEmail: params.requester_email,
+          assigneeId: params.assignee_id,
+          createdAfter: params.created_after,
+          createdBefore: params.created_before,
+          sortBy: params.sort_by,
+          sortOrder: params.sort_order,
+          limit: params.limit ?? 25,
+          scope: params.scope ?? 'marketplace_review',
+        });
+        return asSuccess({
+          ...result,
+          tickets: result.tickets.map((t) => ({ ...t, ticketUrl: `https://webflow2579.zendesk.com/agent/tickets/${t.ticketId}` })),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_create_ticket',
+    'Open a NEW Zendesk ticket to an app developer (outreach not tied to an existing submission thread — policy notices, clarifications, hold follow-ups). CREATOR-FACING: the message is emailed to the developer, so use only when the reviewer explicitly asks to send it and pass confirm_send=true. The requester is resolved from the asset\'s creator email (Override, else rollup); requester_email may override it. The ticket lands in the Marketplace Review Team group with a private provenance note first, then the public message as an agent update (that is what fires the email); the response reports whether Zendesk recorded the developer notification. Idempotent per asset+requester+subject+message (ZENDESK_OUTBOUND_TICKET_EXISTS on repeat). Does NOT touch the submission ticket linked on the version — use app_review_send_ticket_followup for that.',
+    {
+      asset_id: z.string().min(1).optional().describe('App asset record id. Provide exactly one of asset_id / version_id.'),
+      version_id: z.string().min(1).optional().describe('App version record id; its asset is used.'),
+      subject: z.string().min(1).max(150),
+      message: z.string().min(1).describe('Developer-facing Markdown, delivered verbatim (include greeting and sign-off).'),
+      internal_note: z.string().min(1).optional(),
+      tags: z.array(z.string().regex(ZENDESK_TAG_VALUE)).optional(),
+      requester_email: z.string().email().optional(),
+      confirm_send: z.boolean().default(false).describe('Must be true. Set it only after the reviewer has explicitly approved sending this exact message to this developer.'),
+    },
+    async ({ asset_id, version_id, subject, message, internal_note, tags, requester_email, confirm_send }) => {
+      try {
+        if (confirm_send !== true) {
+          throw new ZendeskClientError('SEND_CONFIRMATION_REQUIRED', 'Creating a ticket emails the developer. Pass confirm_send=true only after the reviewer has explicitly approved sending this exact message.', 400, { asset_id, version_id });
+        }
+        if ((asset_id ? 1 : 0) + (version_id ? 1 : 0) !== 1) {
+          throw new ZendeskClientError('ASSET_REFERENCE_REQUIRED', 'Provide exactly one of asset_id or version_id.', 400, { asset_id, version_id });
+        }
+        const zendesk = requireZendesk(getZendesk, 'writes');
+        let linkedTicketForHint: string | undefined;
+        let assetIdToLoad = asset_id!;
+        if (version_id) {
+          const version = await requireAppVersion(getClient(), version_id);
+          linkedTicketForHint = version.zendeskTicketId ?? undefined;
+          assetIdToLoad = version.assetId!;
+        }
+        const asset = await requireAppAsset(getClient(), assetIdToLoad);
+        const requesterEmail = requester_email ?? asset.creatorEmail;
+        if (!requesterEmail) {
+          throw new ZendeskClientError('NO_CREATOR_EMAIL', 'The asset has no creator email in Airtable (🎨📧 Creator Email / Override). Pass requester_email explicitly.', 404, { asset_id: asset.assetId });
+        }
+        const provenance = internal_note ?? `Outbound ticket opened via App Review MCP for app "${asset.appName}" (${asset.assetId}).`;
+        const publicHtml = renderCreatorFacingHtml(message);
+        const externalId = outboundTicketExternalId(asset.assetId, requesterEmail, subject, message);
+        const result = await zendesk.createOutboundTicket({
+          requesterEmail,
+          requesterName: asset.creatorName,
+          subject,
+          publicHtml,
+          internalNoteHtml: renderCreatorFacingHtml(provenance),
+          tags: ['app_review_mcp_outbound', ...(tags ?? [])],
+          externalId,
+        });
+        return asSuccess({
+          asset_id: asset.assetId,
+          app_name: asset.appName,
+          requester_email: requesterEmail,
+          requester_email_source: requester_email ? 'override' : 'airtable',
+          ticket_id: result.ticketId,
+          ticket_url: zendesk.agentTicketUrl(result.ticketId),
+          external_id: externalId,
+          status: result.status,
+          group_id: result.groupId,
+          brand_id: result.brandId,
+          requester_notified: result.requesterNotified,
+          steps: result.steps,
+          html_body: publicHtml,
+          next_step: version_id
+            ? `Ask the reviewer whether this new ticket should become the version's linked review ticket (🧘ZD ID), replacing ${linkedTicketForHint ?? 'the current empty link'}. If yes, call app_review_link_version_ticket with version_id, ticket_id=${result.ticketId}, expected_current_ticket_id=${linkedTicketForHint ? `"${linkedTicketForHint}"` : 'null'}, confirm_replace=true.`
+            : 'This ticket is not linked to any version. To make it a version\'s review ticket, call app_review_link_version_ticket after the reviewer confirms.',
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_link_version_ticket',
+    'Make a Zendesk ticket the linked review ticket (🧘ZD ID) of an app version — typically after app_review_create_ticket, when the reviewer wants the new ticket to replace the submission ticket. Decision emails for the version are sent to the linked ticket, so this changes where the developer hears from us. The ticket is read from Zendesk first and must be in the Marketplace Review group and either carry this asset\'s outbound key or have the asset\'s creator as requester. Requires a fresh-read precondition (expected_current_ticket_id from app_review_get_version; null when empty) and confirm_replace=true after the reviewer has explicitly agreed.',
+    {
+      version_id: z.string().min(1),
+      ticket_id: z.string().regex(/^\d+$/),
+      expected_current_ticket_id: z.string().regex(/^\d+$/).nullable(),
+      confirm_replace: z.boolean().default(false),
+    },
+    async ({ version_id, ticket_id, expected_current_ticket_id, confirm_replace }) => {
+      try {
+        if (confirm_replace !== true) {
+          throw new ZendeskClientError('REPLACE_CONFIRMATION_REQUIRED', 'Relinking changes which Zendesk ticket receives this version\'s decision emails. Pass confirm_replace=true only after the reviewer has explicitly agreed.', 400, { version_id, ticket_id });
+        }
+        const zendesk = requireZendesk(getZendesk, 'reads');
+        const version = await requireAppVersion(getClient(), version_id);
+        const asset = await requireAppAsset(getClient(), version.assetId!);
+        const summary = await zendesk.getTicketSummary(ticket_id);
+        if (summary.groupId !== zendesk.marketplaceGroupId) {
+          throw new ZendeskClientError('ZENDESK_TICKET_OUT_OF_SCOPE', `Ticket ${ticket_id} is not in the Marketplace Review group.`, 403, { ticket_id, group_id: summary.groupId, marketplace_group_id: zendesk.marketplaceGroupId });
+        }
+        const createdForAsset = summary.externalId?.startsWith(`${OUTBOUND_EXTERNAL_ID_PREFIX}${asset.assetId}:`) === true;
+        const requesterMatches = Boolean(summary.requesterEmail && asset.creatorEmail) && summary.requesterEmail!.toLowerCase() === asset.creatorEmail!.toLowerCase();
+        if (!createdForAsset && !requesterMatches) {
+          throw new ZendeskClientError('TICKET_CREATOR_MISMATCH', `Ticket ${ticket_id} was not created for this asset and its requester does not match the asset's creator email; refusing to relink.`, 409, { ticket_id, asset_id: asset.assetId, ticket_requester_email: summary.requesterEmail, asset_creator_email: asset.creatorEmail ?? null, ticket_external_id: summary.externalId });
+        }
+        const result = await getClient().setVersionZendeskTicket(version_id, ticket_id, expected_current_ticket_id);
+        return asSuccess({
+          version_id,
+          asset_id: asset.assetId,
+          ticket_id,
+          ticket_url: zendesk.agentTicketUrl(ticket_id),
+          ticket_verified_by: createdForAsset ? 'external_id' : 'requester_email',
+          previous_ticket_id: result.previousTicketId,
+          changed: result.previousTicketId !== ticket_id,
+          version: result.version,
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_update_ticket_status',
+    'Change a Zendesk ticket status and tags, optionally with a PRIVATE internal note. Only on explicit reviewer request. Confined to tickets in the Marketplace Review Team group. Requires status_change: { confirmed: true, expected_status: "<status from a fresh read>" }; a changed status fails with ZENDESK_STATUS_CONFLICT. Never posts a public reply — use app_review_send_ticket_followup for creator-facing messages. Setting "solved" triggers Zendesk\'s solved-notification email to the developer.',
+    {
+      ticket_id: z.string().regex(/^\d+$/),
+      status: z.enum(ZENDESK_WRITABLE_STATUSES),
+      private_note: z.string().min(1).optional(),
+      additional_tags: z.array(z.string().min(1)).optional(),
+      remove_tags: z.array(z.string().min(1)).optional(),
+      status_change: z
+        .object({ confirmed: z.boolean(), expected_status: z.string().min(1) })
+        .optional(),
+    },
+    async ({ ticket_id, status, private_note, additional_tags, remove_tags, status_change }) => {
+      try {
+        if (!status_change || status_change.confirmed !== true) {
+          throw new ZendeskClientError(
+            'TICKET_STATUS_CONFIRMATION_REQUIRED',
+            'Supply status_change.confirmed=true and status_change.expected_status from a fresh read (app_review_search_tickets or app_review_get_ticket_thread) after an explicit operator request to change the ticket status.',
+            400,
+            { ticket_id },
+          );
+        }
+        const zendesk = requireZendesk(getZendesk, 'writes');
+        const result = await zendesk.updateTicketStatus(ticket_id, {
+          status,
+          expectedStatus: status_change.expected_status,
+          privateNote: private_note,
+          additionalTags: additional_tags,
+          removeTags: remove_tags,
+        });
+        return asSuccess({
+          ticket_id: result.ticketId,
+          ticket_url: `https://webflow2579.zendesk.com/agent/tickets/${result.ticketId}`,
+          previous_status: result.previousStatus,
+          status: result.status,
+          tags: result.tags,
+          audit_id: result.auditId,
+          private_note_added: Boolean(private_note?.trim()),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_send_ticket_followup',
+    'Send a follow-up comment on the Zendesk ticket linked to an app version. CREATOR-FACING when visibility is "public" — use only when the reviewer explicitly asks to send it (e.g. correcting a truncated review email, answering a creator question). The message is delivered verbatim, rendered from Markdown with HTML escaping; the Airtable composer wrapper does NOT apply on this path, so include a greeting and sign-off. Standard closing line for resubmission asks (neutral tone, no "please"): "Once you\'ve addressed the required feedback necessary for approval, [submit a new bundle](https://developers.webflow.com/submit) for review."',
+    {
+      version_id: z.string().min(1),
+      message: z.string().min(1),
+      visibility: z.enum(['public', 'internal']).default('public'),
+    },
+    async ({ version_id, message, visibility }) => {
+      try {
+        const zendesk = getZendesk();
+        if (!zendesk) {
+          throw new ZendeskClientError(
+            'ZENDESK_NOT_CONFIGURED',
+            'Zendesk follow-ups are not configured on this deployment (ZENDESK_API_TOKEN / ZENDESK_API_EMAIL missing).',
+            503,
+          );
+        }
+        const version = await requireAppVersion(getClient(), version_id);
+        if (!version.zendeskTicketId) {
+          throw new ZendeskClientError(
+            'NO_ZENDESK_TICKET',
+            'This version has no linked Zendesk ticket.',
+            404,
+            { version_id },
+          );
+        }
+        const htmlBody = renderCreatorFacingHtml(message);
+        const result = await zendesk.addTicketComment(version.zendeskTicketId, {
+          htmlBody,
+          isPublic: visibility === 'public',
+        });
+        return asSuccess({
+          ticket_id: version.zendeskTicketId,
+          ticket_subject: version.zendeskSubject,
+          visibility,
+          audit_id: result.auditId,
+          ticket_status: result.ticketStatus,
+          html_body: htmlBody,
+        });
       } catch (error) {
         return asError(error);
       }
@@ -586,21 +1472,30 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
 
   server.tool(
     'app_review_approve_version',
-    'Approve an app version without reviewer-session scoping.',
+    'Approve an app version without reviewer-session scoping. Undecided ⚖️exceptions no longer block approval (gate retired 11/4/2026); the Airtable automation posts a soft warning in #app-review-exceptions instead.',
     {
       version_id: z.string().min(1),
+      expected_drafts: expectedDecisionDraftsSchema.optional(),
       review_feedback: z.string().optional(),
       review_type: z.enum(REVIEW_TYPE_OPTIONS).optional(),
     },
-    async ({ version_id, review_feedback, review_type }) => {
+    async ({ expected_drafts, version_id, review_feedback, review_type }) => {
       try {
-        await requireAppVersion(getClient(), version_id);
+        const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
+        const { version, asset } = await requireAppVersionWithAsset(getClient(), version_id);
+        const assetId = requireVersionAssetId(version);
+        await checkDecisionDrafts(reviewComments, version_id, actorEmail, expected_drafts);
         const updated = await getClient().updateVersionReview(version_id, {
           review_status: '✅Approved',
           review_type,
           review_feedback,
         });
-        return asSuccess({ updated_version: updated });
+        return asSuccess({
+          updated_version: updated,
+          ...(reviewComments && actorEmail
+            ? { review_comments: await releaseFeedbackAfterDecision('app_review_approve_version', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'approved'), expected_drafts) }
+            : {}),
+        });
       } catch (error) {
         return asError(error);
       }
@@ -609,23 +1504,32 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
 
   server.tool(
     'app_review_reject_version',
-    'Reject an app version with reason and feedback without reviewer-session scoping.',
+    'Reject an app version with reason and feedback without reviewer-session scoping. The feedback is written to 🚩Rejection Feedback, the field the developer-facing rejection email reads; 📝Review Feedback is left unchanged.',
     {
       version_id: z.string().min(1),
+      expected_drafts: expectedDecisionDraftsSchema.optional(),
       rejection_reason: z.enum(REJECTION_REASON_OPTIONS),
-      review_feedback: z.string().min(1),
+      review_feedback: z.string().min(1).describe('Developer-facing rejection findings. Stored in 🚩Rejection Feedback and sent in the rejection email.'),
       review_type: z.enum(REVIEW_TYPE_OPTIONS).optional(),
     },
-    async ({ version_id, rejection_reason, review_feedback, review_type }) => {
+    async ({ expected_drafts, version_id, rejection_reason, review_feedback, review_type }) => {
       try {
-        await requireAppVersion(getClient(), version_id);
+        const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
+        const { version, asset } = await requireAppVersionWithAsset(getClient(), version_id);
+        const assetId = requireVersionAssetId(version);
+        await checkDecisionDrafts(reviewComments, version_id, actorEmail, expected_drafts);
         const updated = await getClient().updateVersionReview(version_id, {
           review_status: '❌Rejected',
           review_type,
           rejection_reason,
-          review_feedback,
+          rejection_feedback: review_feedback,
         });
-        return asSuccess({ updated_version: updated });
+        return asSuccess({
+          updated_version: updated,
+          ...(reviewComments && actorEmail
+            ? { review_comments: await releaseFeedbackAfterDecision('app_review_reject_version', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'rejected'), expected_drafts) }
+            : {}),
+        });
       } catch (error) {
         return asError(error);
       }
@@ -634,27 +1538,48 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
 
   server.tool(
     'app_review_update_version_review',
-    'Update review fields on an Asset Version record.',
+    'Update review fields on an Asset Version record, including exception and hold fields, and backend_observed_in_review (what the reviewer saw of a backend during bundle, injected-script, or install checks that the developer declaration does not cover; it never substitutes for the declaration, which the developer completes on the next Update). Reviewer assignment is read-only; never send reviewer, even null. review_status requires explicit operator status_change confirmation and a fresh expected status. Preparing a review cycle is read-only via app_review_get_review_context. Exception sequencing rule: fill exception_type + exception_rationale first, then flip exception_status to 🆕Requested in a separate call — the status flip triggers the #app-review-exceptions Slack post. Refuses an approved review_status while any ⚖️exception on the app is undecided, and refuses exception_status ❌Denied while ⚖️Exceptions items are undecided.',
     {
       version_id: z.string().min(1),
       review_status: z.enum(REVIEW_STATUS_OPTIONS).optional(),
       review_type: z.enum(REVIEW_TYPE_OPTIONS).optional(),
-      reviewer: z.union([collaboratorRefSchema, z.null()]).optional(),
+      reviewer: z.union([collaboratorRefSchema, z.null()]).optional().describe('Read-only compatibility field. Any supplied value is rejected; manage assignment in Airtable.'),
+      status_change: statusChangeSchema.optional(),
       rejection_reason: z.enum(REJECTION_REASON_OPTIONS).optional(),
       review_feedback: z.string().optional(),
       submission_datetime_override: z.union([z.string().datetime(), z.null()]).optional(),
+      exception_status: z.enum(EXCEPTION_STATUS_OPTIONS).optional(),
+      exception_type: z.enum(EXCEPTION_TYPE_OPTIONS).optional(),
+      exception_rationale: z.string().optional(),
+      exception_decision_notes: z.string().optional(),
+      hold_reason: z.union([z.enum(HOLD_REASON_OPTIONS), z.null()]).optional(),
+      hold_notes: z.string().optional(),
+      backend_observed_in_review: z.string().optional().describe('Reviewer-observed backend the declaration does not cover, e.g. .php endpoints, API calls to a developer domain, a chatbot backend. Never a substitute for the declaration.'),
     },
     async (params) => {
       try {
+        assertReviewerAssignmentReadOnly(params.reviewer);
         const client = getClient();
-        await requireAppVersion(client, params.version_id);
+        const version = await requireAppVersion(client, params.version_id);
+        if (params.review_status !== undefined) {
+          ensureStatusChangeConfirmed(version, params.status_change);
+        }
+        if (params.exception_status === '❌Denied') {
+          ensureVersionDenialUnblocked(version);
+        }
         const mutation = cleanObject({
           review_status: params.review_status,
           review_type: params.review_type,
-          reviewer: params.reviewer as CollaboratorRef | null | undefined,
           rejection_reason: params.rejection_reason,
           review_feedback: params.review_feedback,
           submission_datetime_override: params.submission_datetime_override,
+          exception_status: params.exception_status,
+          exception_type: params.exception_type,
+          exception_rationale: params.exception_rationale,
+          exception_decision_notes: params.exception_decision_notes,
+          hold_reason: params.hold_reason,
+          hold_notes: params.hold_notes,
+          backend_observed_in_review: params.backend_observed_in_review,
         });
 
         if (Object.keys(mutation).length === 0) {
@@ -674,8 +1599,328 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
   );
 
   server.tool(
+    'app_review_list_exceptions',
+    'List the complete global ⚖️Exceptions table across every app, version, and status. Omit status to return the full Airtable list; optionally filter the returned rows to one status. This tool is read-only.',
+    {
+      status: z.enum(EXCEPTION_STATUS_OPTIONS).optional().describe('Optional status filter; omit for the full exception list'),
+    },
+    async ({ status }) => {
+      try {
+        const client = getClient();
+        const allItems = await client.listAllExceptionItems();
+        const counts: Record<string, number> = {};
+        for (const item of allItems) {
+          const itemStatus = item.exceptionStatus ?? '(no status)';
+          counts[itemStatus] = (counts[itemStatus] ?? 0) + 1;
+        }
+
+        const items = status
+          ? allItems.filter((item) => item.exceptionStatus === status)
+          : [...allItems];
+        const statusOrder = new Map<string, number>(
+          (EXCEPTION_STATUS_OPTIONS as readonly string[]).map((value, index) => [value, index]),
+        );
+        const sortKey = (item: (typeof items)[number]) =>
+          item.decisionDatetime ?? item.requestedDatetime ?? item.createdTime ?? item.exceptionItemId;
+        items.sort((left, right) => {
+          const leftOrder = statusOrder.get(left.exceptionStatus ?? '') ?? 99;
+          const rightOrder = statusOrder.get(right.exceptionStatus ?? '') ?? 99;
+          if (leftOrder !== rightOrder) return leftOrder - rightOrder;
+          return sortKey(left).localeCompare(sortKey(right));
+        });
+
+        const lines = [
+          `${status ? `${status} exceptions` : 'All exceptions'} — ${items.length} item${items.length === 1 ? '' : 's'}`,
+        ];
+        let currentStatus: string | undefined;
+        for (const item of items) {
+          const itemStatus = item.exceptionStatus ?? '(no status)';
+          if (itemStatus !== currentStatus) {
+            currentStatus = itemStatus;
+            lines.push('', `${itemStatus}:`);
+          }
+          const links = [
+            item.assetId ? `asset ${item.assetId}` : undefined,
+            item.assetVersionId ? `version ${item.assetVersionId}` : undefined,
+            item.exceptionType,
+          ].filter(Boolean).join(' · ');
+          lines.push(`- ${item.exceptionItemId} — ${item.item ?? '(untitled item)'}${links ? ` [${links}]` : ''}`);
+          if (item.rationale) lines.push(`  Rationale: ${item.rationale}`);
+          if (item.decisionNotes) lines.push(`  Decision: ${item.decisionNotes}`);
+        }
+
+        return asSuccess({
+          source: {
+            base_id: client.baseId,
+            table_id: TABLE_IDS.exceptions,
+            reference_view_id: EXCEPTIONS_GRID_VIEW_ID,
+            query_scope: 'entire_table',
+          },
+          status_filter: status ?? null,
+          count: items.length,
+          total_count: allItems.length,
+          counts_all_statuses: counts,
+          exception_items: items,
+          copy_block: lines.join('\n'),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_list_exception_queue',
+    'List the current global exception decision queue without an asset or version ID. Returns app versions whose exception status is 🆕Requested or 👀Under Review, or that still carry undecided per-item ⚖️Exceptions rows (the aggregate status can lag the items), grouped with those rows. Start here when asked what exceptions are currently in queue. This tool is read-only.',
+    {},
+    async () => {
+      try {
+        const queue = await getClient().listPendingExceptionQueue();
+        const lines = [
+          `# Exception decision queue — ${queue.length} version${queue.length === 1 ? '' : 's'} awaiting decisions`,
+        ];
+
+        if (queue.length === 0) {
+          lines.push('', 'The decision queue is empty — no exception requests are awaiting a decision.');
+        }
+
+        for (const entry of queue) {
+          const versionLabel = entry.version.versionNumber === undefined
+            ? entry.version.versionId
+            : `v${entry.version.versionNumber}`;
+          lines.push(
+            '',
+            `## ${entry.asset.appName} — ${versionLabel}`,
+            `Status: ${entry.version.exceptionStatus ?? '(no status)'}`,
+            `Version record: ${entry.version.versionId}`,
+            `Undecided items: ${entry.version.undecidedExceptionItems ?? 0} · Denied items: ${entry.version.deniedExceptionItems ?? 0}`,
+          );
+          if (entry.version.exceptionRequestedDatetime) {
+            lines.push(`Requested: ${entry.version.exceptionRequestedDatetime}`);
+          }
+          if (entry.version.holdNotes) lines.push(`Context: ${entry.version.holdNotes}`);
+
+          if (entry.exceptionItems.length === 0) {
+            lines.push('- (no linked per-item exception rows)');
+          }
+          for (const item of entry.exceptionItems) {
+            const pending = (PENDING_EXCEPTION_STATUS_OPTIONS as readonly string[])
+              .includes(item.exceptionStatus ?? '');
+            const type = item.exceptionType ? ` [${item.exceptionType}]` : '';
+            const resolved = item.isResolved ? ' (resolved in resubmission)' : '';
+            lines.push(
+              `- ${pending ? '☐' : '☑'} ${item.exceptionItemId}${type} ${item.item ?? '(untitled item)'} — ${item.exceptionStatus ?? '(no status)'}${resolved}`,
+            );
+          }
+        }
+
+        return asSuccess({
+          count: queue.length,
+          pending_statuses: [...PENDING_EXCEPTION_STATUS_OPTIONS],
+          queue,
+          copy_block: lines.join('\n'),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_list_exception_items',
+    'List per-item exception rows (⚖️Exceptions table) linked to one Asset Version. The version cannot be approved while any item is undecided. For global pending work use app_review_list_exception_queue; for the full cross-version history of one app use app_review_list_asset_exceptions.',
+    {
+      version_id: z.string().min(1),
+    },
+    async ({ version_id }) => {
+      try {
+        const client = getClient();
+        await requireAppVersion(client, version_id);
+        const items = await client.listExceptionItems(version_id);
+        return asSuccess({ version_id, exception_items: items });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_list_asset_exceptions',
+    'List ALL per-item exception rows (⚖️Exceptions table) across every version of an app in one call — the asset-level exception history. Pass status "✅Approved" to grab the complete set of approved flags at once (e.g. to compare a new bundle against previously approved exemptions). Accepts asset_id or version_id (resolved to its asset). Returns structured rows plus copy_block, a paste-ready plain-text summary.',
+    {
+      asset_id: z.string().min(1).optional(),
+      version_id: z.string().min(1).optional().describe('Alternative to asset_id — any version of the app; resolved to its asset'),
+      status: z.enum(EXCEPTION_STATUS_OPTIONS).optional().describe('Filter to one ⚖️Status (e.g. "✅Approved"). Omit for the full history.'),
+    },
+    async (params) => {
+      try {
+        if (!params.asset_id && !params.version_id) {
+          throw new AirtableClientError('INVALID_INPUT', 'Provide either asset_id or version_id.', 400);
+        }
+        const client = getClient();
+
+        const assetId = params.asset_id
+          ?? (await requireAppVersion(client, params.version_id as string)).assetId as string;
+        const asset = await requireAppAsset(client, assetId);
+
+        const versions = await client.listVersionsForAsset(assetId, 100);
+        const versionNumberById = new Map<string, number | undefined>(
+          versions.map((v) => [v.versionId, v.versionNumber]),
+        );
+        // Union of per-version item links plus the asset-history lookup — covers
+        // rows linked to the asset even if their version fell outside the window.
+        const itemIds = [
+          ...versions.flatMap((v) => v.exceptionItemIds ?? []),
+          ...versions.flatMap((v) => v.assetExceptionHistoryIds ?? []),
+        ];
+
+        const allItems = await client.listExceptionItemsByIds(itemIds);
+        const items = params.status
+          ? allItems.filter((item) => item.exceptionStatus === params.status)
+          : allItems;
+
+        items.sort(compareExceptionItems);
+
+        const counts: Record<string, number> = {};
+        for (const item of allItems) {
+          const key = item.exceptionStatus ?? '(no status)';
+          counts[key] = (counts[key] ?? 0) + 1;
+        }
+
+        const lines: string[] = [
+          `⚖️ Exception history — ${asset.appName}${params.status ? ` — ${params.status} only` : ''} (${items.length} item${items.length === 1 ? '' : 's'})`,
+        ];
+        let currentStatus: string | undefined;
+        for (const item of items) {
+          const status = item.exceptionStatus ?? '(no status)';
+          if (status !== currentStatus) {
+            currentStatus = status;
+            lines.push('', `${status}:`);
+          }
+          const versionNumber = item.assetVersionId ? versionNumberById.get(item.assetVersionId) : undefined;
+          const resolvedVersionNumber = item.resolvedInVersionId
+            ? versionNumberById.get(item.resolvedInVersionId)
+            : undefined;
+          const resolvedLabel = item.isResolved
+            ? `resolved in ${resolvedVersionNumber !== undefined ? `v${resolvedVersionNumber}` : item.resolvedInVersionId}${
+                item.resolvedDatetime ? ` ${item.resolvedDatetime.slice(0, 10)}` : ''
+              }`
+            : undefined;
+          const meta = [
+            versionNumber !== undefined ? `v${versionNumber}` : undefined,
+            item.exceptionType,
+            resolvedLabel,
+            item.decisionDatetime
+              ? `decided ${item.decisionDatetime.slice(0, 10)}${item.decisionBy?.name ? ` by ${item.decisionBy.name}` : ''}`
+              : !item.isResolved && item.requestedDatetime
+                ? `requested ${item.requestedDatetime.slice(0, 10)}`
+                : undefined,
+          ].filter(Boolean).join(' · ');
+          lines.push(`- ${item.item ?? '(untitled item)'}${meta ? ` [${meta}]` : ''}`);
+          if (item.isResolved && item.resolutionNotes) lines.push(`  Resolution: ${item.resolutionNotes}`);
+          if (item.decisionNotes) lines.push(`  Decision: ${item.decisionNotes}`);
+        }
+
+        return asSuccess({
+          asset_id: assetId,
+          app_name: asset.appName,
+          status_filter: params.status ?? null,
+          counts_all_statuses: counts,
+          exception_items: items,
+          copy_block: lines.join('\n'),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_create_exception_item',
+    'Create a per-item exception row linked to an Asset Version — one row per guideline item, because an exemption for one item must not imply approval of the rest. Deliberately does NOT set ⚖️Status: fill item/type/rationale here first, then flip the status with app_review_update_exception_item (the status flip is the automation trigger).',
+    {
+      version_id: z.string().min(1),
+      item: z.string().min(1).describe('The specific guideline item / failure the exception covers'),
+      exception_type: z.enum(EXCEPTION_TYPE_OPTIONS).optional(),
+      rationale: z.string().optional().describe('Why this item deserves an exception — seeds the Slack post'),
+    },
+    async ({ version_id, item, exception_type, rationale }) => {
+      try {
+        const client = getClient();
+        const version = await requireAppVersion(client, version_id);
+        const created = await client.createExceptionItem({
+          asset_version_id: version_id,
+          asset_id: version.assetId,
+          item,
+          exception_type,
+          rationale,
+        });
+        return asSuccess({ exception_item: created });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_update_exception_item',
+    'Update a per-item exception row (⚖️Exceptions table). Setting exception_status triggers the #app-review-exceptions automation and auto-stamps the request/decision datetime — fill text fields before or together with the status flip. The app review team decides exceptions (✅Approved / ❌Denied); include notes with any decision. decision_notes REPLACES the whole field, so new text alone deletes the earlier decision and its conditions. To add to a row (a check against a condition, a build hash, a follow-up), use append_decision_note: it adds a dated line and keeps the earlier notes.',
+    {
+      exception_item_id: z.string().min(1),
+      item: z.string().optional(),
+      exception_status: z.enum(EXCEPTION_STATUS_OPTIONS).optional(),
+      exception_type: z.enum(EXCEPTION_TYPE_OPTIONS).optional(),
+      rationale: z.string().optional(),
+      decision_notes: z.string().optional().describe('REPLACES the whole decision-notes field. Do not send it with append_decision_note.'),
+      append_decision_note: z.string().min(1).optional().describe('Adds a line with the UTC date after the existing decision notes. The earlier notes stay.'),
+      noted_by: z.string().optional().describe('Your display name for the appended line (e.g. "Shea Sisco")'),
+    },
+    async (params) => {
+      try {
+        const client = getClient();
+        const updated = await client.updateExceptionItem(params.exception_item_id, cleanObject({
+          item: params.item,
+          exception_status: params.exception_status,
+          exception_type: params.exception_type,
+          rationale: params.rationale,
+          decision_notes: params.decision_notes,
+          append_decision_note: params.append_decision_note,
+          noted_by: params.noted_by,
+        }));
+        return asSuccess({ exception_item: updated });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_resolve_exception_item',
+    'Close a per-item exception row as RESOLVED IN RESUBMISSION: the reviewer verified in the newer bundle that the item is fixed, so it must stop counting toward the app\'s undecided exceptions without waiting on the decision-maker. Sets ⚖️Status = 🔙Withdrawn plus ✔️Resolved in Version, ✔️Resolution Notes, and a dated history line in decision notes, in one write. Refuses rows already ✅Approved/❌Denied and versions from a different app. Use for objective fixes only (code changed, evidence cited); policy questions still go to the decision-maker.',
+    {
+      exception_item_id: z.string().min(1),
+      resolved_in_version_id: z.string().min(1).describe('The resubmitted Asset Version whose bundle you verified'),
+      resolution_notes: z.string().min(1).describe('What you verified — file/line/evidence in the new bundle'),
+      resolved_by: z.string().optional().describe('Your display name for the history line (e.g. "Shea Sisco")'),
+    },
+    async (params) => {
+      try {
+        const client = getClient();
+        const updated = await client.resolveExceptionItem(params.exception_item_id, cleanObject({
+          resolved_in_version_id: params.resolved_in_version_id,
+          resolution_notes: params.resolution_notes,
+          resolved_by: params.resolved_by,
+        }));
+        return asSuccess({ exception_item: updated });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
     'app_review_update_asset_metadata',
-    'Update writable app metadata fields on Assets. Read-only/computed fields are rejected or routed.',
+    'Update writable app metadata fields on Assets, including the self-attested backend declaration (backend_hosting_model, backend_runtime, backend_runtime_version, backend_hosting_provider, backend_frameworks, backend_web_servers, backend_declared_at) when a reviewer corrects a plausibility error. Read-only/computed fields are rejected or routed. latest_review_status requires explicit status_change confirmation and a fresh expected status; never change status merely to prepare a review cycle.',
     {
       asset_id: z.string().min(1),
       app_name: z.string().optional(),
@@ -702,8 +1947,16 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
       support_email_or_url: z.string().optional(),
       preview_site_url: z.string().url().optional(),
       promo_video_url: z.string().url().optional(),
+      backend_hosting_model: z.enum(BACKEND_HOSTING_MODEL_OPTIONS).optional(),
+      backend_runtime: z.enum(BACKEND_RUNTIME_OPTIONS).optional(),
+      backend_runtime_version: z.string().optional(),
+      backend_hosting_provider: z.string().optional(),
+      backend_frameworks: z.string().optional().describe('Comma-separated framework labels, e.g. "Express, Next.js".'),
+      backend_web_servers: z.string().optional().describe('Comma-separated web server, proxy, or gateway labels, e.g. "nginx, Cloudflare".'),
+      backend_declared_at: z.string().datetime({ offset: true }).optional(),
       marketplace_status: z.enum(MARKETPLACE_STATUS_OPTIONS).optional(),
       latest_review_status: z.enum(REVIEW_STATUS_OPTIONS).optional(),
+      status_change: statusChangeSchema.optional(),
       days_in_current_review_stage: z.number().optional(),
       workspace_dashboard_url: z.string().optional(),
       app_id: z.string().optional(),
@@ -763,6 +2016,13 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
           support_email_or_url: params.support_email_or_url,
           preview_site_url: params.preview_site_url,
           promo_video_url: params.promo_video_url,
+          backend_hosting_model: params.backend_hosting_model,
+          backend_runtime: params.backend_runtime,
+          backend_runtime_version: params.backend_runtime_version,
+          backend_hosting_provider: params.backend_hosting_provider,
+          backend_frameworks: params.backend_frameworks,
+          backend_web_servers: params.backend_web_servers,
+          backend_declared_at: params.backend_declared_at,
           marketplace_status: params.marketplace_status,
         });
 
@@ -789,6 +2049,9 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
               getReadOnlyAssetWriteHint('latest_review_status'),
             );
           }
+
+          const currentVersion = await requireAppVersion(client, latestVersion.versionId);
+          ensureStatusChangeConfirmed(currentVersion, params.status_change);
 
           const routed = await client.updateVersionReview(latestVersion.versionId, {
             review_status: params.latest_review_status,
@@ -832,7 +2095,7 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
 
   server.tool(
     'app_review_set_marketplace_status',
-    'Set the Marketplace Status on an app asset.',
+    'Set the Marketplace Status on an app asset. This updates the Airtable record only. 6️⃣Suspended⏸️ records a suspension that was set in Webflow Admin; it does not suspend the app.',
     {
       asset_id: z.string().min(1),
       marketplace_status: z.enum(MARKETPLACE_STATUS_OPTIONS),
@@ -843,6 +2106,105 @@ export function registerTools(server: McpServer, getClient: ClientFactory, _getR
         await requireAppAsset(client, params.asset_id);
         const updated = await client.setMarketplaceStatus(params.asset_id, params.marketplace_status);
         return asSuccess({ updated_asset: updated });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_get_live_listing',
+    'Read-only: return the live Webflow Marketplace listing profile (MRP) for an app asset: status, visibility, and whether it shows in the Marketplace (APPROVED and PUBLIC). This is the Webflow record, not the Airtable Marketplace Status. The listing profile ID comes from the asset (the Airtable App ID field, filled by the daily listing sync). Pass mrp_id only when that fails: the asset has no ID, more than one, or a listing the sync has not linked yet. The result says whether the listing belongs to the asset.',
+    {
+      asset_id: z.string().min(1),
+      mrp_id: z.string().min(1).optional(),
+    },
+    async (params) => {
+      try {
+        const asset = await requireAppAsset(getClient(), params.asset_id);
+        const listing = await readListingForAsset(getLiveListing(), resolveListingId(asset, params.mrp_id, false), asset);
+        return asSuccess({
+          listing,
+          belongs_to_asset: listingMatchesAsset(listing, asset),
+          asset: { assetId: asset.assetId, appIds: assetListingIds(asset), marketplaceStatus: asset.marketplaceStatus ?? null },
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_set_live_listing',
+    'PRODUCTION WRITE to Webflow: set the status, visibility, or both on the live Marketplace listing profile (MRP) of an app. APPROVED + PUBLIC makes the app show in the Marketplace; any other pair removes it. Use only when the reviewer explicitly asks for this exact change. Read first with app_review_get_live_listing and pass the values you read as expected. Does not change Airtable: update Marketplace Status there separately. Needs a signed-in reviewer.',
+    {
+      asset_id: z.string().min(1),
+      mrp_id: z.string().min(1).optional(),
+      status: z.enum(LIVE_LISTING_STATUSES).optional(),
+      visibility: z.enum(LIVE_LISTING_VISIBILITIES).optional(),
+      expected: z.object({
+        status: z.string().nullable(),
+        visibility: z.string().nullable(),
+      }),
+      confirm_live_listing_write: z.literal(true),
+    },
+    async (params) => {
+      try {
+        const actor = requireReviewerEmail(getReviewer);
+        if (params.confirm_live_listing_write !== true) {
+          throw new AirtableClientError(
+            'LIVE_LISTING_CONFIRMATION_REQUIRED',
+            'Set confirm_live_listing_write to true only after the reviewer approves this exact change.',
+            400,
+          );
+        }
+        if (params.status === undefined && params.visibility === undefined) {
+          throw new AirtableClientError('NO_MUTATION_FIELDS', 'Supply status, visibility, or both.', 400);
+        }
+        const asset = await requireAppAsset(getClient(), params.asset_id);
+        const config = getLiveListing();
+        const target = resolveListingId(asset, params.mrp_id, true);
+        const before = await readListingForAsset(config, target, asset);
+        const mrpId = before.mrpId;
+        assertListingBelongsToAsset(before, asset);
+        if (before.status !== params.expected.status || before.visibility !== params.expected.visibility) {
+          throw new AirtableClientError(
+            'LIVE_LISTING_CONFLICT',
+            'The live listing differs from the expected starting state. Read it again and reconfirm before you write.',
+            409,
+            { expected: params.expected, current: { status: before.status, visibility: before.visibility } },
+          );
+        }
+        const after = await writeLiveListing(config, mrpId, {
+          status: params.status,
+          visibility: params.visibility,
+        });
+        return asSuccess({ before, after, changed_by: actor, airtable_updated: false });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_search_developer_docs',
+    'Read-only: find what the Webflow developer docs (developers.webflow.com) state about a rule, API method, scope, or limit. Use it to check an app against the docs and before you cite a rule in feedback. Mode "passages" (the default) returns exact text from the current docs with the section URL: quote that text and link that URL. Mode "answer" returns a summary that the docs site search generated, with source URLs: use it to find your way, and do not quote it as the rule. Ask one question per call and include the exact identifier when you know it (custom_code:write, setExtensionSize). The docs are public and the question leaves this MCP, so do not put secrets or developer personal data in it. The docs do not hold exception decisions: for those use the review context.',
+    {
+      query: z.string().trim().min(3).max(500),
+      mode: z.enum(DOCS_SEARCH_MODES).optional(),
+      top_k: z.number().int().min(1).max(10).optional(),
+      include_beta: z.boolean().optional().describe('Also search the v2 beta docs. Passages mode only.'),
+    },
+    async (params) => {
+      try {
+        return asSuccess(
+          await searchDeveloperDocs(getDeveloperDocs(), {
+            query: params.query,
+            mode: params.mode,
+            topK: params.top_k,
+            includeBeta: params.include_beta,
+          }),
+        );
       } catch (error) {
         return asError(error);
       }

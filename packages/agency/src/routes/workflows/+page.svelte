@@ -1,12 +1,21 @@
 <script lang="ts">
-  import { Button, SEO } from '@create-something/canon';
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
+  import {
+    Button,
+    PerformanceConversionHandoff,
+    PerformanceNarrativeStage,
+    SEO,
+    type PerformanceNarrativeScene
+  } from '@create-something/canon';
+  import { playbookHeroMedia } from '$lib/data/playbookHeroMedia';
   import { workflowPages } from '$lib/data/workflowPages';
 
   const faqItems = [
     {
       question: 'What is an AI workflow system?',
       answer:
-        'An AI workflow system connects a business signal to a bounded decision and a verifiable result. It names records, owners, tools, approval rights, exceptions, and proof instead of treating a model response as completed work.'
+        'An AI workflow system connects tools to carry out a business task. Its rules define what AI may do, who approves the work, and how to check the result.'
     },
     {
       question: 'Where should a team begin with AI workflow automation?',
@@ -19,94 +28,191 @@
         'MCP guides explain the connectivity and authority layer. Webflow operations guides show those principles inside real review, app, template, and Marketplace boundaries where evidence and human judgment must remain distinct.'
     }
   ];
+
+  const playbookScenes: PerformanceNarrativeScene[] = [
+    {
+      id: 'signal',
+      label: 'Read',
+      summary: 'Start from observed work',
+      title: 'Start with the task you want to improve.',
+      detail:
+        'Choose a task that causes delays, repeated work, or review problems. Use that task to decide which guide to read.',
+      tone: 'review',
+      evidence: ['live handoff', 'named owner', 'observed delay or rework']
+    },
+    {
+      id: 'boundary',
+      label: 'Bound',
+      summary: 'Protect the decision',
+      title: 'Set the fit, pause, and approval conditions.',
+      detail:
+        'Each guide marks where AI can assist, where a person decides, which permissions matter, and what should stop before a tool path is selected.',
+      tone: 'block',
+      receipts: ['fit condition', 'pause condition', 'approval authority']
+    },
+    {
+      id: 'run',
+      label: 'Run',
+      summary: 'Follow the owned route',
+      title: 'Follow the steps and keep the results.',
+      detail:
+        'Record the inputs, steps, approvals, results, and recovery instructions. Keep them when you change tools or AI models.',
+      tone: 'allow',
+      evidence: ['workflow map', 'runbook', 'decision rules', 'recovery path']
+    },
+    {
+      id: 'proof',
+      label: 'Review',
+      summary: 'Inspect the receipt',
+      title: 'Follow every claim back to proof.',
+      detail:
+        'The guide ends with a receipt: the source, rule, decision, result, and evidence that lets the next operator understand what happened.',
+      tone: 'neutral',
+      receipts: ['source', 'rule', 'decision', 'result', 'recovery']
+    }
+  ];
 </script>
 
 <SEO
-  title="AI Workflow Guides | CREATE SOMETHING .agency"
-  description="Twelve practical guides for mapping, building, securing, evaluating, and operating AI workflows and MCP systems with explicit ownership and proof."
+  title="Practical AI Workflow Guides | CREATE SOMETHING .agency"
+  description="Practical guides to planning AI tasks, connecting tools, testing results, and keeping people in control. Includes a field guide to OpenAI dots."
   keywords="AI workflow guides, MCP server development, AI workflow governance, human in the loop AI, Webflow Marketplace operations"
   canonical="https://createsomething.agency/workflows"
   {faqItems}
   propertyName="agency"
 />
 
-<div class="library-shell" data-performance-mode="proof">
-  <header class="library-opening">
-    <p>Workflow library / 12 operating guides</p>
-    <h1>Useful answers for work that must hold up under pressure.</h1>
-    <div class="library-intro">
-      <p>
-        Start with one business handoff. These guides show how to map the work, connect the systems,
-        place judgment, protect authority, and preserve proof.
-      </p>
-      <div>
-        <Button href="#guides">Browse the guides</Button>
-        <Button href="/map" variant="secondary">Start a private workflow draft</Button>
-      </div>
-    </div>
-  </header>
+<div class="workflow-library property-performance" data-performance-mode="proof">
+  <PerformanceCampaignOpening
+    eyebrow="Operator playbook / Workflow guides"
+    propertyRole="Workflow library"
+    expression="editorial"
+    title="Practical guides to putting AI to work."
+    lede="Choose the guide for your task. Each explains when the approach helps, the steps to take, and how to check the result."
+    proof={[
+      { label: 'Library', value: '12 workflow guides + dots' },
+      { label: 'Operating route', value: 'Map / Build / Control' },
+      { label: 'Receipt', value: 'Signal → Decision → Proof' }
+    ]}
+    density="compact"
+    media={playbookHeroMedia.workflows}
+    mediaMobilePlacement="background"
+  >
+    {#snippet actions()}
+      <Button href="#guides" size="lg">Browse the guides</Button>
+      <Button href="/map" variant="secondary">Map your workflow</Button>
+    {/snippet}
+  </PerformanceCampaignOpening>
 
-  <section id="guides" class="guide-index" aria-labelledby="guide-index-heading">
-    <header>
-      <span>Choose by the decision you need to make</span>
-      <h2 id="guide-index-heading">Twelve bounded paths, not twelve keyword swaps.</h2>
-    </header>
+  <div class="library-shell">
+    <section id="guides" class="guide-index" aria-labelledby="guide-index-heading">
+      <header>
+        <span>Browse the guides</span>
+        <h2 id="guide-index-heading">Choose the question you need to answer.</h2>
+      </header>
 
-    <ol>
-      {#each workflowPages as guide, index}
+      <ol>
         <li>
-          <a href={`/workflows/${guide.slug}`}>
-            <span class="guide-number">{String(index + 1).padStart(2, '0')}</span>
+          <a href="/openai-dots">
+            <span class="guide-number">○</span>
             <div>
-              <span>{guide.eyebrow}</span>
-              <h3>{guide.title}</h3>
-              <p>{guide.description}</p>
+              <span>Personal agents / OpenAI dots</span>
+              <h3>A little more room. Meet Canon.</h3>
+              <p>What are OpenAI dots? Follow one illustrative task through context, creation, and human review.</p>
             </div>
             <span class="guide-arrow" aria-hidden="true">↗</span>
           </a>
         </li>
-      {/each}
-    </ol>
-  </section>
+        {#each workflowPages as guide, index}
+          <li>
+            <a href={`/workflows/${guide.slug}`}>
+              <span class="guide-number">{String(index + 1).padStart(2, '0')}</span>
+              <div>
+                <span>{guide.eyebrow}</span>
+                <h3>{guide.title}</h3>
+                <p>{guide.description}</p>
+              </div>
+              <span class="guide-arrow" aria-hidden="true">↗</span>
+            </a>
+          </li>
+        {/each}
+      </ol>
+      <p>Running a dental practice? <a href="/dental-ai-agents">Explore OpenAI integration for your front desk.</a> Follow a working synthetic example from a question to a confirmed record.</p>
+      <p>Need implementation help with an existing operational system? <a href="/airtable-workflow-consulting">Explore Airtable workflow consulting.</a></p>
+    </section>
+  </div>
 
-  <section class="library-method" aria-labelledby="method-heading">
-    <div>
-      <span>How to use the library</span>
-      <h2 id="method-heading">Read for a decision. Leave with an artifact.</h2>
-    </div>
-    <ol>
-      <li>
-        <strong>Recognize</strong><span>Match the guide to an observed operating signal.</span>
-      </li>
-      <li>
-        <strong>Bound</strong><span>Use the fit and pause conditions before choosing tools.</span>
-      </li>
-      <li>
-        <strong>Build</strong><span>Follow the operating path and keep the named artifacts.</span>
-      </li>
-      <li>
-        <strong>Verify</strong><span
-          >Follow each claim to Agency-owned proof and related guidance.</span
-        >
-      </li>
-    </ol>
-  </section>
+  <PerformanceNarrativeStage
+    id="playbook-route"
+    eyebrow="How to use the playbook"
+    title="Read for a decision. Leave with a system your team can run."
+    description="Each guide moves through the same four-part operating route, so the reader knows what to observe, protect, keep, and prove."
+    scenes={playbookScenes}
+    ariaLabel="Workflow Playbook operating route"
+    expression="editorial"
+  />
 
-  <section class="library-faq" aria-labelledby="library-faq-heading">
-    <span>Direct answers</span>
-    <div>
-      <h2 id="library-faq-heading">Before you choose a guide</h2>
-      {#each faqItems as faq}
-        <details>
-          <summary>{faq.question}</summary>
-          <p>{faq.answer}</p>
-        </details>
-      {/each}
-    </div>
-  </section>
+  <div class="library-shell library-shell--faq">
+    <section class="library-faq" aria-labelledby="library-faq-heading">
+      <span>Direct answers</span>
+      <div>
+        <h2 id="library-faq-heading">Before you choose a guide</h2>
+        {#each faqItems as faq}
+          <details>
+            <summary>{faq.question}</summary>
+            <p>{faq.answer}</p>
+          </details>
+        {/each}
+      </div>
+    </section>
+  </div>
+
+  <PerformanceConversionHandoff
+    eyebrow="Private workflow draft"
+    title="Choose the live handoff behind the guide."
+    description="The library helps you recognize the pattern. The private draft turns one real workflow into an owner, boundary, operating route, and first proof requirement."
+    handoff={{
+      owner: 'Your workflow operator',
+      authority: 'Draft the workflow; no production mutation',
+      proof: 'Private map with owner, decision, stop, and receipt',
+      state: 'draft'
+    }}
+    steps={[
+      {
+        label: 'Guide',
+        title: 'Choose the closest operating pattern.',
+        detail: 'Use the fit and pause conditions to name the right starting point.'
+      },
+      {
+        label: 'Map',
+        title: 'Bring one live handoff.',
+        detail: 'Name the source, owner, action, approval boundary, and failure state.'
+      },
+      {
+        label: 'Proof',
+        title: 'Set the first verification gate.',
+        detail: 'Decide what must be visible before any build or production change.'
+      }
+    ]}
+    expression="editorial"
+    density="concise"
+  >
+    {#snippet actions()}
+      <Button href="/map" size="lg">Map your workflow</Button>
+      <Button href="#guides" variant="secondary">Return to the guides</Button>
+    {/snippet}
+    {#snippet aside()}
+      <AgencyWayfindingSign kind="proof" label="Inspect the Marketplace prototype" detail="Local fixture evidence · shadow mode, no production writes." href="/proof/marketplace-workflow" />
+    {/snippet}
+  </PerformanceConversionHandoff>
 </div>
 
 <style>
+  .workflow-library {
+    background: var(--color-performance-panel);
+    color: var(--color-performance-ink);
+  }
+
   .library-shell {
     --library-line: var(--color-performance-line);
     width: min(
@@ -114,24 +220,11 @@
       calc(100vw - var(--space-performance-page-gutter) - var(--space-performance-page-gutter))
     );
     margin: 0 auto;
-    padding: var(--space-performance-xl) 0 var(--space-performance-2xl);
+    padding: var(--space-performance-2xl) 0;
     color: var(--color-performance-ink);
   }
 
-  .library-opening {
-    min-height: min(
-      var(--height-performance-stage),
-      calc(100vh - var(--height-performance-header))
-    );
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    padding-bottom: var(--space-performance-xl);
-  }
-
-  .library-opening > p,
   .guide-index header > span,
-  .library-method > div > span,
   .library-faq > span,
   .guide-index a div > span {
     font-family: var(--font-performance-mono);
@@ -141,48 +234,12 @@
     text-transform: uppercase;
   }
 
-  .library-opening > p,
   .guide-index header > span,
-  .library-method > div > span,
   .library-faq > span {
     color: var(--color-performance-pressure);
   }
 
-  h1 {
-    max-width: 15ch;
-    margin: var(--space-performance-2xl) 0 var(--space-performance-xl);
-    font-family: var(--font-performance-display);
-    font-size: var(--text-performance-display-xl);
-    font-weight: var(--font-performance-display-weight);
-    line-height: var(--leading-performance-display);
-    letter-spacing: var(--tracking-performance-display);
-  }
-
-  .library-intro {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-performance-xl);
-    align-items: end;
-    border-top: 1px solid var(--library-line);
-    padding-top: var(--space-performance-md);
-  }
-
-  .library-intro > p {
-    max-width: 680px;
-    margin: 0;
-    font-family: var(--font-performance-prose);
-    font-size: var(--text-performance-body-lg);
-    line-height: var(--leading-performance-relaxed);
-  }
-
-  .library-intro > div {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-performance-xs);
-  }
-
   .guide-index,
-  .library-method,
   .library-faq {
     border-top: 1px solid var(--library-line);
     padding: var(--space-performance-xl) 0;
@@ -190,7 +247,6 @@
   }
 
   .guide-index header,
-  .library-method,
   .library-faq {
     display: grid;
     grid-template-columns: minmax(var(--width-performance-stage-index), 0.36fr) minmax(0, 1fr);
@@ -258,28 +314,10 @@
     line-height: var(--leading-performance-relaxed);
   }
 
-  .library-method > ol {
-    margin: 0;
-    padding: 0;
-    border-top: 1px solid var(--library-line);
-    list-style: none;
-  }
-
-  .library-method li {
-    display: grid;
-    grid-template-columns: 7rem minmax(0, 1fr);
-    gap: var(--space-performance-sm);
-    padding: var(--space-performance-sm) 0;
-    border-bottom: 1px solid var(--library-line);
-    line-height: var(--leading-performance-normal);
-  }
-
-  .library-method strong,
   summary {
     font-family: var(--font-performance-display);
   }
 
-  .library-method li > span,
   details p {
     font-family: var(--font-performance-prose);
   }
@@ -317,27 +355,13 @@
       );
     }
 
-    .library-opening {
-      min-height: auto;
-    }
-
-    .library-intro,
     .guide-index header,
-    .library-method,
     .library-faq {
       grid-template-columns: 1fr;
     }
 
-    .library-intro {
-      align-items: start;
-    }
-
     .guide-index a {
       grid-template-columns: 2rem minmax(0, 1fr) 1.25rem;
-    }
-
-    .library-method {
-      gap: var(--space-performance-lg);
     }
   }
 

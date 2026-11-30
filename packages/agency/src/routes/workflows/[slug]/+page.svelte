@@ -1,16 +1,19 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
+  import WorkflowWorkedExample from '$lib/components/WorkflowWorkedExample.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import { Button, SEO } from '@create-something/canon';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
 
-  const guide = data.guide;
-  const canonical = `https://createsomething.agency/workflows/${guide.slug}`;
-  const breadcrumbs = [
+  const guide = $derived(data.guide);
+  const canonical = $derived(`https://createsomething.agency/workflows/${guide.slug}`);
+  const breadcrumbs = $derived([
     { name: 'Home', url: 'https://createsomething.agency' },
     { name: 'Workflow Guides', url: 'https://createsomething.agency/workflows' },
     { name: guide.title, url: canonical }
-  ];
+  ]);
 </script>
 
 <SEO
@@ -29,15 +32,24 @@
 />
 
 <article class="guide-shell" data-performance-mode="proof">
-  <header class="guide-opening">
+  <AgencyHeroFrame>
+<header class="guide-opening">
     <a class="guide-back" href="/workflows">Workflow guides</a>
     <p class="guide-eyebrow">{guide.eyebrow}</p>
     <h1>{guide.title}</h1>
     <p class="guide-answer">{guide.directAnswer}</p>
     <div class="guide-actions">
-      <Button href="#operating-path">Use the operating path</Button>
-      <Button href="/map" variant="secondary">Start a private workflow draft</Button>
+      <Button href="#operating-path">Read the steps</Button>
+      <Button href="/map" variant="secondary">Map your workflow</Button>
     </div>
+    <aside class="guide-route" aria-label="Workflow guides route">
+      <span>How to use this guide</span>
+      <ol>
+        <li><i class="guide-route__mark guide-route__mark--ring" aria-hidden="true">O</i><strong>Check the fit</strong></li>
+        <li><i class="guide-route__mark guide-route__mark--cross" aria-hidden="true">×</i><strong>Follow the steps</strong></li>
+        <li><i class="guide-route__mark guide-route__mark--ring" aria-hidden="true">O</i><strong>Check the result</strong></li>
+      </ol>
+    </aside>
     <dl class="guide-decision">
       <div>
         <dt>Good fit</dt>
@@ -49,11 +61,12 @@
       </div>
     </dl>
   </header>
+</AgencyHeroFrame>
 
   <section class="guide-section guide-signals" aria-labelledby="signals-heading">
-    <div class="section-label">01 / Recognize the work</div>
+    <div class="section-label">01 / When to use it</div>
     <div>
-      <h2 id="signals-heading">Signals this guide applies</h2>
+      <h2 id="signals-heading">When this approach helps</h2>
       <ul>
         {#each guide.signals as signal}
           <li>{signal}</li>
@@ -63,9 +76,10 @@
   </section>
 
   <section id="operating-path" class="guide-section" aria-labelledby="path-heading">
-    <div class="section-label">02 / Operating path</div>
+    <div class="section-label">02 / Read the steps</div>
     <div>
-      <h2 id="path-heading">A bounded way to proceed</h2>
+      <h2 id="path-heading">Follow these steps</h2>
+      <WorkflowWorkedExample slug={guide.slug} />
       <ol class="step-list">
         {#each guide.steps as step, index}
           <li>
@@ -81,9 +95,9 @@
   </section>
 
   <section class="guide-section" aria-labelledby="artifacts-heading">
-    <div class="section-label">03 / What remains</div>
+    <div class="section-label">03 / What to keep</div>
     <div>
-      <h2 id="artifacts-heading">Artifacts an operator can inspect</h2>
+      <h2 id="artifacts-heading">Documents and records to keep</h2>
       <div class="artifact-grid">
         {#each guide.artifacts as artifact}
           <article>
@@ -96,9 +110,9 @@
   </section>
 
   <section class="guide-section" aria-labelledby="proof-heading">
-    <div class="section-label">04 / Owned evidence</div>
+    <div class="section-label">04 / Supporting work</div>
     <div>
-      <h2 id="proof-heading">Follow the claim to a working surface</h2>
+      <h2 id="proof-heading">Read the supporting examples</h2>
       <div class="proof-list">
         {#each guide.proofLinks as proof}
           <a href={proof.href}>
@@ -111,9 +125,9 @@
   </section>
 
   <section class="guide-section" aria-labelledby="faq-heading">
-    <div class="section-label">05 / Direct answers</div>
+    <div class="section-label">05 / Common questions</div>
     <div>
-      <h2 id="faq-heading">Questions operators ask</h2>
+      <h2 id="faq-heading">Common questions</h2>
       <div class="faq-list">
         {#each guide.faqs as faq}
           <details>
@@ -125,8 +139,13 @@
     </div>
   </section>
 
+  <nav class="guide-continuation" aria-label="Continue after this workflow guide">
+    <AgencyWayfindingSign kind="map" label="Explore Map" detail="Define one workflow, its owner, and the checks it needs." href="/map" />
+    <AgencyWayfindingSign kind="proof" label="Return to workflow guides" detail="Choose another question to explore." href="/workflows#guides" direction="back" />
+  </nav>
+
   <footer class="guide-related">
-    <p class="section-label">Related workflow guides</p>
+    <p class="section-label">Related guides</p>
     <div>
       {#each data.related as related}
         <a href={`/workflows/${related.slug}`}>
@@ -139,6 +158,13 @@
 </article>
 
 <style>
+  .guide-continuation {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: var(--space-performance-sm);
+    margin-block: var(--space-performance-xl);
+  }
+
   .guide-shell {
     --guide-line: var(--color-performance-line);
     width: min(
@@ -187,11 +213,11 @@
   h1 {
     max-width: 19ch;
     margin: var(--space-performance-xs) 0 var(--space-performance-md);
-    font-family: var(--font-performance-display);
+    font-family: var(--font-performance-editorial);
     font-size: var(--text-performance-display-xl);
-    font-weight: var(--font-performance-display-weight);
-    line-height: var(--leading-performance-display);
-    letter-spacing: var(--tracking-performance-display);
+    font-weight: var(--font-performance-editorial-weight, 400);
+    line-height: var(--leading-performance-editorial, 1.1);
+    letter-spacing: -0.045em;
   }
 
   .guide-answer {
@@ -207,6 +233,67 @@
     flex-wrap: wrap;
     gap: var(--space-performance-xs);
     margin-top: var(--space-performance-md);
+  }
+
+  .guide-route {
+    display: grid;
+    grid-template-columns: minmax(8rem, 0.3fr) minmax(0, 1fr);
+    gap: var(--space-performance-md);
+    align-items: center;
+    margin-top: var(--space-performance-lg);
+    padding: var(--space-performance-sm) 0;
+    border-top: 1px solid var(--guide-line);
+    border-bottom: 1px solid var(--guide-line);
+  }
+
+  .guide-route > span,
+  .guide-route strong {
+    font-family: var(--font-performance-mono);
+    font-size: var(--text-performance-caption);
+    line-height: var(--leading-performance-normal);
+    letter-spacing: var(--tracking-performance-widest);
+    text-transform: uppercase;
+  }
+
+  .guide-route > span {
+    color: var(--color-performance-muted);
+  }
+
+  .guide-route ol {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-performance-xs);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .guide-route li {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-performance-xs);
+  }
+
+  .guide-route__mark {
+    display: grid;
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: 0 0 auto;
+    place-items: center;
+    font-family: var(--font-performance-display);
+    font-size: var(--text-performance-body-md);
+    font-style: normal;
+    font-weight: var(--font-performance-display-weight);
+    line-height: 1;
+  }
+
+  .guide-route__mark--ring {
+    color: var(--color-performance-controlled);
+  }
+
+  .guide-route__mark--cross {
+    color: var(--color-performance-signal);
   }
 
   .guide-decision {
@@ -450,6 +537,11 @@
     .artifact-grid,
     .guide-related > div {
       grid-template-columns: 1fr;
+    }
+
+    .guide-route {
+      grid-template-columns: 1fr;
+      gap: var(--space-performance-xs);
     }
 
     .guide-decision div + div,

@@ -44,6 +44,8 @@ export const paperAttachedReceiptMedia = {
   material: 'paper',
   width: 1536,
   height: 1024,
+  mobileWidth: 853,
+  mobileHeight: 1844,
   objectPosition: 'center',
   colorMode: 'natural'
 } as const satisfies PerformanceMediaStudy;
@@ -61,12 +63,6 @@ export const paperProductSystemMedia = {
 } as const satisfies PerformanceMediaStudy;
 
 export const performancePaperRouteAssignments = {
-  '/': 'paperOperatingRouteMedia',
-  '/services': 'paperClampedDecisionMedia',
-  '/products': 'paperProductSystemMedia',
-  '/field-reports': 'paperAttachedReceiptMedia',
-  '/map': 'paperFoldedHandoffMedia',
-  '/control': 'paperClampedDecisionMedia',
   '/delivery': 'paperAttachedReceiptMedia',
   '/proof/marketplace-workflow': 'paperAttachedReceiptMedia',
   '/field-reports/template-review': 'paperAttachedReceiptMedia',

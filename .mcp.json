@@ -1,5 +1,9 @@
 {
   "mcpServers": {
+    "mobbin": {
+      "type": "http",
+      "url": "https://api.mobbin.com/mcp"
+    },
     "stripe": {
       "type": "http",
       "url": "https://mcp.stripe.com"
@@ -11,10 +15,6 @@
     "linear": {
       "type": "http",
       "url": "https://mcp.linear.app/mcp"
-    },
-    "lsmcp": {
-      "command": "npx",
-      "args": ["-y", "@mizchi/lsmcp", "mcp"]
     },
     "webflow": {
       "command": "node",

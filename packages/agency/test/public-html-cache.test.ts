@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createPublicHtmlCacheKey,
   cacheSearchForRequest,
   isCacheablePublicHtmlResponse,
   shouldAttemptPublicHtmlCache,
   withPublicHtmlCacheHeaders
 } from '../src/lib/server/public-html-cache.ts';
+
+test('a release cache key cannot reuse previously cached public HTML', async () => {
+  const request = new Request('https://createsomething.agency/');
+  const previousRelease = new URL(request.url);
+  previousRelease.searchParams.set('__agency_html_revision', 'agency-paper-dashboard-20261110');
+  const legacyCache = new Map([
+    [request.url, '<link href="/styles/agency/home.css">'],
+    [previousRelease.href, '<p>Previous release copy</p>']
+  ]);
+  const key = createPublicHtmlCacheKey(request);
+  assert.equal(legacyCache.get(key.url), undefined, 'A prior deployment response must miss the new HTML namespace');
+  assert.equal(new URL(key.url).origin, new URL(request.url).origin);
+  assert.equal(new URL(key.url).pathname, '/');
+  assert.equal(request.url, 'https://createsomething.agency/', 'The public request URL remains unchanged');
+  assert.equal(key.method, 'GET');
+});
 
 test('public HTML cache does not read query state while SvelteKit prerenders', () => {
   const guardedUrl = {
@@ -46,7 +63,7 @@ test('public HTML cache policy skips personalized or high-variance requests', ()
   assert.equal(cacheDecision({ headers: new Headers({ authorization: 'Bearer token' }) }), false);
 });
 
-test('public HTML cache policy skips protected and API routes', () => {
+test('public HTML cache policy skips protected, API, and release-sensitive workflow routes', () => {
   assert.equal(cacheDecision({ pathname: '/api/contact' }), false);
   assert.equal(cacheDecision({ pathname: '/admin' }), false);
   assert.equal(cacheDecision({ pathname: '/admin/security' }), false);
@@ -54,6 +71,8 @@ test('public HTML cache policy skips protected and API routes', () => {
   assert.equal(cacheDecision({ pathname: '/login' }), false);
   assert.equal(cacheDecision({ pathname: '/mcp-access/tools' }), false);
   assert.equal(cacheDecision({ pathname: '/prospects' }), false);
+  assert.equal(cacheDecision({ pathname: '/workflows' }), false);
+  assert.equal(cacheDecision({ pathname: '/workflows/workflow-mapping' }), false);
 });
 
 test('public HTML cache only stores successful public HTML responses', () => {
