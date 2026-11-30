@@ -1,0 +1,361 @@
+/* Match the document chrome to dark public pages, including overscroll and transitions.
+   Utility routes without the opt-in surface keep the default light chrome. */
+html:has(.agency-surface[data-theme='dark']),
+body:has(.agency-surface[data-theme='dark']) {
+  background: Canvas;
+  color-scheme: dark;
+}
+
+/* Agency opts in by route; Canon's defaults and other consumers stay intact. */
+.agency-surface[data-theme='dark'] {
+  color-scheme: dark;
+  background: var(--color-performance-paper);
+  color: var(--color-performance-ink);
+}
+
+.agency-surface[data-theme='dark'] .cs-workspace {
+  --workspace-bg: var(--color-performance-paper);
+  --workspace-panel: var(--color-performance-panel);
+  --workspace-raised: var(--color-performance-court);
+  --workspace-hover: var(--color-performance-bg-surface-hover);
+  --workspace-line: var(--color-performance-line);
+  --workspace-strong-line: var(--color-performance-focus);
+  --workspace-fg: var(--color-performance-ink);
+  --workspace-muted: var(--color-performance-muted);
+  --workspace-quiet: var(--color-performance-muted);
+  --workspace-focus: var(--color-performance-focus);
+}
+
+.agency-surface[data-theme='dark'] .hero-track {
+  background: var(--color-performance-paper);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .hero-actions .primary {
+  background: var(--color-performance-ink);
+  color: var(--color-performance-paper);
+  border-color: var(--color-performance-ink);
+  border-radius: var(--radius-performance-sm);
+}
+.agency-surface[data-theme='dark'] .hero-track .handoff {
+  border-radius: var(--radius-performance-scale-lg);
+}
+.agency-surface[data-theme='dark'] .hero-actions .primary:hover {
+  background: var(--color-performance-bg-surface-hover);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .nav-logo-asset { filter: invert(1); }
+.agency-surface[data-theme='dark'] :is(input:not([type='hidden']), textarea, select) {
+  border-color: var(--color-performance-focus);
+}
+.agency-surface[data-theme='dark'] :focus-visible {
+  outline: 2px solid var(--color-performance-focus);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .agency-surface[data-theme='dark'] :focus-visible { outline-color: Highlight; }
+}
+.agency-surface[data-theme='dark'] .hero-track button {
+  background: var(--color-performance-court);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .performance-campaign-opening::before {
+  background: linear-gradient(90deg, var(--color-performance-paper) 0%, color-mix(in srgb, var(--color-performance-paper) 92%, transparent) 43%, transparent 100%);
+}
+.agency-surface[data-theme='dark'] :is(.form-submit, .contact-option .booking-cta.primary) {
+  background: var(--color-performance-ink);
+  color: var(--color-performance-paper);
+  border-color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] :is(.form-submit, .contact-option .booking-cta.primary):hover {
+  background: var(--color-performance-court);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .privacy-button:not(.privacy-button--ghost) {
+  background: var(--color-performance-ink);
+  color: var(--color-performance-paper);
+}
+.agency-surface[data-theme='dark'] :is(.path-option.selected, .path-option:hover) {
+  background: var(--color-performance-court);
+  border-color: var(--color-performance-focus);
+}
+
+.agency-surface[data-theme='dark'] .path-option input { accent-color: var(--color-performance-ink); }
+@media (max-width: 720px) {
+  .agency-surface[data-theme='dark'] .performance-campaign-opening::before {
+    background: color-mix(in srgb, var(--color-performance-paper) 90%, transparent);
+  }
+}
+.agency-surface[data-theme='dark'] .funnel-card .btn-primary {
+  background: var(--color-performance-ink);
+  color: var(--color-performance-paper);
+}
+.agency-surface[data-theme='dark'] .funnel-card .btn-primary:hover {
+  background: var(--color-performance-court);
+  color: var(--color-performance-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .agency-surface[data-theme='dark'] .map-preview__rail span { animation: none; }
+}
+
+/* Public campaign pages keep the existing page spine, proof and actions. The
+   opening presents the workflow first; campaign media is supporting material. */
+.agency-surface[data-theme='dark'] .performance-campaign-opening {
+  background: var(--color-performance-paper);
+  color: var(--color-performance-ink);
+  min-height: auto;
+}
+.agency-surface[data-theme='dark'] .performance-campaign-opening__media {
+  opacity: 0.12;
+  filter: grayscale(1);
+}
+.agency-surface[data-theme='dark'] .performance-campaign-opening__grid { display: none; }
+.agency-surface[data-theme='dark'] .performance-campaign-opening__content {
+  gap: var(--space-performance-xl);
+  padding-block: clamp(7rem, 12vw, 9rem) var(--space-performance-xl);
+}
+.agency-surface[data-theme='dark'] .performance-campaign-opening h1 {
+  font-family: var(--font-performance-sans);
+  font-size: clamp(2rem, 4.5vw, 4.5rem);
+  line-height: 1.08;
+  max-width: 22ch;
+}
+.agency-surface[data-theme='dark'] .practice-preview-boundary {
+  background: var(--color-performance-bg-elevated);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .practice-workbench h2,
+.agency-surface[data-theme='dark'] .practice-workbench__chapter h3,
+.agency-surface[data-theme='dark'] .practice-receipt h3 {
+  font-size: clamp(1.75rem, 3vw, 3rem);
+  line-height: 1.1;
+  max-width: 24ch;
+}
+.agency-surface[data-theme='dark'] .practice-workbench {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .agency-surface[data-theme='dark'] .practice-workbench button { min-height: 44px; }
+}
+.agency-surface[data-theme='dark'] .performance-campaign-opening[data-expression='editorial'] {
+  grid-template-rows: auto;
+  min-height: auto;
+}
+.agency-surface[data-theme='dark'] .performance-campaign-opening[data-expression='editorial'] .performance-campaign-opening__content h1 {
+  font-family: var(--font-performance-sans);
+  font-size: clamp(2rem, 4.5vw, 4.5rem);
+  line-height: 1.08;
+  max-width: 22ch;
+}
+.agency-surface[data-theme='dark'] .performance-campaign-opening[data-expression='editorial'] .performance-campaign-opening__content header {
+  width: min(100%, 48rem);
+  max-width: 48rem;
+}
+
+/* These Canon chapters use literal white text on the ink role. Keep their
+   inverse pair local to Agency when ink is remapped to a light foreground. */
+.agency-surface[data-theme='dark'] .performance-evidence-index__header > div:first-child,
+.agency-surface[data-theme='dark'] .performance-field-sequence__header > div:first-child,
+.agency-surface[data-theme='dark'] .performance-contrast-chapter__principle,
+.agency-surface[data-theme='dark'] .performance-contrast-chapter[data-mode='paper-to-ink'] .performance-contrast-chapter__intervention {
+  background: var(--color-performance-bg-elevated);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .performance-evidence-index__header small,
+.agency-surface[data-theme='dark'] .performance-field-sequence__header small {
+  color: var(--color-performance-muted);
+}
+
+/* Route-owned artifacts with literal light copy retain dark neutral panels. */
+.agency-surface[data-theme='dark'] :is(.continuation-record, .foundation-fit, .flagship-defense, .measurement-plan__formula, .guardrail-artifact pre) {
+  background: var(--color-performance-bg-elevated);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .install-card button {
+  background: var(--color-performance-ink);
+  color: var(--color-performance-paper);
+}
+.agency-surface[data-theme='dark'] .field-result > header > span {
+  background: var(--color-performance-bg-elevated);
+  color: var(--color-performance-success);
+}
+.agency-surface[data-theme='dark'] .failed-boundary__status {
+  background: var(--color-performance-bg-elevated);
+  color: var(--color-performance-error);
+}
+
+/* Product-family openings share Canon's PageSection, whose light gradient and
+   literal button foreground also need an explicit operator pair. */
+.agency-surface[data-theme='dark'] .clear-page-section--hero {
+  background: var(--color-performance-paper);
+}
+.agency-surface[data-theme='dark'] .clear-page-section--hero .clear-page-section__title {
+  font-size: clamp(2rem, 4.5vw, 4.5rem);
+  line-height: 1.08;
+}
+.agency-surface[data-theme='dark'] .clear-page-section .btn-primary {
+  background: var(--color-performance-ink);
+  color: var(--color-performance-paper);
+  border-color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .clear-page-section :is(.btn-primary, .btn-secondary):hover {
+  background: var(--color-performance-court);
+  color: var(--color-performance-ink);
+  border-color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .playbook-field {
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] .playbook-field__footer strong {
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] :is(.dimension-strip span.mapped, .agent-meter, .chat-log article.visitor) {
+  background: var(--color-performance-bg-elevated);
+}
+.agency-surface[data-theme='dark'] .focus-strip button.active {
+  background: var(--color-performance-court);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] :is(.atlas-story__chapter, .atlas-story__ledger-row) button:focus-visible {
+  outline: 2px solid var(--color-performance-focus);
+  outline-offset: 3px;
+}
+.agency-surface[data-theme='dark'] .svelte-flow__edge-label {
+  color: var(--color-performance-paper);
+  fill: var(--color-performance-paper);
+}
+
+/* The public Basketball lab uses literal light panel fills in Canon. Scope
+   their neutral replacements to Agency; preserve its controls and state borders. */
+.agency-surface[data-theme='dark'] :is(
+  .performance-system-court,
+  .performance-system-mode-note,
+  .performance-system-objective-brief,
+  .performance-system-environment-note,
+  .performance-system-steering-handoff,
+  .performance-system-versus-control button,
+  .performance-system-game-turn,
+  .performance-system-motion-sequence li,
+  .performance-system-motion-sequence li[data-status='active'],
+  .performance-system-first-run-flow article,
+  .performance-system-first-run-flow article[data-status='current'],
+  .performance-system-objective-brief-list article,
+  .performance-system-competition-setup,
+  .performance-system-competition-roster button,
+  .performance-system-competition-proof,
+  .performance-system-competition-actions button,
+  .performance-system-run-summary,
+  .performance-system-control-group select,
+  .performance-system-mode-control button,
+  .performance-system-option-row button,
+  .performance-system-policy-list button,
+  .performance-system-scouting-report,
+  .performance-system-scouting-list article,
+  .performance-system-advanced summary,
+  .performance-system-builder input:not([type='range']),
+  .performance-system-builder select,
+  .performance-system-builder textarea,
+  .performance-system-builder-weights article,
+  .performance-system-builder-status,
+  .performance-system-draft-import,
+  .performance-system-draft-import textarea,
+  .performance-system-upload textarea,
+  .performance-system-upload-actions label,
+  .performance-system-upload-actions button,
+  .performance-system-builder .performance-system-upload-actions button:nth-child(2),
+  .performance-system-upload-status,
+  .performance-system-kickoff,
+  .performance-system-live-standings,
+  .performance-system-live-callout > div,
+  .performance-system-rulebook article,
+  .performance-system-kickoff-grid article,
+  .performance-system-live-standings-list article,
+  .performance-system-challenge,
+  .performance-system-gate-impact,
+  .performance-system-score-explain,
+  .performance-system-scoreboard article,
+  .performance-system-challenge-list article,
+  .performance-system-playback,
+  .performance-system-playback-controls button,
+  .performance-system-playback-actions button,
+  .performance-system-turn-recap,
+  .performance-system-compounding-trail,
+  .performance-system-compounding-trail-list article,
+  .performance-system-final-outcome,
+  .performance-system-final-outcome-lanes article,
+  .performance-system-field-standings,
+  .performance-system-field-standings-list article,
+  .performance-system-steering-cockpit,
+  .performance-system-next-turn,
+  .performance-system-next-turn-gate,
+  .performance-system-next-turn-actions button,
+  .performance-system-decision-ledger,
+  .performance-system-decision-ledger-list article,
+  .performance-system-turn-disclosure,
+  .performance-system-steering-preview-grid button,
+  .performance-system-steering-comparison article,
+  .performance-system-steering-actions button,
+  .performance-system-steering-season button,
+  .performance-system-race-history,
+  .performance-system-race-history-list button,
+  .performance-system-race-momentum,
+  .performance-system-decision-moment-feature,
+  .performance-system-decision-moment-list button,
+  .performance-system-race-momentum-grid article,
+  .performance-system-race-year-strip button,
+  .performance-system-gate-impact > div:nth-child(2) article,
+  .performance-system-gate-impact-list article,
+  .performance-system-map-badge,
+  .performance-system-node,
+  .performance-system-projection-grid article,
+  .performance-system-validation-list article,
+  .performance-system-validation-list article[data-status='watch'],
+  .performance-system-validation-list article[data-status='fail'],
+  .performance-system-validation-list article[data-status='deferred']
+) {
+  background: var(--color-performance-panel);
+}
+.agency-surface[data-theme='dark'] :is(
+  .performance-system-action--primary,
+  .performance-system-versus-control button.active,
+  .performance-system-game-turn-header button,
+  .performance-system-competition-actions button:first-child,
+  .performance-system-mode-control button.active,
+  .performance-system-option-row button.active,
+  .performance-system-draft-actions button,
+  .performance-system-upload-actions button:nth-child(2),
+  .performance-system-builder .performance-system-upload-actions button:first-child,
+  .performance-system-playback-actions button.active,
+  .performance-system-final-outcome-header button,
+  .performance-system-next-turn-actions button.primary,
+  .performance-system-steering-preview-grid button.active,
+  .performance-system-steering-actions button.active,
+  .performance-system-steering-season button.active,
+  .performance-system-decision-moment-list button.active,
+  .performance-system-race-year-strip button.active
+) {
+  background: var(--color-performance-court);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] :is(.performance-system-lede, .performance-system-report-intro p) {
+  color: var(--color-performance-muted);
+}
+
+/* Public Atlas chrome follows the host palette. Run/wait/stop words and their
+   existing colored badges/borders remain independent of the neutral canvas. */
+.agency-surface[data-theme='dark'] :is(.context-rail, .atlas-story__ledger, .atlas-story__ledger-summary, .atlas-story__ledger-row, .atlas-story__chapter, .public-atlas-flow-node) {
+  background: var(--color-performance-panel);
+  color: var(--color-performance-ink);
+}
+.agency-surface[data-theme='dark'] :is(.public-atlas-flow, .public-atlas-flow .svelte-flow, .atlas-story__map) {
+  background: var(--color-performance-bg-elevated);
+}
+.agency-surface[data-theme='dark'] :is(.public-atlas-flow-node .kind, .public-atlas-flow-node .owner, .public-atlas-flow-node small, .atlas-story__ledger-row small) {
+  color: var(--color-performance-muted);
+}
+.agency-surface[data-theme='dark'] .public-atlas-flow-node:is(.selected, .focused) {
+  border-color: var(--color-performance-focus);
+}
+.agency-surface[data-theme='dark'] .public-atlas-flow .svelte-flow__node:focus-visible {
+  outline: 2px solid var(--color-performance-focus);
+  outline-offset: 3px;
+}

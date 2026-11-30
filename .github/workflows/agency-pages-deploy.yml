@@ -7,10 +7,15 @@ on:
       - 'codex/**'
     paths:
       - 'packages/agency/**'
+      - 'packages/ground/npm/package.json'
       - 'packages/canon/**'
       - 'packages/tufte/**'
       - 'scripts/run-wrangler.mjs'
       - 'scripts/agency-pages-deploy-eligibility.mjs'
+      - 'scripts/agency-ground-release-parity.mjs'
+      - 'scripts/agency-ground-release-parity.test.mjs'
+      - 'scripts/ground-release-evidence.mjs'
+      - 'scripts/ground-release-evidence.test.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/agency-pages-deploy.yml'
@@ -60,6 +65,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Reject retired Canon character assets
+        run: node scripts/check-canon-character-retirement.mjs
+
       - name: Build Canon package
         run: pnpm --filter @create-something/canon package
 
@@ -68,6 +76,69 @@ jobs:
 
       - name: Build Agency
         run: pnpm --filter @create-something/agency build
+
+      - name: Verify Canon character release artifact
+        run: node scripts/check-canon-character-retirement.mjs --artifact packages/agency/.svelte-kit/cloudflare
+
+      - name: Require matching Ground release before production deploy
+        if: steps.deploy.outputs.eligible == 'true' && github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          version=$(node -p "require('./packages/ground/npm/package.json').version")
+          package_name=$(node -p "require('./packages/ground/npm/package.json').name")
+          tag="ground-v${version}"
+          release_sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${tag}" --jq '.sha')
+          git merge-base --is-ancestor "$release_sha" "$GITHUB_SHA"
+          node --test scripts/agency-ground-release-parity.test.mjs
+          node scripts/agency-ground-release-parity.mjs "$release_sha" "$GITHUB_SHA"
+          for release_path in \
+            config/ground-ga.v1.json \
+            scripts/ground-adjudication.mjs \
+            scripts/ground-calibration-execution-receipt.mjs \
+            scripts/ground-calibration-verify.mjs \
+            scripts/ground-ga-policy.mjs \
+            scripts/ground-ga-verify.mjs \
+            docs/internal/ground-adjudication-ledger.v1.json; do
+            test "$(git rev-parse "${release_sha}:${release_path}")" = \
+              "$(git rev-parse "${GITHUB_SHA}:${release_path}")"
+          done
+          assets=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.assets[].name')
+          for asset in \
+            ground-darwin-arm64.tar.gz \
+            ground-darwin-x64.tar.gz \
+            ground-linux-x64.tar.gz \
+            ground-linux-arm64.tar.gz \
+            ground-win32-x64.zip \
+            ground-darwin-arm64-smoke.json \
+            ground-darwin-x64-smoke.json \
+            ground-linux-x64-smoke.json \
+            ground-linux-arm64-smoke.json \
+            ground-win32-x64-smoke.json \
+            ground-darwin-arm64-consumer-smoke.json \
+            ground-darwin-x64-consumer-smoke.json \
+            ground-linux-x64-consumer-smoke.json \
+            ground-linux-arm64-consumer-smoke.json \
+            ground-win32-x64-consumer-smoke.json \
+            ground-calibration-receipt.json \
+            CONSUMER-SHA256SUMS \
+            SHA256SUMS; do
+            grep -Fx "$asset" <<< "$assets"
+          done
+          receipt_dir=$(mktemp -d)
+          trap 'rm -rf "$receipt_dir"' EXIT
+          gh release download "$tag" \
+            --pattern 'ground-*' \
+            --pattern SHA256SUMS \
+            --pattern CONSUMER-SHA256SUMS \
+            --dir "$receipt_dir"
+          npm view "${package_name}@${version}" name version gitHead dist.integrity --json \
+            > "$receipt_dir/npm-metadata.json"
+          node --test scripts/ground-release-evidence.test.mjs
+          node scripts/ground-release-evidence.mjs \
+            "$receipt_dir" "$release_sha" "$version" "$receipt_dir/npm-metadata.json"
 
       - name: Resolve Pages branch alias
         id: branch

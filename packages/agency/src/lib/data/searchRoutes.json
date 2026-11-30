@@ -3,13 +3,25 @@
     "path": "/",
     "changefreq": "weekly",
     "priority": "1.0",
-    "lastmod": "2026-06-19"
+    "lastmod": "2026-09-04"
   },
   {
     "path": "/services",
     "changefreq": "weekly",
     "priority": "0.95",
     "lastmod": "2026-06-19"
+  },
+  {
+    "path": "/agent-foundation",
+    "changefreq": "monthly",
+    "priority": "0.94",
+    "lastmod": "2026-09-04"
+  },
+  {
+    "path": "/technical-review",
+    "changefreq": "monthly",
+    "priority": "0.9",
+    "lastmod": "2026-09-08"
   },
   {
     "path": "/workflow-compiler-integration",
@@ -162,6 +174,12 @@
     "lastmod": "2026-06-19"
   },
   {
+    "path": "/canon",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-24"
+  },
+  {
     "path": "/about",
     "changefreq": "monthly",
     "priority": "0.7",
@@ -250,5 +268,95 @@
     "changefreq": "monthly",
     "priority": "0.76",
     "lastmod": "2026-08-09"
+  },
+  {
+    "path": "/dispatch",
+    "changefreq": "weekly",
+    "priority": "0.72",
+    "lastmod": "2026-09-04"
+  },
+  {
+    "path": "/airtable-workflow-consulting",
+    "changefreq": "monthly",
+    "priority": "0.85",
+    "lastmod": "2026-09-30"
+  },
+  {
+    "path": "/dfw-tech-support",
+    "changefreq": "monthly",
+    "priority": "0.85",
+    "lastmod": "2026-09-30"
+  },
+  {
+    "path": "/scopefield",
+    "changefreq": "monthly",
+    "priority": "0.65",
+    "lastmod": "2026-10-13"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace",
+    "changefreq": "monthly",
+    "priority": "0.8",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace/asset-dashboard",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace/validator",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace/preflight",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace/apps",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace/submission",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace/review-mcp",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace/skills",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/case-studies/webflow-marketplace/listings",
+    "changefreq": "monthly",
+    "priority": "0.6",
+    "lastmod": "2026-11-02"
+  },
+  {
+    "path": "/openai-dots",
+    "changefreq": "monthly",
+    "priority": "0.72",
+    "lastmod": "2026-11-08"
+  },
+  {
+    "path": "/dental-ai-agents",
+    "changefreq": "monthly",
+    "priority": "0.78",
+    "lastmod": "2026-11-10"
   }
 ]

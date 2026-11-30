@@ -1,19 +1,13 @@
-# Webflow Way Validator v1.0.0
-
-## New Features
-- Error Checklist tab with progress tracking
-- Smart checkbox sync (unchecks if errors persist)
-- Tabbed interface with persistent state
-- Multi-category validation engine
+# Webflow Way Validator v1.3.14
 
 ## Changes/Fixes
-- Fixed Variable Modes false warning by collecting `collection.getAllVariableModes()`
-- Treats missing mode data as unavailable instead of reporting zero modes
-- Fixed checkbox alignment with 400px width constraint
-- Corrected tab behavior (Overview on new, preserve on refresh)
-- Aligned styling with Figma to Webflow patterns
 
-## Improvements
-- Persistent progress tracking via localStorage
-- Real-time visual feedback
-- Responsive design optimized for Designer
+- New report layout: one result block with the outcome, counts, score and next action. Categories with work come first; long categories show 8 findings and a "Show more" button.
+- A run shows its progress bar and current step.
+- New empty state, a two-column Options menu that fits the panel, and a clearer script setup.
+- Larger small text and higher contrast for muted text.
+- No change to checks, findings or the score.
+
+## Worker pairing
+
+No Worker change. Works with Worker 2.20.1.

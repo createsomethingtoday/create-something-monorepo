@@ -4,6 +4,8 @@ export const TABLE_IDS = {
   assets: 'tblRwzpWoLgE9MrUm',
   assetVersions: 'tblHxZ2hgSFLZxsZu',
   assetReleases: 'tblhLAXcJiXrkZxUL',
+  assetVotingState: 'tblsH0xbgwU0Befs5',
+  reviewerVotes: 'tbl8RqpvYksAls2I6',
 } as const;
 
 export const CONFIRMED_RELEASE_FIELDS = {
@@ -42,6 +44,10 @@ export const CONFIRMED_ASSET_FIELDS = {
   priceString: '🥞💲Template Price String (🏗️ only)',
   mrpId: 'ℹ️MRP ID',
   mrpIdOverride: '👀ℹ️MRP ID (Override)',
+  /** Rollup of the linked 🎨Creator's email (fldHhxmfSNMp117SP); the Override wins when set. */
+  creatorEmail: '🎨📧 Creator Email',
+  creatorEmailOverride: '👀🎨📧 Creator Email (Override)',
+  creatorName: '🎨Creator Name',
 } as const;
 
 export const ASSET_COMPATIBILITY_ALIASES = {
@@ -60,6 +66,85 @@ export const METRICS_ASSET_FIELD_IDS = {
   decisionDate: 'fldcmd1g1TwHXkHla',
 } as const;
 
+/**
+ * Featured-batch curation fields on 👛Assets. Names verified against the live
+ * base 2026-08-26; the candidate definition mirrors the ⭐Featured templates
+ * review interface's "Remaining templates eligible" stat (verified live:
+ * monthsBack=1 → 39 templates / 33 creators).
+ *
+ * Write safety: '⭐Reviewer Pick Reason (featured templates)' is quoted
+ * VERBATIM in the creator's featured email and rendered publicly on the
+ * marketplace listing. Agent-authored copy stages into the (AI draft) field;
+ * promotion into the live field requires an explicit creator-safe
+ * confirmation. 'ℹ️Is Featured?' arms the creator-notification worker for the
+ * upcoming period — it is behind its own confirmation.
+ */
+export const FEATURED_ASSET_FIELDS = {
+  isEligibleForUpcomingFeatured: 'Is eligible for upcoming featured templates?',
+  isFeatured: 'ℹ️Is Featured? (🖥️, 🏗️only)',
+  isFeaturedPeriod: '📅Is Featured Period',
+  featuredNotifiedForPeriod: '🔔Featured Notified For Period',
+  reviewerPick: 'Reviewer pick (featured templates)',
+  reviewerPickReason: '⭐Reviewer Pick Reason (featured templates)',
+  reviewerPickReasonAiDraft: '⭐Reviewer Pick Reason (AI draft)',
+  creatorLink: '🎨Creator',
+  creatorName: '🎨Creator Name',
+  creatorTimesFeatured: 'How many times the creator has been featured',
+  creatorTemplatesInUpcomingBatch: 'Templates featured in upcoming batch (from 🎨Creator)',
+  votingStateLink: '🏗️Voting State',
+  /** Lookup from 🎨Creator — the notifier's Knock recipient id; empty means the creator is skipped. */
+  creatorWfUserId: '🎨🔑Creator WF User ID',
+  /** Formula: Marketplace listing URL with a campaign UTM appended — strip the query before showing reviewers. */
+  listingUrlUtm: '🔗Listing URL + UTM',
+} as const;
+
+/** Field IDs matching FEATURED_ASSET_FIELDS, kept so display-name drift is detectable. Writes use these IDs. */
+export const FEATURED_ASSET_FIELD_IDS = {
+  isEligibleForUpcomingFeatured: 'fldvndrApFcmYPQds',
+  isFeatured: 'fldtkCY5ZQxiEzJcv',
+  isFeaturedPeriod: 'fldeDgWr09HIqDFcX',
+  featuredNotifiedForPeriod: 'fld9qASBS2pcnXadA',
+  reviewerPick: 'fldTgII7p9ZSSK5uW',
+  reviewerPickReason: 'fld3w4yqQPzqah0LE',
+  reviewerPickReasonAiDraft: 'fldfrWEBPP8DEU1n5',
+  creatorLink: 'fldGDWo2VfnTbSUiL',
+  creatorName: 'fldbkU8CKmDPtf83d',
+  creatorTimesFeatured: 'fld2XFywmXYpSY1Le',
+  creatorTemplatesInUpcomingBatch: 'fld4ZEgSBDzuLMvZf',
+  votingStateLink: 'flderXfksiA19t4l4',
+  creatorWfUserId: 'fld2jvWS6WF5rvVXr',
+  listingUrlUtm: 'fldfodjuCUF7xlfke',
+} as const;
+
+/** 🏗️Asset Voting State — per-asset vote tallies for featured curation. */
+export const FEATURED_VOTING_STATE_FIELDS = {
+  name: 'Name',
+  assetLink: 'Asset',
+  votesLink: '🗳️Votes',
+  upCount: '👍 count',
+  downCount: '👎 count',
+  netVotes: 'Net votes',
+  inQualifiedPool: 'In qualified pool?',
+} as const;
+
+/**
+ * 🗳️Reviewer Votes — one record per reviewer per asset. 'Note' is candid
+ * internal rationale (explicitly encouraged for 👎/contested picks) and must
+ * NEVER reach creators or public copy.
+ */
+export const FEATURED_VOTE_FIELDS = {
+  votingStateLink: 'Asset Voting State',
+  reviewer: 'Reviewer',
+  vote: 'Vote',
+  note: 'Note',
+} as const;
+
+export const FEATURED_VOTE_OPTIONS = {
+  up: '👍 Up',
+  down: '👎 Down',
+  comment: '💬 Comment only',
+} as const;
+
 export const CONFIRMED_VERSION_FIELDS = {
   assetLink: '👛Asset',
   assetRecordId: '⚙️👛Asset Record ID',
@@ -70,6 +155,8 @@ export const CONFIRMED_VERSION_FIELDS = {
   reviewStatus: '📝Review Status',
   qualityRating: '✨ Quality Rating',
   improvementAreas: '✨Improvement Areas',
+  /** Integer 0 to 100. Read by name; no field id is recorded in this package. */
+  creatorTrustLevel: '🎨Creator Trust Level',
   reviewFeedback: '📝Review Feedback',
   agentReviewFeedback: '📝Agent Review Feedback',
   reviewChecklist: '📝Review Checklist',
@@ -80,6 +167,10 @@ export const CONFIRMED_VERSION_FIELDS = {
   rejectReason: '🚩Rejection Reason',
   rejectionFeedback: '🚩Rejection Feedback',
   mrpIdOverwrite: '❗ℹ️MRP ID',
+  /** Zendesk ticket the submission-form automation opened for this version (fldHKvyh55jJ0VK1u). */
+  zendeskTicketId: '🧘ZD ID',
+  /** Formula: "Your Webflow Marketplace Template submission" (fldit9ZTSm7non29Z). */
+  zendeskSubject: '🧘ZD Msg Subject',
 } as const;
 
 export const CONFIRMED_WRITE_FIELD_IDS = {
@@ -91,8 +182,33 @@ export const CONFIRMED_WRITE_FIELD_IDS = {
     reviewFeedback: 'fldHxIGHMHn4xb9U4',
     agentReviewFeedback: 'fld6OITvSQPxfXJ0Z',
     release: 'fld3CQjSWa9lVBLgT',
+    /** 🧘ZD ID — the Zendesk ticket the review emails go to. Written only by template_review_link_version_ticket. */
+    zendeskTicketId: 'fldHKvyh55jJ0VK1u',
   },
 } as const;
+
+/**
+ * 👛Assets fields read and written by the Marketplace delist/relist tools.
+ * Reads and writes are id-keyed so display-name drift cannot break a takedown.
+ */
+export const DELIST_ASSET_FIELD_IDS = {
+  type: 'fld7kubS6EE1LOC8d',
+  name: 'fldUzJBor3Gnkykjc',
+  marketplaceStatus: 'fld51CeQNGDgW9b0D',
+  delistReason: 'fldoWOdsRchGYa7Td',
+  cmsStatus: 'fldQRpdwNXArAOYFA',
+  /** 🏸Admin Detail Page Path — the real public path (slugs do not always match the UID). */
+  detailPagePath: 'fldNN1C3STWNQ4QBc',
+  /** 🥞CMS Record ID — lookup of every Webflow Templates item linked to the asset (can be more than one). */
+  cmsItemIds: 'fldJ1WxYdIhxAXMm0',
+  /** 🕸️🚰🥞CMS Status (Actual) — Whalesync's read-back of the Webflow item state. */
+  cmsStatusActual: 'fldStZzIuQLCZ587l',
+} as const;
+
+export const MARKETPLACE_STATUS_PUBLISHED = '3️⃣Published🚀';
+export const MARKETPLACE_STATUS_DELISTED = '4️⃣Delisted☠️';
+export const DELIST_REASON_VALUES = ['Creator request', 'Stripe status', 'Policy infringement'] as const;
+export type DelistReason = (typeof DELIST_REASON_VALUES)[number];
 
 export const PENDING_VERSION_FIELDS = {
   createdAt: 'pending_verification',
@@ -212,6 +328,13 @@ export const TEMPLATE_REVIEW_FIELD_MAP = {
   metricsFieldIds: {
     assets: METRICS_ASSET_FIELD_IDS,
   },
+  featured: {
+    assets: FEATURED_ASSET_FIELDS,
+    assetFieldIds: FEATURED_ASSET_FIELD_IDS,
+    votingState: FEATURED_VOTING_STATE_FIELDS,
+    votes: FEATURED_VOTE_FIELDS,
+    voteOptions: FEATURED_VOTE_OPTIONS,
+  },
   hotspotGroups: HOTSPOT_GROUPS,
   statusOptions: {
     reviewStatus: REVIEW_STATUS_OPTIONS,
@@ -261,6 +384,21 @@ export const TEMPLATE_REVIEW_FIELD_MAP = {
       'release_record_id',
       'reject_reason',
       'rejection_feedback',
+    ],
+    featuredPick: [
+      'reviewer_pick',
+      'pick_reason_draft',
+      'pick_reason',
+      'confirm_creator_safe',
+    ],
+    featuredVote: [
+      'vote',
+      'note',
+    ],
+    featuredFlag: [
+      'is_featured',
+      'confirm_creator_notification',
+      'override_selection_checks',
     ],
   },
 } as const;

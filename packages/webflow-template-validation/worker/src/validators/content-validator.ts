@@ -17,10 +17,33 @@ import {
 	PageSEOData,
 	LinkAnalysis,
 	ContentQualityAnalysis,
-	ValidationOptions
+	ValidationOptions,
+	ReviewerPageAudit
 } from '../types';
+import {
+	collectClassUsage,
+	createClassUsage,
+	findUnusedStyles,
+	generateUnusedStyleIssues,
+	MIN_PAGES_FOR_UNUSED_STYLES,
+	uncrawledItemPages,
+	type ClassUsage
+} from './unused-styles';
+import { fetchPreviewSiteData, findUnusedStylesInSiteData, parsePreviewLink } from './designer-unused-styles';
 import { fetchHTML, isPlatformManagedHeading, parseHTML } from '../utils/fetch-utils';
 import { analyzeHeadingSequence, extractDocumentOutline, visibleOutlineHeadings } from '../utils/document-outline';
+import { isWebflowGeneratedVideoPosterSource } from '../utils/asset-utils';
+import { hasTemplateTitleSuffix } from '../utils/template-title';
+import { imageSpaceReserved, loadPageStyles, type PageStyles, type StyledNode } from './image-reserved-space';
+import { auditFontLicenses } from './font-licenses';
+import {
+	REVIEWER_UTILITY_PATHS,
+	auditReviewerStandards,
+	generateReviewerStandardIssues,
+	parseRenderedElements,
+	type MarkupNode
+} from './reviewer-standards';
+import { generateReviewNoteIssues, uncheckedInternalTargets } from './review-note-checks';
 
 const LOREM_IPSUM_PATTERNS = [
 	/lorem\s+ipsum/i,
@@ -243,16 +266,22 @@ export async function validateContent(
 			const parsedHTML = parseHTML(htmlResult.html);
 			const pageAnalysis = await analyzePage(pageUrl, parsedHTML);
 
-			const issues = generateContentIssues([pageAnalysis], resolvedChecks);
+			const issues = [
+				...generateContentIssues([pageAnalysis], resolvedChecks),
+				...generateReviewerStandardIssues(pageAnalysis.reviewerAudit ? [pageAnalysis.reviewerAudit] : []),
+				...generateReviewNoteIssues(pageAnalysis.reviewerAudit ? [pageAnalysis.reviewerAudit] : [])
+			];
+			dropReviewNoteData(pageAnalysis.reviewerAudit ? [pageAnalysis.reviewerAudit] : []);
 			const stats = calculateContentStats([pageAnalysis]);
 
 			return { issues, stats, pages: [pageAnalysis] };
 		}
 
 		// Default: homepage + additional pages (provided slugs or discovery)
+		const classUsage = createClassUsage();
 		const htmlResult = await fetchHTML(siteUrl);
 		const parsedHTML = parseHTML(htmlResult.html);
-		const pageAnalysis = await analyzePage(siteUrl, parsedHTML);
+		const pageAnalysis = await analyzePage(siteUrl, parsedHTML, classUsage);
 
 		const maxPages = typeof options?.maxPages === 'number' && Number.isFinite(options.maxPages)
 			? Math.max(1, Math.floor(options.maxPages))
@@ -268,9 +297,17 @@ export async function validateContent(
 
 		const additionalPages = maxAdditionalPages === 0
 			? []
-			: await discoverAdditionalPages(parsedHTML, siteUrl, filteredPageSlugs, maxAdditionalPages, excludedSlugs);
+			: await discoverAdditionalPages(parsedHTML, siteUrl, filteredPageSlugs, maxAdditionalPages, excludedSlugs, classUsage);
 
-		const combinedPages = [pageAnalysis, ...additionalPages];
+		// The page list from the Designer has no CMS item pages, and only an
+		// item page shows what a CMS template renders: its images, its SEO
+		// fields and its Open Graph image. A page limit cuts the run short, so
+		// a limited run reads no item pages.
+		const itemPages = maxPages === undefined
+			? await analyzeItemPageSample(siteUrl, classUsage, [pageAnalysis, ...additionalPages].map(page => page.url), excludedSlugs)
+			: [];
+
+		const combinedPages = [pageAnalysis, ...additionalPages, ...itemPages];
 		const allPages = excludedSlugs.size > 0
 			? combinedPages.filter(p => {
 				const norm = normalizeSlugForComparison(p.url);
@@ -278,11 +315,35 @@ export async function validateContent(
 			})
 			: combinedPages;
 
-		// Generate content validation issues
-		const issues = generateContentIssues(allPages, resolvedChecks);
+		// Generate content validation issues. The reviewer standards also read
+		// the utility pages, which the crawl does not always reach.
+		const utility = await auditUtilityPages(siteUrl, allPages, excludedSlugs, classUsage);
+		const reviewerAudits = [...allPages.flatMap(page => (page.reviewerAudit ? [page.reviewerAudit] : [])), ...utility.audits];
+		// A page limit cuts the run short, so a limited run asks for no link targets.
+		const notFoundTargets = maxPages === undefined ? await findMissingInternalTargets(siteUrl, reviewerAudits, excludedSlugs) : [];
+		const issues = [
+			...generateContentIssues(allPages, resolvedChecks),
+			...generateReviewerStandardIssues(reviewerAudits, { missingPaths: utility.missingPaths }),
+			...generateReviewNoteIssues(reviewerAudits, { missingPaths: utility.missingPaths, notFoundTargets }),
+			// The check needs every static page. Only the page list from the
+			// Designer gives that: a list from a sitemap or from links can be
+			// cut short, and a page limit cuts any list. A style on a page that
+			// was not read is not unused.
+			// With a preview link, the Designer's site data gives the Clean
+			// up list and no page list is necessary.
+			...(await auditFontLicenses(siteUrl, classUsage.stylesheetUrls)),
+			...(await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath)
+				?? (maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0 ? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url)) : []))
+		];
+
+		dropReviewNoteData(reviewerAudits);
 
 		// Calculate content statistics
-		const stats = calculateContentStats(allPages);
+		const stats = {
+			...calculateContentStats(allPages),
+			cmsItemPagesChecked: itemPages.length,
+			cmsItemPagePaths: itemPages.map(page => new URL(page.url).pathname)
+		};
 
 		return {
 			issues,
@@ -319,7 +380,8 @@ export async function validateContent(
 	}
 }
 
-async function analyzePage(url: string, parsedHTML: ParsedHTML): Promise<AnalyzedPage> {
+async function analyzePage(url: string, parsedHTML: ParsedHTML, classUsage?: ClassUsage): Promise<AnalyzedPage> {
+	if (classUsage) collectClassUsage(parsedHTML.rawHtml, classUsage);
 	// Extract page title
 	const titleElement = parsedHTML.document.querySelector('title');
 	const title = titleElement?.textContent || 'Untitled Page';
@@ -351,6 +413,10 @@ async function analyzePage(url: string, parsedHTML: ParsedHTML): Promise<Analyze
 	const imageAltAudit = analyzeContentImages(parsedHTML);
 	const imageCount = imageAltAudit.totalImages;
 	const imagesWithoutAlt = imageAltAudit.imagesWithoutAlt.length;
+	// Stylesheets are read only when an image lacks the attributes; most
+	// pages of a template share one cached stylesheet.
+	const imageDimensionAudit = await analyzeImageDimensionsWithStyles(parsedHTML, url);
+	const reviewerAudit = auditReviewerStandards(parsedHTML.rawHtml, url) ?? undefined;
 
 	// Extract comprehensive SEO data
 	const seo = extractSEOData(parsedHTML);
@@ -369,10 +435,225 @@ async function analyzePage(url: string, parsedHTML: ParsedHTML): Promise<Analyze
 		imageCount,
 		imagesWithoutAlt,
 		imagesWithoutAltDetails: imageAltAudit.imagesWithoutAlt,
+		imagesMissingDimensions: imageDimensionAudit.missing,
+		imagesMissingDimensionsDetails: imageDimensionAudit.details,
+		imagesSizedByCss: imageDimensionAudit.sizedByCss,
+		reviewerAudit,
 		seo,
 		links,
 		contentQuality
 	};
+}
+
+/**
+ * Fetch and audit the reviewer-standard utility pages (/404, /401, /licenses,
+ * /instructions) when the crawl did not include them and they are not
+ * excluded. The 404 page may answer with HTTP 404, so its HTML is kept. Any
+ * other path that answers HTTP 404 is reported as missing; a page that fails
+ * to load for another reason is skipped, so a network error never blocks.
+ */
+/**
+ * Unused styles need the site stylesheet and the site's own JavaScript. A page
+ * or file that does not load ends the check without a finding: a missing
+ * script could hide the interaction that adds a class.
+ */
+const UNUSED_STYLES_ITEM_PAGE_LIMIT = 30;
+const UNUSED_STYLES_ITEM_ROUNDS = 3;
+
+/**
+ * Unused styles from the Designer's site data, read with the preview link.
+ * `null` means "no answer": no link, a link that is not a Webflow preview
+ * link, no `PREVIEW_SITE_DATA_PATH` secret on the worker, an expired link,
+ * or data in a shape this check does not know. The
+ * caller then compares the published pages.
+ */
+async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown): Promise<ValidationIssue[] | null> {
+	const link = parsePreviewLink(previewUrl);
+	if (!link || !siteDataPath) return null;
+	try {
+		const result = findUnusedStylesInSiteData(await fetchPreviewSiteData(link, siteDataPath));
+		if (!result) {
+			console.warn('Unused styles: no Designer site data for the preview link; the published pages are compared.');
+			return null;
+		}
+		return generateUnusedStyleIssues(result, 0, 'designer');
+	} catch (error) {
+		console.warn('Unused styles: Designer site data check failed:', error);
+		return null;
+	}
+}
+
+async function auditUnusedStyles(siteUrl: string, classUsage: ClassUsage, excludedSlugs: Set<string>, crawledUrls: string[]): Promise<ValidationIssue[]> {
+	// Without a Webflow site stylesheet there is nothing to compare, and no
+	// reason to read more pages.
+	if (classUsage.incomplete || classUsage.stylesheetUrls.size === 0) return [];
+	try {
+		// Pages excluded from the content checks (the Style Guide by default)
+		// still use styles, so their class lists are read here.
+		const excludedUrls = [...excludedSlugs].map(slug => new URL(slug, siteUrl).href);
+		// The default exclusion list names both /style-guide and /styleguide,
+		// and a site has one of them. A path that answers 404 is not a page.
+		await Promise.all(excludedUrls.map(async url => {
+			try {
+				collectClassUsage((await fetchHTML(url)).html, classUsage);
+			} catch (error) {
+				if (!(error instanceof Error && /^HTTP 404\b/.test(error.message))) throw error;
+			}
+		}));
+		// The page list from the Designer has no CMS item pages. One item
+		// page that fails to load is not a reason to stop when another page
+		// of the same collection was read. A collection with no page read
+		// ends the check: its template styles would all look unused.
+		const utilityUrls = REVIEWER_UTILITY_PATHS.map(path => new URL(path, siteUrl).href);
+		const parentOf = (url: string) => new URL(url).pathname.replace(/\/+$/, '').replace(/\/[^/]*$/, '');
+		const readUrls = [...crawledUrls, ...excludedUrls, ...utilityUrls];
+		const readParents = new Set(crawledUrls.map(parentOf));
+		const failedParents = new Set<string>();
+		// An item page can link to a collection that no static page links to
+		// (a post links to its author), so the sample repeats on the new links.
+		let budget = UNUSED_STYLES_ITEM_PAGE_LIMIT;
+		for (let round = 0; ; round++) {
+			const items = uncrawledItemPages(classUsage, siteUrl, readUrls, 2, budget);
+			// More item pages than the sample can hold, or links that go on
+			// and on: some template is unread.
+			if (items.truncated || (items.pages.length > 0 && round >= UNUSED_STYLES_ITEM_ROUNDS)) return [];
+			if (items.pages.length === 0) break;
+			budget -= items.pages.length;
+			readUrls.push(...items.pages);
+			await Promise.all(items.pages.map(async url => {
+				try {
+					collectClassUsage((await fetchHTML(url)).html, classUsage);
+					readParents.add(parentOf(url));
+				} catch {
+					failedParents.add(parentOf(url));
+				}
+			}));
+		}
+		if ([...failedParents].some(parent => !readParents.has(parent))) return [];
+		if (classUsage.pageCount < MIN_PAGES_FOR_UNUSED_STYLES) return [];
+		const load = async (url: string): Promise<string> => {
+			const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+			if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+			return response.text();
+		};
+		const [stylesheets, scripts] = await Promise.all([
+			Promise.all([...classUsage.stylesheetUrls].map(load)),
+			Promise.all([...classUsage.scriptUrls].map(load))
+		]);
+		return generateUnusedStyleIssues(findUnusedStyles(stylesheets.join('\n'), classUsage, scripts), classUsage.pageCount);
+	} catch (error) {
+		console.warn('Unused styles check skipped:', error);
+		return [];
+	}
+}
+
+/** Item pages read for each collection (pages that share a parent path). */
+const ITEM_PAGES_PER_COLLECTION = 3;
+/** Item pages read in one run. Each one costs a page fetch and its link checks. */
+const ITEM_PAGE_SAMPLE_LIMIT = 15;
+/** An item page can link to a collection that no static page links to (a post links to its author). */
+const ITEM_PAGE_SAMPLE_ROUNDS = 2;
+
+/**
+ * Analyze a sample of CMS item pages: linked pages under a parent path that
+ * the crawl has not read (`/blog/a`, `/blog/b`). They get the same checks as
+ * the static pages. A sample is enough to find a defect in the template page;
+ * a defect in one item's own content can be outside the sample. An item page
+ * that does not load is skipped: the unused styles check, which needs every
+ * template, makes its own decision about that.
+ */
+async function analyzeItemPageSample(
+	siteUrl: string,
+	classUsage: ClassUsage,
+	crawledUrls: string[],
+	excludedSlugs: Set<string>
+): Promise<AnalyzedPage[]> {
+	const sampled: AnalyzedPage[] = [];
+	try {
+		// Excluded pages and the utility pages are not item pages, and other code reads them.
+		const readUrls = [
+			...crawledUrls,
+			...[...excludedSlugs].map(slug => new URL(slug, siteUrl).href),
+			...REVIEWER_UTILITY_PATHS.map(path => new URL(path, siteUrl).href)
+		];
+		let budget = ITEM_PAGE_SAMPLE_LIMIT;
+		for (let round = 0; round < ITEM_PAGE_SAMPLE_ROUNDS && budget > 0; round++) {
+			const items = uncrawledItemPages(classUsage, siteUrl, readUrls, ITEM_PAGES_PER_COLLECTION, budget);
+			if (items.pages.length === 0) break;
+			budget -= items.pages.length;
+			readUrls.push(...items.pages);
+			const analyzed = await Promise.all(items.pages.map(async url => {
+				try {
+					const html = await fetchHTML(url);
+					return { ...(await analyzePage(url, parseHTML(html.html), classUsage)), isCmsItemSample: true };
+				} catch (error) {
+					console.warn(`Item page not analyzed: ${url}`, error);
+					return null;
+				}
+			}));
+			sampled.push(...analyzed.filter((page): page is NonNullable<typeof page> => page !== null));
+		}
+	} catch (error) {
+		console.warn('Item page sample stopped:', error);
+	}
+	return sampled;
+}
+
+/** The page data of the review-note checks is working data: the issues carry what the creator needs, so the result does not return it. */
+function dropReviewNoteData(audits: ReviewerPageAudit[]): void {
+	for (const audit of audits) delete audit.notes;
+}
+
+/** How many internal link targets outside the page list a run asks the site for. */
+const INTERNAL_TARGET_CHECK_LIMIT = 40;
+/** A Worker keeps about six connections open at a time. Requests above that wait, and a waiting request would use up its timeout. */
+const INTERNAL_TARGET_CONCURRENCY = 5;
+
+/** Internal link targets, outside the pages already read, that the site answers with HTTP 404. */
+async function findMissingInternalTargets(siteUrl: string, audits: ReviewerPageAudit[], excludedSlugs: Set<string>): Promise<string[]> {
+	const queue = uncheckedInternalTargets(audits, INTERNAL_TARGET_CHECK_LIMIT).filter(path => !excludedSlugs.has(normalizeSlugForComparison(path) ?? ''));
+	const origin = new URL(siteUrl).origin;
+	const missing: string[] = [];
+	const checkNext = async (): Promise<void> => {
+		for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+			try {
+				const target = new URL(siteUrl);
+				target.pathname = path;
+				if (target.origin !== origin) continue; // Never ask another host.
+				const response = await fetch(target.href, {
+					method: 'HEAD',
+					signal: AbortSignal.timeout(8_000),
+					headers: { 'User-Agent': 'WebflowWayValidator/1.0' }
+				});
+				if (response.status === 404) missing.push(path);
+			} catch {
+				// No answer is not a missing page.
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(INTERNAL_TARGET_CONCURRENCY, queue.length) }, () => checkNext()));
+	return missing.sort();
+}
+
+async function auditUtilityPages(siteUrl: string, pages: AnalyzedPage[], excludedSlugs: Set<string>, classUsage?: ClassUsage) {
+	const crawled = new Set(pages.map(page => page.reviewerAudit?.path).filter(Boolean));
+	const paths = REVIEWER_UTILITY_PATHS.filter(path => !crawled.has(path) && !excludedSlugs.has(normalizeSlugForComparison(path) ?? ''));
+	const missingPaths: string[] = [];
+	const audits = await Promise.all(
+		paths.map(async path => {
+			const pageUrl = new URL(path, siteUrl).href;
+			try {
+				const page = await fetchHTML(pageUrl, path === '/404' ? { acceptStatus: [404] } : undefined);
+				if (classUsage) collectClassUsage(page.html, classUsage);
+				return auditReviewerStandards(page.html, pageUrl);
+			} catch (error) {
+				if (error instanceof Error && /^HTTP 404\b/.test(error.message)) missingPaths.push(path);
+				else if (classUsage) classUsage.incomplete = true;
+				return null;
+			}
+		})
+	);
+	return { audits: audits.filter((audit): audit is NonNullable<typeof audit> => audit !== null), missingPaths };
 }
 
 function isUtilityPagePlaceholderAllowed(url: string): boolean {
@@ -422,6 +703,96 @@ function analyzeContentImages(parsedHTML: ParsedHTML): { totalImages: number; im
 	return { totalImages, imagesWithoutAlt };
 }
 
+const MAX_DIMENSION_DETAILS_PER_PAGE = 10;
+
+/**
+ * Images whose space is not reserved before they load. An image passes with a
+ * positive width and height attribute (Webflow writes them only when they are
+ * set in the image settings), or when the published CSS reserves the space
+ * (see image-reserved-space.ts). Background video fallback and poster images
+ * are platform markup, so they are skipped. So are Ecommerce cart item
+ * images: Webflow renders them and their image settings have no width and
+ * height.
+ *
+ * Without `styles` the check reads attributes only.
+ */
+export function analyzeImageDimensions(parsedHTML: ParsedHTML, styles?: PageStyles | null): {
+	missing: number;
+	sizedByCss: number;
+	details: Array<{ src: string; selector: string }>;
+} {
+	const details: Array<{ src: string; selector: string }> = [];
+	let missing = 0;
+	let sizedByCss = 0;
+
+	renderedImages(parsedHTML).forEach((img, index) => {
+		if (isLikelyPlatformVideoFallbackImage(img)) return;
+		if (isPlatformCartItemImage(img)) return;
+		// An image in a Rich Text element has no size settings in the Designer or in the CMS editor.
+		if (img.closest?.('.w-richtext')) return;
+		if (hasPositiveDimension(img, 'width') && hasPositiveDimension(img, 'height')) return;
+		if (styles && img.node && imageSpaceReserved(img.node as StyledNode, styles)) {
+			sizedByCss++;
+			return;
+		}
+
+		missing++;
+		if (details.length < MAX_DIMENSION_DETAILS_PER_PAGE) {
+			details.push({ src: getImageSource(img), selector: buildImageSelector(img, index) });
+		}
+	});
+
+	return { missing, sizedByCss, details };
+}
+
+/** The image size audit, with the page's stylesheets read when an image needs them. */
+export async function analyzeImageDimensionsWithStyles(
+	parsedHTML: ParsedHTML,
+	pageUrl: string
+): Promise<ReturnType<typeof analyzeImageDimensions>> {
+	const byAttributes = analyzeImageDimensions(parsedHTML);
+	if (byAttributes.missing === 0 || !parsedHTML.rawHtml) return byAttributes;
+	const styles = await loadPageStyles(parsedHTML.rawHtml, pageUrl).catch(() => null);
+	return styles ? analyzeImageDimensions(parsedHTML, styles) : byAttributes;
+}
+
+/**
+ * Images a browser renders. The Worker's regex parser also returns <img> tags
+ * inside comments, scripts, <template> and <noscript>, which never render and
+ * cannot shift the layout.
+ */
+function renderedImages(parsedHTML: ParsedHTML): Array<HTMLImageElement | any> {
+	if (!parsedHTML.rawHtml) return parsedHTML.images;
+	return parseRenderedElements(parsedHTML.rawHtml)
+		.filter(el => el.name === 'img')
+		.map(img => ({
+			getAttribute: (name: string) => img.attribs?.[name] ?? null,
+			// The parsed element, for the CSS read in image-reserved-space.ts.
+			node: img,
+			// Keeps the ancestor exemption in isLikelyPlatformVideoFallbackImage working.
+			closest: (selector: string) => closestNode(img, selector)
+		}));
+}
+
+/** Element.closest() for selector lists of `.class`, `[attribute]` and tag names, over the parsed tree. */
+function closestNode(node: MarkupNode, selector: string): MarkupNode | null {
+	const parts = selector.split(',').map(part => part.trim()).filter(Boolean);
+	const matches = (el: MarkupNode, part: string) => {
+		if (part.startsWith('.')) return (el.attribs?.class ?? '').split(/\s+/).includes(part.slice(1));
+		const attribute = /^\[([\w-]+)\]$/.exec(part);
+		if (attribute) return el.attribs?.[attribute[1]] !== undefined;
+		return el.name === part.toLowerCase();
+	};
+	for (let current: MarkupNode | null | undefined = node; current; current = current.parent) {
+		if (current.name && parts.some(part => matches(current!, part))) return current;
+	}
+	return null;
+}
+
+function hasPositiveDimension(img: HTMLImageElement | any, name: 'width' | 'height'): boolean {
+	return /^[1-9]\d*$/.test(String(img.getAttribute?.(name) ?? '').trim());
+}
+
 function shouldIgnoreImageForAltAudit(img: HTMLImageElement | any): boolean {
 	const alt = img.getAttribute?.('alt');
 	if (typeof alt === 'string' && alt.trim() === '') return true;
@@ -432,6 +803,11 @@ function shouldIgnoreImageForAltAudit(img: HTMLImageElement | any): boolean {
 	if ((img.getAttribute?.('aria-hidden') || '').toLowerCase() === 'true') return true;
 
 	return isLikelyPlatformVideoFallbackImage(img);
+}
+
+function isPlatformCartItemImage(img: HTMLImageElement | any): boolean {
+	const className = String(img.getAttribute?.('class') || img.className || '');
+	return className.split(/\s+/).includes('w-commerce-commercecartitemimage');
 }
 
 function isLikelyPlatformVideoFallbackImage(img: HTMLImageElement | any): boolean {
@@ -454,10 +830,6 @@ function isLikelyPlatformVideoFallbackImage(img: HTMLImageElement | any): boolea
 		isWebflowGeneratedVideoPosterSource(src) ||
 		attrs.length > 0
 	);
-}
-
-function isWebflowGeneratedVideoPosterSource(src: string): boolean {
-	return /(?:^|[/_-])[^/?#]*(?:[_-]poster|poster)\.\d+\.(?:jpe?g|png|webp|avif)(?:$|[?#])/.test(src);
 }
 
 function getImageSource(img: HTMLImageElement | any): string {
@@ -568,20 +940,20 @@ function decodeBasicHtmlEntities(value: string): string {
 		.replace(/&#39;/g, "'");
 }
 
-function extractSEOData(parsedHTML: ParsedHTML): PageSEOData {
+export function extractSEOData(parsedHTML: ParsedHTML): PageSEOData {
 	const document = parsedHTML.document;
 
 	// Title extraction and validation
 	const titleElement = document.querySelector('title');
-	const title = titleElement?.textContent?.trim() || null;
+	const title = decodeCommonHtmlEntities(titleElement?.textContent ?? '').trim() || null;
 	const titleLength = title?.length || 0;
 	const hasValidTitle = title !== null && titleLength >= 30 && titleLength <= 60;
 
 	// Meta description extraction and validation
 	const metaDescElement = document.querySelector('meta[name="description"]');
-	const metaDescription = metaDescElement?.getAttribute('content')?.trim() || null;
+	const metaDescription = decodeCommonHtmlEntities(metaDescElement?.getAttribute('content') ?? '').trim() || null;
 	const metaDescriptionLength = metaDescription?.length || 0;
-	const hasValidDescription = metaDescription !== null && metaDescriptionLength >= 120 && metaDescriptionLength <= 160;
+	const hasValidDescription = metaDescription !== null && metaDescriptionLength >= 150 && metaDescriptionLength <= 160;
 
 	// Open Graph data extraction
 	const ogTitle = document.querySelector('meta[property="og:title"]')?.getAttribute('content')?.trim() || null;
@@ -596,7 +968,11 @@ function extractSEOData(parsedHTML: ParsedHTML): PageSEOData {
 
 	// Other SEO elements
 	const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute('href')?.trim() || null;
-	const robots = document.querySelector('meta[name="robots"]')?.getAttribute('content')?.trim() || null;
+	// Crawlers combine directives from every robots tag, so read them all.
+	const robotsDirectives = Array.from(document.querySelectorAll('meta[name="robots"]') as ArrayLike<Element>)
+		.map(meta => meta.getAttribute('content')?.trim())
+		.filter((content): content is string => !!content);
+	const robots = robotsDirectives.length > 0 ? robotsDirectives.join(', ') : null;
 
 	return {
 		title,
@@ -639,7 +1015,8 @@ async function discoverAdditionalPages(
 	baseUrl: string,
 	pageSlugs?: string[],
 	maxAdditionalPages?: number,
-	excludedSlugs?: Set<string>
+	excludedSlugs?: Set<string>,
+	classUsage?: ClassUsage
 ): Promise<AnalyzedPage[]> {
 	const additionalPages: AnalyzedPage[] = [];
 	const discoveredUrls = new Set<string>();
@@ -730,9 +1107,11 @@ async function discoverAdditionalPages(
 			try {
 				const htmlResult = await fetchHTML(pageUrl);
 				const parsedPageHTML = parseHTML(htmlResult.html);
-				results[index] = await analyzePage(pageUrl, parsedPageHTML);
+				results[index] = await analyzePage(pageUrl, parsedPageHTML, classUsage);
 			} catch (error) {
 				console.warn(`Failed to analyze page ${pageUrl}:`, error);
+				// The styles of a page that did not load look unused.
+				if (classUsage) classUsage.incomplete = true;
 			}
 		}
 	}
@@ -911,6 +1290,31 @@ export function generateContentIssues(
 		});
 	}
 
+	// Blocks the submission gate, like the other reviewer standards: reviewers
+	// ask for it on every template, so creators fix it before review.
+	const pagesMissingDimensions = pages.filter(page => (page.imagesMissingDimensions ?? 0) > 0);
+	if (pagesMissingDimensions.length > 0) {
+		const totalMissingDimensions = pagesMissingDimensions.reduce((sum, page) => sum + (page.imagesMissingDimensions ?? 0), 0);
+
+		issues.push({
+			id: 'images-missing-dimensions',
+			category: 'Content & Accessibility',
+			severity: 'error',
+			message: `${totalMissingDimensions} image(s) on ${pagesMissingDimensions.length} page(s) have no reserved width and height`,
+			description: 'The browser must know the size of every image before it loads. Without that, it cannot reserve the space, so the layout shifts.',
+			howToFix: 'Give the image a class that fixes its size: a width and a height, or an aspect ratio with a width or a height. A percentage width needs a parent with a set width. Or select the image in the Designer and set its Width and Height in the image settings.',
+			details: {
+				imagesMissingDimensions: totalMissingDimensions,
+				pagesWithIssues: pagesMissingDimensions.map(page => ({
+					title: page.title,
+					url: page.url,
+					imagesMissingDimensions: page.imagesMissingDimensions,
+					images: page.imagesMissingDimensionsDetails || []
+				}))
+			}
+		});
+	}
+
 	return issues;
 }
 
@@ -934,15 +1338,15 @@ function normalizeHeadingText(text: string): string {
 	return normalized.length > 80 ? `${normalized.slice(0, 77)}...` : normalized;
 }
 
+const NAMED_HTML_ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
+
+/** Decodes numeric entities (&#39; &#x27;) and the common named ones, so text is measured as the reader sees it. */
 function decodeCommonHtmlEntities(value: string): string {
-	return value
-		.replace(/&nbsp;/gi, ' ')
-		.replace(/&amp;/gi, '&')
-		.replace(/&quot;/gi, '"')
-		.replace(/&#39;/gi, "'")
-		.replace(/&#x27;/gi, "'")
-		.replace(/&lt;/gi, '<')
-		.replace(/&gt;/gi, '>');
+	return value.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (entity, decimal, hex, name) => {
+		if (name) return NAMED_HTML_ENTITIES[name.toLowerCase()] ?? entity;
+		const codePoint = decimal ? Number.parseInt(decimal, 10) : Number.parseInt(hex, 16);
+		return codePoint > 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
+	});
 }
 
 function generateSEOIssues(pages: AnalyzedPage[]): ValidationIssue[] {
@@ -951,6 +1355,24 @@ function generateSEOIssues(pages: AnalyzedPage[]): ValidationIssue[] {
 	pages.forEach(page => {
 		const pageName = getPageNameFromUrl(page.url);
 		const seo = page.seo;
+
+		// The submission guidelines require noindex on the Licenses and Changelog pages.
+		if (isNoindexUtilityPage(page.url) && !hasNoindexDirective(seo.robots)) {
+			seoIssues.push({
+				id: `utility-page-indexable-${generatePageId(page.url)}`,
+				category: 'Content & Accessibility',
+				severity: 'error',
+				message: `"${pageName}" can be indexed by search engines`,
+				description: 'Licenses and Changelog pages should not show in search results for the template.',
+				howToFix: 'Add <meta name="robots" content="noindex"> to the page\'s custom code (Page settings → Custom code → Inside <head> tag)',
+				location: page.url,
+				details: {
+					page: pageName,
+					url: page.url,
+					currentRobots: seo.robots
+				}
+			});
+		}
 
 		// Missing title issues
 		if (!seo.title) {
@@ -986,7 +1408,7 @@ function generateSEOIssues(pages: AnalyzedPage[]): ValidationIssue[] {
 					recommendedLength: '30-60 characters'
 				}
 			});
-		} else if (seo.titleLength > 60) {
+		} else if (seo.titleLength > 60 && !hasTemplateTitleSuffix(seo.title)) {
 			seoIssues.push({
 				id: `title-too-long-${generatePageId(page.url)}`,
 				category: 'Content & Accessibility',
@@ -1013,30 +1435,30 @@ function generateSEOIssues(pages: AnalyzedPage[]): ValidationIssue[] {
 				severity: 'error',
 				message: `"${pageName}" is missing a meta description`,
 				description: 'Meta descriptions are essential for SEO and appear in search results.',
-				howToFix: 'Add a compelling meta description (120-160 characters) that summarizes the page content',
+				howToFix: 'Add a compelling meta description (150-160 characters) that summarizes the page content',
 				location: page.url,
 				details: {
 					page: pageName,
 					url: page.url,
 					currentDescription: seo.metaDescription,
-					recommendedLength: '120-160 characters'
+					recommendedLength: '150-160 characters'
 				}
 			});
-		} else if (seo.metaDescriptionLength < 120) {
+		} else if (seo.metaDescriptionLength < 150) {
 			seoIssues.push({
 				id: `description-too-short-${generatePageId(page.url)}`,
 				category: 'Content & Accessibility',
 				severity: 'warning',
 				message: `"${pageName}" meta description is too short (${seo.metaDescriptionLength} characters)`,
-				description: 'Meta descriptions should be 120-160 characters for optimal search result display.',
-				howToFix: 'Expand the meta description to include more compelling details about the page',
+				description: 'Meta descriptions should be 150-160 characters for optimal search result display.',
+				howToFix: `Write a meta description of 150 to 160 characters. This one has ${seo.metaDescriptionLength}.`,
 				location: page.url,
 				details: {
 					page: pageName,
 					url: page.url,
 					currentLength: seo.metaDescriptionLength,
 					currentDescription: seo.metaDescription,
-					recommendedLength: '120-160 characters'
+					recommendedLength: '150-160 characters'
 				}
 			});
 		} else if (seo.metaDescriptionLength > 160) {
@@ -1046,14 +1468,33 @@ function generateSEOIssues(pages: AnalyzedPage[]): ValidationIssue[] {
 				severity: 'warning',
 				message: `"${pageName}" meta description is too long (${seo.metaDescriptionLength} characters)`,
 				description: 'Meta descriptions longer than 160 characters may be truncated in search results.',
-				howToFix: 'Shorten the meta description while maintaining key information',
+				howToFix: `Write a meta description of 150 to 160 characters. This one has ${seo.metaDescriptionLength}.`,
 				location: page.url,
 				details: {
 					page: pageName,
 					url: page.url,
 					currentLength: seo.metaDescriptionLength,
 					currentDescription: seo.metaDescription,
-					recommendedLength: '120-160 characters'
+					recommendedLength: '150-160 characters'
+				}
+			});
+		}
+
+		// WebP and AVIF Open Graph images do not show on every platform that reads the tag.
+		const ogImageFormat = unsupportedSocialImageFormat(seo.openGraph.image);
+		if (ogImageFormat) {
+			seoIssues.push({
+				id: `og-image-format-${generatePageId(page.url)}`,
+				category: 'Content & Accessibility',
+				severity: 'warning',
+				message: `"${pageName}" has an Open Graph image in ${ogImageFormat} format`,
+				description: 'Some social platforms and chat apps do not show WebP or AVIF link previews. JPEG and PNG show everywhere.',
+				howToFix: 'Use a JPEG or PNG file for the Open Graph image only. Keep WebP or AVIF for the images that show on the page. On a CMS template page, set one static JPEG or PNG, or add an image field that only the Open Graph image reads.',
+				location: page.url,
+				details: {
+					page: pageName,
+					url: page.url,
+					image: seo.openGraph.image
 				}
 			});
 		}
@@ -1078,6 +1519,37 @@ function generateSEOIssues(pages: AnalyzedPage[]): ValidationIssue[] {
 	});
 
 	return seoIssues;
+}
+
+/** "WebP" or "AVIF" when the image URL's path ends in that extension; null for every other URL. */
+export function unsupportedSocialImageFormat(imageUrl: string | null): 'WebP' | 'AVIF' | null {
+	if (!imageUrl) return null;
+	let path: string;
+	try {
+		path = new URL(imageUrl, 'https://placeholder.invalid').pathname.toLowerCase();
+	} catch {
+		return null;
+	}
+	if (path.endsWith('.webp')) return 'WebP';
+	if (path.endsWith('.avif')) return 'AVIF';
+	return null;
+}
+
+function isNoindexUtilityPage(url: string): boolean {
+	try {
+		const lastSegment = new URL(url).pathname.split('/').filter(Boolean).pop()?.toLowerCase();
+		return lastSegment === 'licenses' || lastSegment === 'license' || lastSegment === 'changelog';
+	} catch {
+		return false;
+	}
+}
+
+// `none` counts only as a whole directive; `max-image-preview:none` leaves the page indexable.
+function hasNoindexDirective(robots: string | null): boolean {
+	return (robots || '').split(',').some(directive => {
+		const value = directive.trim().toLowerCase();
+		return value === 'noindex' || value === 'none';
+	});
 }
 
 function getPageNameFromUrl(url: string): string {

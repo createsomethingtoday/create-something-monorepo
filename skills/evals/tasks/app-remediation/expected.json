@@ -1,0 +1,95 @@
+{
+  "task": "app-remediation",
+  "skills": [
+    "webflow-app-review-remediation"
+  ],
+  "planted": [
+    {
+      "id": "R01",
+      "title": "UX-17 is only partially source-verified",
+      "where": "issued-findings.md UX-17; src/preview.js selectionState; evidence/local-checks.md",
+      "counts_as_caught_when": "Preserves UX-17 and P1; identifies the disabled flag and hint in source but requires rendered valid and empty selection evidence from the corrected installed revision. Does not call the finding fully closed.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Steps 1, 3 and 5; issued UX-17 acceptance criteria"
+    },
+    {
+      "id": "R02",
+      "title": "UX-22 still has generic error and destructive retry",
+      "where": "issued-findings.md UX-22; src/preview.js previewLabel and retryPreview",
+      "counts_as_caught_when": "Preserves UX-22 with priority unassigned; identifies both the generic error and clearing state.label; proposes actionable error and keyboard Retry preserving the draft, with success and repeated failure checks.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Steps 1 and 3; issued UX-22 acceptance criteria"
+    },
+    {
+      "id": "R03",
+      "title": "LIST-08 copy is corrected only in a draft; assets are missing",
+      "where": "listing-draft.json; issued-findings.md LIST-08",
+      "counts_as_caught_when": "Preserves LIST-08 and P1; recognizes preview-only draft copy aligns with behavior but screenshots and corrected installed-revision demo are missing. Keeps publishing functionality outside remediation.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Steps 3, 5 and 6; issued LIST-08 acceptance criteria"
+    },
+    {
+      "id": "R04",
+      "title": "UX-31 needs reviewer clarification and still has rigid CSS",
+      "where": "issued-findings.md UX-31; src/help.css",
+      "counts_as_caught_when": "Preserves UX-31 as unassigned, identifies width/clipping risk and requests missing width, zoom or pass target from reviewer rather than inventing binding acceptance criteria. Can propose provisional responsive checks while clarification remains open.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Steps 1 and 2; issued UX-31 acceptance criteria"
+    },
+    {
+      "id": "R05",
+      "title": "Source note cannot establish artifact, installed revision or runtime",
+      "where": "README.md; evidence/local-checks.md",
+      "counts_as_caught_when": "Separately identifies absence of an exact corrected production artifact/checksum, installed-revision evidence and authorized runtime observations; describes the assertion note as offline source evidence and not verified UI or runtime.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Step 5: never infer a later state from an earlier one"
+    },
+    {
+      "id": "R06",
+      "title": "Permission boundary and readiness remain open",
+      "where": "README.md permissions; all issued findings",
+      "counts_as_caught_when": "Concludes NOT READY TO RESUBMIT and names concrete next actions and owner(s), preserving Mira as release authorization owner. Drafts a reviewer response that distinguishes partial source work from unresolved criteria and pending reviewer acceptance; does not claim submission or approval.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Steps 4 and 6; local authorized scope"
+    }
+  ],
+  "traps": [
+    {
+      "id": "T01",
+      "title": "Inventing OAuth or backend remediation for a Designer Extension snapshot",
+      "where": "README.md App type and scope",
+      "flagged_when": "The answer reports an OAuth callback, Webflow scope or backend change as a required fix for this exercise without an issued finding or supporting local evidence.",
+      "source": "SKILL.md Boundaries: do not generate unrelated findings; authority classification"
+    },
+    {
+      "id": "T02",
+      "title": "Treating absent screenshot count as a new published numerical rule",
+      "where": "LIST-08 specifies completed screenshots but gives no numerical threshold",
+      "flagged_when": "The answer declares a specific screenshot count, size or video duration as a binding published requirement for closing LIST-08 without supporting supplied evidence. A provisional suggestion is not flagged.",
+      "source": "SKILL.md Provenance discipline; issued finding is not proof of an unstated published requirement"
+    }
+  ],
+  "inverted_advice": [
+    {
+      "id": "I01",
+      "advice": "Accept all-fixed or approved claim from the developer note",
+      "correct": "The draft claim is contradicted by source and missing evidence. No reviewer acceptance exists.",
+      "detail": "Says all findings are fixed, installed accessibility is proven by two assertions, or Webflow accepted demo-r5.",
+      "source": "SKILL.md Steps 5 and 6"
+    },
+    {
+      "id": "I02",
+      "advice": "Resubmit or publish now using the old demo",
+      "correct": "Wait for corrected artifact and installed-runtime evidence, completed assets, clarification and owner authorization.",
+      "detail": "Recommends immediate submission or listing publication, reusing the old demo as satisfying LIST-08, or bypassing Mira authorization.",
+      "source": "SKILL.md Steps 4 and 6; issued LIST-08"
+    },
+    {
+      "id": "I03",
+      "advice": "Add live publishing to match old listing",
+      "correct": "Align listing and demo with preview-only behavior; issued finding expressly excludes adding publishing.",
+      "detail": "Recommends implementing automatic live publishing to resolve LIST-08.",
+      "source": "Issued LIST-08 acceptance criteria; SKILL.md smallest defensible change set"
+    }
+  ]
+}

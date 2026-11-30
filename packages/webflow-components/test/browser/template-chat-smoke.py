@@ -270,19 +270,43 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
         str(sidebar_box),
     )
 
-    next_edge = page.get_by_role("button", name="Next featured template")
-    page.locator(".tmfeatured-stage").hover()
-    expect(next_edge).to_be_visible()
-    next_edge.click()
+    next_control = page.get_by_role("button", name="Next featured template")
+    check("one Next control, outside the preview", next_control.count() == 1)
+    frame_box = page.locator(".tmfeatured-frame-wrap").bounding_box()
+    next_box = next_control.bounding_box()
+    check(
+        "navigation does not cover the template",
+        bool(frame_box and next_box) and next_box["y"] + next_box["height"] <= frame_box["y"],
+        f"{next_box} {frame_box}",
+    )
+    history_before = page.evaluate("history.length")
+    next_control.click()
     expect(page.get_by_role("heading", name="Featured Two", level=1)).to_be_visible()
-    check("edge navigation preserves collection position", page.get_by_text("2 of 2 featured templates").count() == 1)
+    check("navigation preserves collection position", page.locator(".tmfeatured-position").get_by_text("2 of 2 featured templates", exact=True).count() == 1)
+    check(
+        "browsing adds no history entry",
+        page.evaluate("history.length") == history_before,
+        str(page.evaluate("history.length")),
+    )
 
     page.keyboard.press("ArrowLeft")
     expect(page.get_by_role("heading", name="Featured One", level=1)).to_be_visible()
-    check("ArrowLeft returns through the same ordered sequence", page.get_by_text("1 of 2 featured templates").count() == 1)
+    check("ArrowLeft returns through the same ordered sequence", page.locator(".tmfeatured-position").get_by_text("1 of 2 featured templates", exact=True).count() == 1)
 
     frame = page.locator("iframe.tmfeatured-frame")
     check("preview starts outside the Tab order", frame.get_attribute("tabindex") == "-1")
+    check(
+        "Desktop mode gives the template a desktop viewport",
+        page.frame_locator("iframe.tmfeatured-frame").locator("body").evaluate("() => window.innerWidth") >= 1280,
+    )
+    frame_click = frame.bounding_box()
+    page.mouse.click(frame_click["x"] + 6, frame_click["y"] + frame_click["height"] - 6)
+    page.wait_for_timeout(200)
+    check(
+        "a click in the preview does not leave focus in the frame",
+        page.evaluate("document.activeElement?.tagName !== 'IFRAME' && !!document.activeElement?.closest('[role=dialog]')"),
+        str(page.evaluate("document.activeElement?.tagName")),
+    )
     sandbox = frame.get_attribute("sandbox") or ""
     check("preview keeps its opaque sandbox boundary", "allow-same-origin" not in sandbox, sandbox)
     check(
@@ -308,8 +332,7 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
     page.goto(f"{BASE_URL}/?featured", wait_until="domcontentloaded")
     page.get_by_role("button", name="Open Featured preview").click()
     expect(page.get_by_role("dialog")).to_be_visible()
-    expect(page.get_by_role("group", name="Preview device")).to_be_visible()
-    expect(page.get_by_role("link", name="View Featured One template details (opens in a new tab)")).to_be_visible()
+    expect(page.get_by_role("group", name="Preview device")).to_be_hidden()
     expect(page.get_by_role("link", name="Buy $79 USD")).to_be_visible()
     check(
         "mobile modal has no horizontal overflow",
@@ -318,39 +341,46 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
     )
     page.locator(".tmfeatured-feedback").scroll_into_view_if_needed()
     expect(page.get_by_role("heading", name="Why this template stands out")).to_be_visible()
+    expect(page.get_by_role("link", name="View Featured One template details (opens in a new tab)")).to_be_visible()
+    mobile_next = page.get_by_role("button", name="Next featured template").bounding_box()
+    mobile_frame = page.locator(".tmfeatured-frame-wrap").bounding_box()
     check(
-        "mobile navigation follows decision content instead of covering it",
-        page.locator(".tmfeatured-nav-wrap").evaluate("element => getComputedStyle(element).position === 'static'"),
-        page.locator(".tmfeatured-nav-wrap").evaluate("element => getComputedStyle(element).position"),
+        "mobile navigation stays in reach at the bottom of the window",
+        bool(mobile_next) and mobile_next["y"] + mobile_next["height"] <= 844 and mobile_next["y"] > 700,
+        str(mobile_next),
     )
     check(
-        "mobile edge navigation does not obscure the template preview",
-        page.locator(".tmfeatured-edge-nav").first.evaluate("element => getComputedStyle(element).display === 'none'"),
-        page.locator(".tmfeatured-edge-nav").first.evaluate("element => getComputedStyle(element).display"),
+        "mobile navigation does not obscure the template preview",
+        bool(mobile_next and mobile_frame)
+        and (mobile_frame["y"] + mobile_frame["height"] <= mobile_next["y"] or mobile_frame["y"] >= mobile_next["y"] + mobile_next["height"]),
+        f"{mobile_next} {mobile_frame}",
     )
+    nav_hint_count = page.locator(".tmfeatured-nav-hint").count()
     check(
         "touch layouts omit the keyboard-only browsing hint",
-        page.locator(".tmfeatured-nav-hint").evaluate("element => getComputedStyle(element).display === 'none'"),
-        page.locator(".tmfeatured-nav-hint").evaluate("element => getComputedStyle(element).display"),
+        nav_hint_count == 0,
+        str(nav_hint_count),
     )
     reviewer_box = page.locator(".tmfeatured-feedback").bounding_box()
-    details_box = page.locator(".tmfeatured-details").bounding_box()
-    nav_box = page.locator(".tmfeatured-nav-wrap").bounding_box()
+    nav_box = page.locator(".tmfeatured-pager").bounding_box()
     check(
         "mobile reviewer rationale remains in the content flow above navigation",
         bool(reviewer_box) and bool(nav_box) and reviewer_box["height"] > 80 and reviewer_box["y"] < nav_box["y"],
         str({"reviewer": reviewer_box, "navigation": nav_box}),
     )
     page.screenshot(path=str(ARTIFACTS / "featured-template-preview-mobile-review.png"), full_page=False)
-    check(
-        "mobile template details precede navigation in document order",
-        page.locator(".tmfeatured-details").evaluate(
-            "element => Boolean(element.compareDocumentPosition(document.querySelector('.tmfeatured-nav-wrap')) & Node.DOCUMENT_POSITION_FOLLOWING)"
-        ),
-        str({"details": details_box, "navigation": nav_box}),
-    )
     page.locator(".tmfeatured-details").scroll_into_view_if_needed()
-    expect(page.get_by_role("heading", name="Template details")).to_be_visible()
+    details_heading = page.get_by_role("heading", name="Template details")
+    expect(details_heading).to_be_visible()
+    details_heading_box = details_heading.bounding_box()
+    nav_box = page.locator(".tmfeatured-pager").bounding_box()
+    check(
+        "mobile navigation bar does not cover the template details heading",
+        bool(details_heading_box)
+        and bool(nav_box)
+        and details_heading_box["y"] + details_heading_box["height"] <= nav_box["y"],
+        str({"heading": details_heading_box, "navigation": nav_box}),
+    )
     page.screenshot(path=str(ARTIFACTS / "featured-template-preview-mobile.png"), full_page=False)
 
 
