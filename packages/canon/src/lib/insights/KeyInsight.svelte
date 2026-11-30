@@ -397,14 +397,16 @@
 		transition: all var(--duration-performance-micro, 200ms) var(--ease-performance-standard);
 	}
 
+	/* The reveal label is the only reveal control, so it stays at full opacity.
+	   The pulse moves the border only. */
 	.reveal-btn {
-		border-color: transparent;
+		color: var(--color-performance-fg-secondary, rgba(255,255,255,0.8));
 		animation: pulse 2s ease-in-out infinite;
 	}
 
 	@keyframes pulse {
-		0%, 100% { opacity: 0.46; }
-		50% { opacity: 0.8; }
+		0%, 100% { border-color: var(--color-performance-border-default, rgba(255,255,255,0.1)); }
+		50% { border-color: var(--color-performance-border-emphasis, rgba(255,255,255,0.2)); }
 	}
 
 	.reveal-btn:hover,
@@ -479,7 +481,6 @@
 	@media (prefers-reduced-motion: reduce) {
 		.reveal-btn {
 			animation: none;
-			opacity: 0.6;
 		}
 	}
 </style>
