@@ -9,6 +9,7 @@
  *
  * Routes:
  *   POST /api/checkTemplatename  — Check if a template name is taken
+ *   POST /api/checkTemplateNameRules — Category words in a name and live names one edit away
  *   POST /api/checkTemplateuser  — Get creator submission stats
  *   POST /api/checkTemplateemail — Email-based creator lookup
  *   POST /api/checkLibraryname   — Check if a library name is taken
@@ -176,6 +177,13 @@ function getTemplateNameAvailabilityFailureMessage(error: unknown): string {
 
   return 'Template name availability could not be checked right now. The name has not been cleared yet; please run Check name again in a few minutes.';
 }
+
+import {
+  buildNearNameCandidateFormula,
+  findCategoryWords,
+  findNearNames,
+  type TemplateNameRuleFinding
+} from './template-name-rules';
 
 // =============================================================================
 // Airtable Client
@@ -664,6 +672,70 @@ async function handleCheckTemplatename(
   return json({ taken: records.length > 0 }, 200, corsHeaders);
 }
 
+const NAME_RULES_MAX_NAME_LENGTH = 200;
+const NAME_RULES_MAX_LABELS = 1000;
+const NAME_RULES_MAX_LABEL_LENGTH = 100;
+/** The form waits 10 s for this Worker. A slower Airtable read is reported as not checked. */
+const NAME_RULES_LOOKUP_TIMEOUT_MS = 8_000;
+
+/**
+ * Findings for the reviewer or the form to act on. This endpoint has no policy:
+ * it never says a name is refused. `labels` are the caller's category and tag
+ * names. `checked` tells the caller which of the two tests ran, so a failed
+ * live-name read is not taken for "no near name".
+ */
+async function handleCheckTemplateNameRules(
+  body: { templatename?: unknown; labels?: unknown },
+  env: Env,
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  const name = typeof body.templatename === 'string' ? body.templatename.trim() : '';
+  if (!name || name.length > NAME_RULES_MAX_NAME_LENGTH) {
+    return json({ message: 'Template name is required.' }, 400, corsHeaders);
+  }
+
+  const labels = Array.isArray(body.labels)
+    ? body.labels
+        .filter(
+          (label): label is string =>
+            typeof label === 'string' && label.length <= NAME_RULES_MAX_LABEL_LENGTH
+        )
+        .slice(0, NAME_RULES_MAX_LABELS)
+    : [];
+
+  const findings: TemplateNameRuleFinding[] = findCategoryWords(name, labels);
+  let nearNameChecked = false;
+  const formula = buildNearNameCandidateFormula(name);
+
+  if (formula) {
+    try {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const records = await Promise.race([
+        airtableQuery(env, { tableId: getAssetsTableId(env), formula, fields: ['Name'] }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Live-name lookup timed out.')),
+            NAME_RULES_LOOKUP_TIMEOUT_MS
+          );
+        })
+      ]).finally(() => clearTimeout(timer));
+      const liveNames = records
+        .map((record) => record.fields['Name'])
+        .filter((value): value is string => typeof value === 'string');
+      findings.push(...findNearNames(name, liveNames));
+      nearNameChecked = true;
+    } catch (error) {
+      console.error('[/api/checkTemplateNameRules] live-name lookup failed', getErrorMessage(error));
+    }
+  }
+
+  return json(
+    { findings, checked: { categoryWord: labels.length > 0, nearName: nearNameChecked } },
+    200,
+    corsHeaders
+  );
+}
+
 async function handleCheckLibraryname(
   body: { libraryname?: string },
   env: Env,
@@ -957,6 +1029,7 @@ export default {
           version: '1.0.0',
           endpoints: [
             { path: '/api/checkTemplatename', method: 'POST' },
+            { path: '/api/checkTemplateNameRules', method: 'POST' },
             { path: '/api/checkTemplateuser', method: 'POST' },
             { path: '/api/checkTemplateemail', method: 'POST' },
             { path: '/api/checkLibraryname', method: 'POST' },
@@ -985,6 +1058,12 @@ export default {
       switch (path) {
         case '/api/checkTemplatename':
           return await handleCheckTemplatename(body as { templatename?: string }, env, corsHeaders);
+        case '/api/checkTemplateNameRules':
+          return await handleCheckTemplateNameRules(
+            body as { templatename?: unknown; labels?: unknown },
+            env,
+            corsHeaders
+          );
         case '/api/checkTemplateuser':
           return await handleCheckTemplateuser(body as { email?: string }, env, corsHeaders);
         case '/api/checkTemplateemail':
