@@ -156,23 +156,21 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-device:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; }
 .tmfeatured-button[aria-disabled="true"] { cursor: not-allowed; opacity: .5; }
 .tmfeatured-button[aria-disabled="true"]:hover { border-color: #d8d8d8; background: #fff; }
-.tmfeatured-button[data-strong="true"] { border-color: #080808; color: #fff; background: #080808; }
-.tmfeatured-button[data-strong="true"]:hover { border-color: #2b2b2b; background: #2b2b2b; }
 .tmfeatured-close { flex: 0 0 auto; }
 .tmfeatured-pager { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; margin-left: 4px; padding-left: 16px; border-left: 1px solid #e6e6e6; }
-.tmfeatured-position { width: 84px; margin: 0; color: #3b3b3b; font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.2; text-align: center; white-space: nowrap; }
+.tmfeatured-position { width: 84px; margin: 0; color: #080808; font-size: 14px; font-variant-numeric: tabular-nums; line-height: 1.2; text-align: center; white-space: nowrap; }
 .tmfeatured-meta { min-width: 0; flex: 1; padding-left: 4px; }
 .tmfeatured-name { margin: 0; overflow: hidden; font-size: 15px; font-weight: 600; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-byline { margin: 3px 0 0; overflow: hidden; color: #5f5f5f; font-size: 13px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-devices { display: flex; gap: 4px; padding: 3px; border-radius: 7px; background: #f2f2f2; }
-.tmfeatured-device { min-width: 78px; min-height: 34px; border-color: transparent; background: transparent; }
+.tmfeatured-device { min-width: 78px; min-height: 38px; border-color: transparent; background: transparent; }
 .tmfeatured-device { color: #3b3b3b; }
 .tmfeatured-device[aria-pressed="true"] { border-color: #b8b8b8; color: #080808; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .tmfeatured-action[data-secondary="true"] { border-color: transparent; color: #3b3b3b; background: transparent; }
 .tmfeatured-action[data-secondary="true"]:hover { border-color: #d8d8d8; background: #f7f7f7; }
 .tmfeatured-action[data-primary="true"] { border-color: #146ef5; color: #fff; background: #146ef5; }
 .tmfeatured-action[data-primary="true"]:hover { background: #0f55d9; }
-.tmfeatured-action[data-compact="true"] { min-height: 32px; padding: 0 10px; }
+.tmfeatured-action[data-compact="true"] { min-height: 36px; padding: 0 12px; }
 .tmfeatured-action-new-tab { font-size: 14px; line-height: 1; }
 .tmfeatured-nav-error { margin: 0; padding: 10px 16px; border-bottom: 1px solid #f1c8c2; color: #b42318; background: #fff5f3; font-size: 13px; line-height: 1.4; }
 .tmfeatured-body { display: grid; flex: 1; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(360px, 31.25vw, 400px); }
@@ -190,28 +188,34 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-loading-bar::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 2px; background: #146ef5; animation: tmfeatured-load 1.1s ease-in-out infinite; }
 @keyframes tmfeatured-load { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .tmfeatured-unavailable-title { color: #080808; font-size: 18px; font-weight: 600; line-height: 1.25; }
-.tmfeatured-unavailable-text { max-width: 36ch; color: #3b3b3b; line-height: 1.5; }
+.tmfeatured-unavailable-text { max-width: 38ch; color: #3b3b3b; font-size: 15px; line-height: 1.5; }
 .tmfeatured-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.tmfeatured-caption { display: flex; min-height: 44px; flex: 0 0 auto; align-items: center; gap: 16px; color: #3b3b3b; font-size: 13px; line-height: 1.3; }
+.tmfeatured-caption { display: flex; min-height: 52px; flex: 0 0 auto; align-items: center; gap: 16px; color: #3b3b3b; font-size: 13px; line-height: 1.3; }
 .tmfeatured-caption p { margin: 0; }
 .tmfeatured-viewport { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-nav-hint { flex: 0 0 auto; color: #5f5f5f; }
 .tmfeatured-side { position: relative; min-height: 0; overflow: auto; padding: 16px 24px 0; border-left: 1px solid #dedede; background: #fff; }
+.tmfeatured-side::-webkit-scrollbar { width: 10px; }
+.tmfeatured-side::-webkit-scrollbar-thumb { border: 2px solid #fff; border-radius: 5px; background: #b8b8b8; }
 .tmfeatured-side-end { position: sticky; bottom: 0; height: 16px; margin: 0 -24px; background: linear-gradient(rgba(255,255,255,0), #fff); pointer-events: none; }
 .tmfeatured-side[data-more="true"] .tmfeatured-side-end { height: 48px; margin-top: -32px; background: linear-gradient(rgba(255,255,255,0), #fff 70%); box-shadow: inset 0 -1px 0 #d8d8d8, inset 0 -10px 12px -10px rgba(8,8,8,.18); }
-.tmfeatured-feedback { padding: 18px; border: 1px solid #c9dbff; border-radius: 8px; background: #f7faff; box-shadow: inset 3px 0 0 #146ef5; }
+.tmfeatured-feedback { padding: 16px 18px; border: 1px solid #c9dbff; border-radius: 8px; background: #f7faff; box-shadow: inset 3px 0 0 #146ef5; }
 .tmfeatured-feedback-kicker { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: #146ef5; font-size: 11px; font-weight: 650; letter-spacing: .04em; line-height: 1.25; text-transform: uppercase; }
 .tmfeatured-feedback-mark { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: #146ef5; font-size: 10px; line-height: 1; }
 .tmfeatured-feedback-label { margin: 0 0 8px; color: #080808; font-size: 18px; font-weight: 600; letter-spacing: 0; line-height: 1.25; }
 .tmfeatured-feedback-text { margin: 0; font-size: 14px; line-height: 1.5; }
-.tmfeatured-details { margin-top: 24px; }
+.tmfeatured-feedback-text[data-clamped="true"] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 12; }
+.tmfeatured-feedback-more { min-height: 32px; margin: 8px 0 -4px -8px; padding: 0 8px; border: 0; border-radius: 4px; color: #146ef5; background: transparent; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.tmfeatured-feedback-more:hover { text-decoration: underline; }
+.tmfeatured-feedback-more:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; }
+.tmfeatured-details { margin-top: 20px; }
 .tmfeatured-details:first-child { margin-top: 0; }
 .tmfeatured-details-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
 .tmfeatured-details-heading { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.25; }
-.tmfeatured-details-summary { margin: 0 0 14px; color: #3b3b3b; font-size: 13px; line-height: 1.5; }
+.tmfeatured-details-summary { margin: 0 0 12px; color: #3b3b3b; font-size: 14px; line-height: 1.5; }
 .tmfeatured-detail-list { display: grid; margin: 0; border-top: 1px solid #ececec; }
 .tmfeatured-detail-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid #ececec; }
-.tmfeatured-detail-row dt { color: #5f5f5f; font-size: 13px; line-height: 1.4; }
+.tmfeatured-detail-row dt { color: #4a4a4a; font-size: 13px; line-height: 1.4; }
 .tmfeatured-detail-row dd { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; color: #080808; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .tmfeatured-detail-pill { min-height: 24px; padding: 2px 8px; border: 1px solid #e6e6e6; border-radius: 4px; background: #f7f7f7; font-size: 12px; font-weight: 600; line-height: 18px; }
 @media (min-width: 992px) and (max-width: 1139px) {
@@ -226,8 +230,9 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
   .tmfeatured-body { display: block; overflow: auto; }
   .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .64)); height: max(360px, calc((100dvh - 128px) * .64)); }
   .tmfeatured-side { overflow: visible; padding-bottom: 20px; border-top: 1px solid #dedede; border-left: 0; }
+  .tmfeatured-side > * { max-width: 640px; }
   .tmfeatured-side-end { display: none; }
-  .tmfeatured-pager { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; margin: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #dedede; border-left: 0; background: #fff; }
+  .tmfeatured-pager { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 220px) auto minmax(0, 220px); justify-content: center; gap: 8px; margin: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #dedede; border-left: 0; background: #fff; }
 }
 @media (max-width: 767px) {
   .tmfeatured-toolbar { gap: 10px; padding: 8px 12px; }
@@ -279,6 +284,8 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   const [chosenDevice, setDevice] = useState<FeaturedTemplatePreviewDevice | null>(null);
   const [mediumWindow, setMediumWindow] = useState(false);
   const [moreBelow, setMoreBelow] = useState(false);
+  const [reviewOpenFor, setReviewOpenFor] = useState<string | null>(null);
+  const [reviewIsLong, setReviewIsLong] = useState(false);
   const [compactWindow, setCompactWindow] = useState(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -291,6 +298,7 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   const closeRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLElement>(null);
+  const reviewRef = useRef<HTMLParagraphElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
@@ -384,6 +392,20 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
       observer?.disconnect();
     };
   }, [item.id]);
+
+  // A review far longer than usual is shown in part, with the whole text one
+  // press away, so the template details stay in view. The text is never cut
+  // in the document: only its display is clamped.
+  const reviewOpen = reviewOpenFor === item.id;
+  useIsomorphicLayoutEffect(() => {
+    const review = reviewRef.current;
+    if (!review || reviewOpen) return;
+    const update = () => setReviewIsLong(review.scrollHeight > review.clientHeight + 1);
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(review);
+    return () => observer?.disconnect();
+  }, [item.id, reviewOpen]);
 
   const device: FeaturedTemplatePreviewDevice = chosenDevice ?? (mediumWindow ? 'tablet' : 'desktop');
 
@@ -599,9 +621,9 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                     {previewSlow ? (
                       <div className="tmfeatured-unavailable" role="status">
                         <p className="tmfeatured-unavailable-title">This preview did not load in time</p>
-                        <p className="tmfeatured-unavailable-text">Try again, or open the template in a new tab. It will show here if it finishes loading.</p>
+                        <p className="tmfeatured-unavailable-text">Try again, or open the template in a new tab.</p>
                         <div className="tmfeatured-unavailable-actions">
-                          <button type="button" className="tmfeatured-button" data-strong="true" onClick={() => setAttempt((current) => current + 1)}>
+                          <button type="button" className="tmfeatured-button" onClick={() => setAttempt((current) => current + 1)}>
                             Try again
                           </button>
                           {openSiteLink(false)}
@@ -658,7 +680,17 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                   Human Marketplace review
                 </p>
                 <h2 id={feedbackTitleId} className="tmfeatured-feedback-label">Why this template stands out</h2>
-                <p className="tmfeatured-feedback-text">{reviewerFeedback}</p>
+                <p ref={reviewRef} className="tmfeatured-feedback-text" data-clamped={reviewOpen ? undefined : 'true'}>{reviewerFeedback}</p>
+                {reviewIsLong || reviewOpen ? (
+                  <button
+                    type="button"
+                    className="tmfeatured-feedback-more"
+                    aria-expanded={reviewOpen}
+                    onClick={() => setReviewOpenFor(reviewOpen ? null : item.id)}
+                  >
+                    {reviewOpen ? 'Show less' : 'Read the full review'}
+                  </button>
+                ) : null}
               </section>
             ) : null}
             {hasDetails || detailUrl ? (
