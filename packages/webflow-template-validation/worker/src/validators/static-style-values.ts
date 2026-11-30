@@ -76,7 +76,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 }
 
 /** A color the Designer writes as hex, rgb(), hsl() or a CSS color name. Other values give `null`. */
-function parseColor(input: unknown): Rgba | null {
+export function parseColor(input: unknown): Rgba | null {
 	if (typeof input !== 'string') return null;
 	const value = input.trim().toLowerCase();
 	if (value === 'transparent') return [0, 0, 0, 0];

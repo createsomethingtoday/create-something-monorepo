@@ -36,6 +36,7 @@ import { isWebflowGeneratedVideoPosterSource } from '../utils/asset-utils';
 import { hasTemplateTitleSuffix } from '../utils/template-title';
 import { imageSpaceReserved, loadPageStyles, type PageStyles, type StyledNode } from './image-reserved-space';
 import { auditFontLicenses } from './font-licenses';
+import { auditVariableShare } from './variable-share';
 import {
 	REVIEWER_UTILITY_PATHS,
 	auditReviewerStandards,
@@ -332,6 +333,8 @@ export async function validateContent(
 			// With a preview link, the Designer's site data gives the Clean
 			// up list and no page list is necessary.
 			...(await auditFontLicenses(siteUrl, classUsage.stylesheetUrls)),
+			// A measure from the site stylesheet. It is a note or a warning, and it does not block.
+			...(await auditVariableShare(classUsage.stylesheetUrls)),
 			...(await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath)
 				?? (maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0 ? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url)) : []))
 		];
