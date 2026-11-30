@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { FOLLOWUP_POLICY_VERSION, JEV_FOLLOWUP_MODEL, type FollowupLane } from '../../src/jev-followup.js';
+import {
+  FOLLOWUP_POLICY_VERSION, JEV_FOLLOWUP_MODEL, followupRequestHash, notionPageId,
+  type FollowupInput, type FollowupLane
+} from '../../src/jev-followup.js';
 
 type Split = 'development' | 'held_out';
 type EvidenceKind = 'first_pass_record' | 'meeting_level_none_needed' | 'analyst_only';
@@ -26,6 +29,7 @@ type EvaluationResult = {
   modelLane: FollowupLane | null;
   suggested: FollowupLane | null;
   status: 'suggested' | 'needs_review';
+  requestHash?: string | null;
 };
 
 function option(name: string): string | undefined {
@@ -53,6 +57,7 @@ if (corpus.policyVersion !== FOLLOWUP_POLICY_VERSION || !Array.isArray(corpus.ca
 const lanes = new Set<FollowupLane>(['ticket', 'task', 'agent_idea', 'no_action', 'needs_review']);
 const ids = new Set<string>();
 const meetings = new Map<string, Split>();
+const meetingIds = new Map<string, string>();
 for (const item of corpus.cases) {
   if (!item.id || ids.has(item.id)) throw new Error(`Missing or duplicate case ID: ${item.id}`);
   ids.add(item.id);
@@ -61,9 +66,12 @@ for (const item of corpus.cases) {
   if (!lanes.has(item.historicalLane) || !item.candidateText?.trim() || item.candidateText.length > 4000) {
     throw new Error(`Invalid lane or candidate: ${item.id}`);
   }
-  const previous = meetings.get(item.sourceMeetingUrl);
+  const meetingId = notionPageId(item.sourceMeetingUrl);
+  if (!meetingId) throw new Error(`Source meeting has no Notion page id: ${item.id}`);
+  meetingIds.set(item.id, meetingId);
+  const previous = meetings.get(meetingId);
   if (previous && previous !== item.split) throw new Error(`Meeting appears in both splits: ${item.id}`);
-  meetings.set(item.sourceMeetingUrl, item.split);
+  meetings.set(meetingId, item.split);
 
   if (item.evidenceKind === 'first_pass_record') {
     if (item.recordPhase !== 'first_pass_recap' || !item.historicalEvidenceUrl?.startsWith('https://app.notion.com/p/') ||
@@ -101,6 +109,15 @@ for (const [split, path] of [['development', developmentPath], ['held_out', held
         (result.status === 'needs_review' && result.suggested !== null)) {
       throw new Error(`Result does not match corpus split or lane schema: ${result.id}`);
     }
+    const request: FollowupInput = {
+      sourcePageUrl: item.sourceMeetingUrl,
+      candidateText: item.candidateText,
+      requesterKind: item.requesterKind as FollowupInput['requesterKind'],
+      outputLocation: item.outputLocation as FollowupInput['outputLocation']
+    };
+    if (result.requestHash !== followupRequestHash(request)) {
+      throw new Error(`Result requestHash is missing or does not match the corpus inputs: ${result.id}`);
+    }
     results.set(result.id, result);
   }
   if (file.results.length !== corpus.cases.filter((item) => item.split === split).length) {
@@ -127,8 +144,8 @@ const summary = {
   corpusSha256: createHash('sha256').update(source).digest('hex'),
   meetingGroups: meetings.size,
   splitMeetingGroups: {
-    development: new Set(corpus.cases.filter((item) => item.split === 'development').map((item) => item.sourceMeetingUrl)).size,
-    heldOut: new Set(corpus.cases.filter((item) => item.split === 'held_out').map((item) => item.sourceMeetingUrl)).size
+    development: new Set(corpus.cases.filter((item) => item.split === 'development').map((item) => meetingIds.get(item.id))).size,
+    heldOut: new Set(corpus.cases.filter((item) => item.split === 'held_out').map((item) => meetingIds.get(item.id))).size
   },
   evidenceCounts: {
     firstPassRecords: explicit.length,
