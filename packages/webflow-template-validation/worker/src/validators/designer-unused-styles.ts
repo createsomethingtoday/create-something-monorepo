@@ -565,7 +565,7 @@ export function generateDesignerUnusedStyleIssues(result: AdjustedUnusedStyles):
 		}];
 	}
 	const defaultClassNote = result.defaultClass.length > 0
-		? ` ${result.defaultClass.length} of these styles have a class that starts with "_w-" (${listed(result.defaultClass.slice(0, 3))}). A combo class with the name of a Webflow element class (w-input, w-button, w-form, w-select) gets that name. No element can have it, so the style does nothing: it is safe to delete.`
+		? ` ${result.defaultClass.length} of these styles ${result.defaultClass.length === 1 ? 'has' : 'have'} a class that starts with "_w-" (${listed(result.defaultClass.slice(0, 3))}). A combo class with the name of a Webflow element class (w-input, w-button, w-form, w-select) gets that name. No element can have it, so the style does nothing: it is safe to delete.`
 		: '';
 	return [{
 		id: 'unused-styles',
