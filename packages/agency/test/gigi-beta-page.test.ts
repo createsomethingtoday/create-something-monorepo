@@ -14,12 +14,12 @@ test('standalone page retains the owning Agency Canon operator palette', () => {
 });
 
 test('download contract pins exact qualified installer, platform and checksum', () => {
-  assert.equal(gigiBeta.version, '0.3.5');
-  assert.equal(gigiBeta.filename, 'GiGi-0.3.5-arm64-private-beta.dmg');
-  assert.equal(gigiBeta.bytes, 129864987);
-  assert.equal(gigiBeta.sha256, '8350e78b0a896ad0d98a508a3c8328a132f328ac090e0b2ccc6d8f8a93c28d77');
-  assert.equal(gigiBeta.url, `https://media.createsomething.io/releases/gigi/0.3.5/GiGi-0.3.5-arm64-private-beta.dmg`);
-  for (const text of ['macOS 13', 'Apple Silicon', 'Intel Macs are not supported', gigiBeta.url, gigiBeta.sha256, '129,864,987', '129.9 MB']) assert.ok(gigiBetaHtml.includes(text), text);
+  assert.equal(gigiBeta.version, '0.3.8');
+  assert.equal(gigiBeta.filename, 'GiGi-0.3.8-arm64-private-beta.dmg');
+  assert.equal(gigiBeta.bytes, 143228745);
+  assert.equal(gigiBeta.sha256, '8c3d97124a732d2afff62cf35eae90e9cab5e1ae4aa5db4a7a38ee3f91379e61');
+  assert.equal(gigiBeta.url, `https://media.createsomething.io/releases/gigi/0.3.8/GiGi-0.3.8-arm64-private-beta.dmg`);
+  for (const text of ['macOS 13', 'Apple Silicon', 'Intel Macs are not supported', gigiBeta.url, gigiBeta.sha256, '143,228,745', '143.2 MB']) assert.ok(gigiBetaHtml.includes(text), text);
 });
 
 test('beta stays unlisted and has no active content or tracking shell', () => {
@@ -125,7 +125,7 @@ test('Gigs release explains collection-wide ordering and bounded acceptance', ()
 
 test('artwork release preserves local previews and external generation boundaries', () => {
   const changes = gigiBetaHtml.match(/<section aria-labelledby="changes">([\s\S]*?)<\/section>/)?.[1] ?? '';
-  assert.ok(changes.includes('What changed in 0.3.5'));
+  assert.ok(changes.includes('What changed in 0.3.8'));
   for (const text of ['Calendar entries', 'ongoing events', 'fit the whole image', 'AI illustrations', 'no publish control', 'external Codex', 'Embedded Ask GiGi cannot generate images', 'automatic flyer discovery', '8 MiB', '24 megapixels', '8,192 pixels', '128 MiB', 'including previews', 'Unknown rights remain unknown']) assert.ok(changes.includes(text), text);
   assert.ok(gigiBetaHtml.includes('Create a backup in GiGi, then quit the app before installing a new release.'));
   for (const text of ['mocked generation', 'no real image generation was invoked', 'do not establish a fresh Mac installation', 'local draft snapshots', 'provenance conflicts', 'backup restoration']) assert.ok(gigiBetaHtml.includes(text), text);
@@ -135,13 +135,13 @@ test('artwork release preserves local previews and external generation boundarie
 test('setup and classification release keeps session and acceptance boundaries explicit', () => {
   const changes = gigiBetaHtml.match(/<section aria-labelledby="changes">([\s\S]*?)<\/section>/)?.[1] ?? '';
   for (const text of ['Included from 0.2.8', 'Work kind', 'leaves existing records unchanged', 'not automatically a performance', 'Configuration stays unchanged', 'already-open agent session', 'before pagination', 'Original Type values']) assert.ok(changes.includes(text), text);
-  for (const text of ['final compiled app code and data in isolated QA wrappers', 'One real Codex-generated illustration', 'using the installed 0.2.8 MCP', 'Follow-up 0.2.9 checks', 'already-running agent session remain unverified', 'GiGi 0.2.8: Earlier checks', 'Previous installer:', '0.3.4/GiGi-0.3.4-arm64-private-beta.dmg']) assert.ok(gigiBetaHtml.includes(text), text);
+  for (const text of ['final compiled app code and data in isolated QA wrappers', 'One real Codex-generated illustration', 'using the installed 0.2.8 MCP', 'Follow-up 0.2.9 checks', 'already-running agent session remain unverified', 'GiGi 0.2.8: Earlier checks', 'Previous installer:', '0.3.5/GiGi-0.3.5-arm64-private-beta.dmg']) assert.ok(gigiBetaHtml.includes(text), text);
 });
 
 test("current release clearly defers phone qualification and preserves rollback", () => {
- assert.ok(gigiBetaHtml.includes("Phone workflow unverified for 0.3.5"));
+ assert.ok(gigiBetaHtml.includes("Phone workflow unverified for 0.3.8"));
  assert.ok(gigiBetaHtml.includes("Physical-phone qualification is deferred"));
- assert.ok(gigiBetaHtml.includes("GiGi 0.3.4 for Apple Silicon"));
+ assert.ok(gigiBetaHtml.includes("GiGi 0.3.5 for Apple Silicon"));
 });
 
 
@@ -161,7 +161,7 @@ test('download page offers public signup without claiming Google onboarding qual
 
 test('customization describes visible controls and portable device-local preferences', () => {
   const section = gigiBetaHtml.match(/<section aria-labelledby="customization">([\s\S]*?)<\/section>/)?.[1] ?? '';
-  for (const text of ['Make GiGi yours', 'Studio', 'Paper', 'Midnight', 'spacing', 'list or cards', 'starting page', 'JSON', 'device and workspace', 'Appearance &amp; views', 'Reset', 'Work, Admin, Network and Platform menus keep pages', 'keyboard navigation']) assert.ok(section.includes(text), text);
+  for (const text of ['Make GiGi yours', 'Studio', 'Paper', 'Midnight', 'spacing', 'list or cards', 'starting page', 'JSON', 'device and workspace', 'Settings', 'Reset', 'Work, Admin, Network and Platform menus keep pages', 'keyboard navigation']) assert.ok(section.includes(text), text);
   assert.ok(section.includes('do not sync between devices'));
   assert.ok(section.includes('do not include records, accounts or permissions'));
   assert.ok(gigiBetaHtml.includes('Earlier release notes'));
@@ -177,7 +177,7 @@ test('prior-version qualification retains native evidence with its original limi
 test('full Astryx rewrite describes actual components, local fonts and preserved approval boundaries', () => {
   const changes = gigiBetaHtml.match(/<section aria-labelledby="changes">([\s\S]*?)<\/section>/)?.[1] ?? '';
   for (const text of [
-    'What changed in 0.3.5', 'fully rebuilt with Meta’s Astryx components',
+    'What changed in 0.3.8', 'fully rebuilt with Meta’s Astryx components',
     'Navigation, buttons, form fields, dialogs and chat',
     'Today, records, search, Settings, Music and Instagram',
     'Studio and Paper use neutral surfaces with a shared green accent in dark and light modes',
@@ -189,19 +189,23 @@ test('full Astryx rewrite describes actual components, local fonts and preserved
   ]) assert.ok(changes.includes(text), text);
 });
 
-test('current rewrite qualification separates passed checks from unverified acceptance', () => {
+test('current qualification separates source evidence from native and installer acceptance', () => {
   const release = gigiBetaHtml.match(/<section aria-labelledby="release">([\s\S]*?)<\/section>/)?.[1] ?? '';
   const current = release.split('<details><summary>Prior-version evidence:')[0];
-  for (const text of [
-    'Acceptance status for GiGi 0.3.5', 'all 19 browser routes',
-    '24 theme/window/spacing combinations', '9 recovery/navigation regressions',
-    'All 419 desktop checks passed', '341 integration checks', 'Four native memory lifecycle checks',
-    'tested the recovery boundaries', 'The exact installer passed Developer ID signing',
-    'Fresh installation, older macOS versions', 'screen-reader speech',
-    'human acceptance remain unverified',
-    'Prior-version evidence below does not establish those checks for GiGi 0.3.5'
-  ]) assert.ok(current.includes(text), text);
-  assert.doesNotMatch(current, /GiGi 0\.2\.24 passed|qualification are in progress/);
+  for (const text of ['Acceptance status for GiGi 0.3.8', 'Source checks passed', 'both packaged MCP checks passed',
+    'Independent final review', 'source interface at 880 and 390 pixels', 'not fresh native installation or live-provider acceptance',
+    'Developer ID signature, binary identity and source checks', 'Apple notarization', 'full anonymous download',
+    'screen-reader speech', 'audible quality', 'human acceptance', 'does not establish those checks for GiGi 0.3.8']) assert.ok(current.includes(text), text);
+  assert.doesNotMatch(current, /202 native tests|427 desktop|real Apple Maps preview/);
+  assert.ok(gigiBetaHtml.includes('Prior-version evidence: GiGi 0.3.7'));
+  assert.ok(gigiBetaHtml.includes('0.3.7/GiGi-0.3.7-arm64-private-beta.dmg'));
+});
+
+test('0.3.8 notes explain recovery, provenance and bounded source coverage', () => {
+  const current = gigiBetaHtml.split('What changed in 0.3.8</h2>')[1]?.split('<h3>Included from 0.3.7')[0] ?? '';
+  for (const text of ['requested date range', 'pages read', 'Gmail previews', 'unknown result', 'checks its receipt',
+    'does not replay', 'Music references', 'Money keeps source provenance', 'Typed dates', 'compact Today',
+    'do not establish fresh-installation acceptance']) assert.ok(current.includes(text), text);
 });
 
 test('assistance release explains attention, consent and app-running notification limits',()=>{

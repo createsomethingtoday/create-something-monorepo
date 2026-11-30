@@ -4,6 +4,8 @@ CREATE SOMETHING is a `pnpm` monorepo for the platform, services, and product su
 
 Start with the docs map in [docs/README.md](./docs/README.md). Strategy and operating model live in [docs/MCP_FIRST_THESIS.md](./docs/MCP_FIRST_THESIS.md) and [docs/THREE_TIER_FRAMEWORK.md](./docs/THREE_TIER_FRAMEWORK.md).
 
+Browse the [CREATE SOMETHING skill library](./docs/SKILL_LIBRARY.md) to find a skill for a Marketplace submission, an agent system, or a studio workflow.
+
 ## Workspace Model
 
 The workspace is organized into five lanes defined in [config/workspace-lanes.json](./config/workspace-lanes.json):
