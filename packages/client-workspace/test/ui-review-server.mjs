@@ -3,7 +3,7 @@
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
-const workspace = { id: 'demo-frontend', label: 'Demo frontend', editableRoots: ['src'] };
+const workspace = { id: 'demo-frontend', label: 'Demo frontend', editableRoots: ['src'], previewPath: '/__review/preview' };
 const codex = { state: 'ready', version: 'UI demo', authMode: 'Other' };
 let events = [], status = 'ready', previewState = 'ready', changed = false, failNext = false, delayMs = 600;
 const streams = new Set();
