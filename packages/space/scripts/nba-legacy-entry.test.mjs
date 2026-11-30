@@ -31,7 +31,7 @@ after(async () => {
 
 for (const view of ['', '/clutch', '/defensive-impact', '/duo-synergy', '/league-insights', '/overtime', '/pace', '/shot-network']) {
   test('legacy entry preserves the NBA destination and query: ' + (view || '/'), async () => {
-    const query = '?date=2026-06-19&game=0042500405';
+    const query = '?date=2026-06-13&gameId=0042500405';
     const response = await fetch(origin + '/experiments/nba-live' + view + query, { redirect: 'manual' });
     assert.equal(response.status, 308);
     assert.equal(response.headers.get('location'), '/data/nba' + view + query);
