@@ -11,7 +11,7 @@ Writes, only when the live value differs or the field is empty:
 | 🎨Creators | 🔑WF User ID | empty |
 | 🎨Creators | 📧WF Account Email | empty |
 
-Creator fields are filled only when all of that creator's matched apps have the same live owner workspace and the creator record does not already hold a different user id or email. A creator that spans workspaces, or whose existing identity differs from the live owner, gets nothing and is listed under `conflicts` in the run plan; transfer-derived identities stay on the assets. Apps whose client ID is no longer registered are listed under `unmatched` and untouched.
+Creator fields are filled only when each app of that creator has a known workspace owner, all of them have the same live owner workspace, and the creator record does not already hold a different user id or email. A creator that spans workspaces, or whose existing identity differs from the live owner, gets nothing and is listed under `conflicts` in the run plan; transfer-derived identities stay on the assets. Apps whose client ID is no longer registered are listed under `unmatched` and untouched.
 
 Configuration (nothing identifying is committed):
 

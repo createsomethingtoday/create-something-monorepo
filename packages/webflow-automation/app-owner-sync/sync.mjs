@@ -12,7 +12,7 @@
  * What it writes (only when the live value differs or the field is empty):
  *   👛Assets  👀🔄Workspace ID (Override)          live owner workspace when it differs from the rollup
  *   👛Assets  👀🎨📧 Creator WF Account Email (Override)  owner email when the field holds a non-email (URL)
- *   🎨Creators 🔑WF User ID                      owner user id when empty, only if all the creator's apps have one live owner workspace
+ *   🎨Creators 🔑WF User ID                      owner user id when empty, only if every app of the creator has a known owner and all have one live owner workspace
  *   🎨Creators 📧WF Account Email                owner email when empty, same rule; skipped when the record already names a different owner
  *
  * Input: --owners <json> exported from Snowflake (see owners.sql), or run with --snowflake
@@ -140,14 +140,16 @@ log(`assets with client id: ${assets.length}; creators linked: ${creators.size}`
 
 const plan = { assetWorkspaceOverride: [], assetEmailOverrideFix: [], creatorUserId: [], creatorEmail: [], unmatched: [], conflicts: [] };
 const creatorCandidates = new Map(); // creatorId → Map(workspaceId → {userId,email,deleted,count})
+const creatorUnresolved = new Set(); // creators with an app whose live owner is unknown or not a workspace
+const linkedCreators = (f) => (f[A.creator] || []).map((l) => (typeof l === 'string' ? l : l.id));
 
 for (const asset of assets) {
   const f = asset.fields;
   const cid = str(f[A.clientId]).toLowerCase();
   const live = owners.get(cid);
   const name = str(f[A.name]);
-  if (!live) { plan.unmatched.push({ id: asset.id, name, cid }); continue; }
-  if (live.ownerType !== 'Workspace' || !HEX24.test(live.workspaceId)) { plan.conflicts.push({ id: asset.id, name, reason: `owner type ${live.ownerType}` }); continue; }
+  if (!live) { plan.unmatched.push({ id: asset.id, name, cid }); for (const c of linkedCreators(f)) creatorUnresolved.add(c); continue; }
+  if (live.ownerType !== 'Workspace' || !HEX24.test(live.workspaceId)) { plan.conflicts.push({ id: asset.id, name, reason: `owner type ${live.ownerType}` }); for (const c of linkedCreators(f)) creatorUnresolved.add(c); continue; }
 
   const rollup = str(f[A.workspaceId]);
   const override = str(f[A.workspaceIdOverride]);
@@ -179,6 +181,8 @@ for (const [creatorId, byWs] of creatorCandidates) {
   // The creator email is an authentication field (any app of the creator accepts it), so fill the
   // creator fields only when every matched app has the same live owner workspace and the creator
   // record does not already name someone else. Transfer-derived identities stay on the assets.
+  // An app with no known workspace owner blocks the fill too: the creator email would apply to it.
+  if (creatorUnresolved.has(creatorId)) { plan.conflicts.push({ id: creatorId, reason: 'creator has an app with unresolved ownership' }); continue; }
   if (byWs.size > 1) { plan.conflicts.push({ id: creatorId, reason: 'creator spans workspaces' }); continue; }
   const best = [...byWs.values()][0];
   if (best.deleted) continue;

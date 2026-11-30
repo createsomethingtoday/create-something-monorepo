@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, readFileSync, existsSync, readdirSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,14 +77,16 @@ globalThis.fetch = async (url) => {
   return { ok: true, status: 200, json: async () => ({ records: pages[t] }) };
 };`);
   writeFileSync(join(tmp, 'owners.json'), JSON.stringify(ownerRows));
-  const r = spawnSync('node', ['--import', join(tmp, 'stub.mjs'), join(HERE, 'sync.mjs'), '--owners', join(tmp, 'owners.json')], {
+  // Run a copy in the temp directory, so the plan file goes there and the package's runs/ is not touched.
+  copyFileSync(join(HERE, 'sync.mjs'), join(tmp, 'sync.mjs'));
+  const r = spawnSync('node', ['--import', join(tmp, 'stub.mjs'), join(tmp, 'sync.mjs'), '--owners', join(tmp, 'owners.json')], {
     encoding: 'utf8', cwd: tmp, env: { PATH: process.env.PATH, HOME: tmp, AIRTABLE_API_KEY: 'dummy', APP_OWNER_SYNC_SCHEMA: planSchema },
   });
-  const runs = join(HERE, 'runs');
+  const runs = join(tmp, 'runs');
   const files = existsSync(runs) ? readdirSync(runs).filter((n) => n.startsWith('plan-')) : [];
   const newest = files.sort().pop();
   const plan = newest ? JSON.parse(readFileSync(join(runs, newest), 'utf8')) : null;
-  for (const n of files.concat(newest || [])) rmSync(join(runs, n), { force: true });
+  rmSync(tmp, { recursive: true, force: true });
   return { r, plan };
 }
 const asset = (n, cid, creator) => ({ id: id('rec', n), fields: { [F.name]: 'app ' + n, [F.clientId]: cid, [F.creator]: [creator] } });
@@ -104,6 +106,12 @@ test('creator spanning workspaces gets nothing, even with a majority owner', () 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /creatorUserId: 0,\s+creatorEmail: 0,/);
   assert.deepEqual(plan.conflicts.map((c) => c.reason), ['creator spans workspaces']);
+});
+test('creator with an app of unknown ownership gets nothing', () => {
+  const { r, plan } = dryRun([asset('1', 'c1', cr), asset('2', 'c9', cr)], [creatorRow()], [owner('c1', 'a', 'b', 'b@example.com')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /creatorUserId: 0,\s+creatorEmail: 0,/);
+  assert.deepEqual(plan.conflicts.map((c) => c.reason), ['creator has an app with unresolved ownership']);
 });
 test('creator whose existing user id differs gets no email', () => {
   const { r, plan } = dryRun([asset('1', 'c1', cr)], [creatorRow({ [F.wfUserId]: uid('e') })], [owner('c1', 'a', 'b', 'a@example.com')]);
