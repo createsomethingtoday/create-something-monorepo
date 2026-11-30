@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import { PencilLine } from 'lucide-svelte';
   import { IsometricIllustration, Button, PerformanceConversionHandoff, PerformancePageSection, SEO } from '@create-something/canon';
   import AgencyMapHero from '$lib/components/AgencyMapHero.svelte';
@@ -25,7 +26,9 @@
 />
 
 <main class="map-page">
-  <AgencyMapHero />
+  <AgencyHeroFrame showPlate={false}>
+<AgencyMapHero />
+</AgencyHeroFrame>
   <WorkflowSignalBand proofHref="/#built-work" />
 
   <PerformancePageSection
@@ -99,7 +102,7 @@
     padding: var(--space-performance-md);
     gap: 0;
     border: 1px solid var(--color-performance-shell-border-strong);
-    border-radius: var(--radius-operator-panel);
+    border-radius: var(--radius-performance-scale-lg);
     background: var(--color-performance-shell-surface);
     color: var(--color-performance-fg-primary);
   }

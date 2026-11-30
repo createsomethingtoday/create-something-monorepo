@@ -1,11 +1,13 @@
 <script lang="ts">
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import { nativeDisclosure } from '$lib/motion/evidenceDisclosure';
   import AgencyWayfindingHero from '$lib/components/AgencyWayfindingHero.svelte';
   import AgencyWayfindingOpening from '$lib/components/AgencyWayfindingOpening.svelte';
   import AgencyRecordedWork from '$lib/components/AgencyRecordedWork.svelte';
   import BuiltWork from '$lib/components/BuiltWork.svelte';
   import MembershipOffer from '$lib/components/MembershipOffer.svelte';
   import ProjectReviewEntry from '$lib/components/ProjectReviewEntry.svelte';
-  import { Button, PerformanceCampaignOpening, PerformancePageSection, SEO } from '@create-something/canon';
+  import { Button, PerformancePageSection, SEO } from '@create-something/canon';
   import AgencyPerformanceReadback from '$lib/components/AgencyPerformanceReadback.svelte';
   import ServicesMapPreview from '$lib/components/ServicesMapPreview.svelte';
   import ServicesProductPath from '$lib/components/ServicesProductPath.svelte';
@@ -18,34 +20,32 @@
   const controlProduct = getPublicProduct('control');
 
   const services = [
-    { name: 'AI-native technical support membership', description: 'Recurring diagnosis, engineering improvements and learning support within an agreed scope.', type: 'Membership', price: PUBLIC_PRICING.membership.label, priceDescription: PUBLIC_PRICING.membership.terms },
+    { name: 'AI-native technical support membership', description: 'Recurring diagnosis, engineering improvements and learning support within an agreed scope.', type: 'Membership', price: PUBLIC_PRICING.membership.monthlyUsd, priceDescription: `${PUBLIC_PRICING.membership.label}; ${PUBLIC_PRICING.membership.terms}` },
     {
       name: mapProduct.name,
       description: mapProduct.customerJob,
       type: 'Standalone product',
-      price: PUBLIC_PRICING.map.publicStarterLabel,
-      priceDescription: PUBLIC_PRICING.map.workspaceLabel
+      price: 0,
+      priceDescription: `${PUBLIC_PRICING.map.publicStarterLabel}; ${PUBLIC_PRICING.map.workspaceLabel}`
     },
     {
       name: buildProduct.name,
       description: buildProduct.customerJob,
       type: 'Implementation service',
-      price: 'Custom',
       priceDescription: 'Scoped build'
     },
     {
       name: controlProduct.name,
       description: controlProduct.customerJob,
       type: 'Managed AI Operations',
-      price: PUBLIC_PRICING.managedControl.label,
-      priceDescription: 'After launch; Control includes Map'
+      price: PUBLIC_PRICING.managedControl.startingMonthlyUsd,
+      priceDescription: `${PUBLIC_PRICING.managedControl.label}; after launch; Control includes Map`
     },
     {
       name: 'Enterprise Extension',
       description:
         'Audit-ready orchestration for regulated, high-volume, or multi-system workflows that need deterministic recovery.',
       type: 'Project + Managed',
-      price: 'Custom',
       priceDescription: 'Scoped implementation'
     }
   ];
@@ -96,7 +96,7 @@
     eyebrow="AI-native technical support"
     expression="editorial"
     title="Bring a workflow, software problem or existing product."
-    lede="Bring us a workflow, software problem, or existing product. We’ll diagnose the issue, agree on the next step, and help your team use what we build."
+    lede="We diagnose problems in your software and AI workflows, agree on the change, build it, and help your team use the result."
     density="compact"
     artifactMobilePlacement="flow"
     proof={[
@@ -130,11 +130,8 @@
     ariaLabel="Technical support pricing, scope and ownership"
   >
     <p>
-      Focused is $900/month for one agreed workstream and one milestone.
-      Team is $2,500/month for up to two workstreams and two milestones.
       We work between check-ins, show what changed and agree the next step.
-      Both include two check-ins; Focused has two remote work sessions available and Team has four.
-      Use them when helpful for onboarding, pairing or troubleshooting.
+      Compare the plans and complete membership terms below.
     </p>
     <p>
       Delivered code follows your agreement; reusable provider tools are licensed for continued use.
@@ -148,16 +145,16 @@
     {/snippet}
   </PerformancePageSection>
 
-  <details class="service-work-library">
+  <details class="service-work-library" use:nativeDisclosure>
     <summary>Explore more work and delivery stages <span aria-hidden="true">+</span></summary>
-    <BuiltWork />
+    <div data-disclosure-body><BuiltWork /></div>
   </details>
 
   <MembershipOffer />
 
   <ProjectReviewEntry />
 
-  <details class="service-path-library"><summary>Compare Map, Build and Control <span aria-hidden="true">+</span></summary><AgencyWayfindingHero route="services" /><ServicesProductPath /></details>
+  <details class="service-path-library" use:nativeDisclosure><summary>Compare Map, Build and Control <span aria-hidden="true">+</span></summary><div data-disclosure-body><AgencyWayfindingHero route="services" /><ServicesProductPath /></div></details>
   <PerformancePageSection
     id="remote-support"
     eyebrow="Remote support"
@@ -203,6 +200,9 @@
 <style>
   .service-work-library, .service-path-library { border-block: 1px solid var(--color-performance-shell-border-default); }
   .service-work-library > summary, .service-path-library > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-performance-md); min-height: 64px; padding: var(--space-performance-md) 6vw; cursor: pointer; font: var(--text-performance-body-sm)/1.5 var(--font-performance-interface); }
+  .service-work-library > summary > span, .service-path-library > summary > span { display: inline-block; transition: transform var(--duration-performance-micro) var(--ease-performance-standard); }
+  .service-work-library[open]:not(:global(.is-closing)) > summary > span, .service-path-library[open]:not(:global(.is-closing)) > summary > span { transform: rotate(45deg); }
+  @media (prefers-reduced-motion: reduce) { .service-work-library > summary > span, .service-path-library > summary > span { transition: none; } }
   .service-work-library > summary:focus-visible, .service-path-library > summary:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 
   .services-opening :global(.performance-campaign-opening[data-density='compact']) { min-height: 0; }

@@ -15,6 +15,7 @@ import {
 } from '../src/reviewer-directory.js';
 import { METRICS_ASSET_FIELD_IDS, TABLE_IDS, TEMPLATE_REVIEW_FIELD_MAP } from '../src/schema.js';
 import { registerTools, WRITE_TOOL_NAMES } from '../src/tools.js';
+import type { ReviewCommentsClient } from '../src/review-comments.js';
 
 type ToolResult = {
   content: Array<{ type?: string; text?: string; data?: string; mimeType?: string }>;
@@ -351,7 +352,7 @@ function completeComprehensiveFeedbackInput() {
     e2b_urls_fetched: ['https://kairova.webflow.io/', 'https://kairova.webflow.io/utility-pages/licenses'],
     human_follow_up: ['Verify placeholder content, utility-page license text, and Designer/Admin requirements before any official action.'],
     manual_checks_remaining: [
-      'Designer/Admin checks for components, variables, unused styles/classes, interactions cleanup, Designer responsive QA, forms, CMS/dynamic page setup, site settings, custom fonts and licenses, asset thumbnail, template name and categories, pricing/page-count calculation, MRP/admin publishing prerequisites, visual quality, originality, similarity/flooding, and category fit remain manual.',
+      'Designer/Admin checks for components, button components, variables, Variable Modes and linked values, baseline tag styles, connected apps, form success messages, unused styles/classes, interactions cleanup, Designer responsive QA, forms, CMS/dynamic page setup, site settings, custom fonts and licenses, asset thumbnail, template name and categories, pricing/page-count calculation, MRP/admin publishing prerequisites, visual quality, originality, similarity/flooding, and category fit remain manual.',
     ],
     validator_summary: {
       rubric_coverage: 'partial_published_site_validation',
@@ -543,10 +544,18 @@ test('published-site validation tool calls working validators without Airtable w
   assert.equal(validation.results.gsap_custom_code.ok, true);
   assert.equal(validation.results.gsap_custom_code.detections.legacyIx2Detected, true);
   assert.equal(validation.results.gsap_custom_code.detections.flaggedCodeCount, 1);
-  assert.equal(requests.length, 2);
-  assert.equal(requests[0]?.body.siteUrl, 'https://example-template.webflow.io/');
-  assert.deepEqual(requests[0]?.body.designerData, { components: [], styles: [], pages: [], assets: [] });
-  assert.equal(requests[1]?.body.url, 'https://example-template.webflow.io/');
+  // Two validator calls, and one read of the published home page for the submission gate status.
+  const validatorRequests = requests.filter((request) => request.url.includes('.local/'));
+  assert.equal(validatorRequests.length, 2);
+  assert.deepEqual(
+    requests.filter((request) => !request.url.includes('.local/')).map((request) => request.url),
+    ['https://example-template.webflow.io/'],
+  );
+  const webflowWay = validatorRequests.find((request) => request.url.includes('webflow-way.local'));
+  const gsap = validatorRequests.find((request) => request.url.includes('gsap.local'));
+  assert.equal(webflowWay?.body.siteUrl, 'https://example-template.webflow.io/');
+  assert.deepEqual(webflowWay?.body.designerData, { components: [], styles: [], pages: [], assets: [] });
+  assert.equal(gsap?.body.url, 'https://example-template.webflow.io/');
 });
 
 test('assign_self routes through reviewer-safe self-assignment', async () => {
@@ -1230,10 +1239,12 @@ test('default access keeps the full write surface', () => {
   const { server, names } = createServerHarness();
   const client = {} as AirtableClient;
 
+  // Review comment tools register only when the comments service is configured.
   registerTools(
     server,
     () => client,
     () => reviewer,
+    { getReviewCommentsClient: () => ({}) as ReviewCommentsClient },
   );
 
   for (const writeTool of WRITE_TOOL_NAMES) {

@@ -1,3 +1,4 @@
+import {WorkspaceSearch, workspaceSearchView, workspaceSearchKey, workspaceSearchShortcut, updateWorkspaceSearchHost} from './workspace-search.mjs';
 import { AttentionController } from './attention.mjs';
 import { attentionView, attentionSettingsView } from './attention-view.mjs';
 import { defaults, readPreferences, writePreferences, importPreferences, exportPreferences, applyPreferences } from './preferences.mjs';
@@ -8,7 +9,7 @@ import {eventLabel} from './event-identity.mjs';
 import {artworkPanel,installArtworkUI} from './artwork.mjs';
 import {createGigs, gigsView, gigsFilterValue} from './gigs.mjs';
 import {sourceSelection, sourceImportView, sourceImportRunning} from './source-center.mjs';
-import {statusLabel, peopleShortcut, todaySummary, builtInChatSetup} from './desktop-polish.mjs';
+import {statusLabel, todaySummary, builtInChatSetup} from './desktop-polish.mjs';
 import {referenceHeader, referenceCards, createWorkspaceHistory, installReferenceMenu} from './reference-layout.mjs';
 import {createContactRead} from './contact-read.mjs';
 import { historyPresentation, copyableRecordField } from './record-polish.mjs';
@@ -23,6 +24,7 @@ import { canUseSource, sourceDraft, reviewSourceDraft, sourceProposalView } from
 import { icon, entityIcon } from './icons.mjs';
 import { tauriBridge } from './bridge.mjs';
 import { ChatController, chatView } from './chat.mjs';
+import { updateChatPanel } from './chat-dom.mjs';
 import { AiConnection, aiConnectionView, updateAiDraft } from './ai-connection.mjs';
 import { sections, fields, moneyFields, booleanFields, fieldOptions, listFrom, recordFields, editedFields, formatMoney, gigBalance, relatedEndpoint, sourcePreview, sourceSessionBlocked, sourceCanBegin, sourceNeedsOperatorReview, importRunForAccount, pendingConsentForProvider, pendingAccountForProvider, linkInput } from './model.mjs';
 
@@ -56,6 +58,7 @@ const contactRead=createContactRead();
 let contactSearchTimer;
 let contactSearchVersion = 0;
 const state = { workspace: null, setupProfile: false, setupDraft: null, currency: null, currencyKnown: false, page: 'overview', contactQuery: '', contactSearching: false, contactSearchError: false, scheduleView: 'upcoming', libraryOpen: false, records: [], recordCount: 0, nextCursor: null, selected: null, editing: false, editorDraft: null, editorOrigin: null, sourceExpanded: false, busy: false, signingIn: false, signingOut: false, sourceSignedOut: false, justCreated: false, agentProvider: 'codex', toast: null, summary: null, summaryUnavailable: false, history: [], backupId: null, pendingRestoreId: null, agent: null, agentReceipt: null, relationSchema: null, linkChoices: null, sources: {}, sourceAttempts: {}, connectionRequests: {}, imports: {}, sourceDrafts: {}, sourceBusy: {}, contextHits: [], contextQueried: false, diagnostics: { status: null, review: null, exported: null } };
+const workspaceSearch=new WorkspaceSearch(input=>bridge.call('workspace.search',input),()=>renderWorkspaceSearch());
 const gigs=createGigs({read:(workspace,criteria,cursor)=>bridge.listGigs(workspace,criteria,cursor),changed(){if(state.page==='gigs'&&!state.selected&&!state.editing)render();}});
 const safe = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const label = (name) => name === 'appearance' ? 'Appearance & views' : sections.find((item) => item.id === name)?.label || name;
@@ -65,6 +68,7 @@ const workspaceId = () => state.workspace?.workspaceId || state.workspace?.id;
 let preferences = { ...defaults };
 let preferencesDraft = '';
 let preferencesExported = null;
+let preferencesExportChat = false;
 let preferencesFeedback = null;
 function preferenceStorage() { try { return globalThis.localStorage; } catch { return null; } }
 function restorePreferences() {
@@ -74,12 +78,14 @@ function restorePreferences() {
 }
 function savePreferences(next, message = 'Preferences saved on this Mac.') {
   try {
+    const previous = preferences;
     preferences = writePreferences(preferenceStorage(), workspaceId(), next);
+    const chatOnly = Object.keys(defaults).every(key => key.startsWith('chat') || preferences[key] === previous[key]);
     applyPreferences(preferences);
     state.scheduleView = preferences.scheduleView;
-    preferencesExported = preferencesExported ? exportPreferences(preferences) : null;
+    preferencesExported = preferencesExported ? exportPreferences(preferences, { includeChat: preferencesExportChat }) : null;
     preferencesFeedback = { message, error: false };
-    render();
+    if (chatOnly && state.page !== 'appearance') renderChat(); else render();
     return true;
   } catch (error) {
     preferencesFeedback = { message: explain(error), error: true };
@@ -88,7 +94,7 @@ function savePreferences(next, message = 'Preferences saved on this Mac.') {
   }
 }
 function appearance() {
-  return heading('Workspace', 'Appearance & views', 'Choose a workspace that feels right for your day.', '<button type="button" class="btn" data-page="settings">Setup & safety</button>') + preferencesView(preferences, { draft: preferencesDraft, exported: preferencesExported, feedback: preferencesFeedback });
+  return heading('Workspace', 'Appearance & views', 'Choose a workspace that feels right for your day.', '<button type="button" class="btn" data-page="settings">Setup & safety</button>') + preferencesView(preferences, { draft: preferencesDraft, exported: preferencesExported, includeChat: preferencesExportChat, feedback: preferencesFeedback });
 }
 
 installArtworkUI(root,{call:bridge.call,workspaceId,canEdit:async()=>!state.editing&&(!creatorMount?.canLeave||await creatorMount.canLeave()),onChanged:async()=>{if(state.selected)await selectRecord(state.selected.id,state.page);else if(state.page==='music')globalThis.dispatchEvent(new Event('focus'));else await openPage(state.page);}});
@@ -99,9 +105,22 @@ const explain = (error) => {
 };
 
 function notice(message, error = false) {
-  state.toast = { message, error };
+  const toast = state.toast = { message, error };
   render();
-  setTimeout(() => { if (state.toast?.message === message) { state.toast = null; render(); } }, 5000);
+  // Recovery instructions stay available. An earlier success cannot expire a
+  // later notice with the same wording or remove a focused dismiss control.
+  if (!error) {
+    const expire = () => {
+      if (state.toast !== toast) return;
+      if (root.querySelector?.('.toast')?.contains?.(globalThis.document?.activeElement)) { setTimeout(expire, 5000); return; }
+      state.toast = null; render();
+    };
+    setTimeout(expire, 5000);
+  }
+}
+
+function noticeView() {
+  return state.toast ? `<div class="toast ${state.toast.error ? 'error' : ''}" role="${state.toast.error ? 'alert' : 'status'}" aria-atomic="true"><span>${safe(state.toast.message)}</span><button type="button" class="btn text" data-notice-dismiss="1" aria-label="Dismiss message">Dismiss</button></div>` : '';
 }
 
 function readRoute() { return { version: routeVersion, page: state.page, workspace: workspaceId() }; }
@@ -208,6 +227,7 @@ function initializeChat() {
     else if (state.page === 'overview') await openPage('overview');
     else if (fields[state.page] && !state.editing) await openPage(state.page);
   });
+  Object.defineProperty(chat, 'preferences', { get: () => preferences });
   chat.currency = () => state.currency;
   chat.currencyKnown = () => state.currencyKnown;
   initializeAttention();
@@ -383,7 +403,7 @@ function newRecord(entity) {
 
 
 function shell(body) {
-  return `<div class="shell" data-collection-view="${preferences.collectionView}">${referenceHeader({page:state.page,sections,workspace:state.workspace?.name,history:workspaceHistory,attentionCount:attention?.unreadCount || 0})}<main class="main" aria-label="GiGi / ${safe(label(state.page))}"><div class="content"><div class="content-primary"><button type="button" class="btn mobile-chat-entry" data-chat-open="1">Ask GiGi</button>${body}</div></div></main>${chatView(chat || { visible: false })}</div>${pendingLeave ? '<div class="record-leave-backdrop"><section class="record-leave-dialog panel" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-description"><h2 id="leave-title">Keep your changes?</h2><p id="leave-description">This record has unsaved changes. Keep editing to save them, or discard them to leave.</p><div class="inline-actions"><button class="btn primary" data-keep-editing="1">Keep editing</button><button class="btn" data-discard-changes="1">Discard changes</button></div></section></div>' : ''}${state.toast ? `<div class="toast ${state.toast.error ? 'error' : ''}" role="status">${safe(state.toast.message)}</div>` : ''}`;
+  return `<div class="shell" data-collection-view="${preferences.collectionView}">${referenceHeader({page:state.page,sections,workspace:state.workspace?.name,history:workspaceHistory,attentionCount:attention?.unreadCount || 0})}<main class="main" tabindex="-1" aria-label="GiGi / ${safe(label(state.page))}"><div class="content"><div class="content-primary"><button type="button" class="btn mobile-chat-entry" data-chat-open="1">Ask GiGi</button>${body}</div></div></main>${chatView(chat || { visible: false })}<div id="workspace-search-host">${workspaceSearchView(workspaceSearch)}</div></div>${pendingLeave ? '<div class="record-leave-backdrop"><section class="record-leave-dialog panel" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-description"><h2 id="leave-title">Keep your changes?</h2><p id="leave-description">This record has unsaved changes. Keep editing to save them, or discard them to leave.</p><div class="inline-actions"><button class="btn primary" data-keep-editing="1">Keep editing</button><button class="btn" data-discard-changes="1">Discard changes</button></div></section></div>' : ''}${noticeView()}`;
 }
 
 function heading(eyebrow, title, description, action = '') {
@@ -399,7 +419,7 @@ function overview() {
   const data = state.overview || {};
   const counts = data.counts || {};
   const group = (entity, title, description) => { const value = data[entity] || { items: [], count: 0 }; return `<section class="panel"><div class="panel-head"><h2>${icon(entityIcon(entity))}<span>${title}</span></h2><button class="btn text" data-page="${entity==='events'?'schedule':entity}">View all ${safe(label(entity==='events'?'schedule':entity).toLowerCase())} ${icon('arrow-up-right')}</button></div><details class="today-scope" data-view-key="today-scope-${entity}"><summary>What’s included</summary><p class="muted">${description}</p></details>${value.items.length ? referenceCards(entity, value.items, {status,date:value=>displayField('Date',value),money:value=>formatMoney(value,state.currency)}) : `<p class="muted overview-empty">${entity === 'events' ? 'No ongoing or upcoming events. Add a gig or import Calendar entries.' : entity === 'gigs' ? 'No upcoming dated gigs or shifts. Add a date to a gig to include it here.' : entity === 'tasks' ? 'No open tasks. Add a task when there is something to follow up.' : 'No expected, invoiced or overdue payments. Record income or an expense when you need to track it.'}</p>`}<small class="muted">Showing ${value.items.length} of ${value.count} matching records${entity === 'events' && value.undatedCount ? ` · ${value.undatedCount} need a usable date` : entity === 'gigs' && data.undatedGigsCount ? ` · ${data.undatedGigsCount} without a usable date` : ''}</small></section>`; };
-  return heading('Local workspace', 'Today', 'Your upcoming work and open commitments.', `<button class="btn primary" data-new="gigs">${icon('plus')}New gig</button>`) + todaySummary(data) + `<div data-attention-slot>${attention ? attentionView(attention) : ''}</div>` + `${counts.gigs || counts.tasks || counts.finances || data.events?.count ? '' : `<div class="callout section-gap"><strong>Start with the work you know.</strong><p>Add a gig or shift, then link its people, place and tasks. Sources and an agent are optional.</p><button class="btn" data-new="gigs">${icon('plus')}Add your first gig or shift</button><button class="btn" data-page="music">Add music</button><button class="btn" data-page="social">Draft a post</button></div>`}<div class="today-sections section-gap">${group(data.events?'events':'gigs', data.events?'Coming up':'Upcoming work', 'Gigs and Calendar entries, ordered across the whole workspace before showing the first five. Ongoing events are included; completed and cancelled work is excluded.')}${group('tasks', 'Open tasks', 'Unfinished tasks, with the earliest due dates first.')}</div>${group('finances', 'Unpaid income & expenses', 'Expected, invoiced and overdue records. Income and expenses are shown separately on each record; this is not a net balance.')}<details class="overview-counts"><summary>Workspace totals</summary><div class="cards overview-metrics"><div class="card"><div class="label">${icon('music')} Gigs & shifts</div><div class="value">${counts.gigs || 0}</div></div><div class="card"><div class="label">${icon('list-checks')} Tasks</div><div class="value">${counts.tasks || 0}</div></div><div class="card"><div class="label">${icon('users')} People</div><div class="value">${counts.contacts || 0}</div></div></div></details><details data-view-key="overview-guide" class="panel overview-guide"><summary>Connections and getting started</summary><p class="muted">You can work directly in GiGi. Connect Gmail, Calendar or your subscribed agent when useful.</p><button class="btn" data-page="settings">Open setup guide ${icon('arrow-up-right')}</button></details>`;
+  return heading('Local workspace', 'Today', 'Your upcoming work and open commitments.', `<div class="inline-actions today-create"><button class="btn" data-new="tasks">${icon('plus')}New task</button><button class="btn primary" data-new="gigs">${icon('plus')}New gig</button></div>`) + todaySummary(data) + `<div data-attention-slot>${attention ? attentionView(attention) : ''}</div>` + `${counts.gigs || counts.tasks || counts.finances || data.events?.count ? '' : `<div class="callout section-gap"><strong>Start with the work you know.</strong><p>Add a gig or shift, then link its people, place and tasks. Sources and an agent are optional.</p><button class="btn" data-new="gigs">${icon('plus')}Add your first gig or shift</button><button class="btn" data-page="music">Add music</button><button class="btn" data-page="social">Draft a post</button></div>`}<div class="today-sections section-gap">${group(data.events?'events':'gigs', data.events?'Coming up':'Upcoming work', 'Gigs and Calendar entries, ordered across the whole workspace before showing the first five. Ongoing events are included; completed and cancelled work is excluded.')}${group('tasks', 'Open tasks', 'Unfinished tasks, with the earliest due dates first.')}</div>${group('finances', 'Unpaid income & expenses', 'Expected, invoiced and overdue records. Income and expenses are shown separately on each record; this is not a net balance.')}<details class="overview-counts"><summary>Workspace totals</summary><div class="cards overview-metrics"><div class="card"><div class="label">${icon('music')} Gigs & shifts</div><div class="value">${counts.gigs || 0}</div></div><div class="card"><div class="label">${icon('list-checks')} Tasks</div><div class="value">${counts.tasks || 0}</div></div><div class="card"><div class="label">${icon('users')} People</div><div class="value">${counts.contacts || 0}</div></div></div></details><details data-view-key="overview-guide" class="panel overview-guide"><summary>Connections and getting started</summary><p class="muted">You can work directly in GiGi. Connect Gmail, Calendar or your subscribed agent when useful.</p><button class="btn" data-page="settings">Open setup guide ${icon('arrow-up-right')}</button></details>`;
 }
 
 function scheduleView() {
@@ -432,7 +452,7 @@ function searchContacts(query, immediate = false) {
   if (immediate) return search(); else contactSearchTimer = setTimeout(search, 150);
 }
 function contactSearchControls() {
-  return `<div class="contact-search"><div class="field"><label for="contact-search">Search people</label><input id="contact-search" type="search" maxlength="160" value="${safe(state.contactQuery)}" placeholder="Name, email, phone or company" aria-describedby="contact-search-help" aria-controls="contact-results" autocomplete="off"></div><button type="button" class="btn" data-clear-contacts="1" ${state.contactQuery ? '' : 'disabled'}>Clear search</button></div><p class="muted" id="contact-search-help">Local contacts only · name, email, phone or company. Escape clears; ⌘F focuses this search.</p>`;
+  return `<div class="contact-search"><div class="field"><label for="contact-search">Search people</label><input id="contact-search" type="search" maxlength="160" value="${safe(state.contactQuery)}" placeholder="Name, email, phone or company" aria-describedby="contact-search-help" aria-controls="contact-results" autocomplete="off"></div><button type="button" class="btn" data-clear-contacts="1" ${state.contactQuery ? '' : 'disabled'}>Clear search</button></div><p class="muted" id="contact-search-help">Local contacts only · name, email, phone or company. Escape clears this filter; ⌘F searches your workspace.</p>`;
 }
 
 function collection() {
@@ -564,7 +584,7 @@ function settings() {
 }
 function onboarding() {
   const resume = Boolean(state.workspace);
-  return `<div class="setup"><span class="brand-mark">g.</span><p class="eyebrow">Welcome to GiGi</p><h1>${resume ? 'Finish your profile.' : 'Your work, in one place.'}</h1><p class="subhead">${resume ? 'Your private workspace is ready. Add your profile to finish setup.' : 'Build a private home for gigs, shifts, contacts, money and the details that connect them. Your records live on this Mac. No login is needed to start; connect sources and your subscribed agent when ready.'}</p><ol class="welcome-plan" role="list"><li><strong>${resume ? 'Finish your profile' : 'Create your workspace'}</strong><span>Private local records for your gigs, people and money.</span></li><li><strong>Connect sources, if useful</strong><span>Separate GiGi sign-in and Google consent; import when you choose.</span></li><li><strong>Use your own agent</strong><span>Connect Codex or Claude Code on this Mac, then test a real tool call.</span></li></ol><form id="workspace-form" class="panel"><h2>${resume ? 'Your profile' : 'Make it yours'}</h2><p class="muted">${resume ? 'Choose your currency carefully. You can change other defaults later, but currency locks after you save monetary records.' : 'Start with your name and workspace. Choose your currency carefully: it locks after you save monetary records. Connect sources later.'}</p><div class="form-grid section-gap"><div class="field"><label for="owner-name">Your name</label><input id="owner-name" name="ownerName" required maxlength="80" placeholder="Your name" value="${safe(state.setupDraft?.ownerName || '')}" autocomplete="name" ${state.busy ? 'disabled' : ''}></div>${resume ? '' : `<div class="field"><label for="workspace-name">Workspace name</label><input id="workspace-name" name="name" required maxlength="80" placeholder="e.g. Danny’s work" value="${safe(state.setupDraft?.name || '')}" autocomplete="off" ${state.busy ? 'disabled' : ''}></div>`}<div class="field"><label for="currency">Currency</label><select id="currency" name="currency" required ${state.busy ? 'disabled' : ''}><option value="">Choose currency</option><option value="USD" ${state.setupDraft?.currency === 'USD' ? 'selected' : ''}>USD</option><option value="CAD" ${state.setupDraft?.currency === 'CAD' ? 'selected' : ''}>CAD</option><option value="EUR" ${state.setupDraft?.currency === 'EUR' ? 'selected' : ''}>EUR</option><option value="GBP" ${state.setupDraft?.currency === 'GBP' ? 'selected' : ''}>GBP</option></select></div></div><div class="form-actions"><button type="submit" class="btn primary" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Saving workspace…' : resume ? 'Finish setup' : 'Create private workspace'} →</button></div></form><p class="section-gap"><small>Gmail, Calendar and agent access are optional setup steps that require separate verification.</small></p></div>${state.toast ? `<div class="toast ${state.toast.error ? 'error' : ''}" role="status">${safe(state.toast.message)}</div>` : ''}`;
+  return `<div class="setup"><span class="brand-mark">g.</span><p class="eyebrow">Welcome to GiGi</p><h1>${resume ? 'Finish your profile.' : 'Your work, in one place.'}</h1><p class="subhead">${resume ? 'Your private workspace is ready. Add your profile to finish setup.' : 'Build a private home for gigs, shifts, contacts, money and the details that connect them. Your records live on this Mac. No login is needed to start; connect sources and your subscribed agent when ready.'}</p><ol class="welcome-plan" role="list"><li><strong>${resume ? 'Finish your profile' : 'Create your workspace'}</strong><span>Private local records for your gigs, people and money.</span></li><li><strong>Connect sources, if useful</strong><span>Separate GiGi sign-in and Google consent; import when you choose.</span></li><li><strong>Use your own agent</strong><span>Connect Codex or Claude Code on this Mac, then test a real tool call.</span></li></ol><form id="workspace-form" class="panel"><h2>${resume ? 'Your profile' : 'Make it yours'}</h2><p class="muted">${resume ? 'Choose your currency carefully. You can change other defaults later, but currency locks after you save monetary records.' : 'Start with your name and workspace. Choose your currency carefully: it locks after you save monetary records. Connect sources later.'}</p><div class="form-grid section-gap"><div class="field"><label for="owner-name">Your name</label><input id="owner-name" name="ownerName" required maxlength="80" placeholder="Your name" value="${safe(state.setupDraft?.ownerName || '')}" autocomplete="name" ${state.busy ? 'disabled' : ''}></div>${resume ? '' : `<div class="field"><label for="workspace-name">Workspace name</label><input id="workspace-name" name="name" required maxlength="80" placeholder="e.g. Danny’s work" value="${safe(state.setupDraft?.name || '')}" autocomplete="off" ${state.busy ? 'disabled' : ''}></div>`}<div class="field"><label for="currency">Currency</label><select id="currency" name="currency" required ${state.busy ? 'disabled' : ''}><option value="">Choose currency</option><option value="USD" ${state.setupDraft?.currency === 'USD' ? 'selected' : ''}>USD</option><option value="CAD" ${state.setupDraft?.currency === 'CAD' ? 'selected' : ''}>CAD</option><option value="EUR" ${state.setupDraft?.currency === 'EUR' ? 'selected' : ''}>EUR</option><option value="GBP" ${state.setupDraft?.currency === 'GBP' ? 'selected' : ''}>GBP</option></select></div></div><div class="form-actions"><button type="submit" class="btn primary" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Saving workspace…' : resume ? 'Finish setup' : 'Create private workspace'} →</button></div></form><p class="section-gap"><small>Gmail, Calendar and agent access are optional setup steps that require separate verification.</small></p></div>${noticeView()}`;
 }
 
 function captureEditorDraft() {
@@ -577,6 +597,10 @@ function captureEditorDraft() {
 }
 
 function render() {
+  root.classList.toggle('loading', state.busy);
+  // Background reads must not detach the search input during native composition.
+  // Refresh the underlying page when the search dialog closes.
+  if(workspaceSearch.visible){renderWorkspaceSearch();return;}
   const view = [workspaceId(), state.setupProfile, routeVersion, state.page, state.editing, state.selected?.id, sourceProposal?.phase].join('|');
   const gigsCriteria = state.page === 'gigs' && !state.selected && !state.editing ? JSON.stringify([gigs.state?.criteria, gigs.state?.scrollRevision]) : null;
   const gigsPosition = gigsCriteria !== null ? view === renderedView && gigsCriteria === renderedGigsCriteria ? globalThis.scrollY || 0 : gigs.state?.scroll || 0 : null;
@@ -584,7 +608,6 @@ function render() {
   const viewState = view === renderedView ? captureViewState(root) : null;
   renderedView = view;
   const editorPosition = captureEditorDraft();
-  root.classList.toggle('loading', state.busy);
   if (!state.workspace || state.setupProfile) { root.innerHTML = onboarding(); restoreViewState(root, viewState); return; }
   let body;
   if (sourceProposal) body = sourceProposalView(sourceProposal, state.busy);
@@ -601,7 +624,19 @@ function render() {
   const selection = composer ? { start: composer.selectionStart, end: composer.selectionEnd, scrollTop: composer.scrollTop } : null;
   const transcript = root.querySelector?.('.chat-transcript');
   const transcriptPosition = transcript ? { top: transcript.scrollTop, stick: transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 48 } : null;
+  const retainedChat = chat?.visible ? root.querySelector?.('.chat-panel') : null;
+  const nativeSelection = globalThis.document?.getSelection?.();
+  const retainedSelection = retainedChat?.contains?.(nativeSelection?.anchorNode) && !nativeSelection.isCollapsed
+    ? { anchor: nativeSelection.anchorNode, start: nativeSelection.anchorOffset, focus: nativeSelection.focusNode, end: nativeSelection.focusOffset } : null;
+  retainedChat?.classList?.remove?.('chat-entering');
   root.innerHTML = shell(body);
+  renderWorkspaceSearch();
+  const replacementChat = root.querySelector?.('.chat-panel');
+  if (retainedChat?.ownerDocument && replacementChat?.replaceWith) {
+    replacementChat.replaceWith(retainedChat);
+    if (retainedSelection?.anchor?.isConnected && retainedSelection.focus?.isConnected) nativeSelection.setBaseAndExtent?.(retainedSelection.anchor, retainedSelection.start, retainedSelection.focus, retainedSelection.end);
+    updateChatPanel(retainedChat, chatView(chat, true), { draft: chat.draft, sessionId: chat.current?.sessionId ?? null });
+  }
   if (['music','social'].includes(state.page)) {
     const placeholder=root.querySelector?.('#creator-workspace');
     const key=workspaceId()+':'+state.page;
@@ -652,7 +687,7 @@ function render() {
 
 }
 
-function renderChat() {
+function renderChat({ replaceDraft = false } = {}) {
   const panel = root.querySelector?.('.chat-panel');
   if (!chat?.visible) {
     if (panel?.remove) { panel.remove(); return; }
@@ -669,6 +704,11 @@ function renderChat() {
     }
     render(); root.querySelector?.('[data-chat-close]')?.focus?.(); return;
   }
+  if (panel.ownerDocument?.createElement) {
+    updateChatPanel(panel, chatView(chat, true), { draft: chat.draft, sessionId: chat?.current?.sessionId ?? null, replaceDraft });
+    renderedChatSession = chat?.current?.sessionId ?? null;
+    return;
+  }
   const composer = globalThis.document?.activeElement?.id === 'chat-message' ? globalThis.document.activeElement : null;
   const selection = composer ? { start: composer.selectionStart, end: composer.selectionEnd, scrollTop: composer.scrollTop } : null;
   const transcript = panel.querySelector?.('.chat-transcript');
@@ -676,7 +716,7 @@ function renderChat() {
   const activeAction = ['chatClose','chatRefresh','chatSetup','chatNew','chatStop'].find(key => globalThis.document?.activeElement?.dataset?.[key] !== undefined);
   const session = chat?.current?.sessionId ?? null;
   const viewState = session === renderedChatSession ? captureViewState(panel) : null;
-  panel.innerHTML = chatView(chat, true);
+  updateChatPanel(panel, chatView(chat, true), { draft: chat.draft, sessionId: session });
   renderedChatSession = session;
   restoreViewState(panel, viewState);
   if (activeAction) { const attr = activeAction.replace(/[A-Z]/g, letter => '-'+letter.toLowerCase()); root.querySelector?.(`[data-${attr}]`)?.focus?.(); }
@@ -752,23 +792,44 @@ function submitLink(data) {
   });
 }
 
-async function findPeople() {
-  if(!protectEditor(()=>void run(findPeople))) return;
-  if(await openPage('contacts',true)) root.querySelector?.('#contact-search')?.focus?.();
+function renderWorkspaceSearch() {
+  const host=root.querySelector?.('#workspace-search-host');
+  if(!host)return;
+  updateWorkspaceSearchHost(host,workspaceSearch);
+  for(const element of root.querySelectorAll?.('.shell > header, .shell > main, .shell > .chat-panel')||[])element.inert=workspaceSearch.visible;
+  root.querySelector?.('[data-workspace-search]')?.setAttribute?.('aria-expanded',String(workspaceSearch.visible));
+}
+function openWorkspaceSearch() {
+  if(!workspaceId() || state.setupProfile || pendingLeave)return;
+  workspaceSearch.open(workspaceId());
+  root.querySelector?.('#workspace-search-input')?.focus?.();
+}
+function closeWorkspaceSearch(restoreFocus=true) {
+  workspaceSearch.close();
+  render();
+  if(restoreFocus)root.querySelector?.('[data-workspace-search]')?.focus?.({preventScroll:true});
 }
 
 root.addEventListener('click', (event) => {
+  if(event.target?.dataset?.searchBackdrop){closeWorkspaceSearch();return;}
   const button = event.target.closest('button'); if (!button) return;
+  if(button.dataset.workspaceSearch){openWorkspaceSearch();return;}
+  if(button.dataset.searchClose){closeWorkspaceSearch();return;}
+  if(button.dataset.searchRetry){void workspaceSearch.search();return;}
+  if(button.dataset.searchMore){if(!workspaceSearch.busy)void workspaceSearch.search(button.dataset.searchMore);return;}
+  if(button.dataset.searchRecord){const {searchEntity,searchRecord}=button.dataset;closeWorkspaceSearch(false);void run(()=>navigateRecord(searchEntity,searchRecord));return;}
+  if (button.dataset.noticeDismiss) { state.toast = null; render(); ((chat?.visible ? root.querySelector?.('#chat-message:not(:disabled)') || root.querySelector?.('[data-chat-close]') : null) || root.querySelector?.('#title') || root.querySelector?.('.main') || root.querySelector?.('#owner-name'))?.focus?.({ preventScroll: true }); return; }
   if (button.dataset.attentionHome) { void run(async()=>{if(await openPage('overview',true)){root.querySelector?.('#attention-title')?.setAttribute?.('tabindex','-1');root.querySelector?.('#attention-title')?.focus?.();}}); return; }
   if (button.dataset.attentionRefresh) { void attention?.refresh(); return; }
   if (button.dataset.attentionOpen || button.dataset.attentionAsk) { void attention?.open(button.dataset.attentionOpen || button.dataset.attentionAsk,button.dataset.attentionAsk?'ask':'review'); return; }
   if (button.dataset.attentionUpdate) { void attention?.update(button.dataset.attentionUpdate,button.dataset.attentionAction); return; }
   if (button.dataset.notificationSettings) { void bridge.call('notifications.openSettings',{}).catch(error=>notice(explain(error),true)); return; }
-  if (button.dataset.chatPrompt) { const prompt=button.dataset.chatPrompt;void (async()=>{if(!chat)return;if(!chat.current)await chat.start();chat.draft=prompt;renderChat();root.querySelector?.('#chat-message')?.focus?.();})();return; }
+  if (button.dataset.chatLatest) { const transcript=root.querySelector?.('.chat-transcript'); if(transcript)transcript.scrollTop=transcript.scrollHeight; button.hidden=true; root.querySelector?.('#chat-message')?.focus?.({preventScroll:true}); return; }
+  if (button.dataset.chatPrompt) { const prompt=button.dataset.chatPrompt;void (async()=>{if(!chat)return;if(!chat.current)await chat.start();chat.draft=prompt;renderChat({replaceDraft:true});root.querySelector?.('#chat-message')?.focus?.();})();return; }
   if (button.dataset.preferencesTheme) { savePreferences({ ...preferences, theme: button.dataset.preferencesTheme }); root.querySelector?.(`[data-preferences-theme="${preferences.theme}"]`)?.focus?.({ preventScroll: true }); return; }
   if (button.dataset.preferencesReset) { savePreferences(defaults, 'Appearance and views reset to Studio defaults.'); return; }
-  if (button.dataset.preferencesExport) { preferencesExported = exportPreferences(preferences); render(); const detail = root.querySelector?.('.portable-preferences'); if (detail) detail.open = true; root.querySelector?.('#preferences-export')?.focus?.(); return; }
-  if (button.dataset.preferencesCopy) { void (async () => { try { if (!globalThis.navigator?.clipboard?.writeText) throw new Error('Clipboard unavailable'); await globalThis.navigator.clipboard.writeText(exportPreferences(preferences)); preferencesFeedback = { message: 'Configuration copied.', error: false }; } catch { preferencesFeedback = { message: 'Could not copy. Select the configuration JSON and copy it manually.', error: true }; } render(); })(); return; }
+  if (button.dataset.preferencesExport) { preferencesExported = exportPreferences(preferences, { includeChat: preferencesExportChat }); render(); const detail = root.querySelector?.('.portable-preferences'); if (detail) detail.open = true; root.querySelector?.('#preferences-export')?.focus?.(); return; }
+  if (button.dataset.preferencesCopy) { void (async () => { try { if (!globalThis.navigator?.clipboard?.writeText) throw new Error('Clipboard unavailable'); await globalThis.navigator.clipboard.writeText(exportPreferences(preferences, { includeChat: preferencesExportChat })); preferencesFeedback = { message: 'Configuration copied.', error: false }; } catch { preferencesFeedback = { message: 'Could not copy. Select the configuration JSON and copy it manually.', error: true }; } render(); })(); return; }
   if (button.dataset.aiAction) { const action=button.dataset.aiAction, client=button.dataset.aiClient; void ai.action(action,client).then(()=>{ if(state.page==='settings') root.querySelector('[data-ai-action="refresh"]')?.focus?.({preventScroll:true}); }); return; }
   if(button.dataset.agentPreflight){
     if(state.busy)return;
@@ -880,7 +941,6 @@ root.addEventListener('click', (event) => {
   else if (button.dataset.chatStop) void chat?.cancel();
   else if (button.dataset.chatApproval) void chat?.decide(button.dataset.chatApproval, button.dataset.chatDecision);
   else if (button.dataset.chatLinkEntity) void run(() => navigateRecord(button.dataset.chatLinkEntity, button.dataset.chatLinkId));
-  else if (button.dataset.findPeople) void run(findPeople);
   else if (button.dataset.workspaceHistory) { const target=workspaceHistory.target(Number(button.dataset.workspaceHistory)); if(target) void run(()=>openPage(target.page,true,target.index)); }
   else if (button.dataset.page) void run(() => openPage(button.dataset.page, true));
   else if (button.dataset.new) newRecord(button.dataset.new);
@@ -944,8 +1004,9 @@ globalThis.document?.addEventListener?.('focusin', event => {
 globalThis.document?.addEventListener?.('pointerdown', () => { chatRefreshFocus = null; });
 (globalThis.document?.addEventListener ? document : root).addEventListener('keydown', (event) => {
   if (chatRefreshFocus && event.key === 'Tab') chatRefreshFocus = null;
+  if(workspaceSearch.visible){workspaceSearchKey(root,event,closeWorkspaceSearch);return;}
+  if(workspaceSearchShortcut(event) && workspaceId() && !state.setupProfile && !pendingLeave){event.preventDefault?.();openWorkspaceSearch();return;}
   if(state.page==='gigs'&&!state.selected&&!state.editing&&!chat?.visible){
-    if(event.metaKey&&!event.shiftKey&&event.key.toLowerCase()==='f'){event.preventDefault?.();root.querySelector?.('#gigs-search')?.focus?.();return;}
     if(event.target?.id==='gigs-search'&&event.key==='Escape'){event.preventDefault?.();gigs.update({query:''},false);root.querySelector?.('#gigs-search')?.focus?.();return;}
     if(event.key==='Escape'){const filter=root.querySelector?.('.gigs-filters[open]');if(filter){filter.open=false;filter.querySelector?.('summary')?.focus?.();event.preventDefault?.();return;}}
   }
@@ -955,7 +1016,6 @@ globalThis.document?.addEventListener?.('pointerdown', () => { chatRefreshFocus 
     if (event.key === 'Tab') { event.preventDefault?.(); const keep = root.querySelector?.('[data-keep-editing]'); const discard = root.querySelector?.('[data-discard-changes]'); (document.activeElement === keep ? discard : keep)?.focus?.(); }
     return;
   }
-  if (peopleShortcut(event, state.page, chat?.visible)) { event.preventDefault?.(); void run(findPeople); return; }
   if (event.metaKey && ['[',']'].includes(event.key) && !chat?.visible) { const target=workspaceHistory.target(event.key==='['?-1:1); if(target){event.preventDefault?.();void run(()=>openPage(target.page,true,target.index));} return; }
   if(event.key==='Escape' && !chat?.visible) { const more=root.querySelector?.('.reference-more[open]'); if(more){more.open=false;more.querySelector?.('summary')?.focus?.();event.preventDefault?.();} }
   if (event.key !== 'Escape' || !chat?.visible) return;
@@ -968,7 +1028,7 @@ root.addEventListener('change',event=>{if(event.target.id==='ai-model'){ai.model
 
 root.addEventListener('toggle', (event) => { if (event.target.dataset?.libraryNav) state.libraryOpen = event.target.open; }, true);
 
-root.addEventListener('change', (event) => { if (event.target.dataset?.preference) { const key = event.target.dataset.preference; if (Object.hasOwn(defaults, key) && key !== 'version') savePreferences({ ...preferences, [key]: event.target.value }); } else if (event.target.id === 'link-entity') void run(() => loadLinkChoices(event.target.value)); });
+root.addEventListener('change', (event) => { if (event.target.id === 'preferences-export-format') { preferencesExportChat = event.target.value === 'chat'; if (preferencesExported) preferencesExported = exportPreferences(preferences, { includeChat: preferencesExportChat }); render(); root.querySelector('#preferences-export-format')?.focus?.({ preventScroll: true }); return; } if (event.target.dataset?.preference) { const key = event.target.dataset.preference; if (Object.hasOwn(defaults, key) && key !== 'version') savePreferences({ ...preferences, [key]: event.target.value }); } else if (event.target.id === 'link-entity') void run(() => loadLinkChoices(event.target.value)); });
 root.addEventListener('input', (event) => {
   if (event.target.id === 'preferences-import') { preferencesDraft = event.target.value; return; }
   if (event.target.dataset?.sourceDate) {
@@ -979,6 +1039,7 @@ root.addEventListener('input', (event) => {
     }
     return;
   }
+  if(event.target.id==='workspace-search-input'){workspaceSearch.update(event.target.value);return;}
   if(event.target.id==='ai-message'){updateAiDraft(ai,event.target.value,root);return;}
   if(event.target.id==='gigs-search'){gigs.update({query:event.target.value});return;}
   if (event.target.id === 'contact-search') { searchContacts(event.target.value); return; }
@@ -1031,8 +1092,20 @@ root.addEventListener('submit', (event) => {
 
 
 
+// A terminal response can arrive while its text is selected. Reconcile the
+// withheld answer once selection clears, even after response polling stops.
+globalThis.document?.addEventListener?.('selectionchange', () => {
+  if (!chat?.visible || !root.querySelector?.('.chat-answer[data-chat-selection-deferred]')) return;
+  const selection = globalThis.document.getSelection?.();
+  const panel = root.querySelector?.('.chat-panel');
+  if (selection && !selection.isCollapsed && (panel?.contains(selection.anchorNode) || panel?.contains(selection.focusNode))) return;
+  renderChat();
+});
+
 load().catch((error) => { root.innerHTML = `<div class="setup"><span class="brand-mark">g.</span><h1>Couldn’t open GiGi.</h1><p class="subhead">${safe(explain(error))}</p><button class="btn section-gap" id="retry">Retry</button></div>`; document.querySelector('#retry')?.addEventListener('click', () => location.reload()); });
 
 root.addEventListener('change',event=>{if(event.target?.closest?.('#attention-settings'))attentionSettingsDirty=true;});
 globalThis.addEventListener?.('focus',()=>{void processNotificationOpen();void attention?.refresh();void bridge.call('notifications.status',{}).then(value=>{if(attention){attention.permission=value.permission || 'unknown';attention.alertsEnabled=value.alertsEnabled;renderAttention();}}).catch(()=>{});});
 globalThis.addEventListener?.('beforeunload',()=>{attention?.stop();notificationUnlisten?.();});
+
+root.addEventListener('scroll', event => { if(event.target?.classList?.contains('chat-transcript') && event.target.scrollHeight-event.target.scrollTop-event.target.clientHeight<48) { const latest=root.querySelector?.('[data-chat-latest]');if(latest)latest.hidden=true; } }, true);

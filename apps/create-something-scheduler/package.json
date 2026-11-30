@@ -19,7 +19,8 @@
     "check": "tsc --noEmit",
     "dev": "pnpm build:room-client && wrangler dev",
     "sync:webflow-busy": "swift scripts/sync-webflow-busy-projection.swift",
-    "test": "vitest run && vitest run --config vitest.worker.config.ts && vitest run --config vitest.monitor.config.ts",
+    "test": "pnpm test:canon-meet && vitest run && vitest run --config vitest.worker.config.ts && vitest run --config vitest.monitor.config.ts",
+    "test:canon-meet": "node --test scripts/canon-*.test.mjs scripts/canon-local-capture/*.test.mjs",
     "test:unit": "vitest run",
     "test:worker": "vitest run --config vitest.worker.config.ts",
     "types": "wrangler types",
@@ -32,7 +33,7 @@
     "@cloudflare/realtimekit-virtual-background": "0.0.2",
     "@create-something/canon": "workspace:*",
     "@js-temporal/polyfill": "^0.5.1",
-    "@modelcontextprotocol/sdk": "^1.26.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {

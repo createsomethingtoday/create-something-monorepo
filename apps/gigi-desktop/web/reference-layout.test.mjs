@@ -5,7 +5,7 @@ import {referenceHeader,referenceCards,createWorkspaceHistory} from './reference
 test('reference shell retains every destination and labels its real search scope',()=>{
  const history=createWorkspaceHistory(); const html=referenceHeader({page:'social',sections,workspace:'<private>',history});
  for(const section of sections) assert.ok(html.includes(`data-page="${section.id}"`),section.id);
- assert.match(html,/aria-label="Find people"/); assert.match(html,/Find people/); assert.doesNotMatch(html,/Search GiGi/); assert.match(html,/&lt;private&gt;/);
+ assert.match(html,/aria-label="Search workspace"/); assert.match(html,/<span>Search<\/span><kbd>⌘F/); assert.match(html,/aria-haspopup="dialog"/); assert.doesNotMatch(html,/Find people/); assert.match(html,/&lt;private&gt;/);
  assert.match(html,/class="selected"/); assert.match(html,/data-workspace-history="-1"[^>]*disabled/);
 });
 test('workspace history preserves forward destinations and truncates only on new navigation',()=>{
@@ -30,7 +30,8 @@ test('appearance preferences extend the product theme after reference geometry',
  const {readFile}=await import('node:fs/promises');
  const html=await readFile(new URL('./index.html',import.meta.url),'utf8');
  const sheets=[...html.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map(match=>match[1]);
- assert.equal(sheets.at(-1),'preferences.css');
+ assert.equal(sheets.at(-1),'chat.css');
+ assert.ok(sheets.indexOf('preferences.css')<sheets.indexOf('chat.css'));
  assert.ok(sheets.indexOf('studio.css')<sheets.indexOf('preferences.css'));
  assert.ok(sheets.indexOf('reference-layout.css')<sheets.indexOf('studio.css'));
 });
@@ -62,4 +63,28 @@ test('navigation dismissal and keyboard movement work independently of data acti
  menu.open=true;listeners.get('click')({target:{}});assert.equal(menu.open,false,'assistive click outside closes navigation');
  menu.open=true;listeners.get('focusin')({target:{}});assert.equal(menu.open,false);
  menu.open=true;rootListeners.get('click')({target:{closest(){return buttons[1];}}});assert.equal(menu.open,false);
+});
+
+test('React navigation groups open by keyboard, dismiss before route handling and remain exclusive',async()=>{
+ const {installReferenceMenu}=await import('./reference-layout.mjs');
+ const listeners=new Map(),rootListeners=new Map();
+ const doc={activeElement:null,addEventListener(name,fn){listeners.set(name,fn);}};
+ const menus=['Work','Admin'].map(name=>{
+  const menu={name,open:false};
+  const summary={closest:()=>menu,focus(){doc.activeElement=this;}};
+  const buttons=['first','second','last'].map(id=>({id:`${name}-${id}`,dataset:{page:id},closest:selector=>selector.includes('button')?buttons.find(button=>button.id===`${name}-${id}`):menu,focus(){doc.activeElement=this;}}));
+  Object.assign(menu,{summary,buttons,contains:node=>node===summary||buttons.includes(node),matches:selector=>selector.includes('.reference-dropdown')&&(!selector.includes('[open]')||menu.open),querySelector:()=>summary,querySelectorAll:()=>buttons});
+  return menu;
+ });
+ const root={contains:node=>menus.includes(node),addEventListener(name,fn){rootListeners.set(name,fn);},querySelectorAll(selector){return selector.includes('.reference-dropdown')?menus.filter(menu=>!selector.includes('[open]')||menu.open):[];},querySelector(selector){return this.querySelectorAll(selector)[0]||null;}};
+ installReferenceMenu(root,doc);
+ const key=value=>listeners.get('keydown')({key:value,target:doc.activeElement,preventDefault(){},stopImmediatePropagation(){}});
+ const [work,admin]=menus;
+ doc.activeElement=work.summary;key('ArrowDown');assert.equal(work.open,true,'ArrowDown opens Work');assert.equal(doc.activeElement,work.buttons[0]);
+ key('ArrowUp');assert.equal(doc.activeElement,work.buttons[2]);key('Home');assert.equal(doc.activeElement,work.buttons[0]);key('End');assert.equal(doc.activeElement,work.buttons[2]);
+ doc.activeElement=admin.summary;key('ArrowDown');assert.equal(work.open,false);assert.equal(admin.open,true);assert.equal(doc.activeElement,admin.buttons[0]);
+ key('Escape');assert.equal(admin.open,false);assert.equal(doc.activeElement,admin.summary);
+ work.open=true;admin.open=true;rootListeners.get('toggle')({target:admin});assert.equal(work.open,false);assert.equal(admin.open,true);
+ rootListeners.get('click')({target:admin.buttons[0]});assert.equal(admin.open,false,'route action sees the group already closed');
+ for(const event of ['pointerdown','click','focusin']){work.open=true;listeners.get(event)({target:{}});assert.equal(work.open,false,`${event} outside dismisses Work`);}
 });
