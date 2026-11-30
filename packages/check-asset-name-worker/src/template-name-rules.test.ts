@@ -68,6 +68,18 @@ test('one edit from a label word is "misspelled": Agencey, Interion', () => {
   assert.deepEqual(kinds('Interion'), ['misspelled:interion>interior']);
 });
 
+test('a different real word is not a misspelled label word; a singular of the label word is', () => {
+  const labels = ['Charity & Fundraising', 'Health & Nutrition', 'Classes & Courses'];
+  const misspelled = (name: string) =>
+    findCategoryWords(name, labels)
+      .filter((f) => f.kind === 'misspelled')
+      .map((f) => `${f.part}>${f.word}`);
+  assert.deepEqual(misspelled('Clarity'), []);
+  assert.deepEqual(misspelled('Hearth'), []);
+  assert.deepEqual(misspelled('Charitty'), ['charitty>charity']);
+  assert.deepEqual(misspelled('Good Course'), ['course>courses']);
+});
+
 test('no labels, no findings', () => {
   assert.deepEqual(findCategoryWords('Horizon Agency', []), []);
 });
@@ -96,6 +108,11 @@ test('near names carry the kind of the edit', () => {
 
 test('the same name in another case or spacing is not a near name', () => {
   assert.deepEqual(findNearNames('Forma Arc', ['FormaArc', 'forma-arc']), []);
+});
+
+test('a live template is not a near name of itself, and the formula leaves its own name out', () => {
+  assert.deepEqual(findNearNames('Kyron', ['Kyron', 'KYRON', 'Ky-ron']), []);
+  assert.match(buildNearNameCandidateFormula('Kyron') ?? '', / != 'kyron'/);
 });
 
 test('sound key: spellings that read the same are equal', () => {

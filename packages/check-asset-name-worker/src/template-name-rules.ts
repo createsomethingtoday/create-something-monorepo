@@ -11,6 +11,8 @@
  * The caller also supplies the labels and the live names; this module has no list.
  */
 
+import { REAL_WORDS_NEAR_LABEL_WORDS } from './real-words-near-label-words';
+
 export type CategoryFindingKind =
   /** A full label as a whole word or phrase: "Horizon Agency" (Agency). */
   | 'label'
@@ -22,7 +24,10 @@ export type CategoryFindingKind =
   | 'truncated'
   /** A label word starts a longer coined word: "Lawency" (law). */
   | 'prefix'
-  /** A word of the name is one edit away from a label word: "Agencey" (agency). */
+  /**
+   * A word of the name is one edit away from a label word: "Agencey" (agency).
+   * A different real word is not reported: "Clarity" (charity), "Hearth" (health).
+   */
   | 'misspelled';
 
 export type NearNameKind =
@@ -237,6 +242,7 @@ export function findCategoryWords(name: string, labels: readonly string[]): Cate
       if (
         token.length >= MIN_MISSPELLED_WORD &&
         word.length >= MIN_MISSPELLED_WORD &&
+        !REAL_WORDS_NEAR_LABEL_WORDS.has(token) &&
         editDistanceUpToOne(token, word) === 1
       ) {
         add('misspelled', token, word);

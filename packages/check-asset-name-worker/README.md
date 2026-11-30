@@ -16,7 +16,7 @@ Template endpoints preserve the existing template submission contract. Library e
 
 ## Template name rules
 
-`POST /api/checkTemplateNameRules` with `{ "templatename": "...", "labels": ["Agency", "Clinic & Pharmacy"] }` returns `{ findings, checked }`. A finding is a category or tag word in the name (`rule: "category-word"`) or a live template name one edit away (`rule: "near-name"`), each with a `kind`. The caller sends the labels and decides which kinds count and what a finding does; the endpoint never refuses a name. `checked.nearName` is `false` when the live-name read failed or took more than 8 seconds. The logic is in `src/template-name-rules.ts`.
+`POST /api/checkTemplateNameRules` with `{ "templatename": "...", "labels": ["Agency", "Clinic & Pharmacy"] }` returns `{ findings, checked }`. A finding is a category or tag word in the name (`rule: "category-word"`) or a live template name one edit away (`rule: "near-name"`), each with a `kind`. The caller sends the labels and decides which kinds count and what a finding does; the endpoint never refuses a name. `checked.nearName` is `false` when the live-name read failed or took more than 8 seconds. The logic is in `src/template-name-rules.ts`. A word of the name that is a different real word (`src/real-words-near-label-words.ts`) is not reported as a misspelled category word.
 
 ## Library Configuration
 
