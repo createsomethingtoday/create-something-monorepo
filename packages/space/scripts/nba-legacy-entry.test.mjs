@@ -50,3 +50,13 @@ test('the original entry reaches the real NBA Analytics page', async () => {
   assert.match(html, /How this works/);
   assert.doesNotMatch(html, /Internal Error/);
 });
+
+for (const [view, marker] of [['duo-synergy', 'Detailed Stats'], ['defensive-impact', 'Expected vs Actual'], ['shot-network', 'Shot Network']]) {
+  test('legacy deep link loads real archived analysis: ' + view, async () => {
+    const response = await fetch(origin + '/experiments/nba-live/' + view + '?gameId=0042500405&date=2026-06-13', { signal: AbortSignal.timeout(60000) });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, new RegExp(marker));
+    assert.doesNotMatch(html, /No game selected|Internal Error|Failed to fetch/);
+  });
+}
