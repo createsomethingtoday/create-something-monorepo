@@ -436,8 +436,11 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
     const opener = deepActiveElement(document);
     returnFocusRef.current = opener instanceof HTMLElement ? opener : null;
     const previousOverflow = document.body.style.overflow;
+    const previousPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
     document.body.style.overflow = 'hidden';
-    const restoreHost = applyHostInert(Array.from(document.body.children), dialogRef.current);
+    if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`;
+    const restoreHost = applyHostInert(Array.from(document.body?.children ?? []), dialogRef.current);
     closeRef.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -506,6 +509,7 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
       window.removeEventListener('blur', onWindowBlur);
       restoreHost();
       document.body.style.overflow = previousOverflow;
+      document.body.style.paddingRight = previousPaddingRight;
       returnFocusRef.current?.focus();
     };
   }, []);

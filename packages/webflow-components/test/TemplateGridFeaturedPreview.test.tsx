@@ -7,6 +7,7 @@ import {
   shouldShowTemplateGridCampaign,
   shouldOpenFeaturedTemplatePreview,
   templateGridColumnCount,
+  nativeEmptyStateDisplay,
 } from '../src/components/grid/TemplateGrid';
 
 const detailUrl = 'https://webflow.com/templates/html/leadcraft-website-template';
@@ -141,4 +142,12 @@ test('moves within the snapshot, loads at its forward boundary, and stops at the
   assert.deepEqual(resolveFeaturedPreviewNavigation(2, 3, true, 1), { kind: 'load-next' });
   assert.deepEqual(resolveFeaturedPreviewNavigation(2, 3, false, 1), { kind: 'none' });
   assert.deepEqual(resolveFeaturedPreviewNavigation(0, 3, true, -1), { kind: 'none' });
+});
+
+test('native empty state shows even when its inline display was none at mount', () => {
+  assert.equal(nativeEmptyStateDisplay('none', true), '');
+  assert.equal(nativeEmptyStateDisplay('flex', true), 'flex');
+  assert.equal(nativeEmptyStateDisplay('', true), '');
+  assert.equal(nativeEmptyStateDisplay('flex', false), 'none');
+  assert.equal(nativeEmptyStateDisplay('none', false), 'none');
 });
