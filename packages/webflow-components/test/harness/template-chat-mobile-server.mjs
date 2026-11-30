@@ -6,9 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUTPUT_DIR = path.join(tmpdir(), 'template-chat-mobile-harness');
-const OUTPUT_FILE = path.join(OUTPUT_DIR, 'app.js');
 const PORT = Number(process.env.PORT || 4179);
+// One bundle per port, so two harness servers can run side by side.
+const OUTPUT_DIR = path.join(tmpdir(), `template-chat-mobile-harness-${PORT}`);
+const OUTPUT_FILE = path.join(OUTPUT_DIR, 'app.js');
 const attempts = new Map();
 
 await mkdir(OUTPUT_DIR, { recursive: true });
@@ -229,6 +230,14 @@ const server = createServer(async (request, response) => {
       response.write(`data: ${JSON.stringify(event)}\n\n`);
     }
     response.end();
+    return;
+  }
+  // The document arrives but one image never does, so the frame's load event
+  // never fires and the Featured preview must reach its time limit.
+  if (url.pathname === '/preview/held-open.png') return;
+  if (url.pathname === '/preview/never-loads') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end('<!doctype html><title>Held open</title><img src="/preview/held-open.png" alt="">');
     return;
   }
   if (url.pathname.startsWith('/preview/')) {
