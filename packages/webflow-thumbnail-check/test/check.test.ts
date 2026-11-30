@@ -93,6 +93,8 @@ test('creator: reliable kinds become warnings; low-trust kinds are stored, not s
   assert.equal(model.calls.length, 1);
   assert.equal(model.calls[0].auth, 'Bearer test-key');
   assert.deepEqual(model.calls[0].body.provider, { data_collection: 'deny', zdr: true });
+  assert.equal(model.calls[0].body.model, 'openai/gpt-4.1-nano');
+  assert.equal('temperature' in model.calls[0].body, false);
 });
 
 test('reviewer: the call runs and the result is stored, a creator sees nothing', async () => {

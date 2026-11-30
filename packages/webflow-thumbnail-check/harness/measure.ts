@@ -47,13 +47,14 @@ interface AnswerLine {
   error?: string;
 }
 
-/** The comparison list, smallest first. Ids checked against the OpenRouter model list on 2026-11-30. */
-export const DEFAULT_MODELS = [
-  'google/gemini-2.5-flash-lite',
-  'openai/gpt-5-nano',
-  'anthropic/claude-haiku-5.5'
-];
-export const DEFAULT_JUDGE_MODEL = 'anthropic/claude-sonnet-5.5';
+/**
+ * The comparison list: OpenAI vision models, lowest list price first (the key
+ * request names OpenAI). Ids checked against the OpenRouter model list on 2026-11-30.
+ */
+export const DEFAULT_MODELS = ['openai/gpt-5-nano', 'openai/gpt-4.1-nano', 'openai/gpt-4o-mini'];
+export const DEFAULT_JUDGE_MODEL = 'openai/gpt-4.1';
+/** Other providers. Off: added to a run only with --other-providers true. */
+export const OTHER_PROVIDER_MODELS = ['google/gemini-2.5-flash-lite', 'anthropic/claude-haiku-5.5'];
 
 function args(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -207,6 +208,7 @@ async function run(a: Record<string, string>) {
   const setDir = path.resolve(a.set);
   const out = path.resolve(a.out);
   const models = (a.models || DEFAULT_MODELS.join(',')).split(',').map((m) => m.trim()).filter(Boolean);
+  if (a['other-providers'] === 'true') models.push(...OTHER_PROVIDER_MODELS);
   const judge = a['judge-model'] || DEFAULT_JUDGE_MODEL;
   const concurrency = Number(a.concurrency || 4);
   let rows = await loadSet(setDir);
@@ -344,6 +346,6 @@ if (command === 'prepare') await prepare(a);
 else if (command === 'run') await run(a);
 else if (command === 'report') await report(a);
 else {
-  console.error('Usage: measure.ts run|prepare|report --set <dir> --out <dir or file> [--models a,b] [--judge-model m] [--read label=dir,...] [--second dir]');
+  console.error('Usage: measure.ts run|prepare|report --set <dir> --out <dir or file> [--models a,b] [--other-providers true] [--judge-model m] [--read label=dir,...] [--second dir]');
   process.exit(2);
 }

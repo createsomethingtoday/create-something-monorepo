@@ -27,8 +27,12 @@ export interface CheckEnv {
 }
 
 export const DEFAULTS = {
-  /** The smallest model of the comparison list. The owner sets the real one after the measurement. */
-  model: 'google/gemini-2.5-flash-lite',
+  /**
+   * An OpenAI vision model through OpenRouter (the key request names OpenAI).
+   * It does not spend output tokens on reasoning, so its time is the most
+   * predictable of the list. The owner sets the real one after the measurement.
+   */
+  model: 'openai/gpt-4.1-nano',
   /** Time budget of the model call. After it the upload continues with no finding. */
   timeoutMs: 6000,
   /** A thumbnail is at most 300 KB by the upload rule. A larger image is not sent. */

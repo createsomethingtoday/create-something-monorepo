@@ -40,8 +40,10 @@ export class ModelCallError extends Error {
 export function buildRequestBody(input: ModelCallInput): Record<string, unknown> {
   return {
     model: input.model,
-    temperature: 0,
-    max_tokens: input.maxTokens ?? 700,
+    // Only parameters that every model of the comparison list accepts (OpenRouter
+    // model list, 2026-11-30): no temperature, and max_completion_tokens.
+    // The limit leaves room for a model that spends output tokens on reasoning.
+    max_completion_tokens: input.maxTokens ?? 1200,
     response_format: { type: 'json_object' },
     // Route only to endpoints that do not train on the data and do not retain it.
     provider: { data_collection: 'deny', zdr: true },
