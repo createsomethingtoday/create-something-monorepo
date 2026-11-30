@@ -140,29 +140,37 @@ function site(linked: [number, number, number], fixed: [number, number, number])
 
 describe('generateVariableShareIssues', () => {
 	const issue = (css: string, policy?: VariableSharePolicy) => generateVariableShareIssues(measureVariableShare(css), policy)[0];
+	const BLOCK_ON: VariableSharePolicy = { ...VARIABLE_SHARE_POLICY, block: { ...VARIABLE_SHARE_POLICY.block, enabled: true } };
 
-	it('is a note when the color share and the font size share are at or above the limit', () => {
-		const result = issue(site([14, 14, 0], [6, 6, 30]));
+	it('is a note when each share is at or above its limit', () => {
+		const result = issue(site([16, 16, 15], [4, 4, 15]));
 		expect(result).toMatchObject({ id: 'styles.variable-share', severity: 'info', category: 'Content & Accessibility' });
-		expect(result.message).toBe('40% of color, font size and spacing values use a Variable');
-		expect(result.description).toContain('Color 70% (14 of 20), font size 70% (14 of 20), spacing 0% (0 of 30)');
+		expect(result.message).toBe('67% of color, font size and spacing values use a Variable');
+		expect(result.description).toContain('Color 80% (16 of 20), font size 80% (16 of 20), spacing 50% (15 of 30)');
 		expect(result.description).not.toContain('Styles with the most');
 		expect(result.howToFix).toBeUndefined();
 		expect(result.details?.lowKinds).toEqual([]);
 	});
 
-	it('is a warning that names the styles when a color or font size share is below the limit', () => {
-		const result = issue(site([13, 20, 0], [7, 0, 0]));
+	it('is a warning that names the styles when a color or font size share is below 80%', () => {
+		const result = issue(site([15, 20, 20], [5, 0, 0]));
 		expect(result.severity).toBe('warning');
-		expect(result.message).toBe('Few color values use a Variable (65%)');
+		expect(result.message).toBe('Few color values use a Variable (75%)');
 		expect(result.description).toContain('Styles with the most static color values: .f0-0 (1: color: #123456); ');
 		expect(result.description).not.toContain('static font size values');
 		expect(result.howToFix).toContain('link the static values in the listed styles to a Variable');
-		expect(result.details).toMatchObject({ lowKinds: ['color'], source: 'published', blockBelow: { color: null, fontSize: null, spacing: null } });
+		expect(result.details).toMatchObject({ lowKinds: ['color'], blockingKinds: [], source: 'published', block: { enabled: false, below: 0.5 } });
 	});
 
-	it('names both kinds when both are below the limit', () => {
-		expect(issue(site([1, 1, 0], [19, 19, 0])).message).toBe('Few color and font size values use a Variable (5%, 5%)');
+	it('is a warning when the spacing share is below 50%', () => {
+		const result = issue(site([20, 20, 14], [0, 0, 16]));
+		expect(result).toMatchObject({ severity: 'warning', message: 'Few spacing values use a Variable (47%)' });
+		expect(result.description).toContain('Styles with the most static spacing values: .f2-0 (1: margin-top: 24px); ');
+		expect(issue(site([20, 20, 15], [0, 0, 15])).severity).toBe('info');
+	});
+
+	it('names each kind that is below its limit', () => {
+		expect(issue(site([1, 1, 0], [19, 19, 30])).message).toBe('Few color, font size and spacing values use a Variable (5%, 5%, 0%)');
 	});
 
 	it('does not warn for a kind with fewer than 20 values', () => {
@@ -172,15 +180,31 @@ describe('generateVariableShareIssues', () => {
 
 	it('never blocks with the default policy, also at a share of zero', () => {
 		expect(issue(site([0, 0, 0], [50, 50, 50])).severity).toBe('warning');
-		expect(Object.values(VARIABLE_SHARE_POLICY.blockBelow)).toEqual([null, null, null]);
-		expect(VARIABLE_SHARE_POLICY.warnBelow.spacing).toBeNull();
+		expect(VARIABLE_SHARE_POLICY.block).toEqual({ enabled: false, below: 0.5 });
+		expect(VARIABLE_SHARE_POLICY.warnBelow).toEqual({ color: 0.8, fontSize: 0.8, spacing: 0.5 });
 	});
 
-	it('blocks only when a policy sets a block limit', () => {
-		const policy: VariableSharePolicy = { ...VARIABLE_SHARE_POLICY, blockBelow: { color: 0.5, fontSize: null, spacing: 0.5 } };
-		expect(issue(site([9, 20, 20], [11, 0, 0]), policy)).toMatchObject({ severity: 'error', message: 'Few color values use a Variable (45%)' });
-		expect(issue(site([20, 20, 0], [0, 0, 30]), policy)).toMatchObject({ severity: 'error', message: 'Few spacing values use a Variable (0%)' });
-		expect(issue(site([12, 20, 20], [8, 0, 0]), policy).severity).toBe('warning');
+	it('blocks a color or font size share below 50% when the block is on', () => {
+		const color = issue(site([9, 20, 20], [11, 0, 0]), BLOCK_ON);
+		expect(color).toMatchObject({ severity: 'error', message: 'Too few color values use a Variable (45%; the minimum is 50%)' });
+		expect(color.howToFix).toContain('until 50% or more of the color values use a Variable');
+		expect(color.details?.blockingKinds).toEqual(['color']);
+		expect(issue(site([20, 9, 20], [0, 11, 0]), BLOCK_ON).message).toBe('Too few font size values use a Variable (45%; the minimum is 50%)');
+		expect(issue(site([9, 0, 20], [11, 20, 0]), BLOCK_ON).message).toBe('Too few color and font size values use a Variable (45%, 0%; the minimum is 50%)');
+	});
+
+	it('does not block at 50% or above, and a low kind with a block names the blocking kind only', () => {
+		expect(issue(site([10, 20, 20], [10, 0, 0]), BLOCK_ON).severity).toBe('warning');
+		const mixed = issue(site([9, 15, 20], [11, 5, 0]), BLOCK_ON);
+		expect(mixed.message).toBe('Too few color values use a Variable (45%; the minimum is 50%)');
+		// The font size share is below the warning limit, so its styles are listed too.
+		expect(mixed.details?.lowKinds).toEqual(['color', 'fontSize']);
+		expect(mixed.description).toContain('static font size values');
+	});
+
+	it('never blocks for spacing, and never for a kind with fewer than 20 values', () => {
+		expect(issue(site([20, 20, 0], [0, 0, 50]), BLOCK_ON).severity).toBe('warning');
+		expect(issue(site([0, 20, 20], [19, 0, 0]), BLOCK_ON).severity).toBe('info');
 	});
 
 	it('gives no issue without a result', () => {

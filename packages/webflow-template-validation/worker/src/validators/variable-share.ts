@@ -28,8 +28,12 @@
  * on 148 reviewed templates and 252 live templates (2026-11-30): the color
  * share and the font size share separate only the templates with very few
  * linked values, and the spacing share does not separate at all (approved
- * templates have spacing shares from 2% to 100%). So the default policy
- * warns on a low color or font size share, reports spacing, and never blocks.
+ * templates have spacing shares from 2% to 100%).
+ *
+ * The limits are decisions of the Marketplace owner (2026-11-30): a warning
+ * for a color or font size share below 80%, a warning for a spacing share
+ * below 50%, and a block for a color or font size share below 50%. The block
+ * is a setting that is off: the owner turns it on. Spacing never blocks.
  */
 
 import type { ValidationIssue } from '../types';
@@ -64,24 +68,30 @@ export interface VariableShareResult {
 }
 
 /**
- * The policy for the result. The defaults report and do not block: a block
- * needs a decision by the Marketplace owner, then a number in `blockBelow`.
+ * The policy for the result. With `block.enabled` false, the result is a
+ * warning or a note. The Marketplace owner turns the block on.
  */
 export interface VariableSharePolicy {
 	/** A share of this kind below the number is a warning. `null`: the kind is reported only. */
 	warnBelow: Record<ShareKind, number | null>;
-	/** A share of this kind below the number blocks the submission. `null`: never. */
-	blockBelow: Record<ShareKind, number | null>;
+	/**
+	 * The block: with `enabled` true, a color share or a font size share below
+	 * `below` is a blocking error (the lower of the two shares decides).
+	 * Spacing is not part of the block.
+	 */
+	block: { enabled: boolean; below: number };
 	/** A kind with fewer counted values than this is reported only. */
 	minValues: number;
 }
 
 export const VARIABLE_SHARE_POLICY: VariableSharePolicy = {
-	warnBelow: { color: 0.7, fontSize: 0.7, spacing: null },
-	blockBelow: { color: null, fontSize: null, spacing: null },
+	warnBelow: { color: 0.8, fontSize: 0.8, spacing: 0.5 },
+	block: { enabled: false, below: 0.5 },
 	minValues: 20
 };
 
+/** The kinds that the block reads. */
+const BLOCK_KINDS: ShareKind[] = ['color', 'fontSize'];
 const KINDS: ShareKind[] = ['color', 'fontSize', 'spacing'];
 const KIND_NAMES: Record<ShareKind, string> = { color: 'color', fontSize: 'font size', spacing: 'spacing' };
 
@@ -432,33 +442,40 @@ const percent = (count: ShareCount): string => (count.share === null ? 'no value
 /**
  * One issue with the share for each kind. A kind below its limit makes the
  * issue a warning, and the issue then names the styles with the most static
- * values of that kind. The default policy does not block.
+ * values of that kind. With the block on, a color or font size share below
+ * the block limit makes the issue a blocking error.
  */
 export function generateVariableShareIssues(result: VariableShareResult | null, policy: VariableSharePolicy = VARIABLE_SHARE_POLICY): ValidationIssue[] {
 	if (!result || result.total.share === null) return [];
-	const below = (limits: Record<ShareKind, number | null>): ShareKind[] =>
-		KINDS.filter((kind) => {
-			const count = result.kinds[kind];
-			const limit = limits[kind];
-			return limit !== null && count.share !== null && count.linked + count.static >= policy.minValues && count.share < limit;
-		});
-	const blocked = below(policy.blockBelow);
-	const warned = below(policy.warnBelow);
-	const low = [...new Set([...blocked, ...warned])];
+	const isBelow = (kind: ShareKind, limit: number | null): boolean => {
+		const count = result.kinds[kind];
+		return limit !== null && count.share !== null && count.linked + count.static >= policy.minValues && count.share < limit;
+	};
+	const blocked = policy.block.enabled ? BLOCK_KINDS.filter((kind) => isBelow(kind, policy.block.below)) : [];
+	const warned = KINDS.filter((kind) => isBelow(kind, policy.warnBelow[kind]));
+	// A block names only the kinds that block. The other low kinds are in the description.
+	const named = blocked.length > 0 ? blocked : warned;
+	const low = KINDS.filter((kind) => blocked.includes(kind) || warned.includes(kind));
 	const severity: ValidationIssue['severity'] = blocked.length > 0 ? 'error' : warned.length > 0 ? 'warning' : 'info';
 	const shares = `Color ${percent(result.kinds.color)}, font size ${percent(result.kinds.fontSize)}, spacing ${percent(result.kinds.spacing)}`;
 	const styles = low.map((kind) => {
 		const list = result.topStaticStyles[kind].map((style) => `${style.style} (${style.static}: ${style.examples.join(', ')})`);
 		return ` Styles with the most static ${KIND_NAMES[kind]} values: ${list.join('; ')}.`;
 	});
+	const names = named.map((kind) => KIND_NAMES[kind]);
+	const kindList = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join(' and ');
+	const shareList = named.map((kind) => `${Math.round(result.kinds[kind].share! * 100)}%`).join(', ');
+	const minimum = `${Math.round(policy.block.below * 100)}%`;
 	const issue: ValidationIssue = {
 		id: 'styles.variable-share',
 		category: 'Content & Accessibility',
 		severity,
 		message:
-			low.length > 0
-				? `Few ${low.map((kind) => KIND_NAMES[kind]).join(' and ')} values use a Variable (${low.map((kind) => `${Math.round(result.kinds[kind].share! * 100)}%`).join(', ')})`
-				: `${Math.round(result.total.share * 100)}% of color, font size and spacing values use a Variable`,
+			blocked.length > 0
+				? `Too few ${kindList} values use a Variable (${shareList}; the minimum is ${minimum})`
+				: warned.length > 0
+					? `Few ${kindList} values use a Variable (${shareList})`
+					: `${Math.round(result.total.share * 100)}% of color, font size and spacing values use a Variable`,
 		description: `Share of values that use a Variable: ${shares}. The count is from the published stylesheet, at all breakpoints. Zero, auto and transparent values are not counted.${styles.join('')}`,
 		details: {
 			kinds: result.kinds,
@@ -466,12 +483,15 @@ export function generateVariableShareIssues(result: VariableShareResult | null, 
 			variablesDefined: result.variablesDefined,
 			topStaticStyles: result.topStaticStyles,
 			lowKinds: low,
+			blockingKinds: blocked,
 			warnBelow: policy.warnBelow,
-			blockBelow: policy.blockBelow,
+			block: policy.block,
 			source: 'published'
 		}
 	};
-	if (low.length > 0) {
+	if (blocked.length > 0) {
+		issue.howToFix = `In the Style panel, link the static ${kindList} values in the listed styles to a Variable, until ${minimum} or more of the ${kindList} values use a Variable. Start with values that the template uses more than one time. Publish the site and run the Validator again.`;
+	} else if (warned.length > 0) {
 		issue.howToFix = 'In the Style panel, link the static values in the listed styles to a Variable. Start with values that the template uses more than one time. A value that the template uses one time can stay static. Publish the site and run the Validator again.';
 	}
 	return [issue];
