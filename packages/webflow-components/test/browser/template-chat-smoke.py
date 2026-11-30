@@ -270,12 +270,24 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
         str(sidebar_box),
     )
 
-    next_edge = page.get_by_role("button", name="Next featured template")
-    page.locator(".tmfeatured-stage").hover()
-    expect(next_edge).to_be_visible()
-    next_edge.click()
+    next_control = page.get_by_role("button", name="Next featured template")
+    check("one Next control, outside the preview", next_control.count() == 1)
+    frame_box = page.locator(".tmfeatured-frame-wrap").bounding_box()
+    next_box = next_control.bounding_box()
+    check(
+        "navigation does not cover the template",
+        bool(frame_box and next_box) and next_box["y"] + next_box["height"] <= frame_box["y"],
+        f"{next_box} {frame_box}",
+    )
+    history_before = page.evaluate("history.length")
+    next_control.click()
     expect(page.get_by_role("heading", name="Featured Two", level=1)).to_be_visible()
-    check("edge navigation preserves collection position", page.get_by_text("2 of 2 featured templates").count() == 1)
+    check("navigation preserves collection position", page.get_by_text("2 of 2 featured templates").count() == 1)
+    check(
+        "browsing adds no history entry",
+        page.evaluate("history.length") == history_before,
+        str(page.evaluate("history.length")),
+    )
 
     page.keyboard.press("ArrowLeft")
     expect(page.get_by_role("heading", name="Featured One", level=1)).to_be_visible()
@@ -283,6 +295,18 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
 
     frame = page.locator("iframe.tmfeatured-frame")
     check("preview starts outside the Tab order", frame.get_attribute("tabindex") == "-1")
+    check(
+        "Desktop mode gives the template a desktop viewport",
+        page.frame_locator("iframe.tmfeatured-frame").locator("body").evaluate("() => window.innerWidth") >= 1280,
+    )
+    frame_click = frame.bounding_box()
+    page.mouse.click(frame_click["x"] + 6, frame_click["y"] + frame_click["height"] - 6)
+    page.wait_for_timeout(200)
+    check(
+        "a click in the preview does not leave focus in the frame",
+        page.evaluate("document.activeElement?.tagName !== 'IFRAME' && !!document.activeElement?.closest('[role=dialog]')"),
+        str(page.evaluate("document.activeElement?.tagName")),
+    )
     sandbox = frame.get_attribute("sandbox") or ""
     check("preview keeps its opaque sandbox boundary", "allow-same-origin" not in sandbox, sandbox)
     check(
@@ -308,8 +332,7 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
     page.goto(f"{BASE_URL}/?featured", wait_until="domcontentloaded")
     page.get_by_role("button", name="Open Featured preview").click()
     expect(page.get_by_role("dialog")).to_be_visible()
-    expect(page.get_by_role("group", name="Preview device")).to_be_visible()
-    expect(page.get_by_role("link", name="View Featured One template details (opens in a new tab)")).to_be_visible()
+    expect(page.get_by_role("group", name="Preview device")).to_be_hidden()
     expect(page.get_by_role("link", name="Buy $79 USD")).to_be_visible()
     check(
         "mobile modal has no horizontal overflow",
@@ -318,15 +341,19 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
     )
     page.locator(".tmfeatured-feedback").scroll_into_view_if_needed()
     expect(page.get_by_role("heading", name="Why this template stands out")).to_be_visible()
+    expect(page.get_by_role("link", name="View Featured One template details (opens in a new tab)")).to_be_visible()
+    mobile_next = page.get_by_role("button", name="Next featured template").bounding_box()
+    mobile_frame = page.locator(".tmfeatured-frame-wrap").bounding_box()
     check(
-        "mobile navigation follows decision content instead of covering it",
-        page.locator(".tmfeatured-nav-wrap").evaluate("element => getComputedStyle(element).position === 'static'"),
-        page.locator(".tmfeatured-nav-wrap").evaluate("element => getComputedStyle(element).position"),
+        "mobile navigation stays in reach at the bottom of the window",
+        bool(mobile_next) and mobile_next["y"] + mobile_next["height"] <= 844 and mobile_next["y"] > 700,
+        str(mobile_next),
     )
     check(
-        "mobile edge navigation does not obscure the template preview",
-        page.locator(".tmfeatured-edge-nav").first.evaluate("element => getComputedStyle(element).display === 'none'"),
-        page.locator(".tmfeatured-edge-nav").first.evaluate("element => getComputedStyle(element).display"),
+        "mobile navigation does not obscure the template preview",
+        bool(mobile_next and mobile_frame)
+        and (mobile_frame["y"] + mobile_frame["height"] <= mobile_next["y"] or mobile_frame["y"] >= mobile_next["y"] + mobile_next["height"]),
+        f"{mobile_next} {mobile_frame}",
     )
     check(
         "touch layouts omit the keyboard-only browsing hint",

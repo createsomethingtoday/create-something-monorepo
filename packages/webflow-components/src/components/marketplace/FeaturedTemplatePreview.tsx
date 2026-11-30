@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { applyHostInert } from './modalIsolation';
 import { marketplacePrimaryLabel } from './templateDetailOffer';
@@ -52,6 +52,56 @@ export function shouldResetFeaturedPreviewLoad(previousItemId: string, nextItemI
   return previousItemId !== nextItemId;
 }
 
+/** `fit` is the small-window mode: the template gets the width the window has. */
+export type FeaturedTemplatePreviewViewportMode = FeaturedTemplatePreviewDevice | 'fit';
+
+export interface FeaturedTemplatePreviewViewport {
+  /** The viewport width the template sees, in CSS px. */
+  width: number;
+  /** The viewport height the template sees, in CSS px. */
+  height: number;
+  /** The factor that fits that viewport into the stage. Never above 1. */
+  scale: number;
+}
+
+/** Narrowest viewport that Webflow serves the desktop layout to with room to spare. */
+export const FEATURED_PREVIEW_DESKTOP_MIN_WIDTH = 1280;
+const DEVICE_VIEWPORTS = {
+  tablet: { width: 768, height: 1024 },
+  mobile: { width: 390, height: 844 },
+} as const;
+/** After this the loading state becomes a failure state with a way out. */
+export const FEATURED_PREVIEW_LOAD_LIMIT_MS = 12_000;
+
+/**
+ * The device modes promise a viewport, not a box size. A template reads its
+ * breakpoints from the frame's real width, so each mode keeps a fixed virtual
+ * width and is scaled down to fit when the stage is narrower.
+ */
+export function resolveFeaturedPreviewViewport(
+  mode: FeaturedTemplatePreviewViewportMode,
+  availableWidth: number,
+  availableHeight: number,
+): FeaturedTemplatePreviewViewport {
+  const stageWidth = Math.max(1, Math.floor(availableWidth));
+  const stageHeight = Math.max(1, Math.floor(availableHeight));
+  if (mode === 'fit') return { width: stageWidth, height: stageHeight, scale: 1 };
+  const width = mode === 'desktop' ? Math.max(FEATURED_PREVIEW_DESKTOP_MIN_WIDTH, stageWidth) : DEVICE_VIEWPORTS[mode].width;
+  const scale = Math.min(1, stageWidth / width);
+  const fullHeight = Math.round(stageHeight / scale);
+  const height = mode === 'desktop' ? fullHeight : Math.min(DEVICE_VIEWPORTS[mode].height, fullHeight);
+  return { width, height, scale };
+}
+
+/** The element that has focus, also when it is inside an open shadow root. */
+export function deepActiveElement(root: { activeElement: Element | null }): Element | null {
+  let active = root.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active;
+}
+
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-preview,
 .tmfeatured-preview * { box-sizing: border-box; }
@@ -66,12 +116,13 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
   background: #f3f3f3;
   font-family: "WF Visual Sans Variable", "WF Visual Sans", Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
-.tmfeatured-shell { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
+.tmfeatured-shell { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; outline: none; }
+.tmfeatured-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .tmfeatured-toolbar {
   display: flex;
   min-height: 64px;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   padding: 10px 16px;
   border-bottom: 1px solid #dedede;
   background: #fff;
@@ -94,6 +145,7 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
   font-weight: 600;
   line-height: 1;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
 }
 .tmfeatured-button:hover,
@@ -102,91 +154,90 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-button:focus-visible,
 .tmfeatured-action:focus-visible,
 .tmfeatured-device:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; }
-.tmfeatured-button:disabled { cursor: not-allowed; opacity: .42; }
+.tmfeatured-button[aria-disabled="true"] { cursor: not-allowed; opacity: .5; }
+.tmfeatured-button[aria-disabled="true"]:hover { border-color: #d8d8d8; background: #fff; }
+.tmfeatured-button[data-strong="true"] { border-color: #080808; color: #fff; background: #080808; }
+.tmfeatured-button[data-strong="true"]:hover { border-color: #2b2b2b; background: #2b2b2b; }
 .tmfeatured-close { flex: 0 0 auto; }
-.tmfeatured-meta { min-width: 0; flex: 1; }
+.tmfeatured-pager { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; margin-left: 4px; padding-left: 16px; border-left: 1px solid #e6e6e6; }
+.tmfeatured-position { width: 84px; margin: 0; color: #3b3b3b; font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.2; text-align: center; white-space: nowrap; }
+.tmfeatured-meta { min-width: 0; flex: 1; padding-left: 4px; }
 .tmfeatured-name { margin: 0; overflow: hidden; font-size: 15px; font-weight: 600; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.tmfeatured-byline { margin: 3px 0 0; color: #5f5f5f; font-size: 12px; line-height: 1.2; }
+.tmfeatured-byline { margin: 3px 0 0; overflow: hidden; color: #5f5f5f; font-size: 13px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .tmfeatured-devices { display: flex; gap: 4px; padding: 3px; border-radius: 7px; background: #f2f2f2; }
 .tmfeatured-device { min-width: 78px; min-height: 34px; border-color: transparent; background: transparent; }
-.tmfeatured-device[aria-pressed="true"] { border-color: #d8d8d8; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.tmfeatured-device { color: #3b3b3b; }
+.tmfeatured-device[aria-pressed="true"] { border-color: #b8b8b8; color: #080808; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .tmfeatured-action[data-secondary="true"] { border-color: transparent; color: #3b3b3b; background: transparent; }
 .tmfeatured-action[data-secondary="true"]:hover { border-color: #d8d8d8; background: #f7f7f7; }
 .tmfeatured-action[data-primary="true"] { border-color: #146ef5; color: #fff; background: #146ef5; }
 .tmfeatured-action[data-primary="true"]:hover { background: #0f55d9; }
+.tmfeatured-action[data-compact="true"] { min-height: 32px; padding: 0 10px; }
 .tmfeatured-action-new-tab { font-size: 14px; line-height: 1; }
-.tmfeatured-body { display: grid; flex: 1; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); }
-.tmfeatured-stage { position: relative; display: flex; min-width: 0; min-height: 0; align-items: flex-start; justify-content: center; overflow: auto; padding: 24px; background: #e9e9e9; }
-.tmfeatured-frame-wrap { position: relative; width: 100%; height: 100%; min-height: 360px; overflow: hidden; border: 1px solid #d3d3d3; border-radius: 8px; background: #fff; box-shadow: 0 14px 36px rgba(0,0,0,.12); transition: width 180ms ease, height 180ms ease, border-radius 180ms ease; }
-.tmfeatured-stage[data-device="desktop"] .tmfeatured-frame-wrap { width: 100%; height: 100%; }
-.tmfeatured-stage[data-device="tablet"] .tmfeatured-frame-wrap { width: min(768px, 100%); height: min(1024px, 100%); }
-.tmfeatured-stage[data-device="mobile"] .tmfeatured-frame-wrap { width: min(390px, 100%); height: min(844px, 100%); border-radius: 18px; }
-.tmfeatured-frame { display: block; width: 100%; height: 100%; min-height: 360px; border: 0; background: #fff; }
+.tmfeatured-nav-error { margin: 0; padding: 10px 16px; border-bottom: 1px solid #f1c8c2; color: #b42318; background: #fff5f3; font-size: 13px; line-height: 1.4; }
+.tmfeatured-body { display: grid; flex: 1; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(360px, 31.25vw, 400px); }
+.tmfeatured-stage { display: flex; min-width: 0; min-height: 0; flex-direction: column; padding: 16px 12px 0; background: #e9e9e9; }
+.tmfeatured-canvas { display: flex; flex: 1; min-width: 0; min-height: 0; align-items: flex-start; justify-content: center; }
+.tmfeatured-frame-wrap { position: relative; flex: 0 0 auto; width: 100%; height: 100%; overflow: hidden; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px #d3d3d3, 0 8px 24px rgba(0,0,0,.1); }
+.tmfeatured-stage[data-device="mobile"] .tmfeatured-frame-wrap { border-radius: 18px; }
+.tmfeatured-frame { position: absolute; top: 0; left: 0; display: block; width: 100%; height: 100%; border: 0; background: #fff; transform-origin: 0 0; }
 .tmfeatured-loading,
-.tmfeatured-unavailable { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #5f5f5f; background: #fff; font-size: 14px; }
-.tmfeatured-loading { pointer-events: none; transition: opacity 160ms ease; }
-.tmfeatured-unavailable { flex-direction: column; gap: 12px; }
+.tmfeatured-unavailable { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: #5f5f5f; background: #fff; font-size: 14px; text-align: center; }
+.tmfeatured-loading p,
 .tmfeatured-unavailable p { margin: 0; }
-.tmfeatured-edge-nav { position: absolute; top: 50%; z-index: 2; display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; padding: 0; transform: translateY(-50%); border: 1px solid rgba(8,8,8,.14); border-radius: 50%; color: #080808; background: rgba(255,255,255,.94); box-shadow: 0 6px 18px rgba(0,0,0,.18); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 140ms ease, background 140ms ease, transform 140ms ease; }
-.tmfeatured-edge-previous { left: 34px; }
-.tmfeatured-edge-next { right: 34px; }
-.tmfeatured-stage:hover .tmfeatured-edge-nav:not(:disabled),
-.tmfeatured-edge-nav:focus-visible { opacity: 1; }
-.tmfeatured-edge-nav:hover { background: #fff; transform: translateY(-50%) scale(1.04); }
-.tmfeatured-edge-nav:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; }
-.tmfeatured-edge-nav:disabled { pointer-events: none; opacity: 0; }
-.tmfeatured-side { display: flex; min-height: 0; flex-direction: column; overflow: auto; padding: 24px 24px 0; border-left: 1px solid #dedede; background: #fff; }
-.tmfeatured-kicker { margin: 0 0 8px; color: #757575; font-size: 12px; font-weight: 600; letter-spacing: 0; line-height: 1.25; text-transform: uppercase; }
-.tmfeatured-title { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.3; }
-.tmfeatured-position { margin: 8px 0 0; color: #5f5f5f; font-size: 13px; }
-.tmfeatured-feedback { margin-top: 24px; padding: 18px; border: 1px solid #c9dbff; border-radius: 8px; background: #f7faff; box-shadow: inset 3px 0 0 #146ef5; }
+.tmfeatured-loading { pointer-events: none; }
+.tmfeatured-loading-bar { position: relative; width: 120px; height: 3px; overflow: hidden; border-radius: 2px; background: #e6e6e6; }
+.tmfeatured-loading-bar::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 2px; background: #146ef5; animation: tmfeatured-load 1.1s ease-in-out infinite; }
+@keyframes tmfeatured-load { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.tmfeatured-unavailable-title { color: #080808; font-size: 18px; font-weight: 600; line-height: 1.25; }
+.tmfeatured-unavailable-text { max-width: 36ch; color: #3b3b3b; line-height: 1.5; }
+.tmfeatured-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.tmfeatured-caption { display: flex; min-height: 44px; flex: 0 0 auto; align-items: center; gap: 16px; color: #3b3b3b; font-size: 13px; line-height: 1.3; }
+.tmfeatured-caption p { margin: 0; }
+.tmfeatured-viewport { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tmfeatured-nav-hint { flex: 0 0 auto; color: #5f5f5f; }
+.tmfeatured-side { position: relative; min-height: 0; overflow: auto; padding: 16px 24px 0; border-left: 1px solid #dedede; background: #fff; }
+.tmfeatured-side-end { position: sticky; bottom: 0; height: 16px; margin: 0 -24px; background: linear-gradient(rgba(255,255,255,0), #fff); pointer-events: none; }
+.tmfeatured-side[data-more="true"] .tmfeatured-side-end { height: 48px; margin-top: -32px; background: linear-gradient(rgba(255,255,255,0), #fff 70%); box-shadow: inset 0 -1px 0 #d8d8d8, inset 0 -10px 12px -10px rgba(8,8,8,.18); }
+.tmfeatured-feedback { padding: 18px; border: 1px solid #c9dbff; border-radius: 8px; background: #f7faff; box-shadow: inset 3px 0 0 #146ef5; }
 .tmfeatured-feedback-kicker { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: #146ef5; font-size: 11px; font-weight: 650; letter-spacing: .04em; line-height: 1.25; text-transform: uppercase; }
 .tmfeatured-feedback-mark { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: #146ef5; font-size: 10px; line-height: 1; }
 .tmfeatured-feedback-label { margin: 0 0 8px; color: #080808; font-size: 18px; font-weight: 600; letter-spacing: 0; line-height: 1.25; }
 .tmfeatured-feedback-text { margin: 0; font-size: 14px; line-height: 1.5; }
 .tmfeatured-details { margin-top: 24px; }
-.tmfeatured-details-heading { margin: 0 0 8px; font-size: 18px; font-weight: 600; line-height: 1.25; }
-.tmfeatured-details-summary { margin: 0 0 16px; color: #3b3b3b; font-size: 13px; line-height: 1.5; }
-.tmfeatured-detail-list { display: grid; gap: 12px; margin: 0; }
-.tmfeatured-detail-row { display: grid; gap: 5px; }
-.tmfeatured-detail-row dt { color: #4a4a4a; font-size: 13px; font-weight: 600; line-height: 1.25; }
-.tmfeatured-detail-row dd { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; color: #080808; font-size: 13px; line-height: 1.4; }
+.tmfeatured-details:first-child { margin-top: 0; }
+.tmfeatured-details-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
+.tmfeatured-details-heading { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.25; }
+.tmfeatured-details-summary { margin: 0 0 14px; color: #3b3b3b; font-size: 13px; line-height: 1.5; }
+.tmfeatured-detail-list { display: grid; margin: 0; border-top: 1px solid #ececec; }
+.tmfeatured-detail-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid #ececec; }
+.tmfeatured-detail-row dt { color: #5f5f5f; font-size: 13px; line-height: 1.4; }
+.tmfeatured-detail-row dd { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; color: #080808; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .tmfeatured-detail-pill { min-height: 24px; padding: 2px 8px; border: 1px solid #e6e6e6; border-radius: 4px; background: #f7f7f7; font-size: 12px; font-weight: 600; line-height: 18px; }
-.tmfeatured-nav-wrap { position: sticky; bottom: 0; margin-top: auto; padding: 16px 0 24px; background: #fff; box-shadow: 0 -8px 16px -8px rgba(8,8,8,.08); }
-.tmfeatured-nav-hint { margin: 0 0 10px; color: #757575; font-size: 12px; line-height: 1.3; text-align: center; }
-.tmfeatured-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tmfeatured-nav .tmfeatured-button { width: 100%; }
-.tmfeatured-nav-error { margin: 0 0 10px; color: #b42318; font-size: 13px; line-height: 1.4; }
+@media (min-width: 992px) and (max-width: 1139px) {
+  .tmfeatured-pager-label:not([data-keep="true"]) { display: none; }
+  .tmfeatured-pager .tmfeatured-button { min-width: 40px; }
+}
+@media (max-width: 1139px) {
+  .tmfeatured-nav-hint { display: none; }
+}
 @media (max-width: 991px) {
-  .tmfeatured-toolbar { flex-wrap: wrap; }
-  .tmfeatured-body { grid-template-columns: 1fr; overflow: auto; }
-  .tmfeatured-stage { min-height: 62vh; }
-  .tmfeatured-side { min-height: auto; overflow: visible; border-top: 1px solid #dedede; border-left: 0; }
-  .tmfeatured-edge-nav { display: none; }
-  .tmfeatured-nav-wrap { position: static; margin-top: 24px; box-shadow: none; }
+  .tmfeatured-shell { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .tmfeatured-body { display: block; overflow: auto; }
+  .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .64)); height: max(360px, calc((100dvh - 128px) * .64)); }
+  .tmfeatured-side { overflow: visible; padding-bottom: 20px; border-top: 1px solid #dedede; border-left: 0; }
+  .tmfeatured-side-end { display: none; }
+  .tmfeatured-pager { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; margin: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #dedede; border-left: 0; background: #fff; }
 }
 @media (max-width: 767px) {
-  .tmfeatured-toolbar { gap: 8px; padding: 9px; }
-  .tmfeatured-devices { width: 100%; }
-  .tmfeatured-device { flex: 1; padding: 0 8px; }
-  .tmfeatured-action-open-site { display: none; }
-  .tmfeatured-nav-hint { display: none; }
-  .tmfeatured-stage { min-height: 56vh; padding: 10px; }
-  .tmfeatured-stage[data-device="tablet"] .tmfeatured-frame-wrap,
-  .tmfeatured-stage[data-device="mobile"] .tmfeatured-frame-wrap { height: 56vh; }
-}
-@media (max-width: 478px) {
-  .tmfeatured-toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-  .tmfeatured-meta { min-width: 0; }
-  .tmfeatured-devices { grid-column: 1 / -1; }
-  .tmfeatured-action-details { grid-column: 1; width: 100%; }
-  .tmfeatured-action[data-primary="true"] { grid-column: 2; width: 100%; }
-  .tmfeatured-side { padding-right: 16px; padding-left: 16px; }
-  .tmfeatured-nav-wrap { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .tmfeatured-toolbar { gap: 10px; padding: 8px 12px; }
+  .tmfeatured-devices { display: none; }
+  .tmfeatured-stage { padding: 10px 10px 0; }
+  .tmfeatured-side { padding: 20px 16px; }
+  .tmfeatured-viewport { visibility: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tmfeatured-frame-wrap,
-  .tmfeatured-edge-nav { transition: none; }
+  .tmfeatured-loading-bar::after { width: 100%; animation: none; opacity: .5; }
 }
 `;
 
@@ -195,13 +246,22 @@ function focusableElements(root: HTMLElement): HTMLElement[] {
     root.querySelectorAll<HTMLElement>(
       'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
     ),
-  ).filter((element) => !element.hasAttribute('disabled'));
+  ).filter((element) => !element.hasAttribute('disabled') && element.getClientRects().length > 0);
 }
 
 function uniqueTermNames(groups: Array<FeaturedTemplatePreviewTerm[] | undefined>): string[] {
   const names = groups.flatMap((group) => group ?? []).map((term) => term.name.trim()).filter(Boolean);
   return Array.from(new Set(names));
 }
+
+const DEVICE_LABELS: Record<FeaturedTemplatePreviewViewportMode, string> = {
+  desktop: 'Desktop',
+  tablet: 'Tablet',
+  mobile: 'Mobile',
+  fit: 'Your screen',
+};
+
+const NEW_TAB_MARK = <span className="tmfeatured-action-new-tab" aria-hidden="true">↗</span>;
 
 export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = ({
   item,
@@ -216,14 +276,24 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   onPrimaryAction,
   onOpenSite,
 }) => {
-  const [device, setDevice] = useState<FeaturedTemplatePreviewDevice>('desktop');
-  const [loaded, setLoaded] = useState(false);
+  const [chosenDevice, setDevice] = useState<FeaturedTemplatePreviewDevice | null>(null);
+  const [mediumWindow, setMediumWindow] = useState(false);
+  const [moreBelow, setMoreBelow] = useState(false);
+  const [compactWindow, setCompactWindow] = useState(false);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [slowKey, setSlowKey] = useState<string | null>(null);
   const titleId = useId();
   const feedbackTitleId = useId();
   const detailsTitleId = useId();
   const dialogRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const sideRef = useRef<HTMLElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const lastFocusRef = useRef<HTMLElement | null>(null);
   const loadedItemIdRef = useRef(item.id);
   const interactionRef = useRef({ hasPrevious, hasNext, onClose, onNavigate });
   interactionRef.current = { hasPrevious, hasNext, onClose, onNavigate };
@@ -241,18 +311,95 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   const subcategories = uniqueTermNames([item.child_categories]);
   const styles = uniqueTermNames([item.styles]);
   const hasDetails = Boolean(description || templateType || subcategories.length || styles.length);
+  const canGoNext = hasNext && !loadingNext;
+
+  // A new frame element per template (and per retry): the browser replaces the
+  // first navigation of a new frame, so browsing adds no history entries and
+  // Back can never leave an earlier template under the current name.
+  const frameKey = `${item.id}:${attempt}`;
+  const previewLoaded = loadedKey === frameKey;
+  const previewSlow = slowKey === frameKey && !previewLoaded;
 
   useEffect(() => {
     const previousItemId = loadedItemIdRef.current;
     loadedItemIdRef.current = item.id;
-    if (shouldResetFeaturedPreviewLoad(previousItemId, item.id)) setLoaded(false);
+    if (shouldResetFeaturedPreviewLoad(previousItemId, item.id)) setAttempt(0);
   }, [item.id]);
 
-  const previewLoaded = loaded && loadedItemIdRef.current === item.id;
+  useEffect(() => {
+    if (!previewUrl) return;
+    const timer = setTimeout(() => setSlowKey(frameKey), FEATURED_PREVIEW_LOAD_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [frameKey, previewUrl]);
+
+  useIsomorphicLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const measure = () => {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      setStageSize((current) =>
+        current && current.width === width && current.height === height ? current : { width, height },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
+
+  useIsomorphicLayoutEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    // Under 768 px a wider virtual viewport is too small to read, so the
+    // device switch is hidden and the template gets the window's own width.
+    // From 768 to 991 px a 1280 px page would be shown near half size, so
+    // Tablet is the starting mode there. The visitor's own choice always wins.
+    const query = window.matchMedia('(max-width: 767px)');
+    const mediumQuery = window.matchMedia('(max-width: 991px)');
+    const update = () => {
+      setCompactWindow(query.matches);
+      setMediumWindow(mediumQuery.matches);
+    };
+    update();
+    query.addEventListener('change', update);
+    mediumQuery.addEventListener('change', update);
+    return () => {
+      query.removeEventListener('change', update);
+      mediumQuery.removeEventListener('change', update);
+    };
+  }, []);
+
+  // Shows that the panel has more text below when it scrolls.
+  useIsomorphicLayoutEffect(() => {
+    const side = sideRef.current;
+    if (!side) return;
+    const update = () => setMoreBelow(side.scrollHeight - side.scrollTop - side.clientHeight > 8);
+    update();
+    side.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(side);
+    return () => {
+      side.removeEventListener('scroll', update);
+      observer?.disconnect();
+    };
+  }, [item.id]);
+
+  const device: FeaturedTemplatePreviewDevice = chosenDevice ?? (mediumWindow ? 'tablet' : 'desktop');
+
+  const viewportMode: FeaturedTemplatePreviewViewportMode = compactWindow ? 'fit' : device;
+  const viewport = stageSize && stageSize.width > 0 && stageSize.height > 0
+    ? resolveFeaturedPreviewViewport(viewportMode, stageSize.width, stageSize.height)
+    : null;
+  const scalePercent = viewport ? Math.round(viewport.scale * 100) : 100;
+  const viewportLabel = viewport
+    ? `${DEVICE_LABELS[viewportMode]} view, ${viewport.width} px wide${scalePercent < 100 ? `, shown at ${scalePercent}%` : ''}`
+    : `${DEVICE_LABELS[viewportMode]} view`;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = deepActiveElement(document);
+    returnFocusRef.current = opener instanceof HTMLElement ? opener : null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const restoreHost = applyHostInert(Array.from(document.body.children), dialogRef.current);
@@ -284,20 +431,77 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
       if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && active === last) {
+      } else if (!event.shiftKey && (active === last || !dialogRef.current.contains(active))) {
         event.preventDefault();
         first.focus();
       }
     };
 
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target !== frameRef.current && dialogRef.current?.contains(target)) {
+        lastFocusRef.current = target;
+      }
+    };
+
+    // A pointer click in the cross-origin frame moves focus into it, and the
+    // page then gets no key events. The click still lands in the template;
+    // focus comes straight back, so Escape and the arrow keys keep working
+    // and keyboard focus never stays in the frame.
+    let refocusTimer: ReturnType<typeof setTimeout> | undefined;
+    const onWindowBlur = () => {
+      clearTimeout(refocusTimer);
+      refocusTimer = setTimeout(() => {
+        const frame = frameRef.current;
+        const dialog = dialogRef.current;
+        if (!frame || !dialog || document.activeElement !== frame) return;
+        const last = lastFocusRef.current;
+        const target = last && dialog.contains(last) && last.getClientRects().length > 0 ? last : dialog;
+        target.focus({ preventScroll: true });
+      }, 0);
+    };
+
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('focusin', onFocusIn);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
+      clearTimeout(refocusTimer);
       document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('blur', onWindowBlur);
       restoreHost();
       document.body.style.overflow = previousOverflow;
       returnFocusRef.current?.focus();
     };
   }, []);
+
+  const openSiteLink = (compact: boolean) => previewUrl ? (
+    <a
+      className="tmfeatured-action tmfeatured-action-open-site"
+      data-secondary={compact ? 'true' : undefined}
+      data-compact={compact ? 'true' : undefined}
+      href={previewUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Open ${item.name} live preview (opens in a new tab)`}
+      onClick={onOpenSite}
+    >
+      Open live preview {NEW_TAB_MARK}
+    </a>
+  ) : null;
+
+  const detailsLink = (compact: boolean) => detailUrl ? (
+    <a
+      className="tmfeatured-action tmfeatured-action-details"
+      data-compact={compact ? 'true' : undefined}
+      href={detailUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`View ${item.name} template details (opens in a new tab)`}
+    >
+      View details {NEW_TAB_MARK}
+    </a>
+  ) : null;
 
   const content = (
     <div className="tmfeatured-preview">
@@ -308,13 +512,44 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
       >
         <header className="tmfeatured-toolbar">
           <button ref={closeRef} type="button" className="tmfeatured-button tmfeatured-close" onClick={onClose}>
             Close
           </button>
+          <nav className="tmfeatured-pager" aria-label="Featured template navigation">
+            <button
+              type="button"
+              className="tmfeatured-button"
+              aria-label="Previous featured template"
+              aria-keyshortcuts="ArrowLeft"
+              aria-disabled={!hasPrevious}
+              onClick={() => { if (hasPrevious) onNavigate(-1); }}
+            >
+              <span aria-hidden="true">←</span>
+              <span className="tmfeatured-pager-label">Previous</span>
+            </button>
+            <p className="tmfeatured-position">
+              {index + 1} of {total}
+              <span className="tmfeatured-sr"> featured templates</span>
+            </p>
+            <button
+              type="button"
+              className="tmfeatured-button"
+              aria-label={navigationError ? 'Try loading the next featured template again' : 'Next featured template'}
+              aria-keyshortcuts="ArrowRight"
+              aria-disabled={!canGoNext}
+              onClick={() => { if (canGoNext) onNavigate(1); }}
+            >
+              <span className="tmfeatured-pager-label" data-keep={loadingNext || navigationError ? 'true' : undefined}>
+                {loadingNext ? 'Loading…' : navigationError ? 'Try again' : 'Next'}
+              </span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </nav>
           <div className="tmfeatured-meta">
-            <p className="tmfeatured-name">{item.name}</p>
+            <h1 id={titleId} className="tmfeatured-name">{item.name}</h1>
             {item.creator_name ? <p className="tmfeatured-byline">by {item.creator_name}</p> : null}
           </div>
           <div className="tmfeatured-devices" role="group" aria-label="Preview device">
@@ -326,34 +561,10 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                 aria-pressed={device === option}
                 onClick={() => setDevice(option)}
               >
-                {option[0].toUpperCase() + option.slice(1)}
+                {DEVICE_LABELS[option]}
               </button>
             ))}
           </div>
-          {detailUrl ? (
-            <a
-              className="tmfeatured-action tmfeatured-action-details"
-              href={detailUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`View ${item.name} template details (opens in a new tab)`}
-            >
-              View details <span className="tmfeatured-action-new-tab" aria-hidden="true">↗</span>
-            </a>
-          ) : null}
-          {previewUrl ? (
-            <a
-              className="tmfeatured-action tmfeatured-action-open-site"
-              data-secondary="true"
-              href={previewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`Open ${item.name} live preview (opens in a new tab)`}
-              onClick={onOpenSite}
-            >
-              Open live preview <span className="tmfeatured-action-new-tab" aria-hidden="true">↗</span>
-            </a>
-          ) : null}
           {actionUrl ? (
             <a
               className="tmfeatured-action"
@@ -361,75 +572,85 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
               href={actionUrl}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label={`${actionLabel} (opens in a new tab)`}
               onClick={onPrimaryAction}
             >
-              {actionLabel}
+              {actionLabel}{NEW_TAB_MARK}
             </a>
           ) : null}
         </header>
+        {navigationError ? (
+          <p className="tmfeatured-nav-error" role="alert">{navigationError}</p>
+        ) : null}
 
         <div className="tmfeatured-body">
-          <div className="tmfeatured-stage" data-device={device}>
-            <div className="tmfeatured-frame-wrap" aria-busy={previewUrl ? !previewLoaded : undefined}>
-              {previewUrl ? (
-                <>
-                  {!previewLoaded ? (
-                    <div className="tmfeatured-loading" aria-live="polite">Loading live preview</div>
-                  ) : null}
-                  <iframe
-                    className="tmfeatured-frame"
-                    data-preview-device={device}
-                    src={previewUrl}
-                    sandbox={PREVIEW_IFRAME_SANDBOX}
-                    referrerPolicy="no-referrer"
-                    tabIndex={-1}
-                    title={`${item.name} live template preview`}
-                    loading="eager"
-                    onLoad={() => setLoaded(true)}
-                    style={{ opacity: previewLoaded ? 1 : 0 }}
-                  />
-                </>
-              ) : (
-                <div className="tmfeatured-unavailable">
-                  <p>Live preview unavailable</p>
-                  {detailUrl ? (
-                    <a
-                      className="tmfeatured-action"
-                      href={detailUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`View ${item.name} template details (opens in a new tab)`}
-                    >
-                      View details <span className="tmfeatured-action-new-tab" aria-hidden="true">↗</span>
-                    </a>
-                  ) : null}
-                </div>
-              )}
+          <div className="tmfeatured-stage" data-device={viewportMode}>
+            <div ref={canvasRef} className="tmfeatured-canvas">
+              <div
+                className="tmfeatured-frame-wrap"
+                aria-busy={previewUrl ? !previewLoaded : undefined}
+                style={viewport ? {
+                  width: Math.floor(viewport.width * viewport.scale),
+                  height: Math.floor(viewport.height * viewport.scale),
+                } : undefined}
+              >
+                {previewUrl ? (
+                  <>
+                    {previewSlow ? (
+                      <div className="tmfeatured-unavailable" role="status">
+                        <p className="tmfeatured-unavailable-title">This preview did not load in time</p>
+                        <p className="tmfeatured-unavailable-text">Try again, or open the template in a new tab. It will show here if it finishes loading.</p>
+                        <div className="tmfeatured-unavailable-actions">
+                          <button type="button" className="tmfeatured-button" data-strong="true" onClick={() => setAttempt((current) => current + 1)}>
+                            Try again
+                          </button>
+                          {openSiteLink(false)}
+                        </div>
+                      </div>
+                    ) : !previewLoaded ? (
+                      <div className="tmfeatured-loading">
+                        <span className="tmfeatured-loading-bar" aria-hidden="true" />
+                        <p>Loading live preview</p>
+                      </div>
+                    ) : null}
+                    <iframe
+                      key={frameKey}
+                      ref={frameRef}
+                      className="tmfeatured-frame"
+                      data-preview-device={viewportMode}
+                      src={previewUrl}
+                      sandbox={PREVIEW_IFRAME_SANDBOX}
+                      referrerPolicy="no-referrer"
+                      tabIndex={-1}
+                      title={`${item.name} live template preview`}
+                      loading="eager"
+                      onLoad={() => setLoadedKey(frameKey)}
+                      style={{
+                        opacity: previewLoaded ? 1 : 0,
+                        ...(viewport ? {
+                          width: viewport.width,
+                          height: viewport.height,
+                          transform: viewport.scale < 1 ? `scale(${viewport.scale})` : undefined,
+                        } : null),
+                      }}
+                    />
+                  </>
+                ) : (
+                  <div className="tmfeatured-unavailable">
+                    <p className="tmfeatured-unavailable-title">Live preview unavailable</p>
+                    {detailsLink(false)}
+                  </div>
+                )}
+              </div>
             </div>
-            <button
-              type="button"
-              className="tmfeatured-edge-nav tmfeatured-edge-previous"
-              aria-label="Previous featured template"
-              disabled={!hasPrevious}
-              onClick={() => onNavigate(-1)}
-            >
-              <span aria-hidden="true">←</span>
-            </button>
-            <button
-              type="button"
-              className="tmfeatured-edge-nav tmfeatured-edge-next"
-              aria-label={navigationError ? 'Try loading the next featured template again' : 'Next featured template'}
-              disabled={!hasNext || loadingNext}
-              onClick={() => onNavigate(1)}
-            >
-              <span aria-hidden="true">{loadingNext ? '…' : '→'}</span>
-            </button>
+            <div className="tmfeatured-caption">
+              <p className="tmfeatured-viewport">{previewUrl ? viewportLabel : ''}</p>
+              <p className="tmfeatured-nav-hint">Use ← → keys to browse</p>
+              {openSiteLink(true)}
+            </div>
           </div>
 
-          <aside className="tmfeatured-side">
-            <p className="tmfeatured-kicker">Featured template</p>
-            <h1 id={titleId} className="tmfeatured-title">{item.name}</h1>
-            <p className="tmfeatured-position">{index + 1} of {total} featured templates</p>
+          <aside ref={sideRef} className="tmfeatured-side" data-more={moreBelow ? 'true' : undefined}>
             {reviewerFeedback ? (
               <section className="tmfeatured-feedback" aria-labelledby={feedbackTitleId}>
                 <p className="tmfeatured-feedback-kicker">
@@ -440,60 +661,43 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                 <p className="tmfeatured-feedback-text">{reviewerFeedback}</p>
               </section>
             ) : null}
-            {hasDetails ? (
+            {hasDetails || detailUrl ? (
               <section className="tmfeatured-details" aria-labelledby={detailsTitleId}>
-                <h2 id={detailsTitleId} className="tmfeatured-details-heading">Template details</h2>
+                <div className="tmfeatured-details-head">
+                  <h2 id={detailsTitleId} className="tmfeatured-details-heading">Template details</h2>
+                  {detailsLink(true)}
+                </div>
                 {description ? <p className="tmfeatured-details-summary">{description}</p> : null}
-                <dl className="tmfeatured-detail-list">
-                  {templateType ? (
-                    <div className="tmfeatured-detail-row">
-                      <dt>Type</dt>
-                      <dd>{templateType}</dd>
-                    </div>
-                  ) : null}
-                  {subcategories.length ? (
-                    <div className="tmfeatured-detail-row">
-                      <dt>Subcategories</dt>
-                      <dd>{subcategories.map((name) => <span key={name} className="tmfeatured-detail-pill">{name}</span>)}</dd>
-                    </div>
-                  ) : null}
-                  {styles.length ? (
-                    <div className="tmfeatured-detail-row">
-                      <dt>Styles</dt>
-                      <dd>{styles.map((name) => <span key={name} className="tmfeatured-detail-pill">{name}</span>)}</dd>
-                    </div>
-                  ) : null}
-                </dl>
+                {templateType || subcategories.length || styles.length ? (
+                  <dl className="tmfeatured-detail-list">
+                    {templateType ? (
+                      <div className="tmfeatured-detail-row">
+                        <dt>Type</dt>
+                        <dd>{templateType}</dd>
+                      </div>
+                    ) : null}
+                    {subcategories.length ? (
+                      <div className="tmfeatured-detail-row">
+                        <dt>Subcategories</dt>
+                        <dd>{subcategories.map((name) => <span key={name} className="tmfeatured-detail-pill">{name}</span>)}</dd>
+                      </div>
+                    ) : null}
+                    {styles.length ? (
+                      <div className="tmfeatured-detail-row">
+                        <dt>Styles</dt>
+                        <dd>{styles.map((name) => <span key={name} className="tmfeatured-detail-pill">{name}</span>)}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : null}
               </section>
             ) : null}
-            <div className="tmfeatured-nav-wrap">
-              {navigationError ? (
-                <p className="tmfeatured-nav-error" role="alert">{navigationError}</p>
-              ) : null}
-              <p className="tmfeatured-nav-hint">Use ← → keys to browse</p>
-              <nav className="tmfeatured-nav" aria-label="Featured template navigation">
-                <button
-                  type="button"
-                  className="tmfeatured-button"
-                  disabled={!hasPrevious}
-                  onClick={() => onNavigate(-1)}
-                >
-                  ← Previous
-                </button>
-                <button
-                  type="button"
-                  className="tmfeatured-button"
-                  disabled={!hasNext || loadingNext}
-                  onClick={() => onNavigate(1)}
-                >
-                  {loadingNext ? 'Loading…' : navigationError ? (
-                    <>Try again<span aria-hidden="true">→</span></>
-                  ) : 'Next →'}
-                </button>
-              </nav>
-            </div>
+            <div className="tmfeatured-side-end" aria-hidden="true" />
           </aside>
         </div>
+        <p className="tmfeatured-sr" aria-live="polite">
+          {item.name}{item.creator_name ? ` by ${item.creator_name}` : ''}, {index + 1} of {total} featured templates
+        </p>
       </section>
     </div>
   );

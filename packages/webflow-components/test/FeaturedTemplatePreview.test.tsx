@@ -4,6 +4,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   FeaturedTemplatePreview,
+  deepActiveElement,
+  resolveFeaturedPreviewViewport,
   shouldResetFeaturedPreviewLoad,
   type FeaturedTemplatePreviewItem,
 } from '../src/components/marketplace/FeaturedTemplatePreview';
@@ -135,7 +137,7 @@ test('identifies the human Marketplace review and the Featured collection withou
   assert.match(html, /Human Marketplace review/);
   assert.match(html, /Why this template stands out/);
   assert.doesNotMatch(html, /Why our Marketplace team featured it/);
-  assert.match(html, /4 of 582 featured templates/);
+  assert.match(html, /4 of 582<span class="tmfeatured-sr"> featured templates<\/span>/);
   assert.match(html, />Open live preview/);
   assert.match(
     html,
@@ -143,7 +145,7 @@ test('identifies the human Marketplace review and the Featured collection withou
   );
 });
 
-test('offers low-travel ordered navigation on the preview and explains the keyboard shortcut', () => {
+test('offers one set of ordered navigation outside the preview and explains the keyboard shortcut', () => {
   const html = renderToStaticMarkup(
     <FeaturedTemplatePreview
       item={featuredItem}
@@ -156,16 +158,35 @@ test('offers low-travel ordered navigation on the preview and explains the keybo
     />,
   );
 
-  assert.match(html, /aria-label="Previous featured template"/);
-  assert.match(html, /aria-label="Next featured template"/);
-  assert.match(html, /tmfeatured-edge-nav tmfeatured-edge-previous/);
-  assert.match(html, /tmfeatured-edge-nav tmfeatured-edge-next/);
+  assert.equal(html.match(/aria-label="Previous featured template"/g)?.length, 1);
+  assert.equal(html.match(/aria-label="Next featured template"/g)?.length, 1);
+  assert.doesNotMatch(html, /tmfeatured-edge-nav/);
+  assert.match(html, /<nav class="tmfeatured-pager" aria-label="Featured template navigation">/);
   assert.match(html, /Use ← → keys to browse/);
-  assert.match(html, />← Previous</);
-  assert.match(html, />Next →</);
+  assert.match(html, /<span class="tmfeatured-pager-label">Previous<\/span>/);
+  assert.match(html, /<span class="tmfeatured-pager-label">Next<\/span>/);
+  assert.match(html, /aria-keyshortcuts="ArrowRight"/);
 });
 
-test('keeps mobile browsing controls out of the live-preview canvas', () => {
+test('keeps a control that cannot act focusable, so key events never lose their target', () => {
+  const html = renderToStaticMarkup(
+    <FeaturedTemplatePreview
+      item={featuredItem}
+      index={0}
+      total={1}
+      hasPrevious={false}
+      hasNext={false}
+      onClose={() => undefined}
+      onNavigate={() => undefined}
+    />,
+  );
+
+  assert.match(html, /aria-label="Previous featured template"[^>]*aria-disabled="true"/);
+  assert.match(html, /aria-label="Next featured template"[^>]*aria-disabled="true"/);
+  assert.doesNotMatch(html, /<button[^>]* disabled=""/);
+});
+
+test('keeps browsing in reach on small windows and drops the device switch where it cannot change the width', () => {
   const html = renderToStaticMarkup(
     <FeaturedTemplatePreview
       item={featuredItem}
@@ -178,8 +199,49 @@ test('keeps mobile browsing controls out of the live-preview canvas', () => {
     />,
   );
 
-  assert.match(html, /@media \(max-width: 991px\)[\s\S]*\.tmfeatured-edge-nav \{ display: none; \}/);
-  assert.match(html, /@media \(max-width: 767px\)[\s\S]*\.tmfeatured-nav-hint \{ display: none; \}/);
+  assert.match(html, /@media \(max-width: 991px\)[\s\S]*\.tmfeatured-pager \{ position: fixed;[^}]*bottom: 0;/);
+  assert.match(html, /@media \(max-width: 767px\)[\s\S]*\.tmfeatured-devices \{ display: none; \}/);
+  assert.match(html, /@media \(max-width: 1139px\)[\s\S]*\.tmfeatured-nav-hint \{ display: none; \}/);
+});
+
+test('gives each device mode the viewport it names and scales it to the stage', () => {
+  // 1440 px window: the stage has 1008 px for the frame.
+  assert.deepEqual(resolveFeaturedPreviewViewport('desktop', 1008, 770), { width: 1280, height: 978, scale: 1008 / 1280 });
+  assert.deepEqual(resolveFeaturedPreviewViewport('tablet', 1008, 770), { width: 768, height: 770, scale: 1 });
+  assert.deepEqual(resolveFeaturedPreviewViewport('mobile', 1008, 900), { width: 390, height: 844, scale: 1 });
+  // A wide stage gives Desktop every pixel it has, never less than 1280.
+  assert.deepEqual(resolveFeaturedPreviewViewport('desktop', 1500, 900), { width: 1500, height: 900, scale: 1 });
+  // A narrow stage scales Tablet down, so the template still sees 768 px.
+  assert.equal(resolveFeaturedPreviewViewport('tablet', 592, 600).width, 768);
+  assert.equal(resolveFeaturedPreviewViewport('tablet', 592, 600).scale, 592 / 768);
+  // Small windows give the template the width they have.
+  assert.deepEqual(resolveFeaturedPreviewViewport('fit', 370.6, 580), { width: 370, height: 580, scale: 1 });
+});
+
+test('finds the opener inside open shadow roots, so focus returns to the card', () => {
+  const card = { shadowRoot: null };
+  const island = { shadowRoot: { activeElement: card } };
+  assert.equal(deepActiveElement({ activeElement: island as unknown as Element }), card);
+  assert.equal(deepActiveElement({ activeElement: null }), null);
+});
+
+test('marks every new-tab action the same way and announces the open template', () => {
+  const html = renderToStaticMarkup(
+    <FeaturedTemplatePreview
+      item={featuredItem}
+      index={3}
+      total={582}
+      hasPrevious
+      hasNext
+      onClose={() => undefined}
+      onNavigate={() => undefined}
+    />,
+  );
+
+  assert.match(html, /data-primary="true"[^>]*aria-label="Buy \$79 USD \(opens in a new tab\)"/);
+  assert.equal(html.match(/<span class="tmfeatured-action-new-tab" aria-hidden="true">↗<\/span>/g)?.length, 3);
+  assert.match(html, /<p class="tmfeatured-sr" aria-live="polite">LeadCraft by Studio North, 4 of 582 featured templates<\/p>/);
+  assert.equal(html.match(/LeadCraft<\/h1>/g)?.length, 1);
 });
 
 test('gives the live preview a tertiary toolbar treatment', () => {
