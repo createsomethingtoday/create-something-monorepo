@@ -481,7 +481,7 @@ export type PreviewLinkUnusedStyles =
 		reason: 'invalid_preview_link' | 'not_configured' | 'site_data_unavailable';
 		/** Why the site data did not load. Only `expired` means the link is dead. */
 		cause?: SiteDataFailure | 'unknown_shape';
-		/** True only for an expired link when the policy is `block`. */
+		/** True only when the policy is `block`, for an expired link or for a link that is not a preview link. */
 		blocking: boolean;
 	};
 
@@ -489,12 +489,15 @@ export type PreviewLinkUnusedStyles =
  * The Clean up list for a preview link, with no crawl of the published site.
  * The submission form has the preview link and no Designer session, so it
  * asks this. `unavailable` is "no answer", not "clean": the caller must not
- * block on it, unless `blocking` is true (an expired link, and the policy
- * asks for a new link).
+ * block on it, unless `blocking` is true (an expired link or a link that is
+ * not a preview link, and the policy asks for a new link).
  */
 export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTemplate: unknown, policy: UnusedStylesPolicy = DEFAULT_UNUSED_STYLES_POLICY): Promise<PreviewLinkUnusedStyles> {
 	const link = parsePreviewLink(previewUrl);
-	if (!link) return { status: 'unavailable', reason: 'invalid_preview_link', blocking: false };
+	// Not a preview link at all (for example the address of the Designer,
+	// with no `preview=` token): nobody can open the site with it, so the
+	// policy for an expired link covers it too.
+	if (!link) return { status: 'unavailable', reason: 'invalid_preview_link', blocking: policy.expiredLink === 'block' };
 	if (!pathTemplate) return { status: 'unavailable', reason: 'not_configured', blocking: false };
 	const answer = await loadPreviewSiteData(link, pathTemplate);
 	if (!answer.ok) {

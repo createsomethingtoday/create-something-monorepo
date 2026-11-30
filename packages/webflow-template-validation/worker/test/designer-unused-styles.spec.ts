@@ -244,6 +244,9 @@ describe('checkUnusedStylesByPreviewLink', () => {
 		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'rate_limited', blocking: false });
 		serve({ styles: {} });
 		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'unknown_shape', blocking: false });
+		// A link with no token is not a preview link: the policy covers it.
+		expect(await checkUnusedStylesByPreviewLink('https://preview.webflow.com/preview/my-template', PATH, block)).toEqual({ status: 'unavailable', reason: 'invalid_preview_link', blocking: true });
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, undefined, block)).toEqual({ status: 'unavailable', reason: 'not_configured', blocking: false });
 	});
 
 	it('keeps the Designer list and counts the adjusted list', async () => {
