@@ -57,8 +57,8 @@ const SERVICES: ContentItem[] = [
 	},
 	{
 		slug: 'workflow-infrastructure',
-		title: 'Workflow System',
-		description: 'CREATE SOMETHING builds production-safe workflow systems for business-critical operations with clear operating boundaries.',
+		title: 'AI-native Technical Support',
+		description: 'Recurring diagnosis, engineering improvements and help using your tools and workflows within an agreed support scope.',
 		category: 'service'
 	},
 	{
@@ -127,6 +127,7 @@ const WORK: ContentItem[] = [
 export const GET: RequestHandler = async () => {
 	return json({
 		property: 'agency',
+		agentInquiry: 'https://createsomething.agency/api/agent-inquiry',
 		services: SERVICES,
 		work: WORK,
 		// Legacy format for backward compatibility

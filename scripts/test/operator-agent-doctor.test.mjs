@@ -211,6 +211,45 @@ test('operator-agent doctor allows bounded model-backed work only after strong r
   assert.match(report.evidence.modelAuthority.reason, /bounded reliability threshold/);
 });
 
+test('operator-agent doctor does not count repaired model probes as strict reliability evidence', () => {
+  const repaired = { ok: true, targetMode: 'model-probe', passed: true, outcome: 'model-probe-repaired', reliability: 'repaired' };
+  const report = summarizeDoctor(
+    baseChecks({
+      latestModelProbe: ok(repaired),
+      modelProbeReceipts: ok({ ok: true, targetMode: 'model-probe', recent: [repaired, repaired] }),
+    }),
+    { strictModel: true }
+  );
+
+  assert.equal(report.summary.modelProbePassed, false);
+  assert.equal(report.summary.modelProbePassRate, 0);
+  assert.equal(report.evidence.recentModelHistory.probeRepairedCount, 2);
+  assert.equal(report.summary.modelBackedAllowed, false);
+  assert.match(report.blockers.join('\n'), /latest model-probe receipt is missing or failed/);
+});
+
+test('operator-agent doctor does not count capability-aborted heartbeats as model reliability evidence', () => {
+  const aborted = { ok: true, passed: false, modelBacked: true, scorecard: { modelHealth: 'skipped', batchEvalWritesPerformed: null } };
+  const healthy = { ok: true, passed: true, modelBacked: true, scorecard: { modelHealth: 'ok', batchEvalWritesPerformed: 0 } };
+  const report = summarizeDoctor(
+    baseChecks({
+      scheduleReceipts: ok({
+        ok: true,
+        latest: aborted,
+        latestModelBacked: aborted,
+        recentModelBacked: [aborted, aborted, healthy],
+      }),
+    }),
+    { strictModel: true }
+  );
+
+  assert.equal(report.summary.modelHealth, 'skipped');
+  assert.equal(report.summary.modelAcceptable, false);
+  assert.equal(report.evidence.recentModelHistory.scheduleWindow, 1);
+  assert.equal(report.summary.modelSchedulePassRate, 1);
+  assert.match(report.blockers.join('\n'), /model health is skipped/);
+});
+
 test('operator-agent doctor marks completion audit complete only when model and public evidence are proven', () => {
   const report = summarizeDoctor(
     baseChecks({

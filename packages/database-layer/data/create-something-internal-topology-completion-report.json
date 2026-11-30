@@ -2,11 +2,11 @@
   "id": "substrate:create-something:topology:completion-report:internal",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
-  "generatedAt": "2026-09-28T14:19:26.887Z",
+  "generatedAt": "2026-11-22T16:47:41.405Z",
   "totals": {
-    "nodes": 539,
-    "edges": 1115,
-    "mapped": 539,
+    "nodes": 582,
+    "edges": 1212,
+    "mapped": 582,
     "gaps": 0,
     "gapCounts": {
       "needs_atlas": 0,
@@ -17,12 +17,12 @@
     {
       "status": "mapped",
       "surface": "agent",
-      "count": 35
+      "count": 37
     },
     {
       "status": "mapped",
       "surface": "app",
-      "count": 12
+      "count": 16
     },
     {
       "status": "mapped",
@@ -42,7 +42,7 @@
     {
       "status": "mapped",
       "surface": "guide",
-      "count": 77
+      "count": 88
     },
     {
       "status": "mapped",
@@ -52,7 +52,7 @@
     {
       "status": "mapped",
       "surface": "package",
-      "count": 67
+      "count": 73
     },
     {
       "status": "mapped",
@@ -67,29 +67,29 @@
     {
       "status": "mapped",
       "surface": "worker",
-      "count": 168
+      "count": 188
     }
   ],
   "statusByTier": [
     {
       "tier": "Automation",
       "status": "mapped",
-      "count": 277
+      "count": 298
     },
     {
       "tier": "Database",
       "status": "mapped",
-      "count": 28
+      "count": 29
     },
     {
       "tier": "Judgment",
       "status": "mapped",
-      "count": 108
+      "count": 109
     },
     {
       "tier": "Mixed",
       "status": "mapped",
-      "count": 126
+      "count": 146
     }
   ],
   "clientOverlays": [
@@ -136,7 +136,7 @@
       "status": "mapped",
       "tier": "Mixed",
       "runtime": "cloudflare, node",
-      "relationCount": 3
+      "relationCount": 4
     },
     {
       "clientSlug": "outerfields",
@@ -163,7 +163,7 @@
       "status": "mapped",
       "tier": "Mixed",
       "runtime": "cloudflare, node",
-      "relationCount": 2
+      "relationCount": 3
     }
   ],
   "completionLanes": [

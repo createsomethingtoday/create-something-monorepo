@@ -4,14 +4,14 @@
   "atlasCanvasId": "create-something-internal-operating-topology",
   "rootNodeId": "substrate:create-something:root",
   "coverage": {
-    "generatedAt": "2026-09-28T14:19:26.887Z",
+    "generatedAt": "2026-11-22T16:47:41.405Z",
     "rootPath": ".",
-    "packageCount": 237,
-    "appCount": 12,
-    "workerCount": 114,
+    "packageCount": 258,
+    "appCount": 16,
+    "workerCount": 125,
     "clientOverlayCount": 8,
     "policyCount": 64,
-    "guideCount": 77,
+    "guideCount": 88,
     "configCount": 40
   },
   "nodes": [
@@ -31,6 +31,23 @@
         "substrate",
         "topology"
       ]
+    },
+    {
+      "id": "substrate:create-something:package:window-take-scripts-agents-skills-window-take-scripts",
+      "atlasNodeId": "atlas_create-something_package_window-take-scripts-agents-skills-window-take-scripts",
+      "title": "window-take-scripts",
+      "path": ".agents/skills/window-take/scripts",
+      "tier": "Automation",
+      "surface": "agent",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at .agents/skills/window-take/scripts.",
+      "tags": [
+        "package",
+        "agent"
+      ],
+      "packageName": "window-take-scripts",
+      "runtime": "node"
     },
     {
       "id": "substrate:create-something:package:create-something-components-archive-components-deprecated",
@@ -53,6 +70,24 @@
       ],
       "packageName": "@create-something/components",
       "runtime": "node"
+    },
+    {
+      "id": "substrate:create-something:app:create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "atlasNodeId": "atlas_create-something_app_create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "title": "@create-something/agency-meta-maintenance",
+      "path": "apps/agency-meta-maintenance",
+      "tier": "Automation",
+      "surface": "app",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at apps/agency-meta-maintenance.",
+      "tags": [
+        "package",
+        "app",
+        "automation"
+      ],
+      "packageName": "@create-something/agency-meta-maintenance",
+      "runtime": "cloudflare, node"
     },
     {
       "id": "substrate:create-something:app:create-something-atlas-studio-desktop-apps-atlas-studio-desktop",
@@ -89,6 +124,23 @@
       "runtime": "cloudflare, node"
     },
     {
+      "id": "substrate:create-something:app:create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "atlasNodeId": "atlas_create-something_app_create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "title": "@create-something/client-collaboration-pilot",
+      "path": "apps/client-collaboration-pilot",
+      "tier": "Judgment",
+      "surface": "app",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at apps/client-collaboration-pilot.",
+      "tags": [
+        "package",
+        "app"
+      ],
+      "packageName": "@create-something/client-collaboration-pilot",
+      "runtime": "node"
+    },
+    {
       "id": "substrate:create-something:app:create-something-client-workspace-desktop-apps-client-workspace-desktop",
       "atlasNodeId": "atlas_create-something_app_create-something-client-workspace-desktop-apps-client-workspace-desktop",
       "title": "@create-something/client-workspace-desktop",
@@ -122,6 +174,23 @@
       ],
       "packageName": "@create-something/create-something-scheduler",
       "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:app:create-something-draw-landing-webflow-apps-draw-landing-webflow",
+      "atlasNodeId": "atlas_create-something_app_create-something-draw-landing-webflow-apps-draw-landing-webflow",
+      "title": "@create-something/draw-landing-webflow",
+      "path": "apps/draw-landing-webflow",
+      "tier": "Mixed",
+      "surface": "app",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at apps/draw-landing-webflow.",
+      "tags": [
+        "package",
+        "app"
+      ],
+      "packageName": "@create-something/draw-landing-webflow",
+      "runtime": "node"
     },
     {
       "id": "substrate:create-something:app:create-something-draw-native-apps-draw-native",
@@ -173,6 +242,23 @@
       ],
       "packageName": "@create-something/even-operator-brief",
       "runtime": "node"
+    },
+    {
+      "id": "substrate:create-something:app:create-something-gigi-desktop-apps-gigi-desktop",
+      "atlasNodeId": "atlas_create-something_app_create-something-gigi-desktop-apps-gigi-desktop",
+      "title": "@create-something/gigi-desktop",
+      "path": "apps/gigi-desktop",
+      "tier": "Mixed",
+      "surface": "app",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at apps/gigi-desktop.",
+      "tags": [
+        "package",
+        "app"
+      ],
+      "packageName": "@create-something/gigi-desktop",
+      "runtime": "tauri, node"
     },
     {
       "id": "substrate:create-something:app:create-something-guard-performance-lab-apps-guard-performance-lab",
@@ -343,6 +429,40 @@
         "package"
       ],
       "packageName": "@create-something/monorepo",
+      "runtime": "node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-a2a-packages-a2a",
+      "atlasNodeId": "atlas_create-something_package_create-something-a2a-packages-a2a",
+      "title": "@create-something/a2a",
+      "path": "packages/a2a",
+      "tier": "Mixed",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/a2a.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/a2a",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:a2a-private-callback-sender-packages-a2a-sender",
+      "atlasNodeId": "atlas_create-something_package_a2a-private-callback-sender-packages-a2a-sender",
+      "title": "a2a-private-callback-sender",
+      "path": "packages/a2a/sender",
+      "tier": "Mixed",
+      "surface": "package",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/a2a/sender.",
+      "tags": [
+        "package",
+        "package"
+      ],
+      "packageName": "a2a-private-callback-sender",
       "runtime": "node"
     },
     {
@@ -564,7 +684,7 @@
       "surface": "worker",
       "owner": "CREATE SOMETHING",
       "status": "mapped",
-      "summary": "Automation Design Firm — we apply the Subtractive Triad to design automation architectures that work",
+      "summary": "AI-native technical support — diagnosis, engineering improvements and help using the result",
       "tags": [
         "package",
         "worker",
@@ -875,6 +995,23 @@
       "runtime": "tauri, node"
     },
     {
+      "id": "substrate:create-something:package:create-something-app-review-agent-eval-packages-app-review-agent-eval",
+      "atlasNodeId": "atlas_create-something_package_create-something-app-review-agent-eval-packages-app-review-agent-eval",
+      "title": "@create-something/app-review-agent-eval",
+      "path": "packages/app-review-agent-eval",
+      "tier": "Automation",
+      "surface": "agent",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Internal experiment harness: does an agent with sandbox access, on a given model, produce reviewer-grade Marketplace App review findings? Replays labeled versions, runs model arms through the Codex CLI, judges against reviewer feedback.",
+      "tags": [
+        "package",
+        "agent"
+      ],
+      "packageName": "@create-something/app-review-agent-eval",
+      "runtime": "node"
+    },
+    {
       "id": "substrate:create-something:package:create-something-arc-packages-arc",
       "atlasNodeId": "atlas_create-something_package_create-something-arc-packages-arc",
       "title": "@create-something/arc",
@@ -1071,7 +1208,7 @@
       "surface": "package",
       "owner": "CREATE SOMETHING <hello@createsomething.io>",
       "status": "mapped",
-      "summary": "Canon Design Tokens - Framework-agnostic CSS custom properties for dark-mode interfaces. Golden ratio spacing, WCAG-compliant colors, glass effects.",
+      "summary": "Canon design tokens: approachable neutral light and explicit dark foundations, semantic states, typography and portable CSS/SCSS/JSON.",
       "tags": [
         "package",
         "package",
@@ -1451,6 +1588,23 @@
       "runtime": "cloudflare, node"
     },
     {
+      "id": "substrate:create-something:package:create-something-creator-storefront-packages-creator-storefront",
+      "atlasNodeId": "atlas_create-something_package_create-something-creator-storefront-packages-creator-storefront",
+      "title": "@create-something/creator-storefront",
+      "path": "packages/creator-storefront",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Creator storefront authoring service (serialized per-Creator writer) and public read API for the Webflow template marketplace",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/creator-storefront",
+      "runtime": "cloudflare, node"
+    },
+    {
       "id": "substrate:create-something:package:create-something-cs-mcp-hub-notion-bridge-packages-cs-mcp-hub-notion-bridge",
       "atlasNodeId": "atlas_create-something_package_create-something-cs-mcp-hub-notion-bridge-packages-cs-mcp-hub-notion-bridge",
       "title": "@create-something/cs-mcp-hub-notion-bridge",
@@ -1582,6 +1736,23 @@
       "runtime": "node"
     },
     {
+      "id": "substrate:create-something:package:create-something-walkthrough-system-packages-dotfiles-codex-skills-create-something-demo-director-assets-director-kit",
+      "atlasNodeId": "atlas_create-something_package_create-something-walkthrough-system-packages-dotfiles-codex-skills-create-something-demo-director-assets-director-kit",
+      "title": "@create-something/walkthrough-system",
+      "path": "packages/dotfiles/codex/skills/create-something-demo-director/assets/director-kit",
+      "tier": "Automation",
+      "surface": "package",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Manifest-driven screen walkthroughs with a synchronized wayfinder and deterministic video exports.",
+      "tags": [
+        "package",
+        "package"
+      ],
+      "packageName": "@create-something/walkthrough-system",
+      "runtime": "node"
+    },
+    {
       "id": "substrate:create-something:package:create-something-dotfiles-packages-dotfiles",
       "atlasNodeId": "atlas_create-something_package_create-something-dotfiles-packages-dotfiles",
       "title": "@create-something/dotfiles",
@@ -1680,6 +1851,23 @@
       ],
       "packageName": "@create-something/exception-flow-video",
       "runtime": "node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-gigi-integrations-packages-gigi-integrations",
+      "atlasNodeId": "atlas_create-something_package_create-something-gigi-integrations-packages-gigi-integrations",
+      "title": "@create-something/gigi-integrations",
+      "path": "packages/gigi-integrations",
+      "tier": "Mixed",
+      "surface": "package",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/gigi-integrations.",
+      "tags": [
+        "package",
+        "package"
+      ],
+      "packageName": "@create-something/gigi-integrations",
+      "runtime": "cloudflare-worker, node"
     },
     {
       "id": "substrate:create-something:package:create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
@@ -2071,6 +2259,23 @@
       "runtime": "cloudflare, node"
     },
     {
+      "id": "substrate:create-something:package:create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "atlasNodeId": "atlas_create-something_package_create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "title": "@create-something/halfdozen-transcript-monitor",
+      "path": "packages/halfdozen-transcript-monitor",
+      "tier": "Mixed",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/halfdozen-transcript-monitor.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/halfdozen-transcript-monitor",
+      "runtime": "cloudflare, node"
+    },
+    {
       "id": "substrate:create-something:package:create-something-halfdozen-zoom-sync-packages-halfdozen-zoom-sync",
       "atlasNodeId": "atlas_create-something_package_create-something-halfdozen-zoom-sync-packages-halfdozen-zoom-sync",
       "title": "@create-something/halfdozen-zoom-sync",
@@ -2410,6 +2615,23 @@
       "runtime": "cloudflare, node"
     },
     {
+      "id": "substrate:create-something:package:pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "atlasNodeId": "atlas_create-something_package_pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "title": "pcn-workshop-starter",
+      "path": "packages/lms/starter/pcn-workshop",
+      "tier": "Mixed",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/lms/starter/pcn-workshop.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "pcn-workshop-starter",
+      "runtime": "cloudflare, node"
+    },
+    {
       "id": "substrate:create-something:package:create-something-loom-mcp-remote-packages-loom-mcp-remote",
       "atlasNodeId": "atlas_create-something_package_create-something-loom-mcp-remote-packages-loom-mcp-remote",
       "title": "@create-something/loom-mcp-remote",
@@ -2546,6 +2768,40 @@
         "worker"
       ],
       "packageName": "@create-something/mapping-canvas",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "atlasNodeId": "atlas_create-something_package_create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "title": "@create-something/marketplace-featured-notifier",
+      "path": "packages/marketplace-featured-notifier",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare Worker cron that notifies creators when their template is a featured pick (Knock marketplace-template-featured)",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/marketplace-featured-notifier",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
+      "atlasNodeId": "atlas_create-something_package_create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
+      "title": "@create-something/marketplace-insights-cron",
+      "path": "packages/marketplace-insights-cron",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare Worker cron that publishes the weekly Marketplace Insights snapshot through the webflow-dashboard /api/cron/insights endpoint",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/marketplace-insights-cron",
       "runtime": "cloudflare, node"
     },
     {
@@ -3129,7 +3385,7 @@
       "atlasNodeId": "atlas_create-something_package_create-something-relay-packages-relay",
       "title": "@create-something/relay",
       "path": "packages/relay",
-      "tier": "Database",
+      "tier": "Mixed",
       "surface": "worker",
       "owner": "CREATE SOMETHING",
       "status": "mapped",
@@ -3735,6 +3991,57 @@
       "runtime": "node"
     },
     {
+      "id": "substrate:create-something:package:create-something-walkthrough-system-packages-walkthrough-system",
+      "atlasNodeId": "atlas_create-something_package_create-something-walkthrough-system-packages-walkthrough-system",
+      "title": "@create-something/walkthrough-system",
+      "path": "packages/walkthrough-system",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Manifest-driven screen walkthroughs with a synchronized wayfinder and deterministic video exports.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/walkthrough-system",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-webflow-app-forge-packages-webflow-app-forge",
+      "atlasNodeId": "atlas_create-something_package_create-something-webflow-app-forge-packages-webflow-app-forge",
+      "title": "@create-something/webflow-app-forge",
+      "path": "packages/webflow-app-forge",
+      "tier": "Database",
+      "surface": "package",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Internal: scaffold a Webflow Designer Extension that passes Marketplace review, check the built bundle and listing against a versioned requirements registry, and assemble the submission packet.",
+      "tags": [
+        "package",
+        "package"
+      ],
+      "packageName": "@create-something/webflow-app-forge",
+      "runtime": "node"
+    },
+    {
+      "id": "substrate:create-something:package:app-slug-packages-webflow-app-forge-template",
+      "atlasNodeId": "atlas_create-something_package_app-slug-packages-webflow-app-forge-template",
+      "title": "__APP_SLUG__",
+      "path": "packages/webflow-app-forge/template",
+      "tier": "Mixed",
+      "surface": "package",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "__APP_NAME__ - a Webflow Designer Extension",
+      "tags": [
+        "package",
+        "package"
+      ],
+      "packageName": "__APP_SLUG__",
+      "runtime": "node"
+    },
+    {
       "id": "substrate:create-something:package:create-something-webflow-app-review-mcp-packages-webflow-app-review-mcp",
       "atlasNodeId": "atlas_create-something_package_create-something-webflow-app-review-mcp-packages-webflow-app-review-mcp",
       "title": "@create-something/webflow-app-review-mcp",
@@ -3771,6 +4078,23 @@
         "mcp"
       ],
       "packageName": "webflow-app-review-mcp-worker",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
+      "atlasNodeId": "atlas_create-something_package_create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
+      "title": "@create-something/webflow-app-review-portal",
+      "path": "packages/webflow-app-review-portal",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/webflow-app-review-portal.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/webflow-app-review-portal",
       "runtime": "cloudflare, node"
     },
     {
@@ -3914,6 +4238,23 @@
         "worker"
       ],
       "packageName": "@create-something/webflow-dashboard",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "atlasNodeId": "atlas_create-something_package_create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "title": "@create-something/webflow-sla-notifications",
+      "path": "packages/webflow-dashboard/workers/sla-notifications",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/webflow-dashboard/workers/sla-notifications.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/webflow-sla-notifications",
       "runtime": "cloudflare, node"
     },
     {
@@ -4302,6 +4643,23 @@
       "runtime": "cloudflare, node"
     },
     {
+      "id": "substrate:create-something:package:create-something-webflow-template-validation-cli-packages-webflow-template-validation-cli",
+      "atlasNodeId": "atlas_create-something_package_create-something-webflow-template-validation-cli-packages-webflow-template-validation-cli",
+      "title": "@create-something/webflow-template-validation-cli",
+      "path": "packages/webflow-template-validation/cli",
+      "tier": "Automation",
+      "surface": "package",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Creator CLI for the Webflow Way template validator: login, sites, validate",
+      "tags": [
+        "package",
+        "package"
+      ],
+      "packageName": "@create-something/webflow-template-validation-cli",
+      "runtime": "node"
+    },
+    {
       "id": "substrate:create-something:package:create-something-webflow-template-validation-extension-packages-webflow-template-validation-extension",
       "atlasNodeId": "atlas_create-something_package_create-something-webflow-template-validation-extension-packages-webflow-template-validation-extension",
       "title": "@create-something/webflow-template-validation-extension",
@@ -4345,7 +4703,7 @@
       "atlasNodeId": "atlas_create-something_package_create-something-webflow-template-validation-worker-packages-webflow-template-validation-worker",
       "title": "@create-something/webflow-template-validation-worker",
       "path": "packages/webflow-template-validation/worker",
-      "tier": "Automation",
+      "tier": "Database",
       "surface": "worker",
       "owner": "CREATE SOMETHING",
       "status": "mapped",
@@ -4598,6 +4956,23 @@
       "runtime": "cloudflare, node"
     },
     {
+      "id": "substrate:create-something:worker:apps-agency-meta-maintenance-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_apps-agency-meta-maintenance-wrangler-jsonc",
+      "title": "apps/agency-meta-maintenance/wrangler.jsonc",
+      "path": "apps/agency-meta-maintenance/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at apps/agency-meta-maintenance/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
       "id": "substrate:create-something:worker:apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
       "atlasNodeId": "atlas_create-something_worker_apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
       "title": "apps/bettermode-marketplace-creator-agent/wrangler.jsonc",
@@ -4692,6 +5067,23 @@
       "owner": "CREATE SOMETHING",
       "status": "mapped",
       "summary": "Cloudflare runtime configuration at apps/webflow-marketplace-category-cloud/wrangler.json.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-a2a-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-a2a-wrangler-jsonc",
+      "title": "packages/a2a/wrangler.jsonc",
+      "path": "packages/a2a/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/a2a/wrangler.jsonc.",
       "tags": [
         "worker",
         "cloudflare",
@@ -5142,6 +5534,23 @@
       "runtime": "cloudflare"
     },
     {
+      "id": "substrate:create-something:worker:packages-creator-storefront-wrangler-toml",
+      "atlasNodeId": "atlas_create-something_worker_packages-creator-storefront-wrangler-toml",
+      "title": "packages/creator-storefront/wrangler.toml",
+      "path": "packages/creator-storefront/wrangler.toml",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/creator-storefront/wrangler.toml.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
       "id": "substrate:create-something:worker:packages-cs-mcp-hub-notion-bridge-wrangler-toml",
       "atlasNodeId": "atlas_create-something_worker_packages-cs-mcp-hub-notion-bridge-wrangler-toml",
       "title": "packages/cs-mcp-hub-notion-bridge/wrangler.toml",
@@ -5219,6 +5628,23 @@
       "owner": "CREATE SOMETHING",
       "status": "mapped",
       "summary": "Cloudflare runtime configuration at packages/exception-decisions-mcp/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-gigi-integrations-worker-wrangler-toml",
+      "atlasNodeId": "atlas_create-something_worker_packages-gigi-integrations-worker-wrangler-toml",
+      "title": "gigi-integrations worker",
+      "path": "packages/gigi-integrations/worker/wrangler.toml",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/gigi-integrations/worker/wrangler.toml.",
       "tags": [
         "worker",
         "cloudflare",
@@ -5414,6 +5840,23 @@
       "runtime": "cloudflare"
     },
     {
+      "id": "substrate:create-something:worker:packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "title": "packages/halfdozen-transcript-monitor/wrangler.jsonc",
+      "path": "packages/halfdozen-transcript-monitor/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/halfdozen-transcript-monitor/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
       "id": "substrate:create-something:worker:packages-halfdozen-zoom-sync-worker-wrangler-toml",
       "atlasNodeId": "atlas_create-something_worker_packages-halfdozen-zoom-sync-worker-wrangler-toml",
       "title": "halfdozen-zoom-sync worker",
@@ -5567,6 +6010,23 @@
       "runtime": "cloudflare"
     },
     {
+      "id": "substrate:create-something:worker:packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "title": "packages/lms/starter/pcn-workshop/wrangler.jsonc",
+      "path": "packages/lms/starter/pcn-workshop/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/lms/starter/pcn-workshop/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
       "id": "substrate:create-something:worker:packages-lms-wrangler-toml",
       "atlasNodeId": "atlas_create-something_worker_packages-lms-wrangler-toml",
       "title": "packages/lms/wrangler.toml",
@@ -5661,6 +6121,40 @@
       "owner": "CREATE SOMETHING",
       "status": "mapped",
       "summary": "Cloudflare runtime configuration at packages/mapping-canvas/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-marketplace-featured-notifier-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-marketplace-featured-notifier-wrangler-jsonc",
+      "title": "packages/marketplace-featured-notifier/wrangler.jsonc",
+      "path": "packages/marketplace-featured-notifier/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/marketplace-featured-notifier/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-marketplace-insights-cron-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-marketplace-insights-cron-wrangler-jsonc",
+      "title": "packages/marketplace-insights-cron/wrangler.jsonc",
+      "path": "packages/marketplace-insights-cron/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/marketplace-insights-cron/wrangler.jsonc.",
       "tags": [
         "worker",
         "cloudflare",
@@ -6162,6 +6656,23 @@
       "runtime": "cloudflare"
     },
     {
+      "id": "substrate:create-something:worker:packages-walkthrough-system-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-walkthrough-system-wrangler-jsonc",
+      "title": "packages/walkthrough-system/wrangler.jsonc",
+      "path": "packages/walkthrough-system/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/walkthrough-system/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
       "id": "substrate:create-something:worker:packages-webflow-app-review-mcp-worker-wrangler-toml",
       "atlasNodeId": "atlas_create-something_worker_packages-webflow-app-review-mcp-worker-wrangler-toml",
       "title": "webflow-app-review-mcp worker",
@@ -6171,6 +6682,23 @@
       "owner": "CREATE SOMETHING",
       "status": "mapped",
       "summary": "Cloudflare runtime configuration at packages/webflow-app-review-mcp/worker/wrangler.toml.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-webflow-app-review-portal-wrangler-json",
+      "atlasNodeId": "atlas_create-something_worker_packages-webflow-app-review-portal-wrangler-json",
+      "title": "packages/webflow-app-review-portal/wrangler.json",
+      "path": "packages/webflow-app-review-portal/wrangler.json",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/webflow-app-review-portal/wrangler.json.",
       "tags": [
         "worker",
         "cloudflare",
@@ -6222,6 +6750,23 @@
       "owner": "CREATE SOMETHING",
       "status": "mapped",
       "summary": "Cloudflare runtime configuration at packages/webflow-automation/worker/wrangler.toml.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "atlasNodeId": "atlas_create-something_worker_packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "title": "packages/webflow-dashboard/workers/sla-notifications/wrangler.toml",
+      "path": "packages/webflow-dashboard/workers/sla-notifications/wrangler.toml",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/webflow-dashboard/workers/sla-notifications/wrangler.toml.",
       "tags": [
         "worker",
         "cloudflare",
@@ -7631,6 +8176,36 @@
       ]
     },
     {
+      "id": "substrate:create-something:guide:docs-guides-agency-meta-attribution-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-agency-meta-attribution-md",
+      "title": "AGENCY_META_ATTRIBUTION.md",
+      "path": "docs/guides/AGENCY_META_ATTRIBUTION.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
+      "id": "substrate:create-something:guide:docs-guides-agency-mobbin-motion-research-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-agency-mobbin-motion-research-md",
+      "title": "AGENCY_MOBBIN_MOTION_RESEARCH.md",
+      "path": "docs/guides/AGENCY_MOBBIN_MOTION_RESEARCH.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
       "id": "substrate:create-something:guide:docs-guides-agency-ops-pm-agent-notion-review-2026-md",
       "atlasNodeId": "atlas_create-something_guide_docs-guides-agency-ops-pm-agent-notion-review-2026-md",
       "title": "AGENCY_OPS_PM_AGENT_NOTION_REVIEW_2026.md",
@@ -7691,6 +8266,21 @@
       ]
     },
     {
+      "id": "substrate:create-something:guide:docs-guides-ai-native-sdlc-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-ai-native-sdlc-md",
+      "title": "AI_NATIVE_SDLC.md",
+      "path": "docs/guides/AI_NATIVE_SDLC.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
       "id": "substrate:create-something:guide:docs-guides-antigravity-mcp-enablement-md",
       "atlasNodeId": "atlas_create-something_guide_docs-guides-antigravity-mcp-enablement-md",
       "title": "ANTIGRAVITY_MCP_ENABLEMENT.md",
@@ -7736,6 +8326,21 @@
       ]
     },
     {
+      "id": "substrate:create-something:guide:docs-guides-atlas-substrate-agent-context-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-atlas-substrate-agent-context-md",
+      "title": "ATLAS_SUBSTRATE_AGENT_CONTEXT.md",
+      "path": "docs/guides/ATLAS_SUBSTRATE_AGENT_CONTEXT.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
       "id": "substrate:create-something:guide:docs-guides-bounded-research-interrupt-runbook-md",
       "atlasNodeId": "atlas_create-something_guide_docs-guides-bounded-research-interrupt-runbook-md",
       "title": "BOUNDED_RESEARCH_INTERRUPT_RUNBOOK.md",
@@ -7755,6 +8360,21 @@
       "atlasNodeId": "atlas_create-something_guide_docs-guides-browser-proof-and-closeout-runbook-md",
       "title": "BROWSER_PROOF_AND_CLOSEOUT_RUNBOOK.md",
       "path": "docs/guides/BROWSER_PROOF_AND_CLOSEOUT_RUNBOOK.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
+      "id": "substrate:create-something:guide:docs-guides-canon-character-migration-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-canon-character-migration-md",
+      "title": "CANON_CHARACTER_MIGRATION.md",
+      "path": "docs/guides/CANON_CHARACTER_MIGRATION.md",
       "tier": "Mixed",
       "surface": "guide",
       "owner": "CREATE SOMETHING",
@@ -7875,6 +8495,21 @@
       "atlasNodeId": "atlas_create-something_guide_docs-guides-ctx-to-draw-storytelling-playbook-md",
       "title": "CTX_TO_DRAW_STORYTELLING_PLAYBOOK.md",
       "path": "docs/guides/CTX_TO_DRAW_STORYTELLING_PLAYBOOK.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
+      "id": "substrate:create-something:guide:docs-guides-daily-work-log-runbook-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-daily-work-log-runbook-md",
+      "title": "DAILY_WORK_LOG_RUNBOOK.md",
+      "path": "docs/guides/DAILY_WORK_LOG_RUNBOOK.md",
       "tier": "Mixed",
       "surface": "guide",
       "owner": "CREATE SOMETHING",
@@ -8141,6 +8776,21 @@
       ]
     },
     {
+      "id": "substrate:create-something:guide:docs-guides-identity-recovery-repair-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-identity-recovery-repair-md",
+      "title": "identity-recovery-repair.md",
+      "path": "docs/guides/identity-recovery-repair.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
       "id": "substrate:create-something:guide:docs-guides-judgment-layer-dogfood-playbook-md",
       "atlasNodeId": "atlas_create-something_guide_docs-guides-judgment-layer-dogfood-playbook-md",
       "title": "JUDGMENT_LAYER_DOGFOOD_PLAYBOOK.md",
@@ -8291,10 +8941,40 @@
       ]
     },
     {
+      "id": "substrate:create-something:guide:docs-guides-newsletter-distribution-playbook-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-newsletter-distribution-playbook-md",
+      "title": "NEWSLETTER_DISTRIBUTION_PLAYBOOK.md",
+      "path": "docs/guides/NEWSLETTER_DISTRIBUTION_PLAYBOOK.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
       "id": "substrate:create-something:guide:docs-guides-newsletter-engagement-runbook-md",
       "atlasNodeId": "atlas_create-something_guide_docs-guides-newsletter-engagement-runbook-md",
       "title": "NEWSLETTER_ENGAGEMENT_RUNBOOK.md",
       "path": "docs/guides/NEWSLETTER_ENGAGEMENT_RUNBOOK.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
+      "id": "substrate:create-something:guide:docs-guides-newsletter-workflow-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-newsletter-workflow-md",
+      "title": "NEWSLETTER_WORKFLOW.md",
+      "path": "docs/guides/NEWSLETTER_WORKFLOW.md",
       "tier": "Mixed",
       "surface": "guide",
       "owner": "CREATE SOMETHING",
@@ -8576,6 +9256,21 @@
       ]
     },
     {
+      "id": "substrate:create-something:guide:docs-guides-slack-help-request-triage-runbook-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-slack-help-request-triage-runbook-md",
+      "title": "SLACK_HELP_REQUEST_TRIAGE_RUNBOOK.md",
+      "path": "docs/guides/SLACK_HELP_REQUEST_TRIAGE_RUNBOOK.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
       "id": "substrate:create-something:guide:docs-guides-solo-operator-agent-loop-md",
       "atlasNodeId": "atlas_create-something_guide_docs-guides-solo-operator-agent-loop-md",
       "title": "SOLO_OPERATOR_AGENT_LOOP.md",
@@ -8625,6 +9320,21 @@
       "atlasNodeId": "atlas_create-something_guide_docs-guides-substrate-topology-operator-contract-md",
       "title": "SUBSTRATE_TOPOLOGY_OPERATOR_CONTRACT.md",
       "path": "docs/guides/SUBSTRATE_TOPOLOGY_OPERATOR_CONTRACT.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
+      "id": "substrate:create-something:guide:docs-guides-t3-code-workflow-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-t3-code-workflow-md",
+      "title": "T3_CODE_WORKFLOW.md",
+      "path": "docs/guides/T3_CODE_WORKFLOW.md",
       "tier": "Mixed",
       "surface": "guide",
       "owner": "CREATE SOMETHING",
@@ -9383,11 +10093,25 @@
   ],
   "edges": [
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-window-take-scripts-agents-skills-window-take-scripts",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:window-take-scripts-agents-skills-window-take-scripts",
+      "relation": "contains",
+      "evidence": ".agents/skills/window-take/scripts is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-components-archive-components-deprecated",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-components-archive-components-deprecated",
       "relation": "contains",
       "evidence": ".archive/components-deprecated is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-app-create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:app:create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "relation": "contains",
+      "evidence": "apps/agency-meta-maintenance is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-app-create-something-atlas-studio-desktop-apps-atlas-studio-desktop",
@@ -9404,6 +10128,13 @@
       "evidence": "apps/bettermode-marketplace-creator-agent is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-app-create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:app:create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "relation": "contains",
+      "evidence": "apps/client-collaboration-pilot is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-app-create-something-client-workspace-desktop-apps-client-workspace-desktop",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:app:create-something-client-workspace-desktop-apps-client-workspace-desktop",
@@ -9416,6 +10147,13 @@
       "target": "substrate:create-something:app:create-something-create-something-scheduler-apps-create-something-scheduler",
       "relation": "contains",
       "evidence": "apps/create-something-scheduler is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-app-create-something-draw-landing-webflow-apps-draw-landing-webflow",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:app:create-something-draw-landing-webflow-apps-draw-landing-webflow",
+      "relation": "contains",
+      "evidence": "apps/draw-landing-webflow is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-app-create-something-draw-native-apps-draw-native",
@@ -9437,6 +10175,13 @@
       "target": "substrate:create-something:app:create-something-even-operator-brief-apps-even-operator-brief",
       "relation": "contains",
       "evidence": "apps/even-operator-brief is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-app-create-something-gigi-desktop-apps-gigi-desktop",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:app:create-something-gigi-desktop-apps-gigi-desktop",
+      "relation": "contains",
+      "evidence": "apps/gigi-desktop is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-app-create-something-guard-performance-lab-apps-guard-performance-lab",
@@ -9507,6 +10252,20 @@
       "target": "substrate:create-something:package:create-something-monorepo",
       "relation": "contains",
       "evidence": " is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-a2a-packages-a2a",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-a2a-packages-a2a",
+      "relation": "contains",
+      "evidence": "packages/a2a is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-a2a-private-callback-sender-packages-a2a-sender",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:a2a-private-callback-sender-packages-a2a-sender",
+      "relation": "contains",
+      "evidence": "packages/a2a/sender is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-abundance-healthcare-mcp-packages-abundance-healthcare-mcp",
@@ -9712,6 +10471,13 @@
       "evidence": "packages/app-governance-desktop is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-app-review-agent-eval-packages-app-review-agent-eval",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-app-review-agent-eval-packages-app-review-agent-eval",
+      "relation": "contains",
+      "evidence": "packages/app-review-agent-eval is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-arc-packages-arc",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-arc-packages-arc",
@@ -9915,6 +10681,13 @@
       "evidence": "packages/create-something-mcp/worker is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-creator-storefront-packages-creator-storefront",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-creator-storefront-packages-creator-storefront",
+      "relation": "contains",
+      "evidence": "packages/creator-storefront is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-cs-mcp-hub-notion-bridge-packages-cs-mcp-hub-notion-bridge",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-cs-mcp-hub-notion-bridge-packages-cs-mcp-hub-notion-bridge",
@@ -9964,6 +10737,13 @@
       "evidence": "packages/delivery-schema is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-walkthrough-system-packages-dotfiles-codex-skills-create-something-demo-director-assets-director-kit",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-walkthrough-system-packages-dotfiles-codex-skills-create-something-demo-director-assets-director-kit",
+      "relation": "contains",
+      "evidence": "packages/dotfiles/codex/skills/create-something-demo-director/assets/director-kit is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-dotfiles-packages-dotfiles",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-dotfiles-packages-dotfiles",
@@ -9997,6 +10777,13 @@
       "target": "substrate:create-something:package:create-something-exception-flow-video-packages-exception-flow-video",
       "relation": "contains",
       "evidence": "packages/exception-flow-video is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-gigi-integrations-packages-gigi-integrations",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-gigi-integrations-packages-gigi-integrations",
+      "relation": "contains",
+      "evidence": "packages/gigi-integrations is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
@@ -10132,6 +10919,13 @@
       "evidence": "packages/halfdozen-telemetry-mcp/worker is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "relation": "contains",
+      "evidence": "packages/halfdozen-transcript-monitor is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-halfdozen-zoom-sync-packages-halfdozen-zoom-sync",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-halfdozen-zoom-sync-packages-halfdozen-zoom-sync",
@@ -10258,6 +11052,13 @@
       "evidence": "packages/lms is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "relation": "contains",
+      "evidence": "packages/lms/starter/pcn-workshop is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-loom-mcp-remote-packages-loom-mcp-remote",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-loom-mcp-remote-packages-loom-mcp-remote",
@@ -10298,6 +11099,20 @@
       "target": "substrate:create-something:package:create-something-mapping-canvas-packages-mapping-canvas",
       "relation": "contains",
       "evidence": "packages/mapping-canvas is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "relation": "contains",
+      "evidence": "packages/marketplace-featured-notifier is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
+      "relation": "contains",
+      "evidence": "packages/marketplace-insights-cron is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-maverick-admin-packages-maverick-admin",
@@ -10713,6 +11528,27 @@
       "evidence": "packages/ui-preview-mcp is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-walkthrough-system-packages-walkthrough-system",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-walkthrough-system-packages-walkthrough-system",
+      "relation": "contains",
+      "evidence": "packages/walkthrough-system is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-app-forge-packages-webflow-app-forge",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-webflow-app-forge-packages-webflow-app-forge",
+      "relation": "contains",
+      "evidence": "packages/webflow-app-forge is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-app-slug-packages-webflow-app-forge-template",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:app-slug-packages-webflow-app-forge-template",
+      "relation": "contains",
+      "evidence": "packages/webflow-app-forge/template is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-app-review-mcp-packages-webflow-app-review-mcp",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-webflow-app-review-mcp-packages-webflow-app-review-mcp",
@@ -10725,6 +11561,13 @@
       "target": "substrate:create-something:package:webflow-app-review-mcp-worker-packages-webflow-app-review-mcp-worker",
       "relation": "contains",
       "evidence": "packages/webflow-app-review-mcp/worker is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
+      "relation": "contains",
+      "evidence": "packages/webflow-app-review-portal is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-apps-audit-dashboard-packages-webflow-apps-admin-dashboard",
@@ -10781,6 +11624,13 @@
       "target": "substrate:create-something:package:create-something-webflow-dashboard-packages-webflow-dashboard",
       "relation": "contains",
       "evidence": "packages/webflow-dashboard is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "relation": "contains",
+      "evidence": "packages/webflow-dashboard/workers/sla-notifications is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-guidelines-registry-packages-webflow-guidelines-registry",
@@ -10930,6 +11780,13 @@
       "evidence": "packages/webflow-template-search is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-template-validation-cli-packages-webflow-template-validation-cli",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-webflow-template-validation-cli-packages-webflow-template-validation-cli",
+      "relation": "contains",
+      "evidence": "packages/webflow-template-validation/cli is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-template-validation-extension-packages-webflow-template-validation-extension",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-webflow-template-validation-extension-packages-webflow-template-validation-extension",
@@ -11042,6 +11899,13 @@
       "evidence": "packages/zendesk-mcp/worker is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-apps-agency-meta-maintenance-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:apps-agency-meta-maintenance-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "apps/agency-meta-maintenance/wrangler.jsonc is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:worker:apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
@@ -11082,6 +11946,13 @@
       "target": "substrate:create-something:worker:apps-webflow-marketplace-category-cloud-wrangler-json",
       "relation": "contains",
       "evidence": "apps/webflow-marketplace-category-cloud/wrangler.json is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-a2a-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-a2a-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/a2a/wrangler.jsonc is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-abundance-healthcare-mcp-worker-wrangler-toml",
@@ -11266,6 +12137,13 @@
       "evidence": "packages/create-something-mcp/worker/wrangler.toml is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-creator-storefront-wrangler-toml",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-creator-storefront-wrangler-toml",
+      "relation": "contains",
+      "evidence": "packages/creator-storefront/wrangler.toml is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-cs-mcp-hub-notion-bridge-wrangler-toml",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:worker:packages-cs-mcp-hub-notion-bridge-wrangler-toml",
@@ -11299,6 +12177,13 @@
       "target": "substrate:create-something:worker:packages-exception-decisions-mcp-wrangler-jsonc",
       "relation": "contains",
       "evidence": "packages/exception-decisions-mcp/wrangler.jsonc is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-toml",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-gigi-integrations-worker-wrangler-toml",
+      "relation": "contains",
+      "evidence": "packages/gigi-integrations/worker/wrangler.toml is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-github-actions-runner-broker-wrangler-jsonc",
@@ -11378,6 +12263,13 @@
       "evidence": "packages/halfdozen-telemetry-mcp/worker/wrangler.toml is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/halfdozen-transcript-monitor/wrangler.jsonc is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-halfdozen-zoom-sync-worker-wrangler-toml",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:worker:packages-halfdozen-zoom-sync-worker-wrangler-toml",
@@ -11441,6 +12333,13 @@
       "evidence": "packages/landing-page-filter/wrangler.toml is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/lms/starter/pcn-workshop/wrangler.jsonc is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-lms-wrangler-toml",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:worker:packages-lms-wrangler-toml",
@@ -11481,6 +12380,20 @@
       "target": "substrate:create-something:worker:packages-mapping-canvas-wrangler-jsonc",
       "relation": "contains",
       "evidence": "packages/mapping-canvas/wrangler.jsonc is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-marketplace-featured-notifier-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/marketplace-featured-notifier/wrangler.jsonc is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-marketplace-insights-cron-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-marketplace-insights-cron-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/marketplace-insights-cron/wrangler.jsonc is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-maverick-admin-wrangler-toml",
@@ -11686,11 +12599,25 @@
       "evidence": "packages/three-tier-framework-mcp/worker/wrangler.toml is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-walkthrough-system-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-walkthrough-system-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/walkthrough-system/wrangler.jsonc is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-webflow-app-review-mcp-worker-wrangler-toml",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:worker:packages-webflow-app-review-mcp-worker-wrangler-toml",
       "relation": "contains",
       "evidence": "packages/webflow-app-review-mcp/worker/wrangler.toml is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-webflow-app-review-portal-wrangler-json",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-webflow-app-review-portal-wrangler-json",
+      "relation": "contains",
+      "evidence": "packages/webflow-app-review-portal/wrangler.json is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-webflow-apps-admin-dashboard-wrangler-toml",
@@ -11712,6 +12639,13 @@
       "target": "substrate:create-something:worker:packages-webflow-automation-worker-wrangler-toml",
       "relation": "contains",
       "evidence": "packages/webflow-automation/worker/wrangler.toml is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "relation": "contains",
+      "evidence": "packages/webflow-dashboard/workers/sla-notifications/wrangler.toml is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-webflow-dashboard-wrangler-jsonc",
@@ -12351,6 +13285,20 @@
       "evidence": "docs/guides/AGENCY_MARKETING_PAGE_PORTFOLIO_RDOC.md is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-agency-meta-attribution-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-agency-meta-attribution-md",
+      "relation": "contains",
+      "evidence": "docs/guides/AGENCY_META_ATTRIBUTION.md is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-agency-mobbin-motion-research-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-agency-mobbin-motion-research-md",
+      "relation": "contains",
+      "evidence": "docs/guides/AGENCY_MOBBIN_MOTION_RESEARCH.md is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-agency-ops-pm-agent-notion-review-2026-md",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:guide:docs-guides-agency-ops-pm-agent-notion-review-2026-md",
@@ -12379,6 +13327,13 @@
       "evidence": "docs/guides/AGENT_LEGIBILITY_CONTRACT.md is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-ai-native-sdlc-md",
+      "relation": "contains",
+      "evidence": "docs/guides/AI_NATIVE_SDLC.md is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-antigravity-mcp-enablement-md",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:guide:docs-guides-antigravity-mcp-enablement-md",
@@ -12400,6 +13355,13 @@
       "evidence": "docs/guides/ATLAS_LINEAR_INTEGRATION.md is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-atlas-substrate-agent-context-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-atlas-substrate-agent-context-md",
+      "relation": "contains",
+      "evidence": "docs/guides/ATLAS_SUBSTRATE_AGENT_CONTEXT.md is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-bounded-research-interrupt-runbook-md",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:guide:docs-guides-bounded-research-interrupt-runbook-md",
@@ -12412,6 +13374,13 @@
       "target": "substrate:create-something:guide:docs-guides-browser-proof-and-closeout-runbook-md",
       "relation": "contains",
       "evidence": "docs/guides/BROWSER_PROOF_AND_CLOSEOUT_RUNBOOK.md is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-canon-character-migration-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-canon-character-migration-md",
+      "relation": "contains",
+      "evidence": "docs/guides/CANON_CHARACTER_MIGRATION.md is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-chatgpt-mcp-oauth-managed-bearer-md",
@@ -12468,6 +13437,13 @@
       "target": "substrate:create-something:guide:docs-guides-ctx-to-draw-storytelling-playbook-md",
       "relation": "contains",
       "evidence": "docs/guides/CTX_TO_DRAW_STORYTELLING_PLAYBOOK.md is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-daily-work-log-runbook-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-daily-work-log-runbook-md",
+      "relation": "contains",
+      "evidence": "docs/guides/DAILY_WORK_LOG_RUNBOOK.md is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-dify-bettermode-creator-agent-md",
@@ -12589,6 +13565,13 @@
       "evidence": "docs/guides/HYDRA_DB_GOVERNED_RECALL.md is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-identity-recovery-repair-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-identity-recovery-repair-md",
+      "relation": "contains",
+      "evidence": "docs/guides/identity-recovery-repair.md is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-judgment-layer-dogfood-playbook-md",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:guide:docs-guides-judgment-layer-dogfood-playbook-md",
@@ -12659,11 +13642,25 @@
       "evidence": "docs/guides/MONOREPO_DELIVERY_UPDATES.md is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-newsletter-distribution-playbook-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-newsletter-distribution-playbook-md",
+      "relation": "contains",
+      "evidence": "docs/guides/NEWSLETTER_DISTRIBUTION_PLAYBOOK.md is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-newsletter-engagement-runbook-md",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:guide:docs-guides-newsletter-engagement-runbook-md",
       "relation": "contains",
       "evidence": "docs/guides/NEWSLETTER_ENGAGEMENT_RUNBOOK.md is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-newsletter-workflow-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-newsletter-workflow-md",
+      "relation": "contains",
+      "evidence": "docs/guides/NEWSLETTER_WORKFLOW.md is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-notion-api-compatibility-audit-2026-md",
@@ -12792,6 +13789,13 @@
       "evidence": "docs/guides/SKILLS.md is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-slack-help-request-triage-runbook-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-slack-help-request-triage-runbook-md",
+      "relation": "contains",
+      "evidence": "docs/guides/SLACK_HELP_REQUEST_TRIAGE_RUNBOOK.md is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-solo-operator-agent-loop-md",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:guide:docs-guides-solo-operator-agent-loop-md",
@@ -12818,6 +13822,13 @@
       "target": "substrate:create-something:guide:docs-guides-substrate-topology-operator-contract-md",
       "relation": "contains",
       "evidence": "docs/guides/SUBSTRATE_TOPOLOGY_OPERATOR_CONTRACT.md is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-t3-code-workflow-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-t3-code-workflow-md",
+      "relation": "contains",
+      "evidence": "docs/guides/T3_CODE_WORKFLOW.md is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-ui-preview-system-md",
@@ -13156,6 +14167,27 @@
       "evidence": "@create-something/components declares @create-something/tufte."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-app-create-something-agency-meta-maintenance-apps-agency-meta-maintenance-runs-substrate-create-something-worker-apps-agency-meta-maintenance-wrangler-jsonc",
+      "source": "substrate:create-something:app:create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "target": "substrate:create-something:worker:apps-agency-meta-maintenance-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for apps/agency-meta-maintenance."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-app-create-something-bettermode-marketplace-creator-agent-apps-bettermode-marketplace-creator-agent-runs-substrate-create-something-worker-apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
+      "source": "substrate:create-something:app:create-something-bettermode-marketplace-creator-agent-apps-bettermode-marketplace-creator-agent",
+      "target": "substrate:create-something:worker:apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for apps/bettermode-marketplace-creator-agent."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-app-create-something-client-collaboration-pilot-apps-client-collaboration-pilot-depends-on-substrate-create-something-package-create-something-canon-packages-canon",
+      "source": "substrate:create-something:app:create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "target": "substrate:create-something:package:create-something-canon-packages-canon",
+      "relation": "depends_on",
+      "evidence": "@create-something/client-collaboration-pilot declares @create-something/canon."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-app-create-something-client-workspace-desktop-apps-client-workspace-desktop-depends-on-substrate-create-something-package-create-something-delivery-schema-packages-delivery-schema",
       "source": "substrate:create-something:app:create-something-client-workspace-desktop-apps-client-workspace-desktop",
       "target": "substrate:create-something:package:create-something-delivery-schema-packages-delivery-schema",
@@ -13168,6 +14200,13 @@
       "target": "substrate:create-something:package:create-something-canon-packages-canon",
       "relation": "depends_on",
       "evidence": "@create-something/create-something-scheduler declares @create-something/canon."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-app-create-something-create-something-scheduler-apps-create-something-scheduler-runs-substrate-create-something-worker-apps-create-something-scheduler-wrangler-jsonc",
+      "source": "substrate:create-something:app:create-something-create-something-scheduler-apps-create-something-scheduler",
+      "target": "substrate:create-something:worker:apps-create-something-scheduler-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for apps/create-something-scheduler."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-app-create-something-even-codex-presence-apps-even-codex-presence-depends-on-substrate-create-something-package-create-something-codex-presence-packages-codex-presence",
@@ -13224,6 +14263,13 @@
       "target": "substrate:create-something:package:create-something-observability-packages-observability",
       "relation": "depends_on",
       "evidence": "@create-something/monorepo declares @create-something/observability."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-a2a-packages-a2a-runs-substrate-create-something-worker-packages-a2a-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-a2a-packages-a2a",
+      "target": "substrate:create-something:worker:packages-a2a-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/a2a."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-abundance-healthcare-mcp-packages-abundance-healthcare-mcp-depends-on-substrate-create-something-package-create-something-mcp-core-packages-mcp-core",
@@ -13387,11 +14433,25 @@
       "evidence": "wrangler.toml configures runtime for packages/agency/clients/outerfields."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-outerfields-packages-agency-clients-outerfields-runs-substrate-create-something-worker-packages-agency-clients-outerfields-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-outerfields-packages-agency-clients-outerfields",
+      "target": "substrate:create-something:worker:packages-agency-clients-outerfields-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/agency/clients/outerfields."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-client-overlay-substrate-create-something-package-create-something-the-stack-packages-agency-clients-the-stack",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-the-stack-packages-agency-clients-the-stack",
       "relation": "client_overlay",
       "evidence": "packages/agency/clients/the-stack is a managed client overlay under packages/agency/clients."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-the-stack-packages-agency-clients-the-stack-runs-substrate-create-something-worker-packages-agency-clients-the-stack-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-the-stack-packages-agency-clients-the-stack",
+      "target": "substrate:create-something:worker:packages-agency-clients-the-stack-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/agency/clients/the-stack."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-agency-packages-agency-depends-on-substrate-create-something-package-create-something-arc-packages-arc",
@@ -13457,6 +14517,13 @@
       "evidence": "@create-something/agency declares @create-something/tufte."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-agency-packages-agency-runs-substrate-create-something-worker-packages-agency-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-agency-packages-agency",
+      "target": "substrate:create-something:worker:packages-agency-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/agency."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-dental-agent-router-packages-agency-workers-dental-agent-router-runs-substrate-create-something-worker-packages-agency-workers-dental-agent-router-wrangler-toml",
       "source": "substrate:create-something:package:create-something-dental-agent-router-packages-agency-workers-dental-agent-router",
       "target": "substrate:create-something:worker:packages-agency-workers-dental-agent-router-wrangler-toml",
@@ -13469,6 +14536,13 @@
       "target": "substrate:create-something:worker:packages-agency-workers-social-poster-wrangler-toml",
       "relation": "runs",
       "evidence": "wrangler.toml configures runtime for packages/agency/workers/social-poster."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-airtable-primary-tags-worker-packages-airtable-primary-tags-worker-runs-substrate-create-something-worker-packages-airtable-primary-tags-worker-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-airtable-primary-tags-worker-packages-airtable-primary-tags-worker",
+      "target": "substrate:create-something:worker:packages-airtable-primary-tags-worker-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/airtable-primary-tags-worker."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-app-governance-dashboard-packages-app-governance-db-dashboard-depends-on-substrate-create-something-package-create-something-canon-packages-canon",
@@ -13723,6 +14797,20 @@
       "evidence": "wrangler.toml configures runtime for packages/create-something-mcp/worker."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-creator-storefront-packages-creator-storefront-depends-on-substrate-create-something-package-create-something-webflow-dashboard-core-packages-webflow-dashboard-core",
+      "source": "substrate:create-something:package:create-something-creator-storefront-packages-creator-storefront",
+      "target": "substrate:create-something:package:create-something-webflow-dashboard-core-packages-webflow-dashboard-core",
+      "relation": "depends_on",
+      "evidence": "@create-something/creator-storefront declares @create-something/webflow-dashboard-core."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-creator-storefront-packages-creator-storefront-runs-substrate-create-something-worker-packages-creator-storefront-wrangler-toml",
+      "source": "substrate:create-something:package:create-something-creator-storefront-packages-creator-storefront",
+      "target": "substrate:create-something:worker:packages-creator-storefront-wrangler-toml",
+      "relation": "runs",
+      "evidence": "wrangler.toml configures runtime for packages/creator-storefront."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-cs-mcp-hub-notion-bridge-packages-cs-mcp-hub-notion-bridge-runs-substrate-create-something-worker-packages-cs-mcp-hub-notion-bridge-wrangler-toml",
       "source": "substrate:create-something:package:create-something-cs-mcp-hub-notion-bridge-packages-cs-mcp-hub-notion-bridge",
       "target": "substrate:create-something:worker:packages-cs-mcp-hub-notion-bridge-wrangler-toml",
@@ -13791,6 +14879,27 @@
       "target": "substrate:create-something:package:create-something-canon-packages-canon",
       "relation": "depends_on",
       "evidence": "@create-something/eslint-plugin-canon declares @create-something/canon."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-exception-decisions-mcp-packages-exception-decisions-mcp-runs-substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-exception-decisions-mcp-packages-exception-decisions-mcp",
+      "target": "substrate:create-something:worker:packages-exception-decisions-mcp-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/exception-decisions-mcp."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-gigi-integrations-packages-gigi-integrations-runs-substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-toml",
+      "source": "substrate:create-something:package:create-something-gigi-integrations-packages-gigi-integrations",
+      "target": "substrate:create-something:worker:packages-gigi-integrations-worker-wrangler-toml",
+      "relation": "runs",
+      "evidence": "worker/wrangler.toml configures runtime for packages/gigi-integrations."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-github-actions-runner-broker-packages-github-actions-runner-broker-runs-substrate-create-something-worker-packages-github-actions-runner-broker-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
+      "target": "substrate:create-something:worker:packages-github-actions-runner-broker-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/github-actions-runner-broker."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-gmail-notion-mcp-packages-gmail-notion-mcp-runs-substrate-create-something-worker-packages-gmail-notion-mcp-worker-wrangler-toml",
@@ -14024,6 +15133,13 @@
       "evidence": "wrangler.toml configures runtime for packages/halfdozen-telemetry-mcp/worker."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor-runs-substrate-create-something-worker-packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "target": "substrate:create-something:worker:packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/halfdozen-transcript-monitor."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-halfdozen-zoom-sync-packages-halfdozen-zoom-sync-depends-on-substrate-create-something-package-create-something-composio-bridge-packages-composio-bridge",
       "source": "substrate:create-something:package:create-something-halfdozen-zoom-sync-packages-halfdozen-zoom-sync",
       "target": "substrate:create-something:package:create-something-composio-bridge-packages-composio-bridge",
@@ -14255,6 +15371,13 @@
       "evidence": "@create-something/io declares @create-something/eslint-plugin-canon."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-io-packages-io-runs-substrate-create-something-worker-packages-io-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-io-packages-io",
+      "target": "substrate:create-something:worker:packages-io-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/io."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-bundle-scanner-api-packages-io-workers-bundle-scanner-api-depends-on-substrate-create-something-package-create-something-bundle-scanner-core-packages-bundle-scanner-core",
       "source": "substrate:create-something:package:create-something-bundle-scanner-api-packages-io-workers-bundle-scanner-api",
       "target": "substrate:create-something:package:create-something-bundle-scanner-core-packages-bundle-scanner-core",
@@ -14325,6 +15448,13 @@
       "evidence": "wrangler.toml configures runtime for packages/lms."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-pcn-workshop-starter-packages-lms-starter-pcn-workshop-runs-substrate-create-something-worker-packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "source": "substrate:create-something:package:pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "target": "substrate:create-something:worker:packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/lms/starter/pcn-workshop."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-loom-mcp-remote-packages-loom-mcp-remote-depends-on-substrate-create-something-package-create-something-mcp-core-packages-mcp-core",
       "source": "substrate:create-something:package:create-something-loom-mcp-remote-packages-loom-mcp-remote",
       "target": "substrate:create-something:package:create-something-mcp-core-packages-mcp-core",
@@ -14367,6 +15497,13 @@
       "evidence": "@create-something/ltd declares @create-something/tufte."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-ltd-packages-ltd-runs-substrate-create-something-worker-packages-ltd-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-ltd-packages-ltd",
+      "target": "substrate:create-something:worker:packages-ltd-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/ltd."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-arena-curator-packages-ltd-workers-arena-curator-runs-substrate-create-something-worker-packages-ltd-workers-arena-curator-wrangler-toml",
       "source": "substrate:create-something:package:arena-curator-packages-ltd-workers-arena-curator",
       "target": "substrate:create-something:worker:packages-ltd-workers-arena-curator-wrangler-toml",
@@ -14386,6 +15523,27 @@
       "target": "substrate:create-something:package:create-something-canon-packages-canon",
       "relation": "depends_on",
       "evidence": "@create-something/mapping-canvas declares @create-something/canon."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-mapping-canvas-packages-mapping-canvas-runs-substrate-create-something-worker-packages-mapping-canvas-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-mapping-canvas-packages-mapping-canvas",
+      "target": "substrate:create-something:worker:packages-mapping-canvas-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/mapping-canvas."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier-runs-substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "target": "substrate:create-something:worker:packages-marketplace-featured-notifier-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/marketplace-featured-notifier."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-marketplace-insights-cron-packages-marketplace-insights-cron-runs-substrate-create-something-worker-packages-marketplace-insights-cron-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
+      "target": "substrate:create-something:worker:packages-marketplace-insights-cron-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/marketplace-insights-cron."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-maverick-admin-packages-maverick-admin-runs-substrate-create-something-worker-packages-maverick-admin-wrangler-toml",
@@ -14542,6 +15700,13 @@
       "evidence": "wrangler.toml configures runtime for packages/ona-agents."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-operator-chat-agent-packages-operator-chat-agent-runs-substrate-create-something-worker-packages-operator-chat-agent-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-operator-chat-agent-packages-operator-chat-agent",
+      "target": "substrate:create-something:worker:packages-operator-chat-agent-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/operator-chat-agent."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-orchestration-packages-orchestration-depends-on-substrate-create-something-package-create-something-harness-packages-harness",
       "source": "substrate:create-something:package:create-something-orchestration-packages-orchestration",
       "target": "substrate:create-something:package:create-something-harness-packages-harness",
@@ -14568,6 +15733,13 @@
       "target": "substrate:create-something:package:create-something-delivery-schema-packages-delivery-schema",
       "relation": "depends_on",
       "evidence": "@create-something/owned-agent-runtime declares @create-something/delivery-schema."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-owned-agent-runtime-packages-owned-agent-runtime-runs-substrate-create-something-worker-packages-owned-agent-runtime-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-owned-agent-runtime-packages-owned-agent-runtime",
+      "target": "substrate:create-something:worker:packages-owned-agent-runtime-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/owned-agent-runtime."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-playbook-mcp-packages-playbook-mcp-depends-on-substrate-create-something-package-create-something-atlas-composition-packages-atlas-composition",
@@ -14612,11 +15784,25 @@
       "evidence": "@create-something/private-pcn declares @create-something/canon."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-private-pcn-packages-private-pcn-runs-substrate-create-something-worker-packages-private-pcn-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-private-pcn-packages-private-pcn",
+      "target": "substrate:create-something:worker:packages-private-pcn-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/private-pcn."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-quickbooks-notion-mcp-packages-quickbooks-notion-mcp-runs-substrate-create-something-worker-packages-quickbooks-notion-mcp-wrangler-toml",
       "source": "substrate:create-something:package:create-something-quickbooks-notion-mcp-packages-quickbooks-notion-mcp",
       "target": "substrate:create-something:worker:packages-quickbooks-notion-mcp-wrangler-toml",
       "relation": "runs",
       "evidence": "wrangler.toml configures runtime for packages/quickbooks-notion-mcp."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-relay-packages-relay-runs-substrate-create-something-worker-packages-relay-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-relay-packages-relay",
+      "target": "substrate:create-something:worker:packages-relay-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/relay."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-render-pipeline-packages-render-pipeline-depends-on-substrate-create-something-package-create-something-canon-packages-canon",
@@ -14694,6 +15880,13 @@
       "target": "substrate:create-something:package:create-something-tufte-packages-tufte",
       "relation": "depends_on",
       "evidence": "@create-something/space declares @create-something/tufte."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-space-packages-space-runs-substrate-create-something-worker-packages-space-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-space-packages-space",
+      "target": "substrate:create-something:worker:packages-space-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/space."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-agentic-executor-packages-space-workers-agentic-executor-depends-on-substrate-create-something-package-create-something-observability-packages-observability",
@@ -14857,6 +16050,13 @@
       "evidence": "@create-something/ui-preview-mcp declares @create-something/observability."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-walkthrough-system-packages-walkthrough-system-runs-substrate-create-something-worker-packages-walkthrough-system-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-walkthrough-system-packages-walkthrough-system",
+      "target": "substrate:create-something:worker:packages-walkthrough-system-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/walkthrough-system."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-app-review-mcp-packages-webflow-app-review-mcp-runs-substrate-create-something-worker-packages-webflow-app-review-mcp-worker-wrangler-toml",
       "source": "substrate:create-something:package:create-something-webflow-app-review-mcp-packages-webflow-app-review-mcp",
       "target": "substrate:create-something:worker:packages-webflow-app-review-mcp-worker-wrangler-toml",
@@ -14876,6 +16076,13 @@
       "target": "substrate:create-something:worker:packages-webflow-app-review-mcp-worker-wrangler-toml",
       "relation": "runs",
       "evidence": "wrangler.toml configures runtime for packages/webflow-app-review-mcp/worker."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-app-review-portal-packages-webflow-app-review-portal-runs-substrate-create-something-worker-packages-webflow-app-review-portal-wrangler-json",
+      "source": "substrate:create-something:package:create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
+      "target": "substrate:create-something:worker:packages-webflow-app-review-portal-wrangler-json",
+      "relation": "runs",
+      "evidence": "wrangler.json configures runtime for packages/webflow-app-review-portal."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-apps-audit-dashboard-packages-webflow-apps-admin-dashboard-depends-on-substrate-create-something-package-create-something-canon-packages-canon",
@@ -14939,6 +16146,20 @@
       "target": "substrate:create-something:package:create-something-webflow-dashboard-core-packages-webflow-dashboard-core",
       "relation": "depends_on",
       "evidence": "@create-something/webflow-dashboard declares @create-something/webflow-dashboard-core."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-dashboard-packages-webflow-dashboard-runs-substrate-create-something-worker-packages-webflow-dashboard-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-webflow-dashboard-packages-webflow-dashboard",
+      "target": "substrate:create-something:worker:packages-webflow-dashboard-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/webflow-dashboard."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications-runs-substrate-create-something-worker-packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "source": "substrate:create-something:package:create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "target": "substrate:create-something:worker:packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "relation": "runs",
+      "evidence": "wrangler.toml configures runtime for packages/webflow-dashboard/workers/sla-notifications."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-marketplace-sync-packages-webflow-marketplace-sync-runs-substrate-create-something-worker-packages-webflow-marketplace-sync-wrangler-toml",
@@ -15053,11 +16274,25 @@
       "evidence": "wrangler.toml configures runtime for packages/webflow-site-analyzer-mcp/worker."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-webflow-site-analyzer-mcp-remote-packages-webflow-site-analyzer-mcp-workers-remote-runs-substrate-create-something-worker-packages-webflow-site-analyzer-mcp-workers-remote-wrangler-jsonc",
+      "source": "substrate:create-something:package:webflow-site-analyzer-mcp-remote-packages-webflow-site-analyzer-mcp-workers-remote",
+      "target": "substrate:create-something:worker:packages-webflow-site-analyzer-mcp-workers-remote-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/webflow-site-analyzer-mcp/workers/remote."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-template-agent-packages-webflow-template-agent-runs-substrate-create-something-worker-packages-webflow-template-agent-wrangler-toml",
       "source": "substrate:create-something:package:create-something-webflow-template-agent-packages-webflow-template-agent",
       "target": "substrate:create-something:worker:packages-webflow-template-agent-wrangler-toml",
       "relation": "runs",
       "evidence": "wrangler.toml configures runtime for packages/webflow-template-agent."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-webflow-template-analyzer-cloudflare-packages-webflow-template-analyzer-cloudflare-runs-substrate-create-something-worker-packages-webflow-template-analyzer-cloudflare-wrangler-jsonc",
+      "source": "substrate:create-something:package:webflow-template-analyzer-cloudflare-packages-webflow-template-analyzer-cloudflare",
+      "target": "substrate:create-something:worker:packages-webflow-template-analyzer-cloudflare-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/webflow-template-analyzer/cloudflare."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-template-review-mcp-packages-webflow-template-review-mcp-runs-substrate-create-something-worker-packages-webflow-template-review-mcp-worker-wrangler-toml",
@@ -15093,6 +16328,13 @@
       "target": "substrate:create-something:package:create-something-gsap-validation-worker-packages-gsap-validation-worker",
       "relation": "depends_on",
       "evidence": "@create-something/webflow-template-validation-worker declares @create-something/gsap-validation-worker."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-template-validation-worker-packages-webflow-template-validation-worker-runs-substrate-create-something-worker-packages-webflow-template-validation-worker-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-webflow-template-validation-worker-packages-webflow-template-validation-worker",
+      "target": "substrate:create-something:worker:packages-webflow-template-validation-worker-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/webflow-template-validation/worker."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-template-views-packages-webflow-template-views-runs-substrate-create-something-worker-packages-webflow-template-views-wrangler-toml",
@@ -15676,6 +16918,20 @@
       "evidence": "docs/guides/AGENCY_MARKETING_PAGE_PORTFOLIO_RDOC.md is an operating guide."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-agency-meta-attribution-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-agency-meta-attribution-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/AGENCY_META_ATTRIBUTION.md is an operating guide."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-agency-mobbin-motion-research-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-agency-mobbin-motion-research-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/AGENCY_MOBBIN_MOTION_RESEARCH.md is an operating guide."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-agency-ops-pm-agent-notion-review-2026-md-documents-substrate-create-something-root",
       "source": "substrate:create-something:guide:docs-guides-agency-ops-pm-agent-notion-review-2026-md",
       "target": "substrate:create-something:root",
@@ -15704,6 +16960,13 @@
       "evidence": "docs/guides/AGENT_LEGIBILITY_CONTRACT.md is an operating guide."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-ai-native-sdlc-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-ai-native-sdlc-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/AI_NATIVE_SDLC.md is an operating guide."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-antigravity-mcp-enablement-md-documents-substrate-create-something-root",
       "source": "substrate:create-something:guide:docs-guides-antigravity-mcp-enablement-md",
       "target": "substrate:create-something:root",
@@ -15725,6 +16988,13 @@
       "evidence": "docs/guides/ATLAS_LINEAR_INTEGRATION.md is an operating guide."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-atlas-substrate-agent-context-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-atlas-substrate-agent-context-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/ATLAS_SUBSTRATE_AGENT_CONTEXT.md is an operating guide."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-bounded-research-interrupt-runbook-md-documents-substrate-create-something-root",
       "source": "substrate:create-something:guide:docs-guides-bounded-research-interrupt-runbook-md",
       "target": "substrate:create-something:root",
@@ -15737,6 +17007,13 @@
       "target": "substrate:create-something:root",
       "relation": "documents",
       "evidence": "docs/guides/BROWSER_PROOF_AND_CLOSEOUT_RUNBOOK.md is an operating guide."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-canon-character-migration-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-canon-character-migration-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/CANON_CHARACTER_MIGRATION.md is an operating guide."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-chatgpt-mcp-oauth-managed-bearer-md-documents-substrate-create-something-root",
@@ -15793,6 +17070,13 @@
       "target": "substrate:create-something:root",
       "relation": "documents",
       "evidence": "docs/guides/CTX_TO_DRAW_STORYTELLING_PLAYBOOK.md is an operating guide."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-daily-work-log-runbook-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-daily-work-log-runbook-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/DAILY_WORK_LOG_RUNBOOK.md is an operating guide."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-dify-bettermode-creator-agent-md-documents-substrate-create-something-root",
@@ -15914,6 +17198,13 @@
       "evidence": "docs/guides/HYDRA_DB_GOVERNED_RECALL.md is an operating guide."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-identity-recovery-repair-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-identity-recovery-repair-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/identity-recovery-repair.md is an operating guide."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-judgment-layer-dogfood-playbook-md-documents-substrate-create-something-root",
       "source": "substrate:create-something:guide:docs-guides-judgment-layer-dogfood-playbook-md",
       "target": "substrate:create-something:root",
@@ -15984,11 +17275,25 @@
       "evidence": "docs/guides/MONOREPO_DELIVERY_UPDATES.md is an operating guide."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-newsletter-distribution-playbook-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-newsletter-distribution-playbook-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/NEWSLETTER_DISTRIBUTION_PLAYBOOK.md is an operating guide."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-newsletter-engagement-runbook-md-documents-substrate-create-something-root",
       "source": "substrate:create-something:guide:docs-guides-newsletter-engagement-runbook-md",
       "target": "substrate:create-something:root",
       "relation": "documents",
       "evidence": "docs/guides/NEWSLETTER_ENGAGEMENT_RUNBOOK.md is an operating guide."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-newsletter-workflow-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-newsletter-workflow-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/NEWSLETTER_WORKFLOW.md is an operating guide."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-notion-api-compatibility-audit-2026-md-documents-substrate-create-something-root",
@@ -16117,6 +17422,13 @@
       "evidence": "docs/guides/SKILLS.md is an operating guide."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-slack-help-request-triage-runbook-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-slack-help-request-triage-runbook-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/SLACK_HELP_REQUEST_TRIAGE_RUNBOOK.md is an operating guide."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-solo-operator-agent-loop-md-documents-substrate-create-something-root",
       "source": "substrate:create-something:guide:docs-guides-solo-operator-agent-loop-md",
       "target": "substrate:create-something:root",
@@ -16143,6 +17455,13 @@
       "target": "substrate:create-something:root",
       "relation": "documents",
       "evidence": "docs/guides/SUBSTRATE_TOPOLOGY_OPERATOR_CONTRACT.md is an operating guide."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-t3-code-workflow-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-t3-code-workflow-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/T3_CODE_WORKFLOW.md is an operating guide."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-ui-preview-system-md-documents-substrate-create-something-root",
@@ -16194,11 +17513,11 @@
       "evidence": "docs/guides/ZELLIJ_AGENT_COCKPIT.md is an operating guide."
     },
     {
-      "id": "substrate:create-something:edge:substrate-create-something-doc-docs-readme-md-documents-substrate-create-something-package-create-something-interaction-atlas-mcp-packages-interaction-atlas-mcp",
+      "id": "substrate:create-something:edge:substrate-create-something-doc-docs-readme-md-documents-substrate-create-something-package-create-something-webflow-components-packages-webflow-components",
       "source": "substrate:create-something:doc:docs-readme-md",
-      "target": "substrate:create-something:package:create-something-interaction-atlas-mcp-packages-interaction-atlas-mcp",
+      "target": "substrate:create-something:package:create-something-webflow-components-packages-webflow-components",
       "relation": "documents",
-      "evidence": "docs/README.md documents packages/interaction-atlas-mcp through the stable doc platform anchor."
+      "evidence": "docs/README.md documents packages/webflow-components through an explicit repository link."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-doc-docs-create-something-database-layer-md-documents-substrate-create-something-package-create-something-database-layer-packages-database-layer",
@@ -16334,18 +17653,18 @@
       "evidence": "docs/policies/v1/policy.auth0-subject-rebind-governance.v1.md governs packages/app-governance-db through matching topology terms."
     },
     {
-      "id": "substrate:create-something:edge:substrate-create-something-policy-docs-policies-v1-policy-client-hub-user-experience-v1-json-governs-substrate-create-something-agent-config-config-dify-agents-aaron-hub-json",
+      "id": "substrate:create-something:edge:substrate-create-something-policy-docs-policies-v1-policy-client-hub-user-experience-v1-json-governs-substrate-create-something-app-create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
       "source": "substrate:create-something:policy:docs-policies-v1-policy-client-hub-user-experience-v1-json",
-      "target": "substrate:create-something:agent-config:config-dify-agents-aaron-hub-json",
+      "target": "substrate:create-something:app:create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
       "relation": "governs",
-      "evidence": "docs/policies/v1/policy.client-hub-user-experience.v1.json governs config/dify-agents/aaron-hub.json through matching topology terms."
+      "evidence": "docs/policies/v1/policy.client-hub-user-experience.v1.json governs apps/client-collaboration-pilot through matching topology terms."
     },
     {
-      "id": "substrate:create-something:edge:substrate-create-something-policy-docs-policies-v1-policy-client-hub-user-experience-v1-md-governs-substrate-create-something-agent-config-config-dify-agents-aaron-hub-json",
+      "id": "substrate:create-something:edge:substrate-create-something-policy-docs-policies-v1-policy-client-hub-user-experience-v1-md-governs-substrate-create-something-app-create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
       "source": "substrate:create-something:policy:docs-policies-v1-policy-client-hub-user-experience-v1-md",
-      "target": "substrate:create-something:agent-config:config-dify-agents-aaron-hub-json",
+      "target": "substrate:create-something:app:create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
       "relation": "governs",
-      "evidence": "docs/policies/v1/policy.client-hub-user-experience.v1.md governs config/dify-agents/aaron-hub.json through matching topology terms."
+      "evidence": "docs/policies/v1/policy.client-hub-user-experience.v1.md governs apps/client-collaboration-pilot through matching topology terms."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-policy-docs-policies-v1-policy-cross-workspace-sync-governance-v1-json-governs-substrate-create-something-package-create-something-app-governance-db-packages-app-governance-db",
@@ -16705,6 +18024,20 @@
       "evidence": "docs/guides/AGENCY_MARKETING_PAGE_PORTFOLIO_RDOC.md documents packages/agency through the stable guide platform anchor."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-agency-meta-attribution-md-documents-substrate-create-something-app-create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "source": "substrate:create-something:guide:docs-guides-agency-meta-attribution-md",
+      "target": "substrate:create-something:app:create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "relation": "documents",
+      "evidence": "docs/guides/AGENCY_META_ATTRIBUTION.md documents apps/agency-meta-maintenance through matching topology terms."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-agency-mobbin-motion-research-md-documents-substrate-create-something-package-create-something-io-packages-io",
+      "source": "substrate:create-something:guide:docs-guides-agency-mobbin-motion-research-md",
+      "target": "substrate:create-something:package:create-something-io-packages-io",
+      "relation": "documents",
+      "evidence": "docs/guides/AGENCY_MOBBIN_MOTION_RESEARCH.md documents packages/io through matching topology terms."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-agency-ops-pm-agent-notion-review-2026-md-documents-substrate-create-something-agent-config-config-dify-agents-template-review-hub-json",
       "source": "substrate:create-something:guide:docs-guides-agency-ops-pm-agent-notion-review-2026-md",
       "target": "substrate:create-something:agent-config:config-dify-agents-template-review-hub-json",
@@ -16733,6 +18066,13 @@
       "evidence": "docs/guides/AGENT_LEGIBILITY_CONTRACT.md documents config/dify-agents/aaron-hub.json through matching topology terms."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-ai-native-sdlc-md-documents-substrate-create-something-package-create-something-arc-packages-arc",
+      "source": "substrate:create-something:guide:docs-guides-ai-native-sdlc-md",
+      "target": "substrate:create-something:package:create-something-arc-packages-arc",
+      "relation": "documents",
+      "evidence": "docs/guides/AI_NATIVE_SDLC.md documents packages/arc through matching topology terms."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-antigravity-mcp-enablement-md-documents-substrate-create-something-package-create-something-io-packages-io",
       "source": "substrate:create-something:guide:docs-guides-antigravity-mcp-enablement-md",
       "target": "substrate:create-something:package:create-something-io-packages-io",
@@ -16740,11 +18080,11 @@
       "evidence": "docs/guides/ANTIGRAVITY_MCP_ENABLEMENT.md documents packages/io through matching topology terms."
     },
     {
-      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-arena-taste-integration-md-documents-substrate-create-something-package-create-something-database-layer-packages-database-layer",
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-arena-taste-integration-md-documents-substrate-create-something-package-create-something-dotfiles-packages-dotfiles",
       "source": "substrate:create-something:guide:docs-guides-arena-taste-integration-md",
-      "target": "substrate:create-something:package:create-something-database-layer-packages-database-layer",
+      "target": "substrate:create-something:package:create-something-dotfiles-packages-dotfiles",
       "relation": "documents",
-      "evidence": "docs/guides/ARENA_TASTE_INTEGRATION.md documents packages/database-layer through the stable guide platform anchor."
+      "evidence": "docs/guides/ARENA_TASTE_INTEGRATION.md documents packages/dotfiles through an explicit repository link."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-atlas-linear-integration-md-documents-substrate-create-something-package-create-something-interaction-atlas-mcp-packages-interaction-atlas-mcp",
@@ -16752,6 +18092,13 @@
       "target": "substrate:create-something:package:create-something-interaction-atlas-mcp-packages-interaction-atlas-mcp",
       "relation": "documents",
       "evidence": "docs/guides/ATLAS_LINEAR_INTEGRATION.md documents packages/interaction-atlas-mcp through matching topology terms."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-atlas-substrate-agent-context-md-documents-substrate-create-something-package-create-something-substrate-mcp-packages-substrate-mcp",
+      "source": "substrate:create-something:guide:docs-guides-atlas-substrate-agent-context-md",
+      "target": "substrate:create-something:package:create-something-substrate-mcp-packages-substrate-mcp",
+      "relation": "documents",
+      "evidence": "docs/guides/ATLAS_SUBSTRATE_AGENT_CONTEXT.md documents packages/substrate-mcp through matching topology terms."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-bounded-research-interrupt-runbook-md-documents-substrate-create-something-package-create-something-arc-packages-arc",
@@ -16766,6 +18113,13 @@
       "target": "substrate:create-something:package:create-something-arc-packages-arc",
       "relation": "documents",
       "evidence": "docs/guides/BROWSER_PROOF_AND_CLOSEOUT_RUNBOOK.md documents packages/arc through matching topology terms."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-canon-character-migration-md-documents-substrate-create-something-package-create-something-agency-packages-agency",
+      "source": "substrate:create-something:guide:docs-guides-canon-character-migration-md",
+      "target": "substrate:create-something:package:create-something-agency-packages-agency",
+      "relation": "documents",
+      "evidence": "docs/guides/CANON_CHARACTER_MIGRATION.md documents packages/agency through an explicit repository link."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-chatgpt-mcp-oauth-managed-bearer-md-documents-substrate-create-something-package-create-something-community-mcp-packages-community-mcp",
@@ -16815,6 +18169,13 @@
       "target": "substrate:create-something:package:create-something-arc-packages-arc",
       "relation": "documents",
       "evidence": "docs/guides/CTX_TO_DRAW_STORYTELLING_PLAYBOOK.md documents packages/arc through matching topology terms."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-daily-work-log-runbook-md-documents-substrate-create-something-package-create-something-arc-packages-arc",
+      "source": "substrate:create-something:guide:docs-guides-daily-work-log-runbook-md",
+      "target": "substrate:create-something:package:create-something-arc-packages-arc",
+      "relation": "documents",
+      "evidence": "docs/guides/DAILY_WORK_LOG_RUNBOOK.md documents packages/arc through matching topology terms."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-dify-bettermode-creator-agent-md-documents-substrate-create-something-agent-config-config-dify-agents-bettermode-marketplace-creator-agent-json",
@@ -16915,6 +18276,13 @@
       "evidence": "docs/guides/HYDRA_DB_GOVERNED_RECALL.md documents packages/hydra-db-recall-mcp through matching topology terms."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-identity-recovery-repair-md-documents-substrate-create-something-package-create-something-identity-worker-packages-identity-worker",
+      "source": "substrate:create-something:guide:docs-guides-identity-recovery-repair-md",
+      "target": "substrate:create-something:package:create-something-identity-worker-packages-identity-worker",
+      "relation": "documents",
+      "evidence": "docs/guides/identity-recovery-repair.md documents packages/identity-worker through matching topology terms."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-judgment-layer-dogfood-playbook-md-documents-substrate-create-something-package-create-something-arc-packages-arc",
       "source": "substrate:create-something:guide:docs-guides-judgment-layer-dogfood-playbook-md",
       "target": "substrate:create-something:package:create-something-arc-packages-arc",
@@ -16978,11 +18346,25 @@
       "evidence": "docs/guides/MONOREPO_DELIVERY_UPDATES.md documents packages/interaction-atlas-mcp through the stable guide platform anchor."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-newsletter-distribution-playbook-md-documents-substrate-create-something-package-create-something-io-packages-io",
+      "source": "substrate:create-something:guide:docs-guides-newsletter-distribution-playbook-md",
+      "target": "substrate:create-something:package:create-something-io-packages-io",
+      "relation": "documents",
+      "evidence": "docs/guides/NEWSLETTER_DISTRIBUTION_PLAYBOOK.md documents packages/io through an explicit repository link."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-newsletter-engagement-runbook-md-documents-substrate-create-something-package-create-something-arc-packages-arc",
       "source": "substrate:create-something:guide:docs-guides-newsletter-engagement-runbook-md",
       "target": "substrate:create-something:package:create-something-arc-packages-arc",
       "relation": "documents",
       "evidence": "docs/guides/NEWSLETTER_ENGAGEMENT_RUNBOOK.md documents packages/arc through matching topology terms."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-newsletter-workflow-md-documents-substrate-create-something-package-create-something-io-packages-io",
+      "source": "substrate:create-something:guide:docs-guides-newsletter-workflow-md",
+      "target": "substrate:create-something:package:create-something-io-packages-io",
+      "relation": "documents",
+      "evidence": "docs/guides/NEWSLETTER_WORKFLOW.md documents packages/io through an explicit repository link."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-notion-workers-and-cli-2026-md-documents-substrate-create-something-agent-config-config-dify-agents-youtube-transcript-notion-agent-json",
@@ -17116,6 +18498,13 @@
       "target": "substrate:create-something:package:create-something-substrate-mcp-packages-substrate-mcp",
       "relation": "documents",
       "evidence": "docs/guides/SUBSTRATE_TOPOLOGY_OPERATOR_CONTRACT.md documents packages/substrate-mcp through matching topology terms."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-t3-code-workflow-md-documents-substrate-create-something-package-createsomething-loom-mcp-packages-loom-npm",
+      "source": "substrate:create-something:guide:docs-guides-t3-code-workflow-md",
+      "target": "substrate:create-something:package:createsomething-loom-mcp-packages-loom-npm",
+      "relation": "documents",
+      "evidence": "docs/guides/T3_CODE_WORKFLOW.md documents packages/loom/npm through matching topology terms."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-ui-preview-system-md-documents-substrate-create-something-package-create-something-interaction-atlas-mcp-packages-interaction-atlas-mcp",

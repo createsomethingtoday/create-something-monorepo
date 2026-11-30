@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { NewsletterSignup, SEO } from '@create-something/canon';
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
+  import ArchiveNewsletterSignup from '$lib/components/ArchiveNewsletterSignup.svelte';
+  import { SEO } from '@create-something/canon';
 
   let { data } = $props();
 
@@ -10,6 +12,8 @@
     timeZone: 'America/Chicago'
   });
 </script>
+
+<svelte:head><link rel="stylesheet" href="/styles/newsletters-v1.css" /></svelte:head>
 
 <SEO
   title="Newsletter Archive"
@@ -22,7 +26,9 @@
   ]}
 />
 
-<header class="archive-hero">
+<div class="newsletter-editorial">
+<TaskOpening illustration="field-note" scene="review-nook" caption="Canon keeps the working sheet ready for the next review.">
+<div class="archive-hero">
   <div class="archive-shell">
     <p class="eyebrow">Newsletter archive / Field notes</p>
     <div class="hero-grid">
@@ -35,15 +41,17 @@
         <a href="#subscribe">Get the operator edition <span aria-hidden="true">→</span></a>
       </div>
     </div>
+
     <div class="signal-rail" aria-label="Publication contract">
       <span><strong>Signal</strong> field evidence</span>
       <span><strong>Decision</strong> operator judgment</span>
       <span><strong>Proof</strong> public archive</span>
     </div>
   </div>
-</header>
+</div>
+</TaskOpening>
 
-<main class="archive-main">
+<div class="archive-main">
   <section class="archive-shell" aria-labelledby="archive-heading">
     <div class="section-heading">
       <div>
@@ -80,17 +88,11 @@
   </section>
 
   <div id="subscribe" class="signup-anchor">
-    <NewsletterSignup
-      eyebrow="Operator edition"
-      headline="Get the next field note first."
-      description="The concise edition, practical links, and one clear next move—sent when the work is ready. The full argument remains available in the public archive."
-      actionLabel="Request the next edition"
-      submitLabel="Subscribe"
-      note="Double opt-in. Occasional field notes. Unsubscribe whenever it stops being useful."
-      source="io-newsletter-archive"
-    />
+    <ArchiveNewsletterSignup turnstileSiteKey={data.turnstileSiteKey} />
   </div>
-</main>
+</div>
+
+</div>
 
 <style>
   :global(html) {

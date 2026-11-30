@@ -1,0 +1,34 @@
+{
+  "work": "Own the monthly renewal notice queue for the service operations team.",
+  "recurring": true,
+  "recurrenceEvidence": "The coordinator handled missed notices in the January and February renewal reviews.",
+  "responsibility": "Reconcile renewal notice dates and report exceptions to the service operations owner.",
+  "audience": "Internal service operations owner",
+  "permissionBoundary": "Read the assigned renewal register. Draft internal reminders only.",
+  "scope": "Check each due renewal against its notice deadline and flag missing evidence.",
+  "success": "Every due entry has a verified notice date or a named exception before the monthly review.",
+  "retire": "Retire when the billing system covers the queue and its exception report is accepted by the operations owner.",
+  "proposedName": "Almanac",
+  "trigger": "The service operations owner opens the monthly renewal review.",
+  "output": "A private list of due notices, their sources and any unresolved exceptions.",
+  "independence": {
+    "required": false
+  },
+  "clientBoundary": {
+    "required": true,
+    "reason": "Only the internal service team may see its renewal register.",
+    "compatibleBotIds": []
+  },
+  "assessments": [
+    {
+      "botId": "desk",
+      "disposition": "unsuitable",
+      "reason": "Customer support has no renewal responsibility or access to the internal register."
+    },
+    {
+      "botId": "proof",
+      "disposition": "unsuitable",
+      "reason": "Release review has a different audience and no renewal mandate."
+    }
+  ]
+}

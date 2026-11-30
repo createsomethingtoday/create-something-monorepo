@@ -268,10 +268,12 @@ test('booking carries the Field Report handoff into the owned mapping scheduler'
 
   assert.match(book, /Choose a time to talk through the task/);
   assert.match(book, /30- or 60-minute/);
-  assert.match(book, /Choose a 30- or 60-minute opening/);
+  assert.match(book, /30 or 60 minutes\./);
+  assert.match(book, /<Button href="#first-party-scheduler"[^>]*>Choose a time<\/Button>/);
+  assert.match(book, /href=\{schedulerHref\}[^>]*>Open full page/);
   assert.match(book, /first-party scheduler/);
   assert.match(book, /createBookingHandoffState/);
-  assert.match(book, /Details included with your booking/);
+  assert.doesNotMatch(book, /Review your booking context/);
 });
 
 test('homepage links to evidence while Services retains the qualified readback', () => {
@@ -289,7 +291,17 @@ test('homepage links to evidence while Services retains the qualified readback',
   assert.match(builtWork, /\/field-reports\/template-review/);
   assert.doesNotMatch(home, /class="service-proof-row"/);
   assert.doesNotMatch(home, /class="field-report"/);
-  assert.match(home, /<BuiltWork/);
+  const salesHome = readFileSync(new URL('../src/lib/components/AgencySalesHome.svelte', import.meta.url), 'utf8');
+  const content = readFileSync(new URL('../src/lib/content/agency-home.html', import.meta.url), 'utf8');
+  assert.match(home, /<AgencySalesHome/);
+  assert.match(salesHome, /\{@html content\}/);
+  assert.match(salesHome, /<BuiltWork sectionId="engineering-work"/);
+  assert.match(salesHome, /<noscript>[\s\S]*?href="\/field-reports"/);
+  assert.match(content, /href="\/case-studies\/webflow-marketplace"/);
+  assert.match(content, /src="\/films\/webflow-marketplace\/overview\.mp4"/);
+  assert.match(content, /Original conceptual illustration/);
+  assert.match(content, /no measured business outcome/);
+  assert.match(content, /not evidence of client adoption of OpenAI tools/);
   assert.match(readback, /import \{ templateReviewFieldReport \} from '\$lib\/data\/fieldReports'/);
   assert.match(readback, /templateReviewFieldReport\.id/);
   assert.match(readback, /evidence\.usableCases/);

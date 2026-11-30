@@ -19,16 +19,16 @@
   font-family: var(--font-performance-heading);
 }
 .workshop h1 {
-  font-size: clamp(2.5rem, 5.5vw, 5.5rem);
-  line-height: 0.97;
-  letter-spacing: -0.065em;
+  font-size: clamp(2.25rem, 4vw, 3.25rem);
+  line-height: 1.06;
+  letter-spacing: -0.045em;
   font-weight: 600;
   text-wrap: balance;
 }
 .workshop h2 {
-  font-size: clamp(1.75rem, 3.5vw, 3.5rem);
-  line-height: 1.04;
-  letter-spacing: -0.055em;
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  line-height: 1.14;
+  letter-spacing: -0.035em;
   font-weight: 500;
   text-wrap: balance;
 }
@@ -36,7 +36,7 @@
   line-height: 1.65;
 }
 .workshop .lead {
-  font-size: clamp(1.05rem, 1.6vw, 1.3rem);
+  font-size: 1rem;
   max-width: 40rem;
 }
 .workshop .actions {
@@ -49,7 +49,7 @@
 .workshop .primary {
   display: inline-flex;
   padding: 0.95rem 1.35rem;
-  border-radius: var(--radius-performance-md);
+  border-radius: var(--radius-performance-sm);
   background: var(--color-performance-ink, #090909);
   color: var(--color-performance-paper, #f3f3f0);
   text-decoration: none;
@@ -62,14 +62,14 @@
   font-size: 0.9rem;
 }
 .workshop .section {
-  padding-block: clamp(2.75rem, 5vw, var(--space-performance-xl));
+  padding-block: clamp(1.5rem, 3vw, 2.5rem);
 }
 .workshop .section-head {
   display: flex;
   justify-content: space-between;
   align-items: end;
   gap: 2rem;
-  margin-bottom: 2.5rem;
+  margin-bottom: 1.25rem;
 }
 .workshop .section-head .eyebrow {
   margin-bottom: 1rem;
@@ -77,7 +77,7 @@
 .workshop .project-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-performance-lg) var(--space-performance-md);
+  gap: 1rem;
 }
 .workshop a:focus-visible,
 .workshop button:focus-visible,
@@ -95,7 +95,7 @@
   }
   .workshop .project-grid {
     grid-template-columns: 1fr;
-    gap: 2.5rem;
+    gap: 1rem;
   }
   .workshop .section-head {
     display: block;
@@ -136,3 +136,52 @@
 .workshop .body {
   padding-block: 0;
 }
+
+/* PR2045's dark material field, scoped to public workshop routes only. */
+.workshop-shell {
+  color: var(--color-performance-ink);
+}
+.workshop-shell nav img[src*='-black.svg'] {
+  filter: invert(1);
+}
+.workshop h1 {
+  font-size: clamp(2.8rem, 5.5vw, 5rem);
+}
+.workshop h2 {
+  font-size: clamp(1.8rem, 3.2vw, 3rem);
+}
+.workshop .section {
+  padding-block: clamp(3rem, 6vw, 6rem);
+}
+.workshop .story-opening {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr;
+  align-items: center;
+  gap: clamp(2rem, 5vw, 5rem);
+}
+.workshop .story-opening .lead {
+  margin-top: 1.5rem;
+  color: var(--color-performance-fg-secondary);
+}
+.workshop .story-opening h1 {
+  margin-block: 1.5rem;
+}
+@media (max-width: 800px) {
+  .workshop .story-opening {
+    grid-template-columns: 1fr;
+  }
+}
+.workshop-shell .nav-clear.nav-fixed {
+  background: var(--color-performance-paper);
+  border-bottom: 1px solid var(--color-performance-line);
+}
+.workshop-shell .nav-clear .nav-cta {
+  color: var(--color-performance-paper);
+}
+/* Keep search reachable beside mobile navigation, away from reading/form content. */
+@media (max-width: 768px) {
+ html body:has(.layout.workshop-shell) .mobile-search-button { top: 10px; bottom: auto; right: 80px; width: 44px; height: 44px; z-index: 51; border-radius: var(--radius-performance-scale-lg); box-shadow: none; background: var(--color-performance-bg-elevated); color: var(--color-performance-ink); }
+}
+
+body .space-header-search .palette-overlay { z-index: 60; }
+body .space-header-search .palette { z-index: 61; }

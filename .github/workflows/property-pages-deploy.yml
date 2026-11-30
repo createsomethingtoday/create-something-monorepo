@@ -76,8 +76,13 @@ jobs:
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Reject retired Canon character assets
+        run: node scripts/check-canon-character-retirement.mjs
+
       - name: Build Canon package
-        run: pnpm --filter @create-something/canon package
+        run: |
+          pnpm --filter @create-something/auth-platform build
+          pnpm --filter @create-something/canon package
 
       - name: Build LMS workspace libraries
         if: inputs.property == 'lms'
@@ -95,6 +100,15 @@ jobs:
       - name: Build Property
         run: pnpm --filter "@create-something/$PROPERTY" build
 
+      - name: Verify Canon character release artifact
+        run: node scripts/check-canon-character-retirement.mjs --artifact "packages/$PROPERTY/.svelte-kit/cloudflare"
+
+      - name: Verify Canon image redirects bypass the application worker
+        if: inputs.property != 'clearway'
+        run: |
+          node --test scripts/test/canon-image-redirects.test.mjs
+          node scripts/check-canon-image-redirects.mjs --property "$PROPERTY" --artifact "packages/$PROPERTY/.svelte-kit/cloudflare"
+
       - name: Include CLEARWAY embed in Pages output
         if: inputs.property == 'clearway'
         shell: bash
@@ -105,6 +119,21 @@ jobs:
             install -m 644 "$RUNNER_TEMP/clearway-embed/$asset" "packages/clearway/.svelte-kit/cloudflare/$asset"
             cmp "$RUNNER_TEMP/clearway-embed/$asset" "packages/clearway/.svelte-kit/cloudflare/$asset"
           done
+
+      - name: Prepare LMS foundation quota storage
+        if: inputs.property == 'lms'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Add only the idempotent public quota table; do not replay learner migrations.
+          # Any D1 permission/schema failure stops the release before Pages deployment.
+          node scripts/run-wrangler.mjs --cwd packages/lms d1 execute lms-db --remote \
+            --file migrations/0007_foundation_rate_limits.sql
+          node scripts/run-wrangler.mjs --cwd packages/lms d1 execute lms-db --remote \
+            --command "SELECT bucket, window, hits FROM foundation_rate_limits LIMIT 0"
 
       - name: Capture current Property production deployments
         env:

@@ -171,8 +171,8 @@ test('public agency surfaces explain ownership and provider roles', () => {
   const home = readFileSync(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
   const stack = readFileSync(new URL('../src/routes/stack/+page.svelte', import.meta.url), 'utf8');
   const partners = readFileSync(new URL('../src/routes/partners/+page.svelte', import.meta.url), 'utf8');
-  assert.match(home, /You keep the code, instructions, tests/);
-  assert.match(home, /ownership and provider details/);
+  assert.match(home, /you own commissioned deliverables under your agreement\. Reusable provider tools remain licensed/);
+  assert.match(home, /You keep the agreed code, tests, instructions and project history/);
   assert.match(stack, /Your project keeps its data, code, tool definitions, instructions, tests, and recovery guide/);
   assert.match(stack, /A different model must pass the relevant checks before you switch/);
   assert.match(partners, /open-weight and custom models/);
@@ -180,33 +180,60 @@ test('public agency surfaces explain ownership and provider roles', () => {
 
 test('the builder-facing homepage retains commercial terms, film evidence and direct inspection links', () => {
   const home = readFileSync(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
-  const hero = readFileSync(new URL('../src/lib/components/films/AgencyHero.svelte', import.meta.url), 'utf8');
+  const salesHome = readFileSync(new URL('../src/lib/components/AgencySalesHome.svelte', import.meta.url), 'utf8');
+  const content = readFileSync(new URL('../src/lib/content/agency-story-home.html', import.meta.url), 'utf8');
+  const films = readFileSync(new URL('../src/lib/components/films/FilmCollection.svelte', import.meta.url), 'utf8');
   const registry = readFileSync(new URL('../src/lib/data/filmStories.ts', import.meta.url), 'utf8');
-  assert.match(home, /<AgencyHero/);
-  assert.match(home, /<MembershipOffer/);
-  assert.match(hero, /Apps, workflows and agents your team owns/);
+  const services = readFileSync(new URL('../src/routes/services/+page.svelte', import.meta.url), 'utf8');
+  assert.match(home, /<AgencySalesHome/);
+  assert.match(salesHome, /import rawContent from '\$lib\/content\/agency-story-home\.html\?raw'/);
+  assert.match(salesHome, /\{@html content\}/);
+  assert.match(content, /We connect your tools and make AI systems for your team/);
+  assert.match(content, /Connect AI to<br>your tools\./);
+  assert.match(content, /under your agreement/);
+  assert.match(content, /One workstream\. One milestone per month/);
+  assert.match(content, /production incident response need separate agreements/);
+  assert.match(content, /Focused · \$900\/month/);
+  assert.match(content, /Team · \$2,500\/month/);
+  assert.match(content, /id="plans"/);
+  assert.match(content, /href="\/book\?source=agency&intent=workflow-mapping&lane=workflow_infrastructure"/);
+  assert.match(content, /You approve the budget first/);
+  assert.match(content, /href="\/services"/);
+  assert.match(content, /href="\/case-studies\/webflow-marketplace"/);
+  assert.match(content, /independently of CREATE SOMETHING/);
+  assert.match(content, /src="\/films\/webflow-marketplace\/overview\.mp4"/);
+  assert.match(content, /Illustrative example/);
+  assert.match(content, /Recorded interfaces and test replays/);
+  assert.match(services, /Control starts at \$900\/month/);
   assert.match(registry, /Your next step, already prepared/);
-  assert.match(hero, /source, tests, approval rules and a clear handoff/);
   assert.match(registry, /tools and workflows that help agents do useful work/);
-  assert.match(hero, /href="\/agent-foundation"/);
-  assert.match(hero, /reducedFilmMotion/);
-  assert.ok(home.indexOf('<FilmCollection') < home.indexOf('<MembershipOffer'));
-  assert.ok(home.indexOf('<BuiltWork') < home.indexOf('<FilmCollection'));
-  assert.match(home, /<MembershipOffer compact/);
+  assert.match(salesHome, /searchParams.has\('film'\)/);
+  assert.match(films, /searchParams.get\('film'\)/);
+  assert.match(films, /href=\{active.source\}/);
+  assert.ok(salesHome.indexOf('<BuiltWork') < salesHome.indexOf('<FilmCollection'));
+  assert.match(salesHome, /<details id="work-library"/);
+  assert.match(salesHome, /<noscript>[\s\S]*?href="\/products"[\s\S]*?href="\/field-reports"/);
 });
 
 test('commercial decision routes explain the task, delivery, ownership, and proof', () => {
   const read = (route: string) => readFileSync(new URL(`../src/routes/${route}`, import.meta.url), 'utf8');
   const home = read('+page.svelte');
   const layout = read('+layout.svelte');
-  assert.match(layout, /label: 'How It Works', href: '\/services'/);
+  assert.match(layout, /label: 'Technical Support', href: '\/services'/);
   assert.match(layout, /label: 'What You Keep', href: '\/stack'/);
-  assert.match(home, /We test an agreed example and a failure case/);
-  assert.match(home, /Your team reviews the result before launch/);
-  assert.match(read('services/+page.svelte'), /Bring a task to automate or a product you have already built/);
+  const homeContent = readFileSync(new URL('../src/lib/content/agency-story-home.html', import.meta.url), 'utf8');
+  assert.match(homeContent, /We connect your tools and make AI systems for your team/);
+  assert.match(homeContent, /We connect the form<br>to your team/);
+  assert.match(homeContent, /You approve the change/);
+  assert.match(read('services/+page.svelte'), /Bring a workflow, software problem or existing product/);
+  assert.match(read('services/+page.svelte'), /Your team keeps approval authority/);
+  // Plan detail is consolidated in the component rendered by Services.
+  assert.match(read('services/+page.svelte'), /<MembershipOffer \/>/);
+  assert.match(readFileSync(new URL('../src/lib/components/MembershipOffer.svelte', import.meta.url), 'utf8'), /Choose Focused for one agreed workstream or Team for up to two/);
+  assert.match(read('services/+page.svelte'), /Managed Control starts at \$900\/month/);
   assert.match(read('products/+page.svelte'), /Map and Control are subscriptions/);
   assert.match(read('products/+page.svelte'), /Control includes Map/);
-  assert.match(read('stack/+page.svelte'), /You keep the accounts, data, approval rights, and operating history/);
+  assert.match(read('stack/+page.svelte'), /Your accounts, data, and decisions stay with your team/);
   assert.match(read('proof/marketplace-workflow/+page.svelte'), /prototype measurements, not customer ROI claims/);
 });
 
@@ -215,10 +242,8 @@ test('public Agency commercial propositions declare the shared editorial express
     'services',
     'practice',
     'stack',
-    'map',
     'control',
     'products',
-    'products/ground',
     'products/loom',
     'field-reports',
     'field-reports/template-review',
@@ -228,7 +253,6 @@ test('public Agency commercial propositions declare the shared editorial express
     'experiments'
   ];
   const sectionHeroRoutes = [
-    'about',
     'cloudflare',
     // Contact is a task-led inquiry form, not an editorial campaign hero.
     'for-service-providers',
@@ -253,6 +277,9 @@ test('public Agency commercial propositions declare the shared editorial express
       `${route} must opt into editorial campaign type`
     );
   }
+
+  const map = readFileSync(new URL('../src/routes/map/+page.svelte', import.meta.url), 'utf8');
+  assert.match(map, /<AgencyMapHero \/>/);
 
   for (const route of sectionHeroRoutes) {
     const source = readFileSync(
@@ -327,8 +354,26 @@ test('commercial conversion handoffs use editorial propositions while task surfa
     const openings = conversionHandoffOpenings(source);
 
     if (!route) {
-      assert.match(source, /<MembershipOffer compact/);
-      assert.equal(openings.length, 0, 'homepage uses its membership offer as the conversion section');
+      const content = readFileSync(new URL('../src/lib/content/agency-story-home.html', import.meta.url), 'utf8');
+      assert.match(source, /<AgencySalesHome/);
+      assert.match(content, /id="plans"/);
+      assert.match(content, /Focused · \$900/);
+      assert.match(content, /Team · \$2,500/);
+      assert.match(content, /href="\/book\?source=agency&intent=workflow-mapping&lane=workflow_infrastructure"/);
+      assert.match(content, /id="next"/);
+      assert.equal(openings.length, 0, 'homepage owns its native plan and conversational conversion sections');
+      continue;
+    }
+    if (route === 'products/ground') {
+      assert.match(source, /class="ground-handoff"/);
+      assert.match(source, /data-performance-chapter="continuation"/);
+      assert.match(source, /Install Ground from npm/);
+      assert.match(source, /codebase operator reviews the finding/);
+      continue;
+    }
+    if (route === 'about') {
+      assert.match(source, /class="letter-signoff"/);
+      assert.match(source, /href="\/book"/);
       continue;
     }
     if (route === 'book') {
@@ -371,6 +416,18 @@ test('commercial conversion handoffs use editorial propositions while task surfa
     );
     const openings = conversionHandoffOpenings(source);
 
+    if (route === 'products/ground') {
+      assert.match(source, /class="ground-handoff"/);
+      assert.match(source, /data-performance-chapter="continuation"/);
+      assert.match(source, /Install Ground from npm/);
+      assert.match(source, /codebase operator reviews the finding/);
+      continue;
+    }
+    if (route === 'about') {
+      assert.match(source, /class="letter-signoff"/);
+      assert.match(source, /href="\/book"/);
+      continue;
+    }
     if (route === 'book') {
       assert.match(source, /class="booking-entry"/);
       assert.match(source, /id="first-party-scheduler"/);
@@ -410,10 +467,12 @@ test('the Practice argument is editorial while its operating artifacts stay fiel
 test('the compact homepage preserves buying boundaries and detailed destinations', () => {
   const home = readFileSync(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
   const offer = readFileSync(new URL('../src/lib/components/MembershipOffer.svelte', import.meta.url), 'utf8');
-  assert.match(home, /what AI may do and what needs approval/);
-  assert.match(home, /Launch and production incident response require a separate agreement/);
-  assert.match(home, /Development and production have separate budgets/);
-  assert.match(home, /pause new billable runs at the agreed limit/);
+  const content = readFileSync(new URL('../src/lib/content/agency-story-home.html', import.meta.url), 'utf8');
+  assert.match(content, /You approve the change/);
+  assert.match(home, /production incident response need separate agreements/);
+  assert.match(home, /We budget project-specific AI development, testing, production usage, hosting and third-party services separately/);
+  assert.match(home, /You approve the budget first/);
+  assert.match(content, /Managed Control is a separate service/);
   assert.match(home, /Cancel before your next renewal/);
   assert.match(offer, /href="\/services"/);
   assert.match(offer, /href="\/stack"/);
@@ -423,9 +482,27 @@ test('the compact homepage preserves buying boundaries and detailed destinations
 
 test('the homepage has one FAQ and avoids redundant standalone explanations', () => {
   const home = readFileSync(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
-  assert.equal((home.match(/<MeridianAccordion/g) ?? []).length, 1);
-  assert.match(home, /software that uses AI and connected tools/);
-  assert.doesNotMatch(home, /<GroundFilm|<ProjectReviewEntry|<AgencyPerformanceReadback|<PerformanceConversionHandoff|foundation-example|ownership-callout/);
+  const content = readFileSync(new URL('../src/lib/content/agency-story-home.html', import.meta.url), 'utf8');
+  assert.match(home, /<AgencySalesHome/);
+  assert.equal((content.match(/class="chapter cc-faq"/g) ?? []).length, 1);
+  const faq = content.match(/<section class="chapter cc-faq"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
+  assert.equal((faq.match(/<details>/g) ?? []).length, 5);
+  for (const question of ['What needs a separate agreement?', 'What costs extra?', 'Who delivers the service?', 'What does our team keep?', 'Can we cancel?']) {
+    assert.ok(faq.includes(`<summary>${question}</summary>`), `native FAQ must retain ${question}`);
+  }
+  assert.match(faq, /you own commissioned deliverables under your agreement/);
+  assert.match(faq, /You approve the budget first/);
+  const visibleFaq = [...faq.matchAll(/<details><summary>(.*?)<\/summary>([\s\S]*?)<\/details>/g)].map(([, question, answer]) => ({
+    question,
+    answer: [...answer.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/g)]
+      .map(([, paragraph]) => paragraph.replace(/<[^>]*>/g, ''))
+      .join(' ')
+  }));
+  const schemaSource = home.match(/const faqItems = (\[[\s\S]*?\]);/)?.[1];
+  assert.ok(schemaSource, 'homepage must supply the visible FAQ to SEO');
+  assert.match(home, /\{faqItems\}/);
+  assert.deepEqual(JSON.parse(schemaSource), visibleFaq, 'FAQ schema must match all five visible questions and complete answers');
+  assert.doesNotMatch(home, /<MeridianAccordion|<MembershipFAQ|<GroundFilm|<ProjectReviewEntry|<AgencyPerformanceReadback|<PerformanceConversionHandoff|foundation-example|ownership-callout/);
 });
 
 test('commercial decision routes use one primary and one conversational action', () => {
@@ -472,7 +549,11 @@ test('public stack positioning names the owned Cloudflare and OpenAI boundary', 
   const dify = readFileSync(new URL('../src/routes/dify/+page.svelte', import.meta.url), 'utf8');
 
   assert.match(stack, /Our database system stores the records, tasks, approvals, and work history/i);
-  assert.match(partners, /CREATE SOMETHING owns the system/i);
+  assert.match(partners, /CREATE SOMETHING maintains the system layer for agreed support/i);
+  assert.doesNotMatch(partners, /CREATE SOMETHING owns the system/i);
+  assert.match(partners, /Your materials and agreed deliverables remain distinct from our reusable tools/i);
+  assert.match(stack, /After full payment, you own specifically commissioned deliverables, except our reusable tools/i);
+  assert.match(stack, /Incorporated provider tools are licensed for continued use/i);
   assert.match(partners, /Cloudflare provides infrastructure/i);
   assert.match(partners, /OpenAI provides intelligence/i);
   assert.doesNotMatch(stack, /Dify .{0,80}(?:active|current|runtime)/i);
@@ -521,7 +602,7 @@ test('agency README documents the public copy contract', () => {
   assert.match(source, /plain customer ownership\s+language/);
   assert.match(source, /### Current System Stack Contract/);
   assert.match(source, /Substrate is the owned database and operator layer/);
-  assert.match(source, /CREATE SOMETHING owns the system/);
+  assert.match(source, /CREATE SOMETHING maintains the system layer for agreed support/);
   assert.match(source, /Cloudflare provides infrastructure/);
   assert.match(source, /OpenAI[\s>]+provides intelligence/);
   assert.match(source, /### Compatibility Proof Contract/);
@@ -555,8 +636,8 @@ test('integration proof keeps compatibility distinct from partnership and delive
   assert.match(catalog, /Available to connect\. Account access still needs approval/);
   assert.match(catalog, /does not mean an account is connected/);
   assert.match(catalog, /integration_name=/);
-  assert.match(map, /initialIntegration=/);
-  assert.match(map, /initialIntegrationName=/);
+  assert.match(map, /Mapping context:/);
+  assert.match(map, /initialIntegrationName/);
   assert.match(mapCanvas, /seedIntegrationContext\(\)/);
   assert.match(mapCanvas, /Connector context added/);
   assert.doesNotMatch(`${rail}\n${catalog}`, /certified integration|official partner|1,041/gi);

@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { canonTaskScenes } from '$lib/canon-task-scenes';
+  import WorkshopScene from '$lib/workshop/WorkshopScene.svelte';
   import { SEO } from '@create-something/canon';
+  import WorkshopTrace from '$lib/workshop/WorkshopTrace.svelte';
   import ProjectCard from '$lib/workshop/ProjectCard.svelte';
   import { projects, workbenchTools } from '$lib/workshop/catalog';
   import '$lib/workshop/workshop.css';
@@ -8,11 +11,12 @@
 <SEO
   title="The Public Workshop | CREATE SOMETHING .space"
   description="Tools, workflows, skills, and building blocks from CREATE SOMETHING. Find something useful, inspect the source, and make it your own."
-  ogImage="/images/workshop/open-workshop.webp"
+  ogImage={canonTaskScenes['welcome-bench'].src}
   propertyName="space"
 />
 <div class="workshop">
-  <section data-mobile-search-boundary class="opening" aria-labelledby="workshop-title">
+
+<div data-mobile-search-boundary class="opening" aria-labelledby="workshop-title">
     <div class="opening__copy">
       <p class="eyebrow">CREATE SOMETHING / The public workshop</p>
       <h1 id="workshop-title">Useful tools.<br />Shared openly.</h1>
@@ -27,17 +31,9 @@
         >
       </div>
     </div>
-    <figure>
-      <img
-        src="/images/workshop/open-workshop.webp"
-        alt="Ivory modules lift from a machined docking rail, a material study of tools made for reuse."
-        width="1536"
-        height="1024"
-        fetchpriority="high"
-      />
-      <figcaption class="eyebrow">Study 01 / Made to be taken apart</figcaption>
-    </figure>
-  </section>
+
+    <WorkshopScene scene="workshop" eager />
+  </div>
   <section class="section wrap" aria-labelledby="selected-title">
     <div class="section-head">
       <div>
@@ -75,6 +71,7 @@
       </div>
     </div>
   </section>
+  <div class="wrap"><WorkshopTrace /></div>
   <section class="section wrap closing" aria-labelledby="closing-title">
     <p class="eyebrow">03 / In good company</p>
     <h2 id="closing-title">Use the work.<br />Help it get better.</h2>
@@ -92,52 +89,34 @@
 </div>
 
 <style>
+  .workshop :global(.project-grid) { gap: 2.5rem; }
   .opening {
-    padding: 0;
+    width: min(1440px, calc(100% - 2 * var(--space-performance-lg)));
+    margin-inline: auto;
     display: grid;
-    grid-template-columns: 1fr 1.12fr;
-    background: var(--color-performance-ink, #090909);
-    color: var(--color-performance-paper, #f3f3f0);
-    min-height: 540px;
+    grid-template-columns: 1fr 1.08fr;
+    align-items: center;
+    gap: clamp(2rem, 5vw, 6rem);
+    padding-block: 4rem 3rem;
   }
   .opening__copy {
-    padding: clamp(2.75rem, 5vw, 5rem) clamp(1rem, 4vw, 4rem);
-    align-self: center;
+    padding-block: 0;
   }
   .opening .eyebrow {
-    color: var(--color-performance-paper, #f3f3f0);
-    margin-bottom: 2.5rem;
-    opacity: 0.75;
+    margin-bottom: 1.5rem;
+    color: var(--color-performance-fg-secondary);
   }
   .opening .lead {
-    margin-top: 2rem;
-    color: var(--color-performance-paper);
-    max-width: 31rem;
+    margin-top: 1.5rem;
+    color: var(--color-performance-fg-secondary);
+    max-width: 30rem;
   }
-  .opening .primary {
-    background: var(--color-performance-paper, #f3f3f0);
-    color: var(--color-performance-ink, #090909);
-  }
-  figure {
-    position: relative;
-    min-width: 0;
-    margin: 0;
-  }
-  figure img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  figcaption {
-    position: absolute;
-    bottom: 1.5rem;
-    left: 1.5rem;
-    background: rgba(9, 9, 9, 0.8);
-    padding: 0.5rem 0.75rem;
-    margin: 0 !important;
+  .opening :global(h1) {
+    font-size: clamp(3rem, 6.4vw, 5.75rem);
   }
   .workbench {
-    background: var(--color-performance-court, #e6e6e0);
+    background: var(--color-performance-panel);
+    border-block: 1px solid var(--color-performance-line);
   }
   .workbench__grid {
     display: grid;
@@ -152,12 +131,12 @@
     display: flex;
     justify-content: space-between;
     gap: 1rem;
-    padding: var(--space-performance-sm);
+    padding: 1.5rem 0.25rem;
     border-bottom: 1px solid var(--color-performance-line-strong);
     text-decoration: none;
   }
   .tool-list a:hover {
-    background: var(--color-performance-paper);
+    background: var(--color-performance-court);
   }
   .tool-list a:first-child {
     border-top: 1px solid var(--color-performance-line-strong);
@@ -175,20 +154,19 @@
   .closing {
     max-width: 1280px;
   }
-  @media (max-width: 900px) {
+  @media (max-width: 800px) {
     .opening {
-      padding: 0;
+      width: calc(100% - 2 * var(--space-performance-sm));
       grid-template-columns: 1fr;
-    }
-    .opening__copy {
-      padding: var(--space-performance-lg) var(--space-performance-sm);
-    }
-    figure {
-      height: min(70vw, 520px);
+      gap: 1.5rem;
+      padding-block: 2rem;
     }
     .workbench__grid {
       grid-template-columns: 1fr;
       gap: 2rem;
     }
+  }
+  @media (max-width: 400px) {
+    #selected-title { font-size: 30px; line-height: 1.1; }
   }
 </style>

@@ -1,5 +1,28 @@
 # Agent Principles & Workflow
 
+For marketing, development, socials, and future casting, start with [How CREATE SOMETHING works](docs/COMPANY_OPERATING_WIKI.md).
+
+## Repository context search
+
+When investigating behavior, ownership, or a flow across packages, make your first
+source lookup a hybrid search: `cs-complete-search "describe the behavior" --limit 3`.
+Open the relevant path in the current checkout and verify the implementation before
+citing or editing it. Each search hit identifies the indexed Git revision. Use
+`rg` for a known symbol, read a known path directly, and fall back to local search
+if the command is unavailable or the snapshot misses newer work. Use the dedicated
+Atlas/Substrate reader below for topology and readiness questions.
+
+## Atlas/Substrate agent context
+
+For Atlas/Substrate orientation, use the shared repository skill at
+`.agents/skills/atlas-substrate/SKILL.md` (also exposed under `.claude/skills`).
+For committed-main context on a Mac with the scheduled reader installed, start with `~/.local/bin/atlas-context search "your question"`. Resolve its relative citations under the checkout printed by `~/.local/bin/atlas-context --root`. For checkout-specific work, or on machines without that reader, start with `node packages/database-layer/scripts/atlas-context.mjs search "your question"`.
+Load the cited domain module, then inspect its canonical source. Search is local and bounded. Changed local artifacts automatically refresh only
+the ignored wiki/index cache; no model evaluation or external refresh runs.
+Context is descriptive evidence, not action permission. See
+`docs/guides/ATLAS_SUBSTRATE_AGENT_CONTEXT.md` for freshness and access boundaries.
+
+
 For Paperclip work, use `.agents/skills/paperclip-instance-operations/SKILL.md` and `docs/guides/PAPERCLIP_INSTANCE_OPERATING_MODEL.md`. The `create-something` instance is the monorepo home; the client-agent pilot is separate. Paperclip issue numbers overlap across instances, so include the instance or URL in handoffs.
 
 This repository uses **Linear** for agent-native coordination.
@@ -68,6 +91,10 @@ Debug in this order:
 
 When coordinating agents, pass **policy artifacts** alongside task artifacts.
 
+For repository implementation and review in T3, use `.agents/skills/canon-work/SKILL.md` as the local
+entry point. It routes to the existing cs-context, cs-build, cs-design and
+cs-release specialists as needed; it does not expand task permissions.
+
 ## Default repo workflow
 
 1. For solo exploratory work where one operator owns the checkout, start with
@@ -92,7 +119,7 @@ When coordinating agents, pass **policy artifacts** alongside task artifacts.
 6. Verify symbols and import paths before using them.
 7. Run the relevant quality gates.
 8. Record evidence in Linear when the checkpoint affects handoff, review,
-   rollback, or promotion. Tracked-work closeout must include `Worktree
+    rollback, or promotion. Tracked-work closeout must include `Worktree
    disposition:` with `removed`, `preserved at <path/branch>`, or `retained
    until <checkpoint>` so workspace ownership does not become ambient state.
 9. For production-relevant agentic work, default to a complete closeout:
@@ -180,6 +207,20 @@ Common library IDs used here:
 - **Task coordination**: `pnpm linear:*`
 - **Priority ranking**: Linear project views and `pnpm linear:ready`
 
+### Context-efficient local summaries
+
+RTK is an optional local convenience for explicitly requested, noisy **successful**
+test, build, or lint summaries. Use it only at the final summary boundary, for
+example `rtk test pnpm test` or `rtk err pnpm check`. It is never a required
+repository, CI, or production dependency: when it is unavailable, run the
+native command unchanged.
+
+Do not install RTK's global hook (`rtk init -g`). Keep CTX retrieval, Ground
+commands and their findings, Linear/Git receipts, raw diffs, exact errors,
+source reads, review evidence, and all pipelines/redirections unfiltered. Use
+the native command in those cases; `rtk proxy <command>` is permitted only when
+tracking an otherwise byte-for-byte native command is useful.
+
 Linear replaces Loom in this repository. Use Linear for shared and repo-local task state.
 
 ## Atlas Studio client mapping
@@ -194,17 +235,11 @@ The launcher starts or reuses a detached local server, stores sessions in `~/Lib
 
 Use `pnpm atlas:desktop:studio ...` for terminal or agent mutations against the same app-data session store. Use the macOS app launcher only when the operator asks for a standalone desktop window.
 
-For Atlas/Substrate repo orientation, use the generated native agent wiki before
-reading raw topology JSON:
-
-```bash
-pnpm substrate:agent-wiki:check
-```
-
-Start at `packages/database-layer/docs/agent-wiki/README.md`. The wiki is a
-projection over Substrate topology, management-surface, readiness, organization
-review, diagnostics, and Atlas session artifacts; those generated JSON artifacts
-remain the source of truth.
+For Atlas/Substrate orientation, follow the shared skill linked at the top of
+this file. Search the local wiki first; use its index when no passage matches.
+Run `pnpm substrate:agent-wiki:check` when full projection validation is needed,
+not before every search. The wiki is a projection over topology, management,
+readiness and Atlas artifacts; the cited JSON artifacts remain authoritative.
 
 For the CREATE SOMETHING Template System canvas, run the read-only production primitive self-heal before assuming the map is current:
 

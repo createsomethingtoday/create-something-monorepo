@@ -3,7 +3,10 @@ import {
   performanceDocumentCss,
   performanceDocumentFontLinks
 } from '@create-something/canon/performance/scheduler-document';
+import { operatorDocumentCss } from '@create-something/canon/styles/operator-document';
 import { normalizeSchedulerOfferIntent } from '../offers/intent.js';
+
+export const agencyStagingOrigin = 'https://create-something-agency-staging.webflow.io';
 
 export function renderBookingManagementActions(status: string): string {
   return status === 'cancelled'
@@ -54,8 +57,17 @@ const technicalReviewOffer: SchedulerPageOffer = {
   policy: 'Technical Review / V1'
 };
 
+const systemSupportOffer: SchedulerPageOffer = {
+  metaDescription: 'Discuss remote software and workflow support with Micah Johnson.',
+  title: 'Remote Software Support Discussion | CREATE SOMETHING',
+  heading: 'Discuss One Support Problem',
+  lede: 'Choose a 30- or 60-minute conversation with Micah Johnson. Bring the tools involved, the last working state and the person who can approve a change. We agree on fit, scope and price before work begins. This is not emergency coverage.',
+  policy: 'Remote Software Support / V1'
+};
+
 export function resolveSchedulerPageOffer(intent: string | null | undefined): SchedulerPageOffer {
   const offerIntent = normalizeSchedulerOfferIntent(intent);
+  if (offerIntent === 'system-support') return systemSupportOffer;
   if (offerIntent === 'technical-review') return technicalReviewOffer;
   if (offerIntent === 'agent-foundation') return agentFoundationOffer;
   if (offerIntent === 'compiler-integration') return compilerIntegrationOffer;
@@ -66,6 +78,7 @@ export function schedulerPage(input: {
   nonce: string;
   turnstileSiteKey?: string;
   intent?: string | null;
+  embedded?: boolean;
 }): string {
   const offer = resolveSchedulerPageOffer(input.intent);
   const offerIntent = normalizeSchedulerOfferIntent(input.intent);
@@ -83,91 +96,126 @@ export function schedulerPage(input: {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="${offer.metaDescription}">
   <title>${offer.title}</title>
-  ${performanceDocumentFontLinks}
+  ${input.embedded ? `<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&amp;display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/stix-two-text@5.3.0/latin-400.css">` : performanceDocumentFontLinks}
   ${turnstileScript}
   <style nonce="${input.nonce}">
     ${performanceDocumentCss}
+    ${operatorDocumentCss}
+    html { background:var(--color-operator-background); }
     * { box-sizing:border-box; }
-    body { margin:0; min-width:320px; min-height:100vh; background:var(--color-performance-paper); color:var(--color-performance-ink); font-size:16px; line-height:1.5; }
+    body { margin:0; min-width:320px; min-height:100vh; background:var(--color-operator-background); color:var(--color-operator-foreground); font-size:16px; line-height:1.5; }
     main { width:min(1120px,100%); margin:0 auto; padding:clamp(16px,4vw,40px); }
     header { margin:0 0 28px; }
-    .eyebrow { margin:0 0 16px; color:var(--color-performance-muted); font:600 12px/1.5 var(--font-sans); letter-spacing:.04em; }
+    .eyebrow { margin:0 0 16px; color:var(--color-operator-muted); font:600 12px/1.5 var(--font-sans); letter-spacing:.04em; }
     h1 { margin:0 0 12px; max-width:28ch; font-size:clamp(1.75rem,3.6vw,2.5rem); line-height:1.12; }
-    .lede { margin:0; max-width:68ch; color:var(--color-performance-muted); font-size:1rem; }
+    .lede { margin:0; max-width:68ch; color:var(--color-operator-muted); font-size:1rem; }
     .layout { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:32px; align-items:start; }
-    .panel { min-width:0; padding:24px; border:1px solid var(--color-performance-line); border-radius:var(--radius-performance-md); background:var(--color-performance-panel); }
-    .details { display:grid; position:sticky; top:24px; min-width:0; padding-left:24px; border-left:1px solid var(--color-performance-line); }
-    .detail { display:grid; gap:4px; padding:12px 0; border-bottom:1px solid var(--color-performance-line); }
+    .panel { min-width:0; padding:24px; border:1px solid var(--color-operator-border); border-radius:var(--radius-operator-panel); background:var(--color-operator-secondary); }
+    .details { display:grid; position:sticky; top:24px; min-width:0; padding-left:24px; border-left:1px solid var(--color-operator-border); }
+    .detail { display:grid; gap:4px; padding:12px 0; border-bottom:1px solid var(--color-operator-border); }
     .detail:first-child { padding-top:0; }
     .detail:last-child { border-bottom:0; }
-    .detail span { color:var(--color-performance-muted); font-size:13px; }
+    .detail span { color:var(--color-operator-muted); font-size:13px; }
     .detail strong { font-size:14px; font-weight:500; overflow-wrap:anywhere; }
     h2 { margin:0 0 18px; font-size:1.5rem; line-height:1.2; }
-    .steps { display:grid; grid-template-columns:repeat(3,1fr); margin:0 0 24px; border-bottom:1px solid var(--color-performance-line); }
-    .steps span { padding:10px 4px; color:var(--color-performance-muted); font-size:13px; }
-    .steps span[aria-current="step"] { border-bottom:2px solid var(--color-performance-ink); color:var(--color-performance-ink); font-weight:600; }
+    .steps { display:grid; grid-template-columns:repeat(3,1fr); margin:0 0 24px; border-bottom:1px solid var(--color-operator-border); }
+    .steps span { padding:10px 4px; color:var(--color-operator-muted); font-size:13px; }
+    .steps span[aria-current="step"] { border-bottom:2px solid var(--color-operator-foreground); color:var(--color-operator-foreground); font-weight:600; }
     .duration-picker { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 18px; padding:0; border:0; }
-    .duration-picker legend { margin:0 0 8px; padding:0; color:var(--color-performance-muted); font-size:14px; }
-    #status { display:grid; grid-template-columns:auto 1fr; gap:12px; min-height:48px; margin:0 0 24px; padding:12px; border-left:3px solid var(--color-performance-signal); background:var(--color-performance-signal-soft); color:var(--color-performance-ink); font-size:14px; }
-    #status[data-kind="ready"] { border-color:var(--color-performance-ready); background:var(--color-performance-ready-soft); }
-    #status[data-kind="review"] { border-color:var(--color-performance-review); background:var(--color-performance-review-soft); }
-    #status[data-kind="stop"] { border-color:var(--color-performance-stop); background:var(--color-performance-stop-soft); color:var(--color-performance-stop); }
-    #status-state { font-weight:600; }
+    .duration-picker legend { margin:0 0 8px; padding:0; color:var(--color-operator-muted); font-size:14px; }
+    #status { display:grid; grid-template-columns:auto 1fr; gap:12px; min-height:48px; margin:0 0 24px; padding:12px; border:1px solid var(--color-operator-border); border-left:3px solid var(--color-operator-status-running-text); border-radius:var(--radius-operator-control); background:var(--color-operator-panel); color:var(--color-operator-foreground); font-size:14px; }
+    #status[data-kind="ready"] { border-left-color:var(--color-operator-status-done-text); }
+    #status[data-kind="review"] { border-left-color:var(--color-operator-status-review-text); }
+    #status[data-kind="stop"] { border-left-color:var(--color-operator-status-blocked-text); }
+    #status-state { color:var(--color-operator-status-running-text); font-weight:600; }
+    #status[data-kind="ready"] #status-state { color:var(--color-operator-status-done-text); }
+    #status[data-kind="review"] #status-state { color:var(--color-operator-status-review-text); }
+    #status[data-kind="stop"] #status-state { color:var(--color-operator-status-blocked-text); }
     #status-message { overflow-wrap:anywhere; }
     .days { display:grid; gap:24px; }
     .date-rail { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
     button.date-tab { display:grid; place-items:start; align-content:center; gap:6px; min-height:72px; padding:12px 8px; text-align:left; }
-    .date-tab[aria-selected="true"] { border-color:var(--color-performance-ink); background:var(--color-performance-ink); color:var(--color-performance-panel); }
+    .date-tab[aria-selected="true"] { border-color:var(--color-operator-foreground); background:var(--color-operator-foreground); color:var(--color-operator-background); }
     .date-name { font-size:13px; font-weight:600; }
-    .date-count { color:var(--color-performance-muted); font-size:12px; font-weight:400; }
+    .date-count { color:var(--color-operator-muted); font-size:12px; font-weight:400; }
     .date-tab[aria-selected="true"] .date-count,.date-tab:hover .date-count { color:inherit; }
     .time-panel { display:grid; gap:14px; }
-    .day-head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; align-items:baseline; padding-bottom:12px; border-bottom:1px solid var(--color-performance-line); }
+    .day-head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; align-items:baseline; padding-bottom:12px; border-bottom:1px solid var(--color-operator-border); }
     .day-head h3 { margin:0; font-size:1rem; line-height:1.4; letter-spacing:0; }
-    .day-meta { color:var(--color-performance-muted); font-size:12px; }
+    .day-meta { color:var(--color-operator-muted); font-size:12px; }
     .timezone-picker { display:grid; gap:8px; margin-bottom:20px; }
-    .timezone-picker select { width:100%; min-width:0; min-height:44px; padding:10px; border:1px solid var(--color-performance-line-strong); border-radius:var(--radius-performance-sm); background:var(--color-performance-panel); color:var(--color-performance-ink); font:16px/1.5 var(--font-sans); }
-    .timezone-picker p { margin:0; color:var(--color-performance-muted); font-size:13px; }
+    .timezone-picker select { width:100%; min-width:0; min-height:44px; padding:10px; border:1px solid var(--color-operator-focus-ring-accessible); border-radius:var(--radius-operator-control); background:var(--color-operator-panel); color:var(--color-operator-foreground); font:16px/1.5 var(--font-sans); }
+    .timezone-picker p { margin:0; color:var(--color-operator-muted); font-size:13px; }
     .timezone-picker button { justify-self:start; }
     .slots { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:8px; }
-    button,.button { appearance:none; display:inline-grid; place-items:center; min-height:44px; padding:10px 12px; border:1px solid var(--color-performance-line-strong); border-radius:var(--radius-performance-sm); background:var(--color-performance-panel); color:var(--color-performance-ink); font:500 14px/1.4 var(--font-sans); text-decoration:none; cursor:pointer; }
-    button:hover,.button:hover { border-color:var(--color-performance-ink); background:var(--color-performance-ink); color:var(--color-performance-panel); }
-    button:focus-visible,.button:focus-visible,input:focus-visible,select:focus-visible { outline:3px solid var(--color-performance-signal); outline-offset:3px; }
-    button[aria-pressed="true"],button.primary { border-color:var(--color-performance-ink); background:var(--color-performance-ink); color:var(--color-performance-panel); }
-    button.danger { border-color:var(--color-performance-stop); color:var(--color-performance-stop); }
-    button.danger:hover,button.danger:focus-visible { background:var(--color-performance-stop); color:var(--color-performance-panel); }
+    button,.button { appearance:none; display:inline-grid; place-items:center; min-height:44px; padding:10px 12px; border:1px solid var(--color-operator-focus-ring-accessible); border-radius:var(--radius-operator-control); background:var(--color-operator-panel); color:var(--color-operator-foreground); font:500 14px/1.4 var(--font-sans); text-decoration:none; cursor:pointer; }
+    button:hover,.button:hover { border-color:var(--color-operator-foreground); background:var(--color-operator-raised); color:var(--color-operator-foreground); }
+    button:focus-visible,.button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid var(--color-operator-focus-ring-accessible); outline-offset:3px; }
+    button[aria-pressed="true"],button.primary { border-color:var(--color-operator-foreground); background:var(--color-operator-foreground); color:var(--color-operator-background); }
+    button[aria-pressed="true"]:hover,button.primary:hover,.date-tab[aria-selected="true"]:hover { background:var(--color-operator-muted); color:var(--color-operator-background); }
+    button.danger { border-color:var(--color-operator-status-blocked-text); color:var(--color-operator-status-blocked-text); }
+    button.danger:hover,button.danger:focus-visible { background:var(--color-operator-status-blocked-text); color:var(--color-operator-background); }
     button:disabled { cursor:not-allowed; opacity:.45; }
-    form { display:grid; gap:16px; margin-top:28px; padding-top:24px; border-top:1px solid var(--color-performance-line); }
+    form { display:grid; gap:16px; margin-top:28px; padding-top:24px; border-top:1px solid var(--color-operator-border); }
     form h2 { margin-bottom:0; }
-    label { display:grid; gap:8px; color:var(--color-performance-muted); font-size:14px; }
-    input { width:100%; min-height:48px; padding:11px 12px; border:1px solid var(--color-performance-line-strong); border-radius:var(--radius-performance-sm); background:var(--color-performance-panel); color:var(--color-performance-ink); font:16px/1.5 var(--font-sans); }
+    label { display:grid; gap:8px; color:var(--color-operator-muted); font-size:14px; }
+    input { width:100%; min-height:48px; padding:11px 12px; border:1px solid var(--color-operator-focus-ring-accessible); border-radius:var(--radius-operator-control); background:var(--color-operator-panel); color:var(--color-operator-foreground); font:16px/1.5 var(--font-sans); }
     .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
     .confirmation { display:grid; gap:18px; }
     .confirmation h2 { margin:0; font-size:clamp(1.5rem,4vw,2rem); }
-    .receipt { overflow-wrap:anywhere; padding:16px; border:1px solid var(--color-performance-line); background:var(--color-performance-paper); font:12px/1.6 var(--font-mono); }
+    .receipt { overflow-wrap:anywhere; padding:16px; border:1px solid var(--color-operator-border); border-radius:var(--radius-operator-control); background:var(--color-operator-panel); font:12px/1.6 var(--font-mono); }
     [hidden] { display:none !important; }
-    @media (max-width:760px) { main { padding:20px 16px; } header { margin-bottom:24px; } .layout { grid-template-columns:1fr; gap:24px; } .details { position:static; padding:20px 0 0; border-left:0; border-top:1px solid var(--color-performance-line); } .detail { grid-template-columns:76px minmax(0,1fr); gap:12px; } .panel { padding:16px; } .date-rail { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media (max-width:760px) { main { padding:20px 16px; } header { margin-bottom:24px; } .layout { grid-template-columns:1fr; gap:24px; } .details { position:static; padding:20px 0 0; border-left:0; border-top:1px solid var(--color-operator-border); } .detail { grid-template-columns:76px minmax(0,1fr); gap:12px; } .panel { padding:16px; } .date-rail { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media (max-width:390px) { #status { grid-template-columns:1fr; gap:4px; } }
+    ${input.embedded ? `
+    :root { --font-performance-display:"Switzer",sans-serif; --font-sans:"Switzer",sans-serif; }
+    body,button,input,select { font-family:var(--font-sans); }
+    h2 { font-family:"STIX Two Text",serif; font-weight:400; letter-spacing:-.025em; }
+    html,body { background:#f5f2eb; color:#25241f; }
+    body { min-width:0; --color-operator-background:#f5f2eb; --color-operator-foreground:#25241f; --color-operator-muted:#605d54; --color-operator-border:#d5d0c5; --color-operator-panel:#fffdf7; --color-operator-secondary:#f5f2eb; --color-operator-raised:#e9e4d9; --color-operator-focus-ring-accessible:#504d42; --color-operator-status-running-text:#555044; --color-operator-status-done-text:#245c3b; --color-operator-status-review-text:#775000; --color-operator-status-blocked-text:#9a3027; font-size:15px; }
+    main { width:100%; padding:20px; }
+    .layout { grid-template-columns:minmax(0,1fr); gap:18px; }
+    .panel { padding:0; border:0; background:transparent; }
+    .timezone-options { margin-bottom:14px; }
+    .timezone-options summary { cursor:pointer; padding:6px 0; color:var(--color-operator-muted); font-size:12px; }
+    .timezone-picker { margin-top:8px; margin-bottom:18px; }
+    .timezone-picker label { font-size:12px; }
+    .timezone-picker button { font-size:12px; min-height:36px; padding:6px 10px; }
+    h2 { font-size:1.3rem; }
+    .steps { margin-bottom:20px; }
+    .steps span { font-size:11px; }
+    .duration-picker { max-width:27rem; }
+    .duration-picker legend { color:var(--color-operator-foreground); font-weight:600; }
+    .date-rail { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .details { position:static; padding:14px 0 0; border-left:0; border-top:1px solid var(--color-operator-border); }
+    .detail { grid-template-columns:70px minmax(0,1fr); gap:12px; padding:9px 0; }
+    .detail-host { display:none; }
+    #status { margin-bottom:20px; }
+    @media (max-width:420px) { main { padding:16px 12px; } .date-rail { grid-template-columns:repeat(2,minmax(0,1fr)); } .duration-picker { gap:6px; } .duration-picker button { padding-inline:6px; } }
+    ` : ''}
     @media (prefers-reduced-motion:no-preference) { button,.button { transition:background-color .14s,color .14s,border-color .14s; } }
   </style>
 </head>
-<body data-performance-surface="booking" data-performance-contract="${PERFORMANCE_DOCUMENT_STYLE_VERSION}">
+<body${input.embedded ? ' data-scheduler-embed="editorial"' : ''} data-performance-surface="booking" data-performance-contract="${PERFORMANCE_DOCUMENT_STYLE_VERSION}">
 <main>
-  <header>
+  ${input.embedded ? '' : `<header>
     <div class="eyebrow">CREATE SOMETHING / Schedule</div>
     <h1>${offer.heading}</h1>
     <p class="lede">${offer.lede}</p>
-  </header>
+  </header>`}
   <div class="layout">
     <section class="panel" aria-labelledby="booking-heading">
+      ${input.embedded ? '<details class="timezone-options"><summary>Timezone options</summary>' : ''}
       <div class="timezone-picker">
         <label for="timezone">Times shown in <select id="timezone" aria-describedby="timezone-note"></select></label>
         <p id="timezone-note">Detecting your timezone…</p>
         <button id="use-device-timezone" type="button">Use device timezone</button>
       </div>
+      ${input.embedded ? '</details>' : ''}
       <div id="scheduler-view">
         <nav class="steps" aria-label="Booking progress"><span data-step="1" aria-current="step">01 · Time</span><span data-step="2">02 · Details</span><span data-step="3">03 · Confirm</span></nav>
-        <h2 id="booking-heading">Choose a time</h2>
+        <h2 id="booking-heading">${input.embedded ? 'Available dates &amp; times' : 'Choose a time'}</h2>
         <fieldset class="duration-picker" aria-label="Meeting duration"><legend>Meeting duration</legend><button type="button" data-duration="30" aria-pressed="true">30 minutes</button><button type="button" data-duration="60" aria-pressed="false">60 minutes</button></fieldset>
         <p id="status" data-kind="controlled" role="status" aria-live="polite"><span id="status-state">Controlled</span><span id="status-message">Checking the calendar…</span></p>
         <div id="days" class="days" aria-label="Available meeting times"></div>
@@ -182,7 +230,7 @@ export function schedulerPage(input: {
       <div id="confirmation" class="confirmation" hidden></div>
     </section>
     <aside class="details" aria-label="Meeting details">
-      <div class="detail"><span>Host</span><strong>Micah Johnson</strong></div>
+      <div class="detail detail-host"><span>Host</span><strong>Micah Johnson</strong></div>
       <div class="detail"><span>Length</span><strong id="duration-summary">30 minutes</strong></div>
       <div class="detail"><span>Where</span><strong>Google Meet</strong></div>
       <div class="detail"><span>Hours</span><strong>Tue + Thu<br>11 AM–5 PM Central</strong></div>
@@ -195,6 +243,10 @@ export function schedulerPage(input: {
   const renderBookingManagementActions=${renderBookingManagementActions.toString()};
   const config = ${configuration};
   const offerIntent=${JSON.stringify(offerIntent)};
+  const agencyOrigin = 'https://createsomething.agency';
+  const stagingOrigin = ${JSON.stringify(agencyStagingOrigin)};
+  const parentOrigin = ${Boolean(input.embedded)} && document.referrer && new URL(document.referrer).origin === stagingOrigin
+    ? stagingOrigin : agencyOrigin;
   const state = { slots: [], selected: null, selectedDay: null, durationMinutes: 30, browserProof: null, booking: null, actionToken: null, mode: 'book', context: null, schedulerSessionId: crypto.randomUUID(), formStarted: false };
   const status = document.querySelector('#status');
   const statusState = document.querySelector('#status-state');
@@ -292,7 +344,7 @@ export function schedulerPage(input: {
   }
 
   function notifyParent(action, details={}) {
-    if (parent === window || !['booking_form_started','booking_initiated','booking_completed'].includes(action)) return;
+    if (parent === window || parentOrigin !== agencyOrigin || !['booking_form_started','booking_initiated','booking_completed'].includes(action)) return;
     parent.postMessage({
       type:'create-something:scheduler-lifecycle',
       action,
@@ -310,7 +362,7 @@ export function schedulerPage(input: {
     const height=Math.ceil(schedulerDocument.getBoundingClientRect().height);
     if (!Number.isFinite(height) || (!force && height === reportedDocumentHeight)) return;
     reportedDocumentHeight=height;
-    parent.postMessage({type:'create-something:scheduler-resize',height},'https://createsomething.agency');
+    parent.postMessage({type:'create-something:scheduler-resize',height},parentOrigin);
   }
   function queueParentHeight() { requestAnimationFrame(()=>notifyParentHeight(true)); }
   const schedulerResizeObserver=new ResizeObserver(()=>requestAnimationFrame(notifyParentHeight));
@@ -331,7 +383,12 @@ export function schedulerPage(input: {
   function formatWeekday(value) { return new Intl.DateTimeFormat(undefined,{weekday:'short',timeZone:timezone}).format(new Date(value)); }
   function formatDate(value) { return new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',timeZone:timezone}).format(new Date(value)); }
   function tokenKey(bookingId) { return 'scheduler:action:' + bookingId; }
-  function canonicalBookingUrl(bookingId) { const params=new URLSearchParams({booking:bookingId}); if (offerIntent) params.set('intent',offerIntent); return location.pathname+'?'+params.toString(); }
+  function canonicalBookingUrl(bookingId) {
+    const params = new URLSearchParams({ booking: bookingId });
+    if (offerIntent) params.set('intent', offerIntent);
+    if (document.body.dataset.schedulerEmbed === 'editorial') params.set('embed', 'editorial');
+    return location.pathname + '?' + params.toString();
+  }
   function slotDuration(slot) { return Math.round((new Date(slot.end).getTime()-new Date(slot.start).getTime())/60000); }
   function renderDuration() { durationSummary.textContent=state.durationMinutes+' minutes'; for (const button of durationButtons) { const active=Number(button.dataset.duration)===state.durationMinutes; button.setAttribute('aria-pressed',String(active)); button.disabled=state.mode==='reschedule'&&!active; } }
 

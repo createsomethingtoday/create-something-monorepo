@@ -1,4 +1,5 @@
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+import { conflictCalendarIds, requiredConflictCalendarIds } from './providers/conflict-calendars.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -37,10 +38,12 @@ import {
 } from './notifications/manage-link.js';
 import { RealtimeKitProvider } from './providers/realtimekit.js';
 import { DurableObjectBookingStore } from './storage/durable-booking-store.js';
+import { BookingReports, parseBookingReportWindows, type BookingSummary } from './application/booking-reports.js';
+import { DurableBookingReportStore } from './storage/durable-booking-reports.js';
 import { DurableAvailabilityOverrideStore } from './storage/durable-availability-overrides.js';
 import { DurableBusyProjectionStore } from './storage/durable-busy-projection.js';
 import { DurableRoomStore } from './storage/durable-room-store.js';
-import { schedulerPage } from './ui/page.js';
+import { agencyStagingOrigin, schedulerPage } from './ui/page.js';
 import { roomPage } from './ui/room-page.js';
 
 export interface Env {
@@ -119,6 +122,11 @@ const busyProjectionInputSchema = z.object({
 }).strict();
 
 export class SchedulerDurableObject extends DurableObject<Env> {
+  getBookingSummary(input: unknown): BookingSummary {
+    return new BookingReports(new DurableBookingReportStore(this.ctx.storage.sql))
+      .getBookingSummary(input);
+  }
+
   private bookingService(): BookingService {
     const oauthStore = new DurableOAuthStore(
       this.ctx,
@@ -328,6 +336,33 @@ export class SchedulerDurableObject extends DurableObject<Env> {
     };
   }
 
+  async refreshWebflowBusyProjection(trigger: 'cron' | 'operator' = 'cron') {
+    const observedAt = Temporal.Instant.from(clock.now());
+    const rangeStart = observedAt.subtract({ hours: 24 }).toString();
+    const rangeEnd = observedAt.add({ hours: 42 * 24 }).toString();
+    const port = new GoogleCalendarPort({
+      selectedCalendarIds: ['micah@webflow.com'],
+      eventCalendarId: this.calendarConfiguration().eventCalendarId,
+      accessTokens: this.oauthClient(),
+      fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(20_000) })
+    });
+    const result = await port.listBusyIntervals({ from: rangeStart, to: rangeEnd });
+    const receipt = result.status === 'unavailable'
+      ? { status: 'retryable' as const, reason: result.reason }
+      : await this.upsertWebflowBusyProjection({
+          source: 'webflow-google-calendar',
+          rangeStart,
+          rangeEnd,
+          observedAt: observedAt.toString(),
+          expiresAt: observedAt.add({ minutes: 45 }).toString(),
+          intervals: result.intervals,
+          explicitIntent: true
+        });
+    const run = { ...receipt, trigger, attemptedAt: observedAt.toString() };
+    this.ctx.storage.kv.put('projection:webflow-cloud-refresh', run);
+    return run;
+  }
+
   async createGoogleAuthorizationRequest() {
     return this.oauthClient().createAuthorizationRequest();
   }
@@ -503,13 +538,31 @@ export class SchedulerDurableObject extends DurableObject<Env> {
         now.add({ hours: projectionReadinessHorizonDays * 24 })
       ) >= 0
     );
+    let requiredCalendarCoverage: { status: 'available' | 'unavailable'; reason: string | null; nextAction: string | null } = {
+      status: 'unavailable',
+      reason: 'oauth_not_connected',
+      nextAction: 'Connect Google Calendar and grant micah@createsomething.io free/busy access to mj@halfdozen.co.'
+    };
+    if (oauthConnected) {
+      const coverage = await new GoogleCalendarPort({
+        selectedCalendarIds: [...requiredConflictCalendarIds],
+        eventCalendarId,
+        accessTokens: this.oauthClient()
+      }).listBusyIntervals({ from: now.toString(), to: now.add({ hours: 24 }).toString() });
+      requiredCalendarCoverage = coverage.status === 'available'
+        ? { status: 'available', reason: null, nextAction: null }
+        : { ...requiredCalendarCoverage, reason: coverage.reason };
+    }
     const configured = Object.values(configuration).every(Boolean);
     return {
-      ready: configured && oauthConnected && calendarDiscovered &&
+      requiredCalendarCoverage: { ...requiredCalendarCoverage, calendarIds: requiredConflictCalendarIds },
+      effectiveConflictCalendarCount: this.calendarConfiguration().selectedCalendarIds.length,
+      ready: requiredCalendarCoverage.status === 'available' && configured && oauthConnected && calendarDiscovered &&
         projectionFresh && projectionHorizonCovered,
       configuration,
       oauthConnected,
       calendarDiscovered,
+      webflowCloudRefresh: this.ctx.storage.kv.get('projection:webflow-cloud-refresh') ?? null,
       webflowProjectionFresh: projectionFresh,
       webflowProjectionHorizonCovered: projectionHorizonCovered,
       webflowProjectionObservedAt: projection?.observedAt ?? null,
@@ -541,15 +594,20 @@ export class SchedulerDurableObject extends DurableObject<Env> {
     const discovered = this.ctx.storage.kv.get<CalendarConfiguration>(
       'google:calendar-configuration'
     );
-    const selectedCalendarIds = discovered?.selectedCalendarIds ?? (
-      this.env.GOOGLE_SELECTED_CALENDAR_IDS
-        ?.split(',').map((value) => value.trim()).filter(Boolean) ?? [eventCalendarId]
+    const selectedCalendarIds = conflictCalendarIds(
+      this.env.GOOGLE_SELECTED_CALENDAR_IDS?.split(',').map(value => value.trim()).filter(Boolean) ?? [eventCalendarId],
+      discovered?.selectedCalendarIds ?? []
     );
     return { selectedCalendarIds, eventCalendarId };
   }
 }
 
 export default {
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    const result = await env.SCHEDULER.getByName(HOST_OBJECT_NAME).refreshWebflowBusyProjection('cron');
+    console.log(JSON.stringify({ event: 'webflow_cloud_refresh', ...result }));
+    if (result.status !== 'accepted') throw new Error('webflow_cloud_refresh_failed');
+  },
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (
@@ -571,9 +629,11 @@ export default {
       (url.pathname === '/' || url.pathname === '/createsomething/together')
     ) {
       const nonce = crypto.randomUUID().replaceAll('-', '');
+      const embedded = url.searchParams.get('embed') === 'editorial';
       return new Response(schedulerPage({
         nonce,
         intent: url.searchParams.get('intent'),
+        embedded,
         ...(env.TURNSTILE_SITE_KEY ? { turnstileSiteKey: env.TURNSTILE_SITE_KEY } : {})
       }), {
         headers: {
@@ -589,7 +649,7 @@ export default {
             "font-src 'self' data: https://cdn.fontshare.com https://cdn.jsdelivr.net",
             "base-uri 'none'",
             "form-action 'self'",
-            'frame-ancestors https://createsomething.agency'
+            embedded ? `frame-ancestors https://createsomething.agency ${agencyStagingOrigin}` : 'frame-ancestors https://createsomething.agency'
           ].join('; '),
           'referrer-policy': 'no-referrer',
           'x-content-type-options': 'nosniff'
@@ -641,6 +701,16 @@ export default {
     if (request.method === 'GET' && url.pathname === '/api/v1/operator/status') {
       if (!isOperator(request, env)) return unauthorized('operator_scope_required');
       return json(await stub.getRuntimeStatus(), 200);
+    }
+    if (request.method === 'POST' && url.pathname === '/api/v1/operator/conflict-projections/webflow-google-calendar/refresh') {
+      if (!isOperator(request, env)) return unauthorized('operator_scope_required');
+      let input: unknown;
+      try { input = await request.json(); } catch { return json({ status: 'rejected', reason: 'invalid_json' }, 400); }
+      if (!z.object({ explicitIntent: z.literal(true) }).strict().safeParse(input).success) {
+        return json({ status: 'operator_required', reason: 'explicit_intent_required' }, 428);
+      }
+      const result = await stub.refreshWebflowBusyProjection('operator');
+      return json(result, result.status === 'accepted' ? 200 : 503);
     }
     if (request.method === 'POST' && url.pathname === '/api/v1/operator/calendars/discover') {
       if (!isOperator(request, env)) return unauthorized('operator_scope_required');
@@ -945,6 +1015,19 @@ function configurationUnavailable(): Response {
     },
     nextActions: ['contact_operator']
   }, 503);
+}
+
+/** Named service-binding capability only; no aggregate HTTP endpoint is registered. */
+export class AudienceReports extends WorkerEntrypoint<Env> {
+  fetch(): Response {
+    return new Response(null, { status: 404 });
+  }
+
+  async getBookingSummary(input: unknown): Promise<BookingSummary> {
+    // Reject invalid/unbounded requests before resolving or waking the host object.
+    const windows = parseBookingReportWindows(input);
+    return await this.env.SCHEDULER.getByName(HOST_OBJECT_NAME).getBookingSummary(windows);
+  }
 }
 
 function unauthorized(code: string): Response {

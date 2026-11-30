@@ -1,28 +1,23 @@
 <script lang="ts">
-  import SelectedClientWork from '$lib/components/SelectedClientWork.svelte';
-  import AgencyHero from '$lib/components/films/AgencyHero.svelte';
-  import FilmCollection from '$lib/components/films/FilmCollection.svelte';
-  import BuiltWork from '$lib/components/BuiltWork.svelte';
-  import MembershipOffer from '$lib/components/MembershipOffer.svelte';
-  import { MeridianAccordion, SEO } from '@create-something/canon';
+  import AgencySalesHome from '$lib/components/AgencySalesHome.svelte';
+  import { SEO } from '@create-something/canon';
   import { PUBLIC_PRICING } from '$lib/data/publicPricing';
 
   const services = [
-    { name: 'Agent engineering membership', description: 'Hands-on delivery within an agreed scope, skills and operator support for one active workstream.', type: 'Membership', price: PUBLIC_PRICING.membership.label, priceDescription: PUBLIC_PRICING.membership.terms },
+    { name: 'AI-native technical support membership', description: 'Recurring diagnosis, engineering improvements and learning support within an agreed scope.', type: 'Membership', price: PUBLIC_PRICING.membership.monthlyUsd, priceDescription: `${PUBLIC_PRICING.membership.label}; ${PUBLIC_PRICING.membership.terms}` },
     {
       name: 'Map',
       description:
-        'A plan showing how work moves between people and tools, and where AI could help.',
+        'A workflow plan that identifies tasks, people, tools, and possible uses for AI.',
       type: 'First workflow map',
-      price: PUBLIC_PRICING.map.publicStarterLabel,
-      priceDescription: PUBLIC_PRICING.map.workspaceLabel
+      price: 0,
+      priceDescription: `${PUBLIC_PRICING.map.publicStarterLabel}; ${PUBLIC_PRICING.map.workspaceLabel}`
     },
     {
       name: 'Agent Foundation',
       description:
-        'An AI agent that does one agreed job, with code, instructions, tests, and a handover.',
+        'Software that uses AI to perform one agreed task. Includes code, instructions, tests, and a handover.',
       type: 'Fixed-scope Build',
-      price: 'Custom',
       priceDescription: 'Quoted after fit; production promoted separately'
     },
     {
@@ -30,68 +25,51 @@
       description:
         'Ongoing monitoring, incident response, and regular reviews for AI systems already in use.',
       type: 'Operating Plan',
-      price: PUBLIC_PRICING.managedControl.label,
-      priceDescription: 'Managed Control after launch'
+      price: PUBLIC_PRICING.managedControl.startingMonthlyUsd,
+      priceDescription: `${PUBLIC_PRICING.managedControl.longLabel}; separately agreed managed Control scope`
     },
     {
       name: 'Enterprise Extension',
       description:
         'Custom work for teams with higher volumes, stricter requirements, or several connected systems.',
       type: 'Project + Managed',
-      price: 'Custom',
       priceDescription: 'Scoped implementation with optional ongoing support'
     }
   ];
 
+  // Keep this schema identical to the five visible native FAQ items; guarded by public-marketing-copy.test.ts.
   const faqItems = [
     {
-      question: 'Where do we start?',
-      answer: 'Bring one task and an example of a good result. We agree on the deliverable, capacity, revisions and how to check the work before payment. If the task is unclear, start with a mapping session.'
+      "question": "What needs a separate agreement?",
+      "answer": "Larger Builds, managed Control and production incident response need separate agreements. Membership capacity covers the agreed workstreams and milestones above."
     },
     {
-      question: 'How do you check the work?',
-      answer: 'We test an agreed example and a failure case. For AI agents—software that uses AI and connected tools to carry out a task—we agree on what AI may do and what needs approval. Your team reviews the result before launch. Launch and production incident response require a separate agreement.'
+      "question": "What costs extra?",
+      "answer": "We budget project-specific AI development, testing, production usage, hosting and third-party services separately. You approve the budget first. Our everyday coding tools are our expense. More API credit does not add delivery capacity."
     },
     {
-      question: 'What do we keep?',
-      answer: 'You keep the code, instructions, tests, project history and recovery guide. We help your team use and maintain what we deliver. See Services for the delivery process and What You Keep for ownership and provider details.'
+      "question": "Who delivers the service?",
+      "answer": "Micah Johnson and Huzaifa Tofeeq deliver the service. Huzaifa is our forward-deployed engineer. AI agents assist the team with software tasks. The dedicated member portal is in development. We confirm resource access, session times and response times before payment."
     },
     {
-      question: 'How is AI spending controlled?',
-      answer: 'For substantial AI development, testing or production, we arrange a client-owned provider project or agreed metered billing. Development and production have separate budgets. We pause new billable runs at the agreed limit until you approve more. A website or form that does not use AI needs no API account.'
+      "question": "What does our team keep?",
+      "answer": "After full payment, you own commissioned deliverables under your agreement. Reusable provider tools remain licensed for continued use. You keep the agreed code, tests, instructions and project history."
     },
     {
-      question: 'Can we cancel?',
-      answer: 'Cancel before your next renewal to stop future membership charges. Support continues through the paid period. You keep delivered code and documentation. Separately scoped projects follow their agreed terms.'
+      "question": "Can we cancel?",
+      "answer": "Cancel before your next renewal by emailing support@createsomething.io to stop future membership charges. Support continues through your paid period. We hand over your code and documentation. We document open work and plan the transition. If you need more help afterward, we agree on the scope and price before we extend support. Separately scoped projects follow their agreed terms."
     }
   ];
 </script>
 
 <SEO
-  title="Agent Engineering Membership | CREATE SOMETHING .agency"
-  description="Build with agents with CREATE SOMETHING. $900/month for delivery within an agreed scope, learning and operator support. Project-specific AI usage, hosting and third-party costs are separate."
-  keywords="AI workflow systems, business task automation, client-owned AI agent, agent foundation"
+  title="Connect AI to your tools | CREATE SOMETHING .agency"
+  description="We connect your tools and make AI systems for your team. You select the tasks and give approval for system changes. We do system tests and show the results. Technical support from $900/month."
+  keywords="AI-native technical support, workflow support, software engineering, client-owned AI agent, agent foundation"
   ogImage="/og-image.png"
   propertyName="agency"
   {services}
   {faqItems}
 />
 
-<div class="home-pilot property-performance">
-  <AgencyHero />
-  <BuiltWork />
-  <FilmCollection />
-  <SelectedClientWork />
-  <MembershipOffer compact />
-  <MeridianAccordion
-    eyebrow="Before we begin"
-    title="A few practical questions."
-    description="Agree on the work, keep what we build, and control the costs."
-    items={faqItems}
-    openFirst={false}
-  />
-</div>
-
-<style>
-  .home-pilot { background: var(--color-performance-paper); color: var(--color-performance-ink); }
-</style>
+<AgencySalesHome />
