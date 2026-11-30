@@ -42,7 +42,15 @@
     "./runtime-binding-coverage.json": "./data/create-something-runtime-binding-coverage.json",
     "./topology-diagnostics.json": "./data/create-something-topology-diagnostics.json",
     "./ontology": "./scripts/lib/ontology.mjs",
-    "./ontology/v1/contract.json": "./ontology/v1/contract.json"
+    "./ontology/v1/contract.json": "./ontology/v1/contract.json",
+    "./judgment-data": {
+      "types": "./dist/judgment-data.d.ts",
+      "default": "./dist/judgment-data.js"
+    },
+    "./judgment-data/v2": {
+      "types": "./dist/judgment-data-v2.d.ts",
+      "default": "./dist/judgment-data-v2.js"
+    }
   },
   "scripts": {
     "prebuild": "pnpm --filter @create-something/canvas-kernel build",
@@ -87,12 +95,14 @@
     "ontology:check": "node scripts/ontology.mjs check",
     "ontology:export": "node scripts/ontology.mjs export",
     "ontology:plan": "node scripts/ontology.mjs plan",
-    "ontology:verify:engine": "node scripts/verify-ontology-engine.mjs"
+    "ontology:verify:engine": "node scripts/verify-ontology-engine.mjs",
+    "judgment:test": "pnpm build && node --test test/judgment-*.test.mjs"
   },
   "dependencies": {
     "@create-something/canvas-kernel": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "24.10.9",
     "@x402/core": "2.22.0",
     "@x402/evm": "2.22.0",
     "tsx": "^4.21.0",

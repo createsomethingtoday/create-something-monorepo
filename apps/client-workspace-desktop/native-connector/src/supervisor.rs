@@ -111,6 +111,41 @@ pub fn preflight(c: &Config) -> Result<()> {
     {
         return Err("home_unavailable");
     }
+    if let Some(checkout) = &c.local_checkout {
+        let root = fs::canonicalize(&checkout.root).map_err(|_| "local_checkout_unavailable")?;
+        if root != checkout.root
+            || !root.is_dir()
+            || !root.join(".git").exists()
+            || fs::metadata(&root)
+                .map_err(|_| "local_checkout_unavailable")?
+                .uid()
+                != unsafe { libc::geteuid() }
+        {
+            return Err("local_checkout_unavailable");
+        }
+        // Each editable root must resolve to a strict descendant of the checkout, outside Git
+        // metadata, and the resolved roots must be disjoint (a symlink could point anywhere).
+        let mut resolved: Vec<std::path::PathBuf> = Vec::new();
+        for part in &checkout.editable_roots {
+            let path = root.join(part);
+            let actual = fs::canonicalize(&path).map_err(|_| "local_checkout_unavailable")?;
+            let in_git = actual.strip_prefix(&root).map_or(true, |rest| {
+                rest.components().any(|part| {
+                    part.as_os_str()
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(".git")
+                })
+            });
+            let overlaps = resolved
+                .iter()
+                .any(|seen| actual.starts_with(seen) || seen.starts_with(&actual));
+            // No symlink alias: the session baseline and the integrity check compare paths lexically.
+            if in_git || overlaps || actual != path || actual == root || !actual.is_dir() {
+                return Err("local_checkout_unavailable");
+            }
+            resolved.push(actual);
+        }
+    }
     TcpListener::bind(("127.0.0.1", c.port)).map_err(|_| "origin_port_unavailable")?;
     Ok(())
 }
