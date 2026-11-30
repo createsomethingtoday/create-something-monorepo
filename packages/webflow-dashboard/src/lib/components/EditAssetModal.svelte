@@ -1185,7 +1185,7 @@
           label={isAppAsset ? 'App Icon' : 'Primary Thumbnail'}
           description={isAppAsset
             ? 'Square icon. Use a clean 1:1 image.'
-            : '150:199 aspect ratio (e.g., 750×995px)'}
+            : 'WebP only, exactly 750x995, under 300KB.'}
           uploadType={isAppAsset ? 'image' : 'thumbnail'}
           aspectRatio={isAppAsset ? { width: 1, height: 1 } : null}
           disabled={isLoading}

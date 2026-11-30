@@ -7,7 +7,7 @@
 		validateMimeType,
 		validateAspectRatio,
 		getImageDimensions,
-		THUMBNAIL_ASPECT_RATIO
+		getThumbnailUploadError
 	} from '$lib/utils/upload-validation';
 	import { Upload, Loader2 } from 'lucide-svelte';
 	import { trackEvent } from '$lib/utils/analytics';
@@ -50,6 +50,16 @@
 	 * Returns null if valid, or an error message if invalid.
 	 */
 	async function validateFile(file: File): Promise<string | null> {
+		// A template thumbnail (main and hover) has the submission form's
+		// limits: WebP only, exactly 750x995, max 300 KB.
+		if (uploadType === 'thumbnail') {
+			try {
+				return getThumbnailUploadError(file, await file.arrayBuffer());
+			} catch {
+				return 'Failed to read file';
+			}
+		}
+
 		// Validate file type
 		if (!validateMimeType(file.type)) {
 			return `Invalid file type. Only WebP images are accepted`;
@@ -76,18 +86,7 @@
 			return 'Failed to read image dimensions';
 		}
 
-		// For thumbnails, validate the standard 150:199 ratio with 1% tolerance
-		// This matches the old interface's validation exactly
-		if (uploadType === 'thumbnail') {
-			const actualRatio = dimensions.width / dimensions.height;
-			const expectedRatio = THUMBNAIL_ASPECT_RATIO.width / THUMBNAIL_ASPECT_RATIO.height;
-			// Use absolute tolerance like the old interface (not relative)
-			const deviation = Math.abs(actualRatio - expectedRatio);
-			if (deviation > THUMBNAIL_ASPECT_RATIO.tolerance) {
-				return `Invalid thumbnail aspect ratio (${dimensions.width}×${dimensions.height}). Expected ${THUMBNAIL_ASPECT_RATIO.width}:${THUMBNAIL_ASPECT_RATIO.height} ratio. Try 750×995px.`;
-			}
-		} else if (aspectRatio) {
-			// For non-thumbnail images, validate against the provided aspect ratio
+		if (aspectRatio) {
 			if (!validateAspectRatio(dimensions.width, dimensions.height, aspectRatio.width, aspectRatio.height)) {
 				return `Invalid aspect ratio. Expected ${aspectRatio.width}:${aspectRatio.height}`;
 			}

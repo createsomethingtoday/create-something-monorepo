@@ -8,6 +8,16 @@ export const THUMBNAIL_ASPECT_RATIO = {
   tolerance: 0.01
 } as const;
 
+/**
+ * Limits for a Marketplace template thumbnail (main and hover/secondary).
+ * One source for the submission form and the creator dashboard upload path.
+ */
+export const THUMBNAIL_UPLOAD_LIMITS = {
+  width: 750,
+  height: 995,
+  maxSize: 300 * 1024
+} as const;
+
 export function validateWebP(buffer: ArrayBuffer): boolean {
   if (buffer.byteLength < 12) return false;
 
@@ -119,4 +129,57 @@ export function validateMimeType(type: string): boolean {
 
 export function validateFileSize(size: number, maxSize: number = 10 * 1024 * 1024): boolean {
   return size > 0 && size <= maxSize;
+}
+
+/** Label for creator-facing thumbnail errors (the form's wording). */
+const THUMBNAIL_LABEL = 'Thumbnail';
+
+/**
+ * Check the type and weight of a NEW thumbnail upload. No file read.
+ * Returns the creator-facing error, or null when the file passes.
+ */
+export function getThumbnailFileError(file: { type: string; size: number }): string | null {
+  const { maxSize } = THUMBNAIL_UPLOAD_LIMITS;
+
+  if (!validateMimeType(file.type)) {
+    return `${THUMBNAIL_LABEL} must be a WebP file (image/webp).`;
+  }
+  if (file.size > maxSize) {
+    return `${THUMBNAIL_LABEL} exceeds ${Math.round(maxSize / 1024)}KB (${Math.round(file.size / 1024)}KB).`;
+  }
+  return null;
+}
+
+/**
+ * Check the bytes of a NEW thumbnail upload: real WebP data, exactly 750x995.
+ * Returns the creator-facing error, or null when the image passes.
+ */
+export function getThumbnailImageError(buffer: ArrayBuffer): string | null {
+  const { width, height } = THUMBNAIL_UPLOAD_LIMITS;
+
+  if (!validateWebP(buffer)) {
+    return `${THUMBNAIL_LABEL} is not a valid WebP file.`;
+  }
+  const dimensions = getWebPDimensions(buffer);
+  if (!dimensions) {
+    return `Could not read ${THUMBNAIL_LABEL.toLowerCase()} dimensions.`;
+  }
+  if (dimensions.width !== width || dimensions.height !== height) {
+    return `${THUMBNAIL_LABEL} must be exactly ${width}×${height} (got ${dimensions.width}×${dimensions.height}).`;
+  }
+  return null;
+}
+
+/**
+ * Check a NEW thumbnail upload against the submission form's limits:
+ * WebP only, exactly 750x995, max 300 KB.
+ *
+ * Called at upload time only. A stored thumbnail is never re-checked, so an
+ * edit of other listing fields is not stopped by an older, larger image.
+ */
+export function getThumbnailUploadError(
+  file: { type: string; size: number },
+  buffer: ArrayBuffer
+): string | null {
+  return getThumbnailFileError(file) ?? getThumbnailImageError(buffer);
 }
