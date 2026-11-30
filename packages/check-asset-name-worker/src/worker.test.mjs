@@ -618,3 +618,64 @@ for (const tableOverride of ['AIRTABLE_LIBRARY_USERS_TABLE_ID', 'AIRTABLE_LIBRAR
     assert.equal(payload.canSubmitLibraries, true);
   });
 }
+
+async function checkTemplateNameRules(body, env = BASE_ENV) {
+  const response = await worker.fetch(
+    new Request('https://worker.test/api/checkTemplateNameRules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://webflow.com' },
+      body: JSON.stringify(body)
+    }),
+    env
+  );
+
+  return { response, payload: await response.json() };
+}
+
+test('name rules: category words and live near names come back as findings, with no verdict', async () => {
+  const calls = installAirtableMock((url) =>
+    url.pathname === '/v0/appTest/assets'
+      ? { records: [{ id: 'rec1', fields: { Name: 'Kyron' } }, { id: 'rec2', fields: { Name: 'Kanon' } }] }
+      : null
+  );
+
+  const { response, payload } = await checkTemplateNameRules({
+    templatename: 'Kryon',
+    labels: ['Agency']
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(payload, {
+    findings: [{ rule: 'near-name', kind: 'swap', name: 'Kyron' }],
+    checked: { categoryWord: true, nearName: true }
+  });
+  const formula = calls[0].searchParams.get('filterByFormula');
+  assert.match(formula, /FIND\('Published'/);
+  assert.match(formula, /LEFT\(.+, 2\) = 'kr'/);
+  assert.equal(calls[0].searchParams.get('view'), null);
+});
+
+test('name rules: a failed live-name read keeps the category findings and says near names were not checked', async () => {
+  installAirtableMock(() => null);
+
+  const { response, payload } = await checkTemplateNameRules({
+    templatename: 'Linden Clinic',
+    labels: ['Clinic & Pharmacy']
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(payload, {
+    findings: [{ rule: 'category-word', kind: 'word', part: 'clinic', word: 'clinic' }],
+    checked: { categoryWord: true, nearName: false }
+  });
+});
+
+test('name rules: no labels means the category test did not run; a name is required', async () => {
+  installAirtableMock(() => ({ records: [] }));
+
+  const noLabels = await checkTemplateNameRules({ templatename: 'Horizon Agency' });
+  assert.deepEqual(noLabels.payload, { findings: [], checked: { categoryWord: false, nearName: true } });
+
+  const noName = await checkTemplateNameRules({ labels: ['Agency'] });
+  assert.equal(noName.response.status, 400);
+});
