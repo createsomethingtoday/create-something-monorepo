@@ -113,7 +113,9 @@ This proves the server answering on loopback knows the one-run capability; it is
 not authenticated remote acceptance or a kernel socket-ownership attestation.
 
 Generated private tunnel config contains one exact hostname, Access validation
-on that ingress rule and a terminal 404 rule. References:
+and an `httpHostHeader` pinned to that public hostname on that ingress rule, and
+a terminal 404 rule. The pinned Host keeps tunneled requests on the wrapper's
+remote path. References:
 [Cloudflare origin parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/),
 [cloudflared schema](https://github.com/cloudflare/cloudflared/blob/master/config/configuration.go).
 The existing origin independently verifies JWT signature, issuer, audience and email.
