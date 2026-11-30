@@ -298,6 +298,7 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   const [attempt, setAttempt] = useState(0);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [slowKey, setSlowKey] = useState<string | null>(null);
+  const [frameItemId, setFrameItemId] = useState(item.id);
   const titleId = useId();
   const feedbackTitleId = useId();
   const detailsTitleId = useId();
@@ -309,7 +310,6 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   const frameRef = useRef<HTMLIFrameElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
-  const loadedItemIdRef = useRef(item.id);
   const interactionRef = useRef({ hasPrevious, hasNext, onClose, onNavigate });
   interactionRef.current = { hasPrevious, hasNext, onClose, onNavigate };
   const previewUrl = safePreviewUrl(item.website_url);
@@ -331,15 +331,19 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   // A new frame element per template (and per retry): the browser replaces the
   // first navigation of a new frame, so browsing adds no history entries and
   // Back can never leave an earlier template under the current name.
+  //
+  // Load markers belong to one frame. A template change clears them during
+  // render, before the new frame mounts, so a template that loaded or timed
+  // out on an earlier visit starts again from the loading state.
+  if (shouldResetFeaturedPreviewLoad(frameItemId, item.id)) {
+    setFrameItemId(item.id);
+    setAttempt(0);
+    setLoadedKey(null);
+    setSlowKey(null);
+  }
   const frameKey = `${item.id}:${attempt}`;
   const previewLoaded = loadedKey === frameKey;
   const previewSlow = slowKey === frameKey && !previewLoaded;
-
-  useEffect(() => {
-    const previousItemId = loadedItemIdRef.current;
-    loadedItemIdRef.current = item.id;
-    if (shouldResetFeaturedPreviewLoad(previousItemId, item.id)) setAttempt(0);
-  }, [item.id]);
 
   useEffect(() => {
     if (!previewUrl) return;

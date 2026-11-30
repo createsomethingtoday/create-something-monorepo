@@ -282,7 +282,7 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
     history_before = page.evaluate("history.length")
     next_control.click()
     expect(page.get_by_role("heading", name="Featured Two", level=1)).to_be_visible()
-    check("navigation preserves collection position", page.get_by_text("2 of 2 featured templates").count() == 1)
+    check("navigation preserves collection position", page.locator(".tmfeatured-position").get_by_text("2 of 2 featured templates", exact=True).count() == 1)
     check(
         "browsing adds no history entry",
         page.evaluate("history.length") == history_before,
@@ -291,7 +291,7 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
 
     page.keyboard.press("ArrowLeft")
     expect(page.get_by_role("heading", name="Featured One", level=1)).to_be_visible()
-    check("ArrowLeft returns through the same ordered sequence", page.get_by_text("1 of 2 featured templates").count() == 1)
+    check("ArrowLeft returns through the same ordered sequence", page.locator(".tmfeatured-position").get_by_text("1 of 2 featured templates", exact=True).count() == 1)
 
     frame = page.locator("iframe.tmfeatured-frame")
     check("preview starts outside the Tab order", frame.get_attribute("tabindex") == "-1")
@@ -355,29 +355,32 @@ def test_featured_preview_supports_fast_decisions_and_ordered_browsing(page: Pag
         and (mobile_frame["y"] + mobile_frame["height"] <= mobile_next["y"] or mobile_frame["y"] >= mobile_next["y"] + mobile_next["height"]),
         f"{mobile_next} {mobile_frame}",
     )
+    nav_hint_count = page.locator(".tmfeatured-nav-hint").count()
     check(
         "touch layouts omit the keyboard-only browsing hint",
-        page.locator(".tmfeatured-nav-hint").evaluate("element => getComputedStyle(element).display === 'none'"),
-        page.locator(".tmfeatured-nav-hint").evaluate("element => getComputedStyle(element).display"),
+        nav_hint_count == 0,
+        str(nav_hint_count),
     )
     reviewer_box = page.locator(".tmfeatured-feedback").bounding_box()
-    details_box = page.locator(".tmfeatured-details").bounding_box()
-    nav_box = page.locator(".tmfeatured-nav-wrap").bounding_box()
+    nav_box = page.locator(".tmfeatured-pager").bounding_box()
     check(
         "mobile reviewer rationale remains in the content flow above navigation",
         bool(reviewer_box) and bool(nav_box) and reviewer_box["height"] > 80 and reviewer_box["y"] < nav_box["y"],
         str({"reviewer": reviewer_box, "navigation": nav_box}),
     )
     page.screenshot(path=str(ARTIFACTS / "featured-template-preview-mobile-review.png"), full_page=False)
-    check(
-        "mobile template details precede navigation in document order",
-        page.locator(".tmfeatured-details").evaluate(
-            "element => Boolean(element.compareDocumentPosition(document.querySelector('.tmfeatured-nav-wrap')) & Node.DOCUMENT_POSITION_FOLLOWING)"
-        ),
-        str({"details": details_box, "navigation": nav_box}),
-    )
     page.locator(".tmfeatured-details").scroll_into_view_if_needed()
-    expect(page.get_by_role("heading", name="Template details")).to_be_visible()
+    details_heading = page.get_by_role("heading", name="Template details")
+    expect(details_heading).to_be_visible()
+    details_heading_box = details_heading.bounding_box()
+    nav_box = page.locator(".tmfeatured-pager").bounding_box()
+    check(
+        "mobile navigation bar does not cover the template details heading",
+        bool(details_heading_box)
+        and bool(nav_box)
+        and details_heading_box["y"] + details_heading_box["height"] <= nav_box["y"],
+        str({"heading": details_heading_box, "navigation": nav_box}),
+    )
     page.screenshot(path=str(ARTIFACTS / "featured-template-preview-mobile.png"), full_page=False)
 
 
