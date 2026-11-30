@@ -12,6 +12,7 @@ interface AgentConfig {
         prompt: string;
         tool_ids: string[];
         tools: unknown[];
+        built_in_tools: Record<string, unknown>;
       };
     };
     turn: {
