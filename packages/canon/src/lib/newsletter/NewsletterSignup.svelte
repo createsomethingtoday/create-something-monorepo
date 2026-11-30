@@ -1,5 +1,7 @@
 <script lang="ts">
+  import TurnstileChallenge from './TurnstileChallenge.svelte';
   import { getAnalytics } from '../analytics/client.js';
+  import { newsletterSignupContext } from './client.js';
 
   /**
    * NewsletterSignup Component
@@ -27,6 +29,7 @@
     endpoint?: string;
     /** Optional source tracking (defaults to property) */
     source?: string;
+    turnstileSiteKey?: string;
   }
 
   let {
@@ -37,9 +40,12 @@
     submitLabel = 'Join the list',
     note = 'Occasional notes. Unsubscribe whenever it stops being useful.',
     endpoint = '/api/newsletter',
-    source
+    source,
+    turnstileSiteKey = ''
   }: Props = $props();
 
+  let turnstileToken = $state('');
+  let verificationVersion = $state(0);
   let email = $state('');
   let honeypot = $state(''); // Hidden field to catch bots
   let status: 'idle' | 'loading' | 'success' | 'error' = $state('idle');
@@ -65,6 +71,12 @@
       return;
     }
 
+    if (turnstileSiteKey && !turnstileToken) {
+      status = 'error';
+      message = 'Please complete the verification.';
+      return;
+    }
+
     status = 'loading';
     message = '';
 
@@ -75,12 +87,10 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
+          turnstileToken: turnstileToken || undefined,
           website: honeypot, // Honeypot field
           source,
-          sessionId: analytics?.getSessionId(),
-          sourceProperty: analytics?.getSourceProperty() ?? undefined,
-          landingUrl: typeof window !== 'undefined' ? window.location.href : undefined,
-          referrer: typeof document !== 'undefined' ? document.referrer : undefined
+          ...newsletterSignupContext()
         })
       });
 
@@ -96,11 +106,14 @@
         email = '';
       } else {
         status = 'error';
-        message = data.message || 'Something went wrong. Please try again.';
+        message = data.message || data.error || 'Something went wrong. Please try again.';
       }
     } catch {
       status = 'error';
       message = 'Network error. Please try again.';
+    } finally {
+      turnstileToken = '';
+      verificationVersion += 1;
     }
   }
 
@@ -182,6 +195,10 @@
             </button>
           </div>
 
+          {#if turnstileSiteKey}
+            <TurnstileChallenge siteKey={turnstileSiteKey} onToken={(token) => turnstileToken = token} resetVersion={verificationVersion} />
+          {/if}
+
           <p class="newsletter-note">{note}</p>
 
           {#if status === 'error' && message}
@@ -198,8 +215,8 @@
     padding-block: clamp(4rem, 8vw, 6.5rem);
     background:
       linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px) 0 0 / 4rem 4rem,
-      var(--color-performance-ink, #090909);
-    border-block: 1px solid var(--color-performance-ink, #090909);
+      var(--color-operator-secondary, #262626);
+    border-block: 1px solid var(--color-operator-border, rgba(255, 255, 255, 0.12));
     color: #ffffff;
   }
 
@@ -322,7 +339,7 @@
     border: 1px solid rgba(255, 255, 255, 0.22);
     border-radius: var(--radius-performance-sm, 4px);
     background: rgba(255, 255, 255, 0.96);
-    color: var(--color-performance-ink, #090909);
+    color: var(--color-operator-background, #171717);
     font-family: inherit;
     font-size: 1rem;
     transition:
@@ -368,7 +385,7 @@
     border: 1px solid #ffffff;
     border-radius: var(--radius-performance-sm, 4px);
     background: #ffffff;
-    color: var(--color-performance-ink, #090909);
+    color: var(--color-operator-background, #171717);
     font-family: inherit;
     font-size: 1rem;
     font-weight: var(--font-performance-semibold);
@@ -396,7 +413,7 @@
   .loading-spinner {
     width: 16px;
     height: 16px;
-    border: 2px solid var(--color-performance-ink, #090909);
+    border: 2px solid var(--color-operator-background, #171717);
     border-top-color: transparent;
     border-radius: 50%;
     animation: spin var(--duration-performance-slow) linear infinite;

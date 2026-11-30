@@ -148,7 +148,8 @@ impl Config {
             "ingress": [{
                 "hostname": self.hostname,
                 "service": format!("http://127.0.0.1:{}", self.port),
-                "originRequest": {"access": {
+                // Pin the public Host so the dual-origin wrapper never sees tunnel traffic as loopback.
+                "originRequest": {"httpHostHeader": self.hostname, "access": {
                     "required": true, "teamName": self.access_team, "audTag": [self.access_audience]
                 }}
             }, {"service": "http_status:404"}]

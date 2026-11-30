@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
     Button,
     PerformanceCardGrid,
@@ -85,21 +86,22 @@
 
 <SEO
   title="Use CREATE SOMETHING With Clients | Service Providers"
-  description="Plan, build, and support AI workflows for your clients. Agree on responsibilities and keep each client’s data and access separate."
+  description="Bring AI-native technical support to your clients’ workflows. Diagnose problems, build improvements and help teams use the result. Agree on responsibilities and keep each client’s data and access separate."
   keywords="AI workflow service provider, client workflow mapping, governed client delivery, workflow implementation service"
   propertyName="agency"
   {faqItems}
 />
 
 <main class="service-provider-page">
-  <PerformancePageSection
+  <AgencyHeroFrame>
+<PerformancePageSection
     variant="hero"
     layout="stack"
     titleLevel="h1"
     expression="editorial"
     eyebrow="For service providers"
     title="Use CREATE SOMETHING with your clients."
-    description="Bring one client task. We agree on who owns the work, what to build, and who approves it. The client keeps the plan and results."
+    description="Bring one client task for diagnosis, engineering improvements or learning support. We agree on who owns the work, what to build, and who approves it. The client keeps the plan and results."
   >
     {#snippet actions()}
       <Button href="/map?source=service-provider&intent=client-workflow">Start a client map</Button>
@@ -109,8 +111,10 @@
       >
     {/snippet}
   </PerformancePageSection>
+</AgencyHeroFrame>
 
   <PerformancePageSection
+  id="provider-lifecycle"
     variant="white"
     eyebrow="Client delivery lifecycle"
     title="From planning to client handover."
@@ -126,6 +130,7 @@
   </PerformancePageSection>
 
   <PerformancePageSection
+  id="provider-boundaries"
     variant="soft"
     eyebrow="What can travel"
     title="Reuse the approach. Keep client access separate."

@@ -98,6 +98,25 @@ fn tunnel_has_one_exact_route_access_validation_and_deny_fallback() {
     assert_eq!(tunnel["ingress"].as_array().unwrap().len(), 2);
     assert_eq!(tunnel["ingress"][0]["hostname"], "workspace.example.com");
     assert_eq!(tunnel["ingress"][0]["service"], "http://127.0.0.1:21934");
+    // Tunneled requests must reach the dual-origin wrapper as the public host, not loopback.
+    assert_eq!(
+        tunnel["ingress"][0]["originRequest"]["httpHostHeader"],
+        "workspace.example.com"
+    );
+    let env = config.runtime_env("b".repeat(64).as_str());
+    assert_eq!(
+        format!(
+            "https://{}",
+            tunnel["ingress"][0]["originRequest"]["httpHostHeader"]
+                .as_str()
+                .unwrap()
+        ),
+        env["CLIENT_WORKSPACE_REMOTE_ORIGIN"]
+    );
+    assert_ne!(
+        env["CLIENT_WORKSPACE_LOOPBACK_ORIGIN"],
+        env["CLIENT_WORKSPACE_REMOTE_ORIGIN"]
+    );
     assert_eq!(
         tunnel["ingress"][0]["originRequest"]["access"],
         json!({

@@ -8,7 +8,8 @@ const FETCH_TIMEOUT = 10000; // 10 seconds
 const MAX_HTML_SIZE = 10 * 1024 * 1024; // 10MB
 const MAX_ASSET_SIZE = 50 * 1024 * 1024; // 50MB
 
-export async function fetchHTML(url: string): Promise<FetchResult> {
+/** acceptStatus: non-OK statuses whose HTML is still wanted (a site's /404 page can answer with HTTP 404). */
+export async function fetchHTML(url: string, options?: { acceptStatus?: number[] }): Promise<FetchResult> {
 	const startTime = Date.now();
 
 	try {
@@ -27,7 +28,7 @@ export async function fetchHTML(url: string): Promise<FetchResult> {
 
 		clearTimeout(timeoutId);
 
-		if (!response.ok) {
+		if (!response.ok && !options?.acceptStatus?.includes(response.status)) {
 			throw new Error(`HTTP ${response.status}: ${response.statusText}`);
 		}
 
@@ -234,6 +235,9 @@ export function parseHTMLWorker(html: string): ParsedHTML {
 	const textareas = extractElements(html, /<textarea[^>]*>[\s\S]*?<\/textarea>/gi);
 	const selects = extractElements(html, /<select[^>]*>[\s\S]*?<\/select>/gi);
 	const tabIndexed = extractElements(html, /<[^>]+\btabindex=["'][^"']+["'][^>]*>/gi);
+	// Commented-out, scripted, and <template> markup is inert; crawlers apply none of it.
+	const robotsMetas = extractElements(stripInertMarkup(html), /<meta\b[^>]*>/gi)
+		.filter(tag => extractAttributes(tag).name?.trim().toLowerCase() === 'robots');
 
 	// Create mock document object
 	const mockDocument = {
@@ -250,6 +254,7 @@ export function parseHTMLWorker(html: string): ParsedHTML {
 					case 'textarea': return textareas.map(createMockElement);
 					case 'select': return selects.map(createMockElement);
 					case '[tabindex]': return tabIndexed.map(createMockElement);
+					case 'meta[name="robots"]': return robotsMetas.map(createMockElement);
 					default: return [];
 				}
 			},
@@ -477,14 +482,26 @@ function createMockElement(htmlString: string): any {
 
 function extractAttributes(htmlString: string): Record<string, string> {
 	const attributes: Record<string, string> = {};
-	const attrRegex = /([A-Za-z_:][-A-Za-z0-9_:.]*)=["']([^"']*)["']/g;
+	// <meta> tags get full HTML attribute syntax (unquoted values, spaces around "=").
+	// Other tags keep quoted-only parsing: escaped markup inside embed JSON
+	// (class=\"embedly-embed\") would otherwise yield junk attribute values.
+	const attrRegex = /^<meta\b/i.test(htmlString)
+		? /([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g
+		: /([A-Za-z_:][-A-Za-z0-9_:.]*)=["']([^"']*)["']/g;
 	let match;
 
 	while ((match = attrRegex.exec(htmlString)) !== null) {
-		attributes[match[1]] = match[2];
+		// HTML attribute names are case-insensitive; the DOM exposes them lowercased.
+		attributes[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? '';
 	}
 
 	return attributes;
+}
+
+function stripInertMarkup(html: string): string {
+	return html
+		.replace(/<!--[\s\S]*?-->/g, '')
+		.replace(/<(script|template)\b[\s\S]*?<\/\1\s*>/gi, '');
 }
 
 function escapeRegExp(value: string): string {

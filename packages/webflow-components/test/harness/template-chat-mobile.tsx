@@ -10,6 +10,7 @@ import {
   FeaturedTemplatePreview,
   type FeaturedTemplatePreviewItem,
 } from '../../src/components/marketplace/FeaturedTemplatePreview';
+import { realFeaturedItems, stateFeaturedItems } from './featured-preview-fixtures';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root');
@@ -32,7 +33,11 @@ const madeInWebflow = new URLSearchParams(window.location.search).has('made-in-w
 const featuredPreview = new URLSearchParams(window.location.search).has('featured');
 const featuredPreviewError = new URLSearchParams(window.location.search).has('featured-error');
 const mount = document.createElement('div');
-const shadowBoundary = !(
+// `?featured=real|states` picks a fixture set, `&open=<n>` opens it at item n,
+// `&shadow` puts the launcher in a shadow root, as the published page does.
+const featuredSet = new URLSearchParams(window.location.search).get('featured');
+const featuredOpenAt = new URLSearchParams(window.location.search).get('open');
+const shadowBoundary = new URLSearchParams(window.location.search).has('shadow') || !(
   twoInstances ||
   combinedLibrary ||
   campaignOnly ||
@@ -45,7 +50,7 @@ const shadowBoundary = !(
 if (shadowBoundary) root.attachShadow({ mode: 'open' }).append(mount);
 else root.append(mount);
 
-const featuredItems: FeaturedTemplatePreviewItem[] = [
+const defaultFeaturedItems: FeaturedTemplatePreviewItem[] = [
   {
     id: 'featured-one',
     template_slug: 'featured-one',
@@ -83,9 +88,12 @@ const featuredItems: FeaturedTemplatePreviewItem[] = [
   },
 ];
 
+const featuredItems =
+  featuredSet === 'real' ? realFeaturedItems : featuredSet === 'states' ? stateFeaturedItems : defaultFeaturedItems;
+
 function FeaturedPreviewHarness({ showError }: { showError: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState(0);
+  const [open, setOpen] = useState(featuredOpenAt !== null);
+  const [index, setIndex] = useState(Math.min(Number(featuredOpenAt) || 0, featuredItems.length - 1));
 
   return (
     <main className="harness-combined">
