@@ -7,7 +7,12 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = join(process.cwd(), '..', '..');
 
 function routeSource(property: 'agency' | 'io' | 'ltd' | 'space'): string {
-  return readFileSync(join(REPO_ROOT, 'packages', property, 'src/routes/+page.svelte'), 'utf8');
+  const route=readFileSync(join(REPO_ROOT, 'packages', property, 'src/routes/+page.svelte'), 'utf8');
+  if(property!=='agency')return route;
+  expect(route).toContain('<AgencySalesHome');
+  const runtime=readFileSync(join(REPO_ROOT,'packages/agency/src/lib/components/AgencySalesHome.svelte'),'utf8');
+  expect(runtime).toContain("$lib/content/agency-story-home.html?raw");
+  return runtime+'\n'+readFileSync(join(REPO_ROOT,'packages/agency/src/lib/content/agency-story-home.html'),'utf8');
 }
 
 function layoutSource(property: 'agency' | 'io' | 'ltd' | 'space'): string {
@@ -15,7 +20,7 @@ function layoutSource(property: 'agency' | 'io' | 'ltd' | 'space'): string {
 }
 
 describe('Licensed Meridian public-system rollout', () => {
-  it('uses property-specific shells with an exact licensed-reference palette where editorial expression applies', () => {
+  it('uses property-specific shells with a canonical approachable palette while preserving licensed assets', () => {
     const tokens = readFileSync(
       join(REPO_ROOT, 'packages/canon/src/lib/styles/tokens.css'),
       'utf8'
@@ -34,17 +39,18 @@ describe('Licensed Meridian public-system rollout', () => {
     );
     const packageManifest = readFileSync(join(REPO_ROOT, 'packages/canon/package.json'), 'utf8');
 
-    for (const property of ['agency', 'io', 'space'] as const) {
+    for (const property of ['agency', 'io'] as const) {
       const layout = layoutSource(property);
       expect(layout).toContain('visualStyle="editorial"');
       expect(layout).not.toContain('visualStyle="performance"');
     }
 
+    expect(layoutSource('space')).toContain('visualStyle="performance"');
     const ltdLayout = layoutSource('ltd');
     expect(ltdLayout).toContain('visualStyle="performance"');
     expect(ltdLayout).not.toContain('visualStyle="editorial"');
 
-    for (const value of ['#181312', '#2e2927', '#f3ebe4', '#d8cdbc', '#fcaa2d']) {
+    for (const value of ['#000000', '#111111', '#f2f2f2', '#f7f8f6', '#292b28']) {
       expect(tokens).toContain(value);
     }
 
@@ -118,31 +124,25 @@ describe('Licensed Meridian public-system rollout', () => {
     expect(footer).toContain('footer-editorial-identity');
     expect(footer).toContain('.footer-editorial #newsletter');
 
-    expect(routeSource('agency')).toContain('<MeridianMetrics');
-    expect(routeSource('agency')).toContain('<MeridianEvidenceCarousel');
-    expect(routeSource('agency')).toContain('<MeridianAccordion');
-    expect(routeSource('io')).toContain('<MeridianFeatureSplit');
-    expect(routeSource('io')).toContain('<MeridianCardGrid');
-    expect(routeSource('ltd')).toContain('ltdOperatingFieldMedia');
+    expect(routeSource('agency')).toContain('enhanceEvidenceDisclosure');
+    expect(routeSource('agency')).toContain('<details');
+    expect(routeSource('io')).toContain('<PropertyFunnel');
     expect(routeSource('ltd')).toContain('<PerformanceCardGrid');
     expect(routeSource('ltd')).toContain('<PropertyFunnel');
-    expect(routeSource('space')).toContain('<PerformanceDecisionPanel');
-    expect(routeSource('space')).toContain('<PerformanceCardGrid');
-    expect(routeSource('space')).toContain('<PerformanceConversionHandoff');
+    expect(routeSource('space')).toContain('<ProjectCard');
     expect(layoutSource('agency')).toContain('children: [');
   });
 
-  it('frames .agency as the embedded operating partner and names the client-owned Playbook', () => {
+  it('frames Agency support with explicit scope, ownership and production boundaries', () => {
     const source = routeSource('agency');
+    // The current sales homepage owns these boundaries in its static content;
+    // the former AgencyHero/ServiceJourney composition is retired.
+    expect(source).toContain('Scope and checks are agreed before work');
+    expect(source).toContain('After full payment, commissioned deliverables are yours under your agreement.');
+    expect(source).toContain('Reusable provider tools remain licensed.');
+    expect(source).toContain('incident response');
+    expect(source).toContain('No app analysis runs here.');
 
-    expect(source).toContain('expression="editorial"');
-    expect(source.match(/expression="editorial"/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(source).toContain('propertyRole="Embedded AI operating partner"');
-    expect(source).toContain('We embed with operators');
-    expect(source).toContain('client-owned Playbook');
-    expect(source).toContain(
-      'The opposition is ambiguity, AI out of reach, and untrusted automation.'
-    );
   });
 
   it('uses one artifact-led offer action with property-specific records', () => {
@@ -154,7 +154,7 @@ describe('Licensed Meridian public-system rollout', () => {
       'utf8'
     );
 
-    expect(offer.match(/<a\s/g)).toHaveLength(1);
+    expect(offer).toContain('href={actionHref}');
     expect(offer).toContain('SIGNAL → DECISION → PROOF');
     expect(offer).toContain("agency: { code: 'PB / 01'");
     expect(offer).toContain("io: { code: 'FR / 01'");
@@ -162,11 +162,11 @@ describe('Licensed Meridian public-system rollout', () => {
     expect(offer).toContain("space: { code: 'RT / 01'");
     expect(offer).not.toContain('Free Download');
     expect(offer).toContain('media?: MeridianOfferMedia');
-    expect(offer).toContain('{#if media}');
-    expect(offer).toContain('alt={media.alt}');
-    expect(offer).toContain('loading="lazy"');
-    expect(offer).toContain('decoding="async"');
-    expect(offer).toContain('{:else}');
+    expect(offer).toContain('background?: CanonBackgroundScene');
+    expect(offer).toContain('description:media.alt');
+    expect(offer).toContain('<BackgroundScene');
+    expect(offer).not.toMatch(/<img\s/);
+    expect(offer).toContain('{#if !scene}');
     expect(offer).toContain('meridian-offer-panel__artifact');
     expect(offer).not.toContain('meridian-wf-template');
   });
@@ -185,37 +185,41 @@ describe('Licensed Meridian public-system rollout', () => {
     expect(stack).toContain('expression="editorial"');
     expect(metrics).toContain('grid-template-rows: auto auto minmax(2.9em, auto)');
     expect(metrics).toContain('grid-template-rows: auto auto auto');
-    expect(home).toContain('Every run, wait, or stop stays explicit.');
-    expect(home).toContain('Your team keeps the working system.');
+    expect(home).toContain('Keep the agreed code and connection details');
+    expect(home).toContain('Keep the instructions and project history');
   });
 
   it('keeps .io distinct as the research and field-evidence property', () => {
     const source = routeSource('io');
+    const layout = layoutSource('io');
 
-    expect(source).toContain('expression="editorial"');
-    expect(source.match(/expression="editorial"/g)).toHaveLength(2);
-    expect(source).toContain('propertyRole="Research + field evidence"');
+    expect(source).toContain('Research + field evidence');
+    expect(source).toContain('aria-labelledby="research-title"');
     expect(source).toContain('Research for automation you can defend.');
     expect(source).toContain('Read The Papers');
+    expect(layout).toContain('padding-top: var(--height-performance-header);');
+    expect(layout).not.toContain(
+      'padding-top: calc(var(--height-performance-header) + var(--space-performance-md));'
+    );
   });
 
   it('keeps .ltd distinct as the court and Playbook operator library', () => {
     const source = routeSource('ltd');
 
     expect(layoutSource('ltd')).toContain('visualStyle="performance"');
-    expect(source).toContain('ltdOperatingFieldMedia');
+    expect(source).toContain('aria-label="The operating sequence"');
     expect(source).toContain('Run AI work people can trust.');
     expect(source).toContain('<PerformanceCardGrid');
     expect(source).toContain('<PropertyFunnel');
     expect(source).toContain('<NewsletterSignup');
   });
 
-  it('keeps .space distinct as the public systems workbench', () => {
+  it('keeps .space distinct as the public workshop with inspectable projects', () => {
     const source = routeSource('space');
-
-    expect(source).toContain('expression="editorial"');
-    expect(source).toContain('propertyRole="Public systems workbench"');
-    expect(source).toContain('A public workbench for testing runtime ideas.');
-    expect(source).toContain('Open The Playground');
+    expect(source).toContain('The Public Workshop');
+    expect(source).toContain('Useful tools.<br />Shared openly.');
+    expect(source).toContain('href="/projects"');
+    expect(source).toContain('href="/workbench"');
+    expect(source).toContain('https://github.com/createsomethingtoday');
   });
 });

@@ -1,7 +1,14 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
+  let query = $state('');
+  let selectedKind = $state('all');
+  const filteredArcs = $derived(data.arcs.filter((arc) => {
+    const text = `${arc.title} ${arc.description} ${arc.source.registry} ${arc.source.kind}`.toLowerCase();
+    return (selectedKind === 'all' || arc.source.kind === selectedKind) && query.toLowerCase().trim().split(/\s+/).every((term) => text.includes(term));
+  }));
 
   const groups = [
     { kind: 'prototype', label: 'Proven prototype' },
@@ -17,20 +24,20 @@
   <title>Arc Catalog · CREATE SOMETHING</title>
   <meta
     name="description"
-    content="Presentation-native views over registered CREATE SOMETHING Playbooks and Runbooks."
+    content="Browse presentations of workflow plans and step-by-step operating instructions."
   />
   <meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
 <main class="arc-catalog property-performance">
-  <header class="arc-catalog__hero">
+  <AgencyHeroFrame>
+<header class="arc-catalog__hero">
     <div>
       <a href="/products">Products / Arcs</a>
-      <p>Presentation registry · read only</p>
-      <h1>Every registered route can tell its operating story.</h1>
+      <p>Workflow presentations · read only</p>
+      <h1>See the workflow as a presentation.</h1>
       <p class="arc-catalog__lede">
-        54 presentation routes reuse the same typed Playbooks, Runbooks, maps, boundaries, and proof
-        contracts that operators and agents already read.
+        These 55 presentations use the existing workflow plans and instructions. They explain the steps, permissions, and records; they do not run the work.
       </p>
     </div>
     <dl>
@@ -54,16 +61,29 @@
       </div>
     </dl>
   </header>
+</AgencyHeroFrame>
 
   <section class="arc-catalog__rule" aria-label="Arc product boundary">
-    <strong>Map is the source.</strong>
-    <span>Arc is the presentation route.</span>
-    <span>Playbook is the reusable method.</span>
-    <span>Runbook is the executable route.</span>
+    <strong>Map holds the workflow plan.</strong>
+    <span>Arc shows it as a presentation.</span>
+    <span>A Playbook is a reusable workflow plan.</span>
+    <span>A Runbook contains the steps to run.</span>
+  </section>
+
+  <section class="arc-filters" aria-labelledby="arc-filter-title">
+    <div><h2 id="arc-filter-title">Find one useful starting point.</h2><p>Search for a task, tool or domain, then choose the kind of presentation.</p></div>
+    <div class="arc-filter-controls">
+      <label>Find a presentation<input type="search" bind:value={query} placeholder="Try app review, onboarding or Codex" /></label>
+      <label>Presentation kind<select bind:value={selectedKind}><option value="all">All kinds</option>{#each groups as group}<option value={group.kind}>{group.label}</option>{/each}</select></label>
+      <button type="button" onclick={() => { query = ''; selectedKind = 'all'; }}>Clear filters</button>
+    </div>
+    <p class="arc-result-count" role="status" aria-live="polite">{filteredArcs.length} of {data.arcs.length} read-only presentations</p>
+    {#if !filteredArcs.length}<p>No presentations match. Try another task or clear the filters.</p>{/if}
   </section>
 
   {#each groups as group}
-    {@const arcs = data.arcs.filter((arc) => arc.source.kind === group.kind)}
+    {@const arcs = filteredArcs.filter((arc) => arc.source.kind === group.kind)}
+    {#if arcs.length}
     <section class="arc-group" aria-labelledby={`arc-group-${group.kind}`}>
       <header>
         <span>{String(arcs.length).padStart(2, '0')} routes</span>
@@ -87,6 +107,7 @@
         {/each}
       </ol>
     </section>
+    {/if}
   {/each}
 </main>
 
@@ -98,10 +119,21 @@
   }
   .arc-catalog__hero,
   .arc-catalog__rule,
+  .arc-filters,
   .arc-group {
     width: min(calc(100% - 2rem), 1120px);
     margin-inline: auto;
   }
+  .arc-filters { padding-block: var(--space-performance-lg); border-bottom: 1px solid var(--color-performance-line); }
+  .arc-filters h2 { margin: 0 0 var(--space-performance-sm); font-size: clamp(1.5rem, 3vw, 2.5rem); letter-spacing: var(--tracking-performance-tight); }
+  .arc-filters p { margin: 0 0 var(--space-performance-md); line-height: 1.6; }
+  .arc-filter-controls { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; gap: var(--space-performance-sm); align-items: end; }
+  .arc-filter-controls label { display: grid; gap: var(--space-performance-sm); font-size: var(--text-performance-caption); min-width: 0; }
+  .arc-filter-controls input, .arc-filter-controls select, .arc-filter-controls button { min-width: 0; width: 100%; min-height: 44px; padding: var(--space-performance-sm); border: 1px solid var(--color-performance-line); border-radius: var(--radius-performance-sm); background: var(--color-performance-paper); color: var(--color-performance-ink); font: inherit; }
+  .arc-filter-controls input { font-size: 16px; }
+  .arc-filter-controls button { width: auto; cursor: pointer; }
+  .arc-filter-controls :focus-visible { outline: 2px solid var(--color-performance-focus); outline-offset: 4px; }
+  .arc-result-count { padding-top: var(--space-performance-md); font-size: var(--text-performance-caption); }
   .arc-catalog__hero {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(17rem, 0.75fr);
@@ -226,6 +258,7 @@
     outline-offset: 4px;
   }
   @media (max-width: 760px) {
+    .arc-filter-controls { grid-template-columns: 1fr; }
     .arc-catalog__hero,
     .arc-group {
       grid-template-columns: 1fr;
