@@ -126,7 +126,14 @@ pub fn preflight(c: &Config) -> Result<()> {
         for part in &checkout.editable_roots {
             let path = root.join(part);
             let actual = fs::canonicalize(&path).map_err(|_| "local_checkout_unavailable")?;
-            if !actual.starts_with(&root) || !actual.is_dir() {
+            let in_git = actual.strip_prefix(&root).map_or(true, |rest| {
+                rest.components().any(|part| {
+                    part.as_os_str()
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(".git")
+                })
+            });
+            if in_git || !actual.is_dir() {
                 return Err("local_checkout_unavailable");
             }
         }

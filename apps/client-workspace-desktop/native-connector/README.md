@@ -121,7 +121,7 @@ discloses this device-wide read scope and the private audit records
 `approved_device_read`. The listed roots are sandbox-writable; command
 escalation requests are declined for this checkout. Session setup hashes noneditable files
 inside the checkout for integrity and copies editable roots into owner-only
-baseline state, so Grant must review the roots and available storage.
+baseline state, so the client must review the roots and available storage.
 Codex starts in the first listed editable root. That keeps its automatic
 writable cwd inside the approved scope while retaining repo-root AGENTS and
 project configuration discovery. Both default temporary-directory write grants
@@ -129,9 +129,10 @@ are disabled for these turns.
 Managed-delivery reset/checkpoint/rollback endpoints
 reject this checkout so they cannot replace the client's source. A new root or
 editable scope changes the enrollment digest and requires reviewed migration.
-For Grantbot/GiGi, inspect Grant's actual canonical checkout and choose the
-editable roots with Grant during attended device setup. Do not paste a sample
-path or make this configuration on the operator Mac. Grant's own release lane
+For a client checkout, inspect the client's actual canonical checkout and choose
+the editable roots with the client during attended device setup. Git metadata
+(`.git`) is never accepted as an editable root. Do not paste a sample path or
+make this configuration on the operator Mac. The client's own release lane
 continues to own PR review, merge and deployment.
 Only after a fresh local capability challenge succeeds, the owned runtime remains
 alive and an anonymous remote-host request receives 403 does the tunnel start.

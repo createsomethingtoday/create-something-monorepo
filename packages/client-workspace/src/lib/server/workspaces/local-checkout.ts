@@ -15,7 +15,8 @@ export function loadLocalCheckout(raw: string | undefined): WorkspaceDefinition 
     typeof item.root !== 'string' || !isAbsolute(item.root) || item.root === '/' ||
     !Array.isArray(item.editableRoots) || item.editableRoots.length === 0 ||
     !item.editableRoots.every((part) => typeof part === 'string' && part !== '.' &&
-      part.length > 0 && !isAbsolute(part) && !part.split(/[\\/]/).includes('..'))) {
+      part.length > 0 && !isAbsolute(part) &&
+      !part.split(/[\\/]/).some((segment) => segment === '..' || segment.toLowerCase() === '.git'))) {
     throw new Error('invalid_local_checkout');
   }
   const root = resolve(item.root);
@@ -28,6 +29,11 @@ export function loadLocalCheckout(raw: string | undefined): WorkspaceDefinition 
   for (const part of item.editableRoots as string[]) {
     const path = resolve(root, part);
     if (!statSync(path).isDirectory()) throw new Error('invalid_local_checkout');
+    // A symlink must not lead into Git metadata either.
+    const inside = realpathSync(path).slice(root.length).split(/[\\/]/);
+    if (!realpathSync(path).startsWith(root) || inside.some((segment) => segment.toLowerCase() === '.git')) {
+      throw new Error('invalid_local_checkout');
+    }
   }
   return {
     id: item.id, label: item.label, sourceRoot: root,

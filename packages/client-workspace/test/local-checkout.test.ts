@@ -28,6 +28,12 @@ test('enrolled checkout requires a canonical repo and explicit editable roots', 
     await assert.rejects(preview.proxy(new Request('http://localhost/api/workspaces/grantbot/preview')));
     assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: ['../secret'] })));
     assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, command: 'sh' })));
+    await mkdir(join(root, '.git', 'hooks'), { recursive: true });
+    for (const part of ['.git', '.git/hooks', '.GIT/hooks']) {
+      assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: [part] })), part);
+    }
+    await symlink(join(root, '.git', 'hooks'), join(root, 'linked-hooks'));
+    assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: ['linked-hooks'] })));
     const link = `${root}-link`;
     await symlink(root, link);
     try { assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, root: link }))); }

@@ -18,7 +18,7 @@ fn local_checkout_requires_explicit_root_and_editable_paths() {
     let mut value = fixture();
     value["local_checkout"] = json!({
         "id": "grantbot", "label": "GiGi engineering",
-        "root": "/Users/grant/Documents/Codex/gigi-canonical/trashcan-source-live",
+        "root": "/Users/example/Projects/client-checkout",
         "editable_roots": ["src", "tests"]
     });
     let config = Config::parse(&value.to_string()).unwrap();
@@ -27,9 +27,14 @@ fn local_checkout_requires_explicit_root_and_editable_paths() {
         .contains_key("CLIENT_WORKSPACE_LOCAL_CHECKOUT"));
     value["local_checkout"]["root"] = json!("/");
     assert!(Config::parse(&value.to_string()).is_err());
-    value["local_checkout"]["root"] = json!("/Users/grant/repo");
+    value["local_checkout"]["root"] = json!("/Users/example/repo");
     value["local_checkout"]["editable_roots"] = json!(["../private"]);
     assert!(Config::parse(&value.to_string()).is_err());
+    // Git metadata is never an editable root: a write there (hooks, config) runs on the client's next git command.
+    for part in [".git", ".git/hooks", "src/.GIT"] {
+        value["local_checkout"]["editable_roots"] = json!([part]);
+        assert!(Config::parse(&value.to_string()).is_err(), "{part}");
+    }
 }
 
 #[test]

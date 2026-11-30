@@ -53,9 +53,10 @@ impl LocalCheckout {
                 !part.is_empty()
                     && part != "."
                     && !part.contains('\\')
-                    && Path::new(part)
-                        .components()
-                        .all(|component| matches!(component, Component::Normal(_)))
+                    && Path::new(part).components().all(|component| {
+                        // Git metadata is never editable: hooks and config run on the client's next git command.
+                        matches!(component, Component::Normal(name) if !name.to_string_lossy().eq_ignore_ascii_case(".git"))
+                    })
             })
     }
 }
