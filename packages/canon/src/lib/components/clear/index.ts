@@ -1,3 +1,7 @@
+/**
+ * @deprecated Import the preferred Performance* names from Canon instead.
+ * These exports remain stable for downstream and registry compatibility.
+ */
 export { default as ClearPageSection } from './ClearPageSection.svelte';
 export { default as ClearErrorPage } from './ClearErrorPage.svelte';
 export {
@@ -7,6 +11,10 @@ export {
 } from './ClearPlatformHero.svelte';
 export { default as ClearLogoStrip, type ClearLogoStripItem } from './ClearLogoStrip.svelte';
 export { default as ClearProofStrip, type ClearProofItem } from './ClearProofStrip.svelte';
+export {
+	default as ClearWorkflowMiniArtifact,
+	type ClearWorkflowMiniArtifactProps
+} from './ClearWorkflowMiniArtifact.svelte';
 export { default as ClearStateRows, type ClearWorkflowState } from './ClearStateRows.svelte';
 export { default as ClearArtifactCard } from './ClearArtifactCard.svelte';
 export { default as ClearCardGrid, type ClearCardItem } from './ClearCardGrid.svelte';

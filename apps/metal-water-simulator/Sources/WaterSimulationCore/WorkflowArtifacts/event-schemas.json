@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "event_schemas.v0.1",
+  "workflowId": "webflow.marketplace.template-lifecycle",
+  "workflowVersion": "0.1.0",
+  "definitionHash": "sha256:c3d6a10501d0e0419881cb65ace3e70792719922d8e558877dd6189210f4848f",
+  "events": [
+    {
+      "id": "monitoring_signal",
+      "title": "Post-launch monitoring signal",
+      "objectId": "review_evidence",
+      "requiredEvidence": [
+        "asset_id",
+        "observed_at",
+        "signal_type"
+      ]
+    },
+    {
+      "id": "publish_requested",
+      "title": "Publish requested",
+      "objectId": "template_submission",
+      "requiredEvidence": [
+        "approval_receipt",
+        "release_metadata",
+        "version_id"
+      ]
+    },
+    {
+      "id": "review_decision_requested",
+      "title": "Review decision requested",
+      "objectId": "template_submission",
+      "requiredEvidence": [
+        "review_summary",
+        "reviewer_id",
+        "version_id"
+      ]
+    },
+    {
+      "id": "submission_received",
+      "title": "Submission received",
+      "objectId": "template_submission",
+      "requiredEvidence": [
+        "asset_id",
+        "published_url",
+        "version_id"
+      ]
+    },
+    {
+      "id": "validation_completed",
+      "title": "Validation completed",
+      "objectId": "review_evidence",
+      "requiredEvidence": [
+        "observed_at",
+        "published_url",
+        "validation_result"
+      ]
+    }
+  ]
+}

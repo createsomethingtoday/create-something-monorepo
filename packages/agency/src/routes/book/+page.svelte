@@ -1,1073 +1,314 @@
 <script lang="ts">
-	import { browser } from '$app/environment';
-	import { tick } from 'svelte';
-	import {
-		Button,
-		ClearCardGrid,
-		ClearPageSection,
-		SEO,
-		type ClearCardItem
-	} from '@create-something/canon';
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
+	import { page } from '$app/stores';
+	import { replaceState } from '$app/navigation';
+	import { onMount, tick } from 'svelte';
+	import { Button, SEO } from '@create-something/canon';
 	import { getAnalytics } from '@create-something/canon/analytics';
-	import { DatePicker } from '@create-something/canon/domains/agency';
-	import { TimeSlotPicker } from '@create-something/canon/domains/agency';
-	import { BookingForm } from '@create-something/canon/domains/agency';
-	import { BookingConfirmation } from '@create-something/canon/domains/agency';
-	import {
-		AGENCY_MARKETING_COPY_EXPERIMENT,
-		getAgencyMarketingExperimentMetadata
-	} from '$lib/analytics/marketing-experiment';
 	import { PUBLIC_ATLAS_STORAGE_KEYS } from '$lib/atlas/intake-policy';
-	import { agencyCoreMessaging } from '$lib/data/marketingCopy';
+	import {
+		createBookingHandoffState,
+		schedulerHandoffContext,
+		FIRST_PARTY_SCHEDULER_ORIGIN,
+		normalizeSchedulerAccessUrl,
+		normalizeSchedulerLifecycleMessage,
+		normalizeSchedulerResizeMessage,
+		type SchedulerAccess,
+		type SchedulerHandoffSheet
+	} from '$lib/scheduling/first-party';
+	import type { PageData } from './$types';
 
-	interface TimeSlot {
-		start_at: string;
-		end_at: string;
-		duration_minutes: number;
+	export let data: PageData;
+
+	const mappingBookingOffer = {
+		seoTitle: 'Discuss AI-native Technical Support | CREATE SOMETHING',
+		seoDescription:
+			'Choose a 30- or 60-minute time to discuss technical support for your tools and workflows.',
+		eyebrow: 'Workflow mapping session',
+		title: 'Choose a time to talk through the task.',
+		shortDescription: 'Bring one problem or improvement and the person responsible.',
+		description:
+			'Bring one problem or improvement and the person responsible. We discuss diagnosis, engineering work, and learning needs. If you already have a workflow map, review it before choosing a time.',
+		secondaryHref: '/map',
+		secondaryLabel: 'Map your workflow',
+		iframeTitle: 'Schedule a CREATE SOMETHING mapping session',
+		fallbackHref: '/services',
+		fallbackLabel: 'the workflow mapping service'
+	} as const;
+
+	const compilerIntegrationBookingOffer = {
+		seoTitle: 'Book a Workflow Compiler Integration Fit Call | CREATE SOMETHING',
+		seoDescription:
+			'Choose a verified 30- or 60-minute opening to assess one fixed-scope Workflow Compiler Integration.',
+		eyebrow: 'Workflow Compiler Integration fit call',
+		title: 'Choose a time to discuss the integration.',
+		shortDescription: 'Bring one repository and the workflow you want to connect.',
+		description:
+			'Bring one code repository, the workflow you want to connect, and the tools it needs. We’ll assess the work and whether it fits a defined project.',
+		secondaryHref: '/workflow-compiler-integration',
+		secondaryLabel: 'Review the integration offer',
+		iframeTitle: 'Schedule a Workflow Compiler Integration fit call',
+		fallbackHref: '/workflow-compiler-integration',
+		fallbackLabel: 'the fixed-scope integration offer'
+	} as const;
+
+	const agentFoundationBookingOffer = {
+		seoTitle: 'Book an Agent Foundation Fit Call | CREATE SOMETHING',
+		seoDescription:
+			'Choose a 30- or 60-minute time to discuss an AI project for your business.',
+		eyebrow: 'Agent Foundation fit call',
+		title: 'Choose a time to talk about your project.',
+		shortDescription: 'Bring one useful AI task and the team it should help.',
+		description:
+			'Bring an idea or a project, the team it should help, and an example of the work. We’ll discuss whether we can help and agree on the first useful task.',
+		secondaryHref: '/agent-foundation',
+		secondaryLabel: 'Review the Agent Foundation offer',
+		iframeTitle: 'Schedule an Agent Foundation fit call',
+		fallbackHref: '/agent-foundation',
+		fallbackLabel: 'the Agent Foundation offer'
+	} as const;
+	const technicalReviewBookingOffer = {
+		seoTitle: 'Discuss Your Existing Project | CREATE SOMETHING',
+		seoDescription: 'Talk through a technical review before your customer pilot. Agree on scope and price before work starts.',
+		eyebrow: 'Technical review fit call',
+		title: 'Talk through the project you have built.',
+		shortDescription: 'Discuss fit and scope for a paid technical review.',
+		description: 'Bring a demo, the problem you need help with, and any customer requirement or deadline. We will discuss fit and the scope of a paid review. Do not include credentials or private customer records in booking notes.',
+		secondaryHref: '/technical-review',
+		secondaryLabel: 'Review the technical review service',
+		iframeTitle: 'Schedule a technical review fit call',
+		fallbackHref: '/technical-review',
+		fallbackLabel: 'the technical review service'
+	} as const;
+	const supportBookingOffer = {
+		seoTitle: 'Discuss a Software Support Problem | CREATE SOMETHING',
+		seoDescription: 'Choose a time to discuss remote software or workflow support. Agree on fit, scope and price before work begins.',
+		eyebrow: 'Remote software support discussion',
+		title: 'Choose a time to discuss the failure.',
+		shortDescription: 'Discuss fit and scope for a software problem.',
+		description: 'Bring the tools involved, the last working state and the person who can approve a change. We will discuss fit and scope. Keep credentials and private customer records out of booking notes.',
+		secondaryHref: '/dfw-tech-support',
+		secondaryLabel: 'Review remote software support',
+		iframeTitle: 'Schedule a remote software support discussion',
+		fallbackHref: '/dfw-tech-support',
+		fallbackLabel: 'the remote software support service'
+	} as const;
+	type BookingOffer =
+		| typeof mappingBookingOffer
+		| typeof compilerIntegrationBookingOffer
+		| typeof agentFoundationBookingOffer
+		| typeof technicalReviewBookingOffer
+		| typeof supportBookingOffer;
+
+	let schedulerHref = data.schedulerHref;
+	let schedulerFrame: HTMLIFrameElement;
+	let schedulerSection: HTMLElement;
+	let handoffContext = data.handoffContext;
+	let handoffSheet: SchedulerHandoffSheet = data.handoffSheet;
+	let schedulerAccess: SchedulerAccess | null = null;
+	let warmupNotes: string | undefined;
+	let intent: string | null = null;
+	let bookingOffer: BookingOffer = mappingBookingOffer;
+
+	$: intent = schedulerHandoffContext($page.url.search).intent ?? null;
+	$: bookingOffer =
+		intent === 'system-support'
+			? supportBookingOffer
+			: intent === 'technical-review'
+			? technicalReviewBookingOffer
+			: intent === 'agent-foundation'
+			? agentFoundationBookingOffer
+			: intent === 'compiler-integration'
+				? compilerIntegrationBookingOffer
+				: mappingBookingOffer;
+	$: {
+		const bookingState = createBookingHandoffState($page.url.search, warmupNotes);
+		schedulerHref = bookingState.schedulerHref;
+		handoffContext = bookingState.handoffContext;
+		handoffSheet = bookingState.handoffSheet;
 	}
 
-	interface BookingEvent {
-		id: string;
-		start_at: string;
-		end_at: string;
-		name: string;
-		timezone: string;
-	}
-
-	type BookingStep = 'date' | 'time' | 'details' | 'confirm';
-	type ServiceLane =
-		| 'workflow_infrastructure'
-		| 'reliability_and_control'
-		| 'enterprise_extension'
-		| 'system_development_referral'
-		| 'not_sure';
-
-	const laneOptions: Array<{ value: ServiceLane; label: string; description: string }> = [
-		{
-			value: 'workflow_infrastructure',
-			label: 'Workflow Trust Map / Pilot',
-			description:
-				'Start with the fixed-scope map; pilot only when the first safe delegation path is clear.'
-		},
-		{
-			value: 'reliability_and_control',
-			label: 'Support Recovery / Trust Layer',
-			description:
-				'Support, customer-trust, revenue, or account workflows that need approval rules and receipts.'
-		},
-		{
-			value: 'enterprise_extension',
-			label: 'Enterprise Extension',
-			description: 'Cross-system orchestration with stricter controls, auditability, and recovery.'
-		},
-		{
-			value: 'system_development_referral',
-			label: 'System Development Referral',
-			description: 'Full system build, admin coverage, or onboarding needs routed to the partner lane.'
-		},
-		{
-			value: 'not_sure',
-			label: 'Not sure yet',
-			description: 'Use the session to choose the right lane without overbuying the stack.'
-		}
-	];
-
-	const bookingExperimentMetadata = getAgencyMarketingExperimentMetadata('/book') ?? {};
-	const bookingUrlParams = browser ? new URLSearchParams(window.location.search) : new URLSearchParams();
-
-	function normalizeQueryToken(value: string | null, fallback: string) {
-		const normalized = (value ?? fallback)
-			.toLowerCase()
-			.replace(/[^a-z0-9_-]+/g, '-')
-			.replace(/^-+|-+$/g, '')
-			.slice(0, 64);
-
-		return normalized || fallback;
-	}
-
-	function normalizeOptionalQueryToken(value: string | null) {
-		const normalized = (value ?? '')
-			.toLowerCase()
-			.replace(/[^a-z0-9_-]+/g, '-')
-			.replace(/^-+|-+$/g, '')
-			.slice(0, 90);
-
-		return normalized || undefined;
-	}
-
-	function normalizeOptionalNumber(value: string | null, max: number) {
-		const parsed = Number(value);
-		if (!Number.isFinite(parsed)) return undefined;
-		return Math.max(0, Math.min(max, Math.round(parsed)));
-	}
-
-	function normalizeLane(value: string | null): ServiceLane | null {
-		if (!value) return null;
-		return laneOptions.some((option) => option.value === value) ? (value as ServiceLane) : null;
-	}
-
-	const bookingSource = normalizeQueryToken(bookingUrlParams.get('source'), 'direct');
-	const bookingIntent = normalizeQueryToken(bookingUrlParams.get('intent'), 'workflow-mapping');
-	const bookingPath = browser ? `${window.location.pathname}${window.location.search}` : '/book';
-	const initialLane = normalizeLane(bookingUrlParams.get('lane')) ?? 'not_sure';
-	const atlasWarmup = normalizeOptionalQueryToken(bookingUrlParams.get('warmup'));
-	const atlasSessionId = normalizeOptionalQueryToken(bookingUrlParams.get('atlas_session_id'));
-	const atlasReadiness = normalizeOptionalQueryToken(bookingUrlParams.get('readiness'));
-	const atlasScore = normalizeOptionalNumber(bookingUrlParams.get('score'), 100);
-	const atlasAgentMessages = normalizeOptionalNumber(bookingUrlParams.get('agent_messages'), 200);
-	const directBookingHref = 'https://savvycal.com/createsomething/together';
-	const warmupStorageKey = PUBLIC_ATLAS_STORAGE_KEYS.warmupSummary;
-	const warmupDraftStorageKey = PUBLIC_ATLAS_STORAGE_KEYS.warmupDraft;
-
-	const mappingSessionOutcomes: ClearCardItem[] = [
-		{
-			eyebrow: 'Handoff',
-			icon: 'folder',
-			title: 'Workflow Trust Map',
-			detail: 'Objects, owners, source systems, handoffs, and failure points.'
-		},
-		{
-			eyebrow: 'Boundary',
-			icon: 'user',
-			title: 'Ownership boundary',
-			detail: 'What can run, who owns it, and where vendor responsibility stops.'
-		},
-		{
-			eyebrow: 'Rules',
-			icon: 'check',
-			title: 'Decision rules',
-			detail: 'Auto-allowed, approval-needed, and blocked paths with reasons.'
-		},
-		{
-			eyebrow: 'Path',
-			icon: 'arrow-right',
-			title: 'First safe path',
-			detail: 'The smallest service lane that adds capacity without hiding risk.'
-		}
-	];
-
-	const mappingSessionPrep: ClearCardItem[] = [
-		{
-			eyebrow: 'Workflow',
-			icon: 'folder',
-			title: 'One real workflow',
-			detail: 'One real workflow your team wants out of manual coordination.'
-		},
-		{
-			eyebrow: 'Systems',
-			icon: 'settings',
-			title: 'Accounts and tools',
-			detail: 'The accounts, tools, or systems involved in the handoff.'
-		},
-		{
-			eyebrow: 'Approver',
-			icon: 'user',
-			title: 'Decision owner',
-			detail: 'The person who can approve risk, scope, or access.'
-		},
-		{
-			eyebrow: 'No secrets',
-			icon: 'warning',
-			title: 'No credentials in notes',
-			detail: 'No secrets, tokens, passwords, or API keys in booking notes.'
-		}
-	];
-
-	const sessionFitSignals: ClearCardItem[] = [
-		{
-			eyebrow: 'Book this when',
-			icon: 'success',
-			title: 'The workflow has visible drag',
-			detail:
-				'Use the session when one workflow is concrete enough to map and important enough to control.',
-			points: [
-				'One workflow is creating visible drag, rework, or missed handoffs.',
-				'Your team needs a clear owner, approval boundary, and next build path.',
-				'You want receipts the team can inspect after the call.'
-			]
-		},
-		{
-			eyebrow: 'Use a different path when',
-			icon: 'warning',
-			title: 'The need is not a controlled workflow',
-			detail:
-				'Generic automation brainstorming, vendor demos, or open-ended admin coverage are different lanes.',
-			points: [
-				'You only need a vendor demo or a generic automation brainstorm.',
-				'No workflow owner can join or make the next operating decision.',
-				'You need ongoing admin coverage rather than a scoped workflow build.'
-			]
-		}
-	];
-
-	// State
-	let step = $state<BookingStep>('date');
-	let selectedDate = $state<Date | null>(null);
-	let selectedSlot = $state<TimeSlot | null>(null);
-	let selectedLane = $state<ServiceLane>(initialLane);
-	let slots = $state<TimeSlot[]>([]);
-	let confirmedEvent = $state<BookingEvent | null>(null);
-
-	// Loading states
-	let loadingSlots = $state(false);
-	let submitting = $state(false);
-	let error = $state<string | null>(null);
-	let activeStepElement = $state<HTMLElement | null>(null);
-	let activeStepTitleElement = $state<HTMLHeadingElement | null>(null);
-	let warmupSummary = $state('');
-	let warmupLoaded = $state(false);
-
-	// User's timezone
-	const timezone = browser ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'America/Los_Angeles';
-
-	// Available dates (populated when slots are fetched)
-	let availableDates = $state<Set<string>>(new Set());
-
-	// Progress indicator
-	const steps = [
-		{ key: 'date', label: 'Date' },
-		{ key: 'time', label: 'Time' },
-		{ key: 'details', label: 'Details' },
-		{ key: 'confirm', label: 'Confirm' }
-	] as const;
-
-	const currentStepIndex = $derived(steps.findIndex((s) => s.key === step));
-	const directBookingIsPrimary = $derived(
-		step === 'date' && !loadingSlots && (availableDates.size === 0 || Boolean(error))
-	);
-
-	// Fetch slots for a date range
-	async function fetchSlotsForMonth(date: Date) {
-		loadingSlots = true;
-		error = null;
-
-		const startDate = new Date(date.getFullYear(), date.getMonth(), 1);
-		const endDate = new Date(date.getFullYear(), date.getMonth() + 2, 0); // Next month end
-
-		try {
-			const params = new URLSearchParams({
-				start_date: startDate.toISOString().split('T')[0],
-				end_date: endDate.toISOString().split('T')[0],
-				timezone
-			});
-
-			const response = await fetch(`/api/booking/slots?${params}`);
-
-			if (!response.ok) {
-				throw new Error('Failed to fetch available times');
-			}
-
-			const data = (await response.json()) as { slots: TimeSlot[] };
-			slots = data.slots;
-
-			// Build set of available dates
-			const dates = new Set<string>();
-			for (const slot of data.slots) {
-				const dateKey = slot.start_at.split('T')[0];
-				dates.add(dateKey);
-			}
-			availableDates = dates;
-		} catch (err) {
-			console.error('Error fetching slots:', err);
-			error = 'Unable to load available times. Please try again.';
-		} finally {
-			loadingSlots = false;
-		}
-	}
-
-	// Get slots for selected date
-	const slotsForSelectedDate = $derived.by(() => {
-		if (!selectedDate) return [];
-
-		const dateKey = selectedDate.toISOString().split('T')[0];
-		return slots.filter((slot) => slot.start_at.startsWith(dateKey));
-	});
-
-	async function moveActiveStepIntoView() {
-		if (!browser) return;
-
-		await tick();
-
-		activeStepElement?.scrollIntoView({
+	function chooseMeetingTime(event: MouseEvent) {
+		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		if (!schedulerSection) return;
+		event.preventDefault();
+		replaceState('#first-party-scheduler', $page.state);
+		schedulerSection.focus({ preventScroll: true });
+		schedulerSection.scrollIntoView({
 			block: 'start',
-			behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+			behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
 		});
+	}
 
-		if (activeStepTitleElement) {
-			activeStepTitleElement.focus({ preventScroll: true });
+	function sendSchedulerContext() {
+		schedulerFrame?.contentWindow?.postMessage(
+			{ type: 'create-something:scheduler-context', context: handoffContext },
+			FIRST_PARTY_SCHEDULER_ORIGIN
+		);
+		if (schedulerAccess) {
+			schedulerFrame?.contentWindow?.postMessage(
+				{
+					type: 'create-something:scheduler-access',
+					bookingId: schedulerAccess.bookingId,
+					actionToken: schedulerAccess.actionToken
+				},
+				FIRST_PARTY_SCHEDULER_ORIGIN
+			);
 		}
 	}
 
-	// Handle date selection
-	function handleDateSelect(date: Date) {
-		selectedDate = date;
-		selectedSlot = null;
-		step = 'time';
-		void moveActiveStepIntoView();
-	}
-
-	// Handle slot selection
-	function handleSlotSelect(slot: TimeSlot) {
-		selectedSlot = slot;
-		step = 'details';
-		void moveActiveStepIntoView();
-	}
-
-	function mergeLaneIntoNotes(notes: string): string {
-		const lane = laneOptions.find((option) => option.value === selectedLane);
-		const laneLine = `Intake lane: ${lane?.label ?? 'Not sure yet'}`;
-		const sourceLine = `Booking source: ${bookingSource} / ${bookingIntent}`;
-		const atlasLines = [
-			atlasSessionId ? `Atlas session: ${atlasSessionId}` : '',
-			atlasReadiness
-				? `Atlas readiness: ${atlasReadiness}${atlasScore !== undefined ? ` (${atlasScore}/100)` : ''}`
-				: '',
-			atlasAgentMessages !== undefined ? `Atlas agent messages: ${atlasAgentMessages}` : ''
-		].filter(Boolean);
-		const atlasLine = atlasLines.length ? `Atlas canvas:\n${atlasLines.join('\n')}` : '';
-		const warmupLine = warmupSummary.trim()
-			? `Workflow warmup:\n${warmupSummary.trim()}`
-			: '';
-		const trimmedNotes = notes.trim();
-		const baseNotes = [laneLine, sourceLine, atlasLine, warmupLine].filter(Boolean).join('\n');
-		return trimmedNotes ? `${baseNotes}\n${trimmedNotes}` : baseNotes;
-	}
-
-	function clearWarmup() {
-		warmupSummary = '';
-		if (browser) {
-			window.localStorage.removeItem(warmupStorageKey);
-			window.localStorage.removeItem(warmupDraftStorageKey);
-			window.localStorage.removeItem(PUBLIC_ATLAS_STORAGE_KEYS.canvas);
-			window.localStorage.removeItem(PUBLIC_ATLAS_STORAGE_KEYS.meta);
+	function receiveSchedulerMessage(event: MessageEvent) {
+		if (event.origin !== FIRST_PARTY_SCHEDULER_ORIGIN) return;
+		if (event.source !== schedulerFrame?.contentWindow) return;
+		const documentHeight = normalizeSchedulerResizeMessage(event.data);
+		if (documentHeight) {
+			const frameBorder = schedulerFrame.offsetHeight - schedulerFrame.clientHeight;
+			schedulerFrame.style.height = `${documentHeight + frameBorder}px`;
+			return;
 		}
+		const lifecycle = normalizeSchedulerLifecycleMessage(event.data);
+		if (!lifecycle) return;
+
+		const lifecycleMetadata = {
+			...lifecycle.metadata,
+			...(handoffContext.intent ? { intent: handoffContext.intent } : {})
+		};
+
+		if (lifecycle.action === 'booking_form_started') {
+			getAnalytics()?.track('interaction', lifecycle.action, { metadata: lifecycleMetadata });
+			return;
+		}
+
+		getAnalytics()?.conversion(lifecycle.action, lifecycleMetadata);
 	}
 
-	// Handle form submission
-	async function handleFormSubmit(data: {
-		name: string;
-		email: string;
-		company: string;
-		notes: string;
-	}) {
-		if (!selectedSlot) return;
-
-		submitting = true;
-		error = null;
-
+	onMount(() => {
+		const handleSchedulerLink = (event: MouseEvent) => {
+			const link = event.target instanceof Element ? event.target.closest('a') : null;
+			if (link?.getAttribute('href') === '#first-party-scheduler') chooseMeetingTime(event);
+		};
+		document.addEventListener('click', handleSchedulerLink, true);
+		window.addEventListener('message', receiveSchedulerMessage);
+		schedulerAccess = normalizeSchedulerAccessUrl(window.location.href);
+		if (schedulerAccess) {
+			window.history.replaceState(window.history.state, '', schedulerAccess.cleanPath);
+		}
 		try {
-			getAnalytics()?.conversion('booking_initiated', {
-				...bookingExperimentMetadata,
-				serviceLane: selectedLane,
-				bookingSource,
-				bookingIntent,
-				source: bookingSource,
-				intent: bookingIntent,
-				lane: selectedLane,
-				surface: 'booking_form',
-				landingUrl: browser ? window.location.href : bookingPath
-			});
-
-			// Track booking initiated
-			fetch('/api/analytics/track', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					event_type: 'booking_initiated',
-					property: 'agency',
-					path: bookingPath,
-					experiment_id: AGENCY_MARKETING_COPY_EXPERIMENT.id,
-					tag_id: AGENCY_MARKETING_COPY_EXPERIMENT.variant,
-					referrer: browser ? document.referrer : undefined
-				})
-			}).catch(() => {});
-
-			const response = await fetch('/api/booking/create', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					start_at: selectedSlot.start_at,
-					end_at: selectedSlot.end_at,
-					name: data.name,
-					email: data.email,
-					timezone,
-					company: data.company || undefined,
-					notes: mergeLaneIntoNotes(data.notes),
-					experiment_id: AGENCY_MARKETING_COPY_EXPERIMENT.id,
-					tag_id: AGENCY_MARKETING_COPY_EXPERIMENT.variant,
-					session_id: getAnalytics()?.getSessionId(),
-					source_property: getAnalytics()?.getSourceProperty() ?? undefined,
-					source: bookingSource,
-					intent: bookingIntent,
-					lane: selectedLane,
-					atlas_warmup: atlasWarmup,
-					atlas_session_id: atlasSessionId,
-					atlas_readiness: atlasReadiness,
-					atlas_score: atlasScore,
-					atlas_agent_messages: atlasAgentMessages,
-					landing_url: browser ? window.location.href : undefined,
-					referrer: browser ? document.referrer : undefined
-				})
-			});
-
-			if (!response.ok) {
-				const errorData = (await response.json().catch(() => ({}))) as { message?: string };
-				throw new Error(errorData.message || 'Failed to create booking');
-			}
-
-			const result = (await response.json()) as { event: BookingEvent };
-			confirmedEvent = result.event;
-			clearWarmup();
-			getAnalytics()?.conversion('booking_completed', {
-				...bookingExperimentMetadata,
-				serviceLane: selectedLane,
-				bookingSource,
-				bookingIntent,
-				source: bookingSource,
-				intent: bookingIntent,
-				lane: selectedLane,
-				surface: 'booking_form',
-				landingUrl: browser ? window.location.href : bookingPath
-			});
-			step = 'confirm';
-			void moveActiveStepIntoView();
-		} catch (err) {
-			console.error('Booking error:', err);
-			error = err instanceof Error ? err.message : 'Failed to create booking. Please try again.';
-		} finally {
-			submitting = false;
+			warmupNotes = window.localStorage.getItem(PUBLIC_ATLAS_STORAGE_KEYS.warmupSummary) ?? undefined;
+		} catch {
+			// Booking remains available when browser storage is disabled.
+			warmupNotes = undefined;
 		}
-	}
-
-	// Handle back navigation
-	function handleBack() {
-		if (step === 'time') {
-			step = 'date';
-		} else if (step === 'details') {
-			step = 'time';
-		}
-		void moveActiveStepIntoView();
-	}
-
-	// Initialize: fetch slots for current month
-	$effect(() => {
-		if (browser) {
-			fetchSlotsForMonth(new Date());
-		}
-	});
-
-	$effect(() => {
-		if (!browser || warmupLoaded) return;
-		warmupLoaded = true;
-		warmupSummary = window.localStorage.getItem(warmupStorageKey) ?? '';
+		void tick().then(() => {
+			sendSchedulerContext();
+			getAnalytics()?.track('interaction', 'booking_handoff_received', {
+				metadata: {
+					surface: 'agency-booking',
+					state: handoffSheet.state,
+					fieldCount: handoffSheet.fields.length,
+					hasWarmupNotes: Boolean(handoffSheet.warmupNotes),
+					...(handoffContext.source ? { source: handoffContext.source } : {}),
+					...(handoffContext.intent ? { intent: handoffContext.intent } : {})
+				}
+			});
+		});
+		return () => {
+			document.removeEventListener('click', handleSchedulerLink, true);
+			window.removeEventListener('message', receiveSchedulerMessage);
+		};
 	});
 </script>
 
 <SEO
-	title="Book a CREATE SOMETHING Mapping Session"
-	description="Schedule a scoped Workflow Trust Map session to clarify the handoff, ownership boundary, decision rules, receipts, and first safe build path."
+	title={bookingOffer.seoTitle}
+	description={bookingOffer.seoDescription}
 	propertyName="agency"
 />
 
-<main class="booking-page">
-	<ClearPageSection
-		variant="hero"
-		layout="split"
-		titleLevel="h1"
-		eyebrow="Workflow mapping session"
-		title="Map the workflow before the build decision."
-		description="Bring the support recovery, customer-trust, revenue, production, or credential-touching handoff with the most drag. You leave with the objects named, actions scoped, decision states, receipts, and the first safe path or a clear stop."
-	>
-		{#snippet actions()}
-			<Button href="#booking-flow">Choose a time</Button>
-			<Button href={agencyCoreMessaging.selfMapHref} variant="secondary">
-				{agencyCoreMessaging.selfMapLabel}
-			</Button>
-		{/snippet}
-
-		{#snippet aside()}
-			<ClearCardGrid
-				items={mappingSessionOutcomes}
-				columns={1}
-				density="compact"
-				ariaLabel="Mapping session outcomes"
-			/>
-		{/snippet}
-	</ClearPageSection>
-
-	<ClearPageSection
-		variant="white"
-		eyebrow="Bring enough context"
-		title="Bring context, not secrets."
-		description="The session works best when we can see the real handoff and decide what your team keeps. Credentials move through Infisical or the approved runtime path only after the map shows a safe build path."
-	>
-		{#snippet after()}
-			<ClearCardGrid
-				items={mappingSessionPrep}
-				columns={4}
-				ariaLabel="What to bring to the mapping session"
-			/>
-		{/snippet}
-	</ClearPageSection>
-
-	<ClearPageSection
-		variant="soft"
-		eyebrow="Fit check"
-		title="Book when the workflow is ready to become an operating path."
-		description="The mapping session is for a real handoff with an owner, risk, and next decision. It is the fixed-scope first step before any workflow pilot."
-	>
-		{#snippet after()}
-			<ClearCardGrid items={sessionFitSignals} columns={2} ariaLabel="Mapping session fit" />
-		{/snippet}
-	</ClearPageSection>
-
-	<section id="booking-flow" class="booking-flow" aria-label="Booking flow">
-		<header class="booking-flow__header">
-			<span>Choose a time</span>
-			<h2>Start with the first available mapping session.</h2>
-		</header>
-
-		{#if step !== 'confirm'}
-			<nav class="progress" aria-label="Booking progress">
-				{#each steps.slice(0, 3) as s, i}
-					<div
-						class="progress-step"
-						class:active={i === currentStepIndex}
-						class:complete={i < currentStepIndex}
-						aria-current={i === currentStepIndex ? 'step' : undefined}
-					>
-						<span class="step-number">{i + 1}</span>
-						<span class="step-label">{s.label}</span>
-					</div>
-					{#if i < 2}
-						<div class="progress-line" class:complete={i < currentStepIndex}></div>
-					{/if}
-				{/each}
-			</nav>
-		{/if}
-
-		<div class={`booking-backup ${directBookingIsPrimary ? 'booking-backup--primary' : ''}`}>
-			<div>
-				<span>{directBookingIsPrimary ? 'Direct path' : 'Backup path'}</span>
-				<strong>
-					{directBookingIsPrimary
-						? 'If the embedded calendar has no visible times, use the direct booking page.'
-						: 'Prefer SavvyCal or need more times? Open the direct booking page.'}
-				</strong>
-				<p>
-					The direct page uses the same mapping session. Bring one workflow, the owner, and the
-					decision your team needs to make next.
-				</p>
-			</div>
-			<a href={directBookingHref} target="_blank" rel="noopener noreferrer">Open SavvyCal</a>
-		</div>
-
-		{#if warmupSummary}
-			<section class="warmup-carryover" aria-label="Workflow warmup carried into booking">
-				<div>
-					<span>Warmup attached</span>
-					<h3>Your first map will travel with the booking notes.</h3>
-					<p>
-						Review it here before choosing a time. Remove it if you want to start the session from a
-						blank page.
-					</p>
-				</div>
-				<pre>{warmupSummary}</pre>
-				<button type="button" onclick={clearWarmup}>Remove warmup</button>
-			</section>
-		{/if}
-
-		<div class="booking-content">
-			{#if step === 'date'}
-				<section class="step-content" bind:this={activeStepElement}>
-					<h2 class="step-title" bind:this={activeStepTitleElement} tabindex="-1">Select a date</h2>
-					<DatePicker
-						{selectedDate}
-						onDateSelect={handleDateSelect}
-						{availableDates}
-						loading={loadingSlots}
-					/>
-					{#if error}
-						<p class="error-message">{error}</p>
-					{/if}
-				</section>
-			{:else if step === 'time'}
-				<section class="step-content" bind:this={activeStepElement}>
-					<h2 class="step-title" bind:this={activeStepTitleElement} tabindex="-1">Select a time</h2>
-					<TimeSlotPicker
-						slots={slotsForSelectedDate}
-						{selectedSlot}
-						onSlotSelect={handleSlotSelect}
-						loading={loadingSlots}
-						{timezone}
-					/>
-					<button type="button" class="back-link" onclick={handleBack}>
-						Choose a different date
-					</button>
-				</section>
-			{:else if step === 'details'}
-				<section class="step-content" bind:this={activeStepElement}>
-					<h2 class="step-title" bind:this={activeStepTitleElement} tabindex="-1">
-						Your details and operator lane
-					</h2>
-					<div class="lane-intake" role="radiogroup" aria-labelledby="lane-intake-title">
-						<p id="lane-intake-title" class="lane-intake-title">Which service path should we test first?</p>
-						<p class="lane-intake-helper">
-							This helps me prep the session around the real operating boundary: what can run,
-							what needs approval, and what should stop with a reason.
-						</p>
-						<div class="lane-options">
-							{#each laneOptions as lane}
-								<label class="lane-option" class:selected={selectedLane === lane.value}>
-									<input
-										type="radio"
-										name="service-lane"
-										value={lane.value}
-										bind:group={selectedLane}
-									/>
-									<span class="lane-option-text">
-										<span class="lane-option-label">{lane.label}</span>
-										<span class="lane-option-description">{lane.description}</span>
-									</span>
-								</label>
-							{/each}
-						</div>
-					</div>
-					{#if selectedSlot}
-						<BookingForm
-							{selectedSlot}
-							{timezone}
-							onSubmit={handleFormSubmit}
-							onBack={handleBack}
-							loading={submitting}
-							{error}
-						/>
-					{/if}
-				</section>
-			{:else if step === 'confirm' && confirmedEvent}
-				<section class="step-content" bind:this={activeStepElement}>
-					<BookingConfirmation event={confirmedEvent} {timezone} />
-				</section>
-			{/if}
-		</div>
-
-		{#if step !== 'confirm'}
-			<footer class="booking-footer">
-				<p class="fallback-text">
-					Having trouble? <a href={directBookingHref} target="_blank" rel="noopener noreferrer" class="fallback-link">Book directly on SavvyCal</a>
-				</p>
-			</footer>
-		{/if}
-	</section>
-</main>
+<div class="booking-page" data-performance-surface="booking" data-agent-foundation-booking={intent === 'agent-foundation' || intent === 'technical-review' ? true : undefined}>
+  <AgencyHeroFrame compact={true}>
+    <section class="booking-entry" aria-labelledby={intent === 'agent-foundation' || intent === 'technical-review' ? 'agent-booking-title' : 'booking-entry-title'}>
+      <p class="booking-entry__eyebrow">{bookingOffer.eyebrow}</p>
+      <h1 id={intent === 'agent-foundation' || intent === 'technical-review' ? 'agent-booking-title' : 'booking-entry-title'}>{bookingOffer.title}</h1>
+      <p class="booking-entry__description">{bookingOffer.shortDescription}</p>
+      <div class="booking-entry__action">
+        <Button href="#first-party-scheduler" onclick={chooseMeetingTime}>Choose a time</Button>
+        <p>30 or 60 minutes.<br />Review the details before confirming.</p>
+      </div>
+      <details class="booking-preparation">
+        <summary>Before the conversation <span aria-hidden="true">+</span></summary>
+        <div>
+          <p>{bookingOffer.description}</p>
+          {#if intent === 'agent-foundation' || intent === 'technical-review'}
+            <p class="agent-booking__outcome"><strong>What you leave with</strong><br />A fit decision and, if it fits, a proposed scope and the basis for a quote.</p>
+          {/if}
+          <a href={bookingOffer.secondaryHref}>{bookingOffer.secondaryLabel} ↗</a>
+        </div>
+      </details>
+    </section>
+  </AgencyHeroFrame>
+  {#if handoffSheet.warmupNotes}
+    <aside class="agent-booking__context" aria-label="Prepared conversation context">
+      <span>Private draft attached</span>
+      <p>{handoffSheet.warmupNotes}</p>
+      <small>Do not include credentials, client secrets, or private records.</small>
+    </aside>
+  {/if}
+  <div class="booking-content">
+    <section id="first-party-scheduler" bind:this={schedulerSection} tabindex="-1" class="scheduler-shell" aria-labelledby="scheduler-heading">
+      <header class="scheduler-shell__heading">
+        <div><p>Find a time</p><h2 id="scheduler-heading">Choose a time.</h2></div>
+        <a href={schedulerHref} target="_blank" rel="noopener noreferrer">Open full page <span aria-hidden="true">↗</span></a>
+      </header>
+      <iframe bind:this={schedulerFrame} src={schedulerHref} title={bookingOffer.iframeTitle} loading="eager" referrerpolicy="no-referrer" sandbox="allow-forms allow-popups allow-same-origin allow-scripts" onload={sendSchedulerContext}></iframe>
+      <p class="scheduler-shell__fallback">If the embedded scheduler is unavailable, <a href={schedulerHref} target="_blank" rel="noopener noreferrer">open the first-party scheduler</a>. Review <a href={bookingOffer.fallbackHref}>{bookingOffer.fallbackLabel}</a> before choosing a time.</p>
+      <p class="booking-privacy-note">Keep passwords, tokens and private customer records out of booking notes.</p>
+    </section>
+  </div>
+</div>
 
 <style>
-	.booking-page {
-		background: var(--color-clear-panel, #ffffff);
-		color: var(--color-clear-onyx, #0a0e19);
-	}
-
-	.booking-flow {
-		--color-bg-surface: var(--color-clear-panel, #ffffff);
-		--color-bg-muted: var(--color-clear-porcelain, #f9f9f9);
-		--color-fg-primary: var(--color-clear-onyx, #0a0e19);
-		--color-fg-secondary: #2f3542;
-		--color-fg-tertiary: var(--color-clear-grey, #636363);
-		--color-fg-muted: var(--color-clear-grey-quiet, #818181);
-		--color-border-default: var(--color-clear-border, #e1e1e1);
-		--color-border-emphasis: var(--color-clear-border-strong, #cecece);
-		--color-hover: rgba(10, 14, 25, 0.045);
-		--color-success: var(--color-clear-moss, #1e3c2c);
-		width: min(var(--content-width-clear, 85rem), calc(100% - 2.5rem));
-		margin-inline: auto;
-		padding-block: 4rem;
-		scroll-margin-top: 5.25rem;
-	}
-
-	.booking-flow__header {
-		display: grid;
-		justify-items: center;
-		gap: 0.6rem;
-		margin-bottom: 1.5rem;
-		text-align: center;
-	}
-
-	.booking-flow__header span {
-		display: inline-flex;
-		width: fit-content;
-		min-height: 1.9rem;
-		align-items: center;
-		padding: 0.36rem 0.62rem;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
-		border-radius: var(--radius-clear-sm, 4px);
-		background: var(--color-clear-panel, #ffffff);
-		color: var(--color-clear-grey, #636363);
-		font-family: var(--font-mono);
-		font-size: 0.76rem;
-		font-weight: var(--font-semibold);
-		text-transform: uppercase;
-	}
-
-	.booking-flow__header h2 {
-		margin: 0;
-		max-width: 16ch;
-		color: var(--color-clear-onyx, #0a0e19);
-		font-size: 2.65rem;
-		font-weight: var(--font-medium);
-		line-height: 1.04;
-		text-wrap: balance;
-	}
-
-	/* Progress indicator */
-	.progress {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: var(--space-sm);
-		margin-bottom: clamp(1.1rem, 2.5vw, 1.75rem);
-	}
-
-	.progress-step {
-		display: flex;
-		align-items: center;
-		gap: var(--space-xs);
-	}
-
-	.step-number {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 24px;
-		height: 24px;
-		border-radius: 50%;
-		font-size: var(--text-caption);
-		font-weight: var(--font-medium);
-		background: var(--color-bg-surface);
-		color: var(--color-fg-muted);
-		transition: all var(--duration-micro) var(--ease-standard);
-	}
-
-	.progress-step.active .step-number {
-		background: var(--color-fg-primary);
-		color: var(--color-bg-pure);
-		border-color: var(--color-fg-primary);
-	}
-
-	.progress-step.complete .step-number {
-		background: var(--color-success);
-		color: var(--color-bg-pure);
-		border-color: var(--color-success);
-	}
-
-	.step-label {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
-		display: none;
-	}
-
-	@media (min-width: 480px) {
-		.step-label {
-			display: inline;
-		}
-
-		.progress-step.active .step-label {
-			color: var(--color-fg-primary);
-		}
-	}
-
-	@media (max-width: 520px) {
-		.booking-flow {
-			width: min(100% - 1.5rem, var(--content-width-clear, 85rem));
-			padding-block: 2.75rem;
-		}
-
-		.booking-flow__header h2 {
-			font-size: 2.1rem;
-		}
-
-		.booking-backup {
-			align-items: stretch;
-			flex-direction: column;
-		}
-
-		.warmup-carryover {
-			grid-template-columns: 1fr;
-		}
-	}
-
-	.progress-line {
-		width: 32px;
-		height: 1px;
-		background: var(--color-border-default);
-	}
-
-	.progress-line.complete {
-		background: var(--color-success);
-	}
-
-	/* Content */
-	.booking-backup {
-		display: flex;
-		gap: 1rem;
-		align-items: center;
-		justify-content: space-between;
-		margin-bottom: clamp(1rem, 2vw, 1.4rem);
-		padding: 1rem;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
-		border-radius: var(--radius-clear-sm, 4px);
-		background: var(--color-clear-porcelain, #f9f9f9);
-	}
-
-	.booking-backup--primary {
-		border-color: var(--color-clear-border-strong, #cecece);
-		background: color-mix(in srgb, var(--color-clear-pill-active, #cad7fa) 34%, white);
-	}
-
-	.booking-backup div {
-		display: grid;
-		gap: 0.35rem;
-		min-width: 0;
-	}
-
-	.booking-backup span {
-		color: var(--color-clear-grey, #636363);
-		font-family: var(--font-mono);
-		font-size: 0.74rem;
-		font-weight: var(--font-semibold);
-		text-transform: uppercase;
-	}
-
-	.booking-backup strong {
-		color: var(--color-clear-onyx, #0a0e19);
-		font-size: 1rem;
-		font-weight: var(--font-medium);
-		line-height: 1.22;
-	}
-
-	.booking-backup p {
-		margin: 0;
-		max-width: 48rem;
-		color: var(--color-clear-grey, #636363);
-		font-size: 0.9rem;
-		line-height: 1.4;
-	}
-
-	.booking-backup a {
-		flex: 0 0 auto;
-		display: inline-flex;
-		min-height: 2.75rem;
-		align-items: center;
-		justify-content: center;
-		padding-inline: 1rem;
-		border: 1px solid var(--color-clear-onyx, #0a0e19);
-		border-radius: var(--radius-clear-sm, 4px);
-		background: var(--color-clear-onyx, #0a0e19);
-		color: #ffffff;
-		font-size: 0.94rem;
-		font-weight: var(--font-medium);
-		text-decoration: none;
-	}
-
-	.booking-backup a:hover {
-		background: var(--color-clear-panel, #ffffff);
-		color: var(--color-clear-onyx, #0a0e19);
-	}
-
-	.warmup-carryover {
-		display: grid;
-		grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
-		gap: 1rem;
-		align-items: start;
-		margin-bottom: clamp(1rem, 2vw, 1.4rem);
-		padding: 1rem;
-		border: 1px solid color-mix(in srgb, var(--color-clear-pastel-blue, #afc1fd) 56%, var(--color-clear-border, #e1e1e1));
-		border-radius: 8px;
-		background: color-mix(in srgb, var(--color-clear-pastel-blue, #afc1fd) 10%, #ffffff);
-		box-shadow: 0 16px 44px rgba(10, 14, 25, 0.05);
-	}
-
-	.warmup-carryover span {
-		display: inline-flex;
-		margin-bottom: 0.4rem;
-		color: var(--color-clear-grey, #636363);
-		font-size: 0.72rem;
-		font-weight: 800;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-
-	.warmup-carryover h3 {
-		margin: 0;
-		color: var(--color-clear-onyx, #0a0e19);
-		font-size: 1.05rem;
-		letter-spacing: 0;
-		line-height: 1.25;
-	}
-
-	.warmup-carryover p {
-		margin: 0.45rem 0 0;
-		color: var(--color-clear-grey, #636363);
-		font-size: 0.92rem;
-		line-height: 1.5;
-	}
-
-	.warmup-carryover pre {
-		max-height: 13rem;
-		overflow: auto;
-		margin: 0;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
-		border-radius: 6px;
-		background: var(--color-clear-porcelain, #f9f9f9);
-		color: var(--color-clear-onyx, #0a0e19);
-		font: 0.78rem/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-		padding: 0.85rem;
-		white-space: pre-wrap;
-		word-break: break-word;
-	}
-
-	.warmup-carryover button {
-		grid-column: 1 / -1;
-		justify-self: start;
-		min-height: 2.45rem;
-		border: 1px solid var(--color-clear-border-strong, #cecece);
-		border-radius: 6px;
-		background: #ffffff;
-		color: var(--color-clear-onyx, #0a0e19);
-		cursor: pointer;
-		font: inherit;
-		font-weight: 700;
-		padding: 0.55rem 0.8rem;
-	}
-
-	.booking-content {
-		margin-bottom: clamp(1.4rem, 3vw, 2.1rem);
-	}
-
-	.step-content {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-lg);
-		padding: 1.25rem;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
-		border-radius: var(--radius-clear-sm, 4px);
-		background: var(--color-clear-panel, #ffffff);
-		scroll-margin-top: 5.75rem;
-	}
-
-	.step-title {
-		font-size: var(--text-h3);
-		font-weight: var(--font-semibold);
-		color: var(--color-fg-primary);
-	}
-
-	.step-title:focus {
-		outline: none;
-	}
-
-	.back-link {
-		align-self: flex-start;
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		transition: color var(--duration-micro) var(--ease-standard);
-	}
-
-	.back-link:hover {
-		color: var(--color-fg-primary);
-	}
-
-	.error-message {
-		font-size: var(--text-body-sm);
-		color: var(--color-error);
-		padding: var(--space-sm);
-		background: var(--color-error-muted);
-		border: 1px solid var(--color-error-border);
-		border-radius: var(--radius-md);
-	}
-
-	.lane-intake {
-		padding: var(--space-md);
-		border-radius: var(--radius-lg);
-		background: var(--color-bg-surface);
-	}
-
-	.lane-intake-title {
-		font-size: var(--text-body);
-		font-weight: var(--font-medium);
-		color: var(--color-fg-primary);
-		margin-bottom: var(--space-2xs);
-	}
-
-	.lane-intake-helper {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-		margin-bottom: var(--space-sm);
-	}
-
-	.lane-options {
-		display: grid;
-		gap: var(--space-xs);
-	}
-
-	.lane-option {
-		display: flex;
-		gap: var(--space-sm);
-		align-items: flex-start;
-		padding: var(--space-sm);
-		border-radius: var(--radius-md);
-		cursor: pointer;
-		transition:
-			border-color var(--duration-micro) var(--ease-standard),
-			background var(--duration-micro) var(--ease-standard);
-	}
-
-	.lane-option input {
-		margin-top: 0.2rem;
-	}
-
-	.lane-option.selected {
-		border-color: var(--color-border-emphasis);
-		background: var(--color-bg-muted);
-	}
-
-	.lane-option-text {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2xs);
-	}
-
-	.lane-option-label {
-		font-size: var(--text-body-sm);
-		font-weight: var(--font-medium);
-		color: var(--color-fg-primary);
-	}
-
-	.lane-option-description {
-		font-size: var(--text-caption);
-		color: var(--color-fg-tertiary);
-	}
-
-	/* Footer */
-	.booking-footer {
-		text-align: center;
-		padding-top: var(--space-lg);
-	}
-
-	.fallback-text {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-muted);
-	}
-
-	.fallback-link {
-		color: var(--color-fg-tertiary);
-		text-decoration: underline;
-		text-underline-offset: 2px;
-		transition: color var(--duration-micro) var(--ease-standard);
-	}
-
-	.fallback-link:hover {
-		color: var(--color-fg-primary);
-	}
+  .booking-page { background:var(--color-performance-paper); color:var(--color-performance-ink); }
+  .booking-entry { min-width:0; }
+  .booking-entry__eyebrow,.scheduler-shell__heading p,.agent-booking__context>span { margin:0 0 18px; font:11px/1.5 var(--font-performance-mono); text-transform:uppercase; letter-spacing:.045em; color:var(--color-performance-muted); }
+  .booking-entry h1 { max-width:22ch; margin:0; font:500 clamp(36px,4.2vw,64px)/1.04 var(--font-performance-interface); letter-spacing:-.055em; text-wrap:balance; }
+  .booking-entry__description { max-width:46ch; margin:22px 0 0; font-size:clamp(17px,1.5vw,20px); line-height:1.6; color:var(--color-performance-muted); }
+  .booking-entry__action { display:flex; align-items:center; gap:24px; flex-wrap:wrap; margin-top:28px; }
+  .booking-entry__action p { margin:0; font-size:13px; line-height:1.6; color:var(--color-performance-muted); }
+  .booking-preparation { max-width:55ch; margin-top:24px; border-block:1px solid var(--color-performance-line); }
+  summary { display:flex; justify-content:space-between; align-items:center; min-height:48px; gap:16px; cursor:pointer; font-size:13px; }
+  summary::marker { content:''; }
+  details[open] summary>span { transform:rotate(45deg); }
+  .booking-preparation>div { padding:0 0 20px; font-size:14px; line-height:1.65; color:var(--color-performance-muted); }
+  .booking-preparation p { margin:0 0 16px; }
+  .booking-preparation a { display:inline-flex; align-items:center; min-height:44px; text-decoration:underline; text-underline-offset:4px; color:var(--color-performance-ink); }
+  .agent-booking__outcome strong { color:var(--color-performance-ink); }
+  .agent-booking__context { width:min(88%,80rem); margin:0 auto 24px; padding:20px; border:1px solid var(--color-performance-line); }
+  .agent-booking__context p { margin:12px 0; line-height:1.65; }
+  .agent-booking__context small { color:var(--color-performance-muted); }
+  .booking-content { width:min(88%,80rem); margin:0 auto; padding-bottom:48px; }
+  .scheduler-shell { padding:0; min-width:0; width:100%; margin:0; scroll-margin-top:100px; }
+  .scheduler-shell:focus { outline:2px solid var(--color-performance-focus); outline-offset:6px; }
+  .scheduler-shell__heading { display:flex; justify-content:space-between; gap:24px; align-items:center; padding:24px; border:1px solid var(--color-performance-line); border-bottom:0; }
+  .scheduler-shell__heading p { margin-bottom:8px; }
+  .scheduler-shell__heading h2 { margin:0; font-size:clamp(24px,2.5vw,36px); line-height:1.15; letter-spacing:-.04em; }
+  .scheduler-shell__heading>a { display:inline-flex; align-items:center; gap:16px; min-height:44px; padding:10px 14px; border:1px solid var(--color-performance-line); font:12px/1.5 var(--font-performance-mono); white-space:nowrap; }
+  iframe { display:block; width:100%; box-sizing:border-box; min-height:860px; border:1px solid var(--color-performance-line); background:var(--color-performance-panel); }
+  .scheduler-shell__fallback { margin:0; padding:16px 24px; border:1px solid var(--color-performance-line); border-top:0; font:12px/1.7 var(--font-performance-mono); color:var(--color-performance-muted); }
+  .scheduler-shell__fallback a { color:var(--color-performance-ink); text-decoration:underline; text-underline-offset:3px; }
+  .booking-privacy-note { margin:14px 0 0; color:var(--color-performance-muted); font-size:12px; line-height:1.6; }
+  @media(max-width:700px){
+    .booking-entry h1 { font-size:clamp(32px,8.6vw,48px); }
+    .booking-entry__description { margin-top:18px; font-size:16px; }
+    .booking-entry__action { margin-top:22px; gap:16px; }
+    .booking-entry__action p { font-size:12px; }
+    .booking-preparation { margin-top:20px; }
+    .booking-content { width:100%; }
+    .scheduler-shell__heading { padding:20px 6vw; gap:16px; align-items:start; flex-wrap:wrap; border-inline:0; }
+    .scheduler-shell__heading h2 { font-size:26px; }
+    .scheduler-shell__heading>a { padding-inline:10px; }
+    iframe { border-inline:0; }
+    .scheduler-shell__fallback { border-inline:0; padding-inline:6vw; }
+    .booking-privacy-note { padding-inline:6vw; }
+  }
 </style>

@@ -7,21 +7,20 @@
  */
 
 const { execSync } = require('child_process');
+const { createHash } = require('crypto');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
-const zlib = require('zlib');
 
 const REPO = 'createsomethingtoday/create-something-monorepo';
 const VERSION = require('./package.json').version;
 const SKIP_INSTALL = process.env.GROUND_MCP_SKIP_BINARY_INSTALL === '1';
 const IS_SOURCE_TREE_INSTALL = fs.existsSync(path.resolve(__dirname, '../Cargo.toml'));
 
-// Platform mapping
-// Note: macOS Intel uses arm64 binary via Rosetta 2
+// Platform mapping. Every supported host receives a native archive.
 const PLATFORMS = {
   'darwin-arm64': 'darwin-arm64',
-  'darwin-x64': 'darwin-arm64',  // Rosetta 2 compatibility
+  'darwin-x64': 'darwin-x64',
   'linux-arm64': 'linux-arm64',
   'linux-x64': 'linux-x64',
   'win32-x64': 'win32-x64',
@@ -33,8 +32,8 @@ function getPlatformKey() {
   return `${platform}-${arch}`;
 }
 
-function getBinaryName() {
-  const key = getPlatformKey();
+function getBinaryName(platform = process.platform, arch = process.arch) {
+  const key = `${platform}-${arch}`;
   const name = PLATFORMS[key];
   
   if (!name) {
@@ -46,10 +45,29 @@ function getBinaryName() {
   return name;
 }
 
-function getDownloadUrl(binaryName) {
-  const ext = process.platform === 'win32' ? 'zip' : 'tar.gz';
-  // Tag format: v0.2.0
-  return `https://github.com/${REPO}/releases/download/v${VERSION}/ground-${binaryName}.${ext}`;
+function getDownloadUrl(binaryName, platform = process.platform) {
+  const ext = platform === 'win32' ? 'zip' : 'tar.gz';
+  return `https://github.com/${REPO}/releases/download/ground-v${VERSION}/ground-${binaryName}.${ext}`;
+}
+
+function getChecksumsUrl() {
+  return `https://github.com/${REPO}/releases/download/ground-v${VERSION}/SHA256SUMS`;
+}
+
+function verifyArchiveIntegrity(archive, assetName, checksums) {
+  const expected = checksums
+    .split(/\r?\n/)
+    .map((line) => line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i))
+    .find((match) => match?.[2] === assetName)?.[1];
+
+  if (!expected) {
+    throw new Error(`Release checksum manifest does not contain a checksum for ${assetName}`);
+  }
+
+  const actual = createHash('sha256').update(archive).digest('hex');
+  if (actual !== expected.toLowerCase()) {
+    throw new Error(`Release checksum mismatch for ${assetName}`);
+  }
 }
 
 async function download(url) {
@@ -108,7 +126,7 @@ async function install() {
   
   const binaryName = getBinaryName();
   const url = getDownloadUrl(binaryName);
-  const binDir = path.join(__dirname, 'bin');
+  const binDir = path.join(__dirname, 'bin', 'native');
   
   console.log(`Platform: ${getPlatformKey()}`);
   console.log(`Downloading: ${url}`);
@@ -121,6 +139,8 @@ async function install() {
     
     // Download archive
     const buffer = await download(url);
+    const checksums = await download(getChecksumsUrl());
+    verifyArchiveIntegrity(buffer, path.basename(url), checksums.toString('utf8'));
     console.log(`Downloaded ${(buffer.length / 1024 / 1024).toFixed(2)} MB`);
     
     // Extract based on platform
@@ -178,5 +198,14 @@ async function install() {
   }
 }
 
-// Run installer
-install();
+if (require.main === module) {
+  install();
+}
+
+module.exports = {
+  download,
+  getBinaryName,
+  getDownloadUrl,
+  getChecksumsUrl,
+  verifyArchiveIntegrity,
+};

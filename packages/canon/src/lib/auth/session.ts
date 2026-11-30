@@ -302,6 +302,30 @@ export type CookiesAPI = {
  */
 export function createSessionManager(cookies: CookiesAPI, options: SessionManagerOptions = {}) {
 	const { isProduction = true, domain, onAnalyticsEvent, authProvider } = options;
+	async function verifiedUser(token: string): Promise<User | null> {
+		const { verifyIdentityToken, validateToken } = await import('./server.js');
+		if (options.identityVerification) {
+			const identity = await verifyIdentityToken(token, options.identityVerification);
+			if (identity?.email) {
+				return {
+					id: identity.subject,
+					email: identity.email,
+					tier: identity.tier,
+					source: identity.source as User['source'],
+				};
+			}
+		}
+		if (authProvider?.type === 'auth0' && 'domain' in authProvider) {
+			return validateToken(token, {
+				AUTH0_DOMAIN: authProvider.domain,
+				AUTH0_CLIENT_ID: authProvider.clientId,
+				AUTH0_ISSUER_BASE_URL: authProvider.issuer,
+				AUTH0_JWKS_URL: authProvider.jwksUrl,
+				AUTH0_CLAIMS_NAMESPACE: authProvider.claimsNamespace,
+			});
+		}
+		return null;
+	}
 
 	return {
 		/**
@@ -317,7 +341,7 @@ export function createSessionManager(cookies: CookiesAPI, options: SessionManage
 
 			// Access token valid
 			if (session.accessToken && !isTokenExpired(session.accessToken)) {
-				return getUserFromToken(session.accessToken);
+				return verifiedUser(session.accessToken);
 			}
 
 			// Try to refresh
@@ -325,7 +349,7 @@ export function createSessionManager(cookies: CookiesAPI, options: SessionManage
 				const refreshed = await this.refresh();
 				if (refreshed) {
 					const newSession = getSessionCookies(cookies);
-					return newSession.accessToken ? getUserFromToken(newSession.accessToken) : null;
+					return newSession.accessToken ? verifiedUser(newSession.accessToken) : null;
 				}
 			}
 
@@ -342,7 +366,7 @@ export function createSessionManager(cookies: CookiesAPI, options: SessionManage
 		},
 
 		/**
-		 * Get session state with expiration info
+		 * Decode display state only; never use this for server authorization
 		 */
 		getState(): SessionState {
 			const session = getSessionCookies(cookies);
@@ -383,6 +407,17 @@ export function createSessionManager(cookies: CookiesAPI, options: SessionManage
 			const result = await refreshTokens(session.refreshToken, authProvider);
 
 			if (result.success && result.tokens) {
+				if (!(await verifiedUser(result.tokens.access_token))) {
+					// The configured token endpoint has already rotated this opaque credential.
+					// Retain only its successor so a transient JWKS outage does not cause replay
+					// on retry. No unverified access token or user is accepted.
+					setSessionCookies(
+						cookies,
+						{ refreshToken: result.tokens.refresh_token, domain },
+						isProduction,
+					);
+					return false;
+				}
 				setSessionCookies(
 					cookies,
 					{
@@ -577,17 +612,22 @@ export function createAuthHooks(config: AuthHooksConfig = {}): Handle {
 		isProduction = true,
 		domain,
 		onAnalyticsEvent,
+		authProvider: configuredAuthProvider,
 	} = config;
 
 	return async ({ event, resolve }) => {
 		const { cookies, url, locals } = event;
-		const platformEnv = (
-			event as { platform?: { env?: Record<string, string | undefined> } }
-		).platform?.env;
+		const platformEnv = (event as { platform?: { env?: Record<string, string | undefined> } })
+			.platform?.env;
 
 		// Get session and attempt to get user (with auto-refresh)
-		const authProvider = getAuth0Config(platformEnv);
+		// Anonymous prerenders have no session to verify and cannot read runtime bindings.
+		const session = getSessionCookies(cookies);
+		const hasSession = !!(session.accessToken || session.refreshToken);
+		const authProvider = hasSession ? configuredAuthProvider ?? getAuth0Config(platformEnv) : undefined;
 		const sessionManager = createSessionManager(cookies, {
+			identityVerification: hasSession ? config.identityVerification ??
+				identitySessionVerification(platformEnv, config.identityAudience) : undefined,
 			isProduction,
 			domain,
 			onAnalyticsEvent,
@@ -612,6 +652,28 @@ export function createAuthHooks(config: AuthHooksConfig = {}): Handle {
 		}
 
 		return resolve(event);
+	};
+}
+
+/** Server configuration only. Never infer an accepted audience from token claims. */
+export function identitySessionVerification(
+	env?: {
+		CS_IDENTITY_ISSUER?: unknown;
+		CS_IDENTITY_JWKS_URL?: unknown;
+		CS_IDENTITY_AUDIENCE?: unknown;
+	},
+	applicationAudience?: string,
+): import('./server.js').IdentityVerificationConfig | undefined {
+	for (const value of [env?.CS_IDENTITY_ISSUER, env?.CS_IDENTITY_JWKS_URL, env?.CS_IDENTITY_AUDIENCE]) {
+		if (value !== undefined && typeof value !== 'string') return undefined;
+	}
+	const audience = (env?.CS_IDENTITY_AUDIENCE as string | undefined) || applicationAudience;
+	if (!audience || audience.includes(',')) return undefined;
+	const issuer = (env?.CS_IDENTITY_ISSUER as string | undefined) || SESSION_CONFIG.IDENTITY_ENDPOINT;
+	return {
+		issuer,
+		audience,
+		jwksUrl: (env?.CS_IDENTITY_JWKS_URL as string | undefined) || `${issuer}/.well-known/jwks.json`,
 	};
 }
 
@@ -664,31 +726,46 @@ function getDomainFromHostname(hostname: string, isProduction: boolean): string 
 export async function handleLogout(
 	request: Request,
 	cookies: CookiesAPI,
-	platform?: { env?: Record<string, unknown> & { ENVIRONMENT?: string } }
+	platform?: { env?: Record<string, unknown> & { ENVIRONMENT?: string } },
+	options?: Pick<SessionManagerOptions, 'authProvider'>
 ): Promise<Response> {
 	try {
 		const isProduction = platform?.env?.ENVIRONMENT === 'production';
 		const url = new URL(request.url);
 		const domain = getDomainFromHostname(url.hostname, isProduction);
-			const authProvider = getAuth0Config(platform?.env as Record<string, string | undefined> | undefined) ?? undefined;
+		const authProvider =
+			options?.authProvider ??
+			getAuth0Config(platform?.env as Record<string, string | undefined> | undefined) ??
+			undefined;
 
-		// Get refresh token to revoke at Identity Worker
-		const refreshToken = getRefreshTokenFromRequest(request);
-		if (refreshToken) {
-			await revokeSession(refreshToken, authProvider);
+		// Clear the host-only cookies used by the current first-party handlers.
+		clearSessionCookies(cookies, isProduction ?? true);
+
+		// Also clear legacy property-domain cookies when production previously set them.
+		if (domain) {
+			clearSessionCookies(cookies, isProduction ?? true, domain);
 		}
 
-		// Clear JWT cookies
-		clearSessionCookies(cookies, isProduction ?? true, domain);
+		// Revoke the refresh token after local session removal is guaranteed.
+		const refreshToken = getRefreshTokenFromRequest(request);
+		let revocation: 'succeeded' | 'failed' | 'not_attempted' = 'not_attempted';
+		if (refreshToken) {
+			const revoked = await revokeSession(refreshToken, authProvider);
+			revocation = revoked ? 'succeeded' : 'failed';
+			if (!revoked) {
+				console.warn('Remote session revocation failed after local logout');
+			}
+		}
 
-		const logoutUrl = authProvider
-			? buildAuth0LogoutUrl({
-					config: authProvider,
-					returnTo: `${url.origin}/login`,
-				})
-			: `${url.origin}/login`;
+		const logoutUrl =
+			authProvider?.type === 'auth0'
+				? buildAuth0LogoutUrl({
+						config: authProvider as Auth0ProviderConfig,
+						returnTo: `${url.origin}/login`,
+					})
+				: `${url.origin}/login`;
 
-		return new Response(JSON.stringify({ success: true, logoutUrl }), {
+		return new Response(JSON.stringify({ success: true, logoutUrl, revocation }), {
 			status: 200,
 			headers: {
 				'Content-Type': 'application/json',

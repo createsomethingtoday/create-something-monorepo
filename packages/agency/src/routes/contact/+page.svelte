@@ -1,24 +1,30 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
+  import { createContactRequest } from '$lib/contact/request';
+  let contactRequest: ReturnType<typeof createContactRequest> | undefined;
   import {
-    ClearCardGrid,
-    ClearPageSection,
-    SEO,
-    type ClearCardItem
+    SEO
   } from '@create-something/canon';
   import { getAnalytics } from '@create-something/canon/analytics';
-  import { SavvyCalButton } from '@create-something/canon/domains/agency';
+  import ContactOnboarding from '$lib/components/ContactOnboarding.svelte';
   import FunnelLadder from '$lib/components/FunnelLadder.svelte';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
 
-  type ContactIntent = 'governance-checklist' | 'workflow-teardown' | 'workflow-mapping';
+  type ContactIntent =
+    | 'system-support'
+    | 'membership'
+    | 'governance-checklist'
+    | 'workflow-teardown'
+    | 'workflow-mapping';
   type ServiceLane =
     | 'workflow_infrastructure'
     | 'reliability_and_control'
     | 'enterprise_extension'
     | 'system_development_referral'
     | 'not_sure';
+  type MembershipPlan = 'focused' | 'team';
 
   const contactPathOptions: Array<{
     value: ContactIntent;
@@ -30,42 +36,52 @@
     successMessage: string;
   }> = [
     {
-      value: 'governance-checklist',
-      label: 'Send the trust checklist',
+      value: 'system-support',
+      label: 'Get software support',
+      description: 'Get remote help with a failing automation, integration, form or AI-built project.',
+      funnelStage: 'decision',
+      serviceInterest: 'Remote software and workflow support',
+      submitLabel: 'Send support inquiry',
+      successMessage: 'Received. We will review the problem and reply about fit and scope.'
+    },
+    {
+      value: 'membership',
+      label: 'Discuss membership',
       description:
-        'Best for cold readers who want the approval, logging, and recovery questions first.',
+        'Ongoing technical support. Focused is $900/month. Team is $2,500/month. We agree on scope before payment.',
+      funnelStage: 'decision',
+      serviceInterest: 'AI-native technical support membership',
+      submitLabel: 'Send membership inquiry',
+      successMessage:
+        'Received. We will review your goals and reply with fit and onboarding details.'
+    },
+    {
+      value: 'governance-checklist',
+      label: 'Send the control checklist',
+      description: 'Start here if you want a checklist for planning an AI task.',
       funnelStage: 'awareness',
-      serviceInterest: 'AI workflow trust checklist',
+      serviceInterest: 'AI workflow control checklist',
       submitLabel: 'Request checklist',
       successMessage: "Sent. I'll send the checklist and the next-step notes."
     },
     {
       value: 'workflow-teardown',
-      label: 'Request a Workflow Trust Map',
-      description: 'Best when you can name the stack, owner, bottleneck, and risk boundary.',
+      label: 'Request a workflow map',
+      description: 'Ask us to review a task, its tools, and the part that slows you down.',
       funnelStage: 'consideration',
-      serviceInterest: 'Workflow Trust Map',
+      serviceInterest: 'Workflow Map',
       submitLabel: 'Request map',
-      successMessage: "Sent. I'll review the workflow and reply with the likely operating path."
+      successMessage: 'Sent. I’ll review the task and reply with a suggested next step.'
     },
     {
       value: 'workflow-mapping',
-      label: 'I am ready to map the workflow',
-      description:
-        'Best when there is a real workflow, owner, approval authority, and decision timeline.',
+      label: 'Book a mapping session',
+      description: 'Talk through a task with the person responsible for it.',
       funnelStage: 'decision',
       serviceInterest: 'Workflow mapping session',
       submitLabel: 'Send mapping details',
-      successMessage: "Sent. I'll review the details before the mapping path."
+      successMessage: 'Received. I’ll review the details and reply about the next step.'
     }
-  ];
-
-  const laneOptions: Array<{ value: ServiceLane; label: string }> = [
-    { value: 'not_sure', label: 'Not sure yet' },
-    { value: 'workflow_infrastructure', label: 'Workflow Trust Map / Pilot' },
-    { value: 'reliability_and_control', label: 'Support Recovery / Trust Layer' },
-    { value: 'enterprise_extension', label: 'Enterprise Extension' },
-    { value: 'system_development_referral', label: 'System Development Referral' }
   ];
 
   const contactIntentContent: Record<
@@ -83,37 +99,63 @@
       messagePlaceholder: string;
     }
   > = {
+    'system-support': {
+      seoTitle: 'Remote Software Support Inquiry | CREATE SOMETHING',
+      seoDescription: 'Request remote help with a failing automation, integration, form or AI-built project. Agree on scope before work begins.',
+      eyebrow: 'Remote software support',
+      title: 'Tell us what stopped working.',
+      description: 'Bring one software or workflow problem. We review fit, then agree on scope, price and access before work begins.',
+      formTitle: 'Send a support inquiry',
+      formDescription: 'A short description is enough to start. This form does not book emergency support.',
+      messageLabel: 'What is failing, and what should happen instead?',
+      messageHelper: 'Name the tools, the last working state and who owns the system. Do not include passwords, API keys or private customer records.',
+      messagePlaceholder: 'Our form stopped sending leads to Airtable. It last worked on… The system owner is…'
+    },
+    membership: {
+      seoTitle: 'Discuss Technical Support | CREATE SOMETHING',
+      seoDescription: 'Discuss AI-native technical support: Focused at $900/month or Team at $2,500/month. Agree on diagnosis, engineering work, and scope before payment.',
+      eyebrow: 'AI-native technical support',
+      title: 'Start with the work you want to improve.',
+      description:
+        'A workstream is one agreed area of work, such as improving a product or connecting a workflow. Focused is $900/month for one workstream and one milestone. Team is $2,500/month for up to two workstreams and two milestones. We agree the next useful change, work between check-ins and show what changed. Scope is agreed before payment. Project costs are separate.',
+      formTitle: 'Discuss membership',
+      formDescription: 'Tell us what needs diagnosis or improvement, and what your team needs help learning.',
+      messageLabel: 'What would you like help with?',
+      messageHelper:
+        'Include your tools, the result you want and whether AI usage is involved. We will agree on any development and runtime budgets before billable work. Do not include API keys, passwords or client secrets.',
+      messagePlaceholder: 'We want to improve our product or connect a workflow. We currently use…'
+    },
     'governance-checklist': {
-      seoTitle: 'Get the Workflow Trust Checklist | CREATE SOMETHING .agency',
+      seoTitle: 'Get the Workflow Control Checklist | CREATE SOMETHING .agency',
       seoDescription:
-        'Request the workflow trust checklist for approval rules, blocked states, receipts, and recovery questions before AI acts.',
-      eyebrow: 'Trust checklist',
+        'Request the workflow control checklist for approval rules, blocked states, receipts, and recovery questions before AI acts.',
+      eyebrow: 'Control checklist',
       title: 'Get the questions before you map the workflow.',
       description:
         'Use the checklist to name what an agent can do, what needs approval, what must stop, and what evidence your team should keep.',
-      formTitle: 'Request the trust checklist',
+      formTitle: 'Request the control checklist',
       formDescription:
-        'Send where to reply and one workflow you are considering. A short note is enough for a cold start.',
+        'Send where to reply and one workflow you are considering. A short note is enough.',
       messageLabel: 'Which workflow should the checklist help you evaluate?',
       messageHelper:
-        'Name the tools, handoff, or decision boundary if you know it. Do not include credentials or client secrets.',
+        'Tell us the tools you use and what you want help with. Do not include credentials or client secrets.',
       messagePlaceholder:
         'e.g., We want AI to help with support follow-up, but need approval rules, blocked states, and receipts before anything can act.'
     },
     'workflow-teardown': {
-      seoTitle: 'Request a Workflow Trust Map | CREATE SOMETHING .agency',
+      seoTitle: 'Request a Workflow Map | CREATE SOMETHING .agency',
       seoDescription:
-        'Request a Workflow Trust Map for the stack, bottleneck, risk boundary, owners, action rules, receipts, and first safe delegation path.',
-      eyebrow: 'Workflow Trust Map',
-      title: 'Bring the workflow that needs a control path.',
+        'Request a workflow map for the stack, bottleneck, risk boundary, owners, action rules, audit trail, and first controlled pilot.',
+      eyebrow: 'Workflow map',
+      title: 'Tell us which task needs attention.',
       description:
-        'Use this path when you can name the stack, bottleneck, owner, and the place where approval or evidence matters. The first output is a fixed-scope map, not an open-ended build.',
-      formTitle: 'Request a Workflow Trust Map',
+        'Tell us how the task works today, who handles it, and what slows it down. The first project is a workflow plan with an agreed scope.',
+      formTitle: 'Request a workflow map',
       formDescription:
-        'Share the current workflow shape so I can identify the likely operating path, first safe wedge, and no-build stop condition.',
+        'Describe the task so we can suggest a first step and assess whether building an agent would help.',
       messageLabel: 'Which workflow needs attention first?',
       messageHelper:
-        'Name the stack, bottleneck, owner, and what should require approval before AI takes action. Do not include credentials or client secrets.',
+        'List the tools, the problem, who handles it, and what needs approval. Do not include credentials or client secrets.',
       messagePlaceholder:
         'e.g., Zendesk + Shopify + Stripe. Support can draft replies, but credits, refunds, and account changes need approval rules and receipts before anything can act.'
     },
@@ -124,40 +166,34 @@
       eyebrow: 'Mapping session',
       title: 'Start when the workflow and owner are clear.',
       description:
-        'Use this path when there is a real workflow, a decision owner, and enough urgency to map the allowed, approval-needed, blocked, and receipt states before a build decision.',
+        'Send a task you want to improve and who is responsible for it. We’ll discuss what AI could do and what should stay with a person.',
       formTitle: 'Send mapping details',
-      formDescription:
-        'Share the workflow, owner, systems, timeline, and first decision you need to make before booking.',
+      formDescription: 'Tell us the task, tools, person responsible, and timing.',
       messageLabel: 'What should we map in the session?',
       messageHelper:
-        'Name the workflow, owner, source systems, approval authority, and decision timeline. Do not include credentials or client secrets.',
+        'Describe the task, the tools, who approves the work, and when you need it. Do not include credentials or client secrets.',
       messagePlaceholder:
         'e.g., Finance needs an approval path before AI drafts vendor follow-up. The owner is ops, the source systems are QuickBooks and Notion, and we need a decision this month.'
     }
   };
 
-  const contactPathCards: ClearCardItem[] = contactPathOptions.map((option) => ({
-    eyebrow: option.funnelStage,
-    icon:
-      option.funnelStage === 'awareness'
-        ? 'document'
-        : option.funnelStage === 'consideration'
-          ? 'search'
-          : 'check',
-    title: option.label,
-    detail: option.description
-  }));
-
   const contactSource = $derived(data.contactSource);
   const contactCampaign = $derived(data.contactCampaign);
   const initialIntent = $derived(data.contactIntent as ContactIntent);
   const initialLane = $derived(data.contactLane as ServiceLane);
+  const initialPlan = $derived(data.contactPlan as MembershipPlan);
 
-  let selectedIntent = $state<ContactIntent>(data.contactIntent as ContactIntent);
-  let selectedLane = $state<ServiceLane>(data.contactLane as ServiceLane);
+  function initial<T>(read: () => T): T {
+    return read();
+  }
+
+  let selectedIntent = $state<ContactIntent>(initial(() => data.contactIntent as ContactIntent));
+  let selectedLane = $state<ServiceLane>(initial(() => data.contactLane as ServiceLane));
+  let selectedPlan = $state<MembershipPlan>(initial(() => data.contactPlan as MembershipPlan));
   let submitting = $state(false);
   let submitMessage = $state('');
   let submitSuccess = $state(false);
+  let retryLocked = $state(false);
   const selectedPath = $derived(
     contactPathOptions.find((option) => option.value === selectedIntent) ?? contactPathOptions[1]
   );
@@ -166,11 +202,13 @@
   $effect(() => {
     selectedIntent = initialIntent;
     selectedLane = initialLane;
+    selectedPlan = initialPlan;
     submitMessage = '';
   });
 
   async function handleSubmit(event: Event) {
     event.preventDefault();
+    if (submitting || submitSuccess) return;
     submitting = true;
     submitMessage = '';
 
@@ -179,17 +217,19 @@
 
     try {
       const analytics = getAnalytics();
-      const response = await fetch('/api/contact', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
+      if (!contactRequest) {
+        let storage: Storage | undefined;
+        try { storage = window.sessionStorage; } catch { /* Storage may be disabled. */ }
+        contactRequest = createContactRequest(storage);
+      }
+      const result = await contactRequest({
           name: formData.get('name'),
           email: formData.get('email'),
           company: formData.get('company') || undefined,
           message: formData.get('message'),
-          service: selectedPath.serviceInterest,
+          service: selectedIntent === 'membership'
+            ? `${selectedPath.serviceInterest}: ${selectedPlan === 'team' ? 'Team' : 'Focused'}`
+            : selectedPath.serviceInterest,
           source: contactSource,
           intent: selectedIntent,
           lane: selectedLane,
@@ -198,32 +238,29 @@
           source_property: analytics?.getSourceProperty() ?? undefined,
           landing_url: typeof window !== 'undefined' ? window.location.href : undefined,
           referrer: typeof document !== 'undefined' ? document.referrer : undefined
-        })
       });
 
-      const result = (await response.json()) as { success?: boolean; message?: string };
-
-      if (response.ok && result.success) {
+      retryLocked = !result.success && result.status !== 400;
+      if (result.success) {
         submitSuccess = true;
-        submitMessage = selectedPath.successMessage;
+        submitMessage = result.message;
         analytics?.conversion('contact_submitted', {
           source: contactSource,
           intent: selectedIntent,
           lane: selectedLane,
           funnelStage: selectedPath.funnelStage,
           serviceInterest: selectedPath.serviceInterest,
+          ...(selectedIntent === 'membership' ? { membershipPlan: selectedPlan } : {}),
           surface: 'contact_form'
         });
-        form.reset();
-        selectedIntent = initialIntent;
-        selectedLane = initialLane;
       } else {
         submitSuccess = false;
         submitMessage = result.message || 'Something went wrong. Try again.';
       }
-    } catch (error) {
+    } catch {
+      retryLocked = true;
       submitSuccess = false;
-      submitMessage = 'Something went wrong. Try again.';
+      submitMessage = 'We could not confirm receipt. Please keep this request open and do not start a new submission.';
     } finally {
       submitting = false;
     }
@@ -234,422 +271,54 @@
   title={selectedContent.seoTitle}
   description={selectedContent.seoDescription}
   keywords="workflow mapping, production automation, reliability controls, enterprise workflows, custom mcp, automation risk"
-  ogImage="/og-image.svg"
+  ogImage="/og-image.png"
   propertyName="agency"
 />
 
-<ClearPageSection
-  variant="hero"
-  layout="split"
-  titleLevel="h1"
-  eyebrow={selectedContent.eyebrow}
-  title={selectedContent.title}
-  description={selectedContent.description}
->
-  {#snippet aside()}
-    <ClearCardGrid items={contactPathCards} columns={1} ariaLabel="Contact path options" />
-  {/snippet}
-</ClearPageSection>
+<AgencyHeroFrame compact={true}>
+<header class="contact-intro">
+  <p class="contact-eyebrow">Start a conversation</p>
+  <h1>Let’s find your next step.</h1>
+  <p>Tell us what needs attention. We’ll review your brief and reply about fit, scope and the next useful step.</p>
+</header>
+</AgencyHeroFrame>
 
-<section class="contact-section">
-  <div class="contact-container">
-    <div class="contact-option">
-      <h2>{selectedContent.formTitle}</h2>
-      <p>{selectedContent.formDescription}</p>
-
-      <form class="contact-form" onsubmit={handleSubmit}>
-        <fieldset class="form-field path-field">
-          <legend class="form-label">What should happen next?</legend>
-          <div class="path-options">
-            {#each contactPathOptions as option}
-              <label class="path-option" class:selected={selectedIntent === option.value}>
-                <input
-                  type="radio"
-                  name="intent"
-                  value={option.value}
-                  bind:group={selectedIntent}
-                />
-                <span>
-                  <strong>{option.label}</strong>
-                  <small>{option.description}</small>
-                </span>
-              </label>
-            {/each}
-          </div>
-        </fieldset>
-
-        <div class="form-field">
-          <label for="name" class="form-label">Name</label>
-          <input
-            type="text"
-            id="name"
-            name="name"
-            required
-            class="form-input"
-            autocomplete="name"
-          />
-        </div>
-
-        <div class="form-field">
-          <label for="email" class="form-label">Email</label>
-          <input
-            type="email"
-            id="email"
-            name="email"
-            required
-            class="form-input"
-            autocomplete="email"
-          />
-        </div>
-
-        <div class="form-field">
-          <label for="company" class="form-label">Company <span>(optional)</span></label>
-          <input
-            type="text"
-            id="company"
-            name="company"
-            class="form-input"
-            autocomplete="organization"
-          />
-        </div>
-
-        <div class="form-field">
-          <label for="lane" class="form-label">Operating lane</label>
-          <select id="lane" name="lane" class="form-input" bind:value={selectedLane}>
-            {#each laneOptions as lane}
-              <option value={lane.value}>{lane.label}</option>
-            {/each}
-          </select>
-        </div>
-
-        <div class="form-field">
-          <label for="message" class="form-label">{selectedContent.messageLabel}</label>
-          <p class="form-helper">{selectedContent.messageHelper}</p>
-          <textarea
-            id="message"
-            name="message"
-            required
-            rows="4"
-            class="form-input form-textarea"
-            placeholder={selectedContent.messagePlaceholder}
-          ></textarea>
-        </div>
-
-        <button type="submit" disabled={submitting} class="form-submit">
-          {submitting ? 'Sending...' : selectedPath.submitLabel}
-        </button>
-
-        {#if submitMessage}
-          <p
-            class="form-message"
-            class:success={submitSuccess}
-            class:error={!submitSuccess}
-            role="alert"
-          >
-            {submitMessage}
-          </p>
-        {/if}
-      </form>
-    </div>
-
-    <div class="contact-option contact-option--calendar">
-      <h2>Already high-intent?</h2>
-      <p>
-        Use the calendar when you can bring one real workflow, the tools involved, the approval
-        owner, and the decision you need to make.
-      </p>
-      <div class="cal-button">
-        <SavvyCalButton variant="primary" size="lg" />
-      </div>
-    </div>
+<section class="contact-workspace" aria-label="Prepare your inquiry">
+  <ContactOnboarding
+    bind:selectedIntent bind:selectedLane bind:selectedPlan
+    options={contactPathOptions} content={selectedContent}
+    submitLabel={selectedPath.submitLabel}
+    {submitting} {submitMessage} {submitSuccess} {retryLocked}
+    onsubmit={handleSubmit}
+  />
+  <div class="contact-other">
+    <p>Already have a workflow and owner in mind?</p>
+    <a href={`/book?${new URLSearchParams({ source: contactSource, intent: selectedIntent, lane: selectedLane })}`}>Review scheduling details <span aria-hidden="true">↗</span></a>
   </div>
 </section>
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Funnel routing"
-  title="One intake path, three levels of commitment."
->
-  {#snippet after()}
-    <FunnelLadder />
-  {/snippet}
-</ClearPageSection>
+<details class="contact-alternatives"><summary>Other ways to begin</summary><FunnelLadder /></details>
 
 <section class="email-section">
-  <div class="section-container">
-    <p class="email-text">
-      Or email directly: <a href="mailto:micah@createsomething.agency" class="email-link"
-        >micah@createsomething.agency</a
-      >
-    </p>
-  </div>
+  <p>Prefer email? <a href="mailto:support@createsomething.io">support@createsomething.io</a></p>
 </section>
 
 <style>
-  .section-container {
-    width: min(var(--content-width-clear, 85rem), calc(100% - 2.5rem));
-    margin: 0 auto;
+  .contact-intro, .contact-workspace, .contact-alternatives, .email-section {
+    width: min(var(--content-width-performance), 90%);
+    margin-inline: auto;
   }
-
-  .contact-section {
-    padding: 4.5rem 0;
-    background: var(--color-clear-porcelain, #f9f9f9);
-    border-bottom: 1px solid var(--color-clear-border, #e1e1e1);
-  }
-
-  .contact-container {
-    width: min(var(--content-width-clear, 85rem), calc(100% - 2.5rem));
-    margin: 0 auto;
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(18rem, 0.9fr);
-    gap: 1rem;
-    align-items: start;
-  }
-
-  .contact-option {
-    padding: 1.15rem;
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-md, 8px);
-    background: var(--color-clear-panel, #ffffff);
-    color: var(--color-clear-onyx, #0a0e19);
-  }
-
-  .contact-option--calendar {
-    border-color: var(--color-clear-border-strong, #cecece);
-    background:
-      linear-gradient(90deg, rgba(10, 14, 25, 0.035) 1px, transparent 1px) 0 0 / 3rem 3rem,
-      color-mix(in srgb, var(--color-clear-pastel-blue, #afc1fd) 18%, white);
-  }
-
-  .contact-option h2 {
-    margin: 0 0 0.65rem;
-    color: var(--color-clear-onyx, #0a0e19);
-    font-size: 1.75rem;
-    font-weight: var(--font-medium);
-    line-height: 1.1;
-  }
-
-  .contact-option > p {
-    margin: 0 0 1.25rem;
-    color: var(--color-clear-grey, #636363);
-    font-size: 0.95rem;
-    line-height: 1.55;
-  }
-
-  .cal-button {
-    display: flex;
-  }
-
-  .contact-option :global(.booking-cta) {
-    border-radius: var(--radius-clear-sm, 4px);
-    box-shadow: none;
-    letter-spacing: 0;
-  }
-
-  .contact-option :global(.booking-cta.primary) {
-    background: var(--color-clear-onyx, #0a0e19);
-    border: 1px solid var(--color-clear-onyx, #0a0e19);
-    color: #ffffff;
-  }
-
-  .contact-option :global(.booking-cta.primary:hover) {
-    background: #1a2030;
-    border-color: #1a2030;
-  }
-
-  .contact-form {
-    display: grid;
-    gap: 1rem;
-  }
-
-  .form-field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    border: 0;
-    margin: 0;
-    padding: 0;
-  }
-
-  .form-label {
-    color: var(--color-clear-grey, #636363);
-    font-family: var(--font-mono);
-    font-size: 0.76rem;
-    font-weight: var(--font-medium);
-    letter-spacing: 0;
-    text-transform: uppercase;
-  }
-
-  .form-label span {
-    color: var(--color-clear-grey-quiet, #818181);
-    font-weight: 400;
-  }
-
-  .form-helper {
-    margin: 0;
-    color: var(--color-clear-grey, #636363);
-    font-size: 0.86rem;
-    line-height: 1.45;
-  }
-
-  .path-field {
-    gap: 0.75rem;
-  }
-
-  .path-options {
-    display: grid;
-    gap: 0.65rem;
-  }
-
-  .path-option {
-    display: grid;
-    grid-template-columns: 1rem minmax(0, 1fr);
-    gap: 0.75rem;
-    align-items: start;
-    padding: 0.85rem;
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
-    background: var(--color-clear-porcelain, #f9f9f9);
-    cursor: pointer;
-    transition:
-      border-color 160ms ease,
-      background 160ms ease;
-  }
-
-  .path-option:hover,
-  .path-option.selected {
-    border-color: var(--color-clear-ocean, #0048ff);
-    background: color-mix(in srgb, var(--color-clear-pill-active, #cad7fa) 42%, white);
-  }
-
-  .path-option input {
-    margin-top: 0.22rem;
-    accent-color: var(--color-clear-ocean, #0048ff);
-  }
-
-  .path-option span {
-    display: grid;
-    gap: 0.28rem;
-  }
-
-  .path-option strong {
-    color: var(--color-clear-onyx, #0a0e19);
-    font-size: 0.9rem;
-    line-height: 1.25;
-  }
-
-  .path-option small {
-    color: var(--color-clear-grey, #636363);
-    font-size: 0.8rem;
-    line-height: 1.45;
-  }
-
-  .form-input {
-    padding: 0.75rem 1rem;
-    background: var(--color-clear-panel, #ffffff);
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
-    color: var(--color-clear-onyx, #0a0e19);
-    font-size: 1rem;
-    transition: border-color var(--duration-micro, 200ms) var(--ease-standard);
-  }
-
-  .form-input::placeholder {
-    color: var(--color-clear-grey-quiet, #818181);
-  }
-
-  .form-input:focus {
-    outline: 2px solid var(--color-focus);
-    outline-offset: 2px;
-    border-color: var(--color-clear-ocean, #0048ff);
-  }
-
-  .form-textarea {
-    resize: none;
-    min-height: 8.75rem;
-  }
-
-  .form-submit {
-    padding: 0.75rem 1.5rem;
-    background: var(--color-clear-onyx, #0a0e19);
-    color: #ffffff;
-    font-size: 1rem;
-    font-weight: var(--font-semibold);
-    border: 1px solid var(--color-clear-onyx, #0a0e19);
-    border-radius: var(--radius-clear-sm, 4px);
-    cursor: pointer;
-    transition:
-      background var(--duration-micro, 200ms) var(--ease-standard),
-      border-color var(--duration-micro, 200ms) var(--ease-standard),
-      opacity var(--duration-micro, 200ms) var(--ease-standard);
-  }
-
-  .form-submit:hover:not(:disabled) {
-    background: #1a2030;
-    border-color: #1a2030;
-    opacity: 1;
-  }
-
-  .form-submit:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .form-message {
-    margin: 0;
-    padding: 0.75rem;
-    border-radius: var(--radius-clear-sm, 4px);
-    font-size: 0.9rem;
-    line-height: 1.4;
-  }
-
-  .form-message.success {
-    background: var(--color-success-muted);
-    color: var(--color-success);
-    border: 1px solid var(--color-success-border);
-  }
-
-  .form-message.error {
-    background: var(--color-error-muted);
-    color: var(--color-error);
-    border: 1px solid var(--color-error-border);
-  }
-
-  .email-section {
-    padding: 2.5rem 0;
-    text-align: center;
-    background: var(--color-clear-panel, #ffffff);
-    border-bottom: 1px solid var(--color-clear-border, #e1e1e1);
-  }
-
-  .email-text {
-    margin: 0;
-    color: var(--color-clear-grey, #636363);
-    font-size: 0.95rem;
-  }
-
-  .email-link {
-    color: var(--color-clear-onyx, #0a0e19);
-    font-weight: var(--font-medium);
-    transition: opacity var(--duration-micro, 200ms) var(--ease-standard);
-  }
-
-  .email-link:hover {
-    opacity: 0.7;
-  }
-
-  @media (max-width: 768px) {
-    .contact-container,
-    .section-container {
-      width: min(100% - 1.5rem, var(--content-width-clear, 85rem));
-    }
-
-    .contact-container {
-      grid-template-columns: 1fr;
-    }
-
-    .contact-section {
-      padding-block: 2.75rem;
-    }
-  }
+  .contact-intro { padding-block: var(--space-performance-md) var(--space-performance-sm); }
+  .contact-eyebrow { font: var(--text-performance-operator-label) var(--font-performance-mono); text-transform: uppercase; letter-spacing: var(--tracking-performance-label); }
+  h1 { max-width: 24ch; margin-block: var(--space-performance-xs); font: var(--font-performance-medium) clamp(2rem, 4vw, 3.5rem)/1.08 var(--font-performance-interface); letter-spacing: var(--tracking-performance-tight); }
+  .contact-intro > p:last-child { max-width: 62ch; line-height: 1.6; color: var(--color-performance-muted); }
+  .contact-workspace { padding-top: 0; padding-bottom: var(--space-performance-md); }
+  .contact-other { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; padding-block: var(--space-performance-sm); border-bottom: 1px solid var(--color-performance-line); font-size: .9rem; }
+  .contact-other p { margin: 0; color: var(--color-performance-muted); }
+  a { color: inherit; text-underline-offset: .25em; }
+  .contact-other a, summary { display: inline-flex; align-items: center; min-height: 44px; gap: .75rem; }
+  summary { cursor: pointer; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--color-performance-focus); outline-offset: 4px; }
+  .contact-alternatives { margin-bottom: var(--space-performance-sm); }
+  .email-section { padding-bottom: var(--space-performance-md); font-size: .9rem; }
 </style>

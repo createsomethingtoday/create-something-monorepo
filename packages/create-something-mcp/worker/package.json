@@ -4,19 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:deploy": "pnpm --filter @create-something/auth-platform build && pnpm --filter @create-something/playbook-mcp build && pnpm --filter @create-something/canon package && pnpm --filter @create-something/mcp-core build",
     "dev": "node ../../../scripts/run-wrangler.mjs dev",
-    "deploy": "node ../../../scripts/run-wrangler.mjs deploy",
+    "deploy": "pnpm run build:deploy && node ../../../scripts/run-wrangler.mjs deploy",
     "tail": "node ../../../scripts/run-wrangler.mjs tail"
   },
   "dependencies": {
     "@create-something/mcp-core": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.25.3",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "agents": "^0.3.10",
     "zod": "^3.23.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260621.1",
-    "wrangler": "^4.103.0",
-    "typescript": "^5.3.0"
+    "typescript": "^5.3.0",
+    "wrangler": "^4.103.0"
   }
 }

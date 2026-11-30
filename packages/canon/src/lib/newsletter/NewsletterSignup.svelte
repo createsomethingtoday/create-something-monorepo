@@ -1,5 +1,7 @@
 <script lang="ts">
+  import TurnstileChallenge from './TurnstileChallenge.svelte';
   import { getAnalytics } from '../analytics/client.js';
+  import { newsletterSignupContext } from './client.js';
 
   /**
    * NewsletterSignup Component
@@ -27,6 +29,7 @@
     endpoint?: string;
     /** Optional source tracking (defaults to property) */
     source?: string;
+    turnstileSiteKey?: string;
   }
 
   let {
@@ -37,9 +40,12 @@
     submitLabel = 'Join the list',
     note = 'Occasional notes. Unsubscribe whenever it stops being useful.',
     endpoint = '/api/newsletter',
-    source
+    source,
+    turnstileSiteKey = ''
   }: Props = $props();
 
+  let turnstileToken = $state('');
+  let verificationVersion = $state(0);
   let email = $state('');
   let honeypot = $state(''); // Hidden field to catch bots
   let status: 'idle' | 'loading' | 'success' | 'error' = $state('idle');
@@ -65,6 +71,12 @@
       return;
     }
 
+    if (turnstileSiteKey && !turnstileToken) {
+      status = 'error';
+      message = 'Please complete the verification.';
+      return;
+    }
+
     status = 'loading';
     message = '';
 
@@ -75,12 +87,10 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
+          turnstileToken: turnstileToken || undefined,
           website: honeypot, // Honeypot field
           source,
-          sessionId: analytics?.getSessionId(),
-          sourceProperty: analytics?.getSourceProperty() ?? undefined,
-          landingUrl: typeof window !== 'undefined' ? window.location.href : undefined,
-          referrer: typeof document !== 'undefined' ? document.referrer : undefined
+          ...newsletterSignupContext()
         })
       });
 
@@ -96,11 +106,14 @@
         email = '';
       } else {
         status = 'error';
-        message = data.message || 'Something went wrong. Please try again.';
+        message = data.message || data.error || 'Something went wrong. Please try again.';
       }
     } catch {
       status = 'error';
       message = 'Network error. Please try again.';
+    } finally {
+      turnstileToken = '';
+      verificationVersion += 1;
     }
   }
 
@@ -182,6 +195,10 @@
             </button>
           </div>
 
+          {#if turnstileSiteKey}
+            <TurnstileChallenge siteKey={turnstileSiteKey} onToken={(token) => turnstileToken = token} resetVersion={verificationVersion} />
+          {/if}
+
           <p class="newsletter-note">{note}</p>
 
           {#if status === 'error' && message}
@@ -198,8 +215,8 @@
     padding-block: clamp(4rem, 8vw, 6.5rem);
     background:
       linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px) 0 0 / 4rem 4rem,
-      var(--color-clear-onyx, #0a0e19);
-    border-block: 1px solid var(--color-clear-onyx, #0a0e19);
+      var(--color-operator-secondary, #262626);
+    border-block: 1px solid var(--color-operator-border, rgba(255, 255, 255, 0.12));
     color: #ffffff;
   }
 
@@ -208,7 +225,7 @@
     grid-template-columns: minmax(0, 0.92fr) minmax(22rem, 0.68fr);
     gap: clamp(1.5rem, 4vw, 3rem);
     align-items: stretch;
-    width: min(var(--content-width-clear, 85rem), calc(100% - 2.5rem));
+    width: min(var(--content-width-performance, 85rem), calc(100% - 2.5rem));
     margin-inline: auto;
   }
 
@@ -229,12 +246,12 @@
     align-items: center;
     padding: 0.36rem 0.62rem;
     border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: var(--radius-clear-sm, 4px);
+    border-radius: var(--radius-performance-sm, 4px);
     background: rgba(255, 255, 255, 0.08);
     color: rgba(255, 255, 255, 0.74);
-    font-family: var(--font-mono);
+    font-family: var(--font-performance-mono);
     font-size: 0.76rem;
-    font-weight: var(--font-semibold);
+    font-weight: var(--font-performance-semibold);
     letter-spacing: 0;
     line-height: 1.15;
     text-transform: uppercase;
@@ -245,7 +262,7 @@
     max-width: 13ch;
     color: #ffffff;
     font-size: 3.25rem;
-    font-weight: var(--font-medium);
+    font-weight: var(--font-performance-medium);
     letter-spacing: 0;
     line-height: 1.02;
     text-wrap: balance;
@@ -266,7 +283,7 @@
     min-width: 0;
     padding: clamp(1rem, 3vw, 1.35rem);
     border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: var(--radius-clear-sm, 4px);
+    border-radius: var(--radius-performance-sm, 4px);
     background: rgba(255, 255, 255, 0.08);
   }
 
@@ -284,9 +301,9 @@
 
   .form-intro span {
     color: rgba(255, 255, 255, 0.64);
-    font-family: var(--font-mono);
+    font-family: var(--font-performance-mono);
     font-size: 0.72rem;
-    font-weight: var(--font-medium);
+    font-weight: var(--font-performance-medium);
     letter-spacing: 0;
     text-transform: uppercase;
   }
@@ -294,7 +311,7 @@
   .form-intro strong {
     color: #ffffff;
     font-size: 1.05rem;
-    font-weight: var(--font-medium);
+    font-weight: var(--font-performance-medium);
     line-height: 1.22;
   }
 
@@ -320,18 +337,18 @@
     min-height: 44px;
     padding: 0.74rem 1rem;
     border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: var(--radius-clear-sm, 4px);
+    border-radius: var(--radius-performance-sm, 4px);
     background: rgba(255, 255, 255, 0.96);
-    color: var(--color-clear-onyx, #0a0e19);
+    color: var(--color-operator-background, #171717);
     font-family: inherit;
     font-size: 1rem;
     transition:
-      border-color var(--duration-micro) var(--ease-standard),
-      box-shadow var(--duration-micro) var(--ease-standard);
+      border-color var(--duration-performance-micro) var(--ease-performance-standard),
+      box-shadow var(--duration-performance-micro) var(--ease-performance-standard);
   }
 
   input[type='email']::placeholder {
-    color: var(--color-clear-grey, #636363);
+    color: var(--color-performance-muted, #5e6268);
   }
 
   input[type='email']:hover:not(:disabled):not(:focus) {
@@ -340,8 +357,8 @@
 
   input[type='email']:focus {
     outline: none;
-    border-color: var(--color-clear-ocean, #315cff);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-clear-ocean, #315cff) 16%, transparent);
+    border-color: var(--color-performance-signal, #315cff);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-performance-signal, #315cff) 16%, transparent);
   }
 
   input[type='email']:disabled {
@@ -350,11 +367,11 @@
   }
 
   input[type='email'].has-error {
-    border-color: var(--color-error, #d92d20);
+    border-color: var(--color-performance-error, #d92d20);
   }
 
   input[type='email'].has-error:focus {
-    box-shadow: 0 0 0 3px var(--color-error-muted, rgba(217, 45, 32, 0.16));
+    box-shadow: 0 0 0 3px var(--color-performance-error-muted, rgba(217, 45, 32, 0.16));
   }
 
   .submit-button {
@@ -366,25 +383,25 @@
     gap: 0.5rem;
     padding: 0.74rem 1rem;
     border: 1px solid #ffffff;
-    border-radius: var(--radius-clear-sm, 4px);
+    border-radius: var(--radius-performance-sm, 4px);
     background: #ffffff;
-    color: var(--color-clear-onyx, #0a0e19);
+    color: var(--color-operator-background, #171717);
     font-family: inherit;
     font-size: 1rem;
-    font-weight: var(--font-semibold);
+    font-weight: var(--font-performance-semibold);
     cursor: pointer;
     transition:
-      border-color var(--duration-micro) var(--ease-standard),
-      background var(--duration-micro) var(--ease-standard);
+      border-color var(--duration-performance-micro) var(--ease-performance-standard),
+      background var(--duration-performance-micro) var(--ease-performance-standard);
   }
 
   .submit-button:hover:not(:disabled) {
-    border-color: var(--color-clear-pastel-blue, #afc1fd);
-    background: var(--color-clear-pastel-blue, #afc1fd);
+    border-color: var(--color-performance-signal-soft, #dce8f5);
+    background: var(--color-performance-signal-soft, #dce8f5);
   }
 
   .submit-button:focus-visible {
-    outline: 2px solid var(--color-clear-ocean, #315cff);
+    outline: 2px solid var(--color-performance-signal, #315cff);
     outline-offset: 3px;
   }
 
@@ -396,10 +413,10 @@
   .loading-spinner {
     width: 16px;
     height: 16px;
-    border: 2px solid var(--color-clear-onyx, #0a0e19);
+    border: 2px solid var(--color-operator-background, #171717);
     border-top-color: transparent;
     border-radius: 50%;
-    animation: spin var(--duration-slow) linear infinite;
+    animation: spin var(--duration-performance-slow) linear infinite;
   }
 
   @keyframes spin {
@@ -418,7 +435,7 @@
 
   .error-message {
     margin: 0;
-    color: var(--color-clear-pastel-blue, #afc1fd);
+    color: var(--color-performance-signal-soft, #dce8f5);
     font-size: 0.9rem;
     line-height: 1.4;
   }
@@ -430,8 +447,8 @@
     min-width: 0;
     padding: 1rem;
     border: 1px solid rgba(255, 255, 255, 0.16);
-    border-left: 0.2rem solid var(--color-clear-ocean, #315cff);
-    border-radius: var(--radius-clear-sm, 4px);
+    border-left: 0.2rem solid var(--color-performance-signal, #315cff);
+    border-radius: var(--radius-performance-sm, 4px);
     background: rgba(255, 255, 255, 0.08);
     color: #ffffff;
     font-size: 1rem;
@@ -463,7 +480,7 @@
 
     .newsletter-content {
       grid-template-columns: 1fr;
-      width: min(100% - 1.5rem, var(--content-width-clear, 85rem));
+      width: min(100% - 1.5rem, var(--content-width-performance, 85rem));
     }
 
     .newsletter-headline {

@@ -63,8 +63,9 @@ test('agency public Atlas intake policy owns local limits and storage keys', () 
 	assert.equal(agencyPublicAtlasModule.includes('export const PUBLIC_ATLAS_LIMITS'), false);
 });
 
-test('public Atlas UI and API import intake policy directly', () => {
+test('public Atlas UI and API import intake policy while booking delegates context to the scheduler', () => {
 	assert.ok(agencyPublicAtlasCanvas.includes("from '$lib/atlas/intake-policy'"));
+	assert.ok(agencyBookingRoute.includes('buildFirstPartySchedulerUrl'));
 	assert.ok(agencyBookingRoute.includes("from '$lib/atlas/intake-policy'"));
 	assert.ok(agencyPublicAgentRoute.includes("from '$lib/atlas/intake-policy'"));
 	assert.equal(
@@ -125,6 +126,19 @@ test('industry starter maps preserve run wait stop policy boundaries', () => {
 		assert.ok(canvas.nodes.some((node) => node.kind === 'human' && node.status === 'wait'));
 		assert.ok(canvas.nodes.some((node) => node.kind === 'system' && node.status === 'run'));
 	}
+});
+
+test('marketplace review queue starter uses complete operational statuses', () => {
+	const canvas = createPublicAtlasCanvasFromStarter('marketplace-review-queue');
+	const statusByNode = new Map(canvas.nodes.map((node) => [node.id, node.status]));
+
+	assert.equal(statusByNode.get('actor_owner'), 'wait');
+	assert.equal(statusByNode.get('data_workflow'), 'wait');
+	assert.equal(statusByNode.get('system_route'), 'run');
+	assert.equal(statusByNode.get('ai_assist'), 'run');
+	assert.equal(statusByNode.get('human_review'), 'wait');
+	assert.equal(statusByNode.get('constraint_stop'), 'stop');
+	assert.equal(statusByNode.get('touchpoint_receipt'), 'run');
 });
 
 test('unknown starter id falls back to the blank public canvas', () => {

@@ -1,22 +1,25 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
     Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
+    PerformanceCardGrid,
+    PerformanceConversionHandoff,
+    PerformanceNarrativeStage,
+    PerformancePageSection,
     SEO,
-    type ClearCardItem,
-    type ClearCtaItem
+    type PerformanceCardItem,
+    type PerformanceCtaItem,
+    type PerformanceNarrativeScene
   } from '@create-something/canon';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
-  const reliabilitySummary: ClearCardItem[] = [
+  const reliabilitySummary: PerformanceCardItem[] = [
     {
       eyebrow: 'Layer',
       icon: 'settings',
-      title: 'Policy OS',
+      title: 'CREATE SOMETHING Control',
       detail:
-        'A controlled execution layer for teams already running MCP servers, agents, or cross-system workflows.'
+        'Ongoing support for teams with AI agents or automated tasks already running across business tools.'
     },
     {
       eyebrow: 'State',
@@ -34,7 +37,7 @@
     }
   ];
 
-  const failureModes: ClearCardItem[] = [
+  const failureModes: PerformanceCardItem[] = [
     {
       eyebrow: '01',
       icon: 'warning',
@@ -58,7 +61,7 @@
     }
   ];
 
-  const controlLayer: ClearCardItem[] = [
+  const controlLayer: PerformanceCardItem[] = [
     {
       eyebrow: 'Prompt',
       icon: 'edit',
@@ -84,12 +87,11 @@
       eyebrow: 'Evidence',
       icon: 'document',
       title: 'Monitoring and receipts',
-      detail:
-        'Track uptime, accuracy, cost, response time, alerts, releases, and recovery notes.'
+      detail: 'Track uptime, accuracy, cost, response time, alerts, releases, and recovery notes.'
     }
   ];
 
-  const tiers: ClearCardItem[] = [
+  const tiers: PerformanceCardItem[] = [
     {
       eyebrow: 'Database',
       icon: 'folder',
@@ -110,20 +112,30 @@
     }
   ];
 
-  const plans: ClearCardItem[] = [
+  const plans: PerformanceCardItem[] = [
     {
       eyebrow: '$1,500-$2,000/mo',
       icon: 'settings',
       title: 'Workflow Control Core',
       detail: 'For one or two workflows already in operation.',
-      points: ['Operating baseline', 'Weekly prompt and policy tuning', 'Monthly reporting', 'Drift correction']
+      points: [
+        'Operating baseline',
+        'Weekly prompt and policy tuning',
+        'Monthly reporting',
+        'Drift correction'
+      ]
     },
     {
       eyebrow: '$2,000-$3,000/mo',
       icon: 'refresh',
       title: 'Workflow Control Growth',
       detail: 'For three to five workflows that need shared orchestration.',
-      points: ['Cross-agent handoffs', 'Approval operations', 'Golden-task checks', 'Bi-weekly optimization']
+      points: [
+        'Cross-agent handoffs',
+        'Approval operations',
+        'Golden-task checks',
+        'Bi-weekly optimization'
+      ]
     },
     {
       eyebrow: 'Custom',
@@ -134,7 +146,7 @@
     }
   ];
 
-  const audienceCards: ClearCardItem[] = [
+  const audienceCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Systems live',
       icon: 'settings',
@@ -155,16 +167,57 @@
     }
   ];
 
-  const faqItems = [
+  const enterpriseScenes: PerformanceNarrativeScene[] = [
     {
-      question: 'When does an enterprise need Policy OS?',
-      answer:
-        'Policy OS fits teams already running automation that now need controlled execution states, approval rules, monitoring, and operating receipts.'
+      id: 'risk',
+      label: 'Risk',
+      summary: 'Failure begins after launch',
+      title: 'Know who handles exceptions.',
+      detail:
+        'Instructions become outdated and connections fail. Each workflow needs someone responsible, a work history, and a way to stop and recover.',
+      tone: 'block',
+      evidence: ['prompt drift', 'policy gaps', 'orphaned connections']
     },
     {
-      question: 'What should be added after the first workflow wedge?',
+      id: 'control',
+      label: 'Control',
+      summary: 'Keep work explainable',
+      title: 'Keep permissions in step with the work.',
+      detail:
+        'Regular reviews, clear rules, monitoring, and work records help your team understand the system after launch.',
+      tone: 'review',
+      receipts: ['prompt loop', 'orchestration', 'policy rules', 'operating evidence']
+    },
+    {
+      id: 'model',
+      label: 'Model',
+      summary: 'Three layers, right cadence',
+      title: 'Control only what the operating workflow needs.',
+      detail:
+        'The service plan depends on how many workflows you run, the risks of their actions, and how often they need review.',
+      tone: 'allow'
+    },
+    {
+      id: 'fit',
+      label: 'Fit',
+      summary: 'Automation is infrastructure',
+      title: 'This is for teams whose live workflows carry real operational consequence.',
+      detail:
+        'The fit is strongest when connections already run, actions touch risk or trust, and operators need a clear next decision.',
+      tone: 'neutral'
+    }
+  ];
+
+  const faqItems = [
+    {
+      question: 'When does an enterprise need CREATE SOMETHING Control?',
       answer:
-        'After the first wedge is live, add policy rules, evaluation gates, monitoring, incident loops, release evidence, and a review rhythm.'
+        'CREATE SOMETHING Control fits teams already running automation that now need controlled execution states, approval rules, monitoring, and operating receipts.'
+    },
+    {
+      question: 'What should be added after the first workflow pilot?',
+      answer:
+        'After the first pilot is live, add policy rules, evaluation gates, monitoring, incident loops, release evidence, and a review rhythm.'
     },
     {
       question: 'How does enterprise workflow reliability stay auditable?',
@@ -173,7 +226,7 @@
     }
   ];
 
-  const ctaItems: ClearCtaItem[] = [
+  const ctaItems: PerformanceCtaItem[] = [
     {
       label: 'Bring',
       icon: 'folder',
@@ -196,21 +249,23 @@
 </script>
 
 <SEO
-  title="Policy OS for Enterprise Workflow Reliability | CREATE SOMETHING .agency"
-  description="Policy OS for teams already running automation. Add controlled execution states, approval rules, monitoring, and operating receipts once the first workflow wedge is live."
+  title="CREATE SOMETHING Control for Enterprise Workflow Reliability"
+  description="CREATE SOMETHING Control helps teams add controlled execution states, approval rules, monitoring, and operating receipts once the first workflow is live."
   keywords="enterprise automation reliability, workflow controls, policy operations, ai control layer, workflow reliability"
-  ogImage="/og/policy-os.svg"
+  ogImage="/og/policy-os.png"
   propertyName="agency"
   {faqItems}
 />
 
-<ClearPageSection
+<AgencyHeroFrame>
+<PerformancePageSection
   variant="hero"
   layout="split"
   titleLevel="h1"
+  expression="editorial"
   eyebrow="The Judgment Layer"
   title="Reliability is what turns automation into operations."
-  description="For teams already running MCP-backed or cross-system workflows, Policy OS adds the controlled execution layer: prompt optimization, approval logic, blocked states, monitoring, and receipts after launch."
+  description="Control supports AI workflows already running across your tools. It adds monitoring, approval rules, incident response, and records your team can review."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -222,75 +277,78 @@
   {/snippet}
 
   {#snippet aside()}
-    <ClearCardGrid
+    <PerformanceCardGrid
       items={reliabilitySummary}
       columns={1}
       density="compact"
-      ariaLabel="Policy OS reliability summary"
+      ariaLabel="CREATE SOMETHING Control reliability summary"
     />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
+</AgencyHeroFrame>
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Why automation breaks"
-  title="Most AI automation fails after deployment, not during it."
-  description="The failure is rarely the connection itself. The failure is missing judgment: no policy, no owner, no blocked state, no evidence, and no recovery path."
+<PerformanceNarrativeStage
+  id="enterprise-control-story"
+  eyebrow="One reliability story"
+  title="Choose support that fits the risks."
+  description="Review what could go wrong, who handles it, and the support needed. Agree on the service and review schedule before expanding automation."
+  scenes={enterpriseScenes}
+  ariaLabel="Enterprise workflow reliability story"
 >
-  {#snippet after()}
-    <ClearCardGrid items={failureModes} columns={3} ariaLabel="Enterprise automation failure modes" />
+  {#snippet artifact(scene: PerformanceNarrativeScene)}
+    {#if scene.id === 'risk'}
+      <PerformanceCardGrid
+        items={failureModes}
+        columns={3}
+        ariaLabel="Enterprise automation failure modes"
+      />
+    {:else if scene.id === 'control'}
+      <PerformanceCardGrid
+        items={controlLayer}
+        columns={4}
+        ariaLabel="CREATE SOMETHING Control layer"
+      />
+    {:else if scene.id === 'model'}
+      <div class="enterprise-model">
+        <section aria-labelledby="enterprise-layers-title">
+          <h4 id="enterprise-layers-title">Database, Automation, Judgment</h4>
+          <PerformanceCardGrid
+            items={tiers}
+            columns={3}
+            ariaLabel="Database automation judgment layers"
+          />
+        </section>
+        <section aria-labelledby="enterprise-plans-title">
+          <h4 id="enterprise-plans-title">Operating plans</h4>
+          <PerformanceCardGrid
+            items={plans}
+            columns={3}
+            ariaLabel="Workflow control operating plans"
+          />
+        </section>
+      </div>
+    {:else}
+      <PerformanceCardGrid
+        items={audienceCards}
+        columns={3}
+        ariaLabel="CREATE SOMETHING Control fit"
+      />
+    {/if}
   {/snippet}
-</ClearPageSection>
+</PerformanceNarrativeStage>
 
-<ClearPageSection
-  variant="soft"
-  eyebrow="Control layer"
-  title="Policy OS keeps the workflow explainable after launch."
-  description="The work is not another trigger. It is the operating layer that keeps agent capacity aligned with ownership, approval, recovery, and evidence."
->
-  {#snippet after()}
-    <ClearCardGrid items={controlLayer} columns={4} ariaLabel="Policy OS control layer" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="white"
-  eyebrow="Three-tier framework"
-  title="Every operating workflow has three layers."
-  description="Database tells the system what exists. Automation moves the work. Judgment decides what should happen when risk, ambiguity, or approval enters the path."
->
-  {#snippet after()}
-    <ClearCardGrid items={tiers} columns={3} ariaLabel="Database automation judgment layers" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="soft"
-  eyebrow="Operating plans"
-  title="Start with the amount of control the workflow actually needs."
-  description="Pricing is shaped by the number of workflows in operation, the risk of each action, and the review rhythm needed to keep the system trusted."
->
-  {#snippet after()}
-    <ClearCardGrid items={plans} columns={3} ariaLabel="Workflow control operating plans" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="white"
-  eyebrow="Fit"
-  title="This is for teams whose automations are now operational infrastructure."
-  description="The work fits when a workflow is already valuable enough that drift, unclear approvals, or invisible failures would create real operational cost."
->
-  {#snippet after()}
-    <ClearCardGrid items={audienceCards} columns={3} ariaLabel="Policy OS fit" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearCtaBand
+<PerformanceConversionHandoff
+  expression="editorial"
   eyebrow="Start with the workflow"
   title="Bring the workflow, owner, and first risk boundary."
-  description="I will map the control states before expanding automation authority."
-  items={ctaItems}
+  description="We’ll agree on approvals and reasons to stop before giving the system more access."
+  steps={ctaItems}
+  handoff={{
+    owner: 'Decision owner',
+    authority: 'Enterprise control boundary',
+    proof: 'Evidence + rollback path',
+    state: 'review'
+  }}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -300,4 +358,23 @@
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
   {/snippet}
-</ClearCtaBand>
+</PerformanceConversionHandoff>
+
+<style>
+  .enterprise-model {
+    display: grid;
+    gap: clamp(1.25rem, 3vw, 2.5rem);
+  }
+
+  .enterprise-model section {
+    display: grid;
+    gap: 0.8rem;
+  }
+
+  .enterprise-model h4 {
+    margin: 0;
+    font-family: var(--font-performance-mono);
+    font-size: 0.78rem;
+    text-transform: uppercase;
+  }
+</style>

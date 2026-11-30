@@ -1,12 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/stores';
-	import { goto } from '$app/navigation';
-	import { Button, Card } from '$lib/components';
+	import { Button, Card, LinkButton } from '$lib/components';
 	import { AlertCircle, Home, ChevronLeft } from 'lucide-svelte';
-
-	function handleGoHome() {
-		goto('/dashboard');
-	}
 
 	function handleGoBack() {
 		history.back();
@@ -55,13 +50,13 @@
 					{:else}
 						An error occurred while processing your request.
 					{/if}
-				</p>
+			</p>
 
 			<div class="error-actions">
-				<Button variant="default" onclick={handleGoHome}>
+				<LinkButton href="/dashboard">
 					<Home size={16} />
 					Go to Dashboard
-				</Button>
+				</LinkButton>
 				<Button variant="secondary" onclick={handleGoBack}>
 					<ChevronLeft size={16} />
 					Go Back
@@ -100,7 +95,7 @@
 	}
 
 	.error-icon {
-		color: var(--color-error);
+		color: var(--color-error-ink);
 		opacity: 0.8;
 	}
 
@@ -139,4 +134,5 @@
 		align-items: center;
 		gap: var(--space-xs);
 	}
+
 </style>

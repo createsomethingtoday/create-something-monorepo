@@ -2,7 +2,7 @@
 
 > Status: working synthesis
 > Scope: CREATE SOMETHING as the practice-led thesis for Delegated Work Control
-> Canonical inputs: `MCP_FIRST_THESIS.md`, `THREE_TIER_FRAMEWORK.md`, `POLICY_OS_PRODUCT_DEFINITION.md`, public `.io` papers, Atlas Studio, Policy OS templates, delivery records, and agent-legibility gates.
+> Canonical inputs: `CREATE_SOMETHING_PRODUCT_FAMILY.md`, `MCP_FIRST_THESIS.md`, `THREE_TIER_FRAMEWORK.md`, `POLICY_OS_PRODUCT_DEFINITION.md`, public `.io` papers, Atlas Studio, Policy OS templates, delivery records, and agent-legibility gates.
 
 ## Purpose
 
@@ -23,6 +23,11 @@ The 20-year category is **Delegated Work Control**:
 > CREATE SOMETHING is the control plane for delegated work: it defines what
 > agents and operators can do, what requires human authority, what must stop, and
 > what evidence proves the work.
+
+The simplest public operating loop is:
+
+> Signals come from the tools. Decisions route to the right human or agent.
+> Proof records what happened.
 
 This is the durable company boundary. The long-term product is not an AI agency,
 prompt shop, model reseller, or generic automation studio. It is the system a
@@ -61,14 +66,57 @@ The thesis is not "add an agent." The thesis is:
 > Build the connectivity and control layer between tools and AI, then encode the
 > operating policy as artifacts that humans and agents can inspect.
 
+The model-era Canon doctrine is **Conviction Without Dependence**:
+
+> Use the best instrument. Own the system.
+
+CREATE SOMETHING does not claim indifference to model quality. It makes a
+deliberate present choice—OpenAI Codex is the primary operating environment—
+while locating durable ownership outside the model. The technical formulation
+is:
+
+> Model-opinionated in practice. Model-portable by design.
+
+The owned system is organizational data, MCP contracts, harness behavior,
+skills, prompts, policy, evals, receipts, routing, fallback, and recovery. A
+frontier, open-weight, or custom model participates in that system; it does not
+own the system. Portability is proven when the same contracts, policies, golden
+tasks, and receipts can compare another model without erasing institutional
+learning.
+
+The current operating expression makes that ownership concrete. **Substrate is
+the owned database and operator layer** for source records, Atlas bindings,
+workflow actions, approvals, runs, receipts, and API/MCP access. **CREATE
+SOMETHING owns the system. Cloudflare provides infrastructure. OpenAI provides
+intelligence.** Those are the only primary external production runtime
+dependencies. Client integrations and retained rollback artifacts remain behind
+owned contracts; they do not own the operating record, orchestration, policy,
+or human review boundary.
+
 The category hierarchy is:
 
 | Layer | Role |
 | --- | --- |
 | **Delegated Work Control** | Long-term company category and durable buyer problem. |
 | **Workflow Trust Layer** | Current service language for making one workflow safe to delegate. |
-| **Policy OS** | Canonical paid package for governed execution. |
+| **CREATE SOMETHING Map** | Standalone public subscription for the living workflow definition. |
+| **CREATE SOMETHING Build** | Public implementation service for an approved Map. |
+| **CREATE SOMETHING Control** | Standalone public governed-execution subscription; includes Map. |
+| **Policy OS / Atlas** | Internal and compatibility contracts beneath Control and Map. |
 | **MCP-only** | Constrained discovery or compliance wedge, not the default paid offer. |
+
+The operator language is:
+
+| Surface | Role |
+| --- | --- |
+| **Inbox** | Decisions waiting for action. |
+| **Map** | Workflow context, system boundaries, owners, and downstream impact. |
+| **Proof** | Evidence, policy, decision, outcome, receipt, and recovery path. |
+
+The data layer behind those surfaces is the **Proof Graph**: a connected record
+of signals, policies, agents, humans, systems, decisions, and outcomes. The
+append-only ledger is part of the Proof Graph, but the graph is the useful
+decision-provenance layer.
 
 ## Original Contribution
 
@@ -80,6 +128,7 @@ CREATE SOMETHING contributes a practical method for governed delegated work:
 4. Treat runtime choice as governance, not implementation detail.
 5. Treat maps, contracts, golden tasks, runbooks, traces, and receipts as one
    operating system.
+6. Treat every governed workflow as Signal → Decision → Proof.
 
 The eventual Delegated Work Control protocol should stay portable across models,
 agent surfaces, business systems, and human operators. Its minimum shape is:
@@ -108,14 +157,17 @@ The repo supports this contribution through code, docs, and delivery surfaces:
   boundary design are not.
 - `docs/THREE_TIER_FRAMEWORK.md` maps Database / Automation / Judgment to MCP
   Resources / Tools / Prompts.
-- `docs/POLICY_OS_PRODUCT_DEFINITION.md` defines Policy OS as the canonical
-  governed delivery package.
+- `docs/CREATE_SOMETHING_PRODUCT_FAMILY.md` defines the public Map -> Build ->
+  Control family and the rule that Control includes Map.
+- `docs/POLICY_OS_PRODUCT_DEFINITION.md` defines Control's governed delivery
+  boundary while preserving Policy OS compatibility contracts.
 - `templates/` contains the five-artifact Policy OS contract bundle.
 - `packages/three-tier-framework-mcp` exposes the framework itself as an MCP
   server.
 - `packages/interaction-atlas-mcp` provides Atlas Studio mapping, proposal, and
   handoff surfaces.
-- `packages/agency` contains public Atlas story and intake surfaces.
+- `packages/agency` contains the public Map story and intake surfaces over the
+  internal Atlas implementation.
 - `packages/io/content/papers` contains research papers and case studies.
 - `docs/deliveries` contains client-safe delivery proof records.
 
@@ -130,7 +182,7 @@ Key repo-owned influences:
 | --- | --- | --- |
 | MCP-first thesis | `docs/MCP_FIRST_THESIS.md` | Connectivity precedes intelligence. |
 | Three-Tier Framework | `docs/THREE_TIER_FRAMEWORK.md` | Structural model for agent systems. |
-| Policy OS | `docs/POLICY_OS_PRODUCT_DEFINITION.md` | Governed package for AI execution. |
+| CREATE SOMETHING Control | `docs/CREATE_SOMETHING_PRODUCT_FAMILY.md` and `docs/POLICY_OS_PRODUCT_DEFINITION.md` | Public governed product over the Policy OS compatibility contract. |
 | Agent legibility | `docs/guides/AGENT_LEGIBILITY_CONTRACT.md` | Packages must be bootable, testable, observable, and escapable. |
 | Atlas vocabulary | `packages/interaction-atlas-mcp` and `packages/agency/src/lib/atlas/public.ts` | Workflow maps make ownership, constraints, and proof visible. |
 | Proof Surface | `packages/io/content/papers/proof-surface.md` | Evidence must become readable operating receipts. |
@@ -160,10 +212,10 @@ The CREATE SOMETHING method is:
    `outcome_contract.md`, `golden_tasks.yaml`, and `runbook.md`.
 
 5. **Choose the runtime as a governance decision.**
-   Use Dify when operator editing and inspection matter. Use Cloudflare or
-   repo-owned services when auth, state, queues, tenant boundaries, or recovery
-   paths matter. Use OpenAI Agents SDK only when code-owned orchestration,
-   approval pauses, traces, evals, and CI-backed golden tasks justify the burden.
+   Use CREATE SOMETHING-owned operator surfaces for editing and inspection. Use
+   Cloudflare for auth, state, queues, tenant boundaries, and recovery paths.
+   Use OpenAI Agents SDK for code-owned orchestration, approval pauses, traces,
+   evals, and CI-backed golden tasks.
 
 6. **Add proof before autonomy expands.**
    A workflow must show what can run, what waits, what stops, and what proves
@@ -211,6 +263,7 @@ The thesis becomes real only through artifacts. Each artifact has a job.
 | Artifact | Source of truth | Job |
 | --- | --- | --- |
 | Thesis | this document plus `MCP_FIRST_THESIS.md` | State the argument. |
+| Experience contract | `THE_DELEGATION_PRACTICE_EXPERIENCE.md` | Define The Delegation Practice journey, vocabulary, ownership, earned-authority mechanism, and cross-property handoffs. |
 | Framework | `THREE_TIER_FRAMEWORK.md` | Explain the system ontology. |
 | Product definition | `POLICY_OS_PRODUCT_DEFINITION.md` | Define the commercial governed package. |
 | Contract bundle | `templates/` | Define what the workflow may access, do, prove, and recover from. |
@@ -342,7 +395,7 @@ Primary evidence:
 - `docs/deliveries/abundance/2026-05-14-project-update.md`
 - `packages/agency/static/openapi-abundance.yaml`
 - `packages/agency/src/routes/api/abundance`
-- `evals/braintrust/dify/abundance-hub.eval.ts`
+- `evals/langfuse/dify/abundance-hub.eval.ts`
 - `config/dify-agents/abundance-hub.json`
 
 What it proves:
@@ -407,21 +460,22 @@ Comprehensive-experience need:
 - Add current measurements or a dated evidence ledger so the paper moves from
   conceptual case study to operating proof.
 
-### Case 4: Public Atlas mapping agent and story canvas
+### Case 4: Public Map product over the Atlas mapping agent and story canvas
 
 Primary evidence:
 
 - `packages/agency/src/lib/atlas/public.ts`
 - `packages/agency/src/lib/components/PublicAtlasCanvas.svelte`
 - `packages/agency/src/lib/components/PublicAtlasStoryCanvas.svelte`
-- `packages/agency/src/routes/atlas/+page.svelte`
+- `packages/agency/src/routes/map/+page.svelte`
+- `packages/agency/src/routes/atlas/+page.server.ts`
 - `packages/agency/src/routes/methodology/+page.svelte`
 - `packages/agency/test/public-atlas-starter-maps.test.ts`
 - `packages/agency/test/public-atlas-route.test.ts`
 
 What it proves:
 
-- Atlas can be a public method surface, not only an internal mapping tool.
+- Map can be a public product and method surface while Atlas remains the internal mapping implementation.
 - Run/wait/stop states can be visible before production authority exists.
 - Story surfaces can teach the workflow language before editable intake.
 
@@ -440,9 +494,20 @@ Need:
 - A public or internal page that walks through the thesis, method, cases,
   artifacts, critique, and next work.
 
+Decided experience:
+
+- **The Delegation Practice** is the named experience for accountable operators
+  and practitioners.
+- The recommended canonical route is `packages/agency/src/routes/practice`,
+  expressed publicly as `createsomething.agency/practice` only after a separate
+  promotion decision.
+- `docs/THE_DELEGATION_PRACTICE_EXPERIENCE.md` owns the experience contract.
+
 Likely owner:
 
-- Public: `packages/agency` or `packages/io`
+- Public operator entry: `packages/agency`
+- Research and examination: `packages/io`
+- Practice tools and curriculum: `packages/space` and `packages/lms`
 - Internal source: this document
 
 ### 2. A flagship defense walkthrough
@@ -582,7 +647,7 @@ The thesis would be weakened if:
 
 These are not rhetorical risks. They are useful tests for future work.
 
-## Defense Experience
+## The Delegation Practice Defense
 
 The comprehensive experience should feel like a defense of the thesis.
 
@@ -637,9 +702,11 @@ Recommended sequence:
 
 ### Phase 3: Public defense surface
 
-- Build a public `.agency` or `.io` route that uses the Atlas story-canvas
-  pattern to walk the thesis.
+- Build the local `.agency/practice` route using the Atlas story-canvas pattern
+  and The Delegation Practice experience contract.
 - Include links to the relevant papers, templates, and proof records.
+- Hold public publication for a separate promotion decision after browser,
+  evidence, and client-safety review.
 
 ### Phase 4: Curriculum path
 

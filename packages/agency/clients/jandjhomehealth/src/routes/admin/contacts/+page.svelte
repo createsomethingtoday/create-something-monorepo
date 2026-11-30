@@ -4,8 +4,8 @@
 	import {
 		Clipboard,
 		ExternalLink,
-		KeyRound,
 		LogOut,
+		Mail,
 		Phone,
 		QrCode,
 		Search,
@@ -28,6 +28,7 @@
 					const search = query.trim().toLowerCase();
 					return (
 						contact.name.toLowerCase().includes(search) ||
+						contact.email.toLowerCase().includes(search) ||
 						contact.dob.includes(search) ||
 						contact.phone.includes(search) ||
 						(contact.insurance_group ?? '').toLowerCase().includes(search)
@@ -104,6 +105,9 @@
 			<p>{contacts.length} total</p>
 		</div>
 		<nav class="admin-actions" aria-label="Admin navigation">
+			<a href="/admin/arcs" title="Open Arc library">
+				<span>Arcs</span>
+			</a>
 			<a href={data.formUrl} target="_blank" rel="noreferrer" title="Open public form">
 				<ExternalLink size={18} aria-hidden="true" />
 				<span>Form</span>
@@ -111,10 +115,6 @@
 			<a href="/admin/qr" title="Open QR code">
 				<QrCode size={18} aria-hidden="true" />
 				<span>QR</span>
-			</a>
-			<a href="/admin/settings" title="Manage password">
-				<KeyRound size={18} aria-hidden="true" />
-				<span>Password</span>
 			</a>
 			<button type="button" onclick={logout} title="Logout">
 				<LogOut size={18} aria-hidden="true" />
@@ -145,21 +145,44 @@
 						<time datetime={contact.created_at}>{formatDate(contact.created_at)}</time>
 					</div>
 
-					<div class="field-row">
-						<div>
-							<span>Date of Birth</span>
-							<strong>{contact.dob}</strong>
+					{#if contact.email}
+						<div class="field-row">
+							<a href={`mailto:${contact.email}`} class="field-link">
+								<Mail size={16} aria-hidden="true" />
+								<div>
+									<span>Email</span>
+									<strong>{contact.email}</strong>
+								</div>
+							</a>
+							<button
+								type="button"
+								aria-label="Copy email"
+								title="Copy email"
+								onclick={() => copy(contact.email, `email-${contact.id}`)}
+							>
+								<Clipboard size={16} aria-hidden="true" />
+								{copiedKey === `email-${contact.id}` ? 'Copied' : 'Copy'}
+							</button>
 						</div>
-						<button
-							type="button"
-							aria-label="Copy date of birth"
-							title="Copy date of birth"
-							onclick={() => copy(contact.dob, `dob-${contact.id}`)}
-						>
-							<Clipboard size={16} aria-hidden="true" />
-							{copiedKey === `dob-${contact.id}` ? 'Copied' : 'Copy'}
-						</button>
-					</div>
+					{/if}
+
+					{#if contact.dob}
+						<div class="field-row">
+							<div>
+								<span>Date of Birth</span>
+								<strong>{contact.dob}</strong>
+							</div>
+							<button
+								type="button"
+								aria-label="Copy date of birth"
+								title="Copy date of birth"
+								onclick={() => copy(contact.dob, `dob-${contact.id}`)}
+							>
+								<Clipboard size={16} aria-hidden="true" />
+								{copiedKey === `dob-${contact.id}` ? 'Copied' : 'Copy'}
+							</button>
+						</div>
+					{/if}
 
 					<div class="field-row">
 						<a href={`tel:${contact.phone}`} class="field-link">

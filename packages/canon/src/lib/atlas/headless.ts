@@ -1,3 +1,15 @@
+import {
+	SIGNAL_DECISION_PROOF_COMPOSITION,
+	createGovernanceProductAttachment,
+	createGovernanceProductAttachments
+} from '../governance/products.js';
+import type {
+	GovernanceProductAttachment,
+	GovernanceProductAttachmentMode,
+	GovernanceProductId,
+	GovernanceProductSurface
+} from '../governance/products.js';
+
 export type PublicAtlasNodeKind =
 	| 'actor'
 	| 'human'
@@ -16,6 +28,7 @@ export type PublicAtlasNode = {
 	owner?: string;
 	status: PublicAtlasNodeStatus;
 	notes?: string;
+	products?: GovernanceProductAttachment[];
 	x?: number;
 	y?: number;
 	width?: number;
@@ -51,6 +64,7 @@ export type PublicAtlasSemanticNode = Pick<
 > & {
 	agentRole: 'owner' | 'judgment' | 'automation' | 'memory' | 'guardrail' | 'interface';
 	agentInstruction: string;
+	products: GovernanceProductAttachment[];
 };
 
 export type PublicAtlasSemanticEdge = Pick<PublicAtlasEdge, 'id' | 'source' | 'target' | 'label'> & {
@@ -58,7 +72,7 @@ export type PublicAtlasSemanticEdge = Pick<PublicAtlasEdge, 'id' | 'source' | 't
 };
 
 export type PublicAtlasReadiness = {
-	level: 'Needs shape' | 'Ready to map' | 'Pilot candidate' | 'Trust layer candidate';
+	level: 'Needs shape' | 'Ready to map' | 'Pilot candidate' | 'Control layer candidate';
 	slug: string;
 	score: number;
 	intent: 'governance-checklist' | 'workflow-teardown' | 'workflow-mapping';
@@ -84,6 +98,12 @@ export type PublicAtlasGraphArtifact = {
 		allowedStatuses: PublicAtlasNodeStatus[];
 		requiredNodeKinds: PublicAtlasNodeKind[];
 		sourceOfTruth: 'atlas-graph';
+	};
+	productContract: {
+		compositionId: typeof SIGNAL_DECISION_PROOF_COMPOSITION.id;
+		atlasHub: GovernanceProductId;
+		requiredProducts: GovernanceProductId[];
+		connectedProducts: GovernanceProductId[];
 	};
 	nodes: PublicAtlasSemanticNode[];
 	edges: PublicAtlasSemanticEdge[];
@@ -111,6 +131,16 @@ export type PublicAtlasStoryArtifact = {
 	summary: string;
 	accessibilitySummary: string;
 	chapters: PublicAtlasStoryChapter[];
+};
+
+export type PublicAtlasFocusGroupId = 'owner' | 'run' | 'wait' | 'stop' | 'proof';
+
+export type PublicAtlasFocusGroup = {
+	id: PublicAtlasFocusGroupId;
+	label: string;
+	description: string;
+	nodeIds: string[];
+	edgeIds: string[];
 };
 
 export type PublicAtlasStarterMap = {
@@ -189,6 +219,32 @@ const AGENT_INSTRUCTION_BY_KIND: Record<PublicAtlasNodeKind, string> = {
 	touchpoint: 'Keep the human inspection or action surface explicit.'
 };
 
+const GOVERNANCE_PRODUCT_IDS: GovernanceProductId[] = ['atlas', 'signal', 'decision', 'proof'];
+
+const GOVERNANCE_PRODUCT_ATTACHMENT_MODES: GovernanceProductAttachmentMode[] = [
+	'connects',
+	'consumes',
+	'produces',
+	'records'
+];
+
+const GOVERNANCE_PRODUCT_SURFACES: GovernanceProductSurface[] = [
+	'map',
+	'inbox',
+	'queue',
+	'proof-graph'
+];
+
+const PRODUCT_IDS_BY_KIND: Record<PublicAtlasNodeKind, GovernanceProductId[]> = {
+	actor: ['atlas'],
+	data: ['signal'],
+	system: ['signal'],
+	ai: ['decision'],
+	human: ['decision'],
+	constraint: ['decision'],
+	touchpoint: ['proof']
+};
+
 function now(): string {
 	return new Date().toISOString();
 }
@@ -211,6 +267,60 @@ function clampText(value: unknown, max = 180): string | undefined {
 function clampNumber(value: unknown, min: number, max: number): number | undefined {
 	if (!Number.isFinite(value)) return undefined;
 	return Math.min(max, Math.max(min, Number(value)));
+}
+
+function isGovernanceProductId(value: unknown): value is GovernanceProductId {
+	return typeof value === 'string' && GOVERNANCE_PRODUCT_IDS.includes(value as GovernanceProductId);
+}
+
+function isGovernanceProductAttachmentMode(value: unknown): value is GovernanceProductAttachmentMode {
+	return (
+		typeof value === 'string' &&
+		GOVERNANCE_PRODUCT_ATTACHMENT_MODES.includes(value as GovernanceProductAttachmentMode)
+	);
+}
+
+function isGovernanceProductSurface(value: unknown): value is GovernanceProductSurface {
+	return typeof value === 'string' && GOVERNANCE_PRODUCT_SURFACES.includes(value as GovernanceProductSurface);
+}
+
+function defaultProductAttachmentsForNode(
+	kind: PublicAtlasNodeKind,
+	source?: string
+): GovernanceProductAttachment[] {
+	return createGovernanceProductAttachments(PRODUCT_IDS_BY_KIND[kind], source);
+}
+
+function normalizeProductAttachments(
+	input: unknown,
+	kind: PublicAtlasNodeKind,
+	source?: string
+): GovernanceProductAttachment[] {
+	if (!Array.isArray(input)) return defaultProductAttachmentsForNode(kind, source);
+	const attachments = input.flatMap((item) => {
+		if (!item || typeof item !== 'object') return [];
+		const candidate = item as Partial<GovernanceProductAttachment>;
+		if (!isGovernanceProductId(candidate.productId)) return [];
+		return [
+			createGovernanceProductAttachment(candidate.productId, {
+				mode: isGovernanceProductAttachmentMode(candidate.mode) ? candidate.mode : undefined,
+				surface: isGovernanceProductSurface(candidate.surface) ? candidate.surface : undefined,
+				required: typeof candidate.required === 'boolean' ? candidate.required : undefined,
+				source: clampText(candidate.source, 90) ?? source
+			})
+		];
+	});
+
+	return attachments.length ? attachments : defaultProductAttachmentsForNode(kind, source);
+}
+
+function connectedProductIds(canvas: PublicAtlasCanvas): GovernanceProductId[] {
+	const productIds = canvas.nodes.flatMap((node) =>
+		(node.products ?? defaultProductAttachmentsForNode(node.kind, node.label)).map(
+			(product) => product.productId
+		)
+	);
+	return [...new Set([...SIGNAL_DECISION_PROOF_COMPOSITION.products, ...productIds])];
 }
 
 function classifyPublicAtlasRelationship(edge: PublicAtlasEdge): PublicAtlasSemanticEdge['relationship'] {
@@ -286,6 +396,18 @@ function storyChapter(
 	};
 }
 
+function edgeIdsForFocusedNodes(canvas: PublicAtlasCanvas, nodeIds: string[]): string[] {
+	const nodeIdSet = new Set(nodeIds);
+	return canvas.edges
+		.filter((edge) => nodeIdSet.has(edge.source) || nodeIdSet.has(edge.target))
+		.map((edge) => edge.id);
+}
+
+function uniqueNodeIds(canvas: PublicAtlasCanvas, ids: Array<string | undefined>): string[] {
+	const available = new Set(canvas.nodes.map((node) => node.id));
+	return [...new Set(ids.filter((id): id is string => typeof id === 'string' && available.has(id)))];
+}
+
 export function createPublicAtlasNode(
 	kind: PublicAtlasNodeKind,
 	input: Partial<PublicAtlasNode> = {}
@@ -297,6 +419,7 @@ export function createPublicAtlasNode(
 		owner: clampText(input.owner, 90),
 		status: input.status ?? 'unknown',
 		notes: clampText(input.notes, 360),
+		products: normalizeProductAttachments(input.products, kind, input.label),
 		x: clampNumber(input.x, 0, PUBLIC_ATLAS_FLOW_SIZE.width),
 		y: clampNumber(input.y, 0, 2000),
 		width: clampNumber(input.width, 220, 380),
@@ -388,6 +511,7 @@ export function normalizePublicAtlasCanvas(
 					const normalized = createPublicAtlasNode(kind, {
 						...candidate,
 						id: clampText(candidate.id, 90) ?? randomId(kind),
+						products: normalizeProductAttachments(candidate.products, kind, candidate.label),
 						createdBy:
 							candidate.createdBy === 'agent' || candidate.createdBy === 'system'
 								? candidate.createdBy
@@ -474,8 +598,8 @@ export function computePublicAtlasReadiness(canvas: PublicAtlasCanvas): PublicAt
 
 	if (riskSignals >= 7 && selectedDimensionCount >= 5) {
 		return {
-			level: 'Trust layer candidate',
-			slug: 'trust-layer-candidate',
+			level: 'Control layer candidate',
+			slug: 'control-layer-candidate',
 			score,
 			intent: 'workflow-mapping',
 			lane: 'reliability_and_control',
@@ -503,7 +627,7 @@ export function computePublicAtlasReadiness(canvas: PublicAtlasCanvas): PublicAt
 		intent: 'workflow-teardown',
 		lane: 'not_sure',
 		reason: 'There is enough shape to discuss the workflow, but the implementation lane should be chosen after mapping.',
-		nextStep: 'Request a trust map or bring this into a mapping session.'
+		nextStep: 'Request a workflow map or bring this into a mapping session.'
 	};
 }
 
@@ -539,10 +663,73 @@ export function layoutPublicAtlasNodes(nodes: PublicAtlasNode[]): PublicAtlasNod
 	return nodes.map((node) => positioned.get(node.id) ?? node);
 }
 
+export function createPublicAtlasFocusGroups(inputCanvas: PublicAtlasCanvas): PublicAtlasFocusGroup[] {
+	const canvas = normalizePublicAtlasCanvas(inputCanvas);
+	const owner = canvas.nodes.find((node) => node.kind === 'actor');
+	const workflow = canvas.nodes.find((node) => node.kind === 'data');
+	const runNodes = canvas.nodes.filter(
+		(node) => node.status === 'run' && (node.kind === 'system' || node.kind === 'ai')
+	);
+	const waitNodes = canvas.nodes.filter(
+		(node) => node.kind !== 'actor' && (node.status === 'wait' || node.kind === 'human')
+	);
+	const stopNodes = canvas.nodes.filter((node) => node.status === 'stop' || node.kind === 'constraint');
+	const proofNodes = canvas.nodes.filter((node) => node.kind === 'touchpoint');
+	const buildGroup = (
+		id: PublicAtlasFocusGroupId,
+		label: string,
+		description: string,
+		nodeIds: string[]
+	): PublicAtlasFocusGroup => {
+		const uniqueIds = uniqueNodeIds(canvas, nodeIds);
+		return {
+			id,
+			label,
+			description,
+			nodeIds: uniqueIds,
+			edgeIds: edgeIdsForFocusedNodes(canvas, uniqueIds)
+		};
+	};
+
+	return [
+		buildGroup(
+			'owner',
+			'Owner',
+			'Who owns the workflow and the durable record that should be mapped first.',
+			[owner?.id, workflow?.id].filter((id): id is string => Boolean(id))
+		),
+		buildGroup(
+			'run',
+			'Run',
+			'System or AI work that can proceed when the rule and evidence are clear.',
+			runNodes.map((node) => node.id)
+		),
+		buildGroup(
+			'wait',
+			'Wait',
+			'Human review, approval, or handoff state that should remain explicit.',
+			waitNodes.map((node) => node.id)
+		),
+		buildGroup(
+			'stop',
+			'Stop',
+			'Policy, privacy, access, accuracy, or authority boundaries that pause execution.',
+			stopNodes.map((node) => node.id)
+		),
+		buildGroup(
+			'proof',
+			'Proof',
+			'The inspection surface where state, evidence, owner, and outcome become visible.',
+			proofNodes.map((node) => node.id)
+		)
+	];
+}
+
 export function summarizePublicAtlasCanvas(
 	canvas: PublicAtlasCanvas,
 	readiness = computePublicAtlasReadiness(canvas)
 ): string {
+	const publicReference = `map_${canvas.id.replace(/[^a-zA-Z0-9]/g, '').slice(-16) || 'anonymous'}`;
 	const nodesByKind = PUBLIC_ATLAS_LANES.map((lane) => {
 		const labels = canvas.nodes
 			.filter((node) => node.kind === lane.kind)
@@ -556,14 +743,14 @@ export function summarizePublicAtlasCanvas(
 	});
 
 	return [
-		'Atlas public canvas summary',
-		`Session: ${canvas.id}`,
+		'Map workflow summary',
+		`Map reference: ${publicReference}`,
 		`Readiness: ${readiness.level} (${readiness.score}/100)`,
 		`Recommended next step: ${readiness.nextStep}`,
 		...nodesByKind,
 		`Handoffs: ${edges.length ? edges.join('; ') : 'Not connected yet'}`,
-		`Agent messages used: ${canvas.agentMessages}`,
-		`Canvas mutations: ${canvas.mutationCount}`
+		`Mapping agent turns: ${canvas.agentMessages}`,
+		`Map edits: ${canvas.mutationCount}`
 	].join('\n');
 }
 
@@ -587,6 +774,12 @@ export function createPublicAtlasGraphArtifact(
 			requiredNodeKinds,
 			sourceOfTruth: 'atlas-graph'
 		},
+		productContract: {
+			compositionId: SIGNAL_DECISION_PROOF_COMPOSITION.id,
+			atlasHub: SIGNAL_DECISION_PROOF_COMPOSITION.atlasHub,
+			requiredProducts: SIGNAL_DECISION_PROOF_COMPOSITION.products,
+			connectedProducts: connectedProductIds(canvas)
+		},
 		nodes: canvas.nodes.map((node) => ({
 			id: node.id,
 			kind: node.kind,
@@ -595,7 +788,8 @@ export function createPublicAtlasGraphArtifact(
 			status: node.status,
 			notes: node.notes,
 			agentRole: AGENT_ROLE_BY_KIND[node.kind],
-			agentInstruction: AGENT_INSTRUCTION_BY_KIND[node.kind]
+			agentInstruction: AGENT_INSTRUCTION_BY_KIND[node.kind],
+			products: node.products ?? defaultProductAttachmentsForNode(node.kind, node.label)
 		})),
 		edges: canvas.edges.map((edge) => ({
 			id: edge.id,
@@ -677,7 +871,7 @@ export function createPublicAtlasStoryArtifact(
 			sequence: 5,
 			kind: 'receipt',
 			eyebrow: 'Where proof lands',
-			title: receipt ? `${receipt.label} shows the receipt.` : 'The workflow needs a receipt surface.',
+			title: receipt ? `${receipt.label} shows the receipt.` : 'The workflow needs an audit trail.',
 			body: `${receipt?.notes ?? 'Operators need a place to inspect state, evidence, owner, and next action.'}`,
 			focusNodeIds: uniqueDefined([receipt?.id]),
 			state: receipt?.status ?? 'unknown',

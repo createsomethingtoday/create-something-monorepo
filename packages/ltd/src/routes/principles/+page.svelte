@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
 	import { PrincipleCard } from '$lib/components';
 	import { SEO } from '@create-something/canon';
 	import type { PageData } from './$types';
@@ -35,7 +36,8 @@
 />
 
 <!-- Header -->
-<section class="pt-24 pb-16 px-6 border-b border-canon">
+<TaskOpening scene="subtract-route" caption="Remove the extra route when it no longer serves the whole.">
+<div class="pt-24 pb-16 px-6 border-b border-canon">
 	<div class="max-w-7xl mx-auto">
 		<p class="type-sm tracking-widest uppercase opacity-60-canon mb-4">The Canon</p>
 		<h1 class="mb-6">Make judgment reusable.</h1>
@@ -43,8 +45,10 @@
 			Principles should help a team decide what to keep, remove, prove, or ship. Each one is a
 			reusable rule for making better work easier to recognize.
 		</p>
+
 	</div>
-</section>
+</div>
+</TaskOpening>
 
 <!-- Principles by Master -->
 <section class="py-16 px-6">
@@ -84,36 +88,36 @@
 <style>
 	/* Typography */
 	.type-sm {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.type-lg {
-		font-size: var(--text-body-lg);
+		font-size: var(--text-performance-body-lg);
 	}
 
 	.type-xl {
-		font-size: var(--text-h3);
+		font-size: var(--text-performance-h3);
 	}
 
 	.type-3xl {
-		font-size: var(--text-h1);
+		font-size: var(--text-performance-h1);
 	}
 
 	/* Opacity as color tokens */
 	.opacity-40-canon {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.opacity-60-canon {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.opacity-70-canon {
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	/* Borders */
 	.border-canon {
-		border-color: var(--color-border-default);
+		border-color: var(--color-performance-border-default);
 	}
 </style>

@@ -10,9 +10,9 @@ declare global {
 
 	interface D1Database {
 		prepare(query: string): D1PreparedStatement;
-		batch?(statements: D1PreparedStatement[]): Promise<
-			Array<{ success: boolean; meta?: Record<string, unknown> }>
-		>;
+		batch?(
+			statements: D1PreparedStatement[]
+		): Promise<Array<{ success: boolean; meta?: Record<string, unknown> }>>;
 	}
 
 	interface R2HttpMetadata {
@@ -40,6 +40,7 @@ declare global {
 		interface Platform {
 			env?: {
 				DB?: D1Database;
+				JOBS_DB?: D1Database;
 				UPLOADS?: R2Bucket;
 				AGENCY_BASE_URL?: string;
 				ENVIRONMENT?: string;
@@ -56,20 +57,10 @@ declare global {
 				AGENCY_STAFF_ONBOARDING_URL?: string;
 				AGENCY_INTERNAL_API_KEY?: string;
 				ABUNDANCE_STAFF_ONBOARDING_TOKEN?: string;
-				DIFY_CREATE_SOMETHING_GUIDE_AGENT_API_KEY?: string;
-				DIFY_YOUTUBE_TRANSCRIPT_NOTION_AGENT_API_KEY?: string;
-				DIFY_BLONDISH_HUB_API_KEY?: string;
-				DIFY_MORGAN_HUB_API_KEY?: string;
-				DIFY_VIV_HUB_API_KEY?: string;
-				DIFY_C3_HUB_API_KEY?: string;
-				DIFY_AARON_HUB_API_KEY?: string;
-				DIFY_ABUNDANCE_HUB_API_KEY?: string;
-				DIFY_SHEA_HUB_API_KEY?: string;
-				DIFY_PABLO_HUB_API_KEY?: string;
-				DIFY_ERIC_HUB_API_KEY?: string;
-				DIFY_NATALIA_HUB_API_KEY?: string;
-				DIFY_MARIANA_HUB_API_KEY?: string;
-				DIFY_VICKI_HUB_API_KEY?: string;
+				ABUNDANCE_JOBS_MCP_URL?: string;
+				OPENAI_API_KEY?: string;
+				ELEVENLABS_API_KEY?: string;
+				ELEVENLABS_AGENT_ID?: string;
 				DIFY_TEMPLATE_REVIEW_HUB_API_KEY?: string;
 			};
 			context?: unknown;

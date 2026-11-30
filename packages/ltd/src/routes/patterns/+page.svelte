@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
 	import { SEO } from '@create-something/canon';
 </script>
 
@@ -13,7 +14,8 @@
 />
 
 <!-- Header -->
-<section class="pt-24 pb-16 px-6 border-b border-canon">
+<TaskOpening scene="tool-fit" caption="Choose the pattern that fits the constraint.">
+<div class="pt-24 pb-16 px-6 border-b border-canon">
 	<div class="max-w-4xl mx-auto text-center">
 		<p class="text-sm-canon tracking-widest uppercase opacity-60-canon mb-4">The Canon</p>
 		<h1 class="mb-6">Pick the pattern first.</h1>
@@ -21,8 +23,10 @@
 			A pattern should name the constraint, the repair, or the reduction before a team adds
 			more surface area.
 		</p>
+
 	</div>
-</section>
+</div>
+</TaskOpening>
 
 <!-- Quick Start -->
 <section class="py-16 px-6">
@@ -277,7 +281,7 @@
 						</div>
 						<div class="flex justify-between">
 							<span>padding</span>
-							<span>26px ← golden ratio (--space-md)</span>
+							<span>26px ← golden ratio (--space-performance-md)</span>
 						</div>
 						<div class="flex justify-between">
 							<span>colors</span>
@@ -512,67 +516,67 @@
 <style>
 	/* Typography */
 	.text-xs-canon {
-		font-size: var(--text-caption);
+		font-size: var(--text-performance-caption);
 	}
 
 	.text-sm-canon {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.text-base-canon {
-		font-size: var(--text-body);
+		font-size: var(--text-performance-body);
 	}
 
 	.text-lg-canon {
-		font-size: var(--text-body-lg);
+		font-size: var(--text-performance-body-lg);
 	}
 
 	.text-xl-canon {
-		font-size: var(--text-h3);
+		font-size: var(--text-performance-h3);
 	}
 
 	.text-2xl-canon {
-		font-size: var(--text-h2);
+		font-size: var(--text-performance-h2);
 	}
 
 	/* Opacity as color tokens */
 	.opacity-40-canon {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.opacity-50-canon {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.opacity-60-canon {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.opacity-70-canon {
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	/* Borders */
 	.border-canon {
-		border-color: var(--color-border-default);
+		border-color: var(--color-performance-border-default);
 	}
 
 	.border-emphasis {
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
 
 	/* Semantic colors */
 	.bg-error-subtle {
-		background: var(--color-error-muted);
+		background: var(--color-performance-error-muted);
 	}
 
 	.border-error {
-		border-color: var(--color-error-border);
+		border-color: var(--color-performance-error-border);
 	}
 
 	/* Universal element styles */
 	section {
-		border-color: var(--color-border-default);
+		border-color: var(--color-performance-border-default);
 	}
 </style>

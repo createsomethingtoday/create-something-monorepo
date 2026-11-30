@@ -3,25 +3,34 @@
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
   export let eyebrow = 'Conversion Path';
-  export let title = 'Move from useful reading to a workflow trust decision.';
+  export let title = 'Choose the next step that helps.';
   export let description =
-    'Cold readers should not be forced straight into a calendar. The ladder starts with a reusable checklist, moves to a trust map, and keeps the booking path for high-intent buyers.';
+    'Use the checklist to get started, draft a plan in Map, or ask us to talk through a task.';
 
   const stages = [
     {
       label: 'Cold',
-      title: 'Trust checklist',
+      title: 'Control checklist',
       detail:
-        'A low-friction resource for readers who need language for allowed, ask, blocked, logging, and recovery states.',
+        'Questions to help decide what AI may do, when it needs approval, and how to recover from a failure.',
       cta: agencyCoreMessaging.governanceChecklistLabel,
       href: agencyCoreMessaging.governanceChecklistHref,
       intent: 'governance-checklist'
     },
     {
       label: 'Warm',
-      title: 'Trust map',
+      title: 'Private workflow draft',
       detail:
-        'A short form that captures the stack, bottleneck, risk boundary, and first workflow worth mapping.',
+        'A private browser draft of the task, tools, people, and approvals.',
+      cta: agencyCoreMessaging.startWithWorkflowLabel,
+      href: agencyCoreMessaging.startWithWorkflowHref,
+      intent: 'private-workflow-draft'
+    },
+    {
+      label: 'Review',
+      title: 'Workflow-map request',
+      detail:
+        'Ask for help reviewing a task, its tools, and the problem you want to solve.',
       cta: agencyCoreMessaging.workflowTeardownLabel,
       href: agencyCoreMessaging.workflowTeardownHref,
       intent: 'workflow-teardown'
@@ -30,7 +39,7 @@
       label: 'Hot',
       title: 'Mapping session',
       detail:
-        'A calendar path for buyers who already know the workflow, owner, approval authority, and decision timeline.',
+        'Choose a time to talk through a task with the person responsible for it.',
       cta: agencyCoreMessaging.bookMappingSessionLabel,
       href: '/book?source=funnel-ladder&intent=workflow-mapping&lane=not_sure',
       intent: 'workflow-mapping'
@@ -67,11 +76,11 @@
     width: 100%;
     margin: 0;
     padding: 1rem;
-    border: 1px solid var(--color-clear-border-strong, #cecece);
-    border-radius: var(--radius-clear-md, 8px);
+    border: 1px solid var(--color-performance-line-strong, #9c9c96);
+    border-radius: var(--radius-performance-md, 4px);
     background:
       linear-gradient(90deg, rgba(10, 14, 25, 0.035) 1px, transparent 1px) 0 0 / 3rem 3rem,
-      var(--color-clear-porcelain, #f9f9f9);
+      var(--color-performance-paper, #f3f3f0);
   }
 
   .funnel-ladder__copy {
@@ -88,13 +97,13 @@
     min-height: 1.9rem;
     align-items: center;
     padding: 0.36rem 0.62rem;
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
-    background: var(--color-clear-panel, #ffffff);
-    color: var(--color-clear-grey, #636363);
-    font-family: var(--font-mono);
+    border: 1px solid var(--color-performance-line, #d7d7d2);
+    border-radius: var(--radius-performance-sm, 4px);
+    background: var(--color-performance-panel, #ffffff);
+    color: var(--color-performance-muted, #5e6268);
+    font-family: var(--font-performance-mono);
     font-size: 0.76rem;
-    font-weight: var(--font-semibold);
+    font-weight: var(--font-performance-semibold);
     letter-spacing: 0;
     line-height: 1.15;
     text-transform: uppercase;
@@ -103,27 +112,27 @@
   .funnel-ladder h2,
   .funnel-card h3 {
     margin: 0;
-    color: var(--color-clear-onyx, #0a0e19);
+    color: var(--color-performance-ink, #090909);
     letter-spacing: 0;
     text-wrap: balance;
   }
 
   .funnel-ladder h2 {
     font-size: 2.45rem;
-    font-weight: var(--font-medium);
+    font-weight: var(--font-performance-medium);
     line-height: 1.04;
   }
 
   .funnel-ladder p {
     margin: 0;
-    color: var(--color-clear-grey, #636363);
+    color: var(--color-performance-muted, #5e6268);
     line-height: 1.58;
     text-wrap: pretty;
   }
 
   .funnel-ladder__grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 1rem;
   }
 
@@ -133,14 +142,14 @@
     gap: 0.75rem;
     min-height: 18rem;
     padding: 1rem;
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
-    background: var(--color-clear-panel, #ffffff);
+    border: 1px solid var(--color-performance-line, #d7d7d2);
+    border-radius: var(--radius-performance-sm, 4px);
+    background: var(--color-performance-panel, #ffffff);
   }
 
   .funnel-card span {
-    color: var(--color-clear-grey, #636363);
-    font-family: var(--font-mono);
+    color: var(--color-performance-muted, #5e6268);
+    font-family: var(--font-performance-mono);
     font-size: 0.72rem;
     letter-spacing: 0;
     text-transform: uppercase;
@@ -148,7 +157,7 @@
 
   .funnel-card h3 {
     font-size: 1.22rem;
-    font-weight: var(--font-medium);
+    font-weight: var(--font-performance-medium);
     line-height: 1.14;
   }
 
@@ -160,23 +169,23 @@
     align-self: end;
     justify-self: start;
     margin-top: 0.25rem;
-    border-radius: var(--radius-clear-sm, 4px);
+    border-radius: var(--radius-performance-sm, 4px);
     box-shadow: none;
   }
 
   .funnel-card :global(.btn-primary) {
-    background: var(--color-clear-onyx, #0a0e19);
-    border-color: var(--color-clear-onyx, #0a0e19);
+    background: var(--color-performance-ink, #090909);
+    border-color: var(--color-performance-ink, #090909);
     color: #ffffff;
   }
 
   .funnel-card :global(.btn-secondary) {
-    background: var(--color-clear-panel, #ffffff);
-    border-color: var(--color-clear-border, #e1e1e1);
-    color: var(--color-clear-onyx, #0a0e19);
+    background: var(--color-performance-panel, #ffffff);
+    border-color: var(--color-performance-line, #d7d7d2);
+    color: var(--color-performance-ink, #090909);
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 1080px) {
     .funnel-ladder__grid {
       grid-template-columns: 1fr;
     }

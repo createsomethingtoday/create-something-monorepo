@@ -5,7 +5,9 @@ import {
   addEdge,
   addNode,
   addObservation,
+  attachGovernanceRecord,
   createSession,
+  exportClientHandoffMarkdown,
   exportSessionMarkdown,
   getSessionPath,
   listSessions,
@@ -16,6 +18,7 @@ import { startStudioServer } from './server.js';
 import type {
   AtlasCanvasNodeKind,
   AtlasCanvasNodeStatus,
+  AtlasGovernanceRecordProductId,
   AtlasWritebackActionStatus
 } from './types.js';
 import {
@@ -67,15 +70,17 @@ function printHelp(): void {
 
 Usage:
   pnpm atlas:studio create --client "Client" --workflow "Workflow" [--owner "Name"]
-  pnpm atlas:studio serve --session SESSION_ID [--port 5198]
+  pnpm atlas:studio serve --session SESSION_ID [--port 5198] [--governed-interaction PATH]
   pnpm atlas:studio observe --session SESSION_ID --suggest --text "Client says approval is needed"
   pnpm atlas:studio node --session SESSION_ID --kind ai --label "Draft response" [--status wait]
   pnpm atlas:studio edge --session SESSION_ID --source NODE_ID --target NODE_ID [--label "passes"]
+  pnpm atlas:studio record --session SESSION_ID --node NODE_ID --type signal|decision|proof --id RECORD_ID --title "Record title"
   pnpm atlas:studio accept --session SESSION_ID --suggestion SUGGESTION_ID
   pnpm atlas:studio heal --session SESSION_ID [--profile template-system]
   pnpm atlas:studio propose --session SESSION_ID [--profile template-system]
   pnpm atlas:studio proposal-action --session SESSION_ID --proposal PROPOSAL_ID --action ACTION_ID --status approved|rejected|proposed [--note "..."]
   pnpm atlas:studio proposal-handoff --session SESSION_ID [--proposal PROPOSAL_ID]
+  pnpm atlas:studio client-handoff --session SESSION_ID
   pnpm atlas:studio export --session SESSION_ID
   pnpm atlas:studio list
 `);
@@ -110,7 +115,13 @@ async function main(): Promise<void> {
       const port = Number(str(parsed.flags, 'port') ?? '5198');
       const host = str(parsed.flags, 'host') ?? '127.0.0.1';
       const sessionId = str(parsed.flags, 'session');
-      await startStudioServer({ host, port, sessionId });
+      const governedInteractionPath = str(parsed.flags, 'governed-interaction');
+      await startStudioServer({
+        host,
+        port,
+        sessionId,
+        governedInteractionPath,
+      });
       const sessions = sessionId ? [{ id: sessionId }] : await listSessions();
       const activeId = sessionId ?? sessions[0]?.id;
       console.log(`Atlas Studio running at http://${host}:${port}/sessions/${activeId}`);
@@ -192,6 +203,37 @@ async function main(): Promise<void> {
       return;
     }
 
+    case 'record':
+    case 'governance-record': {
+      const session = await attachGovernanceRecord(
+        required(parsed.flags, 'session'),
+        required(parsed.flags, 'node'),
+        {
+          id: required(parsed.flags, 'id'),
+          productId: required(parsed.flags, 'type') as AtlasGovernanceRecordProductId,
+          title: required(parsed.flags, 'title'),
+          summary: str(parsed.flags, 'summary'),
+          status: str(parsed.flags, 'status'),
+          href: str(parsed.flags, 'href'),
+          source: str(parsed.flags, 'source'),
+          attachedBy: bool(parsed.flags, 'operator') ? 'operator' : 'agent'
+        }
+      );
+      const node = session.canvas.nodes.find((item) => item.id === required(parsed.flags, 'node'));
+      console.log(
+        JSON.stringify(
+          {
+            session: session.id,
+            node: node?.id,
+            governanceRecords: node?.governanceRecords?.length ?? 0
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
     case 'accept': {
       const session = await acceptSuggestion(
         required(parsed.flags, 'session'),
@@ -261,6 +303,12 @@ async function main(): Promise<void> {
     case 'export': {
       const session = await readSession(required(parsed.flags, 'session'));
       process.stdout.write(exportSessionMarkdown(session));
+      return;
+    }
+
+    case 'client-handoff': {
+      const session = await readSession(required(parsed.flags, 'session'));
+      process.stdout.write(exportClientHandoffMarkdown(session));
       return;
     }
 

@@ -54,18 +54,20 @@
 	onMount(() => {
 		if (duration <= 0) return;
 
-		const startTime = Date.now();
+		let lastTime = Date.now();
 		let elapsed = 0;
 		let rafId: number;
 
 		function tick() {
+			const now = Date.now();
+			const delta = now - lastTime;
+			lastTime = now;
 			if (paused) {
 				rafId = requestAnimationFrame(tick);
 				return;
 			}
 
-			const now = Date.now();
-			elapsed = now - startTime;
+			elapsed += delta;
 			progress = Math.max(0, 100 - (elapsed / duration) * 100);
 
 			if (elapsed >= duration) {
@@ -90,6 +92,8 @@
 		aria-live="polite"
 		onmouseenter={() => (paused = true)}
 		onmouseleave={() => (paused = false)}
+		onfocusin={() => (paused = true)}
+		onfocusout={() => (paused = false)}
 	>
 		<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 			<path d={icons[variant]} />
@@ -121,17 +125,20 @@
 
 <style>
 	.toast {
+		background:var(--color-performance-panel);color:var(--color-performance-ink);border:1px solid var(--color-performance-line);
+		box-sizing:border-box;
 		position: relative;
 		display: flex;
 		align-items: flex-start;
-		gap: var(--space-sm);
-		padding: var(--space-sm) var(--space-md);
-		border-radius: var(--radius-md);
-		box-shadow: var(--shadow-lg);
+		gap: var(--space-performance-sm);
+		padding: var(--space-performance-sm) var(--space-performance-md);
+		border-radius: var(--radius-performance-scale-md);
+		box-shadow: var(--shadow-performance-scale-lg);
 		overflow: hidden;
-		min-width: 300px;
+		min-width: 0;
+		width:min(420px,100%);
 		max-width: 420px;
-		animation: toastIn var(--duration-standard) var(--ease-standard);
+		animation: toastIn var(--duration-performance-standard) var(--ease-performance-standard);
 	}
 
 	@keyframes toastIn {
@@ -147,19 +154,19 @@
 
 	/* Variant icon colors */
 	.toast-success .toast-icon {
-		color: var(--color-success);
+		color: var(--color-performance-success);
 	}
 
 	.toast-error .toast-icon {
-		color: var(--color-error);
+		color: var(--color-performance-error);
 	}
 
 	.toast-warning .toast-icon {
-		color: var(--color-warning);
+		color: var(--color-performance-warning);
 	}
 
 	.toast-info .toast-icon {
-		color: var(--color-info);
+		color: var(--color-performance-info);
 	}
 
 	/* Icon */
@@ -177,15 +184,15 @@
 	}
 
 	.toast-title {
-		font-size: var(--text-body);
-		font-weight: var(--font-medium);
-		color: var(--color-fg-primary);
+		font-size: var(--text-performance-body);
+		font-weight: var(--font-performance-medium);
+		color: var(--color-performance-fg-primary);
 		margin: 0 0 2px 0;
 	}
 
 	.toast-message {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-secondary);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-secondary);
 		margin: 0;
 		line-height: 1.5;
 	}
@@ -193,23 +200,23 @@
 	/* Dismiss button */
 	.toast-dismiss {
 		flex-shrink: 0;
-		width: 20px;
-		height: 20px;
-		padding: 0;
+		width: 44px;
+		height: 44px;
+		padding: 12px;
 		background: none;
 		border: none;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 		cursor: pointer;
-		border-radius: var(--radius-sm);
-		transition: color var(--duration-micro) var(--ease-standard);
+		border-radius: var(--radius-performance-scale-sm);
+		transition: color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.toast-dismiss:hover {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.toast-dismiss:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: 2px;
 	}
 
@@ -224,24 +231,24 @@
 		bottom: 0;
 		left: 0;
 		height: 3px;
-		background: var(--color-fg-muted);
+		background: var(--color-performance-fg-muted);
 		transition: width 100ms linear;
 	}
 
 	.toast-success .toast-progress {
-		background: var(--color-success);
+		background: var(--color-performance-success);
 	}
 
 	.toast-error .toast-progress {
-		background: var(--color-error);
+		background: var(--color-performance-error);
 	}
 
 	.toast-warning .toast-progress {
-		background: var(--color-warning);
+		background: var(--color-performance-warning);
 	}
 
 	.toast-info .toast-progress {
-		background: var(--color-info);
+		background: var(--color-performance-info);
 	}
 
 	/* Reduced motion */

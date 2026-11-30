@@ -7,6 +7,25 @@
 	export let flowId = 'public-atlas-flow';
 	export let onMoveNode: (nodeId: string, position: { x: number; y: number }) => void;
 	export let onSelectNode: (nodeId: string) => void;
+	export let focusedNodeIds: string[] = [];
+	export let focusedEdgeIds: string[] = [];
+	export let dimUnfocused = false;
+	export let fitView = true;
+	const minimumTouchableZoom = 0.38;
+	const fitViewOptions = { padding: 0.12, minZoom: minimumTouchableZoom, maxZoom: 1 };
 </script>
 
-<AtlasFlow {canvas} {selectedNodeId} {flowId} {onMoveNode} {onSelectNode} />
+<AtlasFlow
+	{canvas}
+	{selectedNodeId}
+	{flowId}
+	ariaLabel="Workflow map"
+	{onMoveNode}
+	{onSelectNode}
+	{focusedNodeIds}
+	{focusedEdgeIds}
+	{dimUnfocused}
+	{fitView}
+	{fitViewOptions}
+	minZoom={minimumTouchableZoom}
+/>

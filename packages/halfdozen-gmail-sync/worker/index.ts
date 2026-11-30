@@ -9,6 +9,8 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpAgent } from 'agents/mcp';
+import { assertOAuthSubjectMatch } from './oauth-subject.js';
+import { dormantHealthPayload, isActiveLifecycle, retiredRouteResponse } from './lifecycle.js';
 import { z } from 'zod';
 import { registerFeedbackTool, D1FeedbackStore, enableTelemetry } from '@create-something/mcp-core';
 
@@ -19,8 +21,9 @@ interface Env {
   NOTION_API_KEY: string;
   NOTION_INTERACTIONS_DB_ID: string;
   NOTION_CONTACTS_DB_ID: string;
-  BRAINTRUST_API_KEY?: string;
-  BRAINTRUST_PROJECT_NAME?: string;
+  LANGFUSE_PUBLIC_KEY?: string;
+  LANGFUSE_SECRET_KEY?: string;
+  LANGFUSE_PROJECT_NAME?: string;
   AUTHORIZED_EMAIL: string;        // The single user this instance serves
   TEAM_EMAILS?: string;            // Optional: full team list for direction detection
   ADMIN_SECRET?: string;
@@ -28,6 +31,7 @@ interface Env {
   FEEDBACK_DB: any;  // D1Database — shared feedback across Half Dozen MCPs
   GMAIL_TOKENS: KVNamespace;
   MCP_OBJECT: DurableObjectNamespace;
+  LIFECYCLE?: string;
 }
 
 interface StoredToken {
@@ -76,11 +80,11 @@ interface Automation {
 // Gmail API helpers
 // ═══════════════════════════════════════════════════════════════
 const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const DEFAULT_BRAINTRUST_PROJECT_NAME = 'CREATE SOMETHING';
+const DEFAULT_LANGFUSE_PROJECT_NAME = 'CREATE SOMETHING';
 
-function resolveBraintrustProjectName(env: { BRAINTRUST_PROJECT_NAME?: string }): string {
-  const configured = env.BRAINTRUST_PROJECT_NAME?.trim();
-  return configured && configured.length > 0 ? configured : DEFAULT_BRAINTRUST_PROJECT_NAME;
+function resolveLangfuseProjectName(env: { LANGFUSE_PROJECT_NAME?: string }): string {
+  const configured = env.LANGFUSE_PROJECT_NAME?.trim();
+  return configured && configured.length > 0 ? configured : DEFAULT_LANGFUSE_PROJECT_NAME;
 }
 
 const OAUTH_SCOPES = [
@@ -738,10 +742,19 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
     headers: { Authorization: `Bearer ${tokens.access_token}` },
   });
   const userInfo = await userInfoResponse.json() as { email?: string };
-  const authorizedEmail = userInfo.email?.toLowerCase();
+  const googleEmail = userInfo.email?.toLowerCase();
 
-  if (!authorizedEmail) {
+  if (!googleEmail) {
     return new Response('Could not verify email from Google', { status: 500 });
+  }
+
+  let authorizedEmail: string;
+  try {
+    authorizedEmail = assertOAuthSubjectMatch(stateData.email, googleEmail);
+  } catch {
+    return new Response('The authenticated Google account does not match the requested mailbox.', {
+      status: 403,
+    });
   }
 
   const storedToken: StoredToken = {
@@ -751,10 +764,6 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
   };
 
   await env.GMAIL_TOKENS.put(authorizedEmail, JSON.stringify(storedToken));
-
-  if (stateData.email !== authorizedEmail) {
-    await env.GMAIL_TOKENS.put(stateData.email, JSON.stringify(storedToken));
-  }
 
   return new Response(`
 <!DOCTYPE html>
@@ -801,9 +810,9 @@ export class GmailSyncMCPv2 extends McpAgent<Env> {
     // Telemetry: meter all tool calls + register health/usage resources
     if (this.env.FEEDBACK_DB) {
       enableTelemetry(this.server, this.env.FEEDBACK_DB, 'halfdozen-gmail-sync', undefined, {
-        apiKey: (this.env as any).BRAINTRUST_API_KEY,
-        projectName: resolveBraintrustProjectName(this.env),
-        projectId: (this.env as any).BRAINTRUST_PROJECT_ID,
+        publicKey: (this.env as any).LANGFUSE_PUBLIC_KEY,
+        secretKey: (this.env as any).LANGFUSE_SECRET_KEY,
+        projectName: resolveLangfuseProjectName(this.env),
       });
     }
 
@@ -1899,6 +1908,10 @@ export default {
    * Each automation's frequency is checked against its last run time.
    */
   async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext) {
+    if (!isActiveLifecycle(env)) {
+      console.log('Scheduled run skipped: service lifecycle is not active.');
+      return;
+    }
     const userEmail = getAuthorizedEmail(env);
     const automations = await listAutomationsByUser(env.GMAIL_TOKENS, userEmail);
     const now = Date.now();
@@ -1933,6 +1946,11 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
 
+    if (!isActiveLifecycle(env)) {
+      const retired = retiredRouteResponse(url);
+      if (retired) return retired;
+    }
+
     if (url.pathname === '/auth') {
       return handleAuthStart(request, env);
     }
@@ -1959,10 +1977,15 @@ export default {
     }
 
     if (url.pathname === '/' || url.pathname === '/health') {
+      if (!isActiveLifecycle(env)) {
+        return Response.json(dormantHealthPayload());
+      }
+
       const authorizedEmail = env.AUTHORIZED_EMAIL?.trim() || '(not configured)';
       return new Response(JSON.stringify({
         name: 'halfdozen-gmail-sync-mcp',
         version: '4.0.0',
+        lifecycle: 'active',
         features: ['single-user-isolation', 'chatgpt-connector', 'background-automations'],
         authorized_email: authorizedEmail,
         endpoints: {

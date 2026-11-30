@@ -50,6 +50,8 @@
 	}: Props = $props();
 
 	let wrapperRef: HTMLDivElement;
+	let triggerRef:HTMLButtonElement;
+	const menuId=$props.id();
 	let menuRef: HTMLDivElement | undefined = $state();
 	let focusedIndex = $state(-1);
 
@@ -65,7 +67,8 @@
 		}
 	}
 
-	function close() {
+	function close(restoreFocus=false) {
+		if(restoreFocus)triggerRef?.focus();
 		open = false;
 		focusedIndex = -1;
 		onclose?.();
@@ -74,7 +77,7 @@
 	function selectItem(item: MenuItem) {
 		if (!item.disabled) {
 			onselect?.(item.id);
-			close();
+			close(true);
 		}
 	}
 
@@ -87,6 +90,7 @@
 			return;
 		}
 
+		if (!enabledItems.length && !['Escape','Tab'].includes(event.key)) return;
 		switch (event.key) {
 			case 'ArrowDown':
 				event.preventDefault();
@@ -113,7 +117,7 @@
 				break;
 			case 'Escape':
 				event.preventDefault();
-				close();
+				close(true);
 				break;
 			case 'Tab':
 				close();
@@ -149,6 +153,8 @@
 		<button
 			type="button"
 			class="dropdown-trigger"
+			bind:this={triggerRef}
+			aria-controls={open ? menuId : undefined}
 			aria-haspopup="menu"
 			aria-expanded={open}
 			onclick={toggle}
@@ -161,6 +167,8 @@
 			<div
 				class="dropdown-menu dropdown-{position}"
 				role="menu"
+				id={menuId}
+				aria-label="Actions"
 				bind:this={menuRef}
 				tabindex={0}
 				onkeydown={handleKeyDown}
@@ -199,6 +207,7 @@
 	}
 
 	.dropdown-trigger {
+		min-height:44px;min-width:44px;color:var(--color-performance-ink);font:inherit;
 		display: inline-flex;
 		align-items: center;
 		background: none;
@@ -208,13 +217,14 @@
 	}
 
 	.dropdown-menu {
+		background:var(--color-performance-panel);color:var(--color-performance-ink);border:1px solid var(--color-performance-line);
 		position: absolute;
-		z-index: var(--z-dropdown, 20);
+		z-index: var(--z-performance-dropdown, 20);
 		min-width: 160px;
-		padding: var(--space-xs);
-		border-radius: var(--radius-lg);
-		box-shadow: var(--shadow-lg);
-		animation: dropdownIn var(--duration-micro) var(--ease-standard);
+		padding: var(--space-performance-xs);
+		border-radius: var(--radius-performance-scale-lg);
+		box-shadow: var(--shadow-performance-scale-lg);
+		animation: dropdownIn var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	@keyframes dropdownIn {
@@ -252,34 +262,35 @@
 	/* Divider */
 	.dropdown-divider {
 		height: 1px;
-		margin: var(--space-xs) 0;
-		background: var(--color-border-default);
+		margin: var(--space-performance-xs) 0;
+		background: var(--color-performance-border-default);
 	}
 
 	/* Menu item */
 	.dropdown-item {
+		min-height:44px;
 		display: flex;
 		align-items: center;
-		gap: var(--space-sm);
+		gap: var(--space-performance-sm);
 		width: 100%;
-		padding: var(--space-sm) var(--space-md);
+		padding: var(--space-performance-sm) var(--space-performance-md);
 		background: none;
 		border: none;
-		border-radius: var(--radius-md);
-		color: var(--color-fg-primary);
-		font-size: var(--text-body-sm);
+		border-radius: var(--radius-performance-scale-md);
+		color: var(--color-performance-fg-primary);
+		font-size: var(--text-performance-body-sm);
 		text-align: left;
 		cursor: pointer;
-		transition: background var(--duration-micro) var(--ease-standard);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.dropdown-item:hover:not(:disabled),
 	.dropdown-item.focused {
-		background: var(--color-hover);
+		background: var(--color-performance-hover);
 	}
 
 	.dropdown-item:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: -2px;
 	}
 
@@ -289,12 +300,12 @@
 	}
 
 	.dropdown-item.destructive {
-		color: var(--color-error);
+		color: var(--color-performance-error);
 	}
 
 	.dropdown-item.destructive:hover:not(:disabled),
 	.dropdown-item.destructive.focused {
-		background: var(--color-error-muted);
+		background: var(--color-performance-error-muted);
 	}
 
 	.dropdown-item-icon {
@@ -303,11 +314,11 @@
 		justify-content: center;
 		width: 16px;
 		height: 16px;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.dropdown-item.destructive .dropdown-item-icon {
-		color: var(--color-error);
+		color: var(--color-performance-error);
 	}
 
 	.dropdown-item-label {

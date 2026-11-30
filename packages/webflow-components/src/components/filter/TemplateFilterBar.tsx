@@ -6,10 +6,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import {
+  getTemplateSortOptions,
+  normalizeTemplateSort as normalizeSort,
+  type TemplateSort,
+} from '../marketplace/templateRoute';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type TemplateSort = 'popular' | 'newest' | 'price_asc' | 'price_desc';
 type TemplateScope = 'all' | 'featured' | 'free' | 'landing_pages';
 type SortDisplay = 'auto' | 'dropdown' | 'segmented';
 
@@ -138,18 +142,11 @@ export interface TemplateFilterBarProps {
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const DEFAULT_API_BASE = 'https://templates.webflow.com/templates-api';
-const WORKER_ORIGIN = 'https://webflow-template-search.createsomething.workers.dev';
+const WORKER_ORIGIN = 'https://webflow-template-search.webflow-inc.workers.dev';
 const CLOUD_APP_PREVIEW_ORIGIN = 'https://webflow-template-marketplace.webflow.io';
 const FACETS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const facetsPayloadCache = new Map<string, { timestamp: number; data: FacetsPayload }>();
-
-const SORT_OPTIONS: Array<{ value: TemplateSort; label: string }> = [
-  { value: 'popular', label: 'Popular' },
-  { value: 'newest', label: 'Newest' },
-  { value: 'price_asc', label: 'Price: Low to High' },
-  { value: 'price_desc', label: 'Price: High to Low' },
-];
 
 type OpenPanel = 'search' | 'styles' | 'types' | 'sort' | null;
 
@@ -722,27 +719,6 @@ function titleCaseSlug(value: string): string {
     .replace(/\s+&\s+/g, ' & ');
 }
 
-function normalizeSort(value: string | null, fallback: TemplateSort = 'popular'): TemplateSort {
-  switch ((value ?? '').trim()) {
-    case 'newest':
-    case 'approval-date':
-    case 'approval-date-desc':
-      return 'newest';
-    case 'price_asc':
-    case 'price-asc':
-      return 'price_asc';
-    case 'price_desc':
-    case 'price-desc':
-      return 'price_desc';
-    case 'popular':
-    case 'popularity-score':
-    case 'popularity-score-desc':
-      return 'popular';
-    default:
-      return fallback;
-  }
-}
-
 function defaultUrlFilters(defaultSort: TemplateSort = 'popular'): LocalFilters {
   return { q: '', styles: [], tags: [], types: [], freeOnly: false, sort: defaultSort };
 }
@@ -801,6 +777,8 @@ function readRouteContext(
   const designerMatch = pathname.match(/\/templates\/designers\/([^/?#]+)/);
   const styleMatch = pathname.match(/\/templates\/style\/([^/?#]+)/);
   const tagMatch = pathname.match(/\/templates\/tag\/([^/?#]+)/);
+  const categoryParam = url.searchParams.get('category') ?? url.searchParams.get('category_group_slug');
+  const subcategoryParam = url.searchParams.get('subcategory') ?? url.searchParams.get('child_category_slug');
 
   let scope: RouteContext['scope'] = null;
   if (pathname === '/templates/featured') {
@@ -815,18 +793,15 @@ function readRouteContext(
     scope = 'landing_pages';
   }
 
+  const queryScope = url.searchParams.get('scope');
+  if (queryScope === 'featured' || queryScope === 'free' || queryScope === 'landing_pages') scope = queryScope;
+
   return {
     scope: scopeOverride && scopeOverride !== 'all' ? scopeOverride : scope,
-    categoryGroupSlug:
-      categorySlugOverride ||
-      (categoryMatch
-        ? categoryMatch[1]
-        : (url.searchParams.get('category') ?? url.searchParams.get('category_group_slug')) || null),
+    categoryGroupSlug: categoryParam || categorySlugOverride || (categoryMatch ? categoryMatch[1] : null),
     childCategorySlug:
-      subcategorySlugOverride ||
-      (subcategoryMatch
-        ? subcategoryMatch[1]
-        : (url.searchParams.get('subcategory') ?? url.searchParams.get('child_category_slug')) || null),
+      subcategoryParam ||
+      (categoryParam ? null : subcategorySlugOverride || (subcategoryMatch ? subcategoryMatch[1] : null)),
     creatorSlug:
       creatorSlugOverride ||
       (designerMatch
@@ -969,6 +944,42 @@ function syncPageDescriptionVisibility(context: RouteContext): void {
   description.style.display = context.childCategorySlug ? 'none' : 'block';
 }
 
+/**
+ * Subscribe the filter bar to URL changes made outside the component.
+ *
+ * `pushState` and `replaceState` do not emit `popstate`, so WebMCP and the
+ * marketplace's other filter surfaces publish `templateFiltersChanged` after
+ * updating the URL. Ignore this bar's own events because its local state is
+ * already updated by the originating interaction.
+ */
+export function subscribeTemplateFilterBarExternalChanges(
+  win: EventTarget,
+  doc: EventTarget,
+  onChange: (event: Event) => void,
+): () => void {
+  const handleChange = (event: Event) => {
+    if (
+      event.type === 'templateFiltersChanged' &&
+      (event as CustomEvent<{ source?: string }>).detail?.source === 'TemplateFilterBar'
+    ) {
+      return;
+    }
+    onChange(event);
+  };
+
+  win.addEventListener('popstate', handleChange);
+  win.addEventListener('templateFiltersChanged', handleChange);
+  doc.addEventListener('templateFiltersChanged', handleChange);
+  doc.addEventListener('categoryFilterUpdated', handleChange);
+
+  return () => {
+    win.removeEventListener('popstate', handleChange);
+    win.removeEventListener('templateFiltersChanged', handleChange);
+    doc.removeEventListener('templateFiltersChanged', handleChange);
+    doc.removeEventListener('categoryFilterUpdated', handleChange);
+  };
+}
+
 // ─── TemplateFilterBar ────────────────────────────────────────────────────────
 
 export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
@@ -1041,11 +1052,8 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
   const hasSubcategoryPillContext = Boolean(routeContext.categoryGroupSlug || routeContext.childCategorySlug);
   const isFreeSortContext = routeContext.scope === 'free' || filters.freeOnly;
   const sortOptions = useMemo(
-    () =>
-      isFreeSortContext
-        ? SORT_OPTIONS.filter((option) => option.value === 'popular' || option.value === 'newest')
-        : SORT_OPTIONS,
-    [isFreeSortContext],
+    () => getTemplateSortOptions(isFreeSortContext ? 'free' : routeContext.scope ?? 'all'),
+    [isFreeSortContext, routeContext.scope],
   );
 
   const styleNameBySlug = useMemo(() => {
@@ -1120,18 +1128,18 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
     return () => ac.abort();
   }, [apiBase, hasHydrated, routeContext, showStyles, showSubcategoryPills, showTypes]);
 
-  // Re-sync filter state from URL on browser back/forward
+  // Re-sync filter state and route context when navigation or another
+  // marketplace surface changes the shared URL contract.
   useEffect(() => {
     setHasHydrated(true);
     setFilters(readUrlFilters(defaultSort));
     setRouteVersion((value) => value + 1);
 
-    const onPop = () => {
+    const syncExternalState = () => {
       setFilters(readUrlFilters(defaultSort));
       setRouteVersion((value) => value + 1);
     };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    return subscribeTemplateFilterBarExternalChanges(window, document, syncExternalState);
   }, [defaultSort]);
 
   useEffect(() => {
@@ -1159,17 +1167,6 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
     syncPageDescriptionVisibility(routeContext);
   }, [hasHydrated, routeContext]);
 
-  // Re-sync when another page script or this component updates category params.
-  // pushState/replaceState do not emit popstate, so the custom event is the bridge.
-  useEffect(() => {
-    const onCat = () => {
-      setFilters(readUrlFilters(defaultSort));
-      setRouteVersion((value) => value + 1);
-    };
-    document.addEventListener('categoryFilterUpdated', onCat);
-    return () => document.removeEventListener('categoryFilterUpdated', onCat);
-  }, [defaultSort]);
-
   const applyFilter = useCallback((patch: Partial<LocalFilters>) => {
     setFilters((prev) => {
       const next = { ...prev, ...patch };
@@ -1179,9 +1176,9 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
   }, [defaultSort]);
 
   useEffect(() => {
-    if (!isFreeSortContext || (filters.sort !== 'price_asc' && filters.sort !== 'price_desc')) return;
-    applyFilter({ sort: defaultSort });
-  }, [applyFilter, defaultSort, filters.sort, isFreeSortContext]);
+    if (!isFreeSortContext || sortOptions.some((option) => option.value === filters.sort)) return;
+    applyFilter({ sort: defaultSort === 'newest' ? 'newest' : 'popular' });
+  }, [applyFilter, defaultSort, filters.sort, isFreeSortContext, sortOptions]);
 
   const onSearchChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {

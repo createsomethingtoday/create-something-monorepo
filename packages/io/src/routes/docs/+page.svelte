@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
 	const tools = [
 		{
 			name: 'Ground',
@@ -25,14 +26,19 @@
 	<meta name="keywords" content="MCP, Model Context Protocol, AI coding, Claude Code, Cursor, Windsurf, code analysis, agent coordination, documentation" />
 </svelte:head>
 
-<main class="docs-index">
-	<header class="hero">
+<div class="docs-index">
+	<TaskOpening illustration="reference-index" scene="modular-port" caption="An agent checks a modular connection before putting the tool to use.">
+<div class="hero io-reference-opening">
+<div class="io-reference-copy">
 		<h1>Documentation</h1>
 		<p class="tagline">Tools for AI-native development</p>
 		<p class="description">
 			MCP servers and CLI tools that extend Claude Code, Cursor, Windsurf, VS Code Copilot, and other AI coding assistants.
 		</p>
-	</header>
+	</div>
+
+</div>
+</TaskOpening>
 
 	<section class="tools-grid">
 		{#each tools as tool}
@@ -77,52 +83,57 @@
 			<li>Gemini</li>
 		</ul>
 	</section>
-</main>
+</div>
 
 <style>
 	.docs-index {
 		max-width: 1200px;
 		margin: 0 auto;
-		padding: var(--space-lg);
+		padding: clamp(20px, 4vw, 48px);
+	}
+
+	.docs-index :global(.io-journal-opening) {
+		width: 100%;
 	}
 
 	.hero {
 		text-align: center;
-		margin-bottom: var(--space-xl);
+		margin-bottom: var(--space-performance-xl);
 	}
 
 	.hero h1 {
-		font-size: var(--text-display);
-		color: var(--color-fg-primary);
-		margin-bottom: var(--space-sm);
+		font-size: var(--text-performance-display);
+		color: var(--color-performance-fg-primary);
+		margin-bottom: var(--space-performance-sm);
 	}
 
 	.tagline {
-		font-size: var(--text-h3);
-		color: var(--color-fg-secondary);
-		margin-bottom: var(--space-sm);
+		font-size: var(--text-performance-h3);
+		color: var(--color-performance-fg-secondary);
+		margin-bottom: var(--space-performance-sm);
 	}
 
 	.description {
-		font-size: var(--text-body-lg);
-		color: var(--color-fg-tertiary);
+		font-size: var(--text-performance-body-lg);
+		color: var(--color-performance-fg-tertiary);
 		max-width: 600px;
 		margin: 0 auto;
 	}
 
 	.tools-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-		gap: var(--space-lg);
-		margin-bottom: var(--space-xl);
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+		gap: var(--space-performance-lg);
+		margin-bottom: var(--space-performance-xl);
 	}
 
 	.tool-card {
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
-		padding: var(--space-lg);
+		min-width: 0;
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
+		padding: clamp(20px, 3vw, 32px);
 		text-decoration: none;
-		transition: all var(--duration-micro) var(--ease-standard);
+		transition: all var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.tool-card:hover {
@@ -131,31 +142,33 @@
 	}
 
 	.tool-card h2 {
-		font-size: var(--text-h2);
-		color: var(--color-fg-primary);
-		margin-bottom: var(--space-xs);
+		font-size: var(--text-performance-h2);
+		color: var(--color-performance-fg-primary);
+		margin-bottom: var(--space-performance-xs);
 	}
 
 	.tool-tagline {
-		font-size: var(--text-body-lg);
-		color: var(--color-fg-secondary);
-		margin-bottom: var(--space-sm);
+		font-size: var(--text-performance-body-lg);
+		color: var(--color-performance-fg-secondary);
+		margin-bottom: var(--space-performance-sm);
 	}
 
 	.tool-description {
-		font-size: var(--text-body);
-		color: var(--color-fg-tertiary);
-		margin-bottom: var(--space-md);
+		font-size: var(--text-performance-body);
+		color: var(--color-performance-fg-tertiary);
+		margin-bottom: var(--space-performance-md);
 	}
 
 	.npm-package {
+		max-width: 100%;
+		overflow-wrap: anywhere;
 		display: inline-block;
-		background: var(--color-bg-subtle);
-		padding: var(--space-xs) var(--space-sm);
-		border-radius: var(--radius-sm);
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-secondary);
-		margin-bottom: var(--space-md);
+		background: var(--color-performance-bg-subtle);
+		padding: var(--space-performance-xs) var(--space-performance-sm);
+		border-radius: var(--radius-performance-scale-sm);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-secondary);
+		margin-bottom: var(--space-performance-md);
 	}
 
 	.features {
@@ -165,81 +178,89 @@
 	}
 
 	.features li {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-muted);
-		padding-left: var(--space-md);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-muted);
+		padding-left: var(--space-performance-md);
 		position: relative;
-		margin-bottom: var(--space-xs);
+		margin-bottom: var(--space-performance-xs);
 	}
 
 	.features li::before {
 		content: '→';
 		position: absolute;
 		left: 0;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.quick-install {
-		border-radius: var(--radius-lg);
-		padding: var(--space-lg);
-		margin-bottom: var(--space-xl);
+		border-radius: var(--radius-performance-scale-lg);
+		padding: clamp(0px, 2vw, 24px);
+		margin-bottom: var(--space-performance-xl);
 	}
 
 	.quick-install h2 {
-		font-size: var(--text-h3);
-		color: var(--color-fg-primary);
-		margin-bottom: var(--space-md);
+		font-size: var(--text-performance-h3);
+		color: var(--color-performance-fg-primary);
+		margin-bottom: var(--space-performance-md);
 	}
 
 	.install-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-		gap: var(--space-md);
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+		gap: var(--space-performance-md);
 	}
 
 	.install-option h3 {
-		font-size: var(--text-body-lg);
-		color: var(--color-fg-secondary);
-		margin-bottom: var(--space-xs);
+		font-size: var(--text-performance-body-lg);
+		color: var(--color-performance-fg-secondary);
+		margin-bottom: var(--space-performance-xs);
+	}
+
+	.install-option {
+		min-width: 0;
 	}
 
 	.install-option pre {
-		background: var(--color-bg-pure);
-		padding: var(--space-sm);
-		border-radius: var(--radius-sm);
+		max-width: 100%;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		background: var(--color-performance-bg-pure);
+		padding: var(--space-performance-sm);
+		border-radius: var(--radius-performance-scale-sm);
 		overflow-x: auto;
 	}
 
 	.install-option code {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-primary);
+		white-space: inherit;
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.supported-tools h2 {
-		font-size: var(--text-h3);
-		color: var(--color-fg-primary);
-		margin-bottom: var(--space-sm);
+		font-size: var(--text-performance-h3);
+		color: var(--color-performance-fg-primary);
+		margin-bottom: var(--space-performance-sm);
 	}
 
 	.supported-tools p {
-		color: var(--color-fg-tertiary);
-		margin-bottom: var(--space-md);
+		color: var(--color-performance-fg-tertiary);
+		margin-bottom: var(--space-performance-md);
 	}
 
 	.tool-list {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--space-sm);
+		gap: var(--space-performance-sm);
 		list-style: none;
 		padding: 0;
 		margin: 0;
 	}
 
 	.tool-list li {
-		background: var(--color-bg-subtle);
-		padding: var(--space-xs) var(--space-sm);
-		border-radius: var(--radius-sm);
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-secondary);
+		background: var(--color-performance-bg-subtle);
+		padding: var(--space-performance-xs) var(--space-performance-sm);
+		border-radius: var(--radius-performance-scale-sm);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-secondary);
 	}
 </style>

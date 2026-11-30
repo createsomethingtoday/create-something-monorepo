@@ -10,13 +10,20 @@
 import { jsonContent, errorContent } from '@create-something/mcp-core';
 import type { ScopedMcpServer } from '@create-something/mcp-core';
 import type { D1Database } from '@create-something/mcp-core';
+import {
+  APP_REVIEW_GOVERNANCE_COMPOSITION,
+  proposeArcAction,
+  resolveMapModule,
+  toAtlasStoryAdapter
+} from '@create-something/atlas-composition';
+import { getArcBySlug, listArcSummaries } from '@create-something/playbook-mcp/arcs';
 
 import {
   getAtlasStats,
   getPattern,
   searchPatterns,
 } from '@quietloudlab/ai-interaction-atlas';
-import { initBraintrust, getBraintrustLogger, flush as flushBraintrust } from '@create-something/observability/braintrust';
+import { createLangfuseTrace, flush as flushLangfuse, initLangfuse } from '@create-something/observability/langfuse';
 
 import {
   getBuiltWorkflowTemplate,
@@ -40,6 +47,10 @@ import {
 
 import {
   AtlasGetSchema,
+  AtlasCompositionActionProposeSchema,
+  AtlasCompositionGetSchema,
+  AtlasCompositionListSchema,
+  AtlasCompositionMapModuleResolveSchema,
   AtlasSearchSchema,
   AtlasStudioEdgeAddSchema,
   AtlasStudioEdgeUpdateSchema,
@@ -137,21 +148,25 @@ import { getJudgmentDashboardSummary } from '../storage/dashboard.js';
 import type { JudgmentEstimateScenario } from '../judgment/types.js';
 import {
   acceptSuggestion,
-  activateStoryStep,
   addEdge,
   addNode,
   addObservation,
-  addStoryQuestion,
-  advanceStoryStep,
-  clearStoryFocus,
   createSession,
   exportSessionMarkdown,
   listSessions,
+  readSessionDatabaseHealth,
   readSession,
-  setStoryFocus,
   updateEdge,
   updateNodes,
 } from '../studio/store.js';
+import {
+  activateStoryApiStep,
+  addStoryApiQuestion,
+  advanceStoryApiStep,
+  clearStory,
+  focusStory,
+  storySessionPayload,
+} from '../studio/story-api.js';
 import {
   getAtlasStudioAppHome,
   getAtlasBrowserPortalStatus,
@@ -291,7 +306,7 @@ type VersionedToolInput = {
   commitSha?: string;
 };
 
-let judgmentBraintrustLoggerKey: string | null = null;
+let judgmentLangfuseClientKey: string | null = null;
 
 function fallbackCorrelationId(): string {
   const ts = Date.now().toString(36);
@@ -311,39 +326,41 @@ function boolString(value: string | undefined, defaultValue: boolean): boolean {
   return defaultValue;
 }
 
-function getJudgmentBraintrustLogger(ctx: { metadata: Record<string, unknown> }) {
+function ensureJudgmentLangfuse(ctx: { metadata: Record<string, unknown> }): boolean {
   const enabledRaw =
-    getStringMetadata(ctx, 'BRAINTRUST_ENABLED') ??
-    process.env.BRAINTRUST_ENABLED;
-  if (!boolString(enabledRaw, true)) return null;
+    getStringMetadata(ctx, 'LANGFUSE_ENABLED') ??
+    process.env.LANGFUSE_ENABLED;
+  if (!boolString(enabledRaw, true)) return false;
 
-  const contextApiKey = getStringMetadata(ctx, '__braintrustApiKey');
-  const apiKey = contextApiKey ?? process.env.BRAINTRUST_API_KEY;
-  if (!apiKey) return null;
+  const contextPublicKey = getStringMetadata(ctx, '__langfusePublicKey');
+  const contextSecretKey = getStringMetadata(ctx, '__langfuseSecretKey');
+  const publicKey = contextPublicKey ?? process.env.LANGFUSE_PUBLIC_KEY;
+  const secretKey = contextSecretKey ?? process.env.LANGFUSE_SECRET_KEY;
+  if (!publicKey || !secretKey) return false;
 
   const projectName =
-    getStringMetadata(ctx, 'BRAINTRUST_PROJECT_NAME') ??
-    process.env.BRAINTRUST_PROJECT_NAME ??
-    process.env.BRAINTRUST_PROJECT ??
+    getStringMetadata(ctx, 'LANGFUSE_PROJECT_NAME') ??
+    process.env.LANGFUSE_PROJECT_NAME ??
+    process.env.LANGFUSE_PROJECT ??
     'CREATE SOMETHING';
-  const projectId =
-    getStringMetadata(ctx, 'BRAINTRUST_PROJECT_ID') ??
-    process.env.BRAINTRUST_PROJECT_ID ??
-    null;
+  const host =
+    getStringMetadata(ctx, '__langfuseHost') ??
+    process.env.LANGFUSE_BASE_URL ??
+    process.env.LANGFUSE_HOST;
 
-  const nextKey = `${apiKey}::${projectName}::${projectId ?? ''}`;
-  if (judgmentBraintrustLoggerKey !== nextKey) {
-    initBraintrust({
-      apiKey,
+  const nextKey = `${publicKey}::${secretKey}::${projectName}::${host ?? ''}`;
+  if (judgmentLangfuseClientKey !== nextKey) {
+    initLangfuse({
+      publicKey,
+      secretKey,
       projectName,
-      projectId: projectId ?? undefined,
+      host,
       enabled: true,
-      asyncFlush: true,
     });
-    judgmentBraintrustLoggerKey = nextKey;
+    judgmentLangfuseClientKey = nextKey;
   }
 
-  return getBraintrustLogger();
+  return true;
 }
 
 async function emitJudgmentDecisionTrace(
@@ -371,64 +388,68 @@ async function emitJudgmentDecisionTrace(
     latencyMs: number;
   },
 ): Promise<void> {
-  const logger = getJudgmentBraintrustLogger(ctx);
-  if (!logger) return;
+  if (!ensureJudgmentLangfuse(ctx)) return;
 
   try {
-    await logger.traced(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (span: any) => {
-        span.log({
-          input: {
-            toolName: event.toolName,
-            accountId: event.accountId,
-            entityType: event.entityType,
-            entityId: event.entityId,
-            rolloutMode: event.rolloutMode,
-            canaryPercent: event.canaryPercent,
-          },
-          output: {
-            legacyDecision: event.legacyDecision,
-            polarDecision: event.polarDecision,
-            finalDecision: event.finalDecision,
-            evaluationPath: event.evaluationPath,
-          },
-          tags: ['judgment', 'mcp', 'interaction-atlas-mcp', event.toolName, event.finalDecision],
-          metadata: {
-            server: 'interaction-atlas-mcp',
-            source: 'mcp_tool_invocation',
-            correlationId: event.correlationId,
-            accountId: event.accountId,
-            entityType: event.entityType,
-            entityId: event.entityId,
-            toolName: event.toolName,
-            rolloutMode: event.rolloutMode,
-            canaryPercent: event.canaryPercent,
-            sampledPolar: event.sampledPolar,
-            mismatch: event.mismatch,
-            legacyDecision: event.legacyDecision,
-            polarDecision: event.polarDecision,
-            finalDecision: event.finalDecision,
-            evaluationPath: event.evaluationPath,
-            fallbackReason: event.fallbackReason,
-            policyHash: event.policyHash,
-            compilerVersion: event.compilerVersion,
-            securityActionMode: event.securityActionMode,
-            securityIncidentId: event.securityIncidentId,
-            securityActionReason: event.securityActionReason,
-            latencyMs: event.latencyMs,
-          },
-        });
-      },
-      {
-        name: `judgment:interaction-atlas-mcp:${event.toolName}`,
-        type: 'eval',
-      },
-    );
-    await flushBraintrust();
+    const input = {
+      toolName: event.toolName,
+      accountId: event.accountId,
+      entityType: event.entityType,
+      entityId: event.entityId,
+      rolloutMode: event.rolloutMode,
+      canaryPercent: event.canaryPercent,
+    };
+    const output = {
+      legacyDecision: event.legacyDecision,
+      polarDecision: event.polarDecision,
+      finalDecision: event.finalDecision,
+      evaluationPath: event.evaluationPath,
+    };
+    const metadata = {
+      server: 'interaction-atlas-mcp',
+      source: 'mcp_tool_invocation',
+      correlationId: event.correlationId,
+      accountId: event.accountId,
+      entityType: event.entityType,
+      entityId: event.entityId,
+      toolName: event.toolName,
+      rolloutMode: event.rolloutMode,
+      canaryPercent: event.canaryPercent,
+      sampledPolar: event.sampledPolar,
+      mismatch: event.mismatch,
+      legacyDecision: event.legacyDecision,
+      polarDecision: event.polarDecision,
+      finalDecision: event.finalDecision,
+      evaluationPath: event.evaluationPath,
+      fallbackReason: event.fallbackReason,
+      policyHash: event.policyHash,
+      compilerVersion: event.compilerVersion,
+      securityActionMode: event.securityActionMode,
+      securityIncidentId: event.securityIncidentId,
+      securityActionReason: event.securityActionReason,
+      latencyMs: event.latencyMs,
+    };
+    const trace = createLangfuseTrace({
+      name: `judgment:interaction-atlas-mcp:${event.toolName}`,
+      input,
+      output,
+      metadata,
+      tags: ['judgment', 'mcp', 'interaction-atlas-mcp', event.toolName, event.finalDecision],
+      userId: event.accountId,
+    });
+    trace
+      ?.span({
+        name: `evaluate:${event.toolName}`,
+        input,
+        output,
+        metadata,
+        level: event.mismatch ? 'WARNING' : 'DEFAULT',
+      })
+      .end();
+    await flushLangfuse();
   } catch (error) {
     console.warn(
-      `[judgment] braintrust emit failed for ${event.toolName}:`,
+      `[judgment] langfuse emit failed for ${event.toolName}:`,
       error instanceof Error ? error.message : String(error),
     );
   }
@@ -861,6 +882,83 @@ export function registerTools(server: ScopedMcpServer): void {
   );
 
   server.tool(
+    'atlas_composition_list',
+    'List all read-only Arc presentation routes generated from registered public Playbooks and Runbooks, plus the shipped App Review prototype.',
+    AtlasCompositionListSchema.shape,
+    async (params, ctx) => {
+      const input = AtlasCompositionListSchema.parse(params);
+      const arcs = listArcSummaries().filter(
+        (arc) => !input.source_kind || arc.source.kind === input.source_kind
+      );
+      return jsonContent({ accountId: ctx.accountId, arcs, total: arcs.length });
+    },
+    { readOnly: true },
+  );
+
+  server.tool(
+    'atlas_composition_get',
+    'Read one registered Arc composition and optionally adapt one route as a transient Atlas Story. Arc compositions are read-only views and own no customer state.',
+    AtlasCompositionGetSchema.shape,
+    async (params, ctx) => {
+      const input = AtlasCompositionGetSchema.parse(params);
+      const arc = getArcBySlug(input.composition_id ?? 'app-review-governance');
+      if (!arc) return errorContent(`Arc composition not found: ${input.composition_id}`);
+      const route = input.route_id
+        ? arc.composition.routes.find((candidate) => candidate.id === input.route_id)
+        : arc.composition.routes.find((candidate) => candidate.kind === 'arc');
+      if (!route) return errorContent(`Arc route not found: ${input.route_id ?? 'arc'}`);
+      return jsonContent({
+        accountId: ctx.accountId,
+        composition: arc.composition,
+        source: arc.source,
+        story: toAtlasStoryAdapter(arc.composition, route.id)
+      });
+    },
+    { readOnly: true },
+  );
+
+  server.tool(
+    'atlas_composition_resolve_map_module',
+    'Resolve an explicit pinned Arc map module without changing the map or its source registry.',
+    AtlasCompositionMapModuleResolveSchema.shape,
+    async (params, ctx) => {
+      const input = AtlasCompositionMapModuleResolveSchema.parse(params);
+      const arc = getArcBySlug(input.composition_id ?? 'app-review-governance');
+      if (!arc) return errorContent(`Arc composition not found: ${input.composition_id}`);
+      const module = arc.composition.mapModules.find((candidate) => candidate.id === input.module_id);
+      if (!module) return errorContent(`Arc map module not found: ${input.module_id}`);
+      const version = module.map.version.id ?? 'live';
+      const resolution = resolveMapModule(
+        arc.composition,
+        input.module_id,
+        (mapId) => ({
+          mapId,
+          latestVersion: version,
+          versions: [version]
+        })
+      );
+      return jsonContent({ accountId: ctx.accountId, resolution });
+    },
+    { readOnly: true },
+  );
+
+  server.tool(
+    'atlas_composition_propose_local_action',
+    'Draft the one bounded App Review Arc action for an operator. This creates no record and cannot approve, execute, or mutate an external system.',
+    AtlasCompositionActionProposeSchema.shape,
+    async (params, ctx) => {
+      AtlasCompositionActionProposeSchema.parse(params);
+      const proposedBy = ctx.userId ?? ctx.accountId;
+      return jsonContent({
+        accountId: ctx.accountId,
+        proposal: proposeArcAction(APP_REVIEW_GOVERNANCE_COMPOSITION, { proposedBy }),
+        nextRequiredActor: 'operator'
+      });
+    },
+    { readOnly: true },
+  );
+
+  server.tool(
     'atlas_studio_portal_start',
     'Start or reuse the local Atlas Studio browser portal and return the URL for the Codex browser pane.',
     AtlasStudioPortalStartSchema.shape,
@@ -966,6 +1064,20 @@ export function registerTools(server: ScopedMcpServer): void {
       return jsonContent({
         accountId: ctx.accountId,
         session: await readSession(input.session_id, atlasStudioCwd()),
+      });
+    },
+    { readOnly: true },
+  );
+
+  server.tool(
+    'atlas_studio_database_health',
+    'Read Atlas Studio database health for a local mapping session, including topology diagnostics, speed contract, and organization review.',
+    AtlasStudioSessionIdSchema.shape,
+    async (params, ctx) => {
+      const input = AtlasStudioSessionIdSchema.parse(params);
+      return jsonContent({
+        accountId: ctx.accountId,
+        health: await readSessionDatabaseHealth(input.session_id, atlasStudioCwd()),
       });
     },
     { readOnly: true },
@@ -1105,44 +1217,12 @@ export function registerTools(server: ScopedMcpServer): void {
     AtlasStudioStoryFocusSchema.shape,
     async (params, ctx) => {
       const input = AtlasStudioStoryFocusSchema.parse(params);
-      const session = await setStoryFocus(
-        input.session_id,
-        {
-          activeStepId: input.active_step_id,
-          callouts: input.callout_text
-            ? [
-                {
-                  nodeId: input.callout_node_id,
-                  severity: input.callout_severity ?? 'info',
-                  text: input.callout_text,
-                },
-              ]
-            : undefined,
-          dimUnfocused: input.dim_unfocused,
-          focusEdgeIds: input.focus_edge_ids,
-          focusNodeIds: input.focus_node_ids,
-          narration: input.narration,
-          nextAction: input.next_action,
-          steps: input.steps?.map((step) => ({
-            id: step.id,
-            focusEdgeIds: step.focus_edge_ids,
-            focusNodeIds: step.focus_node_ids,
-            owner: step.owner,
-            proof: step.proof,
-            status: step.status,
-            summary: step.summary,
-            title: step.title,
-          })),
-          title: input.title,
-          updatedBy: input.operator ? 'operator' : 'agent',
-        },
-        atlasStudioCwd(),
-      );
+      const result = await focusStory(input.session_id, input, 'mcp', atlasStudioCwd());
+      const payload = storySessionPayload(result);
       return jsonContent({
         accountId: ctx.accountId,
-        sessionId: session.id,
-        story: session.story,
-        session,
+        sessionId: payload.session.id,
+        ...payload,
       });
     },
     { readOnly: false },
@@ -1154,21 +1234,12 @@ export function registerTools(server: ScopedMcpServer): void {
     AtlasStudioStoryQuestionAddSchema.shape,
     async (params, ctx) => {
       const input = AtlasStudioStoryQuestionAddSchema.parse(params);
-      const session = await addStoryQuestion(
-        input.session_id,
-        {
-          nodeId: input.node_id,
-          owner: input.owner,
-          question: input.question,
-          updatedBy: input.operator ? 'operator' : 'agent',
-        },
-        atlasStudioCwd(),
-      );
+      const result = await addStoryApiQuestion(input.session_id, input, 'mcp', atlasStudioCwd());
+      const payload = storySessionPayload(result);
       return jsonContent({
         accountId: ctx.accountId,
-        sessionId: session.id,
-        story: session.story,
-        session,
+        sessionId: payload.session.id,
+        ...payload,
       });
     },
     { readOnly: false },
@@ -1180,12 +1251,12 @@ export function registerTools(server: ScopedMcpServer): void {
     AtlasStudioSessionIdSchema.shape,
     async (params, ctx) => {
       const input = AtlasStudioSessionIdSchema.parse(params);
-      const session = await clearStoryFocus(input.session_id, {}, atlasStudioCwd());
+      const result = await clearStory(input.session_id, 'mcp', atlasStudioCwd());
+      const payload = storySessionPayload(result);
       return jsonContent({
         accountId: ctx.accountId,
-        sessionId: session.id,
-        story: session.story,
-        session,
+        sessionId: payload.session.id,
+        ...payload,
       });
     },
     { readOnly: false },
@@ -1197,12 +1268,12 @@ export function registerTools(server: ScopedMcpServer): void {
     AtlasStudioStoryStepActivateSchema.shape,
     async (params, ctx) => {
       const input = AtlasStudioStoryStepActivateSchema.parse(params);
-      const session = await activateStoryStep(input.session_id, input.step_id, atlasStudioCwd());
+      const result = await activateStoryApiStep(input.session_id, input.step_id, 'mcp', atlasStudioCwd());
+      const payload = storySessionPayload(result);
       return jsonContent({
         accountId: ctx.accountId,
-        sessionId: session.id,
-        story: session.story,
-        session,
+        sessionId: payload.session.id,
+        ...payload,
       });
     },
     { readOnly: false },
@@ -1214,12 +1285,12 @@ export function registerTools(server: ScopedMcpServer): void {
     AtlasStudioSessionIdSchema.shape,
     async (params, ctx) => {
       const input = AtlasStudioSessionIdSchema.parse(params);
-      const session = await advanceStoryStep(input.session_id, 'next', atlasStudioCwd());
+      const result = await advanceStoryApiStep(input.session_id, 'next', 'mcp', atlasStudioCwd());
+      const payload = storySessionPayload(result);
       return jsonContent({
         accountId: ctx.accountId,
-        sessionId: session.id,
-        story: session.story,
-        session,
+        sessionId: payload.session.id,
+        ...payload,
       });
     },
     { readOnly: false },
@@ -1231,12 +1302,12 @@ export function registerTools(server: ScopedMcpServer): void {
     AtlasStudioSessionIdSchema.shape,
     async (params, ctx) => {
       const input = AtlasStudioSessionIdSchema.parse(params);
-      const session = await advanceStoryStep(input.session_id, 'previous', atlasStudioCwd());
+      const result = await advanceStoryApiStep(input.session_id, 'previous', 'mcp', atlasStudioCwd());
+      const payload = storySessionPayload(result);
       return jsonContent({
         accountId: ctx.accountId,
-        sessionId: session.id,
-        story: session.story,
-        session,
+        sessionId: payload.session.id,
+        ...payload,
       });
     },
     { readOnly: false },

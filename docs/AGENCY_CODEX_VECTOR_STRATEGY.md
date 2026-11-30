@@ -1,7 +1,7 @@
 # Agency Codex Vector Strategy
 
 > Date: February 16, 2026
-> Updated: June 26, 2026 (Delegated Work Control hierarchy)
+> Updated: July 16, 2026 (Map -> Build -> Control public product family)
 > Scope: CREATE SOMETHING `.agency` packaging and delivery model
 > Priority: Max differentiation
 
@@ -12,23 +12,62 @@ making one workflow safe to delegate before agents, automations, contractors, or
 internal operators touch customer trust, revenue, production, credentials, or
 regulated decisions.
 
-The commercial default remains **Policy OS** (**Skills + MCP**), with
-**MCP-only** as a narrow entry wedge.
+CREATE SOMETHING itself is the proof business for this claim: it is operated as
+an agent-run-with-receipts company first, then that operating system is installed
+for client workflows. See [AGENT_RUN_RECEIPT_CHARTER.md](./AGENT_RUN_RECEIPT_CHARTER.md).
+
+The public commercial family is **CREATE SOMETHING Map -> CREATE SOMETHING
+Build -> CREATE SOMETHING Control**. Map and Control are standalone
+subscriptions, Build is an implementation service, and Control includes Map.
+Policy OS remains the internal governed-delivery contract; **MCP-only** remains
+a narrow technical entry wedge.
 
 - Delegated Work Control is the durable category: what can run, what waits, what
   stops, who owns the decision, and what evidence proves the work.
+- **Substrate is the owned database and operator layer:**
+  Cloudflare-native records, Atlas maps, source bindings, workflow actions,
+  human review, proof receipts, and API/MCP/agent access.
 - Workflow Trust Layer is the current `.agency` service language for one
   workflow at a time.
 - MCP remains the chassis: trust boundaries, connectivity, policy artifacts.
 - Outcomes are the product: execution quality, escalation policy, and continuous tuning.
-- Codex is the primary setup and demo vector, with Pi and Claude Code as co-equal delivery targets.
+- OpenAI Codex is the primary setup, demo, repository, and agent-operable delivery environment.
 - MCP contracts and policy artifacts stay portable across all agent harnesses.
-- Dify remains the preferred client/operator surface when visual workflow
-  editing, app publishing, MCP server cards, or non-engineer inspection matter.
-- OpenAI Agents SDK is a graduation lane for workflows that require code-owned
+- Cloudflare is the runtime for Workers, Pages, D1, queues, state, and governed
+  tool routes.
+- **CREATE SOMETHING owns the system. Cloudflare provides infrastructure.
+  OpenAI provides intelligence.** They are the only primary external production
+  runtime dependencies; all customer-facing contracts, workflow state, policy,
+  receipts, and operator surfaces remain owned.
+- OpenAI Agents SDK is the default agent loop for workflows that require code-owned
   orchestration, approval pauses, durable state, traces, evals, and CI-backed
   golden tasks.
 - Canonical phrasing for delivery vector is now **Skills on MCP**.
+
+## Platform Conviction Language System
+
+The Canon doctrine is **Conviction Without Dependence**:
+
+> Use the best instrument. Own the system.
+
+Apply the doctrine through one context-specific hierarchy:
+
+- `canonical_doctrine`: **Conviction Without Dependence**
+- `commercial_line`: **Built primarily with OpenAI Codex. Designed to outlast any model.**
+- `technical_line`: **Model-opinionated in practice. Model-portable by design.**
+- `ownership_line`: **Model capability is rented. Organizational intelligence and control are owned.**
+
+OpenAI Codex is the current primary setup, demonstration, repository, and
+agent-operable delivery environment. That choice is explicit because it is a
+real operating conviction. It is not the category, the paid offer, or a claim
+of partnership on its own. CREATE SOMETHING separately holds **OpenAI Select
+Partner** status, confirmed September 11, 2026; see
+[OpenAI partner status](./OPENAI_PARTNER_READINESS_PACKET.md).
+
+The portable unit is the surrounding system: data, MCP contracts, harnesses,
+skills, prompts, policy, evals, receipts, routing, fallback, and recovery.
+Claude, Pi, compatible harnesses, open-weight executors, and custom models are
+evaluation and routing targets under the same contract and proof requirements.
 
 ## Delivery Vector Language System
 
@@ -42,7 +81,7 @@ Placement rules:
 
 - Operator-facing headlines, subheads, sales pages, and outbound use `Skills + MCP`.
 - Technical proof surfaces (architecture docs, security/compliance notes, and RFP responses) use `MCP + Skills`.
-- Commercial packaging names are now canonicalized: `Policy OS` default, `MCP-only` exception.
+- Public packaging names are canonicalized as `Map`, `Build`, and `Control`; `Policy OS` remains an internal compatibility contract and `MCP-only` an exception.
 
 Technical statement (must appear in technical proof surfaces):
 
@@ -56,16 +95,21 @@ Competitive moat emphasis:
 
 - Hard-to-copy elements lead all positioning: workflow-boundary mapping, custom
   MCP creation, auth/security boundary design, policy artifacts,
-  approval/escalation runbooks, receipt patterns, and monthly tuning.
+  approval/escalation runbooks, receipt patterns, the custom database layer,
+  and monthly tuning.
+- The database-layer proof should be experienced, not only claimed: a public
+  read-only demo should let a visitor filter safe records, select a row, inspect
+  its Atlas binding, see the related action or receipt, and understand what an
+  API/MCP/agent can do under policy.
 
 ## Delivery Targets
 
-Policy OS ships to all major agent harnesses. Artifacts are portable by design:
+Control's Policy OS artifacts ship to all major agent harnesses. They remain portable by design:
 
 | Target | Delivery Format | Distribution |
 |--------|----------------|-------------|
 | **Codex** | MCP servers + Codex tasks + policy artifacts | Primary demo vector |
-| **Pi** | Pi packages (extensions + skills + prompts + themes) | `pi install npm:@create-something/pi-policy-os` |
+| **Pi** | Pi packages (extensions + skills + prompts + themes) | `pi install npm:@createsomething/pi-policy-os` |
 | **Claude Code** | `.claude/` directory (rules + skills + commands + hooks) | Repository config |
 | **Cursor** | MCP servers + `.cursorrules` | Repository config |
 | **OpenAI Agents SDK** | SDK workflow service + MCP servers + traces/evals | Graduation lane for governed execution |
@@ -79,8 +123,8 @@ Pi packages (`npm:@create-something/pi-*`) provide the richest extensibility:
 - **Themes**: Visual identity (Glass Design System)
 
 Public packages serve as discovery wedges:
-- `@create-something/pi-three-tier-framework` — Framework as installable agent knowledge
-- `@create-something/pi-policy-os` — Governance starter with quality gates
+- `@createsomething/pi-three-tier-framework` — Framework as installable agent knowledge
+- `@createsomething/pi-policy-os` — Governance starter with quality gates
 
 Client-specific packages (`private: true`) deliver domain configuration:
 - `@create-something/pi-halfdozen` — Half Dozen fleet knowledge and client management
@@ -92,28 +136,34 @@ See `packages/pi-three-tier-framework/`, `packages/pi-policy-os/`, `packages/pi-
 1. `Delegated Work Control` is the long-term category, not a route name or
    entitlement enum.
 2. `Workflow Trust Layer` is the current public service language for `.agency`.
-3. `MCP-only` is sold only for discovery/compliance use cases.
-4. `Policy OS` is the default paid package:
+3. `CREATE SOMETHING Map` is a standalone workflow-definition subscription.
+4. `CREATE SOMETHING Build` is the quoted implementation service for an approved Map.
+5. `CREATE SOMETHING Control` is the standalone governed-execution subscription and includes Map:
    - Custom MCP server(s) for client systems.
    - Codex-ready agent setup and prompt/policy artifacts.
    - Managed judgment loop (approvals, escalation, monthly tuning).
-   - `Workflow Infrastructure` is the implementation layer inside the package.
+   - Policy OS remains the internal package and entitlement contract.
    - `Enterprise Extension` is the high-stakes expansion layer inside the package.
-5. Supplier wrap pattern remains unchanged:
-   - Commodity connectivity via `@create-something/composio-bridge`.
+6. `MCP-only` is sold only for discovery/compliance use cases.
+7. Composio supplier wrapping is legacy and frozen for new connector work:
+   - Existing Composio-backed production paths remain until audited and
+     replaced or intentionally retired.
+   - New integrations start behind an owned CREATE SOMETHING MCP contract and
+     use the product's selected operator surface.
+   - Any new Composio exception requires explicit operator approval recorded
+     in Linear.
    - Deep-domain logic and intelligence layer are always custom.
-6. Runtime graduation is explicit:
-   - Dify-first delivery remains valid for client-facing agent surfaces.
-   - Agents SDK is introduced only when the Policy OS contract needs code-owned
-     orchestration, tool routing, approval pauses, state, traces, evals, or
-     repeatable cost controls.
-   - The migration must not silently drop platform affordances such as visual
-     review, publish/update flow, operator handoff, rollback, or team-compatible
-     governance.
+8. Runtime graduation is explicit:
+   - The owned Cloudflare runtime and OpenAI Agents SDK are the production
+     default for agent execution.
+   - Historical Dify applications may remain only as named rollback artifacts
+     during a verified observation window; they are not a current delivery lane.
+   - Client-specific integrations remain behind owned API/MCP contracts and do
+     not become CREATE SOMETHING runtime dependencies.
 
 ## Offer architecture
 
-### Workflow Trust Layer (service language)
+### CREATE SOMETHING Map (standalone subscription)
 
 Use when:
 - A buyer can name one workflow that is currently protected by human attention.
@@ -121,11 +171,23 @@ Use when:
 - The buyer needs a controlled delegation path before choosing agent tooling.
 
 Deliverables:
-- Workflow map
+- Living workflow map
 - Object and owner map
 - Run/wait/stop action boundary
 - Receipt plan
 - First safe delegation recommendation
+
+### CREATE SOMETHING Build (implementation service)
+
+Use when:
+- An approved Map needs connectors, runtime behavior, tests, and an owned handoff.
+- The buyer wants CREATE SOMETHING to implement rather than operate the system.
+
+Deliverables:
+- Scoped connectors and workflow runtime
+- Approval and stop behavior
+- Verification evidence
+- Runbook and ownership handoff
 
 ### MCP-only (entry wedge)
 
@@ -140,7 +202,7 @@ Deliverables:
 - Tool/resource/prompt inventory
 - Basic runbook and ownership handoff
 
-### Policy OS (default)
+### CREATE SOMETHING Control (standalone subscription)
 
 Use when:
 - Client asks for measurable time savings or delegated follow-through.
@@ -148,6 +210,7 @@ Use when:
 - Client expects ongoing optimization.
 
 Deliverables:
+- Map included for every governed workflow
 - Custom MCP endpoint(s)
 - Client-facing vector: `Skills + MCP`
 - Technical vector: `MCP + Skills`
@@ -188,7 +251,7 @@ Every engagement ships three artifacts:
 - Review cadence
 - Messaging orientation (`Skills + MCP` for operator-facing pages, `MCP + Skills` for technical proof)
 
-Policy OS metadata must also include:
+Control's internal Policy OS metadata must also include:
 
 - `package_name`
 - `approved_workflows`
@@ -220,7 +283,7 @@ Required in every handoff:
 
 ### Weeks 2-4
 
-- Update `.agency` copy to position "first MCP" as start, not default package.
+- Update `.agency` copy to position Map as the standalone definition and Build as the implementation bridge.
 - Add explicit Codex deliverable language in service/product copy.
 - Adopt `Skills + MCP` on operator-facing pages and maintain package naming.
 
@@ -231,7 +294,7 @@ Required in every handoff:
 
 ### Weeks 8-12
 
-- Run 2-3 engagements with Policy OS default.
+- Run 2-3 engagements with Control as the public package and Policy OS as its internal contract.
 - Measure attach/conversion/time-to-outcome.
 - Publish one case study comparing MCP-only vs bundled outcomes.
 - Run a 14-day headline A/B test: `Skills + MCP` vs `MCP + Skills`.
@@ -240,7 +303,7 @@ Required in every handoff:
 
 1. Commodity integration
 - Prompt: "Connect Slack + HubSpot and summarize daily changes."
-- Expected package: Composio-wrapped MCP + lightweight agent layer + approval policy.
+- Expected package: owned MCP contract + selected operator surface + approval policy.
 
 2. Deep workflow
 - Prompt: "Detect schedule conflicts and auto-draft escalation."

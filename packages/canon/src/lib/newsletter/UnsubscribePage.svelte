@@ -16,6 +16,7 @@
       success: boolean;
       error: string | null;
       email: string | null;
+      preview?: boolean;
     };
     property: PropertyDomain;
   }
@@ -42,7 +43,15 @@
   <div class="max-w-md mx-auto px-6 py-16 text-center">
     <div class="logo mb-8">CREATE SOMETHING</div>
 
-    {#if data.success}
+    {#if data.preview}
+      <div class="success-section">
+        <h1 class="page-title mb-4">Unsubscribe preview</h1>
+        <p class="body-text mb-6">
+          A production link removes the confirmed subscriber immediately. This seed preview changes
+          nothing.
+        </p>
+      </div>
+    {:else if data.success}
       <div class="success-section">
         <h1 class="page-title mb-4">Unsubscribed</h1>
         <p class="body-text mb-6">
@@ -58,8 +67,8 @@
         </p>
         <p class="caption-text">
           If you continue to receive emails, contact <a
-            href="mailto:micah@createsomething.io"
-            class="link">micah@createsomething.io</a
+            href="mailto:support@createsomething.io"
+            class="link">support@createsomething.io</a
           >
         </p>
       </div>
@@ -73,46 +82,46 @@
 
 <style>
   .page-container {
-    background: var(--color-bg-pure);
-    color: var(--color-fg-primary);
+    background: var(--color-performance-bg-pure);
+    color: var(--color-performance-fg-primary);
   }
 
   .logo {
-    font-size: var(--text-body-sm);
+    font-size: var(--text-performance-body-sm);
     font-weight: 500;
-    color: var(--color-fg-muted);
+    color: var(--color-performance-fg-muted);
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
 
   .page-title {
-    font-size: var(--text-h2);
+    font-size: var(--text-performance-h2);
     font-weight: 700;
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
   }
 
   .body-text {
-    font-size: var(--text-body);
-    color: var(--color-fg-tertiary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-tertiary);
     line-height: 1.6;
   }
 
   .caption-text {
-    font-size: var(--text-body-sm);
-    color: var(--color-fg-muted);
+    font-size: var(--text-performance-body-sm);
+    color: var(--color-performance-fg-muted);
   }
 
   .link {
-    color: var(--color-fg-tertiary);
+    color: var(--color-performance-fg-tertiary);
     text-decoration: underline;
-    transition: color var(--duration-micro) var(--ease-standard);
+    transition: color var(--duration-performance-micro) var(--ease-performance-standard);
   }
 
   .link:hover {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
   }
 
   .footer-link {
-    padding-top: var(--space-lg);
+    padding-top: var(--space-performance-lg);
   }
 </style>

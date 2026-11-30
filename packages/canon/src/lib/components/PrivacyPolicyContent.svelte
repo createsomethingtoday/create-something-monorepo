@@ -11,6 +11,7 @@
   />
 -->
 <script lang="ts">
+  import { PUBLIC_CONTACT_EMAIL } from '../utils/public-contact.js';
   interface Props {
     /** Which CREATE SOMETHING property this policy is for */
     property: 'io' | 'space' | 'agency' | 'ltd' | 'lms';
@@ -18,6 +19,8 @@
     domain: string;
     /** Last updated date string */
     lastUpdated?: string;
+    /** Optional stable section anchors for server-rendered contents navigation. */
+    sectionIds?: string[];
     /** Contact email for privacy requests */
     contactEmail?: string;
   }
@@ -26,7 +29,8 @@
     property,
     domain,
     lastUpdated = 'January 29, 2026',
-    contactEmail = 'privacy@createsomething.io'
+    sectionIds,
+    contactEmail = PUBLIC_CONTACT_EMAIL
   }: Props = $props();
 
   const propertyLabels: Record<string, string> = {
@@ -43,11 +47,16 @@
 <article class="privacy-content">
   <!-- What We Collect -->
   <section class="policy-section">
-    <h2 class="section-title">1. What We Collect</h2>
+    <h2 id={sectionIds?.[0]} class="section-title">1. What We Collect</h2>
 
     <p class="body-text">
-      We collect only what's necessary to provide our services. No tracking pixels. No advertising
-      networks. No data brokers.
+      {#if property === 'agency'}
+        We collect information to provide our services and, if you choose, measure our campaigns.
+        First-party analytics and Meta marketing have separate privacy choices. We do not use data brokers.
+      {:else}
+        We collect only what's necessary to provide our services. No tracking pixels. No advertising
+        networks. No data brokers.
+      {/if}
     </p>
 
     <h3 class="subsection-title">1.1 Session Data</h3>
@@ -70,8 +79,13 @@
       <li>Browser family (e.g., Chrome, Safari—not fingerprinting)</li>
     </ul>
     <p class="body-text">
-      We do <strong class="emphasis">not</strong> use cookies for analytics. We do
-      <strong class="emphasis">not</strong> track you across sites.
+      {#if property === 'agency'}
+        First-party analytics stay separate from Meta marketing. Allowing analytics does not allow
+        us to share your visits or inquiries with Meta.
+      {:else}
+        We do <strong class="emphasis">not</strong> use cookies for analytics. We do
+        <strong class="emphasis">not</strong> track you across sites.
+      {/if}
     </p>
 
     <h3 class="subsection-title">1.3 User Profile</h3>
@@ -83,11 +97,28 @@
       <li>Account creation date</li>
       <li>Consent preferences (analytics opt-out status)</li>
     </ul>
+
+    {#if property === 'agency'}
+      <h3 class="subsection-title">1.4 Optional Meta marketing</h3>
+      <p class="body-text">
+        Meta marketing is off by default. If you allow it in Privacy choices, we share public page
+        visits and saved inquiry events with Meta to measure Facebook and Instagram campaigns.
+        Event information can include the public page path, event type and time, an event identifier,
+        and IP address and browser information. Saved inquiries can also include a hashed email for
+        matching to a Meta account. Hashing changes the email into a coded value; it does not make
+        the information anonymous.
+      </p>
+      <p class="body-text">
+        We exclude inquiry messages and private page identifiers. We use a first-party cookie and
+        a server consent receipt to remember your separate marketing choice for up to 180 days. You can withdraw it
+        through Privacy choices. Do Not Track and Global Privacy Control keep Meta marketing off.
+      </p>
+    {/if}
   </section>
 
   <!-- Why We Collect -->
   <section class="policy-section">
-    <h2 class="section-title">2. Why We Collect It</h2>
+    <h2 id={sectionIds?.[1]} class="section-title">2. Why We Collect It</h2>
 
     <h3 class="subsection-title">2.1 Authentication</h3>
     <p class="body-text">
@@ -102,13 +133,15 @@
     <h3 class="subsection-title">2.3 Service Improvement</h3>
     <p class="body-text">
       Aggregate page view data helps us understand which content resonates and where to focus our
-      efforts. We never sell this data or use it for advertising.
+      efforts. {#if property === 'agency'}We do not sell this first-party analytics data. Optional
+      Meta marketing measures campaign activity only when you separately allow it.{:else}We never
+      sell this data or use it for advertising.{/if}
     </p>
   </section>
 
   <!-- How Long We Keep It -->
   <section class="policy-section">
-    <h2 class="section-title">3. How Long We Keep It</h2>
+    <h2 id={sectionIds?.[2]} class="section-title">3. How Long We Keep It</h2>
 
     <div class="retention-table">
       <div class="retention-row">
@@ -132,21 +165,39 @@
       After retention periods expire, data is permanently deleted—not archived, not anonymized for
       later use. Deleted means deleted.
     </p>
+    {#if property === 'agency'}
+      <p class="body-text">
+        Marketing consent and delivery records are separate from page-view analytics. Withdrawing
+        consent stops future sharing and cancels pending delivery; it does not recall events already
+        sent to Meta. Meta processes received events under its own privacy policy. Contact us below
+        for help with a deletion request.
+      </p>
+    {/if}
   </section>
 
   <!-- Third Parties -->
   <section class="policy-section">
-    <h2 class="section-title">4. Third Parties</h2>
+    <h2 id={sectionIds?.[3]} class="section-title">4. Third Parties</h2>
 
     <p class="body-text">
-      We use <strong class="emphasis">one</strong> third-party provider:
+      {#if property === 'agency'}
+        Cloudflare runs our website and measurement infrastructure. Meta receives marketing events
+        only when you separately allow Meta marketing.
+      {:else}
+        We use <strong class="emphasis">one</strong> third-party provider:
+      {/if}
     </p>
 
     <div class="provider-card">
       <h3 class="provider-name">Cloudflare</h3>
       <p class="provider-purpose">
-        Infrastructure, security, and content delivery. Cloudflare processes requests to serve our
-        websites but does not have access to your user data or analytics.
+        {#if property === 'agency'}
+          Infrastructure, security, content delivery, and processing of our first-party analytics,
+          consent records, and approved marketing events.
+        {:else}
+          Infrastructure, security, and content delivery. Cloudflare processes requests to serve our
+          websites but does not have access to your user data or analytics.
+        {/if}
       </p>
       <a
         href="https://www.cloudflare.com/privacypolicy/"
@@ -158,13 +209,28 @@
       </a>
     </div>
 
+    {#if property === 'agency'}
+      <div class="provider-card">
+        <h3 class="provider-name">Meta</h3>
+        <p class="provider-purpose">
+          Optional campaign measurement for Facebook and Instagram. Meta may match the events we
+          share to your Meta account. Marketing consent is separate from first-party analytics.
+        </p>
+        <a href="https://www.facebook.com/privacy/policy/" class="provider-link" target="_blank" rel="noopener noreferrer">
+          Meta Privacy Policy →
+        </a>
+      </div>
+    {/if}
+
     <p class="body-text emphasis-block">
       We do <strong class="emphasis">not</strong> use:
     </p>
     <ul class="policy-list no-use-list">
       <li>Google Analytics or any Google services</li>
-      <li>Meta/Facebook Pixel or any Meta services</li>
-      <li>Third-party advertising networks</li>
+      {#if property !== 'agency'}
+        <li>Meta/Facebook Pixel or any Meta services</li>
+        <li>Third-party advertising networks</li>
+      {/if}
       <li>Data brokers or data enrichment services</li>
       <li>Social login providers (we use our own identity system)</li>
     </ul>
@@ -172,7 +238,7 @@
 
   <!-- Your Rights -->
   <section class="policy-section">
-    <h2 class="section-title">5. Your Rights</h2>
+    <h2 id={sectionIds?.[4]} class="section-title">5. Your Rights</h2>
 
     <p class="body-text">
       You have full control over your data. These rights apply to all users, regardless of location:
@@ -206,18 +272,26 @@
       Opt out of analytics collection from the on-site privacy controls or your account settings.
       Your choice is stored and respected across CREATE SOMETHING properties.
     </p>
+    {#if property === 'agency'}
+      <p class="body-text">
+        On Agency, open Privacy choices to change Meta marketing independently of analytics.
+        Choosing Necessary only turns both off. If the marketing service is unavailable, it stays off.
+      </p>
+    {/if}
   </section>
 
   <!-- Contact -->
   <section class="policy-section">
-    <h2 class="section-title">6. Contact for Privacy Requests</h2>
+    <h2 id={sectionIds?.[5]} class="section-title">6. Contact for Privacy Requests</h2>
 
     <p class="body-text">For any privacy-related requests or questions:</p>
 
     <div class="contact-info">
       <p>
         <strong class="contact-label">Email:</strong>
+        {@html '<!--email_off-->'}
         <a href="mailto:{contactEmail}" class="contact-link">{contactEmail}</a>
+        {@html '<!--/email_off-->'}
       </p>
       <p>
         <strong class="contact-label">Response time:</strong>
@@ -233,7 +307,7 @@
 
   <!-- Legal Compliance -->
   <section class="policy-section">
-    <h2 class="section-title">7. Legal Compliance</h2>
+    <h2 id={sectionIds?.[6]} class="section-title">7. Legal Compliance</h2>
 
     <p class="body-text">This policy is designed to comply with:</p>
     <ul class="policy-list">
@@ -250,7 +324,7 @@
 
   <!-- Changes -->
   <section class="policy-section">
-    <h2 class="section-title">8. Changes to This Policy</h2>
+    <h2 id={sectionIds?.[7]} class="section-title">8. Changes to This Policy</h2>
 
     <p class="body-text">
       We'll notify you of significant changes via email (if you have an account) and update the
@@ -277,44 +351,44 @@
   }
 
   .policy-section {
-    margin-bottom: var(--space-xl);
+    margin-bottom: var(--space-performance-xl);
   }
 
   .section-title {
-    font-size: var(--text-h2);
+    font-size: var(--text-performance-h2);
     font-weight: 700;
-    color: var(--color-fg-primary);
-    margin-bottom: var(--space-md);
+    color: var(--color-performance-fg-primary);
+    margin-bottom: var(--space-performance-md);
   }
 
   .subsection-title {
-    font-size: var(--text-h3);
+    font-size: var(--text-performance-h3);
     font-weight: 600;
-    color: var(--color-fg-primary);
-    margin-top: var(--space-md);
-    margin-bottom: var(--space-sm);
+    color: var(--color-performance-fg-primary);
+    margin-top: var(--space-performance-md);
+    margin-bottom: var(--space-performance-sm);
   }
 
   .body-text {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
     line-height: 1.7;
-    margin-bottom: var(--space-sm);
+    margin-bottom: var(--space-performance-sm);
   }
 
   .emphasis {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
   }
 
   .emphasis-block {
-    margin-top: var(--space-md);
+    margin-top: var(--space-performance-md);
   }
 
   .policy-list {
     list-style: disc;
     list-style-position: inside;
-    margin-left: var(--space-sm);
-    margin-bottom: var(--space-sm);
-    color: var(--color-fg-secondary);
+    margin-left: var(--space-performance-sm);
+    margin-bottom: var(--space-performance-sm);
+    color: var(--color-performance-fg-secondary);
   }
 
   .policy-list li {
@@ -323,21 +397,21 @@
   }
 
   .no-use-list li {
-    color: var(--color-fg-tertiary);
+    color: var(--color-performance-fg-tertiary);
   }
 
   /* Retention table */
   .retention-table {
-    margin: var(--space-md) 0;
-    border-radius: var(--radius-lg);
+    margin: var(--space-performance-md) 0;
+    border-radius: var(--radius-performance-scale-lg);
     overflow: hidden;
   }
 
   .retention-row {
     display: grid;
     grid-template-columns: 1fr 1fr 2fr;
-    gap: var(--space-sm);
-    padding: var(--space-sm) var(--space-md);
+    gap: var(--space-performance-sm);
+    padding: var(--space-performance-sm) var(--space-performance-md);
     align-items: center;
   }
 
@@ -346,18 +420,18 @@
   }
 
   .retention-type {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
     font-weight: 500;
   }
 
   .retention-duration {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
     font-weight: 600;
   }
 
   .retention-note {
-    color: var(--color-fg-muted);
-    font-size: var(--text-body-sm);
+    color: var(--color-performance-fg-muted);
+    font-size: var(--text-performance-body-sm);
   }
 
   @media (max-width: 640px) {
@@ -373,30 +447,30 @@
 
   /* Provider card */
   .provider-card {
-    background: var(--color-bg-surface);
-    border-radius: var(--radius-lg);
-    padding: var(--space-md);
-    margin: var(--space-md) 0;
+    background: var(--color-performance-bg-surface);
+    border-radius: var(--radius-performance-scale-lg);
+    padding: var(--space-performance-md);
+    margin: var(--space-performance-md) 0;
   }
 
   .provider-name {
-    font-size: var(--text-body-lg);
+    font-size: var(--text-performance-body-lg);
     font-weight: 600;
-    color: var(--color-fg-primary);
-    margin-bottom: var(--space-xs);
+    color: var(--color-performance-fg-primary);
+    margin-bottom: var(--space-performance-xs);
   }
 
   .provider-purpose {
-    color: var(--color-fg-secondary);
-    margin-bottom: var(--space-sm);
+    color: var(--color-performance-fg-secondary);
+    margin-bottom: var(--space-performance-sm);
     line-height: 1.6;
   }
 
   .provider-link {
-    color: var(--color-fg-primary);
-    font-size: var(--text-body-sm);
+    color: var(--color-performance-fg-primary);
+    font-size: var(--text-performance-body-sm);
     text-decoration: none;
-    transition: opacity var(--duration-micro) var(--ease-standard);
+    transition: opacity var(--duration-performance-micro) var(--ease-performance-standard);
   }
 
   .provider-link:hover {
@@ -405,15 +479,15 @@
 
   /* Contact info */
   .contact-info {
-    background: var(--color-bg-surface);
-    border-radius: var(--radius-lg);
-    padding: var(--space-md);
-    margin: var(--space-md) 0;
+    background: var(--color-performance-bg-surface);
+    border-radius: var(--radius-performance-scale-lg);
+    padding: var(--space-performance-md);
+    margin: var(--space-performance-md) 0;
   }
 
   .contact-info p {
-    margin-bottom: var(--space-xs);
-    color: var(--color-fg-secondary);
+    margin-bottom: var(--space-performance-xs);
+    color: var(--color-performance-fg-secondary);
   }
 
   .contact-info p:last-child {
@@ -421,11 +495,11 @@
   }
 
   .contact-label {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
   }
 
   .contact-link {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
     text-decoration: none;
   }
 
@@ -434,23 +508,23 @@
   }
 
   .contact-value {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .last-updated {
-    color: var(--color-fg-muted);
-    font-size: var(--text-body-sm);
-    margin-top: var(--space-md);
+    color: var(--color-performance-fg-muted);
+    font-size: var(--text-performance-body-sm);
+    margin-top: var(--space-performance-md);
   }
 
   /* Acknowledgment */
   .acknowledgment {
-    margin-top: var(--space-xl);
-    padding-top: var(--space-md);
+    margin-top: var(--space-performance-xl);
+    padding-top: var(--space-performance-md);
   }
 
   .acknowledgment p {
-    color: var(--color-fg-muted);
-    font-size: var(--text-body-sm);
+    color: var(--color-performance-fg-muted);
+    font-size: var(--text-performance-body-sm);
   }
 </style>

@@ -1,246 +1,109 @@
 <script lang="ts">
-  import { ArrowRight, TerminalSquare, Wrench, Bug } from 'lucide-svelte';
   import { PATHS } from '$content/paths';
-  import { AnimatedGridPattern, BlurFade, ShimmerButton } from '@create-something/canon/magicui';
+  import { REFERENCE_CATALOG } from '$lib/content/reference';
 
-  const course = PATHS[0] ?? null;
-  const firstLessonHref = course?.lessons[0]
-    ? `/paths/${course.id}/${course.lessons[0].id}`
+  const featuredCourse = PATHS[0] ?? null;
+  const firstLessonHref = featuredCourse?.lessons[0]
+    ? `/paths/${featuredCourse.id}/${featuredCourse.lessons[0].id}`
     : '/paths';
-  const courseHref = course ? `/paths/${course.id}` : '/paths';
-
-  const workflow = [
-    {
-      icon: TerminalSquare,
-      title: 'Build',
-      description: 'Scaffold a TypeScript MCP server and define your first tool.'
-    },
-    {
-      icon: Wrench,
-      title: 'Connect',
-      description: 'Attach the server to Codex and invoke tools from real prompts.'
-    },
-    {
-      icon: Bug,
-      title: 'Debug',
-      description: 'Add a tight feedback loop so your MCP is stable and reusable.'
-    }
-  ];
+  const totalLessons = PATHS.reduce((count, path) => count + path.lessons.length, 0);
 </script>
 
 <svelte:head>
-  <title>Learn Codex with MCP | CREATE SOMETHING Learn</title>
-  <meta
-    name="description"
-    content="A practical course for learning Codex by building and shipping a real MCP server."
-  />
+  <title>Learn to Engineer Governed Agents | CREATE SOMETHING Learn</title>
+  <meta name="description" content="Build agents from first principles, govern their actions, and prove their work. Original CREATE SOMETHING field courses and a 523-lesson open reference library." />
 </svelte:head>
 
-<div class="learn-home-shell">
-  <section class="hero relative overflow-hidden py-16 px-6">
-    <div class="absolute inset-0 z-0 pointer-events-none overflow-hidden">
-      <AnimatedGridPattern
-        numSquares={25}
-        maxOpacity={0.08}
-        duration={4}
-        repeatDelay={2}
-        width={60}
-        height={60}
-        class="hero-animated-grid"
-      />
+<div class="learn-home">
+  <header class="learn-opening">
+    <p class="eyebrow">CREATE SOMETHING / Learn</p>
+    <h1>Build agents whose work you can explain.</h1>
+    <p class="intro">Learn the mechanics, build a bounded workflow, and keep evidence. Start with our governed agent field course, follow the operator MCP and Canon paths, or explore 523 open reference lessons from first principles through production.</p>
+    <div class="actions">
+      <a class="primary" href={firstLessonHref}>Start the field course ↗</a>
+      <a class="secondary" href="/reference">Explore the reference library</a>
+      <a class="secondary" href="/foundation">For clients and agents</a>
     </div>
-    <div class="relative z-10">
-      <BlurFade delay={0}>
-        <p class="eyebrow">Simple. Practical. Build-first.</p>
-      </BlurFade>
-      <BlurFade delay={0.1}>
-        <h1 class="hero-title">Learn Codex by Building an MCP</h1>
-      </BlurFade>
-      <BlurFade delay={0.2}>
-        <p class="hero-subtitle">
-          One focused course. No theory detours. You build a working MCP server from scratch and
-          connect it to Codex.
-        </p>
-      </BlurFade>
-      <BlurFade delay={0.3}>
-        <div class="inline-block mt-4">
-          <ShimmerButton href={firstLessonHref}>
-            {course ? 'Start Lesson 1' : 'View Course'}
-          </ShimmerButton>
-        </div>
-      </BlurFade>
+    <div class="summary" aria-label="Course summary">
+      <span><strong>{PATHS.length}</strong> learning paths</span>
+      <span><strong>{totalLessons}</strong> lessons</span>
+      <span><strong>{REFERENCE_CATALOG.length}</strong> reference lessons</span>
     </div>
-  </section>
+  </header>
 
-  <section class="course-overview">
-    <h2 class="section-title">Course Outline</h2>
-    {#if course}
-      <a class="course-card {course.color}" href={courseHref}>
-        <div class="course-card-header">
-          <h3>{course.title}</h3>
-          <span>{course.lessons.length} lessons</span>
-        </div>
-        <p>{course.description}</p>
-        <ol>
-          {#each course.lessons as lesson}
-            <li>
-              <span>{lesson.title}</span>
-              <span>{lesson.duration}</span>
-            </li>
-          {/each}
-        </ol>
-      </a>
-    {:else}
-      <div class="course-card">
-        <div class="course-card-header">
-          <h3>Course Coming Soon</h3>
-        </div>
-        <p>Course content is being prepared. Check back shortly.</p>
+  <div class="learn-content">
+    <section aria-labelledby="paths-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">Course outline</p><h2 id="paths-title">Choose a path</h2></div>
+        <a href="/paths">View the course ↗</a>
       </div>
-    {/if}
-  </section>
+      <div class="path-list">
+        {#each PATHS as path, index}
+          <a class="path-item" href={`/paths/${path.id}`}>
+            <span class="index">{String(index + 1).padStart(2, '0')}</span>
+            <span><strong>{path.title}</strong><small>{path.description}</small></span>
+            <span class="count">{path.lessons.length} lessons ↗</span>
+          </a>
+        {/each}
+      </div>
+    </section>
 
-  <section>
-    <h2 class="section-title">How You Learn</h2>
-    <div class="workflow-grid">
-      {#each workflow as item}
-        <div class="workflow-card">
-          <item.icon size={28} strokeWidth={1.5} />
-          <h3>{item.title}</h3>
-          <p>{item.description}</p>
-        </div>
-      {/each}
-    </div>
-  </section>
+    <section class="method" aria-labelledby="method-title">
+      <div><p class="eyebrow">The learning loop</p><h2 id="method-title">Understand. Build. Govern. Prove.</h2></div>
+      <ol>
+        <li><span>01 / Understand</span><strong>Name the real job</strong><p>Trace the source, owner, outcome, and underlying mechanism.</p></li>
+        <li><span>02 / Build</span><strong>Run the smallest loop</strong><p>Make a tool call, observe the result, and stop at a clear boundary.</p></li>
+        <li><span>03 / Govern</span><strong>Keep humans in control</strong><p>Make permissions, approvals, and revocation explicit.</p></li>
+        <li><span>04 / Prove</span><strong>Keep a receipt</strong><p>Record the command, trace, artifact, proof level, and next gate.</p></li>
+      </ol>
+    </section>
+
+    <section class="artifacts" aria-labelledby="artifacts-title">
+      <p class="eyebrow">What you leave with</p>
+      <h2 id="artifacts-title">A system another operator can use.</h2>
+      <p>Leave with a work contract, runnable loop, source ledger, policy, evaluation traces, and a handoff.</p>
+      <a href={firstLessonHref}>Begin the first lesson ↗</a>
+    </section>
+  </div>
 </div>
 
 <style>
-  :global(.hero-animated-grid) {
-    mask-image: radial-gradient(600px circle at 50% 35%, white, transparent);
-    -webkit-mask-image: radial-gradient(600px circle at 50% 35%, white, transparent);
-  }
-
-  .learn-home-shell {
-    width: min(100%, var(--content-width-xl));
-    margin: 0 auto;
-    padding: var(--section-padding-sm) var(--container-padding);
-  }
-
-  .hero {
-    margin-bottom: var(--section-gap);
-  }
-
-  .hero-title {
-    font-size: var(--text-display);
-    font-weight: var(--font-light);
-    margin-bottom: var(--space-sm);
-  }
-
-  .hero-subtitle {
-    max-width: 48rem;
-    color: var(--color-fg-secondary);
-    margin: 0 0 var(--space-lg);
-    font-size: var(--text-body-lg);
-  }
-
-  .btn-primary {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-xs);
-    padding: var(--space-sm) var(--space-md);
-    border-radius: var(--radius-md);
-    background: var(--color-fg-primary);
-    color: var(--color-bg-pure);
-    font-weight: var(--font-medium);
-  }
-
-  .course-overview {
-    margin-bottom: var(--section-gap);
-  }
-
-  .section-title {
-    font-size: var(--text-h2);
-    margin-bottom: var(--space-md);
-  }
-
-  .course-card {
-    display: block;
-    border: 1px solid var(--color-border-default);
-    border-radius: var(--radius-xl);
-    padding: var(--space-lg);
-    background: transparent;
-  }
-
-  .course-card-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: var(--space-sm);
-  }
-
-  .course-card-header h3 {
-    font-size: var(--text-h3);
-  }
-
-  .course-card-header span {
-    font-size: var(--text-body-sm);
-    color: var(--color-fg-muted);
-  }
-
-  .course-card p {
-    color: var(--color-fg-secondary);
-    margin-bottom: var(--space-md);
-  }
-
-  .course-card ol {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-xs);
-  }
-
-  .course-card li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-xs) 0;
-    border-top: 1px solid var(--color-border-default);
-    font-size: var(--text-body-sm);
-  }
-
-  .course-card li span:last-child {
-    color: var(--color-fg-muted);
-  }
-
-  .workflow-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: var(--space-md);
-  }
-
-  @media (min-width: 768px) {
-    .workflow-grid {
-      grid-template-columns: repeat(3, 1fr);
-    }
-  }
-
-  .workflow-card {
-    border: 1px solid var(--color-border-default);
-    border-radius: var(--radius-lg);
-    padding: var(--space-md);
-    background: transparent;
-  }
-
-  .workflow-card h3 {
-    margin-top: var(--space-sm);
-    margin-bottom: var(--space-xs);
-    font-size: var(--text-h3);
-  }
-
-  .workflow-card p {
-    color: var(--color-fg-secondary);
-    font-size: var(--text-body-sm);
+  .learn-home { background: var(--color-performance-paper); color: var(--color-performance-ink); }
+  .learn-opening, .learn-content { width: min(70rem, calc(100% - 2.5rem)); margin-inline: auto; }
+  .learn-opening { padding: clamp(1.75rem, 4vw, 3rem) 0 1.5rem; border-bottom: 1px solid var(--color-performance-line); }
+  .eyebrow, .index, .count, .method li span { font: 0.75rem var(--font-performance-mono); color: var(--color-performance-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  h1, h2, strong { font-family: var(--font-performance-sans); }
+  h1 { max-width: 18ch; margin: 0.65rem 0; font-size: clamp(2.25rem, 4vw, 3.25rem); line-height: 1.08; letter-spacing: -0.045em; font-weight: 600; }
+  h2 { margin: 0.35rem 0; font-size: clamp(1.5rem, 2.5vw, 2rem); line-height: 1.15; letter-spacing: -0.035em; }
+  .intro { max-width: 44rem; color: var(--color-performance-muted); font-size: 1rem; line-height: 1.6; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1.25rem; }
+  .actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 0.65rem 1rem; border-radius: 8px; text-decoration: none; font-size: 0.9rem; }
+  .primary { background: var(--color-performance-ink); color: var(--color-performance-paper); }
+  .secondary { border: 1px solid var(--color-performance-line-strong); color: var(--color-performance-ink); }
+  .summary { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+  .summary span { padding: 0.55rem 0.75rem; border: 1px solid var(--color-performance-line); border-radius: 8px; background: var(--color-performance-panel); color: var(--color-performance-muted); font-size: 0.8rem; }
+  .summary strong { color: var(--color-performance-ink); }
+  .learn-content section { padding: 2rem 0; border-bottom: 1px solid var(--color-performance-line); }
+  .section-heading { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1rem; }
+  a { color: inherit; }
+  .section-heading a, .artifacts a { font-size: 0.9rem; }
+  .path-list { border: 1px solid var(--color-performance-line); border-radius: 8px; overflow: hidden; }
+  .path-item { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; align-items: start; gap: 1rem; padding: 1rem; background: var(--color-performance-panel); text-decoration: none; }
+  .path-item + .path-item { border-top: 1px solid var(--color-performance-line); }
+  .path-item:hover, .path-item:focus-visible { background: var(--color-performance-court); }
+  .path-item strong, .path-item small { display: block; }
+  .path-item strong { font-size: 1rem; }
+  .path-item small { max-width: 45rem; margin-top: 0.25rem; color: var(--color-performance-muted); line-height: 1.5; font-size: 0.9rem; }
+  .count { white-space: nowrap; }
+  .method ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; padding: 0; list-style: none; }
+  .method li { padding: 1rem; border: 1px solid var(--color-performance-line); border-radius: 8px; background: var(--color-performance-panel); }
+  .method li strong { display: block; margin-top: 0.5rem; }
+  .method li p, .artifacts p { color: var(--color-performance-muted); font-size: 0.9rem; line-height: 1.55; }
+  a:focus-visible { outline: 2px solid var(--color-performance-signal); outline-offset: 3px; }
+  @media (max-width: 650px) {
+    .learn-opening, .learn-content { width: calc(100% - 2rem); }
+    .path-item { grid-template-columns: 1.5rem minmax(0, 1fr); }
+    .count { grid-column: 2; }
+    .method ol { grid-template-columns: 1fr; }
   }
 </style>

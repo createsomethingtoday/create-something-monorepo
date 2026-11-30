@@ -79,6 +79,8 @@ export interface SubmissionState {
 interface ExternalApiResponse {
 	assetsSubmitted30: number;
 	hasError: boolean;
+	useLocalCalculation?: boolean;
+	fallbackReason?: string;
 	message?: string;
 	publishedTemplates?: number;
 	submittedTemplates?: number;
@@ -164,15 +166,11 @@ function calculateLocalSubmissions(assets: Asset[]): {
 	showWarning: boolean;
 } {
 	const now = new Date();
-	const thirtyDaysAgo = new Date(
-		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 30, 0, 0, 0, 0)
-	);
+	const thirtyDaysAgo = new Date(now.getTime() - ROLLING_WINDOW_MS);
 
 	const submissions: Submission[] = [];
 
 	for (const asset of assets) {
-		// Skip delisted assets
-		if (asset.status === 'Delisted') continue;
 		if (!asset.submittedDate) continue;
 
 		const submissionDate = new Date(asset.submittedDate);
@@ -187,7 +185,8 @@ function calculateLocalSubmissions(assets: Asset[]): {
 			)
 		);
 
-		// Count all non-delisted submissions within 30 days
+		// Status does not waive a submission from the anti-gaming window. Only the
+		// exact 30-day timestamp expiry releases a slot.
 		if (submissionDateUTC >= thirtyDaysAgo) {
 			const expiryDate = new Date(submissionDateUTC.getTime() + ROLLING_WINDOW_MS);
 			submissions.push({
@@ -241,6 +240,8 @@ interface FetchResult {
 	submittedTemplates: number;
 	isWhitelisted: boolean;
 	assetsSubmitted30: number;
+	useLocalCalculation?: boolean;
+	fallbackReason?: string;
 	errorMessage?: string;
 }
 
@@ -282,7 +283,9 @@ async function fetchExternalStatus(
 			publishedTemplates: data.publishedTemplates || 0,
 			submittedTemplates: data.submittedTemplates || 0,
 			isWhitelisted: data.isWhitelisted || false,
-			assetsSubmitted30: data.assetsSubmitted30 || 0
+			assetsSubmitted30: data.assetsSubmitted30 || 0,
+			useLocalCalculation: data.useLocalCalculation === true,
+			fallbackReason: data.fallbackReason
 		};
 	} catch (error) {
 		const errorMessage = error instanceof Error ? error.message : 'Unknown error';
@@ -335,6 +338,34 @@ async function refreshSubmissionStatus(userEmail?: string): Promise<void> {
 	// If we have a user email, try external API
 	if (userEmail && !isDevMode) {
 		const externalData = await fetchExternalStatus(userEmail);
+
+		if (externalData?.useLocalCalculation) {
+			submissionState.set({
+				remainingSubmissions: localData.remainingSubmissions,
+				hasError: false,
+				errorMessage: '',
+				message:
+					externalData.message ||
+					'Submission availability is calculated from your dashboard assets.',
+				canSubmitNow: !localData.isAtLimit,
+				isAtLimit: localData.isAtLimit,
+				publishedTemplates: localData.publishedCount,
+				submittedTemplates: localData.totalSubmitted,
+				isWhitelisted: false,
+				assetsSubmitted30: localData.submissions.length,
+				isLoading: false,
+				submissions: localData.submissions,
+				nextExpiryDate: localData.nextExpiryDate,
+				timeUntilNextSlot: localData.timeUntilNextSlot,
+				isDevMode: false,
+				retryCount: 0,
+				showWarning: localData.showWarning,
+				warningLevel: localData.warningLevel,
+				lastRefresh: new Date(),
+				dataSource: 'local'
+			});
+			return;
+		}
 
 		if (externalData && !externalData.errorMessage) {
 			// Calculate warning level based on external data

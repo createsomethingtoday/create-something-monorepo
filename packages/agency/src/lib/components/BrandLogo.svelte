@@ -17,8 +17,7 @@
     Webflow: '/images/stack/webflow.png',
     Linear: '/images/stack/linear.svg',
     TRMNL: '/images/stack/trmnl.png',
-    Infisical: '/images/stack/infisical.png',
-    Auth0: '/images/stack/auth0.svg'
+    Infisical: '/images/stack/infisical.png'
   };
 
   const invertImageNames = new Set(['OpenAI']);
@@ -139,7 +138,7 @@
     flex: 0 0 auto;
     border-radius: 0.35rem;
     border: 1px solid currentColor;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-performance-mono, monospace);
     font-weight: 600;
     line-height: 1;
     opacity: 0.92;

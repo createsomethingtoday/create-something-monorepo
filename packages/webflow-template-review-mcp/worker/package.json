@@ -4,13 +4,18 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node ../../../scripts/run-wrangler.mjs dev",
-    "deploy": "node ../../../scripts/run-wrangler.mjs deploy",
-    "tail": "node ../../../scripts/run-wrangler.mjs tail"
+    "build:deps": "pnpm --filter @create-something/mcp-core build",
+    "dev": "pnpm run build:deps && node ../../../scripts/run-wrangler.mjs dev",
+    "deploy": "pnpm run build:deps && node ../../../scripts/run-wrangler.mjs deploy",
+    "deploy:dev:dry-run": "pnpm run build:deps && node ../../../scripts/run-wrangler.mjs deploy --env dev --dry-run",
+    "deploy:dev": "pnpm run build:deps && node ../../../scripts/run-wrangler.mjs deploy --env dev",
+    "tail": "node ../../../scripts/run-wrangler.mjs tail",
+    "tail:dev": "node ../../../scripts/run-wrangler.mjs tail --env dev"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^1.3.0",
     "@create-something/mcp-core": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.25.3",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "agents": "^0.3.10",
     "zod": "^3.23.0"
   },

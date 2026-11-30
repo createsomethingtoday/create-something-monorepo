@@ -1,38 +1,44 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
-import { initLogger, type Logger, type Span } from 'braintrust';
+import { Langfuse } from 'langfuse';
 import {
   ComposioClient,
   type ComposioToolDef,
   type ComposioToolkitSummary,
 } from '@create-something/composio-bridge';
+import { projectToolkitTools, type ToolkitToolPolicy } from './tool-policy.js';
+import { buildToolRoutes, dispatchToolRoute, type ToolRoute } from './tool-routing.js';
+import {
+  analyzeSearchConsolePeriods,
+  buildGscCompareToolDefinition,
+  GSC_COMPARE_PERIODS_TOOL,
+  GSC_SEARCH_ANALYTICS_SOURCE_SLUG,
+  parseSearchComparisonArgs,
+} from './gsc-analysis.js';
 
-interface Env {
+export interface Env {
   COMPOSIO_API_KEY?: string;
   COMPOSIO_AUTH_CONFIG_MAP?: string;
   COMPOSIO_AIRTABLE_AUTH_CONFIG_ID?: string;
+  COMPOSIO_GOOGLE_SEARCH_CONSOLE_AUTH_CONFIG_ID?: string;
   COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID?: string;
   COMPOSIO_DEFAULT_ENTITY_ID?: string;
   COMPOSIO_ENTITY_RESOLUTION_MODE?: string;
   COMPOSIO_TOOL_CACHE_SECONDS?: string;
-  BRAINTRUST_API_KEY?: string;
-  BRAINTRUST_PROJECT_ID?: string;
-  BRAINTRUST_PROJECT_NAME?: string;
+  LANGFUSE_PUBLIC_KEY?: string;
+  LANGFUSE_SECRET_KEY?: string;
+  LANGFUSE_HOST?: string;
+  LANGFUSE_BASE_URL?: string;
+  LANGFUSE_PROJECT_NAME?: string;
 }
 
 type ToolkitRuntime = {
   toolkitSlug: string;
   toolDefs: ComposioToolDef[];
+  toolPolicy: ToolkitToolPolicy;
   toolkitInfo: ComposioToolkitSummary | null;
   builtAt: number;
-};
-
-type ToolRoute = {
-  toolName: string;
-  composioToolSlug: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
 };
 
 type EntityResolutionMode = 'header_required' | 'compat';
@@ -40,7 +46,7 @@ type EntityResolutionMode = 'header_required' | 'compat';
 const SERVER_NAME = 'composio-toolkit-mcp';
 const SERVER_VERSION = '0.1.0';
 const DEFAULT_CACHE_SECONDS = 300;
-const DEFAULT_BRAINTRUST_PROJECT_NAME = 'CREATE SOMETHING';
+const DEFAULT_LANGFUSE_PROJECT_NAME = 'CREATE SOMETHING';
 const ZOOM_TRANSCRIPT_STATUS_TOOL = 'zoom_latest_transcript_status';
 const ZOOM_LIST_TRANSCRIPTS_TOOL = 'zoom_list_available_transcripts';
 const DEFAULT_ZOOM_LOOKBACK_DAYS = 7;
@@ -57,9 +63,8 @@ const ZOOM_TOOL_NAMES = {
 
 const runtimeCache = new Map<string, ToolkitRuntime>();
 const pendingRuntimeLoads = new Map<string, Promise<ToolkitRuntime>>();
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let braintrustLogger: Logger<any> | null = null;
-let braintrustLoggerKey: string | null = null;
+let langfuseClient: Langfuse | null = null;
+let langfuseLoggerKey: string | null = null;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -83,9 +88,9 @@ export default {
             authConfigMapEntries: Object.keys(buildAuthConfigMap(env)).length,
             defaultEntity: env.COMPOSIO_DEFAULT_ENTITY_ID ?? 'default',
             entityResolutionMode: resolveEntityResolutionMode(env),
-            braintrustApiKey: Boolean(env.BRAINTRUST_API_KEY),
-            braintrustProjectId: resolveBraintrustProjectId(env),
-            braintrustProject: resolveBraintrustProjectName(env),
+            langfusePublicKey: Boolean(env.LANGFUSE_PUBLIC_KEY),
+            langfuseSecretKey: Boolean(env.LANGFUSE_SECRET_KEY),
+            langfuseProject: resolveLangfuseProjectName(env),
           },
           cache: {
             ttlSeconds: parsePositiveInt(env.COMPOSIO_TOOL_CACHE_SECONDS, DEFAULT_CACHE_SECONDS),
@@ -143,8 +148,9 @@ export default {
 function buildToolkitServer(runtime: ToolkitRuntime, env: Env, request: Request): Server {
   const client = new ComposioClient({ apiKey: env.COMPOSIO_API_KEY! });
   const authConfigMap = buildAuthConfigMap(env);
-  const logger = getBraintrustLogger(env);
+  const logger = getLangfuseLogger(env);
   const isZoomToolkit = runtime.toolkitSlug === 'zoom';
+  const isGscToolkit = runtime.toolkitSlug === 'google_search_console';
 
   const managementTools: Tool[] = [
     {
@@ -183,6 +189,9 @@ function buildToolkitServer(runtime: ToolkitRuntime, env: Env, request: Request)
     },
   ];
   const isGmailToolkit = runtime.toolkitSlug === 'gmail';
+  if (isGscToolkit) {
+    managementTools.push(buildGscCompareToolDefinition());
+  }
   if (isZoomToolkit) {
     managementTools.push({
       name: ZOOM_TRANSCRIPT_STATUS_TOOL,
@@ -360,7 +369,7 @@ function buildToolkitServer(runtime: ToolkitRuntime, env: Env, request: Request)
         const success = result.isError !== true;
         const error = explicitError ?? (success ? undefined : extractToolErrorMessage(result));
 
-        emitBraintrustInvocation(logger, {
+        emitLangfuseInvocation(logger, {
           serverName: `${SERVER_NAME}:${runtime.toolkitSlug}`,
           toolkitSlug: runtime.toolkitSlug,
           toolName,
@@ -375,7 +384,7 @@ function buildToolkitServer(runtime: ToolkitRuntime, env: Env, request: Request)
           error,
         }).catch((emitError) => {
           console.warn(
-            `[telemetry] braintrust emit failed for ${runtime.toolkitSlug}:${toolName}:`,
+            `[telemetry] langfuse emit failed for ${runtime.toolkitSlug}:${toolName}:`,
             emitError,
           );
         });
@@ -521,6 +530,7 @@ function buildToolkitServer(runtime: ToolkitRuntime, env: Env, request: Request)
           entityId,
           builtAt: new Date(runtime.builtAt).toISOString(),
           toolCount: runtime.toolDefs.length,
+          toolPolicy: runtime.toolPolicy,
           toolkit: runtime.toolkitInfo,
         }));
       }
@@ -558,37 +568,69 @@ function buildToolkitServer(runtime: ToolkitRuntime, env: Env, request: Request)
         return emitAndReturn(toJsonResult(result));
       }
 
-      const route = toolRoutes.find((candidate) => candidate.toolName === toolName);
-      if (!route) {
-        const message = `Unknown tool "${toolName}".`;
-        return emitAndReturn(toErrorResult(message), undefined, message);
-      }
-
-      const connectedAccountId = stringOrNull(args.connectedAccountId);
-      if (connectedAccountId) {
-        await assertConnectedAccountOwnership({
-          client,
-          entityId,
-          connectedAccountId,
-          toolkitSlug: runtime.toolkitSlug,
-        });
-      } else {
-        const activeConnections = await client.getConnectedAccountsForToolkit(entityId, runtime.toolkitSlug);
-        const activeCount = activeConnections.filter((account) => account.status === 'active').length;
-        if (activeCount > 1) {
-          throw new Error(
-            `Toolkit "${runtime.toolkitSlug}" has ${activeCount} active connections for entity "${entityId}". Pass connectedAccountId to disambiguate execution.`,
-          );
+      if (toolName === GSC_COMPARE_PERIODS_TOOL && isGscToolkit) {
+        const sourceRoute = toolRoutes.find(
+          (candidate) => candidate.composioToolSlug === GSC_SEARCH_ANALYTICS_SOURCE_SLUG,
+        );
+        if (!sourceRoute) {
+          throw new Error(`Required read source "${GSC_SEARCH_ANALYTICS_SOURCE_SLUG}" is unavailable.`);
         }
+
+        const connectedAccountId = stringOrNull(args.connectedAccountId);
+        if (connectedAccountId) {
+          await assertConnectedAccountOwnership({
+            client,
+            entityId,
+            connectedAccountId,
+            toolkitSlug: runtime.toolkitSlug,
+          });
+        } else {
+          const activeConnections = await client.getConnectedAccountsForToolkit(entityId, runtime.toolkitSlug);
+          const activeCount = activeConnections.filter((account) => account.status === 'active').length;
+          if (activeCount > 1) {
+            throw new Error(
+              `Toolkit "${runtime.toolkitSlug}" has ${activeCount} active connections for entity "${entityId}". Pass connectedAccountId to disambiguate execution.`,
+            );
+          }
+        }
+
+        const comparisonInput = parseSearchComparisonArgs(args);
+        const receipt = await analyzeSearchConsolePeriods(comparisonInput, (queryArgs) =>
+          client.executeTool(sourceRoute.composioToolSlug, queryArgs, entityId, connectedAccountId ?? undefined),
+        );
+        return emitAndReturn(toJsonResult(receipt), sourceRoute.composioToolSlug);
       }
 
-      const result = await client.executeTool(
-        route.composioToolSlug,
-        stripConnectedAccountArg(args),
-        entityId,
-        connectedAccountId ?? undefined,
-      );
-      return emitAndReturn(toJsonResult(result), route.composioToolSlug);
+      const dispatch = await dispatchToolRoute(toolRoutes, toolName, async (route) => {
+        const connectedAccountId = stringOrNull(args.connectedAccountId);
+        if (connectedAccountId) {
+          await assertConnectedAccountOwnership({
+            client,
+            entityId,
+            connectedAccountId,
+            toolkitSlug: runtime.toolkitSlug,
+          });
+        } else {
+          const activeConnections = await client.getConnectedAccountsForToolkit(entityId, runtime.toolkitSlug);
+          const activeCount = activeConnections.filter((account) => account.status === 'active').length;
+          if (activeCount > 1) {
+            throw new Error(
+              `Toolkit "${runtime.toolkitSlug}" has ${activeCount} active connections for entity "${entityId}". Pass connectedAccountId to disambiguate execution.`,
+            );
+          }
+        }
+
+        return client.executeTool(
+          route.composioToolSlug,
+          stripConnectedAccountArg(args),
+          entityId,
+          connectedAccountId ?? undefined,
+        );
+      });
+      if (!dispatch.matched) {
+        return emitAndReturn(toErrorResult(dispatch.message), undefined, dispatch.message);
+      }
+      return emitAndReturn(toJsonResult(dispatch.result), dispatch.route.composioToolSlug);
     } catch (error) {
       const message = error instanceof Error ? error.message : `Tool "${toolName}" failed: ${String(error)}`;
       return emitAndReturn(toErrorResult(message), undefined, message);
@@ -1708,58 +1750,6 @@ function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function buildToolRoutes(toolDefs: ComposioToolDef[], reservedNames: Set<string>): ToolRoute[] {
-  const routes: ToolRoute[] = [];
-  const usedNames = new Set<string>(reservedNames);
-
-  for (const tool of toolDefs) {
-    const baseName = normalizeToolName(tool.slug);
-    const toolName = reserveToolName(baseName, usedNames);
-
-    routes.push({
-      toolName,
-      composioToolSlug: tool.slug,
-      description: tool.description || `${tool.name} via Composio`,
-      inputSchema: {
-        type: 'object',
-        properties: {
-          ...(tool.parameters.properties ?? {}),
-          connectedAccountId: {
-            type: 'string',
-            description:
-              'Optional Composio connected account ID. Use this when multiple active connections exist for the same toolkit/entity.',
-          },
-        },
-        required: tool.parameters.required ?? [],
-        additionalProperties: true,
-      },
-    });
-  }
-
-  return routes;
-}
-
-function normalizeToolName(slug: string): string {
-  return slug.toLowerCase().replace(/[^a-z0-9_]/g, '_');
-}
-
-function reserveToolName(baseName: string, usedNames: Set<string>): string {
-  if (!usedNames.has(baseName)) {
-    usedNames.add(baseName);
-    return baseName;
-  }
-
-  let suffix = 2;
-  let candidate = `${baseName}_${suffix}`;
-  while (usedNames.has(candidate)) {
-    suffix += 1;
-    candidate = `${baseName}_${suffix}`;
-  }
-
-  usedNames.add(candidate);
-  return candidate;
-}
-
 async function getToolkitRuntime(toolkitSlug: string, env: Env): Promise<ToolkitRuntime> {
   const normalized = toolkitSlug.trim().toLowerCase();
   const ttlMs = parsePositiveInt(env.COMPOSIO_TOOL_CACHE_SECONDS, DEFAULT_CACHE_SECONDS) * 1000;
@@ -1804,10 +1794,12 @@ async function buildToolkitRuntime(toolkitSlug: string, env: Env): Promise<Toolk
 
   const toolkitInfo =
     toolkitInventory.find((entry) => entry.slug.toLowerCase() === toolkitSlug) ?? null;
+  const projection = projectToolkitTools(toolkitSlug, toolDefs);
 
   return {
     toolkitSlug,
-    toolDefs,
+    toolDefs: projection.toolDefs,
+    toolPolicy: projection.policy,
     toolkitInfo,
     builtAt: Date.now(),
   };
@@ -1984,11 +1976,15 @@ function parseAuthConfigMap(raw: string | undefined): Record<string, string> {
   }
 }
 
-function buildAuthConfigMap(env: Env): Record<string, string> {
+export function buildAuthConfigMap(env: Env): Record<string, string> {
   const authConfigMap = parseAuthConfigMap(env.COMPOSIO_AUTH_CONFIG_MAP);
   const airtableAuthConfigId = env.COMPOSIO_AIRTABLE_AUTH_CONFIG_ID?.trim();
   if (airtableAuthConfigId) {
     authConfigMap.airtable = airtableAuthConfigId;
+  }
+  const googleSearchConsoleAuthConfigId = env.COMPOSIO_GOOGLE_SEARCH_CONSOLE_AUTH_CONFIG_ID?.trim();
+  if (googleSearchConsoleAuthConfigId) {
+    authConfigMap.google_search_console = googleSearchConsoleAuthConfigId;
   }
   const quickbooksAuthConfigId = env.COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID?.trim();
   if (quickbooksAuthConfigId) {
@@ -2004,46 +2000,36 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
   return parsed;
 }
 
-function resolveBraintrustProjectName(env: { BRAINTRUST_PROJECT_NAME?: string }): string {
-  const configured = env.BRAINTRUST_PROJECT_NAME?.trim();
-  return configured && configured.length > 0 ? configured : DEFAULT_BRAINTRUST_PROJECT_NAME;
+function resolveLangfuseProjectName(env: { LANGFUSE_PROJECT_NAME?: string }): string {
+  const configured = env.LANGFUSE_PROJECT_NAME?.trim();
+  return configured && configured.length > 0 ? configured : DEFAULT_LANGFUSE_PROJECT_NAME;
 }
 
-function resolveBraintrustProjectId(env: { BRAINTRUST_PROJECT_ID?: string }): string | null {
-  const configured = env.BRAINTRUST_PROJECT_ID?.trim();
-  return configured && configured.length > 0 ? configured : null;
-}
+function getLangfuseLogger(env: Env): Langfuse | null {
+  const publicKey = env.LANGFUSE_PUBLIC_KEY?.trim();
+  const secretKey = env.LANGFUSE_SECRET_KEY?.trim();
+  if (!publicKey || !secretKey) return null;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function getBraintrustLogger(env: Env): Logger<any> | null {
-  const apiKey = env.BRAINTRUST_API_KEY?.trim();
-  if (!apiKey) return null;
+  const projectName = resolveLangfuseProjectName(env);
+  const host = env.LANGFUSE_HOST?.trim() || env.LANGFUSE_BASE_URL?.trim() || 'https://us.cloud.langfuse.com';
+  const nextKey = `${publicKey}::${secretKey}::${host}::${projectName}`;
 
-  const projectName = resolveBraintrustProjectName(env);
-  const projectId = resolveBraintrustProjectId(env);
-  const nextKey = `${apiKey}::${projectId ?? ''}::${projectName}`;
-
-  if (!braintrustLogger || braintrustLoggerKey !== nextKey) {
-    const loggerConfig: Parameters<typeof initLogger>[0] = {
-      apiKey,
-      projectName,
-      asyncFlush: true,
-      setCurrent: true,
-    };
-    if (projectId) {
-      (loggerConfig as Record<string, unknown>).projectId = projectId;
-    }
-
-    braintrustLogger = initLogger(loggerConfig);
-    braintrustLoggerKey = nextKey;
+  if (!langfuseClient || langfuseLoggerKey !== nextKey) {
+    langfuseClient = new Langfuse({
+      publicKey,
+      secretKey,
+      baseUrl: host,
+      flushAt: 1,
+      flushInterval: 250,
+    });
+    langfuseLoggerKey = nextKey;
   }
 
-  return braintrustLogger;
+  return langfuseClient;
 }
 
-async function emitBraintrustInvocation(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  logger: Logger<any>,
+async function emitLangfuseInvocation(
+  client: Langfuse,
   args: {
     serverName: string;
     toolkitSlug: string;
@@ -2059,31 +2045,37 @@ async function emitBraintrustInvocation(
     requestId?: string | null;
   },
 ): Promise<void> {
-  await logger.traced(
-    (span: Span) => {
-      span.log({
-        input: args.input,
-        output: args.output,
-        error: args.error,
-        tags: ['mcp', SERVER_NAME, args.toolkitSlug, args.toolName],
-        metadata: {
-          server: args.serverName,
-          toolkit: args.toolkitSlug,
-          tool: args.toolName,
-          composioToolSlug: args.composioToolSlug,
-          accountId: args.accountId,
-          durationMs: args.durationMs,
-          success: args.success,
-          correlationId: args.correlationId ?? null,
-          requestId: args.requestId ?? null,
-        },
-      });
-    },
-    {
-      name: `mcp:${args.serverName}:${args.toolName}`,
-      type: 'tool',
-    },
-  );
+  const metadata = {
+    server: args.serverName,
+    toolkit: args.toolkitSlug,
+    tool: args.toolName,
+    composioToolSlug: args.composioToolSlug,
+    accountId: args.accountId,
+    durationMs: args.durationMs,
+    success: args.success,
+    error: args.error,
+    correlationId: args.correlationId ?? null,
+    requestId: args.requestId ?? null,
+  };
+  const trace = client.trace({
+    name: `mcp:${args.serverName}:${args.toolName}`,
+    userId: args.accountId,
+    input: args.input,
+    output: args.output,
+    metadata,
+    tags: ['mcp', SERVER_NAME, args.toolkitSlug, args.toolName],
+  });
+  trace
+    .span({
+      name: `execute:${args.toolName}`,
+      input: args.input,
+      output: args.output,
+      metadata,
+      level: args.success ? 'DEFAULT' : 'ERROR',
+      statusMessage: args.error,
+    })
+    .end();
+  await client.flushAsync();
 }
 
 function resolveInvocationTraceContext(extra: unknown, request: Request): {

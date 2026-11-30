@@ -1,22 +1,23 @@
 <script lang="ts">
 	import { Badge, TableCell, TableRow } from './ui';
 	import ActionsDropdown from './ActionsDropdown.svelte';
+	import StatusBadge from './StatusBadge.svelte';
 	import type { Asset } from '$lib/server/airtable';
+	import { CONVERSION_DATA_AVAILABLE, VIEWER_DATA_AVAILABLE } from '$lib/config/viewer-data';
 	import { getAssetActionConfig, normalizeAssetStatus } from '$lib/utils/asset-actions';
 	import { isTemplateSearchSuppressed } from '$lib/utils/template-health';
-	import { LoaderCircle } from 'lucide-svelte';
 	import {
 		formatCompactCurrency,
 		formatCompactNumber,
-		formatNumericDate,
-		formatShortDate
+		formatLongDate
 	} from '$lib/utils/format';
 
 	interface Props {
 		asset: Asset;
 		showPerformance?: boolean;
+		showCategory?: boolean;
+		showPrice?: boolean;
 		isViewDisabled?: boolean;
-		isViewLoading?: boolean;
 		isEditDisabled?: boolean;
 		isEditLoading?: boolean;
 		onView?: (id: string) => void;
@@ -28,8 +29,9 @@
 	let {
 		asset,
 		showPerformance = false,
+		showCategory = true,
+		showPrice = true,
 		isViewDisabled = false,
-		isViewLoading = false,
 		isEditDisabled = false,
 		isEditLoading = false,
 		onView,
@@ -40,23 +42,17 @@
 
 	let imageError = $state(false);
 
-	const actionConfig = $derived(getAssetActionConfig(asset.status));
+	const actionConfig = $derived(getAssetActionConfig(asset.status, asset.type));
+	const assetHref = $derived(`/assets/${asset.id}`);
 	const cleanedStatus = $derived(normalizeAssetStatus(asset.status));
 	const showMetrics = $derived(!['Upcoming', 'Rejected'].includes(cleanedStatus));
 	const isSearchSuppressed = $derived(isTemplateSearchSuppressed(asset.searchVisibility));
-	const hasActiveOffer = $derived(
-		Boolean(
-			asset.activeOfferLabel ||
-				asset.activeOfferCtaUrl ||
-				asset.activeOfferStrategy ||
-				asset.activeOfferEndsAt ||
-				asset.activeOfferVisibility ||
-				asset.activeOfferPrice !== undefined
-		)
-	);
 
-	function handleView() {
-		if (isViewDisabled) return;
+	function handleView(event: MouseEvent) {
+		if (isViewDisabled) {
+			event.preventDefault();
+			return;
+		}
 		onView?.(asset.id);
 	}
 
@@ -67,6 +63,7 @@
 	// Tufte: Show relationships, not just numbers
 	// Conversion rate = purchases / viewers (key performance indicator)
 	const conversionRate = $derived(() => {
+		if (!VIEWER_DATA_AVAILABLE || !CONVERSION_DATA_AVAILABLE) return null;
 		if (!showMetrics || !asset.uniqueViewers || asset.uniqueViewers === 0) return null;
 		return ((asset.cumulativePurchases || 0) / asset.uniqueViewers) * 100;
 	});
@@ -79,13 +76,17 @@
 
 </script>
 
-<TableRow class="asset-table-row">
+<TableRow
+	class="asset-table-row"
+	data-asset-id={asset.id}
+	data-preview={asset.thumbnailUrl && !imageError ? asset.thumbnailUrl : undefined}
+>
 	<TableCell class="thumbnail-cell">
-		<button
-			type="button"
+		<a
+			href={assetHref}
 			class="asset-thumbnail-link"
-			class:loading={isViewLoading}
-			disabled={isViewDisabled}
+			aria-disabled={isViewDisabled}
+			tabindex={isViewDisabled ? -1 : undefined}
 			onmouseenter={preloadView}
 			onfocus={preloadView}
 			onclick={handleView}
@@ -98,8 +99,8 @@
 					class="thumbnail"
 					loading="lazy"
 					decoding="async"
-					width="30"
-					height="38"
+					width="32"
+					height="40"
 					onerror={() => (imageError = true)}
 				/>
 			{:else}
@@ -107,68 +108,56 @@
 					<span>{asset.name.charAt(0).toUpperCase()}</span>
 				</div>
 			{/if}
-		</button>
+		</a>
 	</TableCell>
 	<TableCell class="asset-title-cell">
-		<button
-			type="button"
+		<a
+			href={assetHref}
 			class="asset-name-link"
-			class:loading={isViewLoading}
-			disabled={isViewDisabled}
+			aria-disabled={isViewDisabled}
+			tabindex={isViewDisabled ? -1 : undefined}
 			onmouseenter={preloadView}
 			onfocus={preloadView}
 			onclick={handleView}
 		>
 			<span class="asset-name-row">
-				{#if isViewLoading}
-					<LoaderCircle size={14} class="row-spinner" />
-				{/if}
 				<span class="asset-name">{asset.name}</span>
-			</span>
-			{#if hasActiveOffer}
-				<span class="offer-badge-row">
-					<Badge variant="info">
-						{asset.activeOfferLabel || 'Limited offer'}
-						{#if asset.activeOfferPrice !== undefined}
-							· {formatCompactCurrency(asset.activeOfferPrice)}
-						{/if}
-					</Badge>
-				</span>
-			{/if}
-			{#if isSearchSuppressed}
-				<span class="offer-badge-row">
+				{#if isSearchSuppressed}
 					<Badge variant="warning">Detail only</Badge>
-				</span>
-			{/if}
-			{#if asset.recoveryOfferUsed}
-				<span class="offer-badge-row">
-					<Badge variant="secondary">Recovery used</Badge>
-				</span>
-			{/if}
-		</button>
+				{/if}
+			</span>
+		</a>
 	</TableCell>
+	<TableCell class="status-cell">
+		<StatusBadge status={asset.status} size="sm" variant="dot" />
+	</TableCell>
+	{#if showCategory}
+		<TableCell class="category-cell">
+			<span class="category" title={[asset.category, asset.subcategory].filter(Boolean).join(' / ')}>
+				{asset.category || 'Uncategorized'}{#if asset.subcategory}<span class="category-sub"
+						>{' · '}{asset.subcategory}</span
+					>{/if}
+			</span>
+		</TableCell>
+	{/if}
 	<TableCell class="date-cell">
-		<div class="date-stack">
-			<span class="date">{formatShortDate(asset.submittedDate)}</span>
-			{#if asset.submittedDate}
-				<span class="date-sub">{formatNumericDate(asset.submittedDate)}</span>
-			{/if}
-		</div>
+		<span class="date">{formatLongDate(asset.submittedDate) || '—'}</span>
 	</TableCell>
-	<TableCell class="category-cell">
-		<div class="category-stack" title={[asset.category, asset.subcategory].filter(Boolean).join(' / ')}>
-			<span class="category">{asset.category || 'Uncategorized'}</span>
-			{#if asset.subcategory}
-				<span class="category-sub">{asset.subcategory}</span>
-			{/if}
-		</div>
-	</TableCell>
+	{#if showPrice}
+		<TableCell class="price-cell">
+			<span class="price">{asset.priceString || '—'}</span>
+		</TableCell>
+	{/if}
 	{#if showPerformance}
 		{@const cr = conversionRate()}
 		{@const aov = avgOrderValue()}
-		<TableCell class="metric-cell">
-			<span class="metric metric-primary">{showMetrics ? formatCompactNumber(asset.uniqueViewers) : '—'}</span>
-		</TableCell>
+		{#if VIEWER_DATA_AVAILABLE}
+			<TableCell class="metric-cell">
+				<span class="metric metric-primary"
+					>{showMetrics && asset.uniqueViewers !== undefined ? formatCompactNumber(asset.uniqueViewers) : '—'}</span
+				>
+			</TableCell>
+		{/if}
 		<TableCell class="metric-cell">
 			<div class="metric-stack">
 				<span class="metric metric-primary">{showMetrics ? formatCompactNumber(asset.cumulativePurchases) : '—'}</span>
@@ -192,7 +181,6 @@
 			status={asset.status}
 			actions={[actionConfig.primary, ...actionConfig.secondary]}
 			{isViewDisabled}
-			{isViewLoading}
 			{isEditDisabled}
 			{isEditLoading}
 			{onView}
@@ -210,7 +198,7 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 0.02rem;
-		max-width: 20rem;
+		max-width: 100%;
 	}
 
 	.asset-name-link {
@@ -219,6 +207,7 @@
 		border: none;
 		cursor: pointer;
 		text-align: left;
+		text-decoration: none;
 	}
 
 	.asset-thumbnail-link {
@@ -227,6 +216,7 @@
 		border: none;
 		padding: 0;
 		cursor: pointer;
+		text-decoration: none;
 	}
 
 	.asset-thumbnail-link:focus-visible,
@@ -235,28 +225,34 @@
 		outline-offset: 2px;
 	}
 
-	.asset-thumbnail-link:disabled,
-	.asset-name-link:disabled {
+	.asset-thumbnail-link[aria-disabled='true'],
+	.asset-name-link[aria-disabled='true'] {
 		cursor: wait;
 		opacity: 0.65;
 	}
 
-	.asset-thumbnail-link.loading,
-	.asset-name-link.loading {
-		opacity: 1;
+	.asset-thumbnail-link {
+		overflow: hidden;
+		box-shadow: 0 0 0 1px var(--color-shell-border-default);
 	}
 
 	.thumbnail {
-		width: 30px;
-		height: 38px;
+		display: block;
+		width: 32px;
+		height: 40px;
 		object-fit: cover;
-		border-radius: var(--radius-sm);
-		aspect-ratio: 7/9;
+		object-position: top center;
+		transition: transform var(--duration-standard) var(--ease-standard);
+	}
+
+	/* Hover: the thumbnail leans in toward the larger pointer preview. */
+	:global(.asset-table-row:hover) .thumbnail {
+		transform: scale(1.08);
 	}
 
 	.thumbnail-placeholder {
-		width: 30px;
-		height: 38px;
+		width: 32px;
+		height: 40px;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -268,7 +264,7 @@
 	}
 
 	.asset-name {
-		font-size: 0.93rem;
+		font-size: 0.9rem;
 		font-weight: var(--font-semibold);
 		letter-spacing: 0;
 		color: var(--color-fg-primary);
@@ -278,26 +274,9 @@
 	.asset-name-row {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.35rem;
+		flex-wrap: wrap;
+		gap: 0.3rem 0.6rem;
 		min-width: 0;
-	}
-
-	:global(.row-spinner) {
-		flex-shrink: 0;
-		color: var(--color-info);
-		animation: spin 0.8s linear infinite;
-	}
-
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
-	}
-
-	.offer-badge-row {
-		display: inline-flex;
-		margin-top: 0.22rem;
-		max-width: 100%;
 	}
 
 	.asset-name-link:hover .asset-name {
@@ -308,52 +287,30 @@
 	}
 
 	.date,
-	.category {
-		color: var(--color-fg-tertiary);
-		font-size: 0.82rem;
-	}
-
-	.date-stack {
-		display: flex;
-		flex-direction: column;
-		gap: 0.04rem;
+	.category,
+	.price {
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--color-fg-secondary);
+		font-size: 0.84rem;
+		letter-spacing: 0;
 	}
 
 	.date,
-	.date-sub,
+	.price,
 	.metric,
 	.metric-sub {
 		font-variant-numeric: tabular-nums;
 	}
 
-	.date-sub {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
-		letter-spacing: 0;
-	}
-
-	.category-stack {
-		display: flex;
-		flex-direction: column;
-		gap: 0.04rem;
-		min-width: 0;
-	}
-
-	.category {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--text-caption);
-		letter-spacing: 0;
+	.price {
+		text-align: right;
 	}
 
 	.category-sub {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--text-caption);
 		color: var(--color-fg-muted);
-		line-height: 1;
 	}
 
 	.metric {

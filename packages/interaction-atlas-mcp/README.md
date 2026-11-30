@@ -9,6 +9,20 @@ AI Interaction Atlas mapping server for MCPs and agents with:
 
 ## Core Flows
 
+### Arc presentation catalog
+
+The Atlas composition tools expose the public, registry-backed Arc catalog while keeping
+write authority outside the presentation layer:
+
+- `atlas_composition_list` lists all 55 Arc summaries.
+- `atlas_composition_get` resolves a generated Arc or the App Review Governance prototype.
+- `atlas_composition_resolve_map_module` returns the pinned reusable map for any Arc.
+- `atlas_composition_propose_local_action` remains limited to the hand-authored App Review
+  prototype; generated catalog Arcs are read-only.
+
+The catalog uses the same source registries as Playbook MCP. It does not create a second
+graph, permission model, story ledger, or execution ledger.
+
 ### 0) Atlas Studio browser portal
 
 For Codex-led client mapping, use MCP as the agent-native control plane and the browser portal as the presentation layer.
@@ -72,11 +86,66 @@ Use proposal-handoff to export a Codex-ready markdown packet from the reviewed
 proposal. The handoff separates approved implementation candidates from pending
 and rejected actions and repeats the production safety boundary.
 
+For a client-facing projection of an existing mapping session, use the read-only
+Map-to-Build handoff:
+
+```bash
+pnpm atlas:desktop:studio client-handoff --session <session-id>
+```
+
+The browser portal exposes the same artifact at
+`/api/sessions/<session-id>/client-handoff.md`. It projects the internal Atlas
+session into public `Map -> Build -> Control` language, separates mapped facts,
+Build candidates, Control boundaries, proof, and open questions, and never
+approves or applies production changes. The existing `export` command remains
+the internal Atlas operator export.
+
 Both MCP tools and CLI commands use the same app-data store:
 
 ```text
 ~/Library/Application Support/CREATE SOMETHING/Atlas Studio
 ```
+
+### Shared canvas kernel
+
+Atlas Studio renders topology maps through the shared
+`@create-something/canvas-kernel` package. The kernel is intentionally
+domain-neutral so Atlas, Substrate, and future Topology surfaces can reuse the
+same pan, zoom, fit, focus, label, hit-test, and WebGPU-first rendering
+behavior.
+
+Adapters should stay thin:
+
+- map their domain records to `{ id, label, kind, status, x, y, width, height }`
+  nodes and `{ id, source, target }` edges,
+- pass a surface palette and control inputs for fit/focus,
+- keep product-specific overlays, story steps, inspector panels, and policy
+  actions outside the kernel.
+
+The shared agent-readable canvas state contract is
+`flow.shared-canvas-state.v1`, also exported by
+`@create-something/canvas-kernel/shared-canvas-state`:
+
+```ts
+type SharedCanvasState = {
+  version: 'flow.shared-canvas-state.v1';
+  renderer: 'canvas-kernel';
+  viewport: { x: number; y: number; width: number; height: number; zoom: number };
+  visibleNodeIds: string[];
+  selectedNodeId: string | null;
+  lens: string;
+  query: string;
+  focusedNodeIds: string[];
+  storyStepId: string | null;
+  joins: { substrateRecordId: string; topologyNodeId: string; atlasCanvasId: string; atlasNodeId: string }[];
+};
+```
+
+MCP resources and tools that operate on Atlas/Substrate/Topology should expose
+or accept that contract rather than renderer-specific DOM details. The browser
+surface publishes renderer readback via `data-atlas-renderer="canvas-kernel"`,
+`data-render-backend`, `data-node-count`, `data-edge-count`, and `data-viewport`
+on the canvas root for verification and agent control.
 
 ### 1) Mapping + visualization URLs
 
@@ -141,6 +210,13 @@ New MCP tools for operator workflows:
 
 - `GET /workflows`, `GET /mcps` (viewer pages)
 - `GET /api/dashboard/summary` (Atlas Studio dashboard payload; optional `entity_type`, `entity_id`, `recent_limit`)
+- `GET /api/sessions/:sessionId/story` (Atlas Story API v1 payload)
+- `POST /api/sessions/:sessionId/story` (set Story API v1 focus; accepts camelCase, snake_case, or `story_artifact` / Canon `PublicAtlasStoryArtifact`-compatible chapters)
+- `DELETE /api/sessions/:sessionId/story` (clear transient story focus while preserving questions)
+- `POST /api/sessions/:sessionId/story/questions` (add a validation question)
+- `POST /api/sessions/:sessionId/story/steps/:stepId/activate`
+- `POST /api/sessions/:sessionId/story/next`
+- `POST /api/sessions/:sessionId/story/previous`
 - `GET /policies` and `GET /policies/editor` now return MCP-first deprecation payloads by default.
   - Use `legacy_ui=1` query param to temporarily access old pages.
 - `GET /reports/:reportId` (shareable estimate report page)
@@ -149,6 +225,14 @@ New MCP tools for operator workflows:
 - `GET /api/automations` (active automation contracts for account)
 - `GET /api/automations/:automationId` (active contract details)
 - `GET /api/inbox` (pending approval requests)
+
+Story API responses include:
+
+- `meta.apiVersion: 1`
+- `meta.storyContract: "atlas-story-v1"`
+- `meta.invalidFocusNodeIds` and `meta.invalidFocusEdgeIds`
+- `story`
+- `session`
 
 ## Auth Scope
 

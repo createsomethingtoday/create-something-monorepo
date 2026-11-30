@@ -1,14 +1,16 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
-    ClearCardGrid,
-    ClearPageSection,
+    Button,
+    PerformanceCardGrid,
+    PerformancePageSection,
     SEO,
-    type ClearCardItem
+    type PerformanceCardItem
   } from '@create-something/canon';
 
   const effectiveDate = 'March 6, 2026';
 
-  const controls: ClearCardItem[] = [
+  const controls: PerformanceCardItem[] = [
     {
       eyebrow: 'Token',
       icon: 'user',
@@ -35,7 +37,7 @@
     }
   ];
 
-  const responsibilities: ClearCardItem[] = [
+  const responsibilities: PerformanceCardItem[] = [
     {
       eyebrow: 'Do not share',
       icon: 'users',
@@ -69,32 +71,40 @@
   propertyName="agency"
 />
 
-<ClearPageSection
+<AgencyHeroFrame>
+<PerformancePageSection
   variant="hero"
   titleLevel="h1"
   eyebrow="Bearer Token Policy"
-  title="The token is portable. Authorization is conditional."
+  title="An access token does not grant every permission."
   description="CREATE SOMETHING .agency issues one managed bearer token per authenticated user for approved hosts, local tools, and background agents. A valid token does not guarantee access unless current policy and entitlement checks pass."
 >
-  {#snippet after()}
-    <ClearCardGrid items={controls} columns={4} ariaLabel="Bearer token controls" />
+  {#snippet actions()}
+    <Button href="/security">Security Contact</Button>
   {/snippet}
-</ClearPageSection>
 
-<ClearPageSection
+  {#snippet after()}
+    <PerformanceCardGrid items={controls} columns={4} ariaLabel="Bearer token controls" />
+  {/snippet}
+</PerformancePageSection>
+</AgencyHeroFrame>
+
+<PerformancePageSection
+  id="token-responsibilities"
   variant="white"
   eyebrow={`Effective ${effectiveDate}`}
-  title="User responsibilities are part of the control model."
+  title="Keep your access token private."
   description="Bearer tokens are useful because they are managed, revocable, and auditable. They become risky when treated as shared credentials or bypass paths."
 >
   {#snippet after()}
-    <ClearCardGrid items={responsibilities} columns={4} ariaLabel="Bearer token responsibilities" />
+    <PerformanceCardGrid items={responsibilities} columns={4} ariaLabel="Bearer token responsibilities" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
+<PerformancePageSection
+  id="token-enforcement"
   variant="soft"
   eyebrow="Enforcement"
-  title="Revocation terminates token usability at once."
+  title="Revoked tokens stop working immediately."
   description="CREATE SOMETHING may revoke or suspend bearer-token access immediately where compromise, misuse, billing delinquency, contract failure, policy violation, or other legal, operational, or security risk is detected."
 />

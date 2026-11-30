@@ -3,13 +3,13 @@
 	import { Archive, Eye, LoaderCircle, MoreVertical, Pencil } from 'lucide-svelte';
 	import { trackEvent } from '$lib/utils/analytics';
 	import type { AssetActionDescriptor } from '$lib/utils/asset-actions';
+	import { popIn, popOut } from '$lib/motion/actions';
 
 	interface Props {
 		assetId: string;
 		status: string;
 		actions?: AssetActionDescriptor[];
 		isViewDisabled?: boolean;
-		isViewLoading?: boolean;
 		isEditDisabled?: boolean;
 		isEditLoading?: boolean;
 		onView?: (id: string) => void;
@@ -23,7 +23,6 @@
 		status,
 		actions = [],
 		isViewDisabled = false,
-		isViewLoading = false,
 		isEditDisabled = false,
 		isEditLoading = false,
 		onView,
@@ -70,12 +69,26 @@
 		});
 	}
 
-	function handleView(label = 'view_details') {
-		if (isViewDisabled) return;
+	const assetHref = $derived(`/assets/${assetId}`);
+
+	function handleView(event: MouseEvent, label = 'view_details') {
+		if (isViewDisabled) {
+			event.preventDefault();
+			return;
+		}
 
 		trackOverflowAction(label);
 		onView?.(assetId);
 		isOpen = false;
+	}
+
+	function handleViewKeydown(event: KeyboardEvent) {
+		if (event.key !== ' ') return;
+
+		event.preventDefault();
+		if (isViewDisabled) return;
+
+		(event.currentTarget as HTMLAnchorElement).click();
 	}
 
 	function preloadView() {
@@ -112,7 +125,9 @@
 	function getMenuItems(): HTMLElement[] {
 		if (!dropdownRef) return [];
 		return Array.from(
-			dropdownRef.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')
+			dropdownRef.querySelectorAll<HTMLElement>(
+				'[role="menuitem"]:not(:disabled):not([aria-disabled="true"])'
+			)
 		);
 	}
 
@@ -203,6 +218,8 @@
 {#if isOpen}
 	<div
 		class="dropdown-portal"
+		in:popIn={{ y: -6, scale: 0.94, origin: 'top right' }}
+		out:popOut={{ y: -4 }}
 		bind:this={dropdownRef}
 		style="top: {dropdownPosition.top}px; right: {dropdownPosition.right}px;"
 		role="menu"
@@ -210,54 +227,52 @@
 		onkeydown={handleMenuKeydown}
 	>
 		{#each actions as action (action.handler + action.label)}
-			<button
-				type="button"
-				class="dropdown-item"
-				class:dropdown-item-danger={action.handler === 'archive'}
-				class:dropdown-item-loading={
-					(action.handler === 'view' && isViewLoading) ||
-					(action.handler === 'edit' && isEditLoading)
-				}
-				onmouseenter={() => action.handler === 'view' && preloadView()}
-				onfocus={() => action.handler === 'view' && preloadView()}
-				onclick={() =>
-					action.handler === 'view'
-						? handleView(action.label.toLowerCase().replace(/\s+/g, '_'))
-						: action.handler === 'edit'
-							? handleEdit()
-							: handleArchive()}
-				disabled={
-					(action.handler === 'archive' && isArchiving) ||
-					(action.handler === 'view' && isViewDisabled) ||
-					(action.handler === 'edit' && isEditDisabled)
-				}
-				role="menuitem"
-			>
-				{#if action.handler === 'view'}
-					{#if isViewLoading}
-						<LoaderCircle size={16} class="spinner" />
-					{:else}
-						<Eye size={16} />
-					{/if}
-				{:else if action.handler === 'edit'}
+			{#if action.handler === 'view'}
+				<a
+					href={assetHref}
+					class="dropdown-item"
+					aria-disabled={isViewDisabled}
+					tabindex={isViewDisabled ? -1 : undefined}
+					onmouseenter={preloadView}
+					onfocus={preloadView}
+					onclick={(event) => handleView(event, action.label.toLowerCase().replace(/\s+/g, '_'))}
+					onkeydown={handleViewKeydown}
+					role="menuitem"
+				>
+					<Eye size={16} />
+					{action.label}
+				</a>
+			{:else}
+				<button
+					type="button"
+					class="dropdown-item"
+					class:dropdown-item-danger={action.handler === 'archive'}
+					class:dropdown-item-loading={action.handler === 'edit' && isEditLoading}
+					onclick={() => (action.handler === 'edit' ? handleEdit() : handleArchive())}
+					disabled={
+						(action.handler === 'archive' && isArchiving) ||
+						(action.handler === 'edit' && isEditDisabled)
+					}
+					role="menuitem"
+				>
+					{#if action.handler === 'edit'}
 					{#if isEditLoading}
 						<LoaderCircle size={16} class="spinner" />
 					{:else}
 						<Pencil size={16} />
 					{/if}
-				{:else}
+					{:else}
 					<Archive size={16} />
-				{/if}
-				{#if action.handler === 'archive' && isArchiving}
+					{/if}
+					{#if action.handler === 'archive' && isArchiving}
 					Archiving...
-				{:else if action.handler === 'view' && isViewLoading}
+					{:else if action.handler === 'edit' && isEditLoading}
 					Opening...
-				{:else if action.handler === 'edit' && isEditLoading}
-					Opening...
-				{:else}
+					{:else}
 					{action.label}
-				{/if}
-			</button>
+					{/if}
+				</button>
+			{/if}
 		{/each}
 	</div>
 {/if}
@@ -316,6 +331,7 @@
 		border: none;
 		cursor: pointer;
 		text-align: left;
+		text-decoration: none;
 		transition: all var(--duration-micro) var(--ease-standard);
 	}
 
@@ -326,7 +342,7 @@
 
 	.dropdown-item-danger:hover {
 		background: var(--color-error-muted);
-		color: var(--color-error);
+		color: var(--color-error-ink);
 	}
 
 	.dropdown-item:focus-visible {
@@ -335,6 +351,11 @@
 	}
 
 	.dropdown-item:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
+	.dropdown-item[aria-disabled='true'] {
 		opacity: 0.5;
 		cursor: not-allowed;
 	}

@@ -1,5 +1,58 @@
 <script lang="ts">
-  import { SEO } from '@create-something/canon';
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
+  import {
+    PerformanceNarrativeStage,
+    SEO,
+    type PerformanceNarrativeScene
+  } from '@create-something/canon';
+
+  const voiceScenes: PerformanceNarrativeScene[] = [
+    {
+      id: 'act',
+      label: 'Act',
+      summary: 'Plain claim first',
+      title: 'Write for the next decision.',
+      detail: 'Start with language a reader can understand, verify, and act on before introducing framework or platform terminology.',
+      tone: 'allow',
+      evidence: ['Cut the excess', 'Name the workflow', 'Make proof visible']
+    },
+    {
+      id: 'principles',
+      label: 'Principles',
+      summary: 'Recognize good writing',
+      title: 'Make clarity a repeatable discipline.',
+      detail: 'The recognition loop and five principles turn subjective editing into a standard another writer can apply.',
+      tone: 'review',
+      evidence: ['Clarity', 'Specificity', 'Honesty', 'Usefulness', 'Grounding']
+    },
+    {
+      id: 'patterns',
+      label: 'Patterns',
+      summary: 'Write + transform',
+      title: 'Use structures that reveal the work.',
+      detail: 'Sentence forms, experiment requirements, transformations, and the checklist make the standard usable in production copy.',
+      tone: 'neutral',
+      receipts: ['Sentence patterns', 'Experiment contract', 'Voice checklist']
+    },
+    {
+      id: 'vocabulary',
+      label: 'Vocabulary',
+      summary: 'Preferred + constrained',
+      title: 'Choose precise words without overstating.',
+      detail: 'Preferred terminology and constrained-specificity rules keep claims useful when confidentiality or authority limits detail.',
+      tone: 'neutral',
+      receipts: ['Preferred terms', 'Safe specificity', 'Authority boundary']
+    },
+    {
+      id: 'teaching',
+      label: 'Teaching',
+      summary: 'Scaffold + lineage',
+      title: 'Teach the reader how the standard was formed.',
+      detail: 'Educational voice, the hermeneutic test, and the writing lineage reconnect today’s practice to the masters without imitating their style.',
+      tone: 'neutral',
+      receipts: ['Progressive disclosure', 'Hermeneutic test', 'Master lineage']
+    }
+  ];
 </script>
 
 <SEO
@@ -13,7 +66,8 @@
 />
 
 <!-- Header -->
-<section class="header-section pt-24 pb-16 px-6">
+<TaskOpening scene="review-nook" caption="Keep the instruction clear enough for the next person to act.">
+<div class="header-section pt-24 pb-16 px-6">
   <div class="max-w-4xl mx-auto text-center">
     <p class="eyebrow mb-4">Writing Standards</p>
     <h1 class="mb-6">Write so people can act.</h1>
@@ -21,9 +75,22 @@
       Say what the reader can inspect, decide, approve, or stop. Cut the language that hides the
       work.
     </p>
-  </div>
-</section>
 
+  </div>
+</div>
+</TaskOpening>
+
+<PerformanceNarrativeStage
+  id="voice-operating-story"
+  eyebrow="Writing standards"
+  title="Say it. Prove it. Teach it."
+  description="Seventeen chapters now resolve through five indexed writing decisions, preserving the complete standard without asking every topic to compete at once."
+  scenes={voiceScenes}
+  ariaLabel="CREATE SOMETHING voice standards"
+>
+  {#snippet artifact(scene: PerformanceNarrativeScene)}
+    <div class="voice-scene-artifact">
+      {#if scene.id === 'act'}
 <!-- What to Do This Week -->
 <section class="py-16 px-6">
   <div class="max-w-3xl mx-auto">
@@ -82,9 +149,9 @@
         the framework after the outcome is clear.
       </p>
       <p class="recognition-intro">
-        The Ona-derived UI direction supports the same voice rule: use fewer claims, clearer
-        states, visible proof, and direct next actions. Do not copy Ona's brand; copy the discipline
-        of making the work obvious.
+        The Performance Lab UI direction supports the same voice rule: use fewer claims, clearer
+        states, visible proof, readiness cues, and direct next actions. Do not copy third-party
+        brands; use the discipline of making the work obvious.
       </p>
 
       <div class="recognition-box p-6 my-8">
@@ -166,6 +233,57 @@
   </div>
 </section>
 
+<!-- Platform Claims -->
+<section class="section-divider py-16 px-6">
+  <div class="max-w-3xl mx-auto">
+    <h2 class="mb-8">Platform Claims</h2>
+
+    <div class="space-y-6 recognition-description leading-relaxed">
+      <p class="recognition-intro">
+        Name the workflow first, then state the current platform choice without making the platform
+        the offer.
+      </p>
+
+      <div class="transformation-table my-8">
+        <table>
+          <thead>
+            <tr>
+              <th>Weak or misleading</th>
+              <th>Canonical</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="line-through">"Powered by the best AI"</td>
+              <td>"Built primarily with OpenAI Codex. Designed to outlast any model."</td>
+            </tr>
+            <tr>
+              <td class="line-through">"Model-agnostic"</td>
+              <td>"Model-opinionated in practice. Model-portable by design."</td>
+            </tr>
+            <tr>
+              <td class="line-through">"Official OpenAI partner" without authorization</td>
+              <td>"OpenAI is our primary reasoning and agent environment."</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        Follow the platform statement with what the organization keeps: data, MCP contracts,
+        harnesses, skills, prompts, policy, evals, receipts, routing, fallback, and recovery. The
+        lab provides an instrument; the surrounding system carries the durable claim.
+      </p>
+      <p>
+        Use <a href="/canon/concepts/conviction-without-dependence">Conviction Without Dependence</a
+        > for the full language hierarchy, ownership boundary, and anti-patterns.
+      </p>
+    </div>
+  </div>
+</section>
+
+      {:else if scene.id === 'principles'}
+
 <!-- Recognition -->
 <section class="py-16 px-6 section-divider">
   <div class="max-w-3xl mx-auto">
@@ -199,6 +317,7 @@
           Steven Pressfield named the internal force that fights against clear expression. Here's
           how it shows up in writing:
         </p>
+        <!-- prose-ignore-start: intentional examples of unclear language -->
         <div class="transformation-table my-4">
           <table>
             <thead>
@@ -231,6 +350,7 @@
             </tbody>
           </table>
         </div>
+        <!-- prose-ignore-end -->
         <p class="box-description mt-4">
           When you catch yourself reaching for jargon, pause. That's your signal. Ask what you
           actually mean.
@@ -249,14 +369,17 @@
       <div>
         <h3 class="mb-3">1. Clarity Over Cleverness</h3>
         <p class="principle-lead mb-4">Write for your reader, not yourself.</p>
+        <!-- prose-ignore-start: intentional explanation of a discouraged term -->
         <p class="principle-description leading-relaxed mb-3">
           You might reach for "leverage" because it sounds professional. You might add a clever
           metaphor hoping readers will be impressed.
         </p>
+        <!-- prose-ignore-end -->
         <p class="principle-description leading-relaxed mb-3">
           Here's what works better: Code is read 10x more than written. Writing is read 100x more.
           Serve the reader.
         </p>
+        <!-- prose-ignore-start: intentional negative examples -->
         <div class="transformation-table my-6">
           <table>
             <thead>
@@ -277,6 +400,7 @@
             </tbody>
           </table>
         </div>
+        <!-- prose-ignore-end -->
         <p class="principle-test">
           <strong>The test:</strong> Would your grandmother understand this sentence? If not, rewrite.
         </p>
@@ -371,6 +495,8 @@
     </div>
   </div>
 </section>
+
+      {:else if scene.id === 'patterns'}
 
 <!-- Sentence Patterns -->
 <section class="section-divider py-16 px-6">
@@ -491,6 +617,7 @@
           These words feel professional but communicate little. When you notice yourself reaching
           for them, ask: what do I actually mean?
         </p>
+        <!-- prose-ignore-start: prohibited terms shown for instruction -->
         <div class="grid grid-cols-2 gap-3 forbidden-grid">
           <div class="line-through">Cutting-edge</div>
           <div class="line-through">Revolutionary</div>
@@ -501,6 +628,7 @@
           <div class="line-through">Solutions</div>
           <div class="line-through">Best-in-class</div>
         </div>
+        <!-- prose-ignore-end -->
       </div>
 
       <div>
@@ -618,12 +746,15 @@
   </div>
 </section>
 
+      {:else if scene.id === 'vocabulary'}
+
 <!-- Terminology -->
 <section class="section-divider py-16 px-6">
   <div class="max-w-3xl mx-auto">
     <h2 class="mb-8">Preferred Terminology</h2>
 
     <div class="space-y-8">
+      <!-- prose-ignore-start: exact preferred and discouraged terminology -->
       <div>
         <h3 class="terminology-title mb-3">AI Development</h3>
         <div class="space-y-2 terminology-list">
@@ -635,6 +766,7 @@
           </p>
         </div>
       </div>
+      <!-- prose-ignore-end -->
 
       <div>
         <h3 class="terminology-title mb-3">Research</h3>
@@ -725,6 +857,8 @@
     </div>
   </div>
 </section>
+
+      {:else}
 
 <!-- Educational Voice -->
 <section class="section-divider py-16 px-6">
@@ -1011,83 +1145,93 @@
   </div>
 </section>
 
+      {/if}
+    </div>
+  {/snippet}
+</PerformanceNarrativeStage>
+
 <style>
+  .voice-scene-artifact {
+    min-width: 0;
+    overflow: hidden;
+  }
+
   .eyebrow {
-    font-size: var(--text-body-sm);
+    font-size: var(--text-performance-body-sm);
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    color: var(--color-fg-tertiary);
+    color: var(--color-performance-fg-tertiary);
   }
 
   .header-description {
-    font-size: var(--text-body-lg);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body-lg);
+    color: var(--color-performance-fg-secondary);
   }
 
   .principle-description {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .example-block {
-    border-left: 2px solid var(--color-border-emphasis);
-    font-size: var(--text-body-sm);
-    color: var(--color-fg-tertiary);
+    border-left: 2px solid var(--color-performance-border-emphasis);
+    font-size: var(--text-performance-body-sm);
+    color: var(--color-performance-fg-tertiary);
   }
 
   .pattern-title {
-    font-size: var(--text-body-lg);
+    font-size: var(--text-performance-body-lg);
     font-family: monospace;
   }
 
   .pattern-examples {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .checklist-items {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .checkmark {
-    color: var(--color-fg-muted);
+    color: var(--color-performance-fg-muted);
   }
 
   .forbidden-grid {
-    font-size: var(--text-body-sm);
-    color: var(--color-fg-muted);
+    font-size: var(--text-performance-body-sm);
+    color: var(--color-performance-fg-muted);
   }
 
   .decoration-rules {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .checklist-intro {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .checklist-box {
     font-family: monospace;
-    font-size: var(--text-body-sm);
+    font-size: var(--text-performance-body-sm);
   }
 
   .checkbox {
-    color: var(--color-fg-muted);
+    color: var(--color-performance-fg-muted);
   }
 
   .terminology-title {
-    font-size: var(--text-body-lg);
+    font-size: var(--text-performance-body-lg);
   }
 
   .terminology-list {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .test-description {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .test-question {
@@ -1095,37 +1239,37 @@
   }
 
   .test-answer {
-    font-size: var(--text-body-sm);
-    color: var(--color-fg-tertiary);
+    font-size: var(--text-performance-body-sm);
+    color: var(--color-performance-fg-tertiary);
   }
 
   .masters-description {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .master-quote {
-    border-left: 2px solid var(--color-border-emphasis);
+    border-left: 2px solid var(--color-performance-border-emphasis);
   }
 
   .lineage-table {
-    font-size: var(--text-body-sm);
+    font-size: var(--text-performance-body-sm);
     border-collapse: collapse;
   }
 
   .lineage-table th {
-    color: var(--color-fg-tertiary);
+    color: var(--color-performance-fg-tertiary);
   }
 
   .lineage-table td {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .master-layer {
-    font-size: var(--text-caption);
+    font-size: var(--text-performance-caption);
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    color: var(--color-fg-muted);
+    color: var(--color-performance-fg-muted);
   }
 
   .master-name {
@@ -1133,118 +1277,118 @@
   }
 
   .master-approach {
-    font-size: var(--text-body-sm);
-    color: var(--color-fg-tertiary);
+    font-size: var(--text-performance-body-sm);
+    color: var(--color-performance-fg-tertiary);
   }
 
   .quote-text {
-    font-size: var(--text-body-sm);
+    font-size: var(--text-performance-body-sm);
     font-style: italic;
   }
 
   .note-title {
-    font-size: var(--text-body-lg);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body-lg);
+    color: var(--color-performance-fg-secondary);
   }
 
   .note-description {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   /* When Specificity Is Constrained */
   .constrained-description {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .terminology-box {
-    background: var(--color-bg-surface);
-    border-radius: var(--radius-lg);
+    background: var(--color-performance-bg-surface);
+    border-radius: var(--radius-performance-scale-lg);
   }
 
   .box-title {
     font-weight: 600;
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .input-metrics {
-    color: var(--color-fg-tertiary);
+    color: var(--color-performance-fg-tertiary);
   }
 
   .warning-text {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   /* Educational Voice */
   .educational-description {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .pattern-name {
     font-weight: 600;
     font-family: monospace;
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
   }
 
   .pattern-example {
-    font-size: var(--text-body-sm);
-    color: var(--color-fg-tertiary);
+    font-size: var(--text-performance-body-sm);
+    color: var(--color-performance-fg-tertiary);
     font-style: italic;
   }
 
   .scaffolding-list {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .avoid-list {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   /* Recognition Section Styles */
   .recognition-description {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .recognition-intro {
-    font-size: var(--text-body-lg);
+    font-size: var(--text-performance-body-lg);
     font-style: italic;
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .recognition-box {
-    background: var(--color-bg-surface);
-    border-radius: var(--radius-lg);
+    background: var(--color-performance-bg-surface);
+    border-radius: var(--radius-performance-scale-lg);
   }
 
   .box-description {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   .principle-lead {
-    font-size: var(--text-body-lg);
+    font-size: var(--text-performance-body-lg);
     font-weight: 600;
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
   }
 
   .section-intro {
-    font-size: var(--text-body-lg);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body-lg);
+    color: var(--color-performance-fg-secondary);
   }
 
   .pattern-section-title {
-    font-size: var(--text-body-lg);
+    font-size: var(--text-performance-body-lg);
   }
 
   .pattern-description {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   .principle-test {
-    font-size: var(--text-body-sm);
-    color: var(--color-fg-tertiary);
+    font-size: var(--text-performance-body-sm);
+    color: var(--color-performance-fg-tertiary);
     font-style: italic;
   }
 
@@ -1256,23 +1400,23 @@
   .transformation-table table {
     width: 100%;
     border-collapse: collapse;
-    font-size: var(--text-body-sm);
+    font-size: var(--text-performance-body-sm);
   }
 
   .transformation-table th {
     text-align: left;
-    padding: var(--space-sm);
-    color: var(--color-fg-tertiary);
+    padding: var(--space-performance-sm);
+    color: var(--color-performance-fg-tertiary);
     font-weight: 600;
   }
 
   .transformation-table td {
-    padding: var(--space-sm);
-    color: var(--color-fg-secondary);
+    padding: var(--space-performance-sm);
+    color: var(--color-performance-fg-secondary);
   }
 
   .transformation-table td.line-through {
-    color: var(--color-fg-muted);
+    color: var(--color-performance-fg-muted);
     text-decoration: line-through;
   }
 </style>

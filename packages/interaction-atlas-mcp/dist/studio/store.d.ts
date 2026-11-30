@@ -1,4 +1,5 @@
-import type { AtlasCanvasEdge, AtlasCanvasNode, AtlasCanvasNodeKind, AtlasCanvasNodeStatus, AtlasSession, AtlasSessionActor, AtlasStoryCallout, AtlasStoryQuestion, AtlasStoryStep } from './types.js';
+import { type AtlasDatabaseHealth } from './database-health.js';
+import type { AtlasCanvasEdge, AtlasCanvasNode, AtlasCanvasNodeKind, AtlasCanvasNodeStatus, AtlasGovernanceRecordRef, AtlasGovernanceProductAttachment, AtlasSession, AtlasSessionActor, AtlasStoryCallout, AtlasStoryQuestion, AtlasStoryStep } from './types.js';
 type CreateSessionInput = {
     client: string;
     workflow: string;
@@ -14,9 +15,13 @@ type AddNodeInput = {
     status?: AtlasCanvasNodeStatus;
     notes?: string;
     evidence?: string;
+    products?: AtlasGovernanceProductAttachment[];
     createdBy?: AtlasSessionActor;
 };
 type UpdateNodeInput = Partial<Omit<AtlasCanvasNode, 'id' | 'createdBy'>>;
+type AttachGovernanceRecordInput = Omit<AtlasGovernanceRecordRef, 'attachedAt' | 'attachedBy'> & {
+    attachedBy?: AtlasSessionActor;
+};
 export type RemoveNodeResult = {
     removedEdges: AtlasCanvasEdge[];
     removedNode: AtlasCanvasNode;
@@ -35,7 +40,7 @@ type AddObservationInput = {
     source?: AtlasSessionActor;
     suggest?: boolean;
 };
-type SetStoryInput = {
+export type SetStoryInput = {
     activeStepId?: string;
     callouts?: Array<Omit<AtlasStoryCallout, 'id'> & {
         id?: string;
@@ -55,18 +60,20 @@ type SetStoryInput = {
     title?: string;
     updatedBy?: AtlasSessionActor;
 };
-type AddStoryQuestionInput = Omit<AtlasStoryQuestion, 'id' | 'status'> & {
+export type AddStoryQuestionInput = Omit<AtlasStoryQuestion, 'id' | 'status'> & {
     updatedBy?: AtlasSessionActor;
 };
-type StoryStepDirection = 'next' | 'previous';
+export type StoryStepDirection = 'next' | 'previous';
 export declare function getStudioHome(cwd?: string): string;
 export declare function getSessionPath(sessionId: string, cwd?: string): string;
 export declare function createSession(input: CreateSessionInput, cwd?: string): Promise<AtlasSession>;
 export declare function readSession(sessionId: string, cwd?: string): Promise<AtlasSession>;
 export declare function writeSession(session: AtlasSession, cwd?: string): Promise<AtlasSession>;
 export declare function listSessions(cwd?: string): Promise<AtlasSession[]>;
+export declare function readSessionDatabaseHealth(sessionId: string, cwd?: string): Promise<AtlasDatabaseHealth>;
 export declare function addNode(sessionId: string, input: AddNodeInput, cwd?: string): Promise<AtlasSession>;
 export declare function updateNode(sessionId: string, nodeId: string, input: UpdateNodeInput, cwd?: string): Promise<AtlasSession>;
+export declare function attachGovernanceRecord(sessionId: string, nodeId: string, input: AttachGovernanceRecordInput, cwd?: string): Promise<AtlasSession>;
 export declare function updateNodes(sessionId: string, inputs: Array<{
     id: string;
 } & UpdateNodeInput>, cwd?: string): Promise<AtlasSession>;
@@ -83,5 +90,11 @@ export declare function clearStoryFocus(sessionId: string, input?: {
 }, cwd?: string): Promise<AtlasSession>;
 export declare function acceptSuggestion(sessionId: string, suggestionId: string, cwd?: string): Promise<AtlasSession>;
 export declare function exportSessionMarkdown(session: AtlasSession): string;
+/**
+ * Projects an internal Atlas session into a client-facing Map -> Build -> Control
+ * handoff. This function is deliberately pure: callers can use it from CLI and
+ * GET-only HTTP surfaces without updating the source session.
+ */
+export declare function exportClientHandoffMarkdown(session: AtlasSession): string;
 export {};
 //# sourceMappingURL=store.d.ts.map

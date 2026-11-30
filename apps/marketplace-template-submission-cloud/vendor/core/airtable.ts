@@ -55,6 +55,18 @@ const CREATOR_EMAIL_FIELDS_PRIORITY = [
   'CREATOR_EMAIL'
 ] as const;
 
+// Airtable rejects the entire formula when it references a field that is not
+// present in the current base. Keep legacy aliases available for JS-side record
+// parsing, but only use confirmed fields in server-side formulas.
+const CREATOR_EMAIL_FORMULA_FIELDS = [
+  '🎨📧 Creator Email',
+  '🎨📧 Creator WF Account Email',
+  '📧Emails (from 🎨Creator)'
+] as const;
+
+// Email fields on the Creators table (the Assets fields above are lookups of these).
+const CREATOR_RECORD_EMAIL_FIELDS = ['📧Email', '📧WF Account Email', '📧Emails'] as const;
+
 const CATEGORY_FIELDS_PRIORITY = [
   '🏷️Category',
   '🏷️Categories',
@@ -170,6 +182,20 @@ export interface TemplateSubmissionRecord {
   warning?: string;
 }
 
+export interface TemplateSubmissionReceiptLookupInput {
+  creatorEmail: string;
+  templateName: string;
+  submittedAfter: string;
+}
+
+export interface TemplateSubmissionReceiptCandidate {
+  assetId?: string;
+  versionId?: string;
+  assetType?: string;
+  creatorMatched: boolean;
+  reviewStatus?: string;
+}
+
 export interface ApiKey {
   id: string;
   name: string;
@@ -196,8 +222,7 @@ function parseTimestampCandidate(value: unknown): Date | null {
   }
 
   if (typeof value === 'number' && Number.isFinite(value)) {
-    const ms =
-      value > 1_000_000_000_000 ? value : value > 1_000_000_000 ? value * 1000 : null;
+    const ms = value > 1_000_000_000_000 ? value : value > 1_000_000_000 ? value * 1000 : null;
     if (!ms) return null;
 
     const parsed = new Date(ms);
@@ -205,6 +230,16 @@ function parseTimestampCandidate(value: unknown): Date | null {
   }
 
   return null;
+}
+
+function firstString(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    return value.map(firstString).find((item): item is string => Boolean(item));
+  }
+
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
 }
 
 function isLikelyMarketplaceTimestampField(fieldName: string): boolean {
@@ -251,8 +286,8 @@ function extractMarketplaceFreshness(
     }
 
     const createdAt = parseTimestampCandidate(
-      (record as Airtable.Record<Airtable.FieldSet> & { _rawJson?: { createdTime?: string } })._rawJson
-        ?.createdTime
+      (record as Airtable.Record<Airtable.FieldSet> & { _rawJson?: { createdTime?: string } })
+        ._rawJson?.createdTime
     );
 
     if (createdAt && isReasonableRecentTimestamp(createdAt, 21)) {
@@ -283,27 +318,101 @@ function extractMarketplaceFreshness(
   };
 }
 
-export function escapeAirtableString(input: string): string {
+/**
+ * Renders a value as a quoted Airtable formula literal.
+ *
+ * Airtable has no parameter binding, so every embedded value has to be quoted
+ * here rather than at the call site. We pick the quote character the value does
+ * not contain instead of relying on escape sequences, and reject values holding
+ * both quote characters or control characters — a rejected value makes the query
+ * fail closed instead of altering the formula.
+ */
+export function airtableFormulaValue(input: string): string {
   if (typeof input !== 'string') {
     throw new Error('Input must be a string');
   }
 
-  return input.replace(/'/g, "''");
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(input)) {
+    throw new Error('Value contains control characters');
+  }
+
+  const hasSingleQuote = input.includes("'");
+  const hasDoubleQuote = input.includes('"');
+
+  if (hasSingleQuote && hasDoubleQuote) {
+    throw new Error('Value cannot contain both single and double quotes');
+  }
+
+  return hasSingleQuote ? `"${input}"` : `'${input}'`;
 }
 
-export function buildCreatorEmailMatchFormula(email: string): string {
-  const normalizedEmail = email.trim().toLowerCase();
-  const escapedEmail = escapeAirtableString(normalizedEmail);
-  const clauses = CREATOR_EMAIL_FIELDS_PRIORITY.map(
-    (field) =>
-      `FIND('${escapedEmail}', IFERROR(LOWER(ARRAYJOIN({${field}}, ",")), IFERROR(LOWER({${field}}), ""))) > 0`
-  );
+/**
+ * Splits an Airtable email field value into individual addresses.
+ * Lookup and rollup fields arrive as comma/semicolon/newline-joined strings.
+ */
+function splitEmailList(value: string): string[] {
+  return value
+    .toLowerCase()
+    .split(/[,;\s<>]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Exact-match one email against an Airtable field value.
+ *
+ * Substring matching here would grant one creator access to another whose
+ * address merely contains theirs (`webflow@x.com` inside `team+webflow@x.com`).
+ */
+export function fieldContainsEmail(fieldValue: unknown, normalizedEmail: string): boolean {
+  if (!normalizedEmail) return false;
+
+  if (Array.isArray(fieldValue)) {
+    return fieldValue.some((entry) => splitEmailList(String(entry)).includes(normalizedEmail));
+  }
+
+  if (typeof fieldValue === 'string') {
+    return splitEmailList(fieldValue).includes(normalizedEmail);
+  }
+
+  return false;
+}
+
+/**
+ * Builds an exact-match clause for one Airtable email field.
+ *
+ * ARRAYJOIN turns the field into a comma-separated list, so both sides are
+ * comma-wrapped to anchor the match to a whole address. Spaces are stripped
+ * because string fields may be written as "a@x.com, b@x.com".
+ */
+function buildEmailFieldMatchClause(field: string, emailLiteral: string): string {
+  const joined = `LOWER(ARRAYJOIN({${field}}, ","))`;
+  // Normalize the field into a comma-delimited list: strip spaces and treat
+  // display-name brackets ("Name <a@x.com>") as delimiters so an exact match
+  // still finds the address.
+  const normalized = `SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${joined}, " ", ""), "<", ","), ">", ",")`;
+  const haystack = `',' & ${normalized} & ','`;
+  return `FIND(',' & ${emailLiteral} & ',', ${haystack}) > 0`;
+}
+
+function buildEmailMatchFormula(fields: readonly string[], email: string): string {
+  const emailLiteral = airtableFormulaValue(email.trim().toLowerCase());
+  const clauses = fields.map((field) => buildEmailFieldMatchClause(field, emailLiteral));
 
   return `OR(${clauses.join(', ')})`;
 }
 
+export function buildCreatorEmailMatchFormula(email: string): string {
+  return buildEmailMatchFormula(CREATOR_EMAIL_FORMULA_FIELDS, email);
+}
+
+export function buildCreatorRecordEmailMatchFormula(email: string): string {
+  return buildEmailMatchFormula(CREATOR_RECORD_EMAIL_FIELDS, email);
+}
+
 export function buildAssetListFormula(email: string): string {
-  return `AND(${buildCreatorEmailMatchFormula(email)}, {🆎Type} = 'Template🏗️')`;
+  return buildCreatorEmailMatchFormula(email);
 }
 
 export function validateEmail(email: string): string {
@@ -315,6 +424,12 @@ export function validateEmail(email: string): string {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   if (!emailRegex.test(trimmedEmail)) {
+    throw new Error('Invalid email format');
+  }
+
+  // Quoted local parts are legal but undeliverable in practice, and they are the
+  // only email shape that could reach an Airtable formula as a quote character.
+  if (/["\\]/.test(trimmedEmail)) {
     throw new Error('Invalid email format');
   }
 
@@ -418,7 +533,10 @@ function getCandidateFieldNames(
       continue;
     }
 
-    if (normalized.includes('categoryperformance') || normalized.includes('templatesinsubcategory')) {
+    if (
+      normalized.includes('categoryperformance') ||
+      normalized.includes('templatesinsubcategory')
+    ) {
       continue;
     }
 
@@ -507,9 +625,7 @@ function buildSubmissionSummary(metadata: Record<string, unknown> | undefined): 
       if (value === undefined || value === null) return null;
 
       if (Array.isArray(value)) {
-        const cleaned = value
-          .map((item) => String(item).trim())
-          .filter(Boolean);
+        const cleaned = value.map((item) => String(item).trim()).filter(Boolean);
         if (cleaned.length === 0) return null;
         return `${key}: ${cleaned.join(', ')}`;
       }
@@ -529,8 +645,9 @@ function buildSubmissionSummary(metadata: Record<string, unknown> | undefined): 
 
 function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asset {
   const carouselImages =
-    (record.fields['🖼️Carousel Images'] as { url: string }[] | undefined)?.map((image) => image.url) ||
-    [];
+    (record.fields['🖼️Carousel Images'] as { url: string }[] | undefined)?.map(
+      (image) => image.url
+    ) || [];
   const rawStatus = (record.fields['🚀Marketplace Status'] as string) || 'Draft';
   const cleanedStatus = cleanMarketplaceStatus(rawStatus) as Asset['status'];
   const category = extractPrimaryCategory(record.fields);
@@ -546,7 +663,7 @@ function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asset {
     description: (record.fields['📝Description'] as string) || '',
     descriptionShort: (record.fields['ℹ️Description (Short)'] as string) || '',
     descriptionLongHtml: (record.fields['ℹ️Description (Long).html'] as string) || '',
-    type: ((record.fields['🆎Type'] as Asset['type']) || 'Template'),
+    type: (record.fields['🆎Type'] as Asset['type']) || 'Template',
     category,
     subcategory,
     status: cleanedStatus || 'Draft',
@@ -565,9 +682,11 @@ function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asset {
     uniqueViewers: record.fields['📋 Unique Viewers'] as number,
     cumulativePurchases: record.fields['📋 Cumulative Purchases'] as number,
     cumulativeRevenue: record.fields['📋 Cumulative Revenue'] as number,
-    latestReviewStatus: record.fields['📝Latest Review Status'] as string,
+    latestReviewStatus: firstString(record.fields['📝Latest Review Status']),
     latestReviewDate: record.fields['📝Latest Review Date'] as string,
-    latestReviewFeedback: (record.fields['🖌️📝Latest Review Feedback'] as string[] | undefined)?.[0],
+    latestReviewFeedback: (
+      record.fields['🖌️📝Latest Review Feedback'] as string[] | undefined
+    )?.[0],
     rejectionFeedback:
       (record.fields['🚩Rejection Feedback'] as string) ||
       (record.fields['🖌Rejection Feedback'] as string),
@@ -587,7 +706,10 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
   const base = new Airtable({ apiKey: env.AIRTABLE_API_KEY }).base(env.AIRTABLE_BASE_ID);
   type MutationFields = Record<string, unknown>;
 
-  async function updateRecords(tableId: string, records: Array<{ id: string; fields: MutationFields }>) {
+  async function updateRecords(
+    tableId: string,
+    records: Array<{ id: string; fields: MutationFields }>
+  ) {
     return (await (base(tableId) as any).update(records)) as Airtable.Record<Airtable.FieldSet>[];
   }
 
@@ -604,10 +726,10 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
 
   return {
     async findUserByEmail(email: string): Promise<{ id: string; email: string } | null> {
-      const escapedEmail = escapeAirtableString(email);
+      const emailLiteral = airtableFormulaValue(email.trim().toLowerCase());
       const records = await base(TABLES.USERS)
         .select({
-          filterByFormula: `{Email} = '${escapedEmail}'`
+          filterByFormula: `LOWER({Email}) = ${emailLiteral}`
         })
         .firstPage();
 
@@ -658,10 +780,10 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
     },
 
     async verifyToken(token: string): Promise<{ email: string; expired: boolean } | null> {
-      const escapedToken = escapeAirtableString(token);
+      const tokenLiteral = airtableFormulaValue(token);
       const records = await base(TABLES.USERS)
         .select({
-          filterByFormula: `{${FIELDS.VERIFICATION_TOKEN}} = '${escapedToken}'`
+          filterByFormula: `{${FIELDS.VERIFICATION_TOKEN}} = ${tokenLiteral}`
         })
         .firstPage();
 
@@ -704,6 +826,59 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
       return records.map(mapAssetRecord);
     },
 
+    async findTemplateSubmissionReceipt(
+      input: TemplateSubmissionReceiptLookupInput
+    ): Promise<TemplateSubmissionReceiptCandidate | null> {
+      const nameLiteral = airtableFormulaValue(input.templateName.trim());
+      const formula = `AND(${buildCreatorEmailMatchFormula(input.creatorEmail)}, LOWER({Name}) = LOWER(${nameLiteral}))`;
+      const assetRecords = await base(TABLES.ASSETS)
+        .select({ filterByFormula: formula, maxRecords: 10 })
+        .firstPage();
+      const submittedAfterMs = Date.parse(input.submittedAfter);
+      const thresholdMs = Number.isFinite(submittedAfterMs) ? submittedAfterMs - 60_000 : 0;
+      const assetRecord = assetRecords
+        .filter((record) => {
+          const createdAt = parseTimestampCandidate(
+            (record as Airtable.Record<Airtable.FieldSet> & { _rawJson?: { createdTime?: string } })
+              ._rawJson?.createdTime
+          );
+          return !createdAt || createdAt.getTime() >= thresholdMs;
+        })
+        .sort((a, b) => {
+          const createdAtA = parseTimestampCandidate(
+            (a as Airtable.Record<Airtable.FieldSet> & { _rawJson?: { createdTime?: string } })
+              ._rawJson?.createdTime
+          );
+          const createdAtB = parseTimestampCandidate(
+            (b as Airtable.Record<Airtable.FieldSet> & { _rawJson?: { createdTime?: string } })
+              ._rawJson?.createdTime
+          );
+          return (createdAtB?.getTime() ?? 0) - (createdAtA?.getTime() ?? 0);
+        })[0];
+
+      if (!assetRecord) return null;
+
+      const assetRecordIdLiteral = airtableFormulaValue(assetRecord.id);
+      const versionRecords = await base(TABLES.ASSET_VERSIONS)
+        .select({
+          filterByFormula: `{⚙️👛Asset Record ID} = ${assetRecordIdLiteral}`,
+          maxRecords: 10,
+          sort: [{ field: '📅Submission Datetime', direction: 'desc' }]
+        })
+        .firstPage();
+      const versionRecord = versionRecords[0];
+
+      return {
+        assetId: assetRecord.id,
+        versionId: versionRecord?.id,
+        assetType:
+          firstString(assetRecord.fields['⚙️🆎Type (Text)']) ||
+          firstString(versionRecord?.fields['⚙️🆎Asset Type Record ID']),
+        creatorMatched: true,
+        reviewStatus: firstString(versionRecord?.fields['📝Review Status'])
+      };
+    },
+
     async getAsset(id: string): Promise<Asset | null> {
       try {
         const record = await base(TABLES.ASSETS).find(id);
@@ -718,7 +893,12 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
       data: Partial<
         Pick<
           Asset,
-          'name' | 'description' | 'descriptionShort' | 'descriptionLongHtml' | 'websiteUrl' | 'previewUrl'
+          | 'name'
+          | 'description'
+          | 'descriptionShort'
+          | 'descriptionLongHtml'
+          | 'websiteUrl'
+          | 'previewUrl'
         >
       >
     ): Promise<Asset | null> {
@@ -726,7 +906,8 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
 
       if (data.name !== undefined) fields['Name'] = data.name;
       if (data.description !== undefined) fields['📝Description'] = data.description;
-      if (data.descriptionShort !== undefined) fields['ℹ️Description (Short)'] = data.descriptionShort;
+      if (data.descriptionShort !== undefined)
+        fields['ℹ️Description (Short)'] = data.descriptionShort;
       if (data.descriptionLongHtml !== undefined) {
         fields['ℹ️Description (Long).html'] = data.descriptionLongHtml;
       }
@@ -766,7 +947,8 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
 
       if (data.name !== undefined) fields['Name'] = data.name;
       if (data.description !== undefined) fields['📝Description'] = data.description;
-      if (data.descriptionShort !== undefined) fields['ℹ️Description (Short)'] = data.descriptionShort;
+      if (data.descriptionShort !== undefined)
+        fields['ℹ️Description (Short)'] = data.descriptionShort;
       if (data.descriptionLongHtml !== undefined) {
         fields['ℹ️Description (Long).html'] = data.descriptionLongHtml;
       }
@@ -806,11 +988,11 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
 
     async verifyAssetOwnership(assetId: string, email: string): Promise<boolean> {
       const normalizedEmail = email.toLowerCase();
-      const escapedAssetId = escapeAirtableString(assetId);
+      const assetIdLiteral = airtableFormulaValue(assetId);
 
       try {
         const dashboardLikeFormula = `AND(
-          RECORD_ID() = '${escapedAssetId}',
+          RECORD_ID() = ${assetIdLiteral},
           ${buildCreatorEmailMatchFormula(normalizedEmail)}
         )`;
         const dashboardMatches = await base(TABLES.ASSETS)
@@ -833,14 +1015,8 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
           const fieldValue = record.fields[field];
           if (!fieldValue) continue;
 
-          if (Array.isArray(fieldValue)) {
-            if (fieldValue.some((value) => String(value).toLowerCase().includes(normalizedEmail))) {
-              return true;
-            }
-          } else if (typeof fieldValue === 'string') {
-            if (fieldValue.toLowerCase().includes(normalizedEmail)) {
-              return true;
-            }
+          if (fieldContainsEmail(fieldValue, normalizedEmail)) {
+            return true;
           }
         }
       } catch {
@@ -849,7 +1025,7 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
 
       try {
         const formula = `AND(
-          RECORD_ID() = '${escapedAssetId}',
+          RECORD_ID() = ${assetIdLiteral},
           ${buildCreatorEmailMatchFormula(normalizedEmail)}
         )`;
         const matches = await base(TABLES.ASSETS)
@@ -871,7 +1047,12 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
         userEmailHash: string;
         emailFields: Record<
           string,
-          { present: boolean; type: 'array' | 'string' | 'other'; matched: boolean; length?: number }
+          {
+            present: boolean;
+            type: 'array' | 'string' | 'other';
+            matched: boolean;
+            length?: number;
+          }
         >;
         formulaMatched: boolean;
         dashboardLikeFormulaMatched: boolean;
@@ -907,24 +1088,29 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
         }
 
         if (Array.isArray(value)) {
-          const matched = value.some((item) => String(item).toLowerCase().includes(normalizedEmail));
+          const matched = fieldContainsEmail(value, normalizedEmail);
           fieldDiagnostics[field] = { present: true, type: 'array', matched, length: value.length };
           if (matched) anyFieldMatched = true;
         } else if (typeof value === 'string') {
-          const matched = value.toLowerCase().includes(normalizedEmail);
-          fieldDiagnostics[field] = { present: true, type: 'string', matched, length: value.length };
+          const matched = fieldContainsEmail(value, normalizedEmail);
+          fieldDiagnostics[field] = {
+            present: true,
+            type: 'string',
+            matched,
+            length: value.length
+          };
           if (matched) anyFieldMatched = true;
         } else {
           fieldDiagnostics[field] = { present: true, type: 'other', matched: false };
         }
       }
 
-      const escapedAssetId = escapeAirtableString(assetId);
+      const assetIdLiteral = airtableFormulaValue(assetId);
 
       let dashboardLikeFormulaMatched = false;
       try {
         const dashboardLikeFormula = `AND(
-          RECORD_ID() = '${escapedAssetId}',
+          RECORD_ID() = ${assetIdLiteral},
           ${buildCreatorEmailMatchFormula(normalizedEmail)}
         )`;
         const matches = await base(TABLES.ASSETS)
@@ -938,7 +1124,7 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
       let formulaMatched = false;
       try {
         const formula = `AND(
-          RECORD_ID() = '${escapedAssetId}',
+          RECORD_ID() = ${assetIdLiteral},
           ${buildCreatorEmailMatchFormula(normalizedEmail)}
         )`;
         const matches = await base(TABLES.ASSETS)
@@ -991,11 +1177,11 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
       name: string,
       excludeId?: string
     ): Promise<{ unique: boolean; existingId?: string }> {
-      const escapedName = escapeAirtableString(name.trim());
-      let formula = `LOWER({Name}) = LOWER('${escapedName}')`;
+      const nameLiteral = airtableFormulaValue(name.trim());
+      let formula = `LOWER({Name}) = LOWER(${nameLiteral})`;
 
       if (excludeId) {
-        formula = `AND(${formula}, RECORD_ID() != '${escapeAirtableString(excludeId)}')`;
+        formula = `AND(${formula}, RECORD_ID() != ${airtableFormulaValue(excludeId)})`;
       }
 
       const records = await base(TABLES.ASSETS)
@@ -1034,7 +1220,8 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
             ?.split(',')
             .map((value) => value.trim())
             .filter(Boolean),
-          avatarUrl: (record.fields['🖼️Avatar (Primary)'] as { url: string }[] | undefined)?.[0]?.url,
+          avatarUrl: (record.fields['🖼️Avatar (Primary)'] as { url: string }[] | undefined)?.[0]
+            ?.url,
           biography: record.fields['ℹ️Biography'] as string,
           legalName: record.fields['ℹ️Legal Name'] as string
         };
@@ -1066,12 +1253,14 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
         return {
           id: record.id,
           name: (record.fields['Name'] as string) || '',
-          email: ((record.fields['📧Emails'] as string | undefined) || '').split(',')[0]?.trim() || '',
+          email:
+            ((record.fields['📧Emails'] as string | undefined) || '').split(',')[0]?.trim() || '',
           emails: (record.fields['📧Emails'] as string | undefined)
             ?.split(',')
             .map((value) => value.trim())
             .filter(Boolean),
-          avatarUrl: (record.fields['🖼️Avatar (Primary)'] as { url: string }[] | undefined)?.[0]?.url,
+          avatarUrl: (record.fields['🖼️Avatar (Primary)'] as { url: string }[] | undefined)?.[0]
+            ?.url,
           biography: record.fields['ℹ️Biography'] as string,
           legalName: record.fields['ℹ️Legal Name'] as string
         };
@@ -1087,7 +1276,7 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
         '📧Email': data.email.trim().toLowerCase(),
         '📧WF Account Email': data.webflowEmail.trim().toLowerCase(),
         '📧Emails': emails.join(', '),
-        'ℹ️Biography': data.biography.trim(),
+        ℹ️Biography: data.biography.trim(),
         'ℹ️Legal Name': data.legalName.trim()
       };
 
@@ -1227,10 +1416,10 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
     },
 
     async listApiKeys(creatorEmail: string): Promise<ApiKey[]> {
-      const escapedEmail = escapeAirtableString(creatorEmail);
+      const emailLiteral = airtableFormulaValue(creatorEmail.trim().toLowerCase());
       const records = await base(TABLES.API_KEYS)
         .select({
-          filterByFormula: `{Creator Email} = '${escapedEmail}'`,
+          filterByFormula: `LOWER({Creator Email}) = ${emailLiteral}`,
           sort: [{ field: 'Created At', direction: 'desc' }]
         })
         .all();
@@ -1289,11 +1478,11 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
       }
 
       const keyHash = createHash('sha256').update(key).digest('hex');
-      const escapedHash = escapeAirtableString(keyHash);
+      const keyHashLiteral = airtableFormulaValue(keyHash);
 
       const records = await base(TABLES.API_KEYS)
         .select({
-          filterByFormula: `AND({Key Hash} = '${escapedHash}', {Status} = 'Active')`,
+          filterByFormula: `AND({Key Hash} = ${keyHashLiteral}, {Status} = 'Active')`,
           maxRecords: 1
         })
         .firstPage();
@@ -1428,7 +1617,11 @@ export function getAirtableClient(env: AirtableEnvLike | undefined) {
 
         creatorsSeen.add(creatorEmail);
 
-        const categories = extractCategoryValues(record.fields, CATEGORY_FIELDS_PRIORITY, 'category');
+        const categories = extractCategoryValues(
+          record.fields,
+          CATEGORY_FIELDS_PRIORITY,
+          'category'
+        );
         if (categories.length === 0) {
           assetsWithoutCategory += 1;
           continue;

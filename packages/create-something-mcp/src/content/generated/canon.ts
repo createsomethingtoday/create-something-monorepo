@@ -8,6 +8,60 @@ import type { CanonPage } from '../types.js';
 
 export const CANON_PAGES: CanonPage[] = [
   {
+    slug: "components/atlas",
+    section: "components",
+    title: "Atlas",
+    description: "Workflow map renderers and headless artifacts for governed systems.",
+    content: `## What Ships Today
+
+- \`AtlasFlow\`: renderer for workflow graph artifacts
+- \`AtlasStoryCanvas\`: narrative canvas for mapped workflow evidence
+- \`@create-something/canon/atlas/headless\`: renderer-independent graph contract
+- \`@create-something/canon/atlas/handoff\`: development handoff packet builder
+
+## Selection Rules
+
+1. Use the headless Atlas artifact as the source of truth.
+2. Use visual renderers when the operator needs topology, ownership, or status at a glance.
+3. Use handoff packets when an agent or implementation team needs the work translated into Database, Automation, Judgment, validation, and stop conditions.
+
+## Related
+
+- [Clear Components](/canon/components/clear)
+- [Registry](/canon/resources/registry)
+- [Diagrams](/canon/components/diagrams)`
+  },
+  {
+    slug: "components/brand",
+    section: "components",
+    title: "Brand",
+    description: "Brand marks, 3D marks, and identity-adjacent surfaces owned by Canon.",
+    content: `## What Ships Today
+
+- \`CubeMark3D\` for high-fidelity product surfaces where the CREATE SOMETHING mark is the subject
+- \`GlassCubeScene\` for immersive brand scenes that need explicit review before production use
+- CSS support for brand icon assets
+- shared brand utilities and mark primitives
+
+## Property Usage Notes
+
+Use \`CubeMark3D\` and \`GlassCubeScene\` only on property pages where brand identity is the primary
+object being inspected or introduced. Keep these out of dense operational surfaces, admin tools,
+and proof panels unless a brand review explicitly approves the scene.
+
+## Selection Rules
+
+1. Use stable identity assets before creating local marks.
+2. Keep expressive 3D brand work behind explicit brand review.
+3. Do not copy third-party identity, campaign language, or category framing into Canon.
+
+## Related
+
+- [Icons](/canon/components/icons)
+- [Clear Components](/canon/components/clear)
+- [Theming](/canon/guidelines/theming)`
+  },
+  {
     slug: "components/button",
     section: "components",
     title: "Button",
@@ -40,6 +94,7 @@ export const CANON_PAGES: CanonPage[] = [
 
 ## Related
 
+- [Clear Components](/canon/components/clear)
 - [Card](/canon/components/card)
 - [Navigation](/canon/components/navigation)
 - [Get Started](/canon/resources/get-started)`
@@ -80,9 +135,413 @@ export const CANON_PAGES: CanonPage[] = [
 
 ## Related
 
+- [Clear Components](/canon/components/clear)
 - [Button](/canon/components/button)
 - [Navigation](/canon/components/navigation)
 - [Layout](/canon/foundations/layout)`
+  },
+  {
+    slug: "components/clear",
+    section: "components",
+    title: "Performance Components",
+    description: "Performance Lab communication primitives for mapped, governed, proof-bearing work.",
+    content: `## What Ships Today
+
+- \`PerformancePageSection\`: open page bands for claims, proof, actions, and asides
+- \`PerformancePlatformHero\`: first-viewport product, system, or platform anchors
+- \`PerformanceProofStrip\`: compact evidence objects scanned together
+- \`PerformanceDecisionPanel\`: allow, review, block, or neutral decision states
+- \`PerformanceStateRows\`: explicit run, wait, stop, or handoff rows
+- \`PerformanceReceiptGrid\`: delivery evidence, artifacts, and validation receipts
+- \`PerformanceArtifactCard\`: one evidence object with status and link
+- \`PerformanceCtaBand\`: restrained next-action bands
+- \`PerformanceActionFooter\`: final page-level actions with proof and restraint
+- \`PerformanceCardGrid\`: repeated evidence cards without nested-card shells
+- \`PerformanceContentHighlights\`: compact highlights for claims, facts, and receipts
+- \`PerformanceErrorPage\`: plain-language failure state with recovery path
+- \`PerformanceLogoStrip\`: partner, proof, or trust marks with accessible labels
+- \`PerformanceMetadataRail\`: dense metadata, owners, receipts, and state facts
+- \`PerformancePillarGrid\`: pillar summaries for proof-bearing systems
+- \`PerformanceQuoteMetricPanel\`: quote and metric pairings for validated claims
+- \`PerformanceSecurityPanel\`: trust, policy, and control evidence for sensitive surfaces
+- \`PerformanceUseCaseBand\`: use-case summaries tied to concrete next actions
+- \`PerformanceWorkflowMiniArtifact\`: compact artifact preview for workflow state
+
+## When To Use Performance Components
+
+Use Performance components when the page needs to show at least one operational answer:
+
+1. What workflow or system has been mapped?
+2. What can run, what needs review, and what is blocked?
+3. Which policy, contract, receipt, or validation gate proves the claim?
+4. What should the buyer, operator, reviewer, system, or agent do next?
+
+Do not use Performance components as generic light-themed decoration. If the surface does not carry
+maps, trust boundaries, approval states, receipts, validation gates, or handoff evidence, use the
+standard Canon components instead.
+
+## Example
+
+\`\`\`svelte
+<script lang="ts">
+  import { PerformanceDecisionPanel, PerformancePageSection, PerformanceReceiptGrid } from '@create-something/canon';
+</script>
+
+<PerformancePageSection
+  variant="hero"
+  titleLevel="h1"
+  eyebrow="Governed workflow"
+  title="Map the action before the agent runs."
+  description="Name the object, approval rule, stop condition, and receipt before execution."
+/>
+
+<PerformanceDecisionPanel
+  title="Show whether to run, review, or stop."
+  items={[
+    {
+      label: 'Review',
+      summary: 'Approval needed',
+      title: 'The write path changes customer data.',
+      detail: 'The policy requires an operator review before the tool can run.',
+      tone: 'review',
+      evidence: ['Write target is named', 'Policy rule is attached'],
+      receipts: ['workflow-map', 'approval-log']
+    }
+  ]}
+/>
+
+<PerformanceReceiptGrid
+  receipts={[
+    {
+      title: 'Workflow map',
+      status: 'Ready',
+      description: 'Objects, tools, approval rules, and stop states are documented.'
+    }
+  ]}
+/>
+\`\`\`
+
+## Property Usage Notes
+
+On CREATE SOMETHING properties, use \`PerformanceLogoStrip\` only when the relationship behind each
+logo is true and labelable. Use \`PerformanceContentHighlights\`, \`PerformancePillarGrid\`, \`PerformanceUseCaseBand\`,
+and \`PerformanceQuoteMetricPanel\` when a claim needs nearby proof or a concrete buyer/operator use case.
+Use \`PerformanceSecurityPanel\` when the page needs to show policy, access, control, or compliance
+evidence. Use \`PerformanceMetadataRail\` and \`PerformanceWorkflowMiniArtifact\` for dense operational state,
+owners, receipts, and handoff metadata. Use \`PerformanceErrorPage\` when failure recovery must be plain
+language, visible, and actionable. Use \`PerformanceActionFooter\` when the final action should remain
+bounded to a named workflow, review, handoff, or governed surface.
+
+## Copy Rules
+
+- Use nouns from the workflow: object, tool, record, tenant, bundle, policy, receipt.
+- Use verbs from the work: map, review, approve, block, run, validate, hand off.
+- Put proof beside the claim.
+- Keep headings plain and short.
+- Use mono labels for short state, receipt, or identifier text.
+
+## Related
+
+The \`/canon/components/clear\` route and \`component.clear-*\` registry IDs remain
+compatibility identifiers. New code imports \`Performance*\` names.
+
+- [Navigation](/canon/components/navigation)
+- [Colors](/canon/foundations/colors)
+- [Typography](/canon/foundations/typography)`
+  },
+  {
+    slug: "components/content",
+    section: "components",
+    title: "Content",
+    description: "Media, article, carousel, and editorial surfaces that can graduate into shared content patterns.",
+    content: `## What Ships Today
+
+- \`TestimonialCarousel\` for verified quotes or client/customer proof that benefits from rotation
+- \`VideoLightbox\` for video evidence that should open without sending the user away from context
+- editorial content utilities that can graduate through repeated use
+- registry policy that separates reusable content patterns from property-specific content
+
+## Property Usage Notes
+
+Use \`TestimonialCarousel\` when a property has multiple verified quotes with attribution and the
+surrounding page still names the underlying proof. Use \`VideoLightbox\` when the video supports a
+claim, demo, or receipt and the user should return to the same workflow after watching.
+
+## Selection Rules
+
+1. Use content candidates when the structure repeats across surfaces.
+2. Keep property-specific copy, research data, and routing outside Canon.
+3. Promote only after the evidence model, accessibility, and responsive behavior are clear.
+
+## Related
+
+- [Card](/canon/components/card)
+- [Patterns](/canon/components/patterns)
+- [Clear Components](/canon/components/clear)`
+  },
+  {
+    slug: "components/conversion",
+    section: "components",
+    title: "Conversion",
+    description: "Trust, action, and proof surfaces for product conversion flows.",
+    content: `## What Ships Today
+
+- \`TrustSignals\`
+- \`StickyCTA\`
+- \`ProcessSteps\`
+- \`MetricCounters\`
+- \`ExitIntent\`
+
+## Selection Rules
+
+1. Put proof beside the action.
+2. Prefer restrained action states over urgency theater.
+3. Keep conversion claims tied to receipts, metrics, or a clear product promise.
+
+## Related
+
+- [Button](/canon/components/button)
+- [Clear Components](/canon/components/clear)
+- [Patterns](/canon/components/patterns)`
+  },
+  {
+    slug: "components/data",
+    section: "components",
+    title: "Data",
+    description: "Database-layer primitives for records, queues, cursors, and audit trails.",
+    content: `## Status: Candidate Review
+
+\`DataTable\` and \`StatusBadge\` ship through
+\`@create-something/canon/components/data\` under **candidate-review** policy —
+not stable. The first consumer is the deployed app-governance dashboard;
+promotion waits on a second consuming surface. Design source:
+\`docs/CANON_DATABASE_LAYER_DESIGN.md\`.
+
+## What Ships Today
+
+- \`DataTable\` — dense, Tufte-informed record table: real \`<table>\` semantics,
+  \`aria-sort\` headers, controlled sorting (the query layer owns ordering),
+  keyboard row activation, monospace machine-value columns, sticky header and
+  dense variants, cell and empty snippets
+- \`StatusBadge\` — semantic state indicator: success / error / warning / info /
+  neutral tones, pill and dot variants, emphasis for judgment-gate states
+
+## Selection Rules
+
+1. Use the dark shell surface language for database layers, never glass on
+   dense data.
+2. Machine values (ids, cursors, timestamps, counts) render monospace with
+   tabular numerals; numbers and timestamps align right.
+3. Color is state: map lifecycles and priorities to the five semantic tones;
+   never use chart series colors or per-category hues for state.
+4. Sorting is controlled — the parent re-queries and passes new rows; the
+   table never re-orders data itself.
+5. Chat and voice modalities summarize the underlying records as text instead
+   of rendering the grid; the badge label always carries the state as plain
+   text.
+
+## Example
+
+\`\`\`svelte
+<DataTable
+  columns={[
+    { key: 'id', label: 'ID', mono: true, width: '5rem' },
+    { key: 'title', label: 'Finding', sortable: true },
+    { key: 'status', label: 'Status' },
+    { key: 'updated_at', label: 'Updated', mono: true, align: 'right', sortable: true }
+  ]}
+  rows={findings}
+  sortKey="updated_at"
+  sortDirection="desc"
+  onsort={(key, dir) => goto(\`?sort=\${key}&dir=\${dir}\`)}
+  onrowclick={(row) => openDrawer(row.id)}
+>
+  {#snippet cell({ column, value })}
+    {#if column.key === 'status'}
+      <StatusBadge label={String(value)} tone="warning" variant="dot" />
+    {:else}
+      {String(value ?? '')}
+    {/if}
+  {/snippet}
+</DataTable>
+\`\`\`
+
+## Related
+
+- [Feedback](/canon/components/feedback)
+- [Navigation](/canon/components/navigation)
+- [Insights](/canon/components/insights)`
+  },
+  {
+    slug: "components/diagrams",
+    section: "components",
+    title: "Diagrams",
+    description: "Flow, chart, timeline, matrix, and graph components for explaining systems.",
+    content: `## What Ships Today
+
+- flow, bar, line, pie, timeline, matrix, and graph candidates
+- canvas-oriented diagram surfaces for richer system maps
+- registry contracts for accessibility, evidence, motion, and extension
+
+## Selection Rules
+
+1. Use diagrams to reveal relationships, not to decorate a section.
+2. Provide text alternatives and readable labels.
+3. Keep source data and transformation logic inspectable.
+
+## Related
+
+- [Atlas](/canon/components/atlas)
+- [Clear Components](/canon/components/clear)
+- [Insights](/canon/components/insights)`
+  },
+  {
+    slug: "components/feedback",
+    section: "components",
+    title: "Feedback",
+    description: "Stable alerts, toasts, dialogs, progress, spinners, and skeleton states.",
+    content: `## What Ships Today
+
+- \`Alert\`
+- \`Toast\`
+- \`Dialog\`
+- \`Progress\`
+- \`Spinner\`
+- \`Skeleton\`
+
+## Selection Rules
+
+1. Use alerts for persistent status that belongs in the page flow.
+2. Use toasts for transient confirmation, not critical errors.
+3. Use dialogs only when focus and decision state need to be contained.
+
+## Related
+
+- [Button](/canon/components/button)
+- [Patterns](/canon/components/patterns)
+- [Clear Components](/canon/components/clear)`
+  },
+  {
+    slug: "components/filtering",
+    section: "components",
+    title: "Filtering",
+    description: "Product and agent-assisted filtering surfaces for searchable collections.",
+    content: `## What Ships Today
+
+- product grid candidates
+- filter toggle panel candidates
+- agent panel candidates for assisted filtering
+
+## Selection Rules
+
+1. Show the criteria that changed the result set.
+2. Keep empty and loading states explicit.
+3. Treat agent suggestions as reviewable assistance, not hidden filtering logic.
+
+## Related
+
+- [Forms](/canon/components/forms)
+- [Patterns](/canon/components/patterns)
+- [Clear Components](/canon/components/clear)`
+  },
+  {
+    slug: "components/form",
+    section: "components",
+    title: "Form Controls",
+    description: "Stable input controls for text, choice, selection, and switch interactions.",
+    content: `## What Ships Today
+
+- \`TextField\`
+- \`TextArea\`
+- \`Checkbox\`
+- \`CheckboxGroup\`
+- \`Radio\`
+- \`RadioGroup\`
+- \`Select\`
+- \`Switch\`
+
+## Selection Rules
+
+1. Use stable controls for ordinary input before reaching for advanced patterns.
+2. Keep labels, descriptions, errors, and required state visible.
+3. Preserve keyboard and screen-reader behavior when composing controls.
+
+## Related
+
+- [Advanced Forms](/canon/components/forms)
+- [Patterns](/canon/components/patterns)
+- [Accessibility](/canon/guidelines/accessibility)`
+  },
+  {
+    slug: "components/forms",
+    section: "components",
+    title: "Advanced Forms",
+    description: "Candidate form patterns that build on the stable form controls.",
+    content: `## What Ships Today
+
+- \`FormField\`
+- \`Combobox\`
+- \`DatePicker\`
+- \`FileUpload\`
+- \`OTPInput\`
+
+## Selection Rules
+
+1. Start with stable text, select, checkbox, radio, and switch controls.
+2. Use advanced candidates when keyboard behavior, validation, and fallback states are understood.
+3. Keep errors and required evidence visible.
+
+## Related
+
+- [Form Controls](/canon/components/form)
+- [Patterns](/canon/components/patterns)
+- [Accessibility](/canon/guidelines/accessibility)`
+  },
+  {
+    slug: "components/heading",
+    section: "components",
+    title: "Heading",
+    description: "Stable semantic heading primitive for readable page and section structure.",
+    content: `## What Ships Today
+
+- a stable \`Heading\` component in the root Canon component barrel
+- registry coverage as \`component.heading\`
+- token-backed typography behavior
+
+## Selection Rules
+
+1. Preserve semantic heading order.
+2. Use visual scale to clarify hierarchy, not to compensate for unclear copy.
+3. Keep headings short and specific to the workflow or content object.
+
+## Related
+
+- [Typography](/canon/components/typography)
+- [Button](/canon/components/button)
+- [Clear Components](/canon/components/clear)`
+  },
+  {
+    slug: "components/icons",
+    section: "components",
+    title: "Icons",
+    description: "Accessible icon primitive and icon support exports.",
+    content: `## What Ships Today
+
+- \`Icon\`: stable accessible icon primitive
+- icon path support exports under review
+- registry coverage as \`component.icon\`
+
+## Selection Rules
+
+1. Prefer a labeled control over an unlabeled icon-only control.
+2. Use icons to reinforce meaning, not as decoration.
+3. Keep icon names and advanced accessibility behavior reviewable.
+
+## Related
+
+- [Button](/canon/components/button)
+- [Navigation](/canon/components/navigation)
+- [Brand](/canon/components/brand)`
   },
   {
     slug: "components/index",
@@ -126,6 +585,27 @@ export const CANON_PAGES: CanonPage[] = [
 </svg>
 </div>
 </a>
+<a class="component-card" href="/canon/components/clear">
+<div class="card-icon">
+<svg fill="none" height="24" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24" width="24">
+<path d="M4 6h16"></path>
+<path d="M4 12h10"></path>
+<path d="M4 18h7"></path>
+<path d="M17 11l2 2 4-4"></path>
+</svg>
+</div>
+<div class="card-content">
+<h2 class="card-title">Clear Components</h2>
+<p class="card-description">
+				Map workflows, proof, receipts, and governed states with Performance Lab clarity.
+			</p>
+</div>
+<div class="card-arrow">
+<svg fill="none" height="16" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24" width="16">
+<path d="M5 12h14M12 5l7 7-7 7"></path>
+</svg>
+</div>
+</a>
 <a class="component-card" href="/canon/components/navigation">
 <div class="card-icon">
 <svg fill="none" height="24" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24" width="24">
@@ -145,12 +625,18 @@ export const CANON_PAGES: CanonPage[] = [
 </svg>
 </div>
 </a>
+</section>
 
 
 <section class="principles">
 <h2 class="section-title">How We Build These</h2>
 <p class="section-description">
 		We test each component against three questions before shipping it.
+	</p>
+<p>
+		Use <code>CatalogCard</code> for catalog entries with a clear destination and proof summary.
+		Use <code>CrossPropertyLink</code> when a route intentionally moves the user between CREATE
+		SOMETHING properties and the destination must remain explicit.
 	</p>
 <div class="principles-grid">
 <div class="principle-item">
@@ -166,6 +652,7 @@ export const CANON_PAGES: CanonPage[] = [
 <p>Good tools get out of the way. You should focus on your work, not ours.</p>
 </div>
 </div>
+</section>
 
 
 <section class="token-reference">
@@ -176,28 +663,114 @@ export const CANON_PAGES: CanonPage[] = [
 <div class="token-grid">
 <div class="token-category">
 <h3>Colors</h3>
-<code>--color-bg-surface</code>
-<code>--color-fg-primary</code>
-<code>--color-border-default</code>
+<code>--color-performance-bg-surface</code>
+<code>--color-performance-fg-primary</code>
+<code>--color-performance-border-default</code>
 </div>
 <div class="token-category">
 <h3>Motion</h3>
-<code>--duration-micro</code>
-<code>--ease-standard</code>
+<code>--duration-performance-micro</code>
+<code>--ease-performance-standard</code>
 </div>
 <div class="token-category">
 <h3>Spacing</h3>
-<code>--space-xs</code>
-<code>--space-sm</code>
-<code>--space-md</code>
+<code>--space-performance-xs</code>
+<code>--space-performance-sm</code>
+<code>--space-performance-md</code>
 </div>
 <div class="token-category">
 <h3>Borders</h3>
-<code>--radius-sm</code>
-<code>--radius-md</code>
-<code>--radius-lg</code>
+<code>--radius-performance-scale-sm</code>
+<code>--radius-performance-scale-md</code>
+<code>--radius-performance-scale-lg</code>
 </div>
-</div>`
+</div>
+</section>`
+  },
+  {
+    slug: "components/insights",
+    section: "components",
+    title: "Insights",
+    description: "Shareable key insight and statement visuals for proof-bearing content.",
+    content: `## What Ships Today
+
+- key insight candidates
+- \`StatementText\` candidates for extracted operating claims, judgment rules, or proof statements
+- \`KeyInsightCard\` candidates for source-backed findings that need to be scanned or shared
+
+## Property Usage Notes
+
+Use \`KeyInsightCard\` and \`StatementText\` on property pages where a claim is stronger when it is
+pulled out as a named proof object. They should point back to the source, metric, command output,
+receipt, or policy record that makes the statement true.
+
+## Selection Rules
+
+1. Anchor the visual to a specific claim.
+2. Keep the source, metric, or proof object close to the statement.
+3. Avoid treating insight visuals as generic pull quotes.
+
+## Related
+
+- [Content](/canon/components/content)
+- [Diagrams](/canon/components/diagrams)
+- [Clear Components](/canon/components/clear)`
+  },
+  {
+    slug: "components/interactive",
+    section: "components",
+    title: "Interactive",
+    description: "Interactive candidates and effects that require explicit review before stable promotion.",
+    content: `## What Ships Today
+
+- \`HoverCard\` contextual disclosure candidates for optional detail with a persistent equivalent
+- \`IntegrationFlow\` candidates for tool, system, or MCP connection sequences
+- authoring and timeline candidates
+- decorative effects that remain classified out
+
+## Property Usage Notes
+
+Use \`HoverCard\` only when hover/focus reveals supporting detail and the page still works without
+that disclosure. Use \`IntegrationFlow\` when a property needs to show how tools, MCP servers,
+policies, approvals, and receipts connect across a workflow.
+
+## Selection Rules
+
+1. Do not depend on hover as the only path to meaning.
+2. Provide keyboard and reduced-motion behavior.
+3. Keep visual effects out of the stable registry unless they carry a clear product contract.
+
+## Related
+
+- [Motion](/canon/foundations/motion)
+- [Patterns](/canon/components/patterns)
+- [Clear Components](/canon/components/clear)`
+  },
+  {
+    slug: "components/layout",
+    section: "components",
+    title: "Layout",
+    description: "Stable and candidate layout primitives for sections, grids, and split surfaces.",
+    content: `## What Ships Today
+
+- \`Section\`
+- \`SectionHeader\`
+- \`BentoGrid\`
+- \`BentoItem\`
+- \`SplitSection\`
+- \`ProjectGridInteractive\` candidate
+
+## Selection Rules
+
+1. Use open page sections for top-level page structure.
+2. Keep cards for repeated items, modals, or bounded tools.
+3. Make responsive behavior and composition rules explicit before stable promotion.
+
+## Related
+
+- [Card](/canon/components/card)
+- [Typography](/canon/components/typography)
+- [Clear Components](/canon/components/clear)`
   },
   {
     slug: "components/navigation",
@@ -207,8 +780,19 @@ export const CANON_PAGES: CanonPage[] = [
     content: `## Available Surfaces
 
 - \`Navigation\`: primary site header with desktop and mobile states
+- \`Footer\`: property directory, grouped links, newsletter, legal, and cross-property links
 - \`Breadcrumbs\`: hierarchical wayfinding with optional home icon
 - \`Tabs\`: WAI-ARIA tab panels with keyboard navigation and bindable active state
+- \`Pagination\`: page-count navigation for result sets and archives
+- \`Tooltip\`: small accessible hints for icon or dense controls
+- \`Popover\`: contextual panels that stay attached to a trigger
+- \`DropdownMenu\`: compact grouped commands with keyboard behavior
+- \`Drawer\`: contained side-panel navigation for focused tasks
+- \`StickyHeader\`: route-aware header for long property pages
+- \`MobileDrawer\`: mobile navigation shell paired with \`MenuButton\`
+- \`MenuButton\`: explicit open/close trigger for navigation drawers
+- \`MegaMenu\`: broad grouped navigation for property and system maps
+- \`CommandPalette\`: keyboard-first navigation and command search
 
 ## Primary Navigation Example
 
@@ -231,6 +815,57 @@ export const CANON_PAGES: CanonPage[] = [
   ctaHref="/contact"
 />
 \`\`\`
+
+## Performance Navigation
+
+\`Navigation\` and \`Footer\` accept \`visualStyle?: 'classic' | 'performance' | 'clear'\`. Use
+\`performance\`; \`clear\` remains an input alias for downstream compatibility.
+
+Use \`performance\` when the page must serve a buyer or operator who needs immediate orientation before
+brand atmosphere. The style follows the Performance Lab layer: a light shell,
+compact readable links, crisp dividers, restrained active states, direct dark CTA, and no decorative
+navigation complexity.
+
+Performance navigation should route people into proof-bearing work, not generic brand exploration. Prefer
+labels for maps, policies, systems, workflows, receipts, and contact paths. Keep the primary CTA
+bounded to a concrete next action such as mapping one workflow, reviewing a handoff, or opening a
+governed surface.
+
+\`\`\`svelte
+<Navigation
+  logo="CREATE SOMETHING"
+  logoSuffix=".agency"
+  links={links}
+  currentPath="/"
+  fixed={true}
+  ctaLabel="Map one workflow"
+  ctaHref="/book"
+  visualStyle="performance"
+/>
+
+<Footer
+  mode="agency"
+  aboutText="Governed workflows with clear trust boundaries and receipt-backed delivery."
+  quickLinkGroups={footerGroups}
+  footerCta={{
+    label: 'Map one workflow',
+    href: '/book',
+    description: 'Leave with the workflow, boundary, and proof path.'
+  }}
+  visualStyle="performance"
+/>
+\`\`\`
+
+## Performance Primitives
+
+The Performance navigation and footer are designed to pair with:
+
+- \`PerformancePageSection\`: claim, proof, action, and split hero sections
+- \`PerformanceProofStrip\`: compact objects/actions/states/receipts proof
+- \`PerformanceStateRows\`: governed run/wait/stop rows
+- \`PerformanceDecisionPanel\`: selectable allow/review/block decision paths with evidence and receipts
+- \`PerformanceReceiptGrid\` and \`PerformanceArtifactCard\`: evidence and delivery receipts
+- \`PerformanceCtaBand\`: restrained final action band
 
 ## Breadcrumbs and Tabs
 
@@ -260,17 +895,97 @@ export const CANON_PAGES: CanonPage[] = [
 </Tabs>
 \`\`\`
 
+## Navigation Patterns
+
+Use \`DropdownMenu\`, \`Popover\`, and \`Tooltip\` only when the trigger remains visible and the
+relationship between trigger and panel is obvious. Use \`Drawer\`, \`MobileDrawer\`, \`MenuButton\`,
+and \`StickyHeader\` for property navigation that must remain scannable across mobile and desktop.
+Use \`MegaMenu\` and \`CommandPalette\` when a property has enough routes or commands that search,
+grouping, or keyboard-first navigation reduces friction.
+
 ## Design Guidance
 
 1. Keep the primary header focused on top-level choices.
 2. Use breadcrumbs when the user needs a clear sense of depth.
 3. Use tabs for peer content, not for hiding unrelated workflows.
+4. Use \`visualStyle="performance"\` for the CREATE SOMETHING communication layer: plain-language
+   orientation, visible proof, and a direct next action.
 
 ## Related
 
+- [Performance Components](/canon/components/clear)
 - [Layout](/canon/foundations/layout)
 - [Content](/canon/guidelines/content)
 - [Responsive](/canon/guidelines/responsive)`
+  },
+  {
+    slug: "components/patterns",
+    section: "components",
+    title: "Patterns",
+    description: "Reusable composition patterns built from stable Canon primitives.",
+    content: `## What Ships Today
+
+- form layout and validation candidates
+- multi-step form candidates
+- empty, loading, error, and onboarding candidates
+
+## Selection Rules
+
+1. Prefer stable primitives before choosing a pattern.
+2. Use patterns when composition, state, and copy rules repeat.
+3. Promote patterns only after evidence from multiple surfaces.
+
+## Related
+
+- [Advanced Forms](/canon/components/forms)
+- [Filtering](/canon/components/filtering)
+- [Registry](/canon/resources/registry)`
+  },
+  {
+    slug: "components/skip-to-content",
+    section: "components",
+    title: "Skip To Content",
+    description: "Stable keyboard bypass primitive for accessible page navigation.",
+    content: `## What Ships Today
+
+- stable \`SkipToContent\` export in the root component barrel
+- registry coverage as \`component.skip-to-content\`
+- focus behavior governed by Canon accessibility rules
+
+## Selection Rules
+
+1. Place the skip link before repeated navigation.
+2. Point it at the primary content landmark.
+3. Keep focus treatment visible.
+
+## Related
+
+- [Navigation](/canon/components/navigation)
+- [Accessibility](/canon/guidelines/accessibility)
+- [Layout](/canon/components/layout)`
+  },
+  {
+    slug: "components/typography",
+    section: "components",
+    title: "Typography",
+    description: "Typography surfaces that align headings, tokens, and readable content structure.",
+    content: `## What Ships Today
+
+- \`TypographyHero\` candidate
+- stable \`Heading\` primitive
+- token-backed typography scales and line-height rules
+
+## Selection Rules
+
+1. Use semantic headings before visual display treatments.
+2. Reserve hero-scale type for true first-viewport claims.
+3. Keep copy plain, specific, and tied to the object or workflow.
+
+## Related
+
+- [Heading](/canon/components/heading)
+- [Token Reference](/canon/resources/tokens)
+- [Clear Components](/canon/components/clear)`
   },
   {
     slug: "concepts/complementarity",
@@ -434,7 +1149,181 @@ export const CANON_PAGES: CanonPage[] = [
 <li>
 <a href="/canon/foundations/philosophy">Canon Foundations: Philosophy</a>
 </li>
-</ul>`
+</ul>
+</section>`
+  },
+  {
+    slug: "concepts/conviction-without-dependence",
+    section: "concepts",
+    title: "Conviction Without Dependence",
+    description: "Choose the best instrument deliberately while keeping the surrounding system, policy, evidence, and ability to change models under your control.",
+    content: `## Definition
+
+<blockquote class="definition-block">
+<p>
+  Conviction without dependence means choosing the best available instrument
+  deliberately while owning the system that gives the instrument context,
+  authority, memory, and proof.
+</p>
+</blockquote>
+
+> **Use the best instrument. Own the system.**
+
+This is neither vendor neutrality nor vendor capture. A team should be able to
+say which model and agent environment it prefers, why it prefers them, and what
+evidence supports the choice. The same team should be able to change that
+choice without losing its workflow, policy, data, or institutional learning.
+
+The technical shorthand is:
+
+> **Model-opinionated in practice. Model-portable by design.**
+
+## The Language System
+
+Use each expression for its own job:
+
+| Layer | Canonical language | Job |
+| --- | --- | --- |
+| Doctrine | **Conviction without dependence** | Names the enduring relationship between an instrument and the owned system around it. |
+| Maxim | **Use the best instrument. Own the system.** | Gives operators a compact decision rule. |
+| Technical | **Model-opinionated in practice. Model-portable by design.** | States that current choices are deliberate while interfaces, policy, and evidence remain portable. |
+| Commercial | **Built primarily with OpenAI Codex. Designed to outlast any model.** | Names the current \`.agency\` operating conviction without turning a vendor into the offer. |
+| Ownership | **Model capability is rented. Organizational intelligence and control are owned.** | Identifies where durable value must remain. |
+
+The language is intentionally asymmetric. The Canon names a durable principle.
+A commercial or technical surface may name the current platform. A current
+platform choice can change; the doctrine should not.
+
+## What the System Owns
+
+A model can reason, generate, classify, and call tools. Those capabilities are
+important, but they do not constitute the operating system around delegated
+work. Durable ownership sits in the layers a business can inspect, version,
+move, and improve:
+
+| Owned layer | What remains portable |
+| --- | --- |
+| **Substrate data and review** | Source records, schemas, provenance, identity, workflow state, human review, and organizational context. |
+| **MCP boundaries** | Tool and resource contracts, authentication scopes, errors, and allowed actions. |
+| **Harness** | Context assembly, tool exposure, iteration loops, budgets, and recovery behavior. |
+| **Skills and prompts** | Reusable behavior, domain instructions, examples, and task framing. |
+| **Policy** | Approval rules, escalation, stop conditions, entitlements, and human authority. |
+| **Evals** | Golden tasks, failure cases, comparison criteria, and promotion thresholds. |
+| **Receipts** | Evidence, decisions, traces, outcomes, rollback notes, and audit history. |
+| **Routing** | The ability to choose hosted, open-weight, or custom models by task and risk. |
+
+The model participates in this system. It does not own the system.
+
+## Current Expression
+
+CREATE SOMETHING currently builds primarily with **OpenAI Codex**. This is a
+real operating conviction: Codex is the primary environment for setup,
+demonstration, repository work, and agent-operable delivery. OpenAI can also
+provide reasoning and agent hosting when a workflow benefits from it.
+
+**Substrate is the owned database and operator layer.** It keeps source
+records, Atlas bindings, workflow actions, approvals, runs, receipts, and
+API/MCP access inside the system CREATE SOMETHING can inspect and evolve.
+**CREATE SOMETHING owns the system. Cloudflare provides infrastructure. OpenAI
+provides intelligence.** Cloudflare and OpenAI are the only primary external
+production runtime dependencies. Client integrations and temporary rollback
+artifacts remain behind owned contracts; none owns the workflow or its
+institutional memory.
+
+That statement is not an official OpenAI partnership, certification,
+affiliation, reseller, or endorsement claim. It describes how CREATE SOMETHING
+works today.
+
+The surrounding artifacts remain portable across Claude, Pi, compatible agent
+harnesses, open-weight executors, and custom models. MCP contracts, policy
+artifacts, evals, receipts, and source data should survive a change in model or
+runtime. Portability is proven by the ability to route, compare, fall back, and
+recover—not by claiming indifference to model quality.
+
+## Rules
+
+### 1. Name the instrument honestly
+
+Do not hide a strong technical preference behind generic "best model for the
+job" language. State the current default and why it earns that position.
+
+### 2. Keep authority outside the model
+
+The model may propose or execute. Policy decides what can run, what waits for a
+named person, and what must stop. A vendor's system prompt is not a substitute
+for an owned approval and escalation policy.
+
+### 3. Prefer portable contracts
+
+Keep tools, resources, identity boundaries, and evidence accessible through
+documented interfaces. MCP, HTTP, OAuth, JSON, versioned schemas, and exported
+artifacts are materials that can outlast one model release.
+
+### 4. Evaluate before routing
+
+Model routing is an evidence decision. Use the same golden tasks, forbidden
+actions, latency measures, cost measures, trace requirements, and recovery
+checks when comparing frontier, open-weight, and custom models.
+
+### 5. Preserve a fallback
+
+Every production model choice needs a pinned version or named release, a known
+fallback, and a rollback path. Portability without a rehearsed recovery path is
+only an architectural claim.
+
+### 6. Keep the proof
+
+When the model or vendor changes, preserve the inputs, policy version, tool
+calls, decision, outcome, and receipt. The evidence belongs to the organization
+using the system.
+
+## Anti-Patterns
+
+- **Model reseller** — Selling access to a generally available model as though
+  the access itself were proprietary value.
+- **Badge-first marketing** — Using vendor marks or lab names as a substitute
+  for workflow boundaries, policy, evals, and proof.
+- **False agnosticism** — Claiming every model is interchangeable while hiding
+  real quality, cost, tool-use, safety, or latency differences.
+- **Shadow coupling** — Calling a system portable while prompts, tool schemas,
+  identity, traces, or state depend on undocumented vendor behavior.
+- **Outsourced judgment** — Allowing a model provider's defaults to become the
+  organization's approval, escalation, or risk policy.
+- **Implied endorsement** — Describing ordinary product use in language that
+  suggests an official partnership, certification, affiliation, or approval.
+- **Open weights without operations** — Treating downloadable weights as
+  independence without owning serving, evaluation, security, observability,
+  fallback, and upgrade responsibility.
+
+## The Test
+
+When evaluating a model or agent platform, ask:
+
+> **Could we replace this instrument without losing the workflow, policy,
+> evidence, or institutional learning?**
+
+If the answer is no, the system is captured. If the answer is yes but no model
+has been selected deliberately, the system lacks conviction. Good architecture
+holds both conditions at once: a strong present choice and a credible path to
+change it.
+
+## Relation to Other Concepts
+
+- [Gelassenheit](/canon/concepts/gelassenheit) supplies the stance: use
+  technology fully while remaining free from capture by it.
+- [Complementarity](/canon/concepts/complementarity) locates human judgment and
+  machine execution inside one accountable whole.
+- [Crystallization](/patterns/crystallization) turns judgment into portable,
+  inspectable policy rather than leaving it inside a person or a model session.
+- [Timeless Materials](/patterns/timeless-materials) favors standards and
+  interfaces with enough durability to survive vendor and framework churn.
+- [The Hermeneutic Circle](/canon/concepts/hermeneutic-circle) requires every
+  platform choice to serve the whole system and be revised when practical
+  evidence changes the whole.
+
+Conviction without dependence is the operational form of these principles for
+the model era: engage fully, choose deliberately, keep judgment visible, and
+remain able to change the instrument without losing the work.`
   },
   {
     slug: "concepts/gelassenheit",
@@ -638,48 +1527,48 @@ export const CANON_PAGES: CanonPage[] = [
 
 <h2>Operationalizing Gelassenheit</h2>
 <p>
-		The question Gelassenheit poses—"when should automation yield to human judgment?"—requires 
-		a practical framework for answering. The 
-		<a href="https://github.com/quietloudlab/ai-interaction-atlas">AI Interaction Atlas</a> 
+		The question Gelassenheit poses—"when should automation yield to human judgment?"—requires\u0020
+		a practical framework for answering. The\u0020
+		<a href="https://github.com/quietloudlab/ai-interaction-atlas">AI Interaction Atlas</a>\u0020
 		provides this framework through its <code>human_oversight</code> taxonomy.
 	</p>
 <div class="manifestation-grid">
 <div class="manifestation">
 <h3>Required</h3>
 <p>
-				<strong>Gestell boundary.</strong> These are the gaps that must not be filled. 
-				Irreversible actions, safety-critical decisions, situations where automation would 
+				<strong>Gestell boundary.</strong> These are the gaps that must not be filled.\u0020
+				Irreversible actions, safety-critical decisions, situations where automation would\u0020
 				"fill every gap" and consume human agency.
 			</p>
 </div>
 <div class="manifestation">
 <h3>Recommended</h3>
 <p>
-				<strong>Verification gates.</strong> The craftsman checks the work. High-stakes 
-				outputs where confidence thresholds determine routing—if uncertain, the human 
+				<strong>Verification gates.</strong> The craftsman checks the work. High-stakes\u0020
+				outputs where confidence thresholds determine routing—if uncertain, the human\u0020
 				reviews; if confident, automation proceeds.
 			</p>
 </div>
 <div class="manifestation">
 <h3>Optional</h3>
 <p>
-				<strong>Quality assurance.</strong> Automation is acceptable with appropriate 
-				monitoring. Human review available but not required. The double gesture of 
+				<strong>Quality assurance.</strong> Automation is acceptable with appropriate\u0020
+				monitoring. Human review available but not required. The double gesture of\u0020
 				"yes and no" in equilibrium.
 			</p>
 </div>
 <div class="manifestation">
 <h3>None</h3>
 <p>
-				<strong>Zuhandenheit achieved.</strong> The tool disappears in use. Infrastructure 
-				that should be invisible—logging, caching, format conversion. Full automation 
+				<strong>Zuhandenheit achieved.</strong> The tool disappears in use. Infrastructure\u0020
+				that should be invisible—logging, caching, format conversion. Full automation\u0020
 				serves human purposes without requiring attention.
 			</p>
 </div>
 </div>
 <p>
-		This taxonomy answers Gelassenheit's central question not through abstract principle but 
-		through operational decision: for each task, what level of human engagement serves both 
+		This taxonomy answers Gelassenheit's central question not through abstract principle but\u0020
+		through operational decision: for each task, what level of human engagement serves both\u0020
 		full use and full freedom?
 	</p>
 
@@ -694,7 +1583,7 @@ export const CANON_PAGES: CanonPage[] = [
 			Heidegger, Martin. "The Question Concerning Technology." <em>The Question Concerning Technology and Other Essays</em>. Trans. William Lovitt. New York: Harper &amp; Row, 1977.
 		</li>
 <li>
-			Harwood, Brandon. <a href="https://github.com/quietloudlab/ai-interaction-atlas">AI Interaction Atlas</a>. quietloudlab, 2025. 
+			Harwood, Brandon. <a href="https://github.com/quietloudlab/ai-interaction-atlas">AI Interaction Atlas</a>. quietloudlab, 2025.\u0020
 			<em>A shared language for designing AI experiences—provides the <code>human_oversight</code> taxonomy for operationalizing Gelassenheit.</em>
 		</li>
 <li>
@@ -706,7 +1595,8 @@ export const CANON_PAGES: CanonPage[] = [
 <li>
 <a href="/canon/foundations/philosophy">Canon Foundations: Philosophy</a>
 </li>
-</ul>`
+</ul>
+</section>`
   },
   {
     slug: "concepts/gestell",
@@ -905,7 +1795,8 @@ export const CANON_PAGES: CanonPage[] = [
 <li>
 <a href="/canon/foundations/philosophy">Canon Foundations: Philosophy</a>
 </li>
-</ul>`
+</ul>
+</section>`
   },
   {
     slug: "concepts/hermeneutic-circle",
@@ -1175,7 +2066,8 @@ export const CANON_PAGES: CanonPage[] = [
 <li>
 <a href="/canon/concepts/zuhandenheit">Canon Concept: Zuhandenheit</a>
 </li>
-</ul>`
+</ul>
+</section>`
   },
   {
     slug: "concepts/index",
@@ -1238,7 +2130,8 @@ export const CANON_PAGES: CanonPage[] = [
 			You understand sentences through words, and words through sentences. Each pass deepens meaning.
 		</p>
 <span class="concept-origin">Hermeneutic Tradition</span>
-</a>`
+</a>
+</section>`
   },
   {
     slug: "concepts/vorhandenheit",
@@ -1440,7 +2333,8 @@ export const CANON_PAGES: CanonPage[] = [
 <li>
 <a href="/patterns/breakdown-and-repair">Pattern: Breakdown and Repair</a>
 </li>
-</ul>`
+</ul>
+</section>`
   },
   {
     slug: "concepts/weniger-aber-besser",
@@ -1610,7 +2504,8 @@ export const CANON_PAGES: CanonPage[] = [
 <li>
 <a href="/patterns/subtractive-triad-audit">Pattern: Subtractive Triad Audit</a>
 </li>
-</ul>`
+</ul>
+</section>`
   },
   {
     slug: "concepts/zuhandenheit",
@@ -1762,7 +2657,8 @@ export const CANON_PAGES: CanonPage[] = [
 <li>
 <a href="/patterns/breakdown-and-repair">Pattern: Breakdown and Repair</a>
 </li>
-</ul>`
+</ul>
+</section>`
   },
   {
     slug: "foundations/colors",
@@ -1781,10 +2677,10 @@ Four levels from pure black to subtle grey. Stack them to create depth—like la
 
 | Token | Value | Description |
 |-------|-------|-------------|
-| \`--color-bg-pure\` | \`#000000\` | Pure black, the canvas |
+| \`--color-performance-bg-pure\` | \`#000000\` | Pure black, the canvas |
 | \`--color-bg-base\` | \`#0a0a0a\` | Slight lift for main surfaces |
-| \`--color-bg-surface\` | \`#111111\` | Cards and elevated elements |
-| \`--color-bg-elevated\` | \`#1a1a1a\` | Modals and popovers |
+| \`--color-performance-bg-surface\` | \`#111111\` | Cards and elevated elements |
+| \`--color-performance-bg-elevated\` | \`#1a1a1a\` | Modals and popovers |
 
 ## Foregrounds
 
@@ -1792,13 +2688,13 @@ Five text colors, all white at different opacities. Use brighter for headlines, 
 
 | Token | Value | Contrast | Description |
 |-------|-------|----------|-------------|
-| \`--color-fg-primary\` | \`rgba(255,255,255,1)\` | 21:1 | Headlines, emphasis |
-| \`--color-fg-secondary\` | \`rgba(255,255,255,0.8)\` | 13.7:1 | Body text |
-| \`--color-fg-tertiary\` | \`rgba(255,255,255,0.6)\` | 9.7:1 | Secondary information |
-| \`--color-fg-muted\` | \`rgba(255,255,255,0.46)\` | 4.56:1 | Captions, hints |
-| \`--color-fg-subtle\` | \`rgba(255,255,255,0.2)\` | 2.1:1 | Decorative only |
+| \`--color-performance-fg-primary\` | \`rgba(255,255,255,1)\` | 21:1 | Headlines, emphasis |
+| \`--color-performance-fg-secondary\` | \`rgba(255,255,255,0.8)\` | 13.7:1 | Body text |
+| \`--color-performance-fg-tertiary\` | \`rgba(255,255,255,0.6)\` | 9.7:1 | Secondary information |
+| \`--color-performance-fg-muted\` | \`rgba(255,255,255,0.46)\` | 4.56:1 | Captions, hints |
+| \`--color-performance-fg-subtle\` | \`rgba(255,255,255,0.2)\` | 2.1:1 | Decorative only |
 
-**WCAG Compliance:** \`--color-fg-muted\` (4.56:1) meets AA for normal text. \`--color-fg-subtle\` should only be used for decorative elements.
+**WCAG Compliance:** \`--color-performance-fg-muted\` (4.56:1) meets AA for normal text. \`--color-performance-fg-subtle\` should only be used for decorative elements.
 
 ## Borders
 
@@ -1806,9 +2702,36 @@ Three border levels for separation and emphasis.
 
 | Token | Value | Description |
 |-------|-------|-------------|
-| \`--color-border-default\` | \`rgba(255,255,255,0.1)\` | Subtle separation |
-| \`--color-border-emphasis\` | \`rgba(255,255,255,0.2)\` | Hover states |
-| \`--color-border-strong\` | \`rgba(255,255,255,0.3)\` | Active states |
+| \`--color-performance-border-default\` | \`rgba(255,255,255,0.1)\` | Subtle separation |
+| \`--color-performance-border-emphasis\` | \`rgba(255,255,255,0.2)\` | Hover states |
+| \`--color-performance-border-strong\` | \`rgba(255,255,255,0.3)\` | Active states |
+
+## Performance Lab Readability Palette
+
+The CREATE SOMETHING Performance Lab communication layer uses a light operational palette. Use
+these tokens for buyer-facing and operator-facing surfaces that need immediate comprehension.
+
+This is now a stable Canon layer, not a one-off property treatment. Use the palette when the
+interface must show workflow maps, trust boundaries, approval states, receipts, validation gates,
+or handoff evidence.
+
+| Token | Value | Use |
+|-------|-------|-----|
+| \`--color-performance-paper\` | \`#f3f3f0\` | Page canvas |
+| \`--color-performance-court\` | \`#e6e6e0\` | Secondary bands and inactive states |
+| \`--color-performance-panel\` | \`#ffffff\` | Cards, panels, receipts |
+| \`--color-performance-ink\` | \`#090909\` | Primary text and dark CTAs |
+| \`--color-performance-muted\` | \`#5e6268\` | Secondary copy |
+| \`--color-performance-muted\` | \`#5e6268\` | Low-emphasis labels |
+| \`--color-performance-line\` | \`#d7d7d2\` | Hairline panel borders |
+| \`--color-performance-line-strong\` | \`#9c9c96\` | Focused panel borders |
+| \`--color-performance-signal\` | \`#0057b8\` | System/action accent |
+| \`--color-performance-growth\` | \`#007a4d\` | Governed run/wait states |
+| \`--color-performance-risk\` | \`#c62026\` | Stop/block states |
+
+Do not use the clear palette as generic decoration. A clear surface should answer at least one
+operational question: what is mapped, what can run, what needs review, what is blocked, or what
+evidence proves the handoff.
 
 ## Semantic Colors
 
@@ -1816,10 +2739,10 @@ Four colors that mean something: success, error, warning, info. Each comes with 
 
 | Token | Value | Use |
 |-------|-------|-----|
-| \`--color-success\` | \`#22c55e\` | Positive feedback |
-| \`--color-error\` | \`#ef4444\` | Errors, destructive actions |
-| \`--color-warning\` | \`#f59e0b\` | Caution states |
-| \`--color-info\` | \`#3b82f6\` | Informational |
+| \`--color-performance-success\` | \`#22c55e\` | Positive feedback |
+| \`--color-performance-error\` | \`#ef4444\` | Errors, destructive actions |
+| \`--color-performance-warning\` | \`#f59e0b\` | Caution states |
+| \`--color-performance-info\` | \`#3b82f6\` | Informational |
 
 ### Variants
 
@@ -1827,44 +2750,44 @@ Each semantic color has muted and border variants:
 
 \`\`\`css
 /* Success variants */
---color-success: #22c55e;
---color-success-muted: rgba(34, 197, 94, 0.1);
---color-success-border: rgba(34, 197, 94, 0.3);
+--color-performance-success: #22c55e;
+--color-performance-success-muted: rgba(34, 197, 94, 0.1);
+--color-performance-success-border: rgba(34, 197, 94, 0.3);
 
 /* Error variants */
---color-error: #ef4444;
---color-error-muted: rgba(239, 68, 68, 0.1);
---color-error-border: rgba(239, 68, 68, 0.3);
+--color-performance-error: #ef4444;
+--color-performance-error-muted: rgba(239, 68, 68, 0.1);
+--color-performance-error-border: rgba(239, 68, 68, 0.3);
 \`\`\`
 
 ## Interactive States
 
 | Token | Value | Use |
 |-------|-------|-----|
-| \`--color-hover\` | \`rgba(255,255,255,0.05)\` | Hover backgrounds |
-| \`--color-active\` | \`rgba(255,255,255,0.1)\` | Active/pressed states |
-| \`--color-focus\` | \`rgba(255,255,255,0.5)\` | Focus rings |
+| \`--color-performance-hover\` | \`rgba(255,255,255,0.05)\` | Hover backgrounds |
+| \`--color-performance-active\` | \`rgba(255,255,255,0.1)\` | Active/pressed states |
+| \`--color-performance-focus\` | \`rgba(255,255,255,0.5)\` | Focus rings |
 
 ## Usage Example
 
 \`\`\`css
 .card {
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-default);
-  color: var(--color-fg-secondary);
+  background: var(--color-performance-bg-surface);
+  border: 1px solid var(--color-performance-border-default);
+  color: var(--color-performance-fg-secondary);
 }
 
 .card:hover {
-  border-color: var(--color-border-emphasis);
-  background: var(--color-hover);
+  border-color: var(--color-performance-border-emphasis);
+  background: var(--color-performance-hover);
 }
 
 .card-title {
-  color: var(--color-fg-primary);
+  color: var(--color-performance-fg-primary);
 }
 
 .card-meta {
-  color: var(--color-fg-muted);
+  color: var(--color-performance-fg-muted);
 }
 \`\`\``
   },
@@ -1879,17 +2802,17 @@ Three levels of elevation for clear visual hierarchy.
 
 | Token | Use |
 |-------|-----|
-| \`--shadow-sm\` | Buttons, inputs, subtle lift |
-| \`--shadow-md\` | Cards, dropdowns |
-| \`--shadow-lg\` | Modals, popovers |
+| \`--shadow-performance-scale-sm\` | Buttons, inputs, subtle lift |
+| \`--shadow-performance-scale-md\` | Cards, dropdowns |
+| \`--shadow-performance-scale-lg\` | Modals, popovers |
 
 ## Shadow Values
 
 \`\`\`css
---shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
---shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 
+--shadow-performance-scale-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+--shadow-performance-scale-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
              0 2px 4px -1px rgba(0, 0, 0, 0.06);
---shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 
+--shadow-performance-scale-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1),
              0 4px 6px -2px rgba(0, 0, 0, 0.05);
 \`\`\`
 
@@ -1899,11 +2822,11 @@ Three levels of elevation for clear visual hierarchy.
 
 \`\`\`css
 .card {
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-performance-scale-md);
 }
 
 .card:hover {
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-performance-scale-lg);
   transform: translateY(-2px);
 }
 \`\`\`
@@ -1912,7 +2835,7 @@ Three levels of elevation for clear visual hierarchy.
 
 \`\`\`css
 .modal {
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-performance-scale-lg);
 }
 \`\`\`
 
@@ -1920,7 +2843,7 @@ Three levels of elevation for clear visual hierarchy.
 
 \`\`\`css
 .button {
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-performance-scale-sm);
 }
 
 .button:active {
@@ -1934,10 +2857,10 @@ Consistent stacking order for overlapping elements.
 
 | Token | Value | Use |
 |-------|-------|-----|
-| \`--z-dropdown\` | 100 | Dropdowns, tooltips |
-| \`--z-modal\` | 200 | Modal dialogs |
+| \`--z-performance-dropdown\` | 100 | Dropdowns, tooltips |
+| \`--z-performance-modal\` | 200 | Modal dialogs |
 | \`--z-toast\` | 300 | Toast notifications |
-| \`--z-tooltip\` | 400 | Tooltips on top |
+| \`--z-performance-tooltip\` | 400 | Tooltips on top |
 
 ## Best Practices
 
@@ -1949,8 +2872,8 @@ Consistent stacking order for overlapping elements.
 \`\`\`css
 /* Elevation transition */
 .card {
-  transition: box-shadow var(--duration-fast) var(--ease-standard),
-              transform var(--duration-fast) var(--ease-standard);
+  transition: box-shadow var(--duration-performance-fast) var(--ease-performance-standard),
+              transform var(--duration-performance-fast) var(--ease-performance-standard);
 }
 \`\`\``
   },
@@ -1965,28 +2888,28 @@ Consistent max-widths for content containment.
 
 | Token | Value | Use |
 |-------|-------|-----|
-| \`--container-sm\` | 640px | Narrow content |
-| \`--container-md\` | 768px | Articles, forms |
-| \`--container-lg\` | 1024px | Standard pages |
-| \`--container-xl\` | 1280px | Wide layouts |
-| \`--container-2xl\` | 1536px | Full-width |
+| \`--container-performance-sm\` | 640px | Narrow content |
+| \`--container-performance-md\` | 768px | Articles, forms |
+| \`--container-performance-lg\` | 1024px | Standard pages |
+| \`--container-performance-xl\` | 1280px | Wide layouts |
+| \`--container-performance-2xl\` | 1536px | Full-width |
 
 ## Container Usage
 
 \`\`\`css
 .container {
   width: 100%;
-  max-width: var(--container-lg);
+  max-width: var(--container-performance-lg);
   margin: 0 auto;
-  padding: 0 var(--space-lg);
+  padding: 0 var(--space-performance-lg);
 }
 
 .container-narrow {
-  max-width: var(--container-md);
+  max-width: var(--container-performance-md);
 }
 
 .container-wide {
-  max-width: var(--container-xl);
+  max-width: var(--container-performance-xl);
 }
 \`\`\`
 
@@ -1998,7 +2921,7 @@ A 12-column grid for flexible layouts.
 .grid {
   display: grid;
   grid-template-columns: repeat(12, 1fr);
-  gap: var(--space-lg);
+  gap: var(--space-performance-lg);
 }
 
 .col-span-4 { grid-column: span 4; }
@@ -2014,7 +2937,7 @@ A 12-column grid for flexible layouts.
 \`\`\`css
 .responsive-grid {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-performance-lg);
   grid-template-columns: 1fr;
 }
 
@@ -2036,7 +2959,7 @@ A 12-column grid for flexible layouts.
 \`\`\`css
 .auto-grid {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-performance-lg);
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 }
 \`\`\`
@@ -2045,11 +2968,11 @@ A 12-column grid for flexible layouts.
 
 | Token | Value | Target |
 |-------|-------|--------|
-| \`--breakpoint-sm\` | 640px | Mobile landscape |
-| \`--breakpoint-md\` | 768px | Tablet |
-| \`--breakpoint-lg\` | 1024px | Desktop |
-| \`--breakpoint-xl\` | 1280px | Large desktop |
-| \`--breakpoint-2xl\` | 1536px | Ultra-wide |
+| \`--breakpoint-performance-sm\` | 640px | Mobile landscape |
+| \`--breakpoint-performance-md\` | 768px | Tablet |
+| \`--breakpoint-performance-lg\` | 1024px | Desktop |
+| \`--breakpoint-performance-xl\` | 1280px | Large desktop |
+| \`--breakpoint-performance-2xl\` | 1536px | Ultra-wide |
 
 ## Flexbox Utilities
 
@@ -2058,7 +2981,7 @@ A 12-column grid for flexible layouts.
 .flex-col { flex-direction: column; }
 .items-center { align-items: center; }
 .justify-between { justify-content: space-between; }
-.gap-md { gap: var(--space-md); }
+.gap-md { gap: var(--space-performance-md); }
 \`\`\``
   },
   {
@@ -2089,24 +3012,37 @@ Every animation must answer: what does this communicate that stillness cannot? M
 </div>
 </div>
 
+## Clear Communication Motion
+
+Performance Lab clear surfaces use motion only when it clarifies operational state. The acceptable uses
+are narrow:
+
+- state changed: allow, review, block, waiting, complete
+- selection changed: the active proof object, decision tab, or receipt changed
+- progression happened: a step moved from mapped to validated to handed off
+- attention is needed: an operator must review or stop before execution
+
+Do not animate decorative backgrounds, idle proof panels, or generic AI atmosphere. If the motion
+does not clarify state, selection, progression, or handoff, remove it.
+
 ## Duration Tokens
 
 Five duration levels from instant feedback to deliberate reveals.
 
 | Token | Value | Use Case |
 |-------|-------|----------|
-| \`--duration-instant\` | 0ms | Immediate state changes |
-| \`--duration-micro\` | 100ms | Hover states, button feedback |
-| \`--duration-fast\` | 200ms | Tooltips, dropdowns |
+| \`--duration-performance-instant\` | 0ms | Immediate state changes |
+| \`--duration-performance-micro\` | 100ms | Hover states, button feedback |
+| \`--duration-performance-fast\` | 200ms | Tooltips, dropdowns |
 | \`--duration-normal\` | 300ms | Modal transitions, page elements |
-| \`--duration-slow\` | 500ms | Complex reveals, hero animations |
+| \`--duration-performance-slow\` | 500ms | Complex reveals, hero animations |
 
 ## Easing
 
 Canon uses a single easing curve for consistency:
 
 \`\`\`css
---ease-standard: cubic-bezier(0.4, 0.0, 0.2, 1);
+--ease-performance-standard: cubic-bezier(0.4, 0.0, 0.2, 1);
 \`\`\`
 
 This is Material Design's standard easing—quick acceleration, gradual deceleration. It feels natural because it mimics physical motion.
@@ -2133,7 +3069,7 @@ Always respect user preferences:
 
 \`\`\`css
 .button {
-  transition: all var(--duration-micro) var(--ease-standard);
+  transition: all var(--duration-performance-micro) var(--ease-performance-standard);
 }
 
 .button:hover {
@@ -2145,7 +3081,7 @@ Always respect user preferences:
 
 \`\`\`css
 .modal {
-  animation: fadeIn var(--duration-normal) var(--ease-standard);
+  animation: fadeIn var(--duration-normal) var(--ease-performance-standard);
 }
 
 @keyframes fadeIn {
@@ -2158,8 +3094,8 @@ Always respect user preferences:
 
 \`\`\`css
 .dropdown {
-  transition: opacity var(--duration-fast) var(--ease-standard),
-              transform var(--duration-fast) var(--ease-standard);
+  transition: opacity var(--duration-performance-fast) var(--ease-performance-standard),
+              transform var(--duration-performance-fast) var(--ease-performance-standard);
 }
 
 .dropdown[data-state="closed"] {
@@ -2212,7 +3148,7 @@ Always respect user preferences:
 </blockquote>
 <p>
 		Canon's goal is Zuhandenheit: a design system that disappears into use. When you reach for
-		<code>var(--space-md)</code>, you shouldn't think about the golden ratio—you
+		<code>var(--space-performance-md)</code>, you shouldn't think about the golden ratio—you
 		achieve the spacing that feels right.
 	</p>
 
@@ -2346,27 +3282,27 @@ Always respect user preferences:
 </div>
 <div class="phi-values">
 <div class="phi-row">
-<code>--space-xs</code>
+<code>--space-performance-xs</code>
 <span>0.5rem</span>
 <span class="phi-note">φ⁻²</span>
 </div>
 <div class="phi-row">
-<code>--space-sm</code>
+<code>--space-performance-sm</code>
 <span>1rem</span>
 <span class="phi-note">φ⁻¹</span>
 </div>
 <div class="phi-row">
-<code>--space-md</code>
+<code>--space-performance-md</code>
 <span>1.618rem</span>
 <span class="phi-note">φ⁰ × base</span>
 </div>
 <div class="phi-row">
-<code>--space-lg</code>
+<code>--space-performance-lg</code>
 <span>2.618rem</span>
 <span class="phi-note">φ¹</span>
 </div>
 <div class="phi-row">
-<code>--space-xl</code>
+<code>--space-performance-xl</code>
 <span>4.236rem</span>
 <span class="phi-note">φ²</span>
 </div>
@@ -2385,7 +3321,7 @@ Always respect user preferences:
 <div class="callout-info">
 <h3 class="callout-heading">Why This Matters</h3>
 <p>
-			The golden ratio isn't decoration—it's practical. When spacing follows φ, layouts compose predictably. A card with <code>--space-md</code> padding naturally nests inside a section with <code>--space-lg</code> margins. The proportions align without manual adjustment. This is why Zuhandenheit works: the system makes correct spacing automatic.
+			The golden ratio isn't decoration—it's practical. When spacing follows φ, layouts compose predictably. A card with <code>--space-performance-md</code> padding naturally nests inside a section with <code>--space-performance-lg</code> margins. The proportions align without manual adjustment. This is why Zuhandenheit works: the system makes correct spacing automatic.
 		</p>
 </div>
 
@@ -2433,20 +3369,20 @@ Always respect user preferences:
 /* Subtractive Triad Applied */
 .card {
   /* 1. DRY: Use existing tokens, don't reinvent */
-  padding: var(--space-md);
-  border-radius: var(--radius-lg);
-  
+  padding: var(--space-performance-md);
+  border-radius: var(--radius-performance-scale-lg);
+\u0020\u0020
   /* 2. Rams: Only necessary properties */
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-default);
-  
+  background: var(--color-performance-bg-surface);
+  border: 1px solid var(--color-performance-border-default);
+\u0020\u0020
   /* 3. Heidegger: Serve the system's coherence */
-  transition: all var(--duration-micro) var(--ease-standard);
+  transition: all var(--duration-performance-micro) var(--ease-performance-standard);
 }
 
 .card:hover {
   /* Consistent hover states with other components */
-  border-color: var(--color-border-emphasis);
+  border-color: var(--color-performance-border-emphasis);
   /* No gradients, shadows, or decoration */
 }
 \`\`\``
@@ -2462,25 +3398,25 @@ Built on the golden ratio (φ = 1.618). Each step is derived from φⁿ where ba
 
 | Token | Value | Derivation | Recommended Use |
 |-------|-------|------------|-----------------|
-| \`--space-xs\` | 0.618rem (~10px) | φ⁻¹ | Tight gaps, inline elements |
-| \`--space-sm\` | 1rem (16px) | φ⁰ (base) | Form element gaps, small padding |
-| \`--space-md\` | 1.618rem (~26px) | φ¹ | Default component spacing |
-| \`--space-lg\` | 2.618rem (~42px) | φ² | Card padding, section gaps |
-| \`--space-xl\` | 4.236rem (~68px) | φ³ | Large component gaps |
-| \`--space-2xl\` | 6.854rem (~110px) | φ⁴ | *See guidance below* |
-| \`--space-3xl\` | 11.09rem (~177px) | φ⁵ | *See guidance below* |
+| \`--space-performance-xs\` | 0.618rem (~10px) | φ⁻¹ | Tight gaps, inline elements |
+| \`--space-performance-sm\` | 1rem (16px) | φ⁰ (base) | Form element gaps, small padding |
+| \`--space-performance-md\` | 1.618rem (~26px) | φ¹ | Default component spacing |
+| \`--space-performance-lg\` | 2.618rem (~42px) | φ² | Card padding, section gaps |
+| \`--space-performance-xl\` | 4.236rem (~68px) | φ³ | Large component gaps |
+| \`--space-performance-2xl\` | 6.854rem (~110px) | φ⁴ | *See guidance below* |
+| \`--space-performance-3xl\` | 11.09rem (~177px) | φ⁵ | *See guidance below* |
 
 ## Tailwind for Structure, Canon for Aesthetics
 
-**Important**: The golden ratio produces mathematically elegant values, but \`--space-2xl\` (110px) and \`--space-3xl\` (177px) are impractical for most page-level padding.
+**Important**: The golden ratio produces mathematically elegant values, but \`--space-performance-2xl\` (110px) and \`--space-performance-3xl\` (177px) are impractical for most page-level padding.
 
 **Use Tailwind utilities for layout spacing:**
 - Page padding: \`py-16\`, \`py-24\`, \`px-6\`
 - Section gaps: \`gap-8\`, \`space-y-12\`
-- Nav offset: \`calc(var(--header-height) + var(--space-md))\`
+- Nav offset: \`calc(var(--height-performance-header) + var(--space-performance-md))\`
 
 **Use Canon tokens for component internals:**
-- \`--space-xs\` through \`--space-xl\` work well for component padding, gaps, and margins
+- \`--space-performance-xs\` through \`--space-performance-xl\` work well for component padding, gaps, and margins
 
 ## Usage Patterns
 
@@ -2488,15 +3424,15 @@ Built on the golden ratio (φ = 1.618). Each step is derived from φⁿ where ba
 
 \`\`\`css
 .button {
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--space-performance-xs) var(--space-performance-sm);
 }
 
 .card {
-  padding: var(--space-lg);
+  padding: var(--space-performance-lg);
 }
 
 .modal {
-  padding: var(--space-xl);
+  padding: var(--space-performance-xl);
 }
 \`\`\`
 
@@ -2504,11 +3440,11 @@ Built on the golden ratio (φ = 1.618). Each step is derived from φⁿ where ba
 
 \`\`\`css
 .stack > * + * {
-  margin-top: var(--space-md);
+  margin-top: var(--space-performance-md);
 }
 
 .stack-lg > * + * {
-  margin-top: var(--space-lg);
+  margin-top: var(--space-performance-lg);
 }
 \`\`\`
 
@@ -2516,11 +3452,11 @@ Built on the golden ratio (φ = 1.618). Each step is derived from φⁿ where ba
 
 \`\`\`css
 .grid {
-  gap: var(--space-lg);
+  gap: var(--space-performance-lg);
 }
 
 .grid-tight {
-  gap: var(--space-sm);
+  gap: var(--space-performance-sm);
 }
 \`\`\`
 
@@ -2528,10 +3464,10 @@ Built on the golden ratio (φ = 1.618). Each step is derived from φⁿ where ba
 
 When spacing follows φ, adjacent elements feel balanced:
 
-- \`--space-xs\` × φ = \`--space-sm\`
-- \`--space-sm\` × φ = \`--space-md\`
-- \`--space-md\` × φ = \`--space-lg\`
-- \`--space-lg\` × φ = \`--space-xl\`
+- \`--space-performance-xs\` × φ = \`--space-performance-sm\`
+- \`--space-performance-sm\` × φ = \`--space-performance-md\`
+- \`--space-performance-md\` × φ = \`--space-performance-lg\`
+- \`--space-performance-lg\` × φ = \`--space-performance-xl\`
 
 This creates rhythm without manual calculation.
 
@@ -2553,7 +3489,7 @@ For page-level spacing, use Tailwind utilities which provide more practical valu
 </section>
 
 <!-- Fixed nav offset -->
-<main class="pt-[calc(var(--header-height)+1.618rem)]">
+<main class="pt-[calc(var(--height-performance-header)+1.618rem)]">
   <!-- content -->
 </main>
 \`\`\``
@@ -2578,49 +3514,60 @@ Built on the golden ratio (φ = 1.618). Each step multiplies by φ for natural v
 | \`--text-3xl\` | 1.875rem | H3 headings |
 | \`--text-4xl\` | 2.25rem | H2 headings |
 | \`--text-5xl\` | 3rem | H1 headings |
-| \`--text-display\` | 4rem | Hero text |
+| \`--text-performance-display\` | 4rem | Hero text |
 
 ## Font Weights
 
 | Token | Weight | Use |
 |-------|--------|-----|
-| \`--font-light\` | 300 | Display text |
+| \`--font-performance-light\` | 300 | Display text |
 | \`--font-normal\` | 400 | Body text |
-| \`--font-medium\` | 500 | Emphasis |
-| \`--font-semibold\` | 600 | Subheadings |
-| \`--font-bold\` | 700 | Headings |
+| \`--font-performance-medium\` | 500 | Emphasis |
+| \`--font-performance-semibold\` | 600 | Subheadings |
+| \`--font-performance-bold\` | 700 | Headings |
 
 ## Line Height
 
 | Token | Value | Use |
 |-------|-------|-----|
 | \`--leading-none\` | 1 | Single-line text |
-| \`--leading-tight\` | 1.25 | Headings |
-| \`--leading-normal\` | 1.5 | Body text |
-| \`--leading-relaxed\` | 1.75 | Long-form reading |
+| \`--leading-performance-tight\` | 1.25 | Headings |
+| \`--leading-performance-normal\` | 1.5 | Body text |
+| \`--leading-performance-relaxed\` | 1.75 | Long-form reading |
 
 ## Letter Spacing
 
 | Token | Value | Use |
 |-------|-------|-----|
-| \`--tracking-tight\` | -0.025em | Large headings |
-| \`--tracking-normal\` | 0 | Body text |
-| \`--tracking-wide\` | 0.025em | Buttons |
-| \`--tracking-widest\` | 0.1em | Labels, caps |
+| \`--tracking-performance-tight\` | -0.025em | Large headings |
+| \`--tracking-performance-normal\` | 0 | Body text |
+| \`--tracking-performance-wide\` | 0.025em | Buttons |
+| \`--tracking-performance-widest\` | 0.1em | Labels, caps |
 
 ## Font Stack
 
 \`\`\`css
---font-sans: 'Stack Sans Notch', system-ui, sans-serif;
---font-mono: 'JetBrains Mono', monospace;
+--font-performance-sans: Arial, 'Helvetica Neue', Helvetica, system-ui, sans-serif;
+--font-performance-display: var(--font-performance-sans);
+--font-performance-mono: ui-monospace, 'SFMono-Regular', 'SF Mono', Menlo, Consolas, monospace;
+--font-performance-serif: Georgia, 'Times New Roman', serif;
 \`\`\`
+
+The Performance Lab layer uses the local/system sans stack for interface and body text, the platform
+mono stack for compact system labels, and Georgia only when an editorial serif voice is useful. No
+CREATE SOMETHING surface should depend on another company's font host.
+CREATE SOMETHING keeps local fallbacks so surfaces remain stable if external font loading fails.
+
+The type rule is operational comprehension first. Headlines name the workflow or offer plainly;
+supporting copy explains the object, action, policy, owner, receipt, or next step. Use mono for
+short state labels and identifiers, not long explanatory paragraphs.
 
 ## Fluid Typography
 
 Display text scales with viewport:
 
 \`\`\`css
---text-display: clamp(2.5rem, 4vw + 1.5rem, 4.5rem);
+--text-performance-display: clamp(2.5rem, 4vw + 1.5rem, 4.5rem);
 \`\`\`
 
 ## Usage Example
@@ -2628,21 +3575,21 @@ Display text scales with viewport:
 \`\`\`css
 .article-title {
   font-size: var(--text-4xl);
-  font-weight: var(--font-bold);
-  line-height: var(--leading-tight);
-  letter-spacing: var(--tracking-tight);
+  font-weight: var(--font-performance-bold);
+  line-height: var(--leading-performance-tight);
+  letter-spacing: var(--tracking-performance-tight);
 }
 
 .article-body {
   font-size: var(--text-base);
   font-weight: var(--font-normal);
-  line-height: var(--leading-relaxed);
+  line-height: var(--leading-performance-relaxed);
 }
 
 .article-meta {
   font-size: var(--text-sm);
-  color: var(--color-fg-muted);
-  letter-spacing: var(--tracking-wide);
+  color: var(--color-performance-fg-muted);
+  letter-spacing: var(--tracking-performance-wide);
 }
 \`\`\``
   },
@@ -2657,11 +3604,23 @@ All text in the Canon system meets WCAG AA contrast requirements. The minimum ra
 
 | Text Type | Ratio | Token |
 |-----------|-------|-------|
-| Primary Text | 21:1 | \`--color-fg-primary\` |
-| Secondary Text | 13.7:1 | \`--color-fg-secondary\` |
-| Muted Text | 4.56:1 | \`--color-fg-muted\` |
+| Primary Text | 21:1 | \`--color-performance-fg-primary\` |
+| Secondary Text | 13.7:1 | \`--color-performance-fg-secondary\` |
+| Muted Text | 4.56:1 | \`--color-performance-fg-muted\` |
 
-**Note:** \`--color-fg-subtle\` (0.2 opacity) does not meet AA contrast and should only be used for decorative elements, never for informational content.
+**Note:** \`--color-performance-fg-subtle\` (0.2 opacity) does not meet AA contrast and should only be used for decorative elements, never for informational content.
+
+### Clear Proof and Status Surfaces
+
+Performance Lab clear surfaces often show workflow state, receipts, validation gates, and approval
+boundaries. Do not communicate those states with color alone.
+
+Every proof or status surface must include:
+
+- a visible text label such as \`Review\`, \`Blocked\`, \`Ready\`, or \`Validated\`
+- a semantic region or heading when the proof object is a major page section
+- keyboard-reachable actions for any approval, review, receipt, or handoff link
+- live-region behavior only for meaningful state changes, not decorative rotation
 
 ## Focus Management
 
@@ -2670,14 +3629,14 @@ All interactive elements must have visible focus indicators. Canon uses a consis
 \`\`\`css
 /* Standard focus pattern */
 .interactive:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--color-performance-focus);
   outline-offset: 2px;
 }
 
 /* High contrast mode enhancement */
 @media (prefers-contrast: more) {
   .interactive:focus-visible {
-    outline: 3px solid var(--color-focus);
+    outline: 3px solid var(--color-performance-focus);
     outline-offset: 3px;
   }
 }
@@ -2759,9 +3718,9 @@ Canon supports \`prefers-contrast: more\` with enhanced visibility tokens.
 
 | Token | Standard | High Contrast |
 |-------|----------|---------------|
-| \`--color-fg-muted\` | 0.46 opacity | 0.75 opacity |
-| \`--color-border-default\` | 0.1 opacity | 0.3 opacity |
-| \`--color-focus\` | 0.5 opacity | 0.9 opacity |
+| \`--color-performance-fg-muted\` | 0.46 opacity | 0.75 opacity |
+| \`--color-performance-border-default\` | 0.1 opacity | 0.3 opacity |
+| \`--color-performance-focus\` | 0.5 opacity | 0.9 opacity |
 
 ## Checklist
 
@@ -2828,6 +3787,29 @@ Write like a colleague, not a robot.
 | "The operation was successful" | "Done!" |
 | "Please wait while processing" | "Working on it..." |
 | "Terminate session" | "Sign out" |
+
+## Clear Communication Copy
+
+For Performance Lab clear surfaces, write for operational comprehension before brand atmosphere. The
+copy should make the mapped workflow, governed action, proof object, and next step visible.
+
+Use the concrete noun before the abstract category:
+
+| Don't | Do |
+|-------|-----|
+| "AI-powered workflow automation" | "Map the approval before the agent writes." |
+| "Seamless governance layer" | "Attach the policy, receipt, and rollback path." |
+| "Unlock productivity" | "Route the intake, review the match, then hand off." |
+
+Clear copy should answer one of these questions:
+
+1. What object is being mapped?
+2. What action can run, needs review, or is blocked?
+3. What policy, contract, receipt, trace, or eval proves the claim?
+4. Who owns the next step?
+
+Avoid generic AI language when a workflow noun exists. Prefer \`map\`, \`review\`, \`approve\`, \`block\`,
+\`run\`, \`validate\`, and \`hand off\` over softer verbs like \`streamline\`, \`unlock\`, or \`empower\`.
 
 ## Capitalization
 
@@ -2902,6 +3884,161 @@ Tell users what's happening.
 - Abbreviate large numbers: "1.2K" not "1,234"`
   },
   {
+    slug: "guidelines/images",
+    section: "guidelines",
+    title: "Images",
+    description: "CREATE SOMETHING image guidelines for marketing, articles, social previews, decks, and client proof artifacts.",
+    content: `## Decision
+
+Use Performance Lab as the design and communication foundation for CREATE SOMETHING images:
+calm hierarchy, decisive contrast, plain claims, compact proof, governed execution, visible
+customer evidence, readiness states, and restrained action states.
+
+CREATE SOMETHING owns the implementation language. Our images should show how AI
+work gets mapped, integrated, governed, validated, shipped, and handed off.
+For external education, marketing, social, deck, and client-proof surfaces, the
+approved OpenAI generated export is the first-class visual when it communicates
+better than a raw SVG or Atlas render.
+
+Use \`docs/IMAGE_LANGUAGE_FOUNDATION.md\` when a generated, designed, captured, or
+rendered image needs TASTE-backed judgment context. TASTE references are inputs
+for review and prompting; they are not source assets to copy.
+
+## What images should prove
+
+Every generated or designed image must answer at least one operational question:
+
+1. What object, workflow, or system is being mapped?
+2. What can run, needs review, or must stop?
+3. What policy, contract, receipt, trace, eval, or screenshot proves the claim?
+4. Who owns the next step?
+
+If the image cannot answer one of those questions, it is decoration. Do not use it.
+
+## Visual grammar
+
+Use this foundation for marketing materials, article visuals, social cards, pitch
+decks, and client updates:
+
+| Layer | Rule |
+|-------|------|
+| **Canvas** | Prefer porcelain, white, or quiet near-black surfaces. Avoid noisy gradients. |
+| **Hierarchy** | One plain claim, then proof beside or below it. |
+| **Structure** | Use maps, lanes, cards, state rows, gates, receipts, and arrows. |
+| **Brand mark** | Use the isometric cube as the persistent system signature. |
+| **Color** | Use Canon clear tokens first: onyx, porcelain, cobalt, moss, and stop red. |
+| **Type** | Use direct labels. Prefer workflow nouns over category language. |
+| **Motion** | For video or animated exports, move only state, selection, progression, or handoff. |
+| **Proof** | Make validation visible through receipts, tests, links, dates, owners, and status. |
+
+Raw SVGs, Atlas renders, and graph exports are useful control artifacts. Publish
+them only when they meet the same quality bar as a generated export; otherwise
+use them as source briefs for OpenAI generation or edits.
+
+## Image families
+
+Create reusable image families instead of one-off illustrations:
+
+- **System map hero**: the full operating path from input to governed outcome.
+- **Database / Automation / Judgment diagram**: the three-tier framework as lanes or columns.
+- **Policy gate chart**: allowed, ask, blocked, escalated, complete.
+- **Evidence map**: artifact cards connected to the claim they prove.
+- **Handoff receipt**: owner, state, validation, rollback, and next action.
+- **Screenshot annotation**: real product evidence with restrained callouts.
+- **CTA visual**: the specific next action, not generic AI promise.
+
+## GPT Image 2 prompt contract
+
+Use OpenAI \`gpt-image-2\` for production image generation when access is
+available. Keep prompts structured and repeatable:
+
+\`\`\`text
+Model: gpt-image-2
+Quality: high
+Size: <target size>
+
+Create a CREATE SOMETHING <image family> for <surface>.
+Purpose: <what the image must prove>.
+Audience: <operator, buyer, builder, reviewer, client>.
+Show: <workflow objects, states, proof artifacts, owners, gates>.
+Style: CREATE SOMETHING Performance Lab image language:
+plain claim, decisive hierarchy, compact proof, governed execution, visible
+evidence, readiness states, and restrained action states. Translate that into CREATE SOMETHING
+artifacts: porcelain \`#f9f9f9\`, white panels, onyx \`#0a0e19\`, quiet grey
+\`#636363\`, thin \`#e1e1e1\` borders, 4-8px radii, compact receipts, state rows,
+decision panels, artifact cards, policy gates, owners, proof rails, and a small
+isometric cube signature only when useful. Use ocean \`#0048ff\`, moss \`#1e3c2c\`,
+and stop \`#c41e3a\` only as semantic state accents.
+Avoid: glowing robots, circuit faces, blue AI gradients, generic brains,
+fake dashboards, stock photography, generic premium desk scenes, unreadable file
+paths, private data, client secrets, vendor endorsement, watermarks.
+\`\`\`
+
+The prompt should name the artifact family and proof requirement before style.
+Style cannot rescue a vague visual brief.
+
+For article, social, deck, sales, or client-update images, start from
+\`packages/agency/content/templates/marketing/image-prompt.md\` and store the
+completed prompt beside the generated export.
+
+Use the Image API for a single completed generation or edit. Use the Responses
+API image generation tool for conversational, multi-turn image refinement.
+Prefer editing from an approved export for revisions instead of regenerating
+from scratch when layout continuity matters.
+
+## Review gate
+
+Before publishing or reusing an image:
+
+- Text is legible at 50% size.
+- The image still works without animation.
+- The claim is supported by visible proof or a real screenshot.
+- No fake UI is presented as a screenshot.
+- No secrets, private data, private prompts, client records, or tokens appear.
+- The asset has source prompt, source brief, model, date, output hash, owner,
+  target surface, and refresh date.
+- The result feels like governed operations, not generic AI atmosphere.
+
+Use deterministic repo checks as the required gate for this workflow. Langfuse
+is not required to generate, store, or approve image assets. Add Langfuse later
+only if CREATE SOMETHING needs a scored rubric across many generated images,
+prompt variants, or approval outcomes.
+
+## File metadata
+
+Every generated image should keep a source prompt beside the export:
+
+\`\`\`text
+<asset-slug>--prompt--vYYYYMMDD.txt
+<asset-slug>--brief--vYYYYMMDD.md
+<asset-slug>--export--1200x630--vYYYYMMDD.png
+\`\`\`
+
+Include the model, snapshot if known, quality, size, source inputs, output hash,
+and review status in the prompt file. This makes the visual system auditable and
+repeatable.
+For article image sets, copy
+\`packages/agency/content/templates/marketing/image-metadata.md\` into the asset
+folder and fill it before publish.
+
+Run the metadata/template check before publishing reusable article assets:
+
+\`\`\`bash
+node scripts/marketing-image-assets-check.mjs
+\`\`\`
+
+## Boundary
+
+Do not copy third-party identity, campaign language, page layouts, or category framing.
+Use CREATE SOMETHING Performance Lab as the standard for how governed autonomy should
+communicate through real systems, policy, evidence, and delivery.
+
+Do not route Canon image generation through Google Gemini, Omni, or Vertex. This
+is an intentional stack-limit decision, not a temporary account-availability
+fallback. If OpenAI image access is blocked, keep the prompt and source brief
+ready rather than silently downgrading to another provider.`
+  },
+  {
     slug: "guidelines/responsive",
     section: "guidelines",
     title: "Responsive",
@@ -2913,20 +4050,20 @@ Start with mobile styles, add complexity for larger screens.
 \`\`\`css
 /* Base: Mobile */
 .card {
-  padding: var(--space-md);
+  padding: var(--space-performance-md);
 }
 
 /* Enhancement: Tablet+ */
 @media (min-width: 768px) {
   .card {
-    padding: var(--space-lg);
+    padding: var(--space-performance-lg);
   }
 }
 
 /* Enhancement: Desktop+ */
 @media (min-width: 1024px) {
   .card {
-    padding: var(--space-xl);
+    padding: var(--space-performance-xl);
   }
 }
 \`\`\`
@@ -2977,9 +4114,9 @@ Scale spacing proportionally:
 
 | Context | Mobile | Tablet | Desktop |
 |---------|--------|--------|---------|
-| Section padding | \`--space-lg\` | \`--space-xl\` | \`--space-2xl\` |
-| Card padding | \`--space-md\` | \`--space-lg\` | \`--space-lg\` |
-| Stack gap | \`--space-sm\` | \`--space-md\` | \`--space-md\` |
+| Section padding | \`--space-performance-lg\` | \`--space-performance-xl\` | \`--space-performance-2xl\` |
+| Card padding | \`--space-performance-md\` | \`--space-performance-lg\` | \`--space-performance-lg\` |
+| Stack gap | \`--space-performance-sm\` | \`--space-performance-md\` | \`--space-performance-md\` |
 
 ## Layout Patterns
 
@@ -2988,7 +4125,7 @@ Scale spacing proportionally:
 \`\`\`css
 .features {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-performance-lg);
   grid-template-columns: 1fr;
 }
 
@@ -3017,12 +4154,12 @@ Scale spacing proportionally:
   .layout {
     flex-direction: row;
   }
-  
+\u0020\u0020
   .sidebar {
     width: 280px;
     flex-shrink: 0;
   }
-  
+\u0020\u0020
   .main {
     flex: 1;
   }
@@ -3037,7 +4174,7 @@ Minimum touch target size: 44×44px
 .button {
   min-height: 44px;
   min-width: 44px;
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-performance-sm) var(--space-performance-md);
 }
 \`\`\`
 
@@ -3067,27 +4204,27 @@ Themes should extend, not replace. Canon provides a complete token system that e
 These tokens form the theming surface. Override them to create custom themes.
 
 ### Background Tokens
-- \`--color-bg-pure\`
+- \`--color-performance-bg-pure\`
 - \`--color-bg-base\`
-- \`--color-bg-surface\`
-- \`--color-bg-elevated\`
+- \`--color-performance-bg-surface\`
+- \`--color-performance-bg-elevated\`
 
 ### Foreground Tokens
-- \`--color-fg-primary\`
-- \`--color-fg-secondary\`
-- \`--color-fg-tertiary\`
-- \`--color-fg-muted\`
+- \`--color-performance-fg-primary\`
+- \`--color-performance-fg-secondary\`
+- \`--color-performance-fg-tertiary\`
+- \`--color-performance-fg-muted\`
 
 ### Border Tokens
-- \`--color-border-default\`
-- \`--color-border-emphasis\`
-- \`--color-border-strong\`
+- \`--color-performance-border-default\`
+- \`--color-performance-border-emphasis\`
+- \`--color-performance-border-strong\`
 
 ### Semantic Tokens
-- \`--color-success\`
-- \`--color-error\`
-- \`--color-warning\`
-- \`--color-info\`
+- \`--color-performance-success\`
+- \`--color-performance-error\`
+- \`--color-performance-warning\`
+- \`--color-performance-info\`
 
 ## Creating a Custom Theme
 
@@ -3098,12 +4235,12 @@ Override Canon's tokens at the root level:
   /* Brand color as accent */
   --color-accent: #6366f1;
   --color-accent-muted: rgba(99, 102, 241, 0.1);
-  
+\u0020\u0020
   /* Custom backgrounds */
-  --color-bg-pure: #0f0f23;
+  --color-performance-bg-pure: #0f0f23;
   --color-bg-base: #1a1a2e;
-  --color-bg-surface: #252538;
-  --color-bg-elevated: #2f2f45;
+  --color-performance-bg-surface: #252538;
+  --color-performance-bg-elevated: #2f2f45;
 }
 \`\`\`
 
@@ -3114,18 +4251,18 @@ Canon defaults to dark mode. Add light mode with a theme attribute:
 \`\`\`css
 /* Dark mode (default) */
 :root {
-  --color-bg-pure: #000000;
+  --color-performance-bg-pure: #000000;
   --color-bg-base: #0a0a0a;
-  --color-fg-primary: rgba(255, 255, 255, 1);
-  --color-fg-secondary: rgba(255, 255, 255, 0.8);
+  --color-performance-fg-primary: rgba(255, 255, 255, 1);
+  --color-performance-fg-secondary: rgba(255, 255, 255, 0.8);
 }
 
 /* Light mode override */
 [data-theme="light"] {
-  --color-bg-pure: #ffffff;
+  --color-performance-bg-pure: #ffffff;
   --color-bg-base: #fafafa;
-  --color-fg-primary: rgba(0, 0, 0, 0.9);
-  --color-fg-secondary: rgba(0, 0, 0, 0.7);
+  --color-performance-fg-primary: rgba(0, 0, 0, 0.9);
+  --color-performance-fg-secondary: rgba(0, 0, 0, 0.7);
 }
 \`\`\`
 
@@ -3137,7 +4274,7 @@ Canon defaults to dark mode. Add light mode with a theme attribute:
 <script>
 function toggleTheme() {
   const current = document.documentElement.dataset.theme;
-  document.documentElement.dataset.theme = 
+  document.documentElement.dataset.theme =\u0020
     current === 'light' ? 'dark' : 'light';
 }
 </script>
@@ -3150,7 +4287,7 @@ Respect user's system preference:
 \`\`\`css
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --color-bg-pure: #ffffff;
+    --color-performance-bg-pure: #ffffff;
     --color-bg-base: #fafafa;
     /* ... light mode tokens ... */
   }
@@ -3170,25 +4307,25 @@ Respect user's system preference:
 \`\`\`css
 [data-theme="light"] {
   /* Backgrounds - inverted */
-  --color-bg-pure: #ffffff;
+  --color-performance-bg-pure: #ffffff;
   --color-bg-base: #fafafa;
-  --color-bg-surface: #f5f5f5;
-  --color-bg-elevated: #ffffff;
-  
+  --color-performance-bg-surface: #f5f5f5;
+  --color-performance-bg-elevated: #ffffff;
+\u0020\u0020
   /* Foregrounds - dark text */
-  --color-fg-primary: rgba(0, 0, 0, 0.9);
-  --color-fg-secondary: rgba(0, 0, 0, 0.7);
-  --color-fg-tertiary: rgba(0, 0, 0, 0.5);
-  --color-fg-muted: rgba(0, 0, 0, 0.4);
-  
+  --color-performance-fg-primary: rgba(0, 0, 0, 0.9);
+  --color-performance-fg-secondary: rgba(0, 0, 0, 0.7);
+  --color-performance-fg-tertiary: rgba(0, 0, 0, 0.5);
+  --color-performance-fg-muted: rgba(0, 0, 0, 0.4);
+\u0020\u0020
   /* Borders - adjusted for light bg */
-  --color-border-default: rgba(0, 0, 0, 0.1);
-  --color-border-emphasis: rgba(0, 0, 0, 0.2);
-  --color-border-strong: rgba(0, 0, 0, 0.3);
-  
+  --color-performance-border-default: rgba(0, 0, 0, 0.1);
+  --color-performance-border-emphasis: rgba(0, 0, 0, 0.2);
+  --color-performance-border-strong: rgba(0, 0, 0, 0.3);
+\u0020\u0020
   /* Interactive - adjusted */
-  --color-hover: rgba(0, 0, 0, 0.05);
-  --color-active: rgba(0, 0, 0, 0.1);
+  --color-performance-hover: rgba(0, 0, 0, 0.05);
+  --color-performance-active: rgba(0, 0, 0, 0.1);
 }
 \`\`\``
   },
@@ -3202,6 +4339,7 @@ Respect user's system preference:
 <p>"Weniger, aber besser"</p>
 <cite>— Dieter Rams (Less, but better)</cite>
 </blockquote>
+</section>
 
 
 <section class="quick-access">
@@ -3256,6 +4394,7 @@ Respect user's system preference:
 <p>Why we made these choices. The principles that guide every design decision.</p>
 </a>
 </div>
+</section>
 
 
 <section class="principles">
@@ -3283,12 +4422,13 @@ Respect user's system preference:
 <p class="triad-action">→ Reconnect</p>
 </div>
 </div>
+</section>
 
 
 <section class="token-preview">
 <h2 class="section-title">Spacing That Feels Natural</h2>
 <p class="section-description">
-		We use the golden ratio (1.618) for spacing. It creates visual rhythm that feels 
+		We use the golden ratio (1.618) for spacing. It creates visual rhythm that feels\u0020
 		balanced without you having to think about why.
 	</p>
 <div class="token-examples">
@@ -3311,7 +4451,8 @@ Respect user's system preference:
 <div class="color-swatch bg-subtle"></div>
 </div>
 </div>
-</div>`
+</div>
+</section>`
   },
   {
     slug: "patterns/forms",
@@ -3389,6 +4530,7 @@ Expanded usage examples are still being documented. For now, treat this page as 
 <p class="comparison-example">FormLayout, LoadingSkeleton, ErrorBoundary</p>
 </div>
 </div>
+</section>
 
 
 <section class="pattern-grid-section">
@@ -3474,6 +4616,7 @@ Expanded usage examples are still being documented. For now, treat this page as 
 <span class="badge">Planned</span>
 </div>
 </div>
+</section>
 
 
 <section class="structure-section">
@@ -3507,6 +4650,7 @@ Expanded usage examples are still being documented. For now, treat this page as 
 <p>Common mistakes to avoid and why they cause problems.</p>
 </div>
 </div>
+</section>
 
 
 <section class="triad-section">
@@ -3537,6 +4681,7 @@ Expanded usage examples are still being documented. For now, treat this page as 
 			</p>
 </div>
 </div>
+</section>
 
 
 <section class="canon-section">
@@ -3547,7 +4692,8 @@ Expanded usage examples are still being documented. For now, treat this page as 
 <p class="canon-explanation">
 		Patterns reduce cognitive load by providing proven solutions. A well-designed pattern is
 		one you never think about because it simply works.
-	</p>`
+	</p>
+</section>`
   },
   {
     slug: "patterns/loading",
@@ -3601,8 +4747,8 @@ Expanded examples for async tables, upload flows, and inline refresh states are 
 <span class="badge badge--new">Latest</span>
 </div>
 <p class="release-summary">
-			WORKWAY alignment release. The Canon Design System is now synchronized with 
-			WORKWAY's implementation, establishing a shared visual language across all 
+			WORKWAY alignment release. The Canon Design System is now synchronized with\u0020
+			WORKWAY's implementation, establishing a shared visual language across all\u0020
 			CREATE SOMETHING properties and the WORKWAY vertical.
 		</p>
 <h3>WORKWAY Alignment</h3>
@@ -3645,9 +4791,9 @@ Expanded examples for async tables, upload flows, and inline refresh states are 
 </ul>
 <h3>Notes</h3>
 <p class="release-note">
-			WORKWAY (the construction vertical) has advanced the shared Canon system with 
-			Tailwind v4, shadcn/ui components, and MagicUI animations. This release begins 
-			aligning CREATE SOMETHING properties (.agency first) with these updates. 
+			WORKWAY (the construction vertical) has advanced the shared Canon system with\u0020
+			Tailwind v4, shadcn/ui components, and MagicUI animations. This release begins\u0020
+			aligning CREATE SOMETHING properties (.agency first) with these updates.\u0020
 			Properties .io, .space, and .ltd will be migrated incrementally.
 		</p>
 <p class="release-note">
@@ -3808,6 +4954,7 @@ Expanded examples for async tables, upload flows, and inline refresh states are 
 				Theming guide
 			</li>
 </ul>
+</section>
 
 
 <section class="versioning">
@@ -3837,6 +4984,7 @@ Expanded examples for async tables, upload flows, and inline refresh states are 
 </tr>
 </tbody>
 </table>
+</section>
 
 
 <section class="legend">
@@ -3866,7 +5014,8 @@ Expanded examples for async tables, upload flows, and inline refresh states are 
 <span class="change-type change-type--security">Security</span>
 <span>Vulnerability fixes</span>
 </div>
-</div>`
+</div>
+</section>`
   },
   {
     slug: "resources/contributing",
@@ -3973,8 +5122,8 @@ pnpm install\`}</code></pre>
 <style>
   .component {
     /* Use Canon tokens */
-    padding: var(--space-sm);
-    color: var(--color-fg-primary);
+    padding: var(--space-performance-sm);
+    color: var(--color-performance-fg-primary);
   }
 </style>\`}</code></pre>
 </div>
@@ -4206,10 +5355,10 @@ The long-form walkthrough for Tokens Studio and end-to-end sync is still being r
 
 <style>
   .custom-box {
-    padding: var(--space-md);
-    background: var(--color-bg-subtle);
-    border-radius: var(--radius-lg);
-    color: var(--color-fg-primary);
+    padding: var(--space-performance-md);
+    background: var(--color-performance-bg-subtle);
+    border-radius: var(--radius-performance-scale-lg);
+    color: var(--color-performance-fg-primary);
   }
 </style>\`}</code></pre>
 </div>
@@ -4225,27 +5374,27 @@ The long-form walkthrough for Tokens Studio and end-to-end sync is still being r
 <tbody>
 <tr>
 <td>Color</td>
-<td><code>--color-fg-primary</code></td>
+<td><code>--color-performance-fg-primary</code></td>
 <td>Primary text</td>
 </tr>
 <tr>
 <td>Color</td>
-<td><code>--color-bg-subtle</code></td>
+<td><code>--color-performance-bg-subtle</code></td>
 <td>Card backgrounds</td>
 </tr>
 <tr>
 <td>Spacing</td>
-<td><code>--space-md</code></td>
+<td><code>--space-performance-md</code></td>
 <td>Medium spacing (1.618rem)</td>
 </tr>
 <tr>
 <td>Radius</td>
-<td><code>--radius-lg</code></td>
+<td><code>--radius-performance-scale-lg</code></td>
 <td>Large border radius (12px)</td>
 </tr>
 <tr>
 <td>Typography</td>
-<td><code>--text-body</code></td>
+<td><code>--text-performance-body</code></td>
 <td>Body text size (1rem)</td>
 </tr>
 </tbody>
@@ -4287,6 +5436,186 @@ The long-form walkthrough for Tokens Studio and end-to-end sync is still being r
 <p>Complete token list</p>
 </a>
 </div>`
+  },
+  {
+    slug: "resources/overlays",
+    section: "resources",
+    title: "Overlays",
+    description: "Canon overlay contract for extending Canon across web, chat, app, voice, and glasses without forking primitives.",
+    content: `## Source of Truth
+
+The overlay contract lives in \`@create-something/canon/overlays\` and is mirrored for agents through \`canon://overlays\`.
+
+Use it when a project needs local theme aliases, copy, templates, surface policy, or registry metadata without changing Canon primitives.
+
+## Required Artifacts
+
+Every complete project overlay declares the same artifact set:
+
+- \`theme.css\` for project-local CSS aliases that still point back to Canon tokens
+- \`tokens.json\` for token aliases without creating a parallel token scale
+- \`templates/\` for surface briefs and reusable workflow templates
+- \`copy-rules.md\` for project terminology and voice
+- \`surface-policy.md\` for modality-specific behavior across web, chat, app, voice, and glasses
+- \`registry.json\` for local registry metadata and Canon dependencies
+
+## Overlay Rules
+
+1. Extend Canon through named overlay artifacts, not primitive forks.
+2. Route primitive, template, adapter, token, or policy promotion through Canon extension intake.
+3. Keep one-surface needs project-local until repeated-surface evidence supports candidate promotion.
+4. Do not mark an overlay-driven primitive stable until Canon owns export path, docs, tests, compatibility, and registry routing.
+
+## Modalities
+
+| Modality | Overlay owns | Canon owns |
+| --- | --- | --- |
+| Web | local copy, surface-specific templates, integration receipts | tokens, layout primitives, accessibility contract, registry routing |
+| Chat | conversation copy, tool receipts, handoff templates | decision/proof semantics, extension intake routing, artifact metadata |
+| App | workflow policy, app-specific states, domain data bindings | components, state display patterns, token and motion boundaries |
+| Voice | spoken terminology, confirmation phrases, escalation scripts | decision/proof structure, state hierarchy, artifact references |
+| Glasses | context labels, local task sequence, device-specific display policy | compact proof/state pattern, minimum readable metadata, routing template |
+
+## Project Template
+
+Start with \`overlay.project-template\`.
+
+- Package export: \`@create-something/canon/overlays\`
+- Template pack: \`@create-something/canon/overlays/project-template\`
+- MCP catalog: \`canon://overlays\`
+- Template resource: \`canon://overlays/overlay.project-template\`
+- Template file pack: \`canon://overlays/overlay.project-template/files\`
+- Template file resource: \`canon://overlays/overlay.project-template/files/<encoded-path>\`
+- Template file tool: \`canon_overlay_template_file_get\`
+- Local template file CLI: \`pnpm --filter @create-something/canon overlay:template-files\`
+
+The template pack renders eight files: \`theme.css\`, \`tokens.json\`, \`templates/README.md\`, \`templates/surface-brief.md\`, \`copy-rules.md\`, \`surface-policy.md\`, \`registry.json\`, and \`manifest.ts\`.
+
+Agents can inspect the file pack before instantiation through MCP resources, search, or \`canon_overlay_template_file_get\`. The collection includes the rendered file bodies, MIME types, output paths, and per-file URIs. Use these resources and the getter for review and copy planning only; use \`canon_overlay_instantiate_preview\` or the local instantiate CLI when a project-specific id, owner, source package, output root, and modality set are needed.
+
+Use \`canon_overlay_template_file_get\` without a \`relativePath\` to render the full pack as Markdown, or pass a file such as \`surface-policy.md\` or \`templates/surface-brief.md\` to render one file. The tool does not write template files, instantiate overlays, create Linear work, mutate Canon, mutate project overlays, or approve candidate promotion.
+
+Use \`overlay:template-files\` for the same read-only starter pack from a local repo checkout. Omit \`--path\` to print the full pack, add \`--path <relative-path>\` to print one file, and add \`--json\` when another script needs structured output. This command has the same write boundary as the MCP getter: it prints source files only and does not instantiate overlays or approve promotion.
+
+## Intake Inventory
+
+Multiple projects can feed Canon without creating a second design-system fork by checking their overlay manifests into the project that owns the local surface, then running the Canon intake inventory.
+
+\`\`\`bash
+pnpm --filter @create-something/canon overlay:inventory -- --root .
+\`\`\`
+
+The inventory scans \`apps/\` and \`packages/\` for \`CANON_PROJECT_OVERLAY_MANIFEST\` exports, skips the Canon template itself, reviews every discovered manifest with \`reviewCanonProjectOverlay(...)\`, and reports:
+
+- complete overlays that are ready for handoff
+- overlays missing required artifacts
+- overlays with declared artifact files that no longer exist
+- overlays with source evidence paths that no longer exist
+- overlays with registry dependencies that do not resolve to Canon registry items
+- extension intakes that should stay project-local
+- extension intakes with repeated-surface evidence for Canon candidate review
+
+Agents can read the same inventory through \`canon://overlays/intake\` and the compact index at \`canon://overlays/intake/list\`.
+
+Readiness now means more than a complete manifest shape. A project overlay is ready only when its required artifact set exists on disk, its evidence paths still resolve in the owning package or app, and every declared Canon dependency matches a registry item.
+
+## Candidate Queue
+
+Ready overlays can produce candidate intakes when they have repeated-surface evidence. Canon exposes those candidates as a read-only queue:
+
+- Full queue: \`canon://overlays/candidates\`
+- Compact list: \`canon://overlays/candidates/list\`
+- Candidate detail: \`canon://overlays/candidates/<intake-id>\`
+- Review packet collection: \`canon://overlays/candidates/handoffs\`
+- Candidate review packet: \`canon://overlays/candidates/<intake-id>/handoff\`
+- Promotion plan collection: \`canon://overlays/candidates/promotion-plans\`
+- Candidate promotion plan: \`canon://overlays/candidates/<intake-id>/promotion-plan\`
+- Readiness report collection: \`canon://overlays/candidates/readiness-reports\`
+- Candidate readiness report: \`canon://overlays/candidates/<intake-id>/readiness\`
+- Approval record collection: \`canon://overlays/candidates/approval-records\`
+- Candidate approval record: \`canon://overlays/candidates/<intake-id>/approval-record\`
+- Approval target template collection: \`canon://overlays/candidates/approval-target-templates\`
+- Candidate approval target template: \`canon://overlays/candidates/<intake-id>/approval-record/target-template\`
+- Approval validation report collection: \`canon://overlays/candidates/approval-validation-reports\`
+- Candidate approval validation report: \`canon://overlays/candidates/<intake-id>/approval-record/validation\`
+- Rendered handoff tool: \`canon_overlay_candidate_handoff_get\`
+- Rendered promotion plan tool: \`canon_overlay_candidate_promotion_plan_get\`
+- Rendered readiness tool: \`canon_overlay_candidate_promotion_readiness_get\`
+- Rendered approval record tool: \`canon_overlay_candidate_promotion_approval_record_get\`
+- Approval target template tool: \`canon_overlay_candidate_promotion_approval_target_template_get\`
+- Approval validation report tool: \`canon_overlay_candidate_promotion_approval_validation_report_get\`
+- Approval validation tool: \`canon_overlay_candidate_promotion_approval_record_validate\`
+- Local CLI handoff: \`pnpm --filter @create-something/canon overlay:candidate-handoff -- --root . --intake <intake-id>\`
+- Local CLI promotion plan: \`pnpm --filter @create-something/canon overlay:candidate-plan -- --root . --intake <intake-id>\`
+- Local CLI readiness report: \`pnpm --filter @create-something/canon overlay:candidate-readiness -- --root . --intake <intake-id>\`
+- Local CLI approval record: \`pnpm --filter @create-something/canon overlay:candidate-approval-record -- --root . --intake <intake-id>\`
+- Local CLI approval target template: \`pnpm --filter @create-something/canon overlay:candidate-approval-target -- --root . --intake <intake-id>\`
+- Local CLI approval validation: \`pnpm --filter @create-something/canon overlay:candidate-approval-validate -- --root . --intake <intake-id>\`
+
+The queue is not an approval engine. It gathers overlay id, intake id, requested kind, modalities, source paths, surfaces, dependencies, required evidence, and stop-before-stable notes so Canon maintainers can decide whether to open a promotion slice.
+
+Each queued candidate also has a review packet. The packet turns the queue entry into a stable handoff with the owning overlay manifest, source package, surfaces, evidence requirements, promotion checklist, and explicit approval boundary. Agents can use it to prepare Canon implementation work after human approval, but the packet does not create Linear issues, edit project overlays, or approve stable promotion.
+
+Use \`canon_overlay_candidate_handoff_get\` when a maintainer needs the packet as Markdown rather than JSON. The tool accepts the intake id, packet id, or candidate id and returns the source URIs, surfaces, dependencies, required evidence, stop-before-stable notes, promotion checklist, and approval boundary.
+
+Use \`overlay:candidate-handoff\` for the same review packet from the local repo checkout. Omitting \`--intake\` prints the packet list; adding \`--json\` prints the source packet data.
+
+After explicit human approval, use promotion plans to scope implementation. Plans turn an approved handoff into preconditions, implementation scope, required changes, validation, documentation, compatibility, stop conditions, and the approval boundary for the next Canon slice. They are read-only artifacts: they do not create Linear issues, edit project overlays, approve implementation, or mark anything stable.
+
+Use \`canon_overlay_candidate_promotion_plan_get\` when a maintainer needs the plan as Markdown rather than JSON. Use \`overlay:candidate-plan\` for the same plan from the local repo checkout. Omitting \`--intake\` prints the plan list; adding \`--json\` prints the source plan data.
+
+Readiness reports sit after promotion plans and before implementation. They compare the plan with current Canon registry and public export policy snapshots, then call out human approval, registry target, export target, docs target, validation, and compatibility readiness. Related registry items and export policies are review hints only; the report does not select targets automatically.
+
+Use \`canon_overlay_candidate_promotion_readiness_get\` when a maintainer needs the readiness report as Markdown. Use \`overlay:candidate-readiness\` for the same report from the local repo checkout. Omitting \`--intake\` prints the report list; adding \`--json\` prints the source readiness data.
+
+Approval records sit after readiness reports and before implementation. They are fillable contracts for maintainer approval, approval evidence, registry action, selected registry item, export path, docs path, maturity target, and implementation owner. Target choices remain unset until a maintainer records them. The approval record is a read-only template: it does not approve implementation, create Linear issues, mutate Canon or project overlays, or mark candidates stable.
+
+Use \`canon_overlay_candidate_promotion_approval_record_get\` when a maintainer needs the approval record as Markdown. Use \`overlay:candidate-approval-record\` for the same record from the local repo checkout. Omitting \`--intake\` prints the record list; adding \`--json\` prints the source approval-record data.
+
+Use target templates to produce the compact JSON payload maintainers fill before validation. Target template fields start unset/null; hints are context, not selections. The template does not approve implementation, fill fields, create Linear issues, mutate Canon or project overlays, or mark candidates stable.
+
+Agents can discover target templates through \`canon://overlays/candidates/approval-target-templates\`, the per-candidate \`canon://overlays/candidates/<intake-id>/approval-record/target-template\` resource, or search. Candidate list entries include \`approvalTargetTemplateUri\` next to the approval record and validation path.
+
+Use \`canon_overlay_candidate_promotion_approval_target_template_get\` when a maintainer needs the fillable target JSON as Markdown. Use \`overlay:candidate-approval-target\` for the same template from the local repo checkout. Omitting \`--intake\` prints the target-template list; adding \`--json\` prints the source template data.
+
+Validate a filled approval record before opening implementation work. Validation reports missing required fields, invalid registry action, invalid maturity target, invalid approval date, and target evidence warnings. It can return \`ready-for-implementation\`, but that is still only a gate check: validation does not approve implementation, persist approval fields, create Linear issues, mutate Canon or project overlays, or mark candidates stable.
+
+Agents can discover current validation reports through \`canon://overlays/candidates/approval-validation-reports\`, the per-candidate \`canon://overlays/candidates/<intake-id>/approval-record/validation\` resource, \`canon_overlay_candidate_promotion_approval_validation_report_get\`, or search. Candidate list entries include \`approvalValidationUri\` next to the approval record and target-template path. These resources and the getter validate the generated approval records as they currently stand; use the validation tool when a maintainer supplies filled target fields.
+
+Use \`canon_overlay_candidate_promotion_approval_record_validate\` when an agent has maintainer-supplied target fields to check in MCP. Use \`overlay:candidate-approval-validate\` for the same validation from the local repo checkout. Add \`--record <path>\` to validate a JSON approval record or target payload, and add \`--strict\` when CI should fail unless the record is ready for implementation.
+
+Do not treat a queued candidate as stable. Stable promotion still requires Canon-owned export paths, docs, tests, compatibility notes, and registry routing.
+
+## Related
+
+- [Registry](/canon/resources/registry)
+- [Get Started](/canon/resources/get-started)
+- [Clear Components](/canon/components/clear)`
+  },
+  {
+    slug: "resources/registry",
+    section: "resources",
+    title: "Registry",
+    description: "Machine-readable Canon manifest for components, tokens, templates, adapters, policies, and modality contracts.",
+    content: `## What Ships Today
+
+- \`@create-something/canon/registry\`
+- registry item search and lookup helpers
+- extension intake routing
+- project overlay review helpers
+- public export classification policy
+
+## Selection Rules
+
+1. Use registry lookup before inventing a local primitive.
+2. Treat \`candidate\` as reviewable, not stable.
+3. Keep project overlays local until evidence from multiple surfaces supports promotion.
+
+## Related
+
+- [Get Started](/canon/resources/get-started)
+- [Token Reference](/canon/resources/tokens)
+- [Clear Components](/canon/components/clear)`
   },
   {
     slug: "resources/tokens",

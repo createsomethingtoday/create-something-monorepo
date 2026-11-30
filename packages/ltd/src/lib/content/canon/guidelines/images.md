@@ -3,131 +3,37 @@ category: "Canon"
 section: "Guidelines"
 title: "Images"
 description: "CREATE SOMETHING image guidelines for marketing, articles, social previews, decks, and client proof artifacts."
-lead: "Images should make the operating system visible. Use Ona.com as the communication foundation, then translate that clarity into CREATE SOMETHING maps, receipts, gates, and proof."
+lead: "Original workshop scenes make a beginning welcoming. Clear composition keeps copy readable, tasks visible and evidence truthful."
 publishedAt: "2026-06-22"
 published: true
 ---
 
-## Decision
+## Measured structure, tactile whimsy
 
-Use Ona.com as the design and communication foundation for CREATE SOMETHING images.
-The reference is communication quality, not identity: calm hierarchy, plain claims,
-compact proof, governed execution, visible customer evidence, and restrained action
-states.
+Canon begins with a black website foundation and clear HTML copy. Original felt characters, paper objects, pale wood and matte ceramic can make a beginning welcoming. Fine rules, meaningful labels and square artwork frames keep the composition measured. Solid controls remain distinct from the artwork.
 
-CREATE SOMETHING owns the implementation language. Our images should show how AI
-work gets mapped, integrated, governed, validated, shipped, and handed off.
+An illustration can explain a task or invite participation. It cannot prove that a workflow ran, a reviewer approved it or an external action succeeded. Maps, screenshots and receipts retain their own source, date, owner and limitations. Never present generated UI as a real screenshot.
 
-## What images should prove
+## Hero and CTA backgrounds
 
-Every generated or designed image must answer at least one operational question:
+Hero and CTA scenes use CSS background images with headings, supporting copy and actions in HTML. This is a section composition rule, not a requirement to put an image in each button. Inline images belong in subsequent editorial sections.
 
-1. What object, workflow, or system is being mapped?
-2. What can run, needs review, or must stop?
-3. What policy, contract, receipt, trace, eval, or screenshot proves the claim?
-4. Who owns the next step?
+Select a scene around the intended copy. Keep faces, gestures and task objects visible; do not cover them with dense proof panels. Use a separately composed portrait scene when mobile needs it, and inspect intermediate widths as well as endpoints. A crop or overlay alone does not establish good composition.
 
-If the image cannot answer one of those questions, it is decoration. Do not use it.
+Preload the actual above-fold hero source with matching responsive conditions. Do not preload every CTA. Missing images must leave readable copy and usable actions on the owning palette. Decorative scenes need no redundant accessible name; meaningful imagery needs a concise description available in the document.
 
-## Visual grammar
+Shared compositions expose their own optional `background` contract. Follow each component's actual props rather than assuming every component accepts identical media options. Evidence and authority records belong in a readable region outside the scene subject.
 
-Use this foundation for marketing materials, article visuals, social cards, pitch
-decks, and client updates:
+## Identity and study boundaries
 
-| Layer | Rule |
-|-------|------|
-| **Canvas** | Prefer porcelain, white, or quiet near-black surfaces. Avoid noisy gradients. |
-| **Hierarchy** | One plain claim, then proof beside or below it. |
-| **Structure** | Use maps, lanes, cards, state rows, gates, receipts, and arrows. |
-| **Brand mark** | Use the isometric cube as the persistent system signature. |
-| **Color** | Use Canon clear tokens first: onyx, porcelain, cobalt, moss, and stop red. |
-| **Type** | Use direct labels. Prefer workflow nouns over category language. |
-| **Motion** | For video or animated exports, move only state, selection, progression, or handoff. |
-| **Proof** | Make validation visible through receipts, tests, links, dates, owners, and status. |
+Use original, reviewed CREATE SOMETHING assets. Current local character studies are not approved production masters or permission to publish derivatives. The static head study is supported at 96px in its local fixture; smaller interface placements use plain Canon text. Body-pose studies remain provisional. Do not imply live activity, approval or emotion from a decorative character.
 
-## Image families
+OpenAI design alignment is Select Partner context, not permission to copy third-party branding, product shells or font assets. TASTE references are research inputs, not reusable source assets. Private research inputs must stay private.
 
-Create reusable image families instead of one-off illustrations:
+## Evidence and review
 
-- **System map hero**: the full operating path from input to governed outcome.
-- **Database / Automation / Judgment diagram**: the three-tier framework as lanes or columns.
-- **Policy gate chart**: allowed, ask, blocked, escalated, complete.
-- **Evidence map**: artifact cards connected to the claim they prove.
-- **Handoff receipt**: owner, state, validation, rollback, and next action.
-- **Screenshot annotation**: real product evidence with restrained callouts.
-- **CTA visual**: the specific next action, not generic AI promise.
+Keep the source brief, prompt when generated, model when known, original output, hash, owner, target surface and review status with an asset. Asset approval and final page composition approval are separate decisions. Use exact diagrams where precision matters and expressive imagery where it helps comprehension.
 
-## GPT Image 2 prompt contract
+Before reuse, directly inspect the intended display size, both owning palettes where relevant, narrow and intermediate widths, reduced motion, missing images and no-JavaScript behavior. Confirm legible copy, useful actions, truthful claims, accessibility and provenance. Deterministic checks support this review; they do not accept the artwork or authorize publication.
 
-Use `gpt-image-2` for production image generation when access is available. Keep
-prompts structured and repeatable:
-
-```text
-Model: gpt-image-2
-Quality: high
-Size: <target size>
-
-Create a CREATE SOMETHING <image family> for <surface>.
-Purpose: <what the image must prove>.
-Audience: <operator, buyer, builder, reviewer, client>.
-Show: <workflow objects, states, proof artifacts, owners, gates>.
-Style: Ona.com communication foundation translated into CREATE SOMETHING artifacts:
-calm hierarchy, porcelain surfaces, compact proof panels, governed execution,
-crisp labels, restrained cobalt/moss/stop accents, isometric cube signature.
-Avoid: glowing robots, circuit faces, blue AI gradients, generic brains,
-fake dashboards, stock photography, unreadable file paths, private data,
-client secrets, vendor endorsement, watermarks.
-```
-
-The prompt should name the artifact family and proof requirement before style. Style
-cannot rescue a vague visual brief.
-
-For article, social, deck, sales, or client-update images, start from
-`packages/agency/content/templates/marketing/image-prompt.md` and store the
-completed prompt beside the generated export.
-
-## Review gate
-
-Before publishing or reusing an image:
-
-- Text is legible at 50% size.
-- The image still works without animation.
-- The claim is supported by visible proof or a real screenshot.
-- No fake UI is presented as a screenshot.
-- No secrets, private data, private prompts, client records, or tokens appear.
-- The asset has source prompt, model, date, owner, target surface, and refresh date.
-- The result feels like governed operations, not generic AI atmosphere.
-
-Use deterministic repo checks as the required gate for this workflow. Braintrust
-is not required to generate, store, or approve image assets. Add Braintrust later
-only if CREATE SOMETHING needs a scored rubric across many generated images,
-prompt variants, or approval outcomes.
-
-## File metadata
-
-Every generated image should keep a source prompt beside the export:
-
-```text
-<asset-slug>--prompt--vYYYYMMDD.txt
-<asset-slug>--source--vYYYYMMDD.svg
-<asset-slug>--export--1200x630--vYYYYMMDD.png
-```
-
-Include the model, snapshot if known, quality, size, source inputs, and review status
-in the prompt file. This makes the visual system auditable and repeatable.
-For article image sets, copy
-`packages/agency/content/templates/marketing/image-metadata.md` into the asset
-folder and fill it before publish.
-
-Run the metadata/template check before publishing reusable article assets:
-
-```bash
-node scripts/marketing-image-assets-check.mjs
-```
-
-## Boundary
-
-Do not copy Ona identity, campaign language, page layouts, or category framing.
-Use Ona.com as the standard for how supervised autonomy should communicate. Use
-CREATE SOMETHING to show how that autonomy gets connected to real systems, policy,
-evidence, and delivery.
+See [Colors](/canon/foundations/colors), [Typography](/canon/foundations/typography) and [Accessibility](/canon/guidelines/accessibility).

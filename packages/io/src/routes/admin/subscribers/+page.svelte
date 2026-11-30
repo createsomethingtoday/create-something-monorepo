@@ -8,6 +8,8 @@
 	let filterStatus = 'all';
 	let filterSource = 'all';
 	let sortBy = 'newest';
+	let requestingConfirmationId: number | null = null;
+	let confirmationNotice = '';
 
 	onMount(async () => {
 		await loadSubscribers();
@@ -61,6 +63,29 @@
 			}
 		} catch (error) {
 			console.error('Failed to delete subscriber:', error);
+		}
+	}
+
+	async function requestDoubleOptIn(subscriberId: number) {
+		if (!confirm('Send this subscriber a fresh double-opt-in confirmation request?')) return;
+
+		requestingConfirmationId = subscriberId;
+		confirmationNotice = '';
+		try {
+			const response = await fetch('/api/admin/subscribers', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ id: subscriberId, action: 'request_confirmation' })
+			});
+			const result = (await response.json()) as { error?: string };
+			if (!response.ok) throw new Error(result.error || 'Confirmation request failed');
+			confirmationNotice =
+				'Confirmation request sent. The subscriber remains pending until they click the link.';
+			await loadSubscribers();
+		} catch (error) {
+			confirmationNotice = error instanceof Error ? error.message : 'Confirmation request failed';
+		} finally {
+			requestingConfirmationId = null;
 		}
 	}
 
@@ -167,6 +192,10 @@
 		</select>
 	</div>
 
+	{#if confirmationNotice}
+		<div class="confirmation-notice p-4" role="status">{confirmationNotice}</div>
+	{/if}
+
 	<!-- Subscribers Table -->
 	{#if loading}
 		<div class="space-y-3">
@@ -212,6 +241,15 @@
 						</div>
 					</div>
 					<div class="card-actions-mobile">
+						{#if subscriber.status === 'active' && subscriber.active === 1 && !subscriber.unsubscribed_at && subscriber.audience_classification === 'confirmed_subscriber' && (subscriber.consent_method !== 'double_opt_in' || subscriber.consent_evidence !== 'confirmation_link')}
+							<button
+								onclick={() => requestDoubleOptIn(subscriber.id)}
+								disabled={requestingConfirmationId === subscriber.id}
+								class="btn-small-mobile"
+							>
+								{requestingConfirmationId === subscriber.id ? 'Sending…' : 'Request double opt-in'}
+							</button>
+						{/if}
 						{#if subscriber.status === 'unsubscribed'}
 							<button
 								onclick={() => updateSubscriberStatus(subscriber.id, 'active')}
@@ -284,6 +322,17 @@
 								</td>
 								<td class="px-6 py-4">
 									<div class="flex justify-end gap-2">
+										{#if subscriber.status === 'active' && subscriber.active === 1 && !subscriber.unsubscribed_at && subscriber.audience_classification === 'confirmed_subscriber' && (subscriber.consent_method !== 'double_opt_in' || subscriber.consent_evidence !== 'confirmation_link')}
+											<button
+												onclick={() => requestDoubleOptIn(subscriber.id)}
+												disabled={requestingConfirmationId === subscriber.id}
+												class="btn-small"
+											>
+												{requestingConfirmationId === subscriber.id
+													? 'Sending…'
+													: 'Request double opt-in'}
+											</button>
+										{/if}
 										{#if subscriber.status === 'unsubscribed'}
 											<button
 												onclick={() => updateSubscriberStatus(subscriber.id, 'active')}
@@ -346,7 +395,7 @@
 	.page-header {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-md);
+		gap: var(--space-performance-md);
 	}
 
 	@media (min-width: 768px) {
@@ -358,17 +407,17 @@
 	}
 
 	.page-title {
-		font-size: var(--text-h1);
+		font-size: var(--text-performance-h1);
 		font-weight: 700;
 	}
 
 	.page-description {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.btn-secondary {
-		border-radius: var(--radius-lg);
-		transition: background var(--duration-micro) var(--ease-standard);
+		border-radius: var(--radius-performance-scale-lg);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 		width: 100%;
 	}
 
@@ -379,46 +428,46 @@
 	}
 
 	.btn-secondary:hover {
-		background: var(--color-hover);
+		background: var(--color-performance-hover);
 	}
 
 	/* Filters - Responsive */
 	.filters-container {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-sm);
+		gap: var(--space-performance-sm);
 	}
 
 	@media (min-width: 768px) {
 		.filters-container {
 			flex-direction: row;
-			gap: var(--space-md);
+			gap: var(--space-performance-md);
 			align-items: center;
 		}
 	}
 
 	.input-field {
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
-		color: var(--color-fg-primary);
-		transition: border-color var(--duration-micro) var(--ease-standard);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
+		color: var(--color-performance-fg-primary);
+		transition: border-color var(--duration-performance-micro) var(--ease-performance-standard);
 		width: 100%;
 	}
 
 	.input-field::placeholder {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.input-field:focus {
 		outline: none;
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
 	.select-field {
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
-		color: var(--color-fg-primary);
-		transition: border-color var(--duration-micro) var(--ease-standard);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
+		color: var(--color-performance-fg-primary);
+		transition: border-color var(--duration-performance-micro) var(--ease-performance-standard);
 		width: 100%;
 	}
 
@@ -430,18 +479,18 @@
 
 	.select-field:focus {
 		outline: none;
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
 	.skeleton-card {
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
 		animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 	}
 
 	.skeleton-line {
 		height: 1.25rem;
-		border-radius: var(--radius-sm);
+		border-radius: var(--radius-performance-scale-sm);
 		width: 33%;
 	}
 
@@ -457,75 +506,83 @@
 	.empty-state-container {
 		text-align: center;
 		padding: 3rem 0;
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
+	}
+
+	.confirmation-notice {
+		background: var(--color-performance-bg-surface);
+		border: 1px solid var(--color-performance-border-emphasis);
+		border-radius: var(--radius-performance-scale-lg);
+		color: var(--color-performance-fg-primary);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	/* Mobile Card Layout Overrides */
 	.card-header-content {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-xs);
+		gap: var(--space-performance-xs);
 	}
 
 	.card-actions-mobile {
 		display: flex;
-		gap: var(--space-sm);
-		margin-top: var(--space-md);
-		padding-top: var(--space-sm);
+		gap: var(--space-performance-sm);
+		margin-top: var(--space-performance-md);
+		padding-top: var(--space-performance-sm);
 	}
 
 	.btn-small-mobile {
 		flex: 1;
-		padding: var(--space-sm);
-		border-radius: var(--radius-md);
-		font-size: var(--text-body-sm);
+		padding: var(--space-performance-sm);
+		border-radius: var(--radius-performance-scale-md);
+		font-size: var(--text-performance-body-sm);
 		text-align: center;
-		transition: background var(--duration-micro) var(--ease-standard);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.btn-small-mobile:hover {
-		background: var(--color-hover);
+		background: var(--color-performance-hover);
 	}
 
 	.btn-danger-mobile {
 		flex: 1;
-		padding: var(--space-sm);
-		background: var(--color-error-muted);
-		color: var(--color-error);
-		border-radius: var(--radius-md);
-		font-size: var(--text-body-sm);
+		padding: var(--space-performance-sm);
+		background: var(--color-performance-error-muted);
+		color: var(--color-performance-error);
+		border-radius: var(--radius-performance-scale-md);
+		font-size: var(--text-performance-body-sm);
 		text-align: center;
-		transition: background var(--duration-micro) var(--ease-standard);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.btn-danger-mobile:hover {
-		background: var(--color-error-border);
+		background: var(--color-performance-error-border);
 	}
 
 	/* Desktop Table */
 	.table-container {
-		border-radius: var(--radius-lg);
+		border-radius: var(--radius-performance-scale-lg);
 		overflow: hidden;
 	}
 
 	.table-header {
-		background: var(--color-bg-surface);
+		background: var(--color-performance-bg-surface);
 	}
 
 	.table-header-cell {
 		text-align: left;
-		font-size: var(--text-caption);
+		font-size: var(--text-performance-caption);
 		font-weight: 600;
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 	}
 
 	.table-header-cell-right {
 		text-align: right;
-		font-size: var(--text-caption);
+		font-size: var(--text-performance-caption);
 		font-weight: 600;
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 	}
@@ -533,77 +590,77 @@
 
 
 	.table-row {
-		transition: background var(--duration-micro) var(--ease-standard);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.table-row:hover {
-		background: var(--color-hover);
+		background: var(--color-performance-hover);
 	}
 
 	.table-cell {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.table-cell-secondary {
-		color: var(--color-fg-tertiary);
-		font-size: var(--text-body-sm);
+		color: var(--color-performance-fg-tertiary);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.status-badge {
 		display: inline-block;
 		padding: 0.25rem 0.5rem;
-		border-radius: var(--radius-sm);
-		font-size: var(--text-caption);
+		border-radius: var(--radius-performance-scale-sm);
+		font-size: var(--text-performance-caption);
 	}
 
 	.status-unsubscribed {
-		background: var(--color-error-muted);
-		color: var(--color-error);
+		background: var(--color-performance-error-muted);
+		color: var(--color-performance-error);
 	}
 
 	.status-active {
-		background: var(--color-success-muted);
-		color: var(--color-success);
+		background: var(--color-performance-success-muted);
+		color: var(--color-performance-success);
 	}
 
 	.source-badge {
 		display: inline-block;
 		padding: 0.125rem 0.5rem;
-		background: var(--color-info-muted);
-		color: var(--color-info);
-		border-radius: var(--radius-sm);
-		font-size: var(--text-caption);
+		background: var(--color-performance-info-muted);
+		color: var(--color-performance-info);
+		border-radius: var(--radius-performance-scale-sm);
+		font-size: var(--text-performance-caption);
 		font-family: monospace;
 	}
 
 	.btn-small {
 		padding: 0.25rem 0.75rem;
-		border-radius: var(--radius-sm);
-		font-size: var(--text-caption);
-		transition: background var(--duration-micro) var(--ease-standard);
+		border-radius: var(--radius-performance-scale-sm);
+		font-size: var(--text-performance-caption);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.btn-small:hover {
-		background: var(--color-hover);
+		background: var(--color-performance-hover);
 	}
 
 	.btn-danger {
 		padding: 0.25rem 0.75rem;
-		background: var(--color-error-muted);
-		color: var(--color-error);
-		border-radius: var(--radius-sm);
-		font-size: var(--text-caption);
-		transition: background var(--duration-micro) var(--ease-standard);
+		background: var(--color-performance-error-muted);
+		color: var(--color-performance-error);
+		border-radius: var(--radius-performance-scale-sm);
+		font-size: var(--text-performance-caption);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.btn-danger:hover {
-		background: var(--color-error-border);
+		background: var(--color-performance-error-border);
 	}
 
 	.pagination-info {
 		text-align: center;
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	/* Stats Grid - Responsive */
@@ -611,7 +668,7 @@
 	.stats-grid {
 		display: grid;
 		grid-template-columns: 1fr;
-		gap: var(--space-md);
+		gap: var(--space-performance-md);
 	}
 
 	@media (min-width: 768px) {
@@ -622,9 +679,9 @@
 
 	.stat-item {
 		text-align: center;
-		padding: var(--space-sm);
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-md);
+		padding: var(--space-performance-sm);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-md);
 	}
 
 	@media (min-width: 768px) {
@@ -635,12 +692,12 @@
 	}
 
 	.stat-value {
-		font-size: var(--text-h2);
+		font-size: var(--text-performance-h2);
 		font-weight: 700;
 	}
 
 	.stat-label {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-tertiary);
 	}
 </style>

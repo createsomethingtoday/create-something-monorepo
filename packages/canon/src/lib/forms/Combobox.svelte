@@ -14,6 +14,7 @@
 	 *     { value: 'uk', label: 'United Kingdom' },
 	 *   ]}
 	 *   bind:value={country}
+	 *   ariaLabel="Country"
 	 *   placeholder="Select a country"
 	 * />
 	 */
@@ -33,6 +34,8 @@
 		value?: string;
 		/** Placeholder text */
 		placeholder?: string;
+		/** Accessible field name; defaults to placeholder for existing consumers. */
+		ariaLabel?: string;
 		/** Disabled state */
 		disabled?: boolean;
 		/** Allow clearing selection */
@@ -47,6 +50,7 @@
 		options,
 		value = $bindable(),
 		placeholder = 'Select...',
+		ariaLabel,
 		disabled = false,
 		clearable = true,
 		noResultsMessage = 'No results found',
@@ -67,6 +71,11 @@
 					opt.label.toLowerCase().includes(query.toLowerCase())
 			  )
 			: options
+	);
+	const activeOptionId = $derived(
+		open && filteredOptions[highlightedIndex]
+			? `${listboxId}-option-${highlightedIndex}`
+			: undefined
 	);
 
 	// Get selected option
@@ -198,8 +207,10 @@
 			{placeholder}
 			{disabled}
 			role="combobox"
+			aria-label={ariaLabel ?? placeholder}
 			aria-expanded={open}
 			aria-controls={listboxId}
+			aria-activedescendant={activeOptionId}
 			aria-haspopup="listbox"
 			aria-autocomplete="list"
 			autocomplete="off"
@@ -240,6 +251,7 @@
 			{:else}
 				{#each filteredOptions as option, index}
 					<li
+						id={`${listboxId}-option-${index}`}
 						class="combobox-option"
 						class:highlighted={index === highlightedIndex}
 						class:selected={option.value === value}
@@ -274,16 +286,16 @@
 	.combobox-trigger {
 		display: flex;
 		align-items: center;
-		background: var(--color-bg-surface, #111);
-		border: 1px solid var(--color-border-default, rgba(255, 255, 255, 0.1));
-		border-radius: var(--radius-md, 8px);
+		background: var(--color-performance-bg-surface, #111);
+		border: 1px solid var(--color-performance-border-default, rgba(255, 255, 255, 0.1));
+		border-radius: var(--radius-performance-scale-md, 8px);
 		cursor: pointer;
-		transition: border-color var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+		transition: border-color var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1));
 	}
 
 	.combobox.open .combobox-trigger,
 	.combobox-trigger:hover:not(.disabled .combobox-trigger) {
-		border-color: var(--color-border-emphasis, rgba(255, 255, 255, 0.2));
+		border-color: var(--color-performance-border-emphasis, rgba(255, 255, 255, 0.2));
 	}
 
 	.combobox.disabled .combobox-trigger {
@@ -292,18 +304,20 @@
 	}
 
 	.combobox-input {
+		min-width: 0;
+		min-height: 44px;
 		flex: 1;
 		background: transparent;
 		border: none;
 		outline: none;
-		padding: var(--space-sm, 1rem);
-		font-size: var(--text-body, 1rem);
-		color: var(--color-fg-primary, #fff);
+		padding: var(--space-performance-sm, 1rem);
+		font-size: var(--text-performance-body, 1rem);
+		color: var(--color-performance-fg-primary, #fff);
 		cursor: inherit;
 	}
 
 	.combobox-input::placeholder {
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
 	}
 
 	.combobox-input:disabled {
@@ -314,25 +328,29 @@
 		display: flex;
 		align-items: center;
 		gap: 4px;
-		padding-right: var(--space-sm, 1rem);
+		padding-right: var(--space-performance-sm, 1rem);
 	}
 
 	.combobox-clear {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 20px;
-		height: 20px;
+		width: 44px;
+		flex-shrink: 0;
+		height: 44px;
 		background: transparent;
 		border: none;
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
 		cursor: pointer;
-		border-radius: var(--radius-sm, 6px);
-		transition: color var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+		border-radius: var(--radius-performance-scale-sm, 6px);
+		transition: color var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1));
 	}
 
+	.combobox-clear:focus-visible {outline: 2px solid var(--color-performance-focus); outline-offset: 2px;}
+	.combobox-trigger:focus-within {border-color: var(--color-performance-focus);}
+
 	.combobox-clear:hover {
-		color: var(--color-fg-primary, #fff);
+		color: var(--color-performance-fg-primary, #fff);
 	}
 
 	.combobox-clear svg {
@@ -342,8 +360,8 @@
 
 	.combobox-chevron {
 		display: flex;
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
-		transition: transform var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
+		transition: transform var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1));
 	}
 
 	.combobox.open .combobox-chevron {
@@ -363,39 +381,42 @@
 		z-index: 50;
 		max-height: 240px;
 		overflow-y: auto;
-		background: var(--color-bg-elevated, #0a0a0a);
-		border: 1px solid var(--color-border-default, rgba(255, 255, 255, 0.1));
-		border-radius: var(--radius-md, 8px);
-		box-shadow: var(--shadow-lg, 0 10px 15px -3px rgba(0, 0, 0, 0.3));
+		background: var(--color-performance-bg-elevated, #0a0a0a);
+		border: 1px solid var(--color-performance-border-default, rgba(255, 255, 255, 0.1));
+		border-radius: var(--radius-performance-scale-md, 8px);
+		box-shadow: var(--shadow-performance-scale-lg, 0 10px 15px -3px rgba(0, 0, 0, 0.3));
 		list-style: none;
 		margin: 0;
-		padding: var(--space-xs, 0.5rem);
-		animation: dropdownIn var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+		padding: var(--space-performance-xs, 0.5rem);
+		animation: dropdownIn var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1));
 	}
 
 	.combobox-empty {
-		padding: var(--space-md, 1.618rem);
+		padding: var(--space-performance-md, 1.618rem);
 		text-align: center;
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
-		font-size: var(--text-body-sm, 0.875rem);
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
+		font-size: var(--text-performance-body-sm, 0.875rem);
 	}
 
 	.combobox-option {
+		min-height: 44px;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: var(--space-sm, 1rem);
-		border-radius: var(--radius-sm, 6px);
+		padding: var(--space-performance-sm, 1rem);
+		border-radius: var(--radius-performance-scale-sm, 6px);
 		cursor: pointer;
-		transition: background var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+		transition: background var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1));
 	}
 
 	.combobox-option.highlighted {
-		background: var(--color-bg-surface, #111);
+		background: var(--color-performance-bg-surface, #111);
+		outline: 2px solid var(--color-performance-focus);
+		outline-offset: -2px;
 	}
 
 	.combobox-option.selected {
-		color: var(--color-fg-primary, #fff);
+		color: var(--color-performance-fg-primary, #fff);
 	}
 
 	.combobox-option.disabled {
@@ -404,14 +425,14 @@
 	}
 
 	.option-label {
-		font-size: var(--text-body, 1rem);
-		color: var(--color-fg-primary, #fff);
+		font-size: var(--text-performance-body, 1rem);
+		color: var(--color-performance-fg-primary, #fff);
 	}
 
 	.option-check {
 		width: 16px;
 		height: 16px;
-		color: var(--color-success, #44aa44);
+		color: var(--color-performance-success, #44aa44);
 	}
 
 	@keyframes dropdownIn {
@@ -425,6 +446,14 @@
 		}
 	}
 
+	@media (forced-colors: active) {
+		/* The keyboard target remains visible independently of the selected check. */
+		.combobox-option.highlighted {
+			outline: 2px solid Highlight;
+			outline-offset: -2px;
+		}
+	}
+
 	/* Reduced motion */
 	@media (prefers-reduced-motion: reduce) {
 		.combobox-trigger,
@@ -432,6 +461,7 @@
 		.combobox-chevron,
 		.combobox-dropdown,
 		.combobox-option {
+		min-height: 44px;
 			transition: none;
 			animation: none;
 		}

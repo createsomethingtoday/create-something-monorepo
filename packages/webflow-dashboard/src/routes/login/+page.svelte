@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { reveal } from '$lib/motion/actions';
+  import { page } from '$app/stores';
   import { goto } from '$app/navigation';
   import WebflowLogo from '$lib/components/WebflowLogo.svelte';
+  import AuthThemeToggle from '$lib/components/AuthThemeToggle.svelte';
 
   let email = $state('');
   let loading = $state(false);
@@ -8,6 +11,13 @@
   let emailError = $state<string | null>(null);
 
 	const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  $effect(() => {
+    const queryEmail = $page.url.searchParams.get('email')?.trim();
+    if (queryEmail && !email) {
+      email = queryEmail;
+    }
+  });
 
 	function validateEmail() {
 		if (!email.trim()) {
@@ -37,8 +47,7 @@
       });
 
       if (response.ok) {
-        // Redirect to verify page (same as original Next.js behavior)
-        goto('/verify');
+        goto(`/verify?email=${encodeURIComponent(email.trim())}`);
       } else {
         const data = (await response.json()) as { error?: string };
         error = data.error || 'Login failed. Please check your email and try again.';
@@ -56,7 +65,8 @@
 </svelte:head>
 
 <main class="container">
-  <div class="login-card">
+  <AuthThemeToggle />
+  <div class="login-card" data-reveal use:reveal>
     <div class="logo">
       <WebflowLogo />
     </div>
@@ -180,7 +190,7 @@
   }
 
   input:focus {
-    border-color: var(--color-info);
+    border-color: var(--color-info-ink);
     box-shadow: 0 0 0 4px var(--color-info-muted);
   }
 
@@ -199,19 +209,19 @@
 
   .field-error {
     font-size: var(--text-caption);
-    color: var(--color-error);
+    color: var(--color-error-ink);
     margin: var(--space-xs) 0 0;
     line-height: 1.4;
   }
 
   input[aria-invalid='true'] {
-    border-color: var(--color-error);
+    border-color: var(--color-error-ink);
   }
 
   .error-message {
     padding: 0.75rem 1rem;
     font-size: var(--text-body-sm);
-    color: var(--color-error);
+    color: var(--color-error-ink);
     background: var(--color-error-muted);
     border: 1px solid var(--color-error-border);
     border-radius: var(--radius-md);
@@ -227,11 +237,11 @@
     padding: 0.75rem 1rem;
     font-size: var(--text-body);
     font-weight: var(--font-medium);
-    color: #ffffff;
+    color: var(--color-on-accent);
     background: var(--color-info);
     border: 1px solid var(--color-info);
     border-radius: 999px;
-    box-shadow: 0 8px 18px rgba(20, 110, 245, 0.16);
+    box-shadow: 0 8px 18px var(--color-info-shadow);
     cursor: pointer;
     transition:
       transform var(--duration-micro) var(--ease-standard),
@@ -240,7 +250,7 @@
   }
 
   .submit-button:hover:not(:disabled) {
-    background: #0055d4;
+    background: color-mix(in srgb, var(--color-info) 82%, var(--color-fg-primary));
     transform: translateY(-1px);
   }
 
@@ -255,8 +265,8 @@
   .spinner {
     width: 16px;
     height: 16px;
-    border: 2px solid rgba(255, 255, 255, 0.35);
-    border-top-color: #ffffff;
+    border: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+    border-top-color: currentColor;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
   }
@@ -282,7 +292,7 @@
   }
 
   .signup-text a {
-    color: var(--color-info);
+    color: var(--color-info-ink);
     text-decoration: none;
   }
 

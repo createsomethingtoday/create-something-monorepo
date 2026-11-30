@@ -92,60 +92,60 @@
 <style>
   /* Section */
   .category-section {
-    background: var(--color-bg-pure);
+    background: var(--color-performance-bg-pure);
   }
 
   .section-title {
-    font-size: var(--text-body-lg);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body-lg);
+    color: var(--color-performance-fg-secondary);
   }
 
   @media (min-width: 768px) {
     .section-title {
-      font-size: var(--text-h3);
+      font-size: var(--text-performance-h3);
     }
   }
 
-  /* Card - clear Ona surface */
+  /* Card - Performance Lab clear surface */
   .category-card {
-    background: var(--color-clear-panel, #ffffff);
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
+    background: var(--color-performance-panel, #ffffff);
+    border: 1px solid var(--color-performance-line, #d7d7d2);
+    border-radius: var(--radius-performance-sm, 4px);
     transition:
-      background var(--duration-standard) var(--ease-standard),
-      border-color var(--duration-standard) var(--ease-standard);
+      background var(--duration-performance-standard) var(--ease-performance-standard),
+      border-color var(--duration-performance-standard) var(--ease-performance-standard);
   }
 
   .category-card:hover {
-    background: var(--color-clear-porcelain, #f9f9f9);
-    border-color: var(--color-clear-border-strong, #cecece);
+    background: var(--color-performance-paper, #f3f3f0);
+    border-color: var(--color-performance-line-strong, #9c9c96);
   }
 
   /* Category Name */
   .category-name {
-    font-size: var(--text-h3);
-    color: var(--color-fg-primary);
-    transition: color var(--duration-micro) var(--ease-standard);
+    font-size: var(--text-performance-h3);
+    color: var(--color-performance-fg-primary);
+    transition: color var(--duration-performance-micro) var(--ease-performance-standard);
   }
 
   .group:hover .category-name {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   /* Count */
   .category-count {
-    font-size: var(--text-body);
-    color: var(--color-fg-tertiary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-tertiary);
   }
 
   .category-count-hover {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
   }
 
   /* Arrow */
   .arrow-icon {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
   }
 
   /* Hover Overlay */
@@ -155,7 +155,7 @@
 
   /* Empty State */
   .empty-text {
-    color: var(--color-fg-tertiary);
+    color: var(--color-performance-fg-tertiary);
   }
 
   /* Staggered reveal animation - CSS only */

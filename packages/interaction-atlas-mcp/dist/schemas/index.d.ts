@@ -142,6 +142,78 @@ export declare const AtlasStudioSessionIdSchema: z.ZodObject<{
 }, {
     session_id: string;
 }>;
+export declare const AtlasStudioCanvasStateGetSchema: z.ZodObject<{
+    session_id: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    session_id: string;
+}, {
+    session_id: string;
+}>;
+export declare const AtlasStudioCanvasStateSetSchema: z.ZodObject<{
+    session_id: z.ZodString;
+    lens: z.ZodOptional<z.ZodString>;
+    query: z.ZodOptional<z.ZodString>;
+    selected_node_id: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    focused_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    story_step_id: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    viewport: z.ZodOptional<z.ZodObject<{
+        x: z.ZodOptional<z.ZodNumber>;
+        y: z.ZodOptional<z.ZodNumber>;
+        width: z.ZodOptional<z.ZodNumber>;
+        height: z.ZodOptional<z.ZodNumber>;
+        zoom: z.ZodOptional<z.ZodNumber>;
+        limit: z.ZodOptional<z.ZodNumber>;
+        lod: z.ZodOptional<z.ZodEnum<["detail", "compact", "skeleton"]>>;
+    }, "strip", z.ZodTypeAny, {
+        limit?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+        width?: number | undefined;
+        height?: number | undefined;
+        zoom?: number | undefined;
+        lod?: "detail" | "compact" | "skeleton" | undefined;
+    }, {
+        limit?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+        width?: number | undefined;
+        height?: number | undefined;
+        zoom?: number | undefined;
+        lod?: "detail" | "compact" | "skeleton" | undefined;
+    }>>;
+}, "strip", z.ZodTypeAny, {
+    session_id: string;
+    query?: string | undefined;
+    lens?: string | undefined;
+    selected_node_id?: string | null | undefined;
+    focused_node_ids?: string[] | undefined;
+    story_step_id?: string | null | undefined;
+    viewport?: {
+        limit?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+        width?: number | undefined;
+        height?: number | undefined;
+        zoom?: number | undefined;
+        lod?: "detail" | "compact" | "skeleton" | undefined;
+    } | undefined;
+}, {
+    session_id: string;
+    query?: string | undefined;
+    lens?: string | undefined;
+    selected_node_id?: string | null | undefined;
+    focused_node_ids?: string[] | undefined;
+    story_step_id?: string | null | undefined;
+    viewport?: {
+        limit?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+        width?: number | undefined;
+        height?: number | undefined;
+        zoom?: number | undefined;
+        lod?: "detail" | "compact" | "skeleton" | undefined;
+    } | undefined;
+}>;
 export declare const AtlasStudioObserveSchema: z.ZodObject<{
     session_id: z.ZodString;
     text: z.ZodString;
@@ -178,9 +250,9 @@ export declare const AtlasStudioNodeAddSchema: z.ZodObject<{
     label?: string | undefined;
     status?: "unknown" | "run" | "wait" | "stop" | undefined;
     owner?: string | undefined;
-    atlas_id?: string | undefined;
     x?: number | undefined;
     y?: number | undefined;
+    atlas_id?: string | undefined;
     evidence?: string | undefined;
 }, {
     session_id: string;
@@ -190,9 +262,9 @@ export declare const AtlasStudioNodeAddSchema: z.ZodObject<{
     label?: string | undefined;
     status?: "unknown" | "run" | "wait" | "stop" | undefined;
     owner?: string | undefined;
-    atlas_id?: string | undefined;
     x?: number | undefined;
     y?: number | undefined;
+    atlas_id?: string | undefined;
     evidence?: string | undefined;
 }>;
 export declare const AtlasStudioEdgeAddSchema: z.ZodObject<{
@@ -283,6 +355,154 @@ export declare const AtlasStudioStoryFocusSchema: z.ZodObject<{
     callout_node_id: z.ZodOptional<z.ZodString>;
     callout_text: z.ZodOptional<z.ZodString>;
     callout_severity: z.ZodOptional<z.ZodEnum<["info", "risk", "decision"]>>;
+    story_artifact: z.ZodOptional<z.ZodObject<{
+        version: z.ZodOptional<z.ZodNumber>;
+        headline: z.ZodOptional<z.ZodString>;
+        summary: z.ZodOptional<z.ZodString>;
+        accessibility_summary: z.ZodOptional<z.ZodString>;
+        accessibilitySummary: z.ZodOptional<z.ZodString>;
+        chapters: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">>, "many">>;
+    }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
+        version: z.ZodOptional<z.ZodNumber>;
+        headline: z.ZodOptional<z.ZodString>;
+        summary: z.ZodOptional<z.ZodString>;
+        accessibility_summary: z.ZodOptional<z.ZodString>;
+        accessibilitySummary: z.ZodOptional<z.ZodString>;
+        chapters: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">>, "many">>;
+    }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
+        version: z.ZodOptional<z.ZodNumber>;
+        headline: z.ZodOptional<z.ZodString>;
+        summary: z.ZodOptional<z.ZodString>;
+        accessibility_summary: z.ZodOptional<z.ZodString>;
+        accessibilitySummary: z.ZodOptional<z.ZodString>;
+        chapters: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">>, "many">>;
+    }, z.ZodTypeAny, "passthrough">>>;
     operator: z.ZodOptional<z.ZodBoolean>;
 }, "strip", z.ZodTypeAny, {
     session_id: string;
@@ -298,15 +518,65 @@ export declare const AtlasStudioStoryFocusSchema: z.ZodObject<{
         proof?: string | undefined;
     }[] | undefined;
     title?: string | undefined;
+    focus_node_ids?: string[] | undefined;
     narration?: string | undefined;
     next_action?: string | undefined;
-    focus_node_ids?: string[] | undefined;
     focus_edge_ids?: string[] | undefined;
     dim_unfocused?: boolean | undefined;
     active_step_id?: string | undefined;
     callout_node_id?: string | undefined;
     callout_text?: string | undefined;
     callout_severity?: "info" | "risk" | "decision" | undefined;
+    story_artifact?: z.objectOutputType<{
+        version: z.ZodOptional<z.ZodNumber>;
+        headline: z.ZodOptional<z.ZodString>;
+        summary: z.ZodOptional<z.ZodString>;
+        accessibility_summary: z.ZodOptional<z.ZodString>;
+        accessibilitySummary: z.ZodOptional<z.ZodString>;
+        chapters: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">>, "many">>;
+    }, z.ZodTypeAny, "passthrough"> | undefined;
 }, {
     session_id: string;
     operator?: boolean | undefined;
@@ -321,15 +591,65 @@ export declare const AtlasStudioStoryFocusSchema: z.ZodObject<{
         proof?: string | undefined;
     }[] | undefined;
     title?: string | undefined;
+    focus_node_ids?: string[] | undefined;
     narration?: string | undefined;
     next_action?: string | undefined;
-    focus_node_ids?: string[] | undefined;
     focus_edge_ids?: string[] | undefined;
     dim_unfocused?: boolean | undefined;
     active_step_id?: string | undefined;
     callout_node_id?: string | undefined;
     callout_text?: string | undefined;
     callout_severity?: "info" | "risk" | "decision" | undefined;
+    story_artifact?: z.objectInputType<{
+        version: z.ZodOptional<z.ZodNumber>;
+        headline: z.ZodOptional<z.ZodString>;
+        summary: z.ZodOptional<z.ZodString>;
+        accessibility_summary: z.ZodOptional<z.ZodString>;
+        accessibilitySummary: z.ZodOptional<z.ZodString>;
+        chapters: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
+            id: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodNumber>;
+            kind: z.ZodOptional<z.ZodString>;
+            eyebrow: z.ZodOptional<z.ZodString>;
+            title: z.ZodOptional<z.ZodString>;
+            body: z.ZodOptional<z.ZodString>;
+            focus_node_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            focusNodeIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationship_ids: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            relationshipIds: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            proof_label: z.ZodOptional<z.ZodString>;
+            proofLabel: z.ZodOptional<z.ZodString>;
+            state: z.ZodOptional<z.ZodString>;
+        }, z.ZodTypeAny, "passthrough">>, "many">>;
+    }, z.ZodTypeAny, "passthrough"> | undefined;
 }>;
 export declare const AtlasStudioStoryQuestionAddSchema: z.ZodObject<{
     session_id: z.ZodString;

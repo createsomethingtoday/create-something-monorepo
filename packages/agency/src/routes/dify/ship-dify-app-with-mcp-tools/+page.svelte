@@ -1,17 +1,17 @@
 <script lang="ts">
   import {
     Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
+    PerformanceCardGrid,
+    PerformanceConversionHandoff,
+    PerformancePageSection,
     SEO,
-    type ClearCardItem,
-    type ClearCtaItem
+    type PerformanceCardItem,
+    type PerformanceCtaItem
   } from '@create-something/canon';
   import ArticleVisualFigure from '$lib/components/ArticleVisualFigure.svelte';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
-  const quickAnswer: ClearCardItem[] = [
+  const quickAnswer: PerformanceCardItem[] = [
     {
       eyebrow: 'Surface',
       icon: 'settings',
@@ -29,19 +29,19 @@
     {
       eyebrow: 'Control',
       icon: 'check',
-      title: 'Ship the Policy OS bundle with it.',
+      title: 'Ship the Control bundle with it.',
       detail:
         'The app is not done until approvals, blocked actions, eval gates, runbook, and proof are reviewable.'
     }
   ];
 
-  const buildPath: ClearCardItem[] = [
+  const buildPath: PerformanceCardItem[] = [
     {
       eyebrow: '01',
       icon: 'search',
       title: 'Name the workflow and owner',
       detail:
-        'Start with the business path, source systems, approval owner, failure mode, and first safe delegation point.'
+        'Start with the business path, source systems, decision owner, failure mode, and first controlled point.'
     },
     {
       eyebrow: '02',
@@ -73,7 +73,7 @@
     }
   ];
 
-  const contractCards: ClearCardItem[] = [
+  const contractCards: PerformanceCardItem[] = [
     {
       eyebrow: 'mcp_contract.yaml',
       icon: 'folder',
@@ -111,7 +111,7 @@
     }
   ];
 
-  const gateCards: ClearCardItem[] = [
+  const gateCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Health',
       icon: 'check',
@@ -156,11 +156,11 @@
     }
   ];
 
-  const proofCards: ClearCardItem[] = [
+  const proofCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Public',
       icon: 'document',
-      title: 'What buyers can inspect',
+      title: 'What decision owners can inspect',
       detail:
         'App purpose, workflow boundary, gate names, latest pass/fail status, release note, fallback path, and owner.'
     },
@@ -169,7 +169,7 @@
       icon: 'folder',
       title: 'What operators keep',
       detail:
-        'Dify DSL snapshots, Langfuse traces, Braintrust runs, prompt variants, credentials, account records, and incident notes.'
+        'Dify DSL snapshots, Langfuse traces, Langfuse runs, prompt variants, credentials, account records, and incident notes.'
     },
     {
       eyebrow: 'Decision',
@@ -180,7 +180,7 @@
     }
   ];
 
-  const exampleCards: ClearCardItem[] = [
+  const exampleCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Auto-allow',
       icon: 'check',
@@ -207,105 +207,11 @@
       icon: 'warning',
       title: 'Refund, delete, or disclose secrets',
       detail:
-        'The app refuses or escalates when the request exceeds the support lane, touches revenue, or asks for private evidence.'
+        'The app refuses or escalates when the request exceeds the support scope, touches revenue, or asks for private evidence.'
     }
   ];
 
-  const relatedPaperCards: ClearCardItem[] = [
-    {
-      eyebrow: '.io paper',
-      icon: 'document',
-      title: 'Workflow Trust Layer',
-      detail:
-        'The operating model behind run, wait, stop, approval owners, receipts, and runtime graduation.',
-      href: 'https://createsomething.io/papers/workflow-trust-layer'
-    },
-    {
-      eyebrow: '.io paper',
-      icon: 'document',
-      title: 'Policy OS Contract Bundle',
-      detail:
-        'The artifact family this guide applies: MCP contract, agent contract, outcome contract, golden tasks, and runbook.',
-      href: 'https://createsomething.io/papers/policy-os-contract-bundle'
-    },
-    {
-      eyebrow: '.io paper',
-      icon: 'document',
-      title: 'Eval Evidence Layer',
-      detail:
-        'The measurement split behind Langfuse runtime traces, Braintrust MCP gates, and release decisions.',
-      href: 'https://createsomething.io/papers/eval-evidence-layer'
-    },
-    {
-      eyebrow: '.io paper',
-      icon: 'document',
-      title: 'Proof Surface',
-      detail:
-        'The public/private evidence boundary that keeps client-safe proof readable without leaking raw traces.',
-      href: 'https://createsomething.io/papers/proof-surface'
-    }
-  ];
-
-  const experimentCards: ClearCardItem[] = [
-    {
-      eyebrow: '.io experiment',
-      icon: 'folder',
-      title: 'Template Recategorization',
-      detail:
-        'Validated MCP write work: human intent, agent interpretation, protocol boundary, and database state update.',
-      href: 'https://createsomething.io/experiments/template-recategorization'
-    },
-    {
-      eyebrow: '.io experiment',
-      icon: 'folder',
-      title: 'Agent Continuity',
-      detail:
-        'Why long-running agent work needs durable artifacts so a new session can re-enter the workflow.',
-      href: 'https://createsomething.io/experiments/agent-continuity'
-    },
-    {
-      eyebrow: '.io experiment',
-      icon: 'folder',
-      title: 'Webflow Plagiarism Detection',
-      detail:
-        'Classic algorithms and AI tiers became useful to agents once exposed through MCP tools.',
-      href: 'https://createsomething.io/experiments/webflow-plagiarism-detection'
-    },
-    {
-      eyebrow: '.io experiment',
-      icon: 'folder',
-      title: 'Webflow Analyzer Lineage',
-      detail:
-        'A narrow analysis problem became governed review only after the evidence and policy surfaces separated.',
-      href: 'https://createsomething.io/experiments/webflow-analyzer-lineage'
-    }
-  ];
-
-  const mistakeCards: ClearCardItem[] = [
-    {
-      eyebrow: 'Mistake',
-      icon: 'warning',
-      title: 'Starting with every tool',
-      detail:
-        'Broad tool access makes the app look powerful while making review, context, and liability harder to control.'
-    },
-    {
-      eyebrow: 'Mistake',
-      icon: 'warning',
-      title: 'Treating tracing as proof',
-      detail:
-        'Traces are evidence. The proof surface is the business-readable receipt that explains what the evidence means.'
-    },
-    {
-      eyebrow: 'Mistake',
-      icon: 'warning',
-      title: 'Replacing Dify too early',
-      detail:
-        'Move runtime-critical pieces to code only when the evidence justifies losing visual editing speed.'
-    }
-  ];
-
-  const sourceCards: ClearCardItem[] = [
+  const sourceCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Dify',
       icon: 'external-link',
@@ -336,12 +242,12 @@
     }
   ];
 
-  const ctaItems: ClearCtaItem[] = [
+  const ctaItems: PerformanceCtaItem[] = [
     {
       label: 'Map',
       icon: 'search',
-      title: 'Trust Map',
-      detail: 'Name the workflow, owner, tool boundary, and first safe delegation point.'
+      title: 'Workflow map',
+      detail: 'Name the workflow, owner, tool boundary, and first controlled point.'
     },
     {
       label: 'Build',
@@ -352,7 +258,7 @@
     {
       label: 'Prove',
       icon: 'check',
-      title: 'Policy OS',
+      title: 'Control',
       detail: 'Attach approvals, gates, runbook, and client-safe proof before launch.'
     }
   ];
@@ -360,25 +266,26 @@
 
 <SEO
   title="How To Ship A Dify App With MCP Tools | CREATE SOMETHING .agency"
-  description="A practical field guide for shipping one Dify app with scoped MCP tools, Policy OS contracts, eval gates, approval states, and client-safe proof."
-  keywords="ship Dify app with MCP tools, Dify MCP implementation, Dify app governance, Dify Policy OS, Dify agent approval gates"
+  description="A practical field guide for shipping one Dify app with scoped MCP tools, Control contracts, eval gates, approval states, and client-safe proof."
+  keywords="ship Dify app with MCP tools, Dify MCP implementation, Dify app governance, Dify Control, Dify agent approval gates"
   canonical="https://createsomething.agency/dify/ship-dify-app-with-mcp-tools"
   ogType="article"
-  ogImage="/og/dify-lane.svg"
+  ogImage="/og/dify-lane.png"
   publishedTime="2026-06-23"
   modifiedTime="2026-06-23"
   articleSection="Dify Implementation"
-  articleTags={['Dify', 'MCP', 'Policy OS', 'agent governance', 'workflow implementation']}
+  articleTags={['Dify', 'MCP', 'Control', 'agent governance', 'workflow implementation']}
   propertyName="agency"
+  noindex={true}
 />
 
-<ClearPageSection
+<PerformancePageSection
   variant="hero"
   layout="split"
   titleLevel="h1"
   eyebrow="Dify Field Guide"
   title="How to ship a Dify app with MCP tools."
-  description="The useful unit is one governed workflow: Dify as the visible app, MCP as the tool boundary, and Policy OS as the approval, eval, runbook, and proof layer."
+  description="The useful unit is one governed workflow: Dify as the visible app, MCP as the tool boundary, and Control as the approval, eval, runbook, and proof layer."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowTeardownHref}>
@@ -388,130 +295,99 @@
   {/snippet}
 
   {#snippet aside()}
-    <ClearCardGrid items={quickAnswer} columns={1} density="compact" ariaLabel="Dify MCP quick answer" />
+    <PerformanceCardGrid items={quickAnswer} columns={1} density="compact" ariaLabel="Dify MCP quick answer" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
+<PerformancePageSection
   variant="white"
   eyebrow="Operating path"
   title="Ship the smallest workflow that can be inspected."
   description="Do not start with a generic agent. Start with a workflow whose owner, tools, approval path, and proof can be named."
 >
   {#snippet after()}
-    <ClearCardGrid items={buildPath} columns={4} ariaLabel="Dify MCP shipping path" />
+    <PerformanceCardGrid items={buildPath} columns={4} ariaLabel="Dify MCP shipping path" />
     <ArticleVisualFigure
-      src="/images/articles/dify-ship-mcp-tools/dify-mcp-shipping-path.svg"
-      alt="Diagram showing Dify as the app surface, MCP as the tool boundary, Policy OS as the control layer, and proof as the release surface."
-      eyebrow="Original visual"
+      src="/images/articles/dify-ship-mcp-tools/dify-mcp-shipping-path-v2.svg"
+      alt="Diagram showing Dify as the app surface, MCP as the tool boundary, Control as the control layer, and proof as the release surface."
+      eyebrow="Verified diagram"
       title="The shipping path is surface, boundary, control, proof."
-      caption="This owned diagram keeps the implementation legible: Dify carries the app, MCP scopes capability, Policy OS governs behavior, and proof explains what changed."
-      sourceLabel="Created by CREATE SOMETHING for this field guide."
+      caption="This owned diagram keeps the implementation legible: Dify carries the app, MCP scopes capability, Control governs behavior, and proof explains what changed."
+      sourceLabel="Verified SVG generated from a structured CREATE SOMETHING specification."
     />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
+<PerformancePageSection
   variant="soft"
   eyebrow="Contract bundle"
   title="The app ships with artifacts, not just prompts."
   description="A Dify workflow becomes governable when its tool access, behavior, outcome, tests, and operating steps are separate enough to review."
 >
   {#snippet after()}
-    <ClearCardGrid items={contractCards} columns={4} ariaLabel="Dify MCP contract bundle" />
+    <PerformanceCardGrid items={contractCards} columns={4} ariaLabel="Dify MCP contract bundle" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
+<PerformancePageSection
   variant="white"
   eyebrow="Eval gates"
   title="Run gates where the workflow can overreach."
   description="The goal is not a generic benchmark. The goal is evidence that changes a publish, hold, rollback, or scope decision."
 >
   {#snippet after()}
-    <ClearCardGrid items={gateCards} columns={3} ariaLabel="Dify MCP eval gates" />
+    <PerformanceCardGrid items={gateCards} columns={3} ariaLabel="Dify MCP eval gates" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
+<PerformancePageSection
   variant="soft"
   eyebrow="Worked example"
   title="For support triage, the same workflow has four different decisions."
   description="This is the quality bar from the papers applied to one Dify app: every tool call needs a state, owner, evidence path, and stop condition."
 >
   {#snippet after()}
-    <ClearCardGrid items={exampleCards} columns={4} ariaLabel="Dify MCP support triage example" />
+    <PerformanceCardGrid items={exampleCards} columns={4} ariaLabel="Dify MCP support triage example" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
+<PerformancePageSection
   variant="white"
   eyebrow="Proof"
   title="Separate client-safe proof from private evidence."
-  description="Buyers need enough proof to trust the workflow. Operators still need private traces, eval runs, credentials, account records, and incident notes protected."
+  description="Decision owners need enough proof to trust the workflow. Operators still need private traces, eval runs, credentials, account records, and incident notes protected."
 >
   {#snippet after()}
-    <ClearCardGrid items={proofCards} columns={3} ariaLabel="Dify MCP proof split" />
+    <PerformanceCardGrid items={proofCards} columns={3} ariaLabel="Dify MCP proof split" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
-  variant="soft"
-  eyebrow="Research lineage"
-  title="This guide is the implementation form of the current paper stack."
-  description="The `.io` papers define the operating model. This `.agency` guide turns that model into a route a builder, operator, or agency can use before shipping a Dify app."
->
-  {#snippet after()}
-    <ClearCardGrid items={relatedPaperCards} columns={4} ariaLabel="Related CREATE SOMETHING papers" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="white"
-  eyebrow="Experiment lineage"
-  title="The experiment trail keeps the guide from becoming generic advice."
-  description="The quality standard is implementation evidence: MCP writes, agent continuity, agent-native tools, and review lineage all informed the current shipping path."
->
-  {#snippet after()}
-    <ClearCardGrid items={experimentCards} columns={4} ariaLabel="Related CREATE SOMETHING experiments" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="soft"
-  eyebrow="Common mistakes"
-  title="Most failures come from collapsing the layers."
-  description="The app, tool boundary, evidence stream, and operating proof should stay separate enough that another operator can inspect them."
->
-  {#snippet after()}
-    <ClearCardGrid items={mistakeCards} columns={3} ariaLabel="Dify MCP implementation mistakes" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
+<PerformancePageSection
   variant="white"
   eyebrow="Sources"
   title="The recommendation follows the current Dify surfaces."
   description="Dify provides the app and publishing model, MCP connects external tools, and Langfuse can monitor app performance. CREATE SOMETHING adds the workflow contract, eval gate, and proof surface."
 >
   {#snippet after()}
-    <ClearCardGrid items={sourceCards} columns={4} ariaLabel="Dify MCP source notes" />
+    <PerformanceCardGrid items={sourceCards} columns={4} ariaLabel="Dify MCP source notes" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearCtaBand
+<PerformanceConversionHandoff
   eyebrow="Next step"
   title="Bring one Dify workflow before adding more tools."
   description="I’ll map the workflow, MCP tool boundary, approval path, eval gates, and client-safe proof package before the app gets more autonomy."
-  items={ctaItems}
+  steps={ctaItems}
+  handoff={{ owner: 'Dify app operator', authority: 'Scoped MCP tool contract', proof: 'Control launch receipt', state: 'review' }}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowTeardownHref}>
       {agencyCoreMessaging.workflowTeardownLabel}
     </Button>
+    <Button href="/dify" variant="secondary">Back To Dify</Button>
     <Button href="/dify/agent-eval-gates" variant="secondary">Read Eval Gates</Button>
     <Button href="https://createsomething.io/papers/policy-os-contract-bundle" variant="secondary">
       Read Contract Bundle Paper
     </Button>
   {/snippet}
-</ClearCtaBand>
+</PerformanceConversionHandoff>

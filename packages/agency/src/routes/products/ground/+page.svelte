@@ -1,674 +1,748 @@
 <script lang="ts">
-	import { SEO } from '@create-something/canon';
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
+  import { onDestroy } from 'svelte';
+  import { SEO } from '@create-something/canon';
 
-	// Copy states
-	let copiedNpm = $state(false);
-	let copiedClaude = $state(false);
-	let copiedWindsurf = $state(false);
-	let copiedCodex = $state(false);
+  // Installation guidance follows the package release; historical benchmarks retain their versions.
+  import { groundVersion, groundInstalls as installs } from '$lib/data/ground-release.mjs';
 
-	function copyToClipboard(text: string, setter: (v: boolean) => void) {
-		navigator.clipboard.writeText(text);
-		setter(true);
-		setTimeout(() => setter(false), 2000);
-	}
+  const toolGroups = [
+    {
+      title: 'Verify',
+      tools: [
+        ['ground_compare', 'See how similar two files actually are'],
+        ['ground_count_uses', 'Count detected uses in the checked scope'],
+        ['ground_check_connections', 'See whether a module is connected'],
+        ['ground_check_environment', 'Catch runtime APIs in the wrong environment']
+      ]
+    },
+    {
+      title: 'Find problems',
+      tools: [
+        ['ground_find_duplicate_functions', 'Find copy-pasted code'],
+        ['ground_find_orphans', 'Find files with no detected connection'],
+        ['ground_find_dead_exports', 'Find exports with no imports in the checked scope'],
+        ['ground_find_drift', 'Find divergence from an owned pattern']
+      ]
+    },
+    {
+      title: 'Understand patterns',
+      tools: [
+        ['ground_adoption_ratio', 'Measure token or pattern adoption'],
+        ['ground_suggest_pattern', 'Suggest from the code already present'],
+        ['ground_mine_patterns', 'Discover repeated structures']
+      ]
+    },
+    {
+      title: 'Report findings',
+      tools: [
+        ['ground_claim_duplicate', 'Report a verified duplicate'],
+        ['ground_claim_dead_code', 'Report verified dead code'],
+        ['ground_claim_orphan', 'Report a verified orphan']
+      ]
+    }
+  ];
+
+  let copied = $state<string | null>(null);
+  let copyError = $state<string | null>(null);
+  let copyReset: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(copyReset));
+
+  async function copyCommand(id: string, command: string) {
+    clearTimeout(copyReset);
+    copied = null;
+    copyError = null;
+    try {
+      await navigator.clipboard.writeText(command);
+    } catch {
+      copyError = `Could not copy the ${installs.find((install) => install.id === id)?.label ?? id} command. Select and copy it below.`;
+      return;
+    }
+    copied = id;
+    copyReset = setTimeout(() => {
+      if (copied === id) copied = null;
+    }, 2000);
+  }
 </script>
 
 <SEO
-	title="Ground MCP | Grounded AI Code Analysis"
-	description="Stop AI agent hallucinations in code analysis. An MCP server that requires verification before claims. Find duplicates, dead code, and orphans with evidence."
-	keywords="MCP, Model Context Protocol, agent code analysis, AI agents, duplicate detection, dead code, Claude, Cursor, VS Code, Copilot"
-	ogImage="/og-image.svg"
-	propertyName="agency"
+  title="Ground MCP | Grounded AI Code Analysis"
+  description="Evidence-first TypeScript and JavaScript code analysis for agents, with SvelteKit-aware verification for duplicates, dead code, orphans, and environment boundaries."
+  keywords="MCP, Model Context Protocol, TypeScript, JavaScript, SvelteKit, agent code analysis, duplicate detection, dead code, evidence"
+  ogImage="/og-image.png"
+  propertyName="agency"
 />
 
-<main class="ground-page">
-	<!-- Hero Section -->
-	<section class="hero">
-		<div class="hero-badge">Free & Open Source</div>
-		<h1 class="hero-title">Ground</h1>
-		<p class="hero-tagline">Code analysis that checks before it claims</p>
-		<p class="hero-description">
-			AI agents will tell you files are "95% similar" without actually comparing them.
-			Ground fixes this. It requires your agents to <strong>verify before claiming</strong>—no more hallucinated duplicates or false positives.
-		</p>
-	</section>
+<div class="ground-page">
+  <AgencyHeroFrame>
+<section class="ground-hero" aria-labelledby="ground-title" data-performance-chapter="thesis">
 
-	<!-- Install Section -->
-	<section class="install-section">
-		<h2 class="section-title">Install in 2 minutes</h2>
-		<p class="section-subtitle">Copy the config for your agent client</p>
+    <div class="hero-copy">
+      <p class="ground-eyebrow">Ground {groundVersion} / Free and open source</p>
+      <h1 id="ground-title">Give the agent evidence.</h1>
+      <p class="lede">
+        Check the code before recording a finding. Ground gives your agent evidence for TypeScript,
+        JavaScript, and SvelteKit code claims.
+      </p>
+      <a class="primary-action" href="#ground-operating-path"
+        >Choose your install <span aria-hidden="true">↗</span></a
+      >
+      <p class="hero-note">An MCP tool for your existing agent client.</p>
+    </div>
+  </section>
+</AgencyHeroFrame>
+  <figure class="ground-comparison">
+    <img src="/images/canon-agency-v1/evidence-comparison-r19.webp" width="1536" height="1024" loading="lazy" decoding="async" alt="Concept illustration: felt Canon checks a notched paper piece against its drawn reference before making a claim." />
+    <figcaption>Concept illustration / Compare the pieces with the evidence before making a claim.</figcaption>
+  </figure>
+  <nav class="ground-rail" aria-label="On this page">
+    <a href="#ground-operating-path">01 / Install Ground <span aria-hidden="true">↓</span></a>
+    <a href="#ground-guardrail">02 / Inspect the guardrail <span aria-hidden="true">↓</span></a>
+    <a href="#ground-proof">03 / Review the evidence <span aria-hidden="true">↓</span></a>
+  </nav>
 
-		<!-- 2x2 grid -->
-		<div class="install-grid">
-			<!-- Claude Desktop -->
-			<div class="install-card">
-				<div class="card-header">
-					<span class="card-icon">
-						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-							<path d="M12 3L13.5 8.5L19 7L14.5 11L19 15L13.5 13.5L12 19L10.5 13.5L5 15L9.5 11L5 7L10.5 8.5L12 3Z" fill="currentColor"/>
-						</svg>
-					</span>
-					<span class="card-name">Claude Desktop</span>
-				</div>
-				<button
-					class="install-button secondary"
-					onclick={() => copyToClipboard('npx --yes -p @createsomething/ground-mcp ground-mcp', (v) => copiedClaude = v)}
-				>
-					{copiedClaude ? 'Copied!' : 'Copy command'}
-				</button>
-				<p class="card-note">Add to claude_desktop_config.json</p>
-			</div>
+  <section
+    class="ground-workbench"
+    aria-labelledby="ground-operating-title"
+    data-performance-chapter="evidence-body"
+  >
+    <header class="chapter-heading">
+      <div>
+        <p class="ground-eyebrow">01 / Connect</p>
+        <h2 id="ground-operating-title">Put the check<br />beside the agent.</h2>
+      </div>
+      <p>Choose one client. Install Ground, check the source, then inspect the finding.</p>
+    </header>
+    <div id="ground-operating-path" class="install-section">
+      <p class="release-note">{`Version ${groundVersion} · Choose the configuration for your client.`}</p>
+      <p class="copy-status" role="status">{copyError ?? (copied ? 'Command copied.' : '')}</p>
+      <div class="install-grid" aria-label="Ground MCP install commands">
+        {#each installs as install}
+          <article class="install-card">
+            <div><span>{install.label}</span><small>{install.note}</small></div>
+            <code>{install.command}</code>
+            <button
+              type="button"
+              aria-label={`Copy ${install.label} install command`}
+              onclick={() => copyCommand(install.id, install.command)}
+            >
+              {copied === install.id ? 'Copied' : 'Copy command'}
+            </button>
+          </article>
+        {/each}
+      </div>
+      <p class="usage-note">
+        Persistent MCP sessions reuse parsed source and dependency graphs after checking current
+        files and resolution settings. Restart your MCP server after upgrading. CLI commands stay
+        uncached by default; use <code>--cache</code> to opt in or <code>--no-cache</code> to disable
+        reuse.
+      </p>
+    </div>
+    <div id="ground-guardrail" class="guardrail-section">
+      <header class="chapter-heading">
+        <div>
+          <p class="ground-eyebrow">02 / Verify</p>
+          <h2>Check first.<br />Then claim.</h2>
+        </div>
+        <p>Ground requires a check before its claim tools can record a code finding.</p>
+      </header>
+      <div class="guardrail-artifact">
+        <ol>
+          <li>
+            <span>01</span><strong>Check first</strong>
+            <p>Compare the files or count the uses.</p>
+          </li>
+          <li>
+            <span>02</span><strong>Then claim</strong>
+            <p>Attach the finding to what was checked.</p>
+          </li>
+          <li>
+            <span>03</span><strong>Blocked otherwise</strong>
+            <p>Stop an unsupported conclusion before it spreads.</p>
+          </li>
+        </ol>
+        <pre aria-label="Ground verification example"><code
+            ><span># A claim without a prior comparison</span>
+ground claim duplicate utils.ts helpers.ts "same validation logic"
+<strong>Claim blocked: compare these files first.</strong>
 
-			<!-- Windsurf -->
-			<div class="install-card">
-				<div class="card-header">
-					<span class="card-icon">
-						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-							<path d="M3 12C3 12 5 8 9 8C13 8 12 12 16 12C20 12 21 9 21 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-							<path d="M3 17C3 17 5 13 9 13C13 13 12 17 16 17C20 17 21 14 21 14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-						</svg>
-					</span>
-					<span class="card-name">Windsurf</span>
-				</div>
-				<button
-					class="install-button secondary"
-					onclick={() => copyToClipboard('{"mcpServers":{"ground":{"command":"npx","args":["@createsomething/ground-mcp"]}}}', (v) => copiedWindsurf = v)}
-				>
-					{copiedWindsurf ? 'Copied!' : 'Copy config'}
-				</button>
-				<p class="card-note">Settings → MCP → View raw config</p>
-			</div>
+<span># Check first, then retry the claim</span>
+ground compare utils.ts helpers.ts</code
+          ></pre>
+      </div>
+      <p class="usage-note">
+        Ground gates its own claim tools; it cannot stop an agent from answering outside them. An
+        unused export in the checked scope still needs review for public APIs, external consumers,
+        and dynamic loading before removal.
+      </p>
+    </div>
+    <div id="ground-proof" class="proof-section">
+      <header class="chapter-heading">
+        <div>
+          <p class="ground-eyebrow">03 / Evidence</p>
+          <h2>Inspect what<br />backs the finding.</h2>
+        </div>
+        <p>Code checks, measured performance, and release calibration. Each has a defined scope.</p>
+      </header>
+      <details class="tool-disclosure">
+        <summary
+          >Explore the tool reference <span>Verification, patterns, and claims</span></summary
+        >
+        <div class="proof-artifact">
+          <div class="tool-groups">
+            {#each toolGroups as group}
+              <article>
+                <h3>{group.title}</h3>
+                <ul>
+                  {#each group.tools as tool}<li>
+                      <code>{tool[0]}</code><span>{tool[1]}</span>
+                    </li>{/each}
+                </ul>
+              </article>
+            {/each}
+          </div>
+        </div>
+      </details>
+      <div class="proof-artifact">
+        <aside class="case-proof" aria-label="Ground 0.4.3 measured performance">
+          <span>Measured on our Agency codebase</span>
+          <h3>Faster repeat checks. Fresh source still decides.</h3>
+          <p>
+            Repeated dependency queries in a persistent MCP session took about 72 ms in 0.4.3, down
+            from 724 ms in 0.4.2. Both published packages checked the same source corpus.
+          </p>
+          <dl>
+            <div>
+              <dt>0.4.2 repeated query</dt>
+              <dd>724 ms</dd>
+            </div>
+            <div>
+              <dt>0.4.3 repeated query</dt>
+              <dd>72 ms</dd>
+            </div>
+            <div>
+              <dt>This workload</dt>
+              <dd>~10× faster</dd>
+            </div>
+          </dl>
+          <p>
+            Duplicate scans also use up to four parsing workers. The timings above measure
+            dependency queries, not duplicate scans.
+          </p>
+          <p>
+            These are two-repeat medians from one macOS ARM64 machine, not a speed promise for every
+            command. The first 0.4.3 query took 722 ms with reuse enabled versus 536 ms uncached.
+            Small queries can also cost more. Cached data stays in memory for the life of the
+            process.
+          </p>
+          <p>
+            <a href="/evidence/ground-0.4.3-performance.json">Inspect the measurements</a>
+            ·
+            <a
+              href="https://github.com/createsomethingtoday/create-something-monorepo/releases/tag/ground-v0.4.3"
+              >Inspect the release and five-platform receipts</a
+            >
+          </p>
+        </aside>
+        <aside class="case-proof">
+          <span>Calibration policy</span>
+          <h3>Accuracy is a release gate, not a slogan.</h3>
+          <p>
+            The exact-tag fixture suite and checked-in ledger block promotion when analyzer
+            execution, precision, completion, or coverage evidence is missing.
+          </p>
+          <p>
+            The release calibration combines ten controlled positive fixtures with one preserved
+            real-repository false positive. It is not a population-wide accuracy estimate.
+          </p>
+          <dl>
+            <div>
+              <dt>Adjudicated findings</dt>
+              <dd>10 minimum</dd>
+            </div>
+            <div>
+              <dt>Precision gate</dt>
+              <dd>90%+</dd>
+            </div>
+            <div>
+              <dt>False-positive cap</dt>
+              <dd>10%</dd>
+            </div>
+          </dl>
+        </aside>
+      </div>
+    </div>
+  </section>
 
-			<!-- Codex CLI -->
-			<div class="install-card">
-				<div class="card-header">
-					<span class="card-icon">
-						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-							<rect x="2" y="4" width="20" height="16" rx="2" fill="currentColor" opacity="0.15"/>
-							<rect x="2" y="4" width="20" height="16" rx="2" stroke="currentColor" stroke-width="2"/>
-							<path d="M6 9L10 12L6 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-							<path d="M12 15H18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-						</svg>
-					</span>
-					<span class="card-name">Codex CLI</span>
-				</div>
-				<button
-					class="install-button secondary"
-					onclick={() => copyToClipboard('codex mcp add ground --command "npx @createsomething/ground-mcp"', (v) => copiedCodex = v)}
-				>
-					{copiedCodex ? 'Copied!' : 'Copy command'}
-				</button>
-				<p class="card-note">codex mcp add ground</p>
-			</div>
-
-			<!-- npm (fallback) -->
-			<div class="install-card">
-				<div class="card-header">
-					<span class="card-icon">
-						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-							<rect x="2" y="6" width="20" height="12" rx="1" fill="currentColor"/>
-							<path d="M5 15V9H8V14H9.5V9H11V15H5Z" fill="var(--color-bg-surface)"/>
-							<path d="M12.5 9V15H15.5V10.5H17V15H19V9H12.5Z" fill="var(--color-bg-surface)"/>
-						</svg>
-					</span>
-					<span class="card-name">npm</span>
-				</div>
-				<button
-					class="install-button secondary"
-					onclick={() => copyToClipboard('npm install -g @createsomething/ground-mcp', (v) => copiedNpm = v)}
-				>
-					{copiedNpm ? 'Copied!' : 'Copy command'}
-				</button>
-				<p class="card-note">Works with any MCP client</p>
-			</div>
-		</div>
-	</section>
-
-	<!-- How It Works -->
-	<section class="how-section">
-		<h2 class="section-title">How it works</h2>
-
-		<div class="how-grid">
-			<div class="how-step">
-				<span class="step-number">1</span>
-				<h3 class="step-title">Check first</h3>
-				<p class="step-description">Your agent runs a verification command to actually compare files or count uses</p>
-			</div>
-			<div class="how-step">
-				<span class="step-number">2</span>
-				<h3 class="step-title">Then claim</h3>
-				<p class="step-description">Only after checking can it report something as a duplicate, dead code, or orphan</p>
-			</div>
-			<div class="how-step">
-				<span class="step-number">3</span>
-				<h3 class="step-title">Blocked otherwise</h3>
-				<p class="step-description">If it tries to claim without checking first, Ground stops it</p>
-			</div>
-		</div>
-
-		<div class="code-example">
-			<pre><code><span class="comment"># First, compare the files</span>
-<span class="command">ground compare</span> utils.ts helpers.ts
-
-<span class="comment"># Then, make a claim (only works if you've compared)</span>
-<span class="command">ground claim duplicate</span> utils.ts helpers.ts <span class="string">"same validation logic"</span>
-
-<span class="comment"># Try to claim without checking? Blocked.</span>
-<span class="error">✗ Claim blocked</span>
-<span class="error-detail">  You need to compare these files first:</span>
-<span class="error-detail">  ground compare utils.ts helpers.ts</span></code></pre>
-		</div>
-	</section>
-
-	<!-- Tools Section -->
-	<section class="tools-section">
-		<h2 class="section-title">What you can do</h2>
-		<p class="section-subtitle">20+ tools for finding real problems in your code</p>
-
-		<div class="tools-grid">
-			<div class="tool-category">
-				<h3 class="category-title">Verify</h3>
-				<ul class="tool-list">
-					<li><code>ground_compare</code> — See how similar two files actually are</li>
-					<li><code>ground_count_uses</code> — Find if a function is actually used anywhere</li>
-					<li><code>ground_check_connections</code> — See if a module is connected to your app</li>
-					<li><code>ground_check_environment</code> — Catch Node.js APIs leaking into Workers</li>
-				</ul>
-			</div>
-
-			<div class="tool-category">
-				<h3 class="category-title">Find problems</h3>
-				<ul class="tool-list">
-					<li><code>ground_find_duplicate_functions</code> — Find copy-pasted code</li>
-					<li><code>ground_find_orphans</code> — Find files nothing imports</li>
-					<li><code>ground_find_dead_exports</code> — Find exports nobody uses</li>
-					<li><code>ground_find_drift</code> — Find where code drifted from your design system</li>
-				</ul>
-			</div>
-
-			<div class="tool-category">
-				<h3 class="category-title">Understand patterns</h3>
-				<ul class="tool-list">
-					<li><code>ground_adoption_ratio</code> — See how consistently you use your tokens</li>
-					<li><code>ground_suggest_pattern</code> — Get suggestions based on your existing code</li>
-					<li><code>ground_mine_patterns</code> — Discover patterns you're already using</li>
-				</ul>
-			</div>
-
-			<div class="tool-category">
-				<h3 class="category-title">Report findings</h3>
-				<ul class="tool-list">
-					<li><code>ground_claim_duplicate</code> — Report a duplicate (requires verification first)</li>
-					<li><code>ground_claim_dead_code</code> — Report dead code (requires verification first)</li>
-					<li><code>ground_claim_orphan</code> — Report an orphan (requires verification first)</li>
-				</ul>
-			</div>
-		</div>
-	</section>
-
-	<!-- Case Study -->
-	<section class="case-study-section">
-		<div class="case-study-card">
-			<span class="case-study-label">Case Study</span>
-			<h3 class="case-study-title">Kickstand: 155 scripts became 13</h3>
-			<p class="case-study-description">
-				We used Ground to find and consolidate duplicate code in a production codebase.
-				Because every finding was verified, we had zero false positives—every deletion was safe.
-			</p>
-			<div class="case-study-stats">
-				<div class="stat">
-					<span class="stat-value">92%</span>
-					<span class="stat-label">code reduction</span>
-				</div>
-				<div class="stat">
-					<span class="stat-value">0</span>
-					<span class="stat-label">false positives</span>
-				</div>
-				<div class="stat">
-					<span class="stat-value">155→13</span>
-					<span class="stat-label">scripts</span>
-				</div>
-			</div>
-			<a href="https://createsomething.io/papers/kickstand-triad-audit" class="case-study-link">
-				Read the full case study →
-			</a>
-		</div>
-	</section>
-
-	<!-- Links -->
-	<section class="links-section">
-		<div class="links-grid">
-			<a href="https://github.com/createsomethingtoday/create-something-monorepo/tree/main/packages/ground" class="link-card">
-				<span class="link-icon">
-					<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-						<path d="M12 2C6.477 2 2 6.477 2 12C2 16.419 4.865 20.166 8.839 21.489C9.339 21.581 9.521 21.273 9.521 21.007C9.521 20.769 9.513 20.14 9.508 19.305C6.726 19.907 6.139 17.962 6.139 17.962C5.685 16.812 5.029 16.504 5.029 16.504C4.121 15.881 5.098 15.894 5.098 15.894C6.102 15.964 6.629 16.926 6.629 16.926C7.521 18.455 8.97 18.013 9.539 17.756C9.631 17.11 9.889 16.669 10.175 16.42C7.954 16.168 5.62 15.31 5.62 11.477C5.62 10.386 6.01 9.494 6.649 8.794C6.546 8.542 6.203 7.524 6.747 6.148C6.747 6.148 7.587 5.88 9.497 7.173C10.295 6.95 11.15 6.839 12 6.835C12.85 6.839 13.705 6.95 14.505 7.173C16.413 5.88 17.251 6.148 17.251 6.148C17.797 7.524 17.453 8.542 17.351 8.794C17.991 9.494 18.379 10.386 18.379 11.477C18.379 15.32 16.042 16.165 13.813 16.412C14.172 16.72 14.492 17.329 14.492 18.263C14.492 19.6 14.48 20.679 14.48 21.007C14.48 21.275 14.66 21.586 15.168 21.488C19.138 20.163 22 16.418 22 12C22 6.477 17.523 2 12 2Z" fill="currentColor"/>
-					</svg>
-				</span>
-				<span class="link-text">GitHub</span>
-			</a>
-			<a href="https://www.npmjs.com/package/@createsomething/ground-mcp" class="link-card">
-				<span class="link-icon">
-					<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-						<rect x="2" y="2" width="20" height="20" fill="currentColor"/>
-						<path d="M5 19V5H11V17H14V5H19V19H5Z" fill="var(--color-bg-surface)"/>
-					</svg>
-				</span>
-				<span class="link-text">npm</span>
-			</a>
-		</div>
-	</section>
-</main>
+  <section
+    class="ground-handoff"
+    aria-labelledby="ground-handoff-title"
+    data-performance-chapter="continuation"
+  >
+    <div>
+      <p class="ground-eyebrow">Your next code claim</p>
+      <h2 id="ground-handoff-title">Put evidence<br />before the answer.</h2>
+      <p>
+        Install Ground in one agent client, run a real verification, and preserve the checked inputs
+        with the finding.
+      </p>
+      <a class="primary-action" href="https://www.npmjs.com/package/@createsomething/ground-mcp"
+        >Install Ground from npm <span aria-hidden="true">↗</span></a
+      >
+    </div>
+    <div class="handoff-links">
+      <a
+        href="https://github.com/createsomethingtoday/create-something-monorepo/tree/main/packages/ground"
+        >Inspect the source ↗</a
+      >
+      <a href="https://createsomething.io/papers/kickstand-triad-audit"
+        >Read the Kickstand audit ↗</a
+      >
+      <a href="/agent-foundation">Explore Agent Foundation ↗</a>
+      <a href="/products">Explore the product family ↗</a>
+      <p>
+        Ground gates its own claim tools. The codebase operator reviews the finding and decides what
+        to change.
+      </p>
+    </div>
+  </section>
+</div>
 
 <style>
-	.ground-page {
-		max-width: var(--content-width-xl);
-		margin: 0 auto;
-		padding: var(--space-xl) var(--space-lg);
-		background: var(--color-clear-panel, #ffffff);
-		color: var(--color-clear-onyx, #0a0e19);
-		--color-fg-primary: var(--color-clear-onyx, #0a0e19);
-		--color-fg-secondary: #252a34;
-		--color-fg-muted: var(--color-clear-grey, #636363);
-		--color-fg-tertiary: var(--color-clear-grey, #636363);
-		--color-bg-pure: var(--color-clear-panel, #ffffff);
-		--color-bg-surface: var(--color-clear-panel, #ffffff);
-		--color-bg-subtle: var(--color-clear-porcelain, #f9f9f9);
-		--color-border-emphasis: var(--color-clear-border, #e1e1e1);
-	}
+  .ground-page {
+    --ground-bg: var(--color-performance-mode-campaign-surface);
+    --ground-fg: var(--color-performance-mode-campaign-ink);
+    --ground-muted: var(--color-performance-fg-secondary);
+    --ground-line: var(--color-performance-shell-border-strong);
+    background: var(--ground-bg);
+    color: var(--ground-fg);
+    font-family: var(--font-performance-interface);
+  }
+  .ground-page :global(*) {
+    box-sizing: border-box;
+  }
+  a {
+    color: inherit;
+    text-underline-offset: 0.3em;
+  }
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--color-performance-focus);
+    outline-offset: 5px;
+  }
+  .ground-eyebrow,
+  .ground-rail,
+  .install-card span,
+  .case-proof > span,
+  .guardrail-artifact li > span {
+    font: 11px/1.6 var(--font-performance-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .ground-eyebrow {
+    color: var(--ground-muted);
+  }
+  .ground-hero {
+    padding: 0;
+    position: relative;
+    isolation: isolate;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+  }
 
-	/* Hero */
-	.hero {
-		text-align: center;
-		padding: 6rem 0 var(--space-xl);
-		border-bottom: 1px solid var(--color-clear-border, #e1e1e1);
-		background:
-			linear-gradient(90deg, rgba(10, 14, 25, 0.035) 1px, transparent 1px) 0 0 / 4.25rem
-				4.25rem,
-			linear-gradient(180deg, var(--color-clear-panel, #ffffff) 0%, #fbfbfb 100%);
-	}
+  .hero-copy {
+    width: 100%;
+    padding: 0;
+  }
+  h1 {
+    max-width: 10ch;
+    font-size: clamp(3rem, 6.8vw, 6rem);
+    line-height: 0.99;
+    font-weight: 400;
+    letter-spacing: -0.065em;
+    margin: 28px 0 24px;
+  }
+  .lede {
+    max-width: 36ch;
+    font-size: 0.95rem;
+    line-height: 1.65;
+  }
+  .primary-action {
+    display: inline-flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 30px;
+    min-height: 48px;
+    padding: 14px 19px;
+    margin-top: 20px;
+    border: 1px solid var(--ground-fg);
+    background: var(--ground-fg);
+    color: var(--ground-bg);
+    font-size: 0.8rem;
+    text-decoration: none;
+  }
+  .primary-action:hover {
+    background: var(--ground-bg);
+    color: var(--ground-fg);
+  }
+  .hero-note {
+    font-size: 0.75rem;
+    margin-top: 16px;
+    color: var(--ground-muted);
+  }
 
-	.hero-badge {
-		display: inline-block;
-		padding: 0.25rem 1rem;
-		font-size: var(--text-body-sm);
-		font-weight: var(--font-semibold);
-		color: var(--color-success);
-		background: var(--color-success-muted);
-		border-radius: var(--radius-full);
-		margin-bottom: var(--space-md);
-	}
+  .ground-rail {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding: 12px 6vw;
+    border-block: 1px solid var(--ground-line);
+  }
+  .ground-rail a {
+    display: inline-flex;
+    align-items: center;
+    gap: 20px;
+    min-height: 44px;
+    text-decoration: none;
+  }
+  .ground-rail a:hover {
+    text-decoration: underline;
+  }
+  .ground-workbench,
+  .ground-handoff {
+    padding: 80px 6vw;
+  }
+  .chapter-heading {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 30px;
+    margin-bottom: 32px;
+  }
+  .chapter-heading .ground-eyebrow {
+    margin: 0 0 20px;
+  }
+  h2 {
+    margin: 0;
+    font-size: clamp(2rem, 4.8vw, 3.9rem);
+    font-weight: 400;
+    letter-spacing: -0.055em;
+    line-height: 1.02;
+  }
+  .chapter-heading > p {
+    max-width: 30ch;
+    margin: 0;
+    color: var(--ground-muted);
+    font-size: 0.85rem;
+    line-height: 1.65;
+  }
+  .install-section,
+  .guardrail-section,
+  .proof-section {
+    scroll-margin-top: 96px;
+  }
+  .guardrail-section,
+  .proof-section {
+    padding-top: 90px;
+  }
+  .release-note,
+  .copy-status {
+    font-size: 0.8rem;
+    color: var(--ground-muted);
+  }
+  .copy-status {
+    min-height: 1.5em;
+    margin: 0 0 10px;
+  }
+  .install-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--ground-line);
+  }
+  .install-card {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    gap: 20px;
+    min-width: 0;
+    padding: 24px 24px 24px 0;
+    border-bottom: 1px solid var(--ground-line);
+  }
+  .install-card:nth-child(even) {
+    border-left: 1px solid var(--ground-line);
+    padding-left: 24px;
+  }
+  .install-card > div {
+    display: grid;
+    gap: 6px;
+  }
+  .install-card small {
+    color: var(--ground-muted);
+    font-size: 0.8rem;
+  }
+  code {
+    font-family: var(--font-performance-mono);
+  }
+  .install-card code {
+    overflow-wrap: anywhere;
+    font-size: 0.8rem;
+    line-height: 1.7;
+  }
+  button {
+    justify-self: start;
+    min-height: 44px;
+    padding: 10px 16px;
+    background: transparent;
+    color: inherit;
+    border: 1px solid var(--ground-line);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.75rem;
+  }
+  button:hover {
+    border-color: var(--ground-fg);
+  }
+  .usage-note {
+    max-width: 90ch;
+    font-size: 0.8rem;
+    line-height: 1.7;
+    color: var(--ground-muted);
+    margin: 24px 0 0;
+  }
+  .guardrail-artifact {
+    display: grid;
+    grid-template-columns: 0.8fr 1.2fr;
+    gap: 32px;
+  }
+  .guardrail-artifact ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--ground-line);
+  }
+  .guardrail-artifact li {
+    display: grid;
+    grid-template-columns: 32px 1fr;
+    gap: 6px 12px;
+    padding: 20px 0;
+    border-bottom: 1px solid var(--ground-line);
+  }
+  .guardrail-artifact li > span {
+    grid-row: span 2;
+    color: var(--ground-muted);
+  }
+  .guardrail-artifact li p {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--ground-muted);
+    line-height: 1.6;
+  }
+  .guardrail-artifact pre {
+    min-width: 0;
+    margin: 0;
+    padding: 24px;
+    border: 1px solid var(--ground-line);
+    overflow: auto;
+    font-size: 0.75rem;
+    line-height: 1.9;
+  }
+  .guardrail-artifact pre span {
+    color: var(--ground-muted);
+  }
+  .guardrail-artifact pre strong {
+    color: var(--ground-fg);
+  }
+  .tool-disclosure {
+    border-block: 1px solid var(--ground-line);
+    margin-bottom: 32px;
+  }
+  summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 24px;
+    min-height: 64px;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+  summary span::after {
+    content: ' +';
+  }
+  details[open] summary span::after {
+    content: ' −';
+  }
+  summary span {
+    font-size: 0.75rem;
+    color: var(--ground-muted);
+  }
+  .tool-groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px;
+    padding-bottom: 32px;
+  }
+  .tool-groups article {
+    min-width: 0;
+  }
+  h3 {
+    font-size: 1.25rem;
+    font-weight: 400;
+    letter-spacing: -0.025em;
+    margin: 16px 0;
+  }
+  .tool-groups ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .tool-groups li {
+    display: grid;
+    gap: 6px;
+    padding: 12px 0;
+    border-top: 1px solid var(--ground-line);
+  }
+  .tool-groups code {
+    overflow-wrap: anywhere;
+    font-size: 0.8rem;
+  }
+  .tool-groups li span {
+    font-size: 0.8rem;
+    color: var(--ground-muted);
+    line-height: 1.6;
+  }
+  .case-proof {
+    padding: 32px 0;
+    border-bottom: 1px solid var(--ground-line);
+  }
+  .case-proof > span {
+    color: var(--ground-muted);
+  }
+  .case-proof p {
+    max-width: 80ch;
+    font-size: 0.85rem;
+    line-height: 1.7;
+    color: var(--ground-muted);
+  }
+  .case-proof dl {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+    margin: 32px 0;
+  }
+  .case-proof dt {
+    font: 0.7rem/1.6 var(--font-performance-mono);
+    color: var(--ground-muted);
+  }
+  .case-proof dd {
+    margin: 8px 0 0;
+    font-size: clamp(1.5rem, 3vw, 2.5rem);
+    letter-spacing: -0.04em;
+  }
+  .ground-handoff {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    align-items: end;
+    gap: 64px;
+    border-top: 1px solid var(--ground-line);
+  }
+  .ground-handoff p {
+    max-width: 45ch;
+    font-size: 0.85rem;
+    line-height: 1.7;
+    color: var(--ground-muted);
+  }
+  .handoff-links {
+    display: grid;
+  }
+  .handoff-links a {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    border-bottom: 1px solid var(--ground-line);
+    font-size: 0.8rem;
+    text-decoration: none;
+  }
+  .handoff-links a:hover {
+    text-decoration: underline;
+  }
+  @media (max-width: 900px) {
+    .hero-copy {
+      width: 100%;
+    }
+    .ground-handoff {
+      gap: 32px;
+    }
+  }
+  @media (max-width: 640px) {
+    .ground-hero {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding-bottom: 36px;
+    }
 
-	.hero-title {
-		font-size: var(--text-display);
-		font-weight: var(--font-bold);
-		color: var(--color-fg-primary);
-		margin-bottom: var(--space-xs);
-	}
+    .hero-copy {
+      order: -1;
+      width: 100%;
+      padding: 0;
+    }
+    h1 {
+      max-width: 11ch;
+      font-size: clamp(2.8rem, 12vw, 4.2rem);
+      margin-top: 20px;
+    }
 
-	.hero-tagline {
-		font-size: var(--text-h3);
-		color: var(--color-fg-muted);
-		font-style: italic;
-		margin-bottom: var(--space-lg);
-	}
-
-	.hero-description {
-		font-size: var(--text-body-lg);
-		color: var(--color-fg-tertiary);
-		line-height: 1.7;
-		max-width: var(--content-width-xl);
-		margin: 0 auto;
-	}
-
-	.hero-description strong {
-		color: var(--color-fg-secondary);
-	}
-
-	/* Section Styles */
-	.section-title {
-		font-size: var(--text-h2);
-		font-weight: var(--font-bold);
-		color: var(--color-fg-primary);
-		text-align: center;
-		margin-bottom: var(--space-xs);
-	}
-
-	.section-subtitle {
-		font-size: var(--text-body);
-		color: var(--color-fg-muted);
-		text-align: center;
-		margin-bottom: var(--space-lg);
-	}
-
-	/* Install Section */
-	.install-section {
-		padding: var(--space-xl) 0;
-	}
-
-	/* 2x2 grid */
-	.install-grid {
-		display: grid;
-		grid-template-columns: repeat(2, 1fr);
-		gap: var(--space-md);
-		max-width: var(--content-width-xl);
-		margin: 0 auto;
-	}
-
-	/* Cards */
-	.install-card {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-xs);
-		padding: var(--space-md);
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
-		transition: border-color var(--duration-micro) var(--ease-standard);
-	}
-
-	.install-card:hover {
-		border-color: var(--color-border-emphasis);
-	}
-
-	/* Card header */
-	.card-header {
-		display: flex;
-		align-items: center;
-		gap: var(--space-xs);
-		margin-bottom: var(--space-xs);
-	}
-
-	.card-icon {
-		color: var(--color-fg-muted);
-		flex-shrink: 0;
-	}
-
-	.card-name {
-		font-size: var(--text-body);
-		font-weight: var(--font-semibold);
-		color: var(--color-fg-primary);
-		flex-grow: 1;
-	}
-
-	/* Buttons */
-	.install-button {
-		display: block;
-		width: 100%;
-		padding: var(--space-sm) var(--space-md);
-		font-size: var(--text-body-sm);
-		font-weight: var(--font-semibold);
-		text-align: center;
-		border-radius: var(--radius-md);
-		border: none;
-		cursor: pointer;
-		transition: opacity var(--duration-micro) var(--ease-standard);
-	}
-
-	.install-button:hover {
-		opacity: 0.9;
-	}
-
-	.install-button.secondary {
-		background: var(--color-bg-subtle);
-		color: var(--color-fg-secondary);
-	}
-
-	/* Card note */
-	.card-note {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
-		line-height: 1.3;
-	}
-
-	/* How Section */
-	.how-section {
-		padding: var(--space-xl) 0;
-	}
-
-	.how-grid {
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: var(--space-lg);
-		margin-bottom: var(--space-xl);
-	}
-
-	.how-step {
-		text-align: center;
-	}
-
-	.step-number {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 2.5rem;
-		height: 2.5rem;
-		font-size: var(--text-body);
-		font-weight: var(--font-bold);
-		color: var(--color-fg-primary);
-		background: var(--color-bg-subtle);
-		border-radius: var(--radius-full);
-		margin-bottom: var(--space-sm);
-	}
-
-	.step-title {
-		font-size: var(--text-body);
-		font-weight: var(--font-semibold);
-		color: var(--color-fg-primary);
-		margin-bottom: var(--space-xs);
-	}
-
-	.step-description {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-	}
-
-	.code-example {
-		border-radius: var(--radius-lg);
-		padding: var(--space-lg);
-		overflow-x: auto;
-	}
-
-	.code-example pre {
-		margin: 0;
-		font-family: monospace;
-		font-size: var(--text-body-sm);
-		line-height: 1.6;
-	}
-
-	.code-example .comment {
-		color: var(--color-fg-muted);
-	}
-
-	.code-example .command {
-		color: var(--color-success);
-		font-weight: var(--font-semibold);
-	}
-
-	.code-example .string {
-		color: var(--color-warning);
-	}
-
-	.code-example .error {
-		color: var(--color-error);
-	}
-
-	.code-example .error-detail {
-		color: var(--color-fg-muted);
-	}
-
-	/* Tools Section */
-	.tools-section {
-		padding: var(--space-xl) 0;
-	}
-
-	.tools-grid {
-		display: grid;
-		grid-template-columns: repeat(2, 1fr);
-		gap: var(--space-lg);
-	}
-
-	.tool-category {
-		padding: var(--space-md);
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
-	}
-
-	.category-title {
-		font-size: var(--text-body-sm);
-		font-weight: var(--font-semibold);
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: var(--color-fg-muted);
-		margin-bottom: var(--space-sm);
-	}
-
-	.tool-list {
-		list-style: none;
-		padding: 0;
-		margin: 0;
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-xs);
-	}
-
-	.tool-list li {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-	}
-
-	.tool-list code {
-		font-family: monospace;
-		color: var(--color-fg-secondary);
-		background: var(--color-bg-subtle);
-		padding: 0.125rem 0.375rem;
-		border-radius: var(--radius-sm);
-	}
-
-	/* Case Study */
-	.case-study-section {
-		padding: var(--space-xl) 0;
-	}
-
-	.case-study-card {
-		text-align: center;
-		padding: var(--space-xl);
-		border-radius: var(--radius-lg);
-	}
-
-	.case-study-label {
-		font-size: var(--text-caption);
-		font-weight: var(--font-semibold);
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: var(--color-fg-muted);
-	}
-
-	.case-study-title {
-		font-size: var(--text-h2);
-		font-weight: var(--font-bold);
-		color: var(--color-fg-primary);
-		margin: var(--space-sm) 0;
-	}
-
-	.case-study-description {
-		font-size: var(--text-body);
-		color: var(--color-fg-tertiary);
-		max-width: var(--content-width-xl);
-		margin: 0 auto var(--space-lg);
-	}
-
-	.case-study-stats {
-		display: flex;
-		justify-content: center;
-		gap: var(--space-xl);
-		margin-bottom: var(--space-lg);
-	}
-
-	.stat {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-	}
-
-	.stat-value {
-		font-size: var(--text-h2);
-		font-weight: var(--font-bold);
-		color: var(--color-fg-primary);
-	}
-
-	.stat-label {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
-	}
-
-	.case-study-link {
-		font-size: var(--text-body);
-		font-weight: var(--font-semibold);
-		color: var(--color-fg-secondary);
-		transition: color var(--duration-micro) var(--ease-standard);
-	}
-
-	.case-study-link:hover {
-		color: var(--color-fg-primary);
-	}
-
-	/* Links Section */
-	.links-section {
-		padding: var(--space-xl) 0;
-	}
-
-	.links-grid {
-		display: flex;
-		justify-content: center;
-		gap: var(--space-md);
-		flex-wrap: wrap;
-	}
-
-	.link-card {
-		display: flex;
-		align-items: center;
-		gap: var(--space-xs);
-		padding: var(--space-sm) var(--space-md);
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-full);
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-secondary);
-		transition: all var(--duration-micro) var(--ease-standard);
-	}
-
-	.link-card:hover {
-		border-color: var(--color-border-emphasis);
-		color: var(--color-fg-primary);
-	}
-
-	.link-icon {
-		display: flex;
-	}
-
-	/* Responsive */
-	@media (max-width: 768px) {
-		.hero-title {
-			font-size: var(--text-h1);
-		}
-
-		.how-grid {
-			grid-template-columns: 1fr;
-		}
-
-		.tools-grid {
-			grid-template-columns: 1fr;
-		}
-
-		.case-study-stats {
-			flex-direction: column;
-			gap: var(--space-md);
-		}
-	}
-
-	@media (max-width: 480px) {
-		/* Stack cards on small screens */
-		.install-grid {
-			grid-template-columns: 1fr;
-		}
-	}
+    .ground-rail {
+      gap: 0;
+    }
+    .ground-rail a {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .ground-workbench,
+    .ground-handoff {
+      padding: 56px 6vw;
+    }
+    .chapter-heading {
+      display: grid;
+      gap: 20px;
+    }
+    .chapter-heading > p {
+      max-width: 40ch;
+    }
+    .install-grid,
+    .guardrail-artifact,
+    .tool-groups,
+    .ground-handoff {
+      grid-template-columns: 1fr;
+    }
+    .install-card,
+    .install-card:nth-child(even) {
+      padding: 24px 0;
+      border-left: 0;
+    }
+    .guardrail-section,
+    .proof-section {
+      padding-top: 64px;
+    }
+    .case-proof dl {
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    summary {
+      align-items: start;
+      flex-direction: column;
+      justify-content: center;
+      gap: 8px;
+      padding-block: 16px;
+    }
+    .primary-action {
+      width: 100%;
+    }
+  }
+  .ground-comparison { width:min(88%,960px); margin:2rem auto; }
+  .ground-comparison img { display:block; width:100%; height:auto; }
+  .ground-comparison figcaption { padding-block:.75rem; font:11px/1.6 var(--font-performance-mono); color:var(--ground-muted); }
 </style>

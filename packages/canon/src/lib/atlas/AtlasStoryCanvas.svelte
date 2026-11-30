@@ -1,53 +1,20 @@
 <script lang="ts">
+	import AtlasFlow from './AtlasFlow.svelte';
 	import {
 		createPublicAtlasCanvas,
 		createPublicAtlasGraphArtifact,
 		createPublicAtlasStoryArtifact,
-		publicAtlasNodeWidth,
 		type PublicAtlasCanvas,
 		type PublicAtlasGraphArtifact,
-		type PublicAtlasNodeKind,
-		type PublicAtlasNode,
 		type PublicAtlasStoryArtifact
 	} from './headless.js';
+	import type { Viewport } from '@xyflow/svelte';
 
-	type PositionedNode = PublicAtlasNode & { x: number; y: number; width: number };
-	type StoryEdgeLine = {
-		id: string;
-		path: string;
-	};
 	type LedgerCopy = {
 		label: string;
 		outcome: string;
 		evidence: string;
 	};
-
-	const STORY_FLOW_SIZE = {
-		width: 1320,
-		height: 560
-	} as const;
-
-	const STORY_NODE_HEIGHT = 132;
-
-	const STORY_NODE_LANES: Record<PublicAtlasNodeKind, { x: number; y: number }> = {
-		actor: { x: 48, y: 214 },
-		data: { x: 330, y: 214 },
-		system: { x: 612, y: 84 },
-		ai: { x: 612, y: 344 },
-		human: { x: 930, y: 70 },
-		touchpoint: { x: 930, y: 224 },
-		constraint: { x: 930, y: 378 }
-	};
-
-	const STORY_NODE_ORDER: PublicAtlasNodeKind[] = [
-		'actor',
-		'data',
-		'system',
-		'ai',
-		'human',
-		'touchpoint',
-		'constraint'
-	];
 
 	function toDomIdToken(value: string): string {
 		return value
@@ -57,55 +24,12 @@
 			.slice(0, 80) || 'workflow';
 	}
 
-	function layoutStoryNodes(sourceNodes: PublicAtlasNode[]): PositionedNode[] {
-		const offsets = new Map<PublicAtlasNodeKind, number>();
-		const positioned = [...sourceNodes]
-			.sort((a, b) => STORY_NODE_ORDER.indexOf(a.kind) - STORY_NODE_ORDER.indexOf(b.kind))
-			.map((node) => {
-				const lane = STORY_NODE_LANES[node.kind];
-				const offset = offsets.get(node.kind) ?? 0;
-				offsets.set(node.kind, offset + 1);
-				return {
-					...node,
-					x: node.x ?? lane.x,
-					y: node.y ?? lane.y + offset * 148,
-					width: Math.min(300, publicAtlasNodeWidth(node))
-				};
-			});
-
-		return sourceNodes.map((node) => positioned.find((item) => item.id === node.id) ?? node) as PositionedNode[];
-	}
-
-	function createStoryEdgePath(source: PositionedNode, target: PositionedNode): string {
-		const sourceCenterX = source.x + source.width / 2;
-		const targetCenterX = target.x + target.width / 2;
-		const sourceCenterY = source.y + STORY_NODE_HEIGHT / 2;
-		const targetCenterY = target.y + STORY_NODE_HEIGHT / 2;
-		const targetIsRight = target.x > source.x + source.width - 24;
-		const targetIsLeft = target.x + target.width < source.x + 24;
-		const targetIsBelow = target.y > source.y;
-
-		if (targetIsRight || targetIsLeft) {
-			const direction = targetIsRight ? 1 : -1;
-			const x1 = targetIsRight ? source.x + source.width : source.x;
-			const x2 = targetIsRight ? target.x : target.x + target.width;
-			const y1 = sourceCenterY;
-			const y2 = targetCenterY;
-			const control = Math.max(52, Math.min(96, Math.abs(x2 - x1) * 0.34));
-			return `M ${x1} ${y1} C ${x1 + direction * control} ${y1}, ${x2 - direction * control} ${y2}, ${x2} ${y2}`;
-		}
-
-		const x1 = sourceCenterX;
-		const x2 = targetCenterX;
-		const y1 = targetIsBelow ? source.y + STORY_NODE_HEIGHT : source.y;
-		const y2 = targetIsBelow ? target.y : target.y + STORY_NODE_HEIGHT;
-		const direction = targetIsBelow ? 1 : -1;
-		const control = Math.max(54, Math.min(118, Math.abs(y2 - y1) * 0.44));
-		return `M ${x1} ${y1} C ${x1} ${y1 + direction * control}, ${x2} ${y2 - direction * control}, ${x2} ${y2}`;
-	}
-
 	function sentenceCase(value: string): string {
 		return value.charAt(0).toUpperCase() + value.slice(1);
+	}
+
+	function projectSurfaceLabel(value: string): string {
+		return surfaceLabel === 'Atlas' ? value : value.replaceAll('Atlas', surfaceLabel);
 	}
 
 	function ledgerCopyFor(chapter: PublicAtlasStoryArtifact['chapters'][number]): LedgerCopy {
@@ -126,7 +50,7 @@
 				return {
 					label: 'Wait',
 					outcome: 'Human review keeps the decision.',
-					evidence: 'Approval owner'
+					evidence: 'Approval authority'
 				};
 			case 'boundary':
 				return {
@@ -158,6 +82,7 @@
 	export let canvas: PublicAtlasCanvas | undefined = undefined;
 	export let starterId = 'workflow';
 	export let storyId: string | undefined = undefined;
+	export let surfaceLabel = 'Atlas';
 	export let eyebrow = 'Atlas story canvas';
 	export let title: string | undefined = undefined;
 	export let description =
@@ -167,87 +92,56 @@
 	let sourceCanvas: PublicAtlasCanvas;
 	let graph: PublicAtlasGraphArtifact;
 	let story: PublicAtlasStoryArtifact;
-	let nodes: PositionedNode[];
-	let edgeLines: StoryEdgeLine[];
+	let storyViewport: Viewport;
+	let selectedChapterId = 'claim';
 
 	$: sourceCanvas = canvas ?? createPublicAtlasCanvas();
 	$: graph = createPublicAtlasGraphArtifact(sourceCanvas);
 	$: story = createPublicAtlasStoryArtifact(sourceCanvas, graph.readiness);
-	$: nodes = layoutStoryNodes(sourceCanvas.nodes);
 	$: storyDomId = storyId ?? `atlas-story-${toDomIdToken(starterId)}`;
 	$: titleId = `${storyDomId}-title`;
-	$: arrowId = `${storyDomId}-arrow`;
-	$: rendererLabel = graph.renderer.primary === 'atlas' ? 'Atlas' : graph.renderer.primary;
-	$: nodeById = new Map(nodes.map((node) => [node.id, node]));
-	$: edgeLines = sourceCanvas.edges.flatMap((edge) => {
-		const source = nodeById.get(edge.source);
-		const target = nodeById.get(edge.target);
-		if (!source || !target) return [];
-		return [{ id: edge.id, path: createStoryEdgePath(source, target) }];
-	});
+	$: rendererLabel = graph.renderer.primary === 'atlas' ? surfaceLabel : graph.renderer.primary;
+	$: selectedStoryChapter =
+		story.chapters.find((chapter) => chapter.id === selectedChapterId) ??
+		story.chapters.find((chapter) => chapter.focusNodeIds[0]) ??
+		story.chapters[0];
+	$: selectedStoryNodeId = selectedStoryChapter?.focusNodeIds[0] ?? sourceCanvas.nodes[0]?.id ?? '';
+	$: storyViewport = {
+		x: compact ? -16 : 0,
+		y: compact ? -18 : -8,
+		zoom: compact ? 0.82 : 0.9
+	};
 </script>
 
 <section class="atlas-story" class:compact aria-labelledby={titleId}>
 	<div class="atlas-story__copy">
 		<span>{eyebrow}</span>
-		<h3 id={titleId}>{title ?? story.headline}</h3>
+		<h3 id={titleId}>{title ?? projectSurfaceLabel(story.headline)}</h3>
 		<p>{description}</p>
 	</div>
 
-	<p class="sr-only">{story.accessibilitySummary}</p>
+	<p class="sr-only">{projectSurfaceLabel(story.accessibilitySummary)}</p>
 
 	<div class="atlas-story__layout">
 		<div class="atlas-story__map" aria-label={story.summary}>
-			<div
-				class="atlas-story__map-inner"
-				style={`--atlas-story-width: ${STORY_FLOW_SIZE.width}px; --atlas-story-height: ${STORY_FLOW_SIZE.height}px;`}
-			>
-				<div class="atlas-story__stage atlas-story__stage--source">Source</div>
-				<div class="atlas-story__stage atlas-story__stage--automation">Automation</div>
-				<div class="atlas-story__stage atlas-story__stage--decision">Decision / Proof</div>
-				<svg
-					class="atlas-story__edges"
-					viewBox={`0 0 ${STORY_FLOW_SIZE.width} ${STORY_FLOW_SIZE.height}`}
-					aria-hidden="true"
-				>
-					<defs>
-						<marker
-							id={arrowId}
-							markerHeight="9"
-							markerWidth="9"
-							orient="auto"
-							refX="8"
-							refY="4.5"
-						>
-							<path d="M0,0 L9,4.5 L0,9 Z" />
-						</marker>
-					</defs>
-					{#each edgeLines as edge}
-						<path d={edge.path} marker-end={`url(#${arrowId})`} />
-					{/each}
-				</svg>
-
-				{#each nodes as node}
-					<article
-						class={`atlas-story__node status-${node.status}`}
-						style={`left: ${node.x}px; top: ${node.y}px; width: ${node.width}px;`}
-					>
-						<header>
-							<span>{node.kind}</span>
-							<strong>{node.status}</strong>
-						</header>
-						<h4>{node.label}</h4>
-						{#if node.owner}
-							<p class="owner">{node.owner}</p>
-						{/if}
-						<p>{node.notes}</p>
-					</article>
-				{/each}
-			</div>
+			<AtlasFlow
+				canvas={sourceCanvas}
+				ariaLabel={`${surfaceLabel} workflow map`}
+				flowId={`${storyDomId}-flow`}
+				selectedNodeId={selectedStoryNodeId}
+				readOnly
+				showControls={false}
+				focusedNodeIds={selectedStoryChapter.focusNodeIds}
+				focusedEdgeIds={selectedStoryChapter.relationshipIds}
+				dimUnfocused
+				initialViewport={storyViewport}
+				minZoom={0.7}
+				maxZoom={1.2}
+			/>
 		</div>
 
 		{#if compact}
-			<aside class="atlas-story__ledger" aria-label="Atlas receipt ledger">
+			<aside class="atlas-story__ledger" aria-label={`${surfaceLabel} receipt ledger`}>
 				<div class="atlas-story__ledger-summary">
 					<span>{rendererLabel} readiness</span>
 					<strong>{graph.readiness.score}/100</strong>
@@ -258,21 +152,24 @@
 						{@const ledger = ledgerCopyFor(chapter)}
 						<li
 							class={`atlas-story__ledger-row state-${chapter.state}`}
+							class:selected={chapter.id === selectedStoryChapter.id}
 							data-motion-cue={chapter.motionCue}
 							data-state={chapter.state}
 						>
-							<span class="atlas-story__ledger-index">{chapter.sequence}</span>
-							<div class="atlas-story__ledger-copy">
-								<span>{ledger.label}</span>
-								<strong>{ledger.outcome}</strong>
-							</div>
-							<small>{ledger.evidence}</small>
+							<button type="button" aria-pressed={chapter.id === selectedStoryChapter.id} onclick={() => (selectedChapterId = chapter.id)}>
+								<span class="atlas-story__ledger-index">{chapter.sequence}</span>
+								<div class="atlas-story__ledger-copy">
+									<span>{ledger.label}</span>
+									<strong>{ledger.outcome}</strong>
+								</div>
+								<small>{ledger.evidence}</small>
+							</button>
 						</li>
 					{/each}
 				</ol>
 			</aside>
 		{:else}
-			<aside class="atlas-story__chapters" aria-label="Atlas story chapters">
+			<aside class="atlas-story__chapters" aria-label={`${surfaceLabel} story chapters`}>
 				<div class="atlas-story__score">
 					<span>{rendererLabel}</span>
 					<strong>{graph.readiness.score}/100</strong>
@@ -281,15 +178,18 @@
 				{#each story.chapters as chapter}
 					<article
 						class={`atlas-story__chapter state-${chapter.state}`}
+						class:selected={chapter.id === selectedStoryChapter.id}
 						data-motion-cue={chapter.motionCue}
 						data-state={chapter.state}
 					>
-						<span>{chapter.sequence}. {chapter.eyebrow}</span>
-						<h4>{chapter.title}</h4>
-						<p>{chapter.body}</p>
-						<footer>
-							<small>{chapter.proofLabel}</small>
-						</footer>
+						<button type="button" aria-pressed={chapter.id === selectedStoryChapter.id} onclick={() => (selectedChapterId = chapter.id)}>
+							<span>{chapter.sequence}. {projectSurfaceLabel(chapter.eyebrow)}</span>
+							<h4>{chapter.title}</h4>
+							<p>{chapter.body}</p>
+							<footer>
+								<small>{chapter.proofLabel}</small>
+							</footer>
+						</button>
 					</article>
 				{/each}
 			</aside>
@@ -308,31 +208,30 @@
 	}
 
 	.atlas-story__copy > span,
-	.atlas-story__node header span,
-	.atlas-story__chapter > span,
+	.atlas-story__chapter button > span,
 	.atlas-story__ledger-copy span,
 	.atlas-story__ledger-summary span,
 	.atlas-story__score span {
-		color: var(--color-clear-grey, #636363);
-		font-size: 0.72rem;
+		color: var(--color-performance-muted, #5e6268);
+		font-family: var(--font-performance-topology-label, var(--font-performance-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+		font-size: var(--text-performance-operator-label, 0.72rem);
 		font-weight: 800;
-		letter-spacing: 0.08em;
+		letter-spacing: var(--tracking-performance-operator-label, 0);
 		text-transform: uppercase;
 	}
 
 	.atlas-story__copy h3 {
 		margin: 0.2rem 0;
-		color: var(--color-clear-onyx, #0a0e19);
+		color: var(--color-performance-ink, #090909);
 		font-size: clamp(1.45rem, 2.1vw, 2.25rem);
 		letter-spacing: 0;
 		line-height: 1.08;
 	}
 
 	.atlas-story__copy p,
-	.atlas-story__chapter p,
-	.atlas-story__node p {
+	.atlas-story__chapter p {
 		margin: 0;
-		color: var(--color-clear-grey, #636363);
+		color: var(--color-performance-muted, #5e6268);
 		line-height: 1.45;
 	}
 
@@ -344,16 +243,18 @@
 	}
 
 	.atlas-story__map {
+		height: clamp(31rem, 46vh, 38rem);
+		min-height: 31rem;
 		overflow: auto;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 8px;
 		background:
-			linear-gradient(#eeeeea 1px, transparent 1px),
-			linear-gradient(90deg, #eeeeea 1px, transparent 1px),
-			var(--color-clear-porcelain, #f9f9f9);
+			linear-gradient(var(--color-performance-border-default) 1px, transparent 1px),
+			linear-gradient(90deg, var(--color-performance-border-default) 1px, transparent 1px),
+			var(--color-performance-paper, #f3f3f0);
 		background-size: 32px 32px;
-		box-shadow: 0 18px 44px rgba(10, 14, 25, 0.045);
-		scrollbar-color: #cfcfca transparent;
+		box-shadow: none;
+		scrollbar-color: var(--color-performance-border-emphasis) transparent;
 		scrollbar-width: thin;
 	}
 
@@ -369,122 +270,23 @@
 	.atlas-story__map::-webkit-scrollbar-thumb {
 		border: 2px solid transparent;
 		border-radius: 999px;
-		background: #cfcfca;
+		background: var(--color-performance-border-emphasis);
 		background-clip: padding-box;
 	}
 
-	.atlas-story__map-inner {
-		position: relative;
-		width: var(--atlas-story-width);
-		height: var(--atlas-story-height);
-	}
-
-	.atlas-story__edges {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		pointer-events: none;
-	}
-
-	.atlas-story__edges path {
-		fill: none;
-		stroke: #a7a7a0;
-		stroke-width: 1.2;
-	}
-
-	.atlas-story__edges marker path {
-		fill: #a7a7a0;
-	}
-
-	.atlas-story__stage {
-		position: absolute;
-		top: 1rem;
-		z-index: 1;
-		border: 1px solid rgba(10, 14, 25, 0.08);
-		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.82);
-		color: var(--color-clear-grey, #636363);
-		font-size: 0.66rem;
-		font-weight: 800;
-		letter-spacing: 0.08em;
-		padding: 0.26rem 0.55rem;
-		text-transform: uppercase;
-	}
-
-	.atlas-story__stage--source {
-		left: 3rem;
-	}
-
-	.atlas-story__stage--automation {
-		left: 38rem;
-	}
-
-	.atlas-story__stage--decision {
-		left: 58rem;
-	}
-
-	.atlas-story__node {
-		position: absolute;
-		z-index: 2;
-		display: grid;
-		gap: 0.35rem;
-		min-height: 7.2rem;
-		border: 1px solid rgba(10, 14, 25, 0.1);
-		border-radius: 7px;
-		background: #ffffff;
-		box-shadow: 0 14px 28px rgba(10, 14, 25, 0.055);
-		padding: 0.72rem;
-	}
-
-	.atlas-story__node header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-	}
-
-	.atlas-story__node header strong {
-		border-radius: 999px;
-		background: rgba(10, 14, 25, 0.05);
-		color: #6d6d66;
-		font-size: 0.66rem;
-		padding: 0.22rem 0.45rem;
-		text-transform: uppercase;
-	}
-
-	.atlas-story__node h4,
 	.atlas-story__chapter h4 {
 		margin: 0;
-		color: var(--color-clear-onyx, #0a0e19);
+		color: var(--color-performance-ink, #090909);
 		font-size: 0.95rem;
 		letter-spacing: 0;
 		line-height: 1.16;
 	}
 
-	.atlas-story__node .owner {
-		color: var(--color-clear-onyx, #0a0e19);
-		font-size: 0.76rem;
-		font-weight: 700;
-	}
+	.atlas-story__chapter.state-run { border-color: var(--color-performance-success-border); background: var(--color-performance-success-muted); }
 
-	.atlas-story__node.status-run,
-	.atlas-story__chapter.state-run {
-		border-color: #cfe3d6;
-		background: #f8fcf9;
-	}
+	.atlas-story__chapter.state-wait { border-color: var(--color-performance-warning-border); background: var(--color-performance-warning-muted); }
 
-	.atlas-story__node.status-wait,
-	.atlas-story__chapter.state-wait {
-		border-color: #d9ddf5;
-		background: #f8f7ff;
-	}
-
-	.atlas-story__node.status-stop,
-	.atlas-story__chapter.state-stop {
-		border-color: #f4cdd3;
-		background: #fff7f8;
-	}
+	.atlas-story__chapter.state-stop { border-color: var(--color-performance-error-border); background: var(--color-performance-error-muted); }
 
 	.atlas-story__chapters {
 		display: grid;
@@ -493,9 +295,9 @@
 
 	.atlas-story__score,
 	.atlas-story__chapter {
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 8px;
-		background: var(--color-clear-panel, #ffffff);
+		background: var(--color-performance-panel, #ffffff);
 		padding: 0.8rem;
 	}
 
@@ -505,20 +307,52 @@
 	}
 
 	.atlas-story__score strong {
-		color: var(--color-clear-onyx, #0a0e19);
+		color: var(--color-performance-ink, #090909);
+		font-family: var(--font-performance-record, var(--font-performance-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
 		font-size: 1.25rem;
+		font-variant-numeric: tabular-nums;
 		line-height: 1;
 	}
 
 	.atlas-story__score small {
-		color: var(--color-clear-grey, #636363);
-		font-size: 0.78rem;
+		color: var(--color-performance-muted, #5e6268);
+		font-size: var(--text-performance-record-meta, 0.833rem);
 		font-weight: 700;
 	}
 
 	.atlas-story__chapter {
 		display: grid;
 		gap: 0.4rem;
+		padding: 0;
+	}
+
+	.atlas-story__chapter button,
+	.atlas-story__ledger-row button {
+		display: grid;
+		width: 100%;
+		min-height: 44px;
+		border: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+	}
+
+	.atlas-story__chapter button {
+		gap: 0.4rem;
+		padding: 0.8rem;
+	}
+
+	.atlas-story__chapter.selected,
+	.atlas-story__ledger-row.selected {
+		border-color: var(--color-performance-border-emphasis);
+		box-shadow: none;
+	}
+
+	.atlas-story__chapter button:focus-visible,
+	.atlas-story__ledger-row button:focus-visible {
+		outline: 2px solid var(--color-performance-border-emphasis);
+		outline-offset: 2px;
 	}
 
 	.atlas-story__chapter footer {
@@ -528,11 +362,12 @@
 	}
 
 	.atlas-story__chapter footer small {
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 999px;
-		background: var(--color-clear-porcelain, #f9f9f9);
-		color: var(--color-clear-grey, #636363);
-		font-size: 0.68rem;
+		background: var(--color-performance-paper, #f3f3f0);
+		color: var(--color-performance-muted, #5e6268);
+		font-family: var(--font-performance-record, var(--font-performance-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+		font-size: var(--text-performance-record-meta, 0.833rem);
 		font-weight: 700;
 		padding: 0.22rem 0.45rem;
 	}
@@ -554,29 +389,31 @@
 		display: grid;
 		grid-template-columns: minmax(11rem, 0.2fr) minmax(0, 1fr);
 		overflow: hidden;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 8px;
-		background: #fdfdfc;
+		background: var(--color-performance-bg-surface);
 	}
 
 	.atlas-story__ledger-summary {
 		display: grid;
 		align-content: center;
 		gap: 0.2rem;
-		border-right: 1px solid var(--color-clear-border, #e1e1e1);
-		background: #ffffff;
+		border-right: 1px solid var(--color-performance-line, #d7d7d2);
+		background: var(--color-performance-bg-surface);
 		padding: 1rem;
 	}
 
 	.atlas-story__ledger-summary strong {
-		color: var(--color-clear-onyx, #0a0e19);
+		color: var(--color-performance-ink, #090909);
+		font-family: var(--font-performance-record, var(--font-performance-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
 		font-size: 1.42rem;
+		font-variant-numeric: tabular-nums;
 		line-height: 1;
 	}
 
 	.atlas-story__ledger-summary small {
-		color: var(--color-clear-grey, #636363);
-		font-size: 0.78rem;
+		color: var(--color-performance-muted, #5e6268);
+		font-size: var(--text-performance-record-meta, 0.833rem);
 		font-weight: 700;
 	}
 
@@ -591,13 +428,16 @@
 	.atlas-story__ledger-row {
 		position: relative;
 		display: grid;
+		min-height: 5.15rem;
+		border-left: 1px solid var(--color-performance-line, #d7d7d2);
+		border-top: 1px solid var(--color-performance-line, #d7d7d2);
+		background: var(--color-performance-bg-surface);
+	}
+
+	.atlas-story__ledger-row button {
 		grid-template-columns: auto minmax(0, 1fr);
 		align-items: start;
 		gap: 0.42rem 0.68rem;
-		min-height: 5.15rem;
-		border-left: 1px solid var(--color-clear-border, #e1e1e1);
-		border-top: 1px solid var(--color-clear-border, #e1e1e1);
-		background: #ffffff;
 		padding: 0.7rem 0.86rem 0.74rem;
 	}
 
@@ -611,20 +451,20 @@
 		bottom: 0;
 		left: 0;
 		width: 2px;
-		background: #d7d7d2;
+		background: var(--color-performance-border-default);
 		content: '';
 	}
 
 	.atlas-story__ledger-row.state-run::before {
-		background: #92b89f;
+		background: var(--color-performance-success);
 	}
 
 	.atlas-story__ledger-row.state-wait::before {
-		background: #aab0dc;
+		background: var(--color-performance-warning);
 	}
 
 	.atlas-story__ledger-row.state-stop::before {
-		background: #e7a6af;
+		background: var(--color-performance-error);
 	}
 
 	.atlas-story__ledger-index {
@@ -633,11 +473,13 @@
 		height: 1.35rem;
 		align-items: center;
 		justify-items: center;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 999px;
-		background: #fafafa;
-		color: #5f5f59;
-		font-size: 0.66rem;
+		background: var(--color-performance-bg-subtle);
+		color: var(--color-performance-fg-secondary);
+		font-family: var(--font-performance-record, var(--font-performance-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+		font-size: var(--text-performance-record-meta, 0.833rem);
+		font-variant-numeric: tabular-nums;
 		font-weight: 800;
 		line-height: 1;
 	}
@@ -649,16 +491,16 @@
 	}
 
 	.atlas-story__ledger-copy strong {
-		color: var(--color-clear-onyx, #0a0e19);
-		font-size: 0.88rem;
+		color: var(--color-performance-ink, #090909);
+		font-size: var(--text-performance-record, 0.913rem);
 		letter-spacing: 0;
 		line-height: 1.16;
 	}
 
 	.atlas-story__ledger-row small {
 		grid-column: 2;
-		color: #777770;
-		font-size: 0.66rem;
+		color: var(--color-performance-fg-secondary);
+		font-size: var(--text-performance-record-meta, 0.833rem);
 		font-weight: 700;
 		line-height: 1.18;
 	}
@@ -674,7 +516,7 @@
 
 		.atlas-story__ledger-summary {
 			border-right: 0;
-			border-bottom: 1px solid var(--color-clear-border, #e1e1e1);
+			border-bottom: 1px solid var(--color-performance-line, #d7d7d2);
 		}
 
 		.atlas-story__ledger-list {
@@ -682,7 +524,7 @@
 		}
 
 		.atlas-story__ledger-row:nth-child(-n + 3) {
-			border-top: 1px solid var(--color-clear-border, #e1e1e1);
+			border-top: 1px solid var(--color-performance-line, #d7d7d2);
 		}
 
 		.atlas-story__ledger-row:nth-child(-n + 2) {
@@ -691,12 +533,8 @@
 	}
 
 	@media (max-width: 640px) {
-		.atlas-story__map-inner {
-			transform: scale(0.72);
-			transform-origin: top left;
-		}
-
 		.atlas-story__map {
+			height: 28rem;
 			max-height: 28rem;
 		}
 
@@ -708,7 +546,7 @@
 		.atlas-story__ledger-row:nth-child(-n + 2),
 		.atlas-story__ledger-row:nth-child(-n + 3) {
 			min-height: 0;
-			border-top: 1px solid var(--color-clear-border, #e1e1e1);
+			border-top: 1px solid var(--color-performance-line, #d7d7d2);
 		}
 
 		.atlas-story__ledger-row:first-child {

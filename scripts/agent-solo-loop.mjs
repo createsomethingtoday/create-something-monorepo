@@ -11,13 +11,11 @@ const DEFAULT_REQUIRED_FILES = [
   'package.json'
 ];
 
-const VALID_PROVIDERS = new Set(['codex', 'hermes']);
-
 export function parseArgs(argv) {
   const options = {
     check: false,
+    homeBase: false,
     json: false,
-    provider: 'codex',
     strict: false,
     starter: false
   };
@@ -26,13 +24,10 @@ export function parseArgs(argv) {
     const arg = argv[index];
     if (arg === '--') continue;
     else if (arg === '--check') options.check = true;
+    else if (arg === '--home-base') options.homeBase = true;
     else if (arg === '--json') options.json = true;
     else if (arg === '--strict') options.strict = true;
     else if (arg === '--starter' || arg === '--prompt') options.starter = true;
-    else if (arg === '--provider') {
-      index += 1;
-      options.provider = readOptionValue(arg, argv[index]);
-    } else if (arg.startsWith('--provider=')) options.provider = arg.slice('--provider='.length);
     else if (arg === '--task') {
       index += 1;
       options.task = readOptionValue(arg, argv[index]);
@@ -42,12 +37,6 @@ export function parseArgs(argv) {
       options.starter = true;
     } else if (arg === '--help' || arg === '-h') options.help = true;
     else throw new Error(`Unknown argument: ${arg}`);
-  }
-
-  if (!VALID_PROVIDERS.has(options.provider)) {
-    throw new Error(
-      `Unknown provider: ${options.provider}. Expected one of: ${[...VALID_PROVIDERS].join(', ')}`
-    );
   }
 
   return options;
@@ -148,16 +137,49 @@ export function decideSoloPosture({ status, divergence, strict }) {
   };
 }
 
+export function decideHomeBasePosture({
+  status,
+  divergence,
+  branch,
+  upstream,
+  head,
+  originMain
+}) {
+  const reasons = [];
+  if (!status.clean) {
+    reasons.push(`Home base has ${status.total} changed file(s).`);
+  }
+  if (branch !== 'main') {
+    reasons.push(`Home base must use branch main; found ${branch || 'detached HEAD'}.`);
+  }
+  if (upstream !== 'origin/main') {
+    reasons.push(`Home base must track origin/main; found ${upstream || 'no upstream'}.`);
+  }
+  if (divergence.ahead > 0 || divergence.behind > 0) {
+    reasons.push(
+      `Home base diverges from origin/main: ahead ${divergence.ahead}, behind ${divergence.behind}.`
+    );
+  }
+  if (!head || !originMain || head !== originMain) {
+    reasons.push(
+      `Home base HEAD ${head || 'unavailable'} does not equal origin/main ${originMain || 'unavailable'}.`
+    );
+  }
+
+  return {
+    ok: reasons.length === 0,
+    mode: 'main-home-base',
+    reasons,
+    production_boundary:
+      'Use an isolated tracked worktree and the normal review path for shared or production-bound work.'
+  };
+}
+
 export function buildStarterPrompt({
   task,
-  provider = 'codex',
   branch = 'unknown',
   warnings = []
 }) {
-  const providerLine =
-    provider === 'hermes'
-      ? 'Use Hermes as the implementation worker. Normal repo-local tests do not require E2B unless the task is untrusted, destructive, resource-heavy, or needs disposable parallel environments.'
-      : 'Use Codex as the implementation worker from this checkout.';
   const taskText =
     task?.trim() ||
     '[Replace this with one compact task, including the nearest file, command, error, or smoke target.]';
@@ -172,7 +194,7 @@ Task:
 ${taskText}
 
 Worker:
-${providerLine}
+Use Codex as the implementation worker from this checkout.
 
 Current branch:
 ${branch || 'unknown'}${warningText}
@@ -186,13 +208,7 @@ Operating constraints:
 - Before finishing, report files changed, commands run, validation result, remaining risks, and the recommended next loop.`;
 }
 
-export function buildLaunchCommand({
-  provider = 'codex',
-  hermesCommand = process.env.HERMES_COMMAND || 'hermes'
-}) {
-  if (provider === 'hermes') {
-    return `${hermesCommand} --cli -z '<paste the starter prompt here>'`;
-  }
+export function buildLaunchCommand() {
   return 'codex # paste the starter prompt into the session';
 }
 
@@ -223,19 +239,19 @@ function shellQuote(value) {
 
 function usage() {
   console.log(`Usage:
-  node scripts/agent-solo-loop.mjs [--json] [--check] [--strict]
-  node scripts/agent-solo-loop.mjs --starter [--provider codex|hermes] [--task "..."]
+  node scripts/agent-solo-loop.mjs [--json] [--check] [--strict] [--home-base]
+  node scripts/agent-solo-loop.mjs --starter [--task "..."]
 
 Peter Steinberger-inspired solo-operator loop readiness for this repo.
 
 Default mode is read-only and never mutates git, Linear, or deployments.
 
 Options:
-  --check              Run fast repo-local validation commands for the solo-loop contract.
+  --check              Run fast repo-local validation commands and an advisory Ground review.
+  --home-base          Require clean main at the exact origin/main SHA.
   --strict             Fail when checkout is dirty or behind upstream.
   --json               Print machine-readable output.
   --starter, --prompt  Include an inspectable starter prompt and launch command.
-  --provider <name>    Prompt for codex or hermes. Default: codex.
   --task <text>        Task text to embed in the starter prompt.
 `);
 }
@@ -247,14 +263,39 @@ function main() {
     return;
   }
 
-  const branch = run('git', ['status', '--short', '--branch']);
+  const branchStatus = run('git', ['status', '--short', '--branch']);
+  const branchName = run('git', ['branch', '--show-current']);
+  const upstream = run('git', [
+    'rev-parse',
+    '--abbrev-ref',
+    '--symbolic-full-name',
+    '@{upstream}'
+  ]);
+  const head = run('git', ['rev-parse', 'HEAD']);
+  const originMain = run('git', ['rev-parse', 'origin/main']);
   const statusShort = run('git', ['status', '--short'], {
     summarize: (stdout) => (stdout.trim() ? stdout.trim() : 'Checkout is clean.')
   });
   const status = classifyStatus(statusShort.stdout);
-  const branchLine = branch.stdout.split(/\r?\n/)[0] ?? '';
+  const branchLine = branchStatus.stdout.split(/\r?\n/)[0] ?? '';
   const divergence = parseDivergence(branchLine);
-  const posture = decideSoloPosture({ status, divergence, strict: options.strict });
+  const homeBase = {
+    branch: branchName.ok ? branchName.stdout.trim() : '',
+    upstream: upstream.ok ? upstream.stdout.trim() : '',
+    head: head.ok ? head.stdout.trim() : '',
+    origin_main: originMain.ok ? originMain.stdout.trim() : ''
+  };
+  const posture = options.homeBase
+    ? decideHomeBasePosture({
+        status,
+        divergence,
+        branch: homeBase.branch,
+        upstream: homeBase.upstream,
+        head: homeBase.head,
+        originMain: homeBase.origin_main
+      })
+    : decideSoloPosture({ status, divergence, strict: options.strict });
+  const postureMessages = posture.warnings ?? posture.reasons ?? [];
 
   const steps = [
     step('git-status', 'Inspect current checkout state', statusShort),
@@ -265,18 +306,6 @@ function main() {
     )
   ];
 
-  const hermesProbe = run(
-    'bash',
-    ['-lc', `command -v ${shellQuote(process.env.HERMES_COMMAND || 'hermes')}`],
-    {
-      summarize: (stdout, _stderr, ok) =>
-        ok
-          ? `Hermes command resolved: ${stdout.trim()}`
-          : 'Hermes command not found. Use Codex for the solo loop or set HERMES_COMMAND.'
-    }
-  );
-  steps.push(step('hermes-command', 'Check optional Hermes CLI availability', hermesProbe, true));
-
   const codexProbe = run('bash', ['-lc', 'command -v codex'], {
     summarize: (stdout, _stderr, ok) =>
       ok ? `Codex command resolved: ${stdout.trim()}` : 'Codex command not found on PATH.'
@@ -284,6 +313,25 @@ function main() {
   steps.push(step('codex-command', 'Check optional Codex CLI availability', codexProbe, true));
 
   if (options.check) {
+    steps.push(
+      step(
+        'ground-review',
+        'Run advisory Ground changed-code review',
+        run('node', ['scripts/ground-review.mjs', '--format', 'json'], {
+          summarize: (stdout, stderr, ok) => {
+            if (!ok)
+              return `Advisory Ground review unavailable: ${summarize(`${stdout}${stderr}`)}`;
+            try {
+              const receipt = JSON.parse(stdout);
+              return `Ground review ${receipt.status}: ${receipt.coverage?.discovered_changed_files ?? 0} changed, ${receipt.coverage?.analyzable_changed_files ?? 0} analyzable, ${receipt.findings?.length ?? 0} finding(s).`;
+            } catch {
+              return summarize(stdout);
+            }
+          }
+        }),
+        true
+      )
+    );
     steps.push(
       step(
         'agent-legibility',
@@ -321,21 +369,21 @@ function main() {
   const starter =
     options.starter || options.task
       ? {
-          provider: options.provider,
-          launch_command: buildLaunchCommand({ provider: options.provider }),
+          provider: 'codex',
+          launch_command: buildLaunchCommand(),
           prompt: buildStarterPrompt({
             task: options.task,
-            provider: options.provider,
             branch: branchLine.replace(/^##\s*/, ''),
-            warnings: posture.warnings
+            warnings: postureMessages
           })
         }
       : null;
   const report = {
     generated_at: new Date().toISOString(),
-    mode: 'solo-operator',
+    mode: posture.mode,
     passed,
     strict: options.strict,
+    home_base: homeBase,
     branch: branchLine.replace(/^##\s*/, ''),
     status,
     divergence,
@@ -359,9 +407,9 @@ function main() {
     console.log(`Result: ${passed ? 'passed' : 'failed'}`);
     console.log(`Branch: ${report.branch || 'unknown'}`);
     console.log('');
-    if (posture.warnings.length > 0) {
-      console.log('## Warnings');
-      for (const warning of posture.warnings) console.log(`- ${warning}`);
+    if (postureMessages.length > 0) {
+      console.log(options.homeBase ? '## Home Base Failures' : '## Warnings');
+      for (const warning of postureMessages) console.log(`- ${warning}`);
       console.log('');
     }
     for (const entry of steps) {

@@ -14,6 +14,16 @@ published: true
 - `Footer`: property directory, grouped links, newsletter, legal, and cross-property links
 - `Breadcrumbs`: hierarchical wayfinding with optional home icon
 - `Tabs`: WAI-ARIA tab panels with keyboard navigation and bindable active state
+- `Pagination`: page-count navigation for result sets and archives
+- `Tooltip`: small accessible hints for icon or dense controls
+- `Popover`: contextual panels that stay attached to a trigger
+- `DropdownMenu`: compact grouped commands with keyboard behavior
+- `Drawer`: contained side-panel navigation for focused tasks
+- `StickyHeader`: route-aware header for long property pages
+- `MobileDrawer`: mobile navigation shell paired with `MenuButton`
+- `MenuButton`: explicit open/close trigger for navigation drawers
+- `MegaMenu`: broad grouped navigation for property and system maps
+- `CommandPalette`: keyboard-first navigation and command search
 
 ## Primary Navigation Example
 
@@ -37,17 +47,17 @@ published: true
 />
 ```
 
-## Clear Communication Navigation
+## Performance Navigation
 
-`Navigation` and `Footer` both accept `visualStyle?: 'classic' | 'clear'`. The default is
-`classic` to preserve existing callers while the Ona-derived clear system rolls out.
+`Navigation` and `Footer` accept `visualStyle?: 'classic' | 'performance' | 'clear'`. Use
+`performance`; `clear` remains an input alias for downstream compatibility.
 
-Use `clear` when the page must serve a buyer or operator who needs immediate orientation before
-brand atmosphere. The clear style follows the Ona-derived communication layer: frosted light shell,
-compact readable links, crisp dividers, restrained active states, direct dark CTA, and no decorative
+Use `performance` when the page must serve a buyer or operator who needs immediate orientation before
+brand atmosphere. The style follows the Performance Lab layer: the owning neutral palette,
+compact readable links, crisp dividers, restrained active states, clear neutral CTA, and no decorative
 navigation complexity.
 
-Clear navigation should route people into proof-bearing work, not generic brand exploration. Prefer
+Performance navigation should route people into proof-bearing work, not generic brand exploration. Prefer
 labels for maps, policies, systems, workflows, receipts, and contact paths. Keep the primary CTA
 bounded to a concrete next action such as mapping one workflow, reviewing a handoff, or opening a
 governed surface.
@@ -61,7 +71,7 @@ governed surface.
   fixed={true}
   ctaLabel="Map one workflow"
   ctaHref="/book"
-  visualStyle="clear"
+  visualStyle="performance"
 />
 
 <Footer
@@ -73,20 +83,20 @@ governed surface.
     href: '/book',
     description: 'Leave with the workflow, boundary, and proof path.'
   }}
-  visualStyle="clear"
+  visualStyle="performance"
 />
 ```
 
-## Clear Communication Primitives
+## Performance Primitives
 
-The clear navigation and footer are designed to pair with:
+The Performance navigation and footer are designed to pair with:
 
-- `ClearPageSection`: claim, proof, action, and split hero sections
-- `ClearProofStrip`: compact objects/actions/states/receipts proof
-- `ClearStateRows`: governed run/wait/stop rows
-- `ClearDecisionPanel`: selectable allow/review/block decision paths with evidence and receipts
-- `ClearReceiptGrid` and `ClearArtifactCard`: evidence and delivery receipts
-- `ClearCtaBand`: restrained final action band
+- `PerformancePageSection`: claim, proof, action, and split hero sections
+- `PerformanceProofStrip`: compact objects/actions/states/receipts proof
+- `PerformanceStateRows`: governed run/wait/stop rows
+- `PerformanceDecisionPanel`: selectable allow/review/block decision paths with evidence and receipts
+- `PerformanceReceiptGrid` and `PerformanceArtifactCard`: evidence and delivery receipts
+- `PerformanceCtaBand`: restrained final action band
 
 ## Breadcrumbs and Tabs
 
@@ -116,17 +126,25 @@ The clear navigation and footer are designed to pair with:
 </Tabs>
 ```
 
+## Navigation Patterns
+
+Use `DropdownMenu`, `Popover`, and `Tooltip` only when the trigger remains visible and the
+relationship between trigger and panel is obvious. Use `Drawer`, `MobileDrawer`, `MenuButton`,
+and `StickyHeader` for property navigation that must remain scannable across mobile and desktop.
+Use `MegaMenu` and `CommandPalette` when a property has enough routes or commands that search,
+grouping, or keyboard-first navigation reduces friction.
+
 ## Design Guidance
 
 1. Keep the primary header focused on top-level choices.
 2. Use breadcrumbs when the user needs a clear sense of depth.
 3. Use tabs for peer content, not for hiding unrelated workflows.
-4. Use `visualStyle="clear"` for the new CREATE SOMETHING communication layer: plain-language
+4. Use `visualStyle="performance"` for the CREATE SOMETHING communication layer: plain-language
    orientation, visible proof, and a direct next action.
 
 ## Related
 
-- [Clear Components](/canon/components/clear)
+- [Performance Components](/canon/components/clear)
 - [Layout](/canon/foundations/layout)
 - [Content](/canon/guidelines/content)
 - [Responsive](/canon/guidelines/responsive)

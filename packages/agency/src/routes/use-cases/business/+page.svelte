@@ -1,16 +1,19 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
     Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
+    PerformanceCardGrid,
+    PerformanceConversionHandoff,
+    PerformanceNarrativeStage,
+    PerformancePageSection,
     SEO,
-    type ClearCardItem,
-    type ClearCtaItem
+    type PerformanceCardItem,
+    type PerformanceCtaItem,
+    type PerformanceNarrativeScene
   } from '@create-something/canon';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
-  const wedgeSummary: ClearCardItem[] = [
+  const workflowSummary: PerformanceCardItem[] = [
     {
       eyebrow: 'Start',
       icon: 'search',
@@ -20,18 +23,19 @@
     {
       eyebrow: 'Build',
       icon: 'settings',
-      title: 'A scoped workflow wedge',
+      title: 'A scoped workflow pilot',
       detail: 'Connect the source systems, write the rules, and keep authority constrained.'
     },
     {
       eyebrow: 'Keep',
       icon: 'document',
       title: 'Code, policy, and runbook',
-      detail: 'The operator keeps the map, the control boundary, and the evidence needed to trust it.'
+      detail:
+        'Your team keeps the plan, permissions, and test results.'
     }
   ];
 
-  const journey: ClearCardItem[] = [
+  const journey: PerformanceCardItem[] = [
     {
       eyebrow: '01',
       icon: 'folder',
@@ -42,9 +46,8 @@
     {
       eyebrow: '02',
       icon: 'plus',
-      title: 'Connect only the first wedge',
-      detail:
-        'Use the smallest useful connection point instead of rebuilding every system at once.'
+      title: 'Connect only the first handoff',
+      detail: 'Use the smallest useful connection point instead of rebuilding every system at once.'
     },
     {
       eyebrow: '03',
@@ -62,13 +65,12 @@
     }
   ];
 
-  const packageCards: ClearCardItem[] = [
+  const packageCards: PerformanceCardItem[] = [
     {
-      eyebrow: 'Workflow Wedge',
+      eyebrow: 'Build',
       icon: 'settings',
       title: '2-4 week implementation',
-      detail:
-        'A scoped first build for one high-value workflow. Typical range: $2,000-$5,000.',
+      detail: 'A scoped first build for one high-value workflow. Typical range: $2,000-$5,000.',
       points: ['Connectivity', 'Setup', 'Policy', 'Runbook']
     },
     {
@@ -76,7 +78,7 @@
       icon: 'search',
       title: 'Roadmap after proof',
       detail:
-        'Map tools, workflows, and data flow after the first wedge proves value. Typical range: $5,000-$10,000.',
+        'Map tools, workflows, and data flow after the first pilot proves value. Typical range: $5,000-$10,000.',
       points: ['Duplication', 'Manual movement', 'Disconnected records', 'Priority order']
     },
     {
@@ -89,11 +91,11 @@
     }
   ];
 
-  const exampleMetrics: ClearCardItem[] = [
+  const exampleMetrics: PerformanceCardItem[] = [
     {
       eyebrow: 'Month 1',
       icon: 'plus',
-      title: 'HubSpot pipeline wedge',
+      title: 'HubSpot pipeline pilot',
       detail:
         'MCP endpoint, Codex setup, approval policy, and runbook for a professional-services workflow.',
       points: ['Saves 5 hrs/week', '$3,000 build']
@@ -116,7 +118,7 @@
     }
   ];
 
-  const audienceCards: ClearCardItem[] = [
+  const audienceCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Operator gap',
       icon: 'user',
@@ -133,7 +135,49 @@
       eyebrow: 'Scale gap',
       icon: 'warning',
       title: 'Zapier-style glue hit the wall',
-      detail: 'The workflow now needs ownership, approval rules, and recovery paths, not another trigger.'
+      detail:
+        'The workflow now needs ownership, approval rules, and recovery paths, not another trigger.'
+    }
+  ];
+
+  const businessScenes: PerformanceNarrativeScene[] = [
+    {
+      id: 'path',
+      label: 'Path',
+      summary: 'Remove one manual bridge',
+      title: 'Connect the tools your team already uses.',
+      detail:
+        'Find the step people repeat, connect the tools it needs, and agree on approvals. Keep a record of the result.',
+      tone: 'allow',
+      receipts: ['workflow map', 'first connection', 'decision states', 'runbook']
+    },
+    {
+      id: 'offer',
+      label: 'Offer',
+      summary: 'Expand after proof',
+      title: 'Test one task before expanding.',
+      detail:
+        'Use the first test to decide whether a broader plan or ongoing support would help.',
+      tone: 'review'
+    },
+    {
+      id: 'example',
+      label: 'Example',
+      summary: 'Feel the difference early',
+      title: 'One pipeline handoff can prove value without changing every tool.',
+      detail:
+        'A professional-services team can begin with HubSpot, use measured time savings to map the wider system, then add the next connection under the same control layer.',
+      tone: 'allow',
+      evidence: ['5 hours per week', 'three disconnected systems', '15 hours per week automated']
+    },
+    {
+      id: 'fit',
+      label: 'Fit',
+      summary: 'People carry the workflow',
+      title: 'This is for teams rebuilding context by hand.',
+      detail:
+        'The right starting team can name the repeated handoff, the person carrying it, and the business consequence when it breaks.',
+      tone: 'neutral'
     }
   ];
 
@@ -141,21 +185,21 @@
     {
       question: 'How should a small team start with workflow automation?',
       answer:
-        'Start with one painful workflow, map the manual bridge, build the first safe wedge, and leave the operator with code, policy, and runbook evidence.'
+        'Choose one repeated task. Plan the steps, build and test a first version, then hand over the code, rules, and operating instructions.'
     },
     {
       question: 'What makes a workflow safe to delegate?',
       answer:
-        'A workflow is safer to delegate when it has named owners, source systems, scoped actions, approval-needed states, blocked states, and receipts.'
+        'Agree on who is responsible, which tools the agent can use, when it needs approval, and how to check the result.'
     },
     {
-      question: 'Does the first wedge need full platform migration?',
+      question: 'Does the first pilot need full platform migration?',
       answer:
-        'No. The first wedge should preserve existing systems and add only the smallest reliable control path around the current handoff.'
+        'No. The first pilot should preserve existing systems and add only the smallest reliable control path around the current handoff.'
     }
   ];
 
-  const ctaItems: ClearCtaItem[] = [
+  const ctaItems: PerformanceCtaItem[] = [
     {
       label: 'Bring',
       icon: 'folder',
@@ -165,7 +209,7 @@
     {
       label: 'Map',
       icon: 'search',
-      title: 'First safe wedge',
+      title: 'First controlled pilot',
       detail: 'The smallest useful delegation boundary.'
     },
     {
@@ -178,21 +222,23 @@
 </script>
 
 <SEO
-  title="Workflow Wedges for Small Teams | CREATE SOMETHING .agency"
-  description="Turn one painful workflow into a reliable system. CREATE SOMETHING maps the manual bridge, builds the first safe wedge, and leaves the operator with code, policy, and runbook evidence."
+  title="Automate One Workflow for a Small Team | CREATE SOMETHING Build"
+  description="Turn one painful workflow into a reliable system. CREATE SOMETHING maps the manual bridge and builds the first controlled pilot. You keep the code, the policy, and the runbook."
   keywords="small business automation, workflow integration, custom MCP, HubSpot automation, Notion integration, ops automation, SMB AI"
-  ogImage="/og-image.svg"
+  ogImage="/og-image.png"
   propertyName="agency"
   {faqItems}
 />
 
-<ClearPageSection
+<AgencyHeroFrame>
+<PerformancePageSection
   variant="hero"
   layout="split"
   titleLevel="h1"
+  expression="editorial"
   eyebrow="For teams of 5-50"
   title="Your tools do not talk to each other. Your team fills the gap."
-  description="Start with the workflow that wastes the most time. CREATE SOMETHING maps the manual bridge, builds the first safe wedge, and leaves your operator with a control path they can understand."
+  description="Start with a task that wastes time. We plan how it should work, build and test a first version, and leave your team with the code and instructions."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -204,64 +250,61 @@
   {/snippet}
 
   {#snippet aside()}
-    <ClearCardGrid
-      items={wedgeSummary}
+    <PerformanceCardGrid
+      items={workflowSummary}
       columns={1}
       density="compact"
-      ariaLabel="Workflow wedge summary"
+      ariaLabel="Workflow pilot summary"
     />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
+</AgencyHeroFrame>
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Operating path"
-  title="Do not re-platform. Remove one manual bridge."
-  description="The buyer does not need a full-stack rebuild on the first call. They need to see which handoff can be mapped, delegated, stopped, and proven."
+<PerformanceNarrativeStage
+  id="business-pilot-story"
+  eyebrow="One pilot story"
+  title="Choose the first task carefully."
+  description="Compare the task, likely cost, and checks needed before starting. A small first project helps you decide whether to expand."
+  scenes={businessScenes}
+  ariaLabel="Small-team workflow pilot story"
 >
-  {#snippet after()}
-    <ClearCardGrid items={journey} columns={4} ariaLabel="Small-team workflow wedge journey" />
+  {#snippet artifact(scene: PerformanceNarrativeScene)}
+    {#if scene.id === 'path'}
+      <PerformanceCardGrid
+        items={journey}
+        columns={4}
+        ariaLabel="Small-team workflow pilot journey"
+      />
+    {:else if scene.id === 'offer'}
+      <PerformanceCardGrid
+        items={packageCards}
+        columns={3}
+        ariaLabel="Workflow pilot service packages"
+      />
+    {:else if scene.id === 'example'}
+      <PerformanceCardGrid
+        items={exampleMetrics}
+        columns={3}
+        ariaLabel="Small business workflow example metrics"
+      />
+    {:else}
+      <PerformanceCardGrid items={audienceCards} columns={3} ariaLabel="Small-team workflow fit" />
+    {/if}
   {/snippet}
-</ClearPageSection>
+</PerformanceNarrativeStage>
 
-<ClearPageSection
-  variant="soft"
-  eyebrow="Service shape"
-  title="The offer expands only after the first wedge proves useful."
-  description="One controlled workflow becomes the evidence for the next map, not a promise to automate everything at once."
->
-  {#snippet after()}
-    <ClearCardGrid items={packageCards} columns={3} ariaLabel="Workflow wedge service packages" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="white"
-  eyebrow="Example"
-  title="A small team can feel the difference without changing every tool."
-  description="A professional-services team can start with one pipeline handoff, then use the evidence to decide what deserves the next connection."
->
-  {#snippet after()}
-    <ClearCardGrid items={exampleMetrics} columns={3} ariaLabel="Small business workflow example metrics" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="soft"
-  eyebrow="Fit"
-  title="This is for teams carrying too much workflow in people."
-  description="The right first buyer can name the repeated handoff, the person currently rebuilding context, and the business consequence when that handoff breaks."
->
-  {#snippet after()}
-    <ClearCardGrid items={audienceCards} columns={3} ariaLabel="Small-team workflow fit" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearCtaBand
+<PerformanceConversionHandoff
+  expression="editorial"
   eyebrow="Start with one workflow"
   title="Bring the workflow that wastes the most time."
-  description="I will help map the first safe wedge before expanding authority, scope, or spend."
-  items={ctaItems}
+  description="We’ll plan the first test before agreeing to more work or spending."
+  steps={ctaItems}
+  handoff={{
+    owner: 'Business operator',
+    authority: 'First controlled pilot',
+    proof: 'Runbook + control states',
+    state: 'review'
+  }}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -271,4 +314,4 @@
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
   {/snippet}
-</ClearCtaBand>
+</PerformanceConversionHandoff>

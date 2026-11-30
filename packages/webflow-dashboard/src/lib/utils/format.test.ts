@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	formatDateTime,
+	formatCalendarDate,
 	formatLongDate,
 	formatRelativeAge,
 	formatRelativeFutureDate,
@@ -45,6 +46,14 @@ describe('format utilities', () => {
 		expect(formatRelativeAge('2025-04-10T11:00:00.000Z', now)).toBe('1 years ago');
 	});
 
+	it('formats future dates without negative past-tense labels', () => {
+		// Later the same local day stays "Today" rather than rolling to "Tomorrow".
+		expect(formatRelativeAge('2026-06-27T18:00:00.000Z', now)).toBe('Today');
+		expect(formatRelativeAge('2026-06-28T11:00:00.000Z', now)).toBe('Tomorrow');
+		expect(formatRelativeAge('2026-07-03T11:00:00.000Z', now)).toBe('in 6 days');
+		expect(formatRelativeAge('2026-07-20T11:00:00.000Z', now)).toBe('Jul 20, 2026');
+	});
+
 	it('formats relative schedule labels for freshness messaging', () => {
 		expect(formatRelativeScheduleDate('2026-06-27T11:00:00.000Z', now)).toBe('Today');
 		expect(formatRelativeScheduleDate('2026-06-27T13:00:00.000Z', now)).toBe('in 1 hour');
@@ -63,5 +72,18 @@ describe('format utilities', () => {
 		expect(formatRelativePastDate('not-a-date', now)).toBe('');
 		expect(formatRelativeFutureDate(undefined, now)).toBe('');
 		expect(formatRelativeScheduleDate(null, now)).toBe('');
+	});
+});
+
+describe('formatCalendarDate', () => {
+	it('shows a date-only value as written, in every time zone', () => {
+		// A key that expires on 2027-11-13 must not read "Nov 12" west of UTC.
+		expect(formatCalendarDate('2027-11-13')).toBe('Nov 13, 2027');
+		expect(formatCalendarDate('2027-01-01')).toBe('Jan 1, 2027');
+	});
+
+	it('returns an empty string for a missing or unreadable date', () => {
+		expect(formatCalendarDate(undefined)).toBe('');
+		expect(formatCalendarDate('not-a-date')).toBe('');
 	});
 });

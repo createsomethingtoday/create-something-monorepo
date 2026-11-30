@@ -1,22 +1,55 @@
 <script lang="ts">
 	import { SEO } from '@create-something/canon';
 	import { onMount } from 'svelte';
+	import { page } from '$app/stores';
+	import { fetchAdminJson, type AdminRequestError } from '$lib/admin/client';
 
-	let submissions: any[] = [];
+	type SubmissionStatus =
+		| 'unread'
+		| 'new'
+		| 'read'
+		| 'archived'
+		| 'in_progress'
+		| 'escalated'
+		| 'responded';
+
+	interface SubmissionRecord {
+		id: string;
+		name?: string;
+		email?: string;
+		company?: string;
+		message?: string;
+		status?: SubmissionStatus | string | null;
+		submitted_at?: string;
+		created_at?: string;
+	}
+
+	let submissions: SubmissionRecord[] = [];
 	let loading = true;
 	let filterStatus = 'all';
-	let selectedSubmission: any = null;
+	let selectedSubmission: SubmissionRecord | null = null;
+	let loadError: AdminRequestError | null = null;
+
+	const statusFilters = ['all', 'unread', 'in_progress', 'escalated', 'responded', 'read', 'archived'];
 
 	onMount(async () => {
+		const requestedFilter = $page.url.searchParams.get('filter');
+		if (requestedFilter && statusFilters.includes(requestedFilter)) {
+			filterStatus = requestedFilter;
+		}
 		await loadSubmissions();
 	});
 
 	async function loadSubmissions() {
 		loading = true;
+		loadError = null;
 		try {
-			const response = await fetch('/api/admin/submissions');
-			if (response.ok) {
-				submissions = await response.json();
+			const result = await fetchAdminJson<SubmissionRecord[]>('/api/admin/submissions');
+			if (result.ok) {
+				submissions = result.data;
+			} else {
+				loadError = result.error;
+				submissions = [];
 			}
 		} catch (error) {
 			console.error('Failed to load submissions:', error);
@@ -27,7 +60,7 @@
 
 	async function updateStatus(submissionId: string, newStatus: string) {
 		try {
-			const response = await fetch('/api/admin/submissions', {
+			const result = await fetchAdminJson<{ success: boolean }>('/api/admin/submissions', {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -36,9 +69,11 @@
 				})
 			});
 
-			if (response.ok) {
+			if (result.ok) {
 				await loadSubmissions();
 				selectedSubmission = null;
+			} else {
+				loadError = result.error;
 			}
 		} catch (error) {
 			console.error('Failed to update status:', error);
@@ -49,27 +84,69 @@
 		if (!confirm('Are you sure you want to delete this submission?')) return;
 
 		try {
-			const response = await fetch('/api/admin/submissions', {
+			const result = await fetchAdminJson<{ success: boolean }>('/api/admin/submissions', {
 				method: 'DELETE',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ id: submissionId })
 			});
 
-			if (response.ok) {
+			if (result.ok) {
 				await loadSubmissions();
 				selectedSubmission = null;
+			} else {
+				loadError = result.error;
 			}
 		} catch (error) {
 			console.error('Failed to delete submission:', error);
 		}
 	}
 
+	function updateSelectedStatus(newStatus: string) {
+		if (!selectedSubmission) return;
+		updateStatus(selectedSubmission.id, newStatus);
+	}
+
+	function deleteSelectedSubmission() {
+		if (!selectedSubmission) return;
+		deleteSubmission(selectedSubmission.id);
+	}
+
 	$: filteredSubmissions = submissions.filter((sub) => {
 		if (filterStatus === 'all') return true;
-		return sub.status === filterStatus;
+		return normalizeStatus(sub.status) === filterStatus;
 	});
 
-	$: unreadCount = submissions.filter((s) => s.status === 'unread').length;
+	$: unreadCount = submissions.filter((s) => normalizeStatus(s.status) === 'unread').length;
+
+	function normalizeStatus(status: SubmissionRecord['status']) {
+		if (!status || status === 'new') return 'unread';
+		return status;
+	}
+
+	function statusLabel(status: string) {
+		return status.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+	}
+
+	function formatDate(value?: string) {
+		if (!value) return 'Unknown date';
+		const date = new Date(value);
+		if (Number.isNaN(date.getTime())) return 'Unknown date';
+		return date.toLocaleDateString();
+	}
+
+	function formatDateTime(value?: string) {
+		if (!value) return 'Unknown date';
+		const date = new Date(value);
+		if (Number.isNaN(date.getTime())) return 'Unknown date';
+		return date.toLocaleString();
+	}
+
+	function errorTitle(error: AdminRequestError) {
+		if (error.kind === 'unauthorized') return 'Sign in required';
+		if (error.kind === 'forbidden') return 'Admin access required';
+		if (error.kind === 'unavailable') return 'Admin data unavailable';
+		return 'Unable to load submissions';
+	}
 </script>
 
 <SEO
@@ -95,12 +172,12 @@
 
 	<!-- Filter Tabs -->
 	<div class="tabs">
-		{#each ['all', 'unread', 'read', 'archived'] as status}
+		{#each statusFilters as status}
 			<button
 				onclick={() => (filterStatus = status)}
 				class="tab {filterStatus === status ? 'tab--active' : ''}"
 			>
-				{status.charAt(0).toUpperCase() + status.slice(1)}
+				{statusLabel(status)}
 				{#if status === 'unread' && unreadCount > 0}
 					<span class="tab-badge">{unreadCount}</span>
 				{/if}
@@ -119,10 +196,15 @@
 						<div class="skeleton-text"></div>
 					</div>
 				{/each}
+			{:else if loadError}
+				<div class="empty-state error-state">
+					<strong>{errorTitle(loadError)}</strong>
+					<span>{loadError.message}</span>
+				</div>
 			{:else if filteredSubmissions.length === 0}
 				<div class="empty-state">
 					{#if filterStatus !== 'all'}
-						No {filterStatus} submissions.
+						No {statusLabel(filterStatus).toLowerCase()} submissions.
 					{:else}
 						No submissions yet.
 					{/if}
@@ -135,13 +217,13 @@
 					>
 						<div class="flex items-start justify-between mb-2">
 							<div class="flex items-center gap-2">
-								<h3 class="submission-name">{submission.name}</h3>
-								{#if submission.status === 'unread'}
+								<h3 class="submission-name">{submission.name || 'Unnamed submission'}</h3>
+								{#if normalizeStatus(submission.status) === 'unread'}
 									<span class="unread-dot"></span>
 								{/if}
 							</div>
 							<span class="submission-date">
-								{new Date(submission.submitted_at || submission.created_at).toLocaleDateString()}
+								{formatDate(submission.submitted_at || submission.created_at)}
 							</span>
 						</div>
 						<p class="submission-email">{submission.email}</p>
@@ -157,7 +239,7 @@
 				<div class="detail-card">
 					<div class="flex items-start justify-between">
 						<div>
-							<h3 class="detail-title">{selectedSubmission.name}</h3>
+							<h3 class="detail-title">{selectedSubmission.name || 'Unnamed submission'}</h3>
 							<a
 								href="mailto:{selectedSubmission.email}"
 								class="detail-link"
@@ -187,31 +269,31 @@
 					</div>
 
 					<div class="flex items-center gap-2">
-						<span class="meta-text">Received {new Date(selectedSubmission.submitted_at || selectedSubmission.created_at).toLocaleString()}</span>
+						<span class="meta-text">Received {formatDateTime(selectedSubmission.submitted_at || selectedSubmission.created_at)}</span>
 					</div>
 
 					<div class="actions-section">
 						<div class="actions-label">Actions</div>
 						<div class="flex flex-wrap gap-2">
-							{#if selectedSubmission.status !== 'read'}
+							{#if normalizeStatus(selectedSubmission.status) !== 'read'}
 								<button
-									onclick={() => updateStatus(selectedSubmission.id, 'read')}
+									onclick={() => updateSelectedStatus('read')}
 									class="action-btn"
 								>
 									Mark as Read
 								</button>
 							{/if}
-							{#if selectedSubmission.status !== 'archived'}
+							{#if normalizeStatus(selectedSubmission.status) !== 'archived'}
 								<button
-									onclick={() => updateStatus(selectedSubmission.id, 'archived')}
+									onclick={() => updateSelectedStatus('archived')}
 									class="action-btn"
 								>
 									Archive
 								</button>
 							{/if}
-							{#if selectedSubmission.status === 'archived'}
+							{#if normalizeStatus(selectedSubmission.status) === 'archived'}
 								<button
-									onclick={() => updateStatus(selectedSubmission.id, 'unread')}
+									onclick={() => updateSelectedStatus('unread')}
 									class="action-btn"
 								>
 									Unarchive
@@ -224,7 +306,7 @@
 								Reply via Email
 							</a>
 							<button
-								onclick={() => deleteSubmission(selectedSubmission.id)}
+								onclick={deleteSelectedSubmission}
 								class="action-btn action-btn--danger ml-auto"
 							>
 								Delete
@@ -253,13 +335,13 @@
 			</div>
 			<div class="stat-item">
 				<div class="stat-value">
-					{submissions.filter((s) => s.status === 'read').length}
+					{submissions.filter((s) => normalizeStatus(s.status) === 'read').length}
 				</div>
 				<div class="stat-label">Read</div>
 			</div>
 			<div class="stat-item">
 				<div class="stat-value">
-					{submissions.filter((s) => s.status === 'archived').length}
+					{submissions.filter((s) => normalizeStatus(s.status) === 'archived').length}
 				</div>
 				<div class="stat-label">Archived</div>
 			</div>
@@ -270,88 +352,88 @@
 <style>
 	/* Typography */
 	.page-title {
-		font-size: var(--text-h1);
+		font-size: var(--text-performance-h1);
 		font-weight: 700;
-		margin-bottom: var(--space-sm);
-		color: var(--color-fg-primary);
+		margin-bottom: var(--space-performance-sm);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.page-subtitle {
-		color: var(--color-fg-tertiary);
-		font-size: var(--text-body);
+		color: var(--color-performance-fg-tertiary);
+		font-size: var(--text-performance-body);
 	}
 
 	/* Unread Badge */
 	.unread-badge {
-		padding: var(--space-sm) var(--space-md);
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
+		padding: var(--space-performance-sm) var(--space-performance-md);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
 	}
 
 	.unread-count {
 		font-weight: 600;
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.unread-label {
-		color: var(--color-fg-tertiary);
-		margin-left: var(--space-xs);
+		color: var(--color-performance-fg-tertiary);
+		margin-left: var(--space-performance-xs);
 	}
 
 	/* Tabs */
 	.tabs {
 		display: flex;
-		gap: var(--space-sm);
+		gap: var(--space-performance-sm);
 	}
 
 	.tab {
-		padding: var(--space-sm) var(--space-md);
+		padding: var(--space-performance-sm) var(--space-performance-md);
 		border-bottom: 2px solid transparent;
-		transition: all var(--duration-standard) var(--ease-standard);
+		transition: all var(--duration-performance-standard) var(--ease-performance-standard);
 		background: none;
 		border-top: none;
 		border-left: none;
 		border-right: none;
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 		cursor: pointer;
 	}
 
 	.tab:hover {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.tab--active {
-		border-bottom-color: var(--color-fg-primary);
-		color: var(--color-fg-primary);
+		border-bottom-color: var(--color-performance-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.tab-badge {
-		margin-left: var(--space-xs);
-		padding: 0.125rem var(--space-sm);
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-sm);
-		font-size: var(--text-caption);
+		margin-left: var(--space-performance-xs);
+		padding: 0.125rem var(--space-performance-sm);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-sm);
+		font-size: var(--text-performance-caption);
 	}
 
 	/* Skeleton Loading */
 	.skeleton-card {
-		padding: var(--space-md);
-		border-radius: var(--radius-lg);
+		padding: var(--space-performance-md);
+		border-radius: var(--radius-performance-scale-lg);
 		animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 	}
 
 	.skeleton-title {
 		height: 1.25rem;
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-sm);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-sm);
 		width: 50%;
-		margin-bottom: var(--space-sm);
+		margin-bottom: var(--space-performance-sm);
 	}
 
 	.skeleton-text {
 		height: 1rem;
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-sm);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-sm);
 		width: 75%;
 	}
 
@@ -363,56 +445,63 @@
 	/* Empty State */
 	.empty-state {
 		text-align: center;
-		padding: var(--space-2xl);
-		color: var(--color-fg-tertiary);
+		padding: var(--space-performance-2xl);
+		color: var(--color-performance-fg-tertiary);
+	}
+
+	.error-state {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-performance-xs);
+		color: var(--color-performance-error);
 	}
 
 	/* Submission Cards */
 	.submission-card {
 		width: 100%;
-		padding: var(--space-md);
-		border-radius: var(--radius-lg);
+		padding: var(--space-performance-md);
+		border-radius: var(--radius-performance-scale-lg);
 		text-align: left;
-		transition: all var(--duration-standard) var(--ease-standard);
+		transition: all var(--duration-performance-standard) var(--ease-performance-standard);
 		cursor: pointer;
 	}
 
 	.submission-card:hover {
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
 	.submission-card--active {
-		border-color: var(--color-border-emphasis);
-		background: var(--color-bg-surface);
+		border-color: var(--color-performance-border-emphasis);
+		background: var(--color-performance-bg-surface);
 	}
 
 	.submission-name {
 		font-weight: 600;
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.unread-dot {
 		width: 0.5rem;
 		height: 0.5rem;
-		background: var(--color-info);
-		border-radius: var(--radius-full);
+		background: var(--color-performance-info);
+		border-radius: var(--radius-performance-scale-full);
 		display: inline-block;
 	}
 
 	.submission-date {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
+		font-size: var(--text-performance-caption);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.submission-email {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-		margin-bottom: var(--space-sm);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-tertiary);
+		margin-bottom: var(--space-performance-sm);
 	}
 
 	.submission-message {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-secondary);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-secondary);
 		display: -webkit-box;
 		line-clamp: 2;
 		-webkit-line-clamp: 2;
@@ -422,52 +511,52 @@
 
 	/* Detail Card */
 	.detail-card {
-		padding: var(--space-lg);
-		border-radius: var(--radius-lg);
+		padding: var(--space-performance-lg);
+		border-radius: var(--radius-performance-scale-lg);
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-md);
+		gap: var(--space-performance-md);
 	}
 
 	.detail-title {
-		font-size: var(--text-h3);
+		font-size: var(--text-performance-h3);
 		font-weight: 700;
-		margin-bottom: var(--space-xs);
-		color: var(--color-fg-primary);
+		margin-bottom: var(--space-performance-xs);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.detail-link {
-		color: var(--color-fg-tertiary);
-		font-size: var(--text-body-sm);
+		color: var(--color-performance-fg-tertiary);
+		font-size: var(--text-performance-body-sm);
 		text-decoration: none;
-		transition: color var(--duration-standard) var(--ease-standard);
+		transition: color var(--duration-performance-standard) var(--ease-performance-standard);
 	}
 
 	.detail-link:hover {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.close-btn {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 		background: none;
 		border: none;
-		font-size: var(--text-body-lg);
+		font-size: var(--text-performance-body-lg);
 		cursor: pointer;
-		transition: color var(--duration-standard) var(--ease-standard);
+		transition: color var(--duration-performance-standard) var(--ease-performance-standard);
 	}
 
 	.close-btn:hover {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.field-label {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
-		margin-bottom: var(--space-xs);
+		font-size: var(--text-performance-caption);
+		color: var(--color-performance-fg-muted);
+		margin-bottom: var(--space-performance-xs);
 	}
 
 	.field-value {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.field-value--message {
@@ -475,71 +564,71 @@
 	}
 
 	.meta-text {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
+		font-size: var(--text-performance-caption);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.actions-section {
-		padding-top: var(--space-md);
+		padding-top: var(--space-performance-md);
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-sm);
+		gap: var(--space-performance-sm);
 	}
 
 	.actions-label {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-		margin-bottom: var(--space-sm);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-tertiary);
+		margin-bottom: var(--space-performance-sm);
 	}
 
 	.action-btn {
-		padding: 0.375rem var(--space-sm);
-		background: var(--color-bg-surface);
+		padding: 0.375rem var(--space-performance-sm);
+		background: var(--color-performance-bg-surface);
 		border: none;
-		border-radius: var(--radius-md);
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-primary);
-		transition: all var(--duration-standard) var(--ease-standard);
+		border-radius: var(--radius-performance-scale-md);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-primary);
+		transition: all var(--duration-performance-standard) var(--ease-performance-standard);
 		cursor: pointer;
 		text-decoration: none;
 		display: inline-block;
 	}
 
 	.action-btn:hover {
-		background: var(--color-hover);
+		background: var(--color-performance-hover);
 	}
 
 	.action-btn--primary {
-		background: var(--color-fg-primary);
-		color: var(--color-bg-pure);
+		background: var(--color-performance-fg-primary);
+		color: var(--color-performance-bg-pure);
 		font-weight: 600;
 	}
 
 	.action-btn--primary:hover {
-		background: var(--color-fg-secondary);
+		background: var(--color-performance-fg-secondary);
 	}
 
 	.action-btn--danger {
-		background: var(--color-error-muted);
-		color: var(--color-error);
+		background: var(--color-performance-error-muted);
+		color: var(--color-performance-error);
 	}
 
 	.action-btn--danger:hover {
-		background: var(--color-error-border);
+		background: var(--color-performance-error-border);
 	}
 
 	/* Empty Detail */
 	.empty-detail {
-		padding: var(--space-2xl);
-		border: 1px dashed var(--color-border-default);
-		border-radius: var(--radius-lg);
+		padding: var(--space-performance-2xl);
+		border: 1px dashed var(--color-performance-border-default);
+		border-radius: var(--radius-performance-scale-lg);
 		text-align: center;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	/* Stats Section */
 	.stats-section {
-		padding-top: var(--space-lg);
+		padding-top: var(--space-performance-lg);
 	}
 
 	.stat-item {
@@ -547,14 +636,14 @@
 	}
 
 	.stat-value {
-		font-size: var(--text-h1);
+		font-size: var(--text-performance-h1);
 		font-weight: 700;
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.stat-label {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-		margin-top: var(--space-xs);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-tertiary);
+		margin-top: var(--space-performance-xs);
 	}
 </style>

@@ -16,13 +16,28 @@ cd packages/webflow-components
 npm install
 ```
 
+## Cato source authority
+
+Cato's delivery source is [createsomethingtoday/cato-webflow-components](https://github.com/createsomethingtoday/cato-webflow-components).
+The monorepo Cato components and retained June snapshot are historical copies.
+The standalone repository contains later CMS hydration, team ordering, navigation,
+and author-layout work; do not recover an older copy by sharing it over that library.
+The monorepo share preflight rejects any manifest that resolves Cato components,
+including a catch-all manifest. Use a scoped non-Cato manifest for other libraries.
+Local bundling remains available for historical comparison; it is not a share.
+
 ## Publish to Webflow
 
+Use the guarded, scoped script for an approved Marketplace share. From the repository root:
+
 ```bash
-npx webflow library share
+WEBFLOW_LIBRARY_SHARE_APPROVED=1 infisical run --env=prod --path=/webflow/template-marketplace -- pnpm --dir packages/webflow-components run share:marketplace
 ```
 
-This will prompt for Workspace authentication and upload the component library.
+This resolves the Marketplace manifest, rejects Cato/internal components, checks source
+freshness, and uses the Marketplace workspace credential. Direct `webflow library share`
+bypasses these guards. The catch-all `share` and historical `share:cato` commands are blocked
+because their manifests include superseded Cato source.
 
 ## Verify Locally
 
@@ -125,7 +140,8 @@ The current package contains both Canon exports and compatibility exports. The l
 | Component | Description | Key Props |
 |-----------|-------------|-----------|
 | **Template Card** | CMS-bindable marketplace template card | `templateName`, `templateLink`, `primaryImage`, `creatorName`, `creatorIcon`, `popularityScore` |
-| **Template Grid** | Worker-backed template search grid | `apiBase`, `categorySlug`, `creatorSlug`, `creatorRecordId`, `scopeOverride`, `initialSort`, `pageSize` |
+| **Template Chat** | Turnstile-backed conversational template finder with floating, inline, and immersive surfaces | `apiBase`, `variant`, `sessionScope`, `hostOverlaySelectors`, `starterPrompts`, `enableAnalytics` |
+| **Template Grid** | Worker-backed template search grid with an optional MCP 2.0 campaign lane | `apiBase`, `categorySlug`, `creatorSlug`, `creatorRecordId`, `scopeOverride`, `initialSort`, `pageSize`, `showMcpCampaign`, `campaignCoverage` |
 | **Template Filter Bar** | Worker-backed marketplace filters and pills | `apiBase`, `categorySlug`, `creatorSlug`, `creatorRecordId`, `scopeOverride`, `defaultSort` |
 | **Template Search Box** | Shared marketplace search input that routes to the standalone search page or filters the current page | `mode`, `variant`, `searchAction`, `queryParam`, `placeholder`, `showButton` |
 | **Template Search Page** | Standalone marketplace search experiment surface with search, filter sidebar, active chips, result grid, and no-results recovery | `apiBase`, `title`, `quickSearches`, `scopeOverride`, `defaultSort`, `noindex` |
@@ -136,8 +152,17 @@ The current package contains both Canon exports and compatibility exports. The l
 | **Template Carousel Section** | Worker-backed editorial carousel for marketplace landing sections | `preset`, `title`, `ctaLink`, `scopeOverride`, `sortOverride`, `itemLimit`, `enableAnalytics` |
 | **Popular Category Grid** | Search-backed marketplace use-case grid with live counts and optional thumbnails | `apiBase`, `layout`, `categories`, `useSearchCategories`, `maxCategories`, `enableAnalytics` |
 | **Marketplace FAQ** | Accessible marketplace FAQ accordion with optional FAQPage JSON-LD | `items`, `openFirst`, `allowMultipleOpen`, `includeStructuredData`, `enableAnalytics` |
+| **Submission Guidelines** | Template submission guidelines from the Marketplace CMS (Submission Guidelines collection) via `/api/templates/guidelines`, with a section menu and linkable rule anchors | `apiBase`, `defaultSection`, `syncUrlHash` |
 | **Marketplace Landing Experiment Gate** | Optimizely-compatible test gate for control/treatment reveal and exposure tracking | `mode`, `trafficPercent`, `controlSelector`, `treatmentSelector`, `optimizelyExposureEvent` |
 | **Featured Creator Card** | CMS-bindable monthly featured creator card | `creatorName`, `creatorLink`, `creatorAvatar`, `headline`, `featuredTemplateCount`, `newTemplates90d`, `buyerDemand`, `categoryBreadth`, `topTemplateName`, `topTemplateImage` |
+
+#### Template Chat multisurface contract
+
+- Give every independent surface a stable, distinct `sessionScope`. The Marketplace default remains `marketplace` so existing same-tab continuity is preserved.
+- Keep `hostOverlaySelectors` pointed at host-owned consent/modal layers. On phone viewports, Template Chat yields the composer zone while one of those layers owns interaction and returns the launcher after dismissal.
+- User prompts are limited to 4,000 characters at both the DOM and React state boundaries. Agent requests remain capped at 20 messages and 40,000 total characters.
+- Default analytics emit prompt length and interaction metadata, never raw prompt content. Template-card slugs and conversion attribution remain enabled.
+- Library share and site publication remain separate approval-gated promotion actions; a successful local bundle does not publish the component.
 
 #### Template detail category links
 
@@ -146,6 +171,34 @@ For **Template Detail Hero**, prefer binding `Category URLs` from Airtable/Webfl
 #### Designer profile listings
 
 Use **Template Filter Bar** and **Template Grid** together on `/templates/designers/{slug}` pages to replace the native Webflow Collection List. Both components auto-detect the designer slug from the published URL and pass `creator_slug` to the template search API. When the Designer CMS item exposes the Airtable/Webflow sync record ID, bind it to `creatorRecordId` on both components for the narrowest possible match; otherwise the slug route is sufficient.
+
+#### Template Grid MCP 2.0 campaign
+
+`showMcpCampaign` defaults to `true`, and `campaignCoverage` defaults to
+`all_listings`. Template Grid inserts one full-width Webflow MCP 2.0 campaign
+after the first complete responsive row on All, Featured, category,
+subcategory, creator, style, tag, type, Landing Page, and Free listings. The
+campaign remains outside template API totals, sorting, source positions,
+infinite-scroll pagination, and Featured-preview navigation. It is suppressed
+during active keyword search and whenever there are not enough results to
+complete the first responsive row.
+
+Set `campaignCoverage` to `broad` to retain the earlier unfiltered All and
+Featured-only behavior, or `off` to disable the campaign independently of the
+legacy boolean control.
+
+The campaign renders a CSP-safe Webflow-hosted poster without loading video
+data. After the visitor opens the accessible modal, a native player loads the
+Cloudflare custom-domain 1080p MP4 with byte-range playback and timed English
+captions. Normal playback starts muted; reduced-motion visitors receive a
+paused, audible player. Loading, buffering, ended/replay, and retryable failure
+states remain inside the accessible dialog and native controls participate in
+its keyboard focus boundary. Campaign analytics use `TemplateCampaignLane`
+with the scopes
+`campaign_impression`, `campaign_video_opened`, `campaign_video_closed`, and
+`campaign_mcp_setup_clicked`; impressions fire once when at least half of the
+campaign enters the viewport, and events do not include raw search, template,
+or creator values.
 
 ### Forms (Group: Forms)
 
@@ -204,7 +257,7 @@ Business logic components are designed to work with static Webflow props first. 
 
 ### Cato Supply (Group: Cato Supply)
 
-These components are based on the exported project at `/Users/micahjohnson/Downloads/cato-supply.webflow` and are meant to replace the slow native/MCP delivery path for the remaining Cato surfaces.
+This is a historical inventory of the monorepo copy. Current Cato components, client content, and delivery instructions belong to the standalone repository linked above; the historical contracts below are not current promotion instructions.
 
 | Component | Description | Key Props |
 |-----------|-------------|-----------|
@@ -225,22 +278,29 @@ These components are based on the exported project at `/Users/micahjohnson/Downl
 | **Cato Case Studies Landing** | Improved Case Studies landing page with featured story, result proof, and customer story grid | `caseStudiesJson`, `showFeatured`, `linkMode`, `pathPrefix` |
 | **Cato Case Study Detail** | CMS-bindable case study detail template with customer profile, challenge, solution, results, and related stories | `slug`, `clientName`, `challengeHtml`, `solutionHtml`, `challengeImage`, `solutionImage`, `resultsJson`, `caseStudiesJson`, `backHref` |
 
-The June 18, 2026 Cato request should be implemented as separate About dropdown pages, not team sections inside the main About page. Use `Cato Leadership Page` for 3 leadership profiles by default (Ryan Zackon placeholder, Lainy Jahnke, Ethan Weinberg), and use `Cato Board of Directors Page` for 5 board profiles by default (Bala Iyer, Andy James, Heather Matzke-Hamlin, John Courtney, Tiffani Shaw). Brian Weichel is removed from the default profile set. Override with `leadershipJson` or `boardJson` only when Cato provides updated approved content.
+The June 18, 2026 Cato request should be implemented as separate About dropdown pages, not team sections inside the main About page. Use `Cato Leadership Page` for 3 leadership profiles by default (Ryan Zackon placeholder, Lainy Jahnke, Ethan Weinberg), and use `Cato Board of Directors Page` for board profiles. Brian Weichel is removed from the default profile set. Per Cato's July 2, 2026 email, Andy James and Lainy Jahnke should not appear as Board of Directors members. Override with `leadershipJson`, `boardJson`, or the people endpoint only when Cato provides updated approved content.
+
+#### Cato People Endpoint Contract
+
+`Cato About Page`, `Cato Leadership Page`, and `Cato Board of Directors Page` can fetch leadership and board records from `People Endpoint URL` when `Fetch Endpoint People` is enabled. The default endpoint is `https://cato-supply-insights-cms.createsomething.workers.dev/api/cato/team`; JSON props remain explicit Designer overrides.
+
+The endpoint may return an array directly or an object containing `people`, `items`, `members`, or `records`. Each record should include `name`, `role`, optional `bio`, optional image data (`imageUrl`, `photo`, `headshot`, or a nested image object/array with `url`, `src`, `href`, or `fileUrl`), optional `linkedinUrl`, `group` (`leadership` or `board`), and optional `order`. Webflow-style `fieldData` records are supported.
 
 #### Cato-Specific Webflow Library
 
-Use `webflow.cato.json` when sharing Cato-only components into the Cato Supply workspace. This creates or updates the `Cato Supply Components` library with the stable library ID `cato-supply-components` and includes only `src/components/cato/**/*.webflow.*` declarations, including the restored `Cato Navigation` declaration.
+The historical `webflow.cato.json` identifies the `Cato Supply Components` library
+(`cato-supply-components`). It is retained only for local comparison:
 
 ```bash
 pnpm --dir packages/webflow-components run bundle:cato
-pnpm --dir packages/webflow-components run share:cato
 ```
 
-The `share:cato` script intentionally clears `WEBFLOW_WORKSPACE_API_TOKEN` so the Webflow CLI opens the workspace-selection OAuth flow. Select **Cato Supply** in the browser prompt. Do not rely on the package `.env` token unless it was just verified to resolve to `workspace/cato-supply`.
+Sharing from this package is blocked. Follow the standalone repository's reviewed
+source and delivery workflow for current Cato work.
 
-#### Cato Insights CMS Archive Build
+#### Historical Cato Insights CMS Archive Contract
 
-Use a public cache endpoint for live CMS archives. The Code Component should never call the authenticated Webflow API directly from the browser.
+The historical implementation used a public cache endpoint rather than authenticated Webflow API calls in the browser. The following records that implementation; verify current configuration in the standalone source before any delivery.
 
 1. Deploy the Cato Insights CMS Worker from `packages/agency/clients/cato-supply-insights-review`.
 2. Set the component `Items Endpoint URL` to `/api/cato/insights` on the Worker route, or pass a filtered URL such as `/api/cato/insights?category=newsroom`.

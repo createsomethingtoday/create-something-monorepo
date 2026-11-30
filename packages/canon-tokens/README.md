@@ -1,8 +1,8 @@
 # @createsomething/canon-tokens
 
-**Framework-agnostic CSS design tokens** for dark-mode interfaces.
+**Framework-agnostic CSS design tokens** with a black default foundation and explicit light scopes.
 
-Golden ratio spacing, WCAG-compliant colors, glass effects, and more — as pure CSS custom properties.
+Shared semantic roles, readable typography, soft-square geometry and scoped palette boundaries as CSS custom properties. Contrast evidence is specific to the tested role pairs; it is not a blanket certification for arbitrary compositions.
 
 ## Installation
 
@@ -18,10 +18,10 @@ npm install @createsomething/canon-tokens
 @import '@createsomething/canon-tokens';
 
 .card {
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
-  padding: var(--space-md);
+  background: var(--color-performance-bg-surface);
+  border: 1px solid var(--color-performance-border-default);
+  border-radius: var(--radius-performance-scale-lg);
+  padding: var(--space-performance-md);
 }
 ```
 
@@ -55,30 +55,30 @@ module.exports = {
     extend: {
       colors: {
         bg: {
-          pure: 'var(--color-bg-pure)',
-          elevated: 'var(--color-bg-elevated)',
-          surface: 'var(--color-bg-surface)',
-          subtle: 'var(--color-bg-subtle)',
+          pure: 'var(--color-performance-bg-pure)',
+          elevated: 'var(--color-performance-bg-elevated)',
+          surface: 'var(--color-performance-bg-surface)',
+          subtle: 'var(--color-performance-bg-subtle)',
         },
         fg: {
-          primary: 'var(--color-fg-primary)',
-          secondary: 'var(--color-fg-secondary)',
-          tertiary: 'var(--color-fg-tertiary)',
-          muted: 'var(--color-fg-muted)',
+          primary: 'var(--color-performance-fg-primary)',
+          secondary: 'var(--color-performance-fg-secondary)',
+          tertiary: 'var(--color-performance-fg-tertiary)',
+          muted: 'var(--color-performance-fg-muted)',
         }
       },
       spacing: {
-        xs: 'var(--space-xs)',
-        sm: 'var(--space-sm)',
-        md: 'var(--space-md)',
-        lg: 'var(--space-lg)',
-        xl: 'var(--space-xl)',
+        xs: 'var(--space-performance-xs)',
+        sm: 'var(--space-performance-sm)',
+        md: 'var(--space-performance-md)',
+        lg: 'var(--space-performance-lg)',
+        xl: 'var(--space-performance-xl)',
       },
       borderRadius: {
-        sm: 'var(--radius-sm)',
-        md: 'var(--radius-md)',
-        lg: 'var(--radius-lg)',
-        xl: 'var(--radius-xl)',
+        sm: 'var(--radius-performance-scale-sm)',
+        md: 'var(--radius-performance-scale-md)',
+        lg: 'var(--radius-performance-scale-lg)',
+        xl: 'var(--radius-performance-scale-xl)',
       }
     }
   }
@@ -89,16 +89,18 @@ module.exports = {
 
 ### Colors
 
+These values describe the default black scope. Explicit light boundaries rebind the same roles; do not copy only part of a palette.
+
 | Token | Value | Use |
 |-------|-------|-----|
-| `--color-bg-pure` | `#000000` | Page background |
-| `--color-bg-elevated` | `#0a0a0a` | Slightly raised surfaces |
-| `--color-bg-surface` | `#111111` | Cards, modals |
-| `--color-bg-subtle` | `#1a1a1a` | Subtle backgrounds |
-| `--color-fg-primary` | `#ffffff` | Main content |
-| `--color-fg-secondary` | `rgba(255,255,255,0.8)` | Supporting content |
-| `--color-fg-tertiary` | `rgba(255,255,255,0.6)` | De-emphasized |
-| `--color-fg-muted` | `rgba(255,255,255,0.46)` | Very subtle (WCAG AA) |
+| `--color-performance-bg-pure` | `#000000` | Page background |
+| `--color-performance-bg-elevated` | `#111111` | Slightly raised surfaces |
+| `--color-performance-bg-surface` | `#111111` | Cards, modals |
+| `--color-performance-bg-subtle` | `#1a1a1a` | Subtle backgrounds |
+| `--color-performance-fg-primary` | `#f2f2f2` | Main content |
+| `--color-performance-fg-secondary` | `#c7c7c7` | Supporting content |
+| `--color-performance-fg-tertiary` | `#aaaaaa` | De-emphasized |
+| `--color-performance-fg-muted` | `#aaaaaa` | Muted supporting text |
 
 ### Spacing (Golden Ratio)
 
@@ -106,53 +108,53 @@ Based on φ = 1.618:
 
 | Token | Value | Formula |
 |-------|-------|---------|
-| `--space-xs` | `0.618rem` | 1/φ |
-| `--space-sm` | `1rem` | base |
-| `--space-md` | `1.618rem` | φ |
-| `--space-lg` | `2.618rem` | φ² |
-| `--space-xl` | `4.236rem` | φ³ |
-| `--space-2xl` | `6.854rem` | φ⁴ |
+| `--space-performance-xs` | `0.618rem` | 1/φ |
+| `--space-performance-sm` | `1rem` | base |
+| `--space-performance-md` | `1.618rem` | φ |
+| `--space-performance-lg` | `2.618rem` | φ² |
+| `--space-performance-xl` | `4.236rem` | φ³ |
+| `--space-performance-2xl` | `6.854rem` | φ⁴ |
 
 ### Typography (Golden Ratio)
 
 | Token | Value | Use |
 |-------|-------|-----|
-| `--text-display` | `clamp(2.618rem, 4vw + 1.5rem, 4.236rem)` | Hero text |
-| `--text-h1` | `clamp(1.618rem, 3vw + 1rem, 2.618rem)` | Page titles |
-| `--text-h2` | `clamp(1.2rem, 2vw + 0.5rem, 1.618rem)` | Section titles |
-| `--text-body` | `1rem` | Body text |
-| `--text-body-sm` | `0.913rem` | Small text |
-| `--text-caption` | `0.833rem` | Captions |
+| `--text-performance-display` | `clamp(2.618rem, 4vw + 1.5rem, 4.236rem)` | Hero text |
+| `--text-performance-h1` | `clamp(1.618rem, 3vw + 1rem, 2.618rem)` | Page titles |
+| `--text-performance-h2` | `clamp(1.2rem, 2vw + 0.5rem, 1.618rem)` | Section titles |
+| `--text-performance-body` | `1rem` | Body text |
+| `--text-performance-body-sm` | `0.913rem` | Small text |
+| `--text-performance-caption` | `0.875rem` | Captions |
 
 ### Border Radius
 
 | Token | Value | Use |
 |-------|-------|-----|
-| `--radius-sm` | `6px` | Small elements |
-| `--radius-md` | `8px` | Buttons, badges |
-| `--radius-lg` | `12px` | Cards, modals |
-| `--radius-xl` | `16px` | Large containers |
-| `--radius-full` | `9999px` | Pills, avatars |
+| `--radius-performance-scale-sm` | `8px` | Small elements |
+| `--radius-performance-scale-md` | `12px` | Buttons, badges |
+| `--radius-performance-scale-lg` | `20px` | Cards, modals |
+| `--radius-performance-scale-xl` | `24px` | Large containers |
+| `--radius-performance-scale-full` | `9999px` | Pills, avatars |
 
 ### Animation
 
 | Token | Value | Use |
 |-------|-------|-----|
-| `--ease-standard` | `cubic-bezier(0.4, 0.0, 0.2, 1)` | Most transitions |
-| `--duration-micro` | `200ms` | Hover states |
-| `--duration-standard` | `300ms` | Page transitions |
-| `--duration-complex` | `500ms` | Multi-step |
+| `--ease-performance-standard` | `cubic-bezier(0.4, 0, 0.2, 1)` | Most transitions |
+| `--duration-performance-micro` | `150ms` | Hover states |
+| `--duration-performance-standard` | `220ms` | Page transitions |
+| `--duration-performance-complex` | `350ms` | Multi-step |
 
-### Glass Effects
+### Optional glass compatibility
 
-For frosted glass / glassmorphism:
+Ordinary interface surfaces are solid. These retained tokens support explicitly chosen glass effects; they do not define the default material:
 
 ```css
 .glass-card {
-  background: var(--glass-bg-medium);
-  backdrop-filter: blur(var(--glass-blur-md)) var(--glass-saturate-md);
-  border: 1px solid var(--glass-border-light);
-  box-shadow: var(--glass-shadow-md);
+  background: var(--glass-performance-bg-medium);
+  backdrop-filter: blur(var(--glass-performance-blur-md)) var(--glass-performance-saturate-md);
+  border: 1px solid var(--glass-performance-border-light);
+  box-shadow: var(--glass-performance-shadow-md);
 }
 ```
 
@@ -166,10 +168,10 @@ Apply `data-theme="light"` to enable light mode:
 
 ## Accessibility
 
-- All semantic colors are **WCAG AA compliant** (4.5:1+ contrast)
-- `--color-fg-muted` at 46% opacity = 4.56:1 contrast ratio
-- High contrast mode support via `@media (prefers-contrast: more)`
-- Reduced motion support via `@media (prefers-reduced-motion)`
+- Verify contrast for actual foreground/background pairs, states and owning palettes. A semantic token name does not establish conformance.
+- Preserve readable text, visible focus and meaningful control boundaries. Subtle colors and separator borders are not general-purpose control or text roles.
+- Inspect `prefers-contrast: more` and forced-colors in the consuming surface.
+- Honor `prefers-reduced-motion: reduce` while retaining meaning and available actions.
 
 ## Philosophy
 
@@ -179,18 +181,35 @@ Canon tokens encode design decisions, not just values:
 
 - **Golden ratio** creates natural visual harmony
 - **Semantic naming** tells you what tokens are for
-- **WCAG compliance** is built-in, not bolted-on
-- **Dark-first** because most developer tools are dark
+- **Accessible composition** requires correct roles, interactions and review of the actual output
+- **Black foundation** preserves CREATE SOMETHING's measured identity, with explicit light work surfaces
 
 ## Full Token Reference
 
-See [tokens.css](./tokens.css) for the complete 750+ line reference with mathematical derivations.
+See [tokens.css](./tokens.css) for the complete source, scoped palettes and compatibility aliases.
 
 ## Related
 
 - [@create-something/canon](https://www.npmjs.com/package/@create-something/canon) — Full Svelte component library
 - [Documentation](https://createsomething.io/docs) — Full design system docs
 
+## Agent Legibility Contract
+
+| Field | Value |
+|-------|-------|
+| Entry point | `README.md`, `tokens.css`, `tokens.json` |
+| Boot command | `pnpm check` |
+| Smoke command | `pnpm check` |
+| Validation surfaces | token files exist and `tokens.json` parses |
+| UI validation path | none |
+| Escalation rule | Stop before renaming tokens or changing values without checking full Canon package consumers and public docs. |
+
 ## License
 
 MIT
+
+## Approachable canonical foundation
+
+The canonical default is black: black canvas, neutral raised surfaces and clear light actions. Existing CSS variable names remain public. Use `data-theme="light"` or `.theme-light` for an explicit light work surface, and `data-theme="dark"`/`.theme-dark` to restore the black foundation inside it. `.cs-workspace` retains its explicit dark contract. Theme boundaries rebind derived state and legacy aliases, so nested scopes resolve against their own palette.
+
+CSS is generated byte-for-byte from Canon `src/lib/styles/tokens.css`. SCSS keeps named variables and emits the same complete CSS boundary contract. JSON retains existing shapes plus `performanceContract` and `foundationThemes`; the latter include complete light/dark declarations. Generate with `node packages/canon/scripts/generate-foundation-artifacts.mjs` from the monorepo root. That command writes only Canon and this portable package, never consumer source.

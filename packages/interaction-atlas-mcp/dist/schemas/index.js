@@ -52,6 +52,27 @@ export const AtlasStudioSessionCreateSchema = z.object({
 export const AtlasStudioSessionIdSchema = z.object({
     session_id: z.string().min(1)
 });
+const AtlasStudioCanvasViewportSchema = z.object({
+    x: z.number().optional(),
+    y: z.number().optional(),
+    width: z.number().optional(),
+    height: z.number().optional(),
+    zoom: z.number().optional(),
+    limit: z.number().int().min(1).max(2000).optional(),
+    lod: z.enum(['detail', 'compact', 'skeleton']).optional()
+});
+export const AtlasStudioCanvasStateGetSchema = z.object({
+    session_id: z.string().min(1)
+});
+export const AtlasStudioCanvasStateSetSchema = z.object({
+    session_id: z.string().min(1),
+    lens: z.string().min(1).optional().describe('Canvas lens such as all, core, runtime, agent_plane, or judgment.'),
+    query: z.string().optional().describe('Search query applied to the visible canvas set.'),
+    selected_node_id: z.string().min(1).nullable().optional(),
+    focused_node_ids: z.array(z.string().min(1)).optional(),
+    story_step_id: z.string().min(1).nullable().optional(),
+    viewport: AtlasStudioCanvasViewportSchema.optional()
+});
 export const AtlasStudioObserveSchema = z.object({
     session_id: z.string().min(1),
     text: z.string().min(1),
@@ -89,6 +110,33 @@ export const AtlasStudioSuggestionAcceptSchema = z.object({
     session_id: z.string().min(1),
     suggestion_id: z.string().min(1)
 });
+const AtlasStudioStoryArtifactChapterSchema = z
+    .object({
+    id: z.string().min(1).optional(),
+    sequence: z.number().optional(),
+    kind: z.string().min(1).optional(),
+    eyebrow: z.string().min(1).optional(),
+    title: z.string().min(1).optional(),
+    body: z.string().min(1).optional(),
+    focus_node_ids: z.array(z.string().min(1)).optional(),
+    focusNodeIds: z.array(z.string().min(1)).optional(),
+    relationship_ids: z.array(z.string().min(1)).optional(),
+    relationshipIds: z.array(z.string().min(1)).optional(),
+    proof_label: z.string().min(1).optional(),
+    proofLabel: z.string().min(1).optional(),
+    state: z.string().min(1).optional()
+})
+    .passthrough();
+const AtlasStudioStoryArtifactSchema = z
+    .object({
+    version: z.number().optional(),
+    headline: z.string().min(1).optional(),
+    summary: z.string().min(1).optional(),
+    accessibility_summary: z.string().min(1).optional(),
+    accessibilitySummary: z.string().min(1).optional(),
+    chapters: z.array(AtlasStudioStoryArtifactChapterSchema).optional()
+})
+    .passthrough();
 export const AtlasStudioStoryFocusSchema = z.object({
     session_id: z.string().min(1),
     title: z.string().min(1).optional().describe('Short label for the current walkthrough step.'),
@@ -114,6 +162,7 @@ export const AtlasStudioStoryFocusSchema = z.object({
     callout_node_id: z.string().min(1).optional().describe('Optional node id for a temporary callout.'),
     callout_text: z.string().min(1).optional().describe('Temporary callout text shown in the story rail.'),
     callout_severity: z.enum(['info', 'risk', 'decision']).optional().describe('Callout tone.'),
+    story_artifact: AtlasStudioStoryArtifactSchema.optional().describe('Optional Canon/PublicAtlasStoryArtifact-compatible chapter payload to project into presenter steps.'),
     operator: z.boolean().optional().describe('Mark the story step as operator-authored.')
 });
 export const AtlasStudioStoryQuestionAddSchema = z.object({

@@ -11,6 +11,8 @@
     secondaryHref?: string;
   }
 
+  const titleId = $props.id();
+
   let {
     status,
     propertyLabel,
@@ -43,11 +45,11 @@
   const visibleDescription = $derived(description || fallbackDescription);
 </script>
 
-<section class="clear-error-page" aria-labelledby="clear-error-title">
+<section class="clear-error-page" aria-labelledby={titleId}>
   <div class="clear-error-page__inner">
     <div class="clear-error-page__copy">
       <span class="clear-error-page__kicker">{propertyLabel} / {status}</span>
-      <h1 id="clear-error-title">{visibleTitle}</h1>
+      <h1 id={titleId}>{visibleTitle}</h1>
       <p>{visibleDescription}</p>
       <div class="clear-error-page__actions" aria-label="Error recovery actions">
         <a class="clear-error-page__button clear-error-page__button--primary" href={primaryHref}>
@@ -75,16 +77,14 @@
     min-height: max(36rem, calc(100vh - 10rem));
     display: grid;
     align-items: center;
-    color: var(--color-clear-onyx, #0a0e19);
-    background:
-      linear-gradient(90deg, rgba(10, 14, 25, 0.035) 1px, transparent 1px) 0 0 / 4.25rem 4.25rem,
-      linear-gradient(180deg, var(--color-clear-panel, #ffffff) 0%, #fbfbfb 100%);
-    border-bottom: 1px solid var(--color-clear-border, #e1e1e1);
+    color: var(--color-performance-ink, #090909);
+    background: var(--color-performance-bg-pure, #000000);
+    border-bottom: 1px solid var(--color-performance-line, #d7d7d2);
     padding-block: clamp(4rem, 9vw, 7rem);
   }
 
   .clear-error-page__inner {
-    width: min(var(--content-width-clear, 85rem), calc(100% - 2.5rem));
+    width: min(var(--content-width-performance, 85rem), calc(100% - 2.5rem));
     margin-inline: auto;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.36fr);
@@ -93,6 +93,7 @@
   }
 
   .clear-error-page__copy {
+    min-width: 0;
     display: grid;
     gap: 1rem;
     max-width: 48rem;
@@ -105,24 +106,25 @@
     min-height: 1.9rem;
     align-items: center;
     padding: 0.36rem 0.62rem;
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
-    background: var(--color-clear-panel, #ffffff);
-    color: var(--color-clear-grey, #636363);
-    font-family: var(--font-mono);
+    border: 1px solid var(--color-performance-line, #d7d7d2);
+    border-radius: var(--radius-performance-sm, 4px);
+    background: var(--color-performance-panel, #ffffff);
+    color: var(--color-performance-muted, #5e6268);
+    font-family: var(--font-performance-mono);
     font-size: 0.76rem;
-    font-weight: var(--font-semibold);
+    font-weight: var(--font-performance-semibold);
     letter-spacing: 0;
     line-height: 1.15;
     text-transform: uppercase;
   }
 
   .clear-error-page h1 {
+    overflow-wrap: break-word;
     margin: 0;
     max-width: 12ch;
-    color: var(--color-clear-onyx, #0a0e19);
-    font-size: clamp(3.2rem, 8vw, 5.45rem);
-    font-weight: var(--font-medium);
+    color: var(--color-performance-ink, #090909);
+    font-size: clamp(2rem, 8vw, 5.45rem);
+    font-weight: var(--font-performance-medium);
     line-height: 0.98;
     letter-spacing: 0;
     text-wrap: balance;
@@ -131,7 +133,7 @@
   .clear-error-page p {
     margin: 0;
     max-width: 41rem;
-    color: var(--color-clear-grey, #636363);
+    color: var(--color-performance-muted, #5e6268);
     font-size: 1.08rem;
     line-height: 1.55;
     text-wrap: pretty;
@@ -145,73 +147,76 @@
   }
 
   .clear-error-page__button {
+    box-sizing: border-box;
     display: inline-flex;
     min-height: 2.8rem;
     align-items: center;
     justify-content: center;
     padding: 0.72rem 1rem;
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
+    border: 1px solid var(--color-performance-line, #d7d7d2);
+    border-radius: var(--radius-performance-sm, 4px);
     font-size: 1rem;
-    font-weight: var(--font-semibold);
+    font-weight: var(--font-performance-semibold);
     line-height: 1.1;
     text-decoration: none;
     transition:
-      background var(--duration-micro) var(--ease-standard),
-      border-color var(--duration-micro) var(--ease-standard),
-      color var(--duration-micro) var(--ease-standard);
+      background var(--duration-performance-micro) var(--ease-performance-standard),
+      border-color var(--duration-performance-micro) var(--ease-performance-standard),
+      color var(--duration-performance-micro) var(--ease-performance-standard);
   }
 
   .clear-error-page__button--primary {
-    border-color: var(--color-clear-onyx, #0a0e19);
-    background: var(--color-clear-onyx, #0a0e19);
-    color: var(--color-clear-panel, #ffffff);
+    border-color: var(--color-performance-ink, #090909);
+    background: var(--color-performance-ink, #090909);
+    color: var(--color-performance-panel, #ffffff);
   }
 
   .clear-error-page__button--primary:hover {
-    border-color: var(--color-clear-ocean, #315cff);
-    background: var(--color-clear-ocean, #315cff);
+    border-color: var(--color-performance-signal, #315cff);
+    background: var(--color-performance-signal, #315cff);
   }
 
   .clear-error-page__button--secondary {
-    background: var(--color-clear-panel, #ffffff);
-    color: var(--color-clear-onyx, #0a0e19);
+    background: var(--color-performance-panel, #ffffff);
+    color: var(--color-performance-ink, #090909);
   }
 
   .clear-error-page__button--secondary:hover {
-    border-color: var(--color-clear-border-strong, #cecece);
-    background: var(--color-clear-porcelain, #f9f9f9);
+    border-color: var(--color-performance-line-strong, #9c9c96);
+    background: var(--color-performance-paper, #f3f3f0);
   }
 
   .clear-error-page__button:focus-visible {
-    outline: 2px solid var(--color-clear-ocean, #315cff);
+    outline: 2px solid var(--color-performance-signal, #315cff);
     outline-offset: 3px;
   }
 
   .clear-error-page__panel {
+    min-width: 0;
+    box-sizing: border-box;
     display: grid;
     gap: 0.7rem;
     min-height: 16rem;
     align-content: end;
     padding: 1rem;
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
-    background: var(--color-clear-panel, #ffffff);
+    border: 1px solid var(--color-performance-line, #d7d7d2);
+    border-radius: var(--radius-performance-sm, 4px);
+    background: var(--color-performance-panel, #ffffff);
   }
 
   .clear-error-page__panel span {
-    color: var(--color-clear-grey, #636363);
-    font-family: var(--font-mono);
+    color: var(--color-performance-muted, #5e6268);
+    font-family: var(--font-performance-mono);
     font-size: 0.76rem;
-    font-weight: var(--font-medium);
+    font-weight: var(--font-performance-medium);
     letter-spacing: 0;
     text-transform: uppercase;
   }
 
   .clear-error-page__panel strong {
-    color: var(--color-clear-onyx, #0a0e19);
+    color: var(--color-performance-ink, #090909);
     font-size: clamp(4rem, 11vw, 7.5rem);
-    font-weight: var(--font-medium);
+    font-weight: var(--font-performance-medium);
     line-height: 0.9;
   }
 
@@ -227,16 +232,19 @@
 
     .clear-error-page__inner {
       grid-template-columns: 1fr;
-      width: min(100% - 1.25rem, var(--content-width-clear, 85rem));
+      width: min(100% - 1.25rem, var(--content-width-performance, 85rem));
     }
 
     .clear-error-page__panel {
+    min-width: 0;
+    box-sizing: border-box;
       min-height: auto;
       align-content: start;
     }
 
     .clear-error-page__actions,
     .clear-error-page__button {
+    box-sizing: border-box;
       width: 100%;
     }
   }

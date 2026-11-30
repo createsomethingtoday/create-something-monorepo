@@ -13,9 +13,16 @@ export const typography = {
 	// Font families
 	family: {
 		sans:
-			'"ABC Diatype", "Stack Sans Notch", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-		mono: '"ABC Diatype Mono", "JetBrains Mono", "Fira Code", "SF Mono", Consolas, monospace',
-		serif: '"Martina Plantijn", Georgia, "Times New Roman", serif'
+			"'Geist Variable', Arial, 'Helvetica Neue', Helvetica, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+		display: 'var(--font-performance-sans)',
+		mono:
+			'"IBM Plex Mono", "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, monospace',
+		serif: 'Georgia, "Times New Roman", serif',
+		interface: 'var(--font-performance-sans)',
+		prose: 'var(--font-performance-sans)',
+		record: 'var(--font-performance-mono)',
+		'topology-label': 'var(--font-performance-mono)',
+		code: 'var(--font-performance-mono)'
 	},
 
 	// Font weights
@@ -31,7 +38,7 @@ export const typography = {
 		tight: '1.25',
 		snug: '1.375',
 		normal: '1.5',
-		relaxed: '1.625',
+		relaxed: '1.618',
 		loose: '1.75'
 	},
 
@@ -50,25 +57,31 @@ export const typography = {
 	// Preferred uses viewport width for smooth scaling
 	scale: {
 		// Display sizes
-		'display-xl': 'clamp(3.5rem, 5vw + 2rem, 7rem)', // 56px → 112px
-		display: 'clamp(2.5rem, 4vw + 1.5rem, 5rem)', // 40px → 80px
+		'display-xl': 'clamp(4.236rem, 6vw + 2rem, 6.854rem)', // φ⁴ max
+		display: 'clamp(2.618rem, 4vw + 1.5rem, 4.236rem)', // φ³ max
 
 		// Headings
-		h1: 'clamp(2rem, 3vw + 1rem, 3.5rem)', // 32px → 56px
-		h2: 'clamp(1.5rem, 2vw + 0.75rem, 2.25rem)', // 24px → 36px
-		h3: 'clamp(1.25rem, 1.5vw + 0.5rem, 1.75rem)', // 20px → 28px
-		h4: 'clamp(1.125rem, 1vw + 0.5rem, 1.5rem)', // 18px → 24px
-		h5: 'clamp(1rem, 0.5vw + 0.75rem, 1.25rem)', // 16px → 20px
-		h6: 'clamp(0.875rem, 0.25vw + 0.75rem, 1rem)', // 14px → 16px
+		h1: 'clamp(1.618rem, 3vw + 1rem, 2.618rem)', // φ² max
+		h2: 'clamp(1.2rem, 2vw + 0.5rem, 1.618rem)', // φ¹ max
+		h3: 'clamp(1.02rem, 1vw + 0.5rem, 1.2rem)', // 1.2¹ max
+		h4: 'clamp(0.931rem, 0.5vw + 0.5rem, 1.095rem)', // √1.2 max
+		h5: '1rem', // base
+		h6: '0.913rem', // 1/√1.2
 
 		// Body sizes
-		'body-lg': '1.125rem', // 18px
-		body: '1rem', // 16px
-		'body-sm': '0.875rem', // 14px
+		'body-lg': '1.095rem', // √1.2
+		body: '1rem', // base
+		'body-sm': '0.913rem', // 1/√1.2
 
 		// Utility sizes
-		caption: '0.75rem', // 12px
-		overline: '0.6875rem' // 11px
+		caption: '0.875rem', // 14px supporting-label floor
+		overline: '0.875rem', // 14px supporting-label floor
+
+		// Role sizes
+		record: 'var(--text-performance-body-sm)',
+		'record-meta': 'var(--text-performance-caption)',
+		'operator-label': '0.72rem',
+		'topology-label': '0.72rem'
 	}
 } as const;
 
@@ -83,45 +96,62 @@ export type TypeScale = keyof typeof typography.scale;
  */
 export const typographyVars = {
 	// Families
-	'--font-sans': typography.family.sans,
-	'--font-mono': typography.family.mono,
-	'--font-serif': typography.family.serif,
+	'--font-performance-sans': typography.family.sans,
+	'--font-performance-display': typography.family.display,
+	'--font-performance-mono': typography.family.mono,
+	'--font-performance-serif': typography.family.serif,
+	'--font-performance-interface': typography.family.interface,
+	'--font-performance-prose': typography.family.prose,
+	'--font-performance-record': typography.family.record,
+	'--font-performance-topology-label': typography.family['topology-label'],
+	'--font-performance-code': typography.family.code,
 
 	// Weights
-	'--font-regular': typography.weight.regular,
-	'--font-medium': typography.weight.medium,
-	'--font-semibold': typography.weight.semibold,
-	'--font-bold': typography.weight.bold,
+	'--font-performance-regular': typography.weight.regular,
+	'--font-performance-medium': typography.weight.medium,
+	'--font-performance-semibold': typography.weight.semibold,
+	'--font-performance-bold': typography.weight.bold,
 
 	// Line heights
-	'--leading-tight': typography.leading.tight,
-	'--leading-snug': typography.leading.snug,
-	'--leading-normal': typography.leading.normal,
-	'--leading-relaxed': typography.leading.relaxed,
-	'--leading-loose': typography.leading.loose,
+	'--leading-performance-tight': typography.leading.tight,
+	'--leading-performance-snug': typography.leading.snug,
+	'--leading-performance-normal': typography.leading.normal,
+	'--leading-performance-relaxed': typography.leading.relaxed,
+	'--leading-performance-loose': typography.leading.loose,
 
 	// Letter spacing
-	'--tracking-tighter': typography.tracking.tighter,
-	'--tracking-tight': typography.tracking.tight,
-	'--tracking-normal': typography.tracking.normal,
-	'--tracking-wide': typography.tracking.wide,
-	'--tracking-wider': typography.tracking.wider,
-	'--tracking-widest': typography.tracking.widest,
+	'--tracking-performance-tighter': typography.tracking.tighter,
+	'--tracking-performance-tight': typography.tracking.tight,
+	'--tracking-performance-normal': typography.tracking.normal,
+	'--tracking-performance-wide': typography.tracking.wide,
+	'--tracking-performance-wider': typography.tracking.wider,
+	'--tracking-performance-widest': typography.tracking.widest,
+	'--tracking-performance-record': typography.tracking.normal,
+	'--tracking-performance-operator-label': typography.tracking.normal,
+	'--tracking-performance-topology-label': typography.tracking.normal,
 
 	// Type scale
-	'--text-display-xl': typography.scale['display-xl'],
-	'--text-display': typography.scale.display,
-	'--text-h1': typography.scale.h1,
-	'--text-h2': typography.scale.h2,
-	'--text-h3': typography.scale.h3,
-	'--text-h4': typography.scale.h4,
-	'--text-h5': typography.scale.h5,
-	'--text-h6': typography.scale.h6,
-	'--text-body-lg': typography.scale['body-lg'],
-	'--text-body': typography.scale.body,
-	'--text-body-sm': typography.scale['body-sm'],
-	'--text-caption': typography.scale.caption,
-	'--text-overline': typography.scale.overline
+	'--text-performance-display-xl': typography.scale['display-xl'],
+	'--text-performance-display': typography.scale.display,
+	'--text-performance-h1': typography.scale.h1,
+	'--text-performance-h2': typography.scale.h2,
+	'--text-performance-h3': typography.scale.h3,
+	'--text-performance-h4': typography.scale.h4,
+	'--text-performance-h5': typography.scale.h5,
+	'--text-performance-h6': typography.scale.h6,
+	'--text-performance-body-lg': typography.scale['body-lg'],
+	'--text-performance-body': typography.scale.body,
+	'--text-performance-body-sm': typography.scale['body-sm'],
+	'--text-performance-caption': typography.scale.caption,
+	'--text-performance-overline': typography.scale.overline,
+	'--text-performance-record': typography.scale.record,
+	'--text-performance-record-meta': typography.scale['record-meta'],
+	'--text-performance-operator-label': typography.scale['operator-label'],
+	'--text-performance-topology-label': typography.scale['topology-label'],
+
+	// Role line heights
+	'--leading-performance-record': '1.35',
+	'--leading-performance-topology-label': '1.2'
 } as const;
 
 /**

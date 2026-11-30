@@ -1,38 +1,41 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
     Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
+    PerformanceCardGrid,
+    PerformanceConversionHandoff,
+    PerformancePageSection,
     SEO,
-    type ClearCardItem,
-    type ClearCtaItem
+    type PerformanceCardItem,
+    type PerformanceCtaItem
   } from '@create-something/canon';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
+  import AgencyWayfindingGroup from '$lib/components/AgencyWayfindingGroup.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
 
   const updatedDate = 'March 9, 2026';
 
-  const securityPath: ClearCardItem[] = [
+  const securityPath: PerformanceCardItem[] = [
     {
       eyebrow: 'Identity',
       icon: 'user',
       title: 'Person and tenant boundary',
       detail:
-        'Portal sign-in establishes who is acting and which organization boundary the request belongs to.'
+        'Signing in identifies the person and the organization making the request.'
     },
     {
       eyebrow: 'Entitlement',
       icon: 'check',
       title: 'Live access check',
       detail:
-        'Membership, allowed workflow, contract standing, billing state, and policy acceptance are checked at request time.'
+        'Each request checks membership, workflow access, contract and billing status, and acceptance of the access policy.'
     },
     {
       eyebrow: 'Credential',
       icon: 'warning',
       title: 'Separate managed tokens',
       detail:
-        'Portal identity, managed bearer tokens, and hosted product credentials remain distinct so compromise and revocation stay deliberate.'
+        'Portal logins, access tokens, and hosted product credentials are separate. Access can be removed without treating every credential as the same login.'
     },
     {
       eyebrow: 'Control',
@@ -43,13 +46,13 @@
     }
   ];
 
-  const runtimeRules: ClearCardItem[] = [
+  const runtimeRules: PerformanceCardItem[] = [
     {
       eyebrow: 'Allowed',
       icon: 'success',
       title: 'Run still needs the right lane',
       detail:
-        'A token can exist, but execution still depends on the allowed workflow, scoped action, owner, and current access state.'
+        'Having an access token does not allow every action. Each request must also pass the workflow and permission checks.'
     },
     {
       eyebrow: 'Blocked',
@@ -67,7 +70,7 @@
     }
   ];
 
-  const ctaItems: ClearCtaItem[] = [
+  const ctaItems: PerformanceCtaItem[] = [
     {
       label: 'Map',
       icon: 'folder',
@@ -91,17 +94,19 @@
 
 <SEO
   title="Security"
-  description="How CREATE SOMETHING .agency turns identity, entitlement, blocked states, and audit trails into controlled execution for production automation."
+  description="How we check identity and permissions, limit access, record actions, and revoke credentials for live AI workflows."
   propertyName="agency"
 />
 
-<ClearPageSection
+<AgencyHeroFrame>
+<PerformancePageSection
   variant="hero"
   layout="split"
   titleLevel="h1"
+  expression="editorial"
   eyebrow="Security"
   title="A token can exist and access can still stop."
-  description="Credentials are not permission by themselves. Identity, workflow lane, access scope, commercial state, approval rules, and receipts all participate before delegated work can run."
+  description="The system checks who is asking, what they can access, and whether approval is needed before it acts. A login alone is not enough."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowMappingSessionHref}>
@@ -111,36 +116,50 @@
   {/snippet}
 
   {#snippet aside()}
-    <ClearCardGrid
+    <PerformanceCardGrid
       items={runtimeRules}
       columns={1}
       density="compact"
       ariaLabel="Runtime security rules"
     />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
+</AgencyHeroFrame>
 
-<ClearPageSection
+<PerformancePageSection
+  id="security-controls"
   variant="white"
   eyebrow={`Last updated ${updatedDate}`}
-  title="Safe delegation needs an explicit access chain."
-  description="Each request passes through a clear path so approval requirements, blocked states, and recovery paths stay legible instead of hiding inside a prompt or a vendor account."
+  title="Check access at every step."
+  description="Each request passes identity and permission checks. The system records approvals and reasons for stopping, so your team can review what happened."
 >
   {#snippet after()}
-    <ClearCardGrid items={securityPath} columns={4} ariaLabel="Security control path" />
+    <PerformanceCardGrid items={securityPath} columns={4} ariaLabel="Security control path" />
+    <div class="security-wayfinding">
+      <AgencyWayfindingGroup label="Apply the security boundary">
+        <AgencyWayfindingSign kind="map" label="Define the access boundary" detail="Set access, approval, and stop rules." href="/map" />
+        <AgencyWayfindingSign kind="control" label="Explore Control" detail="See the approval and record-keeping approach." href="/control" />
+      </AgencyWayfindingGroup>
+    </div>
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearCtaBand
+<PerformanceConversionHandoff
+  expression="editorial"
   eyebrow="Access boundary"
-  title="Map the workflow before you hand it credentials."
-  description="Security is strongest when the Workflow Trust Map names its objects, permissions, stop conditions, approval owner, and receipts before any agent acts."
-  items={ctaItems}
+  title="Agree on permissions before granting access."
+  description="Decide what the agent may do, when it must stop, and who approves exceptions. Grant access only after those rules are clear."
+  steps={ctaItems}
+  handoff={{ owner: 'Security owner', authority: 'Identity + entitlement boundary', proof: 'Audit trail', state: 'review' }}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowMappingSessionHref}>
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
-    <Button href="mailto:legal@createsomething.io" variant="secondary">Security Contact</Button>
+    <Button href="mailto:support@createsomething.io" variant="secondary">Security Contact</Button>
   {/snippet}
-</ClearCtaBand>
+</PerformanceConversionHandoff>
+
+<style>
+  .security-wayfinding { margin-top: var(--space-performance-lg); }
+</style>

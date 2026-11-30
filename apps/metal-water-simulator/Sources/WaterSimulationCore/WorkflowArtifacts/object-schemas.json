@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "object_schemas.v0.1",
+  "workflowId": "webflow.marketplace.template-lifecycle",
+  "workflowVersion": "0.1.0",
+  "definitionHash": "sha256:c3d6a10501d0e0419881cb65ace3e70792719922d8e558877dd6189210f4848f",
+  "objects": [
+    {
+      "id": "decision_receipt",
+      "title": "Decision receipt",
+      "sourceSystemId": "substrate",
+      "requiredFields": [
+        "action_id",
+        "correlation_id",
+        "outcome",
+        "workflow_id"
+      ]
+    },
+    {
+      "id": "review_evidence",
+      "title": "Review evidence",
+      "sourceSystemId": "substrate",
+      "requiredFields": [
+        "case_id",
+        "evidence_type",
+        "observed_at",
+        "source"
+      ]
+    },
+    {
+      "id": "template_submission",
+      "title": "Template submission",
+      "sourceSystemId": "airtable-marketplace",
+      "requiredFields": [
+        "asset_id",
+        "published_url",
+        "review_status",
+        "version_id"
+      ]
+    }
+  ]
+}

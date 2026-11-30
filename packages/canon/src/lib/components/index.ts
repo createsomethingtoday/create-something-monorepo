@@ -25,12 +25,16 @@ export { default as PrivacyPolicyContent } from './PrivacyPolicyContent.svelte';
 export { default as TermsOfServiceContent } from './TermsOfServiceContent.svelte';
 export { default as CookieConsent } from './CookieConsent.svelte';
 
+// Licensed Meridian system: native, owned component translations.
+export * from './meridian/index.js';
+
 // Clear communication primitives
 export {
   ClearPageSection,
   ClearPlatformHero,
   ClearLogoStrip,
   ClearProofStrip,
+  ClearWorkflowMiniArtifact,
   ClearStateRows,
   ClearArtifactCard,
   ClearCardGrid,
@@ -49,6 +53,7 @@ export {
   type ClearPlatformHeroProof,
   type ClearLogoStripItem,
   type ClearProofItem,
+  type ClearWorkflowMiniArtifactProps,
   type ClearWorkflowState,
   type ClearCardItem,
   type ClearUseCaseItem,
@@ -96,6 +101,19 @@ export {
 
 // Documentation components (live docs - components ARE the documentation)
 export { TokenSwatch, TokenGrid } from './docs/index.js';
+
+// Database-layer primitives (docs/CANON_DATABASE_LAYER_DESIGN.md)
+export {
+  DataTable,
+  StatusBadge,
+  type DataTableColumn,
+  type DataTableSortDirection,
+  type StatusBadgeTone,
+  type StatusBadgeVariant
+} from './data/index.js';
+
+// Performance Lab primitives
+export * from './performance/index.js';
 
 // Page action components
 export { default as PageActions } from './PageActions.svelte';

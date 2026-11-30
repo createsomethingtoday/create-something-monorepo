@@ -2,12 +2,24 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import {
+  deserializeTranscriptEditorProject,
+  serializeTranscriptEditorProject,
+  type TranscriptEditorProject
+} from '@create-something/atlas-composition';
+
 import { defaultLabelForKind } from './atlas.js';
+import { buildAtlasDatabaseHealth, type AtlasDatabaseHealth } from './database-health.js';
 import type {
   AtlasCanvasEdge,
   AtlasCanvasNode,
   AtlasCanvasNodeKind,
   AtlasCanvasNodeStatus,
+  AtlasGovernanceRecordProductId,
+  AtlasGovernanceRecordRef,
+  AtlasGovernanceProductAttachment,
+  AtlasGovernanceProductId,
+  AtlasGovernanceProductLink,
   AtlasObservation,
   AtlasSession,
   AtlasSessionActor,
@@ -33,10 +45,15 @@ type AddNodeInput = {
   status?: AtlasCanvasNodeStatus;
   notes?: string;
   evidence?: string;
+  products?: AtlasGovernanceProductAttachment[];
   createdBy?: AtlasSessionActor;
 };
 
 type UpdateNodeInput = Partial<Omit<AtlasCanvasNode, 'id' | 'createdBy'>>;
+
+type AttachGovernanceRecordInput = Omit<AtlasGovernanceRecordRef, 'attachedAt' | 'attachedBy'> & {
+  attachedBy?: AtlasSessionActor;
+};
 
 export type RemoveNodeResult = {
   removedEdges: AtlasCanvasEdge[];
@@ -60,7 +77,7 @@ type AddObservationInput = {
   suggest?: boolean;
 };
 
-type SetStoryInput = {
+export type SetStoryInput = {
   activeStepId?: string;
   callouts?: Array<Omit<AtlasStoryCallout, 'id'> & { id?: string }>;
   dimUnfocused?: boolean;
@@ -68,17 +85,22 @@ type SetStoryInput = {
   focusNodeIds?: string[];
   narration?: string;
   nextAction?: string;
-  questions?: Array<Omit<AtlasStoryQuestion, 'id' | 'status'> & { id?: string; status?: AtlasStoryQuestion['status'] }>;
+  questions?: Array<
+    Omit<AtlasStoryQuestion, 'id' | 'status'> & {
+      id?: string;
+      status?: AtlasStoryQuestion['status'];
+    }
+  >;
   steps?: Array<Omit<AtlasStoryStep, 'id'> & { id?: string }>;
   title?: string;
   updatedBy?: AtlasSessionActor;
 };
 
-type AddStoryQuestionInput = Omit<AtlasStoryQuestion, 'id' | 'status'> & {
+export type AddStoryQuestionInput = Omit<AtlasStoryQuestion, 'id' | 'status'> & {
   updatedBy?: AtlasSessionActor;
 };
 
-type StoryStepDirection = 'next' | 'previous';
+export type StoryStepDirection = 'next' | 'previous';
 
 function now(): string {
   return new Date().toISOString();
@@ -115,9 +137,14 @@ export function getSessionPath(sessionId: string, cwd = process.cwd()): string {
   return path.join(getStudioHome(cwd), 'sessions', `${sessionId}.json`);
 }
 
+export function getTranscriptEditorProjectPath(sessionId: string, cwd = process.cwd()): string {
+  return path.join(getStudioHome(cwd), 'transcript-projects', `${sessionId}.json`);
+}
+
 async function ensureSessionDir(cwd = process.cwd()): Promise<void> {
   await mkdir(path.join(getStudioHome(cwd), 'sessions'), { recursive: true });
   await mkdir(path.join(getStudioHome(cwd), 'exports'), { recursive: true });
+  await mkdir(path.join(getStudioHome(cwd), 'transcript-projects'), { recursive: true });
 }
 
 function defaultNode(input: {
@@ -129,6 +156,7 @@ function defaultNode(input: {
   owner?: string;
   status?: AtlasCanvasNodeStatus;
   notes?: string;
+  products?: AtlasGovernanceProductAttachment[];
   createdBy?: AtlasSessionActor;
 }): AtlasCanvasNode {
   return {
@@ -142,9 +170,120 @@ function defaultNode(input: {
     owner: input.owner,
     status: input.status ?? 'unknown',
     notes: input.notes,
+    products: input.products ?? defaultProductsForNodeKind(input.kind, input.label),
     createdBy: input.createdBy ?? 'system',
     updatedAt: now()
   };
+}
+
+const SESSION_PRODUCTS: AtlasGovernanceProductId[] = ['atlas', 'signal', 'decision', 'proof'];
+
+const SESSION_PRODUCT_LINKS: AtlasGovernanceProductLink[] = [
+  {
+    source: 'atlas',
+    target: 'signal',
+    mode: 'connects',
+    label: 'Atlas maps where the signal enters.',
+    required: true
+  },
+  {
+    source: 'signal',
+    target: 'decision',
+    mode: 'produces',
+    label: 'Signal produces a decision requirement.',
+    required: true
+  },
+  {
+    source: 'decision',
+    target: 'proof',
+    mode: 'produces',
+    label: 'Decision produces proof of the action or pause.',
+    required: true
+  },
+  {
+    source: 'proof',
+    target: 'atlas',
+    mode: 'records',
+    label: 'Proof records back onto the Atlas map.',
+    required: true
+  }
+];
+
+const PRODUCT_IDS_BY_KIND: Record<AtlasCanvasNodeKind, AtlasGovernanceProductId[]> = {
+  actor: ['atlas'],
+  data: ['signal'],
+  system: ['signal'],
+  ai: ['decision'],
+  human: ['decision'],
+  constraint: ['decision'],
+  touchpoint: ['proof']
+};
+
+const PRODUCT_SURFACE_BY_ID: Record<
+  AtlasGovernanceProductId,
+  AtlasGovernanceProductAttachment['surface']
+> = {
+  atlas: 'map',
+  signal: 'inbox',
+  decision: 'queue',
+  proof: 'proof-graph'
+};
+
+function defaultProductsForNodeKind(
+  kind: AtlasCanvasNodeKind,
+  source?: string
+): AtlasGovernanceProductAttachment[] {
+  return PRODUCT_IDS_BY_KIND[kind].map((productId) => ({
+    productId,
+    mode: productId === 'proof' ? 'records' : productId === 'atlas' ? 'connects' : 'produces',
+    surface: PRODUCT_SURFACE_BY_ID[productId],
+    required: true,
+    source
+  }));
+}
+
+function productAttachmentForGovernanceRecord(
+  productId: AtlasGovernanceRecordProductId
+): AtlasGovernanceProductAttachment {
+  return {
+    productId,
+    mode: productId === 'proof' ? 'records' : productId === 'signal' ? 'consumes' : 'produces',
+    surface: PRODUCT_SURFACE_BY_ID[productId],
+    required: false,
+    source: 'governance-record'
+  };
+}
+
+function normalizeGovernanceRecordRef(input: AttachGovernanceRecordInput): AtlasGovernanceRecordRef {
+  const id = input.id.trim();
+  const title = input.title.trim();
+  if (!id) throw new Error('Governance record id is required');
+  if (!title) throw new Error('Governance record title is required');
+  if (!['signal', 'decision', 'proof'].includes(input.productId)) {
+    throw new Error('Governance record type must be signal, decision, or proof');
+  }
+  return {
+    id,
+    productId: input.productId,
+    title,
+    summary: input.summary?.trim() || undefined,
+    status: input.status?.trim() || undefined,
+    href: normalizeRecordHref(input.href),
+    source: input.source?.trim() || undefined,
+    attachedAt: now(),
+    attachedBy: input.attachedBy ?? 'agent'
+  };
+}
+
+function normalizeRecordHref(value: string | undefined): string | undefined {
+  const normalized = value?.trim();
+  if (!normalized) return undefined;
+  try {
+    const url = new URL(normalized);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function seedCanvas(input: CreateSessionInput): AtlasSession['canvas'] {
@@ -233,6 +372,8 @@ export async function createSession(
     createdAt,
     updatedAt: createdAt,
     canvas: seedCanvas(input),
+    products: SESSION_PRODUCTS,
+    productLinks: SESSION_PRODUCT_LINKS,
     observations: [],
     suggestions: []
   };
@@ -243,6 +384,42 @@ export async function createSession(
 export async function readSession(sessionId: string, cwd = process.cwd()): Promise<AtlasSession> {
   const raw = await readFile(getSessionPath(sessionId, cwd), 'utf8');
   return JSON.parse(raw) as AtlasSession;
+}
+
+/**
+ * Stores the complete private transcript project beside—not inside—the compact
+ * Atlas session record. The composition package validates the payload before
+ * it reaches disk.
+ */
+export async function writeTranscriptEditorProject(
+  sessionId: string,
+  project: TranscriptEditorProject,
+  cwd = process.cwd()
+): Promise<TranscriptEditorProject> {
+  await readSession(sessionId, cwd);
+  if (project.atlasSessionId !== sessionId) {
+    throw new Error(`Transcript project ${project.id} belongs to Atlas session ${project.atlasSessionId}, not ${sessionId}.`);
+  }
+  await ensureSessionDir(cwd);
+  await writeFile(
+    getTranscriptEditorProjectPath(sessionId, cwd),
+    `${serializeTranscriptEditorProject(project)}\n`,
+    'utf8'
+  );
+  return project;
+}
+
+export async function readTranscriptEditorProject(
+  sessionId: string,
+  cwd = process.cwd()
+): Promise<TranscriptEditorProject> {
+  await readSession(sessionId, cwd);
+  const raw = await readFile(getTranscriptEditorProjectPath(sessionId, cwd), 'utf8');
+  const project = deserializeTranscriptEditorProject(raw);
+  if (project.atlasSessionId !== sessionId) {
+    throw new Error(`Stored transcript project ${project.id} does not belong to Atlas session ${sessionId}.`);
+  }
+  return project;
 }
 
 export async function writeSession(
@@ -265,6 +442,13 @@ export async function listSessions(cwd = process.cwd()): Promise<AtlasSession[]>
     )
   );
   return sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function readSessionDatabaseHealth(
+  sessionId: string,
+  cwd = process.cwd()
+): Promise<AtlasDatabaseHealth> {
+  return buildAtlasDatabaseHealth(await readSession(sessionId, cwd));
 }
 
 function nextNodePosition(
@@ -332,6 +516,38 @@ export async function updateNode(
   return writeSession(session, cwd);
 }
 
+export async function attachGovernanceRecord(
+  sessionId: string,
+  nodeId: string,
+  input: AttachGovernanceRecordInput,
+  cwd = process.cwd()
+): Promise<AtlasSession> {
+  const session = await readSession(sessionId, cwd);
+  const index = session.canvas.nodes.findIndex((node) => node.id === nodeId);
+  if (index === -1) throw new Error(`Unknown node: ${nodeId}`);
+
+  const record = normalizeGovernanceRecordRef(input);
+  const node = session.canvas.nodes[index];
+  const existingRecords = node.governanceRecords ?? [];
+  const products = node.products ?? defaultProductsForNodeKind(node.kind, node.label);
+  const hasProduct = products.some((product) => product.productId === record.productId);
+  const nextRecords = [
+    ...existingRecords.filter(
+      (item) => !(item.productId === record.productId && item.id === record.id)
+    ),
+    record
+  ];
+
+  session.canvas.nodes[index] = {
+    ...node,
+    products: hasProduct ? products : [...products, productAttachmentForGovernanceRecord(record.productId)],
+    governanceRecords: nextRecords,
+    updatedAt: now()
+  };
+
+  return writeSession(session, cwd);
+}
+
 export async function updateNodes(
   sessionId: string,
   inputs: Array<{ id: string } & UpdateNodeInput>,
@@ -344,7 +560,8 @@ export async function updateNodes(
   const missing = inputs
     .map((input) => input.id)
     .filter((id) => !session.canvas.nodes.some((node) => node.id === id));
-  if (missing.length) throw new Error(`Unknown node${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}`);
+  if (missing.length)
+    throw new Error(`Unknown node${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}`);
 
   const updatedAt = now();
   session.canvas.nodes = session.canvas.nodes.map((node) => {
@@ -632,9 +849,7 @@ export async function advanceStoryStep(
   if (!steps.length) throw new Error('This Atlas Studio session has no story steps.');
   const current = storyStepIndex(session);
   const next =
-    direction === 'next'
-      ? Math.min(current + 1, steps.length - 1)
-      : Math.max(current - 1, 0);
+    direction === 'next' ? Math.min(current + 1, steps.length - 1) : Math.max(current - 1, 0);
   return writeSession(applyStoryStep(session, next), cwd);
 }
 
@@ -653,7 +868,7 @@ export async function addStoryQuestion(
     focusEdgeIds: existing?.focusEdgeIds ?? [],
     focusNodeIds: input.nodeId
       ? Array.from(new Set([...(existing?.focusNodeIds ?? []), input.nodeId]))
-      : existing?.focusNodeIds ?? [],
+      : (existing?.focusNodeIds ?? []),
     narration: existing?.narration,
     questions: [
       ...(existing?.questions ?? []),
@@ -708,6 +923,9 @@ export async function acceptSuggestion(
   const node: AtlasCanvasNode = {
     ...suggestion.payload,
     id: randomId(suggestion.payload.kind),
+    products:
+      suggestion.payload.products ??
+      defaultProductsForNodeKind(suggestion.payload.kind, suggestion.payload.label),
     createdBy: 'operator',
     updatedAt: now()
   };
@@ -719,6 +937,8 @@ export async function acceptSuggestion(
 
 export function exportSessionMarkdown(session: AtlasSession): string {
   const proposals = session.proposals ?? [];
+  const products = session.products ?? SESSION_PRODUCTS;
+  const productLinks = session.productLinks ?? SESSION_PRODUCT_LINKS;
   const lines = [
     `# ${session.client} - Atlas Workflow Map`,
     '',
@@ -726,11 +946,24 @@ export function exportSessionMarkdown(session: AtlasSession): string {
     session.owner ? `Owner: ${session.owner}` : null,
     `Updated: ${session.updatedAt}`,
     '',
+    '## Product Composition',
+    `Products: ${products.map((product) => product[0].toUpperCase() + product.slice(1)).join(' -> ')}`,
+    ...productLinks.map((link) => `- ${link.source} -> ${link.target}: ${link.label}`),
+    '',
     '## Canvas Nodes',
-    ...session.canvas.nodes.map(
-      (node) =>
-        `- ${node.label} [${node.kind}, ${node.status}]${node.owner ? ` - owner: ${node.owner}` : ''}${node.notes ? ` - ${node.notes}` : ''}`
-    ),
+    ...session.canvas.nodes.flatMap((node) => {
+      const header = `- ${node.label} [${node.kind}, ${node.status}]${node.owner ? ` - owner: ${node.owner}` : ''}${node.notes ? ` - ${node.notes}` : ''}`;
+      const records = node.governanceRecords ?? [];
+      return records.length
+        ? [
+            header,
+            ...records.map(
+              (record) =>
+                `  - ${record.productId}: ${record.title} (${record.id})${record.status ? ` - ${record.status}` : ''}${record.href ? ` - ${record.href}` : ''}`
+            )
+          ]
+        : [header];
+    }),
     '',
     '## Edges',
     ...session.canvas.edges.map(
@@ -749,17 +982,127 @@ export function exportSessionMarkdown(session: AtlasSession): string {
       ),
     '',
     '## Write-back Proposals',
-    ...(
-      proposals.length
-        ? proposals.flatMap((proposal) => [
-            `- ${proposal.id} [${proposal.status}] - ${proposal.summary.total} actions (${proposal.summary.safe} safe, ${proposal.summary.review} review, ${proposal.summary.approval} approval, ${proposal.summary.drift} drift)`,
-            ...proposal.actions.map(
-              (action) =>
-                `  - ${action.title} [${action.risk}, ${action.status}] - ${action.summary}${action.reviewNote ? ` Note: ${action.reviewNote}` : ''}`
-            )
-          ])
-        : ['- No write-back proposals generated yet.']
+    ...(proposals.length
+      ? proposals.flatMap((proposal) => [
+          `- ${proposal.id} [${proposal.status}] - ${proposal.summary.total} actions (${proposal.summary.safe} safe, ${proposal.summary.review} review, ${proposal.summary.approval} approval, ${proposal.summary.drift} drift)`,
+          ...proposal.actions.map(
+            (action) =>
+              `  - ${action.title} [${action.risk}, ${action.status}] - ${action.summary}${action.reviewNote ? ` Note: ${action.reviewNote}` : ''}`
+          )
+        ])
+      : ['- No write-back proposals generated yet.']),
+    ''
+  ].filter((line): line is string => line !== null);
+
+  return `${lines.join('\n')}\n`;
+}
+
+function clientHandoffBuildReason(node: AtlasCanvasNode): string | undefined {
+  if (node.status === 'unknown') return undefined;
+  if (node.sync && node.sync.status !== 'synced') {
+    return `Production binding state is ${node.sync.status}; ${node.sync.summary}`;
+  }
+  if (
+    ['ai', 'data', 'system', 'touchpoint'].includes(node.kind) &&
+    !(node.governanceRecords?.length)
+  ) {
+    return 'Mapped capability has no attached verification record yet.';
+  }
+  return undefined;
+}
+
+function clientHandoffNodeLine(node: AtlasCanvasNode): string {
+  const owner = node.owner ? ` - owner: ${node.owner}` : '';
+  const notes = node.notes ? ` - ${node.notes}` : '';
+  return `- ${node.label} [${node.kind}, ${node.status}]${owner}${notes}`;
+}
+
+function clientHandoffRecordIsVerified(record: AtlasGovernanceRecordRef): boolean {
+  return record.status === 'verified' || record.status === 'repo_verified';
+}
+
+/**
+ * Projects an internal Atlas session into a client-facing Map -> Build -> Control
+ * handoff. This function is deliberately pure: callers can use it from CLI and
+ * GET-only HTTP surfaces without updating the source session.
+ */
+export function exportClientHandoffMarkdown(session: AtlasSession): string {
+  const buildCandidates = session.canvas.nodes.flatMap((node) => {
+    const reason = clientHandoffBuildReason(node);
+    if (!reason) return [];
+    const approval = node.status === 'wait' || node.status === 'stop' ? ' Approval required.' : '';
+    return [
+      `- ${node.label} [candidate]${node.owner ? ` - owner: ${node.owner}` : ''} - ${reason}${approval}`
+    ];
+  });
+  const controlBoundaries = session.canvas.nodes.filter(
+    (node) => node.status === 'wait' || node.status === 'stop' || node.kind === 'human' || node.kind === 'constraint'
+  );
+  const proofRecords = session.canvas.nodes.flatMap((node) =>
+    (node.governanceRecords ?? [])
+      .filter(clientHandoffRecordIsVerified)
+      .map((record) => ({ node, record }))
+  );
+  const openQuestions = (session.story?.questions ?? []).filter(
+    (question) => question.status === 'open'
+  );
+  const unresolvedNodes = session.canvas.nodes.filter((node) => node.status === 'unknown');
+
+  const lines = [
+    `# ${session.client} - CREATE SOMETHING Map-to-Build Handoff`,
+    '',
+    `Workflow: ${session.workflow}`,
+    session.owner ? `Owner: ${session.owner}` : null,
+    `Updated: ${session.updatedAt}`,
+    'Public sequence: Map -> Build -> Control',
+    '',
+    '## Map: Shared Workflow Definition',
+    `- Coverage: ${session.canvas.nodes.length} mapped nodes and ${session.canvas.edges.length} relationships.`,
+    ...session.canvas.nodes.map(clientHandoffNodeLine),
+    '',
+    '## Build: Scoped Candidates',
+    ...(buildCandidates.length
+      ? buildCandidates
+      : ['- No implementation candidate is asserted from the current map.']),
+    '',
+    'Build candidates are review items, not approved work or completed implementation.',
+    '',
+    '## Control: Approval and Operating Boundaries',
+    ...(controlBoundaries.length
+      ? controlBoundaries.map(
+          (node) =>
+            `- ${node.label} [${node.status}]${node.owner ? ` - owner: ${node.owner}` : ''}${node.notes ? ` - ${node.notes}` : ''}`
+        )
+      : ['- No explicit wait, stop, human-judgment, or constraint boundary is recorded.']),
+    '',
+    '## Verified Proof',
+    ...(proofRecords.length
+      ? proofRecords.map(
+          ({ node, record }) =>
+            `- ${record.title} (${record.id})${record.status ? ` - ${record.status}` : ''} - mapped to ${node.label}${record.href ? ` - ${record.href}` : ''}`
+        )
+      : ['- No explicitly verified governance proof is attached to the current map.']),
+    '',
+    '## Open Questions',
+    ...openQuestions.map(
+      (question) =>
+        `- ${question.question}${question.owner ? ` - owner: ${question.owner}` : ''}`
     ),
+    ...unresolvedNodes.map(
+      (node) => `- Confirm the scope, owner, and operating state for ${node.label}.`
+    ),
+    ...(openQuestions.length || unresolvedNodes.length
+      ? []
+      : ['- No open question or unknown-state node is recorded.']),
+    '',
+    '## Approval Required',
+    '- Review the Build candidates, owners, access boundaries, and proof requirements before implementation.',
+    '- No production or client-system change is authorized by this handoff.',
+    '- Paid activity, outreach, account authorization, private-data disclosure, and external writes require the owning approval workflow.',
+    '',
+    '## Recommended Next Step',
+    '- Confirm the mapped workflow and open questions with the named owners.',
+    '- Scope only the approved Build candidates, then bring the implemented workflow into Control for bounded operation and proof.',
     ''
   ].filter((line): line is string => line !== null);
 

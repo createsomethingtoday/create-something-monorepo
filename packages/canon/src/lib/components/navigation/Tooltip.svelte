@@ -8,7 +8,7 @@
 	 * Canon: The tooltip reveals; context emerges.
 	 */
 
-	import type { Snippet } from 'svelte';
+	import {onDestroy, type Snippet} from 'svelte';
 
 	interface Props {
 		/** Tooltip content text */
@@ -24,9 +24,13 @@
 	let { content, position = 'top', delay = 200, children }: Props = $props();
 
 	let visible = $state(false);
+	const tooltipId=$props.id();
+	let describedElement:HTMLElement|undefined=$state();
 	let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
-	function show() {
+	function show(event:MouseEvent|FocusEvent) {
+		const wrapper=event.currentTarget as HTMLElement;
+		describedElement=(event.target instanceof HTMLElement && event.target.matches('button,a,input,[tabindex]') ? event.target : wrapper.querySelector<HTMLElement>('button,a,input,[tabindex]')) ?? undefined;
 		if (timeoutId) clearTimeout(timeoutId);
 		timeoutId = setTimeout(() => {
 			visible = true;
@@ -37,6 +41,14 @@
 		if (timeoutId) clearTimeout(timeoutId);
 		visible = false;
 	}
+    $effect(()=>{
+        if(!visible || !describedElement)return;
+        const element=describedElement;
+        element.setAttribute('aria-describedby',[element.getAttribute('aria-describedby'),tooltipId].filter(Boolean).join(' '));
+        return ()=>{const ids=(element.getAttribute('aria-describedby')??'').split(' ').filter(id=>id&&id!==tooltipId);if(ids.length)element.setAttribute('aria-describedby',ids.join(' '));else element.removeAttribute('aria-describedby');};
+    });
+    onDestroy(()=>{if(timeoutId)clearTimeout(timeoutId);});
+
 </script>
 
 <div
@@ -46,11 +58,12 @@
 	onmouseleave={hide}
 	onfocusin={show}
 	onfocusout={hide}
+	onkeydown={(event)=>{if(event.key==='Escape')hide();}}
 >
 	{@render children()}
 
 	{#if visible}
-		<div class="tooltip tooltip-{position}" role="tooltip">
+		<div class="tooltip tooltip-{position}" role="tooltip" id={tooltipId}>
 			{content}
 			<span class="tooltip-arrow"></span>
 		</div>
@@ -65,18 +78,20 @@
 
 	.tooltip {
 		position: absolute;
-		z-index: var(--z-tooltip, 40);
-		padding: var(--space-xs) var(--space-sm);
-		background: var(--color-fg-primary);
-		color: var(--color-bg-pure);
-		font-size: var(--text-caption);
-		font-weight: var(--font-medium);
+		z-index: var(--z-performance-tooltip, 40);
+		padding: var(--space-performance-xs) var(--space-performance-sm);
+		background: var(--color-performance-fg-primary);
+		color: var(--color-performance-bg-pure);
+		font-size: var(--text-performance-caption);
+		font-weight: var(--font-performance-medium);
 		line-height: 1.4;
-		white-space: nowrap;
-		border-radius: var(--radius-sm);
-		box-shadow: var(--shadow-md);
-		pointer-events: none;
-		animation: tooltipIn var(--duration-micro) var(--ease-standard);
+		white-space:normal;
+		width:max-content;
+		max-width:min(260px,calc(100vw - 32px));
+		border-radius: var(--radius-performance-scale-sm);
+		box-shadow: var(--shadow-performance-scale-md);
+		pointer-events:auto;
+		animation: tooltipIn var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	@keyframes tooltipIn {
@@ -95,7 +110,7 @@
 		position: absolute;
 		width: 8px;
 		height: 8px;
-		background: var(--color-fg-primary);
+		background: var(--color-performance-fg-primary);
 		transform: rotate(45deg);
 	}
 

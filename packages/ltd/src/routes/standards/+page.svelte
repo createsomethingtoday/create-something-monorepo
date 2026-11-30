@@ -1,5 +1,73 @@
 <script lang="ts">
-	import { SEO } from '@create-something/canon';
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
+	import {
+		PerformancePageSection,
+		PerformanceNarrativeStage,
+		PerformanceThesisConditions,
+		SEO,
+		type PerformanceCondition,
+		type PerformanceNarrativeScene
+	} from '@create-something/canon';
+
+	const standardReadiness: PerformanceCondition[] = [
+		{
+			label: 'Clarity',
+			title: 'Visible',
+			detail: 'Offer, audience, trust signal, and next action resolve in the first viewport.',
+			tone: 'signal'
+		},
+		{
+			label: 'Proof',
+			title: 'Attached',
+			detail: 'Every material claim points to an artifact, result, source, or operating boundary.',
+			tone: 'growth'
+		},
+		{
+			label: 'Pressure',
+			title: 'Reviewed',
+			detail: 'Mobile, failure, permission, and recovery states are checked before release.',
+			tone: 'pressure'
+		}
+		];
+
+	const standardsScenes: PerformanceNarrativeScene[] = [
+		{
+			id: 'foundation',
+			label: 'Foundation',
+			summary: 'Universal + platform',
+			title: 'Make the governing boundary explicit.',
+			detail: 'Universal quality criteria and platform conviction establish what must remain true before any property-specific decision.',
+			tone: 'allow',
+			evidence: ['Justification', 'Clarity', 'Honesty', 'Owned boundary', 'Tested exit']
+		},
+		{
+			id: 'interface',
+			label: 'Interface',
+			summary: 'Performance Lab UI',
+			title: 'Put claim, proof, and action in view.',
+			detail: 'The active UI standard removes decorative complexity and keeps readable hierarchy, proof artifacts, and pressured states close together.',
+			tone: 'review',
+			evidence: ['First-screen clarity', 'Proof artifacts', 'Readable hierarchy', 'Restrained visual system']
+		},
+		{
+			id: 'ecosystem',
+			label: 'Properties',
+			summary: 'Research to service',
+			title: 'Translate the canon without diluting it.',
+			detail: 'Research, practice, and service each receive a concrete version of the same standard.',
+			tone: 'neutral',
+			receipts: ['.io research', '.space practice', '.agency delivery']
+		},
+		{
+			id: 'implementation',
+			label: 'Ship',
+			summary: 'Architecture + checklist',
+			title: 'Carry the standard into the implementation.',
+			detail: 'The CSS boundary and evaluation checklist turn the canon into a release decision another operator can inspect.',
+			tone: 'neutral',
+			receipts: ['Canon tokens', 'Layout primitives', 'Pre-ship evaluation']
+		}
+	];
 </script>
 
 <SEO
@@ -12,17 +80,39 @@
 	]}
 />
 
-<!-- Header -->
-<section class="pt-24 pb-16 px-6 border-b border-canon">
-	<div class="max-w-4xl mx-auto text-center">
-		<p class="text-sm-canon tracking-widest uppercase opacity-60-canon mb-4">The Canon</p>
-		<h1 class="mb-6">Make standards visible.</h1>
-		<p class="text-xl-canon opacity-70-canon leading-relaxed">
-			Codified criteria for evaluating pages, workflows, experiments, and deliverables. The
-			reader should see the rule, the proof, and the next action.
-		</p>
-	</div>
-</section>
+<TaskOpening scene="preserve-sequence" caption="Keep the rule and its evidence together.">
+<div class="library-standard-opening">
+<PerformancePageSection
+	variant="hero"
+	titleLevel="h1"
+	eyebrow="The Canon"
+	title="Make standards visible."
+	description="Codified criteria for evaluating pages, workflows, experiments, and deliverables. The reader should see the rule, the proof, and the next action."
+	ariaLabel="The Canon standards opening"
+/>
+
+
+</div>
+</TaskOpening>
+
+<PerformanceNarrativeStage
+	id="standards-operating-story"
+	eyebrow="Operational standards"
+	title="Set the rule. Pressure it. Ship it."
+	description="The standards now resolve through four indexed decisions instead of eight disconnected chapters, while every criterion and checklist remains available in context."
+	scenes={standardsScenes}
+	ariaLabel="CREATE SOMETHING operational standards"
+>
+	{#snippet artifact(scene: PerformanceNarrativeScene)}
+		<div class="standards-scene-artifact">
+			{#if scene.id === 'foundation'}
+<PerformanceThesisConditions
+	eyebrow="Operational standard"
+	title="Standards must survive contact."
+	description="The system is ready only when the rule is visible, the proof is attached, and the pressured state has been reviewed."
+	conditions={standardReadiness}
+	ariaLabel="Performance Lab interface standards"
+/>
 
 <!-- Core Standards -->
 <section class="py-16 px-6">
@@ -68,14 +158,81 @@
 	</div>
 </section>
 
+<!-- Platform Conviction Standard -->
+<section class="py-16 px-6 border-t border-canon">
+	<div class="max-w-3xl mx-auto">
+		<h2 class="mb-8">Platform Conviction Standard</h2>
+		<p class="opacity-70-canon leading-relaxed mb-8">
+			A platform claim is canonical only when it names a deliberate current choice and proves that
+			the surrounding system remains owned. Apply
+			<a href="/canon/concepts/conviction-without-dependence">Conviction Without Dependence</a>
+			before publishing vendor-specific language.
+		</p>
+
+		<div class="space-y-8">
+			<div class="border-l-2 border-emphasis pl-6">
+				<h3 class="text-xl-canon font-semibold mb-3">1. Current Default</h3>
+				<p class="opacity-70-canon leading-relaxed">
+					Name the model or agent environment in current use and the evidence that makes it the default.
+					Do not turn the supplier into the company category.
+				</p>
+			</div>
+
+			<div class="border-l-2 border-emphasis pl-6">
+				<h3 class="text-xl-canon font-semibold mb-3">2. Owned Boundary</h3>
+				<p class="opacity-70-canon leading-relaxed">
+					Show which data, MCP contracts, harness behavior, skills, prompts, policy, evals, receipts, and
+					recovery artifacts remain under organizational control.
+				</p>
+			</div>
+
+			<div class="border-l-2 border-emphasis pl-6">
+				<h3 class="text-xl-canon font-semibold mb-3">3. Tested Exit</h3>
+				<p class="opacity-70-canon leading-relaxed">
+					Document model routing, fallback, and rollback. Portability is not proven until the same policy
+					and golden tasks can evaluate another hosted, open-weight, or custom model.
+				</p>
+			</div>
+
+			<div class="border-l-2 border-emphasis pl-6">
+				<h3 class="text-xl-canon font-semibold mb-3">4. Relationship Accuracy</h3>
+				<p class="opacity-70-canon leading-relaxed">
+					Describe ordinary product use as product use. Partnership, certification, affiliation, resale,
+					or endorsement language requires documentary authorization.
+				</p>
+			</div>
+		</div>
+
+		<div class="mt-8 border border-canon p-6 space-y-3">
+			<label class="flex items-start gap-3 cursor-pointer">
+				<input type="checkbox" class="mt-1" disabled />
+				<span>The current platform is named without becoming the offer.</span>
+			</label>
+			<label class="flex items-start gap-3 cursor-pointer">
+				<input type="checkbox" class="mt-1" disabled />
+				<span>The owned system is concrete enough to inspect and move.</span>
+			</label>
+			<label class="flex items-start gap-3 cursor-pointer">
+				<input type="checkbox" class="mt-1" disabled />
+				<span>Routing, fallback, eval, and rollback evidence exists.</span>
+			</label>
+			<label class="flex items-start gap-3 cursor-pointer">
+				<input type="checkbox" class="mt-1" disabled />
+				<span>No vendor relationship is implied beyond the available authority.</span>
+			</label>
+		</div>
+	</div>
+</section>
+			{:else if scene.id === 'interface'}
+
 <!-- Clear Communication UI Standards -->
 <section class="py-16 px-6 border-t border-canon">
 	<div class="max-w-3xl mx-auto">
-		<h2 class="mb-8">Clear Communication UI</h2>
+		<h2 class="mb-8">Performance Lab UI</h2>
 		<p class="opacity-70-canon leading-relaxed mb-8">
-			Use Ona's design/UI/UX as the communication reference: light operational surfaces,
-			compact navigation, crisp borders, readable hierarchy, visible proof, and direct action.
-			CREATE SOMETHING keeps its own claims, artifacts, and governance language.
+			Use CREATE SOMETHING Performance Lab as the active design reference: light operational
+			surfaces, disciplined dark proof rooms, compact navigation, crisp borders, readable
+			hierarchy, visible proof, readiness states, and direct action.
 		</p>
 
 		<div class="space-y-8">
@@ -139,6 +296,7 @@
 		</div>
 	</div>
 </section>
+			{:else if scene.id === 'ecosystem'}
 
 <!-- Domain-Specific Standards -->
 <section class="py-16 px-6 border-t border-canon">
@@ -229,6 +387,7 @@
 		</div>
 	</div>
 </section>
+			{:else}
 
 <!-- CSS Architecture Standard -->
 <section class="py-16 px-6 border-t border-canon">
@@ -273,7 +432,7 @@
 					</div>
 					<div class="responsive-table-card-row">
 						<span class="responsive-table-card-label">Canon</span>
-						<span class="responsive-table-card-value text-success">var(--radius-*)</span>
+						<span class="responsive-table-card-value text-success">var(--radius-performance-scale-*)</span>
 					</div>
 				</div>
 			</div>
@@ -288,7 +447,7 @@
 					</div>
 					<div class="responsive-table-card-row">
 						<span class="responsive-table-card-label">Canon</span>
-						<span class="responsive-table-card-value text-success">var(--color-*)</span>
+						<span class="responsive-table-card-value text-success">var(--color-performance-*)</span>
 					</div>
 				</div>
 			</div>
@@ -303,7 +462,7 @@
 					</div>
 					<div class="responsive-table-card-row">
 						<span class="responsive-table-card-label">Canon</span>
-						<span class="responsive-table-card-value text-success">var(--space-*)</span>
+						<span class="responsive-table-card-value text-success">var(--space-performance-*)</span>
 					</div>
 				</div>
 			</div>
@@ -318,7 +477,7 @@
 					</div>
 					<div class="responsive-table-card-row">
 						<span class="responsive-table-card-label">Canon</span>
-						<span class="responsive-table-card-value text-success">var(--text-*)</span>
+						<span class="responsive-table-card-value text-success">var(--text-performance-*)</span>
 					</div>
 				</div>
 			</div>
@@ -333,7 +492,7 @@
 					</div>
 					<div class="responsive-table-card-row">
 						<span class="responsive-table-card-label">Canon</span>
-						<span class="responsive-table-card-value text-success">var(--shadow-*)</span>
+						<span class="responsive-table-card-value text-success">var(--shadow-performance-*)</span>
 					</div>
 				</div>
 			</div>
@@ -358,27 +517,27 @@
 					<tr>
 						<td class="font-medium">Border Radius</td>
 						<td class="text-error">✗ Avoid</td>
-						<td class="text-success">var(--radius-*)</td>
+						<td class="text-success">var(--radius-performance-scale-*)</td>
 					</tr>
 					<tr>
 						<td class="font-medium">Colors</td>
 						<td class="text-error">✗ Avoid</td>
-						<td class="text-success">var(--color-*)</td>
+						<td class="text-success">var(--color-performance-*)</td>
 					</tr>
 					<tr>
 						<td class="font-medium">Spacing</td>
 						<td class="text-warning">~ Acceptable</td>
-						<td class="text-success">var(--space-*)</td>
+						<td class="text-success">var(--space-performance-*)</td>
 					</tr>
 					<tr>
 						<td class="font-medium">Typography</td>
 						<td class="text-error">✗ Avoid</td>
-						<td class="text-success">var(--text-*)</td>
+						<td class="text-success">var(--text-performance-*)</td>
 					</tr>
 					<tr>
 						<td class="font-medium">Shadows</td>
 						<td class="text-error">✗ Avoid</td>
-						<td class="text-success">var(--shadow-*)</td>
+						<td class="text-success">var(--shadow-performance-*)</td>
 					</tr>
 				</tbody>
 			</table>
@@ -452,79 +611,88 @@
 		</div>
 	</div>
 </section>
+			{/if}
+		</div>
+	{/snippet}
+</PerformanceNarrativeStage>
 
 <style>
+	.standards-scene-artifact {
+		min-width: 0;
+		overflow: hidden;
+	}
+
 	/* Typography */
 	.text-xs-canon {
-		font-size: var(--text-caption);
+		font-size: var(--text-performance-caption);
 	}
 
 	.text-sm-canon {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.text-base-canon {
-		font-size: var(--text-body);
+		font-size: var(--text-performance-body);
 	}
 
 	.text-lg-canon {
-		font-size: var(--text-body-lg);
+		font-size: var(--text-performance-body-lg);
 	}
 
 	.text-xl-canon {
-		font-size: var(--text-h3);
+		font-size: var(--text-performance-h3);
 	}
 
 	.text-2xl-canon {
-		font-size: var(--text-h2);
+		font-size: var(--text-performance-h2);
 	}
 
 	/* Opacity as color tokens */
 	.opacity-40-canon {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.opacity-50-canon {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.opacity-60-canon {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.opacity-70-canon {
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	.opacity-80-canon {
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	/* Borders */
 	.border-canon {
-		border-color: var(--color-border-default);
+		border-color: var(--color-performance-border-default);
 	}
 
 	/* Backgrounds */
 	.bg-surface-subtle {
-		background: var(--color-bg-subtle);
+		background: var(--color-performance-bg-subtle);
 	}
 
 	/* Semantic colors - using Canon tokens */
 	.text-success {
-		color: var(--color-success);
+		color: var(--color-performance-success);
 	}
 
 	.text-error {
-		color: var(--color-error);
+		color: var(--color-performance-error);
 	}
 
 	.text-warning {
-		color: var(--color-warning);
+		color: var(--color-performance-warning);
 	}
 
 	/* Universal element styles */
 	section {
-		border-color: var(--color-border-default);
+		border-color: var(--color-performance-border-default);
 	}
 </style>

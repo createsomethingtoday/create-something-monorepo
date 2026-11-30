@@ -1,6 +1,50 @@
 <script lang="ts">
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
 	import { SubtractiveTriadAnimation } from '@create-something/canon/domains/ltd';
-	import { SEO } from '@create-something/canon';
+	import {
+		PerformanceNarrativeStage,
+		SEO,
+		type PerformanceNarrativeScene
+	} from '@create-something/canon';
+
+	const ethosScenes: PerformanceNarrativeScene[] = [
+		{
+			id: 'practice',
+			label: 'Practice',
+			summary: 'Three questions',
+			title: 'Interrogate the addition.',
+			detail: 'Start with the reusable test: unify what already exists, remove what earns no place, and reconnect what no longer serves the whole.',
+			tone: 'allow',
+			evidence: ['Have I built this before?', 'Does this earn its existence?', 'Does this serve the whole?']
+		},
+		{
+			id: 'principle',
+			label: 'Principle',
+			summary: 'Less, but better',
+			title: 'Apply one discipline at three scales.',
+			detail: 'Rams, Mies, and the Eameses ground a subtractive triad for implementation, artifact, and system decisions.',
+			tone: 'review',
+			evidence: ['Unify the implementation', 'Remove from the artifact', 'Reconnect the system']
+		},
+		{
+			id: 'ecosystem',
+			label: 'Standards',
+			summary: 'One canon, three domains',
+			title: 'Carry the standard across the ecosystem.',
+			detail: 'Research, practice, and service each express the same commitment to usefulness, context, and proof.',
+			tone: 'neutral',
+			receipts: ['.io research', '.space practice', '.agency service']
+		},
+		{
+			id: 'system',
+			label: 'System',
+			summary: 'Intention to feedback',
+			title: 'Let the infrastructure recede.',
+			detail: 'The automation layer carries intention into governed execution, while real outcomes return through the hermeneutic circle to pressure the canon.',
+			tone: 'neutral',
+			receipts: ['Configurable constraints', 'Autonomous agents', 'Production feedback']
+		}
+	];
 </script>
 
 <SEO
@@ -14,16 +58,30 @@
 />
 
 <!-- Header -->
-<section class="header-section px-6">
+<TaskOpening scene="subtract-route" caption="Creation is the discipline of removing what obscures.">
+<div class="header-section px-6">
 	<div class="max-w-4xl mx-auto text-center">
 		<p class="eyebrow mb-4">Our Philosophy</p>
 		<h1 class="mb-6">Remove the noise.</h1>
 		<p class="intro-text leading-relaxed">
 			Keep what helps someone decide, act, or verify. Remove what only explains itself.
 		</p>
-	</div>
-</section>
 
+	</div>
+</div>
+</TaskOpening>
+
+<PerformanceNarrativeStage
+	id="ethos-operating-story"
+	eyebrow="Operating ethos"
+	title="Remove, reconnect, return."
+	description="The complete ethos is now one indexed argument: use the discipline, inspect its lineage, carry it across the properties, and return production evidence to the canon."
+	scenes={ethosScenes}
+	ariaLabel="CREATE SOMETHING operating ethos"
+>
+	{#snippet artifact(scene: PerformanceNarrativeScene)}
+		<div class="ethos-scene-artifact">
+			{#if scene.id === 'practice'}
 <!-- What This Means in Practice -->
 <section class="py-16 px-6">
 	<div class="max-w-3xl mx-auto">
@@ -58,6 +116,7 @@
 		</div>
 	</div>
 </section>
+			{:else if scene.id === 'principle'}
 
 <!-- Core Philosophy -->
 <section class="py-16 px-6 border-t border-canon">
@@ -205,6 +264,7 @@
 		</div>
 	</div>
 </section>
+			{:else if scene.id === 'ecosystem'}
 
 <!-- Standards for Each Domain -->
 <section class="py-16 px-6 border-t border-canon">
@@ -331,6 +391,7 @@
 		</div>
 	</div>
 </section>
+			{:else}
 
 <!-- The Automation Layer -->
 <section class="py-16 px-6 border-t border-canon">
@@ -411,67 +472,76 @@ Outcomes While You Sleep
 		</div>
 	</div>
 </section>
+			{/if}
+		</div>
+	{/snippet}
+</PerformanceNarrativeStage>
 
 <style>
 	.header-section {
-		padding-top: var(--space-xl);
-		padding-bottom: var(--space-xl);
+		padding-top: var(--space-performance-xl);
+		padding-bottom: var(--space-performance-xl);
+	}
+
+	.ethos-scene-artifact {
+		min-width: 0;
+		overflow: hidden;
 	}
 
 	.eyebrow {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 		letter-spacing: 0.1em;
 		text-transform: uppercase;
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.intro-text {
-		font-size: var(--text-body-lg);
-		color: var(--color-fg-secondary);
+		font-size: var(--text-performance-body-lg);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	.text-sm-canon {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.text-lg-canon {
-		font-size: var(--text-body-lg);
+		font-size: var(--text-performance-body-lg);
 	}
 
 	.text-xs-canon {
-		font-size: var(--text-caption);
+		font-size: var(--text-performance-caption);
 	}
 
 	.text-base-canon {
-		font-size: var(--text-body);
+		font-size: var(--text-performance-body);
 	}
 
 	.text-2xl-canon {
-		font-size: var(--text-h2);
+		font-size: var(--text-performance-h2);
 	}
 
 	.opacity-40-canon {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.opacity-60-canon {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.opacity-70-canon {
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	.opacity-80-canon {
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	.border-canon {
-		border-color: var(--color-border-default);
+		border-color: var(--color-performance-border-default);
 	}
 
 	section {
-		border-color: var(--color-border-default);
+		border-color: var(--color-performance-border-default);
 	}
 
 	/* Custom styling for triad question (italic) */
@@ -480,7 +550,7 @@ Outcomes While You Sleep
 	}
 
 	.triad-intro {
-		font-size: var(--text-body-lg);
-		color: var(--color-fg-secondary);
+		font-size: var(--text-performance-body-lg);
+		color: var(--color-performance-fg-secondary);
 	}
 </style>
