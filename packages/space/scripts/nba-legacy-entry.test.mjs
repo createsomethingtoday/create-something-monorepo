@@ -15,9 +15,11 @@ before(async () => {
   server.stderr.on('data', (chunk) => { output += chunk; });
   for (let attempt = 0; attempt < 120; attempt++) {
     if (server.exitCode !== null) throw new Error(output);
-    try {
-      if ((await fetch(origin + '/robots.txt')).ok) return;
-    } catch {}
+    if (output.includes(origin)) {
+      try {
+        if ((await fetch(origin + '/robots.txt')).ok) return;
+      } catch {}
+    }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error('Local SvelteKit server did not start: ' + output);
@@ -51,7 +53,7 @@ test('the original entry reaches the real NBA Analytics page', async () => {
   assert.doesNotMatch(html, /Internal Error/);
 });
 
-for (const [view, marker] of [['duo-synergy', 'Detailed Stats'], ['defensive-impact', 'Expected vs Actual'], ['shot-network', 'Shot Network']]) {
+for (const [view, marker] of [['duo-synergy', 'Detailed Stats'], ['defensive-impact', 'Expected vs Actual'], ['shot-network', 'Network Summary']]) {
   test('legacy deep link loads real archived analysis: ' + view, async () => {
     const response = await fetch(origin + '/experiments/nba-live/' + view + '?gameId=0042500405&date=2026-06-13', { signal: AbortSignal.timeout(60000) });
     assert.equal(response.status, 200);
