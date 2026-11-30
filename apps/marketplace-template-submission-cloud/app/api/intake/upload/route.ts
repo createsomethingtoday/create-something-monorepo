@@ -3,14 +3,15 @@ import {
   validateMimeType,
   validateWebP
 } from '../../../../vendor/core/upload-validation';
+import { THUMBNAIL_UPLOAD_LIMITS } from '@create-something/webflow-dashboard-core/upload-validation';
 import { getEnvOrThrow } from '../../../../lib/server/env';
 import { getUploadsWorkerUrl } from '../../../../lib/server/uploads-worker';
 import { jsonNoStore } from '../../../../lib/server/responses';
 
 const CONSTRAINTS = {
   avatar: { width: 256, height: 256, maxSize: 100 * 1024 },
-  thumbnail: { width: 750, height: 995, maxSize: 300 * 1024 },
-  'secondary-thumbnail': { width: 750, height: 995, maxSize: 300 * 1024 },
+  thumbnail: THUMBNAIL_UPLOAD_LIMITS,
+  'secondary-thumbnail': THUMBNAIL_UPLOAD_LIMITS,
   gallery: { width: 1440, height: 900, maxSize: 250 * 1024 }
 } as const;
 

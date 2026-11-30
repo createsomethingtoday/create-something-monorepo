@@ -8,6 +8,16 @@ export const THUMBNAIL_ASPECT_RATIO = {
   tolerance: 0.01
 } as const;
 
+/**
+ * Limits for a Marketplace template thumbnail (main and hover/secondary).
+ * One source for the submission form and the creator dashboard upload path.
+ */
+export const THUMBNAIL_UPLOAD_LIMITS = {
+  width: 750,
+  height: 995,
+  maxSize: 300 * 1024
+} as const;
+
 export function validateWebP(buffer: ArrayBuffer): boolean {
   if (buffer.byteLength < 12) return false;
 
