@@ -139,7 +139,8 @@ pub fn preflight(c: &Config) -> Result<()> {
             let overlaps = resolved
                 .iter()
                 .any(|seen| actual.starts_with(seen) || seen.starts_with(&actual));
-            if in_git || overlaps || actual == root || !actual.is_dir() {
+            // No symlink alias: the session baseline and the integrity check compare paths lexically.
+            if in_git || overlaps || actual != path || actual == root || !actual.is_dir() {
                 return Err("local_checkout_unavailable");
             }
             resolved.push(actual);

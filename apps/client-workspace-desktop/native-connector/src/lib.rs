@@ -29,7 +29,8 @@ pub struct Config {
     pub client_home: PathBuf,
     pub state_dir: PathBuf,
     pub port: u16,
-    #[serde(default)]
+    // Omitted when absent, so the enrollment digest of a connector without a checkout stays the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_checkout: Option<LocalCheckout>,
 }
 

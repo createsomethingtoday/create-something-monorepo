@@ -34,6 +34,9 @@ test('enrolled checkout requires a canonical repo and explicit editable roots', 
     }
     await symlink(join(root, '.git', 'hooks'), join(root, 'linked-hooks'));
     assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: ['linked-hooks'] })));
+    // A contained alias is refused too: baseline capture and integrity checks use lexical paths.
+    await symlink(join(root, 'src'), join(root, 'alias'));
+    assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: ['alias'] })));
     // A link back to the checkout itself would make the whole checkout the writable cwd.
     await symlink(config.root, join(root, 'linked-root'));
     assert.throws(() => loadLocalCheckout(JSON.stringify({ ...config, editableRoots: ['linked-root'] })));

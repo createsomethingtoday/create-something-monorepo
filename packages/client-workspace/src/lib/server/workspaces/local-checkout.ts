@@ -33,7 +33,8 @@ export function loadLocalCheckout(raw: string | undefined): WorkspaceDefinition 
     // Each editable root must be a strict descendant of the checkout (a symlink must not lead
     // back to the checkout itself, out of it, or into Git metadata).
     const actual = realpathSync(path);
-    if (!actual.startsWith(root + sep) ||
+    // No symlink alias: the session baseline and the integrity check compare paths lexically.
+    if (actual !== path || !actual.startsWith(root + sep) ||
       actual.slice(root.length).split(sep).some((segment) => segment.toLowerCase() === '.git')) {
       throw new Error('invalid_local_checkout');
     }

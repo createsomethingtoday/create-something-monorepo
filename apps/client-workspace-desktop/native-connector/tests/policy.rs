@@ -21,7 +21,15 @@ fn local_checkout_requires_explicit_root_and_editable_paths() {
         "root": "/Users/example/Projects/client-checkout",
         "editable_roots": ["src", "tests"]
     });
+    // A config without a checkout serializes as before, so an existing enrollment digest stays valid.
+    let plain = Config::parse(&fixture().to_string()).unwrap();
+    assert!(!serde_json::to_string(&plain)
+        .unwrap()
+        .contains("local_checkout"));
     let config = Config::parse(&value.to_string()).unwrap();
+    assert!(serde_json::to_string(&config)
+        .unwrap()
+        .contains("local_checkout"));
     assert!(config
         .runtime_env("b".repeat(64).as_str())
         .contains_key("CLIENT_WORKSPACE_LOCAL_CHECKOUT"));
