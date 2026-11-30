@@ -19,7 +19,7 @@
 //!     - __test__*          # Test helpers
 //!     - internal_*         # Internal APIs
 //!   
-//!   # File patterns to skip entirely
+//!   # Orphan and diff paths to exclude, relative to the analysis directory
 //!   paths:
 //!     - "**/*.test.ts"
 //!     - "**/*.spec.ts"
@@ -46,7 +46,8 @@ use std::path::{Path, PathBuf};
 use glob::Pattern;
 
 /// Ground configuration loaded from .ground.yml
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GroundConfig {
     /// Config version
     #[serde(default = "default_version")]
@@ -59,6 +60,10 @@ pub struct GroundConfig {
     /// Ignore patterns
     #[serde(default)]
     pub ignore: IgnoreConfig,
+
+    /// Explicit entry points that are intentionally invoked outside the import graph.
+    #[serde(default)]
+    pub entry_points: EntryPointConfig,
     
     /// Analysis thresholds
     #[serde(default)]
@@ -69,12 +74,23 @@ pub struct GroundConfig {
     pub report: ReportConfig,
 }
 
+impl Default for GroundConfig {
+    fn default() -> Self {
+        Self {
+            version: default_version(), extends: Vec::new(), ignore: IgnoreConfig::default(),
+            entry_points: EntryPointConfig::default(), thresholds: ThresholdConfig::default(),
+            report: ReportConfig::default(),
+        }
+    }
+}
+
 fn default_version() -> String {
     "1".to_string()
 }
 
 /// Ignore configuration
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct IgnoreConfig {
     /// Function names to ignore in duplicate detection
     #[serde(default)]
@@ -93,8 +109,18 @@ pub struct IgnoreConfig {
     pub duplicate_pairs: Vec<[String; 2]>,
 }
 
+/// Entry-point configuration for analysis checks.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct EntryPointConfig {
+    /// Exact paths, relative to the analysis directory, for documented manual CLIs.
+    #[serde(default)]
+    pub manual: Vec<String>,
+}
+
 /// Threshold configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ThresholdConfig {
     /// Similarity threshold for duplicate detection (0-100)
     #[serde(default = "default_similarity")]
@@ -124,6 +150,7 @@ impl Default for ThresholdConfig {
 
 /// Report configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReportConfig {
     /// Output format
     #[serde(default = "default_format")]
@@ -178,6 +205,36 @@ impl GroundConfig {
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         Self::load_with_depth(path, 0)
     }
+
+    /// Load the nearest repository policy and return its source path. Invalid
+    /// policy is an error; callers must not silently replace it with defaults.
+    pub fn load_for_path(start: &Path) -> Result<(Self, Option<PathBuf>), ConfigError> {
+        let mut current = if start.is_file() {
+            start.parent().unwrap_or(start).to_path_buf()
+        } else if start.is_absolute() {
+            start.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map_err(|error| ConfigError::Io(error.to_string()))?
+                .join(start)
+        };
+        if let Ok(canonical) = current.canonicalize() {
+            current = canonical;
+        }
+
+        loop {
+            for name in [".ground.yml", ".ground.yaml", "ground.yml", "ground.yaml"] {
+                let candidate = current.join(name);
+                if candidate.exists() {
+                    return Self::load(&candidate).map(|config| (config, Some(candidate)));
+                }
+            }
+            let Some(parent) = current.parent() else { break };
+            current = parent.to_path_buf();
+        }
+
+        Ok((Self::default(), None))
+    }
     
     /// Internal load with depth tracking to prevent infinite recursion
     fn load_with_depth(path: &Path, depth: usize) -> Result<Self, ConfigError> {
@@ -191,7 +248,7 @@ impl GroundConfig {
         }
         
         if !path.exists() {
-            return Ok(Self::default());
+            return Err(ConfigError::Io(format!("configuration does not exist: {}", path.display())));
         }
         
         let contents = std::fs::read_to_string(path)
@@ -200,6 +257,8 @@ impl GroundConfig {
         let mut config: GroundConfig = serde_yaml::from_str(&contents)
             .map_err(|e| ConfigError::Parse(e.to_string()))?;
         
+        config.validate()?;
+
         // Process extends directives
         if !config.extends.is_empty() {
             let base_dir = path.parent().unwrap_or(Path::new("."));
@@ -207,17 +266,55 @@ impl GroundConfig {
             
             for extend_path in extends {
                 let extended_path = base_dir.join(&extend_path);
-                if extended_path.exists() {
-                    let extended_config = Self::load_with_depth(&extended_path, depth + 1)?;
-                    config.merge(extended_config);
+                if !extended_path.exists() {
+                    return Err(ConfigError::Io(format!(
+                        "extended configuration does not exist: {}",
+                        extended_path.display()
+                    )));
                 }
-                // Silently skip missing extended files (they might be optional)
+                let extended_config = Self::load_with_depth(&extended_path, depth + 1)?;
+                config.merge(extended_config);
             }
         }
         
         Ok(config)
     }
     
+    /// Reject policy typos before they can turn a requested check into a clean result.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.version != "1" {
+            return Err(ConfigError::Parse(format!("unsupported version {:?}; expected \"1\"", self.version)));
+        }
+        if self.thresholds.duplicate_similarity > 100 {
+            return Err(ConfigError::Parse(format!(
+                "thresholds.duplicate_similarity must be between 0 and 100; got {}",
+                self.thresholds.duplicate_similarity
+            )));
+        }
+        for (field, patterns) in [
+            ("ignore.paths", &self.ignore.paths),
+            ("ignore.functions", &self.ignore.functions),
+            ("ignore.exports", &self.ignore.exports),
+        ] {
+            for pattern in patterns {
+                Pattern::new(pattern).map_err(|error| ConfigError::Parse(format!(
+                    "invalid {field} pattern {pattern:?}: {error}; escape a literal opening bracket as [[]"
+                )))?;
+            }
+        }
+        for pair in &self.ignore.duplicate_pairs {
+            for pattern in pair {
+                // Exact pairs also accept literal paths; validate only explicit wildcard patterns.
+                if pattern.contains('*') || pattern.contains('?') {
+                    Pattern::new(pattern).map_err(|error| ConfigError::Parse(format!(
+                        "invalid ignore.duplicate_pairs pattern {pattern:?}: {error}"
+                    )))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Merge another config into this one (other takes precedence for scalars,
     /// arrays are concatenated)
     pub fn merge(&mut self, other: GroundConfig) {
@@ -226,6 +323,7 @@ impl GroundConfig {
         self.ignore.exports.extend(other.ignore.exports);
         self.ignore.paths.extend(other.ignore.paths);
         self.ignore.duplicate_pairs.extend(other.ignore.duplicate_pairs);
+        self.entry_points.manual.extend(other.entry_points.manual);
         
         // Deduplicate
         self.ignore.functions.sort();
@@ -234,6 +332,8 @@ impl GroundConfig {
         self.ignore.exports.dedup();
         self.ignore.paths.sort();
         self.ignore.paths.dedup();
+        self.entry_points.manual.sort();
+        self.entry_points.manual.dedup();
         // duplicate_pairs are harder to dedupe, leave as-is
         
         // For thresholds, keep current values (base config wins)
@@ -327,6 +427,23 @@ impl GroundConfig {
             false
         })
     }
+
+    /// Check whether a path is an explicit manual entry point for this analysis root.
+    /// Manual entries are exact, root-relative paths; glob patterns and parent traversal
+    /// are rejected so they cannot silently suppress unrelated orphan findings.
+    pub fn is_manual_entry_point(&self, analysis_root: &Path, path: &Path) -> bool {
+        let Ok(relative) = path.strip_prefix(analysis_root) else {
+            return false;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        self.entry_points.manual.iter().any(|entry| {
+            !entry.is_empty()
+                && !entry.contains('*')
+                && !entry.contains('?')
+                && !entry.split('/').any(|component| component == "..")
+                && entry.trim_start_matches("./") == relative
+        })
+    }
     
     /// Get similarity threshold as f64 (0.0-1.0)
     pub fn similarity_threshold(&self) -> f64 {
@@ -393,6 +510,9 @@ ignore:
     - constructor
   paths:
     - "**/*.test.ts"
+entry_points:
+  manual:
+    - "scripts/install.mjs"
 thresholds:
   duplicate_similarity: 90
   min_function_lines: 10
@@ -402,7 +522,59 @@ report:
         
         let config: GroundConfig = serde_yaml::from_str(yaml).unwrap();
         assert_eq!(config.ignore.functions.len(), 2);
+        assert_eq!(config.entry_points.manual, vec!["scripts/install.mjs"]);
         assert_eq!(config.thresholds.duplicate_similarity, 90);
         assert_eq!(config.report.format, ReportFormat::Markdown);
+    }
+
+    #[test]
+    fn manual_entry_points_are_exact_and_analysis_root_relative() {
+        let mut config = GroundConfig::default();
+        config.entry_points.manual = vec!["scripts/install.mjs".to_string()];
+
+        assert!(config.is_manual_entry_point(
+            Path::new("packages/example"),
+            Path::new("packages/example/scripts/install.mjs")
+        ));
+        assert!(!config.is_manual_entry_point(
+            Path::new("packages/example"),
+            Path::new("packages/example/scripts/install-copy.mjs")
+        ));
+
+        config.entry_points.manual = vec!["scripts/*.mjs".to_string(), "../escape.mjs".to_string()];
+        assert!(!config.is_manual_entry_point(
+            Path::new("packages/example"),
+            Path::new("packages/example/scripts/install.mjs")
+        ));
+    }
+
+    #[test]
+    fn unknown_policy_sections_are_rejected() {
+        let result = serde_yaml::from_str::<GroundConfig>(
+            "version: '1'\ndependency_health:\n  enabled: true\n",
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn repository_policy_is_found_from_deep_workspace_paths() {
+        let repository = tempfile::tempdir().unwrap();
+        std::fs::write(
+            repository.path().join(".ground.yml"),
+            "version: '1'\nthresholds:\n  duplicate_similarity: 91\n",
+        )
+        .unwrap();
+        let mut deep = repository.path().to_path_buf();
+        for level in 0..14 {
+            deep.push(format!("level-{level}"));
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+
+        let (config, source) = GroundConfig::load_for_path(&deep).unwrap();
+        assert_eq!(config.thresholds.duplicate_similarity, 91);
+        assert_eq!(
+            source,
+            Some(repository.path().canonicalize().unwrap().join(".ground.yml"))
+        );
     }
 }

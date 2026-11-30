@@ -1,7 +1,8 @@
 <script lang="ts">
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import {
     Button,
-    PerformanceCampaignOpening,
     PerformanceConversionHandoff,
     PerformanceNarrativeStage,
     SEO,
@@ -14,7 +15,7 @@
     {
       question: 'What is an AI workflow system?',
       answer:
-        'An AI workflow system connects a business signal to a bounded decision and a verifiable result. It names records, owners, tools, approval rights, exceptions, and proof instead of treating a model response as completed work.'
+        'An AI workflow system connects tools to carry out a business task. Its rules define what AI may do, who approves the work, and how to check the result.'
     },
     {
       question: 'Where should a team begin with AI workflow automation?',
@@ -33,9 +34,9 @@
       id: 'signal',
       label: 'Read',
       summary: 'Start from observed work',
-      title: 'Read the signal before choosing the system.',
+      title: 'Start with the task you want to improve.',
       detail:
-        'Match the guide to a live handoff, delay, exception, or review queue. The starting point is an operating signal—not a model or automation product.',
+        'Choose a task that causes delays, repeated work, or review problems. Use that task to decide which guide to read.',
       tone: 'review',
       evidence: ['live handoff', 'named owner', 'observed delay or rework']
     },
@@ -53,9 +54,9 @@
       id: 'run',
       label: 'Run',
       summary: 'Follow the owned route',
-      title: 'Run the play and keep its operating artifacts.',
+      title: 'Follow the steps and keep the results.',
       detail:
-        'Use the guide to name the source, action, decision state, output, and recovery route. The artifacts remain useful after a vendor or model changes.',
+        'Record the inputs, steps, approvals, results, and recovery instructions. Keep them when you change tools or AI models.',
       tone: 'allow',
       evidence: ['workflow map', 'runbook', 'decision rules', 'recovery path']
     },
@@ -73,8 +74,8 @@
 </script>
 
 <SEO
-  title="AI Workflow Playbook | CREATE SOMETHING .agency"
-  description="Twelve practical playbook guides for operators mapping, building, and controlling AI workflows and MCP systems with explicit ownership and proof."
+  title="Practical AI Workflow Guides | CREATE SOMETHING .agency"
+  description="Practical guides to planning AI tasks, connecting tools, testing results, and keeping people in control. Includes a field guide to OpenAI dots."
   keywords="AI workflow guides, MCP server development, AI workflow governance, human in the loop AI, Webflow Marketplace operations"
   canonical="https://createsomething.agency/workflows"
   {faqItems}
@@ -83,13 +84,13 @@
 
 <div class="workflow-library property-performance" data-performance-mode="proof">
   <PerformanceCampaignOpening
-    eyebrow="Operator playbook / 12 field guides"
+    eyebrow="Operator playbook / Workflow guides"
     propertyRole="Workflow library"
     expression="editorial"
-    title="Map the play. Build the system. Keep control."
-    lede="A practical playbook for the business handoffs that need to move faster without losing the owner, the approval boundary, or the proof."
+    title="Practical guides to putting AI to work."
+    lede="Choose the guide for your task. Each explains when the approach helps, the steps to take, and how to check the result."
     proof={[
-      { label: 'Library', value: '12 field guides' },
+      { label: 'Library', value: '12 workflow guides + dots' },
       { label: 'Operating route', value: 'Map / Build / Control' },
       { label: 'Receipt', value: 'Signal → Decision → Proof' }
     ]}
@@ -99,18 +100,29 @@
   >
     {#snippet actions()}
       <Button href="#guides" size="lg">Browse the guides</Button>
-      <Button href="/map" variant="secondary">Start a private workflow draft</Button>
+      <Button href="/map" variant="secondary">Map your workflow</Button>
     {/snippet}
   </PerformanceCampaignOpening>
 
   <div class="library-shell">
     <section id="guides" class="guide-index" aria-labelledby="guide-index-heading">
       <header>
-        <span>Choose the next play</span>
-        <h2 id="guide-index-heading">Twelve operating routes for work that has to hold up.</h2>
+        <span>Browse the guides</span>
+        <h2 id="guide-index-heading">Choose the question you need to answer.</h2>
       </header>
 
       <ol>
+        <li>
+          <a href="/openai-dots">
+            <span class="guide-number">○</span>
+            <div>
+              <span>Personal agents / OpenAI dots</span>
+              <h3>A little more room. Meet Canon.</h3>
+              <p>What are OpenAI dots? Follow one illustrative task through context, creation, and human review.</p>
+            </div>
+            <span class="guide-arrow" aria-hidden="true">↗</span>
+          </a>
+        </li>
         {#each workflowPages as guide, index}
           <li>
             <a href={`/workflows/${guide.slug}`}>
@@ -125,6 +137,8 @@
           </li>
         {/each}
       </ol>
+      <p>Running a dental practice? <a href="/dental-ai-agents">Explore OpenAI integration for your front desk.</a> Follow a working synthetic example from a question to a confirmed record.</p>
+      <p>Need implementation help with an existing operational system? <a href="/airtable-workflow-consulting">Explore Airtable workflow consulting.</a></p>
     </section>
   </div>
 
@@ -184,8 +198,11 @@
     density="concise"
   >
     {#snippet actions()}
-      <Button href="/map" size="lg">Start a private workflow draft</Button>
+      <Button href="/map" size="lg">Map your workflow</Button>
       <Button href="#guides" variant="secondary">Return to the guides</Button>
+    {/snippet}
+    {#snippet aside()}
+      <AgencyWayfindingSign kind="proof" label="Inspect the Marketplace prototype" detail="Local fixture evidence · shadow mode, no production writes." href="/proof/marketplace-workflow" />
     {/snippet}
   </PerformanceConversionHandoff>
 </div>

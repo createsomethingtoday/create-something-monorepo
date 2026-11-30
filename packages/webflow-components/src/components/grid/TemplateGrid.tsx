@@ -1,3 +1,4 @@
+import { marketplaceSignals, signalDensityForPosition, type MarketplaceSignalDensity } from '../marketplace/marketplaceSignals';
 import React, {
   CSSProperties,
   memo,
@@ -11,6 +12,7 @@ import { TemplateCard, TEMPLATE_CARD_STYLES, type TemplateCardBadge, type Templa
 import { trackMarketplaceEvent } from '../marketplace/analytics';
 import { FeaturedTemplatePreview } from '../marketplace/FeaturedTemplatePreview';
 import { TemplateCampaignLane } from '../marketplace/TemplateCampaignLane';
+import { templateAnnotationContainerProps, templateAnnotationProps } from '../marketplace/templateAnnotations';
 import {
   MarketplaceComponentErrorBoundary,
   useMarketplaceComponentErrorTracking,
@@ -86,6 +88,8 @@ interface ApiResponse {
 type TemplateScope = 'all' | 'featured' | 'free' | 'landing_pages';
 
 interface FilterState {
+  requestedPage?: number;
+  strict?: boolean;
   q: string;
   scope: TemplateScope;
   categoryGroupSlug: string | null;
@@ -216,7 +220,7 @@ export interface TemplateGridProps {
    * Base URL for the template search API, no trailing slash.
    * Production default: https://templates.webflow.com/templates-api
    * (Cloud App proxy — CSP-safe from webflow.com pages).
-   * Override to https://webflow-template-search.createsomething.workers.dev for local dev.
+   * Override to https://webflow-template-search.webflow-inc.workers.dev for local dev.
    */
   apiBase?: string;
   /**
@@ -298,7 +302,9 @@ export interface TemplateGridProps {
 // webflow.com page CSP (connect-src https://*.webflow.com).
 const DEFAULT_API_BASE = 'https://templates.webflow.com/templates-api';
 // The direct Worker origin is blocked by webflow.com's CSP — rewrite to proxy.
-const WORKER_ORIGIN = 'https://webflow-template-search.createsomething.workers.dev';
+const WORKER_ORIGIN = 'https://webflow-template-search.webflow-inc.workers.dev';
+// Persisted component properties may retain the pre-migration Worker origin.
+const LEGACY_WORKER_ORIGIN = 'https://webflow-template-search.createsomething.workers.dev';
 // Legacy preview URL — rewrite to the production base.
 const CLOUD_APP_PREVIEW_ORIGIN = 'https://webflow-template-marketplace.webflow.io';
 const DEFAULT_PAGE_SIZE = 24;
@@ -491,6 +497,8 @@ function parseRouteState(
   const types = params.getAll('types').flatMap((v) => v.split(',')).filter(Boolean);
 
   return {
+    requestedPage: params.has("page") ? Math.min(500, Math.max(1, Math.trunc(Number(params.get("page")) || 1))) : undefined,
+    strict: params.get("strict") === "true",
     q: qRaw.trim(),
     scope: resolvedScopeOverride ?? scope,
     // An explicit query-param filter can override a route/Designer default.
@@ -584,6 +592,8 @@ function areStringArraysEqual(a: string[], b: string[]): boolean {
 
 function areFiltersEqual(a: FilterState, b: FilterState): boolean {
   return (
+    a.requestedPage === b.requestedPage &&
+    a.strict === b.strict &&
     a.q === b.q &&
     a.scope === b.scope &&
     a.categoryGroupSlug === b.categoryGroupSlug &&
@@ -606,6 +616,7 @@ function buildApiUrl(base: string, filters: FilterState, page: number, pageSize:
     ? `${window.location.origin}${base}`
     : base;
   const url = new URL(`${absolute}/api/templates/search`);
+  if (filters.strict) url.searchParams.set('strict', 'true');
   if (filters.q) url.searchParams.set('q', filters.q);
   if (filters.scope !== 'all') url.searchParams.set('scope', filters.scope);
   if (filters.categoryGroupSlug) url.searchParams.set('category_group_slug', filters.categoryGroupSlug);
@@ -658,9 +669,10 @@ async function fetchGridResponse(url: string, signal?: AbortSignal): Promise<Api
 function updateUrlParams(filters: FilterState, defaultSort: TemplateSort = 'popular'): void {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
-  ['q', 'query', 'search', 'styles', 'tags', 'types', 'free_only', 'sort', 'page'].forEach((k) =>
+  ['q', 'query', 'search', 'styles', 'tags', 'types', 'free_only', 'sort', 'page', 'strict'].forEach((k) =>
     url.searchParams.delete(k),
   );
+  if (filters.strict) url.searchParams.set('strict', 'true');
   if (filters.q) url.searchParams.set('q', filters.q);
   if (filters.sort && filters.sort !== defaultSort) url.searchParams.set('sort', filters.sort);
   if (filters.freeOnly && filters.scope !== 'free') url.searchParams.set('free_only', 'true');
@@ -708,49 +720,6 @@ function previewTemplateLink(item: ApiItem): TemplateCardLink | undefined {
 function featuredBadge(item: ApiItem, enabled: boolean): { badgeText?: string; badgeVariant?: TemplateCardBadge } {
   if (!enabled || !item.is_featured) return {};
   return { badgeText: 'Featured', badgeVariant: 'featured' };
-}
-
-function formatCompactNumber(value: number): string {
-  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1))}M`;
-  if (value >= 1_000) return `${Number((value / 1_000).toFixed(value >= 10_000 ? 0 : 1))}k`;
-  return String(value);
-}
-
-function pluralize(value: number, singular: string, plural = `${singular}s`): string {
-  return `${formatCompactNumber(value)} ${value === 1 ? singular : plural}`;
-}
-
-type MarketplaceSignalDensity = 'full' | 'selective' | 'strict';
-
-function signalDensityForPosition(position: number): MarketplaceSignalDensity {
-  if (position <= 12) return 'full';
-  if (position <= 24) return 'selective';
-  return 'strict';
-}
-
-function marketplaceSignals(item: ApiItem, position: number): string[] {
-  // The backend field name is historical; the value is a rolling 30-day
-  // purchase count, so keep the card labels bucketed instead of implying
-  // lifetime proof from exact low counts.
-  const purchases = typeof item.cumulative_purchases === 'number' ? item.cumulative_purchases : 0;
-  const viewers = typeof item.unique_viewers === 'number' ? item.unique_viewers : 0;
-  const popularity = typeof item.popularity_score === 'number' ? item.popularity_score : 0;
-  const density = signalDensityForPosition(position);
-  const isPopular = popularity >= 5;
-  const hasSales = purchases > 0;
-  const hasHighViews = viewers >= 5_000;
-
-  if (purchases >= 250) return ['Marketplace favorite', '250+ purchases'];
-  if (purchases >= 100) return ['Top seller', '100+ purchases'];
-  if (purchases >= 50) return ['Strong seller', '50+ purchases'];
-  if (purchases >= 20 && density !== 'strict') return ['Sales momentum', '20+ purchases'];
-  if (purchases >= 10 && density === 'full') return ['Recently purchased', '10+ purchases'];
-  if (hasSales && isPopular && density === 'full') return ['Recently purchased'];
-  if (hasSales && hasHighViews && density === 'full') return ['Buyer interest'];
-  if (isPopular && hasHighViews && density !== 'strict') return ['High interest', pluralize(viewers, 'view')];
-  if (isPopular && density === 'full') return ['Popular'];
-  if (hasHighViews && density === 'full') return [pluralize(viewers, 'view')];
-  return [];
 }
 
 function isRecentlyPublished(publishedDate: string | null): boolean {
@@ -1169,6 +1138,15 @@ const TemplateGridItemView = memo<TemplateGridItemViewProps>(({
       className="tmgrid-item"
       style={{ animationDelay: `${Math.min(index % pageSize, 11) * 40}ms` }}
       data-template-slug={item.template_slug}
+      {...templateAnnotationProps({
+        name: item.name,
+        template_slug: item.template_slug,
+        creator_name: item.creator_name,
+        price: item.price,
+        is_free: item.is_free,
+        category: primaryCategory?.name,
+        url: item.url,
+      })}
       onClickCapture={(event) => onCardClick(event, item, index, signals)}
     >
       <TemplateCard
@@ -1254,7 +1232,9 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
   //   - Cloud App preview subdomain (different origin from webflow.com)
   const rawBase = apiBaseProp || DEFAULT_API_BASE;
   const apiBase =
-    rawBase.startsWith(WORKER_ORIGIN) || rawBase.startsWith(CLOUD_APP_PREVIEW_ORIGIN)
+    rawBase.startsWith(WORKER_ORIGIN) ||
+    rawBase.startsWith(LEGACY_WORKER_ORIGIN) ||
+    rawBase.startsWith(CLOUD_APP_PREVIEW_ORIGIN)
       ? DEFAULT_API_BASE
       : rawBase;
   const resolvedPageSize = pageSize || DEFAULT_PAGE_SIZE;
@@ -1272,6 +1252,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
   );
 
   const [items, setItems] = useState<ApiItem[]>([]);
+  const [resultIdentity, setResultIdentity] = useState<{ key: string; href: string; revision: number } | null>(null);
   const [page, setPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [totalItems, setTotalItems] = useState<number | null>(null);
@@ -1285,6 +1266,43 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
   const [campaignInsertAfter, setCampaignInsertAfter] = useState<1 | 2 | 3 | 4>(() =>
     typeof window === 'undefined' ? 4 : templateGridColumnCount(window.innerWidth),
   );
+
+  // Publish the resolved filter state (URL + prop overrides) so page-level
+  // agent tooling can read what this grid actually shows — the URL alone
+  // misses prop-driven constraints like categorySlug or scopeOverride.
+  // propOverrides records provenance: these constraints survive URL resets.
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined') return;
+    (window as unknown as Record<string, unknown>).__templateMarketplaceGridState = {
+      href: window.location.href,
+      ...filters,
+      status: loading || loadingMore || (!error && resultIdentity?.key !== JSON.stringify(filters)) ? 'loading' : error ? 'error' : 'ready',
+      result_href: resultIdentity?.href ?? null,
+      result_revision: resultIdentity?.revision ?? null,
+      page,
+      page_size: resolvedPageSize,
+      total_items: totalItems,
+      has_next_page: hasNextPage,
+      error,
+      propOverrides: {
+        categorySlug: categorySlugProp || null,
+        scopeOverride: scopeOverride || null,
+        styleSlug: styleSlugProp || null,
+        tagSlug: tagSlugProp || null,
+        creatorSlug: creatorSlugProp || null,
+        creatorRecordId: creatorRecordIdProp || null,
+      },
+      updatedAt: Date.now(),
+    };
+  }, [
+    filters, resultIdentity, loading, loadingMore, error, page, totalItems, hasNextPage, resolvedPageSize,
+    categorySlugProp,
+    scopeOverride,
+    styleSlugProp,
+    tagSlugProp,
+    creatorSlugProp,
+    creatorRecordIdProp,
+  ]);
 
   // Stale-fetch guard: every new filter/sort change increments this
   const fetchEpochRef = useRef(0);
@@ -1325,6 +1343,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
   const fetchPage = useCallback(
     async (targetPage: number, currentFilters: FilterState, append: boolean) => {
       const epoch = ++fetchEpochRef.current;
+      const identity = { key: JSON.stringify(currentFilters), href: window.location.href, revision: epoch };
       activeFetchAbortRef.current?.abort();
       const controller = new AbortController();
       activeFetchAbortRef.current = controller;
@@ -1335,6 +1354,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
         if (activeFetchAbortRef.current === controller) activeFetchAbortRef.current = null;
         setError(null);
         setItems((prev) => (append ? [...prev, ...cached.items] : cached.items));
+        setResultIdentity(identity);
         setPage(cached.pagination.page);
         setHasNextPage(cached.pagination.has_next_page);
         setTotalItems(cached.pagination.total_items);
@@ -1360,6 +1380,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
         if (epoch !== fetchEpochRef.current) return;
 
         setItems((prev) => (append ? [...prev, ...data.items] : data.items));
+        setResultIdentity(identity);
         setPage(data.pagination.page);
         setHasNextPage(data.pagination.has_next_page);
         setTotalItems(data.pagination.total_items);
@@ -1381,7 +1402,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
 
   // Re-fetch from page 1 whenever filters change
   useEffect(() => {
-    fetchPage(1, filters, false);
+    fetchPage(filters.requestedPage ?? 1, filters, false);
   }, [filters, fetchPage]);
 
   const rendersComponentEmptyState = showEmptyState || showEmptyRecommendations;
@@ -1472,6 +1493,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
     if (
       !sentinelVisibleRef.current ||
       loadMoreInFlightRef.current ||
+      state.filters.requestedPage != null ||
       !state.hasNextPage ||
       state.loadingMore ||
       state.loading ||
@@ -1525,7 +1547,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
 
     function applyFilters(patch: Partial<FilterState>) {
       setFilters((prev) => {
-        const next = { ...prev, ...patch };
+        const next = { ...prev, ...patch, requestedPage: undefined };
         updateUrlParams(next, initialSort);
         return next;
       });
@@ -1791,6 +1813,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
   const clearFilters = useCallback(() => {
     const next: FilterState = {
       ...filters,
+      requestedPage: undefined,
       q: '',
       styles: [],
       tags: [],
@@ -2115,10 +2138,10 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
 
   if (loading && items.length === 0) {
     return withFeaturedPreview(
-      <div style={S.root}>
+      <div style={S.root} data-marketplace-component="template-grid">
         <style dangerouslySetInnerHTML={{ __html: GRID_STYLES }} />
         <div style={S.countLabel} />
-        <div className="tmgrid-grid">
+        <div className="tmgrid-grid" {...templateAnnotationContainerProps()}>
           {Array.from({ length: Math.min(resolvedPageSize, 12) }).map((_, i) => (
             <SkeletonCard key={i} index={i} />
           ))}
@@ -2129,7 +2152,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
 
   if (error && items.length === 0) {
     return withFeaturedPreview(
-      <div style={S.root}>
+      <div style={S.root} data-marketplace-component="template-grid">
         <div style={S.errorBox}>
           <p>Unable to load templates. Please try refreshing the page.</p>
           <button
@@ -2154,7 +2177,11 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
   // When no component empty state is enabled, let the native
   // [fs-cmsfilter-element="empty"] element handle zero-result rendering.
   if (items.length === 0) {
-    if (!rendersComponentEmptyState) return withFeaturedPreview(null);
+    if (!rendersComponentEmptyState) {
+      // Keep a persistent marker so page-level agents can still detect the
+      // mounted, filter-aware grid while the native empty element renders.
+      return withFeaturedPreview(<div hidden data-marketplace-component="template-grid" />);
+    }
     const query = filters.q.trim();
     const resolvedEmptyTitle = query ? `No templates found for "${query}"` : emptyTitle;
     const resolvedEmptyDescription = query
@@ -2162,7 +2189,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
       : emptyDescription;
 
     return withFeaturedPreview(
-      <div style={S.root}>
+      <div style={S.root} data-marketplace-component="template-grid">
         <style dangerouslySetInnerHTML={{ __html: GRID_STYLES }} />
         <div style={S.emptyRecovery} role="status">
           <p style={S.emptyTitle}>{resolvedEmptyTitle}</p>
@@ -2178,12 +2205,12 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
         </div>
 
         {(emptyRecommendationsLoading || emptyRecommendations.length > 0) && (
-          <div style={S.emptyRecommendations}>
+          <div style={S.emptyRecommendations} data-template-grid-section="empty-recommendations">
             <div style={S.emptyRecommendationsHeader}>
               <p style={S.emptyRecommendationsTitle}>{emptyRecommendationsTitleState}</p>
               <p style={S.emptyRecommendationsDescription}>Fresh starting points while you refine the search.</p>
             </div>
-            <div className="tmgrid-grid">
+            <div className="tmgrid-grid" {...templateAnnotationContainerProps()}>
               {emptyRecommendationsLoading && emptyRecommendations.length === 0
                 ? Array.from({ length: EMPTY_RECOMMENDATION_COUNT }).map((_, i) => <SkeletonCard key={`empty-skeleton-${i}`} index={i} />)
                 : emptyRecommendations.map((item, i) => renderTemplateGridItem(item, i, 'empty-recommendation'))}
@@ -2195,6 +2222,12 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
   }
 
   const isRefreshing = loading && items.length > 0;
+  const changeResultPage = (nextPage: number) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('page', String(nextPage));
+    window.history.pushState({}, '', url);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
   const shouldShowMcpCampaign = shouldShowTemplateGridCampaign({
     enabled: showMcpCampaign,
     coverage: campaignCoverage,
@@ -2213,7 +2246,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
   const displayItems = buildTemplateGridDisplayItems(items, campaignInsertAfter, shouldShowMcpCampaign);
 
   return withFeaturedPreview(
-    <div style={S.root} aria-busy={isRefreshing ? true : undefined}>
+    <div style={S.root} data-marketplace-component="template-grid" aria-busy={isRefreshing ? true : undefined}>
       <style dangerouslySetInnerHTML={{ __html: GRID_STYLES }} />
       <div style={S.countLabel}>
         {totalItems !== null && (
@@ -2229,7 +2262,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
             <div className="tmgrid-spinner" />
           </div>
         )}
-        <div className="tmgrid-grid">
+        <div className="tmgrid-grid" {...templateAnnotationContainerProps()}>
           {displayItems.map((displayItem) =>
             displayItem.kind === 'campaign'
               ? <TemplateCampaignLane key={displayItem.campaignId} enableAnalytics={enableAnalytics} />
@@ -2238,6 +2271,13 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
         </div>
       </div>
 
+      {filters.requestedPage != null && (
+        <nav aria-label="Template result pages" style={S.loadMoreWrapper}>
+          <button type="button" style={{ ...S.emptyButton, opacity: page <= 1 || loading ? 0.45 : 1 }} disabled={page <= 1 || loading} onClick={() => changeResultPage(page - 1)}>Previous</button>
+          <span aria-live="polite" style={{ margin: '0 16px' }}>Page {page} of {Math.max(1, Math.ceil((totalItems ?? 0) / resolvedPageSize))}</span>
+          <button type="button" style={{ ...S.emptyButton, opacity: !hasNextPage || loading ? 0.45 : 1 }} disabled={!hasNextPage || loading} onClick={() => changeResultPage(page + 1)}>Next</button>
+        </nav>
+      )}
       {/* Infinite scroll sentinel */}
       <div ref={sentinelRefCallback} style={{ height: 1 }} aria-hidden="true" />
 
@@ -2247,7 +2287,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
         </div>
       )}
 
-      {!hasNextPage && items.length > 0 && (
+      {filters.requestedPage == null && !hasNextPage && items.length > 0 && (
         <div
           style={{
             ...S.loadMoreWrapper,

@@ -33,6 +33,14 @@ function readRootToken(name: string): string {
   return match[1].trim();
 }
 
+function normalizeCssValue(value: string): string {
+  return value
+    .replace(/\s+/g, ' ')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .trim();
+}
+
 describe('Canon token artifact parity', () => {
 	it('emits the compatibility alias boundary exactly once', () => {
 		const marker = 'Legacy compatibility aliases. First-party consumers use Performance tokens.';
@@ -69,7 +77,7 @@ describe('Canon token artifact parity', () => {
     ] as const;
 
     for (const token of foregroundTokens) {
-      expect(colorVars[token]).toBe(readRootToken(token));
+      expect(normalizeCssValue(colorVars[token])).toBe(normalizeCssValue(readRootToken(token)));
     }
   });
 
@@ -128,3 +136,8 @@ describe('Canon token artifact parity', () => {
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+describe('public typography generators match canonical source',()=>{
+ it('keeps the locally loaded house font in the TS generator',()=>expect(normalizeCssValue(typographyVars['--font-performance-sans'])).toBe(normalizeCssValue(readRootToken('--font-performance-sans'))));
+ it('keeps comfortable prose leading identical across imports',()=>expect(typographyVars['--leading-performance-relaxed']).toBe(readRootToken('--leading-performance-relaxed')));
+});

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
     PerformanceNarrativeStage,
     type PerformanceNarrativeScene
@@ -8,13 +9,15 @@
 
   let { data }: { data: PageData } = $props();
 
-  const composition = data.arc.composition;
-  const arcRoute = composition.routes.find((route) => route.kind === 'arc');
-  if (!arcRoute) throw new Error(`Arc route missing for ${data.arc.slug}`);
-  const sourceScenes = arcRoute.sceneIds.map((sceneId) => {
-    const scene = composition.scenes.find((candidate) => candidate.id === sceneId);
-    if (!scene) throw new Error(`Unknown Arc scene: ${sceneId}`);
-    return scene;
+  const composition = $derived(data.arc.composition);
+  const arcRoute = $derived(composition.routes.find((route) => route.kind === 'arc'));
+  const sourceScenes = $derived.by(() => {
+    if (!arcRoute) throw new Error(`Arc route missing for ${data.arc.slug}`);
+    return arcRoute.sceneIds.map((sceneId) => {
+      const scene = composition.scenes.find((candidate) => candidate.id === sceneId);
+      if (!scene) throw new Error(`Unknown Arc scene: ${sceneId}`);
+      return scene;
+    });
   });
   const toneByKind: Record<AtlasCompositionScene['kind'], PerformanceNarrativeScene['tone']> = {
     signal: 'review',
@@ -24,7 +27,7 @@
     runbook: 'allow',
     receipt: 'allow'
   };
-  const scenes: PerformanceNarrativeScene[] = sourceScenes.map((scene) => ({
+  const scenes: PerformanceNarrativeScene[] = $derived(sourceScenes.map((scene) => ({
     id: scene.id,
     label: scene.label,
     summary: scene.presentation.reader.takeaway,
@@ -34,7 +37,7 @@
     tone: toneByKind[scene.kind],
     evidence: scene.evidence,
     receipts: scene.kind === 'receipt' ? ['Expected proof · no run claimed'] : undefined
-  }));
+  })));
 
   function nodeLabel(id: string): string {
     return id
@@ -52,7 +55,8 @@
 </svelte:head>
 
 <main class="registry-arc property-performance">
-  <header class="registry-arc__hero">
+  <AgencyHeroFrame>
+<header class="registry-arc__hero">
     <div>
       <a href="/arcs">Arc catalog</a>
       <p>{data.arc.source.kind.replaceAll('-', ' ')} · read only</p>
@@ -78,12 +82,14 @@
       </div>
     </dl>
   </header>
+</AgencyHeroFrame>
 
+  <div id="arc-presentation">
   <PerformanceNarrativeStage
     id={`arc-${data.arc.slug}`}
     eyebrow="Presentation-native operating route"
-    title="Read the method. Follow the route. Inspect the proof."
-    description="This Arc is generated from the registered source. It adds a presentation view without copying workflow authority or claiming a completed run."
+    title="Follow the steps and check the records."
+    description="This presentation comes from the registered workflow definition. It explains the plan; it does not grant access or show that a task has run."
     {scenes}
     ariaLabel={`${data.arc.title} Arc scenes`}
     enablePresentation
@@ -121,11 +127,12 @@
       </section>
     {/snippet}
   </PerformanceNarrativeStage>
+  </div>
 
   <section class="registry-arc__contract" aria-labelledby="registry-arc-contract-title">
     <div>
       <span>One source · three views</span>
-      <h2 id="registry-arc-contract-title">The map remains the operating center.</h2>
+      <h2 id="registry-arc-contract-title">Open the workflow plan for the full context.</h2>
     </div>
     <ol>
       {#each composition.routes as route}
@@ -318,7 +325,10 @@
   @media (max-width: 760px) {
     .registry-arc__hero,
     .registry-arc__contract {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .registry-arc h1 {
+      overflow-wrap: anywhere;
     }
     .registry-arc__contract ol {
       grid-template-columns: 1fr;

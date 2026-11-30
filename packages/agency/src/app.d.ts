@@ -12,6 +12,7 @@ declare global {
 				tier: 'free' | 'pro' | 'agency';
 				source: 'workway' | 'templates' | 'io' | 'space' | 'lms';
 				analytics_opt_out?: boolean;
+				analytics_preference_verified?: boolean;
 			};
 		}
 		// interface PageData {}
@@ -23,6 +24,12 @@ declare global {
 				CACHE: KVNamespace;
 				STORAGE: R2Bucket;
 				RESEND_API_KEY: string;
+				// Separate, default-off Meta marketing delivery. Values are configured through secrets/env.
+				META_MARKETING_ENABLED?: string;
+				META_DATASET_ID?: string;
+				META_CAPI_ACCESS_TOKEN?: string;
+				META_GRAPH_VERSION?: string;
+				META_TEST_EVENT_CODE?: string;
 				TURNSTILE_SECRET_KEY?: string;
 				TURNSTILE_SITE_KEY?: string;
 				ENVIRONMENT: string;
@@ -77,7 +84,13 @@ declare global {
 				// Set to api.workway.co once DNS route is configured
 				WORKWAY_API_URL?: string;
 				AGENCY_INTERNAL_API_KEY?: string;
+                GEOCODIO_API_KEY?: string;
 				AGENCY_OPERATOR_EMAILS?: string;
+				NPG_HEALTHCARE_ANALYST_URL?: string;
+				NPG_HEALTHCARE_CHAT_ENABLED?: string;
+				NPG_HEALTHCARE_MODEL?: string;
+				NPG_HEALTHCARE_OPENAI_API_KEY?: string;
+				ABUNDANCE_HEALTHCARE_MCP_API_KEY?: string;
 				CANON_OPERATOR_ORIGINS?: string;
 				// Governance source monitors
 				SLACK_BOT_TOKEN?: string;

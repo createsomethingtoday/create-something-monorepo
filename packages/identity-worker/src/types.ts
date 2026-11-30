@@ -11,6 +11,16 @@ export interface Env {
 	ENVIRONMENT: string;
 	ALLOWED_ORIGINS: string;
 	RESEND_API_KEY?: string;
+	PUBLIC_ENROLLMENT_ENABLED?: string;
+	GIGI_ENROLLMENT_ENABLED?: string;
+	A2A_ENROLLMENT_ENABLED?: string;
+	ENROLLMENT_ALLOWED_EMAILS?: string;
+	VERIFIED_RECOVERY_ENABLED?: string;
+	ENROLLMENT_INVITATIONS_ENABLED?: string;
+	PCN_ENROLLMENT_ENABLED?: string;
+	PCN_ENROLLMENT_CANARY_EMAILS?: string;
+	PCN_SUPPORT_ADMIN_EMAILS?: string;
+	PCN_DB?: D1Database;
 	MCP_HUB_URL?: string;
 	MCP_SESSION_RESOLVE_TOKEN?: string;
 	OSO_URL?: string;
@@ -22,6 +32,8 @@ export interface Env {
 	AGENCY_INTERNAL_API_KEY?: string;
 	OAUTH_ISSUER?: string;
 	CONTROL_RUNTIME_RESOURCES?: string;
+	LMS_DB?: D1Database;
+	LMS_MAGIC_EXCHANGE_TOKEN?: string;
 }
 
 // Database models
@@ -49,6 +61,8 @@ export interface RefreshToken {
 	family_id: string;
 	expires_at: string;
 	revoked_at: string | null;
+	rotation_id: string | null;
+	audience: string | null;
 	created_at: string;
 }
 
@@ -120,6 +134,9 @@ export interface JWTPayload {
 	aud: string[]; // application audiences declared by the Identity Worker
 	iat: number; // issued at
 	exp: number; // expiration
+	kind?: string;
+	email_verified?: boolean;
+	session_version?: number;
 }
 
 // JWKS types
@@ -159,6 +176,7 @@ export interface CrossDomainGenerateResponse {
 
 export interface CrossDomainExchangeRequest {
 	token: string;
+	target: CrossDomainToken['target'];
 }
 
 export interface CrossDomainExchangeResponse extends TokenResponse {

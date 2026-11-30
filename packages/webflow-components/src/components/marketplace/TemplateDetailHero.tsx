@@ -1,8 +1,10 @@
+import { MarketplaceAgentTools } from './MarketplaceAgentTools';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { trackMarketplaceEvent } from './analytics';
 import type { MarketplaceAnalyticsData } from './analytics';
 import { MarketplaceComponentErrorBoundary, useMarketplaceComponentErrorTracking } from './MarketplaceComponentErrorBoundary';
+import { templateAnnotationContainerProps, templateAnnotationProps } from './templateAnnotations';
 import {
   TemplateDetailImage,
   TemplateDetailLink,
@@ -21,6 +23,8 @@ export interface TemplateDetailHeroProps {
   templateSlug?: string;
   categoryName?: string;
   categoryNames?: string;
+  titleCategoryName?: string;
+  legacyTitleCategoryNames?: string;
   categoryLink?: TemplateDetailLink;
   categoryLinks?: string;
   categoryBaseUrl?: string;
@@ -82,6 +86,14 @@ const CATEGORY_ROUTE_ALIASES: Record<string, string> = {
   'retail-and-e-commerce': 'retail-and-e-commerce-websites',
   'construction-and-home-services': 'home-services-websites',
   'construction-and-home-services-websites': 'home-services-websites',
+  'documentation-and-help-center': 'documentation-websites',
+  'government-and-political': 'government-websites',
+  'hr-and-recruiting': 'hr-and-hiring-websites',
+  'health-and-wellness': 'wellness-websites',
+  'product-launch-coming-soon': 'launch-and-coming-soon-websites',
+  'resume-and-personal': 'personal-websites',
+  'travel-and-hospitality': 'travel-websites',
+  'ui-kit-and-landing-page-components': 'ui-kit-websites',
 };
 
 const CATEGORY_LABEL_ALIASES: Record<string, string> = {
@@ -127,9 +139,41 @@ function targetForHref(href: string, target?: string): string | undefined {
   return isExternalUrl(href) ? '_blank' : undefined;
 }
 
-function formatTemplateTitle(name: string): string {
+function formatTemplateTitle(
+  name: string,
+  category?: string,
+  knownCategories: string[] = [],
+): string {
   const label = name.trim() || 'Template name';
-  return /\bwebsite\s+template$/i.test(label) ? label : `${label} - Website Template`;
+  const categoryLabel = category?.trim();
+
+  if (!categoryLabel) {
+    return /\bwebsite\s+template$/i.test(label) ? label : `${label} - Website Template`;
+  }
+
+  const titleWithoutKnownCategorySuffix = [categoryLabel, ...knownCategories]
+    .filter((value, index, values) => value && values.indexOf(value) === index)
+    .sort((left, right) => right.length - left.length)
+    .reduce(
+      (value, knownCategory) =>
+        value.replace(
+          new RegExp(
+            `\\s+-\\s+${knownCategory.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+website\\s+template$`,
+            'i',
+          ),
+          '',
+        ),
+      label,
+    );
+  const baseLabel =
+    stripGeneratedTemplateTitleSuffix(titleWithoutKnownCategorySuffix)
+      .replace(/(?:\s+-\s+|\s+)website\s+template$/i, '')
+      .trim() || 'Template name';
+  return `${baseLabel} - ${categoryLabel} Website Template`;
+}
+
+function stripGeneratedTemplateTitleSuffix(value: string): string {
+  return value.replace(/(?:\s+-\s+|\s+)website\s+template$/i, '');
 }
 
 function cleanCategoryListItem(value: string): string {
@@ -138,6 +182,11 @@ function cleanCategoryListItem(value: string): string {
     return trimmed.slice(1, -1).replace(/""/g, '"').trim();
   }
   return trimmed;
+}
+
+function titleCategoryFromSingleCategoryName(value: string): string {
+  const label = value.trim();
+  return label.toLowerCase() === 'templates' ? '' : label;
 }
 
 function splitCommaSeparatedCategoryList(value: string): string[] {
@@ -289,6 +338,8 @@ const TemplateDetailHeroInner: React.FC<TemplateDetailHeroProps> = ({
   templateSlug = '',
   categoryName = 'Templates',
   categoryNames = '',
+  titleCategoryName = '',
+  legacyTitleCategoryNames = '',
   categoryLink,
   categoryLinks = '',
   categoryBaseUrl = 'https://webflow.com/templates/category',
@@ -363,7 +414,39 @@ const TemplateDetailHeroInner: React.FC<TemplateDetailHeroProps> = ({
     height: `${previewDimensions.height}px`,
     transform: `translateX(-50%) scale(${previewScale})`,
   };
-  const titleLabel = useMemo(() => formatTemplateTitle(templateName), [templateName]);
+  const titleCategory = useMemo(
+    () =>
+      displayCategoryLabel(
+        titleCategoryName.trim() ||
+          splitCategoryList(categoryNames)[0] ||
+          titleCategoryFromSingleCategoryName(categoryName),
+      ),
+    [categoryName, categoryNames, titleCategoryName],
+  );
+  const titleCategoryCandidates = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [
+            titleCategory,
+            categoryNames,
+            ...splitCategoryList(categoryNames),
+            legacyTitleCategoryNames,
+            ...splitCategoryList(legacyTitleCategoryNames),
+            titleCategoryFromSingleCategoryName(categoryName),
+          ].flatMap((value) => {
+            const label = value.trim();
+            const displayLabel = displayCategoryLabel(label);
+            return displayLabel && displayLabel !== label ? [label, displayLabel] : [label];
+          }),
+        ),
+      ).filter(Boolean),
+    [categoryName, categoryNames, legacyTitleCategoryNames, titleCategory],
+  );
+  const titleLabel = useMemo(
+    () => formatTemplateTitle(templateName, titleCategory, titleCategoryCandidates),
+    [templateName, titleCategory, titleCategoryCandidates],
+  );
   const offer = useMemo(
     () =>
       resolveTemplateDetailOffer({
@@ -600,8 +683,9 @@ const TemplateDetailHeroInner: React.FC<TemplateDetailHeroProps> = ({
 
   return (
     <div className="wfdt" data-template-detail-hero="" ref={heroRootRef}>
+      <MarketplaceAgentTools />
       <style>{TEMPLATE_DETAIL_STYLES}</style>
-      <section className="wfdt-hero">
+      <section className="wfdt-hero" {...templateAnnotationContainerProps()}>
         <div className="wfdt-hero-copy">
           <nav className="wfdt-breadcrumb" aria-label="Template breadcrumb">
             <a className="wfdt-breadcrumb-marketplace" href="/marketplace" aria-label="Marketplace">
@@ -682,7 +766,19 @@ const TemplateDetailHeroInner: React.FC<TemplateDetailHeroProps> = ({
               ))}
             </span>
           </nav>
-          <div className="wfdt-hero-main">
+          <div
+            className="wfdt-hero-main"
+            {...templateAnnotationProps({
+              name: titleLabel,
+              template_slug: resolvedSlug,
+              creator_name: creatorName,
+              // The resolved offer, not the raw props, is what the page shows.
+              price: offer.offerPriceLabel || offer.priceLabel,
+              is_free: offer.mode === 'free',
+              category: titleCategory,
+              url: resolvedSlug ? `https://webflow.com/templates/html/${resolvedSlug}` : null,
+            })}
+          >
             <div className="wfdt-hero-identity">
               <h1 className="wfdt-title">{titleLabel}</h1>
               {summary ? <p className="wfdt-summary">{summary}</p> : null}

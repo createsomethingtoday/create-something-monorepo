@@ -77,8 +77,7 @@ echo "Preparing Zellij agent cockpit..."
 mkdir -p /tmp/zellij
 mkdir -p ~/.config/zellij
 echo "  Created /tmp/zellij socket directory"
-ln -sf "$DOTFILES_DIR/zellij/config.kdl" ~/.config/zellij/config.kdl
-echo "  Symlinked Zellij config -> ~/.config/zellij/config.kdl"
+"$SCRIPT_DIR/install-zellij-config.sh"
 
 if ! command -v zellij &> /dev/null; then
     echo ""
@@ -286,6 +285,19 @@ fi
 
 echo ""
 "$SCRIPT_DIR/install-codex-skills.sh"
+
+# ─────────────────────────────────────────────────────────────
+# RTK (optional local summary utility)
+# ─────────────────────────────────────────────────────────────
+
+echo ""
+if command -v rtk &> /dev/null; then
+    echo "Optional RTK available: $(rtk --version)"
+    echo "  Explicit summaries only; its global hook must remain disabled."
+else
+    echo "Optional RTK is not installed; agents will use native commands."
+    echo "  To opt in locally: pnpm --filter @create-something/dotfiles install-rtk"
+fi
 
 # ─────────────────────────────────────────────────────────────
 # Credentials Setup
