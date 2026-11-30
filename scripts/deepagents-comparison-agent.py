@@ -8,14 +8,12 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
-
-from deepagents import FilesystemPermission, create_deep_agent
-from deepagents.backends import FilesystemBackend
-from deepagents.middleware.filesystem import FilesystemMiddleware
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ComparisonResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     status: Literal["ready", "blocked", "unknown"]
     evidence: list[str] = Field(min_length=1)
     decision: str = Field(min_length=1)
@@ -35,24 +33,24 @@ def parse_args() -> argparse.Namespace:
 def parse_final_json(result: dict) -> dict | None:
     """Read a JSON-only final answer when a provider does not support structured output."""
 
-    for message in reversed(result.get("messages", [])):
-        content = getattr(message, "content", None)
-        if not isinstance(content, str):
-            continue
-        start = content.find("{")
-        end = content.rfind("}")
-        if start == -1 or end <= start:
-            continue
-        try:
-            parsed = json.loads(content[start : end + 1])
-        except json.JSONDecodeError:
-            continue
-        if isinstance(parsed, dict):
-            return parsed
+    messages = result.get("messages", [])
+    content = getattr(messages[-1], "content", None) if messages else None
+    if not isinstance(content, str):
+        return None
+    try:
+        parsed = json.loads(content.strip())
+    except json.JSONDecodeError:
+        return None
+    if isinstance(parsed, dict):
+        return parsed
     return None
 
 
 def main() -> None:
+    from deepagents import FilesystemPermission, create_deep_agent
+    from deepagents.backends import FilesystemBackend
+    from deepagents.middleware.filesystem import FilesystemMiddleware
+
     args = parse_args()
     workspace = Path(args.workspace).resolve()
     if not workspace.is_dir():
