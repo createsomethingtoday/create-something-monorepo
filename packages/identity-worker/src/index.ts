@@ -125,6 +125,7 @@ async function route(request: Request, env: Env, method: string, path: string): 
     const query = new URL(request.url).searchParams;
     const page = accountPage(path, {
       gigiSignupEnabled: env.GIGI_ENROLLMENT_ENABLED === 'true',
+      a2aSignupEnabled: env.A2A_ENROLLMENT_ENABLED === 'true',
       app: query.get('app') ?? undefined,
       verificationMode: query.get('mode') ?? undefined,
     });
@@ -149,6 +150,11 @@ async function route(request: Request, env: Env, method: string, path: string): 
         signup_uri: 'https://id.createsomething.space/signup?app=gigi',
         mailbox_proof_required: true,
         application_access_separate: true,
+      }, a2a: {
+        enrollment_enabled: env.A2A_ENROLLMENT_ENABLED === 'true' && !!env.RESEND_API_KEY,
+        signup_uri: 'https://id.createsomething.space/signup?app=a2a',
+        return_uri: 'https://a2a.createsomething.agency/inboxes',
+        mailbox_proof_required: true, application_access_separate: true,
       } },
       recovery: { enabled: !!env.RESEND_API_KEY && (env.VERIFIED_RECOVERY_ENABLED === 'true' || enrollmentOpen(env)), mode: env.VERIFIED_RECOVERY_ENABLED === 'true' ? 'verified-existing-accounts' : 'legacy-enrollment' } }, 200, {
 			'Cache-Control': 'public, max-age=300',
@@ -709,6 +715,7 @@ interface OAuthRefreshTokenClaims extends JWTPayload {
 }
 
 interface OAuthAccessTokenClaims extends JWTPayload {
+	connection_id?: string;
 	kind: 'oauth_access_token';
 	client_id: string;
 	scope: string;
@@ -983,6 +990,14 @@ const OAUTH_APPLICATION_ACCESS_POLICIES = new Map<string, {
 		{
 			applicationId: 'gigi-connector',
 			resource: 'https://gigi-connector.createsomething.workers.dev',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://gigi-connector-dev.createsomething.workers.dev',
+		{
+			applicationId: 'gigi-connector-dev',
+			resource: 'https://gigi-connector-dev.createsomething.workers.dev',
 			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
 		},
 	],
@@ -1514,7 +1529,8 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 	if (resolveOAuthTokenAccessMode(claims.resource,env.MCP_HUB_URL,env.CONTROL_RUNTIME_RESOURCES).type === 'invalid') return oauthErrorResponse('invalid_target',400,'OAuth resource is not configured.');
 	if (body.resource && body.resource !== claims.resource) return oauthErrorResponse('invalid_target',400,'Resource does not match the grant.');
 	if (body.scope && body.scope !== claims.scope) return oauthErrorResponse('invalid_scope',400,'Scope must match the grant.');
-	const recoveryEnabled = grantKind === 'oauth_refresh_token' && claims.resource === 'https://a2a.createsomething.agency/mcp' && body.refresh_request_id !== undefined;
+	const auditedRefresh = grantKind === 'oauth_refresh_token' && claims.resource === 'https://a2a.createsomething.agency/mcp';
+	const recoveryEnabled = auditedRefresh && body.refresh_request_id !== undefined;
 	if (recoveryEnabled && !/^[A-Za-z0-9_-]{43,128}$/.test(body.refresh_request_id!)) return oauthErrorResponse('invalid_request',400,'A high-entropy refresh_request_id is required.');
 	const recoveryBinding = JSON.stringify([claims.jti,claims.client_id,claims.sub,'family_id' in claims ? claims.family_id : null,claims.resource,claims.scope]);
 	const activeRecoveryIdentity = async () => {
@@ -1525,10 +1541,11 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 		const previous = await readRecovery(env.DB,claims.jti,body.refresh_token!,body.refresh_request_id!,recoveryBinding);
 		if (previous) {
 			if (!(await activeRecoveryIdentity()) || await recoverySuccessorConsumed(env.DB,previous)) return oauthErrorResponse('invalid_grant',400,'Recovery is no longer active.');
+			await env.DB.prepare('UPDATE connection_renewal_audit SET replay_count=replay_count+1,last_recovered_at=? WHERE grant_id=? AND owner_subject=? AND client_id=? AND resource=?').bind(Math.floor(Date.now()/1000),claims.jti,claims.sub,claims.client_id,claims.resource).run();
 			return json(previous,200,{'Cache-Control':'no-store',Pragma:'no-cache'});
 		}
 	}
-	if (!recoveryEnabled && (!grantKind || !(await consumeOAuthGrant(env.DB, {
+	if (!auditedRefresh && (!grantKind || !(await consumeOAuthGrant(env.DB, {
 		grantId: claims.jti,
 		grantKind,
 		clientId: claims.client_id,
@@ -1559,6 +1576,10 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				'OAuth resource is not configured for managed or application access.'
 			);
 		}
+		// A renewable A2A connection is the existing grant family, never a caller-selected ID.
+		const refreshFamilyId = scopeIncludes(claims.scope, 'offline_access')
+			? ('family_id' in claims && typeof claims.family_id === 'string' ? claims.family_id : generateUUID())
+			: undefined;
 		let accessToken: string;
 		let expiresIn: number;
 		if (accessMode.type === 'application') {
@@ -1595,6 +1616,7 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				client_id: claims.client_id,
 				resource: applicationPolicy.resource,
 				scope: claims.scope,
+				...(applicationPolicy.resource === 'https://a2a.createsomething.agency/mcp' && refreshFamilyId ? { connection_id: refreshFamilyId } : {}),
 				...(controlClaims ?? {}),
 			} satisfies OAuthAccessTokenClaims);
 			await createMcpAuthEvent(env.DB, {
@@ -1662,12 +1684,10 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 		}
 		if (scopeIncludes(claims.scope, 'offline_access')) {
 			const now = Math.floor(Date.now() / 1000);
-			const refreshFamilyId = 'family_id' in claims && typeof claims.family_id === 'string'
-				? claims.family_id
-				: generateUUID();
+			const familyId = refreshFamilyId!;
 			if (!('family_id' in claims)) {
 				const created = await createOAuthRefreshFamily(env.DB, {
-					familyId: refreshFamilyId,
+					familyId,
 					clientId: claims.client_id,
 					userId: user.id,
 				});
@@ -1683,7 +1703,7 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				exp: now + OAUTH_REFRESH_TOKEN_TTL_SECONDS,
 				kind: 'oauth_refresh_token',
 				jti: generateUUID(),
-				family_id: refreshFamilyId,
+				family_id: familyId,
 				email: user.email,
 				tier: user.tier,
 				source: user.source,
@@ -1710,6 +1730,24 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 			}
 			if (!(await activeRecoveryIdentity()) || await recoverySuccessorConsumed(env.DB,committed)) return oauthErrorResponse('invalid_grant',400,'Recovery is no longer active.');
 			return json(committed,200,{'Cache-Control':'no-store',Pragma:'no-cache'});
+		}
+		if (auditedRefresh) {
+			// Prepare the standard response before atomically consuming and auditing.
+			// An audit failure must not burn a host's single-use predecessor. No
+			// encrypted response/replay is added to this non-opt-in exchange.
+			if (!(await activeRecoveryIdentity())) return oauthErrorResponse('invalid_grant',400,'Identity is no longer active.');
+			const now = Math.floor(Date.now()/1000);
+			const committed = await env.DB.batch([
+				env.DB.prepare('DELETE FROM connection_renewal_audit WHERE committed_at<?').bind(now-90*86400),
+				env.DB.prepare('DELETE FROM oauth_grant_consumptions WHERE expires_at<=?').bind(now),
+				env.DB.prepare('INSERT OR IGNORE INTO oauth_grant_consumptions(grant_id,grant_kind,client_id,expires_at) VALUES(?,?,?,?)').bind(claims.jti,'oauth_refresh_token',claims.client_id,claims.exp),
+				env.DB.prepare("INSERT INTO connection_renewal_audit(grant_id,owner_subject,client_id,resource,commit_mode,committed_at) SELECT ?,?,?,?,'response_prepared',? WHERE changes()=1").bind(claims.jti,claims.sub,claims.client_id,claims.resource,now)
+			]);
+			if (committed[2].meta.changes !== 1) {
+				if ('family_id' in claims && typeof claims.family_id === 'string') await revokeOAuthRefreshFamily(env.DB,claims.family_id);
+				return oauthErrorResponse('invalid_grant',400,'Grant has already been used.');
+			}
+			if (!(await activeRecoveryIdentity())) return oauthErrorResponse('invalid_grant',400,'Identity is no longer active.');
 		}
 		return json(responseBody, 200, {
 			'Cache-Control': 'no-store',
@@ -1745,7 +1783,15 @@ async function handleOAuthUserInfo(request: Request, env: Env): Promise<Response
 		if (!isOAuthUserInfoIdentityActive(user)) {
 			return oauthErrorResponse('invalid_token', 401, 'OAuth identity is no longer available.');
 		}
+		if (oauthToken.resource === 'https://a2a.createsomething.agency/mcp' && oauthToken.connection_id !== undefined &&
+			(typeof oauthToken.connection_id !== 'string' || !oauthToken.connection_id ||
+			 !(await isOAuthRefreshFamilyActive(env.DB, oauthToken.connection_id, oauthToken.client_id, oauthToken.sub)))) {
+			return oauthErrorResponse('invalid_token', 401, 'OAuth connection is no longer active.');
+		}
+		const renewal = oauthToken.resource === 'https://a2a.createsomething.agency/mcp' ? await env.DB.prepare('SELECT MAX(committed_at) AS lastCommittedAt,MAX(last_recovered_at) AS lastRecoveredAt,COALESCE(SUM(replay_count),0) AS recoveryResponsesPrepared FROM connection_renewal_audit WHERE owner_subject=? AND client_id=? AND resource=?').bind(user.id,oauthToken.client_id,oauthToken.resource).first() : null;
 		return json({
+			...(oauthToken.resource === 'https://a2a.createsomething.agency/mcp' && oauthToken.connection_id ? { connection_id: oauthToken.connection_id } : {}),
+			...(renewal ? { renewal } : {}),
 			sub: user.id,
 			email: user.email,
 			email_verified: Boolean(user.email_verified),
@@ -4677,6 +4723,8 @@ function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessag
 		env.CONTROL_RUNTIME_RESOURCES
 	);
 	const gigiResource = requestedResource === 'https://gigi-connector.createsomething.workers.dev';
+	const a2aResource = requestedResource === 'https://a2a.createsomething.agency/mcp';
+	const a2aSignupEnabled = a2aResource && env.A2A_ENROLLMENT_ENABLED === 'true';
 	const gigiSignupEnabled = gigiResource && env.GIGI_ENROLLMENT_ENABLED === 'true';
 	const requestedScopes = normalizeScope(params.get('scope') ?? 'openid mcp');
 	const accessEyebrow = applicationPolicy ? 'Application MCP Access' : 'Managed MCP Access';
@@ -4774,6 +4822,7 @@ function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessag
           <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
           <button type="submit">Sign in and authorize</button>
         </form>
+        ${a2aResource ? `<nav class="account-help" aria-label="Account help">${a2aSignupEnabled ? '<a href="/signup?app=a2a" target="_blank" rel="noopener noreferrer">Create account ↗</a>' : ''}<a href="/recover?app=a2a" target="_blank" rel="noopener noreferrer">Forgot your password? ↗</a></nav>${a2aSignupEnabled ? '<p class="signup-note">Verify your email and create your account in a separate tab, then return here to sign in. Open your inboxes after signing in.</p>' : ''}` : ''}
         ${gigiResource ? `<nav class="account-help" aria-label="Account help">${gigiSignupEnabled ? '<a href="/signup?app=gigi" target="_blank" rel="noopener noreferrer">Create account ↗</a>' : ''}<a href="/recover?app=gigi" target="_blank" rel="noopener noreferrer">Forgot your password? ↗</a></nav>${gigiSignupEnabled ? '<p class="signup-note">New to GiGi? Create your account in a separate tab, then return here to sign in. If this request expires, start source sign-in again in GiGi on your Mac.</p>' : ''}` : ''}
       </section>
     </main>

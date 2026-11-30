@@ -18,12 +18,17 @@ export default defineConfig({
               maxWidth: { reading: 'calc(var(--spacing-10) * 18)' },
               width: { evidence: 'calc(var(--spacing-10) * 9)' },
               colors: {
+                'workspace-canvas': 'var(--color-background-body)',
+                'workspace-tint': 'var(--color-accent-muted)',
+                'workspace-accent': 'var(--color-text-accent)',
                 'state-info': 'var(--color-text-info)',
                 'state-review': 'var(--color-text-warning)',
                 'state-error': 'var(--color-text-error)',
-                'state-ready': 'var(--color-text-success)'
+                'state-ready': 'var(--color-text-success)',
+                'state-neutral': 'var(--color-text-secondary)'
               },
-              minHeight: { control: 'calc(var(--spacing-10) + var(--spacing-1))' }
+              minHeight: { control: 'calc(var(--spacing-10) + var(--spacing-1))' },
+              minWidth: { control: 'calc(var(--spacing-10) + var(--spacing-1))' }
             }
           }
         })

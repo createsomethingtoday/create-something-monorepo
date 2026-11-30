@@ -31,6 +31,7 @@ async function scenario(name, fn, viewport = { width: 1440, height: 900 }, optio
     assert.deepEqual(external, []);
     report.push({ name, passed: true });
   } catch (error) {
+    console.error('Scenario failed:', name);
     await page.screenshot({ path: `${evidence}/failed.png` });
     throw error;
   } finally {
@@ -40,17 +41,24 @@ async function scenario(name, fn, viewport = { width: 1440, height: 900 }, optio
 const commands = (page) =>
   page.evaluate(() => fetch('/__fixture/commands').then((response) => response.json()));
 async function gotoState(page, state) {
-  await page.goto(base + '/?state=' + (state || ''));
-  await page.getByRole('button', { name: 'Send question', exact: true }).waitFor();
+  await page.goto(base + '/?state=' + (state || '') + '&__reset=1');
+  // Reset once for this scenario. A reload must retain the synthetic durable state.
+  await page.evaluate(() => {
+    const url = new URL(location.href);
+    url.searchParams.delete('__reset');
+    history.replaceState(null, '', url);
+  });
+  // A remembered pending approval has no composer. Wait for the mounted app.
+  await page.locator('#npg-app button').first().waitFor();
   if (state && state !== 'new') {
     const history = page.locator('.history-item').first();
     if (!(await history.isVisible())) await page.getByTestId('mobile-nav-toggle').click();
     await history.click();
-    if (['review', 'expired', 'enrichment', 'skip-review'].includes(state))
+    if (['review', 'expired', 'enrichment', 'skip-review', 'complete-review'].includes(state))
       await expect(page.getByRole('heading', { name: /^Review: / })).toBeFocused();
     else await expect(page.getByRole('textbox', { name: 'Your question' })).toBeFocused();
     await expect(page.locator('.npg-thread-title')).toHaveText(
-      'Find NPs near Springfield, MO, and keep the complete CSV.'
+      state === 'complete-review' ? 'Enrich Jamie Example with PDL, Exa and Skip Trace. Include personal-contact candidates. NPI 1234567890.' : state.startsWith('complete-') ? 'Enrichment · NPI 1234567890' : 'Find NPs near Springfield, MO, and keep the complete CSV.'
     );
   }
 }
@@ -70,6 +78,130 @@ async function disclosureHasClearBody(page, button) {
     .toBeGreaterThanOrEqual(0);
 }
 try {
+  for (const width of [390, 1440]) {
+    await scenario(`saved enrichment opens its original conversation at ${width}`, async page => {
+      const originalId = '03c076bf-edee-44f7-afe3-0ec83d95aa07';
+      await page.route('**/healthcare-analyst/api?id=*', async route => {
+        const response = await route.fetch();
+        const view = await response.json();
+        if (new URL(route.request().url()).searchParams.get('id') === originalId) {
+          view.id = originalId;
+        } else {
+          const source = view.sources.find(s => s.tool === 'enrich_candidate_complete_profile');
+          Object.assign(source, { existingReceipt: true, receiptConversationId: originalId });
+        }
+        await route.fulfill({ response, json: view });
+      });
+      await gotoState(page, 'complete-identity-blocked');
+      await expect(page.getByRole('heading', {name: 'Saved enrichment results'})).toBeVisible();
+      const openOriginal = page.getByRole('button', {name: 'Open original conversation'});
+      await openOriginal.focus();
+      await openOriginal.press('Enter');
+      await expect(page.getByRole('heading', {name: 'Enrichment results',exact:true})).toBeVisible();
+      await expect(openOriginal).toHaveCount(0);
+      assert.deepEqual(await commands(page), []);
+    }, {width, height:width === 390 ? 844 : 900});
+
+    await scenario(`complete approval retains exact scope and prior-spend distinction at ${width}`, async (page) => {
+      await gotoState(page, 'complete-review');
+      const bar = page.locator('.npg-review-decision-bar');
+      await expect(bar.getByText('Price unknown. Confirmed receipts are prior spend.', {exact:true})).toBeInViewport();
+      await expect(page.getByText('Price for this lookup is unknown.', {exact:true})).toBeInViewport();
+      await expect(page.getByText(/^One approval checks PDL, Exa, Skip Trace and Treg\./)).toBeInViewport();
+      if(width === 390) assert.ok((await bar.boundingBox()).height <= 140, 'Mobile decision stays compact');
+      else await expect(bar.getByText('PDL · Exa · Skip Trace · Treg', {exact:true})).toBeInViewport();
+      await expect(bar.getByRole('button', {name:'Approve paid lookup'})).toBeInViewport();
+      const contactScope = page.getByRole('heading', { name: 'Contact scope', exact: true }).locator('..');
+      await contactScope.scrollIntoViewIfNeeded();
+      const scopeBox = await contactScope.boundingBox();
+      const barBox = await bar.boundingBox();
+      assert.ok(scopeBox.y + scopeBox.height <= barBox.y + 1, 'Consent terms must clear the fixed decisions');
+      const metadata = page.getByRole('button',{name:'Original review metadata',exact:true});
+      await metadata.click();
+      await expect(page.getByText('Providers in this approval',{exact:true})).toBeVisible();
+      await expect(page.getByText('PDL, Exa, Skip Trace, Treg',{exact:true})).toBeVisible();
+      assert.deepEqual(await commands(page), []);
+    }, {width, height:width === 390 ? 844 : 900});
+  }
+  for (const width of [390, 1440]) {
+    await scenario(`three-provider scope and compact result composer at ${width}`, async (page) => {
+      await gotoState(page, 'complete-three');
+      await expect(page.locator('.npg-enrichment-results').getByText('PDL, Exa and Skip Trace', {exact:false})).toBeVisible();
+      await expect(page.getByRole('button', {name:'Inspect Clay evidence', exact:true})).toHaveCount(0);
+      await expect(page.getByText('Unavailable · not dispatched', {exact:true})).toHaveCount(0);
+      const composer = await page.locator('.npg-composer-surface').boundingBox();
+      assert.ok(composer.height < 200, 'Idle result composer must leave room for evidence');
+      await page.screenshot({path:`${evidence}/three-provider-${width}.png`,animations:'disabled'});
+      const thread = page.locator('.npg-thread');
+      await thread.evaluate(el => {el.scrollTop = el.scrollHeight});
+      await expect(page.getByText('Billing · this operation', {exact:true})).toBeInViewport();
+      assert.deepEqual(await commands(page), []);
+      await page.screenshot({path:`${evidence}/three-provider-billing-${width}.png`,animations:'disabled'});
+    }, {width, height: width === 390 ? 844 : 900});
+  }
+  await scenario('identity hold is the first provider action', async (page) => {
+    await gotoState(page, 'complete-identity-blocked');
+    const action = page.locator('.npg-enrichment-results button').first();
+    await expect(action).toHaveAccessibleName('Review Skip Trace evidence');
+    await action.click();
+    await expect(page.getByRole('heading', { name: 'Skip Trace evidence' })).toBeFocused();
+    await page.getByRole('button', { name: 'Close provider evidence' }).click();
+    await expect(action).toBeFocused();
+    assert.deepEqual(await commands(page), []);
+  });
+  await scenario(
+    'provider evidence keyboard focus and close restore',
+    async (page) => {
+      await page.goto(base + '/?state=complete-contacts&__reset=1');
+      await page.getByRole('button', { name: 'Send question', exact: true }).waitFor();
+      if (!(await page.locator('.history-item').first().isVisible()))
+        await page.getByTestId('mobile-nav-toggle').click();
+      await page.locator('.history-item').first().click();
+      const trigger = page.getByRole('button', { name: 'Inspect PDL evidence', exact: true });
+      await expect(page.getByText('Profile returned · 1 email · 1 phone', { exact: true })).toBeVisible();
+      await trigger.focus();
+      await trigger.press('Enter');
+      const heading = page.getByRole('heading', { name: 'PDL evidence', exact: true });
+      await expect(heading).toBeFocused();
+      await expect(page.getByText('synthetic-jamie@example.invalid', { exact: true }).first()).toBeVisible();
+      const headingRect = await heading.boundingBox();
+      const threadRect = await page.locator('.npg-thread').boundingBox();
+      assert.ok(
+        headingRect.y >= threadRect.y &&
+          headingRect.y + headingRect.height <= threadRect.y + threadRect.height
+      );
+      await expect(page.getByRole('button', { name: 'Hide PDL evidence', exact: true })).toHaveText(
+        'Hide evidence'
+      );
+      await page.getByRole('button', { name: 'Close provider evidence', exact: true }).click();
+      await expect(trigger).toBeFocused();
+      await expect(heading).toHaveCount(0);
+    },
+    { width: 390, height: 844 }
+  );
+  await scenario(
+    'reading position survives evidence round trip and rapid reversal',
+    async (page) => {
+      await gotoState(page, 'canonical');
+      const toggle = page.getByRole('button', { name: 'All conversation evidence', exact: true });
+      await toggle.click();
+      const panel = page.locator('.npg-inline-results');
+      await panel.evaluate((element) => {
+        element.scrollTop = 650;
+      });
+      await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBe(650);
+      await page.getByRole('button', { name: 'Back to conversation', exact: true }).click();
+      await toggle.click();
+      await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBe(650);
+      await page.getByRole('button', { name: 'Back to conversation', exact: true }).click();
+      await toggle.click();
+      await page.getByRole('button', { name: 'Back to conversation', exact: true }).click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByRole('textbox', { name: 'Your question' })).toBeVisible();
+    },
+    { width: 390, height: 844 }
+  );
+
   for (const [width, height] of [
     [320, 568],
     [390, 844],
@@ -108,9 +240,12 @@ try {
           );
         }
         const send = page.getByRole('button', { name: 'Send question', exact: true });
+        await expect.poll(async () =>
+          Math.round((await send.boundingBox()).height * 100) / 100
+        ).toBeGreaterThanOrEqual(44);
         const inputBox = await input.boundingBox();
         const sendBox = await send.boundingBox();
-        assert.ok(sendBox.height >= 44, 'The send control must remain comfortably tappable');
+        assert.ok(Math.round(sendBox.height * 100) / 100 >= 44, 'The send control must remain comfortably tappable');
         assert.ok(
           inputBox.y + inputBox.height <= sendBox.y + 1,
           'The send action must not overlap writing'
@@ -232,9 +367,9 @@ try {
       await page.getByRole('button', { name: 'Read terms', exact: true }).click();
       await expect(page.locator('#npg-review-title')).toBeFocused();
 
-      await page.getByRole('button', { name: /Results & evidence/ }).click();
+      await page.getByRole('button', { name: 'All conversation evidence', exact: true }).click();
       await expect(
-        page.getByRole('heading', { name: 'Results & evidence', exact: true })
+        page.getByRole('heading', { name: /^Results & evidence(?: for .+)?$/ })
       ).toBeFocused();
       await expect(page.getByText('231 records', { exact: true })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Your question' })).toHaveCount(0);
@@ -246,7 +381,7 @@ try {
       await expect(summary).toContainText('1234567890');
       await expect(summary).toContainText('Jamie Example');
       await expect(summary).toContainText('(unverified)');
-      await expect(summary).toContainText('$0.10');
+      await expect(summary).toContainText('Cost unknown');
       const bounds = await summary.boundingBox();
       const pane = await page.locator('.npg-review-surface').boundingBox();
       assert.ok(pane.y >= 0 && pane.y + pane.height <= page.viewportSize().height + 1);
@@ -255,7 +390,7 @@ try {
         'Full decision summary must be visible with decision controls'
       );
       await expect(
-        page.getByRole('button', { name: 'Approve this action', exact: true })
+        page.getByRole('button', { name: 'Approve paid lookup', exact: true })
       ).toBeInViewport();
       await expect(reject).toBeInViewport();
       const rejectBox = await reject.boundingBox();
@@ -380,7 +515,7 @@ try {
         view.pending.review = {
           scope: 'One selected NPI with the supplied clinic and time limit.',
           limits,
-          maximumCost: 0.007,
+          estimatedUsd: 0.007,
           currency: 'USD'
         };
         view.pending.arguments = args;
@@ -398,6 +533,7 @@ try {
       await expect(review.getByText('Run limits', { exact: true })).toHaveCount(0);
       await expect(review).toContainText('100 Example Street, Springfield, Missouri 65801');
       await expect(review).toContainText('35 minutes');
+      await expect(review).toContainText('$0.007 USD');
       await expect(page.locator('.npg-review-summary')).toContainText('$0.007 USD');
       await page.getByRole('button', { name: 'Exact request data', exact: true }).click();
       assert.deepEqual(JSON.parse(await review.locator('.npg-json').innerText()), args);
@@ -407,7 +543,7 @@ try {
           .evaluate((element) => element.scrollWidth <= element.clientWidth),
         'Long exact request values must wrap without losing their original data'
       );
-      const approve = page.getByRole('button', { name: 'Approve this action', exact: true });
+      const approve = page.getByRole('button', { name: 'Approve paid lookup', exact: true });
       await expect(approve).toBeInViewport();
       await expect(
         page.getByRole('button', { name: 'Reject action', exact: true })
@@ -474,7 +610,7 @@ try {
         await gotoState(page, 'review');
         const brand = page
           .getByRole('navigation', { name: 'NPG workspace', exact: true })
-          .getByText('Healthcare analyst', { exact: true });
+          .getByText(/^(Research & sourcing|Research)$/);
         const fits = await brand.evaluate(
           (element) => element.scrollWidth <= element.clientWidth + 1
         );
@@ -519,7 +655,7 @@ try {
         const heading = page.getByRole('heading', { name: /^Review: / });
         await expect(heading).toBeInViewport();
         assert.equal(await page.getByRole('main').count(), 1);
-        await page.getByRole('button', { name: /Results & evidence/ }).click();
+        await page.getByRole('button', { name: 'All conversation evidence', exact: true }).click();
         await expect(page.getByText('231 records', { exact: true })).toBeVisible();
         const csv = page.locator('.source-link');
         assert.ok(
@@ -528,13 +664,13 @@ try {
         );
         await expect(csv).toHaveAttribute(
           'href',
-          '/delivery/abundance/sourcing.csv?run_id=abnationalrun_fixture&taxonomy_code=363LF0000X%2C363LA2200X'
+          '/delivery/abundance/sourcing.csv?run_id=abnationalrun_fixture&taxonomy_code=363LF0000X%2C363LA2200X%2C363LG0600X'
         );
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        if (width <= 1024)
+        if (width < 1280)
           await page.getByRole('button', { name: 'Back to conversation', exact: true }).click();
         else {
-          await page.getByRole('button', { name: /Results & evidence/ }).click();
+          await page.getByRole('button', { name: 'All conversation evidence', exact: true }).click();
           await expect(page.locator('#npg-review-title')).toBeFocused();
         }
         const reject = page.getByRole('button', { name: 'Reject action', exact: true });
@@ -551,11 +687,11 @@ try {
             (await commands(page)).map((command) => command.type),
             ['reject']
           );
-          await page.getByRole('button', { name: /Results & evidence/ }).click();
+          await page.getByRole('button', { name: 'All conversation evidence', exact: true }).click();
           await expect(page.locator('.source-link')).toHaveCount(1);
           await expect(page.locator('.source-link')).toHaveAttribute(
             'href',
-            '/delivery/abundance/sourcing.csv?run_id=abnationalrun_fixture&taxonomy_code=363LF0000X%2C363LA2200X'
+            '/delivery/abundance/sourcing.csv?run_id=abnationalrun_fixture&taxonomy_code=363LF0000X%2C363LA2200X%2C363LG0600X'
           );
         } else assert.deepEqual(await commands(page), []);
       },
@@ -570,7 +706,7 @@ try {
       async (page) => {
         await gotoState(page, 'review');
         await expect(page.getByRole('heading', { name: /^Review: / })).toBeInViewport();
-        await page.getByRole('button', { name: /Results & evidence/ }).click();
+        await page.getByRole('button', { name: 'All conversation evidence', exact: true }).click();
         const csv = page.locator('.source-link');
         await csv.scrollIntoViewIfNeeded();
         await expect(csv).toBeInViewport();
@@ -635,14 +771,14 @@ try {
       await page
         .getByRole('textbox', { name: 'Your question' })
         .fill('Keep this draft with the old conversation');
-      await page.getByRole('button', { name: /Results & evidence/ }).click();
+      await page.getByRole('button', { name: 'All conversation evidence', exact: true }).click();
       await page.getByTestId('mobile-nav-toggle').click();
       await page.getByRole('button', { name: 'New chat', exact: true }).click();
       const input = page.getByRole('textbox', { name: 'Your question' });
       await expect(input).toBeVisible();
       await expect(input).toBeFocused();
       await expect(input).toHaveText('');
-      await expect(page.getByRole('heading', { name: 'Who are you looking for?' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Find your next practitioner.' })).toBeVisible();
       assert.deepEqual(
         (await commands(page)).map((command) => command.type),
         ['create']
@@ -662,7 +798,7 @@ try {
     await input.press('Control+Enter');
     await expect(page.getByRole('button', { name: 'Working…' })).toBeDisabled();
     await expect(
-      page.getByText('Your answer will appear here when it is ready.', { exact: true })
+      page.getByText('Your request is being processed. Your answer will appear here when ready.', { exact: true })
     ).toBeVisible();
     await page.screenshot({ path: `${evidence}/working.png` });
     await input.fill('My next question');
@@ -707,18 +843,19 @@ try {
   );
   await scenario('expiry disables only approval', async (page) => {
     await gotoState(page, 'expired');
-    await expect(page.getByRole('button', { name: 'Approve this action' })).toBeDisabled();
+    await expect(page.locator('.npg-state')).toHaveText('Review expired');
+    await expect(page.getByRole('button', { name: 'Approve paid lookup' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Reject action', exact: true })).toBeEnabled();
     await expect(page.getByText('This review has expired. Approval is unavailable.')).toBeVisible();
   });
-  await scenario('exact enrichment review retains cost allowance and scope', async (page) => {
+  await scenario('exact enrichment review separates tracked spend, estimates and scope', async (page) => {
     await gotoState(page, 'enrichment');
     const review = page.locator('.npg-review');
     for (const text of [
-      'Maximum cost',
-      '0.15',
-      'One-time shared allowance',
-      '100',
+      'Confirmed subtotal (USD)',
+      '$0.20 USD',
+      'Pending receipts',
+      'No application spending limit.',
       'Professional profile only; personal contacts excluded.',
       'Include personal contact details'
     ])
@@ -840,7 +977,7 @@ try {
   await scenario('reduced motion keeps an honest empty state', async (page) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await gotoState(page, 'new');
-    await expect(page.getByRole('heading', { name: 'Who are you looking for?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Find your next practitioner.' })).toBeVisible();
     await page.screenshot({ path: `${evidence}/empty.png` });
   });
   await scenario(
@@ -863,6 +1000,90 @@ try {
     { width: 390, height: 844 },
     { javaScriptEnabled: false }
   );
+  await scenario('review UX source ownership across multiple answers', async page => {
+    await gotoState(page, 'multi-turn');
+    const answers = page.locator('.npg-saved-message').filter({has:page.locator('.npg-answer-source')});
+    await expect(answers).toHaveCount(2);
+    await expect(answers.nth(0).locator('.npg-answer-source')).toContainText('231 source records');
+    await expect(answers.nth(1).locator('.npg-answer-source')).toContainText('19 source records');
+    await expect(answers.nth(0).locator('.npg-answer-source')).not.toContainText('19 source records');
+    await expect(answers.nth(0).getByRole('button',{name:'View registry evidence'})).toHaveAttribute('aria-expanded','false');
+  });
+  await scenario('slow registry request reports a saved source before the final answer', async page => {
+    await gotoState(page, 'idle');
+    let resume;
+    const hold = new Promise(resolve => { resume = resolve; });
+    await page.route('**/healthcare-analyst/api', async route => {
+      if (route.request().method() === 'POST') await hold;
+      await route.continue();
+    });
+    await page.route('**/api?view=progress&id=*', route => route.fulfill({
+      json: { version: 1, status: 'running', registrySources: 2 }
+    }));
+    await page.getByRole('textbox', {name: 'Your question'}).fill('Compare Springfield.');
+    await page.getByRole('button', {name: 'Send question', exact: true}).click();
+    try {
+      await expect(page.locator('.npg-state')).toHaveText('Registry results received', {timeout: 12000});
+    } finally {
+      resume();
+    }
+    await expect(page.locator('.npg-state')).toHaveText('Chat ready');
+    assert.equal((await commands(page)).filter(command => command.type === 'message').length, 1);
+  });
+  await scenario('review UX protects draft and undo restores original', async page => {
+    await gotoState(page, 'new');
+    const input = page.getByRole('textbox',{name:'Your question'});
+    await input.fill('Keep my exact draft');
+    await page.getByRole('button',{name:/Find candidates by city/}).click();
+    await expect(input).toHaveText('Keep my exact draft');
+    await page.getByRole('button',{name:'Keep draft',exact:true}).click();
+    await expect(input).toHaveText('Keep my exact draft');
+    await page.getByRole('button',{name:/Find candidates by city/}).click();
+    await page.getByRole('button',{name:'Replace draft',exact:true}).click();
+    await expect(input).toContainText('Find FNP');
+    await page.getByRole('button',{name:'Undo example replacement'}).click();
+    await expect(input).toHaveText('Keep my exact draft');
+    assert.deepEqual(await commands(page), []);
+  });
+  await scenario('review UX keeps accepted answer when history refresh fails', async page => {
+    await gotoState(page, 'history-error');
+    await page.getByRole('textbox',{name:'Your question'}).fill('New accepted question');
+    await page.getByRole('button',{name:'Send question',exact:true}).click();
+    await expect(page.getByText('Your answer is saved. Conversation list could not refresh.')).toBeVisible();
+    await expect(page.locator('.npg-saved-message')).toHaveCount(4);
+    await expect(page.getByRole('textbox',{name:'Your question'})).toHaveText('');
+    await expect(page.getByText('Could not complete the request')).toHaveCount(0);
+    assert.equal((await commands(page)).filter(command=>command.type==='message').length,1);
+  });
+  for (const [name, viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]) {
+    await scenario('Treg phone evidence ' + name, async page => {
+      await gotoState(page,'complete-treg');
+      const back = page.getByRole('button',{name:'Back to conversation',exact:true});
+      if (await back.isVisible()) await back.click();
+      const phones = page.getByRole('list',{name:'Associated phone evidence'});
+      const number = phones.getByText('(555) 555-0100',{exact:true});
+      await expect(number).toHaveCount(1);
+      await page.locator('.npg-thread').hover();
+      await page.mouse.wheel(0,450);
+      await number.scrollIntoViewIfNeeded();
+      await expect(number).toBeInViewport();
+      await expect(phones).toContainText('Public registry · mailing');
+      await expect(phones).toContainText('PDL');
+      await expect(phones).toContainText('Treg · Synthetic finder');
+      await expect(phones).toContainText('Reported live by Synthetic line checker.');
+      await expect(phones).toContainText('Fax');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      await page.screenshot({path:`${evidence}/${name}-phones.png`});
+      const evidenceButton=page.getByRole('button',{name:'Inspect Treg evidence',exact:true});
+      await evidenceButton.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading',{name:'Treg evidence',exact:true})).toBeFocused();
+      await page.getByRole('button',{name:'Close provider evidence'}).focus();
+      await page.keyboard.press('Enter');
+      await expect(evidenceButton).toBeFocused();
+      assert.deepEqual(await commands(page),[]);
+    },viewport);
+  }
 } finally {
   await browser.close();
   await writeFile(`${evidence}/browser-report.json`, JSON.stringify(report, null, 2));
