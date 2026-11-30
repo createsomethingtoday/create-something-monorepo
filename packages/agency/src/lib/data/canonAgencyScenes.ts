@@ -3,7 +3,7 @@ const base = '/images/canon-agency-v1/';
 const portrait = { mobileSrc: base + 'review-nook.webp', mobileAspectRatio: 1122 / 1402, mobilePosition: 'center' };
 
 export const agencyWelcomeScene = {
-  src: base + 'hero-wide-v2.webp', aspectRatio: 1536 / 1024, position: 'center', mobileSrc: base + 'hero-portrait-v1.webp', mobileAspectRatio: 1122 / 1402, mobilePosition: 'center',
+  src: base + 'hero-wide-v2.webp', aspectRatio: 1536 / 1024, position: 'center', mobileSrc: base + 'offer-next-step-portrait-20261130.webp', mobileAspectRatio: 1122 / 1402, mobilePosition: 'center',
   description: 'Concept illustration: the soft felt Canon makes room for a useful task at a warm workshop bench.'
 } as const;
 
