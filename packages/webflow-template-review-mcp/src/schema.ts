@@ -92,6 +92,10 @@ export const FEATURED_ASSET_FIELDS = {
   creatorTimesFeatured: 'How many times the creator has been featured',
   creatorTemplatesInUpcomingBatch: 'Templates featured in upcoming batch (from 🎨Creator)',
   votingStateLink: '🏗️Voting State',
+  /** Lookup from 🎨Creator — the notifier's Knock recipient id; empty means the creator is skipped. */
+  creatorWfUserId: '🎨🔑Creator WF User ID',
+  /** Formula: Marketplace listing URL with a campaign UTM appended — strip the query before showing reviewers. */
+  listingUrlUtm: '🔗Listing URL + UTM',
 } as const;
 
 /** Field IDs matching FEATURED_ASSET_FIELDS, kept so display-name drift is detectable. Writes use these IDs. */
@@ -108,6 +112,8 @@ export const FEATURED_ASSET_FIELD_IDS = {
   creatorTimesFeatured: 'fld2XFywmXYpSY1Le',
   creatorTemplatesInUpcomingBatch: 'fld4ZEgSBDzuLMvZf',
   votingStateLink: 'flderXfksiA19t4l4',
+  creatorWfUserId: 'fld2jvWS6WF5rvVXr',
+  listingUrlUtm: 'fldfodjuCUF7xlfke',
 } as const;
 
 /** 🏗️Asset Voting State — per-asset vote tallies for featured curation. */
@@ -149,6 +155,8 @@ export const CONFIRMED_VERSION_FIELDS = {
   reviewStatus: '📝Review Status',
   qualityRating: '✨ Quality Rating',
   improvementAreas: '✨Improvement Areas',
+  /** Integer 0 to 100. Read by name; no field id is recorded in this package. */
+  creatorTrustLevel: '🎨Creator Trust Level',
   reviewFeedback: '📝Review Feedback',
   agentReviewFeedback: '📝Agent Review Feedback',
   reviewChecklist: '📝Review Checklist',

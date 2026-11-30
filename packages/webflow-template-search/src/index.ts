@@ -16,8 +16,9 @@ import {
   updateTemplateImagesFromWebflow,
 } from './db.js';
 import { corsPreflight, jsonResponse, textResponse, withCorsHeaders } from './http.js';
+import { handleGuidelines } from './guidelines.js';
 import { popularShuffleFor } from './popular-shuffle.js';
-import { parseSearchParams } from './query.js';
+import { validMaxPrice, parseSearchParams } from './query.js';
 import { searchTemplates } from './search.js';
 import { handleSupportRequest, refreshSupportRequestDeliveries } from './supportRequest.js';
 import { handleTelemetry } from './telemetry.js';
@@ -135,7 +136,7 @@ function includeCacheValue(params: SearchParams): string {
 }
 
 function buildPublicSearchCacheRequest(requestUrl: URL, params: SearchParams, cacheVersion: string, shuffleSeed?: string): Request | null {
-  if (params.templateSlug || params.strict || params.page < 1 || params.page > 10) return null;
+  if (params.discovery || params.templateSlug || params.strict || params.page < 1 || params.page > 10) return null;
   const cacheQuery = params.q ?? '';
   if (cacheQuery.length > 64) return null;
 
@@ -192,6 +193,7 @@ function buildPublicSearchCacheRequest(requestUrl: URL, params: SearchParams, ca
   appendSearchCacheList(cacheUrl, 'styles', params.styles);
   appendSearchCacheList(cacheUrl, 'tags', params.tags);
   appendSearchCacheList(cacheUrl, 'types', params.types);
+  if (params.maxPrice != null) cacheUrl.searchParams.set('max_price', String(params.maxPrice));
   if (params.hasCms !== null) cacheUrl.searchParams.set('has_cms', String(params.hasCms));
   return new Request(cacheUrl.toString(), { method: 'GET' });
 }
@@ -203,6 +205,7 @@ function getDefaultCache(): Cache | null {
 async function handleSearch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const defaultPageSize = Number(env.DEFAULT_PAGE_SIZE ?? '24') || 24;
   const url = new URL(request.url);
+  if (!validMaxPrice(url.searchParams.get('max_price'))) return jsonResponse(request, env, { error: 'max_price must be a nonnegative USD amount up to 100000, with at most two decimal places' }, 400);
   const params = parseSearchParams(url, defaultPageSize);
   // Existing callers already send this parameter; preserve legacy unconstrained
   // behavior until activation rather than introducing a rollout outage.
@@ -618,6 +621,11 @@ export default {
 
       if (url.pathname === '/api/templates/search' && request.method === 'GET') {
         return await handleSearch(request, env, ctx);
+      }
+
+      if (url.pathname === '/api/templates/guidelines' && request.method === 'GET') {
+        // Template submission guidelines from the Marketplace CMS (see guidelines.ts).
+        return await handleGuidelines(request, env, ctx, () => validateAdminToken(request, env));
       }
 
       if (url.pathname === '/api/templates/telemetry' && request.method === 'POST') {

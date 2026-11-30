@@ -1,6 +1,6 @@
 [package]
 name = "gigi_desktop"
-version = "0.2.10"
+version = "0.3.8"
 edition = "2021"
 default-run = "gigi"
 
@@ -20,6 +20,7 @@ path = "src/bin/gigi-mcp.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+create-something-chatgpt-connection = { path = "../../../packages/chatgpt-connection" }
 libc = "0.2"
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
@@ -33,3 +34,5 @@ chrono = "0.4.45"
 chrono-tz = "0.10.4"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 toml = "=0.8.2"
+
+libloading = "0.8"

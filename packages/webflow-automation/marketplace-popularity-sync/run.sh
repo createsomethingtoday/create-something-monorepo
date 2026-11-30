@@ -100,6 +100,17 @@ trap 'rm -rf "$LOCK"' EXIT
     [ -n "$SNOWFLAKE_PAT" ] && export SNOWFLAKE_PAT
   fi
 
+  # Self-repair: the beacon query needs the workspace's pinned wrangler. If this checkout lost its
+  # node_modules (it did on 2026-11-03, and every run failed for 11 days), restore them from the
+  # lockfile. --frozen-lockfile installs only the pinned versions; it never upgrades a package.
+  if { [ "$MODEL" = "v8-beacon" ] || [ "$MODEL" = "v8" ]; } && [ ! -f "$MONOREPO/packages/webflow-template-views/node_modules/wrangler/package.json" ]; then
+    echo "pinned wrangler is missing — restoring dependencies from the lockfile"
+    if ! (cd "$MONOREPO" && "$(dirname "$NODE")/pnpm" install --frozen-lockfile --filter @create-something/webflow-template-views); then
+      echo "dependency restore failed — aborting (no writes attempted)."
+      exit 1
+    fi
+  fi
+
   cd "$PKG" || exit 1
   # DRY=1 exercises the whole path (secrets, Snowflake, beacon, Airtable read) without writing.
   if [ "${DRY:-0}" = "1" ]; then

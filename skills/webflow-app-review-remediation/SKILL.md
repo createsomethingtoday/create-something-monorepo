@@ -81,6 +81,15 @@ Common remediation lanes:
 - Dependency reachability and upgrade evidence
 - OAuth, error recovery, accessibility, listing, and demo-flow accuracy
 
+### Backend declaration findings
+
+Every App — Designer Extensions included — answers "Does your app run server-side code?" on the submission form (Yes if any part runs on a server the developer or a provider operates: an API, an OAuth callback, a webhook receiver, a chatbot backend, or a service a Designer Extension calls) and, if Yes, self-declares hosting model, runtime family and version, and hosting provider; Webflow does not verify the infrastructure. Four rulings follow from that:
+
+- A finding that cites an **end-of-life or vulnerable backend runtime** is a Behavior lane item. The remediation is to upgrade to a vendor-supported version and re-declare the runtime and version on the next **App Update** submission; a fixed server with a stale declaration is not resolved.
+- A **mismatch between the declared hosting and the Install URL host** is a reviewer question to answer, not a blocker to fix. Explain the topology (proxy, CDN, separate API domain) in the reviewer response.
+- **Residual EOL-runtime risk** that the developer cannot close before resubmission is a Judgment lane item: route it to the ⚖️ exception flow with type **Security** and record the owner. Do not invent a new rule or threshold for it.
+- An **"observed backend" note from the reviewer** — a backend seen in the bundle, injected script, or install flow that the declaration does not cover (a `.php` endpoint, API calls to a developer domain, a chatbot backend) — is a request to complete or correct the declaration on the next **App Update**, not a finding on its own. The reviewer's note never replaces the declaration; it stays the developer's attestation.
+
 ## Step 3 — Make an evidence-first plan
 
 Use `assets/remediation-plan.md`. For every P1 or unassigned finding define before editing:
@@ -139,7 +148,7 @@ For every finding include:
 - Authorized runtime evidence, if applicable
 - Remaining limitation or open decision
 
-For the resubmission itself, run **App Review Preflight** ([install into your Workspace](https://webflow.com/oauth/authorize?response_type=code&client_id=0b5411e62233387925e082350666ef374377f81a9abba0dcc2542d6b5b1e4388&scope=authorized_user%3Aread)) on the corrected bundle and the same review ZIP (maps, `package.json`, lockfile; or unchanged source plus README) you will attach to the submission form, and include the issued `wfpre_…` submission receipt in the form. The receipt reconciles the resubmitted artifacts with the preflight run; it does not certify that any finding is accepted. The form also requires a published `.webflow.io` testing site with the corrected revision installed.
+For the resubmission itself, run **App Review Preflight** ([install into your Workspace](https://webflow.com/oauth/authorize?response_type=code&client_id=0b5411e62233387925e082350666ef374377f81a9abba0dcc2542d6b5b1e4388&scope=authorized_user%3Aread)) on the corrected bundle and the same review ZIP (maps, `package.json`, lockfile; or unchanged source plus README) you will attach to the submission form, and include the issued `wfpre_…` submission receipt in the form (a Data Client App with no Custom code scope is not asked for one; the form marks the field **Not needed for this app**). The receipt reconciles the resubmitted artifacts with the preflight run; it does not certify that any finding is accepted. The form also requires a published `.webflow.io` testing site with the corrected revision installed.
 
 End with one of:
 

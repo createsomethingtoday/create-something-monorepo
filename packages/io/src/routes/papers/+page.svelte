@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
 	/**
 	 * Research Papers Index
 	 *
@@ -112,7 +113,8 @@
 />
 
 <!-- Hero Section -->
-<section class="hero-section research-index-header">
+<TaskOpening scene="evidence-unknowns" caption="An agent separates the observed evidence from the part still unknown.">
+<div class="hero-section research-index-header">
 	<div class="research-index-inner">
 		<div class="research-index-heading">
 			<h1 class="hero-title">Research Papers</h1>
@@ -124,6 +126,8 @@
 				{/if}
 			</p>
 		</div>
+
+
 
 		<!-- Search & Filter Controls -->
 		<div class="controls-container">
@@ -227,9 +231,10 @@
 			</div>
 		</div>
 	</div>
-</section>
+</div>
+</TaskOpening>
 
-<main class="papers-page">
+<div class="papers-page">
 
 	{#if resultCount > 0}
 		<section class="papers-grid highlight-flex">
@@ -322,7 +327,7 @@
 			</button>
 		</div>
 	{/if}
-</main>
+</div>
 
 <style>
 	/* Hero Section */

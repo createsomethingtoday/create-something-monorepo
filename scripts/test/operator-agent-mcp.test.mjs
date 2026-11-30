@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+
+import { modelProbeDeadlineMs } from '../operator-agent-mcp.mjs';
 
 const repoRoot = new URL('../..', import.meta.url).pathname;
 const mcpPath = new URL('../operator-agent-mcp.mjs', import.meta.url).pathname;
@@ -54,6 +56,12 @@ function createRpc(child) {
     });
 }
 
+test('operator-agent MCP model deadlines cover both reliability attempts', () => {
+  assert.ok(modelProbeDeadlineMs(120_000) > 2 * 120_000);
+  assert.ok(modelProbeDeadlineMs(300_000) > 2 * 300_000);
+  assert.ok(modelProbeDeadlineMs(120_000, 3) > 3 * 2 * 120_000);
+});
+
 test('operator-agent MCP exposes read-only local tools and runs readiness', async () => {
   const child = startMcp();
   const call = createRpc(child);
@@ -74,6 +82,7 @@ test('operator-agent MCP exposes read-only local tools and runs readiness', asyn
     assert.ok(toolNames.includes('operator_agent_readiness'));
     assert.ok(toolNames.includes('operator_agent_doctor'));
     assert.ok(toolNames.includes('operator_agent_completion_audit'));
+    assert.ok(toolNames.includes('operator_agent_capabilities'));
     assert.ok(toolNames.includes('operator_agent_model_probe'));
     assert.ok(toolNames.includes('operator_agent_model_benchmark'));
     assert.ok(toolNames.includes('operator_agent_memory_proposal'));
@@ -89,6 +98,16 @@ test('operator-agent MCP exposes read-only local tools and runs readiness', asyn
     const auditTool = listed.result.tools.find((tool) => tool.name === 'operator_agent_completion_audit');
     assert.equal(auditTool.annotations.readOnlyHint, true);
     assert.equal(auditTool.annotations.destructiveHint, false);
+    const capabilitiesTool = listed.result.tools.find((tool) => tool.name === 'operator_agent_capabilities');
+    assert.equal(capabilitiesTool.annotations.readOnlyHint, true);
+    assert.equal(capabilitiesTool.annotations.destructiveHint, false);
+    const manifest = JSON.parse(readFileSync(path.join(repoRoot, 'config/operator-agent-capabilities.v1.json'), 'utf8'));
+    for (const name of manifest.profiles.flatMap((profile) => profile.mcpTools)) {
+      const declared = listed.result.tools.find((tool) => tool.name === name);
+      assert.ok(declared, `${name} is declared by the capability manifest but not exposed`);
+      assert.equal(declared.annotations.readOnlyHint, true);
+      assert.equal(declared.annotations.destructiveHint, false);
+    }
     const memoryTool = listed.result.tools.find((tool) => tool.name === 'operator_agent_memory_proposal');
     assert.equal(memoryTool.annotations.readOnlyHint, true);
     assert.equal(memoryTool.annotations.destructiveHint, false);
@@ -111,6 +130,17 @@ test('operator-agent MCP exposes read-only local tools and runs readiness', asyn
     assert.equal(auditPayload.mode, 'doctor');
     assert.ok(auditPayload.evidence.completionAudit);
     assert.ok(['blocked-external', 'incomplete', 'complete', 'local-deterministic-ready'].includes(auditPayload.summary.completionVerdict));
+
+    const capabilities = await call(5, 'tools/call', {
+      name: 'operator_agent_capabilities',
+      arguments: {},
+    });
+    assert.equal(capabilities.error, undefined);
+    const capabilitiesPayload = JSON.parse(capabilities.result.content[0].text);
+    assert.equal(capabilitiesPayload.mode, 'capabilities');
+    assert.equal(capabilitiesPayload.passed, true);
+    assert.equal(capabilitiesPayload.profile.id, 'local-readonly');
+    assert.equal(capabilitiesPayload.mutation.writesPerformed, 0);
   } finally {
     child.kill('SIGTERM');
   }

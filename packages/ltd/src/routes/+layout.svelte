@@ -5,6 +5,7 @@
 	import { onNavigate, goto, invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import '../app.css';
+	import { siteNavigation } from '$lib/site-navigation';
 	import '$lib/public-surface.css';
 	import '$lib/operator-public.css';
 
@@ -46,13 +47,7 @@
 		}
 	});
 
-	const navLinks = [
-		{ label: 'Playbooks', href: '/playbooks' },
-		{ label: 'Readiness', href: '/readiness' },
-		{ label: 'Canon', href: '/canon' },
-		{ label: 'Principles', href: '/principles' },
-		{ label: 'Standards', href: '/standards' }
-	];
+	const navLinks = siteNavigation;
 
 	const quickLinks = [
 		{ label: 'Playbooks', href: '/playbooks' },
@@ -93,22 +88,25 @@
 <Analytics property="ltd" userId={data.user?.id} userOptedOut={data.user?.analytics_opt_out ?? false} />
 
 <!-- Unified Search - Cmd/Ctrl+K to open -->
+<div class:ltd-header-search={isPublicLibraryRoute && !isCanonRoute} data-theme={isPublicLibraryRoute && !isCanonRoute ? 'dark' : undefined}>
 <UnifiedSearch
 	currentProperty="ltd"
 	localItems={quickAccessItems}
 	showMobileButton={!mobileNavigationOpen}
-	deferMobileButtonUntilCampaignExit={data?.pathname === '/'}
+	deferMobileButtonUntilCampaignExit={isPublicLibraryRoute && !isCanonRoute ? false : data?.pathname === '/'}
 />
 
-<div class="min-h-screen flex flex-col ltd-clear-shell property-performance" class:ltd-public-library={isPublicLibraryRoute} class:ltd-operator-public={isPublicLibraryRoute} data-canon-palette={isPublicLibraryRoute ? 'operator' : undefined}>
+</div>
+
+<div class="min-h-screen flex flex-col ltd-clear-shell property-performance" class:ltd-public-library={isPublicLibraryRoute} class:ltd-operator-public={isPublicLibraryRoute} data-theme={isPublicLibraryRoute ? 'dark' : undefined}>
 	<SkipToContent />
 	{#if !isCanonRoute}
 		<Navigation
 			logo="CREATE SOMETHING"
 			logoSuffix=".ltd"
 			logoAsset={{
-				src: isPublicLibraryRoute ? '/brand/create-something-horizontal-white.svg' : '/brand/create-something-horizontal-black.svg',
-				mobileSrc: isPublicLibraryRoute ? '/brand/create-something-mark-white.svg' : '/brand/create-something-mark-black.svg',
+				src: '/brand/create-something-horizontal-white.svg',
+				mobileSrc: '/brand/create-something-mark-white.svg',
 				label: 'CREATE SOMETHING .ltd'
 			}}
 			links={navLinks}
@@ -137,7 +135,7 @@
 			isAuthenticated={!!data.user}
 			visualStyle="performance"
 			brandAsset={{
-				src: isPublicLibraryRoute ? '/brand/create-something-horizontal-white.svg' : '/brand/create-something-horizontal-black.svg',
+				src: '/brand/create-something-horizontal-white.svg',
 				label: 'CREATE SOMETHING .ltd'
 			}}
 		/>

@@ -4,6 +4,8 @@ This directory is the repository-local knowledge base for CREATE SOMETHING.
 
 Use it as the system of record for strategy, architecture, policy, runbooks, and historical decisions. `AGENTS.md` should route here; the deeper truth should live here.
 
+Use [How CREATE SOMETHING works](COMPANY_OPERATING_WIKI.md) to route marketing, development, socials, and future casting questions to their owning sources.
+
 ## Start here
 
 Read in this order when you need broad repo context:
@@ -22,6 +24,12 @@ Read in this order when you need broad repo context:
 12. [policies/README.md](./policies/README.md) — versioned policy artifacts
 
 ## Navigation by task
+
+Choose a skill by the job you need to do in the [CREATE SOMETHING skill library](SKILL_LIBRARY.md).
+
+### T3 Code
+
+- [T3 Code project workflow](./guides/T3_CODE_WORKFLOW.md) — shared actions, existing-checkout registration, bounded CTX retrieval, and rollback
 
 ### Daily work log
 
@@ -44,11 +52,13 @@ Read in this order when you need broad repo context:
 - [PARTNER_STACK_LEAD_PACKET.md](./PARTNER_STACK_LEAD_PACKET.md)
 - [PARTNER_AFFILIATE_SURFACE_REVIEW_2026-05-17.md](./PARTNER_AFFILIATE_SURFACE_REVIEW_2026-05-17.md)
 - [AGENCY_SEO_AEO_REVIEW_2026-05-18.md](./AGENCY_SEO_AEO_REVIEW_2026-05-18.md)
+- [AGENCY_SEO_AEO_IMPACT_2026-11-03.md](./AGENCY_SEO_AEO_IMPACT_2026-11-03.md)
 - [guides/AGENCY_MARKETING_PAGE_PORTFOLIO_RDOC.md](./guides/AGENCY_MARKETING_PAGE_PORTFOLIO_RDOC.md)
 - [AGENCY_CONTENT_ASSET_PERFORMANCE_REVIEW_2026-05-25.md](./AGENCY_CONTENT_ASSET_PERFORMANCE_REVIEW_2026-05-25.md)
 - [IMAGE_LANGUAGE_FOUNDATION.md](./IMAGE_LANGUAGE_FOUNDATION.md)
 - [CREATE_SOMETHING_PERFORMANCE_LAB_DESIGN_LANGUAGE.md](./CREATE_SOMETHING_PERFORMANCE_LAB_DESIGN_LANGUAGE.md)
 - [PERFORMANCE_LAB_VISUAL_GRAMMAR.md](./PERFORMANCE_LAB_VISUAL_GRAMMAR.md)
+- [CREATE_SOMETHING_MEASURED_WHIMSY_FOUNDATION.md](./CREATE_SOMETHING_MEASURED_WHIMSY_FOUNDATION.md)
 - [PERFORMANCE_LAB_FOUNDATION_AUDIT.md](./PERFORMANCE_LAB_FOUNDATION_AUDIT.md)
 - [PERFORMANCE_LAB_FONT_COLOR_REVIEW_2026-07-09.md](./PERFORMANCE_LAB_FONT_COLOR_REVIEW_2026-07-09.md)
 - [CLOUDFLARE_PARTNER_LEAD_PACKET.md](./CLOUDFLARE_PARTNER_LEAD_PACKET.md)
@@ -72,6 +82,11 @@ Read in this order when you need broad repo context:
 
 ### Architecture and control planes
 
+- [Internal workflow operations](../scripts/workflow-operations/README.md) — reviewed registration, actual validation runs, durable candidate lifecycle, and bounded evidence recovery
+
+- [Workflow discovery and reconciliation](../scripts/workflow-discovery/README.md) — bounded repository discovery, private session signals, approval-required candidates, and derived-artifact repair
+
+- [Execution evidence graph pilot](../scripts/graph-engineering/README.md) — offline task, coordination, and runtime evidence with explicit trust and ownership boundaries
 - [THREE_TIER_FRAMEWORK.md](./THREE_TIER_FRAMEWORK.md)
 - [internal/BUSINESS_DIGITAL_THREAD_LIFETIME_CONTROL_BASELINE_2026-07-23.md](./internal/BUSINESS_DIGITAL_THREAD_LIFETIME_CONTROL_BASELINE_2026-07-23.md)
 - [internal/ADR_BUSINESS_DIGITAL_THREAD_V1_BOUNDARY_2026-07-23.md](./internal/ADR_BUSINESS_DIGITAL_THREAD_V1_BOUNDARY_2026-07-23.md)
@@ -124,6 +139,7 @@ Read in this order when you need broad repo context:
 - [MCP_FLEET_HEALTH_AGENT.md](./MCP_FLEET_HEALTH_AGENT.md)
 - [OPENAI_AGENT_SDK_HALFDOZEN_SMOKE.md](./OPENAI_AGENT_SDK_HALFDOZEN_SMOKE.md)
 - [guides/OPEN_WEIGHT_AGENT_EXECUTOR_EVAL.md](./guides/OPEN_WEIGHT_AGENT_EXECUTOR_EVAL.md)
+- [guides/CODEX_DEEPAGENTS_RUNTIME_COMPARISON.md](./guides/CODEX_DEEPAGENTS_RUNTIME_COMPARISON.md)
 - [guides/OBSERVABILITY_SETUP.md](./guides/OBSERVABILITY_SETUP.md)
 - [guides/UI_PREVIEW_SYSTEM.md](./guides/UI_PREVIEW_SYSTEM.md)
 - [LANGFUSE_TRACING_QUICKSTART.md](./LANGFUSE_TRACING_QUICKSTART.md)
@@ -297,3 +313,5 @@ docs/
 - **Understanding why a decision exists**:
   first the canonical doc in `docs/`,
   then the related memo in `docs/internal/`
+
+AI-native delivery evidence: [operating guide](guides/AI_NATIVE_SDLC.md).

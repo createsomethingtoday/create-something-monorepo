@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
 	const coreTools = [
 		{ name: 'ground_compare', description: 'Compare two files for similarity (0.0-1.0 score)' },
 		{ name: 'ground_count_uses', description: 'Count symbol uses; distinguishes runtime vs type-only usages' },
@@ -44,12 +45,14 @@
 	<meta name="keywords" content="Ground, MCP server, TypeScript, JavaScript, SvelteKit, code analysis, duplicate detection, dead code, orphan detection, Claude Code, Cursor, Windsurf, Codex" />
 </svelte:head>
 
-<main class="docs-page">
+<div class="docs-page">
 	<nav class="breadcrumb">
 		<a href="/docs">Documentation</a> / <span>Ground</span>
 	</nav>
 
-	<header class="hero">
+	<TaskOpening scene="evidence-comparison" caption="Canon checks a part against its reference before accepting the claim.">
+<div class="hero io-reference-opening">
+<div class="io-reference-copy">
 		<h1>Ground</h1>
 		<p class="tagline">Grounded claims for code</p>
 		<p class="description">
@@ -57,12 +60,15 @@
 			Ground focuses its public support contract on TypeScript, JavaScript, and SvelteKit.
 		</p>
 		<code class="npm-package">npm install @createsomething/ground-mcp</code>
-	</header>
+	</div>
+
+</div>
+</TaskOpening>
 
 	<section class="section">
 		<h2>The Problem</h2>
 		<p>
-			AI agents are confident. Too confident. They'll tell you two files are "95% similar" 
+			AI agents are confident. Too confident. They'll tell you two files are "95% similar"
 			without ever comparing them. They'll declare code "dead" without checking who uses it.
 		</p>
 		<p>This is hallucination dressed up as analysis.</p>
@@ -81,7 +87,7 @@
 
 	<section class="section">
 		<h2>Installation</h2>
-		
+
 		<h3>Claude Code (CLI)</h3>
 		<pre><code>claude mcp add --scope user --transport stdio ground -- npx --yes -p @createsomething/ground-mcp ground-mcp</code></pre>
 
@@ -213,7 +219,7 @@
 			<li><a href="https://github.com/createsomethingtoday/create-something-monorepo/blob/main/AGENTS.md">Coordination policy: Linear-first tracked work</a></li>
 		</ul>
 	</section>
-</main>
+</div>
 
 <style>
 	.docs-page {
@@ -261,6 +267,11 @@
 
 	.npm-package {
 		display: inline-block;
+		min-width: 0;
+		max-width: 100%;
+		box-sizing: border-box;
+		overflow-wrap: anywhere;
+		white-space: normal;
 		background: var(--color-performance-bg-subtle);
 		padding: var(--space-performance-xs) var(--space-performance-sm);
 		border-radius: var(--radius-performance-scale-sm);
