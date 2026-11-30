@@ -391,6 +391,31 @@ test("known no-write retry exhaustion has an audited bounded recovery path", () 
   assert.throws(() => c.resetRetry(a, id, "must-not-retry-unknown"));
 });
 
+test("blocked projection stays blocked until an audited reset after remediation", () => {
+  const { c, advance } = setup();
+  c.intake(a, input());
+  c.event(a, "booking-1", { id: "reopen", type: "slot_reopened" });
+  const [first, later] = c.outbox(a).map((r) => r.id);
+  c.claim(a, first);
+  c.settle(a, first, "blocked", { error: "blocked", externalEffects: [] });
+  advance(1001);
+  assert.throws(() => c.claim(a, first), /not retryable/);
+  assert.throws(() => c.claim(a, later), /prior projection unresolved/);
+  assert.throws(() => c.resetRetry(a, first, ""), /approval/);
+  const reset = c.resetRetry(a, first, "operator-fixed-canonical-session-link");
+  assert.equal(reset.status, "retry");
+  assert.equal(reset.attempts, 0);
+  assert.equal(reset.receipt.resets[0].from, "blocked");
+  assert.equal(
+    reset.history.find((r) => r.action === "retry_reset").from,
+    "blocked",
+  );
+  c.claim(a, first);
+  c.settle(a, first, "done", { reconciled: true, externalEffects: [] });
+  assert.equal(c.claim(a, later).status, "sending");
+  assert.throws(() => c.resetRetry(a, later, "sending-is-not-resettable"));
+});
+
 test("versioned fixed solo pricing preserves fixture fixed-package one/two rule without inventing 3+ price", () => {
   const { c } = setup();
   const vip = {

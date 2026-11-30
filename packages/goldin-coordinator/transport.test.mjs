@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NotionHttpTransport } from "./notion-http.mjs";
-import { NotionAdapter } from "./notion.mjs";
+import { NotionAdapter, dispatchProjection } from "./notion.mjs";
 import { reviewedIntake } from "./reviewed-intake.mjs";
 import { Coordinator } from "./coordinator.mjs";
 const fields = {
@@ -212,6 +212,95 @@ test("approved semantic mapping cannot be swapped and update uses only reconcile
   });
   assert.equal(update.externalEffects[0].operation, "update");
   assert.equal(s.writes(), 2);
+});
+
+test("remediated blocked projection resumes only by audited reset and writes once", async () => {
+  const actor = { tenant: "a", operator: "staff" };
+  const page = (id, payment) => ({
+    id,
+    parent: { data_source_id: "test-ds" },
+    properties: {
+      [fields.source]: {
+        id: fields.source,
+        rich_text: [{ type: "text", text: { content: "source1" } }],
+      },
+      [fields.payment]: {
+        id: fields.payment,
+        rich_text: [{ type: "text", text: { content: payment } }],
+      },
+    },
+  });
+  // Two canonical sessions match the source: a known no-write condition.
+  let results = [page("p1", "stale"), page("p2", "stale")];
+  let writes = 0;
+  const s = setup({
+    fetcher: async (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === "GET")
+        return Response.json({
+          id: "test-ds",
+          properties: Object.fromEntries(
+            Object.values(fields).map((id) => [id, { id, type: "rich_text" }]),
+          ),
+        });
+      if (path.endsWith("/query"))
+        return Response.json({ results, has_more: false });
+      assert.equal(request.method, "PATCH");
+      writes++;
+      const body = await request.json();
+      const written = {
+        id: path.split("/").at(-1),
+        parent: { data_source_id: "test-ds" },
+        properties: Object.fromEntries(
+          Object.entries(body.properties).map(([id, p]) => [id, { id, ...p }]),
+        ),
+      };
+      results = [written];
+      return Response.json(written);
+    },
+  });
+  const adapter = new NotionAdapter({
+    mapping,
+    transport: s.transport,
+    mode: "synthetic-http",
+  });
+  let now = Date.parse("2026-10-23T00:00:00Z");
+  const c = new Coordinator(":memory:", () => now);
+  c.approvePrice(actor, {
+    version: "fixture",
+    currency: "USD",
+    kind: "solo",
+    unit: 100,
+    deposit: 50,
+    min: 1,
+    max: 1,
+  });
+  c.intake(actor, {
+    source: "source1",
+    priceVersion: "fixture",
+    count: 1,
+    payer: "p",
+    participants: ["p"],
+    start: "2026-11-10T10:00:00-06:00",
+    end: "2026-11-10T11:00:00-06:00",
+    resource: "r",
+    holdMs: 60000,
+  });
+  const [{ id }] = c.outbox(actor);
+  let settled = await dispatchProjection(c, actor, c.claim(actor, id), adapter);
+  assert.equal(settled.status, "blocked");
+  assert.equal(writes, 0);
+  // Staff remove the duplicate session; the item still waits for an operator.
+  results = [page("p1", "stale")];
+  now += 1001;
+  assert.throws(() => c.claim(actor, id), /not retryable/);
+  c.resetRetry(actor, id, "duplicate-session-removed");
+  settled = await dispatchProjection(c, actor, c.claim(actor, id), adapter);
+  assert.equal(settled.status, "done");
+  assert.deepEqual(settled.receipt.externalEffects, [
+    { operation: "update", pageId: "p1" },
+  ]);
+  assert.equal(writes, 1);
 });
 
 test("HTTP status, lost write response and body bounds retain retry/uncertain classification", async () => {

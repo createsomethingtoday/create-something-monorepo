@@ -582,9 +582,11 @@ export class CoordinatorCore {
     );
     return this.#tx(() => {
       const r = this.outbox(a).find((r) => r.id === id);
+      // Only known no-write outcomes reset; uncertain needs reconcile. A reset retry
+      // looks up the canonical page first, so a matching page settles without a write.
       requireThat(
-        r && r.status === "exhausted",
-        "only known no-write exhaustion can reset",
+        r && ["exhausted", "blocked"].includes(r.status),
+        "only known no-write blocked or exhausted items can reset",
       );
       this.#db
         .prepare(
@@ -596,14 +598,23 @@ export class CoordinatorCore {
           JSON.stringify({
             resets: [
               ...(r.receipt.resets ?? []),
-              { approval, operator: a.operator, at: this.#clock() },
+              {
+                approval,
+                from: r.status,
+                operator: a.operator,
+                at: this.#clock(),
+              },
             ],
             previous: r.receipt,
           }),
           a.tenant,
           id,
         );
-      this.#outboxAudit(a, id, { action: "retry_reset", approval });
+      this.#outboxAudit(a, id, {
+        action: "retry_reset",
+        approval,
+        from: r.status,
+      });
       return this.outbox(a).find((r) => r.id === id);
     });
   }

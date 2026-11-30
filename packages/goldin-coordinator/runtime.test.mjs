@@ -180,7 +180,8 @@ async function runtime(options = {}) {
     script:
       readFileSync(new URL("./dist/worker.mjs", import.meta.url), "utf8") +
       (options.crashFixture
-        ? '\nGoldinCoordinator.prototype.fixtureCrash = function(actor,id) { this.core.claim(actor,id); this.ctx.storage.sql.exec("UPDATE outbox SET next=0 WHERE tenant=? AND id=?",actor.tenant,id); };'
+        ? '\nGoldinCoordinator.prototype.fixtureCrash = function(actor,id) { this.core.claim(actor,id); this.ctx.storage.sql.exec("UPDATE outbox SET next=0 WHERE tenant=? AND id=?",actor.tenant,id); };' +
+          '\nGoldinCoordinator.prototype.fixtureElapse = async function(tenant) { this.ctx.storage.sql.exec("UPDATE outbox SET next=0 WHERE tenant=? AND status=?",tenant,"sending"); await this.arm(); };'
         : ""),
     compatibilityDate: compatibilityDate,
     compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
@@ -1555,6 +1556,50 @@ test("interrupted sending recovers to uncertain in real SQLite and blocks automa
     );
     assert.equal(r.notion.writes, 0);
     await ok(await r.call({ action: "dispatch_stop" }));
+  } finally {
+    await r?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("manual drain without a dispatcher arms recovery before Notion I/O", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "goldin-drain-"));
+  let r;
+  try {
+    r = await runtime({ persist: dir, crashFixture: true });
+    await seed(r);
+    const [item] = await ok(await r.call({ action: "outbox" }));
+    const pause = r.notion.pauseQuery();
+    const drain = r.call({ action: "drain", id: item.id }).catch(() => null);
+    await pause.started;
+    const during = await ok(await r.call({ action: "dispatch_status" }));
+    assert.equal(during.enabled, false);
+    assert.notEqual(during.alarm, null);
+    // Interrupt the object while the drain waits on Notion.
+    await r.close();
+    await drain;
+    r = await runtime({ persist: dir, crashFixture: true });
+    assert.equal(
+      (await ok(await r.call({ action: "outbox" })))[0].status,
+      "sending",
+    );
+    assert.notEqual(
+      (await ok(await r.call({ action: "dispatch_status" }))).alarm,
+      null,
+    );
+    const ns = await r.mf.getDurableObjectNamespace("COORDINATOR");
+    await ns.getByName("goldin").fixtureElapse("goldin");
+    await eventually(
+      async () => (await ok(await r.call({ action: "outbox" })))[0].status,
+      "uncertain",
+    );
+    const [recovered] = await ok(await r.call({ action: "outbox" }));
+    assert.equal(recovered.receipt.error, "interrupted_dispatch");
+    assert.equal(recovered.history.at(-1).operator, "staff");
+    assert.equal(r.notion.writes, 0);
+    assert.equal(
+      (await ok(await r.call({ action: "dispatch_status" }))).alarm,
+      null,
+    );
   } finally {
     await r?.close();
     rmSync(dir, { recursive: true, force: true });

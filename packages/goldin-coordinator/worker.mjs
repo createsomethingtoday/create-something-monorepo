@@ -139,6 +139,9 @@ export class GoldinCoordinator extends DurableObject {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS synthetic_fault (singleton INTEGER PRIMARY KEY, fault TEXT)",
     );
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS drain_recovery (singleton INTEGER PRIMARY KEY, actor TEXT)",
+    );
   }
   async execute(actor, command) {
     if (["dispatch_start", "dispatch_stop"].includes(command.action))
@@ -208,10 +211,28 @@ export class GoldinCoordinator extends DurableObject {
       return ["pending", "retry", "sending"].includes(item.status);
     });
   }
+  recoveryActor() {
+    const row = this.ctx.storage.sql
+      .exec("SELECT actor FROM drain_recovery WHERE singleton=1")
+      .toArray()[0];
+    return row ? JSON.parse(row.actor) : null;
+  }
   async arm() {
     const actor = this.dispatchActor();
     const items = actor ? this.ready(actor) : [];
     if (!actor) {
+      // Without a dispatcher, keep a wakeup only while a manual drain is sending.
+      const recovery = this.recoveryActor();
+      const sending = recovery
+        ? this.core.outbox(recovery).filter((i) => i.status === "sending")
+        : [];
+      if (sending.length) {
+        await this.ctx.storage.setAlarm(
+          Math.max(Date.now() + 100, Math.min(...sending.map((i) => i.next))),
+        );
+        return;
+      }
+      this.ctx.storage.sql.exec("DELETE FROM drain_recovery");
       await this.ctx.storage.deleteAlarm();
       return;
     }
@@ -225,7 +246,10 @@ export class GoldinCoordinator extends DurableObject {
   async alarm() {
     const actor = this.dispatchActor();
     if (!actor) {
-      await this.ctx.storage.deleteAlarm();
+      // Recovery only marks an interrupted manual drain uncertain; it never writes.
+      const recovery = this.recoveryActor();
+      if (recovery) this.core.recoverSending(recovery);
+      await this.arm();
       return;
     }
     this.core.recoverSending(actor);
@@ -376,6 +400,12 @@ export class GoldinCoordinator extends DurableObject {
         if (!this.writable(actor))
           return { status: "disabled", externalEffects: [] };
         const item = c.claim(actor, command.id);
+        this.ctx.storage.sql.exec(
+          "INSERT OR REPLACE INTO drain_recovery VALUES (1, ?)",
+          JSON.stringify({ tenant: actor.tenant, operator: actor.operator }),
+        );
+        // Persist a recovery wakeup before network I/O, with or without a dispatcher.
+        await this.arm();
         return dispatchProjection(c, actor, item, this.adapter(actor));
       }
       case "retry_reset":

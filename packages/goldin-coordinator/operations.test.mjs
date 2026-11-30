@@ -2,6 +2,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { operationalHealth, assertEnvironmentAction } from "./operations.mjs";
 import { scenario, readiness } from "./policy-model.mjs";
+import { readFileSync } from "node:fs";
+
+test("synthetic Worker config publishes the workers.dev URL the browser adapter calls", () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
+  const config = read("./wrangler.synthetic.jsonc");
+  const name = config.match(/"name":\s*"([^"]+)"/)[1];
+  const target = new URL(
+    read("./browser-invocation.mjs").match(
+      /export const TARGET =\s*"([^"]+)"/,
+    )[1],
+  );
+  assert.match(config, /"workers_dev":\s*true/);
+  assert.equal(target.protocol, "https:");
+  assert.equal(target.hostname.split(".")[0], name);
+  assert.ok(target.hostname.endsWith(".workers.dev"));
+  assert.match(read("./wrangler.jsonc"), /"workers_dev":\s*false/);
+});
 
 test("operational health isolates counts from sensitive outbox bodies", () => {
   const result = operationalHealth(
