@@ -10,6 +10,7 @@ import {
   measureMotion,
   shouldAutoStartCamera,
   shouldCompactCamera,
+  isCurrentCameraSession,
   shouldOfferCameraRetry,
   type CameraPreference,
 } from "./camera-magic-model";
@@ -40,6 +41,8 @@ export function CameraMagic({
   const poseTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const pendingCollapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const poseLandmarkerRef = useRef<PoseLandmarker | null>(null);
+  // Counts camera releases, so a pose model that loads for an earlier session is not installed.
+  const cameraSessionRef = useRef(0);
   const poseMatchStateRef = useRef(createPoseMatchState());
   const poseMatchedRef = useRef(false);
   const lastPoseVideoTime = useRef(-1);
@@ -71,6 +74,7 @@ export function CameraMagic({
   }, [poseProgress]);
 
   const releaseCamera = useCallback(() => {
+    cameraSessionRef.current += 1;
     if (motionTimer.current) clearInterval(motionTimer.current);
     if (poseTimer.current) clearInterval(poseTimer.current);
     if (pendingCollapseTimer.current) clearTimeout(pendingCollapseTimer.current);
@@ -148,9 +152,13 @@ export function CameraMagic({
   const startPoseTracking = useCallback(async () => {
     setPoseStatus("loading");
     setPoseProgress(0);
+    const startedIn = cameraSessionRef.current;
+    const current = () => isCurrentCameraSession({
+      startedIn, current: cameraSessionRef.current, mounted: mountedRef.current, hasStream: streamRef.current !== null,
+    });
     try {
       const poseLandmarker = await createBrowserPoseLandmarker();
-      if (!mountedRef.current || !streamRef.current) {
+      if (!current()) {
         poseLandmarker.close();
         return;
       }
@@ -160,7 +168,7 @@ export function CameraMagic({
       setPoseStatus("ready");
       poseTimer.current = setInterval(readPose, 240);
     } catch {
-      if (mountedRef.current) setPoseStatus("unavailable");
+      if (current()) setPoseStatus("unavailable");
     }
   }, [readPose]);
 

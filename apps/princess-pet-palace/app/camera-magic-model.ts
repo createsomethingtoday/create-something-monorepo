@@ -19,6 +19,19 @@ export function shouldAutoStartCamera(preference: CameraPreference): boolean {
   return preference !== "disabled";
 }
 
+/**
+ * True when an asynchronous camera setup step may still install its result: the component is
+ * mounted, a stream is live, and the camera was not released since the step started.
+ */
+export function isCurrentCameraSession(input: {
+  startedIn: number;
+  current: number;
+  mounted: boolean;
+  hasStream: boolean;
+}): boolean {
+  return input.mounted && input.hasStream && input.startedIn === input.current;
+}
+
 export function shouldOfferCameraRetry(status: string, preference: CameraPreference): boolean {
   return status === "error" || (status === "idle" && preference === "disabled");
 }

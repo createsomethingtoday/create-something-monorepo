@@ -10,6 +10,7 @@ import {
   shouldCollapseCameraRequest,
   shouldCompactCamera,
   shouldAutoStartCamera,
+  isCurrentCameraSession,
   shouldOfferCameraRetry,
 } from "../app/camera-magic-model.ts";
 
@@ -59,4 +60,13 @@ test("keeps a way to turn camera magic back on after it was turned off or denied
   assert.equal(shouldOfferCameraRetry("requesting", "unknown"), false);
   assert.equal(shouldOfferCameraRetry("active", "enabled"), false);
   assert.match(CAMERA_MAGIC_COPY.retryAriaLabel, /camera magic on/i);
+});
+
+test("a pose model that loads for an earlier camera session is not installed", () => {
+  const live = { startedIn: 2, current: 2, mounted: true, hasStream: true };
+  assert.equal(isCurrentCameraSession(live), true);
+  // The camera was turned off and on again while the first model loaded.
+  assert.equal(isCurrentCameraSession({ ...live, startedIn: 1 }), false);
+  assert.equal(isCurrentCameraSession({ ...live, hasStream: false }), false);
+  assert.equal(isCurrentCameraSession({ ...live, mounted: false }), false);
 });
