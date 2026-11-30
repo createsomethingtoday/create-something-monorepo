@@ -246,7 +246,9 @@ export function validateSnapshot(s: EvidenceSnapshot): void {
     text(source.text);
     const observed = time(source.observedAt);
     check(observed <= cutoff, 'evidence after cutoff');
-    check(time(source.capturedAt) >= observed, 'capture before observation');
+    const captured = time(source.capturedAt);
+    check(captured >= observed, 'capture before observation');
+    check(captured <= cutoff, 'capture after cutoff');
   }
   unique(s.sources.map((s) => s.id));
 }

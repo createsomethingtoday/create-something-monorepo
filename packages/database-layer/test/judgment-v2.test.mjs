@@ -153,6 +153,16 @@ test('temporal evidence leakage and inference before capture are rejected', () =
   );
 });
 
+test('evidence captured after the cutoff is rejected even when observed before it', () => {
+  const late = copy(snapshot);
+  late.sources[0].observedAt = '2026-09-01T11:00:00Z';
+  late.sources[0].capturedAt = '2026-09-01T12:30:00Z';
+  assert.throws(
+    () => compileRequest(seal(late), seal(questionSet), 'jev-1.13.0'),
+    /capture after cutoff/
+  );
+});
+
 test('unknown applicability and missing facts fail closed; Noul confidence is invalid', () => {
   const { run, evidence, questions } = setup();
   const p = policy(questions.digest);
