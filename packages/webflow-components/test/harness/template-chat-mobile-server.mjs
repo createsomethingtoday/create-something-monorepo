@@ -232,10 +232,12 @@ const server = createServer(async (request, response) => {
     response.end();
     return;
   }
-  // Held open on purpose: the Featured preview must reach its time limit.
+  // The document arrives but one image never does, so the frame's load event
+  // never fires and the Featured preview must reach its time limit.
+  if (url.pathname === '/preview/held-open.png') return;
   if (url.pathname === '/preview/never-loads') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.write('<!doctype html>');
+    response.end('<!doctype html><title>Held open</title><img src="/preview/held-open.png" alt="">');
     return;
   }
   if (url.pathname.startsWith('/preview/')) {

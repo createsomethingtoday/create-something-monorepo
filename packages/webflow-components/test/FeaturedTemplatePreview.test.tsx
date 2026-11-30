@@ -244,7 +244,7 @@ test('marks every new-tab action the same way and announces the open template', 
   assert.equal(html.match(/LeadCraft<\/h1>/g)?.length, 1);
 });
 
-test('gives the live preview a tertiary toolbar treatment', () => {
+test('keeps the live preview link with the frame, at the same weight as View details', () => {
   const html = renderToStaticMarkup(
     <FeaturedTemplatePreview
       item={featuredItem}
@@ -257,8 +257,9 @@ test('gives the live preview a tertiary toolbar treatment', () => {
     />,
   );
 
-  assert.match(html, /\.tmfeatured-action\[data-secondary="true"\] \{[^}]*border-color: transparent;[^}]*background: transparent;/);
-  assert.match(html, /data-secondary="true"[^>]*>Open live preview/);
+  assert.match(html, /<div class="tmfeatured-caption">[\s\S]*class="tmfeatured-action tmfeatured-action-open-site" data-compact="true"[^>]*>Open live preview/);
+  assert.match(html, /class="tmfeatured-action tmfeatured-action-details" data-compact="true"/);
+  assert.equal(html.match(/<(?:a|button)[^>]*data-primary="true"/g)?.length, 1);
 });
 
 test('surfaces concise decision details and preserves the full template detail path', () => {
@@ -397,4 +398,40 @@ test('turns a next-page failure into an announced retry action', () => {
   assert.match(html, /role="alert"/);
   assert.match(html, /Unable to load more Featured templates\./);
   assert.match(html, />Try again</);
+});
+
+test('keeps a very long review whole in the document and only clamps how much is shown', () => {
+  const longReview = Array.from({ length: 12 }, () => featuredItem.reviewer_pick_reason).join(' ');
+  const html = renderToStaticMarkup(
+    <FeaturedTemplatePreview
+      item={{ ...featuredItem, reviewer_pick_reason: longReview }}
+      index={0}
+      total={1}
+      hasPrevious={false}
+      hasNext={false}
+      onClose={() => undefined}
+      onNavigate={() => undefined}
+    />,
+  );
+
+  assert.ok(html.includes(`data-clamped="true">${longReview}</p>`));
+  assert.match(html, /\.tmfeatured-feedback-text\[data-clamped="true"\] \{[^}]*-webkit-line-clamp: 12;/);
+});
+
+test('starts in the loading state and does not show the load-limit state early', () => {
+  const html = renderToStaticMarkup(
+    <FeaturedTemplatePreview
+      item={featuredItem}
+      index={0}
+      total={1}
+      hasPrevious={false}
+      hasNext={false}
+      onClose={() => undefined}
+      onNavigate={() => undefined}
+    />,
+  );
+
+  assert.match(html, /<div class="tmfeatured-loading">/);
+  assert.match(html, /Loading live preview/);
+  assert.doesNotMatch(html, /did not load in time/);
 });
