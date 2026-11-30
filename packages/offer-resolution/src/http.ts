@@ -1,8 +1,13 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 
-import type { OfferRequest } from './types.js';
-import type { OfferService, VerifyOfferInput, WatchOffersInput } from './service.js';
-import { offerRequestSchema, verifyOfferInputSchema, watchOffersInputSchema } from './schemas.js';
+import type { VerifyOfferInput, WatchOffersInput } from './service.js';
+import type { OfferService } from './service.js';
+import {
+  planOfferSearchInputSchema,
+  resolveOffersInputSchema,
+  verifyOfferInputSchema,
+  watchOffersInputSchema
+} from './schemas.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -48,9 +53,14 @@ async function handleRequest(
     });
     return;
   }
-  if (request.method === 'POST' && url.pathname === '/v1/offers/find') {
-    const body = offerRequestSchema.parse(await readJson(request)) as OfferRequest;
-    sendJson(response, 200, await service.findOffers(body));
+  if (request.method === 'POST' && url.pathname === '/v1/offers/search-plan') {
+    const body = planOfferSearchInputSchema.parse(await readJson(request));
+    sendJson(response, 200, await service.planOfferSearch(body));
+    return;
+  }
+  if (request.method === 'POST' && url.pathname === '/v1/offers/resolve') {
+    const body = resolveOffersInputSchema.parse(await readJson(request));
+    sendJson(response, 200, await service.resolveOffers(body));
     return;
   }
   if (request.method === 'POST' && url.pathname === '/v1/offers/verify') {

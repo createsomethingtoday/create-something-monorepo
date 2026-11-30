@@ -137,6 +137,7 @@ function summarizeSystemReceipt(receiptPath, receipt, mode) {
     baseUrl: receipt.baseUrl,
     timeoutMs: receipt.timeoutMs,
     latencyMs: receipt.latencyMs,
+    reliability: receipt.reliability?.disposition ?? null,
     attemptsPerModel: receipt.attemptsPerModel,
     minPassRate: receipt.minPassRate,
     bestModel: receipt.bestModel,
@@ -201,12 +202,19 @@ export function readLatestSystemReceipt(mode, receiptDir = SYSTEM_RECEIPT_DIR) {
   return receipts.ok ? receipts.latest : { ...receipts, mode: 'latest-system-receipt' };
 }
 
+// A probe that passed only after a repair retry is not strict-JSON evidence. Receipts without a
+// reliability field come from single-attempt probes.
+function strictProbePassed(receipt) {
+  return Boolean(receipt?.passed) && (receipt.reliability ?? 'strict') === 'strict';
+}
+
+// `skipped` receipts (capability audit failed before any model step) are not model evidence.
 function summarizeRecentModelHistory(scheduleReceipts, modelProbeReceipts) {
   const modelBacked = (Array.isArray(scheduleReceipts?.recentModelBacked) ? scheduleReceipts.recentModelBacked : [])
     .filter((receipt) => ['ok', 'degraded', 'disabled'].includes(receipt.scorecard?.modelHealth));
   const probes = Array.isArray(modelProbeReceipts?.recent) ? modelProbeReceipts.recent : [];
   const passedModelBacked = modelBacked.filter((receipt) => receipt.scorecard?.modelHealth === 'ok').length;
-  const passedProbes = probes.filter((receipt) => receipt.passed).length;
+  const passedProbes = probes.filter(strictProbePassed).length;
   return {
     scheduleWindow: modelBacked.length,
     scheduleOkCount: passedModelBacked,
@@ -215,10 +223,12 @@ function summarizeRecentModelHistory(scheduleReceipts, modelProbeReceipts) {
     probeWindow: probes.length,
     probePassCount: passedProbes,
     probeFailCount: probes.filter((receipt) => receipt.passed === false).length,
+    probeRepairedCount: probes.filter((receipt) => receipt.passed && !strictProbePassed(receipt)).length,
     probePassRate: probes.length > 0 ? passedProbes / probes.length : null,
     recentProbeOutcomes: probes.map((receipt) => ({
       generatedAt: receipt.generatedAt,
       passed: receipt.passed,
+      reliability: receipt.reliability ?? null,
       outcome: receipt.outcome,
       latencyMs: receipt.latencyMs ?? null,
     })),
@@ -249,7 +259,7 @@ function recommendModelAuthority({ modelHealth, modelProbePassed, recentModelHis
     return {
       level: 'deterministic-primary',
       modelBackedAllowed: false,
-      reason: 'Latest model-probe failed; use deterministic receipts until the probe passes again.',
+      reason: 'Latest model-probe failed or needed a contract repair; use deterministic receipts until a strict probe passes again.',
       nextAction: 'run pnpm operator-agent:model-benchmark -- --attempts 3 --timeout-ms 120000 --json',
     };
   }
@@ -487,7 +497,7 @@ export function summarizeDoctor(checks, options = {}) {
   const publicReady = Boolean(publicAccessReport?.ok && tokenReady);
   const modelHealth = modelScorecard.modelHealth ?? 'unknown';
   const modelAcceptable = ['ok', 'degraded', 'disabled'].includes(modelHealth);
-  const modelProbePassed = Boolean(latestModelProbe?.ok && latestModelProbe.passed);
+  const modelProbePassed = Boolean(latestModelProbe?.ok && strictProbePassed(latestModelProbe));
   const modelAuthority = recommendModelAuthority({ modelHealth, modelProbePassed, recentModelHistory, latestModelBenchmark });
   const publicBlockers = [];
   if (!tokenReady) publicBlockers.push('CLOUDFLARE_ACCESS_API_TOKEN cannot list Access applications yet');

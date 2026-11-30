@@ -11,6 +11,7 @@
 	import { createConciergeThreadClient, sendThreadMessage } from '$chat/client-actions';
 	import { CONCIERGE_THREAD_MUTATION_EVENT, type ThreadMutationResponse } from '$chat/api-contract';
 	import { getNurseGuidance } from '$chat/nurse-guidance';
+	import { nurseStarterPrompts, type NurseStarterPrompt } from '$chat/starter-prompts';
 	import { buildControlPlaneBridgeHref } from '$lib/control-plane';
 	import IntakeVerificationPanel from '$lib/intake/IntakeVerificationPanel.svelte';
 	import WidgetRenderer from '$widgets/WidgetRenderer.svelte';
@@ -276,6 +277,14 @@
 		return `${(byteSize / (1024 * 1024)).toFixed(1)} MB`;
 	}
 
+	async function useStarterPrompt(prompt: NurseStarterPrompt) {
+		composerText = prompt.message;
+		composerError = '';
+		await tick();
+		syncComposerHeight();
+		composerEl?.focus();
+	}
+
 	async function submitComposer() {
 		const trimmed = composerText.trim();
 		if (!trimmed) {
@@ -422,6 +431,14 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{liveThreadView.thread.title} | Abundance Concierge</title>
+	<meta
+		name="description"
+		content="Continue a guided Abundance nurse application, review captured details, and prepare the next recruiter-owned step."
+	/>
+</svelte:head>
+
 <section class={`split-layout ${showInternalOperatorUi ? 'operator' : 'nurse'}`}>
 	{#if showInternalOperatorUi}
 		<aside class="context-column">
@@ -565,15 +582,22 @@
 			</div>
 
 			{#if !showInternalOperatorUi}
-				<div class="application-completion" aria-label="Application completion">
+				<div
+					class="application-completion"
+					aria-label={`Application: ${nurseGuidance.title}. ${liveThreadView.thread.profile.completion}% complete.`}
+				>
 					<div class="application-completion-copy">
-						<span>Working profile</span>
-						<strong>{liveThreadView.thread.profile.completion}% complete</strong>
+						<span>Current step</span>
+						<strong>{nurseGuidance.title}</strong>
 					</div>
 					<div class="application-completion-track" aria-hidden="true">
 						<span style={`width: ${liveThreadView.thread.profile.completion}%`}></span>
 					</div>
-					<span class="application-completion-note">Built with you, one answer at a time.</span>
+					<span class="application-completion-note"
+						>{liveThreadView.thread.profile.completion}% profile complete</span>
+					{#if renderedInlineWidgets.length > 0}
+						<a class="application-next-link" href="#application-next-step">Next step ↓</a>
+					{/if}
 				</div>
 			{/if}
 
@@ -635,12 +659,14 @@
 			<section class="starter-card">
 				<div>
 					<div class="eyebrow">Good First Message</div>
-					<p>Share specialty, shift, and location. A sentence is enough.</p>
+					<p>Choose an example, edit it if needed, then send when it fits.</p>
 				</div>
 				<div class="starter-examples" aria-label="Example first messages">
-					<span>ICU nights in Dallas</span>
-					<span>ER days near Phoenix</span>
-					<span>Compact license, open to Texas</span>
+					{#each nurseStarterPrompts as prompt}
+						<button type="button" on:click={() => useStarterPrompt(prompt)}>
+							{prompt.label}
+						</button>
+					{/each}
 				</div>
 			</section>
 		{/if}
@@ -694,7 +720,10 @@
 		</section>
 
 		{#if renderedInlineWidgets.length > 0}
-			<section class={`inline-widget-lane ${showInternalOperatorUi ? 'internal' : 'nurse'}`}>
+			<section
+				id="application-next-step"
+				class={`inline-widget-lane ${showInternalOperatorUi ? 'internal' : 'nurse'}`}
+			>
 				{#if !showInternalOperatorUi}
 					<div class="inline-widget-note">
 						<span class="assistant-chip subtle">Concierge</span>
@@ -1170,7 +1199,7 @@
 		position: relative;
 		z-index: 1;
 		display: grid;
-		grid-template-columns: auto minmax(100px, 1fr) auto;
+		grid-template-columns: auto minmax(100px, 1fr) auto auto;
 		align-items: center;
 		gap: 18px;
 		margin-top: clamp(1.5rem, 3vw, 2.6rem);
@@ -1207,6 +1236,19 @@
 		min-width: 4px;
 		border-radius: inherit;
 		background: linear-gradient(90deg, #af7c54, #1d6f8a);
+	}
+
+	.application-next-link {
+		color: #ffffff;
+		font-size: 0.78rem;
+		font-weight: 620;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	.application-next-link:hover {
+		text-decoration: underline;
+		text-underline-offset: 0.28rem;
 	}
 
 	.guidance-panel .section-title,
@@ -1261,17 +1303,25 @@
 		justify-content: flex-end;
 	}
 
-	.starter-examples span {
+	.starter-examples button {
 		min-height: 1.55rem;
 		padding: 0.27rem 0.58rem;
 		border: 1px solid var(--line);
 		border-radius: 999px;
 		background: var(--surface-soft);
 		color: var(--ink-soft);
+		cursor: pointer;
+		font: inherit;
 		font-size: 0.78rem;
 		line-height: 1;
 		display: inline-flex;
 		align-items: center;
+	}
+
+	.starter-examples button:hover {
+		border-color: var(--ink-soft);
+		background: var(--surface);
+		color: var(--ink);
 	}
 
 	.thread-top,
@@ -1824,6 +1874,19 @@
 	}
 
 	@media (max-width: 720px) {
+		.split-layout.nurse .history-list {
+			display: flex;
+			overflow-x: auto;
+			padding: 0.1rem 0 0.45rem;
+			scroll-snap-type: x proximity;
+			scrollbar-width: thin;
+		}
+
+		.split-layout.nurse .history-thread {
+			flex: 0 0 min(82vw, 20rem);
+			scroll-snap-align: start;
+		}
+
 		.starter-card {
 			grid-template-columns: 1fr;
 		}
@@ -1841,8 +1904,8 @@
 			gap: 10px;
 		}
 
-		.application-completion-note {
-			display: none;
+		.application-next-link {
+			justify-self: start;
 		}
 
 		.thread-hero.nurse .section-title {

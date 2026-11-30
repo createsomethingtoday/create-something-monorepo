@@ -21,10 +21,15 @@ interface Fixture {
 const fixture = JSON.parse(
   readFileSync(new URL('../fixtures/abercrombie-august-9.json', import.meta.url), 'utf8')
 ) as Fixture;
+const { asOf: _fixtureAsOf, ...publicRequest } = fixture.request;
+const hostObservations = fixture.observations.map(({ source, ...observation }) => {
+  const { observedAt: _observedAt, ...hostSource } = source;
+  return { ...observation, source: hostSource };
+});
 
-test('HTTP adapter exposes health and find_offers through real network requests', async (t) => {
+test('HTTP adapter exposes host-search plans and evidence resolution through real network requests', async (t) => {
   const service = createOfferService({
-    discovery: { discover: async () => fixture.observations }
+    clock: () => new Date(fixture.request.asOf)
   });
   const server = createServer(createOfferHttpHandler(service));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -46,25 +51,37 @@ test('HTTP adapter exposes health and find_offers through real network requests'
     schemaVersion: 'offer_service.v0.1'
   });
 
-  const findResponse = await fetch(`${origin}/v1/offers/find`, {
+  const planResponse = await fetch(`${origin}/v1/offers/search-plan`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(fixture.request)
+    body: JSON.stringify(publicRequest)
   });
-  assert.equal(findResponse.status, 200);
-  const result = (await findResponse.json()) as {
+  assert.equal(planResponse.status, 200);
+  assert.deepEqual((await planResponse.json() as { plan: { stages: Array<{ lane: string }> } }).plan.stages.map((stage) => stage.lane), ['ltk', 'supplemental']);
+
+  const resolveResponse = await fetch(`${origin}/v1/offers/resolve`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ request: publicRequest, observations: hostObservations })
+  });
+  assert.equal(resolveResponse.status, 200);
+  const result = (await resolveResponse.json()) as {
     operation: string;
-    offers: Array<{ confidence: { label: string } }>;
+    ltkOffers: Array<{ confidence: { label: string } }>;
+    supplementalOffers: Array<{ confidence: { label: string } }>;
+    evidence: Array<{ confidence: { label: string }; actions: { canCopyCode: boolean } }>;
   };
   assert.equal(result.operation, 'find_offers');
-  assert.equal(result.offers[0]?.confidence.label, 'Verified');
+  assert.equal(result.ltkOffers.length, 0);
+  assert.equal(result.supplementalOffers[0]?.confidence.label, 'Verified');
+  assert.equal(result.evidence[0]?.confidence.label, 'Evidence only');
+  assert.equal(result.evidence[0]?.actions.canCopyCode, false);
 });
 
 test('HTTP adapter exposes verify and persistent watch operations with actionable errors', async (t) => {
   const stateDirectory = mkdtempSync(join(tmpdir(), 'offer-http-'));
   t.after(() => rmSync(stateDirectory, { recursive: true, force: true }));
   const service = createOfferService({
-    discovery: { discover: async () => fixture.observations },
     watches: createFileOfferWatchRepository({
       filePath: join(stateDirectory, 'watches.json')
     }),
@@ -89,7 +106,7 @@ test('HTTP adapter exposes verify and persistent watch operations with actionabl
   const verifyResponse = await fetch(`${origin}/v1/offers/verify`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ request: fixture.request, observation: creatorObservation })
+    body: JSON.stringify({ request: publicRequest, observation: creatorObservation })
   });
   assert.equal(verifyResponse.status, 200);
   assert.equal(
@@ -98,7 +115,8 @@ test('HTTP adapter exposes verify and persistent watch operations with actionabl
   );
 
   const watchInput = {
-    request: fixture.request,
+    request: publicRequest,
+    observations: hostObservations,
     until: '2026-08-09T23:59:59.000Z',
     idempotencyKey: 'http-watch-abercrombie'
   };
@@ -129,10 +147,10 @@ test('HTTP adapter exposes verify and persistent watch operations with actionabl
   assert.equal(missingResponse.status, 404);
   assert.equal(((await missingResponse.json()) as { error: string }).error, 'watch_not_found');
 
-  const invalidResponse = await fetch(`${origin}/v1/offers/find`, {
+  const invalidResponse = await fetch(`${origin}/v1/offers/search-plan`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...fixture.request, budget: 0 })
+    body: JSON.stringify({ ...publicRequest, budget: 0 })
   });
   assert.equal(invalidResponse.status, 400);
   assert.match(
@@ -140,10 +158,10 @@ test('HTTP adapter exposes verify and persistent watch operations with actionabl
     /budget must be greater than zero/i
   );
 
-  const unknownFieldResponse = await fetch(`${origin}/v1/offers/find`, {
+  const unknownFieldResponse = await fetch(`${origin}/v1/offers/search-plan`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...fixture.request, modelAuthoredScore: 100 })
+    body: JSON.stringify({ ...publicRequest, modelAuthoredScore: 100 })
   });
   assert.equal(unknownFieldResponse.status, 400);
   assert.match(

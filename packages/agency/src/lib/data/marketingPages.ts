@@ -7,13 +7,17 @@ export type MarketingPageCluster =
   | 'control'
   | 'stack-boundary'
   | 'workflow-tool-stack'
+  | 'service-providers'
   | 'dify'
   | 'methodology'
   | 'delegation-practice'
   | 'products'
   | 'field-reports'
+  | 'dispatch'
   | 'proof-lab'
   | 'workflow-proof'
+  | 'workflow-library'
+  | 'webflow-portfolio'
   | 'trust'
   | 'business-use-case'
   | 'enterprise-use-case'
@@ -33,6 +37,7 @@ export type MarketingSelfHealingLever =
 
 export type MarketingPageEntry = {
   path: string;
+  sourceRoute?: string;
   cluster: MarketingPageCluster;
   role: MarketingPageRole;
   decision: MarketingPageDecision;
@@ -43,7 +48,7 @@ export type MarketingPageEntry = {
   primaryAction: string;
   requiredTerms: string[];
   requiredLinks: string[];
-  schema: 'faq' | 'article' | 'page';
+  schema: 'article' | 'page';
   search: {
     changefreq: 'daily' | 'weekly' | 'monthly';
     priority: string;
@@ -72,23 +77,241 @@ export const marketingPageMinimums: Record<MarketingPageDecision, number> = {
   archive: 0
 };
 
+const workflowMarketingDefinitions: Array<{
+  slug: string;
+  term: string;
+  proof: string;
+  role: Exclude<MarketingPageRole, 'pillar' | 'operations'>;
+  priority: string;
+}> = [
+  {
+    slug: 'mcp-server-development',
+    term: 'MCP server development',
+    proof: '/stack',
+    role: 'implementation',
+    priority: '0.78'
+  },
+  {
+    slug: 'ai-workflow-automation',
+    term: 'AI workflow automation',
+    proof: '/services',
+    role: 'implementation',
+    priority: '0.78'
+  },
+  {
+    slug: 'ai-workflow-governance',
+    term: 'AI workflow governance',
+    proof: '/control',
+    role: 'implementation',
+    priority: '0.78'
+  },
+  {
+    slug: 'human-in-the-loop-ai',
+    term: 'human in the loop AI',
+    proof: '/field-reports/template-review',
+    role: 'support',
+    priority: '0.76'
+  },
+  {
+    slug: 'ai-agent-evaluation',
+    term: 'AI agent evaluation',
+    proof: '/proof/marketplace-workflow',
+    role: 'support',
+    priority: '0.76'
+  },
+  {
+    slug: 'mcp-security-oauth',
+    term: 'MCP security',
+    proof: '/security',
+    role: 'support',
+    priority: '0.76'
+  },
+  {
+    slug: 'mcp-vs-api',
+    term: 'MCP vs API',
+    proof: '/partners',
+    role: 'comparison',
+    priority: '0.74'
+  },
+  {
+    slug: 'webflow-marketplace-operations',
+    term: 'Webflow Marketplace operations',
+    proof: '/proof/marketplace-workflow',
+    role: 'support',
+    priority: '0.76'
+  },
+  {
+    slug: 'webflow-app-review',
+    term: 'Webflow app review',
+    proof: '/partners',
+    role: 'support',
+    priority: '0.74'
+  },
+  {
+    slug: 'webflow-template-review',
+    term: 'Webflow template review',
+    proof: '/field-reports/template-review',
+    role: 'support',
+    priority: '0.76'
+  },
+  {
+    slug: 'workflow-mapping',
+    term: 'AI workflow mapping',
+    proof: '/map',
+    role: 'support',
+    priority: '0.78'
+  },
+  {
+    slug: 'ai-workflow-observability',
+    term: 'AI workflow observability',
+    proof: '/products/proof',
+    role: 'support',
+    priority: '0.76'
+  }
+];
+
+const webflowPortfolioPages: MarketingPageEntry[] = [
+  {
+    path: '/case-studies/webflow-marketplace',
+    cluster: 'webflow-portfolio', role: 'pillar', decision: 'index',
+    audience: 'Operations and product leaders inspecting Micah Johnson’s individual Webflow work.',
+    funnelStage: 'evaluate', intent: 'Inspect the connected Marketplace lifecycle and its evidence limits.',
+    primaryAction: 'Talk through your workflow', requiredTerms: ['Webflow', 'Marketplace'],
+    requiredLinks: ['/#workflow'], schema: 'page',
+    search: { changefreq: 'monthly', priority: '0.8', lastmod: '2026-11-02' },
+    selfHealing: ['search-route:sync', 'canonical-route:review']
+  },
+  ...['asset-dashboard', 'validator', 'preflight', 'apps', 'submission', 'review-mcp', 'skills', 'listings'].map((id): MarketingPageEntry => ({
+    path: `/case-studies/webflow-marketplace/${id}`,
+    sourceRoute: '/case-studies/webflow-marketplace/[study]',
+    cluster: 'webflow-portfolio', role: 'support', decision: 'index',
+    audience: 'Operations and product leaders inspecting a specific professional contribution.',
+    funnelStage: 'evaluate', intent: 'Inspect the contribution, recording, design decision and evidence limits.',
+    primaryAction: 'The complete story', requiredTerms: ['Webflow'],
+    requiredLinks: ['/case-studies/webflow-marketplace'], schema: 'page',
+    search: { changefreq: 'monthly', priority: '0.6', lastmod: '2026-11-02' },
+    selfHealing: ['search-route:sync', 'canonical-route:review']
+  }))
+];
+
 export const marketingPagePortfolio: MarketingPageEntry[] = [
+  ...webflowPortfolioPages,
+  {
+    path: '/dental-ai-agents', cluster: 'business-use-case', role: 'implementation', decision: 'index',
+    audience: 'Dental practice owners and front-desk managers evaluating a scoped OpenAI integration.',
+    funnelStage: 'evaluate', intent: 'Assess an OpenAI-powered dental front-desk workflow, its evidence, limits and implementation fit.',
+    primaryAction: 'Book a mapping session',
+    requiredTerms: ['OpenAI', 'dental', 'synthetic', 'confirmation', 'staff', 'analytics'],
+    requiredLinks: ['/services', '/security', '/workflows/mcp-vs-api'], schema: 'page',
+    search: { changefreq: 'monthly', priority: '0.78', lastmod: '2026-11-10' },
+    selfHealing: ['search-route:sync', 'canonical-route:review']
+  },
+  {
+    path: '/openai-dots', cluster: 'workflow-library', role: 'support', decision: 'index',
+    audience: 'People learning what OpenAI dots can do and how to start with one useful task.',
+    funnelStage: 'understand',
+    intent: 'Explain personal dots through an illustrative task, with permissions and human review.',
+    primaryAction: 'Book a mapping session',
+    requiredTerms: ['OpenAI dots', 'Canon', 'illustrative', 'review', 'permissions'],
+    requiredLinks: ['/workflows'], schema: 'page',
+    search: { changefreq: 'monthly', priority: '0.72', lastmod: '2026-11-08' },
+    selfHealing: ['search-route:sync', 'canonical-route:review']
+  },
+  {
+    path: '/dfw-tech-support', cluster: 'core-services', role: 'support', decision: 'index',
+    audience: 'DFW business owners with a failing software system or operational workflow.',
+    funnelStage: 'implement', intent: 'Assess fit for scoped remote software and workflow support.',
+    primaryAction: 'Describe the support problem', requiredTerms: ['DFW', 'remote', 'software', 'scope', 'approval'],
+    requiredLinks: ['/field-reports/template-review', '/services', '/contact'], schema: 'page',
+    search: { changefreq: 'monthly', priority: '0.85', lastmod: '2026-09-30' },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
+  {
+    path: '/airtable-workflow-consulting', cluster: 'core-services', role: 'implementation', decision: 'index',
+    audience: 'Operations owners with an active Airtable workflow and a substantial integration or reliability problem.',
+    funnelStage: 'implement', intent: 'Assess fit for a separately quoted Airtable operational workflow Build.',
+    primaryAction: 'Discuss your Airtable workflow', requiredTerms: ['Airtable', 'Notion', 'MCP', 'approval', 'quoted'],
+    requiredLinks: ['/field-reports/template-review', '/stack', '/services'], schema: 'page',
+    search: { changefreq: 'monthly', priority: '0.85', lastmod: '2026-09-30' },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
+
+  {
+    path: '/dispatch',
+    cluster: 'dispatch',
+    role: 'pillar',
+    decision: 'index',
+    audience: 'Builders and workflow owners who want inspectable lessons from current agent work.',
+    funnelStage: 'understand',
+    intent:
+      'Publish the evidence-gated CREATE SOMETHING editorial cadence and current lesson queue.',
+    primaryAction: 'See the current schedule',
+    requiredTerms: ['LinkedIn', 'YouTube', 'evidence', 'repository', 'workflow'],
+    requiredLinks: ['/field-reports'],
+    schema: 'page',
+    search: { changefreq: 'weekly', priority: '0.72', lastmod: '2026-09-04' },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
   {
     path: '/',
     cluster: 'home',
     role: 'pillar',
     decision: 'index',
-    audience: 'Teams looking for a plain explanation of AI workflow systems.',
+    audience:
+      'Business owners and operations leads with a repeated task, an idea, or an existing AI project.',
     funnelStage: 'discover',
-    intent: 'Introduce the category and route readers toward workflow mapping.',
-    primaryAction: 'Map one workflow',
-    requiredTerms: ['workflow', 'business operations', 'Signal', 'Decision', 'Proof'],
-    requiredLinks: ['/services', '/partners', '/products', '/field-reports/template-review'],
-    schema: 'faq',
+    intent:
+      'Explain recurring AI-native technical support, its engineering capability, ownership and agreed capacity.',
+    primaryAction: 'Talk through your workflow',
+    requiredTerms: ['technical support', 'workflow', 'team', 'workstream', 'code'],
+    requiredLinks: ['/products', '/services', '/stack'],
+    schema: 'page',
     search: {
       changefreq: 'weekly',
       priority: '1.0',
-      lastmod: '2026-06-19'
+      lastmod: '2026-09-04'
+    },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
+  {
+    path: '/technical-review',
+    cluster: 'core-services',
+    role: 'implementation',
+    decision: 'index',
+    audience: 'Founders and teams with an existing product to review before a customer pilot.',
+    funnelStage: 'book',
+    intent: 'Explain a scoped technical review, its findings report and separate implementation quote.',
+    primaryAction: 'Discuss your existing project',
+    requiredTerms: ['customer pilot', 'findings report', 'quoted separately'],
+    requiredLinks: ['/control', '/agent-foundation'],
+    schema: 'page',
+    search: { changefreq: 'monthly', priority: '0.9', lastmod: '2026-09-08' },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
+  {
+    path: '/agent-foundation',
+    cluster: 'core-services',
+    role: 'implementation',
+    decision: 'index',
+    audience:
+      'Builders and operating teams with an agent idea, prototype, repository, or stalled Codex project.',
+    funnelStage: 'book',
+    intent:
+      'Explain the client-owned Agent Foundation, its Codex continuation proof, and its separate Production Promotion boundary.',
+    primaryAction: 'Book a Foundation fit call',
+    requiredTerms: [
+      'Agent Foundation',
+      'Codex',
+      'client-owned',
+      'useful job',
+      'Production Promotion'
+    ],
+    requiredLinks: ['/services'],
+    schema: 'page',
+    search: {
+      changefreq: 'monthly',
+      priority: '0.94',
+      lastmod: '2026-09-04'
     },
     selfHealing: ['copy:heal', 'search-route:sync']
   },
@@ -97,13 +320,13 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     cluster: 'core-services',
     role: 'pillar',
     decision: 'index',
-    audience: 'Teams with one messy business handoff that needs controlled AI assistance.',
+    audience: 'Teams needing recurring technical support for their tools and workflows.',
     funnelStage: 'book',
-    intent: 'Explain the core service path: map one workflow before build work starts.',
+    intent: 'Explain diagnosis, engineering and learning support, membership capacity and separate managed live operations.',
     primaryAction: 'Map the workflow',
     requiredTerms: ['workflow', 'Map', 'Build', 'Control', 'Proof'],
     requiredLinks: ['/map'],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'weekly',
       priority: '0.95',
@@ -112,16 +335,64 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     selfHealing: ['copy:heal', 'search-route:sync']
   },
   {
+    path: '/workflow-compiler-integration',
+    cluster: 'core-services',
+    role: 'implementation',
+    decision: 'index',
+    audience:
+      'Builders and technical teams with one repository and one consequential workflow to govern.',
+    funnelStage: 'book',
+    intent:
+      'Explain the paid fixed-scope Workflow Compiler Integration and qualify one client-owned implementation.',
+    primaryAction: 'Book an integration fit call',
+    requiredTerms: [
+      'Workflow Compiler Integration',
+      'governed AI workflow',
+      'MCP integration',
+      'CI gate',
+      'client-owned'
+    ],
+    requiredLinks: ['/services', '/map'],
+    schema: 'page',
+    search: {
+      changefreq: 'monthly',
+      priority: '0.9',
+      lastmod: '2026-08-22'
+    },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
+  {
+    path: '/agent-readiness',
+    cluster: 'core-services',
+    role: 'support',
+    decision: 'index',
+    audience:
+      'Business owners who need evidence of what AI buyers understand before implementation.',
+    funnelStage: 'book',
+    intent:
+      'Diagnose AI buyer readiness with bounded questions, cited sources, and a prioritized plan.',
+    primaryAction: 'Book the audit',
+    requiredTerms: ['AI Buyer Readiness Audit', 'buyer questions', 'cited sources'],
+    requiredLinks: [],
+    schema: 'page',
+    search: {
+      changefreq: 'monthly',
+      priority: '0.9',
+      lastmod: '2026-08-12'
+    },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
+  {
     path: '/book',
     cluster: 'conversion',
     role: 'pillar',
     decision: 'index',
-    audience: 'Teams ready to schedule a workflow mapping session.',
+    audience: 'Teams ready to discuss technical support for their tools and workflows.',
     funnelStage: 'book',
-    intent: 'Convert a mapped workflow need into a scoped booking path.',
+    intent: 'Convert a support need into a scoped booking path.',
     primaryAction: 'Choose a time',
-    requiredTerms: ['workflow', 'handoff', 'owner', 'audit trail', 'controlled path'],
-    requiredLinks: ['/services'],
+    requiredTerms: ['workflow', 'handoff', 'owner'],
+    requiredLinks: [],
     schema: 'page',
     search: {
       changefreq: 'weekly',
@@ -135,10 +406,10 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     cluster: 'conversion',
     role: 'support',
     decision: 'index',
-    audience: 'Teams that need to describe a workflow before booking.',
+    audience: 'Teams that need diagnosis, engineering improvements, or help using their tools.',
     funnelStage: 'book',
-    intent: 'Collect the workflow context and route the reader to the right commitment level.',
-    primaryAction: 'Book a mapping session',
+    intent: 'Collect support context and route the reader to an agreed scope.',
+    primaryAction: 'Request a workflow map',
     requiredTerms: ['workflow', 'control path', 'commitment', 'operating lane', 'decision'],
     requiredLinks: ['/book'],
     schema: 'page',
@@ -173,10 +444,11 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     cluster: 'control',
     role: 'pillar',
     decision: 'index',
-    audience: 'Teams that need approvals, evidence, and recovery around a live human-agent workflow.',
+    audience:
+      'Teams that need approvals, evidence, and recovery around a live human-agent workflow.',
     funnelStage: 'evaluate',
-    intent: 'Explain Control as a standalone governed-execution subscription that includes Map.',
-    primaryAction: 'Talk through one workflow',
+    intent: 'Explain separate managed live operations, with agreed response and scope boundaries, that include Map.',
+    primaryAction: 'Book a mapping session',
     requiredTerms: ['Control', 'Map', 'Signal', 'Decision', 'Proof'],
     requiredLinks: ['/map', '/products/signal', '/products/decision', '/products/proof'],
     schema: 'page',
@@ -234,11 +506,11 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     decision: 'index',
     audience: 'Teams deciding what they own before AI tools act across accounts.',
     funnelStage: 'understand',
-    intent: 'Explain the stack boundary in workflow terms before vendor choices dominate.',
+    intent: 'Explain customer ownership, agreed deliverables, reusable tools, and vendor responsibilities before support starts.',
     primaryAction: 'Map the stack boundary',
     requiredTerms: ['workflow', 'approval', 'evidence', 'runbook', 'vendor'],
     requiredLinks: ['/products', '/cloudflare', '/dify'],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.85',
@@ -251,18 +523,36 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     cluster: 'workflow-tool-stack',
     role: 'pillar',
     decision: 'index',
-    audience: 'Teams choosing the right tool path for one controlled workflow.',
+    audience: 'Teams choosing supported connections for their tools and workflows.',
     funnelStage: 'understand',
-    intent:
-      'Explain CREATE SOMETHING as the owned system, Cloudflare as infrastructure, and OpenAI as intelligence.',
+    intent: 'Explain how CREATE SOMETHING supports the system layer, with Cloudflare infrastructure and OpenAI intelligence.',
     primaryAction: 'Map the workflow',
     requiredTerms: ['Substrate', 'OpenAI', 'Cloudflare', 'workflow', 'evidence'],
     requiredLinks: ['/products', '/cloudflare', '/stack'],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.85',
       lastmod: '2026-07-09'
+    },
+    selfHealing: ['copy:heal', 'search-route:sync', 'canonical-route:review']
+  },
+  {
+    path: '/for-service-providers',
+    cluster: 'service-providers',
+    role: 'pillar',
+    decision: 'index',
+    audience: 'Consultants and service providers delivering governed workflows for clients.',
+    funnelStage: 'evaluate',
+    intent: 'Explain how to use CREATE SOMETHING in a bounded client-delivery engagement.',
+    primaryAction: 'Start a client map',
+    requiredTerms: ['workflow', 'client', 'Map', 'Build', 'Control'],
+    requiredLinks: ['/map', '/partners'],
+    schema: 'page',
+    search: {
+      changefreq: 'monthly',
+      priority: '0.82',
+      lastmod: '2026-07-31'
     },
     selfHealing: ['copy:heal', 'search-route:sync', 'canonical-route:review']
   },
@@ -292,8 +582,9 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     decision: 'index',
     audience: 'Accountable operators learning to transfer authority over one workflow.',
     funnelStage: 'evaluate',
-    intent: 'Let practitioners map, bound, test, and review delegated work against visible evidence.',
-    primaryAction: 'Map one workflow',
+    intent:
+      'Let practitioners map, bound, test, and review delegated work against visible evidence.',
+    primaryAction: 'Start a private workflow draft',
     requiredTerms: ['workflow', 'authority', 'operator', 'evidence', 'proof'],
     requiredLinks: ['/methodology', '/map', '/proof/marketplace-workflow'],
     schema: 'page',
@@ -353,7 +644,7 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     primaryAction: 'Map the runtime',
     requiredTerms: ['Cloudflare', 'Workers', 'D1', 'workflow', 'evidence'],
     requiredLinks: ['/partners', '/stack'],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.8',
@@ -370,7 +661,7 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     audience: 'Teams evaluating Dify for controlled AI workflow systems.',
     funnelStage: 'understand',
     intent: 'Explain the Dify workflow path and route readers into the cluster.',
-    primaryAction: 'Map one workflow',
+    primaryAction: 'Request a workflow map',
     requiredTerms: ['Dify', 'MCP', 'Control', 'approval', 'evidence'],
     requiredLinks: [
       '/dify/mcp-control-plane',
@@ -378,7 +669,7 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
       '/dify/template-marketplace-proof',
       '/stack'
     ],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'weekly',
       priority: '0.9',
@@ -476,16 +767,31 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     funnelStage: 'evaluate',
     intent:
       'Explain Map and Control as standalone products, Build as the implementation service, and Signal, Decision, and Proof as Control surfaces.',
-    primaryAction: 'Map one workflow',
+    primaryAction: 'Start a private workflow draft',
     requiredTerms: ['workflow', 'Map', 'Build', 'Control', 'Proof'],
     requiredLinks: [],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.75',
       lastmod: '2026-06-28'
     },
     selfHealing: ['copy:heal', 'search-route:sync']
+  },
+  {
+    path: '/scopefield',
+    cluster: 'products',
+    role: 'support',
+    decision: 'index',
+    audience: 'Apple Silicon Mac users exploring the Scopefield public beta.',
+    funnelStage: 'evaluate',
+    intent: 'Explain the browser, collapsible Page workspace, human control and beta limitations.',
+    primaryAction: 'Download for Apple Silicon',
+    requiredTerms: ['Scopefield', 'Apple Silicon', 'macOS 13', 'beta', 'workspace'],
+    requiredLinks: ['/products'],
+    schema: 'page',
+    search: { changefreq: 'monthly', priority: '0.65', lastmod: '2026-10-13' },
+    selfHealing: ['copy:heal', 'search-route:sync', 'canonical-route:review']
   },
   {
     path: '/products/ground',
@@ -511,13 +817,15 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     cluster: 'products',
     role: 'support',
     decision: 'index',
-    audience: 'Teams that need proactive notification when product, API, or process updates affect reviewers.',
+    audience:
+      'Teams that need proactive notification when product, API, or process updates affect reviewers.',
     funnelStage: 'evaluate',
-    intent: 'Explain Signal as the Control inbox that routes updates into Map, Decision, and Proof.',
-    primaryAction: 'Map one workflow',
+    intent:
+      'Explain Signal as the Control inbox that routes updates into Map, Decision, and Proof.',
+    primaryAction: 'Start a private workflow draft',
     requiredTerms: ['Signal', 'inbox', 'API updates', 'Map', 'Proof'],
     requiredLinks: ['/map', '/products/decision', '/products/proof', '/products'],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.68',
@@ -530,13 +838,15 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     cluster: 'products',
     role: 'support',
     decision: 'index',
-    audience: 'Teams designing human-in-the-loop review queues for agents and governed workflow actions.',
+    audience:
+      'Teams designing human-in-the-loop review queues for agents and governed workflow actions.',
     funnelStage: 'evaluate',
-    intent: 'Explain Decision as the queue that turns Signals into approval, policy action, stop states, and Proof.',
-    primaryAction: 'Map one workflow',
+    intent:
+      'Explain Decision as the queue that turns Signals into approval, policy action, stop states, and Proof.',
+    primaryAction: 'Start a private workflow draft',
     requiredTerms: ['Decision', 'queue', 'human-in-the-loop', 'Signal', 'Proof'],
     requiredLinks: ['/products/signal', '/map', '/products/proof', '/products'],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.68',
@@ -549,13 +859,15 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     cluster: 'products',
     role: 'support',
     decision: 'index',
-    audience: 'Teams that need an inspectable ledger for app governance decisions and workflow outcomes.',
+    audience:
+      'Teams that need an inspectable ledger for app governance decisions and workflow outcomes.',
     funnelStage: 'evaluate',
-    intent: 'Explain Proof as the ledger surface that records evidence, outcomes, receipts, and rollback notes.',
-    primaryAction: 'Map one workflow',
+    intent:
+      'Explain Proof as the ledger surface that records evidence, outcomes, receipts, and rollback notes.',
+    primaryAction: 'Start a private workflow draft',
     requiredTerms: ['Proof', 'ledger', 'audit trail', 'Map', 'Decision'],
     requiredLinks: ['/products/signal', '/products/decision', '/map', '/products'],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.68',
@@ -590,15 +902,16 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     decision: 'index',
     audience: 'Teams evaluating whether CREATE SOMETHING workflow claims survive inspection.',
     funnelStage: 'evaluate',
-    intent: 'Index measured workflow results, failed gates, evidence sources, and remaining questions.',
-    primaryAction: 'Read the first report',
+    intent:
+      'Index measured workflow results, failed gates, evidence sources, and remaining questions.',
+    primaryAction: 'Read the reports',
     requiredTerms: ['Field Reports', 'measured', 'evidence', 'human', 'result'],
-    requiredLinks: ['/field-reports/template-review'],
+    requiredLinks: ['/field-reports/template-review', '/field-reports/upstream-contributions'],
     schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.82',
-      lastmod: '2026-07-10'
+      lastmod: '2026-08-12'
     },
     selfHealing: ['copy:heal', 'search-route:sync', 'canonical-route:review']
   },
@@ -609,7 +922,8 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     decision: 'index',
     audience: 'Operations and review teams evaluating evidence-assisted human judgment.',
     funnelStage: 'evaluate',
-    intent: 'Show what the governed template-review workflow proved, failed, and still needs measured.',
+    intent:
+      'Show what the governed template-review workflow proved, failed, and still needs measured.',
     primaryAction: 'Inspect the result',
     requiredTerms: ['evidence', 'reviewer', 'synthetic', 'promotion blocked', 'time savings'],
     requiredLinks: ['/field-reports'],
@@ -618,6 +932,31 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
       changefreq: 'monthly',
       priority: '0.86',
       lastmod: '2026-07-12'
+    },
+    selfHealing: ['copy:heal', 'search-route:sync', 'canonical-route:review']
+  },
+  {
+    path: '/field-reports/upstream-contributions',
+    cluster: 'field-reports',
+    role: 'support',
+    decision: 'index',
+    audience: 'Teams evaluating whether CREATE SOMETHING contributes to its core infrastructure.',
+    funnelStage: 'evaluate',
+    intent: 'Show accepted upstream work with direct merge, release, and contributor receipts.',
+    primaryAction: 'Inspect the receipts',
+    requiredTerms: [
+      'CTX',
+      'OpenAI Codex Security',
+      'merged',
+      'released',
+      'independent open-source contributor'
+    ],
+    requiredLinks: ['/field-reports'],
+    schema: 'page',
+    search: {
+      changefreq: 'monthly',
+      priority: '0.84',
+      lastmod: '2026-08-12'
     },
     selfHealing: ['copy:heal', 'search-route:sync', 'canonical-route:review']
   },
@@ -632,7 +971,7 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     primaryAction: 'Bring the workflow',
     requiredTerms: ['workflow', 'pilot', 'runbook', 'approval', 'evidence'],
     requiredLinks: [],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.8',
@@ -651,12 +990,27 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     primaryAction: 'Bring the workflow',
     requiredTerms: ['Control', 'workflow', 'approval', 'evidence', 'reliability'],
     requiredLinks: [],
-    schema: 'faq',
+    schema: 'page',
     search: {
       changefreq: 'monthly',
       priority: '0.8',
       lastmod: '2026-06-19'
     },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
+  {
+    path: '/canon',
+    cluster: 'about',
+    role: 'support',
+    decision: 'index',
+    audience: 'People curious about the character in the Agency workshop.',
+    funnelStage: 'discover',
+    intent: 'Tell the design history through the materials, gestures and repairs that shaped Canon.',
+    primaryAction: 'Start with the hop',
+    requiredTerms: ['Canon', 'felt', 'notebook', 'hop'],
+    requiredLinks: ['/about', '/practice#practice-workbench'],
+    schema: 'article',
+    search: { changefreq: 'monthly', priority: '0.6', lastmod: '2026-11-24' },
     selfHealing: ['copy:heal', 'search-route:sync']
   },
   {
@@ -666,9 +1020,9 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
     decision: 'index',
     audience: 'Readers who want to understand the operator behind CREATE SOMETHING .agency.',
     funnelStage: 'evaluate',
-    intent: 'Explain Micah Johnson and route readers back to the workflow service path.',
-    primaryAction: 'Book',
-    requiredTerms: ['workflow', 'operator', 'judgment', 'evidence', 'trust'],
+    intent: 'Explain Micah Johnson and the diagnosis, engineering, and learning behind technical support.',
+    primaryAction: 'Talk through your workflow',
+    requiredTerms: ['workflow', 'people', 'approval', 'instructions', 'trust'],
     requiredLinks: ['/services'],
     schema: 'page',
     search: {
@@ -677,7 +1031,48 @@ export const marketingPagePortfolio: MarketingPageEntry[] = [
       lastmod: '2026-06-19'
     },
     selfHealing: ['copy:heal', 'search-route:sync', 'canonical-route:review']
-  }
+  },
+  {
+    path: '/workflows',
+    cluster: 'workflow-library',
+    role: 'pillar',
+    decision: 'index',
+    audience: 'Operators looking for a practical answer about AI workflow systems or MCP.',
+    funnelStage: 'discover',
+    intent: 'Route one operating question to a substantive guide and an owned proof surface.',
+    primaryAction: 'Browse the guides',
+    requiredTerms: ['workflow', 'guides', 'MCP', 'proof'],
+    requiredLinks: ['/map'],
+    schema: 'page',
+    search: {
+      changefreq: 'weekly',
+      priority: '0.88',
+      lastmod: '2026-08-09'
+    },
+    selfHealing: ['copy:heal', 'search-route:sync']
+  },
+  ...workflowMarketingDefinitions.map(
+    (guide): MarketingPageEntry => ({
+      path: `/workflows/${guide.slug}`,
+      sourceRoute: '/workflows/[slug]',
+      cluster: 'workflow-library',
+      role: guide.role,
+      decision: 'index',
+      audience: 'Operators evaluating a specific AI workflow, MCP, or review-system boundary.',
+      funnelStage: 'understand',
+      intent: `Answer the ${guide.term} question with a bounded operating path and owned proof.`,
+      primaryAction: 'Start a private workflow draft',
+      requiredTerms: ['workflow', guide.term],
+      requiredLinks: ['/workflows', guide.proof],
+      schema: 'article',
+      search: {
+        changefreq: 'monthly',
+        priority: guide.priority,
+        lastmod: '2026-08-09'
+      },
+      selfHealing: ['copy:heal', 'search-route:sync', 'canonical-route:review']
+    })
+  )
 ];
 
 export function scoreMarketingPage(
@@ -705,24 +1100,18 @@ export function scoreMarketingPage(
       id: 'schema',
       label: `Page uses ${entry.schema} schema`,
       points:
-        entry.schema === 'faq'
-          ? /faqItems/.test(source)
+        entry.schema === 'article'
+          ? /ogType="article"/.test(source) && /publishedTime=/.test(source)
             ? 12
             : 0
-          : entry.schema === 'article'
-            ? /ogType="article"/.test(source) && /publishedTime=/.test(source)
-              ? 12
-              : 0
-            : /<SEO[\s\S]*?>/.test(source)
-              ? 12
-              : 0,
+          : /<SEO[\s\S]*?>/.test(source)
+            ? 12
+            : 0,
       max: 12,
       passed:
-        entry.schema === 'faq'
-          ? /faqItems/.test(source)
-          : entry.schema === 'article'
-            ? /ogType="article"/.test(source) && /publishedTime=/.test(source)
-            : /<SEO[\s\S]*?>/.test(source)
+        entry.schema === 'article'
+          ? /ogType="article"/.test(source) && /publishedTime=/.test(source)
+          : /<SEO[\s\S]*?>/.test(source)
     },
     {
       id: 'primary-action',

@@ -1,7 +1,8 @@
 <script lang="ts">
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import {
     Button,
-    PerformanceCampaignOpening,
     PerformanceCardGrid,
     PerformanceConversionHandoff,
     PerformanceNarrativeStage,
@@ -12,7 +13,7 @@
     type PerformanceProofItem
   } from '@create-something/canon';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
-  import { traceDyeInjectionMedia } from '$lib/data/performanceMedia';
+  import { paperAttachedReceiptMedia } from '$lib/data/performanceMedia';
 
   const beforeAfter: PerformanceCardItem[] = [
     {
@@ -34,7 +35,7 @@
       icon: 'check',
       title: 'One versioned workflow becomes a testable bundle.',
       detail:
-        'The compiler validates the boundary, generates linked operating artifacts, replays representative cases, and fails closed.'
+        'The compiler turns a workflow definition into files and tests. It checks permissions and stops when a rule is missing.'
     }
   ];
 
@@ -160,7 +161,7 @@
 
 <SEO
   title="Marketplace Workflow Compiler Proof | CREATE SOMETHING .agency"
-  description="A complete, explicitly shadow-only Marketplace workflow example: from a versioned workflow map to compiled contracts, representative replay cases, and deterministic proof."
+  description="A local test of a Marketplace workflow, with generated files and repeatable cases. It cannot publish, approve, or change production records."
   keywords="workflow compiler, Marketplace workflow, CREATE SOMETHING Map, governed AI workflow, workflow proof, approval routing, deterministic replay"
   canonical="https://createsomething.agency/proof/marketplace-workflow"
   ogType="article"
@@ -180,9 +181,10 @@
 <div class="marketplace-workflow property-performance">
   <PerformanceCampaignOpening
     eyebrow="Complete workflow · Active development"
-    title="Turn a watched review queue into a testable workflow."
-    lede="This worked example maps the Marketplace template lifecycle from submission through monitoring, then tests it with representative local fixtures. It runs in shadow mode only. Nothing is written, published, or approved in production."
-    media={traceDyeInjectionMedia}
+    expression="editorial"
+    title="Test how a review queue should work."
+    lede="This example maps a template from submission through monitoring and tests the steps with local sample cases. It runs in shadow mode: nothing is written, published, or approved in production."
+    media={paperAttachedReceiptMedia}
     proof={[
       { label: 'Status', value: 'Prototype' },
       { label: 'Mode', value: 'Shadow only' },
@@ -200,10 +202,17 @@
     id="marketplace-proof-story"
     eyebrow="One proof argument"
     title="Every claim here traces back to an artifact."
-    description="The worked example now answers one question: what changed for the operator, how the workflow was compiled, which artifacts remain owned, and what evidence makes the prototype claim inspectable."
+    description="See what the prototype generates, how it is tested, and the limits of the result."
     scenes={proofScenes}
     ariaLabel="Marketplace workflow proof argument"
   >
+    {#snippet preview()}
+      <PerformanceProofStrip
+        items={acceptanceProof}
+        ariaLabel="Workflow compiler acceptance evidence"
+      />
+    {/snippet}
+
     {#snippet artifact(scene: PerformanceNarrativeScene)}
       {#if scene.id === 'change'}
         <PerformanceCardGrid
@@ -223,11 +232,7 @@
           columns={3}
           ariaLabel="Compiled workflow artifacts"
         />
-      {:else}
-        <PerformanceProofStrip
-          items={acceptanceProof}
-          ariaLabel="Workflow compiler acceptance evidence"
-        />
+      {:else if scene.id === 'receipt'}
         <div class="acceptance-receipt" aria-label="Workflow compiler receipt">
           <span>CRE-1191 · workflow compiler</span>
           <strong>ok: true · deterministic: true</strong>
@@ -241,9 +246,10 @@
   </PerformanceNarrativeStage>
 
   <PerformanceConversionHandoff
+    expression="editorial"
     eyebrow="Apply the method"
     title="Bring the handoff your team still watches by hand."
-    description="Map can define the systems, the owners, and the failure points first. Build follows only when the controlled lane is clear enough to test."
+    description="Map the tools, people, and likely failures first. Start building when the task and checks are clear."
     handoff={{
       owner: 'Workflow owner',
       authority: 'Separate pilot approval',
@@ -258,9 +264,62 @@
       </Button>
     {/snippet}
   </PerformanceConversionHandoff>
+
+  <aside class="workflow-library-link" aria-labelledby="workflow-library-link-title">
+    <span>Continue with the operating method</span>
+    <div>
+      <h2 id="workflow-library-link-title">Use the proof as a starting point, not a claim.</h2>
+      <p>
+        The workflow library turns this example into practical guidance for mapping, evaluation,
+        human review, governance, security, and operating evidence.
+      </p>
+      <nav class="proof-continuation" aria-label="Continue from the Marketplace proof">
+        <AgencyWayfindingSign kind="map" label="Return to Practice" detail="Rehearse a workflow before connecting live tools." href="/practice#practice-workbench" direction="back" />
+        <AgencyWayfindingSign kind="proof" label="Browse workflow guides" detail="Apply the method to your task." href="/workflows" />
+      </nav>
+    </div>
+  </aside>
 </div>
 
 <style>
+  .proof-continuation {
+    display: grid;
+    gap: var(--space-performance-sm);
+  }
+
+  .workflow-library-link {
+    display: grid;
+    grid-template-columns: minmax(150px, 0.35fr) minmax(0, 1fr);
+    gap: clamp(1.5rem, 5vw, 5rem);
+    width: min(calc(100% - 2rem), 1120px);
+    margin: 0 auto;
+    padding: clamp(3rem, 7vw, 6rem) 0;
+    border-top: 1px solid var(--color-performance-line, #d7d7d2);
+  }
+
+  .workflow-library-link > span {
+    font-family: var(--font-performance-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+
+  .workflow-library-link h2 {
+    max-width: 22ch;
+    margin: 0;
+    font-family: var(--font-performance-serif, Georgia, serif);
+    font-size: clamp(2rem, 4vw, 3.8rem);
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: -0.035em;
+  }
+
+  .workflow-library-link p {
+    max-width: 720px;
+    margin: 1.25rem 0 1.5rem;
+    line-height: 1.6;
+  }
+
   .acceptance-receipt {
     display: grid;
     gap: 0.62rem;
@@ -292,5 +351,11 @@
   .acceptance-receipt p {
     margin: 0;
     line-height: 1.5;
+  }
+
+  @media (max-width: 720px) {
+    .workflow-library-link {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

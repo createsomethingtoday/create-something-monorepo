@@ -26,6 +26,19 @@ test('Template Review OAuth uses an explicit resource-bound application policy',
 	});
 });
 
+test('Offer Savings OAuth uses an exact resource-bound application policy', () => {
+	const resource = 'https://offer-savings-agent.createsomething.workers.dev/mcp';
+	assert.deepEqual(resolveOAuthApplicationAccessPolicy(resource), {
+		applicationId: 'offer-savings-agent',
+		resource,
+		expiresIn: 3600,
+	});
+	assert.equal(
+		resolveOAuthApplicationAccessPolicy('https://offer-savings-agent.createsomething.workers.dev'),
+		null
+	);
+});
+
 test('Cracked Live Ticket Sync OAuth uses an exact resource-bound application policy', () => {
 	const resource = 'https://halfdozen-cracked-sync-mcp.createsomething.workers.dev/mcp';
 	const policy = resolveOAuthApplicationAccessPolicy(resource);
@@ -59,6 +72,16 @@ test('Half Dozen onboarding OAuth uses an exact resource-bound application polic
 		),
 		null
 	);
+});
+
+test('Agency public-agent discovery OAuth is bound to the .agency origin only', () => {
+	const resource = 'https://createsomething.agency';
+	assert.deepEqual(resolveOAuthApplicationAccessPolicy(resource), {
+		applicationId: 'agency-public-agent-discovery',
+		resource,
+		expiresIn: 3600,
+	});
+	assert.equal(resolveOAuthApplicationAccessPolicy(`${resource}/api/agent-access`), null);
 });
 
 test('unknown OAuth resources do not bypass managed bearer governance', () => {
@@ -262,8 +285,28 @@ test('application access claims require a matching resource audience', () => {
 	assert.equal(isOAuthAccessTokenClaimsForApplication({ ...base, aud: ['https://other.example/mcp'] }), false);
 });
 
-test('OAuth userinfo revokes access when the identity is soft-deleted', () => {
-	assert.equal(isOAuthUserInfoIdentityActive({ deleted_at: null }), true);
-	assert.equal(isOAuthUserInfoIdentityActive({ deleted_at: '2026-07-12T00:00:00.000Z' }), false);
+test('OAuth userinfo revokes access when the identity is soft-deleted or unverified', () => {
+	assert.equal(isOAuthUserInfoIdentityActive({ deleted_at: null, email_verified: 1 }), true);
+	assert.equal(isOAuthUserInfoIdentityActive({ deleted_at: '2026-07-12T00:00:00.000Z', email_verified: 1 }), false);
+	assert.equal(isOAuthUserInfoIdentityActive({ deleted_at: null, email_verified: 0 }), false);
 	assert.equal(isOAuthUserInfoIdentityActive(null), false);
+});
+
+test('GiGi connector tokens are bound to the exact broker origin', () => {
+ const resource = 'https://gigi-connector.createsomething.workers.dev';
+ assert.deepEqual(resolveOAuthApplicationAccessPolicy(resource), {
+  applicationId: 'gigi-connector', resource, expiresIn: 3600,
+ });
+ assert.equal(resolveOAuthApplicationAccessPolicy(`${resource}/mcp`), null);
+ assert.equal(resolveOAuthApplicationAccessPolicy('https://gigi-connector.example.com'), null);
+ assert.equal(resolveOAuthTokenAccessMode(resource, undefined).type, 'application');
+});
+
+test('GiGi DEV is a distinct exact OAuth resource, never a production token alias', () => {
+ const resource='https://gigi-connector-dev.createsomething.workers.dev';
+ assert.deepEqual(resolveOAuthApplicationAccessPolicy(resource),{applicationId:'gigi-connector-dev',resource,expiresIn:3600});
+ assert.equal(resolveOAuthApplicationAccessPolicy(resource+'/')?.resource,resource);
+ assert.equal(resolveOAuthApplicationAccessPolicy(resource+'/mcp'),null);
+ assert.equal(resolveOAuthApplicationAccessPolicy('https://gigi-connector-dev.example.com'),null);
+ assert.equal(resolveOAuthTokenAccessMode(resource,undefined).type,'application');
 });

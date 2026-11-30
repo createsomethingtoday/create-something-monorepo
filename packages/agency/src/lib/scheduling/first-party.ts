@@ -1,5 +1,4 @@
-export const FIRST_PARTY_SCHEDULER_ORIGIN =
-	'https://create-something-scheduler.createsomething.workers.dev';
+export const FIRST_PARTY_SCHEDULER_ORIGIN = 'https://schedule.createsomething.agency';
 
 export const FIRST_PARTY_SCHEDULER_PATH = '/createsomething/together';
 
@@ -14,6 +13,19 @@ export type SchedulerHandoffContext = {
 	atlasSessionId?: string;
 	agentMessages?: number;
 	warmupNotes?: string;
+};
+
+export type SchedulerHandoffSheet = {
+	state: 'ready' | 'empty';
+	summary: string;
+	fields: Array<{ label: string; value: string }>;
+	warmupNotes?: string;
+};
+
+export type BookingHandoffState = {
+	handoffContext: SchedulerHandoffContext;
+	handoffSheet: SchedulerHandoffSheet;
+	schedulerHref: string;
 };
 
 export type SchedulerDeclaredTrafficClass = 'internal' | 'test';
@@ -49,6 +61,8 @@ const SCHEDULER_LIFECYCLE_ACTIONS = new Set<SchedulerLifecycleAction>([
 ]);
 const BOOKING_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const ACTION_TOKEN = /^[A-Za-z0-9._~-]{16,4096}$/;
+const SCHEDULER_DOCUMENT_HEIGHT_MIN = 320;
+const SCHEDULER_DOCUMENT_HEIGHT_MAX = 6000;
 
 function token(value: unknown, max: number): string {
 	return String(value ?? '')
@@ -102,7 +116,8 @@ export function normalizeSchedulerAccessUrl(value: string | URL): SchedulerAcces
 		!actionToken ||
 		!ACTION_TOKEN.test(actionToken) ||
 		Array.from(fragment.keys()).some((key) => key !== 'access')
-	) return null;
+	)
+		return null;
 	return {
 		bookingId,
 		actionToken,
@@ -110,7 +125,10 @@ export function normalizeSchedulerAccessUrl(value: string | URL): SchedulerAcces
 	};
 }
 
-export function schedulerHandoffContext(search = '', warmupNotes?: string): SchedulerHandoffContext {
+export function schedulerHandoffContext(
+	search = '',
+	warmupNotes?: string
+): SchedulerHandoffContext {
 	const params = new URLSearchParams(search);
 	const context: SchedulerHandoffContext = {};
 	const copy = (key: string, target: keyof SchedulerHandoffContext, max: number) => {
@@ -125,21 +143,72 @@ export function schedulerHandoffContext(search = '', warmupNotes?: string): Sche
 	copy('atlas_session_id', 'atlasSessionId', 100);
 	const trafficClass = declaredTrafficClass(params.get('traffic_class'));
 	if (trafficClass) context.trafficClass = trafficClass;
-	if (params.has('score')) {
+	if (params.get('score')?.trim()) {
 		const score = Number(params.get('score'));
 		if (Number.isInteger(score) && score >= 0 && score <= 100) context.score = score;
 	}
-	if (params.has('agent_messages')) {
+	if (params.get('agent_messages')?.trim()) {
 		const agentMessages = Number(params.get('agent_messages'));
 		if (Number.isInteger(agentMessages) && agentMessages >= 0 && agentMessages <= 200) {
 			context.agentMessages = agentMessages;
 		}
 	}
-	const notes = warmupNotes
-		?.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-		.trim();
-	if (notes) context.warmupNotes = notes.slice(0, 2000);
+	const notes = warmupNotes?.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+	// Persisted Map notes must not cross into an unrelated review, including normalized URLs.
+	if (notes && context.intent !== 'technical-review' && context.intent !== 'system-support') context.warmupNotes = notes.slice(0, 2000);
 	return context;
+}
+
+function titleCase(value: string): string {
+	return value
+		.split(/[-_]+/)
+		.filter(Boolean)
+		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+		.join(' ');
+}
+
+/**
+ * Keeps the parent-page receipt aligned with the bounded context sent to the
+ * scheduler without exposing unknown query data or tracking draft notes.
+ */
+export function schedulerHandoffSheet(context: SchedulerHandoffContext): SchedulerHandoffSheet {
+	const fields: SchedulerHandoffSheet['fields'] = [];
+	const add = (label: string, value: string | number | undefined, format = titleCase) => {
+		if (value === undefined || value === '') return;
+		fields.push({ label, value: typeof value === 'number' ? String(value) : format(value) });
+	};
+
+	add('Source', context.source);
+	add('Intent', context.intent);
+	add('Operating lane', context.lane);
+	add('Draft readiness', context.readiness);
+	if (context.score !== undefined)
+		fields.push({ label: 'Readiness score', value: `${context.score} / 100` });
+	if (context.agentMessages !== undefined) {
+		fields.push({
+			label: 'Draft messages',
+			value: `${context.agentMessages} ${context.agentMessages === 1 ? 'message' : 'messages'}`
+		});
+	}
+
+	const hasContext = fields.length > 0 || Boolean(context.warmupNotes);
+	return {
+		state: hasContext ? 'ready' : 'empty',
+		summary: hasContext
+			? 'Review this handoff before you choose a time.'
+			: 'No private draft is attached yet. You can still book a mapping session, or start a draft first.',
+		fields,
+		...(context.warmupNotes ? { warmupNotes: context.warmupNotes } : {})
+	};
+}
+
+export function createBookingHandoffState(search = '', warmupNotes?: string): BookingHandoffState {
+	const handoffContext = schedulerHandoffContext(search, warmupNotes);
+	return {
+		handoffContext,
+		handoffSheet: schedulerHandoffSheet(handoffContext),
+		schedulerHref: buildFirstPartySchedulerUrl(search)
+	};
 }
 
 export function normalizeSchedulerLifecycleMessage(
@@ -171,4 +240,19 @@ export function normalizeSchedulerLifecycleMessage(
 			...(durationMinutes ? { durationMinutes } : {})
 		}
 	};
+}
+
+export function normalizeSchedulerResizeMessage(input: unknown): number | null {
+	if (!input || typeof input !== 'object') return null;
+	const candidate = input as Record<string, unknown>;
+	if (candidate.type !== 'create-something:scheduler-resize') return null;
+	if (typeof candidate.height !== 'number') return null;
+	const height = candidate.height;
+	if (
+		!Number.isFinite(height) ||
+		height < SCHEDULER_DOCUMENT_HEIGHT_MIN ||
+		height > SCHEDULER_DOCUMENT_HEIGHT_MAX
+	)
+		return null;
+	return Math.ceil(height);
 }

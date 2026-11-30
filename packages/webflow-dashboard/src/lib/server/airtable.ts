@@ -1,21 +1,89 @@
+import { fetchMarketplaceSnapshot, type MarketplaceSnapshot } from '@create-something/webflow-dashboard-core/marketplace-snapshot';
+import { selectLatestSnapshotRecords } from '@create-something/webflow-dashboard-core/latest-snapshot';
 import Airtable from 'airtable';
 import { randomBytes, createHash } from 'node:crypto';
 import { isLongDescriptionOnlyAssetVersionChange } from '../utils/asset-version-changes';
-import { isRecoveryOfferStrategy } from '../utils/template-lifecycle-policy';
+import {
+	hasReviewRoundBeenReleased,
+	isReviewRoundClosed,
+	isSilencedReviewStatus
+} from '../utils/review-status';
+import {
+	MAX_ACTIVE_API_KEYS,
+	apiKeyExpirationDate,
+	generateApiKeySecret,
+	isApiKeyExpired,
+	isApiKeyScope,
+	type ApiKeyScope
+} from './api-keys';
 
 // Airtable table IDs
-const TABLES = {
+export const TABLES = {
 	USERS: 'tbldQNGszIyOjt9a1',
 	CREATORS: 'tbljt0plqxdMARZXb',
 	ASSETS: 'tblRwzpWoLgE9MrUm',
-	TEMPLATE_FULFILLMENT_LINKS: 'tbl0QjLG8p4bsOsJj',
-	TEMPLATE_OFFERS: 'tblq5116AUP0kSmwe',
 	API_KEYS: 'tblU5rI3WiQerozvX',
 	TAGS: '🏷️Tags (Free Form)',
 	CATEGORY_PERFORMANCE: 'tblDU1oUiobNfMQP9',
 	LEADERBOARD: 'tblcXLVLYobhNmrg6',
-	ASSET_VERSIONS: 'tblHxZ2hgSFLZxsZu'
+	ASSET_VERSIONS: 'tblHxZ2hgSFLZxsZu',
+	// ⚖️Exceptions — per-item app-review exception ledger. Queried by field ID
+	// (returnFieldsByFieldId) because display names in this table are volatile.
+	EXCEPTIONS: 'tblnbaaIbIulWl0b7'
 } as const;
+
+// ⚖️Exceptions field IDs (see webflow-app-review-mcp schema — the canonical map).
+const EXCEPTIONS_FIELD_IDS = {
+	item: 'fldmJcVJCytD1VY1r',
+	type: 'fldUqjcnkOUO7RRKS',
+	decisionDatetime: 'fldhqW4RSpazA6421',
+	// Formula: 1 only when ⚖️Status = ❌Denied. Denied = "fix required" —
+	// a denied exception waives nothing, the finding must be fixed.
+	denied: 'fldJXVOBAeKLACZtc',
+	versionLink: 'fldqVk39RERL1tVPP',
+	// Lookup of the linked version's asset-record-ID rollup — lets us filter
+	// exception rows by asset without knowing display names.
+	assetRecordIdLookup: 'fld2v3CWkknayjbjA'
+} as const;
+
+// 🤝Partnership App checkbox on Assets (CRM-synced daily by partner-flag-sync).
+const ASSETS_PARTNERSHIP_APP_FIELD_ID = 'fldzZ2Zo8a7vtIMT3';
+
+// Version Number and 📝Review Status on 🖌️Asset Versions.
+const ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID = 'fldn2ImbgwKfCdWWA';
+const ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID = 'flde8Huk5NRIdm2wZ';
+const ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID = 'fldjYFJMGTerFYlol';
+const ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID = 'fldWTKKh989L4lTTB';
+
+// Durable release evidence on 🖌️Asset Versions, written by the
+// "🌐Release evidence — stamp released feedback" automation (CRE-1874):
+// 📅Feedback Released At + 🌐Released Feedback (Snapshot).
+const ASSET_VERSIONS_RELEASED_AT_FIELD_ID = 'flddzMIDaAO9TSbKT';
+const ASSET_VERSIONS_RELEASED_FEEDBACK_FIELD_ID = 'fldd1FbAW3sVFw0UU';
+
+// Asset-record-ID rollup on 🖌️Asset Versions (filterable by {fldId} formula).
+const ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID = 'fldknoYakli2sqznT';
+
+// API Keys table columns. The original Next.js dashboard wrote the same columns,
+// and it still verifies keys against them.
+const API_KEY_FIELDS = {
+	hash: 'API Key Hash',
+	creator: 'Creator',
+	status: 'Status',
+	scopes: 'Scopes',
+	name: 'Key Name',
+	prefix: 'Key Prefix',
+	expirationDate: 'Expiration Date',
+	requestCount: 'Request Count',
+	lastUsed: 'Last Used',
+	createdDate: 'Created Date'
+} as const;
+
+// Creators → API Keys back-link, and the Assets lookup of the creator record ID.
+const CREATOR_API_KEYS_FIELD = 'API Keys';
+const ASSETS_CREATOR_RECORD_ID_FIELD = '⚙️🎨Creator Record ID';
+
+const AIRTABLE_RECORD_ID_PATTERN = /^rec[A-Za-z0-9]{14}$/;
 
 // Airtable field IDs for authentication
 const FIELDS = {
@@ -33,6 +101,7 @@ const VIEWS = {
 interface AirtableEnv {
 	AIRTABLE_API_KEY: string;
 	AIRTABLE_BASE_ID: string;
+	MARKETPLACE_INSIGHTS_SNAPSHOT_TABLE_ID?: string;
 	ENVIRONMENT?: string;
 	DEBUG_AIRTABLE?: string;
 }
@@ -615,9 +684,20 @@ export interface Asset {
 	submittedDate?: string;
 	publishedDate?: string;
 	decisionDate?: string;
+	/**
+	 * Beacon-era unique viewers (sessions) from `$lib/server/template-views`.
+	 * Undefined until applyTemplateViews() runs, or when the beacon is
+	 * unavailable — never read from the frozen Airtable `📋 Unique Viewers`.
+	 */
 	uniqueViewers?: number;
+	/** Marketplace detail path, e.g. `/templates/html/<slug>` (templates only). */
+	adminDetailPagePath?: string;
+	/** Slug the view beacon keys on; set by applyTemplateViews(). */
+	beaconSlug?: string;
 	cumulativePurchases?: number;
 	cumulativeRevenue?: number;
+	/** Lifetime sales through the creator's fulfillment links (paid off-platform; not in purchases/revenue). */
+	fulfillmentLinkSales?: number;
 	latestReviewStatus?: string;
 	latestReviewDate?: string;
 	latestReviewFeedback?: string;
@@ -627,17 +707,6 @@ export interface Asset {
 	priceString?: string;
 	priceAmount?: number;
 	searchVisibility?: string;
-	qualifiedSales30d?: number;
-	recoveryOfferUsed?: boolean;
-	activeOfferLabel?: string;
-	activeOfferPrice?: number;
-	activeOfferEndsAt?: string;
-	activeOfferCtaUrl?: string;
-	activeOfferVisibility?: string;
-	activeOfferMode?: string;
-	activeOfferStrategy?: string;
-	offerPruneReviewAt?: string;
-	postOfferAction?: string;
 	appCapabilities?: string;
 	appInstallUrl?: string;
 	appScopes?: string[];
@@ -696,37 +765,6 @@ export interface AssetUpdateData {
 	assetVersionChanges?: AssetVersionChanges;
 }
 
-export type TemplateOfferStrategy =
-	| 'Limited-time sale'
-	| 'Creator-managed price test'
-	| 'Prune recovery test'
-	| 'Exit sale before delist'
-	| 'Retention save';
-
-export type TemplateOfferPostOfferAction =
-	| 'Return to standard checkout'
-	| 'Review search visibility after expiry'
-	| 'Move to detail-only after expiry'
-	| 'Delist / archive after expiry';
-
-export interface TemplateOfferRequestInput {
-	creatorEmail: string;
-	offerLabel: string;
-	offerPrice: number;
-	startsAt?: string;
-	endsAt: string;
-	offerStrategy: TemplateOfferStrategy;
-	postOfferAction: TemplateOfferPostOfferAction;
-	notes?: string;
-	termsAcceptedAt: string;
-	visibilityTermsAcceptedAt?: string;
-}
-
-export interface TemplateOfferRequestResult {
-	offerId: string;
-	approvalStatus: 'Pending';
-}
-
 export interface Creator {
 	id: string;
 	name: string;
@@ -753,11 +791,40 @@ export interface ApiKey {
 	name: string;
 	keyPrefix?: string;
 	createdAt: string;
+	/** Calendar date (YYYY-MM-DD); the key stops working at 00:00 UTC that day. */
 	expiresAt?: string;
 	lastUsedAt?: string;
-	scopes: string[];
+	scopes: ApiKeyScope[];
 	status: 'Active' | 'Revoked' | 'Expired';
 	requestCount?: number;
+}
+
+/** An API key row with the server-only fields needed to verify and own it. */
+export interface ApiKeyRecord extends ApiKey {
+	keyHash: string;
+	/**
+	 * Creator records the key reads. One email can sit on several creator
+	 * records; a key is linked to all of them, so it reads the same assets its
+	 * owner sees in the dashboard. The first is the profile the dashboard shows.
+	 */
+	creatorIds: string[];
+}
+
+/** The part of a creator profile the Marketplace already shows publicly. */
+export interface CreatorPublicProfile {
+	id: string;
+	name: string;
+	slug: string | null;
+	avatarUrl: string | null;
+	biography: string | null;
+	websiteUrl: string | null;
+}
+
+export class ApiKeyError extends Error {
+	constructor(public readonly code: 'CREATOR_NOT_FOUND' | 'MAX_KEYS_REACHED') {
+		super(code);
+		this.name = 'ApiKeyError';
+	}
 }
 
 export interface CreatorCategorySplit {
@@ -783,7 +850,8 @@ export interface AssetVersion {
 	createdAt: string;
 	createdBy: string;
 	changes: string;
-	snapshot: AssetVersionSnapshot;
+	/** Null for a listing-edit version: only a manual version note stores a snapshot. */
+	snapshot: AssetVersionSnapshot | null;
 }
 
 export interface AssetVersionSnapshot extends AssetUpdateData {
@@ -834,6 +902,27 @@ type AirtableWritableValue =
 	| null
 	| undefined;
 
+/**
+ * Fields on 🖌️Asset Versions that a listing edit writes, by field id. The
+ * legacy template editor writes the same five and nothing else; keep the two
+ * in step. Airtable rejects the whole record when one name or id is unknown,
+ * so this set must match the live table exactly. Field names are not used
+ * anywhere in the version code: the table has none of the plain names
+ * (Snapshot, Changes, Asset ID, Version Number, Created At, Created By).
+ */
+export const ASSET_VERSION_WRITE_FIELDS = {
+	/** 👛Asset: link to the asset record. */
+	asset: 'fldemWilqCQcOCh5s',
+	/** ℹ️Version #. */
+	versionNumber: ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID,
+	/** 📝Review Type. */
+	reviewType: 'fldjYFJMGTerFYlol',
+	/** ⚙️Asset Update Payload Body: the change record as JSON. */
+	changes: 'fldc999gbJ8LWWoTC',
+	/** 👀🔔Suppress Notifications? A listing edit opens no review ticket. */
+	suppressNotifications: 'fldLEIZMEjZvH5n23'
+} as const;
+
 export function buildAssetVersionCreateFields(
 	assetId: string,
 	versionNumber: number,
@@ -841,59 +930,188 @@ export function buildAssetVersionCreateFields(
 	snapshot: AssetVersionSnapshot,
 	createdBy: string
 ): Record<string, AirtableWritableValue> {
+	// A structured change record is stored as the legacy editor stores it, so
+	// reviewers read one format. Only a manual note (a string) carries the
+	// snapshot, inside the same field; the table has no snapshot field.
 	const changesJson =
 		typeof changes === 'string'
 			? JSON.stringify({ changes, snapshot, createdBy })
 			: JSON.stringify(changes);
 
 	return {
-		'fldemWilqCQcOCh5s': [assetId],
-		'fldn2ImbgwKfCdWWA': versionNumber,
-		'fldjYFJMGTerFYlol': 'Meta Update',
-		'fldc999gbJ8LWWoTC': changesJson,
-		'fldLEIZMEjZvH5n23': ['zendesk'],
-		Snapshot: JSON.stringify(snapshot)
+		[ASSET_VERSION_WRITE_FIELDS.asset]: [assetId],
+		[ASSET_VERSION_WRITE_FIELDS.versionNumber]: versionNumber,
+		[ASSET_VERSION_WRITE_FIELDS.reviewType]: 'Meta Update',
+		[ASSET_VERSION_WRITE_FIELDS.changes]: changesJson,
+		[ASSET_VERSION_WRITE_FIELDS.suppressNotifications]: ['zendesk']
 	};
 }
 
-function parseAssetVersionSnapshot(record: Airtable.Record<Airtable.FieldSet>): AssetVersionSnapshot | null {
-	const snapshotField = record.fields['Snapshot'];
-	if (typeof snapshotField === 'string' && snapshotField.trim()) {
-		try {
-			return JSON.parse(snapshotField) as AssetVersionSnapshot;
-		} catch {
+/** Fields a version read asks for. Records are read by field id (returnFieldsByFieldId). */
+const ASSET_VERSION_READ_FIELDS = [
+	ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID,
+	ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID,
+	ASSET_VERSION_WRITE_FIELDS.changes
+];
+
+/** The `{changes, snapshot, createdBy}` wrapper of a manual version note, when the payload is one. */
+function parseVersionNote(payload: string): { snapshot?: AssetVersionSnapshot; createdBy?: string } | null {
+	try {
+		const parsed = JSON.parse(payload) as { snapshot?: unknown; createdBy?: unknown } | null;
+		if (!parsed || typeof parsed !== 'object' || !parsed.snapshot || typeof parsed.snapshot !== 'object') {
 			return null;
 		}
+		return {
+			snapshot: parsed.snapshot as AssetVersionSnapshot,
+			createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : undefined
+		};
+	} catch {
+		return null;
 	}
-
-	const changesField = record.fields['Changes'];
-	if (typeof changesField === 'string' && changesField.trim()) {
-		try {
-			const parsed = JSON.parse(changesField) as { snapshot?: AssetVersionSnapshot };
-			if (parsed && typeof parsed === 'object' && parsed.snapshot) {
-				return parsed.snapshot;
-			}
-		} catch {
-			return null;
-		}
-	}
-
-	return null;
 }
 
-function mapAssetVersionRecord(record: Airtable.Record<Airtable.FieldSet>): AssetVersion | null {
-	const snapshot = parseAssetVersionSnapshot(record);
-	if (!snapshot) return null;
+/**
+ * One version record, read by field id. A listing-edit version has no
+ * snapshot, so it is listed with `snapshot: null`; it cannot be compared or
+ * rolled back to. Null only when the record is not a version of an asset.
+ */
+export function mapAssetVersionRecord(record: {
+	id: string;
+	fields: Airtable.FieldSet;
+	_rawJson?: { createdTime?: string };
+}): AssetVersion | null {
+	const assetId = firstString(record.fields[ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID]);
+	const versionNumber = Number(record.fields[ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID]);
+	if (!assetId || !Number.isFinite(versionNumber)) return null;
+
+	const changes = firstString(record.fields[ASSET_VERSION_WRITE_FIELDS.changes]) ?? '';
+	const note = changes ? parseVersionNote(changes) : null;
 
 	return {
 		id: record.id,
-		assetId: record.fields['Asset ID'] as string,
-		versionNumber: record.fields['Version Number'] as number,
-		createdAt: record.fields['Created At'] as string,
-		createdBy: record.fields['Created By'] as string,
-		changes: record.fields['Changes'] as string,
-		snapshot
+		assetId,
+		versionNumber,
+		createdAt: record._rawJson?.createdTime ?? '',
+		createdBy: note?.createdBy ?? '',
+		changes,
+		snapshot: note?.snapshot ?? null
 	};
+}
+
+/**
+ * One submitted version of an asset as the review team tracks it. `rawStatus`
+ * is the internal 📝Review Status and must stay server-side: map it with
+ * creatorReviewStatusLabel before it reaches a creator.
+ */
+export interface ReviewRound {
+	id: string;
+	versionNumber: number;
+	reviewType?: string;
+	submittedAt?: string;
+	rawStatus: string;
+}
+
+/**
+ * A ❌Denied app-review exception item — a finding that was evaluated for an
+ * exception and ruled "fix required". Shown to partnership-app creators only,
+ * and only after the review round's feedback has been released to them.
+ *
+ * Deliberately excludes rationale and decision notes: those fields carry
+ * internal deliberation and must never reach a creator surface.
+ */
+export interface RequiredFixExceptionItem {
+	id: string;
+	item: string;
+	type?: string;
+	decidedAt?: string;
+	versionRecordId?: string;
+	versionNumber?: number;
+}
+
+/**
+ * Formula for ❌Denied exception rows belonging to one asset. Uses `{fldXxx}`
+ * field-ID references so it is immune to display-name changes.
+ */
+export function buildRequiredFixExceptionsFormula(assetRecordId: string): string {
+	return `AND({${EXCEPTIONS_FIELD_IDS.denied}} = 1, FIND(${airtableFormulaValue(
+		assetRecordId
+	)}, ARRAYJOIN({${EXCEPTIONS_FIELD_IDS.assetRecordIdLookup}})) > 0)`;
+}
+
+/**
+ * Map an ⚖️Exceptions record fetched with returnFieldsByFieldId. Returns null
+ * for rows without an item name (nothing meaningful to show).
+ */
+export function mapRequiredFixExceptionRecord(
+	record: Airtable.Record<Airtable.FieldSet>
+): RequiredFixExceptionItem | null {
+	const item = firstString(record.fields[EXCEPTIONS_FIELD_IDS.item]);
+	if (!item) return null;
+
+	const versionLinks = record.fields[EXCEPTIONS_FIELD_IDS.versionLink];
+	const versionRecordId =
+		Array.isArray(versionLinks) && typeof versionLinks[0] === 'string'
+			? versionLinks[0]
+			: undefined;
+
+	return {
+		id: record.id,
+		item,
+		type: firstString(record.fields[EXCEPTIONS_FIELD_IDS.type]),
+		decidedAt: firstString(record.fields[EXCEPTIONS_FIELD_IDS.decisionDatetime]),
+		versionRecordId
+	};
+}
+
+export interface RequiredFixVersionInfo {
+	versionNumber?: number;
+	reviewStatus?: string;
+	releasedAt?: string;
+}
+
+/**
+ * Per-version release gate for exception items. The exceptions query is
+ * asset-wide, but each item may only surface once ITS OWN review round has
+ * been released to the creator — an item from a round still on hold or in a
+ * silent state must not ride a later round's release. Fail-closed: items
+ * without a resolvable, released version are dropped.
+ *
+ * Release evidence, in preference order:
+ * 1. 📅Feedback Released At stamp — durable, survives every later status
+ *    transition (written by the release-evidence automation, CRE-1874).
+ * 2. Current-status fallback (hasReviewRoundBeenReleased) — for rounds
+ *    released before the automation existed.
+ * A closed round (approved/archived) always hides its items: they are
+ * resolved history, not open required fixes.
+ */
+export function gateRequiredFixesByVersion(
+	items: RequiredFixExceptionItem[],
+	versions: Map<string, RequiredFixVersionInfo>
+): RequiredFixExceptionItem[] {
+	const gated: RequiredFixExceptionItem[] = [];
+
+	for (const item of items) {
+		if (!item.versionRecordId) continue;
+		const version = versions.get(item.versionRecordId);
+		if (!version) continue;
+		if (isReviewRoundClosed(version.reviewStatus)) continue;
+		// A currently-silenced round shows nothing even when stamped: the
+		// silence (partnership shield) is the operative intent, and a stamp
+		// could have landed moments before a shield conversion.
+		if (isSilencedReviewStatus(version.reviewStatus)) continue;
+
+		const released =
+			Boolean(version.releasedAt) || hasReviewRoundBeenReleased(version.reviewStatus);
+		if (!released) continue;
+
+		gated.push(
+			Number.isFinite(version.versionNumber)
+				? { ...item, versionNumber: version.versionNumber }
+				: item
+		);
+	}
+
+	return gated;
 }
 
 function firstString(value: unknown): string | undefined {
@@ -1015,182 +1233,6 @@ function buildFeaturesField(features: string[]): string {
 		.join('\n');
 }
 
-function parseCurrencyAmount(value?: string): number | undefined {
-	if (!value) return undefined;
-	const match = value.replace(/,/g, '').match(/\$?\s*(\d+(?:\.\d{1,2})?)/);
-	if (!match) return undefined;
-	const amount = Number(match[1]);
-	return Number.isFinite(amount) ? amount : undefined;
-}
-
-function firstNumber(...values: unknown[]): number | undefined {
-	for (const value of values) {
-		if (typeof value === 'number' && Number.isFinite(value)) return value;
-		const raw = firstString(value);
-		if (!raw) continue;
-		const parsed = Number(raw.replace(/,/g, ''));
-		if (Number.isFinite(parsed)) return parsed;
-	}
-	return undefined;
-}
-
-function firstBoolean(...values: unknown[]): boolean | undefined {
-	for (const value of values) {
-		if (typeof value === 'boolean') return value;
-		if (typeof value === 'number') return value > 0;
-		const raw = firstString(value)?.toLowerCase();
-		if (!raw) continue;
-		if (['true', 'yes', 'used', 'complete', 'completed', '1'].includes(raw)) return true;
-		if (['false', 'no', 'unused', 'not used', '0'].includes(raw)) return false;
-	}
-	return undefined;
-}
-
-function addDaysIso(dateValue: string, days: number): string {
-	const date = new Date(dateValue);
-	if (Number.isNaN(date.getTime())) {
-		return new Date().toISOString();
-	}
-	date.setUTCDate(date.getUTCDate() + days);
-	return date.toISOString();
-}
-
-function linkedRecordIds(value: unknown): string[] {
-	if (Array.isArray(value)) {
-		return value.flatMap((entry) => linkedRecordIds(entry));
-	}
-
-	if (typeof value === 'string') {
-		const trimmed = value.trim();
-		return /^rec[A-Za-z0-9]+$/.test(trimmed) ? [trimmed] : [];
-	}
-
-	if (value && typeof value === 'object') {
-		const record = value as Record<string, unknown>;
-		return linkedRecordIds(record.id ?? record.recordId);
-	}
-
-	return [];
-}
-
-function dateTimestamp(value: unknown): number | null {
-	if (typeof value === 'number' && Number.isFinite(value)) return value;
-	const raw = firstString(value);
-	if (!raw) return null;
-	const timestamp = Date.parse(raw);
-	return Number.isFinite(timestamp) ? timestamp : null;
-}
-
-function normalizedFieldText(value: unknown): string {
-	return firstString(value)?.trim().toLowerCase() ?? '';
-}
-
-function isApprovedLikeTemplateOffer(record: Airtable.Record<Airtable.FieldSet>): boolean {
-	const status = normalizedFieldText(record.fields['⚙️Approval Status']);
-	return status === 'approved' || status === 'live';
-}
-
-function isResolvedTemplateOffer(record: Airtable.Record<Airtable.FieldSet>): boolean {
-	const status = normalizedFieldText(record.fields['⚙️Approval Status']);
-	return ['approved', 'live', 'expired', 'complete', 'completed'].includes(status);
-}
-
-function isPublicActiveTemplateOffer(
-	record: Airtable.Record<Airtable.FieldSet>,
-	now = new Date()
-): boolean {
-	if (!isApprovedLikeTemplateOffer(record)) return false;
-
-	const nowTime = now.getTime();
-	const startsAt = dateTimestamp(record.fields['📅Starts At']);
-	if (startsAt !== null && startsAt > nowTime) return false;
-
-	const endsAt = dateTimestamp(record.fields['📅Ends At']);
-	if (endsAt !== null && endsAt <= nowTime) return false;
-
-	const visibility = normalizedFieldText(record.fields['👁️Visibility']);
-	if (visibility.includes('hidden') || visibility.includes('internal')) return false;
-
-	return true;
-}
-
-function isRecoveryTemplateOffer(record: Airtable.Record<Airtable.FieldSet>): boolean {
-	return isResolvedTemplateOffer(record) && isRecoveryOfferStrategy(firstString(record.fields['⚙️Offer Strategy']));
-}
-
-function activeOfferModeKey(record: Airtable.Record<Airtable.FieldSet>): 'marketplace' | 'fulfillment_link' {
-	const mode = normalizedFieldText(record.fields['⚙️Offer Mode']);
-	return mode.includes('fulfillment') ? 'fulfillment_link' : 'marketplace';
-}
-
-function compareActiveTemplateOffers(
-	a: Airtable.Record<Airtable.FieldSet>,
-	b: Airtable.Record<Airtable.FieldSet>
-): number {
-	const aStatus = normalizedFieldText(a.fields['⚙️Approval Status']);
-	const bStatus = normalizedFieldText(b.fields['⚙️Approval Status']);
-	if (aStatus !== bStatus) {
-		if (aStatus === 'live') return -1;
-		if (bStatus === 'live') return 1;
-	}
-
-	const aEndsAt = dateTimestamp(a.fields['📅Ends At']) ?? Number.POSITIVE_INFINITY;
-	const bEndsAt = dateTimestamp(b.fields['📅Ends At']) ?? Number.POSITIVE_INFINITY;
-	if (aEndsAt !== bEndsAt) return aEndsAt - bEndsAt;
-
-	return a.id.localeCompare(b.id);
-}
-
-function selectActiveTemplateOffer(
-	records: readonly Airtable.Record<Airtable.FieldSet>[],
-	now = new Date()
-): Airtable.Record<Airtable.FieldSet> | null {
-	return records
-		.filter((record) => isPublicActiveTemplateOffer(record, now))
-		.sort(compareActiveTemplateOffers)[0] ?? null;
-}
-
-function buildTemplateOfferMirrorFields(
-	activeOffer: Airtable.Record<Airtable.FieldSet> | null,
-	recoveryOfferUsed: boolean,
-	generatedAt?: string | null
-): Record<string, AirtableWritableValue> {
-	const publicCtaUrl = activeOffer ? firstString(activeOffer.fields['🔗Public CTA URL']) : undefined;
-	const offerPrice = activeOffer ? firstNumber(activeOffer.fields['💲Offer Price']) : undefined;
-
-	return {
-		'✅Active Offer Enabled (🏗️ only)': Boolean(activeOffer),
-		'⚙️Active Offer Mode (🏗️ only)': activeOffer ? activeOfferModeKey(activeOffer) : null,
-		// Whalesync maps the CMS "Offer Mode" Option field to the legacy select, whose
-		// option names are fixed in Webflow. Keep it stamped until that CMS field is
-		// converted to plain text and remapped to the field above.
-		'❌LEGACY ⚙️Active Offer Mode (🏗️ only)': activeOffer
-			? activeOfferModeKey(activeOffer) === 'fulfillment_link'
-				? 'Fulfillment Link'
-				: 'Marketplace'
-			: null,
-		'🎟️Active Offer Label (🏗️ only)': activeOffer
-			? firstString(activeOffer.fields['🏷️Offer Label']) || 'Limited offer'
-			: null,
-		'🎟️Active Offer Price (🏗️ only)': activeOffer && offerPrice !== undefined ? offerPrice : null,
-		'📅Active Offer Ends At (🏗️ only)': activeOffer ? firstString(activeOffer.fields['📅Ends At']) || null : null,
-		'🔗Active Offer CTA URL (🏗️ only)': publicCtaUrl || null,
-		'👁️Active Offer Visibility (🏗️ only)': activeOffer ? firstString(activeOffer.fields['👁️Visibility']) || null : null,
-		'⚙️Post-Offer Action (🏗️ only)': activeOffer
-			? firstString(activeOffer.fields['⚙️Post-Offer Action']) || null
-			: null,
-		'⚙️Active Offer Strategy (🏗️ only)': activeOffer
-			? firstString(activeOffer.fields['⚙️Offer Strategy']) || null
-			: null,
-		'📅Offer Prune Review At (🏗️ only)': activeOffer
-			? firstString(activeOffer.fields['📅Prune Review At']) || null
-			: null,
-		'🔗Active Fulfillment Link (🏗️ only)': publicCtaUrl || null,
-		'📅Active Fulfillment Link Generated At (🏗️ only)': activeOffer ? generatedAt || null : null,
-		'✅Recovery Offer Used (🏗️ only)': recoveryOfferUsed
-	};
-}
-
 export function resolveAssetType(fields: Airtable.FieldSet): Asset['type'] {
 	const candidates = [
 		fields['⚙️🆎Type (Text)'],
@@ -1224,7 +1266,10 @@ function extractAttachmentUrls(value: unknown): string[] {
 }
 
 function getScreenshotAltTexts(fields: Airtable.FieldSet): string[] {
-	return Array.from({ length: 5 }, (_, index) => firstString(fields[`Alt Text Screenshot ${index + 1}`]) || '');
+	// Reads come back keyed by field name; writes use the field ID.
+	const raw = firstString(fields['🖼️Carousel Images Alt Text']) || '';
+	const lines = raw ? raw.split('\n') : [];
+	return Array.from({ length: 5 }, (_, index) => (lines[index] || '').trim());
 }
 
 export function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asset {
@@ -1236,32 +1281,8 @@ export function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asse
 	const carouselImages = extractAttachmentUrls(record.fields['🖼️Carousel Images']);
 	const support = parseSupportField(record.fields['🔗Support Email/URL']);
 	const type = resolveAssetType(record.fields);
-	const activeOfferPriceRaw = record.fields['🎟️Active Offer Price (🏗️ only)'];
-	const activeOfferPrice =
-		typeof activeOfferPriceRaw === 'number' ? activeOfferPriceRaw : Number(activeOfferPriceRaw);
 	const priceAmountRaw = record.fields['🥞💲Template Price Filter (🏗️ only)'];
 	const priceAmount = typeof priceAmountRaw === 'number' ? priceAmountRaw : Number(priceAmountRaw);
-	const activeOfferStrategy = firstString(record.fields['⚙️Active Offer Strategy (🏗️ only)']);
-	// No lifetime-purchase fallback: the re-entry threshold is a rolling 30-day
-	// gate, and treating cumulative sales as recent sales would let stale
-	// templates satisfy it. Unknown stays unknown.
-	const qualifiedSales30d = firstNumber(
-		record.fields['✅Qualified Sales 30d (🏗️ only)'],
-		record.fields['✅Qualified Sales (30d) (🏗️ only)'],
-		record.fields['Qualified Sales 30d'],
-		record.fields['TOTAL_SALES_30D']
-	);
-	const recoveryOfferUsed =
-		firstBoolean(
-			record.fields['✅Recovery Offer Used (🏗️ only)'],
-			record.fields['Recovery Offer Used'],
-			record.fields['recovery_offer_used']
-		) ??
-		Boolean(
-			activeOfferStrategy &&
-				(isRecoveryOfferStrategy(activeOfferStrategy) ||
-					activeOfferStrategy.toLowerCase().includes('recovery'))
-		);
 
 	return {
 		id: record.id,
@@ -1281,17 +1302,20 @@ export function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asse
 		previewUrl:
 			firstString(record.fields['🔗Preview Site URL']) ||
 			firstString(record.fields['fldROrXCnuZyKNCxW']),
-		marketplaceUrl: firstString(record.fields['🔗Marketplace URL']),
+		marketplaceUrl: firstString(record.fields['🔗Listing URL']),
 		submittedDate: firstString(record.fields['📅Submitted Date']),
 		publishedDate:
 			firstString(record.fields['🚀📅Published Date']) ||
-			firstString(record.fields['📅Published Date']),
+			firstString(record.fields['👀📅Published Date (Override)']),
 		decisionDate: firstString(record.fields['🚀📅Decision Date']),
-		uniqueViewers: Number(record.fields['📋 Unique Viewers']) || 0,
+		// 📋 Unique Viewers froze on 2026-07-21; viewers come from the beacon overlay.
+		uniqueViewers: undefined,
+		adminDetailPagePath: firstString(record.fields['🏸Admin Detail Page Path (🏗️ only)']),
 		cumulativePurchases: Number(record.fields['📋 Cumulative Purchases']) || 0,
 		cumulativeRevenue: Number(record.fields['📋 Cumulative Revenue']) || 0,
+		fulfillmentLinkSales: Number(record.fields['📋 Fulfillment-link Sales']) || 0,
 		latestReviewStatus: firstString(record.fields['📝Latest Review Status']),
-		latestReviewDate: firstString(record.fields['📝Latest Review Date']),
+		latestReviewDate: firstString(record.fields['🚀📅Latest Version Review Status LMT']),
 		latestReviewFeedback: firstString(record.fields['🖌️📝Latest Review Feedback']),
 		rejectionFeedback:
 			firstString(record.fields['🚩Rejection Feedback']) ||
@@ -1306,23 +1330,10 @@ export function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asse
 			firstString(record.fields['👁️Search Visibility (🏗️ only)']) ||
 			firstString(record.fields['Search Visibility']) ||
 			firstString(record.fields['search_visibility']),
-		qualifiedSales30d,
-		recoveryOfferUsed,
-		activeOfferLabel: firstString(record.fields['🎟️Active Offer Label (🏗️ only)']),
-		activeOfferPrice: Number.isFinite(activeOfferPrice) ? activeOfferPrice : undefined,
-		activeOfferEndsAt: firstString(record.fields['📅Active Offer Ends At (🏗️ only)']),
-		activeOfferCtaUrl: firstString(record.fields['🔗Active Offer CTA URL (🏗️ only)']),
-		activeOfferVisibility: firstString(record.fields['👁️Active Offer Visibility (🏗️ only)']),
-		activeOfferMode: firstString(record.fields['⚙️Active Offer Mode (🏗️ only)']),
-		activeOfferStrategy,
-		offerPruneReviewAt: firstString(record.fields['📅Offer Prune Review At (🏗️ only)']),
-		postOfferAction: firstString(record.fields['⚙️Post-Offer Action (🏗️ only)']),
 		appCapabilities: firstString(record.fields['ℹ️Capabilities (🖥️ only)']),
 		appInstallUrl: firstString(record.fields['🔗Install URL (🖥️ only)']),
-		appScopes: parseScopesField(
-			record.fields['ℹ️Scopes'] ?? record.fields['Scopes'] ?? record.fields['all-selected-scopes']
-		),
-		appAvatarAltText: firstString(record.fields['App Avatar Alt Text']),
+		appScopes: parseScopesField(record.fields['⚙️Scope(s)']),
+		appAvatarAltText: firstString(record.fields['🖼️Thumbnail Alt Text']),
 		paymentType: parseDelimitedStringArray(record.fields['ℹ️💲Payment Types']),
 		visibility: firstString(record.fields['ℹ️Visibility (🖥️ only)']),
 		appCategory: parseDelimitedStringArray(record.fields['ℹ️🪣Categories (Text)']),
@@ -1332,7 +1343,7 @@ export function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asse
 		appFeaturesOverview: parseFeaturesField(
 			record.fields['❓ℹ️✨Features Text (MIGRATE TO LINKED FIELD)']
 		),
-		appDeveloperNotes: firstString(record.fields['Developer Notes']),
+		appDeveloperNotes: firstString(record.fields['ℹ️Notes']),
 		appAccessCredentials: firstString(record.fields['ℹ️Credentials']),
 		appVideoUrl: firstString(record.fields['🔗Promo Video URL (🖥️ only)']),
 		appDemoVideoUrl: firstString(record.fields['🔗Demo Video URL']),
@@ -1344,12 +1355,34 @@ export function mapAssetRecord(record: Airtable.Record<Airtable.FieldSet>): Asse
 	};
 }
 
+/**
+ * Airtable's update endpoint is expected to return the record it wrote. Do not
+ * trust that SDK response at the UI boundary: a null or empty batch response
+ * otherwise turns a failed cover update into `Cannot read properties of null
+ * (reading 'id')` while we log a successful update.
+ */
+export function firstUpdatedAirtableRecord(
+	records: unknown
+): Airtable.Record<Airtable.FieldSet> | null {
+	if (!Array.isArray(records)) return null;
+
+	const record = records[0];
+	if (!record || typeof record !== 'object') return null;
+
+	const candidate = record as Partial<Airtable.Record<Airtable.FieldSet>>;
+	if (typeof candidate.id !== 'string' || !candidate.fields || typeof candidate.fields !== 'object') {
+		return null;
+	}
+
+	return candidate as Airtable.Record<Airtable.FieldSet>;
+}
+
 function requiresCurrentSupportRecord(data: AssetUpdateData): boolean {
 	const isSupportUpdate = data.appSupportEmail !== undefined || data.appSupportUrl !== undefined;
 	return isSupportUpdate && (data.appSupportEmail === undefined || data.appSupportUrl === undefined);
 }
 
-function buildAssetUpdateFields(
+export function buildAssetUpdateFields(
 	data: AssetUpdateData,
 	currentAsset?: Asset | null
 ): Record<string, AirtableWritableValue> {
@@ -1357,7 +1390,6 @@ function buildAssetUpdateFields(
 	const fields: Record<string, any> = {};
 
 	if (data.name !== undefined) fields['Name'] = data.name;
-	if (data.description !== undefined) fields['📝Description'] = data.description;
 	if (data.descriptionShort !== undefined) fields['ℹ️Description (Short)'] = data.descriptionShort;
 	if (data.descriptionLongHtml !== undefined) fields['ℹ️Description (Long).html'] = data.descriptionLongHtml;
 	if (data.websiteUrl !== undefined) fields['🔗Website URL'] = data.websiteUrl;
@@ -1366,22 +1398,37 @@ function buildAssetUpdateFields(
 		fields['ℹ️Capabilities (🖥️ only)'] = data.appCapabilities || null;
 	}
 	if (data.appInstallUrl !== undefined) fields['🔗Install URL (🖥️ only)'] = data.appInstallUrl;
-	if (data.appScopes !== undefined) fields['all-selected-scopes'] = JSON.stringify(data.appScopes || []);
-	if (data.appAvatarAltText !== undefined) fields['App Avatar Alt Text'] = data.appAvatarAltText;
+	// Airtable field IDs are stable; the display names carry emoji and have been
+	// renamed before, which is what silently broke every App-asset save.
+	if (data.appScopes !== undefined) {
+		// '⚙️Scope(s)' is rich text read back by splitting on newlines/commas.
+		fields['fldlFsAqNvG8uAftq'] = (data.appScopes || []).join('\n');
+	}
+	if (data.appAvatarAltText !== undefined) {
+		fields['fldKG132fWtKXhwsH'] = data.appAvatarAltText; // '🖼️Thumbnail Alt Text'
+	}
 	if (data.paymentType !== undefined) fields['ℹ️💲Payment Types'] = data.paymentType;
 	if (data.visibility !== undefined) fields['ℹ️Visibility (🖥️ only)'] = data.visibility || null;
-	if (data.appCategory !== undefined) fields['ℹ️🪣Categories (Text)'] = data.appCategory;
-	if (data.creatorName !== undefined) fields['🎨Creator Name'] = data.creatorName;
+	// appCategory and creatorName are deliberately not written. Both are derived
+	// on the Assets table — '🎨Creator Name' is a rollup off the linked Creator
+	// record and 'ℹ️🪣Categories (Text)' is a lookup off the '🪣Categories' link
+	// field — so Airtable rejects any write and takes the whole update with it.
+	// Editing them needs a link-field write, tracked as follow-up work.
 	if (data.creatorWebsite !== undefined) {
 		fields['👀🎨📧 Creator WF Account Email (Override)'] = data.creatorWebsite;
 	}
-	if (data.creatorContactEmail !== undefined) fields['🎨📧 Creator Email'] = data.creatorContactEmail;
+	if (data.creatorContactEmail !== undefined) {
+		// The read-only '🎨📧 Creator Email' rollup resolves from this override.
+		fields['fldjCdCvHOy7dVwss'] = data.creatorContactEmail;
+	}
 	if (data.appFeaturesOverview !== undefined) {
 		fields['❓ℹ️✨Features Text (MIGRATE TO LINKED FIELD)'] = buildFeaturesField(
 			data.appFeaturesOverview
 		);
 	}
-	if (data.appDeveloperNotes !== undefined) fields['Developer Notes'] = data.appDeveloperNotes;
+	if (data.appDeveloperNotes !== undefined) {
+		fields['fldBVKHOno8aJlnox'] = data.appDeveloperNotes; // 'ℹ️Notes'
+	}
 	if (data.appAccessCredentials !== undefined) fields['ℹ️Credentials'] = data.appAccessCredentials;
 	if (data.appVideoUrl !== undefined) fields['🔗Promo Video URL (🖥️ only)'] = data.appVideoUrl;
 	if (data.appDemoVideoUrl !== undefined) fields['🔗Demo Video URL'] = data.appDemoVideoUrl;
@@ -1396,13 +1443,101 @@ function buildAssetUpdateFields(
 	}
 	if (data.appTermsUrl !== undefined) fields['🔗Terms & Conditions URL'] = data.appTermsUrl;
 	if (data.appScreenshotAltTexts !== undefined) {
+		// A single '🖼️Carousel Images Alt Text' field holds all five, one per
+		// line, so position in the list is what ties an alt text to an image.
 		const altTexts = data.appScreenshotAltTexts.slice(0, 5);
-		for (let index = 0; index < 5; index += 1) {
-			fields[`Alt Text Screenshot ${index + 1}`] = altTexts[index] || '';
-		}
+		fields['fldJ2HQ8HgScYomuE'] = Array.from({ length: 5 }, (_, index) => altTexts[index] || '')
+			.join('\n')
+			.trimEnd();
 	}
 
 	return fields;
+}
+
+// ==================== API KEY HELPERS ====================
+
+function linkedRecordIds(value: unknown): string[] {
+	if (!Array.isArray(value)) return [];
+	return value.filter(
+		(entry): entry is string => typeof entry === 'string' && AIRTABLE_RECORD_ID_PATTERN.test(entry)
+	);
+}
+
+/** Matches a fixed set of records. Malformed IDs are dropped, never embedded. */
+export function buildRecordIdsFormula(recordIds: readonly string[]): string {
+	const clauses = recordIds
+		.filter((id) => AIRTABLE_RECORD_ID_PATTERN.test(id))
+		.map((id) => `RECORD_ID() = '${id}'`);
+	return clauses.length > 0 ? `OR(${clauses.join(', ')})` : 'FALSE()';
+}
+
+/**
+ * Matches assets linked to one creator record. Both sides are comma-wrapped so
+ * the ID matches as a whole value inside the lookup.
+ */
+export function buildCreatorRecordIdMatchFormula(creatorIds: readonly string[]): string {
+	if (creatorIds.length === 0 || creatorIds.some((id) => !AIRTABLE_RECORD_ID_PATTERN.test(id))) {
+		throw new Error('Invalid creator record ID');
+	}
+	const haystack = `',' & ARRAYJOIN({${ASSETS_CREATOR_RECORD_ID_FIELD}}, ',') & ','`;
+	const clauses = creatorIds.map((id) => `FIND(',${id},', ${haystack}) > 0`);
+	return clauses.length === 1 ? clauses[0] : `OR(${clauses.join(', ')})`;
+}
+
+export function mapApiKeyRecord(
+	record: { id: string; fields: Record<string, unknown> },
+	now: Date = new Date()
+): ApiKeyRecord {
+	const fields = record.fields;
+	const expiresAt = firstString(fields[API_KEY_FIELDS.expirationDate]);
+	const storedStatus = firstString(fields[API_KEY_FIELDS.status]);
+	const requestCount = Number(fields[API_KEY_FIELDS.requestCount]);
+
+	let status: ApiKey['status'] =
+		storedStatus === 'Revoked' || storedStatus === 'Expired' ? storedStatus : 'Active';
+	if (status === 'Active' && isApiKeyExpired(expiresAt, now)) status = 'Expired';
+
+	return {
+		id: record.id,
+		name: firstString(fields[API_KEY_FIELDS.name]) || 'Unnamed key',
+		keyPrefix: firstString(fields[API_KEY_FIELDS.prefix]),
+		createdAt: firstString(fields[API_KEY_FIELDS.createdDate]) || '',
+		expiresAt,
+		lastUsedAt: firstString(fields[API_KEY_FIELDS.lastUsed]),
+		scopes: Array.isArray(fields[API_KEY_FIELDS.scopes])
+			? (fields[API_KEY_FIELDS.scopes] as unknown[]).filter(isApiKeyScope)
+			: [],
+		status,
+		requestCount: Number.isFinite(requestCount) ? requestCount : 0,
+		keyHash: firstString(fields[API_KEY_FIELDS.hash]) || '',
+		creatorIds: linkedRecordIds(fields[API_KEY_FIELDS.creator])
+	};
+}
+
+/** Drops the server-only fields before a key leaves the server. */
+function toApiKey(record: ApiKeyRecord): ApiKey {
+	const { keyHash: _keyHash, creatorIds: _creatorIds, ...apiKey } = record;
+	return apiKey;
+}
+
+function mapAssetRecordsForList(
+	records: readonly Airtable.Record<Airtable.FieldSet>[],
+	context: Record<string, unknown>
+): Asset[] {
+	return records.flatMap((record) => {
+		try {
+			return [mapAssetRecord(record)];
+		} catch (error) {
+			console.error('[Airtable] Failed to map asset record for dashboard', {
+				...context,
+				recordId: record.id,
+				marketplaceStatus: record.fields['🚀Marketplace Status'],
+				assetType: record.fields['⚙️🆎Type (Text)'] ?? record.fields['🆎Type'],
+				error: error instanceof Error ? error.message : String(error)
+			});
+			return [];
+		}
+	});
 }
 
 // ==================== AIRTABLE CLIENT ====================
@@ -1416,11 +1551,58 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 	}
 
 	const base = new Airtable({ apiKey: env.AIRTABLE_API_KEY }).base(env.AIRTABLE_BASE_ID);
+  let snapshotPromise: ReturnType<typeof fetchMarketplaceSnapshot> | undefined;
+  const getSnapshot = () => snapshotPromise ??= fetchMarketplaceSnapshot(env);
 	const debugEnabled = env.DEBUG_AIRTABLE === 'true';
 	const debugLog = (...args: unknown[]) => {
 		if (debugEnabled) {
 			console.log(...args);
 		}
+	};
+
+	/**
+	 * Every creator record the email is on, in the order the dashboard reads
+	 * them (the first is the one the Profile tab shows).
+	 */
+	const selectCreatorRecordsByEmail = async (email: string) =>
+		base(TABLES.CREATORS)
+			.select({ filterByFormula: buildCreatorRecordEmailMatchFormula(email) })
+			.firstPage();
+
+	/**
+	 * Reads one record, or null when it does not exist. Airtable answers 403,
+	 * not 404, for a record ID it has never issued, so both mean "not found".
+	 */
+	const findRecordOrNull = async (table: string, recordId: string) => {
+		try {
+			return await base(table).find(recordId);
+		} catch (err) {
+			const status = (err as { statusCode?: number }).statusCode;
+			if (status === 404 || status === 403) return null;
+			throw err;
+		}
+	};
+
+	/**
+	 * Keys reached through the creator records' back-links, each confirmed
+	 * against its own Creator link so a stale back-link cannot leak a key.
+	 */
+	const selectApiKeysForCreators = async (
+		creators: readonly Airtable.Record<Airtable.FieldSet>[]
+	): Promise<ApiKeyRecord[]> => {
+		const creatorIds = new Set(creators.map((creator) => creator.id));
+		const keyIds = [
+			...new Set(creators.flatMap((creator) => linkedRecordIds(creator.fields[CREATOR_API_KEYS_FIELD])))
+		];
+		if (keyIds.length === 0) return [];
+
+		const records = await base(TABLES.API_KEYS)
+			.select({ filterByFormula: buildRecordIdsFormula(keyIds) })
+			.all();
+
+		return records
+			.map((record) => mapApiKeyRecord(record))
+			.filter((key) => key.creatorIds.some((id) => creatorIds.has(id)));
 	};
 
 	return {
@@ -1565,20 +1747,22 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 				})
 				.all();
 
-			return records.flatMap((record) => {
-				try {
-					return [mapAssetRecord(record)];
-				} catch (error) {
-					console.error('[Airtable] Failed to map asset record for dashboard', {
-						email,
-						recordId: record.id,
-						marketplaceStatus: record.fields['🚀Marketplace Status'],
-						assetType: record.fields['⚙️🆎Type (Text)'] ?? record.fields['🆎Type'],
-						error: error instanceof Error ? error.message : String(error)
-					});
-					return [];
-				}
-			});
+			return mapAssetRecordsForList(records, { email });
+		},
+
+		/**
+		 * Get all assets linked to the given creator records (Creator API).
+		 * Scoped by record ID: the key decides the creators, nothing in the request can.
+		 */
+		async getAssetsByCreatorIds(creatorIds: readonly string[]): Promise<Asset[]> {
+			const records = await base(TABLES.ASSETS)
+				.select({
+					view: VIEWS.ASSETS,
+					filterByFormula: buildCreatorRecordIdMatchFormula(creatorIds)
+				})
+				.all();
+
+			return mapAssetRecordsForList(records, { creatorIds: creatorIds.join(',') });
 		},
 
 		/**
@@ -1637,162 +1821,6 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 		},
 
 		/**
-		 * Stamp Asset-level offer mirror fields from linked Template Offers.
-		 *
-		 * Webflow and Whalesync consume scalar fields on Assets, while the dashboard keeps
-		 * the normalized offer records in linked tables. This bridge keeps the CMS-facing
-		 * surface simple and avoids relying on Airtable rollups that cannot be created via
-		 * the metadata API.
-		 */
-		async syncTemplateOfferMirrors(
-			assetId: string,
-			additionalOfferIds: string[] = []
-		): Promise<Asset | null> {
-			try {
-				const assetRecord = await base(TABLES.ASSETS).find(assetId);
-				const offerIds = Array.from(
-					new Set([
-						...linkedRecordIds(assetRecord.fields['🎟️Template Offers']),
-						...additionalOfferIds.filter((id) => /^rec[A-Za-z0-9]+$/.test(id))
-					])
-				);
-
-				const offerRecords = (
-					await Promise.all(
-						offerIds.map(async (offerId) => {
-							try {
-								return await base(TABLES.TEMPLATE_OFFERS).find(offerId);
-							} catch {
-								return null;
-							}
-						})
-					)
-				).filter((record): record is Airtable.Record<Airtable.FieldSet> => Boolean(record));
-
-				const activeOffer = selectActiveTemplateOffer(offerRecords);
-				const existingRecoveryOfferUsed =
-					firstBoolean(
-						assetRecord.fields['✅Recovery Offer Used (🏗️ only)'],
-						assetRecord.fields['Recovery Offer Used'],
-						assetRecord.fields['recovery_offer_used']
-					) ?? false;
-				const recoveryOfferUsed =
-					existingRecoveryOfferUsed || offerRecords.some((record) => isRecoveryTemplateOffer(record));
-
-				let generatedAt: string | null = null;
-				if (activeOffer) {
-					const fulfillmentLinkId = linkedRecordIds(activeOffer.fields['🔗Fulfillment Link'])[0];
-					if (fulfillmentLinkId) {
-						try {
-							const fulfillmentRecord = await base(TABLES.TEMPLATE_FULFILLMENT_LINKS).find(
-								fulfillmentLinkId
-							);
-							generatedAt =
-								firstString(fulfillmentRecord.fields['📅Generated At (future sync)']) ||
-								firstString(fulfillmentRecord.fields['📅Generated At']) ||
-								null;
-						} catch {
-							generatedAt = null;
-						}
-					}
-				}
-
-				const records = (await base(TABLES.ASSETS).update([
-					{
-						id: assetId,
-						fields: buildTemplateOfferMirrorFields(
-							activeOffer,
-							recoveryOfferUsed,
-							generatedAt
-						) as Airtable.FieldSet
-					}
-				])) as Airtable.Record<Airtable.FieldSet>[];
-
-				return mapAssetRecord(records[0]);
-			} catch (err) {
-				console.error('[Airtable] Error syncing template offer mirror fields:', err);
-				return null;
-			}
-		},
-
-		/**
-		 * Create a creator-submitted price change request for a template.
-		 *
-		 * Fulfillment links only deliver a template after an external purchase — they carry
-		 * no pricing. The real template price lives in the Admin MRP record, so every request
-		 * stays Pending until marketplace review applies the price there. Nothing here writes
-		 * public CTA or mirror fields.
-		 */
-		async createTemplateOfferRequest(
-			assetId: string,
-			input: TemplateOfferRequestInput
-		): Promise<TemplateOfferRequestResult | null> {
-			const asset = await this.getAsset(assetId);
-			if (!asset || asset.type !== 'Template') {
-				return null;
-			}
-			if (isRecoveryOfferStrategy(input.offerStrategy) && asset.recoveryOfferUsed) {
-				return null;
-			}
-
-			const normalizedLabel = input.offerLabel.trim() || 'Limited offer';
-			const offerName = `${asset.name || assetId} · ${normalizedLabel}`;
-			const submittedAt = new Date().toISOString();
-			const startsAt = input.startsAt || submittedAt;
-			const pruneReviewAt = addDaysIso(input.endsAt, 7);
-			const marketplacePrice = asset.priceAmount ?? parseCurrencyAmount(asset.priceString);
-			const notes = [
-				`Creator email: ${input.creatorEmail}`,
-				`Submitted from Asset Dashboard: ${submittedAt}`,
-				`Post-offer action: ${input.postOfferAction}`,
-				input.visibilityTermsAcceptedAt
-					? `Visibility terms accepted: ${input.visibilityTermsAcceptedAt}`
-					: '',
-				input.notes?.trim() ? `Creator notes: ${input.notes.trim()}` : '',
-				'Price change requests are applied to the template price in Admin by marketplace review before any public change.'
-			]
-				.filter(Boolean)
-				.join('\n');
-
-			try {
-				const offerFields: Record<string, AirtableWritableValue | string[]> = {
-					Name: offerName,
-					'👛Asset': [assetId],
-					'⚙️Approval Status': 'Pending',
-					'⚙️Offer Mode': 'Marketplace checkout',
-					'⚙️Offer Strategy': input.offerStrategy,
-					'⚙️Post-Offer Action': input.postOfferAction,
-					'👁️Visibility': 'Internal only',
-					'🏷️Offer Label': normalizedLabel,
-					'💲Offer Price': input.offerPrice,
-					'📅Starts At': startsAt,
-					'📅Ends At': input.endsAt,
-					'📅Prune Review At': pruneReviewAt,
-					'✅Terms Accepted At': input.termsAcceptedAt,
-					'📝Notes': notes
-				};
-
-				if (marketplacePrice !== undefined) {
-					offerFields['💲Marketplace Price'] = marketplacePrice;
-				}
-
-				const offerRecords = (await base(TABLES.TEMPLATE_OFFERS).create([
-					{
-						fields: offerFields as Airtable.FieldSet
-					}
-				])) as Airtable.Record<Airtable.FieldSet>[];
-
-				return {
-					offerId: offerRecords[0].id,
-					approvalStatus: 'Pending'
-				};
-			} catch (err) {
-				console.error('[Airtable] Error creating template price change request:', err);
-				return null;
-			}
-		},
-
-		/**
 		 * Update an asset (text fields only).
 		 */
 		async updateAsset(
@@ -1807,34 +1835,13 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 			}
 
 			try {
-				const records = (await base(TABLES.ASSETS).update([
+				const records = await base(TABLES.ASSETS).update([
 					{ id, fields: fields as Airtable.FieldSet }
-				])) as Airtable.Record<Airtable.FieldSet>[];
-				return mapAssetRecord(records[0]);
+				]);
+				const record = firstUpdatedAirtableRecord(records);
+				if (!record) return null;
+				return mapAssetRecord(record);
 			} catch {
-				return null;
-			}
-		},
-
-		/**
-		 * Update the template search visibility policy field used by marketplace search sync.
-		 */
-		async updateTemplateSearchVisibility(
-			id: string,
-			searchVisibility: string
-		): Promise<Asset | null> {
-			try {
-				const records = (await base(TABLES.ASSETS).update([
-					{
-						id,
-						fields: {
-							'👁️Search Visibility (🏗️ only)': searchVisibility
-						} as Airtable.FieldSet
-					}
-				])) as Airtable.Record<Airtable.FieldSet>[];
-				return mapAssetRecord(records[0]);
-			} catch (err) {
-				console.error('[Airtable] Error updating template search visibility:', err);
 				return null;
 			}
 		},
@@ -1889,11 +1896,16 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 
 			try {
 				debugLog('[Airtable] Calling base.update with fields...');
-				const records = (await base(TABLES.ASSETS).update([
+				const records = await base(TABLES.ASSETS).update([
 					{ id, fields: fields as Airtable.FieldSet }
-				])) as Airtable.Record<Airtable.FieldSet>[];
-				debugLog('[Airtable] Update successful, record id:', records[0].id);
-				return mapAssetRecord(records[0]);
+				]);
+				const record = firstUpdatedAirtableRecord(records);
+				if (!record) {
+					console.error('[Airtable] Update returned no record');
+					return null;
+				}
+				debugLog('[Airtable] Update successful, record id:', record.id);
+				return mapAssetRecord(record);
 			} catch (err) {
 				console.error('[Airtable] Error updating asset with images:', err);
 				console.error('[Airtable] Error details:', JSON.stringify(err, Object.getOwnPropertyNames(err)));
@@ -1970,6 +1982,218 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 			}
 
 			return { asset: mapAssetRecord(record), isOwner };
+		},
+
+		/**
+		 * ❌Denied (fix-required) exception items for a partnership app.
+		 *
+		 * Returns null unless the asset carries the 🤝Partnership App flag —
+		 * fail-closed: any error also returns null. Each item is release-gated
+		 * by its own version's review status; the caller's asset-level check
+		 * (isReviewFeedbackReleased on latestReviewStatus) is only a cheap
+		 * pre-gate. Caller remains responsible for ownership.
+		 */
+		async getPartnerRequiredFixes(assetId: string): Promise<RequiredFixExceptionItem[] | null> {
+			if (!/^rec[A-Za-z0-9]{14}$/.test(assetId)) return null;
+
+			try {
+				// Gate: the CRM-synced 🤝Partnership App checkbox, read by field ID.
+				const assetRows = await base(TABLES.ASSETS)
+					.select({
+						filterByFormula: `RECORD_ID() = ${airtableFormulaValue(assetId)}`,
+						fields: [ASSETS_PARTNERSHIP_APP_FIELD_ID],
+						returnFieldsByFieldId: true,
+						maxRecords: 1
+					})
+					.firstPage();
+
+				if (assetRows[0]?.fields?.[ASSETS_PARTNERSHIP_APP_FIELD_ID] !== true) {
+					return null;
+				}
+
+				const rows = await base(TABLES.EXCEPTIONS)
+					.select({
+						filterByFormula: buildRequiredFixExceptionsFormula(assetId),
+						fields: [
+							EXCEPTIONS_FIELD_IDS.item,
+							EXCEPTIONS_FIELD_IDS.type,
+							EXCEPTIONS_FIELD_IDS.decisionDatetime,
+							EXCEPTIONS_FIELD_IDS.versionLink
+						],
+						returnFieldsByFieldId: true,
+						sort: [{ field: EXCEPTIONS_FIELD_IDS.decisionDatetime, direction: 'desc' }]
+					})
+					.all();
+
+				const items = rows
+					.map(mapRequiredFixExceptionRecord)
+					.filter((entry): entry is RequiredFixExceptionItem => entry !== null);
+
+				if (items.length === 0) return items;
+
+				// Each item is gated by ITS OWN version's review status, so the
+				// version fetch is mandatory — if it fails, nothing is shown.
+				// Chunk the RECORD_ID() OR-formula to stay under Airtable's
+				// URL/formula limits; never truncate the ledger.
+				const versionIds = [
+					...new Set(items.map((entry) => entry.versionRecordId).filter(Boolean))
+				] as string[];
+				if (versionIds.length === 0) return [];
+
+				const versions = new Map<string, RequiredFixVersionInfo>();
+				const chunkSize = 50;
+				for (let i = 0; i < versionIds.length; i += chunkSize) {
+					const chunk = versionIds.slice(i, i + chunkSize);
+					const versionRows = await base(TABLES.ASSET_VERSIONS)
+						.select({
+							filterByFormula: `OR(${chunk
+								.map((id) => `RECORD_ID() = ${airtableFormulaValue(id)}`)
+								.join(', ')})`,
+							fields: [
+								ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID,
+								ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID,
+								ASSET_VERSIONS_RELEASED_AT_FIELD_ID
+							],
+							returnFieldsByFieldId: true
+						})
+						.all();
+
+					for (const row of versionRows) {
+						versions.set(row.id, {
+							versionNumber: Number(row.fields[ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID]),
+							reviewStatus: firstString(row.fields[ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID]),
+							releasedAt: firstString(row.fields[ASSET_VERSIONS_RELEASED_AT_FIELD_ID])
+						});
+					}
+				}
+
+				return gateRequiredFixesByVersion(items, versions);
+			} catch (err) {
+				console.error('[Airtable] getPartnerRequiredFixes failed:', {
+					assetId,
+					statusCode: (err as { statusCode?: number })?.statusCode
+				});
+				return null;
+			}
+		},
+
+		/**
+		 * The released-feedback snapshot for the asset's CURRENT review round.
+		 *
+		 * Looks at the highest-numbered version that has a review status (the
+		 * round that supplies the asset-level latest-review lookups; rows
+		 * without one are dashboard Meta Updates) and returns its 🌐Released
+		 * Feedback (Snapshot) only when THAT version carries a 📅Feedback
+		 * Released At stamp — never an older round's snapshot, which would
+		 * replace the current feedback with the wrong round's text. Null when
+		 * the current round is unstamped (pre-automation history) or has no
+		 * snapshot; callers fall back to the live lookup under the status gate.
+		 */
+		async getReleasedFeedbackSnapshot(assetId: string): Promise<string | null> {
+			if (!/^rec[A-Za-z0-9]{14}$/.test(assetId)) return null;
+
+			try {
+				const rows = await base(TABLES.ASSET_VERSIONS)
+					.select({
+						filterByFormula: `AND({${ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID}} = ${airtableFormulaValue(
+							assetId
+						)}, {${ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID}} != '')`,
+						fields: [
+							ASSET_VERSIONS_RELEASED_AT_FIELD_ID,
+							ASSET_VERSIONS_RELEASED_FEEDBACK_FIELD_ID,
+							ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID
+						],
+						returnFieldsByFieldId: true,
+						sort: [{ field: ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID, direction: 'desc' }],
+						maxRecords: 1
+					})
+					.firstPage();
+
+				const currentRound = rows[0];
+				if (!currentRound) return null;
+				if (!firstString(currentRound.fields[ASSET_VERSIONS_RELEASED_AT_FIELD_ID])) return null;
+
+				return firstString(currentRound.fields[ASSET_VERSIONS_RELEASED_FEEDBACK_FIELD_ID]) ?? null;
+			} catch (err) {
+				console.error('[Airtable] getReleasedFeedbackSnapshot failed:', {
+					assetId,
+					statusCode: (err as { statusCode?: number })?.statusCode
+				});
+				return null;
+			}
+		},
+
+		/**
+		 * Every version of the asset that entered review, newest first. Versions
+		 * with no review status (dashboard snapshots) are not review rounds.
+		 */
+		async getReviewRounds(assetId: string): Promise<ReviewRound[]> {
+			if (!/^rec[A-Za-z0-9]{14}$/.test(assetId)) return [];
+
+			const rows = await base(TABLES.ASSET_VERSIONS)
+				.select({
+					filterByFormula: `AND({${ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID}} = ${airtableFormulaValue(
+						assetId
+					)}, {${ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID}} != '')`,
+					fields: [
+						ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID,
+						ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID,
+						ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID,
+						ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID
+					],
+					returnFieldsByFieldId: true,
+					sort: [{ field: ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID, direction: 'desc' }]
+				})
+				.all();
+
+			return rows.flatMap((row) => {
+				const rawStatus = firstString(row.fields[ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID]);
+				const versionNumber = Number(row.fields[ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID]);
+				if (!rawStatus || !Number.isFinite(versionNumber)) return [];
+				return [
+					{
+						id: row.id,
+						versionNumber,
+						reviewType: firstString(row.fields[ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID]),
+						submittedAt: firstString(row.fields[ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID]),
+						rawStatus
+					}
+				];
+			});
+		},
+
+		/**
+		 * The creator answered released feedback, so the round goes back to the
+		 * reviewer's queue. This is the status a creator reply on the Zendesk
+		 * ticket produces today. The status is read again here, immediately
+		 * before the write, so a decision made since the page loaded is kept.
+		 * Airtable has no conditional write; this narrows the window, it does
+		 * not close it.
+		 */
+		async markRoundResponded(versionId: string): Promise<boolean> {
+			try {
+				const current = await base(TABLES.ASSET_VERSIONS)
+					.select({
+						filterByFormula: `RECORD_ID() = ${airtableFormulaValue(versionId)}`,
+						fields: [ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID],
+						returnFieldsByFieldId: true,
+						maxRecords: 1
+					})
+					.firstPage();
+				const rawStatus = firstString(current[0]?.fields[ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID]);
+				if (rawStatus?.trim() !== '📤Changes Requested') return false;
+
+				await base(TABLES.ASSET_VERSIONS).update(versionId, {
+					[ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID]: '🔁Response to Review'
+				} as Partial<Airtable.FieldSet>);
+				return true;
+			} catch (err) {
+				console.error('[Airtable] markRoundResponded failed:', {
+					versionId,
+					statusCode: (err as { statusCode?: number })?.statusCode
+				});
+				return false;
+			}
 		},
 
 		/**
@@ -2299,145 +2523,115 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 		// ==================== API KEYS ====================
 
 		/**
-		 * Generate a new API key.
+		 * Create an API key for the creator records the email is on.
+		 * The full key is returned once; only its hash is stored.
 		 */
-		async generateApiKey(creatorEmail: string, name: string, scopes: string[]): Promise<{ key: string; apiKey: ApiKey }> {
-			const rawKey = randomBytes(32).toString('hex');
-			const keyPrefix = 'wfd_';
-			const fullKey = `${keyPrefix}${rawKey}`;
-			const keyHash = createHash('sha256').update(fullKey).digest('hex');
+		async generateApiKey(
+			creatorEmail: string,
+			name: string,
+			scopes: ApiKeyScope[]
+		): Promise<{ key: string; apiKey: ApiKey }> {
+			const creators = await selectCreatorRecordsByEmail(creatorEmail);
+			if (creators.length === 0) throw new ApiKeyError('CREATOR_NOT_FOUND');
 
-			const now = new Date();
-			const expiresAt = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+			const existing = await selectApiKeysForCreators(creators);
+			if (existing.filter((key) => key.status === 'Active').length >= MAX_ACTIVE_API_KEYS) {
+				throw new ApiKeyError('MAX_KEYS_REACHED');
+			}
 
-			const records = await base(TABLES.API_KEYS).create([{
-				fields: {
-					'Name': name,
-					'Key Hash': keyHash,
-					'Key Prefix': fullKey.substring(0, 12),
-					'Creator Email': creatorEmail,
-					'Scopes': scopes.join(','),
-					'Status': 'Active',
-					'Created At': now.toISOString(),
-					'Expires At': expiresAt.toISOString()
+			const secret = generateApiKeySecret();
+			const records = await base(TABLES.API_KEYS).create([
+				{
+					fields: {
+						[API_KEY_FIELDS.hash]: secret.hash,
+						[API_KEY_FIELDS.creator]: creators.map((creator) => creator.id),
+						[API_KEY_FIELDS.status]: 'Active',
+						[API_KEY_FIELDS.scopes]: [...scopes],
+						[API_KEY_FIELDS.name]: name,
+						[API_KEY_FIELDS.prefix]: secret.prefix,
+						[API_KEY_FIELDS.expirationDate]: apiKeyExpirationDate(),
+						[API_KEY_FIELDS.requestCount]: 0
+					}
 				}
-			}]);
+			]);
 
-			const record = records[0];
-			return {
-				key: fullKey,
-				apiKey: {
-					id: record.id,
-					name: record.fields['Name'] as string,
-					keyPrefix: record.fields['Key Prefix'] as string,
-					createdAt: record.fields['Created At'] as string,
-					expiresAt: record.fields['Expires At'] as string,
-					scopes: scopes,
-					status: 'Active'
-				}
-			};
+			return { key: secret.key, apiKey: toApiKey(mapApiKeyRecord(records[0])) };
 		},
 
 		/**
-		 * List API keys for a creator.
+		 * List the creator's API keys, newest first.
 		 */
 		async listApiKeys(creatorEmail: string): Promise<ApiKey[]> {
-			const emailLiteral = airtableFormulaValue(creatorEmail.trim().toLowerCase());
-			const records = await base(TABLES.API_KEYS)
-				.select({
-					filterByFormula: `LOWER({Creator Email}) = ${emailLiteral}`,
-					sort: [{ field: 'Created At', direction: 'desc' }]
-				})
-				.all();
+			const creators = await selectCreatorRecordsByEmail(creatorEmail);
+			if (creators.length === 0) return [];
 
-			return records.map(r => {
-				const expiresAt = r.fields['Expires At'] as string | undefined;
-				const status = r.fields['Status'] as string || 'Active';
-
-				let finalStatus: ApiKey['status'] = status as ApiKey['status'];
-				if (status === 'Active' && expiresAt && new Date(expiresAt) < new Date()) {
-					finalStatus = 'Expired';
-				}
-
-				return {
-					id: r.id,
-					name: r.fields['Name'] as string || 'Unnamed Key',
-					keyPrefix: r.fields['Key Prefix'] as string | undefined,
-					createdAt: r.fields['Created At'] as string,
-					expiresAt: expiresAt,
-					lastUsedAt: r.fields['Last Used At'] as string | undefined,
-					scopes: (r.fields['Scopes'] as string || '').split(',').filter(Boolean),
-					status: finalStatus,
-					requestCount: r.fields['Request Count'] as number | undefined
-				};
-			});
+			const keys = await selectApiKeysForCreators(creators);
+			return keys
+				.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+				.map(toApiKey);
 		},
 
 		/**
-		 * Revoke an API key.
+		 * Revoke one of the creator's API keys.
+		 *
+		 * Returns the key hash so the caller can drop cached verifications, or
+		 * null when the key does not exist or belongs to other creators.
 		 */
-		async revokeApiKey(keyId: string, creatorEmail: string): Promise<boolean> {
-			try {
-				const record = await base(TABLES.API_KEYS).find(keyId);
-				const recordEmail = record.fields['Creator Email'] as string;
+		async revokeApiKey(keyId: string, creatorEmail: string): Promise<{ keyHash: string } | null> {
+			if (!AIRTABLE_RECORD_ID_PATTERN.test(keyId)) return null;
 
-				if (recordEmail.toLowerCase() !== creatorEmail.toLowerCase()) {
-					return false;
-				}
+			const creators = await selectCreatorRecordsByEmail(creatorEmail);
+			if (creators.length === 0) return null;
 
-				await base(TABLES.API_KEYS).update([{
-					id: keyId,
-					fields: {
-						'Status': 'Revoked',
-						'Revoked At': new Date().toISOString()
-					}
-				}]);
+			const record = await findRecordOrNull(TABLES.API_KEYS, keyId);
+			if (!record) return null;
 
-				return true;
-			} catch {
-				return false;
+			const key = mapApiKeyRecord(record);
+			const ownIds = new Set(creators.map((creator) => creator.id));
+			if (!key.creatorIds.some((id) => ownIds.has(id))) return null;
+
+			if (record.fields[API_KEY_FIELDS.status] !== 'Revoked') {
+				await base(TABLES.API_KEYS).update([
+					{ id: keyId, fields: { [API_KEY_FIELDS.status]: 'Revoked' } }
+				]);
 			}
+
+			return { keyHash: key.keyHash };
 		},
 
 		/**
-		 * Validate an API key.
+		 * Look up an API key by the SHA-256 hash of the full key.
+		 * Returns revoked and expired keys too, so the caller can say why a key failed.
 		 */
-		async validateApiKey(key: string): Promise<{ valid: boolean; email?: string; scopes?: string[] }> {
-			if (!key.startsWith('wfd_')) {
-				return { valid: false };
-			}
-
-			const keyHash = createHash('sha256').update(key).digest('hex');
-			const keyHashLiteral = airtableFormulaValue(keyHash);
+		async findApiKeyByHash(keyHash: string): Promise<ApiKeyRecord | null> {
+			if (!/^[0-9a-f]{64}$/.test(keyHash)) return null;
 
 			const records = await base(TABLES.API_KEYS)
 				.select({
-					filterByFormula: `AND({Key Hash} = ${keyHashLiteral}, {Status} = 'Active')`,
+					filterByFormula: `{${API_KEY_FIELDS.hash}} = ${airtableFormulaValue(keyHash)}`,
 					maxRecords: 1
 				})
 				.firstPage();
 
-			if (records.length === 0) {
-				return { valid: false };
-			}
+			return records.length > 0 ? mapApiKeyRecord(records[0]) : null;
+		},
 
-			const record = records[0];
-			const expiresAt = record.fields['Expires At'] as string | undefined;
+		/**
+		 * Public profile of one creator, read by record ID (Creator API).
+		 */
+		async getCreatorProfileById(creatorId: string): Promise<CreatorPublicProfile | null> {
+			if (!AIRTABLE_RECORD_ID_PATTERN.test(creatorId)) return null;
 
-			if (expiresAt && new Date(expiresAt) < new Date()) {
-				return { valid: false };
-			}
-
-			// Update last used timestamp (fire and forget)
-			base(TABLES.API_KEYS).update([{
-				id: record.id,
-				fields: { 'Last Used At': new Date().toISOString() }
-			}]).catch(() => { /* ignore errors */ });
+			const record = await findRecordOrNull(TABLES.CREATORS, creatorId);
+			if (!record) return null;
 
 			return {
-				valid: true,
-				email: record.fields['Creator Email'] as string,
-				scopes: (record.fields['Scopes'] as string || '').split(',').filter(Boolean)
+				id: record.id,
+				name: firstString(record.fields['Name']) || '',
+				slug: firstString(record.fields['🥞CMS Slug']) || null,
+				avatarUrl: extractAttachmentUrls(record.fields['🖼️Avatar (Primary)'])[0] ?? null,
+				biography: firstString(record.fields['ℹ️Biography']) || null,
+				websiteUrl: firstString(record.fields['🔗Personal Site']) || null
 			};
 		},
 
@@ -2530,7 +2724,8 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 		 */
 		async getLeaderboard(options: { maxRecords?: number | null } = {}): Promise<{
 			records: Array<{
-				templateName: string;
+				templateId?: string;
+        templateName: string;
 				category: string;
 				creatorEmail: string;
 				totalSales30d: number;
@@ -2538,17 +2733,30 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 				avgRevenuePerSale: number;
 				salesRank: number;
 				revenueRank: number;
+				fulfillmentSales30d?: number;
+				checkoutRevenue30d?: number;
 			}>;
 			freshness: MarketplaceFreshnessMetadata;
+      marketplaceSummary?: MarketplaceSnapshot['summary'];
+      snapshotVersion?: string;
 		}> {
 			const maxRecords = options.maxRecords === undefined ? 50 : options.maxRecords;
-			const records = await base(TABLES.LEADERBOARD)
-				.select({
+      const snapshot = await getSnapshot();
+      if (snapshot) return { records: typeof maxRecords === 'number' ? snapshot.leaderboard.slice(0, maxRecords) : snapshot.leaderboard,
+        freshness: {timestamp: snapshot.snapshotAt, source: 'field', fieldName: 'SNAPSHOT_AT'}, snapshotVersion: snapshot.contentVersion, marketplaceSummary: snapshot.summary };
+			// The view stacks every weekly snapshot, so an Airtable-side maxRecords
+			// would mix weeks. Sort newest snapshot first and stop paging once an
+			// older week appears, then cut to the requested size.
+			const latest = await selectLatestSnapshotRecords(
+				base(TABLES.LEADERBOARD).select({
 					view: VIEWS.LEADERBOARD,
-					...(typeof maxRecords === 'number' ? { maxRecords } : {}),
-					sort: [{ field: 'SALES_RANK', direction: 'asc' }]
+					sort: [
+						{ field: 'SNAPSHOT_AT', direction: 'desc' },
+						{ field: 'SALES_RANK', direction: 'asc' }
+					]
 				})
-				.all();
+			);
+			const records = typeof maxRecords === 'number' ? latest.slice(0, maxRecords) : latest;
 
 			return {
 				records: records.map(record => ({
@@ -2577,15 +2785,28 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 				totalRevenue30d: number;
 				avgRevenuePerTemplate: number;
 				revenueRank: number;
+				fulfillmentSales30d?: number;
+				listedTemplates?: number;
+				templatesWithSales90d?: number;
+				totalSales90d?: number;
+				totalRevenue90d?: number;
+				fulfillmentSales90d?: number;
 			}>;
 			freshness: MarketplaceFreshnessMetadata;
+      marketplaceSummary?: MarketplaceSnapshot['summary'];
+      snapshotVersion?: string;
 		}> {
-			const records = await base(TABLES.CATEGORY_PERFORMANCE)
-				.select({
+			const snapshot = await getSnapshot();
+      if (snapshot) return {records: snapshot.categories, freshness: {timestamp: snapshot.snapshotAt, source: 'field', fieldName: 'SNAPSHOT_AT'}, snapshotVersion: snapshot.contentVersion, marketplaceSummary: snapshot.summary};
+			const records = await selectLatestSnapshotRecords(
+				base(TABLES.CATEGORY_PERFORMANCE).select({
 					view: VIEWS.CATEGORY_PERFORMANCE,
-					sort: [{ field: 'REVENUE_RANK', direction: 'asc' }]
+					sort: [
+						{ field: 'SNAPSHOT_AT', direction: 'desc' },
+						{ field: 'REVENUE_RANK', direction: 'asc' }
+					]
 				})
-				.all();
+			);
 
 			return {
 				records: records.map(record => ({
@@ -2604,15 +2825,10 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 		// ==================== ASSET VERSIONS ====================
 
 		/**
-		 * Create a new version of an asset.
-		 * Captures current state as a snapshot before any changes are made.
-		 * 
-		 * Field IDs from old dashboard:
-		 * - fldemWilqCQcOCh5s: Asset link (linked record to assets table)
-		 * - fldn2ImbgwKfCdWWA: Version Number
-		 * - fldjYFJMGTerFYlol: Type (e.g., 'Meta Update')
-		 * - fldc999gbJ8LWWoTC: Changes JSON
-		 * - fldknoYakli2sqznT: Asset ID (for filtering)
+		 * Create a new version of an asset: the record the review team reads
+		 * when a creator edits a listing. The fields written are
+		 * ASSET_VERSION_WRITE_FIELDS; versions are found by the
+		 * ⚙️👛Asset Record ID rollup (ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID).
 		 */
 			async createAssetVersion(
 				assetId: string,
@@ -2659,8 +2875,8 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 					debugLog('[Airtable] Querying existing versions...');
 					const existingVersions = await base(TABLES.ASSET_VERSIONS)
 						.select({
-							filterByFormula: `{fldknoYakli2sqznT} = ${airtableFormulaValue(asset.id)}`,
-							fields: ['fldknoYakli2sqznT']
+							filterByFormula: `{${ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID}} = ${airtableFormulaValue(asset.id)}`,
+							fields: [ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID]
 						})
 						.all();
 
@@ -2693,8 +2909,8 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 
 					debugLog('[Airtable] Creating version record with fields:', {
 						...fields,
-						fldc999gbJ8LWWoTC: String(fields.fldc999gbJ8LWWoTC).substring(0, 100) + '...',
-						Snapshot: String(fields.Snapshot).substring(0, 100) + '...'
+						[ASSET_VERSION_WRITE_FIELDS.changes]:
+							String(fields[ASSET_VERSION_WRITE_FIELDS.changes]).substring(0, 100) + '...'
 					});
 					const records = await base(TABLES.ASSET_VERSIONS).create(
 						fields as Partial<Airtable.FieldSet>
@@ -2725,8 +2941,10 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 			try {
 				const records = await base(TABLES.ASSET_VERSIONS)
 					.select({
-						filterByFormula: `{Asset ID} = ${airtableFormulaValue(assetId)}`,
-						sort: [{ field: 'Version Number', direction: 'desc' }]
+						filterByFormula: `{${ASSET_VERSIONS_ASSET_RECORD_ID_FIELD_ID}} = ${airtableFormulaValue(assetId)}`,
+						fields: ASSET_VERSION_READ_FIELDS,
+						returnFieldsByFieldId: true,
+						sort: [{ field: ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID, direction: 'desc' }]
 					})
 					.all();
 
@@ -2743,10 +2961,23 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 		 * Get a specific version by ID.
 		 */
 		async getAssetVersion(versionId: string): Promise<AssetVersion | null> {
+			if (!/^rec[A-Za-z0-9]{14}$/.test(versionId)) return null;
 			try {
-				const record = await base(TABLES.ASSET_VERSIONS).find(versionId);
-				return mapAssetVersionRecord(record);
-			} catch {
+				// A select, not find(): find() cannot return fields by id.
+				const [record] = await base(TABLES.ASSET_VERSIONS)
+					.select({
+						filterByFormula: `RECORD_ID() = ${airtableFormulaValue(versionId)}`,
+						fields: ASSET_VERSION_READ_FIELDS,
+						returnFieldsByFieldId: true,
+						maxRecords: 1
+					})
+					.firstPage();
+				return record ? mapAssetVersionRecord(record) : null;
+			} catch (err) {
+				console.error('Error getting asset version:', {
+					versionId,
+					statusCode: (err as { statusCode?: number })?.statusCode
+				});
 				return null;
 			}
 		},
@@ -2767,6 +2998,10 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 
 				// Verify it's for the correct asset
 				if (version.assetId !== assetId) return null;
+
+				// A listing-edit version stores no snapshot, so there is nothing to
+				// restore. Checked before the rollback note is written.
+				if (!version.snapshot) return null;
 
 				// Create a version of the current state before rollback
 				await this.createAssetVersion(

@@ -8,11 +8,12 @@
 > `composio-toolkit-*` server list lives in
 > [`config/mcp-hub/registry.composio.generated.json`](../config/mcp-hub/registry.composio.generated.json).
 
-## Active (core, 43)
+## Active (core, 44)
 
 | Server | Transport | Endpoint | Exposure | Est. Tools | Tags |
 | --- | --- | --- | --- | --- | --- |
-| `abundance-jobs-mcp` | `http` | `https://abundance-jobs-mcp.createsomething.workers.dev/mcp` | `direct` | `4` | `client`, `abundance`, `npg`, `jobs`, `healthcare` |
+| `abundance-healthcare-mcp` | `http` | `https://abundance-healthcare-mcp.createsomething.workers.dev/mcp` | `direct` | `6` | `client`, `abundance`, `npg`, `healthcare`, `providers`, `nppes` |
+| `abundance-jobs-mcp` | `http` | `https://abundance-jobs-mcp.createsomething.workers.dev/mcp` | `direct` | `7` | `client`, `abundance`, `npg`, `jobs`, `healthcare` |
 | `abundance-staff-mcp` | `http` | `https://abundance-staff-mcp.createsomething.workers.dev/mcp` | `direct` | `1` | `client`, `abundance`, `npg`, `staffing`, `healthcare` |
 | `abundance-thenpgroup-hub` | `http` | `https://abundance-thenpgroup.mcp.createsomething.agency/mcp` | `brokered` | `319` | `client`, `abundance`, `npg`, `policy-os`, `hub` |
 | `bettermode-creator` | `http` | `https://bettermode-creator.mcp.createsomething.agency/mcp` | `direct` | `4` | `agency`, `webflow`, `bettermode`, `marketplace`, `cs` |
@@ -49,7 +50,7 @@
 | `spotify-mcp` | `http` | `https://spotify-mcp.createsomething.workers.dev/mcp` | `direct` | `29` | `spotify`, `rapidapi`, `music`, `dify`, `observability`, `cs`, `policy_os_only` |
 | `substrate-mcp` | `http` | `https://substrate.mcp.createsomething.agency/mcp` | `direct` | `0` | `ops`, `automation`, `cs`, `policy_os_only` |
 | `three-tier-framework` | `http` | `https://framework.mcp.createsomething.agency/mcp` | `direct` | `6` | `core`, `framework`, `cs`, `policy_os_only` |
-| `webflow-app-review-mcp` | `http` | `https://webflow-app-review-mcp.createsomething.workers.dev/mcp` | `direct` | `24` | `webflow`, `review`, `airtable`, `apps`, `cs` |
+| `webflow-app-review-mcp` | `http` | `https://webflow-app-review-mcp.createsomething.workers.dev/mcp` | `direct` | `31` | `webflow`, `review`, `airtable`, `apps`, `cs` |
 | `webflow-local` | `http` | `https://webflow-mcp.createsomething.workers.dev/mcp` | `direct` | `10` | `webflow`, `review`, `plagiarism`, `frameworks`, `cs` |
 | `webflow-reviewer-exceptions-mcp` | `http` | `https://webflow-reviewer-exceptions-mcp.createsomething.workers.dev/mcp` | `direct` | `7` | `webflow`, `review`, `airtable`, `templates`, `knowledge`, `cs` |
 | `webflow-template-review-mcp` | `http` | `https://webflow-template-review-mcp.createsomething.workers.dev/mcp` | `direct` | `0` | `webflow`, `review`, `airtable`, `templates`, `cs` |

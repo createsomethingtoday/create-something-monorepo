@@ -37,9 +37,9 @@ describe('Canon library health', () => {
 			priority: 100
 		});
 		expect(report.overlays).toMatchObject({
-			total: 29,
-			ready: 29,
-			candidateIntakes: 29,
+			total: 35,
+			ready: 35,
+			candidateIntakes: 34,
 			projectLocalIntakes: 0
 		});
 		expect(report.modalities).toMatchObject({

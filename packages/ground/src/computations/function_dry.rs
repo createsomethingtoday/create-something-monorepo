@@ -53,8 +53,10 @@
 //! - Reduce propagated bugs (same-file clones have ~18% higher bug rate)
 //! - Apply the Subtractive Triad: DRY at implementation level
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::fs;
+use std::time::Instant;
 use serde::{Serialize, Deserialize};
 use uuid::Uuid;
 use chrono::{DateTime, Utc};
@@ -203,6 +205,15 @@ pub struct FunctionDryOptions {
     /// Defaults to 0.85 if not specified (higher than inter-file to reduce false positives)
     /// Since we're comparing different-named functions, we need higher confidence
     pub intra_file_threshold: Option<f64>,
+
+    /// Stop analysis once this deadline is reached. This is intentionally an
+    /// absolute deadline so a caller can apply one budget across discovery and
+    /// duplicate comparison work.
+    pub deadline: Option<Instant>,
+
+    /// File parsing workers: 0 selects available CPUs, bounded to four.
+    /// 1 forces serial execution. No parsed state survives a call.
+    pub max_workers: usize,
 }
 
 /// Default threshold for intra-file detection (higher than inter-file)
@@ -239,6 +250,11 @@ impl FunctionDryOptions {
     /// Get the effective intra-file threshold
     pub fn effective_intra_file_threshold(&self) -> f64 {
         self.intra_file_threshold.unwrap_or(DEFAULT_INTRA_FILE_THRESHOLD)
+    }
+
+    /// Whether the caller's analysis budget has expired.
+    pub fn timed_out(&self) -> bool {
+        self.deadline.is_some_and(|deadline| Instant::now() >= deadline)
     }
     
     /// Check if a path should be excluded
@@ -298,19 +314,22 @@ pub fn extract_functions_ts(path: &Path) -> Result<Vec<ExtractedFunction>, Compu
     let source = fs::read_to_string(path)?;
     
     let mut parser = Parser::new();
-    let language = tree_sitter_typescript::LANGUAGE_TYPESCRIPT;
+    let language = if path.extension().and_then(|ext| ext.to_str()) == Some("tsx") {
+        tree_sitter_typescript::LANGUAGE_TSX
+    } else { tree_sitter_typescript::LANGUAGE_TYPESCRIPT };
     parser.set_language(&language.into())
         .map_err(|e| ComputationError::ParseError { 
             file: path.to_path_buf(), 
             message: e.to_string() 
         })?;
     
-    let tree = parser.parse(&source, None)
+    let tree = super::source_parser::parse_typescript(&mut parser, &source)
         .ok_or_else(|| ComputationError::ParseError { 
             file: path.to_path_buf(), 
             message: "Failed to parse".to_string() 
         })?;
     
+    reject_syntax_errors(&tree, path)?;
     let mut functions = Vec::new();
     extract_functions_from_node(tree.root_node(), &source, &mut functions);
     
@@ -335,10 +354,44 @@ pub fn extract_functions_js(path: &Path) -> Result<Vec<ExtractedFunction>, Compu
             message: "Failed to parse".to_string() 
         })?;
     
+    reject_syntax_errors(&tree, path)?;
     let mut functions = Vec::new();
     extract_functions_from_node(tree.root_node(), &source, &mut functions);
     
     Ok(functions)
+}
+
+/// Extract functions from Svelte instance and module scripts while preserving
+/// their original line numbers. Markup and styles are replaced with whitespace
+/// so the TypeScript parser only sees executable script content.
+pub fn extract_functions_svelte(path: &Path) -> Result<Vec<ExtractedFunction>, ComputationError> {
+    let source = fs::read_to_string(path)?;
+    let Some(parse_source) = super::source_parser::svelte_scripts(&source, false)
+        .map_err(|message| ComputationError::ParseError { file: path.to_path_buf(), message })? else {
+        return Ok(Vec::new());
+    };
+    let mut parser = Parser::new();
+    parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
+        .map_err(|error| ComputationError::ParseError {
+            file: path.to_path_buf(),
+            message: error.to_string(),
+        })?;
+    let tree = super::source_parser::parse_typescript(&mut parser, &parse_source)
+        .ok_or_else(|| ComputationError::ParseError {
+            file: path.to_path_buf(),
+            message: "Failed to parse Svelte script".to_string(),
+        })?;
+    let mut functions = Vec::new();
+    reject_syntax_errors(&tree, path)?;
+    extract_functions_from_node(tree.root_node(), &parse_source, &mut functions);
+    Ok(functions)
+}
+
+fn reject_syntax_errors(tree: &tree_sitter::Tree, path: &Path) -> Result<(), ComputationError> {
+    if tree.root_node().has_error() {
+        return Err(ComputationError::ParseError { file: path.to_path_buf(), message: "Syntax errors prevent complete function analysis".to_string() });
+    }
+    Ok(())
 }
 
 /// Extract functions based on file extension
@@ -350,6 +403,7 @@ pub fn extract_functions(path: &Path) -> Result<Vec<ExtractedFunction>, Computat
     match ext.to_lowercase().as_str() {
         "ts" | "tsx" => extract_functions_ts(path),
         "js" | "jsx" | "mjs" => extract_functions_js(path),
+        "svelte" => extract_functions_svelte(path),
         _ => Ok(Vec::new()), // Unsupported language, return empty
     }
 }
@@ -585,22 +639,14 @@ fn capitalize_first(s: &str) -> String {
 
 /// Compare two functions for similarity
 pub fn compare_functions(a: &ExtractedFunction, b: &ExtractedFunction) -> f64 {
-    // Use levenshtein-style similarity on normalized bodies
-    let a_body = &a.normalized_body;
-    let b_body = &b.normalized_body;
-    
-    if a_body.is_empty() && b_body.is_empty() {
-        return 1.0;
-    }
-    
-    if a_body.is_empty() || b_body.is_empty() {
-        return 0.0;
-    }
-    
-    // Token-based comparison
-    let a_tokens: Vec<&str> = a_body.split_whitespace().collect();
-    let b_tokens: Vec<&str> = b_body.split_whitespace().collect();
-    
+    let a_tokens: Vec<&str> = a.normalized_body.split_whitespace().collect();
+    let b_tokens: Vec<&str> = b.normalized_body.split_whitespace().collect();
+    compare_tokens(&a_tokens, &b_tokens, a.normalized_body.is_empty(), b.normalized_body.is_empty())
+}
+
+fn compare_tokens(a_tokens: &[&str], b_tokens: &[&str], a_empty: bool, b_empty: bool) -> f64 {
+    if a_empty && b_empty { return 1.0; }
+    if a_empty || b_empty { return 0.0; }
     let max_len = a_tokens.len().max(b_tokens.len()) as f64;
     if max_len == 0.0 {
         return 1.0;
@@ -638,35 +684,97 @@ pub fn analyze_function_dry_with_options(
     threshold: f64,
     options: &FunctionDryOptions,
 ) -> Result<FunctionDryReport, ComputationError> {
+    analyze_function_dry_internal(files, None, threshold, options)
+}
+
+/// Analyze a complete source corpus while only comparing pairs that involve a
+/// focus file. Diff mode uses this to preserve full duplicate evidence without
+/// paying the cost of unrelated all-pairs comparisons.
+pub fn analyze_function_dry_focused_with_options(
+    files: &[PathBuf],
+    focus_files: &HashSet<PathBuf>,
+    threshold: f64,
+    options: &FunctionDryOptions,
+) -> Result<FunctionDryReport, ComputationError> {
+    analyze_function_dry_internal(files, Some(focus_files), threshold, options)
+}
+
+/// Bounded per-call workers; collect in input order so scheduling never changes
+/// evidence ordering or which parse error is reported. Workers never write files.
+fn extract_corpus(files: &[PathBuf], options: &FunctionDryOptions)
+    -> Result<Vec<Vec<ExtractedFunction>>, ComputationError>
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let requested = if options.max_workers == 0 {
+        std::thread::available_parallelism().map_or(1, |n| n.get())
+    } else { options.max_workers };
+    let workers = requested.clamp(1, 4).min(files.len().max(1));
+    let parse = |path: &PathBuf| {
+        if options.timed_out() { return Err(ComputationError::Timeout); }
+        let result = extract_functions(path);
+        if options.timed_out() { return Err(ComputationError::Timeout); }
+        result
+    };
+    if workers == 1 || files.len() < 8 { return files.iter().map(parse).collect(); }
+    let next = AtomicUsize::new(0);
+    let mut results = std::thread::scope(|scope| -> Result<Vec<_>, ComputationError> {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            handles.push(std::thread::Builder::new().name("ground-parse".into()).spawn_scoped(scope, || {
+                let mut results = Vec::new();
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= files.len() { break; }
+                    results.push((i, parse(&files[i])));
+                }
+                results
+            })?);
+        }
+        let mut results = Vec::new();
+        for handle in handles {
+            results.extend(handle.join().map_err(|_| std::io::Error::other("Ground parsing worker panicked"))?);
+        }
+        Ok(results)
+    })?;
+    results.sort_unstable_by_key(|(i, _)| *i);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
+fn analyze_function_dry_internal(
+    files: &[PathBuf],
+    focus_files: Option<&HashSet<PathBuf>>,
+    threshold: f64,
+    options: &FunctionDryOptions,
+) -> Result<FunctionDryReport, ComputationError> {
     let mut all_functions: Vec<(PathBuf, ExtractedFunction)> = Vec::new();
     let mut skipped_files = Vec::new();
     let mut analyzed_files = Vec::new();
     
-    // Extract functions from all files
     for path in files {
-        // Check if we should skip this file
-        if options.should_exclude(path) {
-            skipped_files.push(path.clone());
-            continue;
-        }
-        
-        if let Ok(functions) = extract_functions(path) {
-            // Filter by minimum lines if specified
-            let filtered: Vec<_> = if let Some(min_lines) = options.min_function_lines {
-                functions.into_iter()
-                    .filter(|f| f.end_line - f.start_line + 1 >= min_lines)
-                    .collect()
-            } else {
-                functions
-            };
-            
-            for func in filtered {
+        if options.timed_out() { return Err(ComputationError::Timeout); }
+        if options.should_exclude(path) { skipped_files.push(path.clone()); }
+        else { analyzed_files.push(path.clone()); }
+    }
+    let extracted = extract_corpus(&analyzed_files, options)?;
+    for (path, functions) in analyzed_files.iter().zip(extracted) {
+        for func in functions {
+            if options.min_function_lines.is_none_or(|min| func.end_line - func.start_line + 1 >= min) {
                 all_functions.push((path.clone(), func));
             }
-            analyzed_files.push(path.clone());
         }
     }
-    
+    // Reuse tokens only within this invocation. Name/file buckets enumerate all
+    // eligible pairs, without ranked retrieval, top-k limits or stale state.
+    let tokens: Vec<Vec<&str>> = all_functions.iter()
+        .map(|(_, f)| f.normalized_body.split_whitespace().collect()).collect();
+    let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut by_file: HashMap<&Path, Vec<usize>> = HashMap::new();
+    for (i, (path, func)) in all_functions.iter().enumerate() {
+        if options.timed_out() { return Err(ComputationError::Timeout); }
+        by_name.entry(&func.name).or_default().push(i);
+        if options.detect_intra_file { by_file.entry(path).or_default().push(i); }
+    }
+
     let total_functions = all_functions.len();
     let mut duplicates = Vec::new();
     let mut intra_file_duplicates = Vec::new();
@@ -674,55 +782,65 @@ pub fn analyze_function_dry_with_options(
     // Get the effective intra-file threshold
     let intra_threshold = options.effective_intra_file_threshold();
     
-    // Compare all pairs
-    for i in 0..all_functions.len() {
-        for j in (i + 1)..all_functions.len() {
-            let (path_a, func_a) = &all_functions[i];
-            let (path_b, func_b) = &all_functions[j];
-            
-            let same_file = path_a == path_b;
-            let same_name = func_a.name == func_b.name;
-            
-            // Inter-file detection: same name, different files (original behavior)
-            if !same_file && same_name {
-                let similarity = compare_functions(func_a, func_b);
-                
-                if similarity >= threshold {
-                    duplicates.push(FunctionDryEvidence {
-                        id: Uuid::new_v4(),
-                        file_a: path_a.clone(),
-                        file_b: path_b.clone(),
-                        function_name: func_a.name.clone(),
-                        similarity,
-                        function_a: func_a.clone(),
-                        function_b: func_b.clone(),
-                        computed_at: Utc::now(),
-                    });
-                }
-            }
-            
-            // Intra-file detection: same file, different names, similar implementation
-            // This catches duplicative logic that traditional same-name detection misses
-            if options.detect_intra_file && same_file && !same_name {
-                let similarity = compare_functions(func_a, func_b);
-                
-                if similarity >= intra_threshold {
-                    intra_file_duplicates.push(IntraFileDryEvidence {
-                        id: Uuid::new_v4(),
-                        file: path_a.clone(),
-                        function_a_name: func_a.name.clone(),
-                        function_b_name: func_b.name.clone(),
-                        similarity,
-                        function_a: func_a.clone(),
-                        function_b: func_b.clone(),
-                        suggested_extraction: suggest_extraction_name(&func_a.name, &func_b.name),
-                        computed_at: Utc::now(),
-                    });
-                }
+    let mut compare_pair = |i: usize, j: usize| {
+        let (path_a, func_a) = &all_functions[i];
+        let (path_b, func_b) = &all_functions[j];
+        let same_file = path_a == path_b;
+        let same_name = func_a.name == func_b.name;
+
+        if !same_file && same_name {
+            let similarity = compare_tokens(&tokens[i], &tokens[j], func_a.normalized_body.is_empty(), func_b.normalized_body.is_empty());
+            if similarity >= threshold {
+                duplicates.push(FunctionDryEvidence {
+                    id: Uuid::new_v4(),
+                    file_a: path_a.clone(),
+                    file_b: path_b.clone(),
+                    function_name: func_a.name.clone(),
+                    similarity,
+                    function_a: func_a.clone(),
+                    function_b: func_b.clone(),
+                    computed_at: Utc::now(),
+                });
             }
         }
+
+        if options.detect_intra_file && same_file && !same_name {
+            let similarity = compare_tokens(&tokens[i], &tokens[j], func_a.normalized_body.is_empty(), func_b.normalized_body.is_empty());
+            if similarity >= intra_threshold {
+                intra_file_duplicates.push(IntraFileDryEvidence {
+                    id: Uuid::new_v4(),
+                    file: path_a.clone(),
+                    function_a_name: func_a.name.clone(),
+                    function_b_name: func_b.name.clone(),
+                    similarity,
+                    function_a: func_a.clone(),
+                    function_b: func_b.clone(),
+                    suggested_extraction: suggest_extraction_name(&func_a.name, &func_b.name),
+                    computed_at: Utc::now(),
+                });
+            }
+        }
+    };
+
+    for i in 0..all_functions.len() {
+        if options.timed_out() { return Err(ComputationError::Timeout); }
+        if focus_files.is_some_and(|focus| !focus.contains(&all_functions[i].0)) { continue; }
+        let mut candidates = by_name[all_functions[i].1.name.as_str()].clone();
+        if options.detect_intra_file {
+            candidates.extend_from_slice(&by_file[all_functions[i].0.as_path()]);
+            candidates.sort_unstable();
+            candidates.dedup();
+        }
+        for j in candidates {
+            if options.timed_out() { return Err(ComputationError::Timeout); }
+            let skip = if let Some(focus) = focus_files {
+                i == j || (focus.contains(&all_functions[j].0) && j < i)
+            } else { j <= i };
+            if !skip { compare_pair(i, j); }
+        }
     }
-    
+    if options.timed_out() { return Err(ComputationError::Timeout); }
+
     Ok(FunctionDryReport {
         id: Uuid::new_v4(),
         files: analyzed_files,

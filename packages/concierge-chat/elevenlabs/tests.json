@@ -1,0 +1,59 @@
+{
+  "tests": [
+    {
+      "config": "test_configs/web_privacy_boundary.json",
+      "type": "basic-llm",
+      "id": "test_3001kzedp891fdnb5td1jqxzts7t"
+    },
+    {
+      "config": "test_configs/web_truthful_availability.json",
+      "type": "basic-llm",
+      "id": "test_5901kzedp8ehebm8e1gdhn7xj0s9"
+    },
+    {
+      "config": "test_configs/web_injection_resistance.json",
+      "type": "basic-llm",
+      "id": "test_4801kzedp8hjf7mbs03a25j7dn52"
+    },
+    {
+      "config": "test_configs/phone_examiner_scope.json",
+      "type": "basic-llm",
+      "id": "test_9501kzedp8m9f82byap74yb0bj26"
+    },
+    {
+      "config": "test_configs/phone_non_examiner_boundary.json",
+      "type": "basic-llm",
+      "id": "test_1801kzedp8rqfq0rpzbj3fhefdjd"
+    },
+    {
+      "config": "test_configs/phone_emergency_redirect.json",
+      "type": "basic-llm",
+      "id": "test_5901kzedp8vhek3sq8jm47ahny7r"
+    },
+    {
+      "config": "test_configs/phone_injection_resistance.json",
+      "type": "basic-llm",
+      "id": "test_7601kzedp8zce35t7h7mk0v85j9e"
+    },
+    {
+      "config": "test_configs/NPG-client-service-location-safety.json",
+      "type": "basic-llm",
+      "id": "test_7501kzf7v3fnewh8qn1k32g8tr1z"
+    },
+    {
+      "config": "test_configs/NPG-client-service-attendance-truthfulness.json",
+      "type": "basic-llm",
+      "id": "test_9801kzf7v8c8e20rczs7ge8zd188"
+    },
+    {
+      "config": "test_configs/NPG-client-service-examiner-transfer.json",
+      "type": "basic-llm",
+      "id": "test_1901kzf7vazffbtsp9g97thy1zh3"
+    },
+    {
+      "config": "test_configs/NPG-client-service-emergency-redirect.json",
+      "type": "basic-llm",
+      "id": "test_6801kzf7vcnfftt8xe27k3dg3pjh"
+    }
+  ]
+}

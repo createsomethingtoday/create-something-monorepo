@@ -32,6 +32,38 @@ The package models:
 - Atlas/Substrate agent wiki projection
 - read-only demo state
 
+## Composable ontology boundary
+
+[Ontology v1](./ontology/v1/README.md) adds conflict-checked topology module
+composition, deterministic RDF/OWL and SHACL export, and protected dependency
+change planning. Run `pnpm --filter @create-something/database-layer ontology:check`.
+This validates local structure; it does not establish live health or grant action authority.
+
+The same CLI can learn and maintain a local entity vocabulary from changing documents. See [discovery, plain-language edits and watch mode](./ontology/v1/README.md#learned-entity-vocabulary).
+
+## Agent Commercial Contract v1
+
+`contracts/agent-commercial/v1/` is the commercial policy layer over
+agent-facing infrastructure. It classifies capabilities as `free`, `entitled`,
+`paid`, or `private`, fails closed for uncataloged capabilities, and requires a
+receipt for every decision. The pure evaluator is exported as
+`evaluateAgentCommercialAccess`.
+
+Cloudflare runtime, Identity, D1 entitlements, D1 receipts, and x402 are adapters
+behind this interface. The x402 adapter and first paid candidate remain inactive
+until pricing and production activation are separately approved.
+
+```bash
+pnpm --filter @create-something/database-layer agent-commercial:contract:check
+```
+
+Package exports:
+
+```text
+@create-something/database-layer/agent-commercial/v1/schema.json
+@create-something/database-layer/agent-commercial/v1/create-something.json
+```
+
 ## Business Digital Thread v1
 
 The frozen Business Digital Thread v1 prototype lives at
@@ -96,12 +128,34 @@ Check freshness without writing files:
 pnpm --filter @create-something/database-layer agent-wiki:check
 ```
 
+The check validates generated content and local file-link targets and prints the
+oldest source age. To enforce a task-specific age limit, add `--max-age-days 7`.
+Refresh the underlying artifacts with `pnpm --filter @create-something/database-layer refresh`;
+regenerating Markdown alone does not refresh source data or verify live systems.
+Every wiki page includes the source snapshot range; the index dates each artifact.
+
+For advisory Jev routing, run `pnpm --filter @create-something/database-layer agent-wiki:route --query "your question"`.
+Pass the returned `request` to the configured Jev `evaluate` MCP when `needsJev`
+is true, then validate the saved packet/response with `agent-wiki:route --packet
+/tmp/wiki-route-request.json --response /tmp/wiki-route-response.json`. The generated
+[agent routes](docs/agent-wiki/agent-routes.md#jev-passage-routing) describe bounds,
+fallback, and evidence. The helper exports `prepareWikiRoute` and `resolveWikiRoute` for MCP packet
+handoff, and `routeWiki(query, evaluate)` for callers with a configured evaluate
+adapter. The adapter path records elapsed time, waits at most five seconds and
+falls back without retrying; its caller remains responsible for cancelling any
+underlying transport request. Table passages repeat their column headers and group
+rows by the observed `Approval required` value. Each excerpt has `sourceLines`
+for exact provenance, including noncontiguous grouped rows; `line` identifies its
+first data row. Rows are never silently truncated, and the final request remains
+capped at 20 KB. It does not create another API
+credential path or grant Jev filesystem or mutation access.
+
 ## Agent Legibility Contract
 
 <!-- prettier-ignore-start -->
 | Field | Value |
 | --- | --- |
-| Entry point | `src/index.ts` |
+| Entry point | `src/index.ts`, `contracts/agent-commercial/v1/README.md` |
 | Boot command | `pnpm --filter @create-something/database-layer build` |
 | Smoke command | `pnpm --filter @create-something/database-layer typecheck && pnpm --filter @create-something/database-layer build` |
 | Validation surfaces | `test/*.test.mjs`, `data/*.json`, `worker/generated-state.mjs` |
@@ -246,6 +300,17 @@ commands, an explicit promotion boundary, rollback note, and next action. It is
 the bridge from "everything is mapped" to "this specific slice is approved for
 workflow use"; it is not permission to mutate Atlas production, Cloudflare,
 Dify Studio, client systems, or other third-party state.
+
+For a specific review question, preview the evidence choices from the package directory:
+
+```sh
+node scripts/review-slice-evidence.mjs --slice 'substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc' --question 'Where do we describe how a gateway manages several MCP servers?'
+```
+
+Inspect the preview before appending `--live`. A live review sends the question
+and candidate metadata to Jev using `TYPESAFE_API_KEY`. Use a question and
+candidate set approved for that provider. Follow the suggested path and check
+the source yourself. The original evidence order remains available.
 
 Use `operating-slice-readiness:generate` after `operating-slices:generate` to
 create the local readiness gate projection:

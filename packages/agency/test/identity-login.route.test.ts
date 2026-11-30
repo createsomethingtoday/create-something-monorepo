@@ -47,10 +47,12 @@ test('agency signs customers in through CREATE SOMETHING Identity', async () => 
 
 	assert.equal(response.status, 200);
 	assert.ok(identityRequest);
-	assert.equal(identityRequest.url, 'https://id.createsomething.space/v1/auth/login');
-	assert.deepEqual(await identityRequest.json(), {
+	const capturedIdentityRequest = identityRequest as Request;
+	assert.equal(capturedIdentityRequest.url, 'https://id.createsomething.space/v1/auth/login');
+	assert.deepEqual(await capturedIdentityRequest.json(), {
 		email: 'owner@example.com',
 		password: 'correct horse battery staple',
+		audience: 'client-workspace',
 	});
 	assert.deepEqual(cookieWrites, [
 		{ name: 'cs_access_token', value: 'identity-access-token' },
@@ -101,7 +103,8 @@ test('agency signs customers up through an Identity-supported source', async () 
 
 	assert.equal(response.status, 200);
 	assert.ok(identityRequest);
-	assert.deepEqual(await identityRequest.json(), {
+	const capturedIdentityRequest = identityRequest as Request;
+	assert.deepEqual(await capturedIdentityRequest.json(), {
 		email: 'new-owner@example.com',
 		password: 'correct horse battery staple',
 		name: 'New Owner',
@@ -109,14 +112,16 @@ test('agency signs customers up through an Identity-supported source', async () 
 	});
 });
 
-test('agency presents the first-party sign-in form with Performance styling', () => {
+test('agency presents first-party sign-in in the Agency editorial shell', () => {
 	const source = readFileSync(new URL('../src/routes/login/+page.svelte', import.meta.url), 'utf8');
 
 	assert.match(source, /CREATE SOMETHING Identity/);
 	assert.match(source, /LoginForm/);
 	assert.match(source, /SignupForm/);
-	assert.match(source, /property-performance/);
-	assert.match(source, /auth-form-panel theme-light/);
+	assert.match(source, /STIX Two Text/);
+	assert.match(source, /class="identity"/);
+	assert.match(source, /class="auth-form-panel"/);
+	assert.doesNotMatch(source, /theme-light/);
 	assert.match(source, /fetch\('\/api\/auth\/login'/);
 	assert.match(source, /fetch\('\/api\/auth\/signup'/);
 	assert.doesNotMatch(source, /Auth0/i);

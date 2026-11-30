@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 const evidenceStateSchema = z.enum(['confirmed', 'conflict', 'unknown']);
+const discoveredTemporalSchema = z.union([
+  z.string().datetime({ offset: true }),
+  z.string().date()
+]);
 
 export const offerRequestSchema = z
   .object({
@@ -16,6 +20,9 @@ export const offerRequestSchema = z
     channels: z.array(z.enum(['online', 'pickup', 'in_store'])).min(1)
   })
   .strict();
+
+export const findOffersInputSchema = offerRequestSchema.omit({ asOf: true });
+export const planOfferSearchInputSchema = findOffersInputSchema;
 
 export const offerObservationSchema = z
   .object({
@@ -37,6 +44,7 @@ export const offerObservationSchema = z
         url: z.string().url(),
         publisher: z.string().min(1),
         publishedAt: z.string().datetime().optional(),
+        publishedOn: z.string().date().optional(),
         observedAt: z.string().datetime(),
         access: z.enum(['public', 'authenticated', 'app_only', 'blocked']),
         direct: z.boolean()
@@ -53,7 +61,9 @@ export const offerObservationSchema = z
           .strict(),
         status: z.enum(['active', 'expired', 'revoked', 'unknown']),
         startsAt: z.string().datetime().optional(),
+        startsOn: z.string().date().optional(),
         endsAt: z.string().datetime().optional(),
+        endsOn: z.string().date().optional(),
         minimumSubtotal: z.number().nonnegative().optional(),
         checkoutOnly: z.boolean().optional()
       })
@@ -90,16 +100,51 @@ export const offerEvidenceInputSchema = z
   })
   .strict();
 
-export const verifyOfferInputSchema = z
+export const discoveredOfferObservationSchema = offerObservationSchema.extend({
+  source: offerObservationSchema.shape.source
+    .extend({
+      publishedAt: discoveredTemporalSchema.optional(),
+      observedAt: discoveredTemporalSchema
+    })
+    .strict(),
+  offer: offerObservationSchema.shape.offer
+    .extend({
+      discount: offerObservationSchema.shape.offer.shape.discount.optional(),
+      startsAt: discoveredTemporalSchema.optional(),
+      endsAt: discoveredTemporalSchema.optional()
+    })
+    .strict()
+});
+
+export const discoveredOfferEvidenceSchema = z
   .object({
     request: offerRequestSchema,
+    observations: z.array(discoveredOfferObservationSchema)
+  })
+  .strict();
+
+export const hostOfferObservationSchema = discoveredOfferObservationSchema.extend({
+  source: discoveredOfferObservationSchema.shape.source.omit({ observedAt: true }).strict()
+});
+
+export const resolveOffersInputSchema = z
+  .object({
+    request: findOffersInputSchema,
+    observations: z.array(hostOfferObservationSchema).max(50)
+  })
+  .strict();
+
+export const verifyOfferInputSchema = z
+  .object({
+    request: findOffersInputSchema,
     observation: offerObservationSchema
   })
   .strict();
 
 export const watchOffersInputSchema = z
   .object({
-    request: offerRequestSchema,
+    request: findOffersInputSchema,
+    observations: z.array(hostOfferObservationSchema).max(50),
     until: z.string().datetime(),
     idempotencyKey: z.string().min(1).max(256)
   })

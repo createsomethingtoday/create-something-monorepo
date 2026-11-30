@@ -78,19 +78,145 @@ Optional:
 - `app_review_create_governance_finding`
 - `app_review_update_governance_finding`
 - `app_review_request_changes`
+- `app_review_get_ticket_thread`
+- `app_review_search_tickets`
+- `app_review_update_ticket_status`
+- `app_review_send_ticket_followup`
+- `app_review_create_ticket` (opens a NEW outbound ticket to an app developer and emails them; `confirm_send: true`)
+- `app_review_link_version_ticket` (make a ticket the version's 🧘ZD ID; verified against Zendesk; `confirm_replace: true`)
 - `app_review_approve_version`
 - `app_review_reject_version`
 - `app_review_update_version_review`
+- `app_review_list_exceptions`
+- `app_review_list_exception_queue`
+- `app_review_list_asset_exceptions`
+- `app_review_list_exception_items`
+- `app_review_create_exception_item`
+- `app_review_update_exception_item`
 - `app_review_update_asset_metadata`
 - `app_review_set_marketplace_status`
+- `app_review_get_live_listing`
+- `app_review_set_live_listing`
+- `app_review_search_developer_docs`
+
+Developer docs search:
+
+- `app_review_search_developer_docs` is read-only. Mode `passages` (the default) returns exact
+  text from developers.webflow.com with the section URL, from the docs index Worker
+  (`packages/webflow-docs-index`, service binding `DOCS_INDEX`). Mode `answer` returns the
+  summary that the docs site search generates (`https://developers.webflow.com/_mcp/server`).
+  With no mode, the tool falls back to the answer when the index is not bound or fails, and
+  says so in `fallback_reason`. Deploy the index Worker before this one: the binding in
+  `worker/wrangler.toml` makes the deploy fail when that service does not exist.
 
 Write posture:
 
+- `app_review_get_live_listing` and `app_review_set_live_listing` read and write the live
+  Webflow listing profile (MRP), not Airtable. Both are off until the worker secret
+  `MARKETPLACE_ADMIN_API_KEY` is set. The write sets only `status` and `visibility`. It needs a
+  signed-in reviewer (`/access/mcp`), `confirm_live_listing_write: true`, the expected current
+  values from a fresh read, and an app listing that matches the asset's Airtable `App ID`.
+  That field holds the listing profile ID when the daily listing sync has linked a listing, and the
+  Webflow app ID when it has not. The tools accept a listing whose profile ID or app ID equals it, so
+  `mrp_id` is optional: pass it when the asset has more than one ID, or when the listing exists but
+  the sync has not linked it yet (the tools then return `LIVE_LISTING_NOT_FOUND`).
+  `APPROVED` + `PUBLIC` shows the app in the Marketplace. The write does not update Airtable.
 - no reviewer session or assigned-reviewer context is required
 - queue filters can inspect assigned, unassigned, or all records without binding to a reviewer
+- reviewer assignment is read-only, including through `app_review_update_version_review`;
+  supplying `reviewer` (even null or the existing owner) fails the entire request
+  with `REVIEWER_ASSIGNMENT_READ_ONLY`. Assign or reassign in Airtable.
+- “start / kick off a new MCP review cycle” means read `app_review_get_review_context`,
+  preserve owner/status, and wait for the bundle if needed. It does not authorize
+  setting In Review. Never infer ownership from shared credentials or remembered IDs.
+- `app_review_get_review_context` returns `context.assetExceptions`: the app's
+  ⚖️Exceptions rows from every version with their decision notes. An approved row
+  can set conditions for every later version, so check a new version against them.
+  The rationale is left out; `app_review_list_asset_exceptions` returns it. When the
+  notes together pass 8,000 characters, the rows come without notes and
+  `context.assetExceptionNotesOmitted` is true: call that tool for the full text.
+- Any authenticated reviewer can edit an exception row with
+  `app_review_update_exception_item`. `decision_notes` replaces the whole field.
+  `append_decision_note` adds a dated line and keeps the earlier notes: use it to
+  record a check against a condition, a build hash, or a follow-up.
+- `app_review_set_review_status`, `app_review_update_version_review.review_status`,
+  and `app_review_update_asset_metadata.latest_review_status` require
+  `status_change: { confirmed: true, expected_status: "<current reviewStatus>" }`.
+  Use null only for an unset current status. Supply confirmation only after an
+  explicit operator request to change Airtable status. Missing confirmation fails
+  with `REVIEW_STATUS_CONFIRMATION_REQUIRED`; a changed starting status fails with
+  `REVIEW_STATUS_CONFLICT`. This is a fresh-read precondition, not an atomic Airtable
+  compare-and-swap or independent proof of human consent.
+- Narrow approve/reject/request-changes verbs retain their explicit decision
+  contracts. Approval exception gates also apply to routed asset status changes.
 - draft feedback and controlled status changes write explicit Airtable fields only
 - narrow decision verbs are available for request-changes, approve, and reject
 - broad metadata and marketplace-status updates should stay operator-gated
+- `app_review_list_exceptions` reads every row in the complete Exceptions table
+  across all apps, versions, and statuses. Its `reference_view_id`
+  (`viwGawHG68xIIIDaQ`) identifies the operator's grid; the query itself is
+  deliberately scoped to the entire table and follows every Airtable page.
+- `app_review_get_ticket_thread` is the read side of the same link: it returns
+  the linked ticket's subject, status, requester/assignee, and the conversation
+  (oldest → newest) so a reviewer can see what the developer said and what the
+  team sent before drafting anything. Public comments only by default;
+  `include_internal_notes: true` adds private agent notes. Same fail-closed
+  rules as the follow-up tool (version-scoped ticket, requires the Zendesk
+  secrets). Arbitrary ticket search stays in the separate Zendesk MCP.
+- `app_review_search_tickets` is read-only cross-ticket search. It is scoped by
+  default to the Marketplace Review Team group (`MARKETPLACE_ZENDESK_GROUP_ID`,
+  1500002744702); `scope: "all"` widens to the whole account only on explicit
+  request. Free text plus status/tags/requester/assignee/created filters.
+- `app_review_update_ticket_status` changes status (new/open/pending/hold/solved)
+  and tags, optionally with a private internal note. It refuses tickets outside
+  the Marketplace Review group (`ZENDESK_TICKET_OUT_OF_SCOPE`), requires
+  `status_change: { confirmed: true, expected_status }` from a fresh read, and
+  fails with `ZENDESK_STATUS_CONFLICT` if the ticket moved. It never posts a
+  public comment. Setting `solved` fires Zendesk's solved-notification email to
+  the developer, so use it only on explicit reviewer request. Writes are
+  attributed to `ZENDESK_API_EMAIL` (the support-admin integration user, shared
+  with the Zendesk MCP, since 2026-09-17).
+- `app_review_send_ticket_followup` posts directly on the creator's Zendesk
+  ticket (resolved from the version record, never an arbitrary ticket ID),
+  rendering Markdown with HTML escaping so literal tags can't truncate the
+  email. It bypasses the Airtable composer wrapper, so messages carry their
+  own greeting/sign-off. Requires `ZENDESK_API_TOKEN` (secret) +
+  `ZENDESK_API_EMAIL`; the tool fails closed when unconfigured. Use only on
+  explicit reviewer request.
+- `app_review_create_ticket` opens a NEW ticket to the app's creator email
+  (`👀🎨📧 Creator Email (Override)`, else the `🎨📧 Creator Email` rollup;
+  `requester_email` may override). It follows the sequence Zendesk needs before
+  a Marketplace-brand requester is emailed: create with a private,
+  agent-authored provenance note, pin the group back to Marketplace Review,
+  post the public message as an agent update, then read the audit trail and
+  report `requester_notified`. Idempotent via `external_id`
+  (`app-review-mcp:<asset>:<hash>`); a repeat fails with
+  `ZENDESK_OUTBOUND_TICKET_EXISTS`. A post-create failure carries the ticket id
+  (`ZENDESK_OUTBOUND_TICKET_INCOMPLETE`). Requires `confirm_send: true`.
+- `app_review_link_version_ticket` makes a ticket the version's `🧘ZD ID`
+  (where decision emails go). It reads the ticket first and refuses unless it
+  is in the Marketplace Review group and either carries this asset's outbound
+  key or has the asset's creator as requester; fresh-read precondition via
+  `expected_current_ticket_id`; requires `confirm_replace: true`.
+- The Zendesk client (`src/zendesk.ts`) is a byte-identical twin of the
+  Template Review MCP's below its header (CRE-2176 tracks consolidation). It
+  now escapes quotes in link targets, sends `safe_update` on status writes,
+  hides the raw comment count from public-only reads, and pages past internal
+  notes until `limit` visible comments are collected.
+
+Exception read paths:
+
+- `app_review_list_exception_queue` is the no-input starting point for “what
+  exceptions are currently in queue?” It returns only app versions whose
+  version-level exception status is `🆕Requested` or `👀Under Review`, grouped
+  with every linked per-item row and a copy-ready summary.
+- `app_review_list_exception_items` reads rows linked to one known Asset
+  Version.
+- `app_review_list_asset_exceptions` reads exception history across all known
+  versions of one app. Supply `status: "✅Approved"` for previously approved
+  exemptions.
+- These reads do not decide, recommend, or update an exception. Decision
+  authority remains on the dedicated Exception Decisions MCP.
 
 ## Resources
 
@@ -195,3 +321,34 @@ pnpm exec wrangler secret put MCP_API_KEY
 ```
 
 Distribute the new token to the app review team and invalidate prior copies operationally.
+
+### Reading rejection findings
+
+Version reads, version history, and review context expose `reviewFeedback` (📝Review Feedback) and `rejectionFeedback` (🚩Rejection Feedback) separately. An empty `reviewFeedback` does not mean no findings exist: rejected versions may store their findings only in `rejectionFeedback`. The field map advertises `rejection_feedback` as read-only for general updates; draft and changes-requested feedback writes continue to target 📝Review Feedback. The one exception is `app_review_reject_version`: it writes its feedback to 🚩Rejection Feedback, because the developer-facing rejection email reads that field.
+
+
+### Claude read-only acceptance prompt
+
+```text
+Use the App Review MCP for a read-only acceptance test. Do not change any records.
+
+Inspect app_review_get_field_map and confirm rejection_feedback is read-only.
+Inspect the app_review_get_review_context tool description: it should explain
+that reviewFeedback and rejectionFeedback are separate and that reviewFeedback
+may be absent or empty while rejectionFeedback contains findings.
+
+Read CMS Smart Sync v11 (recXSCBkWEJpHDRyM), v8 (recZ7pVe7IqORZ0WB), and
+v2 (rec6e6obcWflILmlW) using app_review_get_version and
+app_review_get_review_context. Compare their rejectionFeedback against
+app_review_list_versions for asset recHMcKKoYD6VUSi2. Display v11 rejection
+feedback in full, preserving Markdown and whitespace.
+
+Expected baseline from September 14, 2026: v11 has 10 bullets, v8 has 9, and v2
+has 7. For these records, accept reviewFeedback being absent or an empty string;
+do not require reviewFeedback === "". Report any changed live data rather than
+forcing the baseline. Do not substitute rejectionReason for rejectionFeedback.
+
+Return a pass/fail table with tools and observed values. Distinguish a visual
+comparison from a programmatic exact-string comparison; do not claim byte-level
+proof unless you performed that comparison. Report tool failures explicitly.
+```

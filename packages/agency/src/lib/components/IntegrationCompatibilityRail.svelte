@@ -8,6 +8,8 @@
   const platformItems = integrationProofItems.filter((item) => item.role === 'platform');
   const connectorItems = integrationProofItems.filter((item) => item.role === 'connector');
 
+  $: homepageSurface = surface === 'homepage';
+
   function trackClick(item: IntegrationProofItem) {
     getAnalytics()?.track('interaction', 'integration_rail_click', {
       metadata: {
@@ -39,20 +41,29 @@
   });
 </script>
 
-<section class="compatibility-rail" aria-labelledby="compatibility-{surface}-title">
+<section
+  class="compatibility-rail"
+  data-surface={surface}
+  aria-labelledby="compatibility-{surface}-title"
+>
   <div class="compatibility-rail__header">
     <div>
       <span class="compatibility-rail__eyebrow">Tool compatibility</span>
       <h2 id="compatibility-{surface}-title">
-        Built on a controlled core. Connected to the tools your team already uses.
+        {homepageSurface
+          ? 'Connect the tools your task needs.'
+          : 'Build around the tools your team already uses.'}
       </h2>
+      {#if homepageSurface}
+        <p>Agree on the task and approvals first. Then choose the connections it needs.</p>
+      {/if}
     </div>
     <a
       href="/partners#integration-catalog"
       class="compatibility-rail__catalog-link"
       onclick={trackCatalogLink}
     >
-      Search every connector →
+      Search the connector directory <span aria-hidden="true">→</span>
     </a>
   </div>
 
@@ -97,23 +108,34 @@
   </div>
 
   <p class="compatibility-rail__disclaimer">
-    Brand marks identify tool paths, not partnerships or endorsements. Accounts, permissions, and
-    write access are scoped for each workflow.
+    These logos identify available connections. They do not imply partnerships or endorsements. Account access and permission to change records are agreed for each workflow.
   </p>
 </section>
 
 <style>
   .compatibility-rail {
-    width: min(var(--content-width-performance, 85rem), calc(100% - 2.5rem));
+    width: min(
+      var(--content-width-performance, 85rem),
+      calc(
+        100% - var(--space-performance-page-gutter, 1.25rem) -
+          var(--space-performance-page-gutter, 1.25rem)
+      )
+    );
     margin: clamp(1.5rem, 4vw, 3.5rem) auto;
+    padding: 0;
     border: 1px solid var(--color-performance-line, #d7d7d2);
     border-radius: var(--radius-performance-sm, 4px);
     background: var(--color-performance-panel, #ffffff);
     color: var(--color-performance-ink, #090909);
   }
 
+  .compatibility-rail[data-surface='homepage'] {
+    margin-top: 0;
+  }
+
   .compatibility-rail__header {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: end;
     justify-content: space-between;
     gap: 2rem;
@@ -142,15 +164,26 @@
     line-height: 1.05;
   }
 
+  .compatibility-rail__header p {
+    max-width: 42rem;
+    margin: 0.75rem 0 0;
+    color: var(--color-performance-muted, #5e6268);
+    font-size: var(--text-performance-body-sm, 0.875rem);
+    line-height: 1.5;
+  }
+
   .compatibility-rail__catalog-link {
     display: inline-flex;
     flex: 0 0 auto;
     min-height: var(--height-performance-control-min, 2.75rem);
     align-items: center;
-    color: inherit;
+    gap: 0.9rem;
+    padding: 0.7rem 0.85rem;
+    background: var(--color-performance-ink, #090909);
+    color: var(--color-performance-paper, #f3f3f0);
     font-size: var(--text-performance-body-sm, 0.875rem);
     font-weight: var(--font-performance-semibold, 600);
-    text-underline-offset: 0.25rem;
+    text-decoration: none;
   }
 
   .compatibility-rail__groups {
@@ -220,7 +253,13 @@
 
   @media (max-width: 800px) {
     .compatibility-rail__header {
-      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+      gap: 1rem;
+    }
+
+    .compatibility-rail__catalog-link {
+      justify-self: start;
     }
 
     .compatibility-rail__groups {
@@ -235,7 +274,13 @@
 
   @media (max-width: 640px) {
     .compatibility-rail {
-      width: min(100% - 1.5rem, var(--content-width-performance, 85rem));
+      width: min(
+        calc(
+          100% - var(--space-performance-page-gutter, 0.75rem) -
+            var(--space-performance-page-gutter, 0.75rem)
+        ),
+        var(--content-width-performance, 85rem)
+      );
     }
 
     .compatibility-rail__items,
@@ -245,6 +290,11 @@
 
     .compatibility-rail__item {
       padding: 0.65rem;
+    }
+
+    .compatibility-rail__catalog-link {
+      justify-self: stretch;
+      justify-content: space-between;
     }
   }
 </style>

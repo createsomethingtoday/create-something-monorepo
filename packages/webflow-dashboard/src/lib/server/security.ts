@@ -1,4 +1,18 @@
-const TRUSTED_DOMAIN_SUFFIXES = ['webflow.com', 'webflow.io', 'createsomething.io'] as const;
+/**
+ * Suffix trust is limited to domains Webflow itself controls. This covers the
+ * production embed on templates.webflow.com and the Designer preview on
+ * *.design.webflow.com.
+ *
+ * webflow.io is deliberately NOT a suffix here: every Webflow customer
+ * publishes under *.webflow.io, so trusting the suffix would make any Webflow
+ * user a trusted origin for cookie-authenticated mutations. The staging host
+ * that embeds this dashboard is listed exactly instead.
+ *
+ * Additional embed origins belong in the CSRF_TRUSTED_ORIGINS env var, which
+ * is read at request time and needs no code change.
+ */
+const TRUSTED_DOMAIN_SUFFIXES = ['webflow.com', 'createsomething.io'] as const;
+const TRUSTED_EXACT_HOSTS = ['template-marketplace.webflow.io'] as const;
 
 function parseCsv(raw: string | undefined): string[] {
   if (!raw) return [];
@@ -51,7 +65,7 @@ function getProvidedSecret(request: Request): string | null {
  * Constant-time string comparison so secret checks do not leak length or
  * prefix information through response timing.
  */
-function secretsMatch(provided: string | null, expected: string): boolean {
+export function secretsMatch(provided: string | null, expected: string): boolean {
   if (!provided) return false;
 
   const providedBytes = new TextEncoder().encode(provided);
@@ -98,6 +112,15 @@ export function getSourceOrigin(request: Request): string | null {
 }
 
 /**
+ * Fetch Metadata is browser-controlled and cannot be set by page JavaScript.
+ * It gives privacy-preserving browsers a safe fallback when they omit both
+ * Origin and Referer from an otherwise same-origin request.
+ */
+function isBrowserReportedSameOrigin(request: Request): boolean {
+  return request.headers.get('sec-fetch-site')?.trim().toLowerCase() === 'same-origin';
+}
+
+/**
  * Validates that a public mutation was submitted by the dashboard origin itself.
  * This is stricter than iframe mutation CSRF checks because these endpoints do
  * not have an authenticated session boundary yet.
@@ -116,7 +139,7 @@ export function isTrustedRequestOrigin(
   environment?: string
 ): boolean {
   const sourceOrigin = getSourceOrigin(request);
-  if (!sourceOrigin) return false;
+  if (!sourceOrigin) return isBrowserReportedSameOrigin(request);
 
   const extraOrigins = new Set(
     parseCsv(extraTrustedOriginsCsv)
@@ -139,6 +162,10 @@ export function isTrustedRequestOrigin(
       return false;
     }
 
+    if (TRUSTED_EXACT_HOSTS.some((host) => host === parsed.hostname)) {
+      return true;
+    }
+
     return TRUSTED_DOMAIN_SUFFIXES.some((domain) => isDomainOrSubdomain(parsed.hostname, domain));
   } catch {
     return false;
@@ -159,4 +186,18 @@ export function isAuthorizedCronRequest(
   }
 
   return (environment ?? 'production') !== 'production';
+}
+
+/**
+ * Cron routes driven by the marketplace-insights-cron Worker accept that
+ * Worker's own SCHEDULER_CRON_SECRET as well as the shared CRON_SECRET. (The
+ * shared value cannot be read back from Pages to hand to a new caller.)
+ */
+export function isAuthorizedSchedulerRequest(
+  request: Request,
+  env: { CRON_SECRET?: string; SCHEDULER_CRON_SECRET?: string; ENVIRONMENT?: string } | undefined
+): boolean {
+  if (env?.SCHEDULER_CRON_SECRET && isAuthorizedCronRequest(request, env.SCHEDULER_CRON_SECRET, env.ENVIRONMENT))
+    return true;
+  return isAuthorizedCronRequest(request, env?.CRON_SECRET, env?.ENVIRONMENT);
 }

@@ -14,16 +14,17 @@
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
+    "@create-something/gsap-validation-worker": "workspace:*",
     "@create-something/webflow-dashboard-core": "file:../../packages/webflow-dashboard-core",
     "airtable": "^0.12.2",
-    "next": "^15.5.13",
+    "next": "^15.5.23",
     "quill": "^2.0.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260621.1",
-    "@opennextjs/cloudflare": "1.8.0",
+    "@opennextjs/cloudflare": "1.20.2",
     "@playwright/test": "1.58.2",
     "@types/node": "^24.10.9",
     "@types/react": "^19.2.14",

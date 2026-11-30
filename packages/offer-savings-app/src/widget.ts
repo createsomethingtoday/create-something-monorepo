@@ -1,3 +1,47 @@
+export function extractOfferSavingsWidgetResult(payload: unknown): Record<string, unknown> | null {
+  const queue: unknown[] = [payload];
+  const seen = new Set<unknown>();
+  while (queue.length > 0) {
+    const candidate = queue.shift();
+    if (!candidate || typeof candidate !== 'object' || seen.has(candidate)) continue;
+    seen.add(candidate);
+    const record = candidate as Record<string, unknown>;
+    if (typeof record.operation === 'string') return record;
+    for (const key of [
+      'structuredContent',
+      'result',
+      'mcp_tool_result',
+      'call_tool_result',
+      'toolOutput'
+    ]) {
+      if (record[key] !== undefined) queue.push(record[key]);
+    }
+  }
+  return null;
+}
+
+export function shouldReplaceOfferSavingsWidgetResult(
+  currentPayload: unknown,
+  nextPayload: unknown
+): boolean {
+  const current = extractOfferSavingsWidgetResult(currentPayload);
+  const next = extractOfferSavingsWidgetResult(nextPayload);
+  if (!next) return false;
+  const completed = (value: Record<string, unknown> | null): boolean => {
+    const candidate =
+      value?.operation === 'find_offers'
+        ? value
+        : ((value?.watch as Record<string, unknown> | undefined)?.latestResult as
+            | Record<string, unknown>
+            | undefined);
+    return typeof candidate?.receiptHash === 'string' && candidate.receiptHash.length > 0;
+  };
+  return !completed(current) || completed(next);
+}
+
+const WIDGET_RESULT_EXTRACTOR = extractOfferSavingsWidgetResult.toString();
+const WIDGET_RESULT_REPLACER = shouldReplaceOfferSavingsWidgetResult.toString();
+
 export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
 <html lang="en">
   <head>
@@ -22,6 +66,10 @@ export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
       .search-order { align-self: start; padding: 7px 10px; border-radius: 999px; background: #edf3e8; color: #3d5638; font-size: 12px; font-weight: 750; white-space: nowrap; }
       #summary { margin: 0; padding: 14px 22px; color: #4d5549; font-size: 14px; line-height: 1.45; }
       #offers { display: grid; gap: 12px; padding: 0 14px 14px; }
+      #evidence-section { margin: 0 14px 14px; padding-top: 4px; border-top: 1px solid #e2e3d8; }
+      .section-title { margin: 14px 3px 10px; font-size: 14px; }
+      #evidence { display: grid; gap: 8px; }
+      .evidence { padding: 13px; border: 1px dashed #cfd2c8; border-radius: 14px; background: #f8f8f3; }
       .offer { padding: 17px; border: 1px solid #dedfd6; border-radius: 18px; background: #fff; }
       .offer[data-best="true"] { border-color: #768f68; box-shadow: inset 0 0 0 1px #768f68; }
       .offer-top { display: flex; align-items: start; justify-content: space-between; gap: 14px; }
@@ -53,6 +101,7 @@ export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
         header { border-color: #3d453b; } .search-order { background: #2d3d29; color: #cfe0c7; }
         #summary, .disclosure, #status, #empty { color: #bcc5b7; }
         .offer { border-color: #454c42; background: #242a23; }
+        .evidence { border-color: #50584d; background: #20251f; }
         .offer[data-best="true"] { border-color: #91aa83; box-shadow: inset 0 0 0 1px #91aa83; }
         .lane { color: #aab5a5; } .source { color: #b8cdb1; } button.secondary { background: #394237; color: #edf2e9; }
       }
@@ -61,19 +110,36 @@ export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
   <body>
     <main>
       <section class="shell" aria-labelledby="title">
-        <header><div><p class="eyebrow">Public offer intelligence</p><h1 id="title">Offer Savings</h1></div><span class="search-order">LTK first</span></header>
+        <header><div><p class="eyebrow">Public offer intelligence</p><h1 id="title">Offer Savings</h1></div><span class="search-order">LTK coupons first</span></header>
         <p id="summary">Waiting for a public offer result.</p>
         <div id="offers" aria-live="polite"></div>
-        <p id="empty" hidden>No public offer candidates were returned. A watch can still check again before the deadline.</p>
+        <p id="empty" hidden>No currently verified public offer was returned. Unverified mentions are research evidence only and should not be tried as working codes.</p>
+        <section id="evidence-section" hidden aria-labelledby="evidence-title">
+          <h2 id="evidence-title" class="section-title">Unverified leads and supporting evidence</h2>
+          <div id="evidence"></div>
+        </section>
         <p id="status" role="status" aria-live="polite"></p>
       </section>
     </main>
     <script type="module">
       const standalone = window.__OFFER_SAVINGS_STANDALONE__ ?? null;
-      let toolOutput = window.openai?.toolOutput ?? standalone?.initialResult ?? null;
+      const extractOfferSavingsWidgetResult = ${WIDGET_RESULT_EXTRACTOR};
+      const shouldReplaceOfferSavingsWidgetResult = ${WIDGET_RESULT_REPLACER};
+      let toolOutput = extractOfferSavingsWidgetResult(window.openai?.widgetState?.offerSavingsLatestCompletedResult);
+      for (const initialPayload of [
+        window.openai?.toolOutput,
+        window.openai?.toolResponseMetadata,
+        standalone?.initialResult
+      ]) {
+        if (shouldReplaceOfferSavingsWidgetResult(toolOutput, initialPayload)) {
+          toolOutput = extractOfferSavingsWidgetResult(initialPayload);
+        }
+      }
       let rpcId = 0;
       const pending = new Map();
       const offersEl = document.querySelector('#offers');
+      const evidenceSectionEl = document.querySelector('#evidence-section');
+      const evidenceEl = document.querySelector('#evidence');
       const summaryEl = document.querySelector('#summary');
       const emptyEl = document.querySelector('#empty');
       const statusEl = document.querySelector('#status');
@@ -91,23 +157,48 @@ export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
       }
 
       function applyToolResult(result) {
-        if (result?.structuredContent) toolOutput = result.structuredContent;
-        else if (result?.operation) toolOutput = result;
-        if (toolOutput?.operation === 'watch_offers') {
-          statusEl.textContent = toolOutput.created ? 'Watch active. We will keep the same watch if this action is retried.' : 'This watch was already active; no duplicate was created.';
-          document.body.dataset.watchId = toolOutput.watch?.id ?? '';
+        const nextResult = extractOfferSavingsWidgetResult(result);
+        if (nextResult?.operation === 'watch_offers') {
+          statusEl.textContent = nextResult.created ? 'Watch active. We will keep the same watch if this action is retried.' : 'This watch was already active; no duplicate was created.';
+          document.body.dataset.watchId = nextResult.watch?.id ?? '';
+        }
+        if (shouldReplaceOfferSavingsWidgetResult(toolOutput, nextResult)) {
+          toolOutput = nextResult;
+          if (typeof nextResult?.receiptHash === 'string' && nextResult.receiptHash.length > 0) {
+            void window.openai?.setWidgetState?.({
+              ...(window.openai.widgetState ?? {}),
+              offerSavingsLatestCompletedResult: nextResult
+            });
+          }
         }
         render();
+      }
+
+      function applyHostGlobals(globals) {
+        applyToolResult(
+          extractOfferSavingsWidgetResult(globals?.toolOutput)
+            ?? extractOfferSavingsWidgetResult(globals?.toolResponseMetadata)
+        );
       }
 
       function render() {
         const result = toolOutput?.operation === 'find_offers' ? toolOutput : toolOutput?.watch?.latestResult;
         const offers = Array.isArray(result?.offers) ? result.offers : [];
+        const evidence = Array.isArray(result?.evidence) ? result.evidence : [];
         offersEl.replaceChildren();
+        evidenceEl.replaceChildren();
+        if (!result || typeof result.receiptHash !== 'string' || result.receiptHash.length === 0) {
+          emptyEl.hidden = true;
+          evidenceSectionEl.hidden = true;
+          summaryEl.textContent = 'Search in progress. Waiting for a completed offer result.';
+          return;
+        }
+        const ltkCount = result?.counts?.ltk ?? offers.filter((offer) => offer.source?.lane === 'ltk').length;
+        const supplementalCount = result?.counts?.supplemental ?? offers.filter((offer) => offer.source?.lane !== 'ltk').length;
+        const run = String(result?.receiptHash ?? '').replace(/^sha256:/, '').slice(0, 10) || 'pending';
         emptyEl.hidden = offers.length > 0;
-        summaryEl.textContent = offers.length > 0
-          ? String(offers.length) + ' public candidate' + (offers.length === 1 ? '' : 's') + ', ranked by deterministic evidence quality.'
-          : 'No current candidates. Reliability is never inferred from popularity alone.';
+        evidenceSectionEl.hidden = evidence.length === 0;
+        summaryEl.textContent = String(ltkCount) + ' verified LTK offer' + (ltkCount === 1 ? '' : 's') + '; ' + String(supplementalCount) + ' verified supplemental offer' + (supplementalCount === 1 ? '' : 's') + '; ' + String(evidence.length) + ' unverified finding' + (evidence.length === 1 ? '' : 's') + '. Search run ' + run + '.';
 
         offers.forEach((offer, index) => {
           const card = node('article', 'offer');
@@ -115,7 +206,7 @@ export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
           card.dataset.confidence = offer.confidence?.label ?? 'Uncertain';
           const top = node('div', 'offer-top');
           const names = node('div');
-          names.append(node('p', 'lane', offer.source?.lane === 'ltk' ? 'LTK public lead' : 'Supplemental public evidence'));
+          names.append(node('p', 'lane', offer.source?.lane === 'ltk' ? 'Verified LTK offer' : 'Verified supplemental offer'));
           names.append(node('h2', '', offer.merchant + ' — ' + offer.title));
           const confidence = node('span', 'confidence', offer.confidence?.label ?? 'Uncertain');
           confidence.dataset.level = offer.confidence?.label ?? 'Uncertain';
@@ -156,12 +247,12 @@ export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
           });
           const watchButton = node('button', 'secondary', 'Watch for a better offer');
           watchButton.type = 'button';
-          watchButton.disabled = !offer.actions?.canWatch || !result?.resolution?.request;
+          watchButton.disabled = !offer.actions?.canWatch || !(result?.request ?? result?.resolution?.request);
           watchButton.addEventListener('click', async () => {
             watchButton.disabled = true;
             statusEl.textContent = 'Starting a bounded offer watch…';
             try {
-              const request = result.resolution.request;
+              const request = result.request ?? result.resolution.request;
               const input = standalone?.watchInput ?? {
                 request,
                 until: request.deadline + 'T23:59:59.000Z',
@@ -177,6 +268,30 @@ export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
           actions.append(tryButton, watchButton);
           card.append(actions);
           offersEl.append(card);
+        });
+
+        evidence.forEach((item) => {
+          const card = node('article', 'evidence');
+          const top = node('div', 'offer-top');
+          const names = node('div');
+          names.append(node('p', 'lane', item.status === 'verify' || item.status === 'lead' ? 'Unverified lead' : 'Supporting evidence'));
+          names.append(node('h2', '', item.merchant + ' — ' + item.title));
+          const confidence = node('span', 'confidence', 'Evidence only');
+          confidence.dataset.level = 'Evidence only';
+          top.append(names, confidence);
+          card.append(top, node('p', 'disclosure', item.disclosure ?? 'This source did not contain a concrete coupon or discount.'));
+          const source = node('a', 'source', item.status === 'verify' || item.status === 'lead' ? 'Review unverified source' : 'View supporting source');
+          source.href = item.source?.url ?? '#';
+          source.target = '_blank';
+          source.rel = 'noreferrer';
+          source.addEventListener('click', (event) => {
+            if (window.openai?.openExternal && item.source?.url) {
+              event.preventDefault();
+              void window.openai.openExternal({ href: item.source.url });
+            }
+          });
+          card.append(source);
+          evidenceEl.append(card);
         });
       }
 
@@ -210,17 +325,19 @@ export const OFFER_SAVINGS_WIDGET_HTML = String.raw`<!doctype html>
       }, { passive: true });
 
       window.addEventListener('openai:set_globals', (event) => {
-        const next = event.detail?.globals?.toolOutput;
-        if (next) { toolOutput = next; render(); }
+        applyHostGlobals(event.detail?.globals);
       }, { passive: true });
 
       const bridgeReady = window.parent === window
         ? Promise.resolve()
         : request('ui/initialize', {
-            appInfo: { name: 'offer-savings-widget', version: '0.1.0' },
+            appInfo: { name: 'offer-savings-widget', version: '0.2.9' },
             appCapabilities: {},
             protocolVersion: '2026-01-26'
-          }).then(() => notify('ui/notifications/initialized', {}));
+          }).then(() => {
+            notify('ui/notifications/initialized', {});
+            applyHostGlobals(window.openai);
+          });
 
       async function callTool(name, argumentsValue) {
         if (window.parent !== window) {

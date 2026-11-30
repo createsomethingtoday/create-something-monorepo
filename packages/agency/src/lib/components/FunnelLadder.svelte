@@ -3,25 +3,34 @@
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
   export let eyebrow = 'Conversion Path';
-  export let title = 'Move from useful reading to a workflow control decision.';
+  export let title = 'Choose the next step that helps.';
   export let description =
-    'Cold readers should not be forced straight into a calendar. The ladder starts with a reusable checklist, moves to a workflow map, and keeps the booking path for teams with a named workflow.';
+    'Use the checklist to get started, draft a plan in Map, or ask us to talk through a task.';
 
   const stages = [
     {
       label: 'Cold',
       title: 'Control checklist',
       detail:
-        'A low-friction resource for readers who need language for allowed, ask, blocked, logging, and recovery states.',
+        'Questions to help decide what AI may do, when it needs approval, and how to recover from a failure.',
       cta: agencyCoreMessaging.governanceChecklistLabel,
       href: agencyCoreMessaging.governanceChecklistHref,
       intent: 'governance-checklist'
     },
     {
       label: 'Warm',
-      title: 'Workflow map',
+      title: 'Private workflow draft',
       detail:
-        'A short form that captures the stack, bottleneck, risk boundary, and first workflow worth mapping.',
+        'A private browser draft of the task, tools, people, and approvals.',
+      cta: agencyCoreMessaging.startWithWorkflowLabel,
+      href: agencyCoreMessaging.startWithWorkflowHref,
+      intent: 'private-workflow-draft'
+    },
+    {
+      label: 'Review',
+      title: 'Workflow-map request',
+      detail:
+        'Ask for help reviewing a task, its tools, and the problem you want to solve.',
       cta: agencyCoreMessaging.workflowTeardownLabel,
       href: agencyCoreMessaging.workflowTeardownHref,
       intent: 'workflow-teardown'
@@ -30,7 +39,7 @@
       label: 'Hot',
       title: 'Mapping session',
       detail:
-        'A calendar path for teams who already know the workflow, owner, approval authority, and decision timeline.',
+        'Choose a time to talk through a task with the person responsible for it.',
       cta: agencyCoreMessaging.bookMappingSessionLabel,
       href: '/book?source=funnel-ladder&intent=workflow-mapping&lane=not_sure',
       intent: 'workflow-mapping'
@@ -123,7 +132,7 @@
 
   .funnel-ladder__grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 1rem;
   }
 
@@ -176,7 +185,7 @@
     color: var(--color-performance-ink, #090909);
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 1080px) {
     .funnel-ladder__grid {
       grid-template-columns: 1fr;
     }

@@ -1,8 +1,12 @@
 # CREATE SOMETHING Agency
 
-**createsomething.agency** — AI workflow systems for business operations
+**createsomething.agency** — AI-native technical support
 
-We make one business workflow safe to delegate.
+CREATE SOMETHING provides AI-native technical support for your team’s tools and workflows. We diagnose problems, implement improvements, and help your team use what we deliver.
+
+The recurring support relationship preserves project context. Draw supports diagnosis and agreement; engineering delivers changes; PCN supports learning. Resource access, scope and response times are confirmed before payment.
+
+Focused membership is $900/month for one agreed workstream and one milestone. Team is $2,500/month for up to two workstreams and two milestones. Managed Control separately starts at $900/month for agreed live operations. Larger Builds and project costs remain separately scoped.
 
 ---
 
@@ -12,7 +16,10 @@ We make one business workflow safe to delegate.
 
 | Name | Job |
 |------|-----|
-| **AI workflow systems** | Public category: business workflows with connected tools, scoped AI tasks, approvals, stop conditions, and audit trails. |
+| **CREATE SOMETHING Playbook** | Client-owned operating system: objectives, roles, systems, authority, Plays, Runbooks, evidence, recovery, and review. |
+| **Operating systems for AI work** | System description: one mapped workflow with a named decision boundary and inspectable proof. |
+| **AI-native technical support** | Public category: recurring diagnosis, engineering improvements and learning support within agreed boundaries. |
+| **AI workflow systems** | Technical capability: business workflows with connected tools, scoped AI tasks, approvals, stop conditions, and audit trails. |
 | **Delegated Work Control** | Internal thesis layer: what can run, what waits, what stops, who owns the decision, and what evidence proves the work. |
 | **Workflow Trust Layer** | Internal service-language layer for governed execution around a workflow. |
 | **CREATE SOMETHING Map** | Standalone subscription for a living workflow definition. |
@@ -29,6 +36,33 @@ The clearest public operating loop is:
 Use this as the first explanation when describing the system. `Inbox`, `Map`,
 and `Proof` are the operator surfaces: the Inbox shows work needing judgment,
 the Map shows workflow context, and Proof shows the evidence and outcome.
+
+The public Playbook hierarchy is:
+
+1. **Playbook:** the client-owned operating system for the outcome.
+2. **Play:** one outcome-bearing workflow inside the Playbook.
+3. **Runbook:** the executable procedure for a known moment inside a Play.
+4. **Receipt:** the evidence of what ran, waited, stopped, recovered, or remains
+   unknown.
+
+The noindex Arc catalog at `/arcs` presents every canonical public Playbook and Runbook
+as a presentation-native route. Generated routes live at `/arc/{slug}` and expose the
+same read-only catalog through `/api/arcs` and `/api/arcs/{slug}`. The existing
+`/arc/app-review-governance` prototype remains the proven hand-authored composition.
+
+Offense creates operating advantage by advancing approved work. Defense protects
+authority, quality, evidence, and recovery. Map defines the Playbook, Build
+makes approved Runbooks executable, and Control runs and revises them.
+
+The opposing team is an operating condition, never a person or competitor:
+ambiguity, AI out of reach, and untrusted automation. The Playbook removes
+ambiguity. Defense makes automation trustworthy. Offense creates useful access
+for operators.
+
+The normative contract is
+[`CREATE_SOMETHING_PLAYBOOK_SPEC.md`](../../docs/CREATE_SOMETHING_PLAYBOOK_SPEC.md).
+The external draft `PLAYBOOK.md` prompt-workflow format is not the Agency brand
+contract and is not implemented or affiliated with this package.
 
 Do not reposition `.agency` as a generic AI agency, prompt shop, model reseller,
 or Webflow implementation shop. The durable claim is:
@@ -52,31 +86,24 @@ iconography or unverified market claims to make the page feel bigger.
 Public `.agency` copy should read like a clear business conversation before it
 reads like a strategy memo.
 
+The primary reader is a business owner or operations lead who knows the task
+but does not know AI terminology. Apply On Writing Well to every active public
+page, shared component, form, guide, and metadata description.
+
 Use this order:
 
-1. Name the category in plain language: `AI workflow systems`.
-2. Name the business situation: one messy handoff, repeated workflow, or live
-   operating risk.
-3. State the operating loop: Signals, Decisions, and Proof.
-4. Show the proof object: a CREATE SOMETHING Map, decision inbox, delivery record, or
-   audit trail.
-5. Explain the stack only after the workflow boundary is visible.
+1. Name the task or business problem.
+2. Explain what we do and what the customer receives.
+3. Give a supported result or an explicitly illustrative example.
+4. Keep pricing, ownership, approvals, known limits, and launch scope clear.
+5. Offer one useful next step; place developer detail beside the task it supports.
 
-Prefer public words like:
-
-- signal
-- decision
-- proof
-- workflow
-- handoff
-- map
-- pilot
-- owner
-- approval
-- stop point
-- audit trail
-- evidence
-- runbook
+Cut or combine repeated sections. Define agent, repository, runbook, MCP, and
+other unfamiliar terms where they are first needed. Map, Build, and Control are
+service names, not prerequisites for understanding the offer. Sports metaphors
+belong in the founder story or relevant demonstrations, not in the basic service
+explanation. Do not stack internal terms such as signal, boundary, authority,
+receipt, surface, and governed in place of a concrete actor and action.
 
 Avoid public words and frames like:
 
@@ -150,7 +177,7 @@ Validation:
 Public platform language follows
 [Conviction Without Dependence](https://createsomething.ltd/canon/concepts/conviction-without-dependence):
 
-> Built with OpenAI Codex. Designed to remain yours.
+> Built with OpenAI and Cloudflare. Designed to remain yours.
 
 On public decision routes, express this conviction in plain customer ownership
 language before listing the technical artifacts that make portability real.
@@ -158,14 +185,16 @@ language before listing the technical artifacts that make portability real.
 Apply the contract in this order:
 
 1. Explain the workflow, decision boundary, and proof before naming a vendor.
-2. Name OpenAI Codex as the current primary agent environment when the stack is
-   relevant to the reader.
+2. Name OpenAI Codex as the current primary agent environment and Cloudflare as
+   current infrastructure when the stack is relevant to the reader.
 3. Put the owned system beside the claim: data, MCP contracts, harnesses,
    skills, prompts, policy, evals, receipts, routing, fallback, and recovery.
 4. Describe portability as a tested exit path to Claude, compatible harnesses,
    open-weight executors, or custom models—not as indifference to model quality.
-5. Do not imply OpenAI partnership, certification, affiliation, resale,
-   endorsement, or Frontier Alliance status without documentary authorization.
+5. Use the documented **OpenAI Select Partner** designation for CREATE SOMETHING.
+   See `content/sales/openai-qualifications.md` for individual credentials and
+   evidence. Other tiers, specializations, resale, endorsement, and Frontier
+   Alliance claims still require their own documentary authorization.
 
 The technical shorthand is:
 
@@ -180,8 +209,9 @@ The current operating boundary is:
 
 Substrate is the owned database and operator layer.
 
-> CREATE SOMETHING owns the system. Cloudflare provides infrastructure. OpenAI
-> provides intelligence.
+> CREATE SOMETHING maintains the system layer for agreed support. Cloudflare provides infrastructure. OpenAI provides intelligence.
+
+Operational responsibility does not transfer client ownership. The MSA §§4.1–4.4 retains client materials and assigns specifically commissioned deliverables after full payment, except Provider Tools. Pre-existing and generic tools remain provider-owned; incorporated tools carry the documented license. The signed agreement and scope govern each engagement.
 
 - **Substrate** owns source records, workflow state, human review, decisions,
   receipts, and API/MCP access.
@@ -233,6 +263,7 @@ The managed portfolio covers the high-intent public funnel:
 | Core services | `/services` | - |
 | Stack boundary | `/stack` | - |
 | Workflow tool stack | `/partners` | `/cloudflare` |
+| Service providers | `/for-service-providers` | `/map`, `/partners` |
 | Archived Dify education | `/dify` → `/stack` | Nested Dify routes also redirect to `/stack` and remain source-only rollback history. |
 | Delegation Practice | `/practice` | Interactive field school linked to `/methodology`, `/map`, and `/proof/marketplace-workflow`. |
 | Products | `/products` | - |
@@ -741,3 +772,33 @@ pnpm --filter @create-something/agency deploy
 - [The MCP-First Thesis](../../docs/MCP_FIRST_THESIS.md) — Strategic context
 - [CLAUDE.md](../../CLAUDE.md) — Monorepo standards and philosophy
 - [WORKWAY](https://workway.co) — The vertical play (construction via Procore)
+
+Pending migration `0057_control_runtime_registrations.sql` uses registration
+version 2. It records the accepted delivery Build manifest and artifact-set
+hashes separately from the compiler inventory and runtime-binding artifact.
+Only the owning verified Build writer may insert after checking the binding
+under accepted evidence and independently verifying compiler signature/policy.
+The SQL guard rechecks the active activation and exact delivery identities;
+it does not perform cryptographic verification. Legacy equality-only inserts
+are rejected. This draft migration is not production promotion evidence.
+
+### Public page entrances
+
+The public layout uses `publicPageEntrances` to extend the homepage's Canon
+scroll reveal to other reviewed public pages and published workflow guides.
+It selects bounded semantic reading groups after route DOM and scroll handling
+settle, and destroys the previous action when internal navigation changes pages.
+The homepage retains its authored groups. Authenticated, operational, map utility
+and interactive experiment screens keep their existing behavior.
+
+Heroes, forms, media/canvas owners, sticky/fixed scenes, existing transforms and
+animations, nested targets and very tall groups remain outside this treatment.
+Use `data-scroll-entrance-skip` to preserve ownership of a custom reading group.
+The shared helper preserves SSR/loading/no-JS, initial/restored viewport, focus,
+hash links, reduced motion and print visibility, with the approved zero start,
+100ms pause, 700ms reveal and bounded settlement deadline. No scroll hijacking.
+
+Run `node scripts/verify-public-page-entrances.mjs` against a built preview with
+`AGENCY_BASE_URL` and optional `AGENCY_EVIDENCE_DIR`. It exercises public page
+families at 320,390,768,1024,1025,1440, actual intermediate motion, internal
+navigation, print, no-JS/reduced motion, hash arrival and form ownership.

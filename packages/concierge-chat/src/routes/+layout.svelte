@@ -7,11 +7,31 @@
   } from '$lib/agency-access';
   import { buildControlPlaneBridgeHref } from '$lib/control-plane';
   import AbundanceFooter from '$lib/site/AbundanceFooter.svelte';
+  import { applicationProgress } from '$lib/site/abundance';
   import type { LayoutData } from './$types';
   import '../app.css';
 
   export let data: LayoutData;
   let publicNavOpen = false;
+  let publicNavToggle: HTMLButtonElement | null = null;
+
+  function closePublicNavigation() {
+    publicNavOpen = false;
+  }
+
+  function handlePublicNavKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && publicNavOpen) {
+      closePublicNavigation();
+      publicNavToggle?.focus();
+    }
+  }
+
+  function isCurrentApplicationStage(index: number) {
+    return (
+      (index === 0 && data.currentPath === candidateThreadHref) ||
+      (index === 1 && data.currentPath === candidateProfileHref)
+    );
+  }
 
   $: controlPlaneTone = getAgencyAccessTone(data.agencyAccess);
   $: controlPlaneHref = buildControlPlaneBridgeHref(
@@ -26,13 +46,27 @@
   $: candidateProfileHref = candidateThreadMatch
     ? `/chat/${candidateThreadMatch[1]}/profile`
     : '/apply';
+  $: isNpgClientServiceRoute = data.currentPath === '/client-service';
+  $: browserIdentity = isNpgClientServiceRoute
+    ? {
+        favicon: '/npg-client-service/favicon-32.png',
+        webclip: '/npg-client-service/apple-touch-icon.png',
+        manifest: '/npg-client-service/site.webmanifest'
+      }
+    : {
+        favicon: '/abundance/favicon-32.png',
+        webclip: '/abundance/apple-touch-icon.png',
+        manifest: '/abundance/site.webmanifest'
+      };
   $: usesWebflowShell =
     data.currentPath === '/' ||
     data.currentPath === '/nurses' ||
     data.currentPath === '/jobs' ||
     data.currentPath === '/facilities' ||
+    data.currentPath === '/facility-request' ||
     data.currentPath === '/agents' ||
     data.currentPath === '/voice' ||
+    data.currentPath === '/client-service' ||
     data.currentPath === '/apply' ||
     data.currentPath.startsWith('/apply/') ||
     data.currentPath === '/style-guide' ||
@@ -42,10 +76,13 @@
     data.currentPath === '/nurses' ||
     data.currentPath === '/jobs' ||
     data.currentPath === '/facilities' ||
+    data.currentPath === '/facility-request' ||
     data.currentPath === '/agents' ||
     data.currentPath === '/voice' ||
+    data.currentPath === '/client-service' ||
     data.currentPath === '/apply' ||
     data.currentPath.startsWith('/apply/');
+  $: isApplyRoute = data.currentPath === '/apply' || data.currentPath.startsWith('/apply/');
   $: showCompactStaffAccess = isPublicIntakeRoute || !showInternalNavigation;
   $: navItems = isCandidateApplicationRoute
     ? [
@@ -55,17 +92,16 @@
     : isPublicIntakeRoute || !showInternalNavigation
       ? [
           { href: '/', label: 'Home' },
-          { href: '/nurses', label: 'Nurses' },
-          { href: '/voice', label: 'Voice' },
-          { href: '/jobs', label: 'Jobs' },
-          { href: '/facilities', label: 'Facilities' },
-          { href: '/agents', label: 'Agents' },
-          { href: '/apply', label: 'Start' }
+          { href: '/nurses', label: 'For nurses' },
+          { href: '/jobs', label: 'Open roles' },
+          { href: '/facilities', label: 'For facilities' },
+          { href: '/agents', label: 'How it works' }
         ]
       : [
           { href: '/', label: 'Home' },
           { href: '/nurses', label: 'Nurses' },
           { href: '/voice', label: 'Voice' },
+          { href: '/client-service', label: 'NPG service' },
           { href: '/jobs', label: 'Jobs' },
           { href: '/facilities', label: 'Facilities' },
           { href: '/apply', label: 'Apply' },
@@ -76,28 +112,54 @@
         ];
 </script>
 
+<svelte:head>
+  <meta name="theme-color" content="#171512" />
+  <link rel="icon" href={browserIdentity.favicon} sizes="32x32" type="image/png" />
+  <link rel="apple-touch-icon" href={browserIdentity.webclip} sizes="180x180" />
+  <link rel="manifest" href={browserIdentity.manifest} />
+</svelte:head>
+
+<svelte:window on:keydown={handlePublicNavKeydown} />
+
+<a class="skip-link" href="#main-content">Skip to main content</a>
+
 {#if usesWebflowShell}
   <div class:application-workspace={isCandidateApplicationRoute} class="abundance-webflow-page">
     <header class:application-nav={isCandidateApplicationRoute} class="webflow-nav">
-      <a class="webflow-logo" href="/" aria-label="Abundance Staffing home">
+      <a
+        class:npg-service-logo={isNpgClientServiceRoute}
+        class="webflow-logo"
+        href="/"
+        aria-label={isNpgClientServiceRoute
+          ? 'NPG Client Service: back to Abundance Staffing'
+          : 'Abundance Staffing home'}
+      >
         <span class="webflow-logo-mark">
           <img
-            src="/abundance/logo-mark.svg"
+            src={isNpgClientServiceRoute
+              ? '/npg-client-service/logo-mark.png'
+              : '/abundance/logo-mark.png'}
             alt=""
             class="webflow-logo-image"
             aria-hidden="true"
           />
         </span>
         <span class="webflow-logo-copy">
-          <strong>Abundance</strong>
-          <small>Staffing</small>
+          <strong>{isNpgClientServiceRoute ? 'NPG' : 'Abundance'}</strong>
+          <small>{isNpgClientServiceRoute ? 'Client Service' : 'Staffing'}</small>
         </span>
+        {#if isNpgClientServiceRoute}
+          <span class="webflow-logo-context">Back to Abundance</span>
+        {/if}
       </a>
       <button
         class="webflow-nav-toggle"
+        class:open={publicNavOpen}
         type="button"
-        aria-label="Toggle navigation"
+        aria-label={publicNavOpen ? 'Close navigation' : 'Open navigation'}
         aria-expanded={publicNavOpen}
+        aria-controls="primary-navigation"
+        bind:this={publicNavToggle}
         on:click={() => (publicNavOpen = !publicNavOpen)}
       >
         <span></span>
@@ -106,15 +168,38 @@
       <nav
         class:open={publicNavOpen}
         class="webflow-nav-links"
+        id="primary-navigation"
         aria-label={isCandidateApplicationRoute ? 'Application navigation' : 'Public navigation'}
       >
         {#each navItems as item}
           <a
             href={item.href}
             aria-current={data.currentPath === item.href ? 'page' : undefined}
-            on:click={() => (publicNavOpen = false)}>{item.label}</a
+            on:click={closePublicNavigation}>{item.label}</a
           >
         {/each}
+        {#if !isCandidateApplicationRoute}
+          <div class="webflow-mobile-menu-actions">
+            <a
+              class="webflow-mobile-primary-action"
+              href="/apply"
+              aria-current={isApplyRoute ? 'page' : undefined}
+              on:click={closePublicNavigation}
+              >Start application <span aria-hidden="true">↗</span></a
+            >
+            <a
+              class="webflow-mobile-menu-action"
+              href={controlPlaneHref}
+              target="_blank"
+              rel="noreferrer"
+              on:click={closePublicNavigation}>Staff access <span aria-hidden="true">↗</span></a
+            >
+          </div>
+        {:else}
+          <a class="webflow-mobile-menu-action" href="/" on:click={closePublicNavigation}
+            >Exit application <span aria-hidden="true">↗</span></a
+          >
+        {/if}
       </nav>
       {#if isCandidateApplicationRoute}
         <a class="webflow-staff-link application-exit" href="/" aria-label="Exit application">
@@ -122,10 +207,24 @@
           <span aria-hidden="true">↗</span>
         </a>
       {:else}
-        <a class="webflow-staff-link" href={controlPlaneHref} target="_blank" rel="noreferrer">
-          <span>Staff access</span>
-          <span aria-hidden="true">↗</span>
-        </a>
+        <div class="webflow-nav-actions">
+          <a
+            class="webflow-staff-link"
+            href={controlPlaneHref}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Open staff access"
+          >
+            <span>Staff access</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+          <a
+            class="webflow-primary-action"
+            href="/apply"
+            aria-current={isApplyRoute ? 'page' : undefined}
+            >Start application <span aria-hidden="true">↗</span></a
+          >
+        </div>
       {/if}
     </header>
 
@@ -136,18 +235,18 @@
           <strong>One conversation, kept in context.</strong>
         </div>
         <ol>
-          <li class:active={data.currentPath === candidateThreadHref}>
-            <span>01</span> Conversation
-          </li>
-          <li class:active={data.currentPath === candidateProfileHref}>
-            <span>02</span> Details
-          </li>
-          <li><span>03</span> Recruiter review</li>
+          {#each applicationProgress as step, index}
+            <li class:active={isCurrentApplicationStage(index)}>
+              <span>0{index + 1}</span>
+              {step.label}
+            </li>
+          {/each}
         </ol>
       </div>
     {/if}
 
     <main
+      id="main-content"
       class:public-main={isPublicIntakeRoute}
       class:application-main={isCandidateApplicationRoute}
     >
@@ -159,7 +258,7 @@
     <header class="app-nav glass">
       <a class="brand-lockup" href="/">
         <span class="brand-mark" aria-hidden="true">
-          <img src="/abundance/logo-mark.svg" alt="" class="brand-mark-image" aria-hidden="true" />
+          <img src="/abundance/logo-mark.png" alt="" class="brand-mark-image" aria-hidden="true" />
         </span>
         <span>
           <span class="brand">Abundance Staffing</span>
@@ -170,7 +269,9 @@
       <div class="nav-cluster">
         <nav>
           {#each navItems as item}
-            <a href={item.href}>{item.label}</a>
+            <a href={item.href} aria-current={data.currentPath === item.href ? 'page' : undefined}
+              >{item.label}</a
+            >
           {/each}
         </nav>
 
@@ -190,7 +291,7 @@
       </div>
     </header>
 
-    <main class:public-main={isPublicIntakeRoute}>
+    <main id="main-content" class:public-main={isPublicIntakeRoute}>
       <slot />
     </main>
   </div>
@@ -201,6 +302,25 @@
 {/if}
 
 <style>
+  .skip-link {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 100;
+    padding: 10px 14px;
+    border-radius: 999px;
+    background: #171512;
+    color: #ffffff;
+    font-weight: 650;
+    text-decoration: none;
+    transform: translateY(-160%);
+    transition: transform 140ms ease;
+  }
+
+  .skip-link:focus {
+    transform: translateY(0);
+  }
+
   .app-nav {
     display: flex;
     align-items: center;
@@ -258,7 +378,7 @@
     line-height: 1.2;
   }
 
-  nav {
+  .app-nav nav {
     display: flex;
     gap: 0.45rem;
     flex-wrap: wrap;
@@ -273,7 +393,7 @@
     flex-wrap: wrap;
   }
 
-  nav a {
+  .app-nav nav a {
     padding: 0.52rem 0.78rem;
     border-radius: 999px;
     text-decoration: none;
@@ -291,7 +411,7 @@
       transform 140ms ease;
   }
 
-  nav a:hover {
+  .app-nav nav a:hover {
     background: var(--surface-overlay-strong);
     border-color: var(--line-strong);
     transform: translateY(-1px);
@@ -351,16 +471,18 @@
     width: min(calc(100% - 48px), 1380px);
     margin: 24px auto 0;
     padding: 8px 9px 8px 12px;
-    border: 1px solid rgba(23, 21, 18, 0.1);
+    border: 1px solid var(--line);
     border-radius: 999px;
-    background: rgba(255, 250, 244, 0.84);
-    box-shadow: 0 14px 38px rgba(2, 2, 2, 0.08);
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    box-shadow: var(--shadow-soft);
     backdrop-filter: blur(24px) saturate(1.2);
   }
 
   .webflow-logo,
   .webflow-nav-links,
-  .webflow-staff-link {
+  .webflow-nav-actions,
+  .webflow-staff-link,
+  .webflow-primary-action {
     position: relative;
     z-index: 1;
   }
@@ -393,6 +515,13 @@
     object-fit: contain;
   }
 
+  .webflow-logo.npg-service-logo .webflow-logo-image {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
   .webflow-logo-copy {
     display: grid;
     gap: 2px;
@@ -411,6 +540,14 @@
     text-transform: uppercase;
   }
 
+  .webflow-logo-context {
+    color: rgba(23, 21, 18, 0.52);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
   .webflow-nav-links {
     display: flex;
     align-items: center;
@@ -420,8 +557,9 @@
 
   .webflow-nav-links a {
     padding: 12px 14px;
-    border-radius: 999px;
-    color: rgba(23, 21, 18, 0.7);
+    border: 0;
+    border-radius: 10px;
+    color: var(--muted-strong);
     font-size: 13px;
     line-height: 1;
     font-weight: 510;
@@ -432,36 +570,65 @@
       background 160ms ease;
   }
 
-  .webflow-nav-links a:hover,
+  .webflow-nav-links a:hover {
+    background: var(--accent-secondary-soft);
+    color: var(--button-bg);
+  }
+
   .webflow-nav-links a[aria-current='page'] {
-    background: rgba(175, 124, 84, 0.12);
-    color: #171512;
+    background: var(--accent-secondary-soft);
+    color: var(--button-bg);
+    font-weight: 620;
+  }
+
+  .webflow-nav-actions {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    gap: 6px;
   }
 
   .webflow-staff-link {
     display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    justify-self: end;
-    min-height: 46px;
-    padding: 6px 8px 6px 18px;
-    border-radius: 999px;
-    background: #171512;
-    color: white;
-    font-size: 13px;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: var(--radius-tight);
+    background: transparent;
+    color: var(--muted-strong);
+    font-size: 12px;
     font-weight: 520;
     text-decoration: none;
   }
 
   .webflow-staff-link span:last-child {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 999px;
-    background: #ffffff;
-    color: #171512;
+    color: var(--button-bg);
+  }
+
+  .webflow-staff-link:hover {
+    color: var(--button-bg);
+  }
+
+  .webflow-primary-action {
+    display: inline-flex;
+    min-height: 46px;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 0 14px 0 17px;
+    border-radius: var(--radius-tight);
+    background: var(--button-bg);
+    color: var(--button-ink);
+    font-size: 13px;
+    font-weight: 620;
+    text-decoration: none;
+  }
+
+  .webflow-primary-action span:last-child {
+    font-size: 16px;
+    line-height: 1;
   }
 
   .application-workspace {
@@ -489,13 +656,12 @@
 
   .application-exit {
     background: transparent;
-    color: #171512;
-    box-shadow: inset 0 0 0 1px rgba(23, 21, 18, 0.14);
+    color: var(--button-bg);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
 
   .application-exit span:last-child {
-    background: #171512;
-    color: #ffffff;
+    color: var(--button-bg);
   }
 
   .application-route-rail {
@@ -561,10 +727,19 @@
     display: none;
   }
 
-  @media (max-width: 860px) {
+  .webflow-mobile-menu-action {
+    display: none;
+  }
+
+  .webflow-mobile-menu-actions,
+  .webflow-mobile-primary-action {
+    display: none;
+  }
+
+  @media (max-width: 1080px) {
     .webflow-nav {
       top: 10px;
-      grid-template-columns: 1fr auto auto;
+      grid-template-columns: 1fr auto;
       width: calc(100% - 24px);
       margin-top: 12px;
       padding-left: 10px;
@@ -576,12 +751,14 @@
       right: 0;
       left: 0;
       display: none;
-      gap: 4px;
-      padding: 10px;
-      border: 1px solid rgba(23, 21, 18, 0.1);
-      border-radius: 24px;
-      background: rgba(255, 250, 244, 0.98);
-      box-shadow: 0 22px 60px rgba(2, 2, 2, 0.16);
+      align-items: stretch;
+      justify-content: stretch;
+      gap: 2px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: color-mix(in srgb, var(--surface) 98%, transparent);
+      box-shadow: var(--shadow);
       backdrop-filter: blur(24px);
     }
 
@@ -590,12 +767,52 @@
     }
 
     .application-nav .webflow-nav-links {
-      border-radius: 22px;
+      border-radius: var(--radius);
     }
 
     .application-nav .webflow-nav-links a {
       min-width: 0;
       text-align: left;
+    }
+
+    .webflow-mobile-menu-actions {
+      display: grid;
+      gap: 6px;
+      margin-top: 6px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+    }
+
+    .webflow-mobile-primary-action,
+    .webflow-mobile-menu-action {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .webflow-mobile-primary-action {
+      background: var(--button-bg) !important;
+      color: var(--button-ink) !important;
+    }
+
+    .webflow-mobile-menu-action {
+      color: var(--muted-strong) !important;
+    }
+
+    .webflow-nav-actions {
+      display: none;
+    }
+
+    .application-nav > .application-exit {
+      display: none;
+    }
+
+    .application-nav .webflow-logo-copy {
+      display: none;
+    }
+
+    .application-nav .webflow-logo {
+      min-width: 44px;
     }
 
     .application-route-rail {
@@ -618,8 +835,12 @@
     }
 
     .webflow-nav-links a {
-      padding: 15px 16px;
+      min-height: 48px;
+      align-items: center;
+      padding: 0 14px;
+      border-radius: var(--radius-tight);
       font-size: 15px;
+      text-align: left;
     }
 
     .webflow-nav-toggle {
@@ -639,7 +860,16 @@
       display: block;
       width: 17px;
       height: 1px;
-      background: #171512;
+      background: var(--button-bg);
+      transition: transform 140ms ease;
+    }
+
+    .webflow-nav-toggle.open span:first-child {
+      transform: translateY(3px) rotate(45deg);
+    }
+
+    .webflow-nav-toggle.open span:last-child {
+      transform: translateY(-3px) rotate(-45deg);
     }
 
     .webflow-staff-link {
@@ -657,7 +887,7 @@
     }
 
     .nav-cluster,
-    nav {
+    .app-nav nav {
       justify-content: space-between;
       justify-items: stretch;
     }
@@ -692,7 +922,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .webflow-nav-links a {
+    .webflow-nav-links a,
+    .webflow-nav-toggle span {
       transition: none;
     }
   }

@@ -85,6 +85,59 @@ const skills = [
 
 const codexOnlySkills = [
   {
+    name: 'anatomy-xray',
+    codex: 'packages/dotfiles/codex/skills/anatomy-xray/SKILL.md',
+    expectations: [
+      /ghosted/,
+      /zoom, pan, fit, and reset/,
+      /Markdown|prose\.md/,
+      /not automatic proof/,
+      /no-JS/,
+      /provenance/
+    ]
+  },
+  {
+    name: 'jev-coding-assist',
+    codex: 'packages/dotfiles/codex/skills/jev-coding-assist/SKILL.md',
+    expectations: [
+      /no_match/,
+      /retain every original candidate/i,
+      /normal Astra investigation/i,
+      /five-second Codex tool deadline/i,
+      /no calibrated threshold/i,
+      /Jev cannot authorize mutations/i,
+      /not coding-workflow effectiveness/i
+    ]
+  },
+  {
+    name: 'canon-design-review',
+    codex: 'packages/dotfiles/codex/skills/canon-design-review/SKILL.md',
+    expectations: [
+      /supporting curated TASTE references/i,
+      /Performance Lab is the house identity/i,
+      /taste-research\.md/,
+      /3[–-]7/,
+      /actual images/i,
+      /Mobbin as the primary interaction research source/i,
+      /Never copy a Mobbin layout/i,
+      /desktop, mobile, keyboard, reduced-motion/i
+    ]
+  },
+  {
+    name: 'canon-public-surface',
+    codex: 'packages/dotfiles/codex/skills/canon-public-surface/SKILL.md',
+    expectations: [
+      /Performance Lab/,
+      /PERFORMANCE_LAB_VISUAL_GRAMMAR\.md/,
+      /PERFORMANCE_PAGE_SHARPNESS\.md/,
+      /registered archetype and chapter budget/i,
+      /Mobbin-first research protocol/i,
+      /campaign mode/,
+      /product mode/,
+      /reproducing a section or page found in Mobbin/i
+    ]
+  },
+  {
     name: 'writing-for-humans',
     codex: 'packages/dotfiles/codex/skills/writing-for-humans/SKILL.md',
     expectations: [
@@ -284,6 +337,48 @@ test('Codex-only skills retain their local runtime handoff contracts', () => {
     for (const expectation of skill.expectations) {
       assert.match(body, expectation, `${skill.codex} missing ${expectation}`);
     }
+  }
+});
+
+test('Canon design skills prioritize Mobbin research with supporting TASTE without surrendering authority', () => {
+  const designAgent = read('packages/dotfiles/codex/skills/canon-design-review/agents/openai.yaml');
+  const publicAgent = read(
+    'packages/dotfiles/codex/skills/canon-public-surface/agents/openai.yaml'
+  );
+  const research = read(
+    'packages/dotfiles/codex/skills/canon-design-review/references/mobbin-research.md'
+  );
+
+  for (const agent of [designAgent, publicAgent]) {
+    assert.match(agent, /type: ['"]mcp['"]/);
+    assert.match(agent, /value: ['"]mobbin['"]/);
+    assert.match(agent, /transport: ['"]streamable_http['"]/);
+    assert.match(agent, /url: ['"]https:\/\/api\.mobbin\.com\/mcp['"]/);
+  }
+  const taste = read(
+    'packages/dotfiles/codex/skills/canon-design-review/references/taste-research.md'
+  );
+  assert.match(taste, /include=references/);
+  assert.match(taste, /Open and inspect the actual images/);
+  assert.match(taste, /unknown provenance explicitly/);
+  assert.match(designAgent, /allow_implicit_invocation: true/);
+  assert.match(publicAgent, /allow_implicit_invocation: true/);
+
+  for (const expectation of [
+    /adopt.*adapt.*test.*reject/is,
+    /Do not commit screenshots/i,
+    /Do not build a competing reference library/i,
+    /Store conclusions, source URLs, and CREATE SOMETHING translations/i,
+    /current \[Mobbin Terms of Use\]/,
+    /useful decisions and avoided rework/i,
+    /codex mcp add mobbin --url https:\/\/api\.mobbin\.com\/mcp/,
+    /codex mcp login mobbin/,
+    /static.*cannot establish.*timing/is,
+    /playable.*motion/i,
+    /save_content.*add_comment/is,
+    /explicit user request/i
+  ]) {
+    assert.match(research, expectation);
   }
 });
 

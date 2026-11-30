@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -17,6 +17,12 @@ const ACCESS_SCRIPT = path.join(SCRIPT_DIR, 'operator-agent-cloudflare-access.mj
 const SCHEDULE_RECEIPT_DIR = path.join(REPO_ROOT, '.cache/operator-agent-schedule');
 
 const MAX_TIMEOUT_MS = 300_000;
+// model-probe makes up to this many strict-JSON attempts (system --reliability-attempts default).
+const MODEL_RELIABILITY_ATTEMPTS = 2;
+
+export function modelProbeDeadlineMs(timeoutMs = 120_000, benchmarkAttempts = 1) {
+  return Number(timeoutMs) * MODEL_RELIABILITY_ATTEMPTS * Number(benchmarkAttempts) + 60_000;
+}
 
 function enumSchema(values, description) {
   return { type: 'string', enum: values, description };
@@ -58,6 +64,13 @@ const tools = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: 'operator_agent_capabilities',
+    description:
+      'Inspect the declared local no-write operator-agent profile, including its repository skills, read-only MCP tools, disabled plugins, and denied authority classes.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: 'operator_agent_pattern_review',
@@ -331,6 +344,9 @@ function buildToolRun(name, input) {
     commandArgs.push('--json');
     return runScript(DOCTOR_SCRIPT, commandArgs, 240_000);
   }
+  if (name === 'operator_agent_capabilities') {
+    return runScript(SYSTEM_SCRIPT, ['capabilities', '--json']);
+  }
   if (name === 'operator_agent_pattern_review') {
     const commandArgs = ['pattern-review', '--pattern-scope', args.patternScope || 'all'];
     integerArg(commandArgs, '--timeout-ms', args.timeoutMs ?? MAX_TIMEOUT_MS, { min: 1000, max: MAX_TIMEOUT_MS });
@@ -342,7 +358,7 @@ function buildToolRun(name, input) {
     const commandArgs = ['model-probe'];
     integerArg(commandArgs, '--timeout-ms', args.timeoutMs ?? 120_000, { min: 1000, max: MAX_TIMEOUT_MS });
     commandArgs.push('--json');
-    return runScript(SYSTEM_SCRIPT, commandArgs, Number(args.timeoutMs || 120_000) + 30_000);
+    return runScript(SYSTEM_SCRIPT, commandArgs, modelProbeDeadlineMs(args.timeoutMs || 120_000));
   }
   if (name === 'operator_agent_model_benchmark') {
     const commandArgs = ['model-benchmark'];
@@ -357,7 +373,7 @@ function buildToolRun(name, input) {
     }
     stringArg(commandArgs, '--models', args.models);
     commandArgs.push('--json');
-    return runScript(SYSTEM_SCRIPT, commandArgs, Number(args.timeoutMs || 120_000) * Number(args.attempts || 3) + 60_000);
+    return runScript(SYSTEM_SCRIPT, commandArgs, modelProbeDeadlineMs(args.timeoutMs || 120_000, args.attempts || 3));
   }
   if (name === 'operator_agent_batch_eval') {
     const commandArgs = ['batch-eval', '--no-revise'];
@@ -450,24 +466,28 @@ function handleRequest(message) {
   }
 }
 
-let buffer = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (chunk) => {
-  buffer += chunk;
-  let newline = buffer.indexOf('\n');
-  while (newline >= 0) {
-    const line = buffer.slice(0, newline).trim();
-    buffer = buffer.slice(newline + 1);
-    if (line) {
-      try {
-        handleRequest(JSON.parse(line));
-      } catch (error) {
-        failure(null, -32700, error instanceof Error ? error.message : String(error));
+function startServer() {
+  let buffer = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk) => {
+    buffer += chunk;
+    let newline = buffer.indexOf('\n');
+    while (newline >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line) {
+        try {
+          handleRequest(JSON.parse(line));
+        } catch (error) {
+          failure(null, -32700, error instanceof Error ? error.message : String(error));
+        }
       }
+      newline = buffer.indexOf('\n');
     }
-    newline = buffer.indexOf('\n');
-  }
-});
+  });
 
-process.stdin.on('end', () => process.exit(0));
-console.error(`${SERVER_NAME} MCP server started on stdio`);
+  process.stdin.on('end', () => process.exit(0));
+  console.error(`${SERVER_NAME} MCP server started on stdio`);
+}
+
+if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) startServer();

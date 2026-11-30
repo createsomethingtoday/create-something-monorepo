@@ -29,6 +29,8 @@ export interface OfferRequest {
   channels: OfferChannel[];
 }
 
+export type OfferRequestInput = Omit<OfferRequest, 'asOf'>;
+
 export interface OfferObservation {
   id: string;
   merchant: string;
@@ -38,6 +40,7 @@ export interface OfferObservation {
     url: string;
     publisher: string;
     publishedAt?: string;
+    publishedOn?: string;
     observedAt: string;
     access: 'public' | 'authenticated' | 'app_only' | 'blocked';
     direct: boolean;
@@ -50,7 +53,9 @@ export interface OfferObservation {
     };
     status: 'active' | 'expired' | 'revoked' | 'unknown';
     startsAt?: string;
+    startsOn?: string;
     endsAt?: string;
+    endsOn?: string;
     minimumSubtotal?: number;
     checkoutOnly?: boolean;
   };
@@ -71,6 +76,13 @@ export interface OfferObservation {
     corroboratingUrls: string[];
   };
 }
+
+export type HostOfferObservation = Omit<OfferObservation, 'source' | 'offer'> & {
+  source: Omit<OfferObservation['source'], 'observedAt'>;
+  offer: Omit<OfferObservation['offer'], 'discount'> & {
+    discount?: OfferObservation['offer']['discount'];
+  };
+};
 
 export interface SourcePolicy {
   authority: number;

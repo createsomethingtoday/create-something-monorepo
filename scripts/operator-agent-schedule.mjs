@@ -6,6 +6,8 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import path from 'node:path';
 import process from 'node:process';
 
+import { buildContextPacket } from './operator-agent-context.mjs';
+
 const DEFAULT_OUT_DIR = '.cache/operator-agent-schedule';
 const DEFAULT_SYSTEM_SCRIPT = path.resolve(import.meta.dirname, 'operator-agent-system.mjs');
 const DEFAULT_SCHEDULE_SCRIPT = path.resolve(import.meta.dirname, 'operator-agent-schedule.mjs');
@@ -113,6 +115,17 @@ export function parseArgs(argv) {
   if (!Number.isInteger(options.evalLimit) || options.evalLimit < 1) {
     throw new Error('--eval-limit must be a positive integer');
   }
+  if (options.jobs.length === 0) {
+    throw new Error('--jobs must include at least one of: fast, model');
+  }
+  for (const [flag, interval] of [
+    ['--fast-interval-seconds', options.fastIntervalSeconds],
+    ['--model-interval-seconds', options.modelIntervalSeconds],
+  ]) {
+    if (!Number.isInteger(interval) || interval < 1) {
+      throw new Error(`${flag} must be a positive integer`);
+    }
+  }
   for (const job of options.jobs) {
     if (!['fast', 'model'].includes(job)) throw new Error(`Unknown launchd job: ${job}`);
   }
@@ -184,6 +197,7 @@ export function launchdDefinitions(options) {
     node: process.execPath,
     script: path.resolve(options.scheduleScript),
     pathEnv: stableLaunchdPath(process.env.PATH, process.execPath),
+    home: process.env.HOME ?? '',
   };
   return [
     {
@@ -239,6 +253,7 @@ export function plistForJob(job, options) {
     LowPriorityIO: true,
     EnvironmentVariables: {
       PATH: job.pathEnv,
+      HOME: job.home,
       NO_COLOR: '1',
     },
   }).replace(
@@ -248,6 +263,8 @@ export function plistForJob(job, options) {
       '    <dict>',
       '      <key>PATH</key>',
       `      <string>${xmlEscape(job.pathEnv)}</string>`,
+      '      <key>HOME</key>',
+      `      <string>${xmlEscape(job.home)}</string>`,
       '      <key>NO_COLOR</key>',
       '      <string>1</string>',
       '    </dict>',
@@ -260,7 +277,12 @@ export function validateLaunchdPlist(plistText, job) {
   if (!plistText.includes(job.label)) issues.push(`plist is missing label ${job.label}`);
   if (!plistText.includes(job.script)) issues.push('plist is missing operator-agent schedule script');
   if (plistText.includes('operator-agent-system.mjs')) issues.push('plist must not call operator-agent-system.mjs directly');
-  if (!plistText.includes(String(job.intervalSeconds))) issues.push(`plist is missing interval ${job.intervalSeconds}`);
+  if (!Number.isInteger(job.intervalSeconds) || job.intervalSeconds < 1) {
+    issues.push('plist StartInterval must be a positive integer');
+  } else {
+    const startInterval = new RegExp(`<key>StartInterval</key>\\s*<integer>${job.intervalSeconds}</integer>`);
+    if (!startInterval.test(plistText)) issues.push('plist StartInterval must be a positive integer');
+  }
   if (plistText.includes('.codex/tmp') || plistText.includes('.cache/codex-runtimes')) {
     issues.push('plist PATH includes transient Codex runtime paths');
   }
@@ -270,10 +292,16 @@ export function validateLaunchdPlist(plistText, job) {
   };
 }
 
-export function buildRunPlan(options) {
+export function buildRunPlan(options, contextPacket = null) {
   const evalModelArgs = options.noModel ? ['--no-model'] : [];
   const patternModelArgs = options.noModel || options.patternNoModel ? ['--no-model'] : [];
   const plan = [
+    {
+      id: 'capabilities',
+      mode: 'capabilities',
+      required: true,
+      args: [options.systemScript, 'capabilities', '--json'],
+    },
     {
       id: 'pattern-review',
       mode: 'pattern-review',
@@ -318,6 +346,7 @@ export function buildRunPlan(options) {
         String(options.evalLimit),
         '--timeout-ms',
         String(options.evalTimeoutMs),
+        ...(contextPacket?.modelContext ? ['--task', contextPacket.modelContext] : []),
         ...evalModelArgs,
         ...(options.noRevise ? ['--no-revise'] : []),
         '--json',
@@ -342,6 +371,18 @@ function extractJson(text) {
 
 function summarizeChildReport(report) {
   if (!report || typeof report !== 'object') return null;
+  if (report.mode === 'capabilities') {
+    return {
+      mode: report.mode,
+      passed: report.passed,
+      outcome: report.outcome,
+      receiptPath: report.receiptPath,
+      profileId: report.profile?.id ?? null,
+      capabilityGate: report.capabilityGate?.ok ?? false,
+      manifestSha256: report.capabilityManifest?.sha256 ?? null,
+      blockers: report.capabilityGate?.blockers ?? [],
+    };
+  }
   if (report.mode === 'pattern-review') {
     return {
       mode: report.mode,
@@ -377,6 +418,7 @@ function summarizeChildReport(report) {
       model: report.model,
       timeoutMs: report.timeoutMs,
       latencyMs: report.latencyMs,
+      reliability: report.reliability?.disposition ?? null,
       contractOk: report.contractGate?.ok ?? false,
       blockers: report.contractGate?.blockers ?? [],
     };
@@ -423,14 +465,21 @@ function nextRecommendedRun() {
   return new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
 }
 
-function modelHealthForSchedule(options, patternRun, modelProbeRun, batchRun, batchScorecard) {
+function modelHealthForSchedule(options, capabilityRun, patternRun, modelProbeRun, batchRun, batchScorecard) {
   if (options.noModel) return { modelHealth: 'disabled', modelIssues: [] };
+  // executeRunPlan stops after a failed capability audit, so no model-backed step ran.
+  if (capabilityRun && !capabilityRun.ok) {
+    return { modelHealth: 'skipped', modelIssues: ['capability audit failed; model-backed steps did not run'] };
+  }
   const issues = [];
   if (!options.patternNoModel && patternRun?.report?.patternReviewSource !== 'model') {
     issues.push(`pattern review source was ${patternRun?.report?.patternReviewSource ?? 'unknown'}`);
   }
   if (modelProbeRun?.report?.passed === false) {
     issues.push('model-probe failed before batch-eval');
+  }
+  if (modelProbeRun?.report?.reliability === 'repaired') {
+    issues.push('model-probe required retry/repair before returning the strict contract');
   }
   if (batchRun?.forcedNoModel) {
     issues.push('batch-eval forced deterministic after failed model-probe');
@@ -444,13 +493,14 @@ function modelHealthForSchedule(options, patternRun, modelProbeRun, batchRun, ba
   };
 }
 
-export function scheduleReport(options, runs) {
+export function scheduleReport(options, runs, contextPacket = null) {
+  const capabilityRun = runs.find((run) => run.id === 'capabilities');
   const patternRun = runs.find((run) => run.id === 'pattern-review');
   const modelProbeRun = runs.find((run) => run.id === 'model-probe');
   const batchRun = runs.find((run) => run.id === 'batch-eval');
   const batchScorecard = batchRun?.report?.scorecard ?? {};
   const passed = runs.every((run) => run.ok || run.required === false || run.id === 'model-probe');
-  const modelHealth = modelHealthForSchedule(options, patternRun, modelProbeRun, batchRun, batchScorecard);
+  const modelHealth = modelHealthForSchedule(options, capabilityRun, patternRun, modelProbeRun, batchRun, batchScorecard);
   return {
     generatedAt: new Date().toISOString(),
     mode: 'schedule-once',
@@ -461,13 +511,41 @@ export function scheduleReport(options, runs) {
     patternScope: options.patternScope,
     evalSurface: options.evalSurface,
     evalLimit: options.evalLimit,
+    ctxHistory: contextPacket
+      ? {
+          mode: contextPacket.mode,
+          available: contextPacket.available,
+          citations: contextPacket.citations,
+          highlightCount: contextPacket.highlights.length,
+          failure: contextPacket.failure ?? null,
+          searchScope: contextPacket.searchScope ?? 'unrecorded',
+          repository: contextPacket.repository
+            ? {
+                available: contextPacket.repository.available,
+                profileId: contextPacket.repository.profileId,
+                manifest: contextPacket.repository.manifest,
+                sourceCount: contextPacket.repository.sources.length,
+                sources: contextPacket.repository.sources.map((source) => ({
+                  id: source.id,
+                  path: source.path,
+                  sha256: source.sha256,
+                })),
+                failure: contextPacket.repository.failure ?? null,
+              }
+            : null,
+        }
+      : null,
     runs,
     scorecard: {
+      capabilityGatePassed: Boolean(capabilityRun?.ok && capabilityRun?.report?.capabilityGate !== false),
+      capabilityProfile: capabilityRun?.report?.profileId ?? null,
+      capabilityManifestSha256: capabilityRun?.report?.manifestSha256 ?? null,
       patternReviewPassed: Boolean(patternRun?.report?.passed),
       patternReviewSource: patternRun?.report?.patternReviewSource ?? null,
       modelProbePassed: modelProbeRun ? Boolean(modelProbeRun.report?.passed) : null,
       modelProbeLatencyMs: modelProbeRun?.report?.latencyMs ?? null,
       modelProbeOutcome: modelProbeRun?.report?.outcome ?? null,
+      modelProbeReliability: modelProbeRun?.report?.reliability ?? null,
       batchEvalPassed: Boolean(batchRun?.report?.passed),
       batchEvalForcedNoModel: Boolean(batchRun?.forcedNoModel),
       batchEvalCandidates: batchScorecard.candidatesProposed ?? 0,
@@ -627,6 +705,21 @@ function forceNoModelForBatchStep(step) {
   };
 }
 
+export function executeRunPlan(plan, runPlanStep = runStep) {
+  const runs = [];
+  let forceNoModel = false;
+  for (const step of plan) {
+    const effectiveStep = forceNoModel && step.id === 'batch-eval' ? forceNoModelForBatchStep(step) : step;
+    const runResult = runPlanStep(effectiveStep);
+    if (effectiveStep.forcedNoModel) runResult.forcedNoModel = true;
+    runs.push(runResult);
+    // A failed capability audit stops the heartbeat before any model-backed step can run.
+    if (step.id === 'capabilities' && !runResult.ok) break;
+    if (step.id === 'model-probe' && !runResult.ok) forceNoModel = true;
+  }
+  return runs;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   let report;
@@ -634,16 +727,21 @@ async function main() {
   else if (options.command === 'uninstall-launchd') report = uninstallLaunchd(options);
   else if (options.command === 'launchd-status') report = launchdStatus(options);
   else {
-    const runs = [];
-    let forceNoModel = false;
-    for (const step of buildRunPlan(options)) {
-      const effectiveStep = forceNoModel && step.id === 'batch-eval' ? forceNoModelForBatchStep(step) : step;
-      const runResult = runStep(effectiveStep);
-      if (effectiveStep.forcedNoModel) runResult.forcedNoModel = true;
-      runs.push(runResult);
-      if (step.id === 'model-probe' && !runResult.ok) forceNoModel = true;
-    }
-    report = scheduleReport(options, runs);
+    const contextPacket = options.noModel
+      ? {
+          mode: 'ctx-history-packet',
+          available: false,
+          citations: [],
+          highlights: [],
+          failure: 'CTX retrieval is reserved for model-backed runs.',
+          modelContext: '',
+        }
+      : buildContextPacket({
+          surface: options.evalSurface,
+          task: 'Find one bounded, evidence-led improvement candidate. CTX citations are advisory and must be verified against current sources.',
+        });
+    const runs = executeRunPlan(buildRunPlan(options, contextPacket));
+    report = scheduleReport(options, runs, contextPacket);
     report.receiptPath = writeReceipt(options, report);
   }
   print(report, options.json);

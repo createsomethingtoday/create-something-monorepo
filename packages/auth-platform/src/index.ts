@@ -1,6 +1,35 @@
 export const AUTH_PLATFORM_SCHEMA = 'https://createsomething.agency/schemas/auth-platform/v1';
 export const AUTH_PLATFORM_VERSION = '1.0.0';
 export const PRODUCTION_IDENTITY_ORIGIN = 'https://id.createsomething.space';
+export const IDENTITY_SESSION_VERSION = 2;
+export const IDENTITY_APPLICATION_AUDIENCES = {
+  agency: 'agency',
+  clearway: 'clearway',
+  clientWorkspace: 'client-workspace',
+  guardPerformanceLab: 'guard-performance-lab',
+  io: 'io',
+  lms: 'lms',
+  ltd: 'ltd',
+  mcpSession: 'mcp-session',
+  onaAgents: 'ona-agents',
+  space: 'space',
+  templates: 'templates',
+  workway: 'workway',
+} as const;
+export type IdentityApplicationAudience =
+  (typeof IDENTITY_APPLICATION_AUDIENCES)[keyof typeof IDENTITY_APPLICATION_AUDIENCES];
+
+const IDENTITY_APPLICATION_AUDIENCE_SET = new Set<string>(Object.values(IDENTITY_APPLICATION_AUDIENCES));
+
+export function isIdentityApplicationAudience(value: unknown): value is IdentityApplicationAudience {
+  return typeof value === 'string' && IDENTITY_APPLICATION_AUDIENCE_SET.has(value);
+}
+
+export function isCurrentIdentitySession(payload: { session_version?: unknown; email_verified?: unknown; kind?: unknown }): boolean {
+  return payload.kind === 'identity_access_token'
+    && payload.session_version === IDENTITY_SESSION_VERSION
+    && payload.email_verified === true;
+}
 
 export type AuthIntegrationInput = {
   environment: 'development' | 'preview' | 'production';
@@ -38,7 +67,7 @@ const operation = (operationId: string, summary: string, security = false) => ({
   },
 });
 
-export function createAuthPlatformContract(origin = PRODUCTION_IDENTITY_ORIGIN) {
+export function createAuthPlatformContract(origin = PRODUCTION_IDENTITY_ORIGIN, options: { enrollmentEnabled?: boolean; enrollmentMode?: 'public' | 'restricted' | 'disabled' } = {}) {
   const issuer = normalizeOrigin(origin);
   return {
     schema: AUTH_PLATFORM_SCHEMA,
@@ -49,11 +78,18 @@ export function createAuthPlatformContract(origin = PRODUCTION_IDENTITY_ORIGIN) 
     jwks_uri: `${issuer}/.well-known/jwks.json`,
     openapi_uri: `${issuer}/v1/auth/openapi.json`,
     endpoints: {
+      enrollment_start: `${issuer}/v1/auth/enrollment/start`, enrollment_complete: `${issuer}/v1/auth/enrollment/complete`,
       signup: `${issuer}/v1/auth/signup`, login: `${issuer}/v1/auth/login`,
       refresh: `${issuer}/v1/auth/refresh`, logout: `${issuer}/v1/auth/logout`,
       me: `${issuer}/v1/users/me`,
     },
-    jwt: { algorithms: ['ES256'], verification: ['signature', 'issuer', 'audience', 'expiration'] },
+    enrollment: { enabled: options.enrollmentEnabled === true, mode: options.enrollmentEnabled === true ? (options.enrollmentMode ?? 'public') : 'disabled', mailbox_proof_required: true, proof_ttl_seconds: 900, direct_signup_enabled: false },
+    jwt: {
+      algorithms: ['ES256'],
+      verification: ['signature', 'issuer', 'audience', 'expiration', 'kind', 'session_version', 'email_verified'],
+      session_version: IDENTITY_SESSION_VERSION,
+      application_audiences: IDENTITY_APPLICATION_AUDIENCES,
+    },
     policy_dimensions: ['subject', 'email', 'email_domain', 'tenant', 'role', 'allow_any_authenticated'],
     mcp: {
       resources: ['auth://platform/contract', 'auth://platform/openapi'],
@@ -79,7 +115,17 @@ export function createAuthOpenApi(origin = PRODUCTION_IDENTITY_ORIGIN) {
     },
     servers: [{ url: issuer }],
     paths: {
-      '/v1/auth/signup': { post: operation('signup', 'Create a password identity') },
+      '/v1/auth/signup': { post: { ...operation('signup', 'Retired direct signup; mailbox verification is required'), responses: { '403': { description: 'Mailbox verification required' } } } },
+      '/v1/auth/enrollment/start': { post: {
+        ...operation('startEnrollment', 'Email a single-use mailbox proof for signup or password recovery when enabled'),
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email','purpose'], properties: { email: { type: 'string', format: 'email', maxLength: 254 }, purpose: { type: 'string', enum: ['signup','recovery'] }, app: { type: 'string', enum: ['gigi'], description: 'GiGi-scoped signup when separately enabled; other application admission remains separate.' }, experience: { type: 'string', enum: ['identity'], description: 'Identity-hosted recovery presentation; GiGi signup always stays on Identity.' } } } } } },
+        responses: { '200': { description: 'Request accepted; no account existence is disclosed' }, '400': { description: 'Invalid input' }, '429': { description: 'Rate limited' }, '503': { description: 'Enrollment disabled or mail unavailable' } }
+      } },
+      '/v1/auth/enrollment/complete': { post: {
+        ...operation('completeEnrollment', 'Consume mailbox proof and save a password; does not create a session or grant application access'),
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['token','password'], properties: { token: { type: 'string', minLength: 40, maxLength: 128 }, password: { type: 'string', minLength: 12, maxLength: 256 } } } } } },
+        responses: { '200': { description: 'Account verified; normal login is required' }, '400': { description: 'Invalid, expired, or consumed proof' }, '409': { description: 'Account state conflicts with operation' }, '429': { description: 'Rate limited' }, '503': { description: 'Enrollment disabled' } }
+      } },
       '/v1/auth/login': { post: operation('login', 'Exchange credentials for a session') },
       '/v1/auth/refresh': { post: operation('refreshSession', 'Rotate a refresh token and session') },
       '/v1/auth/logout': { post: operation('logout', 'Revoke a refresh token') },

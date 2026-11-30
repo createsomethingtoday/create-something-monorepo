@@ -19,9 +19,15 @@ export { findOffers } from './resolve.js';
 export { createOfferService } from './service.js';
 export { createOfferHttpHandler } from './http.js';
 export {
+  discoveredOfferEvidenceSchema,
+  discoveredOfferObservationSchema,
+  findOffersInputSchema,
+  hostOfferObservationSchema,
   offerEvidenceInputSchema,
   offerObservationSchema,
   offerRequestSchema,
+  planOfferSearchInputSchema,
+  resolveOffersInputSchema,
   verifyOfferInputSchema,
   watchOffersInputSchema
 } from './schemas.js';
@@ -30,7 +36,7 @@ export type {
   CreateOfferServiceOptions,
   FindOffersServiceResult,
   OfferConfidenceLabel,
-  OfferDiscoveryProvider,
+  OfferSearchPlanServiceResult,
   OfferService,
   OfferVerificationStatus,
   OfferWatch,
@@ -39,6 +45,7 @@ export type {
   OfferWatchStatus,
   RunDueWatchesInput,
   RunDueWatchesResult,
+  ResolveOffersInput,
   VerifyOfferInput,
   VerifyOfferServiceResult,
   WatchOffersInput,

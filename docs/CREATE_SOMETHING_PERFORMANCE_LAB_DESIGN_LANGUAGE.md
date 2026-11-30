@@ -3,6 +3,10 @@
 > Date: July 9, 2026
 > Scope: Cross-surface CREATE SOMETHING UI, UX, image, and experience direction
 
+Current implementation: the [Canon approachable system](../packages/canon/APPROACHABLE-SYSTEM.md)
+retains this evidence and authority model on a black website foundation, with
+Geist typography, solid controls and original tactile workshop imagery.
+
 ## Decision
 
 CREATE SOMETHING should use **Performance Lab** as the house design language.
@@ -40,6 +44,16 @@ The practical rule:
 
 > Performance Lab is the identity. External references are inputs, not the operating center.
 
+The owned object inside that identity is the **CREATE SOMETHING Playbook**. The
+Playbook gives operators and approved AI the same picture of the operation. It
+contains outcome-bearing Plays and the Runbooks people or agents execute. Map
+defines it, Build makes approved Runbooks executable, Control runs and revises
+it, Performance Lab tests it, and Field Reports improve it.
+
+The opposing team is the operating condition, not another company: ambiguity,
+AI out of reach, and untrusted automation. The Playbook removes ambiguity.
+Defense makes automation trustworthy. Offense creates useful access for operators.
+
 ## Performance And Lab
 
 The name carries two different jobs that must remain visible together:
@@ -51,6 +65,23 @@ The name carries two different jobs that must remain visible together:
   evidence.
 - **The hybrid** pairs visceral campaign energy with rigorous operating proof.
   A surface fails when it becomes only a calm dashboard or only a sports image.
+
+The operating field is Playbook notation: an original court-like
+operating diagram with owners, constraints, delegated routes, human decision
+gates, zones, and receipts. Offense creates advantage by advancing approved
+work. Defense protects authority, quality, evidence, and recovery. The field
+must stay understandable without sports knowledge and must never collapse into
+basketball clip art, team branding, or generic X/O decoration.
+
+Agency's approved commercial campaign uses an original graphite workshop story to show
+learning, useful connections, reviewed operation, and team handoff. Images determine the
+composition and mobile crop, while real recordings and source artifacts support delivery
+claims. These labeled conceptual scenes complement operating notation. The full contract
+is in `PERFORMANCE_LAB_VISUAL_GRAMMAR.md` under “Agency campaign story: graphite workshop.”
+
+Paper remains available for editorial source material, research, receipts, and
+historical campaign studies. It is no longer the primary brand material for the
+Agency commercial hero path.
 
 Translate the private performance reference into owned workflow meaning:
 
@@ -80,8 +111,8 @@ Translate the private performance reference into owned workflow meaning:
    - Color appears as semantic signal, not decoration.
 
 4. **Artifacts are the brand**
-   - Atlas maps, proof receipts, policy cards, runbooks, source records, and
-     readiness checks should be recurring visual objects.
+   - Playbooks, Plays, Runbooks, maps, proof receipts, policy cards, source
+     records, and readiness checks should be recurring visual objects.
    - The system mark stays small; the operating artifact carries the identity.
 
 5. **Labs are useful, not theatrical**
@@ -99,10 +130,13 @@ Translate the private performance reference into owned workflow meaning:
 
 Use the Canon-owned local/system typography stack:
 
-- `--font-performance-sans` and `--font-performance-display` use Arial/Helvetica/system fallbacks for
-  product and public-page type.
-- `--font-performance-mono` carries workflow state, IDs, files, policies, receipts, and
-  timestamps through the platform mono stack.
+- `--font-performance-sans` and `--font-performance-display` use locally loaded
+  Geist for product and public-page type, with Arial/Helvetica/system fallbacks.
+  The complete `canon.css` import loads the font assets; `tokens.css` only
+  defines tokens, so token-only consumers own their font loading and base resets.
+- `--font-performance-mono` carries actual records, code, IDs, timestamps and
+  measured chapter labels through the platform mono stack. Human navigation,
+  state explanations and form labels use sentence-case interface type.
 - `--font-performance-serif` uses Georgia/Times fallbacks when an editorial voice is useful.
 - Display scale should feel decisive and campaign-capable on public editorial
   surfaces, while product and operator surfaces stay readable under pressure.
@@ -110,8 +144,10 @@ Use the Canon-owned local/system typography stack:
   without explicit licensing and implementation approval.
 
 The July 9 system review removed the former third-party font hotlinks. The
-stable token API remains the identity contract; a future licensed family can
-replace the fallback values without rewriting consuming components.
+current local Geist implementation preserves the stable token API. OpenAI
+design-language alignment is useful partner context, but Geist is not OpenAI
+Sans and this direction grants no rights to third-party font assets. Embedded
+ChatGPT experiences follow their host's typography contract.
 
 ## Color Direction
 
@@ -134,6 +170,8 @@ Use public language like:
 
 - AI workflow systems
 - Performance Lab
+- Playbook, Play, and Runbook
+- offense and defense
 - mapped, tested, governed, proven
 - signal, decision, proof
 - workflow boundary
@@ -168,16 +206,17 @@ Every signature surface should express both qualities:
    intensity and decisive emphasis, not approval.
 4. **Redundancy:** never communicate safety with color alone. Include a state
    word, icon, decision reason, or receipt.
-5. **Material signature:** use near-black, white, paper, court, precise lines,
-   mono record labels, and semantic rails. Avoid pill controls, soft candy
-   palettes, floating shadows, and ornamental gradients.
+5. **Field signature:** use near-black, white, precise court-like lines, X/O
+   operating marks, mono record labels, and semantic rails. Avoid literal sports
+   theming, pill controls, soft candy palettes, floating shadows, and ornamental
+   gradients.
 
 Canon exposes this through the Performance state tokens,
 `.performance-control-rail`, and `.performance-receipt-stamp`.
 
 | Surface | Direction |
 | --- | --- |
-| Homepage | Combine the plain offer with original human motion or material imagery, decisive scale, technical annotation, and integrated proof. |
+| Homepage | Combine the plain offer with a property-specific performance study or approved Agency workshop story, decisive scale, concise annotation, and nearby inspectable proof. |
 | Services | Show the workflow as a training and pressure sequence, not only a list of steps. |
 | Products | Present Atlas, Signal, Decision, and Proof as a performance system for delegated work. |
 | Articles | Combine high-fidelity operating artifacts with an original editorial field or material study when it clarifies pressure, testing, or proof. |
@@ -215,10 +254,10 @@ Before broad rollout, complete:
 ## Hybrid Rollout
 
 The first implementation slice established the definition, tokens, readiness
-band, and representative property rollout. The active hybrid rollout adds:
+band, and representative property rollout. The active Playbook rollout adds:
 
-1. Original, non-branded human-motion and material imagery for campaign routes.
-2. Shared Canon compositions for media, annotation, measurement, and semantic motion.
+1. Original, non-branded Playbook fields for campaign routes.
+2. Shared Canon compositions for notation, annotation, measurement, and semantic motion.
 3. A campaign-versus-product boundary verified across homepage, services,
    editorial, products, Atlas, and booking.
 4. Desktop, mobile, keyboard, and reduced-motion Browser evidence.

@@ -49,6 +49,23 @@ export function formatNumericDate(dateStr?: string): string {
   }
 }
 
+/**
+ * Formats a calendar date (YYYY-MM-DD) as written, with no time-zone shift.
+ * A date-only string parses as UTC midnight, so formatting it in local time
+ * shows the day before for anyone west of UTC.
+ */
+export function formatCalendarDate(date: string | null | undefined): string {
+  const resolvedDate = resolveDate(date);
+  if (!resolvedDate) return '';
+
+  return resolvedDate.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+}
+
 export function formatLongDate(date: Date | string | null | undefined): string {
   if (!date) return '';
 
@@ -121,6 +138,16 @@ export function formatRelativeAge(
 ): string {
   const resolvedDate = resolveDate(date);
   if (!resolvedDate) return '';
+
+  // Future dates would otherwise fall through to the past-tense math and render
+  // negative labels like "-6 days ago".
+  const calendarDayDiff = localDayDifference(resolvedDate, now);
+  if (calendarDayDiff > 0 || resolvedDate.getTime() > now.getTime()) {
+    if (calendarDayDiff <= 0) return 'Today';
+    if (calendarDayDiff === 1) return 'Tomorrow';
+    if (calendarDayDiff < 7) return `in ${calendarDayDiff} days`;
+    return formatLongDate(resolvedDate);
+  }
 
   const diffDays = Math.floor((now.getTime() - resolvedDate.getTime()) / MS_PER_DAY);
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { usesRouteOwnedAgencyPerformanceEnding } from '../src/lib/atlas/surface-policy.ts';
 
 const read = (relativePath: string) => {
   const url = new URL(relativePath, import.meta.url);
@@ -21,16 +22,18 @@ test('products keeps Map, Build, and Control as the only commercial path', () =>
 
 test('products separates open proof from the product chooser', () => {
   assert.match(products, /class="product-proof-shelf"/);
-  assert.match(products, /Open product proof/);
+  assert.match(products, /Technical proof/);
   assert.match(products, /featured\.map\(productCard\)/);
-  assert.match(products, /Ground and the Loom archive/);
+  assert.match(products, /Ground and the\s+Loom archive/);
 });
 
 test('products places truthful buyer proof beside the choice without a duplicate route handoff', () => {
   assert.match(products, /AgencyPerformanceReadback embedded=\{true\}/);
-  assert.match(layout, /\$page\.url\.pathname !== '\/products'/);
+  assert.match(layout, /!routeOwnsPerformanceEnding/);
+  assert.equal(usesRouteOwnedAgencyPerformanceEnding('/products'), true);
 });
 
 test('products removes the fixed mode control from the CTA-heavy route', () => {
-  assert.match(layout, /\$page\.url\.pathname !== '\/products'/);
+  assert.match(layout, /!routeOwnsPerformanceEnding/);
+  assert.equal(usesRouteOwnedAgencyPerformanceEnding('/products'), true);
 });

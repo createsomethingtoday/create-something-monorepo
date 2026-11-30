@@ -1,11 +1,16 @@
 <script lang="ts">
+  import { SkipToContent } from '@create-something/canon/components';
 	import { Navigation, Footer, Analytics, ModeIndicator, LayoutSEO } from '@create-something/canon';
 	import { UnifiedSearch } from '@create-something/canon/navigation';
 	import { onNavigate, goto, invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import '../app.css';
+	import { siteNavigation } from '$lib/site-navigation';
+	import '$lib/public-surface.css';
+	import '$lib/operator-public.css';
 
 	let { children, data } = $props();
+	let mobileNavigationOpen = $state(false);
 
 	// Handle logout
 	async function handleLogout() {
@@ -35,38 +40,34 @@
 			sessionStorage.removeItem('cs-transition-from');
 			sessionStorage.removeItem('cs-transition-to');
 			sessionStorage.removeItem('cs-transition-time');
-			document.body.classList.add('transitioning-in');
-			setTimeout(() => document.body.classList.remove('transitioning-in'), 500);
+			if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+				document.body.classList.add('transitioning-in');
+				setTimeout(() => document.body.classList.remove('transitioning-in'), 500);
+			}
 		}
 	});
 
-	const navLinks = [
-		{ label: 'Canon', href: '/canon' },
-		{ label: 'Masters', href: '/masters' },
-		{ label: 'Principles', href: '/principles' },
-		{ label: 'Patterns', href: '/patterns' },
-		{ label: 'Standards', href: '/standards' },
-		{ label: 'Voice', href: '/voice' },
-		{ label: 'Ethos', href: '/ethos' }
-	];
+	const navLinks = siteNavigation;
 
 	const quickLinks = [
+		{ label: 'Playbooks', href: '/playbooks' },
+		{ label: 'Readiness', href: '/readiness' },
 		{ label: 'Canon', href: '/canon' },
-		{ label: 'Masters', href: '/masters' },
 		{ label: 'Principles', href: '/principles' },
-		{ label: 'Patterns', href: '/patterns' },
 		{ label: 'Standards', href: '/standards' },
-		{ label: 'Voice', href: '/voice' },
-		{ label: 'Ethos', href: '/ethos' }
+		{ label: 'Masters', href: '/masters' },
+		{ label: 'Patterns', href: '/patterns' }
 	];
 
 	// Quick access items for unified search
 	const quickAccessItems = [
-		{ id: 'nav-canon', label: 'Canon', description: 'Automation infrastructure philosophy', href: '/canon', icon: '📜', keywords: ['philosophy', 'foundation', 'truth'] },
-		{ id: 'nav-masters', label: 'Masters', description: 'Learn from the masters', href: '/masters', icon: '🎓', keywords: ['teachers', 'wisdom', 'dieter'] },
-		{ id: 'nav-principles', label: 'Principles', description: 'Core design principles', href: '/principles', icon: '⚖️', keywords: ['rules', 'guidelines', 'values'] },
-		{ id: 'nav-patterns', label: 'Patterns', description: 'Reusable patterns', href: '/patterns', icon: '🔷', keywords: ['components', 'templates', 'recipes'] },
-		{ id: 'nav-standards', label: 'Standards', description: 'Technical standards', href: '/standards', icon: '📏', keywords: ['specs', 'requirements'] },
+		{ id: 'nav-playbooks', label: 'Playbooks', description: 'Operating decisions and live runbooks', href: '/playbooks', icon: '▶️', keywords: ['workflow', 'runbook', 'operator', 'handoff'] },
+		{ id: 'nav-readiness', label: 'Readiness', description: 'Find the workflow boundary before work runs', href: '/readiness', icon: '✓', keywords: ['assessment', 'owner', 'proof', 'trust'] },
+		{ id: 'nav-canon', label: 'Canon', description: 'The standards behind the operating library', href: '/canon', icon: '📜', keywords: ['philosophy', 'foundation', 'truth'] },
+		{ id: 'nav-masters', label: 'Masters', description: 'Learn from the design lineage', href: '/masters', icon: '🎓', keywords: ['teachers', 'wisdom', 'dieter'] },
+		{ id: 'nav-principles', label: 'Principles', description: 'Core operating principles', href: '/principles', icon: '⚖️', keywords: ['rules', 'guidelines', 'values'] },
+		{ id: 'nav-patterns', label: 'Patterns', description: 'Canonical patterns and constraints', href: '/patterns', icon: '🔷', keywords: ['components', 'templates', 'recipes'] },
+		{ id: 'nav-standards', label: 'Standards', description: 'Concrete implementation standards', href: '/standards', icon: '📏', keywords: ['specs', 'requirements'] },
 		{ id: 'nav-space', label: 'Go to .space', description: 'Interactive experiments', href: 'https://createsomething.space', icon: '🧪', keywords: ['explore', 'try', 'interactive'] },
 		{ id: 'nav-io', label: 'Go to .io', description: 'Research papers and analysis', href: 'https://createsomething.io', icon: '📖', keywords: ['papers', 'research', 'learn'] },
 		{ id: 'nav-agency', label: 'Go to .agency', description: 'Professional services', href: 'https://createsomething.agency', icon: '🔨', keywords: ['services', 'hire', 'work'] },
@@ -76,6 +77,9 @@
 	// The footer does not earn its existence there: the sidebar already
 	// provides navigation, and documentation is a dwelling for study,
 	// not marketing. Weniger, aber besser.
+	const isPublicLibraryRoute = $derived(
+		!/^\/(?:login|account|auth|api|experiments|presentations)(?:\/|$)/.test(data?.pathname || '/')
+	);
 	const isCanonRoute = $derived((data?.pathname || '/').startsWith('/canon'));
 </script>
 
@@ -84,13 +88,27 @@
 <Analytics property="ltd" userId={data.user?.id} userOptedOut={data.user?.analytics_opt_out ?? false} />
 
 <!-- Unified Search - Cmd/Ctrl+K to open -->
-<UnifiedSearch currentProperty="ltd" localItems={quickAccessItems} />
+<div class:ltd-header-search={isPublicLibraryRoute && !isCanonRoute} data-theme={isPublicLibraryRoute && !isCanonRoute ? 'dark' : undefined}>
+<UnifiedSearch
+	currentProperty="ltd"
+	localItems={quickAccessItems}
+	showMobileButton={!mobileNavigationOpen}
+	deferMobileButtonUntilCampaignExit={isPublicLibraryRoute && !isCanonRoute ? false : data?.pathname === '/'}
+/>
 
-<div class="min-h-screen flex flex-col ltd-clear-shell property-performance">
+</div>
+
+<div class="min-h-screen flex flex-col ltd-clear-shell property-performance" class:ltd-public-library={isPublicLibraryRoute} class:ltd-operator-public={isPublicLibraryRoute} data-theme={isPublicLibraryRoute ? 'dark' : undefined}>
+	<SkipToContent />
 	{#if !isCanonRoute}
 		<Navigation
 			logo="CREATE SOMETHING"
 			logoSuffix=".ltd"
+			logoAsset={{
+				src: '/brand/create-something-horizontal-white.svg',
+				mobileSrc: '/brand/create-something-mark-white.svg',
+				label: 'CREATE SOMETHING .ltd'
+			}}
 			links={navLinks}
 			currentPath={data?.pathname || '/'}
 			user={data.user}
@@ -99,10 +117,11 @@
 			loginHref="/login"
 			accountHref="/account"
 			visualStyle="performance"
+			onMobileMenuChange={(open) => (mobileNavigationOpen = open)}
 		/>
 	{/if}
 
-	<main id="main-content" class="flex-1">
+	<main id="main-content" class="flex-1" tabindex="-1">
 		{@render children()}
 	</main>
 
@@ -115,6 +134,10 @@
 			showSocial={true}
 			isAuthenticated={!!data.user}
 			visualStyle="performance"
+			brandAsset={{
+				src: '/brand/create-something-horizontal-white.svg',
+				label: 'CREATE SOMETHING .ltd'
+			}}
 		/>
 
 		<ModeIndicator current="ltd" />

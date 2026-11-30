@@ -9,6 +9,7 @@ import {
   shouldRefreshSession
 } from '$lib/server/kv';
 import { isTrustedRequestOrigin } from '$lib/server/security';
+import { POST_LOGIN_COOKIE, POST_LOGIN_COOKIE_OPTIONS, postLoginPath } from '$lib/server/post-login';
 
 // No-cache headers for API responses to prevent browser caching issues
 const noCacheHeaders = {
@@ -66,9 +67,15 @@ export const handle: Handle = async ({ event, resolve }) => {
   const isMutatingMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(event.request.method);
   const isApiRoute = event.url.pathname.startsWith('/api/');
   const isCronRoute = event.url.pathname.startsWith('/api/cron/');
-  const hasSessionCookie = Boolean(sessionToken);
+  // Machine callers authenticate with an explicit Authorization header. A
+  // browser never attaches one cross-site, so those requests carry no ambient
+  // authority to abuse and have no Origin to check.
+  const usesHeaderAuth = Boolean(event.request.headers.get('authorization'));
 
-  if (isMutatingMethod && isApiRoute && !isCronRoute && hasSessionCookie) {
+  // Deliberately not gated on holding a session: /api/auth/login accepts
+  // form-encoded bodies, which are not CORS-preflighted, so without this any
+  // site could drive verification emails to arbitrary addresses.
+  if (isMutatingMethod && isApiRoute && !isCronRoute && !usesHeaderAuth) {
     const isTrusted = isTrustedRequestOrigin(
       event.request,
       event.url.origin,
@@ -93,6 +100,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     '/assets',
     '/profile',
     '/api/profile',
+    '/api/storefront',
     '/api/keys',
     '/api/assets',
     '/api/analytics',
@@ -110,10 +118,13 @@ export const handle: Handle = async ({ event, resolve }) => {
   if (isProtectedRoute && !event.locals.user) {
     // Redirect to login for protected pages
     if (!event.url.pathname.startsWith('/api/')) {
-      return new Response(null, {
-        status: 302,
-        headers: { Location: '/login' }
-      });
+      const headers = new Headers({ Location: '/login' });
+      // A link to one asset (the review feedback email) comes back here after sign-in.
+      const returnTo = event.request.method === 'GET' ? postLoginPath(event.url.pathname + event.url.search) : null;
+      if (returnTo) {
+        headers.append('Set-Cookie', event.cookies.serialize(POST_LOGIN_COOKIE, returnTo, POST_LOGIN_COOKIE_OPTIONS));
+      }
+      return new Response(null, { status: 302, headers });
     }
     // Return 401 for API routes with no-cache headers
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {

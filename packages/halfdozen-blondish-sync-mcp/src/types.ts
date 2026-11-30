@@ -15,6 +15,7 @@ export interface Env {
   HALFDOZEN_TICKETS_DATA_SOURCE_ID?: string;
   HALFDOZEN_TICKETS_DATA_SOURCE_TITLE?: string;
   CLIENT_OS_STATUS_PROPERTY?: string;
+  CLIENT_OS_STATUS_MAP?: string;
   BLONDISH_OS_STATUS_PROPERTY?: string;
   SYNC_SERVER_NAME?: string;
   SYNC_CLIENT_SLUG?: string;
@@ -24,6 +25,7 @@ export interface Env {
   SYNC_OWNER_EMAIL?: string;
   SYNC_OWNER_LABEL?: string;
   SYNC_CLIENT_LABEL?: string;
+  SYNC_CLIENT_PAGE_ID?: string;
   SYNC_SOURCE_LABEL?: string;
   LANGFUSE_PUBLIC_KEY?: string;
   LANGFUSE_SECRET_KEY?: string;
@@ -52,7 +54,7 @@ export interface NotionPage {
 }
 
 export type NotionProperty = Record<string, unknown> & { type?: string };
-export type DataSourceSchema = Record<string, { id?: string; type?: string; name?: string }>;
+export type DataSourceSchema = Record<string, Record<string, unknown> & { id?: string; type?: string; name?: string }>;
 
 export interface NotionBlock {
   id: string;
@@ -68,6 +70,7 @@ export interface SyncConfig {
   sourceSchema: DataSourceSchema;
   targetSchema: DataSourceSchema;
   sourceStatusProperty: string;
+  sourceStatusMap: Record<string, string | null>;
   targetExtPageIdProperty: string;
   clientDisplayName: string;
   sourceDataSourceTitle: string;
@@ -75,6 +78,7 @@ export interface SyncConfig {
   ownerEmail: string;
   ownerLabel: string;
   clientLabel: string;
+  clientPageId?: string;
   sourceLabel: string;
 }
 

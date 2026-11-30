@@ -1,9 +1,13 @@
 import { findOffers as resolveOffers } from './resolve.js';
 import { canonicalStringify, hashReceipt } from './canonical.js';
+import { planOfferDiscovery, type OfferDiscoveryPlan } from './discovery.js';
+import { normalizeDiscoveredOfferObservations } from './normalize.js';
 import type {
+  HostOfferObservation,
   OfferDecision,
   OfferObservation,
   OfferRequest,
+  OfferRequestInput,
   OfferResolutionResult
 } from './types.js';
 
@@ -11,12 +15,9 @@ export type OfferConfidenceLabel =
   | 'Verified'
   | 'High confidence'
   | 'Worth trying'
+  | 'Evidence only'
   | 'Uncertain'
   | 'Do not use';
-
-export interface OfferDiscoveryProvider {
-  discover(request: OfferRequest): Promise<OfferObservation[]>;
-}
 
 export interface UserOffer {
   observationId: string;
@@ -51,14 +52,37 @@ export interface UserOffer {
 export interface FindOffersServiceResult {
   schemaVersion: 'offer_service.v0.1';
   operation: 'find_offers';
+  observedAt: string;
+  receiptHash: string;
   resolution: OfferResolutionResult;
   offers: UserOffer[];
+  ltkOffers: UserOffer[];
+  supplementalOffers: UserOffer[];
+  evidence: UserOffer[];
+  counts: {
+    ltk: number;
+    supplemental: number;
+    evidence: number;
+  };
+}
+
+export interface OfferSearchPlanServiceResult {
+  schemaVersion: 'offer_service.v0.1';
+  operation: 'plan_offer_search';
+  observedAt: string;
+  request: OfferRequest;
+  plan: OfferDiscoveryPlan;
+}
+
+export interface ResolveOffersInput {
+  request: OfferRequestInput;
+  observations: HostOfferObservation[];
 }
 
 export type OfferVerificationStatus = 'verified' | 'needs_checkout' | 'unverified' | 'rejected';
 
 export interface VerifyOfferInput {
-  request: OfferRequest;
+  request: OfferRequestInput;
   observation: OfferObservation;
 }
 
@@ -95,7 +119,8 @@ export interface OfferWatch {
 }
 
 export interface WatchOffersInput {
-  request: OfferRequest;
+  request: OfferRequestInput;
+  observations: HostOfferObservation[];
   until: string;
   idempotencyKey: string;
 }
@@ -128,7 +153,8 @@ export interface RunDueWatchesResult {
 }
 
 export interface OfferService {
-  findOffers(request: OfferRequest): Promise<FindOffersServiceResult>;
+  planOfferSearch(request: OfferRequestInput): Promise<OfferSearchPlanServiceResult>;
+  resolveOffers(input: ResolveOffersInput): Promise<FindOffersServiceResult>;
   verifyOffer(input: VerifyOfferInput): Promise<VerifyOfferServiceResult>;
   watchOffers(input: WatchOffersInput): Promise<WatchOffersServiceResult>;
   getWatch(id: string): Promise<OfferWatch | undefined>;
@@ -136,12 +162,16 @@ export interface OfferService {
 }
 
 export interface CreateOfferServiceOptions {
-  discovery: OfferDiscoveryProvider;
   watches?: OfferWatchRepository;
   clock?: () => Date;
 }
 
-function confidenceLabel(decision: OfferDecision): OfferConfidenceLabel {
+function isEvidenceOnly(decision: OfferDecision): boolean {
+  return decision.reliability.caps.some((cap) => cap.code === 'OFFER_VALUE_UNKNOWN');
+}
+
+function confidenceLabel(decision: OfferDecision, evidenceOnly = false): OfferConfidenceLabel {
+  if (evidenceOnly) return 'Evidence only';
   if (decision.status === 'rejected') return 'Do not use';
   if (decision.status === 'recommend') return 'Verified';
   if (decision.reliability.score >= 70) return 'High confidence';
@@ -150,6 +180,13 @@ function confidenceLabel(decision: OfferDecision): OfferConfidenceLabel {
 }
 
 function disclosure(decision: OfferDecision): string {
+  if (decision.status !== 'recommend' && decision.status !== 'rejected') {
+    const reason =
+      decision.status === 'verify'
+        ? 'Unverified offer lead. Current merchant or checkout evidence is required before use.'
+        : 'Historical or incomplete lead. Do not rely on this as a working offer.';
+    return [reason, ...decision.reliability.reasons].join(' ');
+  }
   if (decision.reliability.reasons.length > 0) {
     return decision.reliability.reasons.join(' ');
   }
@@ -159,8 +196,12 @@ function disclosure(decision: OfferDecision): string {
   return 'Review the source and retailer terms before relying on this offer.';
 }
 
-function presentOffer(decision: OfferDecision, request: OfferRequest): UserOffer {
-  const usable = decision.status !== 'rejected';
+function presentOffer(
+  decision: OfferDecision,
+  request: OfferRequest,
+  evidenceOnly = false
+): UserOffer {
+  const usable = decision.status === 'recommend' && !evidenceOnly;
   return {
     observationId: decision.observationId,
     merchant: decision.merchant,
@@ -168,14 +209,14 @@ function presentOffer(decision: OfferDecision, request: OfferRequest): UserOffer
     code: decision.offerCode,
     status: decision.status,
     confidence: {
-      label: confidenceLabel(decision),
+      label: confidenceLabel(decision, evidenceOnly),
       score: decision.reliability.score
     },
     freshness: {
       score: decision.reliability.components.freshness
     },
     projectedSavings:
-      decision.projectedSavingsAtBudget === undefined
+      !usable || decision.projectedSavingsAtBudget === undefined
         ? undefined
         : {
             amount: decision.projectedSavingsAtBudget,
@@ -202,14 +243,55 @@ function verificationStatus(decision: OfferDecision): OfferVerificationStatus {
   return 'unverified';
 }
 
+function presentResolution(resolution: OfferResolutionResult): FindOffersServiceResult {
+  const visibleDecisions = resolution.decisions.filter(
+    (decision) => decision.status !== 'rejected'
+  );
+  const offerDecisions = visibleDecisions.filter(
+    (decision) => decision.status === 'recommend' && !isEvidenceOnly(decision)
+  );
+  const evidence = visibleDecisions
+    .filter((decision) => !offerDecisions.includes(decision))
+    .map((decision) => presentOffer(decision, resolution.request, true));
+  const ltkOffers = offerDecisions
+    .filter((decision) => decision.discoveryLane === 'ltk')
+    .map((decision) => presentOffer(decision, resolution.request));
+  const supplementalOffers = offerDecisions
+    .filter((decision) => decision.discoveryLane === 'supplemental')
+    .map((decision) => presentOffer(decision, resolution.request));
+  return {
+    schemaVersion: 'offer_service.v0.1',
+    operation: 'find_offers',
+    observedAt: resolution.request.asOf,
+    receiptHash: hashReceipt({ operation: 'find_offers', resolution }),
+    resolution,
+    offers: [...ltkOffers, ...supplementalOffers],
+    ltkOffers,
+    supplementalOffers,
+    evidence,
+    counts: {
+      ltk: ltkOffers.length,
+      supplemental: supplementalOffers.length,
+      evidence: evidence.length
+    }
+  };
+}
+
 export function createOfferService(options: CreateOfferServiceOptions): OfferService {
   const clock = options.clock ?? (() => new Date());
   let watchRunQueue = Promise.resolve();
 
-  async function executeDueWatches(
-    service: OfferService,
-    input: RunDueWatchesInput
-  ): Promise<RunDueWatchesResult> {
+  function materializeRequest(request: OfferRequestInput): OfferRequest {
+    const { asOf: _callerObservationTime, ...publicRequest } = request as OfferRequestInput & {
+      asOf?: string;
+    };
+    return {
+      ...publicRequest,
+      asOf: clock().toISOString()
+    };
+  }
+
+  async function executeDueWatches(input: RunDueWatchesInput): Promise<RunDueWatchesResult> {
     if (!options.watches) throw new Error('Offer watch persistence is not configured.');
     const runKey = input.runKey.trim();
     if (!runKey) throw new Error('runKey must not be empty');
@@ -224,86 +306,44 @@ export function createOfferService(options: CreateOfferServiceOptions): OfferSer
       .slice(0, limit);
     const summary: RunDueWatchesResult = { attempted: 0, succeeded: 0, failed: 0, skipped: 0 };
 
-    for (const watch of watches) {
-      const runId = `run_${hashReceipt({
-        scope: 'offer_watch_run',
-        watchId: watch.id,
-        runKey
-      }).slice('sha256:'.length, 'sha256:'.length + 24)}`;
-      if (watch.runs.some((run) => run.id === runId)) {
-        summary.skipped += 1;
-        continue;
-      }
-      summary.attempted += 1;
-      const requestedAt = clock().toISOString();
-      try {
-        const latestResult = await service.findOffers(watch.request);
-        const completedAt = clock().toISOString();
-        const updated: OfferWatch = {
-          ...watch,
-          updatedAt: completedAt,
-          runCount: watch.runCount + 1,
-          runs: [
-            ...watch.runs,
-            {
-              id: runId,
-              status: 'succeeded',
-              requestedAt,
-              completedAt,
-              receiptHash: hashReceipt(latestResult.resolution)
-            }
-          ],
-          latestResult
-        };
-        await options.watches.update(JSON.parse(canonicalStringify(updated)) as OfferWatch);
-        summary.succeeded += 1;
-      } catch (error: unknown) {
-        const completedAt = clock().toISOString();
-        const updated: OfferWatch = {
-          ...watch,
-          updatedAt: completedAt,
-          runCount: watch.runCount + 1,
-          runs: [
-            ...watch.runs,
-            {
-              id: runId,
-              status: 'failed',
-              requestedAt,
-              completedAt,
-              error: (error instanceof Error ? error.message : 'Offer discovery failed.').slice(
-                0,
-                500
-              )
-            }
-          ]
-        };
-        await options.watches.update(JSON.parse(canonicalStringify(updated)) as OfferWatch);
-        summary.failed += 1;
-      }
-    }
+    // Offer Savings never retrieves public web pages. A host agent must plan, search,
+    // and resolve a fresh result explicitly; the stored watch is only a durable baseline.
+    summary.skipped = watches.length;
     return summary;
   }
 
   const service: OfferService = {
-    async findOffers(request) {
-      const observations = await options.discovery.discover(request);
-      const resolution = resolveOffers(request, observations);
+    async planOfferSearch(request) {
+      const observedRequest = materializeRequest(request);
       return {
         schemaVersion: 'offer_service.v0.1',
-        operation: 'find_offers',
-        resolution,
-        offers: resolution.decisions.map((decision) => presentOffer(decision, resolution.request))
+        operation: 'plan_offer_search',
+        observedAt: observedRequest.asOf,
+        request: observedRequest,
+        plan: planOfferDiscovery(observedRequest)
       };
     },
+    async resolveOffers({ request, observations }) {
+      const observedRequest = materializeRequest(request);
+      const normalizedObservations = normalizeDiscoveredOfferObservations(
+        observedRequest,
+        observations
+      );
+      return presentResolution(resolveOffers(observedRequest, normalizedObservations));
+    },
     async verifyOffer({ request, observation }) {
-      const resolution = resolveOffers(request, [observation]);
+      const resolution = resolveOffers(materializeRequest(request), [observation]);
       const [decision] = resolution.decisions;
       if (!decision) throw new Error('The supplied offer did not produce a decision.');
       return {
         schemaVersion: 'offer_service.v0.1',
         operation: 'verify_offer',
         verification: verificationStatus(decision),
-        offer: presentOffer(decision, resolution.request),
+        offer: presentOffer(
+          decision,
+          resolution.request,
+          isEvidenceOnly(decision) || decision.status !== 'recommend'
+        ),
         resolution
       };
     },
@@ -315,10 +355,15 @@ export function createOfferService(options: CreateOfferServiceOptions): OfferSer
       if (!Number.isFinite(until.getTime())) throw new Error('until must be a valid date');
       const existing = await options.watches.findByIdempotencyKey(idempotencyKey);
       if (existing) {
-        const normalizedRequest = resolveOffers(input.request, []).request;
-        const expected = canonicalStringify({ request: existing.request, until: existing.until });
+        const normalizedRequest = resolveOffers(
+          { ...input.request, asOf: existing.request.asOf },
+          []
+        ).request;
+        const { asOf: _existingObservationTime, ...expectedRequest } = existing.request;
+        const { asOf: _receivedObservationTime, ...receivedRequest } = normalizedRequest;
+        const expected = canonicalStringify({ request: expectedRequest, until: existing.until });
         const received = canonicalStringify({
-          request: normalizedRequest,
+          request: receivedRequest,
           until: until.toISOString()
         });
         if (expected !== received) {
@@ -332,7 +377,10 @@ export function createOfferService(options: CreateOfferServiceOptions): OfferSer
         };
       }
 
-      const baseline = await this.findOffers(input.request);
+      const baseline = await this.resolveOffers({
+        request: input.request,
+        observations: input.observations
+      });
       const timestamp = clock().toISOString();
       const watchId = `watch_${hashReceipt({
         scope: 'offer_watch',
@@ -377,7 +425,7 @@ export function createOfferService(options: CreateOfferServiceOptions): OfferSer
       return options.watches.get(id);
     },
     async runDueWatches(input) {
-      const run = watchRunQueue.then(() => executeDueWatches(service, input));
+      const run = watchRunQueue.then(() => executeDueWatches(input));
       watchRunQueue = run.then(
         () => undefined,
         () => undefined
