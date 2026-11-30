@@ -147,6 +147,19 @@ Optional:
 - `E2B_API_KEY` (coordinator-only Worker secret that enables bounded published-site evidence execution; never sent into the sandbox)
 - `E2B_BROWSER_TEMPLATE` (defaults to `webflow-template-review-browser-v1`)
 
+Zendesk leg (optional; the four ticket tools fail closed with
+`ZENDESK_NOT_CONFIGURED` until the secret is provisioned):
+
+- `ZENDESK_API_TOKEN` (Worker secret via `wrangler secret put`; value lives in
+  Infisical at `/webflow/zendesk` key `wfm` — the same token the App Review MCP
+  and the Zendesk MCP use)
+- `ZENDESK_API_EMAIL` (defaults in `wrangler.toml` to `support-admin@webflow.com`,
+  the support-admin integration user; writes are attributed to it)
+- `ZENDESK_SUBDOMAIN` (defaults to `webflow2579`)
+- `MARKETPLACE_ZENDESK_GROUP_ID` (defaults to `1500002744702`, the Marketplace
+  Review Team group; ticket search defaults to it and status writes refuse
+  tickets outside it)
+
 ## Published Site Sandbox Bundle
 
 Claude Chat and Cowork can call `template_review_run_published_site_sandbox`
@@ -604,7 +617,7 @@ creator-facing feedback.
 - `template_review_format_agent_review_feedback` (read-only comprehensive evidence validator/formatter for Agent Review Feedback drafts; does not write Airtable)
 - `template_review_prepare_published_site_sandbox` (read-only E2B sandbox job/runner bundle for first-class published-site evidence; does not execute E2B or write Airtable)
 - `template_review_run_published_site_sandbox` (read-only bounded E2B execution for rendered-page evidence and screenshots; fixed collector only, no caller-provided code or Airtable writes)
-- `template_review_run_published_site_validation` (read-only published-site validation; no Designer/Preview data or Airtable writes)
+- `template_review_run_published_site_validation` (read-only published-site validation; no Airtable writes. With `asset_id`, the server reads the preview link on the asset record and the validator reports the unused styles in the Designer "Clean up" list. A caller never passes a Preview link.)
 - `template_review_list_releases`
 - `template_review_set_checklist_items` (check/uncheck individual checklist items by index; byte-preserving)
 - `template_review_complete_publishing` (attaches a release; bulk checklist marking is opt-in via `mark_all_publishing_items`)
@@ -620,6 +633,109 @@ creator-facing feedback.
 - `template_review_save_agent_feedback`
 - `template_review_approve_version`
 - `template_review_reject_version`
+- `template_review_get_ticket_thread` (read-only; the creator's Zendesk conversation for a version)
+- `template_review_search_tickets` (read-only; Marketplace Review group by default)
+- `template_review_send_ticket_followup` (creator-facing when public; requires `confirm_public_reply: true` and reviewer ownership of the version)
+- `template_review_update_ticket_status` (status/tags + private note on the version's linked ticket; reviewer must own the version; never a public reply)
+- `template_review_create_ticket` (opens a NEW outbound ticket to a template creator and emails them; requires `confirm_send: true`)
+- `template_review_link_version_ticket` (make a ticket the version's 🧘ZD ID; fresh-read precondition + `confirm_replace: true`)
+
+### Community response queue
+
+The Marketplace Creators community (Bettermode) has a response queue in another system: one item for each thread where a creator is waiting for staff. These tools reach it through the `COMMUNITY_QUEUE` service binding (the creator MCP's private `QueueApi` entrypoint) and fail closed with `COMMUNITY_QUEUE_NOT_CONFIGURED` without it.
+
+- `template_review_community_queue` (open items as flat rows, longest wait first, with the reply draft)
+- `template_review_community_thread` (one thread: messages, authors, staff or creator)
+- `template_review_community_health` (sweep, webhook, counts, sends; `viewer_can_write`)
+- `template_review_community_history` (closed items: sent, answered, dismissed, removed)
+- `template_review_community_save_draft` (internal; replaces the draft)
+- `template_review_community_dismiss` (internal; closes an item with a reason)
+- `template_review_community_send` (CREATOR-FACING: posts a public reply; requires `confirm_public_reply: true`)
+
+The three write tools need the `template-review:write` scope and a directory account listed in `COMMUNITY_QUEUE_ADMIN_ACCOUNT_IDS`. Other reviewers can read.
+
+## Zendesk ticket leg
+
+Template submissions open a Zendesk ticket in the Marketplace Review Team group
+(`webflow2579`), and the intake automation stamps its ID on the Asset Versions
+row (`🧘ZD ID`, `fldHKvyh55jJ0VK1u`; subject formula `🧘ZD Msg Subject`). The
+Airtable email composer delivers decision emails (request changes / approve /
+reject) on that ticket. These tools give reviewers the rest of the thread
+without leaving the MCP. They mirror the App Review MCP's Zendesk tools
+one-for-one; `src/zendesk.ts` is a copy of that package's client with three
+deliberate divergences listed in its header (subdomain-aware agent links and
+safe group-ID parsing). Consolidating the client into a shared package is
+tracked as follow-up work.
+
+- `template_review_get_ticket_thread` resolves the ticket from the version
+  record (never an arbitrary ticket ID) and returns subject, status,
+  requester/assignee, and the conversation oldest → newest. Public comments
+  only by default; `include_internal_notes: true` adds private agent notes and
+  requires a resolved reviewer identity (admitted-but-unmapped read sessions
+  get public comments only). Read this before drafting any creator-facing
+  message.
+- `template_review_search_tickets` is read-only cross-ticket search, scoped by
+  default to the Marketplace Review Team group; `scope: "all"` widens to the
+  whole account only on explicit request and requires a resolved reviewer
+  identity. Free-text `group:` terms are rejected in the default scope so the
+  group boundary cannot be OR-widened from the query.
+- `template_review_send_ticket_followup` posts on the version's linked ticket.
+  It is a write tool (hidden from read-only sessions), requires the reviewer to
+  own the version (`assign_self` first), refuses a public reply unless
+  `confirm_public_reply: true` is passed, and renders Markdown with HTML
+  escaping so a literal `<script>` tag cannot truncate the delivered email
+  (the failure the composer patch fixed; see
+  `docs/airtable-email-composer/README.md`). It bypasses the composer wrapper,
+  so messages carry their own greeting and sign-off. Use only on explicit
+  reviewer request; decisions still go through the Airtable decision tools.
+- `template_review_update_ticket_status` changes the linked ticket's status
+  (new/open/pending/hold/solved) and tags, optionally with a private note. It
+  takes a `version_id`, not a ticket ID: the ticket is resolved from the
+  version record and the reviewer must own the version, so one reviewer
+  cannot solve another reviewer's (or an app's) ticket. It also refuses
+  tickets outside the Marketplace Review group
+  (`ZENDESK_TICKET_OUT_OF_SCOPE`), requires
+  `status_change: { confirmed: true, expected_status }` from a fresh read, and
+  fails with `ZENDESK_STATUS_CONFLICT` if the ticket moved. It never posts a
+  public comment. `solved` fires Zendesk's solved-notification email to the
+  creator, so use it only on explicit reviewer request.
+
+Submission tickets are still created by the submission-form intake automation,
+so every version row has a ticket behind it. For outreach that is *not* a
+submission thread (policy notices, relist/delist questions, clarifications),
+`template_review_create_ticket` opens a new ticket to the creator:
+
+- The requester is the asset's creator email (`👀🎨📧 Creator Email (Override)`,
+  else the `🎨📧 Creator Email` rollup); `requester_email` may override it.
+- It follows the sequence Zendesk needs before a Marketplace-brand requester is
+  actually emailed: create with a private, agent-authored provenance note
+  (an author-less create comment is attributed to the requester and sends
+  nothing), pin the group back to Marketplace Review (triggers re-route new
+  tickets to Programs Support), then post the public message as an agent
+  update that also sets `status: open` — the "Email > Public reply" triggers
+  all require the status to be something other than `new`, so without that
+  the requester notification never fires. The response reports
+  `requester_notified` from the audit trail; treat `false`/`null` as "check the
+  ticket" rather than "sent".
+- If any step after creation fails, the error carries the ticket id
+  (`ZENDESK_OUTBOUND_TICKET_INCOMPLETE`) so the operator finishes that ticket
+  instead of opening a duplicate.
+- Requires `confirm_send: true` and a resolved reviewer identity. Every ticket
+  is tagged `template_review_mcp_outbound`.
+- When created for a version, the response ends with a `next_step` asking the
+  reviewer whether the new ticket should replace the version's linked review
+  ticket. `template_review_link_version_ticket` performs that write on
+  `🧘ZD ID` with a fresh-read precondition (`expected_current_ticket_id`) and
+  `confirm_replace: true`; decision emails for the version then go to the new
+  ticket. Before writing it reads the ticket from Zendesk and refuses unless it
+  is in the Marketplace Review group and either carries this asset's outbound
+  idempotency key (`external_id`) or has the asset's creator as requester
+  (`TICKET_CREATOR_MISMATCH`). It is the only write path to that field in
+  this MCP.
+- Creation is idempotent: the ticket's `external_id` is
+  `template-review-mcp:<asset>:<hash of requester+subject+message>`, and a
+  second call with the same inputs fails with `ZENDESK_OUTBOUND_TICKET_EXISTS`
+  carrying the existing ticket id instead of creating a duplicate.
 
 ## Reviewer checklists
 
@@ -788,49 +904,6 @@ Behavior:
 - targets `🆕Ready for Review` rows by default
 - skips rows that already have agent feedback unless `--overwrite` is set
 - does lightweight same-origin page discovery from the asset `Website URL` or preview URL when available, so the draft is not limited to a single page when no sitemap exists
-
-## Template Review Hub Agent Feedback Runner
-
-Run the standalone `TEMPLATE REVIEW HUB` Dify agent over the most recently submitted Ready for Review versions with blank `📝Agent Review Feedback`:
-
-```bash
-infisical run --env=prod --path=/ --include-imports=true -- \
-  pnpm template-review:hub-agent-feedback -- --dry-run --since-days 7 --limit 20
-```
-
-The default is list-only dry run. A no-write Dify probe for one candidate is available when validating prompt/tool behavior:
-
-```bash
-infisical run --env=prod --path=/ --include-imports=true -- \
-  pnpm template-review:hub-agent-feedback -- --run-dify-dry-run --since-days 7 --limit 1
-```
-
-To authorize the agent to save feedback:
-
-```bash
-infisical run --env=prod --path=/ --include-imports=true -- \
-  pnpm template-review:hub-agent-feedback -- --write --since-days 7 --limit 5 --concurrency 1
-```
-
-Ongoing operation should use small recurring batches, for example every 30-60 minutes:
-
-```bash
-infisical run --env=prod --path=/ --include-imports=true -- \
-  pnpm template-review:hub-agent-feedback -- --write --since-days 7 --limit 5 --concurrency 1 --timeout-ms 600000
-```
-
-The repo also includes `.github/workflows/template-review-hub-agent-feedback.yml` for ongoing hourly runs. Scheduled runs use `--write --since-days 7 --limit 5 --concurrency 1`; manual dispatch defaults to dry-run unless the `write` input is enabled. GitHub must have `AIRTABLE_API_KEY` and `DIFY_TEMPLATE_REVIEW_HUB_API_KEY` configured as repository secrets before the scheduled job can run.
-
-Behavior:
-
-- lists newest submitted rows first using `📅Submission Datetime`
-- scopes to `🆕Ready for Review` and blank `📝Agent Review Feedback` by default
-- re-reads each version immediately before calling Dify and skips rows that are no longer blank or no longer in scope
-- calls the Dify Service API using `DIFY_TEMPLATE_REVIEW_HUB_API_KEY`, stored at `prod:/dify/template-review-hub`
-- lets the Dify agent use Hub MCP and first-class E2B tools for comprehensive review
-- expects comprehensive reviews to take several minutes per item; keep scheduled concurrency at `1` until live timings are stable
-- authorizes only the narrow `template_review_save_agent_feedback` write path; the runner does not write review status, creator-facing feedback, owner, or publishing fields directly
-
 
 ### Handoff observation boundary
 

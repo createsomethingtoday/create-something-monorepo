@@ -1,15 +1,21 @@
 <script lang="ts">
   import Icon from '$lib/components/Icon.svelte';
   import '../app.css';
+  import '$lib/styles/enlightr-operator.css';
   import { page } from '$app/state';
   let adminOpen = $state(false);
+  let publicOpen = $state(false);
+  let publicDetails = $state<HTMLDetailsElement>();
   let menuOpen = $state(false);
   let enhanced = $state(false);
   let menuButton: HTMLButtonElement;
   let adminDetails = $state<HTMLDetailsElement>();
   function dismissMenu(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
-    if (adminOpen) {
+    if (publicOpen) {
+      publicOpen = false;
+      publicDetails?.querySelector('summary')?.focus();
+    } else if (adminOpen) {
       adminOpen = false;
       adminDetails?.querySelector('summary')?.focus();
     } else if (menuOpen) {
@@ -35,6 +41,7 @@
     }
   }
   afterNavigate(({ to }) => {
+    publicOpen = false;
     adminOpen = false;
     menuOpen = false;
     if (to) trackImpact('page_view', to.url.pathname);
@@ -83,7 +90,7 @@
 <svelte:window onkeydown={dismissMenu} />
 <header class="masthead" class:enhanced>
   <a class="wordmark" href="/" aria-label="CREATE SOMETHING Private home"
-    >CREATE SOMETHING<span>PRIVATE / .AGENCY</span></a
+    ><i aria-hidden="true"></i><span>Create Something<strong>Private networks</strong></span></a
   >
   <button
     class="menu-toggle"
@@ -92,15 +99,47 @@
     aria-controls="primary-navigation"
     onclick={() => {
       menuOpen = !menuOpen;
+      publicOpen = false;
       adminOpen = false;
     }}
     >{menuOpen ? 'Close menu' : 'Menu'}
     <span aria-hidden="true">{menuOpen ? '−' : '+'}</span></button
   >
   <nav id="primary-navigation" aria-label="Primary" class:menu-open={menuOpen}>
+    {#if !data.identity}<a href="/start" aria-current={current('/start') ? 'page' : undefined}
+        >Start here</a
+      >{/if}
     <a href="/field-engineering" aria-current={current('/field-engineering') ? 'page' : undefined}
       >Field practice</a
     ><a href="/library" aria-current={current('/library') ? 'page' : undefined}>Library</a>
+    {#if !data.identity}
+      <a href="/paths" aria-current={current('/paths') ? 'page' : undefined}>Learning paths</a>
+      <details class="public-nav" bind:this={publicDetails} bind:open={publicOpen}>
+        <summary class:active={['/join', '/support', '/signup', '/privacy', '/terms'].some(current)}
+          >More <Icon name="arrow-down" /></summary
+        >
+        <div class="public-links">
+          <div role="group" aria-label="Connect">
+            <p class="nav-group-label">Connect</p>
+            <a href="/join" aria-current={current('/join') ? 'page' : undefined}
+              >Request invitation</a
+            >
+            <a href="/support" aria-current={current('/support') ? 'page' : undefined}>Support</a>
+          </div>
+          <div role="group" aria-label="Account">
+            <p class="nav-group-label">Account</p>
+            <a href="/signup" aria-current={current('/signup') ? 'page' : undefined}
+              >Create account</a
+            >
+          </div>
+          <div role="group" aria-label="Legal">
+            <p class="nav-group-label">Legal</p>
+            <a href="/privacy" aria-current={current('/privacy') ? 'page' : undefined}>Privacy</a>
+            <a href="/terms" aria-current={current('/terms') ? 'page' : undefined}>Terms</a>
+          </div>
+        </div>
+      </details>
+    {/if}
     {#if data.identity}<a
         href="/collection"
         aria-current={current('/collection') ? 'page' : undefined}>Your collection</a
@@ -108,7 +147,7 @@
         >Remote support</a
       ><a href="/dashboard" aria-current={current('/dashboard') ? 'page' : undefined}
         >Builder workspace</a
-      >{:else}<a href="/login"
+      >{:else}<a href="/login" aria-current={current('/login') ? 'page' : undefined}
         >Sign in <span aria-hidden="true"><Icon name="arrow-right" /></span></a
       >{/if}
     {#if data.reviewer}
@@ -140,6 +179,96 @@
 </footer>
 
 <style>
+  .masthead {
+    background: white;
+    padding-block: 0;
+    min-height: 66px;
+  }
+  .masthead .wordmark {
+    display: inline-flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .wordmark i {
+    width: 20px;
+    height: 20px;
+    background: conic-gradient(
+      var(--enlightr-design) 0 25%,
+      var(--enlightr-ai) 0 50%,
+      var(--enlightr-data) 0 75%,
+      var(--enlightr-code) 0
+    );
+  }
+  .masthead .wordmark span {
+    margin: 0;
+    font: 500 20px/1 var(--font-serif);
+    letter-spacing: -0.035em;
+    color: inherit;
+  }
+  .wordmark strong {
+    display: block;
+    margin-top: 3px;
+    font: 500 11px/1 var(--font-sans);
+    letter-spacing: normal;
+  }
+  .masthead nav > a,
+  .masthead summary {
+    padding-inline: 12px;
+  }
+  .masthead nav a:hover,
+  .masthead summary:hover {
+    background: var(--enlightr-ai);
+    color: var(--enlightr-ink);
+  }
+  @media (min-width: 1101px) {
+    .masthead nav > a[href='/login'] {
+      background: var(--enlightr-ink);
+      color: white;
+      gap: 14px;
+      padding-inline: 20px;
+    }
+  }
+  .public-nav {
+    position: relative;
+  }
+  .public-nav summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--pcn-control-height);
+    cursor: pointer;
+    list-style: none;
+  }
+  .public-nav summary::-webkit-details-marker {
+    display: none;
+  }
+  .public-links {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    z-index: 20;
+    width: 260px;
+    padding: var(--space-performance-sm);
+    background: var(--color-performance-ink);
+    border: 1px solid var(--line);
+  }
+  .public-links > div + div {
+    border-top: 1px solid var(--line);
+    margin-top: var(--space-performance-xs);
+    padding-top: var(--space-performance-sm);
+  }
+  .nav-group-label {
+    margin: 0;
+    padding: 0 12px;
+    color: var(--muted);
+    font: 500 13px/1.5 var(--font-sans);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  .public-links a {
+    padding: 12px;
+  }
+
   .admin-nav {
     position: relative;
   }
@@ -166,8 +295,10 @@
     align-items: center;
   }
   .masthead nav a[aria-current='page'],
-  .admin-nav summary.active {
-    color: var(--signal);
+  .admin-nav summary.active,
+  .public-nav summary.active {
+    background: var(--enlightr-ai);
+    color: var(--enlightr-ink);
     text-decoration: underline;
     text-underline-offset: 6px;
   }
@@ -178,11 +309,11 @@
     flex-shrink: 0;
   }
   .masthead nav {
-    gap: 20px;
+    gap: 2px;
   }
   .masthead nav a,
   .admin-nav summary {
-    min-height: 44px;
+    min-height: var(--pcn-control-height);
     display: flex;
     align-items: center;
   }
@@ -190,19 +321,36 @@
     gap: 8px;
   }
   @media (max-width: 1100px) {
+    .public-nav {
+      border-top: 1px solid var(--line);
+      margin-top: 12px;
+      padding-top: 12px;
+    }
+    .public-nav summary {
+      min-height: 48px;
+    }
+    .public-links {
+      position: static;
+      width: auto;
+      border: 0;
+      border-left: 1px solid var(--line);
+      margin: 4px 0 8px;
+      padding: 0 0 0 16px;
+    }
+
     .masthead {
       display: grid;
       grid-template-columns: 1fr auto;
       align-items: center;
       gap: 0;
-      padding: 20px 24px;
+      padding: 20px var(--pcn-page-gutter);
     }
     .enhanced .menu-toggle {
       display: inline-flex;
       align-items: center;
       justify-content: space-between;
       gap: 24px;
-      min-height: 44px;
+      min-height: var(--pcn-control-height);
       padding: 10px 14px;
       color: var(--paper);
       background: transparent;

@@ -1,0 +1,14 @@
+[
+  {
+    "id": "desk",
+    "name": "Desk",
+    "specialty": "Answers support questions for existing customers.",
+    "paused": false
+  },
+  {
+    "id": "proof",
+    "name": "Proof",
+    "specialty": "Independently reviews release candidates.",
+    "paused": false
+  }
+]

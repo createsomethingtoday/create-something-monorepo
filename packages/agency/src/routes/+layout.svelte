@@ -1,12 +1,33 @@
 <script lang="ts">
+  import { isAgencyWebflowPortfolioPath } from '$lib/atlas/surface-policy';
   import '../app.css';
+  import { publicPageEntrances } from '$lib/motion/publicPageEntrances';
+  import { IO_EXPERIMENTS_URL, IO_PAPERS_URL } from '$lib/data/ioResearchLinks';
+  import AgencyHeroBackground from '$lib/components/AgencyHeroBackground.svelte';
+  import CanonBrandSignature from '$lib/components/CanonBrandSignature.svelte';
+  import '$lib/styles/operator-palette.css';
+  import '$lib/styles/measured-public.css';
+  import '$lib/styles/measured-pages.css';
+  import '$lib/styles/editorial-runtime.css';
+  import { agencyEditorialPageKind, agencyNeedsDocumentNavigation } from '$lib/data/agencyEditorialPresentation';
+  import AgencyPageWayfinding from '$lib/components/AgencyPageWayfinding.svelte';
+  import { getAgencyPageFoundation } from '$lib/data/agencyPageFoundations';
+  import { initializeFilmMotion, filmNavigationOpen, reducedFilmMotion, filmOverlayOpen } from '$lib/motion/filmPlayback';
+  import { get } from 'svelte/store';
+  import { createRouteEntrance, shouldUseGridTransition } from '$lib/motion/routeEntrance';
+  import { filmStories } from '$lib/data/filmStories';
   import { Navigation, Footer, LayoutSEO, ModeIndicator } from '@create-something/canon';
+  import PageAnnotations from '$lib/annotations/PageAnnotations.svelte';
+  import AgencySearch from '$lib/site-search/AgencySearch.svelte';
+  import { isPublicSearchPage } from '$lib/site-search/catalog';
+  import { quickAccessItems } from '$lib/data/quickAccessItems';
   import { UnifiedSearch } from '@create-something/canon/navigation';
   import PrivacyAnalytics from '$lib/components/PrivacyAnalytics.svelte';
   import AgencyPerformanceHandoff from '$lib/components/AgencyPerformanceHandoff.svelte';
   import { getAgencyContentAssetAnalyticsMetadata } from '$lib/analytics/content-assets';
   import { getAgencyMarketingExperimentMetadata } from '$lib/analytics/marketing-experiment';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
+  import { agencyInvitationScene } from '$lib/data/canonAgencyScenes';
   import { PUBLIC_PRODUCT_SEQUENCE, getPublicProduct } from '$lib/data/productFamily';
   import { page } from '$app/stores';
   import { onMount } from 'svelte';
@@ -18,42 +39,51 @@
   } from '$lib/atlas/surface-policy';
   import { marketingPagePortfolio } from '$lib/data/marketingPages';
 
+  import { usesAgencyMeasuredAccountSurface, usesAgencyMeasuredPublicSurface, usesAgencyOperatorPalette } from '$lib/data/publicSurfacePolicy';
+
   let { children, data } = $props();
+  const usesOperatorPalette = $derived(
+    usesAgencyOperatorPalette($page.url.pathname)
+  );
+  const usesMeasuredPublicSurface = $derived(
+    usesAgencyMeasuredPublicSurface($page.url.pathname)
+  );
+  const usesMeasuredAccountSurface = $derived(usesAgencyMeasuredAccountSurface($page.url.pathname));
+  function markEdgeOwnedLink(event: MouseEvent) {
+    const target = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!(target instanceof HTMLAnchorElement)) return;
+    if (agencyNeedsDocumentNavigation(new URL(target.href), $page.url)) {
+      target.setAttribute('data-sveltekit-reload', '');
+    }
+  }
   let mobileNavigationOpen = $state(false);
+  const pageFoundation = $derived($page.status < 400 ? getAgencyPageFoundation($page.url.pathname, $page.url.pathname === '/book' ? $page.url.searchParams.get('intent') : null) : null);
 
   function scrollToTop() {
+    // A booking action may run before the delayed page-entry reset settles.
+    if (window.location.pathname === '/book' && window.location.hash === '#first-party-scheduler') return;
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
   }
 
-  // View Transitions API - Hermeneutic Navigation
-  // .agency: Efficient (200ms)
+  const routeEntrance = createRouteEntrance();
+  const routeMotionEnabled = () => !document.hidden && !get(reducedFilmMotion) && !get(filmNavigationOpen) && !get(filmOverlayOpen);
   onNavigate((navigation) => {
-    // Keep back/forward restoration, but force top-scroll on normal page links
-    if (navigation.type !== 'popstate' && !navigation.to?.url.hash) {
-      disableScrollHandling();
+    routeEntrance.cancel();
+    if (navigation.type !== 'popstate' && !navigation.to?.url.hash) disableScrollHandling();
+    if (shouldUseGridTransition({ from: navigation.from?.url.pathname, to: navigation.to?.url, type: navigation.type })) {
+      routeEntrance.start(navigation.complete, routeMotionEnabled);
     }
-
-    if (!document.startViewTransition) return;
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
-      return;
-
-    return new Promise((resolve) => {
-      document.startViewTransition(async () => {
-        resolve();
-        await navigation.complete;
-      });
-    });
+    // Do not return a promise: SvelteKit commits immediately. The decorative
+    // grid closes and opens around that commit, without a second router or a
+    // competing native View Transition snapshot.
   });
 
   // Primary nav tells a first-time visitor what each destination contains.
   // Owned product names remain available in the footer and on the system page.
   const navLinks = [
-    { label: 'How It Works', href: '/services' },
+    { label: 'Technical Support', href: '/services' },
     {
       label: 'Try a Workflow',
       href: '/practice',
@@ -71,7 +101,7 @@
         {
           label: 'How it works',
           href: '/services',
-          description: 'See how we plan, build, and support your project.'
+          description: 'See how we diagnose problems, engineer improvements, and help your team use them.'
         },
         {
           label: 'Marketplace field report',
@@ -80,6 +110,7 @@
         }
       ]
     },
+    { label: 'Dispatch', href: '/dispatch/' },
     { label: 'What You Keep', href: '/stack' },
     { label: 'Services & Tools', href: '/products' },
     { label: 'Proof', href: '/field-reports' }
@@ -89,10 +120,26 @@
     const product = getPublicProduct(id);
     return { label: product.shortName, href: product.route };
   });
+  // Public pages and approved account entries share Agency navigation; other workspaces retain their shell.
+  const usesPublicNavigation = $derived(usesMeasuredAccountSurface || (!/^\/(account|admin|dashboard|login|logout|auth|mcp-access|delivery)(?:\/|$)/.test($page.url.pathname) && !/^\/map\/(workspace|subscribe|share)(?:\/|$)/.test($page.url.pathname)));
+  const filmNavLinks = [
+    { label: 'Our approach', href: '/#approach' },
+    { label: 'Field reports', href: '/field-reports/' },
+    { label: 'Dispatch', href: '/dispatch/' },
+    { label: 'Sign in', href: 'https://createsomething.agency/sign-in/' }
+  ];
   const primaryCtaHref = agencyCoreMessaging.membershipHref;
   const agencyFooterMacroMedia = {
     src: '/images/performance-lab/playbook-footer-decision-gate-macro.webp',
+    width: 1024,
+    height: 1536,
     alt: 'Macro-real Playbook decision gate: an ivory AI-agent marker held inside a black steel ring as amber and proof-green routes cross a physical court surface.'
+  };
+  const agencyFooterSceneMedia = {
+    src: agencyInvitationScene.src,
+    width: 1672,
+    height: 941,
+    alt: agencyInvitationScene.description
   };
   const globalAnalyticsMetadata = $derived(getAgencyGlobalAnalyticsMetadata($page.url.pathname));
   const isDifyArticleRoute = $derived(isAgencyDifyArticlePath($page.url.pathname));
@@ -110,7 +157,7 @@
       title: 'Services',
       ariaLabel: 'Commercial paths',
       links: [
-        { label: 'How It Works', href: '/services' },
+        { label: 'Technical Support', href: '/services' },
         { label: 'Agent Foundation', href: agencyCoreMessaging.agentFoundationHref },
         { label: 'Technical Review', href: '/technical-review' },
         { label: 'AI Buyer Readiness Audit', href: '/agent-readiness' },
@@ -140,6 +187,8 @@
       ariaLabel: 'Guides and articles',
       links: [
         { label: 'Workflow Guides', href: '/workflows' },
+        { label: 'Experiments on .io', href: IO_EXPERIMENTS_URL },
+        { label: 'Research papers on .io', href: IO_PAPERS_URL },
         {
           label: agencyCoreMessaging.governanceChecklistLabel,
           href: agencyCoreMessaging.governanceChecklistHref
@@ -156,6 +205,35 @@
     }
   ];
 
+  const filmFooterGroups = [
+    { title: 'Work', ariaLabel: 'Explore capabilities', links: filmStories.map(story => ({label:story.name,href:`/?film=${story.id}#work`})) },
+    { title: 'Working together', ariaLabel: 'Working together', links: [
+      {label:'Support membership',href:agencyCoreMessaging.membershipHref},
+      {label:agencyCoreMessaging.bookMappingSessionLabel,href:agencyCoreMessaging.workflowMappingSessionHref},
+      {label:'Contact',href:'/contact'},
+      ...footerQuickLinkGroups[0].links.filter(link => !['Products','Field Reports','Dispatch','About'].includes(link.label))
+    ] },
+    { title: 'Resources', ariaLabel: 'Resources', links: [
+      ...footerQuickLinkGroups[0].links.filter(link => ['Products','Field Reports','Dispatch','About'].includes(link.label)),
+      ...spineLinks, ...footerQuickLinkGroups[2].links, ...footerQuickLinkGroups[3].links
+    ] },
+    { title: 'Trust & access', ariaLabel: 'Trust and access', links: [
+      ...footerQuickLinkGroups[4].links,
+      {label:'Privacy',href:'/privacy'}, {label:'Terms',href:'/terms'}, {label:'Sign in',href:'/login'}
+    ] }
+  ];
+  onMount(initializeFilmMotion);
+  onMount(() => {
+    const cancelWhenBlocked = () => {
+      if (document.hidden || get(reducedFilmMotion) || get(filmNavigationOpen) || get(filmOverlayOpen)) routeEntrance.cancel();
+    };
+    const disposers = [reducedFilmMotion, filmNavigationOpen, filmOverlayOpen].map(store => store.subscribe(cancelWhenBlocked));
+    document.addEventListener('visibilitychange', cancelWhenBlocked);
+    window.addEventListener('keydown', routeEntrance.cancel);
+    window.addEventListener('pointerdown', routeEntrance.cancel);
+    window.addEventListener('resize', routeEntrance.cancel);
+    return () => { disposers.forEach(dispose => dispose()); routeEntrance.cancel(); document.removeEventListener('visibilitychange', cancelWhenBlocked); window.removeEventListener('keydown', routeEntrance.cancel); window.removeEventListener('pointerdown', routeEntrance.cancel); window.removeEventListener('resize', routeEntrance.cancel); };
+  });
   function getAgencyGlobalAnalyticsMetadata(pathname: string): Record<string, unknown> | undefined {
     const experimentMetadata = getAgencyMarketingExperimentMetadata(pathname);
     const contentMetadata = getAgencyContentAssetAnalyticsMetadata(pathname);
@@ -171,201 +249,38 @@
   }
 
   // Quick access items for unified search
-  const quickAccessItems = [
-    {
-      id: 'nav-services',
-      label: 'How It Works',
-      description: 'Planning, building, and supporting AI tasks',
-      href: '/services',
-      icon: '🔨',
-      keywords: [
-        'workflow system',
-        'calm',
-        'transparent',
-        'reliable',
-        'controlled delegation',
-        'automation',
-        'pricing',
-        'services'
-      ]
-    },
-    {
-      id: 'nav-stack',
-      label: 'What You Keep',
-      description: 'Your accounts, data, approval rights, and operating record',
-      href: '/stack',
-      icon: '🧭',
-      keywords: [
-        'stack',
-        'vendors',
-        'boundaries',
-        'composio',
-        'cloudflare',
-        'webflow',
-        'openai',
-        'control layer'
-      ]
-    },
-    {
-      id: 'nav-partners',
-      label: 'Connected tools',
-      description:
-        'Map one workflow across the app surface, runtime, workspace, reasoning layer, approvals, and evidence',
-      href: '/partners',
-      icon: 'P',
-      keywords: [
-        'workflow tool stack',
-        'tool stack',
-        'substrate',
-        'cloudflare',
-        'openai',
-        'workflow systems',
-        'tool boundary',
-        'approval path'
-      ]
-    },
-    {
-      id: 'nav-cloudflare',
-      label: 'Cloudflare',
-      description:
-        'Cloudflare runtime substrate, Workers, Pages, D1, and controlled workflow routes',
-      href: '/cloudflare',
-      icon: 'CF',
-      keywords: [
-        'cloudflare',
-        'runtime',
-        'workers',
-        'pages',
-        'd1',
-        'durable objects',
-        'remote mcp',
-        'workflow routes'
-      ]
-    },
-    {
-      id: 'nav-products',
-      label: 'Products',
-      description: 'Map and Control products for defining and operating delegated workflows',
-      href: '/products',
-      icon: '📦',
-      keywords: ['portfolio', 'map', 'control', 'workflow products', 'proof surfaces']
-    },
-    {
-      id: 'nav-workflow-guides',
-      label: 'Workflow Guides',
-      description: 'Practical answers for mapping, building, securing, and operating AI workflows',
-      href: '/workflows',
-      icon: 'WG',
-      keywords: ['workflow guides', 'MCP', 'AI automation', 'governance', 'evaluation']
-    },
-    {
-      id: 'nav-field-reports',
-      label: 'Field Reports',
-      description:
-        'Measured workflow results, failed gates, evidence, and human decision boundaries',
-      href: '/field-reports',
-      icon: 'FR',
-      keywords: ['field reports', 'case studies', 'evidence', 'results', 'proof']
-    },
-    {
-      id: 'nav-service-providers',
-      label: 'Use With Clients',
-      description: 'Map, build, and hand over one governed client workflow',
-      href: '/for-service-providers',
-      icon: 'SP',
-      keywords: ['service provider', 'consultant', 'clients', 'delivery', 'workflow handoff']
-    },
-    {
-      id: 'nav-agent-foundation',
-      label: agencyCoreMessaging.agentFoundationLabel,
-      description:
-        'One useful agent capability in a client-owned repository, ready to continue with Codex',
-      href: agencyCoreMessaging.agentFoundationHref,
-      icon: 'AF',
-      keywords: [
-        'agent foundation',
-        'codex',
-        'agent project',
-        'repository',
-        'client owned',
-        'build'
-      ]
-    },
-    {
-      id: 'nav-self-map',
-      label: agencyCoreMessaging.startWithWorkflowLabel,
-      description: 'Start a lightweight workflow map before booking',
-      href: agencyCoreMessaging.startWithWorkflowHref,
-      icon: 'WF',
-      keywords: ['contact', 'hire', 'start', 'workflow', 'self map', 'workflow map', 'mapping']
-    },
-    {
-      id: 'nav-mcp-access',
-      label: 'MCP Access',
-      description: 'Reveal, copy, rotate, and revoke your personal bearer token',
-      href: '/mcp-access',
-      icon: '🗝️',
-      keywords: [
-        'mcp access',
-        'bearer token',
-        'copy token',
-        'host setup',
-        'codex',
-        'claude',
-        'cursor'
-      ]
-    },
-    {
-      id: 'nav-security',
-      label: 'Security',
-      description: 'Identity boundaries, bearer-token governance, and operational controls',
-      href: '/security',
-      icon: '🛡️',
-      keywords: ['security', 'trust', 'risk', 'controls', 'auth']
-    },
-    {
-      id: 'nav-bearer-token-policy',
-      label: 'Bearer Token Policy',
-      description: 'One long-lived token per user with live entitlement checks and revocation',
-      href: '/bearer-token-policy',
-      icon: '🔑',
-      keywords: ['bearer token', 'token policy', 'mcp access', 'agent access', 'auth']
-    },
-    {
-      id: 'nav-space',
-      label: 'Go to .space',
-      description: 'MCP experiments',
-      href: 'https://createsomething.space',
-      icon: '🧪',
-      keywords: ['explore', 'try', 'interactive']
-    },
-    {
-      id: 'nav-io',
-      label: 'Go to .io',
-      description: 'MCP patterns for builders',
-      href: 'https://createsomething.io',
-      icon: '📖',
-      keywords: ['papers', 'research', 'learn']
-    },
-    {
-      id: 'nav-ltd',
-      label: 'Go to .ltd',
-      description: 'Philosophy of automation',
-      href: 'https://createsomething.ltd',
-      icon: '📜',
-      keywords: ['canon', 'principles', 'foundation']
-    }
-  ];
 
   // Handle hash scrolling
   function scrollToHash(hash: string) {
     if (!hash) return;
 
-    const element = document.querySelector(hash);
+    let id: string;
+    try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+    // Retired interactive-journey bookmarks still lead to the current explanation.
+    if (id === 'sample-handoff' || /^handoff-example-(problem|approval|check|handoff)(-(detail|record|control|inspect))?$/.test(id)) {
+      id = 'service-journey-title';
+    }
+    const element = document.getElementById(id);
     if (element) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Announce the handoff heading without outlining the entire story chapter.
+      // Keep scrolling anchored to the section so its introductory label remains visible.
+      const focusTarget = id === 'together'
+        ? document.getElementById('handoff-title') ?? element
+        : element;
+      if (!focusTarget.hasAttribute('tabindex')) focusTarget.setAttribute('tabindex', '-1');
+      focusTarget.focus({ preventScroll: true });
+      const nav = document.querySelector('.nav-fixed');
+      const clearance = (nav?.getBoundingClientRect().bottom ?? 72) + 24;
+      window.scrollTo({ top: Math.max(0, window.scrollY + element.getBoundingClientRect().top - clearance), behavior: get(reducedFilmMotion) || element.dataset.scrollBehavior === 'instant' ? 'instant' : 'smooth' });
     }
   }
+
+  // Native same-document anchors do not always trigger SvelteKit navigation.
+  onMount(() => {
+    const changed = () => scrollToHash(window.location.hash);
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  });
 
   // Scroll to hash on mount (for direct links) + cross-property entry
   onMount(() => {
@@ -422,64 +337,23 @@
   }
 </script>
 
-<LayoutSEO property="agency" />
-
-<PrivacyAnalytics
-  property="agency"
-  userId={data.user?.id}
-  userOptedOut={data.user?.analytics_opt_out ?? false}
-  globalMetadata={globalAnalyticsMetadata}
-  compactPrompt={useCompactPrivacyPrompt}
-  obscured={mobileNavigationOpen}
-  mobilePlacement="header-edge"
-/>
-
-<!-- Unified Search - Cmd/Ctrl+K to open -->
-<UnifiedSearch currentProperty="agency" localItems={quickAccessItems} showMobileButton={false} />
-
-<div class="layout-root min-h-screen property-performance">
-  <Navigation
-    logo="CREATE SOMETHING"
-    logoSuffix=".agency"
-    logoAsset={{
-      src: '/brand/create-something-horizontal-black.svg',
-      mobileSrc: '/brand/create-something-mark-black.svg',
-      label: 'CREATE SOMETHING .agency'
-    }}
-    enableRouteLogoMotion={true}
-    links={navLinks}
-    currentPath={$page.url.pathname}
-    fixed={true}
-    ctaLabel={agencyCoreMessaging.membershipLabel}
-    ctaHref={primaryCtaHref}
-    user={data.user}
-    onLogout={handleLogout}
-    accountHref="/account"
-    visualStyle="editorial"
-    onMobileMenuChange={(open) => (mobileNavigationOpen = open)}
-  />
-
-  <main id="main-content" class="pt-[72px]">
-    {@render children()}
-  </main>
-
-  {#if isPublicMarketingRoute && !routeOwnsPerformanceEnding}
-    <AgencyPerformanceHandoff />
-  {/if}
-
+{#snippet canonFooterBrand()}<CanonBrandSignature />{/snippet}
+{#snippet agencyFooter()}
+  <div data-theme="dark" class="agency-footer-scope">
   <Footer
     mode="agency"
+    brandContent={usesPublicNavigation ? canonFooterBrand : undefined}
     showNewsletter={false}
-    aboutText="We build AI agents for useful business tasks. You keep the code, instructions, and work history."
-    quickLinkGroups={footerQuickLinkGroups}
-    footerCta={routeOwnsPerformanceEnding
+    aboutText="AI-native technical support for your tools and workflows. We diagnose problems, engineer improvements, and help your team use what we deliver."
+    quickLinkGroups={usesPublicNavigation ? filmFooterGroups : footerQuickLinkGroups}
+    footerCta={routeOwnsPerformanceEnding || usesMeasuredAccountSurface
       ? undefined
       : {
           title: 'Ready to put AI to work on a useful task?',
           label: agencyCoreMessaging.membershipLabel,
           href: primaryCtaHref,
           description: 'Bring an idea or a project and one task you want help with.',
-          media: agencyFooterMacroMedia
+          media: usesMeasuredPublicSurface ? agencyFooterSceneMedia : agencyFooterMacroMedia
         }}
     showSocial={true}
     isAuthenticated={!!data.user}
@@ -489,13 +363,105 @@
       label: 'CREATE SOMETHING .agency'
     }}
   />
+  </div>
+{/snippet}
 
-  {#if !routeOwnsPerformanceEnding && $page.url.pathname !== '/basketball-systems-lab' && !isDifyArticleRoute}
+<svelte:head><link rel="stylesheet" href="/agency/fonts/fonts.css" /></svelte:head>
+<LayoutSEO property="agency" />
+<AgencyHeroBackground />
+<PageAnnotations pathname={$page.url.pathname} />
+
+<div class="agency-surface" onclickcapture={markEdgeOwnedLink} data-agency-design="editorial" data-agency-page-kind={agencyEditorialPageKind($page.url.pathname, $page.status)} data-theme="light" data-agency-account={usesMeasuredAccountSurface ? "true" : undefined}>
+<PrivacyAnalytics
+  property="agency"
+  userId={data.user?.id}
+  userOptedOut={data.user?.analytics_opt_out ?? false}
+  metaAccountOptedOut={data.user?.analytics_preference_verified === true && data.user.analytics_opt_out === true}
+  globalMetadata={globalAnalyticsMetadata}
+  compactPrompt={useCompactPrivacyPrompt}
+  obscured={mobileNavigationOpen}
+  mobilePlacement={pageFoundation || ["/", "/services", "/contact", "/book"].includes($page.url.pathname) ? "safe-corner" : "header-edge"}
+/>
+
+{#if $page.route.id === "/login"}
+  <main id="main-content">{@render children()}</main>
+{:else}
+<!-- Unified Search - Cmd/Ctrl+K to open -->
+{#if isPublicSearchPage($page.url.pathname)}
+  <AgencySearch showMobileButton={$page.url.pathname !== '/'} />
+{:else}
+  <UnifiedSearch currentProperty="agency" localItems={quickAccessItems} showMobileButton={false} />
+{/if}
+
+<div class="layout-root min-h-screen property-performance" class:webflow-portfolio-shell={isAgencyWebflowPortfolioPath($page.url.pathname)} class:film-shell={usesPublicNavigation} class:film-home={isPublicMarketingRoute && $page.url.pathname === "/"}>
+  <Navigation
+    logo="CREATE SOMETHING"
+    logoSuffix=".agency"
+    logoAsset={{
+      src: '/brand/create-something-horizontal-black.svg',
+      label: 'CREATE SOMETHING .agency'
+    }}
+    enableRouteLogoMotion={true}
+    links={filmNavLinks}
+    currentPath={$page.url.pathname}
+    fixed={true}
+    ctaLabel={usesPublicNavigation ? agencyCoreMessaging.bookMappingSessionLabel : agencyCoreMessaging.membershipLabel}
+    ctaHref={usesPublicNavigation ? ($page.url.pathname === '/book' ? '#first-party-scheduler' : agencyCoreMessaging.workflowMappingSessionHref) : primaryCtaHref}
+    user={data.user}
+    onLogout={handleLogout}
+    accountHref="/account"
+    visualStyle="editorial"
+    onMobileMenuChange={(open) => { mobileNavigationOpen = open; filmNavigationOpen.set(open); }}
+  />
+
+  <main id="main-content" class="pt-[72px]" use:publicPageEntrances={$page.url.pathname}>
+    {#if pageFoundation && $page.url.pathname !== "/privacy"}
+      {#key $page.url.pathname}<AgencyPageWayfinding foundation={pageFoundation} />{/key}
+    {/if}
+    {@render children()}
+  </main>
+
+  {#if isPublicMarketingRoute && !routeOwnsPerformanceEnding}
+    <AgencyPerformanceHandoff />
+  {/if}
+
+  {#if pageFoundation}
+    <div id="agency-directory" tabindex="-1" aria-label="Agency directory">{@render agencyFooter()}</div>
+  {:else}
+    {@render agencyFooter()}
+  {/if}
+
+  {#if !usesMeasuredAccountSurface && !routeOwnsPerformanceEnding && $page.url.pathname !== '/basketball-systems-lab' && !isDifyArticleRoute}
     <ModeIndicator current="agency" />
   {/if}
 </div>
+{/if}
+
+</div>
 
 <style>
+  .layout-root.webflow-portfolio-shell { background:var(--color-performance-mode-campaign-surface); color:var(--color-performance-mode-campaign-ink); }
+  .film-shell.webflow-portfolio-shell :global(main#main-content) { padding-top:0; }
+  .film-shell.webflow-portfolio-shell :global(.nav-editorial.nav-fixed) { top:0; left:0; right:0; border:0; border-radius:0; background:var(--color-performance-mode-campaign-surface); }
+  .webflow-portfolio-shell :global(.nav-editorial :is(a,button)) { color:var(--color-performance-mode-campaign-ink); }
+  .webflow-portfolio-shell :global(.nav-editorial .nav-logo-asset) { filter:none; }
+  .webflow-portfolio-shell :global(.nav-editorial .nav-menu-button) { background:transparent; color:var(--color-performance-mode-campaign-ink); border-color:currentColor; }
+  .webflow-portfolio-shell :global(.nav-editorial .nav-cta) { background:var(--color-performance-fg-primary); color:var(--color-performance-bg-pure); }
+  .webflow-portfolio-shell :global(.nav-editorial :is(.nav-mobile-menu,.nav-dropdown__menu)) { background:var(--color-performance-bg-elevated); color:var(--color-performance-fg-primary); }
+
+  .film-shell :global(main#main-content) { padding-top: 112px; }
+  .film-home :global(main#main-content),
+  .film-shell :global(main#main-content:has(.performance-campaign-opening)),
+  .film-shell :global(main#main-content:has(.hero-track)) { padding-top: 0; }
+  .film-shell :global(.performance-campaign-opening__content) { padding-top: max(128px, 10svh); padding-inline: 7vw; }
+  .film-shell :global(main [id]) { scroll-margin-top: 112px; }
+  .film-shell :global(.nav-editorial.nav-fixed) { top: 18px; left: 3vw; right: 3vw; width: auto; border: 1px solid var(--color-performance-line); border-radius: 10px; background: var(--color-performance-paper); }
+  .film-shell :global(.nav-editorial .nav-inner) { width: 100%; padding-inline: 20px; }
+  .film-shell :global(.nav-editorial .nav-link-list) { border: 0; background: transparent; }
+  .film-shell :global(.footer-link-groups) { gap: 40px; }
+  .film-shell :global(.footer-editorial-identity) { padding-block: 50px; }
+  @media(max-width:700px) { .film-shell :global(.nav-editorial.nav-fixed) { top: 10px; left: 4vw; right: 4vw; } .film-shell :global(.nav-editorial .nav-inner) { padding-inline: 12px; } }
+
   .layout-root {
     background: var(--color-performance-paper, #f3f3f0);
   }
@@ -505,5 +471,24 @@
       top: calc(72px + var(--space-performance-md, 1rem));
       bottom: auto;
     }
+  }
+
+  /* Homepage campaign preview: preserve the shared navigation behavior and logo. */
+  .film-home :global(.nav-editorial.nav-fixed) { top: 0; left: 0; right: 0; border: 0; border-radius: 0; background: var(--color-performance-paper); backdrop-filter: none; }
+  .film-home :global(.nav-editorial .nav-inner) { padding-inline: 3vw; }
+  .film-home :global(main#main-content) { padding-top: 0; }
+  .film-home :global(.nav-editorial .nav-link-list) { font-size: 12px; }
+  .film-home :global(.nav-editorial .nav-dropdown__menu) { box-shadow: var(--color-performance-shell-shadow); }
+  @media(max-width:700px) { .film-home :global(.nav-editorial.nav-fixed) { top: 0; left: 0; right: 0; } .film-home :global(.nav-editorial .nav-inner) { padding-inline: 6vw; } }
+  @media(max-width:700px) {
+    .film-shell :global(.footer-link-groups) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
+    .film-shell :global(.footer-link-groups nav) { min-width: 0; }
+    .film-shell :global(.footer-link-groups .footer-link) { min-height: 44px; display: flex; align-items: center; }
+    .film-shell :global(.footer-editorial-identity) { padding-block: 28px; }
+  }
+  @media(min-width:1024px) and (max-width:1200px) {
+    .film-home :global(.footer-editorial .footer-links-grid) { grid-template-columns: minmax(0,.82fr) minmax(0,1.12fr) minmax(0,.9fr); }
+    .film-home :global(.footer-link-groups) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 32px 24px; }
+    .film-home :global(.footer-link-groups nav) { min-width: 0; }
   }
 </style>

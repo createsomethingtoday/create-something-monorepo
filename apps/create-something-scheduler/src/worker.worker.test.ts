@@ -53,6 +53,14 @@ describe('scheduler Worker transport', () => {
     expect(pageHtml).toContain("notifyParent('booking_completed'");
     expect(pageHtml).not.toContain('must-not-cross@example.com');
 
+    const previewOrigin = 'https://create-something-agency-staging.webflow.io';
+    expect(page.headers.get('content-security-policy')).not.toContain(previewOrigin);
+    const embedded = await SELF.fetch('https://scheduler.local/createsomething/together?embed=editorial');
+    expect(embedded.headers.get('content-security-policy')).toContain(
+      'frame-ancestors https://createsomething.agency ' + previewOrigin
+    );
+    expect(await embedded.text()).toContain('data-scheduler-embed="editorial"');
+
     const integrationPage = await SELF.fetch(
       'https://scheduler.local/createsomething/together?intent=compiler-integration'
     );
@@ -61,7 +69,7 @@ describe('scheduler Worker transport', () => {
       'Workflow Compiler Integration Fit Call | CREATE SOMETHING'
     );
     expect(integrationPageHtml).toContain('Fit One Integration');
-    expect(integrationPageHtml).toContain('Compiler Integration / V1');
+    expect(integrationPageHtml).toContain('one repository, one consequential workflow');
 
     const foundationPage = await SELF.fetch(
       'https://scheduler.local/createsomething/together?intent=agent-foundation'
@@ -69,8 +77,14 @@ describe('scheduler Worker transport', () => {
     const foundationPageHtml = await foundationPage.text();
     expect(foundationPageHtml).toContain('Agent Foundation Fit Call | CREATE SOMETHING');
     expect(foundationPageHtml).toContain('Fit One Agent Foundation');
-    expect(foundationPageHtml).toContain('Agent Foundation / V1');
+    expect(foundationPageHtml).toContain('one agent project, one role, one job');
     expect(foundationPageHtml).toContain('const offerIntent="agent-foundation";');
+
+    const supportPage = await SELF.fetch('https://scheduler.local/createsomething/together?intent=system-support');
+    expect(supportPage.status).toBe(200);
+    const supportHtml = await supportPage.text();
+    expect(supportHtml).toContain('Remote Software Support Discussion | CREATE SOMETHING');
+    expect(supportHtml).toContain('const offerIntent="system-support";');
 
     const legacyPage = await SELF.fetch(
       'https://create-something-scheduler.createsomething.workers.dev/createsomething/together?intent=compiler-integration',
@@ -138,7 +152,7 @@ describe('scheduler Worker transport', () => {
         eventCalendarId: 'micah@createsomething.io'
       });
     });
-    const provider = vi.spyOn(globalThis, 'fetch');
+    const provider = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ calendars: {} }));
 
     const readiness = await SELF.fetch('https://scheduler.local/ready');
     expect(readiness.status).toBe(503);
@@ -157,7 +171,7 @@ describe('scheduler Worker transport', () => {
       reason: 'webflow_projection_missing',
       slots: []
     });
-    expect(provider).not.toHaveBeenCalled();
+    expect(provider).toHaveBeenCalledTimes(1); // Readiness probes required calendar access.
   });
 
   it('discovers the direct Google calendar independently from the Webflow projection', async () => {
@@ -204,7 +218,7 @@ describe('scheduler Worker transport', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       status: 'available',
-      selectedCalendarIds: ['micah@createsomething.io'],
+      selectedCalendarIds: ['micah@createsomething.io', 'mj@halfdozen.co'],
       eventCalendarId: 'micah@createsomething.io'
     });
   });
@@ -230,7 +244,7 @@ describe('scheduler Worker transport', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       expect(String(input)).toBe('https://www.googleapis.com/calendar/v3/freeBusy');
       return Response.json({
-        calendars: { 'micah@createsomething.io': { busy: [] } }
+        calendars: { 'micah@createsomething.io': { busy: [] }, 'mj@halfdozen.co': { busy: [] } }
       });
     });
 
@@ -329,7 +343,7 @@ describe('scheduler Worker transport', () => {
       expect(String(input)).toBe('https://www.googleapis.com/calendar/v3/freeBusy');
       return Response.json({
         calendars: {
-          'micah@createsomething.io': { busy: [] }
+          'micah@createsomething.io': { busy: [] }, 'mj@halfdozen.co': { busy: [] }
         }
       });
     });
@@ -452,7 +466,7 @@ describe('scheduler Worker transport', () => {
         freeBusyCalls += 1;
         return Response.json({
           calendars: {
-            'micah@createsomething.io': { busy: [] }
+            'micah@createsomething.io': { busy: [] }, 'mj@halfdozen.co': { busy: [] }
           }
         });
       }
@@ -652,7 +666,7 @@ describe('scheduler Worker transport', () => {
         text: expect.stringContaining('Friday, July 17, 2037')
       })
     ]);
-    expect(freeBusyCalls).toBe(3);
+    expect(freeBusyCalls).toBe(5);
   });
 
   it('enforces a durable fixed-window rate limit without storing the raw subject', async () => {
@@ -708,6 +722,17 @@ describe('scheduler Worker transport', () => {
     expect(publicBody.result.tools.map((tool) => tool.name)).not.toContain(
       'scheduler_commit_booking'
     );
+
+    const policyTool = await mcpRequest('tools/call', { name: 'scheduler_get_link', arguments: {} }, 4);
+    const policyResult = await policyTool.json() as { result: { isError?: boolean; structuredContent: { slug: string; durationOptionsMinutes: number[] } } };
+    expect(policyResult.result.isError).not.toBe(true);
+    expect(policyResult.result.structuredContent.slug).toBe('createsomething/together');
+    expect(policyResult.result.structuredContent.durationOptionsMinutes).toEqual([30, 60]);
+    for (const uri of ['scheduler://links/createsomething/together', 'scheduler://policy/createsomething/together']) {
+      const policyResource = await mcpRequest('resources/read', { uri }, 5);
+      const resourceResult = await policyResource.json() as { result: { contents: Array<{ text: string }> } };
+      expect(JSON.parse(resourceResult.result.contents[0]!.text).slug).toBe('createsomething/together');
+    }
 
     const operatorTools = await mcpRequest('tools/list', {}, 3, {
       authorization: 'Bearer controlled-operator-token'

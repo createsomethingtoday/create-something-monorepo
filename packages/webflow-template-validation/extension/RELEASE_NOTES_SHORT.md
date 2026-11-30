@@ -1,11 +1,13 @@
-# Webflow Way Validator v1.3.5
+# Webflow Way Validator v1.3.14
 
 ## Changes/Fixes
 
-- Includes issue IDs, fixes, locations, affected pages, and duplicate groups in submitted validation artifacts.
-- Keeps unknown diagnostic fields out of submissions.
-- Correctly normalizes validation domains with explicit ports.
+- New report layout: one result block with the outcome, counts, score and next action. Categories with work come first; long categories show 8 findings and a "Show more" button.
+- A run shows its progress bar and current step.
+- New empty state, a two-column Options menu that fits the panel, and a clearer script setup.
+- Larger small text and higher contrast for muted text.
+- No change to checks, findings or the score.
 
 ## Worker pairing
 
-The matching Worker update ignores the non-routable Ecommerce SKU template during SEO checks and retains the forwarded diagnostics with strict bounds.
+No Worker change. Works with Worker 2.20.1.

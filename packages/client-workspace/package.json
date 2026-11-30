@@ -30,15 +30,17 @@
     "smoke:codex": "pnpm exec tsx scripts/codex-multimodal-smoke.ts",
     "smoke:resume": "pnpm exec tsx scripts/codex-resume-smoke.ts",
     "smoke:preview": "pnpm exec tsx scripts/preview-smoke.ts",
+    "smoke:dual-origin": "pnpm build && pnpm exec tsx scripts/smoke-dual-origin.ts",
     "demo:reset": "pnpm exec tsx scripts/reset-demo-fixture.ts",
     "smoke": "pnpm test && pnpm check && pnpm build"
   },
   "dependencies": {
     "@create-something/delivery-schema": "workspace:*",
+    "jose": "6.1.3",
     "svelte": "5.48.5"
   },
   "devDependencies": {
-    "@cloudflare/sandbox": "0.12.3",
+    "@cloudflare/sandbox": "0.12.14",
     "@cloudflare/workers-types": "^4.20260621.1",
     "@create-something/canon": "workspace:*",
     "@sveltejs/adapter-auto": "7.0.0",
