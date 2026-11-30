@@ -16,6 +16,7 @@ import {
   type WebhookApiConfig,
   type WebhookLegStateStore,
 } from '../src/exception-webhook.js';
+import { createD1HoldNoticeStore, sendPendingHoldReminders } from '../src/hold-notices.js';
 import { SlackClient } from '../src/slack.js';
 import {
   cloudflareAccessServePath,
@@ -29,7 +30,10 @@ import { registerPrompts } from '../src/prompts.js';
 import { attachRequestProps } from '../src/request-context.js';
 import { registerResources } from '../src/resources.js';
 import { registerTools } from '../src/tools.js';
-import { ZendeskClient } from '../src/zendesk.js';
+import type { DocsIndexBinding } from '../src/developer-docs.js';
+import { reviewerSession } from '../src/session-identity.js';
+import { buildReviewCommentsClient } from '../src/review-comments.js';
+import { parseZendeskGroupId, ZendeskClient } from '../src/zendesk.js';
 
 interface Env {
   MCP_OBJECT: DurableObjectNamespace;
@@ -60,6 +64,20 @@ interface Env {
   ZENDESK_API_TOKEN?: string;
   ZENDESK_API_EMAIL?: string;
   ZENDESK_SUBDOMAIN?: string;
+  /** Zendesk group that owns Marketplace review tickets; search default + status-write boundary. */
+  MARKETPLACE_ZENDESK_GROUP_ID?: string;
+  /** Kill switch for developer-facing hold notices + 7-day reminders ("1" disables). */
+  HOLD_NOTICES_DISABLED?: string;
+  /** Kill switch for the Webflow account email CC on review tickets, CRE-2567 ("1" disables). */
+  TICKET_ACCOUNT_CC_DISABLED?: string;
+  /** Review comments service (repo webflow/marketplace-review-comments). Both unset = the comment tools are not registered. */
+  REVIEW_COMMENTS_URL?: string;
+  /** This MCP's reviewer key for that Worker, scope "app" (secret via `wrangler secret put`). */
+  REVIEW_COMMENTS_API_KEY?: string;
+  /** Marketplace admin key for the live listing route (secret via `wrangler secret put`). Unset = the live listing tools are off. */
+  MARKETPLACE_ADMIN_API_KEY?: string;
+  /** Service binding to the webflow-docs-index Worker. Unset = the docs search uses the docs site answer only. */
+  DOCS_INDEX?: DocsIndexBinding;
 }
 
 type RequestProps = {
@@ -83,6 +101,9 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
   });
 
   async init() {
+    this.server.tool('app_review_session', 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.', {}, async () => ({
+      content: [{ type: 'text' as const, text: JSON.stringify(reviewerSession(this.props)) }],
+    }));
     if (this.env.TELEMETRY_DB) {
       enableTelemetry(
         this.server,
@@ -105,21 +126,42 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
       });
     };
 
-    const getZendesk = () => {
-      if (!this.env.ZENDESK_API_TOKEN || !this.env.ZENDESK_API_EMAIL) {
-        return null;
-      }
-      return new ZendeskClient({
-        subdomain: this.env.ZENDESK_SUBDOMAIN ?? 'webflow2579',
-        email: this.env.ZENDESK_API_EMAIL,
-        apiToken: this.env.ZENDESK_API_TOKEN,
-      });
-    };
+    const getZendesk = () => buildZendesk(this.env);
 
     registerResources(this.server, getClient);
-    registerTools(this.server, getClient, () => null, getZendesk);
+    const reviewComments = buildReviewCommentsClient(this.env.REVIEW_COMMENTS_URL, this.env.REVIEW_COMMENTS_API_KEY);
+    // Read per call: props belong to the session, and only Cloudflare Access sets an email.
+    const getReviewer = () => (this.props?.email ? { email: this.props.email } : null);
+
+    registerTools(
+      this.server,
+      getClient,
+      getReviewer,
+      getZendesk,
+      () => reviewComments,
+      () => ({ apiKey: this.env.MARKETPLACE_ADMIN_API_KEY }),
+      () => ({ index: this.env.DOCS_INDEX ?? null }),
+    );
     registerPrompts(this.server);
   }
+}
+
+function buildZendesk(env: Env): ZendeskClient | null {
+  if (!env.ZENDESK_API_TOKEN || !env.ZENDESK_API_EMAIL) return null;
+  return new ZendeskClient({
+    subdomain: env.ZENDESK_SUBDOMAIN ?? 'webflow2579',
+    email: env.ZENDESK_API_EMAIL,
+    apiToken: env.ZENDESK_API_TOKEN,
+    marketplaceGroupId: parseZendeskGroupId(env.MARKETPLACE_ZENDESK_GROUP_ID),
+  });
+}
+
+function holdNoticesEnabled(env: Env): boolean {
+  return env.HOLD_NOTICES_DISABLED?.trim() !== '1';
+}
+
+function ticketAccountCcEnabled(env: Env): boolean {
+  return env.TICKET_ACCOUNT_CC_DISABLED?.trim() !== '1';
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -224,6 +266,10 @@ function buildWebhookLeg(env: Env): WebhookLeg | { missing: string[] } {
         }
       : null;
 
+  const zendesk = holdNoticesEnabled(env) ? buildZendesk(env) : null;
+  const holdNotices = holdNoticesEnabled(env) ? createD1HoldNoticeStore(env.TELEMETRY_DB!) : null;
+  const ticketCcZendesk = ticketAccountCcEnabled(env) ? buildZendesk(env) : null;
+
   return {
     webhookApi,
     store,
@@ -235,6 +281,9 @@ function buildWebhookLeg(env: Env): WebhookLeg | { missing: string[] } {
       exceptionChannelId: env.EXCEPTION_SLACK_CHANNEL_ID ?? DEFAULT_EXCEPTION_CHANNEL_ID,
       versionViewUrlBase: env.EXCEPTION_DECISIONS_VIEW_URL ?? DEFAULT_DECISIONS_VIEW_URL,
       kb,
+      zendesk,
+      holdNotices,
+      ticketAccountCc: ticketCcZendesk ? { zendesk: ticketCcZendesk } : null,
       logger: (message) => console.log(message),
     },
   };
@@ -319,8 +368,16 @@ async function handleWebhookRoutes(
     } catch (error) {
       remote = { error: String(error) };
     }
+    let holdNotices: unknown = null;
+    if (leg.deps.holdNotices) {
+      try {
+        holdNotices = await leg.deps.holdNotices.list();
+      } catch (error) {
+        holdNotices = { error: String(error) };
+      }
+    }
     return new Response(
-      JSON.stringify({ ok: true, state: state ? summarizeState(state) : null, remote }, null, 2),
+      JSON.stringify({ ok: true, state: state ? summarizeState(state) : null, remote, holdNotices }, null, 2),
       { status: 200, headers: JSON_HEADERS },
     );
   }
@@ -422,6 +479,15 @@ export default {
               const leg = buildWebhookLeg(env);
               return 'missing' in leg ? { configured: false, missing: leg.missing } : { configured: true };
             })(),
+            holdNotices: {
+              enabled: holdNoticesEnabled(env),
+              zendeskConfigured: buildZendesk(env) !== null,
+              reminderIntervalDays: 7,
+            },
+            ticketAccountCc: {
+              enabled: ticketAccountCcEnabled(env),
+              zendeskConfigured: buildZendesk(env) !== null,
+            },
             tables: {
               assets: 'tblRwzpWoLgE9MrUm',
               assetVersions: 'tblHxZ2hgSFLZxsZu',
@@ -458,6 +524,20 @@ export default {
         if (errors.length > 0) console.error(`exception-webhook refresh errors: ${errors.join('; ')}`);
         else console.log(`exception-webhook refreshed ${refreshed} subscription(s)`);
         await processExceptionWebhookPayloads(leg.deps);
+
+        // Developer-facing reminders for holds whose notice we sent (7-day pacing).
+        if (leg.deps.zendesk && leg.deps.holdNotices) {
+          const reminders = await sendPendingHoldReminders({
+            zendesk: leg.deps.zendesk,
+            slack: leg.deps.slack,
+            airtable: leg.deps.airtable,
+            store: leg.deps.holdNotices,
+            exceptionChannelId: leg.deps.exceptionChannelId,
+            versionViewUrlBase: leg.deps.versionViewUrlBase,
+            logger: (message) => console.log(message),
+          });
+          if (reminders.errors.length > 0) console.error(`hold-reminder errors: ${reminders.errors.join('; ')}`);
+        }
       })().catch((error) => console.error(`exception-webhook cron failed: ${String(error)}`)),
     );
   },

@@ -1,4 +1,7 @@
 import {
+  BACKEND_DECLARATION_FIELD_KEYS,
+  BACKEND_HOSTING_MODEL_OPTIONS,
+  BACKEND_RUNTIME_OPTIONS,
   CAPABILITIES_OPTIONS,
   DEFAULT_AIRTABLE_BASE_ID,
   DEFAULT_GOVERNANCE_FINDINGS_TABLE_ID,
@@ -12,6 +15,7 @@ import {
   HOLD_REASON_OPTIONS,
   MARKETPLACE_STATUS_OPTIONS,
   PENDING_EXCEPTION_STATUS_OPTIONS,
+  PREFLIGHT_FIELD_KEYS,
   REJECTION_REASON_OPTIONS,
   REVIEW_STATUS_OPTIONS,
   REVIEW_TYPE_OPTIONS,
@@ -64,6 +68,22 @@ const ASSET_QUEUE_FIELD_IDS = [
   FIELD_IDS.assets.visibility,
 ] as const;
 
+const PREFLIGHT_FIELD_IDS = {
+  assets: Object.values(PREFLIGHT_FIELD_KEYS).map((key) => FIELD_IDS.assets[key]),
+  versions: Object.values(PREFLIGHT_FIELD_KEYS).map((key) => FIELD_IDS.versions[key]),
+};
+
+const BACKEND_DECLARATION_FIELD_IDS = {
+  assets: [
+    ...Object.values(BACKEND_DECLARATION_FIELD_KEYS).map((key) => FIELD_IDS.assets[key]),
+    FIELD_IDS.assets.backendDeclaredAt,
+  ],
+  versions: [
+    ...Object.values(BACKEND_DECLARATION_FIELD_KEYS).map((key) => FIELD_IDS.versions[key]),
+    FIELD_IDS.versions.backendObservedInReview,
+  ],
+};
+
 const ASSET_DETAIL_FIELD_IDS = [
   ...ASSET_QUEUE_FIELD_IDS,
   FIELD_IDS.assets.relationshipOwner,
@@ -86,8 +106,13 @@ const ASSET_DETAIL_FIELD_IDS = [
   FIELD_IDS.assets.termsAndConditionsUrl,
   FIELD_IDS.assets.websiteUrl,
   FIELD_IDS.assets.supportEmailOrUrl,
+  FIELD_IDS.assets.creatorEmail,
+  FIELD_IDS.assets.creatorEmailOverride,
+  FIELD_IDS.assets.creatorName,
   FIELD_IDS.assets.previewSiteUrl,
   FIELD_IDS.assets.promoVideoUrl,
+  ...PREFLIGHT_FIELD_IDS.assets,
+  ...BACKEND_DECLARATION_FIELD_IDS.assets,
 ] as const;
 
 const VERSION_FIELD_IDS = [
@@ -99,6 +124,7 @@ const VERSION_FIELD_IDS = [
   FIELD_IDS.versions.submissionDatetimeOverride,
   FIELD_IDS.versions.rejectionReason,
   FIELD_IDS.versions.reviewFeedback,
+  FIELD_IDS.versions.rejectionFeedback,
   FIELD_IDS.versions.daysInCurrentStage,
   FIELD_IDS.versions.assetLink,
   FIELD_IDS.versions.assetRecordIdRollup,
@@ -121,6 +147,8 @@ const VERSION_FIELD_IDS = [
   FIELD_IDS.versions.partnershipApp,
   FIELD_IDS.versions.zendeskTicketId,
   FIELD_IDS.versions.zendeskSubject,
+  ...PREFLIGHT_FIELD_IDS.versions,
+  ...BACKEND_DECLARATION_FIELD_IDS.versions,
 ] as const;
 
 // Airtable-side twin of isAppLikeAsset: the Assets table is ~90% template records, so
@@ -152,6 +180,9 @@ const EXCEPTION_ITEM_FIELD_IDS = [
   FIELD_IDS.exceptions.decisionDatetime,
   FIELD_IDS.exceptions.undecided,
   FIELD_IDS.exceptions.denied,
+  FIELD_IDS.exceptions.resolvedInVersionLink,
+  FIELD_IDS.exceptions.resolutionNotes,
+  FIELD_IDS.exceptions.resolvedDatetime,
 ] as const;
 
 export class AirtableClientError extends Error {
@@ -181,7 +212,7 @@ export function findRawHtmlTag(text: string): string | null {
   return match ? match[0] : null;
 }
 
-function assertNoRawHtmlInCreatorFeedback(field: 'review_feedback', value: string | undefined): void {
+function assertNoRawHtmlInCreatorFeedback(field: 'review_feedback' | 'rejection_feedback', value: string | undefined): void {
   if (value === undefined) return;
   const tag = findRawHtmlTag(value);
   if (tag !== null) {
@@ -212,6 +243,11 @@ export interface AppReviewQueueItem {
   appCapabilities?: string;
   clientId?: string;
   appId?: string;
+  /**
+   * Every value of the Airtable `App ID` lookup (same field as appId). Checked against Snowflake 2026-11-17:
+   * the value is the live listing profile (MRP) ID when the app has a listing, else the Webflow app ID.
+   */
+  listingProfileIds?: string[];
   visibilityStatus?: string;
   assignableVersionId?: string;
   reviewer?: CollaboratorRef | null;
@@ -225,6 +261,9 @@ export interface AppReviewQueueItem {
 }
 
 export interface AppReviewAsset extends AppReviewQueueItem {
+  /** Creator contact for outbound Zendesk tickets: 👀 Override when set, else the 🎨Creator rollup. */
+  creatorEmail?: string;
+  creatorName?: string;
   relationshipOwner?: CollaboratorRef | null;
   featuresText?: string;
   notes?: string;
@@ -247,6 +286,51 @@ export interface AppReviewAsset extends AppReviewQueueItem {
   supportEmailOrUrl?: string;
   previewSiteUrl?: string;
   promoVideoUrl?: string;
+  preflight?: AppReviewPreflight | null;
+  backend?: AppReviewBackendDeclaration | null;
+}
+
+/**
+ * Developer-declared backend hosting and runtime, written by the Marketplace submission
+ * form (New and every Update) after the PHP2Shell / Node2Shell CVEs. Self-attested: Webflow
+ * does not verify developer infrastructure; reviewers check plausibility only. Assets carry
+ * the live declaration (plus `declaredAt`); versions carry the snapshot taken at submission.
+ */
+export interface AppReviewBackendDeclaration {
+  hostingModel?: string;
+  runtime?: string;
+  runtimeVersion?: string;
+  hostingProvider?: string;
+  /** Optional stack labels, comma-separated (e.g. "Express, Next.js"). */
+  frameworks?: string;
+  /** Optional web server, proxy, or gateway labels, comma-separated (e.g. "nginx, Cloudflare"). */
+  webServers?: string;
+  declaredAt?: string;
+  /**
+   * Versions only. What the reviewer saw of a backend during bundle, injected-script, or
+   * install checks that the declaration does not cover (.php endpoints, API calls to a
+   * developer domain, a chatbot backend). Reviewer-written; never a substitute for the
+   * declaration, which the developer completes on the next Update.
+   */
+  observedInReview?: string | null;
+}
+
+/**
+ * Preflight evidence written by the Marketplace submission form webhook onto both the
+ * asset and the version. Read-only from the MCP. Null when no preflight field is set.
+ */
+export interface AppReviewPreflight {
+  receipt?: string;
+  bundleSha?: string;
+  readiness?: string;
+  sourceMapStatus?: string;
+  runtimeStatus?: string;
+  verifiedAt?: string;
+  traceError?: string;
+  installUrlStatus?: string;
+  installUrlProbe?: string;
+  installUrlCheckedAt?: string;
+  installUrlCheckedBy?: string;
 }
 
 export interface AppReviewVersion {
@@ -260,6 +344,7 @@ export interface AppReviewVersion {
   submissionDatetimeOverride?: string;
   rejectionReason?: string;
   reviewFeedback?: string;
+  rejectionFeedback?: string;
   daysInCurrentStage?: number;
   exceptionStatus?: string;
   exceptionType?: string;
@@ -280,6 +365,8 @@ export interface AppReviewVersion {
   isPartnershipApp?: boolean;
   zendeskTicketId?: string;
   zendeskSubject?: string;
+  preflight?: AppReviewPreflight | null;
+  backend?: AppReviewBackendDeclaration | null;
   createdTime?: string;
 }
 
@@ -298,6 +385,12 @@ export interface AppReviewExceptionItem {
   decisionDatetime?: string;
   isUndecided?: boolean;
   isDenied?: boolean;
+  /** Set when a resubmission fixed this item (status 🔙Withdrawn + evidence). */
+  resolvedInVersionId?: string;
+  resolutionNotes?: string;
+  resolvedDatetime?: string;
+  /** True when resolvedInVersionId is set — distinguishes a fix from a plain withdrawal. */
+  isResolved?: boolean;
   createdTime?: string;
 }
 
@@ -361,9 +454,48 @@ export interface AppReviewContext {
   reviewType?: string;
   rejectionReason?: string;
   reviewFeedback?: string;
+  rejectionFeedback?: string;
   isAssigned: boolean;
+  /** Version preflight when present, else the asset's latest preflight; `source` says which. */
+  preflight: (AppReviewPreflight & { source: 'version' | 'asset' }) | null;
+  /**
+   * The app's ⚖️Exceptions rows from every version: pending first, then approved,
+   * denied, withdrawn. An approved row can set conditions for every later version.
+   */
+  assetExceptions: AppReviewContextException[];
+  /** True when the rows' notes pass the inline budget; `app_review_list_asset_exceptions` returns them. */
+  assetExceptionNotesOmitted: boolean;
   asset?: AppReviewAsset | null;
   version: AppReviewVersion;
+}
+
+/** Combined length of decision and resolution notes that review context inlines. */
+const CONTEXT_EXCEPTION_NOTES_BUDGET = 8000;
+
+/** One exception row in review-context form. `app_review_list_asset_exceptions` returns the rationale. */
+export interface AppReviewContextException {
+  exceptionItemId: string;
+  item?: string;
+  exceptionStatus?: string;
+  exceptionType?: string;
+  decisionNotes?: string;
+  decisionDatetime?: string;
+  assetVersionId?: string;
+  /** True when the row was filed on the version under review. */
+  onThisVersion: boolean;
+  isResolved?: boolean;
+  resolutionNotes?: string;
+}
+
+/** ⚖️Status order (pending, approved, denied, withdrawn), then oldest first. */
+export function compareExceptionItems(a: AppReviewExceptionItem, b: AppReviewExceptionItem): number {
+  const statusOrder = (item: AppReviewExceptionItem) => {
+    const index = (EXCEPTION_STATUS_OPTIONS as readonly string[]).indexOf(item.exceptionStatus ?? '');
+    return index === -1 ? 99 : index;
+  };
+  const date = (item: AppReviewExceptionItem) =>
+    item.decisionDatetime ?? item.requestedDatetime ?? item.createdTime ?? '';
+  return statusOrder(a) - statusOrder(b) || date(a).localeCompare(date(b));
 }
 
 export interface AppReviewGovernanceFinding {
@@ -428,9 +560,12 @@ export interface GovernanceFindingQuery {
 export interface VersionReviewUpdateInput {
   review_status?: string;
   review_type?: string;
+  /** Compatibility tripwire: assignment is managed in Airtable, never through this MCP. */
   reviewer?: CollaboratorRef | null;
   rejection_reason?: string;
   review_feedback?: string;
+  /** 🚩Rejection Feedback: the field the rejection email reads. Written only by the reject verb. */
+  rejection_feedback?: string;
   submission_datetime_override?: string | null;
   exception_status?: string;
   exception_type?: string;
@@ -438,6 +573,8 @@ export interface VersionReviewUpdateInput {
   exception_decision_notes?: string;
   hold_reason?: string | null;
   hold_notes?: string;
+  /** Reviewer-observed backend the declaration does not cover. Not the declaration itself. */
+  backend_observed_in_review?: string;
 }
 
 export interface ExceptionItemCreateInput {
@@ -454,7 +591,25 @@ export interface ExceptionItemUpdateInput {
   exception_status?: string;
   exception_type?: string;
   rationale?: string;
+  /** Replaces the whole decision-notes field. */
   decision_notes?: string;
+  /** Adds a line with the UTC date after the existing decision notes; the earlier notes stay. */
+  append_decision_note?: string;
+  /** Display name for the appended line. */
+  noted_by?: string;
+  /** Injectable clock for the appended line's date (tests). */
+  now?: Date;
+}
+
+export interface ExceptionItemResolveInput {
+  /** The resubmitted version whose bundle the reviewer verified the fix in. */
+  resolved_in_version_id: string;
+  /** What was verified (file, line, evidence). Required — this is the audit trail. */
+  resolution_notes: string;
+  /** Display name of the verifying reviewer, appended to the decision-notes history line. */
+  resolved_by?: string;
+  /** Injectable clock for tests. */
+  now?: Date;
 }
 
 export interface AssetMetadataUpdateInput {
@@ -479,12 +634,27 @@ export interface VersionExceptionWebhookContext {
   holdReason: string | null;
   holdNotes: string | null;
   partnershipApp: boolean;
+  zendeskTicketId: string | null;
+  versionNumber: number | null;
+}
+
+/** What the review-ticket CC needs to know about a version (CRE-2567). */
+export interface VersionTicketCcContext {
+  versionId: string;
+  assetId: string | null;
+  /** False for templates and libraries, which share the versions table. */
+  isApp: boolean;
+  zendeskTicketId: string | null;
+  /** The creator's Webflow account email(s); the 👀 Override wins when set. */
+  wfAccountEmails: string[];
 }
 
 export interface ExceptionItemWebhookContext {
   id: string;
   item: string | null;
   status: string | null;
+  resolvedInVersionId: string | null;
+  resolutionNotes: string | null;
   type: string | null;
   rationale: string | null;
   decisionNotes: string | null;
@@ -627,6 +797,44 @@ function toBooleanValue(value: unknown): boolean | undefined {
   return undefined;
 }
 
+function mapPreflight(fields: Record<string, unknown>, table: 'assets' | 'versions'): AppReviewPreflight | null {
+  const ids = FIELD_IDS[table];
+  const preflight: AppReviewPreflight = {
+    receipt: firstString(fields[ids.preflightReceipt]),
+    bundleSha: firstString(fields[ids.preflightBundleSha]),
+    readiness: firstString(fields[ids.preflightReadiness]),
+    sourceMapStatus: firstString(fields[ids.preflightSourceMapStatus]),
+    runtimeStatus: firstString(fields[ids.preflightRuntimeStatus]),
+    verifiedAt: firstString(fields[ids.preflightVerifiedAt]),
+    traceError: firstString(fields[ids.preflightTraceError]),
+    installUrlStatus: firstString(fields[ids.preflightInstallUrlStatus]),
+    installUrlProbe: firstString(fields[ids.preflightInstallUrlProbe]),
+    installUrlCheckedAt: firstString(fields[ids.preflightInstallUrlCheckedAt]),
+    installUrlCheckedBy: firstString(fields[ids.preflightInstallUrlCheckedBy]),
+  };
+  return Object.values(preflight).some((value) => value !== undefined) ? preflight : null;
+}
+
+function mapBackendDeclaration(
+  fields: Record<string, unknown>,
+  table: 'assets' | 'versions',
+): AppReviewBackendDeclaration | null {
+  const ids = FIELD_IDS[table];
+  const backend: AppReviewBackendDeclaration = {
+    hostingModel: firstString(fields[ids.backendHostingModel]),
+    runtime: firstString(fields[ids.backendRuntime]),
+    runtimeVersion: firstString(fields[ids.backendRuntimeVersion]),
+    hostingProvider: firstString(fields[ids.backendHostingProvider]),
+    frameworks: firstString(fields[ids.backendFrameworks]),
+    webServers: firstString(fields[ids.backendWebServers]),
+    declaredAt: table === 'assets' ? firstString(fields[FIELD_IDS.assets.backendDeclaredAt]) : undefined,
+  };
+  if (table === 'versions') {
+    backend.observedInReview = firstString(fields[FIELD_IDS.versions.backendObservedInReview]) ?? null;
+  }
+  return Object.values(backend).some((value) => value !== undefined && value !== null) ? backend : null;
+}
+
 function mapQueueRecord(record: AirtableRecord): AppReviewQueueItem {
   const fields = record.fields;
   return {
@@ -641,6 +849,7 @@ function mapQueueRecord(record: AirtableRecord): AppReviewQueueItem {
     appCapabilities: firstString(fields[FIELD_IDS.assets.capabilities]),
     clientId: firstString(fields[FIELD_IDS.assets.clientId]),
     appId: firstString(fields[FIELD_IDS.assets.appId]),
+    listingProfileIds: toStringArray(fields[FIELD_IDS.assets.appId]),
     visibilityStatus: firstString(fields[FIELD_IDS.assets.visibility]),
   };
 }
@@ -670,8 +879,12 @@ function mapAssetRecord(record: AirtableRecord): AppReviewAsset {
     termsAndConditionsUrl: firstString(fields[FIELD_IDS.assets.termsAndConditionsUrl]),
     websiteUrl: firstString(fields[FIELD_IDS.assets.websiteUrl]),
     supportEmailOrUrl: firstString(fields[FIELD_IDS.assets.supportEmailOrUrl]),
+    creatorEmail: firstString(fields[FIELD_IDS.assets.creatorEmailOverride]) ?? firstString(fields[FIELD_IDS.assets.creatorEmail]),
+    creatorName: firstString(fields[FIELD_IDS.assets.creatorName]),
     previewSiteUrl: firstString(fields[FIELD_IDS.assets.previewSiteUrl]),
     promoVideoUrl: firstString(fields[FIELD_IDS.assets.promoVideoUrl]),
+    preflight: mapPreflight(fields, 'assets'),
+    backend: mapBackendDeclaration(fields, 'assets'),
   };
 }
 
@@ -690,6 +903,9 @@ function mapVersionRecord(record: AirtableRecord): AppReviewVersion {
     submissionDatetimeOverride: firstString(fields[FIELD_IDS.versions.submissionDatetimeOverride]),
     rejectionReason: firstString(fields[FIELD_IDS.versions.rejectionReason]),
     reviewFeedback: firstString(fields[FIELD_IDS.versions.reviewFeedback]),
+    rejectionFeedback: typeof fields[FIELD_IDS.versions.rejectionFeedback] === 'string'
+      ? fields[FIELD_IDS.versions.rejectionFeedback] as string
+      : undefined,
     daysInCurrentStage: toNumberValue(fields[FIELD_IDS.versions.daysInCurrentStage]),
     exceptionStatus: firstString(fields[FIELD_IDS.versions.exceptionStatus]),
     exceptionType: firstString(fields[FIELD_IDS.versions.exceptionType]),
@@ -710,6 +926,8 @@ function mapVersionRecord(record: AirtableRecord): AppReviewVersion {
     isPartnershipApp: toBooleanValue(fields[FIELD_IDS.versions.partnershipApp]),
     zendeskTicketId: firstString(fields[FIELD_IDS.versions.zendeskTicketId]),
     zendeskSubject: firstString(fields[FIELD_IDS.versions.zendeskSubject]),
+    preflight: mapPreflight(fields, 'versions'),
+    backend: mapBackendDeclaration(fields, 'versions'),
     createdTime: record.createdTime,
   };
 }
@@ -718,6 +936,7 @@ function mapExceptionItemRecord(record: AirtableRecord): AppReviewExceptionItem 
   const fields = record.fields;
   const undecided = toNumberValue(fields[FIELD_IDS.exceptions.undecided]);
   const denied = toNumberValue(fields[FIELD_IDS.exceptions.denied]);
+  const resolvedInVersionId = toStringArray(fields[FIELD_IDS.exceptions.resolvedInVersionLink])[0];
   return {
     exceptionItemId: record.id,
     item: firstString(fields[FIELD_IDS.exceptions.item]),
@@ -733,6 +952,10 @@ function mapExceptionItemRecord(record: AirtableRecord): AppReviewExceptionItem 
     decisionDatetime: firstString(fields[FIELD_IDS.exceptions.decisionDatetime]),
     isUndecided: undecided === undefined ? undefined : undecided > 0,
     isDenied: denied === undefined ? undefined : denied > 0,
+    resolvedInVersionId,
+    resolutionNotes: firstString(fields[FIELD_IDS.exceptions.resolutionNotes]),
+    resolvedDatetime: firstString(fields[FIELD_IDS.exceptions.resolvedDatetime]),
+    isResolved: resolvedInVersionId !== undefined,
     createdTime: record.createdTime,
   };
 }
@@ -1673,6 +1896,16 @@ export class AirtableClient {
 
   async getReviewContext(versionId: string): Promise<AppReviewContext> {
     const { version, asset } = await this.getScopedVersion(versionId);
+    // The history lookup covers earlier versions; the direct link covers rows filed on this one.
+    const exceptionItems = await this.listExceptionItemsByIds([
+      ...(version.assetExceptionHistoryIds ?? []),
+      ...(version.exceptionItemIds ?? []),
+    ]);
+    const notesLength = exceptionItems.reduce(
+      (sum, item) => sum + (item.decisionNotes?.length ?? 0) + (item.resolutionNotes?.length ?? 0),
+      0,
+    );
+    const notesOmitted = notesLength > CONTEXT_EXCEPTION_NOTES_BUDGET;
 
     return {
       versionId: version.versionId,
@@ -1683,14 +1916,63 @@ export class AirtableClient {
       reviewType: version.reviewType,
       rejectionReason: version.rejectionReason,
       reviewFeedback: version.reviewFeedback,
+      rejectionFeedback: version.rejectionFeedback,
       isAssigned: Boolean(version.reviewer?.id),
+      preflight: version.preflight
+        ? { ...version.preflight, source: 'version' }
+        : asset?.preflight
+          ? { ...asset.preflight, source: 'asset' }
+          : null,
+      assetExceptions: exceptionItems.sort(compareExceptionItems).map((item) => ({
+        exceptionItemId: item.exceptionItemId,
+        item: item.item,
+        exceptionStatus: item.exceptionStatus,
+        exceptionType: item.exceptionType,
+        decisionDatetime: item.decisionDatetime,
+        assetVersionId: item.assetVersionId,
+        onThisVersion: item.assetVersionId === version.versionId,
+        isResolved: item.isResolved,
+        ...(notesOmitted ? {} : { decisionNotes: item.decisionNotes, resolutionNotes: item.resolutionNotes }),
+      })),
+      assetExceptionNotesOmitted: notesOmitted,
       asset,
       version,
     };
   }
 
+  /**
+   * Point an app version at a different Zendesk ticket (🧘ZD ID). Decision emails go to
+   * this ticket, so the write is guarded by a fresh-read precondition:
+   * `expectedCurrentTicketId` must equal what is stored now (null for empty).
+   */
+  async setVersionZendeskTicket(
+    versionId: string,
+    ticketId: string,
+    expectedCurrentTicketId: string | null | undefined,
+  ): Promise<{ version: AppReviewVersion; previousTicketId: string | null }> {
+    if (!/^\d+$/.test(ticketId)) {
+      throw new AirtableClientError('INVALID_TICKET_ID', 'Zendesk ticket ID must be numeric.', 400, { ticketId });
+    }
+    const version = await this.getVersionById(versionId);
+    if (!version) throw new AirtableClientError('VERSION_NOT_FOUND', 'Version not found.', 404, { versionId });
+    const current = version.zendeskTicketId ?? null;
+    if ((expectedCurrentTicketId ?? null) !== current) {
+      throw new AirtableClientError(
+        'VERSION_TICKET_CONFLICT',
+        `Version ${versionId} is linked to ticket ${current ?? '(none)'}, not ${expectedCurrentTicketId ?? '(none)'}. Re-read and confirm again.`,
+        409,
+        { versionId, currentTicketId: current, expectedCurrentTicketId: expectedCurrentTicketId ?? null },
+      );
+    }
+    if (current === ticketId) return { version, previousTicketId: current };
+    const record = await this.updateRecord(TABLE_IDS.assetVersions, versionId, { [FIELD_IDS.versions.zendeskTicketId]: ticketId });
+    return { version: mapVersionRecord(record), previousTicketId: current };
+  }
+
   async updateVersionReview(versionId: string, input: VersionReviewUpdateInput): Promise<AppReviewVersion> {
+    assertReviewerAssignmentReadOnly(input.reviewer);
     assertNoRawHtmlInCreatorFeedback('review_feedback', input.review_feedback);
+    assertNoRawHtmlInCreatorFeedback('rejection_feedback', input.rejection_feedback);
 
     const fields: Record<string, unknown> = {};
 
@@ -1714,10 +1996,6 @@ export class AirtableClient {
       fields[FIELD_IDS.versions.reviewType] = input.review_type;
     }
 
-    if (input.reviewer !== undefined) {
-      fields[FIELD_IDS.versions.reviewer] = input.reviewer ? { id: input.reviewer.id } : null;
-    }
-
     if (input.rejection_reason !== undefined) {
       if (!(REJECTION_REASON_OPTIONS as readonly string[]).includes(input.rejection_reason)) {
         throw new AirtableClientError('INVALID_REJECTION_REASON', 'Unsupported rejection reason.', 400, {
@@ -1730,6 +2008,10 @@ export class AirtableClient {
 
     if (input.review_feedback !== undefined) {
       fields[FIELD_IDS.versions.reviewFeedback] = input.review_feedback;
+    }
+
+    if (input.rejection_feedback !== undefined) {
+      fields[FIELD_IDS.versions.rejectionFeedback] = input.rejection_feedback;
     }
 
     if (input.submission_datetime_override !== undefined) {
@@ -1778,6 +2060,10 @@ export class AirtableClient {
 
     if (input.hold_notes !== undefined) {
       fields[FIELD_IDS.versions.holdNotes] = input.hold_notes;
+    }
+
+    if (input.backend_observed_in_review !== undefined) {
+      fields[FIELD_IDS.versions.backendObservedInReview] = input.backend_observed_in_review;
     }
 
     if (Object.keys(fields).length === 0) {
@@ -1849,6 +2135,20 @@ export class AirtableClient {
 
   async updateExceptionItem(exceptionItemId: string, input: ExceptionItemUpdateInput): Promise<AppReviewExceptionItem> {
     const fields: Record<string, unknown> = {};
+    const appendNote = input.append_decision_note?.trim();
+
+    if (input.append_decision_note !== undefined) {
+      if (input.decision_notes !== undefined) {
+        throw new AirtableClientError(
+          'DECISION_NOTES_CONFLICT',
+          'Send decision_notes (replaces the field) or append_decision_note (adds to it), not both.',
+          400,
+        );
+      }
+      if (!appendNote) {
+        throw new AirtableClientError('DECISION_NOTE_REQUIRED', 'append_decision_note must not be empty.', 400);
+      }
+    }
 
     if (input.item !== undefined) fields[FIELD_IDS.exceptions.item] = input.item;
 
@@ -1875,11 +2175,101 @@ export class AirtableClient {
     if (input.rationale !== undefined) fields[FIELD_IDS.exceptions.rationale] = input.rationale;
     if (input.decision_notes !== undefined) fields[FIELD_IDS.exceptions.decisionNotes] = input.decision_notes;
 
+    if (appendNote) {
+      // The field overwrites in Airtable, so read the current notes and resend them with the new line.
+      // Edge whitespace of the old notes is trimmed, as in resolveExceptionItem; the text is unchanged.
+      const record = await this.getRecord(TABLE_IDS.exceptions, exceptionItemId, [...EXCEPTION_ITEM_FIELD_IDS]);
+      if (!record) {
+        throw new AirtableClientError('EXCEPTION_ITEM_NOT_FOUND', `Exception item ${exceptionItemId} was not found.`, 404);
+      }
+      const existing = firstString(record.fields[FIELD_IDS.exceptions.decisionNotes]);
+      const stamp = (input.now ?? new Date()).toISOString().slice(0, 10);
+      // One line only: a name with a line break could pass as a separate note.
+      const notedBy = input.noted_by?.replace(/\s+/g, ' ').trim();
+      const line = `Note (${stamp}${notedBy ? `, ${notedBy}` : ''}): ${appendNote}`;
+      fields[FIELD_IDS.exceptions.decisionNotes] = existing ? `${existing}\n\n${line}` : line;
+    }
+
     if (Object.keys(fields).length === 0) {
       throw new AirtableClientError('NO_MUTATION_FIELDS', 'No exception item fields were provided.', 400);
     }
 
     const updated = await this.updateRecord(TABLE_IDS.exceptions, exceptionItemId, fields);
+    return mapExceptionItemRecord(updated);
+  }
+
+  /**
+   * Close a per-item exception row as "resolved in resubmission": the reviewer
+   * verified the fix in a newer bundle, so the row must stop counting toward the
+   * asset's undecided total without waiting on the decision-maker.
+   *
+   * Writes, in one update: ⚖️Status = 🔙Withdrawn (already excluded from the
+   * Undecided? formula), ✔️Resolved in Version, ✔️Resolution Notes, and the
+   * decision-notes history with a dated "Resolved in vN" line appended (the
+   * field overwrites, so the existing trail is resent). Refuses rows that
+   * already carry a decision and versions that belong to a different app.
+   */
+  async resolveExceptionItem(exceptionItemId: string, input: ExceptionItemResolveInput): Promise<AppReviewExceptionItem> {
+    const notes = input.resolution_notes?.trim();
+    if (!notes) {
+      throw new AirtableClientError(
+        'RESOLUTION_NOTES_REQUIRED',
+        'resolution_notes must say what was verified in the resubmitted bundle.',
+        400,
+      );
+    }
+
+    const record = await this.getRecord(TABLE_IDS.exceptions, exceptionItemId, [...EXCEPTION_ITEM_FIELD_IDS]);
+    if (!record) {
+      throw new AirtableClientError('EXCEPTION_ITEM_NOT_FOUND', `Exception item ${exceptionItemId} was not found.`, 404);
+    }
+    const item = mapExceptionItemRecord(record);
+
+    if (item.exceptionStatus === '✅Approved' || item.exceptionStatus === '❌Denied') {
+      throw new AirtableClientError(
+        'EXCEPTION_ALREADY_DECIDED',
+        `Exception item is already ${item.exceptionStatus}; a decided row is not resolved, it is closed.`,
+        409,
+        { exceptionItemId, exceptionStatus: item.exceptionStatus },
+      );
+    }
+
+    const version = await this.getVersionById(input.resolved_in_version_id);
+    if (!version) {
+      throw new AirtableClientError(
+        'VERSION_NOT_FOUND',
+        `Asset Version ${input.resolved_in_version_id} was not found.`,
+        404,
+        { versionId: input.resolved_in_version_id },
+      );
+    }
+
+    let itemAssetId = item.assetId;
+    if (!itemAssetId && item.assetVersionId) {
+      const originVersion = await this.getVersionById(item.assetVersionId);
+      itemAssetId = originVersion?.assetId;
+    }
+    if (!itemAssetId || !version.assetId || itemAssetId !== version.assetId) {
+      throw new AirtableClientError(
+        'VERSION_ASSET_MISMATCH',
+        'The resolving version must belong to the same app as the exception item.',
+        400,
+        { exceptionItemId, itemAssetId: itemAssetId ?? null, versionAssetId: version.assetId ?? null },
+      );
+    }
+
+    const now = input.now ?? new Date();
+    const stamp = now.toISOString().slice(0, 10);
+    const versionLabel = version.versionNumber !== undefined ? `v${version.versionNumber}` : version.versionId;
+    const historyLine = `Resolved in ${versionLabel} (${stamp}${input.resolved_by ? `, ${input.resolved_by}` : ''}): ${notes}`;
+    const decisionNotes = item.decisionNotes ? `${item.decisionNotes}\n\n${historyLine}` : historyLine;
+
+    const updated = await this.updateRecord(TABLE_IDS.exceptions, exceptionItemId, {
+      [FIELD_IDS.exceptions.status]: '🔙Withdrawn',
+      [FIELD_IDS.exceptions.resolvedInVersionLink]: [version.versionId],
+      [FIELD_IDS.exceptions.resolutionNotes]: notes,
+      [FIELD_IDS.exceptions.decisionNotes]: decisionNotes,
+    });
     return mapExceptionItemRecord(updated);
   }
 
@@ -1907,6 +2297,8 @@ export class AirtableClient {
       v.holdReason,
       v.holdNotes,
       v.partnershipApp,
+      v.zendeskTicketId,
+      v.versionNumber,
     ]);
     if (!record) return null;
 
@@ -1929,6 +2321,38 @@ export class AirtableClient {
       holdReason: firstString(fields[v.holdReason]) ?? null,
       holdNotes: firstString(fields[v.holdNotes]) ?? null,
       partnershipApp: toBooleanValue(firstString(fields[v.partnershipApp])) ?? Boolean(firstString(fields[v.partnershipApp])),
+      zendeskTicketId: firstString(fields[v.zendeskTicketId]) ?? null,
+      versionNumber: toNumberValue(fields[v.versionNumber]) ?? null,
+    };
+  }
+
+  /** Version → asset read for the review-ticket CC. Returns null when the version does not exist. */
+  async getVersionTicketCcContext(versionId: string): Promise<VersionTicketCcContext | null> {
+    const v = FIELD_IDS.versions;
+    const a = FIELD_IDS.assets;
+    const version = await this.getRecord(TABLE_IDS.assetVersions, versionId, [v.assetLink, v.zendeskTicketId]);
+    if (!version) return null;
+
+    const assetId = toStringArray(version.fields[v.assetLink])[0] ?? null;
+    const zendeskTicketId = firstString(version.fields[v.zendeskTicketId]) ?? null;
+    const asset = assetId
+      ? await this.getRecord(TABLE_IDS.assets, assetId, [
+          a.capabilities,
+          a.clientId,
+          a.visibility,
+          a.creatorWfAccountEmail,
+          a.creatorWfAccountEmailOverride,
+        ])
+      : null;
+    if (!asset) return { versionId: version.id, assetId, isApp: false, zendeskTicketId, wfAccountEmails: [] };
+
+    const override = firstString(asset.fields[a.creatorWfAccountEmailOverride]);
+    return {
+      versionId: version.id,
+      assetId,
+      isApp: isAppLikeAsset(asset.fields),
+      zendeskTicketId,
+      wfAccountEmails: override ? [override] : toStringArray(asset.fields[a.creatorWfAccountEmail]),
     };
   }
 
@@ -1943,15 +2367,20 @@ export class AirtableClient {
       e.requestedBy,
       e.decisionBy,
       e.assetVersionLink,
+      e.resolvedInVersionLink,
+      e.resolutionNotes,
     ]);
     if (!record) return null;
 
     const fields = record.fields;
     const versionLink = fields[e.assetVersionLink];
+    const resolvedLink = fields[e.resolvedInVersionLink];
     return {
       id: record.id,
       item: firstString(fields[e.item]) ?? null,
       status: firstString(fields[e.status]) ?? null,
+      resolvedInVersionId: Array.isArray(resolvedLink) && typeof resolvedLink[0] === 'string' ? resolvedLink[0] : null,
+      resolutionNotes: firstString(fields[e.resolutionNotes]) ?? null,
       type: firstString(fields[e.type]) ?? null,
       rationale: firstString(fields[e.rationale]) ?? null,
       decisionNotes: firstString(fields[e.decisionNotes]) ?? null,
@@ -2066,7 +2495,30 @@ export class AirtableClient {
         case 'support_email_or_url':
         case 'preview_site_url':
         case 'promo_video_url':
+        case 'backend_runtime_version':
+        case 'backend_hosting_provider':
+        case 'backend_frameworks':
+        case 'backend_web_servers':
+        case 'backend_declared_at':
           fields[FIELD_IDS.assets[mapWritableKeyToAssetFieldName(key)]] = value ?? null;
+          break;
+        case 'backend_hosting_model':
+          if (value !== null && value !== undefined && !(BACKEND_HOSTING_MODEL_OPTIONS as readonly string[]).includes(String(value))) {
+            throw new AirtableClientError('INVALID_BACKEND_HOSTING_MODEL', 'Unsupported backend hosting model.', 400, {
+              value,
+              allowed: BACKEND_HOSTING_MODEL_OPTIONS,
+            });
+          }
+          fields[FIELD_IDS.assets.backendHostingModel] = value ?? null;
+          break;
+        case 'backend_runtime':
+          if (value !== null && value !== undefined && !(BACKEND_RUNTIME_OPTIONS as readonly string[]).includes(String(value))) {
+            throw new AirtableClientError('INVALID_BACKEND_RUNTIME', 'Unsupported backend runtime.', 400, {
+              value,
+              allowed: BACKEND_RUNTIME_OPTIONS,
+            });
+          }
+          fields[FIELD_IDS.assets.backendRuntime] = value ?? null;
           break;
         case 'app_capabilities':
           if (value !== null && value !== undefined && !(CAPABILITIES_OPTIONS as readonly string[]).includes(String(value))) {
@@ -2180,7 +2632,12 @@ function mapWritableKeyToAssetFieldName(
     | 'website_url'
     | 'support_email_or_url'
     | 'preview_site_url'
-    | 'promo_video_url',
+    | 'promo_video_url'
+    | 'backend_runtime_version'
+    | 'backend_hosting_provider'
+    | 'backend_frameworks'
+    | 'backend_web_servers'
+    | 'backend_declared_at',
 ):
   | 'name'
   | 'clientId'
@@ -2198,7 +2655,12 @@ function mapWritableKeyToAssetFieldName(
   | 'websiteUrl'
   | 'supportEmailOrUrl'
   | 'previewSiteUrl'
-  | 'promoVideoUrl' {
+  | 'promoVideoUrl'
+  | 'backendRuntimeVersion'
+  | 'backendHostingProvider'
+  | 'backendFrameworks'
+  | 'backendWebServers'
+  | 'backendDeclaredAt' {
   switch (key) {
     case 'app_name':
       return 'name';
@@ -2234,5 +2696,26 @@ function mapWritableKeyToAssetFieldName(
       return 'previewSiteUrl';
     case 'promo_video_url':
       return 'promoVideoUrl';
+    case 'backend_runtime_version':
+      return 'backendRuntimeVersion';
+    case 'backend_hosting_provider':
+      return 'backendHostingProvider';
+    case 'backend_frameworks':
+      return 'backendFrameworks';
+    case 'backend_web_servers':
+      return 'backendWebServers';
+    case 'backend_declared_at':
+      return 'backendDeclaredAt';
+  }
+}
+
+/** Keep old clients loud: never silently strip a requested reassignment and apply other fields. */
+export function assertReviewerAssignmentReadOnly(reviewer: unknown): void {
+  if (reviewer !== undefined) {
+    throw new AirtableClientError(
+      'REVIEWER_ASSIGNMENT_READ_ONLY',
+      'Reviewer assignment is read-only in App Review MCP. Preserve the existing owner; an operator must assign or reassign in Airtable. Starting a review cycle is not an assignment request.',
+      403,
+    );
   }
 }

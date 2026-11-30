@@ -27,19 +27,6 @@ const macroRouteContracts = [
   }
 ] as const;
 
-const fieldRouteContracts = [
-  {
-    path: '../src/routes/map/+page.svelte',
-    variant: 'map',
-    title: 'See the whole operation before AI runs the play.'
-  },
-  {
-    path: '../src/routes/control/+page.svelte',
-    variant: 'control',
-    title: 'Run offense and defense from one playbook.'
-  }
-] as const;
-
 test('Playbook field publishes one stable, accessible operating legend', () => {
   assert.match(playbookField, /export type PlaybookFieldVariant/);
   assert.match(playbookField, /role="img"/);
@@ -116,32 +103,46 @@ test('the commercial hero cohort uses responsive Playbook macro studies and no P
   }
 });
 
-test('the decision routes retain readable Playbook fields where the field itself is the proof', () => {
-  for (const contract of fieldRouteContracts) {
-    const source = read(contract.path);
+test('Control uses the shared icon route with a scoped post-launch offer', () => {
+  const source = read('../src/routes/control/+page.svelte');
+  const hero = read('../src/lib/components/AgencyWayfindingHero.svelte');
 
-    assert.match(source, /import PlaybookField from '\$lib\/components\/PlaybookField\.svelte'/);
-    assert.match(
-      source,
-      new RegExp(`title="${contract.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`)
-    );
-    assert.match(source, new RegExp(`<PlaybookField variant="${contract.variant}"`));
-    assert.match(source, /artifactOwnsMedia/);
-    assert.match(source, /artifactMobilePlacement="flow"/);
-    assert.doesNotMatch(source, /from '\$lib\/data\/performanceMedia'/);
-    assert.doesNotMatch(source, /mode="paper"/);
-  }
-
+  assert.match(source, /<AgencyWayfindingOpening>/);
+  assert.match(source, /<AgencyWayfindingHero route="control"/);
+  assert.match(source, /artifactMobilePlacement="flow"/);
+  assert.match(source, /Control includes Map/);
+  assert.match(source, /managedControl\.longLabel/);
+  assert.match(hero, /control: \{/);
+  assert.match(hero, /Record and recover/);
+  assert.doesNotMatch(source, /<PlaybookField variant="control"/);
   assert.doesNotMatch(playbookField, /bottom: 7rem/);
   assert.match(playbookField, /position: relative/);
 });
 
-test('the Home hero uses the campaign court study while preserving the Playbook field in the narrative', () => {
+test('Map uses the responsive overhead study while the editable canvas remains the proof', () => {
+  const map = read('../src/routes/map/+page.svelte');
+
+  assert.match(map, /title="See the whole operation before AI runs the play\."/);
+  assert.match(map, /playbookMapSectionMedia/);
+  assert.match(map, /src=\{playbookMapSectionMedia\.src\}/);
+  assert.match(map, /srcset=\{playbookMapSectionMedia\.mobileSrc\}/);
+  assert.match(map, /data-campaign-media="map-overhead-study"/);
+  assert.match(map, /<PublicAtlasCanvas/);
+  assert.doesNotMatch(map, /<PlaybookField variant="map"/);
+  assert.doesNotMatch(map, /from '\$lib\/data\/performanceMedia'/);
+  assert.doesNotMatch(map, /mode="paper"/);
+});
+
+test('the Home hero and Map narrative use responsive campaign studies while preserving operating context', () => {
   const home = read('../src/routes/+page.svelte');
 
   assert.match(home, /media=\{playbookHomeHeroMedia\}/);
   assert.match(home, /mediaMobilePlacement="background"/);
-  assert.match(home, /<PlaybookField variant="services" embedded/);
+  assert.match(home, /srcset=\{playbookHeroMedia\.map\.mobileSrc\}/);
+  assert.match(home, /src=\{playbookHeroMedia\.map\.src\}/);
+  assert.match(home, /aria-label="Shared Playbook: Map, Build, Control"/);
+  assert.match(home, /boundary-study__outcomes/);
+  assert.doesNotMatch(home, /<PlaybookField/);
   assert.doesNotMatch(home, /artifactOwnsMedia/);
 });
 

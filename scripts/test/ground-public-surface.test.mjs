@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { groundVersion, groundInstalls } from '../../packages/agency/src/lib/data/ground-release.mjs';
 
 const agencyPage = new URL(
   '../../packages/agency/src/routes/products/ground/+page.svelte',
@@ -27,14 +28,25 @@ test('Ground public surfaces use executable agent-client commands', async () => 
   ]);
 
   const command = 'codex mcp add ground -- npx --yes -p @createsomething/ground-mcp ground-mcp';
-  assert.match(agency, new RegExp(command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(
+    groundInstalls.map(install => install.command).join('\n').replaceAll(`@createsomething/ground-mcp@${groundVersion}`, '@createsomething/ground-mcp'),
+    new RegExp(command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  );
   assert.match(docs, new RegExp(command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(readme, new RegExp(command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.doesNotMatch(agency, /codex mcp add ground --command/);
   assert.doesNotMatch(docs, /codex mcp add ground --command/);
   assert.doesNotMatch(readme, /codex mcp add ground --command/);
 
-  for (const source of [agency, docs, readme]) {
+  assert.equal(groundInstalls.find(install => install.id === 'npm').command, `npm install -g @createsomething/ground-mcp@${groundVersion}`);
+  assert.match(agency, /groundInstalls as installs/);
+  assert.match(agency, /Version \$\{groundVersion\}/);
+  assert.match(agency, /ground-0\.4\.3-performance\.json/);
+  for (const source of [
+    groundInstalls.map(install => install.command).join('\n').replaceAll(`@createsomething/ground-mcp@${groundVersion}`, '@createsomething/ground-mcp'),
+    docs,
+    readme
+  ]) {
     assert.match(source, /"--yes"/);
     assert.match(source, /"-p"/);
     assert.match(source, /"@createsomething\/ground-mcp"/);
@@ -44,7 +56,7 @@ test('Ground public surfaces use executable agent-client commands', async () => 
 
 test('Ground package README states the exact TS, JS, Svelte, and SvelteKit boundary', async () => {
   const readme = await readFile(packageReadme, 'utf8');
-  assert.match(readme, /Ground 0\.3\.6 supports TypeScript/);
+  assert.match(readme, /Ground 0\.4\.0 supports TypeScript/);
   assert.match(readme, /JavaScript/);
   assert.match(readme, /Svelte component/);
   assert.match(readme, /SvelteKit configuration/);
@@ -98,7 +110,7 @@ test('Agency production deployment waits for the released Ground source tree', a
   assert.match(workflow, /git merge-base --is-ancestor "\$release_sha" "\$GITHUB_SHA"/);
   assert.match(workflow, /git rev-parse "\$\{release_sha\}:\$\{release_path\}"/);
   assert.match(workflow, /git rev-parse "\$\{GITHUB_SHA\}:\$\{release_path\}"/);
-  assert.match(workflow, /packages\/ground/);
+  assert.match(workflow, /agency-ground-release-parity\.mjs "\$release_sha" "\$GITHUB_SHA"/);
   assert.match(workflow, /config\/ground-ga\.v1\.json/);
   assert.match(workflow, /scripts\/ground-calibration-verify\.mjs/);
   assert.match(workflow, /scripts\/ground-calibration-execution-receipt\.mjs/);
@@ -107,9 +119,8 @@ test('Agency production deployment waits for the released Ground source tree', a
   assert.match(workflow, /ground-linux-arm64-consumer-smoke\.json/);
   assert.match(workflow, /CONSUMER-SHA256SUMS/);
   assert.match(workflow, /ground-calibration-receipt\.json/);
-  assert.match(workflow, /promotion\?\.ready/);
-  assert.match(workflow, /fixture_execution\?\.ready/);
-  assert.match(workflow, /npm view "\$\{package_name\}@\$\{version\}" version/);
+  assert.match(workflow, /ground-release-evidence\.mjs/);
+  assert.match(workflow, /npm view "\$\{package_name\}@\$\{version\}" name version gitHead dist\.integrity --json/);
 });
 
 test('Ground public discovery omits retired distribution paths', async () => {

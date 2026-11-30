@@ -44,7 +44,10 @@ use crate::computations::{BloomFilter, HyperLogLog};
 use crate::computations::confidence::orphan_confidence;
 use crate::computations::framework::{detect_framework, is_implicit_entry};
 use crate::computations::function_dry::is_test_file;
-use crate::monorepo::{detect_monorepo, suggest_refactoring, generate_linear_command};
+use crate::monorepo::{
+    detect_monorepo, discover_workspace_package_paths, generate_linear_command,
+    suggest_refactoring,
+};
 use crate::config::GroundConfig;
 
 /// Log progress to stderr (visible in MCP server logs)
@@ -162,7 +165,8 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                     },
                     "threshold": {
                         "type": "number",
-                        "description": "How similar functions need to be (0.0-1.0, default: 0.8)"
+                        "description": "How similar functions need to be (0.0-1.0, default: 0.8)",
+                        "minimum": 0, "maximum": 1
                     },
                     "exclude_tests": {
                         "type": "boolean",
@@ -171,6 +175,12 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                     "min_lines": {
                         "type": "number",
                         "description": "Minimum function lines to analyze. Filters out trivial 1-3 line functions. Default: no minimum"
+                    },
+                    "workers": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4,
+                        "description": "Duplicate file parsing workers. 0 (default) selects available CPUs up to four; 1 forces serial. Does not change coverage or comparison semantics."
                     },
                     "timeout_ms": {
                         "type": "number",
@@ -357,7 +367,8 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                             "type": "string",
                             "enum": ["duplicates", "dead_exports", "orphans", "environment"]
                         },
-                        "description": "Which checks to run. Default: all"
+                        "minItems": 1,
+                        "description": "Which checks to run. Default: duplicates and orphans. Explicit arrays must be non-empty; dead_exports requires an explicit module via ground_find_dead_exports."
                     },
                     "entry_points": {
                         "type": "array",
@@ -367,6 +378,12 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                     "cross_package": {
                         "type": "boolean",
                         "description": "Scan across packages in monorepo. Default: false"
+                    },
+                    "workers": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4,
+                        "description": "Duplicate file parsing workers. 0 (default) selects available CPUs up to four; 1 forces serial. Does not change coverage or comparison semantics."
                     },
                     "timeout_ms": {
                         "type": "number",
@@ -397,11 +414,18 @@ pub fn list_tools() -> Vec<ToolDefinition> {
                             "type": "string",
                             "enum": ["duplicates", "orphans"]
                         },
-                        "description": "Which checks to run. Default: ['duplicates']"
+                        "minItems": 1,
+                        "description": "Which checks to run. Default: ['duplicates']. Explicit arrays must be non-empty."
                     },
                     "cross_package": {
                         "type": "boolean",
                         "description": "Scan across packages in monorepo. Default: false"
+                    },
+                    "workers": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4,
+                        "description": "Duplicate file parsing workers. 0 (default) selects available CPUs up to four; 1 forces serial. Does not change coverage or comparison semantics."
                     },
                     "timeout_ms": {
                         "type": "number",
@@ -597,6 +621,7 @@ pub struct VerificationResult {
     pub excluded_files: Vec<VerificationFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
+    pub scan_complete: bool,
 }
 
 impl VerificationResult {
@@ -607,12 +632,67 @@ impl VerificationResult {
             unsupported_files: Vec::new(),
             excluded_files: Vec::new(),
             timeout_ms: None,
+            scan_complete: status == VerificationStatus::NotApplicable,
         }
     }
 
     fn as_value(&self) -> Value {
         serde_json::to_value(self).expect("verification result must serialize")
     }
+}
+
+/// Authoritative semantic outcome for CLI exits; MCP transport success is separate.
+/// Incomplete requested checks take precedence even when other checks found issues.
+pub fn analysis_outcome(report: &Value) -> &'static str {
+    let Some(checks) = report.get("checks_run").and_then(Value::as_array) else { return "INCOMPLETE"; };
+    if checks.is_empty() { return "INCOMPLETE"; }
+    let coverage = report.get("coverage").or_else(|| report.get("check_coverage"));
+    let mut applicable = false;
+    let mut findings = false;
+    for check in checks {
+        let Some(check) = check.as_str() else { return "INCOMPLETE"; };
+        let Some(result) = coverage.and_then(|coverage| coverage.get(check)) else { return "INCOMPLETE"; };
+        match result.get("status").and_then(Value::as_str) {
+            Some("NOT_APPLICABLE") => {
+                if matches!(result.get("reason").and_then(Value::as_str),
+                    Some("batch_requires_explicit_module" | "no_entry_points_provided")) {
+                    return "INCOMPLETE";
+                }
+            }
+            Some(status @ ("PASS" | "FAIL")) => {
+                if result.get("scan_complete").and_then(Value::as_bool) != Some(true) {
+                    return "INCOMPLETE";
+                }
+                applicable = true;
+                findings |= status == "FAIL";
+            }
+            _ => return "INCOMPLETE",
+        }
+    }
+    if findings { "FINDINGS" } else if applicable { "CLEAN" } else { "NOT_APPLICABLE" }
+}
+
+fn with_analysis_outcome(mut report: Value) -> Value {
+    report["outcome"] = json!(analysis_outcome(&report));
+    report
+}
+
+pub const DEFAULT_ANALYZE_CHECKS: &[&str] = &["duplicates", "orphans"];
+pub const DEFAULT_DIFF_CHECKS: &[&str] = &["duplicates"];
+
+fn requested_checks<'a>(args: &'a Value, defaults: &'a [&'a str], allowed: &[&str]) -> Result<Vec<&'a str>, String> {
+    let Some(value) = args.get("checks") else { return Ok(defaults.to_vec()); };
+    let values = value.as_array().ok_or("checks must be a non-empty array of check names")?;
+    if values.is_empty() { return Err("checks must be a non-empty array of check names".into()); }
+    let mut checks = Vec::new();
+    for value in values {
+        let check = value.as_str().ok_or("check names must be strings")?;
+        if !allowed.contains(&check) {
+            return Err(format!("Unknown check '{check}'; supported checks: {}", allowed.join(", ")));
+        }
+        if !checks.contains(&check) { checks.push(check); }
+    }
+    Ok(checks)
 }
 
 const DEFAULT_DUPLICATE_TIMEOUT_MS: u64 = 120_000;
@@ -637,6 +717,14 @@ fn aggregate_verification_status<'a>(statuses: impl IntoIterator<Item = &'a Veri
         VerificationStatus::Pass
     } else {
         VerificationStatus::NotApplicable
+    }
+}
+
+fn duplicate_workers(args: &Value) -> Result<usize, String> {
+    match args.get("workers") {
+        None => Ok(0),
+        Some(value) => value.as_u64().filter(|n| *n <= 4).map(|n| n as usize)
+            .ok_or_else(|| "workers must be an integer from 0 to 4 (0 = automatic)".to_string()),
     }
 }
 
@@ -882,7 +970,19 @@ fn handle_check_connections(g: &mut VerifiedTriad, args: &Value) -> ToolResult {
     }
 }
 
+fn similarity_argument(args: &Value, name: &str) -> Result<Option<f64>, String> {
+    match args.get(name) {
+        None => Ok(None),
+        Some(value) => value.as_f64().filter(|number| number.is_finite() && (0.0..=1.0).contains(number))
+            .map(Some).ok_or_else(|| format!("{name} must be a number between 0.0 and 1.0; got {value}")),
+    }
+}
+
 fn handle_find_duplicate_functions(args: &Value) -> ToolResult {
+    let workers = match duplicate_workers(args) {
+        Ok(workers) => workers,
+        Err(error) => return ToolResult::error(error),
+    };
     let timeout_ms = duplicate_timeout_ms(args);
     let started_at = Instant::now();
     let deadline = started_at + Duration::from_millis(timeout_ms);
@@ -905,17 +1005,24 @@ fn handle_find_duplicate_functions(args: &Value) -> ToolResult {
     
     // Load .ground.yml config - walk up directory tree to find it
     let config = if let Some(path) = config_path {
-        GroundConfig::load(&path).unwrap_or_default()
+        match GroundConfig::load(&path) {
+            Ok(config) => config,
+            Err(error) => return ToolResult::error(format!("Invalid Ground configuration: {}", error)),
+        }
     } else if let Some(ref dir) = base_dir {
-        find_config_in_ancestors(dir).unwrap_or_default()
+        match load_config_in_ancestors(dir) {
+            Ok(config) => config,
+            Err(error) => return ToolResult::error(error),
+        }
     } else {
-        GroundConfig::load_default()
+        GroundConfig::default()
     };
     
     // Use config threshold as default, allow override from args
-    let threshold = args.get("threshold")
-        .and_then(|v| v.as_f64())
-        .unwrap_or_else(|| config.similarity_threshold());
+    let threshold = match similarity_argument(args, "threshold") {
+        Ok(value) => value.unwrap_or_else(|| config.similarity_threshold()),
+        Err(error) => return ToolResult::error(error),
+    };
     
     // Use config min_lines as default, allow override from args
     let min_lines = args.get("min_lines")
@@ -963,22 +1070,15 @@ fn handle_find_duplicate_functions(args: &Value) -> ToolResult {
         return ToolResult::error("No directories found to analyze");
     }
     
-    // Safety limit on packages
-    let max_packages = 50;
-    if directories.len() > max_packages {
-        return ToolResult::error(format!(
-            "Too many packages to scan ({} found, max {}). Use 'directories' to specify a subset.",
-            directories.len(), max_packages
-        ));
-    }
-    
     // Parse intra-file detection options
     let detect_intra_file = args.get("detect_intra_file")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     
-    let intra_file_threshold = args.get("intra_file_threshold")
-        .and_then(|v| v.as_f64());
+    let intra_file_threshold = match similarity_argument(args, "intra_file_threshold") {
+        Ok(value) => value,
+        Err(error) => return ToolResult::error(error),
+    };
 
     let mut focus_files = args.get("focus_files")
         .and_then(|value| value.as_array())
@@ -996,6 +1096,7 @@ fn handle_find_duplicate_functions(args: &Value) -> ToolResult {
         detect_intra_file,
         intra_file_threshold,
         deadline: Some(deadline),
+        max_workers: workers,
         ..Default::default()
     };
     
@@ -1318,91 +1419,33 @@ fn handle_find_duplicate_functions(args: &Value) -> ToolResult {
             "functions_found": 0,
             "duplicates": [],
             "cross_package_duplicates": [],
-            "message": format!("FAIL: duplicate analysis could not complete: {}", e)
+            "message": format!("FAIL: source files could not be analyzed; duplicate analysis is incomplete: {}", e)
         })),
     }
 }
 
 /// Find .ground.yml by walking up the directory tree
 /// This allows configs to be placed at the monorepo root and still apply to subdirectories
-fn find_config_in_ancestors(start_dir: &Path) -> Option<GroundConfig> {
-    let mut current = if start_dir.is_absolute() {
-        start_dir.to_path_buf()
-    } else {
-        std::env::current_dir().ok()?.join(start_dir)
-    };
-    
-    // Canonicalize to resolve any symlinks or relative components
-    if let Ok(canonical) = current.canonicalize() {
-        current = canonical;
-    }
-    
-    // Walk up to 10 levels to avoid infinite loops
-    for _ in 0..10 {
-        // Check for .ground.yml in current directory
-        for name in &[".ground.yml", ".ground.yaml", "ground.yml", "ground.yaml"] {
-            let config_path = current.join(name);
-            if config_path.exists() {
-                if let Ok(config) = GroundConfig::load(&config_path) {
-                    return Some(config);
-                }
-            }
-        }
-        
-        // Move to parent directory
-        match current.parent() {
-            Some(parent) if parent != current => {
-                current = parent.to_path_buf();
-            }
-            _ => break,
-        }
-    }
-    
-    None
+fn load_config_in_ancestors(start_dir: &Path) -> Result<GroundConfig, String> {
+    GroundConfig::load_for_path(start_dir)
+        .map(|(config, _)| config)
+        .map_err(|error| format!("Invalid Ground configuration: {}", error))
 }
 
 /// Discover packages in a monorepo by looking for common patterns
 fn discover_monorepo_packages(base: &Path) -> Vec<PathBuf> {
-    let mut packages = Vec::new();
-    
-    // Check for packages/ directory (npm/pnpm workspaces)
-    let packages_dir = base.join("packages");
-    if packages_dir.is_dir() {
-        if let Ok(entries) = std::fs::read_dir(&packages_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let path = entry.path();
-                if path.is_dir() {
-                    // Look for src/ subdirectory
-                    let src_dir = path.join("src");
-                    if src_dir.is_dir() {
-                        packages.push(src_dir);
-                    } else {
-                        // Also check for lib/ (common in some projects)
-                        let lib_dir = path.join("lib");
-                        if lib_dir.is_dir() {
-                            packages.push(lib_dir);
-                        }
-                    }
-                }
+    let mut packages = discover_workspace_package_paths(base)
+        .into_iter()
+        .map(|package| {
+            let source = package.join("src");
+            if source.is_dir() {
+                source
+            } else {
+                let library = package.join("lib");
+                if library.is_dir() { library } else { package }
             }
-        }
-    }
-    
-    // Check for apps/ directory (turborepo, nx)
-    let apps_dir = base.join("apps");
-    if apps_dir.is_dir() {
-        if let Ok(entries) = std::fs::read_dir(&apps_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let path = entry.path();
-                if path.is_dir() {
-                    let src_dir = path.join("src");
-                    if src_dir.is_dir() {
-                        packages.push(src_dir);
-                    }
-                }
-            }
-        }
-    }
+        })
+        .collect::<Vec<_>>();
     
     // If no packages found, fall back to base directory
     if packages.is_empty() {
@@ -1414,6 +1457,23 @@ fn discover_monorepo_packages(base: &Path) -> Vec<PathBuf> {
 
 /// Extract a human-readable package name from a path
 fn extract_package_name(path: &Path) -> String {
+    let mut current = if path.is_file() {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    };
+    loop {
+        if let Ok(content) = std::fs::read_to_string(current.join("package.json")) {
+            if let Ok(manifest) = serde_json::from_str::<Value>(&content) {
+                if let Some(name) = manifest.get("name").and_then(Value::as_str) {
+                    return name.to_string();
+                }
+            }
+        }
+        let Some(parent) = current.parent() else { break };
+        current = parent;
+    }
+
     // Try to find "packages/NAME" or "apps/NAME" pattern
     let path_str = path.to_string_lossy();
     
@@ -1725,7 +1785,10 @@ fn handle_find_orphans(args: &Value) -> ToolResult {
         .unwrap_or(false);
     
     // Load config for path filtering
-    let config = find_config_in_ancestors(&directory).unwrap_or_default();
+    let config = match load_config_in_ancestors(&directory) {
+        Ok(config) => config,
+        Err(error) => return ToolResult::error(error),
+    };
     
     // Collect files
     let mut files = Vec::new();
@@ -1734,7 +1797,7 @@ fn handle_find_orphans(args: &Value) -> ToolResult {
     
     // Filter using config path patterns first
     let files: Vec<_> = files.into_iter()
-        .filter(|f| !config.should_ignore_path(f))
+        .filter(|f| !config.should_ignore_path(f.strip_prefix(&directory).unwrap_or(f)))
         .collect();
     let paths_ignored = total_files_before_filter - files.len();
     
@@ -1938,6 +2001,8 @@ fn handle_find_dead_exports(args: &Value) -> ToolResult {
                 "dead_export_count": report.dead_exports.len(),
                 "dead_exports": dead_exports,
                 "all_used": report.dead_exports.is_empty(),
+                "safe_to_auto_fix": false,
+                "scope_limitation": "Candidates are limited to the scanned scope. Review public API, external consumers and dynamic loading before removal.",
                 "message": message
             }))
         }
@@ -2483,44 +2548,13 @@ fn generate_structured_fix(
             .is_some_and(|extension| extension.eq_ignore_ascii_case("svelte"))
     });
     let test_or_fixture = is_test_file(file_a) || is_test_file(file_b);
-    let review_only = test_or_fixture || svelte_component;
     
-    // Determine target module
-    let target = if review_only {
-        None
-    } else if same_package {
-        // Same package: extract to utils in that package
-        Some(format!("{}/src/lib/utils/{}.ts", pkg_a, func_name.to_lowercase()))
-    } else {
-        // Cross-package: suggest shared package
-        Some(format!("packages/shared/src/{}.ts", func_name.to_lowercase()))
-    };
-    
-    // Generate import updates
-    let imports = if review_only {
-        Vec::new()
-    } else {
-        vec![
-            ImportUpdate {
-                file: file_a.to_string_lossy().to_string(),
-                old_import: format!("./{}", func_name),
-                new_import: if same_package {
-                    format!("$lib/utils/{}", func_name.to_lowercase())
-                } else {
-                    format!("@create-something/shared/{}", func_name.to_lowercase())
-                },
-            },
-            ImportUpdate {
-                file: file_b.to_string_lossy().to_string(),
-                old_import: format!("./{}", func_name),
-                new_import: if same_package {
-                    format!("$lib/utils/{}", func_name.to_lowercase())
-                } else {
-                    format!("@create-something/shared/{}", func_name.to_lowercase())
-                },
-            },
-        ]
-    };
+    // Similarity evidence establishes that code is duplicated; it does not
+    // establish a safe destination or import rewrite. Keep the suggestion
+    // review-only until a future patch planner can resolve symbols, produce a
+    // concrete edit, and validate that edit with the owning package checks.
+    let target = None;
+    let imports = Vec::new();
     
     StructuredFix {
         action: "consolidate".to_string(),
@@ -2532,7 +2566,7 @@ fn generate_structured_fix(
         function_name: Some(func_name.to_string()),
         imports_to_update: imports,
         confidence,
-        safe_to_auto_fix: !review_only && confidence > 0.9 && same_package,
+        safe_to_auto_fix: false,
         rationale: if svelte_component {
             format!(
                 "{:.1}% similar. Svelte component scripts require review because extracted helpers may close over component state or runes; no automatic consolidation target or import rewrite is proposed.",
@@ -2545,25 +2579,28 @@ fn generate_structured_fix(
             )
         } else {
             format!(
-                "{:.1}% similar, {} duplicate. {}",
+                "{:.1}% similar, {} duplicate. Review required: Ground has not produced a validated patch with a resolved destination export and import rewrites.",
                 similarity * 100.0,
-                if same_package { "same-package" } else { "cross-package" },
-                if confidence > 0.9 { "High confidence - safe to auto-fix." } else { "Review recommended." }
+                if same_package { "same-package" } else { "cross-package" }
             )
         },
     }
 }
 
 fn handle_batch_analyze(args: &Value) -> ToolResult {
+    let workers = match duplicate_workers(args) {
+        Ok(workers) => workers,
+        Err(error) => return ToolResult::error(error),
+    };
     let directory = match args.get("directory").and_then(|v| v.as_str()) {
         Some(d) => PathBuf::from(d),
         None => return ToolResult::error("Missing required parameter: directory"),
     };
     
-    let checks: Vec<&str> = args.get("checks")
-        .and_then(|v| v.as_array())
-        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
-        .unwrap_or_else(|| vec!["duplicates", "dead_exports", "orphans"]);
+    let checks = match requested_checks(args, DEFAULT_ANALYZE_CHECKS, &["duplicates", "dead_exports", "orphans", "environment"]) {
+        Ok(checks) => checks,
+        Err(error) => return ToolResult::error(error),
+    };
     
     mcp_log!("Batch analyze: {} checks={:?}", directory.display(), checks);
     let timeout_ms = duplicate_timeout_ms(args);
@@ -2577,8 +2614,11 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
         .map(|arr| arr.iter().filter_map(|v| v.as_str()).map(PathBuf::from).collect())
         .unwrap_or_default();
     
-    // Load config
-    let config = find_config_in_ancestors(&directory).unwrap_or_default();
+    // Validate policy even when the diff has no changed files.
+    let config = match load_config_in_ancestors(&directory) {
+        Ok(config) => config,
+        Err(error) => return ToolResult::error(error),
+    };
     
     // Detect framework for smarter analysis
     let framework_detection = detect_framework(&directory);
@@ -2614,7 +2654,8 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
             "directory": directory.to_string_lossy(),
             "cross_package": cross_package,
             "threshold": config.similarity_threshold(),
-            "timeout_ms": timeout_ms
+            "timeout_ms": timeout_ms,
+            "workers": workers
         });
         
         if let ToolResult { success: true, content, .. } = handle_find_duplicate_functions(&dup_args) {
@@ -2622,6 +2663,7 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
                 "status": verification_status_from_value(content.get("verification_status")),
                 "files_discovered": content.get("files_discovered"),
                 "files_checked": content.get("files_checked"),
+                "scan_complete": content.get("scan_complete"),
                 "timeout_ms": content.get("timeout_ms")
             });
             // Convert duplicates to structured findings with fixes
@@ -2711,6 +2753,7 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
                 "status": VerificationStatus::Fail,
                 "files_discovered": 0,
                 "files_checked": 0,
+                "scan_complete": false,
                 "timeout_ms": timeout_ms
             });
         }
@@ -2795,6 +2838,9 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
                 };
                 results["findings"]["orphans"] = json!(structured_orphans);
             }
+            if content.get("scan_complete").and_then(Value::as_bool) != Some(true) {
+                orphan_status = VerificationStatus::Fail;
+            }
             results["coverage"]["orphans"] = json!({
                 "status": orphan_status,
                 "files_scanned": content.get("files_scanned"),
@@ -2819,6 +2865,7 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
         let mut env_issues: Vec<Value> = Vec::new();
         let mut env_entry_points: Vec<Value> = Vec::new();
         let mut environment_failed = false;
+        let mut environment_complete = true;
         
         for entry in &entry_points {
             let resolved_entry = if entry.is_absolute() {
@@ -2868,6 +2915,7 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
                 }
             } else {
                 environment_failed = true;
+                environment_complete = false;
                 env_entry_points.push(json!({
                     "requested": entry.to_string_lossy(),
                     "resolved": resolved_entry.to_string_lossy(),
@@ -2884,7 +2932,8 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
             } else {
                 VerificationStatus::Pass
             },
-            "entry_points": env_entry_points
+            "entry_points": env_entry_points,
+            "scan_complete": environment_complete
         });
     }
     
@@ -2917,7 +2966,7 @@ fn handle_batch_analyze(args: &Value) -> ToolResult {
     results["verification_status"] = json!(verification_status);
     results["message"] = json!(message);
     
-    ToolResult::success(results)
+    ToolResult::success(with_analysis_outcome(results))
 }
 
 fn handle_verify_fix(args: &Value) -> ToolResult {
@@ -3126,6 +3175,10 @@ fn canonicalize_parent(path: &Path) -> PathBuf {
 }
 
 fn handle_diff(args: &Value) -> ToolResult {
+    let workers = match duplicate_workers(args) {
+        Ok(workers) => workers,
+        Err(error) => return ToolResult::error(error),
+    };
     let directory = match args.get("directory").and_then(|v| v.as_str()) {
         Some(d) => PathBuf::from(d),
         None => return ToolResult::error("Missing required parameter: directory"),
@@ -3135,10 +3188,10 @@ fn handle_diff(args: &Value) -> ToolResult {
         .and_then(|v| v.as_str())
         .unwrap_or("main");
     
-    let checks: Vec<&str> = args.get("checks")
-        .and_then(|v| v.as_array())
-        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
-        .unwrap_or_else(|| vec!["duplicates"]);
+    let checks = match requested_checks(args, DEFAULT_DIFF_CHECKS, &["duplicates", "orphans"]) {
+        Ok(checks) => checks,
+        Err(error) => return ToolResult::error(error),
+    };
     
     let cross_package = args.get("cross_package")
         .and_then(|v| v.as_bool())
@@ -3162,6 +3215,12 @@ fn handle_diff(args: &Value) -> ToolResult {
         }
     };
     
+    // Load config
+    let config = match load_config_in_ancestors(&directory) {
+        Ok(config) => config,
+        Err(error) => return ToolResult::error(error),
+    };
+
     if changed_files.is_empty() {
         let check_coverage = checks.iter().map(|check| {
             (
@@ -3171,6 +3230,7 @@ fn handle_diff(args: &Value) -> ToolResult {
         }).collect::<serde_json::Map<_, _>>();
         return ToolResult::success(json!({
             "verification_status": VerificationStatus::NotApplicable,
+            "outcome": "NOT_APPLICABLE",
             "base": base_ref,
             "changed_files": 0,
             "changed_file_list": [],
@@ -3183,12 +3243,10 @@ fn handle_diff(args: &Value) -> ToolResult {
             "check_coverage": check_coverage,
             "new_issues": [],
             "total_new_issues": 0,
+            "checks_run": checks,
             "message": format!("No files changed since '{}'. Nothing to analyze.", base_ref)
         }));
     }
-    
-    // Load config
-    let config = find_config_in_ancestors(&directory).unwrap_or_default();
     
     // Classify every discovered file so a clean diff result cannot imply that
     // unsupported or policy-excluded changes were analyzed.
@@ -3255,6 +3313,7 @@ fn handle_diff(args: &Value) -> ToolResult {
                 "cross_package": cross_package,
                 "threshold": config.similarity_threshold(),
                 "timeout_ms": timeout_ms,
+                "workers": workers,
                 "focus_files": relevant_files.iter()
                     .map(|file| file.to_string_lossy().to_string())
                     .collect::<Vec<_>>()
@@ -3264,6 +3323,7 @@ fn handle_diff(args: &Value) -> ToolResult {
             if duplicate_result.success {
                 let content = duplicate_result.content;
                 coverage.status = verification_status_from_value(content.get("verification_status"));
+                coverage.scan_complete = content.get("scan_complete").and_then(Value::as_bool) == Some(true);
             let canonical_relevant_files = relevant_files.iter()
                 .map(|file| canonicalize_parent(file))
                 .collect::<HashSet<_>>();
@@ -3299,6 +3359,7 @@ fn handle_diff(args: &Value) -> ToolResult {
                         &VerificationStatus::Unsupported
                     },
                 ]);
+                coverage.scan_complete &= excluded_files.is_empty() && coverage.unsupported_files.is_empty();
                 coverage.analyzed_files = analyzed_changed_files;
                 coverage.excluded_files = excluded_files;
 
@@ -3436,6 +3497,7 @@ fn handle_diff(args: &Value) -> ToolResult {
             unsupported_files: unsupported_changed_files.clone(),
             excluded_files: orphan_exclusions,
             timeout_ms: None,
+            scan_complete: !analysis_failed && unsupported_changed_files.is_empty(),
         };
         check_coverage.insert("orphans".to_string(), coverage.as_value());
     }
@@ -3494,7 +3556,7 @@ fn handle_diff(args: &Value) -> ToolResult {
         ),
     };
     
-    ToolResult::success(json!({
+    ToolResult::success(with_analysis_outcome(json!({
         "verification_status": verification_status,
         "base": base_ref,
         "changed_files": relevant_files.len(),
@@ -3512,7 +3574,7 @@ fn handle_diff(args: &Value) -> ToolResult {
         "total_new_issues": new_issues.len(),
         "checks_run": checks,
         "message": message
-    }))
+    })))
 }
 
 /// Get list of files changed since a git ref
@@ -4089,8 +4151,7 @@ fn find_framework_root(dir: &Path) -> PathBuf {
     
     let mut current = dir.to_path_buf();
     
-    // Walk up to 5 levels to find framework config
-    for _ in 0..5 {
+    loop {
         for config in &config_files {
             if current.join(config).exists() {
                 return current;
@@ -4534,6 +4595,40 @@ mod tests {
             .unwrap()
             .iter()
             .any(|path| path.as_str().unwrap().ends_with("src/duplicate.mjs")));
+    }
+
+    #[test]
+    fn analyze_rejects_invalid_repository_policy_instead_of_passing_with_defaults() {
+        use std::fs;
+
+        let repo = tempdir().unwrap();
+        fs::write(repo.path().join(".ground.yml"), "thresholds: [broken\n").unwrap();
+        fs::write(repo.path().join("a.ts"), "export const a = 1;\n").unwrap();
+
+        let result = handle_batch_analyze(&json!({
+            "directory": repo.path(),
+            "checks": ["duplicates"]
+        }));
+
+        assert!(!result.success);
+        assert!(result.error.unwrap().contains("Invalid Ground configuration"));
+    }
+
+    #[test]
+    fn duplicate_suggestion_is_review_only_without_a_validated_patch() {
+        let fix = generate_structured_fix(
+            "calculateTotal",
+            Path::new("packages/example/src/a.ts"),
+            Path::new("packages/example/src/b.ts"),
+            1.0,
+            "packages/example",
+            "packages/example",
+        );
+
+        assert!(!fix.safe_to_auto_fix);
+        assert_eq!(fix.target, None);
+        assert!(fix.imports_to_update.is_empty());
+        assert!(fix.rationale.contains("validated patch"));
     }
 
     #[test]

@@ -1,7 +1,10 @@
 <script lang="ts">
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import WorkflowSignalBand from '$lib/components/WorkflowSignalBand.svelte';
+  import AgencyIllustratedOpening from '$lib/components/AgencyIllustratedOpening.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import {
     Button,
-    PerformanceCampaignOpening,
     PerformanceConversionHandoff,
     PerformanceEvidenceIndex,
     SEO,
@@ -9,7 +12,6 @@
   } from '@create-something/canon';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
   import { upstreamContributionFieldReport } from '$lib/data/fieldReports';
-  import { playbookHeroMedia } from '$lib/data/playbookHeroMedia';
 
   const reports: PerformanceEvidenceItem[] = [
     {
@@ -32,23 +34,32 @@
       href: '/field-reports/upstream-contributions'
     }
   ];
+
+  // Concept art illustrates the opening; real workflow evidence remains below.
+  const openingScene = {
+    src: '/images/canon-agency-v1/field-reports-hero-20261116.webp',
+    aspectRatio: 1672 / 941,
+    position: 'right bottom',
+    description: "Concept illustration: Canon inspects a notebook with two recorded symbols and an empty evidence square."
+  };
 </script>
 
 <SEO
   title="AI Workflow Field Reports | CREATE SOMETHING .agency"
-  description="Inspectable CREATE SOMETHING field reports: what the workflow was meant to change, what the evidence proved, what failed, and what remains human-owned."
+  description="Read our test results: what worked, what failed, what was not measured, and which decisions stayed with a person."
   keywords="AI workflow field reports, workflow evidence, agent evaluation results, human approval workflow"
   propertyName="agency"
 />
 
+<AgencyIllustratedOpening>
 <PerformanceCampaignOpening
+  background={openingScene}
   eyebrow="Performance Lab / Public evidence"
   expression="editorial"
-  title="Review the film. Improve the playbook."
-  lede="Each Field Report replays a run against its evidence. It separates what was measured, blocked, and unknown so operators can improve the next Play."
-  media={playbookHeroMedia.fieldReports}
-  mediaMobilePlacement="background"
+  title="Read the results, including the limits."
+  lede="Each report shows a test and its evidence. Read what was measured, what failed, and what remains unknown."
   density="compact"
+  artifactMobilePlacement="flow"
   proof={[
     { label: 'Measured', value: 'Sourced' },
     { label: 'Blocked', value: 'Visible' },
@@ -62,12 +73,15 @@
     </Button>
   {/snippet}
 </PerformanceCampaignOpening>
+</AgencyIllustratedOpening>
+
+<WorkflowSignalBand motionOnly quiet tall showMotionControl />
 
 <PerformanceEvidenceIndex
   id="reports"
   eyebrow="Report index"
   title="Start with the workflow under pressure."
-  description="Each report connects an operating map to measured facts, blocked judgment, unknown impact, and the decisions it was not allowed to make."
+  description="See the workflow, measured results, limits, and decisions that stayed with a person."
   items={reports}
   ariaLabel="CREATE SOMETHING Field Reports"
 />
@@ -75,8 +89,8 @@
 <PerformanceConversionHandoff
   expression="editorial"
   eyebrow="Bring the next field test"
-  title="Measure one workflow before expanding authority."
-  description="Name the repeated handoff, decision owner, objective work, and current baseline. The first map will show whether a controlled pilot is worth running."
+  title="Test one task before giving AI more to do."
+  description="Bring a repeated task, the person responsible, and an example of how it works today. We’ll assess whether a small test would help."
   handoff={{
     owner: 'Workflow owner',
     authority: 'Human decision',
@@ -92,5 +106,8 @@
     >
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
+  {/snippet}
+  {#snippet aside()}
+    <AgencyWayfindingSign kind="map" label="Explore Map" detail="Define the workflow and the evidence your team needs." href="/map" />
   {/snippet}
 </PerformanceConversionHandoff>

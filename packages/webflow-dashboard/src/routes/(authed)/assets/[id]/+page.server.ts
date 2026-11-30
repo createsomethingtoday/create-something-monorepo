@@ -2,8 +2,13 @@ import type { PageServerLoad } from './$types';
 import { error } from '@sveltejs/kit';
 import { getAirtableClient, type RequiredFixExceptionItem } from '$lib/server/airtable';
 import { isReviewFeedbackReleased } from '$lib/utils/review-status';
+import { isReviewCommentsEnabled } from '$lib/server/review-comments';
+import { applyTemplateViews } from '$lib/server/template-views';
 
-export const load: PageServerLoad = async ({ params, locals, platform }) => {
+// Tabs a link may open directly. The review feedback email links to "timeline".
+const LINKABLE_TABS = ['overview', 'timeline', 'analytics'] as const;
+
+export const load: PageServerLoad = async ({ params, locals, platform, url }) => {
 	// Check authentication
 	if (!locals.user?.email) {
 		throw error(401, 'Unauthorized');
@@ -16,13 +21,19 @@ export const load: PageServerLoad = async ({ params, locals, platform }) => {
 	const airtable = getAirtableClient(platform.env);
 
 	// Single Airtable call: fetch the record once, derive both ownership and the asset from it.
-	const { asset, isOwner } = await airtable.getAssetForOwner(params.id, locals.user.email);
-	if (!asset) {
+	const { asset: ownedAsset, isOwner } = await airtable.getAssetForOwner(
+		params.id,
+		locals.user.email
+	);
+	if (!ownedAsset) {
 		throw error(404, 'Asset not found');
 	}
 	if (!isOwner) {
 		throw error(403, 'You do not have permission to view this asset');
 	}
+	const [asset] = await applyTemplateViews(platform.env, [ownedAsset], {
+		waitUntil: (p) => platform.context?.waitUntil(p)
+	});
 
 	// Partner-app exception ledger (❌Denied = fix required). Gated on:
 	// (1) ownership above, (2) App type, (3) the 🤝Partnership App flag, and
@@ -50,6 +61,8 @@ export const load: PageServerLoad = async ({ params, locals, platform }) => {
 		asset,
 		requiredFixes,
 		releasedFeedbackSnapshot,
+		reviewCommentsEnabled: isReviewCommentsEnabled(platform.env, asset.type),
+		initialTab: LINKABLE_TABS.find((tab) => tab === url.searchParams.get('tab')) ?? null,
 		user: locals.user
 	};
 };

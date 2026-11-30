@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   playbookHeroMedia,
   playbookHomeHeroMedia,
+  playbookMapSectionMedia,
   type PlaybookHeroRoute
 } from '../src/lib/data/playbookHeroMedia';
 
@@ -98,7 +99,29 @@ test('the Home court candidate keeps its authored desktop and mobile studies dis
   assert.equal(sha256(mobile), '814fca6eed996d6133dc1521f75cd9c1f5b216413932eb55c2891cdbf8cc3f97');
 });
 
-test('the Ground hero keeps its verification instrument and provenance intact', () => {
+test('the Map chapter keeps a distinct overhead desktop and mobile study', () => {
+  assert.equal(
+    playbookMapSectionMedia.src,
+    '/images/performance-lab/playbook-map-overhead-study.webp'
+  );
+  assert.equal(
+    playbookMapSectionMedia.mobileSrc,
+    '/images/performance-lab/playbook-map-overhead-study-mobile.webp'
+  );
+  assert.match(playbookMapSectionMedia.alt, /Top-down Playbook operating map/i);
+  assert.equal(playbookMapSectionMedia.width, 1536);
+  assert.equal(playbookMapSectionMedia.height, 1024);
+
+  const desktop = publicAsset(playbookMapSectionMedia.src);
+  const mobile = publicAsset(playbookMapSectionMedia.mobileSrc!);
+
+  assert.ok(desktop.byteLength > 100_000, 'Map overhead desktop export looks truncated');
+  assert.ok(mobile.byteLength > 100_000, 'Map overhead mobile export looks truncated');
+  assert.equal(sha256(desktop), '9ace212b5128c35621950e958b6a456a91dc52941e8deec57487de294844dbd7');
+  assert.equal(sha256(mobile), 'f40147ee8592f979e9d13c1b654805e6637612bf5c02bf4e862e4a485b8f922a');
+});
+
+test('Ground uses the felt comparison scene and preserves the historical instrument provenance', () => {
   const route = readFileSync(`${agencyRoot}/src/routes/products/ground/+page.svelte`, 'utf8');
   const metadata = readFileSync(
     `${agencyRoot}/content/assets/brand/agency-ground-verification-instrument.v20260825/metadata.md`,
@@ -111,10 +134,9 @@ test('the Ground hero keeps its verification instrument and provenance intact', 
   const desktop = publicAsset('/images/performance-lab/ground-verification-instrument.webp');
   const mobile = publicAsset('/images/performance-lab/ground-verification-instrument-mobile.webp');
 
-  assert.match(route, /ground-verification-instrument\.webp/);
-  assert.match(route, /ground-verification-instrument-mobile\.webp/);
-  assert.match(route, /objectPosition: 'center 62%'/);
-  assert.match(route, /colorMode: 'natural'/);
+  assert.match(route, /evidence-comparison-r19\.webp/);
+  assert.match(route, /Concept illustration: felt Canon checks/);
+  assert.doesNotMatch(route, /filter:\s*(grayscale|sepia)/);
   assert.doesNotMatch(route, /pressure-boundary-natural/);
   assert.match(metadata, /compare code inputs, stop the unverified claim/i);
   assert.match(metadata, /No third-party brand/);

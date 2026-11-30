@@ -14,12 +14,15 @@
  *  - ⚖️Requested By / ⚖️Decision By stamping from the webhook payload's
  *    acting user (UI edits only — API-sourced payloads attribute the PAT
  *    owner, so they are never stamped);
- *  - auto-proposal of approved exceptions into the reviewer-exceptions base.
+ *  - auto-proposal of approved exceptions into the reviewer-exceptions base;
+ *  - the creator's Webflow account email as a CC on the review ticket, when
+ *    the Zap writes 🧘ZD ID to an app version (CRE-2567, ticket-account-cc.ts).
  *
  * Loop safety: the subscriptions watch ONLY ⚖️Exception Status, ⏸️Hold
- * Reason (versions) and ⚖️Status (items). This module's own writes touch
- * 🔔Exception Slack TS and the actor stamps — unwatched fields — so worker
- * writes never generate payloads.
+ * Reason, 🧘ZD ID (versions) and ⚖️Status (items). This module's own writes
+ * touch 🔔Exception Slack TS and the actor stamps — unwatched fields — so
+ * they never generate payloads. A 🧘ZD ID write from the MCP link tool does
+ * generate one; the CC step is idempotent, so that is safe.
  *
  * Runbook: docs/exception-transparency-loop.md
  */
@@ -29,8 +32,11 @@ import {
   type FetchFn,
   type VersionExceptionWebhookContext,
 } from './airtable.js';
+import { renderHoldNoticeMarkdown, type HoldNoticeStore } from './hold-notices.js';
 import { FIELD_IDS, TABLE_IDS } from './schema.js';
 import { SlackClient } from './slack.js';
+import { ensureTicketAccountCc } from './ticket-account-cc.js';
+import { renderCreatorFacingHtml, type ZendeskClient } from './zendesk.js';
 
 // --- State -------------------------------------------------------------------
 
@@ -299,7 +305,11 @@ async function webhookApiRequest<T>(
 const WEBHOOK_SPECS: ReadonlyArray<{ tableId: string; watchDataInFieldIds: string[] }> = [
   {
     tableId: TABLE_IDS.assetVersions,
-    watchDataInFieldIds: [FIELD_IDS.versions.exceptionStatus, FIELD_IDS.versions.holdReason],
+    watchDataInFieldIds: [
+      FIELD_IDS.versions.exceptionStatus,
+      FIELD_IDS.versions.holdReason,
+      FIELD_IDS.versions.zendeskTicketId,
+    ],
   },
   {
     tableId: TABLE_IDS.exceptions,
@@ -430,6 +440,17 @@ export interface ExceptionWebhookProcessorDeps {
   versionViewUrlBase: string;
   /** Reviewer-exceptions knowledge base for auto-proposal; omit to skip. */
   kb?: { apiKey: string; baseId: string; tableId: string } | null;
+  /**
+   * Developer-facing hold notice (9/16/2026). Both must be present for the
+   * notice to send; either missing = the hold stays internal-only as before.
+   */
+  zendesk?: ZendeskClient | null;
+  holdNotices?: HoldNoticeStore | null;
+  /**
+   * Review-ticket CC for the creator's Webflow account email (CRE-2567).
+   * Omit to leave tickets as the Zap created them.
+   */
+  ticketAccountCc?: { zendesk: ZendeskClient } | null;
   logger?: (message: string) => void;
 }
 
@@ -668,6 +689,15 @@ async function handlePayload(
           result,
           checkpoint,
           `${recordId}:${FIELD_IDS.versions.holdReason}`,
+        );
+      }
+      if (FIELD_IDS.versions.zendeskTicketId in cells && cells[FIELD_IDS.versions.zendeskTicketId]) {
+        await handleVersionTicketLinked(
+          deps,
+          recordId,
+          result,
+          checkpoint,
+          `${recordId}:${FIELD_IDS.versions.zendeskTicketId}`,
         );
       }
     } else if (tableId === TABLE_IDS.exceptions) {
@@ -919,6 +949,14 @@ async function handleVersionHold(
     deps.airtable.getVersionExceptionWebhookContext(versionId),
   );
   if (!ctx) return;
+
+  // Developer touch: an exception hold used to be silent on the developer's
+  // ticket. Independent of the Slack thread — the thread roots on an
+  // exception the developer never sees.
+  if (holdReason === 'Pending Exception Decision') {
+    await sendDeveloperHoldNotice(deps, ctx, result, checkpoint, stepPrefix);
+  }
+
   // The native hold automation already posts the loud channel message. Only
   // add to the thread when one exists — the thread roots on the exception.
   if (!ctx.exceptionSlackTs) return;
@@ -936,6 +974,83 @@ async function handleVersionHold(
     `${stepPrefix}:hold-reply`,
   );
   result.actions.push(`hold ${versionId}`);
+}
+
+/** 🧘ZD ID was written: the review ticket exists, so it can take the account-email CC. */
+async function handleVersionTicketLinked(
+  deps: ExceptionWebhookProcessorDeps,
+  versionId: string,
+  result: ProcessResult,
+  checkpoint: PayloadStepCheckpoint,
+  stepPrefix: string,
+): Promise<void> {
+  if (!deps.ticketAccountCc) return; // not configured — tickets stay as the Zap created them
+  let outcome: Awaited<ReturnType<typeof ensureTicketAccountCc>>;
+  try {
+    outcome = await ensureTicketAccountCc(
+      { airtable: deps.airtable, zendesk: deps.ticketAccountCc.zendesk },
+      versionId,
+      (operation) => checkpoint.run(`${stepPrefix}:ticket-cc`, operation),
+    );
+  } catch (error) {
+    if (error instanceof WebhookLeaseLostError) throw error;
+    // Best effort: a failed CC must not make the payload retry or dead-letter, because the
+    // same payload can carry exception and hold changes. Log the error code only, no address.
+    const code = (error as { code?: unknown } | null)?.code;
+    result.errors.push(`ticket-cc ${versionId} failed: ${typeof code === 'string' ? code : 'UNKNOWN'}`);
+    return;
+  }
+  // Addresses stay out of the action log: it goes to worker logs and the process route.
+  result.actions.push(
+    outcome.status === 'added'
+      ? `ticket-cc ${versionId} ticket ${outcome.ticketId} added ${outcome.emails.length}`
+      : `ticket-cc ${versionId} skipped: ${outcome.reason}`,
+  );
+}
+
+async function sendDeveloperHoldNotice(
+  deps: ExceptionWebhookProcessorDeps,
+  ctx: VersionExceptionWebhookContext,
+  result: ProcessResult,
+  checkpoint: PayloadStepCheckpoint,
+  stepPrefix: string,
+): Promise<void> {
+  if (!deps.zendesk || !deps.holdNotices) return; // not configured — internal-only hold, as before
+  const holdNotices = deps.holdNotices;
+  const existing = await holdNotices.get(ctx.id);
+  const live = existing && !existing.closedAt ? existing : null;
+  if (live?.noticeAt) {
+    result.actions.push(`hold-notice ${ctx.id} already-sent`);
+    return;
+  }
+  if (!ctx.zendeskTicketId) {
+    // The Zap writes the ticket ID back after the hold fires; leave a pending
+    // record for the sweep to complete instead of dropping the notice.
+    if (!live) {
+      await checkpoint.run(`${stepPrefix}:hold-dev-notice-pending`, () =>
+        holdNotices.put(ctx.id, { ticketId: null, noticeAt: null, reminders: 0, pendingSince: new Date().toISOString() }),
+      );
+    }
+    result.actions.push(`hold-notice ${ctx.id} pending: no ticket yet`);
+    return;
+  }
+
+  // Version records are named "<App> v<N>"; avoid "Awesome Popups v5 v5".
+  const appName = (ctx.name ?? ctx.id).replace(/\s+v\d+$/i, '');
+  const markdown = renderHoldNoticeMarkdown({
+    appName,
+    versionNumber: ctx.versionNumber,
+    creatorName: ctx.creatorName,
+  });
+  const ticketId = ctx.zendeskTicketId;
+  const zendesk = deps.zendesk;
+  await checkpoint.run(`${stepPrefix}:hold-dev-notice`, () =>
+    zendesk.addTicketComment(ticketId, { htmlBody: renderCreatorFacingHtml(markdown), isPublic: true }),
+  );
+  await checkpoint.run(`${stepPrefix}:hold-dev-notice-record`, () =>
+    holdNotices.put(ctx.id, { ticketId, noticeAt: new Date().toISOString(), reminders: 0 }),
+  );
+  result.actions.push(`hold-notice ${ctx.id} ticket ${ticketId}`);
 }
 
 async function handleExceptionItemStatus(
@@ -999,6 +1114,16 @@ async function handleExceptionItemStatus(
     ]
       .filter(Boolean)
       .join('\n');
+  } else if (status === '🔙Withdrawn' && item.resolvedInVersionId) {
+    // Not a retraction: a resubmission fixed it and the reviewer verified.
+    text = [
+      `:white_check_mark: Exception item *resolved in resubmission* — ${itemLabel}${user?.name ? ` (${user.name})` : ''}`,
+      item.resolutionNotes ? `*Verified:* ${clip(item.resolutionNotes, 1500)}` : null,
+      `<${deps.versionViewUrlBase}${item.resolvedInVersionId}|Open resolving version>`,
+      '_Closed without a decision-maker: the fix is in the new bundle. Policy items still wait on their decision._',
+    ]
+      .filter(Boolean)
+      .join('\n');
   } else if (status === '🔙Withdrawn') {
     text = `:leftwards_arrow_with_hook: Exception item *withdrawn* — ${itemLabel}${user?.name ? ` (${user.name})` : ''}`;
   }
@@ -1012,5 +1137,7 @@ async function handleExceptionItemStatus(
     checkpoint,
     `${stepPrefix}:status-reply`,
   );
-  result.actions.push(`item ${status} ${itemId}`);
+  result.actions.push(
+    status === '🔙Withdrawn' && item.resolvedInVersionId ? `item resolved ${itemId}` : `item ${status} ${itemId}`,
+  );
 }

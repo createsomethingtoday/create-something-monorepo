@@ -1,8 +1,10 @@
+import { MarketplaceAgentTools } from './MarketplaceAgentTools';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { trackMarketplaceEvent } from './analytics';
 import type { MarketplaceAnalyticsData } from './analytics';
 import { MarketplaceComponentErrorBoundary, useMarketplaceComponentErrorTracking } from './MarketplaceComponentErrorBoundary';
+import { templateAnnotationContainerProps, templateAnnotationProps } from './templateAnnotations';
 import {
   TemplateDetailImage,
   TemplateDetailLink,
@@ -84,6 +86,14 @@ const CATEGORY_ROUTE_ALIASES: Record<string, string> = {
   'retail-and-e-commerce': 'retail-and-e-commerce-websites',
   'construction-and-home-services': 'home-services-websites',
   'construction-and-home-services-websites': 'home-services-websites',
+  'documentation-and-help-center': 'documentation-websites',
+  'government-and-political': 'government-websites',
+  'hr-and-recruiting': 'hr-and-hiring-websites',
+  'health-and-wellness': 'wellness-websites',
+  'product-launch-coming-soon': 'launch-and-coming-soon-websites',
+  'resume-and-personal': 'personal-websites',
+  'travel-and-hospitality': 'travel-websites',
+  'ui-kit-and-landing-page-components': 'ui-kit-websites',
 };
 
 const CATEGORY_LABEL_ALIASES: Record<string, string> = {
@@ -673,8 +683,9 @@ const TemplateDetailHeroInner: React.FC<TemplateDetailHeroProps> = ({
 
   return (
     <div className="wfdt" data-template-detail-hero="" ref={heroRootRef}>
+      <MarketplaceAgentTools />
       <style>{TEMPLATE_DETAIL_STYLES}</style>
-      <section className="wfdt-hero">
+      <section className="wfdt-hero" {...templateAnnotationContainerProps()}>
         <div className="wfdt-hero-copy">
           <nav className="wfdt-breadcrumb" aria-label="Template breadcrumb">
             <a className="wfdt-breadcrumb-marketplace" href="/marketplace" aria-label="Marketplace">
@@ -755,7 +766,19 @@ const TemplateDetailHeroInner: React.FC<TemplateDetailHeroProps> = ({
               ))}
             </span>
           </nav>
-          <div className="wfdt-hero-main">
+          <div
+            className="wfdt-hero-main"
+            {...templateAnnotationProps({
+              name: titleLabel,
+              template_slug: resolvedSlug,
+              creator_name: creatorName,
+              // The resolved offer, not the raw props, is what the page shows.
+              price: offer.offerPriceLabel || offer.priceLabel,
+              is_free: offer.mode === 'free',
+              category: titleCategory,
+              url: resolvedSlug ? `https://webflow.com/templates/html/${resolvedSlug}` : null,
+            })}
+          >
             <div className="wfdt-hero-identity">
               <h1 className="wfdt-title">{titleLabel}</h1>
               {summary ? <p className="wfdt-summary">{summary}</p> : null}
