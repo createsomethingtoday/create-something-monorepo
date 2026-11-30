@@ -6,6 +6,8 @@ import {
   acquireSyncJobLock,
   backfillCreatorFieldsByName,
   backfillCreatorFieldsFromLookup,
+  listUnconfirmedListingTemplateIds,
+  finishSyncJobLock,
   getPublicSearchCacheVersion,
   heartbeatSyncJobLock,
   listTemplateImageBackfillRows,
@@ -17,6 +19,8 @@ import {
   updateTemplateImagesFromWebflow,
 } from '../src/db.js';
 import worker from '../src/index.js';
+import { searchTemplates } from '../src/search.js';
+import { parseSearchParams } from '../src/query.js';
 import { DESIGNERS_COLLECTION_ID, TEMPLATES_COLLECTION_ID, extractTemplateOffer } from '../src/webflow.js';
 import { installAirtableFetchMock } from './support/airtable.js';
 import { callScheduled, callWorker, createTestEnv } from './support/worker.js';
@@ -110,6 +114,7 @@ const PUBLISHED_ASSETS = [
       'ℹ️👘Styles': ['style-modern'],
       'ℹ️🏷️Tags (Multi)': ['tag-automation'],
       '🥞Template Type (🏗️ only)': 'Multi Layout',
+      'ℹ️Type: CMS? (🏗️ only)': 1,
       'Is free?': 1, // Stale checkbox on a paid template; numeric price should win.
       '🥞Is Currently Featured? (🏗️ only)': 1,
       'ℹ️Is Featured? (🖥️, 🏗️only)': 0,
@@ -218,18 +223,26 @@ function signedWebhookRequest(payload: unknown, secret = 'webhook-secret') {
   });
 }
 
-function installSearchCacheStub() {
+function installSearchCacheStub(named = false) {
   const store = new Map<string, Response>();
   const match = vi.fn(async (request: Request) => store.get(request.url)?.clone());
   const put = vi.fn(async (request: Request, response: Response) => {
     store.set(request.url, response.clone());
   });
 
+  const memoStore = new Map<string, Response>();
+  const memo = {
+    match: vi.fn(async (request: Request) => memoStore.get(request.url)?.clone()),
+    put: vi.fn(async (request: Request, response: Response) => {
+      memoStore.set(request.url, response.clone());
+    }),
+  };
   vi.stubGlobal('caches', {
     default: { match, put },
+    ...(named ? { open: vi.fn(async () => memo) } : {}),
   });
 
-  return { store, match, put };
+  return { store, match, put, memoStore, memo };
 }
 
 describe('webflow-template-search worker', () => {
@@ -772,6 +785,14 @@ describe('webflow-template-search worker', () => {
         },
       ],
       webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-agentflow',
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        ],
         [DESIGNERS_COLLECTION_ID]: [
           {
             id: 'designer-brix',
@@ -850,6 +871,774 @@ describe('webflow-template-search worker', () => {
       const missingSearch = await callWorker(new Request('https://templates.test/api/templates/search?q=setrex'), env);
       const missingPayload = (await missingSearch.json()) as { pagination: { total_items: number } };
       expect(missingPayload.pagination.total_items).toBe(0);
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('holds a published template out of search until its Webflow listing exists', async () => {
+    // Airtable flips to Published at approval, but Whalesync only creates the
+    // Templates CMS item once publishing validation passes (for example the
+    // creator's Stripe onboarding). Until then the card would be blank and
+    // link to a 404, so the record must not be indexed.
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [],
+      },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+    const prepareSpy = vi.spyOn(env.DB, 'prepare');
+
+    try {
+      const response = await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: ['recAgentflow'] }),
+        }),
+        env,
+      );
+      expect(response.status).toBe(200);
+      const payload = (await response.json()) as {
+        indexed_records: number;
+        listing_gated_records: number;
+        warnings?: Array<{ source: string; message: string }>;
+      };
+      expect(payload).toMatchObject({ indexed_records: 0, listing_gated_records: 1 });
+      expect(payload.warnings?.map((warning) => warning.source)).toContain('listing_gate');
+      expect(payload.warnings?.find((warning) => warning.source === 'listing_gate')?.message).toContain('agentflow-website-template');
+
+      // A records sync that indexed nothing must not fall through to the
+      // unfiltered creator backfill: on the production index that whole-table
+      // UPDATE exceeds D1's CPU limit and kills the job.
+      const templateUpdates = prepareSpy.mock.calls
+        .map(([sql]) => String(sql))
+        .filter((sql) => /UPDATE\s+template_documents/i.test(sql));
+      expect(templateUpdates).toEqual([]);
+
+      const search = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow'), env);
+      const searchPayload = (await search.json()) as { items: Array<{ name: string }> };
+      expect(searchPayload.items).toEqual([]);
+    } finally {
+      prepareSpy.mockRestore();
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('removes an already indexed template whose Webflow listing has disappeared', async () => {
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-agentflow',
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        ],
+      },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+
+    const syncRecords = () =>
+      callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: ['recAgentflow'] }),
+        }),
+        env,
+      );
+
+    try {
+      await expect(syncRecords().then((response) => response.json())).resolves.toMatchObject({ indexed_records: 1 });
+      expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM template_documents').first<{ count: number }>()).toMatchObject({ count: 1 });
+
+      // The CMS item is gone (archived or deleted) but Airtable still says Published.
+      fetchMock.mockRestore();
+      const secondFetchMock = installAirtableFetchMock({
+        publishedAssets: [PUBLISHED_ASSETS[0]],
+        styles: LOOKUPS.styles,
+        childCategories: LOOKUPS.childCategories,
+        tags: LOOKUPS.tags,
+        creators: LOOKUPS.creators,
+        webflowCollectionItems: { [TEMPLATES_COLLECTION_ID]: [] },
+      });
+      try {
+        await expect(syncRecords().then((response) => response.json())).resolves.toMatchObject({
+          indexed_records: 0,
+          removed_records: 1,
+          listing_gated_records: 1,
+        });
+        expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM template_documents').first<{ count: number }>()).toMatchObject({ count: 0 });
+      } finally {
+        secondFetchMock.mockRestore();
+      }
+    } finally {
+      close();
+    }
+  });
+
+  it('keeps indexing published templates when the Webflow CMS lookup itself fails', async () => {
+    // A failed lookup is not evidence that the listing is missing: fail open and warn.
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItemErrors: {
+        [TEMPLATES_COLLECTION_ID]: {
+          status: 500,
+          body: { message: 'An Internal Error Occurred', code: 'internal_error', details: [] },
+          headers: { 'retry-after': '0' },
+        },
+      },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+
+    try {
+      const response = await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: ['recAgentflow'] }),
+        }),
+        env,
+      );
+      const payload = (await response.json()) as {
+        indexed_records: number;
+        listing_gated_records: number;
+        warnings?: Array<{ source: string; message: string }>;
+      };
+      expect(payload).toMatchObject({ indexed_records: 1, listing_gated_records: 0 });
+      expect(payload.warnings?.map((warning) => warning.source)).toContain('webflow_template_targets');
+      expect(payload.warnings?.map((warning) => warning.source)).not.toContain('listing_gate');
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('holds out a template whose CMS item exists but was never published', async () => {
+    // A staged item is not a listing: its public page still 404s.
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-agentflow',
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        ],
+      },
+      webflowLiveCollectionItems: { [TEMPLATES_COLLECTION_ID]: [] },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+
+    try {
+      const response = await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: ['recAgentflow'] }),
+        }),
+        env,
+      );
+      expect(await response.json()).toMatchObject({ indexed_records: 0, listing_gated_records: 1 });
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('re-checks unconfirmed listings newest template first, least-recently synced first within a day', async () => {
+    const { env, close } = createTestEnv();
+    try {
+      const insert = env.DB.prepare(
+        'INSERT INTO template_documents (id, template_slug, name, synced_at, published_date, listing_confirmed) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      await env.DB.batch([
+        insert.bind('recConfirmed', 'confirmed-website-template', 'Confirmed', '2026-10-08T00:00:00.000Z', '2026-10-09', 1),
+        insert.bind('recOldNull', 'old-website-template', 'Old', '2026-10-08T00:00:00.000Z', '2025-01-01', null),
+        insert.bind('recNewLater', 'new-later-website-template', 'New Later', '2026-10-08T12:00:00.000Z', '2026-10-06', 0),
+        insert.bind('recNewEarly', 'new-early-website-template', 'New Early', '2026-10-08T06:00:00.000Z', '2026-10-06', null),
+        insert.bind('recNewest', 'newest-website-template', 'Newest', '2026-10-08T00:00:00.000Z', '2026-10-08', 0),
+      ]);
+      expect(await listUnconfirmedListingTemplateIds(env.DB, 3)).toEqual(['recNewest', 'recNewEarly', 'recNewLater']);
+      expect(await listUnconfirmedListingTemplateIds(env.DB, 10)).toEqual(['recNewest', 'recNewEarly', 'recNewLater', 'recOldNull']);
+    } finally {
+      close();
+    }
+  });
+
+  it('keeps a confirmed listing when a later sync cannot reach the CMS', async () => {
+    // One 429 failed a whole targeted batch and un-confirmed 80 rows that were
+    // confirmed the run before (2026-10-08), pushing them back into the re-check
+    // queue. An unavailable lookup is not evidence either way.
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+    const dataset = {
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+    };
+    const syncAgentflow = () =>
+      callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: ['recAgentflow'] }),
+        }),
+        env,
+      );
+    const listingConfirmed = () =>
+      env.DB.prepare('SELECT listing_confirmed FROM template_documents WHERE id = ?')
+        .bind('recAgentflow')
+        .first<{ listing_confirmed: number | null }>()
+        .then((row) => row?.listing_confirmed);
+
+    let fetchMock = installAirtableFetchMock({
+      ...dataset,
+      webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-agentflow',
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        ],
+      },
+    });
+    try {
+      await syncAgentflow();
+      expect(await listingConfirmed()).toBe(1);
+      fetchMock.mockRestore();
+
+      fetchMock = installAirtableFetchMock({
+        ...dataset,
+        webflowCollectionItemErrors: {
+          [TEMPLATES_COLLECTION_ID]: {
+            status: 429,
+            body: { message: 'Too Many Requests', code: 'too_many_requests', details: [] },
+            headers: { 'retry-after': '0' },
+          },
+        },
+      });
+      await syncAgentflow();
+      expect(await listingConfirmed()).toBe(1);
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('removes a backlog of dead listings instead of tripping the gate guard', async () => {
+    // Six re-checked rows that genuinely lack listings meet the guard's minimum
+    // of five. They were picked to be verified, so they must not count toward
+    // it, or they would be kept with listing_confirmed = 0 and re-checked forever.
+    const deadAssets = Array.from({ length: 6 }, (_, index) => ({
+      ...PUBLISHED_ASSETS[0],
+      id: `recDead${index}`,
+      fields: {
+        ...PUBLISHED_ASSETS[0].fields,
+        Name: `Dead ${index}`,
+        '🥞CMS Slug (formula)': `dead-${index}-website-template`,
+      },
+    }));
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: deadAssets,
+      incrementalAssets: [],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItems: { [TEMPLATES_COLLECTION_ID]: [] },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+
+    try {
+      const insert = env.DB.prepare(
+        'INSERT INTO template_documents (id, template_slug, name, synced_at, published_date, listing_confirmed) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      await env.DB.batch(
+        deadAssets.map((asset, index) =>
+          insert.bind(asset.id, `dead-${index}-website-template`, `Dead ${index}`, '2026-10-08T00:00:00.000Z', '2026-10-06', null),
+        ),
+      );
+      await setSyncCursor(env.DB, new Date(Date.now() - 60_000).toISOString());
+
+      const response = await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token' },
+        }),
+        env,
+      );
+      const payload = (await response.json()) as {
+        unconfirmed_recheck_records?: number;
+        listing_gated_records: number;
+        warnings?: Array<{ source: string }>;
+      };
+      expect(payload).toMatchObject({ unconfirmed_recheck_records: 6, listing_gated_records: 6 });
+      expect(payload.warnings?.map((warning) => warning.source)).not.toContain('listing_gate_guard');
+
+      const remaining = await env.DB.prepare("SELECT COUNT(*) AS n FROM template_documents WHERE id LIKE 'recDead%'").first<{ n: number }>();
+      expect(remaining?.n).toBe(0);
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('re-checks a template indexed while the CMS lookup failed and gates it once the lookup works', async () => {
+    // Ironclaw: approved and indexed, but the CMS item never appeared (Stripe
+    // onboarding incomplete). A fail-open index must not become permanent.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-16T12:00:00.000Z'));
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+    const dataset = {
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      incrementalAssets: [],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+    };
+    const incrementalSync = async () => {
+      await setSyncCursor(env.DB, '2026-03-16T11:55:00.000Z');
+      const response = await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token' },
+        }),
+        env,
+      );
+      return (await response.json()) as {
+        recent_published_records?: number;
+        unconfirmed_recheck_records?: number;
+        listing_gated_records: number;
+      };
+    };
+    const searchAgentflow = async () => {
+      const response = await callWorker(new Request('https://templates.test/api/templates/search?q=Agentflow'), env);
+      return ((await response.json()) as { items: Array<{ id: string }> }).items.map((item) => item.id);
+    };
+
+    let fetchMock = installAirtableFetchMock({
+      ...dataset,
+      webflowCollectionItemErrors: {
+        [TEMPLATES_COLLECTION_ID]: {
+          status: 500,
+          body: { message: 'An Internal Error Occurred', code: 'internal_error', details: [] },
+          headers: { 'retry-after': '0' },
+        },
+      },
+    });
+    try {
+      await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: ['recAgentflow'] }),
+        }),
+        env,
+      );
+      expect(await searchAgentflow()).toEqual(['recAgentflow']);
+      fetchMock.mockRestore();
+
+      // The Airtable row has not changed, yet the run re-checks it because its
+      // listing was never confirmed, and the gate now holds it out.
+      fetchMock = installAirtableFetchMock({ ...dataset, webflowCollectionItems: { [TEMPLATES_COLLECTION_ID]: [] } });
+      expect(await incrementalSync()).toMatchObject({ unconfirmed_recheck_records: 1, listing_gated_records: 1 });
+      expect(await searchAgentflow()).toEqual([]);
+      fetchMock.mockRestore();
+
+      // Once the CMS item exists the record is indexed as confirmed, and later
+      // sweeps stop re-checking it.
+      fetchMock = installAirtableFetchMock({
+        ...dataset,
+        webflowCollectionItems: {
+          [TEMPLATES_COLLECTION_ID]: [
+            {
+              id: 'item-agentflow',
+              isArchived: false,
+              isDraft: false,
+              fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+            },
+          ],
+        },
+      });
+      expect(await incrementalSync()).toMatchObject({ recent_published_records: 1, listing_gated_records: 0 });
+      expect(await searchAgentflow()).toEqual(['recAgentflow']);
+      expect(await incrementalSync()).toMatchObject({ recent_published_records: 0, unconfirmed_recheck_records: 0 });
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('refuses to gate an implausible share of published templates in one pass', async () => {
+    // If every template in a batch "has no listing", the CMS read is suspect;
+    // keep the rows and flag the run instead of emptying the marketplace.
+    const bulkAssets = Array.from({ length: 6 }, (_, index) => ({
+      ...PUBLISHED_ASSETS[0],
+      id: `recGateGuard${index}`,
+      fields: {
+        ...PUBLISHED_ASSETS[0].fields,
+        Name: `Gate Guard ${index}`,
+        '🥞CMS Slug (formula)': `gate-guard-${index}-website-template`,
+      },
+    }));
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: bulkAssets,
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItems: { [TEMPLATES_COLLECTION_ID]: [] },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+
+    try {
+      const response = await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: bulkAssets.map((asset) => asset.id) }),
+        }),
+        env,
+      );
+      const payload = (await response.json()) as {
+        indexed_records: number;
+        listing_gated_records: number;
+        warnings?: Array<{ source: string; message: string }>;
+      };
+      expect(payload).toMatchObject({ indexed_records: 6, listing_gated_records: 0 });
+      expect(payload.warnings?.map((warning) => warning.source)).toContain('listing_gate_guard');
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('indexes a held-out template as soon as its Webflow CMS item webhook arrives', async () => {
+    const dataset = {
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollections: [{ id: TEMPLATES_COLLECTION_ID, slug: 'templates', displayName: 'Templates' }],
+      webflowCollectionItems: { [TEMPLATES_COLLECTION_ID]: [] as Array<Record<string, unknown>> },
+    };
+    const fetchMock = installAirtableFetchMock(dataset);
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+    env.WEBFLOW_TEMPLATE_ASSET_SITE_ID = '5e593fb060cf877cf875dd1f';
+    env.WEBFLOW_WEBHOOK_SECRET = 'webhook-secret';
+
+    try {
+      const rebuild = await callWorker(
+        new Request('https://templates.test/api/templates/admin/rebuild', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token' },
+        }),
+        env,
+      );
+      expect(rebuild.status).toBe(200);
+      // The rebuild runs through waitUntil, which callWorker awaits, so the
+      // summary is read back from sync_state rather than the response body.
+      const fullSyncState = await env.DB.prepare("SELECT value_json FROM sync_state WHERE key = 'last_full_sync'").first<{
+        value_json: string;
+      }>();
+      expect(JSON.parse(fullSyncState?.value_json ?? '{}')).toMatchObject({ indexed_records: 0, listing_gated_records: 1 });
+      const heldOut = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow'), env);
+      await expect(heldOut.json()).resolves.toMatchObject({ items: [] });
+
+      // Whalesync creates the CMS item once the creator clears publishing validation.
+      const cmsItem = {
+        id: 'item-agentflow',
+        isArchived: false,
+        isDraft: false,
+        fieldData: {
+          'sync-record-id': 'recAgentflow',
+          name: 'Agentflow',
+          slug: 'agentflow-website-template',
+          thumbnail: { url: 'https://cdn.prod.website-files.com/site/agentflow-live.webp' },
+        },
+      };
+      dataset.webflowCollectionItems[TEMPLATES_COLLECTION_ID].push(cmsItem);
+
+      const webhook = await callWorker(
+        signedWebhookRequest({
+          triggerType: 'collection_item_created',
+          payload: { ...cmsItem, collectionId: TEMPLATES_COLLECTION_ID },
+        }),
+        env,
+      );
+      expect(webhook.status).toBe(200);
+      await expect(webhook.json()).resolves.toMatchObject({ status: 'updated', collection: 'templates', queued_record_sync: true });
+
+      const search = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow'), env);
+      const searchPayload = (await search.json()) as { items: Array<{ name: string; thumbnail_image_url: string | null }> };
+      expect(searchPayload.items.map((item) => item.name)).toEqual(['Agentflow']);
+      expect(searchPayload.items[0]?.thumbnail_image_url).toBe('https://cdn.prod.website-files.com/site/agentflow-live.webp');
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('removes an indexed template when its Webflow CMS item webhook reports it archived', async () => {
+    const cmsItem = {
+      id: 'item-agentflow',
+      isArchived: false,
+      isDraft: false,
+      fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+    };
+    const dataset = {
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItems: { [TEMPLATES_COLLECTION_ID]: [cmsItem] },
+    };
+    const fetchMock = installAirtableFetchMock(dataset);
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+    env.WEBFLOW_WEBHOOK_SECRET = 'webhook-secret';
+
+    try {
+      const indexed = await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: ['recAgentflow'] }),
+        }),
+        env,
+      );
+      await expect(indexed.json()).resolves.toMatchObject({ indexed_records: 1 });
+
+      // The creator archives the CMS item; Airtable still says Published.
+      cmsItem.isArchived = true;
+      const webhook = await callWorker(
+        signedWebhookRequest({
+          triggerType: 'collection_item_changed',
+          payload: { ...cmsItem, collectionId: TEMPLATES_COLLECTION_ID },
+        }),
+        env,
+      );
+      expect(webhook.status).toBe(200);
+      await expect(webhook.json()).resolves.toMatchObject({ status: 'requeued', id: 'recAgentflow', queued_record_sync: true });
+
+      const search = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow'), env);
+      await expect(search.json()).resolves.toMatchObject({ items: [] });
+      expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM template_documents').first<{ count: number }>()).toMatchObject({ count: 0 });
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('queues webhook indexing for the incremental sync when the sync lock is busy', async () => {
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-agentflow',
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        ],
+      },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+    env.WEBFLOW_WEBHOOK_SECRET = 'webhook-secret';
+
+    try {
+      const lock = await acquireSyncJobLock(env.DB, 'full', { ttlMs: 60_000 });
+      expect(lock.acquired).toBe(true);
+
+      const webhook = await callWorker(
+        signedWebhookRequest({
+          triggerType: 'collection_item_created',
+          payload: {
+            id: 'item-agentflow',
+            collectionId: TEMPLATES_COLLECTION_ID,
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        }),
+        env,
+      );
+      await expect(webhook.json()).resolves.toMatchObject({ status: 'updated', queued_record_sync: true });
+
+      // The immediate sync could not take the lock, so the id must be waiting in the queue.
+      const queued = await env.DB.prepare("SELECT value_json FROM sync_state WHERE key = 'pending_record_sync_ids'").first<{ value_json: string }>();
+      expect(JSON.parse(queued?.value_json ?? '{}')).toEqual({ ids: ['recAgentflow'] });
+      const notYet = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow'), env);
+      await expect(notYet.json()).resolves.toMatchObject({ items: [] });
+
+      if (lock.acquired) await finishSyncJobLock(env.DB, lock.lock, { status: 'succeeded', summary: {} });
+      await setSyncCursor(env.DB, new Date(Date.now() - 60_000).toISOString());
+      const incremental = await callWorker(
+        new Request('https://templates.test/api/templates/admin/sync', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token' },
+        }),
+        env,
+      );
+      expect(incremental.status).toBe(200);
+
+      const drained = await env.DB.prepare("SELECT value_json FROM sync_state WHERE key = 'pending_record_sync_ids'").first<{ value_json: string }>();
+      expect(JSON.parse(drained?.value_json ?? '{}')).toEqual({ ids: [] });
+      const incrementalState = await env.DB.prepare("SELECT value_json FROM sync_state WHERE key = 'last_incremental_sync'").first<{ value_json: string }>();
+      expect(JSON.parse(incrementalState?.value_json ?? '{}')).toMatchObject({ indexed_records: 1, queued_record_sync_records: 1 });
+      const search = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow'), env);
+      const payload = (await search.json()) as { items: Array<{ name: string }> };
+      expect(payload.items.map((item) => item.name)).toEqual(['Agentflow']);
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('keeps an indexed template whose Airtable slug and name both changed when the CMS item carries its sync-record-id', async () => {
+    const airtableAsset = {
+      ...PUBLISHED_ASSETS[0],
+      fields: { ...PUBLISHED_ASSETS[0].fields },
+    };
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [airtableAsset],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+      webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-agentflow',
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        ],
+      },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+
+    const syncRecords = () =>
+      callWorker(
+        new Request('https://templates.test/api/templates/admin/sync-records', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token', 'content-type': 'application/json' },
+          body: JSON.stringify({ ids: ['recAgentflow'] }),
+        }),
+        env,
+      );
+
+    try {
+      await expect(syncRecords().then((response) => response.json())).resolves.toMatchObject({ indexed_records: 1 });
+
+      // Rebrand in Airtable: neither the slug nor the name matches the CMS item any more.
+      airtableAsset.fields.Name = 'Flowagent';
+      airtableAsset.fields['🥞CMS Slug (formula)'] = 'flowagent-website-template';
+
+      await expect(syncRecords().then((response) => response.json())).resolves.toMatchObject({
+        indexed_records: 1,
+        listing_gated_records: 0,
+      });
+      const row = await env.DB.prepare('SELECT name, template_slug FROM template_documents WHERE id = ?')
+        .bind('recAgentflow')
+        .first<{ name: string; template_slug: string }>();
+      // The live listing still lives at the CMS slug, so that is what the card links to.
+      expect(row).toMatchObject({ name: 'Flowagent', template_slug: 'agentflow-website-template' });
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('reads the full Templates CMS index with the cms:read token when both Webflow tokens are set', async () => {
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [PUBLISHED_ASSETS[0]],
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      webflowCollections: [{ id: TEMPLATES_COLLECTION_ID, slug: 'templates', displayName: 'Templates' }],
+      webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-agentflow',
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        ],
+      },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'assets-only-token';
+    env.CMS_READ_ONLY = 'cms-read-token';
+    env.WEBFLOW_TEMPLATE_ASSET_SITE_ID = '5e593fb060cf877cf875dd1f';
+
+    try {
+      const rebuild = await callWorker(
+        new Request('https://templates.test/api/templates/admin/rebuild', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token' },
+        }),
+        env,
+      );
+      expect(rebuild.status).toBe(200);
+
+      const cmsPageCalls = fetchMock.mock.calls.filter(([input]) => {
+        const url = new URL(typeof input === 'string' ? input : input.url);
+        return url.pathname === `/v2/collections/${TEMPLATES_COLLECTION_ID}/items/live` && !url.searchParams.get('slug') && !url.searchParams.get('name');
+      });
+      expect(cmsPageCalls.length).toBeGreaterThan(0);
+      for (const [, init] of cmsPageCalls) {
+        expect((init?.headers as Record<string, string> | undefined)?.Authorization).toBe('Bearer cms-read-token');
+      }
+      const fullSyncState = await env.DB.prepare("SELECT value_json FROM sync_state WHERE key = 'last_full_sync'").first<{ value_json: string }>();
+      expect(JSON.parse(fullSyncState?.value_json ?? '{}')).toMatchObject({ indexed_records: 1, listing_gated_records: 0 });
     } finally {
       fetchMock.mockRestore();
       close();
@@ -953,6 +1742,16 @@ describe('webflow-template-search worker', () => {
       childCategories: LOOKUPS.childCategories,
       tags: LOOKUPS.tags,
       creators: LOOKUPS.creators,
+      webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-agentflow',
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recAgentflow', name: 'Agentflow', slug: 'agentflow-website-template' },
+          },
+        ],
+      },
       webflowCollectionItemErrors: {
         [DESIGNERS_COLLECTION_ID]: {
           status: 500,
@@ -1121,7 +1920,7 @@ describe('webflow-template-search worker', () => {
 
       const webflowItemUrls = fetchMock.mock.calls
         .map(([input]) => new URL(typeof input === 'string' ? input : input.url))
-        .filter((url) => url.hostname === 'api.webflow.com' && /\/v2\/collections\/[^/]+\/items$/.test(url.pathname));
+        .filter((url) => url.hostname === 'api.webflow.com' && /\/v2\/collections\/[^/]+\/items(\/live)?$/.test(url.pathname));
       expect(webflowItemUrls.some((url) => url.searchParams.get('slug') === 'agentflow-website-template')).toBe(true);
       expect(webflowItemUrls.some((url) => url.searchParams.get('slug') === 'brix-templates')).toBe(true);
       expect(webflowItemUrls.some((url) => url.searchParams.get('name') === 'Agentflow')).toBe(false);
@@ -1425,6 +2224,14 @@ describe('webflow-template-search worker', () => {
         },
       ],
       webflowCollectionItems: {
+        [TEMPLATES_COLLECTION_ID]: [
+          {
+            id: 'item-focused',
+            isArchived: false,
+            isDraft: false,
+            fieldData: { 'sync-record-id': 'recFocused', name: 'Focused', slug: 'focused-website-template' },
+          },
+        ],
         [DESIGNERS_COLLECTION_ID]: [
           {
             id: 'designer-guilty-archive',
@@ -1713,6 +2520,7 @@ describe('webflow-template-search worker', () => {
         },
       ],
     });
+    installSearchCacheStub(true);
     const { env, close } = createTestEnv();
 
     try {
@@ -1728,6 +2536,10 @@ describe('webflow-template-search worker', () => {
         .bind('recFitizo', 'fitizo-gym-website-template', 'Fitizo', 'Onmix', '2026-05-19T00:00:00.000Z')
         .run();
 
+      const searchUrl = 'https://templates.test/api/templates/search?creator_slug=onmix';
+      const before = await callWorker(new Request(searchUrl), env);
+      expect((await before.json() as any).pagination.total_items).toBe(0);
+
       const response = await callWorker(
         new Request('https://templates.test/api/templates/admin/backfill-creators?name=Onmix', {
           method: 'POST',
@@ -1738,6 +2550,9 @@ describe('webflow-template-search worker', () => {
       const payload = (await response.json()) as { mode: string; fetched_records: number; backfilled_records: number };
       expect(response.status).toBe(200);
       expect(payload).toMatchObject({ mode: 'creator_backfill', fetched_records: 1 });
+
+      const after = await callWorker(new Request(searchUrl), env);
+      expect((await after.json() as any).pagination.total_items).toBe(1);
 
       const row = await env.DB.prepare(
         `SELECT creator_record_id, creator_slug, creator_profile_url
@@ -1794,6 +2609,7 @@ describe('webflow-template-search worker', () => {
       childCategories: LOOKUPS.childCategories,
       tags: LOOKUPS.tags,
     });
+    installSearchCacheStub(true);
     const { env, close } = createTestEnv();
     env.WEBFLOW_WEBHOOK_SECRET = 'webhook-secret';
 
@@ -1806,6 +2622,10 @@ describe('webflow-template-search worker', () => {
         env,
       );
       expect(rebuild.status).toBe(200);
+
+      const searchUrl = 'https://templates.test/api/templates/search?q=agentflow';
+      const before = await callWorker(new Request(searchUrl), env);
+      expect((await before.json() as any).items[0].thumbnail_image_url).not.toBe('https://cdn.prod.website-files.com/site/agentflow-webhook.webp');
 
       const response = await callWorker(
         signedWebhookRequest({
@@ -1838,6 +2658,9 @@ describe('webflow-template-search worker', () => {
         collection: 'templates',
         id: 'recAgentflow',
       });
+
+      const after = await callWorker(new Request(searchUrl), env);
+      expect((await after.json() as any).items[0].thumbnail_image_url).toBe('https://cdn.prod.website-files.com/site/agentflow-webhook.webp');
 
       const row = await env.DB.prepare(
         `SELECT template_slug, listing_url, thumbnail_image_url, thumbnail_image_secondary_url, carousel_image_urls_json, price, is_free
@@ -1880,6 +2703,7 @@ describe('webflow-template-search worker', () => {
       childCategories: LOOKUPS.childCategories,
       tags: LOOKUPS.tags,
     });
+    installSearchCacheStub(true);
     const { env, close } = createTestEnv();
     env.WEBFLOW_WEBHOOK_SECRET = 'webhook-secret';
 
@@ -1910,6 +2734,10 @@ describe('webflow-template-search worker', () => {
         )
         .run();
 
+      const searchUrl = 'https://templates.test/api/templates/search?q=agentflow';
+      const before = await callWorker(new Request(searchUrl), env);
+      expect((await before.json() as any).items[0].creator_avatar_url).not.toBe('https://cdn.prod.website-files.com/site/brix-avatar.webp');
+
       const response = await callWorker(
         signedWebhookRequest({
           triggerType: 'collection_item_published',
@@ -1938,6 +2766,9 @@ describe('webflow-template-search worker', () => {
         collection: 'designers',
         id: 'recDesignerBrix',
       });
+
+      const after = await callWorker(new Request(searchUrl), env);
+      expect((await after.json() as any).items[0].creator_avatar_url).toBe('https://cdn.prod.website-files.com/site/brix-avatar.webp');
 
       const row = await env.DB.prepare(
         `SELECT creator_record_id, creator_profile_url, creator_avatar_url, creator_avatar_alt
@@ -2208,6 +3039,16 @@ describe('webflow-template-search worker', () => {
       expect(relaxedPayload.items.map((item) => item.name)).toEqual(['Agentflow']);
       expect(relaxedPayload.applied_filters.relaxed).toBe(true);
 
+      const strictSearch = await callWorker(new Request('https://templates.test/api/templates/search?q=workflow%20zzznomatch&strict=true'), env);
+      const strictPayload = await strictSearch.json() as { items: unknown[]; applied_filters: { relaxed: boolean } };
+      expect(strictPayload.items).toEqual([]);
+      expect(strictPayload.applied_filters.relaxed).toBe(false);
+      const exactSearch = await callWorker(new Request('https://templates.test/api/templates/search?template_slug=agentflow-website-template&include=items'), env);
+      const exactPayload = await exactSearch.json() as { items: Array<{ template_slug: string }> };
+      expect(exactPayload.items.map(item => item.template_slug)).toEqual(['agentflow-website-template']);
+      const missingExact = await callWorker(new Request('https://templates.test/api/templates/search?template_slug=not-a-real-template&include=items'), env);
+      expect((await missingExact.json() as { items: unknown[] }).items).toEqual([]);
+
       // A single unmatched token cannot be relaxed; the empty result stands.
       const unmatchedSearch = await callWorker(
         new Request('https://templates.test/api/templates/search?q=zzznomatch'),
@@ -2238,9 +3079,10 @@ describe('webflow-template-search worker', () => {
       };
       expect(bestSellingPayload.sort).toBe('best_selling');
       expect(bestSellingPayload.items.map((item) => ({ name: item.name, purchases: item.cumulative_purchases }))).toEqual([
-        { name: 'Agentflow', purchases: 21 },
-        { name: 'Setrex', purchases: 18 },
-        { name: 'Catalis', purchases: 9 },
+        // Ranked by exact counts (21, 18, 9); published as floored buckets.
+        { name: 'Agentflow', purchases: 20 },
+        { name: 'Setrex', purchases: 10 },
+        { name: 'Catalis', purchases: 1 },
       ]);
 
       for (const sortAlias of ['best_sellers', 'best-sellers']) {
@@ -2722,13 +3564,174 @@ describe('webflow-template-search worker', () => {
         {
           name: 'Nature & Conservation',
           slug: 'nature-and-conservation',
-          url: 'https://webflow.com/templates/subcategory/nature-and-conservation',
+          url: 'https://webflow.com/templates/subcategory/nature-and-conservation-websites',
         },
+      ]);
+
+      const pillSearch = await callWorker(
+        new Request('https://templates.test/api/templates/search?category_group_slug=environment-websites&include=pills'),
+        env,
+      );
+      const pillPayload = (await pillSearch.json()) as {
+        subcategory_pills: Array<{ slug: string; url: string }>;
+      };
+      expect(pillPayload.subcategory_pills.map((pill) => ({ slug: pill.slug, url: pill.url }))).toEqual([
+        { slug: 'nature-and-conservation', url: 'https://webflow.com/templates/subcategory/nature-and-conservation-websites' },
+        { slug: 'renewable-energy', url: 'https://webflow.com/templates/subcategory/renewable-energy' },
       ]);
     } finally {
       fetchMock.mockRestore();
       close();
     }
+  });
+
+  it('caches text-query and paginated public searches under distinct keys', async () => {
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: PUBLISHED_ASSETS,
+      styles: LOOKUPS.styles,
+      childCategories: LOOKUPS.childCategories,
+      tags: LOOKUPS.tags,
+      creators: LOOKUPS.creators,
+    });
+    const cache = installSearchCacheStub();
+    const { env, close } = createTestEnv();
+
+    try {
+      const rebuild = await callWorker(
+        new Request('https://templates.test/api/templates/admin/rebuild', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer sync-token' },
+        }),
+        env,
+      );
+      expect(rebuild.status).toBe(200);
+
+      const qRequest = new Request(
+        'https://templates.test/api/templates/search?q=agentflow&include=items&view=grid&page=1&page_size=24',
+      );
+      const first = await callWorker(qRequest, env);
+      expect(first.headers.get('x-template-search-cache')).toBe('MISS');
+      const second = await callWorker(qRequest, env);
+      expect(second.headers.get('x-template-search-cache')).toBe('HIT');
+
+      const pageTwo = await callWorker(
+        new Request(
+          'https://templates.test/api/templates/search?q=agentflow&include=items&view=grid&page=2&page_size=24',
+        ),
+        env,
+      );
+      expect(pageTwo.headers.get('x-template-search-cache')).toBe('MISS');
+
+      const keys = [...cache.store.keys()];
+      expect(keys.some((key) => key.includes('q=agentflow') && key.includes('page=1'))).toBe(true);
+      expect(keys.some((key) => key.includes('q=agentflow') && key.includes('page=2'))).toBe(true);
+
+      // Deep pagination and long queries stay uncacheable.
+      const deepPage = await callWorker(
+        new Request(
+          'https://templates.test/api/templates/search?q=agentflow&include=items&view=grid&page=11&page_size=24',
+        ),
+        env,
+      );
+      expect(deepPage.headers.get('x-template-search-cache')).toBe('BYPASS');
+      const longQuery = await callWorker(
+        new Request(
+          `https://templates.test/api/templates/search?q=${'a'.repeat(65)}&include=items&view=grid&page=1&page_size=24`,
+        ),
+        env,
+      );
+      expect(longQuery.headers.get('x-template-search-cache')).toBe('BYPASS');
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+
+  it('memoizes counts and facets without conflating exact slugs, and rotates after sync', async () => {
+    const fetchMock = installAirtableFetchMock({ publishedAssets: PUBLISHED_ASSETS, ...LOOKUPS });
+    const cache = installSearchCacheStub(true);
+    const { env, close } = createTestEnv();
+    try {
+      const rebuild = await callWorker(new Request('https://templates.test/api/templates/admin/rebuild', {
+        method: 'POST', headers: { Authorization: 'Bearer sync-token' },
+      }), env);
+      expect(rebuild.status).toBe(200);
+      const request = new Request('https://templates.test/api/templates/search?template_slug=agentflow-website-template');
+      const first = await (await callWorker(request, env)).json() as any;
+      expect(first.pagination.total_items).toBe(1);
+      expect(cache.memoStore.size).toBeGreaterThan(0);
+      const writes = cache.memo.put.mock.calls.length;
+      await callWorker(request, env);
+      expect(cache.memo.put).toHaveBeenCalledTimes(writes);
+      const missing = await (await callWorker(new Request('https://templates.test/api/templates/search?template_slug=does-not-exist'), env)).json() as any;
+      expect(missing.pagination.total_items).toBe(0);
+      expect(missing.items).toEqual([]);
+      const beforeSyncWrites = cache.memo.put.mock.calls.length;
+      // Model an index removal, then use the real sync path to rotate its epoch.
+      await env.DB.prepare('DELETE FROM template_documents WHERE id = ?').bind('recAgentflow').run();
+      const sync = await callWorker(new Request('https://templates.test/api/templates/admin/sync-records', {
+        method: 'POST', headers: { Authorization: 'Bearer sync-token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: ['recSetrex'] }),
+      }), env);
+      expect(sync.status).toBe(200);
+      const afterSync = await (await callWorker(request, env)).json() as any;
+      expect(afterSync.pagination.total_items).toBe(0);
+      expect(afterSync.items).toEqual([]);
+      expect(cache.memo.put.mock.calls.length).toBeGreaterThan(beforeSyncWrites);
+    } finally { fetchMock.mockRestore(); close(); }
+  });
+
+  it.each(['open', 'match', 'put'] as const)('keeps search available when query-cache %s fails', async (failure) => {
+    const cache = installSearchCacheStub(true);
+    if (failure === 'open') vi.mocked(caches.open).mockRejectedValue(new Error('cache unavailable'));
+    else cache.memo[failure].mockRejectedValue(new Error('cache unavailable'));
+    const { env, close } = createTestEnv();
+    try {
+      const response = await callWorker(new Request('https://templates.test/api/templates/search?template_slug=does-not-exist'), env);
+      expect(response.status).toBe(200);
+      expect((await response.json() as any).pagination.total_items).toBe(0);
+    } finally { close(); }
+  });
+
+  it.each(['match', 'body', 'put'] as const)('falls back to D1 when public-cache %s fails', async (failure) => {
+    const cache = installSearchCacheStub(true);
+    if (failure === 'body') {
+      cache.match.mockResolvedValue({ text: async () => { throw new Error('cache body unavailable'); } } as Response);
+    } else {
+      cache[failure].mockRejectedValue(new Error('cache unavailable'));
+    }
+    const { env, close } = createTestEnv();
+    try {
+      for (const query of ['q=missing', 'page=2']) {
+        const response = await callWorker(new Request('https://templates.test/api/templates/search?' + query), env);
+        expect(response.status).toBe(200);
+        expect((await response.json() as any).pagination.total_items).toBe(0);
+        expect(response.headers.get('x-template-search-cache')).toBe('MISS');
+      }
+    } finally { close(); }
+  });
+
+  it('does not memoize direct search callers without an index epoch', async () => {
+    const cache = installSearchCacheStub(true);
+    const { env, close } = createTestEnv();
+    try {
+      await searchTemplates(env, parseSearchParams(new URL('https://templates.test/api/templates/search')));
+      expect(cache.memo.match).not.toHaveBeenCalled();
+      expect(cache.memo.put).not.toHaveBeenCalled();
+    } finally { close(); }
+  });
+
+  it('keeps exact and strict searches out of the public response cache', async () => {
+    const cache = installSearchCacheStub(true);
+    const { env, close } = createTestEnv();
+    try {
+      for (const query of ['template_slug=does-not-exist', 'q=missing&strict=true']) {
+        const response = await callWorker(new Request('https://templates.test/api/templates/search?' + query), env);
+        expect(response.headers.get('x-template-search-cache')).toBe('BYPASS');
+      }
+      expect(cache.put).not.toHaveBeenCalled();
+    } finally { close(); }
   });
 
   it('serves cacheable first-page public searches from the edge cache', async () => {
@@ -2926,6 +3929,14 @@ describe('webflow-template-search worker', () => {
               slug: 'agentflow-website-template',
               name: 'Agentflow',
               'thumbnail-image': { url: 'https://cdn.prod.website-files.com/site/agentflow-cms.webp' },
+            },
+          },
+          {
+            // Live listing with no CMS image: the site-assets fallback must fill it in.
+            id: 'item-setrex',
+            fieldData: {
+              slug: 'setrex-website-template',
+              name: 'Setrex',
             },
           },
         ],
@@ -3742,6 +4753,7 @@ describe('webflow-template-search worker', () => {
       },
     };
     const fetchMock = installAirtableFetchMock(dataset);
+    installSearchCacheStub(true);
     const { env, close } = createTestEnv();
     env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
 
@@ -3758,6 +4770,9 @@ describe('webflow-template-search worker', () => {
       const beforeRefresh = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow'), env);
       const beforePayload = (await beforeRefresh.json()) as { items: Array<{ price: number | null; is_free: boolean }> };
       expect(beforePayload.items[0]).toMatchObject({ price: 169, is_free: false });
+
+      const beforeFree = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow&free_only=true'), env);
+      expect((await beforeFree.json() as any).pagination.total_items).toBe(0);
 
       dataset.webflowCollectionItems[TEMPLATES_COLLECTION_ID] = [
         {
@@ -3804,6 +4819,13 @@ describe('webflow-template-search worker', () => {
     expect(extractTemplateOffer({ 'purchase-amount': 21 })).toBeNull();
     expect(extractTemplateOffer({ 'cumulative-purchase-amount': 21 })).toBeNull();
     expect(extractTemplateOffer({ 'template-price': '$49' })).toEqual({ price: 49, isFree: false });
+  });
+
+  it('does not read an option ID in a price field as an amount', () => {
+    // The legacy "template-price" Option field holds an option ID. It comes after the numeric "price" field.
+    expect(extractTemplateOffer({ price: 79, 'template-cost': '$79 USD', 'template-price': 'ab8066c0ffee0123456789abcdef0123' })).toEqual({ price: 79, isFree: false });
+    expect(extractTemplateOffer({ 'template-price': '6abc0ffee0123456789abcdef0123456' })).toBeNull();
+    expect(extractTemplateOffer({ 'template-price': '0123456789abcdef01234567' })).toBeNull();
   });
 
   it('does not refresh price metadata by ambiguous template name', async () => {
@@ -4956,6 +5978,7 @@ describe('webflow-template-search worker', () => {
         '/templates/html/setrex-website-template': '<html><head><title>Setrex</title></head></html>',
       },
     });
+    installSearchCacheStub(true);
     const { env, close } = createTestEnv();
 
     try {
@@ -4971,6 +5994,11 @@ describe('webflow-template-search worker', () => {
       await env.DB.prepare('UPDATE template_documents SET thumbnail_image_url = NULL WHERE id IN (?, ?)')
         .bind('recAgentflow', 'recSetrex')
         .run();
+
+      for (const query of ['q=agentflow', 'template_slug=agentflow-website-template']) {
+        const response = await callWorker(new Request('https://templates.test/api/templates/search?' + query), env);
+        expect((await response.json() as any).pagination.total_items).toBe(1);
+      }
 
       const prune = await callWorker(
         new Request(
@@ -4996,6 +6024,11 @@ describe('webflow-template-search worker', () => {
         pruned_records: 1,
         skipped_records: [{ template_slug: 'setrex-website-template', status: 200, reason: 'listing_not_404' }],
       });
+
+      const exact = await callWorker(new Request('https://templates.test/api/templates/search?template_slug=agentflow-website-template'), env);
+      const exactBody = await exact.json() as any;
+      expect(exactBody.items).toEqual([]);
+      expect(exactBody.pagination.total_items).toBe(0);
 
       const agentflowResponse = await callWorker(new Request('https://templates.test/api/templates/search?q=agentflow'), env);
       const agentflowPayload = (await agentflowResponse.json()) as { pagination: { total_items: number } };
@@ -5089,6 +6122,135 @@ describe('webflow-template-search worker', () => {
       const setrexResponse = await callWorker(new Request('https://templates.test/api/templates/search?q=setrex'), env);
       const setrexPayload = (await setrexResponse.json()) as { pagination: { total_items: number } };
       expect(setrexPayload.pagination.total_items).toBe(0);
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('runs a scheduled creator refresh that propagates a Designer slug rename to every indexed template', async () => {
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [],
+      webflowCollectionItems: {
+        [DESIGNERS_COLLECTION_ID]: [
+          {
+            id: 'designer-olyflow',
+            isArchived: false,
+            isDraft: false,
+            fieldData: {
+              'sync-record-id': 'creator-olyflow',
+              name: 'OlyFlow',
+              slug: 'olyflow',
+              avatar: {
+                url: 'https://cdn.prod.website-files.com/site/olyflow-avatar.webp',
+                alt: 'OlyFlow',
+              },
+            },
+          },
+        ],
+      },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+
+    try {
+      // Two templates still indexed under the creator's previous slug. Their Airtable
+      // rows did not change, so the incremental sync would never revisit them.
+      await env.DB.prepare(
+        `INSERT INTO template_documents (
+          id, template_slug, name, creator_name, creator_record_id, creator_slug, creator_profile_url, synced_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          'recFyras',
+          'fyras-website-template',
+          'Fyras',
+          'OlyFlow',
+          'creator-olyflow',
+          'templix',
+          'https://webflow.com/templates/designers/templix',
+          '2026-05-26T00:00:00.000Z',
+          'recNaxova',
+          'naxova-website-template',
+          'Naxova',
+          'OlyFlow',
+          'creator-olyflow',
+          'templix',
+          'https://webflow.com/templates/designers/templix',
+          '2026-05-26T00:00:00.000Z',
+        )
+        .run();
+
+      await callScheduled('37 * * * *', env);
+
+      const refreshState = await env.DB.prepare('SELECT value_json FROM sync_state WHERE key = ?')
+        .bind('last_creator_refresh')
+        .first<{ value_json: string }>();
+      expect(JSON.parse(refreshState?.value_json ?? '{}')).toMatchObject({
+        mode: 'creator_refresh',
+        fetched_records: 1,
+        refreshed_records: 2,
+      });
+
+      const rows = await env.DB.prepare(
+        'SELECT id, creator_slug, creator_profile_url FROM template_documents WHERE creator_record_id = ? ORDER BY id',
+      )
+        .bind('creator-olyflow')
+        .all<{ id: string; creator_slug: string; creator_profile_url: string }>();
+      expect(rows.results).toEqual([
+        { id: 'recFyras', creator_slug: 'olyflow', creator_profile_url: 'https://webflow.com/templates/designers/olyflow' },
+        { id: 'recNaxova', creator_slug: 'olyflow', creator_profile_url: 'https://webflow.com/templates/designers/olyflow' },
+      ]);
+    } finally {
+      fetchMock.mockRestore();
+      close();
+    }
+  });
+
+  it('keeps the published creator slug when the Designer has an unpublished rename', async () => {
+    // The staged endpoint already shows the pending slug; the public profile page
+    // still lives at the published one, so template cards must keep linking there.
+    const designer = (slug: string) => ({
+      id: 'designer-olyflow',
+      isArchived: false,
+      isDraft: false,
+      fieldData: { 'sync-record-id': 'creator-olyflow', name: 'OlyFlow', slug },
+    });
+    const fetchMock = installAirtableFetchMock({
+      publishedAssets: [],
+      webflowCollectionItems: { [DESIGNERS_COLLECTION_ID]: [designer('olyflow-studio')] },
+      webflowLiveCollectionItems: { [DESIGNERS_COLLECTION_ID]: [designer('olyflow')] },
+    });
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'test-webflow-cms-token';
+
+    try {
+      await env.DB.prepare(
+        `INSERT INTO template_documents (
+          id, template_slug, name, creator_name, creator_record_id, creator_slug, creator_profile_url, synced_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          'recFyras',
+          'fyras-website-template',
+          'Fyras',
+          'OlyFlow',
+          'creator-olyflow',
+          'olyflow',
+          'https://webflow.com/templates/designers/olyflow',
+          '2026-05-26T00:00:00.000Z',
+        )
+        .run();
+
+      await callScheduled('37 * * * *', env);
+
+      const row = await env.DB.prepare('SELECT creator_slug FROM template_documents WHERE id = ?')
+        .bind('recFyras')
+        .first<{ creator_slug: string }>();
+      expect(row?.creator_slug).toBe('olyflow');
+      expect(
+        fetchMock.mock.calls.some(([input]) => String(input instanceof Request ? input.url : input).includes(`/collections/${DESIGNERS_COLLECTION_ID}/items/live`)),
+      ).toBe(true);
     } finally {
       fetchMock.mockRestore();
       close();

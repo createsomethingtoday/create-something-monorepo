@@ -9,6 +9,7 @@ import {
   getPublicProduct
 } from '../src/lib/data/productFamily.ts';
 import { getStripePrice, hasStripePricing } from '../src/lib/services/stripe.ts';
+import { PUBLIC_PRICING } from '../src/lib/data/publicPricing.ts';
 
 test('public product family separates Map, Build, and Control on one commercial path', () => {
   assert.deepEqual(PUBLIC_PRODUCT_SEQUENCE, ['map', 'build', 'control']);
@@ -84,29 +85,32 @@ test('canonical commercial interface sells managed Control operation instead of 
     'utf8'
   );
 
-  assert.match(commercialInterface, /name: "CREATE SOMETHING Control Commercial Interface"/);
-  assert.match(commercialInterface, /commercial_descriptor: "Managed AI Operations"/);
+  assert.match(commercialInterface, /name: ['"]CREATE SOMETHING Control Commercial Interface['"]/);
+  assert.match(commercialInterface, /commercial_descriptor: ['"]Managed AI Operations['"]/);
   assert.match(commercialInterface, /starting_monthly_usd: 900/);
-  assert.match(commercialInterface, /billing_unit: "managed_production_environment"/);
+  assert.match(commercialInterface, /billing_unit: ['"]managed_production_environment['"]/);
   assert.match(commercialInterface, /agent_count_metered: false/);
-  assert.match(commercialInterface, /ai_usage_billing: "client_owned_or_separately_metered"/);
+  assert.match(commercialInterface, /ai_usage_billing: ['"]client_owned_or_separately_metered['"]/);
   assert.match(commercialInterface, /forecast_threshold: 0\.75/);
   assert.match(commercialInterface, /automatic_charge: false/);
-  assert.match(commercialInterface, /new_workflows: "separately_scoped_build"/);
-  assert.match(commercialInterface, /higher_risk_operation: "custom"/);
-  assert.match(commercialInterface, /canonical_contract_ref: .*agent-commercial\/v1\/create-something\.json/);
-  assert.match(commercialInterface, /uncataloged_capability: "deny"/);
+  assert.match(commercialInterface, /new_workflows: ['"]separately_scoped_build['"]/);
+  assert.match(commercialInterface, /higher_risk_operation: ['"]custom['"]/);
+  assert.match(
+    commercialInterface,
+    /canonical_contract_ref: .*agent-commercial\/v1\/create-something\.json/
+  );
+  assert.match(commercialInterface, /uncataloged_capability: ['"]deny['"]/);
   assert.match(commercialInterface, /decision_receipt_required: true/);
-  assert.match(commercialInterface, /machine_payment_status: "inactive_until_price_receipts_caps_rollback_and_production_approval"/);
+  assert.match(
+    commercialInterface,
+    /machine_payment_status: ['"]inactive_until_price_receipts_caps_rollback_and_production_approval['"]/
+  );
   assert.match(commercialInterface, /payment_never_grants_private_or_write_access/);
-  assert.doesNotMatch(commercialInterface, /name: "Policy OS Commercial Interface"/);
+  assert.doesNotMatch(commercialInterface, /name: ['"]Policy OS Commercial Interface['"]/);
 });
 
 test('sales and delivery enablement preserve the managed operations commercial boundary', () => {
-  const salesReadme = readFileSync(
-    new URL('../content/sales/README.md', import.meta.url),
-    'utf8'
-  );
+  const salesReadme = readFileSync(new URL('../content/sales/README.md', import.meta.url), 'utf8');
   const buyerBrief = readFileSync(
     new URL('../content/sales/control-buyer-brief-ops-revops.md', import.meta.url),
     'utf8'
@@ -136,7 +140,13 @@ test('sales and delivery enablement preserve the managed operations commercial b
     'utf8'
   );
 
-  for (const source of [salesReadme, buyerBrief, discoveryScript, proposalInput, pricingFramework]) {
+  for (const source of [
+    salesReadme,
+    buyerBrief,
+    discoveryScript,
+    proposalInput,
+    pricingFramework
+  ]) {
     assert.match(source, /Managed AI Operations/);
     assert.match(source, /\$900(?: per month|\/month)/);
   }
@@ -162,10 +172,7 @@ test('sales and delivery enablement preserve the managed operations commercial b
 });
 
 test('Canon overlay projects Map publicly while keeping stable Atlas contracts', () => {
-  const manifest = readFileSync(
-    new URL('../canon-overlay/manifest.ts', import.meta.url),
-    'utf8'
-  );
+  const manifest = readFileSync(new URL('../canon-overlay/manifest.ts', import.meta.url), 'utf8');
   const surfacePolicy = readFileSync(
     new URL('../canon-overlay/surface-policy.md', import.meta.url),
     'utf8'
@@ -182,15 +189,12 @@ test('Canon overlay projects Map publicly while keeping stable Atlas contracts',
 });
 
 test('Map is the canonical public canvas route and Atlas redirects for compatibility', async () => {
-  const mapRoute = readFileSync(
-    new URL('../src/routes/map/+page.svelte', import.meta.url),
-    'utf8'
-  );
+  const mapRoute = readFileSync(new URL('../src/routes/map/+page.svelte', import.meta.url), 'utf8');
 
   assert.match(mapRoute, /CREATE SOMETHING Map/);
-  assert.match(mapRoute, /<SystemContextRail/);
+  assert.match(mapRoute, /Draw is a freeform canvas developed by CREATE SOMETHING/);
   assert.doesNotMatch(mapRoute, /<PublicAtlasStoryCanvas/);
-  assert.match(mapRoute, /<PublicAtlasCanvas bookingHref="\/book"/);
+  assert.match(mapRoute, /\{#if embeddedCanvasOpen\}[\s\S]*?<iframe[^>]*src="https:\/\/draw\.createsomething\.agency\/\?embed=agency"/);
   assert.doesNotMatch(mapRoute, /Public Atlas Canvas|eyebrow="Atlas/);
 
   const { load } = await import('../src/routes/atlas/+page.server.ts');
@@ -227,11 +231,11 @@ test('primary public entry points route visitors through Map -> Build -> Control
   ) as Array<{ path: string }>;
 
   assert.match(messaging, /selfMapHref: '\/map'/);
-  assert.match(services, /CREATE SOMETHING Map/);
-  assert.match(services, /CREATE SOMETHING Build/);
-  assert.match(services, /CREATE SOMETHING Control/);
+  assert.match(services, /getPublicProduct\('map'\)/);
+  assert.match(services, /getPublicProduct\('build'\)/);
+  assert.match(services, /getPublicProduct\('control'\)/);
   assert.match(services, /Control includes Map/);
-  assert.match(products, /Choose where the workflow is now\./);
+  assert.match(products, /How we work together\./);
   assert.match(products, /PUBLIC_PRODUCT_SEQUENCE\.map\(getPublicProduct\)/);
   assert.match(products, /Control includes Map/);
   assert.match(practice, /href: '\/map'/);
@@ -277,8 +281,9 @@ test('Control and Services present the approved Managed AI Operations offer', ()
     'utf8'
   );
 
-  assert.match(controlRoute, /Managed AI Operations/);
-  assert.match(controlRoute, /from \$900 per month after launch/i);
+  assert.match(controlRoute, /Managed Live Operations/);
+  assert.equal(PUBLIC_PRICING.managedControl.startingMonthlyUsd, 900);
+  assert.match(controlRoute, /PUBLIC_PRICING\.managedControl\.longLabel/);
   assert.match(controlRoute, /No per-agent fees/);
   assert.match(controlRoute, /AI usage.*(?:client|your) account/is);
   assert.match(controlRoute, /New workflows and integrations.*Build/is);
@@ -286,12 +291,12 @@ test('Control and Services present the approved Managed AI Operations offer', ()
   assert.doesNotMatch(controlRoute, /Launch pricing pending/);
 
   assert.match(servicesRoute, /Managed AI Operations/);
-  assert.match(servicesRoute, /From \$900\/month/);
+  assert.match(servicesRoute, /PUBLIC_PRICING\.managedControl\.label/);
   assert.match(servicesRoute, /AI usage.*separately metered/is);
   assert.doesNotMatch(servicesRoute, /Control includes Map; pricing configured at launch/);
 
   assert.match(servicesPath, /Managed AI Operations/);
-  assert.match(servicesPath, /from \$900\/month/);
+  assert.match(servicesPath, /PUBLIC_PRICING\.managedControl\.label/);
 });
 
 test('Map and Control checkout shapes stay inactive until approved Stripe prices exist', () => {
@@ -308,8 +313,14 @@ test('public manifest exposes Map, Build, and Control while retaining Policy OS 
     services: Array<{ slug: string; title: string; description: string }>;
   };
 
-  assert.equal(manifest.services.find((item) => item.slug === 'map')?.title, 'CREATE SOMETHING Map');
-  assert.equal(manifest.services.find((item) => item.slug === 'build')?.title, 'CREATE SOMETHING Build');
+  assert.equal(
+    manifest.services.find((item) => item.slug === 'map')?.title,
+    'CREATE SOMETHING Map'
+  );
+  assert.equal(
+    manifest.services.find((item) => item.slug === 'build')?.title,
+    'CREATE SOMETHING Build'
+  );
   assert.equal(
     manifest.services.find((item) => item.slug === 'control')?.title,
     'CREATE SOMETHING Control'
@@ -338,4 +349,21 @@ test('active public journey does not leak compatibility names as commercial copy
     assert.doesNotMatch(source, /href=["']\/atlas["']/, routePath);
     assert.doesNotMatch(source, /\bPolicy OS\b/, routePath);
   }
+});
+
+
+test('products opening omits the decorative junction while retaining its action and product paths', () => {
+  const products = readFileSync(
+    new URL('../src/routes/products/+page.svelte', import.meta.url),
+    'utf8'
+  );
+  const opening = products.split('<div id="products-opening"')[1].split('<section id="capabilities"')[0];
+  assert.doesNotMatch(products, /AgencyProductJunction/);
+  assert.doesNotMatch(opening, /\{#snippet artifact\(/);
+  assert.doesNotMatch(products, /performance-campaign-opening__artifact/);
+  assert.match(opening, /title="Three ways to work together\."/);
+  assert.match(opening, /<Button href="#capabilities">Inspect the work<\/Button>/);
+  assert.match(opening, /<AgencyRecordedWork id="product-recorded-work" title="Start with the actual work\." \/>/);
+  assert.match(opening, /<AgencyPathChoices label="Choose a product path" \/>/);
+  assert.match(products, /\{#each filmStories as story\}/);
 });

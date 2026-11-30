@@ -9,15 +9,17 @@ import { getSyncMetadata } from '$lib/utils/sync-schedule';
 /**
  * API endpoint to fetch top templates leaderboard data
  * 
- * DATA UPDATE SCHEDULE:
- * - Source: Webflow's external data pipeline updates Airtable weekly
- * - Schedule: Every Monday at 16:00 UTC (4 PM UTC)
- * - Window: Rolling 30-day sales data (e.g., if updated Jan 13, shows Dec 14 - Jan 13)
- * - Frequency: The sales numbers remain static between weekly updates
- * 
- * IMPORTANT: The totalMarketplaceSales number will NOT change daily. It only updates
- * when Webflow's external system refreshes the Airtable data on Mondays at 4 PM UTC.
- * This is expected behavior - the data represents a weekly snapshot, not real-time data.
+ * DATA UPDATE SCHEDULE (see webflow-dashboard-core/sync-schedule):
+ * - Window: the 30 days ending Monday 16:00 UTC
+ * - Published: Tuesday, after the daily warehouse load covers the whole window
+ * - The numbers stay fixed between weekly snapshots; they are not real-time.
+ * - Sales include orders through creator fulfillment links (paid off-platform);
+ *   fulfillmentSales30d / totalFulfillmentSales split them out.
+ * - Revenue: Webflow does not see the price a fulfillment-link buyer paid, and
+ *   list price is an upper limit. When the snapshot has the split
+ *   (summary.revenueBasis = 'marketplace-checkout'), a creator's own revenue is
+ *   checkoutRevenue30d and revenueRank ranks revenue from Marketplace checkout only.
+ *   Older snapshots count link sales at list price (revenueBasis = 'list-price').
  */
 export const GET: RequestHandler = async ({ locals, platform }) => {
 	if (!locals.user?.email) {
@@ -62,13 +64,16 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 			const isUserTemplate = userEmails.has(creatorEmail.toLowerCase());
 
 			return {
+				templateId: record.templateId,
 				templateName: record.templateName || '',
 				category: record.category || '',
 				// Only show email for user's own templates
 				creatorEmail: isUserTemplate ? creatorEmail : undefined,
 				totalSales30d: record.totalSales30d || 0,
-				// Redact competitor revenue data
+				// Redact competitor revenue data and sales-channel split
 				totalRevenue30d: isUserTemplate ? record.totalRevenue30d || 0 : undefined,
+				fulfillmentSales30d: isUserTemplate ? record.fulfillmentSales30d : undefined,
+				checkoutRevenue30d: isUserTemplate ? record.checkoutRevenue30d : undefined,
 				avgRevenuePerSale: isUserTemplate ? record.avgRevenuePerSale || 0 : undefined,
 				salesRank: record.salesRank || 0,
 				revenueRank: record.revenueRank || 0,
@@ -89,8 +94,14 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 
 		// Calculate summary stats
 		const topTemplate = leaderboard[0] || null;
-		const totalMarketplaceSales = leaderboard.reduce((sum, t) => sum + t.totalSales30d, 0);
-		const userTotalRevenue = userTemplates.reduce((sum, t) => sum + (t.totalRevenue30d || 0), 0);
+		const totalMarketplaceSales = leaderboardResult.marketplaceSummary?.totalSales ?? leaderboard.reduce((sum, t) => sum + t.totalSales30d, 0);
+		// The split is all or nothing in a snapshot, so one row tells the basis.
+		const revenueBasis = records.some((record) => record.checkoutRevenue30d !== undefined)
+			? 'marketplace-checkout'
+			: 'list-price';
+		const shownRevenue = (t: { checkoutRevenue30d?: number; totalRevenue30d?: number }) =>
+			t.checkoutRevenue30d ?? t.totalRevenue30d ?? 0;
+		const userTotalRevenue = userTemplates.reduce((sum, t) => sum + shownRevenue(t), 0);
 
 		// Get actual sync schedule metadata (not current time)
 		const syncMetadata = getSyncMetadata({
@@ -107,11 +118,15 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 						topTemplate: topTemplate
 							? {
 									name: topTemplate.templateName,
-									revenue: topTemplate.isUserTemplate ? topTemplate.totalRevenue30d : undefined,
+									revenue: topTemplate.isUserTemplate ? shownRevenue(topTemplate) : undefined,
 									sales: topTemplate.totalSales30d
 								}
 							: null,
 						totalMarketplaceSales,
+						totalFulfillmentSales: leaderboardResult.marketplaceSummary?.fulfillmentSales ?? null,
+						revenueBasis,
+            snapshotVersion: leaderboardResult.snapshotVersion,
+        salesSource: leaderboardResult.marketplaceSummary ? 'marketplace-snapshot' : 'leaderboard-top-50',
 						userTotalRevenue,
 						userBestRank:
 							userTemplates.length > 0

@@ -1,8 +1,19 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 
 import { prepareAdminTemplateFill, prepareAdminTemplateFillBatch } from './admin-template-fill.js';
-import { MRP_VISIBILITY_VALUES, setMrpVisibility, type MarketplaceAdminConfig } from './admin-mrp.js';
+import {
+  createMrpTemplate,
+  readMrp,
+  updateMrpTemplate,
+  type MrpTemplateUpdateFields,
+  type MarketplaceAdminConfig,
+  type MrpTemplateCreatePayload,
+} from './admin-mrp.js';
+import { executeDelist, executeRelist, findDelistDrift, previewDelist, type MarketplaceCmsConfig } from './marketplace-delist.js';
+import { DELIST_REASON_VALUES } from './schema.js';
+import { filterGuidelines, formatGuidelinesMarkdown, getSubmissionGuidelines } from './submission-guidelines.js';
 import {
   buildAdminExecuteBundle,
   buildAdminTemplateCreateExecuteScript,
@@ -20,7 +31,28 @@ import {
 } from './thumbnail-proxy.js';
 import type { AirtableClient, TemplateReviewAssetThumbnails, TemplateReviewQueueItem } from './airtable.js';
 import { AirtableClientError } from './airtable.js';
+import { renderCreatorFacingHtml, ZENDESK_WRITABLE_STATUSES, ZendeskClientError, type ZendeskClient } from './zendesk.js';
+import {
+  buildDecisionSummary,
+  buildReleaseNotice,
+  type DecisionSummary,
+  type ReviewEvent,
+  ReviewCommentsClientError,
+  type ReleaseNotice,
+  type ReleaseNotification,
+  type ReviewComment,
+  type ReviewCommentsClient,
+  type ReviewOutcome,
+  type SummaryInput,
+  splitCommentBody,
+} from './review-comments.js';
+import { observeTemplateHandoff, templateHandoffRequestSchema } from './handoff-observation.js';
 import { CHECKLIST_KIND_VALUES, parseChecklist } from './checklist.js';
+import {
+  COMMUNITY_QUEUE_WRITE_TOOL_NAMES,
+  registerCommunityQueueTools,
+  type CommunityQueueConfig,
+} from './community-queue.js';
 import { COMPREHENSIVE_REVIEW_LANE_IDS, EVIDENCE_LABELS, formatComprehensiveAgentReviewFeedback } from './comprehensive-review-feedback.js';
 import { COMPREHENSIVE_REVIEW_CONTRACT } from './comprehensive-review-contract.js';
 import { RUBRIC_DIMENSIONS } from './comprehensive-review-contract.js';
@@ -37,10 +69,18 @@ import {
   SCREENSHOT_VIEWPORT_NAMES,
   type ScreenshotCaptureConfig,
 } from './published-site-screenshots.js';
+import {
+  fetchPublishedSiteStylesheet,
+  MAX_SEARCH_TERMS,
+  MAX_STYLESHEET_BYTES,
+  MAX_STYLESHEET_MAX_CHARS,
+  MIN_STYLESHEET_MAX_CHARS,
+  PublishedSiteStylesheetError,
+} from './published-site-stylesheet.js';
 import { TEMPLATE_REVIEW_FIELD_MAP } from './schema.js';
 import { REVIEW_WORKFLOW } from './prompts.js';
 import type { ReviewerProfile } from './reviewer-directory.js';
-import { PUBLISHED_SITE_VALIDATION_CHECKS, runPublishedSiteValidation, type ValidationToolConfig } from './validation.js';
+import { PUBLISHED_SITE_VALIDATION_CHECKS, previewLinkForValidation, runPublishedSiteValidation, type ValidationToolConfig } from './validation.js';
 
 type ClientFactory = () => AirtableClient;
 type ReviewerFactory = () => ReviewerProfile | null;
@@ -84,7 +124,7 @@ function asSuccess(data: unknown) {
 }
 
 function asError(error: unknown) {
-  if (error instanceof AirtableClientError) {
+  if (error instanceof AirtableClientError || error instanceof ZendeskClientError || error instanceof ReviewCommentsClientError) {
     return jsonContent(
       {
         ok: false,
@@ -140,6 +180,253 @@ function requireResolvedReviewer(getReviewer: ReviewerFactory) {
     throw new AirtableClientError('REVIEWER_IDENTITY_UNAVAILABLE', 'Current reviewer identity is not configured for this MCP runtime.', 503);
   }
   return reviewer;
+}
+
+/** Review comments are attributed by email, so the reviewer directory entry must carry one. */
+function requireReviewerEmail(getReviewer: ReviewerFactory): string {
+  const reviewer = requireResolvedReviewer(getReviewer);
+  if (!reviewer.email) {
+    throw new AirtableClientError('REVIEWER_EMAIL_UNAVAILABLE', 'The reviewer directory has no email for this reviewer; review comments need one.', 503);
+  }
+  return reviewer.email;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const commentWindowShape = {
+  days: z.number().int().min(1).max(366).optional().describe('The last N days, ending now or at end_date. Ignored when start_date is set.'),
+  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('First day, UTC (YYYY-MM-DD).'),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Last day, UTC, included (YYYY-MM-DD).'),
+};
+
+const commentReviewerSchema = z
+  .string()
+  .min(1)
+  .max(254)
+  .default('me')
+  .describe('"me" (default) for the signed-in reviewer, "all" for every reviewer, or one reviewer\'s email.');
+
+/** The window for the comment service. With no input it is all time. */
+export function commentWindow(
+  input: { days?: number; start_date?: string; end_date?: string },
+  now: Date = new Date(),
+): { from?: string; to?: string } {
+  const end = input.end_date ? Date.parse(`${input.end_date}T00:00:00Z`) + DAY_MS : undefined;
+  const to = end === undefined ? undefined : new Date(end).toISOString();
+  if (input.start_date) return { from: `${input.start_date}T00:00:00.000Z`, ...(to ? { to } : {}) };
+  if (input.days) return { from: new Date((end ?? now.getTime()) - input.days * DAY_MS).toISOString(), ...(to ? { to } : {}) };
+  return to ? { to } : {};
+}
+
+/** The author to filter on: undefined for every reviewer. */
+function commentAuthor(reviewer: string, actorEmail: string): string | undefined {
+  const value = reviewer.trim().toLowerCase();
+  if (value === 'me') return actorEmail.toLowerCase();
+  if (value === 'all') return undefined;
+  if (!EMAIL_SHAPE.test(value)) {
+    throw new AirtableClientError('INVALID_REVIEWER', 'reviewer must be "me", "all", or an email address.', 400);
+  }
+  return value;
+}
+
+type CommentKind = 'sent' | 'draft' | 'internal' | 'creator_reply';
+
+function commentKind(comment: ReviewComment): CommentKind {
+  if (comment.authorRole === 'creator') return 'creator_reply';
+  return comment.visibility === 'released' ? 'sent' : comment.visibility;
+}
+
+/** One comment for a list: short keys, no nulls, the body cut to `bodyChars`. */
+function compactComment(comment: ReviewComment, bodyChars: number): Record<string, unknown> {
+  const cut = comment.body.length > bodyChars;
+  return {
+    id: comment.id,
+    version_id: comment.versionRef,
+    asset_id: comment.assetRef,
+    author: comment.authorEmail,
+    kind: commentKind(comment),
+    created_at: comment.createdAt,
+    ...(comment.releasedAt && comment.releasedAt !== comment.createdAt ? { sent_at: comment.releasedAt } : {}),
+    ...(comment.resolution !== 'open' ? { resolution: comment.resolution } : {}),
+    ...(comment.parentId ? { parent_id: comment.parentId } : {}),
+    ...(comment.rubricRef ? { rubric_ref: comment.rubricRef } : {}),
+    body: cut ? `${comment.body.slice(0, bodyChars).trimEnd()}…` : comment.body,
+    ...(cut ? { body_chars: comment.body.length } : {}),
+  };
+}
+
+/**
+ * The creator address is the one review tickets go to today: the override on
+ * the asset when set, else the creator's. No usable address means no email.
+ */
+function templateReleaseNotice(
+  asset: { templateName?: string; creatorEmail?: string; creatorName?: string } | undefined,
+  versionNumber: number | undefined,
+  outcome?: ReviewOutcome,
+): ReleaseNotice | undefined {
+  return buildReleaseNotice({
+    email: asset?.creatorEmail,
+    name: asset?.creatorName,
+    assetName: asset?.templateName,
+    assetType: 'Template',
+    versionNumber,
+    outcome,
+  });
+}
+
+/** A decision's summary from the version record after the status write: rating, improvement areas, trust level. */
+function templateDecisionSummary(
+  version: Parameters<typeof buildDecisionSummary>[0],
+  outcome: ReviewOutcome,
+): SummaryInput {
+  return buildDecisionSummary(version, { assetType: 'Template' }, outcome);
+}
+
+/** The outcome a decision review status stands for; "(No Notification)" variants count the same. Other statuses: undefined. */
+function outcomeOfReviewStatus(status: string | undefined): ReviewOutcome | undefined {
+  const text = (status ?? '').toLowerCase();
+  if (text.includes('changes requested')) return 'changes_requested';
+  if (text.includes('rejected')) return 'rejected';
+  if (text.includes('approved')) return 'approved';
+  return undefined;
+}
+
+/**
+ * The summary "Send to creator" (release_feedback) sends when no decision is made in the same call:
+ * - the version's review status is a decision status: that outcome, with the version's rating;
+ * - otherwise `changes_requested`, but only when the version has a quality rating;
+ * - otherwise none (no rating means nothing to tell the creator).
+ */
+function releaseFeedbackSummary(version: Parameters<typeof buildDecisionSummary>[0] & { reviewStatus?: string }): SummaryInput | undefined {
+  const outcome = outcomeOfReviewStatus(version.reviewStatus);
+  if (outcome) return templateDecisionSummary(version, outcome);
+  return version.qualityRating?.trim() ? templateDecisionSummary(version, 'changes_requested') : undefined;
+}
+
+/** How the "feedback is ready" email went, in the shape every release result carries. */
+function emailResult(notification: ReleaseNotification | undefined): Record<string, unknown> {
+  return {
+    creator_email_sent: notification?.status === 'sent',
+    ...(notification ? { notification } : {}),
+    ...(notification?.status === 'none' && notification.reason === 'no_recipient'
+      ? { email_note: 'No email was sent: the asset record has no usable creator email address.' }
+      : {}),
+    ...(notification?.status === 'failed'
+      ? { email_next_step: 'The feedback is released, but the email did not send. To retry the email, run template_review_release_feedback for this version with expected_drafts set to [].' }
+      : {}),
+  };
+}
+
+/**
+ * The "send feedback" step after a decision. Posts the decision's feedback as
+ * a reviewer comment (once; a retried decision does not repeat it) and
+ * releases every draft on the version. Airtable is already updated when this
+ * runs, so a comments failure is reported in the result, never thrown.
+ */
+async function releaseFeedbackAfterDecision(
+  decisionTool: string,
+  comments: ReviewCommentsClient,
+  versionId: string,
+  assetId: string | undefined,
+  actorEmail: string,
+  feedback?: string,
+  notice?: ReleaseNotice,
+  summary?: SummaryInput,
+): Promise<Record<string, unknown>> {
+  try {
+    let added = false;
+    const body = feedback?.trim();
+    if (body) {
+      if (!assetId) {
+        throw new AirtableClientError('VERSION_ASSET_ID_MISSING', 'Template version is missing its asset linkage.', 500, { version_id: versionId });
+      }
+      const existing = await comments.listVersion(versionId, actorEmail);
+      const author = actorEmail.toLowerCase();
+      // An internal note with the same words is not feedback: it never reaches the creator.
+      // Feedback over the service limit goes out as several comments, in order. A repeat adds only the missing parts.
+      for (const part of splitCommentBody(body)) {
+        const alreadyPosted = existing.some(
+          (comment) => comment.visibility !== 'internal' && comment.authorEmail === author && comment.body === part,
+        );
+        if (alreadyPosted) continue;
+        await comments.add(versionId, actorEmail, { assetRef: assetId, body: part, visibility: 'draft' });
+        added = true;
+      }
+    }
+    const { released, notification } = await (summary ? comments.release(versionId, actorEmail, notice, undefined, summary) : comments.release(versionId, actorEmail, ...(notice ? [notice] : [])));
+    return { ok: true, feedback_comment_added: added, released, ...emailResult(notification) };
+  } catch (error) {
+    const known = error instanceof ReviewCommentsClientError || error instanceof AirtableClientError;
+    return {
+      ok: false,
+      error: {
+        code: known ? error.code : 'UNEXPECTED_ERROR',
+        message: error instanceof Error ? error.message : String(error),
+        status: known ? (error.status ?? 500) : 500,
+      },
+      next_step: `The review status is saved. To retry, re-run ${decisionTool} with the same input; the feedback is posted only once.`,
+    };
+  }
+}
+
+/**
+ * Free-text search syntax that would widen or negate the group scope the tool promises:
+ * a `group:` / `-group:` term, or a standalone Boolean `OR` (its right-hand branch is not
+ * constrained by the leading group clause).
+ */
+const ZENDESK_SCOPE_OVERRIDE_TERM = /(^|\s)(-?group:|OR(?=\s|$))/i;
+
+/** Zendesk tag values: letters, digits, underscore, hyphen, dot. Anything else (spaces, colons, OR) is search syntax, not a tag. */
+const ZENDESK_TAG_VALUE = /^[A-Za-z0-9_.-]+$/;
+
+function rejectScopeOverride(params: { query?: string; tags?: string[] }, scope: 'marketplace_review' | 'all'): void {
+  if (scope === 'all') return;
+  if (params.query && ZENDESK_SCOPE_OVERRIDE_TERM.test(params.query)) {
+    throw new ZendeskClientError(
+      'ZENDESK_SCOPE_OVERRIDE_REJECTED',
+      'query must not contain a group: term or a Boolean OR; the Marketplace Review group scope is applied by the tool. Pass scope="all" to search outside it.',
+      400,
+      { query: params.query },
+    );
+  }
+  const badTag = (params.tags ?? []).find((tag) => !ZENDESK_TAG_VALUE.test(tag));
+  if (badTag !== undefined) {
+    throw new ZendeskClientError(
+      'ZENDESK_SCOPE_OVERRIDE_REJECTED',
+      'tags must be plain Zendesk tag values (letters, digits, underscore, hyphen, dot); search syntax is not accepted inside a tag filter.',
+      400,
+      { tag: badTag },
+    );
+  }
+}
+
+function requireZendesk(runtimeConfig: ToolRuntimeConfig, verb: 'reads' | 'writes'): ZendeskClient {
+  const zendesk = runtimeConfig.getZendeskClient?.() ?? null;
+  if (!zendesk) {
+    throw new ZendeskClientError(
+      'ZENDESK_NOT_CONFIGURED',
+      `Zendesk ${verb} are not configured on this deployment (ZENDESK_API_TOKEN / ZENDESK_API_EMAIL missing).`,
+      503,
+    );
+  }
+  return zendesk;
+}
+
+/** Idempotency key for an outbound ticket: same asset + requester + subject + message → same ticket. */
+export const OUTBOUND_EXTERNAL_ID_PREFIX = 'template-review-mcp:';
+function outboundTicketExternalId(assetId: string, requesterEmail: string, subject: string, message: string): string {
+  const digest = createHash('sha256').update(`${requesterEmail.toLowerCase()}\n${subject}\n${message}`).digest('hex').slice(0, 24);
+  return `${OUTBOUND_EXTERNAL_ID_PREFIX}${assetId}:${digest}`;
+}
+
+function requireLinkedTicket(version: { versionId: string; zendeskTicketId?: string }): string {
+  if (!version.zendeskTicketId) {
+    throw new ZendeskClientError('NO_ZENDESK_TICKET', 'This template version has no linked Zendesk ticket (🧘ZD ID is empty).', 404, {
+      version_id: version.versionId,
+    });
+  }
+  return version.zendeskTicketId;
 }
 
 function reviewerPayload(reviewer: ReviewerProfile) {
@@ -205,6 +492,36 @@ export interface ToolRuntimeConfig extends ValidationToolConfig {
   adminExecute?: AdminExecuteConfig;
   marketplaceAdmin?: MarketplaceAdminConfig;
   screenshotCapture?: ScreenshotCaptureConfig;
+  /** Timeout for published-site stylesheet fetches (defaults to 20s). */
+  stylesheetTimeoutMs?: number;
+  /**
+   * Zendesk client for the ticket leg (thread read, search, status, follow-up).
+   * Returns null when ZENDESK_API_TOKEN / ZENDESK_API_EMAIL are not provisioned;
+   * the tools then fail closed with ZENDESK_NOT_CONFIGURED.
+   */
+  getZendeskClient?: () => ZendeskClient | null;
+  /**
+   * Review comments service (replaces Zendesk threads for template reviews).
+   * Returns null when REVIEW_COMMENTS_URL / REVIEW_COMMENTS_API_KEY are not
+   * set; the comment tools then stay unregistered and decisions are unchanged.
+   */
+  getReviewCommentsClient?: () => ReviewCommentsClient | null;
+  /**
+   * True when the Airtable automation "Review Status Trigger" posts and
+   * releases decision feedback for templates (REVIEW_COMMENTS_DECISIONS=airtable).
+   * The decision tools then only write Airtable, so the creator gets one email.
+   */
+  decisionFeedbackByAutomation?: boolean;
+  /** Marketplace Templates CMS access for delist/relist; fails closed without a site token. */
+  marketplaceCms?: MarketplaceCmsConfig;
+  /** Submission guidelines endpoint (template-search Worker); defaults to production. */
+  guidelinesUrl?: string;
+  /**
+   * Marketplace Creators community response queue (service binding to the
+   * creator MCP). The tools fail closed with COMMUNITY_QUEUE_NOT_CONFIGURED
+   * when the binding is absent.
+   */
+  communityQueue?: CommunityQueueConfig;
 }
 
 /**
@@ -226,15 +543,91 @@ export const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'template_review_update_version_review',
   'template_review_approve_version',
   'template_review_reject_version',
+  // Zendesk writes: a public follow-up reaches the creator; a status change can
+  // fire Zendesk's solved-notification email. Read-only sessions never see them.
+  'template_review_send_ticket_followup',
+  'template_review_update_ticket_status',
+  'template_review_create_ticket',
+  'template_review_link_version_ticket',
+  // Review comments: drafts and releases reach the creator; edits, deletes and
+  // resolutions change the review record.
+  'template_review_add_comment',
+  'template_review_edit_comment',
+  'template_review_delete_comment',
+  'template_review_release_feedback',
+  'template_review_resolve_comment',
+  // Featured-batch curation writes: pick star + reason, votes, and the batch
+  // finalization flag that arms the creator-notification worker.
+  'template_review_set_featured_pick',
+  'template_review_cast_featured_vote',
+  'template_review_set_featured_flag',
   // Execute-script generators write nothing server-side, but the scripts they
   // hand out submit to Webflow Admin when the reviewer runs them. Read-only
   // sessions must not receive them.
   'template_review_prepare_admin_template_create_execute',
   'template_review_prepare_admin_template_update_execute',
   'template_review_prepare_admin_template_thumbnail_execute',
-  // Server-side Webflow write: flips MarketplaceResourceProfile visibility.
-  'template_review_set_mrp_visibility',
+  // Server-side Webflow writes: create the MRP + Template, complete its fields.
+  'template_review_create_admin_template',
+  'template_review_complete_admin_template',
+  // Marketplace listing takedown/restore: writes Airtable and the live
+  // Templates CMS (including other templates' related-assets).
+  'template_review_delist_template',
+  'template_review_relist_template',
+  // Community response queue: draft and dismissal are internal; send posts a
+  // public reply in the Marketplace Creators space.
+  ...COMMUNITY_QUEUE_WRITE_TOOL_NAMES,
 ]);
+
+/**
+ * Next steps after the server-side create. All run through the MCP; nobody
+ * needs to open /admin/templates/<id>.
+ */
+const NEXT_STEPS_AFTER_CREATE = [
+  'Run template_review_complete_admin_template to push the thumbnail, Category, Primary Tag, Type, Cost and Detail Page Path and read them back.',
+  'Work the 🚀Publishing Checklist with template_review_set_checklist_items.',
+  'Approve the version with template_review_approve_version.',
+] as const;
+
+/**
+ * Fields the route accepts but stores only on the legacy Template, which the
+ * key-authenticated route cannot read back. webflow/webflow#123284 makes the
+ * route store them; until it ships they are sent but unverified.
+ */
+const LEGACY_TEMPLATE_ONLY_FIELDS = ['templateMetadata.extCategory', 'templateMetadata.extMainTag'] as const;
+
+type AdminFieldCheck = { field: string; sent: unknown; stored: unknown; status: 'stored' | 'mismatch' | 'unverifiable' };
+
+function readPath(doc: Record<string, unknown> | null, path: string): unknown {
+  return path.split('.').reduce<unknown>((value, key) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined), doc);
+}
+
+function compareAdminFields(sent: MrpTemplateUpdateFields, stored: Record<string, unknown> | null): AdminFieldCheck[] {
+  const paths: Array<[string, unknown]> = [
+    ['name', sent.name],
+    ['description', sent.description],
+    ['price.value', sent.price?.value],
+    ['templateMetadata.type', sent.templateMetadata?.type],
+    ['templateMetadata.extDetailPageUrl', sent.templateMetadata?.extDetailPageUrl],
+    ['templateMetadata.extCategory', sent.templateMetadata?.extCategory],
+    ['templateMetadata.extMainTag', sent.templateMetadata?.extMainTag],
+    ['thumbnailImage.url', sent.thumbnailImage?.url],
+  ];
+  return paths
+    .filter(([, value]) => value !== undefined)
+    .map(([field, value]) => {
+      const storedValue = readPath(stored, field);
+      if (stored === null || ((LEGACY_TEMPLATE_ONLY_FIELDS as readonly string[]).includes(field) && storedValue === undefined)) {
+        return { field, sent: value, stored: storedValue ?? null, status: 'unverifiable' as const };
+      }
+      if (field === 'thumbnailImage.url') {
+        // The route copies the image to the template's CDN path once #123284 ships; any stored URL there counts.
+        const ok = storedValue === value || (typeof storedValue === 'string' && /\/template-assets\/[0-9a-f]{24}\/thumbnails\//.test(storedValue));
+        return { field, sent: value, stored: storedValue ?? null, status: ok ? ('stored' as const) : ('mismatch' as const) };
+      }
+      return { field, sent: value, stored: storedValue ?? null, status: storedValue === value ? ('stored' as const) : ('mismatch' as const) };
+    });
+}
 
 export function registerTools(
   mcpServer: McpServer,
@@ -244,13 +637,284 @@ export function registerTools(
   access: ToolAccess = { allowWrites: true },
 ): void {
   const registerOnServer = mcpServer.tool.bind(mcpServer) as (...args: unknown[]) => unknown;
+  const reviewComments = runtimeConfig.getReviewCommentsClient?.() ?? null;
+  /** One sender per decision: this MCP, or the Airtable automation when it is switched on. */
+  const sendDecisionFeedback: typeof releaseFeedbackAfterDecision = (...args) =>
+    runtimeConfig.decisionFeedbackByAutomation
+      ? Promise.resolve({
+          ok: true,
+          handled_by: 'airtable_automation',
+          note: 'The review status is saved. The Airtable automation posts the feedback to the review thread, releases the drafts, and emails the creator.',
+        })
+      : releaseFeedbackAfterDecision(...args);
   const server = {
+    registerTool: ((name: string, ...rest: unknown[]) => {
+      if (access.allowedToolNames && !access.allowedToolNames.has(name)) return undefined;
+      if (!access.allowWrites && WRITE_TOOL_NAMES.has(name)) return undefined;
+      return (mcpServer.registerTool.bind(mcpServer) as (...args: unknown[]) => unknown)(name, ...rest);
+    }) as McpServer['registerTool'],
     tool: ((name: string, ...rest: unknown[]) => {
       if (access.allowedToolNames && !access.allowedToolNames.has(name)) return undefined;
       if (!access.allowWrites && WRITE_TOOL_NAMES.has(name)) return undefined;
       return registerOnServer(name, ...rest);
     }) as McpServer['tool'],
   };
+
+  /** Zendesk thread (when the version has one) plus the version's review comments. */
+  async function readThreadWithComments(
+    comments: ReviewCommentsClient,
+    versionId: string,
+    includeInternal: boolean,
+    limit: number,
+  ): Promise<Record<string, unknown>> {
+    // Private notes and drafts are reviewer-only.
+    if (includeInternal) requireResolvedReviewer(getReviewer);
+    const { version } = await getClient().getScopedVersion(versionId);
+    const zendesk = runtimeConfig.getZendeskClient?.() ?? null;
+    const ticketId = version.zendeskTicketId;
+    const thread = zendesk && ticketId ? await zendesk.getTicketThread(ticketId, { includeInternalNotes: includeInternal, limit }) : null;
+
+    const reviewerEmail = getReviewer()?.email;
+    let reviewComments: ReviewComment[] | null = null;
+    let reviewCommentsError: Record<string, unknown> | null = null;
+    if (reviewerEmail) {
+      try {
+        const all = await comments.listVersion(versionId, reviewerEmail);
+        reviewComments = includeInternal ? all : all.filter((comment) => comment.visibility === 'released');
+      } catch (error) {
+        // Keep the Zendesk thread already read; report the comments failure beside it.
+        if (!(error instanceof ReviewCommentsClientError)) throw error;
+        reviewCommentsError = { code: error.code, message: error.message, status: error.status ?? 500 };
+      }
+    }
+
+    return {
+      version_id: versionId,
+      asset_id: version.assetId,
+      version_number: version.versionNumber,
+      ticket_url: zendesk && ticketId ? zendesk.agentTicketUrl(ticketId) : null,
+      thread,
+      ...(thread === null
+        ? { thread_note: ticketId ? 'Zendesk reads are not configured on this deployment.' : 'This version has no linked Zendesk ticket (🧘ZD ID is empty).' }
+        : {}),
+      review_comments: reviewComments,
+      ...(reviewCommentsError ? { review_comments_error: reviewCommentsError } : {}),
+      ...(reviewComments === null && !reviewCommentsError ? { review_comments_note: 'Review comments need a mapped reviewer identity with an email.' } : {}),
+    };
+  }
+
+  if (reviewComments) {
+    const commentIdSchema = z.string().min(1).max(64);
+
+    server.tool(
+      'template_review_list_comments',
+      'Read-only: every review comment on a template version (drafts, internal notes, released feedback, and creator replies), oldest first, plus decision_summary: the quality rating, improvement areas and next-step text the service sends to the creator with the feedback (null when none is set), plus events: what the service told the creator about the review outside the comments, such as review_started (the notice a creator gets the first time the version moves to In Review), each with its time and whether the email was sent. Requires a mapped reviewer identity.',
+      { version_id: z.string().min(1) },
+      async ({ version_id }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const { version } = await getClient().getScopedVersion(version_id);
+          const comments = await reviewComments.listVersion(version_id, actorEmail);
+          // A failed events read must not hide the comments.
+          let events: ReviewEvent[] = [];
+          let eventsError: string | undefined;
+          try {
+            events = await reviewComments.listEvents(version_id, actorEmail);
+          } catch (error) {
+            eventsError = error instanceof Error ? error.message : String(error);
+          }
+          let decisionSummary: DecisionSummary | null = null;
+          let decisionSummaryError: string | undefined;
+          try {
+            decisionSummary = await reviewComments.getSummary(version_id, actorEmail);
+          } catch (error) {
+            decisionSummaryError = error instanceof Error ? error.message : String(error);
+          }
+          return asSuccess({
+            version_id,
+            asset_id: version.assetId,
+            comments,
+            decision_summary: decisionSummary,
+            ...(decisionSummaryError ? { decision_summary_error: decisionSummaryError } : {}),
+            events,
+            ...(eventsError ? { events_error: eventsError } : {}),
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_comment_metrics',
+      'Read-only: how many review comments a reviewer wrote and sent to creators, in one call. Use this for "how many comments have I sent"; do not tally template_review_list_comments results. Returns written (created in the window), sent (released to the creator in the window), draft and internal (written in the window, still in that state), and the versions and assets the comments are on. reviewer "all" adds one row per reviewer and the count of creator replies. With no dates the window is all time. Counts cover the review comment threads only: feedback that went through a Zendesk ticket or the Airtable Review Feedback field is not counted. Requires a mapped reviewer identity.',
+      { reviewer: commentReviewerSchema, ...commentWindowShape },
+      async ({ reviewer, days, start_date, end_date }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const author = commentAuthor(reviewer, actorEmail);
+          const metrics = await reviewComments.metrics(actorEmail, { ...commentWindow({ days, start_date, end_date }), ...(author ? { author } : {}) });
+          return asSuccess({
+            reviewer: author ?? 'all',
+            from: metrics.from.startsWith('1970-') ? null : metrics.from,
+            to: metrics.to,
+            ...metrics.totals,
+            ...(author
+              ? {}
+              : {
+                  creator_replies: metrics.creatorReplies,
+                  reviewers: metrics.reviewers.map(({ email, ...counts }) => ({ reviewer: email, ...counts })),
+                }),
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_search_comments',
+      'Read-only: review comments across template versions, newest first. Use it to read what a reviewer wrote or sent ("show my last comments"), every comment on one asset across its versions (asset_id with reviewer "all"), or creator replies (kind "creator_reply"). Bodies are cut to body_chars; raise it, or call template_review_list_comments with the version_id, to read a comment in full. For counts use template_review_comment_metrics. Pass next_cursor back as cursor for the next page. Requires a mapped reviewer identity.',
+      {
+        reviewer: commentReviewerSchema,
+        kind: z
+          .enum(['sent', 'draft', 'internal', 'creator_reply'])
+          .optional()
+          .describe('sent = released to the creator; draft = waiting for release; internal = reviewer-only note; creator_reply = written by the creator (the reviewer filter then applies only when it is an email).'),
+        asset_id: z.string().min(1).max(64).optional().describe('Only comments on this template asset, across its versions.'),
+        ...commentWindowShape,
+        limit: z.number().int().min(1).max(100).default(20),
+        cursor: z.string().min(1).max(120).optional(),
+        body_chars: z.number().int().min(40).max(20_000).default(300),
+      },
+      async ({ reviewer, kind, asset_id, days, start_date, end_date, limit, cursor, body_chars }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const creatorReplies = kind === 'creator_reply';
+          const author = creatorReplies && reviewer.trim().toLowerCase() === 'me' ? undefined : commentAuthor(reviewer, actorEmail);
+          const page = await reviewComments.search(actorEmail, {
+            ...commentWindow({ days, start_date, end_date }),
+            ...(author ? { author } : {}),
+            ...(asset_id ? { assetRef: asset_id } : {}),
+            ...(kind ? { authorRole: creatorReplies ? 'creator' : 'reviewer' } : {}),
+            ...(kind && !creatorReplies ? { visibility: kind === 'sent' ? 'released' : kind } : {}),
+            limit,
+            ...(cursor ? { cursor } : {}),
+          });
+          return asSuccess({
+            count: page.comments.length,
+            next_cursor: page.nextCursor,
+            comments: page.comments.map((comment) => compactComment(comment, body_chars)),
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_add_comment',
+      'Reviewer write: add a review comment to a template version\'s comment thread. Use this tool when the reviewer asks for a draft, a draft comment, or a note on a version; template_review_save_draft_feedback writes a different place (the Airtable Review Feedback field). "draft" (default) is feedback for the creator; it stays hidden until template_review_release_feedback, request_changes, approve, or reject releases it, and needs you to be the assigned reviewer. "internal" is a reviewer-only note any mapped reviewer may leave; it is never shown to the creator. The asset comes from the version record, not from input.',
+      {
+        version_id: z.string().min(1),
+        body: z.string().min(1).max(20_000),
+        visibility: z.enum(['draft', 'internal']).default('draft'),
+        parent_id: commentIdSchema.optional().describe('Reply to this comment on the same version.'),
+        rubric_ref: commentIdSchema.optional().describe('Rubric or checklist item this comment is about.'),
+        request_key: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional().describe('One key for one save (8 to 64 letters, digits, hyphens or underscores). Send the same key when you repeat a save whose answer was lost: the first comment comes back and nothing is written twice.'),
+      },
+      async ({ version_id, body, visibility, parent_id, rubric_ref, request_key }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const version =
+            visibility === 'draft'
+              ? await getClient().requireAssignedVersion(version_id, currentReviewerAsCollaborator(getReviewer))
+              : (await getClient().getScopedVersion(version_id)).version;
+          if (!version.assetId) {
+            throw new AirtableClientError('VERSION_ASSET_ID_MISSING', 'Template version is missing its asset linkage.', 500, { version_id });
+          }
+          const comment = await reviewComments.add(version_id, actorEmail, {
+            assetRef: version.assetId,
+            body: body.trim(),
+            visibility,
+            ...(parent_id ? { parentId: parent_id } : {}),
+            ...(rubric_ref ? { rubricRef: rubric_ref } : {}),
+            ...(request_key ? { requestKey: request_key } : {}),
+          });
+          return asSuccess({ comment });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_edit_comment',
+      'Reviewer write: replace the text of your own draft or internal comment. Released comments cannot be edited.',
+      { comment_id: commentIdSchema, body: z.string().min(1).max(20_000) },
+      async ({ comment_id, body }) => {
+        try {
+          return asSuccess({ comment: await reviewComments.edit(comment_id, requireReviewerEmail(getReviewer), body.trim()) });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_delete_comment',
+      'Reviewer write: delete your own draft or internal comment. Released comments and comments with replies cannot be deleted.',
+      { comment_id: commentIdSchema },
+      async ({ comment_id }) => {
+        try {
+          return asSuccess(await reviewComments.remove(comment_id, requireReviewerEmail(getReviewer)));
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_release_feedback',
+      'Reviewer write (creator-facing): release every draft comment on a template version to the creator, and email the creator when the release makes new feedback visible and the email is configured. Needs you to be the assigned reviewer. request_changes, approve, and reject already do this; use this tool to send feedback without a status change, or to retry a failed release or a failed email. Does not change the review status. An agent calls this only when the reviewer asked for this exact send in this conversation, after it showed the reviewer the text of every draft that template_review_list_comments returned. A save of a draft or of an internal note is not an approval to send.',
+      {
+        version_id: z.string().min(1),
+        expected_drafts: z
+          .array(z.object({ id: commentIdSchema, edited_at: z.string().max(40).nullable() }))
+          .max(200)
+          .describe('Every draft on the version, as template_review_list_comments returned it just now: id and editedAt (null when never edited). Nothing is released when the drafts on the version are not exactly these. Send [] only to retry a failed email after a release.'),
+      },
+      async ({ version_id, expected_drafts }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const version = await getClient().requireAssignedVersion(version_id, currentReviewerAsCollaborator(getReviewer));
+          const { asset } = await getClient().getScopedVersion(version_id);
+          const notice = templateReleaseNotice(asset, version.versionNumber);
+          const summary = releaseFeedbackSummary(version);
+          const expected = expected_drafts.map((draft) => ({ id: draft.id, editedAt: draft.edited_at }));
+          const { released, notification } = await reviewComments.release(version_id, actorEmail, notice, expected, ...(summary ? [summary] : []));
+          return asSuccess({ version_id, released, ...emailResult(notification) });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_resolve_comment',
+      'Reviewer write: mark a review comment open, resolved, or carried_forward (still open on the next version).',
+      { comment_id: commentIdSchema, resolution: z.enum(['open', 'resolved', 'carried_forward']) },
+      async ({ comment_id, resolution }) => {
+        try {
+          return asSuccess({ comment: await reviewComments.resolve(comment_id, requireReviewerEmail(getReviewer), resolution) });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+  }
+
+  registerCommunityQueueTools(server, getReviewer, runtimeConfig.communityQueue ?? {});
 
   server.tool('template_review_workflow', 'Reviewer onboarding guide — call this FIRST to learn the complete review workflow, tool sequence, analyzer interpretation, and decision criteria. No parameters needed.', {}, async () => ({
     content: [{ type: 'text' as const, text: REVIEW_WORKFLOW }],
@@ -452,6 +1116,42 @@ export function registerTools(
     },
   );
 
+
+  server.tool(
+    'template_review_fetch_published_site_stylesheet',
+    'Read-only: fetch the compiled CSS of a published *.webflow.io template site. Fetches the published page server-side, resolves its <link rel="stylesheet"> hrefs, and returns each Webflow-hosted stylesheet as text (bounded by max_chars, pageable with offset/next_offset) plus a structural summary (approx rule count, @media queries, font families, @font-face count, !important count, custom properties) and any inline <style> blocks from the page HTML (where Webflow custom-code CSS lives). Use this whenever you need to read a template\'s compiled CSS — the claude.ai code-execution sandbox CANNOT fetch cdn.prod.website-files.com itself (host_not_allowed), so never try to curl or fetch the stylesheet from a sandbox. Prefer search (case-insensitive substrings, up to 10 terms) over paging when you are checking for specific selectors, properties, or fonts; matches return the enclosing rule block. Third-party stylesheets are listed but only fetched with include_third_party=true. Performs no Airtable write and makes no review decision.',
+    {
+      published_url: z.string().url(),
+      include_css: z.boolean().optional(),
+      include_third_party: z.boolean().optional(),
+      max_chars: z.number().int().min(MIN_STYLESHEET_MAX_CHARS).max(MAX_STYLESHEET_MAX_CHARS).optional(),
+      offset: z.number().int().min(0).max(MAX_STYLESHEET_BYTES).optional(),
+      search: z.array(z.string().min(2).max(120)).min(1).max(MAX_SEARCH_TERMS).optional(),
+    },
+    {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    async (input) => {
+      try {
+        const result = await fetchPublishedSiteStylesheet(input, {
+          fetcher: runtimeConfig.fetcher,
+          ...(runtimeConfig.stylesheetTimeoutMs !== undefined ? { timeoutMs: runtimeConfig.stylesheetTimeoutMs } : {}),
+        });
+        return asSuccess(result);
+      } catch (error) {
+        if (error instanceof PublishedSiteStylesheetError) {
+          return jsonContent(
+            { ok: false, error: { code: error.code, message: error.message, status: error.status, details: error.details } },
+            true,
+          );
+        }
+        return asError(error);
+      }
+    },
+  );
   server.tool(
     'template_review_format_agent_review_feedback',
     'Read-only: validate lane-shaped comprehensive review evidence and format a schema-checked Agent Review Feedback draft. Does not write to Airtable.',
@@ -619,6 +1319,128 @@ export function registerTools(
           limitApplied: effectiveLimit,
           feedbackApplied: includeFeedback ? 'preview_truncated' : 'omitted',
           items: queue.items.map((item) => compactQueueItem(item, includeFeedback)),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_featured_candidates',
+    'List templates eligible for the upcoming monthly Featured batch: Exceptional quality, not already featured, submitted within the current month (months_back=0) or up to months_back months earlier (default 1). Mirrors the "Remaining templates eligible" definition on the ⭐Featured templates review Airtable interface, except that only Published assets are returned unless published_only is false. Each candidate carries websiteUrl (the live *.webflow.io site — judge the design there) and listingUrl (the public Marketplace listing); whenever you list candidates for a reviewer, show both as links per template. Each candidate includes readinessWarnings (not_published; missing_creator_wf_user_id = the creator email would be skipped), and template categories and creator featured-counts, and the summary includes per-category counts — reviewers balance the batch across category trends and creator repetition. Companion writes: template_review_set_featured_pick (star + reason), template_review_cast_featured_vote, template_review_set_featured_flag (batch finalization).',
+    {
+      months_back: z.number().int().min(0).max(3).optional(),
+      include_already_featured: z.boolean().optional(),
+      published_only: z.boolean().optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+    },
+    async ({ months_back, include_already_featured, published_only, limit }) => {
+      try {
+        const result = await getClient().listFeaturedCandidates({
+          monthsBack: months_back,
+          includeAlreadyFeatured: include_already_featured,
+          publishedOnly: published_only,
+          limit,
+        });
+        return asSuccess(result);
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_set_featured_pick',
+    'Star/unstar a template as a ⭐Reviewer pick for the upcoming Featured batch and write its Pick Reason. Agent-authored copy MUST go to pick_reason_draft (the AI-draft staging field). pick_reason writes the LIVE field — quoted verbatim in the creator\'s featured email and rendered publicly on the listing — and requires confirm_creator_safe: true after a human has read the exact text.',
+    {
+      asset_id: z.string().min(1),
+      reviewer_pick: z.boolean().optional(),
+      pick_reason_draft: z.string().optional(),
+      pick_reason: z.string().optional(),
+      confirm_creator_safe: z.boolean().optional(),
+    },
+    async ({ asset_id, reviewer_pick, pick_reason_draft, pick_reason, confirm_creator_safe }) => {
+      try {
+        if (pick_reason !== undefined && confirm_creator_safe !== true) {
+          throw new AirtableClientError(
+            'CREATOR_SAFE_CONFIRMATION_REQUIRED',
+            'pick_reason writes the live ⭐Reviewer Pick Reason, which is quoted verbatim in the creator\'s featured email and rendered publicly on the marketplace listing. Stage the text via pick_reason_draft, have the reviewer read it, then resubmit with confirm_creator_safe: true.',
+            400,
+            { asset_id },
+          );
+        }
+        const result = await getClient().setFeaturedPick(asset_id, {
+          reviewer_pick,
+          pick_reason_draft,
+          pick_reason,
+        });
+        return asSuccess({
+          ...result,
+          support: TEMPLATE_REVIEW_FIELD_MAP.writeSupport.featuredPick,
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_cast_featured_vote',
+    'Cast or update the authenticated reviewer\'s vote (up/down/comment) on a featured-batch candidate. One vote per reviewer per asset — recasting updates the existing vote so tallies never double-count. The note is candid INTERNAL rationale (encouraged for down/contested votes) and must never be shown to creators or reused in public copy.',
+    {
+      asset_id: z.string().min(1),
+      vote: z.enum(['up', 'down', 'comment']),
+      note: z.string().optional(),
+    },
+    async ({ asset_id, vote, note }) => {
+      try {
+        const currentReviewer = currentReviewerAsCollaborator(getReviewer);
+        const result = await getClient().castFeaturedVote(asset_id, { vote, note }, currentReviewer);
+        return asSuccess({
+          ...result,
+          support: TEMPLATE_REVIEW_FIELD_MAP.writeSupport.featuredVote,
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_set_featured_flag',
+    'Finalize (or revert) one template\'s membership in the upcoming Featured batch by setting ℹ️Is Featured?. CONSEQUENTIAL: checking it resolves the featured period to the first of next month and arms the creator-notification worker (hourly cron) for that period — the creator receives a congratulations email quoting the live Pick Reason. Restricted to reviewers whose directory entry grants featuredCoordinator (403 otherwise). Requires confirm_creator_notification: true AND a non-empty live ⭐Reviewer Pick Reason (never overridable). Selection-state checks (⭐Reviewer pick starred, eligibility formula, qualified votes) also run before the write and reject with SELECTION_CHECKS_UNMET; pass override_selection_checks: true only when the coordinator confirms featuring the asset is a deliberate decision. CURRENT-MONTH BATCH (selected after the 1st, for this month): write 📅Is Featured Period (Override) = the 1st of this month in Airtable BEFORE calling this, and first check 🔔Featured Notified For Period on any already-ticked winner; ticking first arms a wrong next-month email. The hourly cron never sends for the current month, so the send is a separate admin GET /preview?period=YYYY-MM-01 then POST /run?period=YYYY-MM-01 on the notifier worker (see docs/FEATURED_BATCH_RUNBOOK.md). Unchecking before the worker fires is the abort path. Whalesync then pushes the batch to the marketplace CMS on its own (verify it; no manual backfill), but switching the previous batch off in the CMS is still manual.',
+    {
+      asset_id: z.string().min(1),
+      is_featured: z.boolean(),
+      confirm_creator_notification: z.boolean(),
+      override_selection_checks: z.boolean().optional(),
+    },
+    async ({ asset_id, is_featured, confirm_creator_notification, override_selection_checks }) => {
+      try {
+        const reviewer = getReviewer();
+        if (!reviewer?.featuredCoordinator) {
+          throw new AirtableClientError(
+            'FEATURED_COORDINATOR_REQUIRED',
+            'Batch finalization is restricted to featured-batch coordinators: this write arms the external creator-notification path. Reviewers star picks (template_review_set_featured_pick) and vote (template_review_cast_featured_vote); ask the coordinator to finalize, or have your reviewer-directory entry granted featuredCoordinator.',
+            403,
+            { asset_id },
+          );
+        }
+        if (is_featured && confirm_creator_notification !== true) {
+          throw new AirtableClientError(
+            'CREATOR_NOTIFICATION_CONFIRMATION_REQUIRED',
+            'Checking ℹ️Is Featured? arms the creator-notification worker for the upcoming period. Confirm with the reviewer that this asset is a finalized batch member, then resubmit with confirm_creator_notification: true.',
+            400,
+            { asset_id },
+          );
+        }
+        const result = await getClient().setFeaturedFlag(asset_id, is_featured, {
+          overrideSelectionChecks: override_selection_checks,
+        });
+        return asSuccess({
+          ...result,
+          support: TEMPLATE_REVIEW_FIELD_MAP.writeSupport.featuredFlag,
         });
       } catch (error) {
         return asError(error);
@@ -1001,21 +1823,278 @@ export function registerTools(
   );
 
   server.tool(
-    'template_review_set_mrp_visibility',
-    'Server-side Webflow write: set a MarketplaceResourceProfile\'s visibility to PUBLIC or PRIVATE via the key-authenticated PUT /admin/api/mrp/airtable route. For templates the mrp_id equals the Template ID from /admin/templates. Requires the marketplace admin key in this runtime and an explicit reviewer request; sends only the visibility field (partial update).',
+    'template_review_create_admin_template',
+    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID.',
     {
-      mrp_id: MONGO_TEMPLATE_ID.describe('MarketplaceResourceProfile _id (equals the Template ID for templates).'),
-      visibility: z.enum(MRP_VISIBILITY_VALUES),
+      version_id: z.string().min(1),
+      support_email: z.string().email().optional().describe('Support contact; defaults to the first valid creator email on the asset.'),
+      support_url: z.string().url().optional(),
+      record_mrp_id: z.boolean().optional().describe('Write the new Template ID to 👀ℹ️MRP ID (Override). Defaults to true.'),
     },
-    async ({ mrp_id, visibility }) => {
+    async ({ version_id, support_email, support_url, record_mrp_id }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
-        const result = await setMrpVisibility(runtimeConfig.marketplaceAdmin ?? {}, mrp_id, visibility);
+        const actingReviewer = currentReviewerAsCollaborator(getReviewer);
+        await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const context = await getClient().getReviewContext(version_id, actingReviewer);
+        const fillBundle = prepareAdminTemplateFill(context, { includeScript: false, includeBookmarklet: false });
+        if (fillBundle.missing_fields.length > 0) {
+          throw new AirtableClientError(
+            'ADMIN_FORM_INCOMPLETE',
+            'Cannot create the template while required Admin form fields are missing.',
+            422,
+            { missing_fields: fillBundle.missing_fields },
+          );
+        }
+
+        const existingTemplateId = context.asset?.mrpIdOverride ?? context.asset?.mrpId;
+        if (existingTemplateId && /^[0-9a-f]{24}$/i.test(existingTemplateId)) {
+          throw new AirtableClientError(
+            'TEMPLATE_ID_ALREADY_RECORDED',
+            'The asset already has a Template ID recorded; creating again would duplicate it. Use the Admin page or clear the override first.',
+            409,
+            { template_id: existingTemplateId, admin_url: `https://webflow.com/admin/templates/${existingTemplateId}` },
+          );
+        }
+
+        // Admin's create route rejects a TEMPLATE without support.email or support.url (validateMRPByType),
+        // and rejects a malformed email. Multi-creator assets hold comma-joined addresses, so send the first valid one.
+        const creatorEmails = (context.asset?.creatorEmail ?? '').split(/[,;\s]+/).filter((value) => z.string().email().safeParse(value).success);
+        const supportEmail = support_email ?? creatorEmails[0];
+        if (!supportEmail && !support_url) {
+          throw new AirtableClientError(
+            'SUPPORT_CONTACT_MISSING',
+            'The route requires a support email or URL for templates and the asset has no valid creator email. Pass support_email or support_url.',
+            422,
+          );
+        }
+
+        const warnings: string[] = [...(fillBundle.form_data.admin_form_warnings ?? [])];
+        if (!support_email && creatorEmails.length > 1) {
+          warnings.push(`The asset lists ${creatorEmails.length} creator emails; sent ${supportEmail} as the support email. Pass support_email to choose another.`);
+        }
+        if (!fillBundle.readiness.can_publish) {
+          warnings.push('This version is not currently publish-ready according to MCP capability flags. Confirm approval state before relying on the created template.');
+        }
+
+        const form = fillBundle.form_data.admin_form;
+        const thumbnailUrl = fillBundle.form_data.thumbnail_image_url;
+        const payload: MrpTemplateCreatePayload = {
+          name: form.name ?? '',
+          displayName: form.name ?? '',
+          description: form.description ?? '',
+          resourceType: 'TEMPLATE',
+          siteSlug: form.shortName ?? '',
+          // Admin's cost field and the route's price.value are both cents.
+          price: { value: Number(form.cost), unit: 'USD' },
+          support: {
+            ...(supportEmail ? { email: supportEmail } : {}),
+            ...(support_url ? { url: support_url } : {}),
+          },
+          templateMetadata: {
+            type: form.type ?? 'basic',
+            ...(form.extDetailPageUrl ? { extDetailPageUrl: form.extDetailPageUrl } : {}),
+            ...(form.extCategory ? { extCategory: form.extCategory } : {}),
+            ...(form.extMainTag ? { extMainTag: form.extMainTag } : {}),
+          },
+          ...(thumbnailUrl ? { thumbnailImage: { url: thumbnailUrl, altText: form.name ?? 'Template thumbnail' } } : {}),
+        };
+
+        const result = await createMrpTemplate(runtimeConfig.marketplaceAdmin ?? {}, payload);
+
+        let mrpIdRecorded = false;
+        if (record_mrp_id !== false && context.assetId) {
+          try {
+            await getClient().updateAssetPublishing(context.assetId, { mrp_id_overwrite: result.templateId });
+            mrpIdRecorded = true;
+          } catch (error) {
+            warnings.push(
+              `The template was created but writing the MRP ID override failed (${error instanceof Error ? error.message : String(error)}). Record ${result.templateId} via template_review_update_asset_publishing.`,
+            );
+          }
+        }
+
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
-          ...result,
-          note: 'Partial update: only visibility was sent. Verify the listing state in Admin or on the marketplace before announcing the change.',
+          template_id: result.templateId,
+          admin_url: result.adminUrl,
+          mrp_id_recorded: mrpIdRecorded,
+          source: fillBundle.source,
+          payload,
+          next_steps: mrpIdRecorded
+            ? NEXT_STEPS_AFTER_CREATE
+            : [`Record ${result.templateId} in 👀ℹ️MRP ID (Override) with template_review_update_asset_publishing (complete_admin_template needs it).`, ...NEXT_STEPS_AFTER_CREATE],
+          warnings,
+          note: mrpIdRecorded
+            ? 'Next, run template_review_complete_admin_template for this version. The Admin URL is for reference only.'
+            : `The Template ID was not recorded on the asset. Record ${result.templateId} first, then run template_review_complete_admin_template.`,
         });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_complete_admin_template',
+    'Server-side Webflow write: finish a created template\'s Admin fields without opening Admin. Sends the Airtable-derived thumbnail (fresh link), Category, Primary Tag, Type, Cost, Description and Detail Page Path through the key-authenticated PUT /admin/api/mrp/airtable route, then reads the record back and reports each field as stored, mismatch or unverifiable. Writes only to the Template ID recorded on the asset in 👀ℹ️MRP ID (Override), for a version assigned to the calling reviewer. Requires the marketplace admin key and an explicit reviewer request.',
+    {
+      version_id: z.string().min(1),
+      mrp_id: MONGO_TEMPLATE_ID.optional().describe('Optional check: must equal the Template ID recorded on the asset.'),
+    },
+    async ({ version_id, mrp_id }) => {
+      try {
+        const reviewer = requireResolvedReviewer(getReviewer);
+        const actingReviewer = currentReviewerAsCollaborator(getReviewer);
+        await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const context = await getClient().getReviewContext(version_id, actingReviewer);
+        const recorded = context.asset?.mrpIdOverride ?? context.asset?.mrpId;
+        const templateId = recorded && /^[0-9a-f]{24}$/i.test(recorded) ? recorded : undefined;
+        if (!templateId) {
+          throw new AirtableClientError(
+            'TEMPLATE_ID_MISSING',
+            'No Template ID is recorded on the asset. Run template_review_create_admin_template first, or record the ID with template_review_update_asset_publishing.',
+            422,
+          );
+        }
+        // Writes are bound to this asset's own Admin record; a different id is never written.
+        if (mrp_id && mrp_id.toLowerCase() !== templateId.toLowerCase()) {
+          throw new AirtableClientError(
+            'TEMPLATE_ID_MISMATCH',
+            'mrp_id does not match the Template ID recorded on this asset. Nothing was written.',
+            409,
+            { mrp_id, recorded_template_id: templateId },
+          );
+        }
+
+        const fillBundle = prepareAdminTemplateFill(context, { includeScript: false, includeBookmarklet: false });
+        const form = fillBundle.form_data.admin_form;
+        const thumbnailUrl = fillBundle.form_data.thumbnail_image_url;
+        const cost = Number(form.cost);
+        const adminConfig = runtimeConfig.marketplaceAdmin ?? {};
+        // The route $sets templateMetadata as a whole, so start from what is stored (nulls dropped; the route rejects them)
+        // and overlay only the values Airtable has. A cleared Airtable value never erases a stored one.
+        const storedMetadata = readPath(await readMrp(adminConfig, templateId), 'templateMetadata');
+        const existingMetadata = Object.fromEntries(
+          Object.entries(storedMetadata && typeof storedMetadata === 'object' ? (storedMetadata as Record<string, unknown>) : {}).filter(([, value]) => value !== null && value !== undefined),
+        );
+        const fields: MrpTemplateUpdateFields = {
+          ...(form.name ? { name: form.name, displayName: form.name } : {}),
+          ...(form.description ? { description: form.description } : {}),
+          ...(Number.isFinite(cost) && form.cost !== undefined && form.cost !== '' ? { price: { value: cost, unit: 'USD' as const } } : {}),
+          templateMetadata: {
+            ...existingMetadata,
+            ...(form.type ? { type: form.type } : {}),
+            ...(form.extDetailPageUrl ? { extDetailPageUrl: form.extDetailPageUrl } : {}),
+            ...(form.extCategory ? { extCategory: form.extCategory } : {}),
+            ...(form.extMainTag ? { extMainTag: form.extMainTag } : {}),
+          },
+          ...(thumbnailUrl ? { thumbnailImage: { url: thumbnailUrl, altText: form.name ?? 'Template thumbnail' } } : {}),
+        };
+
+        await updateMrpTemplate(adminConfig, templateId, fields);
+        const stored = await readMrp(adminConfig, templateId);
+        const checks = compareAdminFields(fields, stored);
+
+        const warnings: string[] = [...(fillBundle.form_data.admin_form_warnings ?? [])];
+        if (fillBundle.missing_fields.length > 0) {
+          warnings.push(`Not sent because Airtable has no value: ${fillBundle.missing_fields.join(', ')}.`);
+        }
+        const storedThumb = readPath(stored, 'thumbnailImage.url');
+        if (typeof storedThumb === 'string' && /airtable/i.test(storedThumb)) {
+          warnings.push('The stored thumbnail is an Airtable link. It expires and Admin cannot display it. The route copies it to the CDN once webflow/webflow#123284 ships; rerun this tool then.');
+        }
+        if (checks.some((check) => check.status === 'unverifiable')) {
+          warnings.push('Category and Primary Tag live on the legacy Template, which this route cannot read back. They are stored only after webflow/webflow#123284 ships.');
+        }
+
+        return asSuccess({
+          reviewer: reviewerPayload(reviewer),
+          template_id: templateId,
+          admin_url: `https://webflow.com/admin/templates/${templateId}`,
+          fields: checks,
+          all_stored: checks.every((check) => check.status === 'stored'),
+          warnings,
+          next_steps: NEXT_STEPS_AFTER_CREATE.slice(1),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  const CMS_ITEM_IDS = z.array(z.string().regex(/^[0-9a-f]{24}$/)).min(1).describe('cms_item_ids exactly as returned by the preview.');
+  const delistActor = (reviewer: ReviewerProfile) => reviewer.email ?? reviewer.name ?? reviewer.accountId;
+
+  server.tool(
+    'template_review_delist_template',
+    'Take a published template off the Marketplace: sets 🚀Marketplace Status → Delisted and 🥞CMS Status → Archived in Airtable, then unpublishes the live Webflow Templates CMS item (the Airtable flip alone does NOT take the page down) and archives its staged copy. If other templates list it in related-assets, they are saved to an Airtable comment on the asset and stripped so the unpublish can succeed. Mode "permanent" (creator request, Stripe, policy) also sets the delist reason and renames the asset "{Name} Archived YYYYMMDD"; "temporary" (relist expected after a fix) leaves both alone. Does NOT archive the Webflow Admin template (that strands buyers; do it separately only for permanent removals). Only for Published assets (or Delisted ones whose page is still live); refuses when a CMS item is shared with a published update twin. Call without confirm to preview; then call again with the same mode and reason and confirm: { confirmed: true, expected_cms_item_ids, plan_token } from the preview, only after the reviewer approves.',
+    {
+      asset_id: z.string().regex(/^rec[A-Za-z0-9]{14}$/),
+      mode: z.enum(['permanent', 'temporary']),
+      reason: z.enum(DELIST_REASON_VALUES).optional().describe('Required for permanent.'),
+      confirm: z
+        .object({
+          confirmed: z.literal(true),
+          expected_cms_item_ids: CMS_ITEM_IDS,
+          plan_token: z.string().regex(/^[0-9a-f]{64}$/).describe('plan_token from the preview; binds the confirm to that mode, reason, and plan.'),
+        })
+        .optional(),
+    },
+    async ({ asset_id, mode, reason, confirm }) => {
+      try {
+        const reviewer = requireResolvedReviewer(getReviewer);
+        if (mode === 'permanent' && !reason) {
+          throw new AirtableClientError('DELIST_REASON_REQUIRED', 'A permanent delist needs a reason: Creator request, Stripe status, or Policy infringement.', 400);
+        }
+        const cmsConfig = runtimeConfig.marketplaceCms ?? {};
+        if (!confirm) {
+          return asSuccess({ preview: true, ...(await previewDelist(getClient(), cmsConfig, { assetId: asset_id, mode, reason })) });
+        }
+        const result = await executeDelist(getClient(), cmsConfig, {
+          assetId: asset_id,
+          mode,
+          reason,
+          expectedCmsItemIds: confirm.expected_cms_item_ids,
+          planToken: confirm.plan_token,
+          actor: delistActor(reviewer),
+        });
+        return asSuccess({ reviewer: reviewerPayload(reviewer), ...result });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_relist_template',
+    'Undo template_review_delist_template: sets 🚀Marketplace Status → Published and 🥞CMS Status → Active, clears the delist reason, strips any " Archived …" name suffix, un-archives and republishes the Webflow Templates CMS item(s), and adds the item back to every template whose related-assets were stripped (read from the snapshot comment on the asset). Only for assets currently Delisted, never for a Policy infringement delist; re-running after an interrupted relist resumes it. Run template_review_delist_template in preview mode first to get the cms_item_ids, confirm with the reviewer, then pass them here.',
+    {
+      asset_id: z.string().regex(/^rec[A-Za-z0-9]{14}$/),
+      confirm: z.object({ confirmed: z.literal(true), expected_cms_item_ids: CMS_ITEM_IDS }),
+    },
+    async ({ asset_id, confirm }) => {
+      try {
+        const reviewer = requireResolvedReviewer(getReviewer);
+        const result = await executeRelist(getClient(), runtimeConfig.marketplaceCms ?? {}, {
+          assetId: asset_id,
+          expectedCmsItemIds: confirm.expected_cms_item_ids,
+          actor: delistActor(reviewer),
+        });
+        return asSuccess({ reviewer: reviewerPayload(reviewer), ...result });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_delist_drift',
+    'Read-only: list templates marked Delisted in Airtable whose Marketplace page still serves 200 (the Airtable flip was made but the CMS item was never unpublished). Checks every Delisted asset that links a CMS item; excludes update twins whose page belongs to a published listing. Fix each with template_review_delist_template.',
+    {},
+    async () => {
+      try {
+        return asSuccess(await findDelistDrift(getClient(), runtimeConfig.marketplaceCms ?? {}));
       } catch (error) {
         return asError(error);
       }
@@ -1038,17 +2117,47 @@ export function registerTools(
   );
 
   server.tool(
+    'template_review_get_submission_guidelines',
+    'Read-only: the current Template submission guidelines from the Marketplace CMS, for agent context. Returns Markdown (default) or structured JSON; every rule carries a stable id (cite it in feedback), its requirement level when set, and the Webflow Way Validator check ids that enforce it. Filter by section (id such as "required-pages" or the tab name) or by validator_check. Cached here for 24 hours (guidelines change about monthly); the source Worker picks up CMS publishes within about 10 minutes, so pass refresh=true to skip this copy after a recent edit.',
+    {
+      section: z.string().min(1).optional(),
+      validator_check: z.string().min(1).optional(),
+      format: z.enum(['markdown', 'json']).optional(),
+      refresh: z.boolean().optional(),
+    },
+    async ({ section, validator_check, format, refresh }) => {
+      try {
+        const { doc, cache, fetchedAt } = await getSubmissionGuidelines({ url: runtimeConfig.guidelinesUrl, refresh });
+        const filtered = filterGuidelines(doc, { section, validatorCheck: validator_check });
+        const blockCount = filtered.sections.reduce((n, s) => n + s.blocks.length, 0);
+        const base = { version: doc.version, cache, fetchedAt, sectionCount: filtered.sections.length, blockCount };
+        return asSuccess(
+          format === 'json'
+            ? { ...base, sections: filtered.sections }
+            : { ...base, markdown: formatGuidelinesMarkdown(filtered) },
+        );
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
     'template_review_run_published_site_validation',
-    'Read-only: run published-site validators for content, assets, accessibility signals, interactions/IX2, GSAP, and custom-code policy evidence. Uses published_url only; does not use Designer/Preview data or write to Airtable.',
+    'Read-only: run published-site validators for content, assets, accessibility signals, interactions/IX2, GSAP, and custom-code policy evidence. The result starts with submissionGate: whether the stored Validator pass was run after the site was last published. Pass published_url, never a Preview link. With asset_id, the server reads the preview link on that asset record and the validator also reports the unused styles in the Designer "Clean up" list. Does not write to Airtable.',
     {
       published_url: z.string().url(),
+      asset_id: z.string().regex(/^rec[A-Za-z0-9]{14}$/).optional().describe('Airtable asset record ID of this template. Turns on the unused styles check.'),
       page_slugs: z.array(z.string().min(1)).max(100).optional(),
       checks: z.array(z.enum(PUBLISHED_SITE_VALIDATION_CHECKS)).min(1).optional(),
       max_pages: z.number().int().min(1).max(100).optional(),
       include_raw: z.boolean().optional(),
     },
-    async ({ published_url, page_slugs, checks, max_pages, include_raw }) => {
+    async ({ published_url, asset_id, page_slugs, checks, max_pages, include_raw }) => {
       try {
+        // A failed asset read does not stop the validation; it runs without
+        // the unused styles check.
+        const asset = asset_id ? await getClient().getAssetById(asset_id).catch(() => null) : null;
         return asSuccess({
           validation: await runPublishedSiteValidation(
             {
@@ -1057,6 +2166,7 @@ export function registerTools(
               checks,
               max_pages,
               include_raw,
+              preview_url: previewLinkForValidation(asset, published_url),
             },
             runtimeConfig,
           ),
@@ -1122,17 +2232,24 @@ export function registerTools(
     async ({ version_id, review_feedback, improvement_areas }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
+        const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
-        await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
+        // Read before the write, so the email recipient never costs a saved status.
+        const noticeAsset = reviewComments ? (await getClient().getScopedVersion(version_id)).asset : undefined;
+        const updatedVersion = await getClient().updateVersionReview(version_id, {
+          review_owner: { id: reviewer.airtableCollaboratorId },
+          review_status: '📤Changes Requested',
+          review_feedback,
+          improvement_areas,
+        });
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: await getClient().updateVersionReview(version_id, {
-            review_owner: { id: reviewer.airtableCollaboratorId },
-            review_status: '📤Changes Requested',
-            review_feedback,
-            improvement_areas,
-          }),
+          updated_version: updatedVersion,
+          ...(reviewComments && actorEmail
+            ? { review_comments: await sendDecisionFeedback('template_review_request_changes', reviewComments, version_id, assignedVersion.assetId, actorEmail, review_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'changes_requested'), templateDecisionSummary(updatedVersion, 'changes_requested')) }
+            : {}),
         });
       } catch (error) {
         return asError(error);
@@ -1197,7 +2314,7 @@ export function registerTools(
 
   server.tool(
     'template_review_save_draft_feedback',
-    'Reviewer-safe write: save draft reviewer feedback for a template version without changing the official decision state.',
+    'Reviewer-safe write: save text to the Airtable Review Feedback field and Improvement Areas of a template version without changing the review status. Review Feedback is the decision message that request_changes, approve, or reject sends; it is NOT a review comment and does not show in the version\'s comment thread. When the reviewer asks for a draft, a draft comment, or a note for the creator and template_review_add_comment is present, use template_review_add_comment instead.',
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1).optional(),
@@ -1219,6 +2336,333 @@ export function registerTools(
             review_feedback,
             improvement_areas,
           }),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_get_ticket_thread',
+    'Read-only: the Zendesk ticket linked to a template version — subject, status, requester, and the conversation (creator replies and review-team messages), oldest to newest — plus the version\'s review comments when the comments service is configured. Resolves the ticket from the version record (🧘ZD ID), never from an arbitrary ticket ID, and only for versions whose asset is a template. A version with no ticket still returns its review comments. Public comments and released review comments only by default; set include_internal_notes=true to also return private agent notes, drafts, and internal review notes (requires a resolved reviewer identity). Call this before drafting any creator-facing message to see what the creator said and what was already sent.',
+    {
+      version_id: z.string().min(1),
+      include_internal_notes: z.boolean().default(false),
+      limit: z.number().int().min(1).max(100).default(20),
+    },
+    async ({ version_id, include_internal_notes, limit }) => {
+      try {
+        if (reviewComments) {
+          return asSuccess(await readThreadWithComments(reviewComments, version_id, include_internal_notes, limit));
+        }
+        const zendesk = requireZendesk(runtimeConfig, 'reads');
+        // Private agent notes are reviewer-only: admitted-but-unmapped read sessions get public comments.
+        if (include_internal_notes) requireResolvedReviewer(getReviewer);
+        const { version } = await getClient().getScopedVersion(version_id);
+        const ticketId = requireLinkedTicket(version);
+        const thread = await zendesk.getTicketThread(ticketId, { includeInternalNotes: include_internal_notes, limit });
+        return asSuccess({
+          version_id,
+          asset_id: version.assetId,
+          version_number: version.versionNumber,
+          ticket_url: zendesk.agentTicketUrl(ticketId),
+          thread,
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_search_tickets',
+    'Read-only Zendesk ticket search. Scoped by default to the Marketplace Review Team group (template and app submission tickets); pass scope="all" only when the reviewer explicitly asks to look outside review tickets (requires a resolved reviewer identity). Combine free text with status, tags, requester email, assignee, and created-date filters. Returns ticket IDs and agent URLs; use template_review_get_ticket_thread (via the version) to read a conversation.',
+    {
+      query: z.string().optional().describe('Free text or Zendesk search syntax, e.g. a template name or subject:"Template submission".'),
+      status: z.enum(['new', 'open', 'pending', 'hold', 'solved', 'closed']).optional(),
+      tags: z.array(z.string().regex(ZENDESK_TAG_VALUE)).optional().describe('Plain tag values only, e.g. template_review.'),
+      requester_email: z.string().email().optional(),
+      assignee_id: z.number().int().positive().optional(),
+      created_after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD'),
+      created_before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD'),
+      sort_by: z.enum(['updated_at', 'created_at', 'priority', 'status']).optional(),
+      sort_order: z.enum(['asc', 'desc']).optional(),
+      limit: z.number().int().min(1).max(100).default(25),
+      scope: z.enum(['marketplace_review', 'all']).default('marketplace_review'),
+    },
+    async (params) => {
+      try {
+        const zendesk = requireZendesk(runtimeConfig, 'reads');
+        const scope = params.scope ?? 'marketplace_review';
+        // Account-wide search is reviewer-only; admitted-but-unmapped read sessions stay in the review group.
+        if (scope === 'all') requireResolvedReviewer(getReviewer);
+        rejectScopeOverride(params, scope);
+        const result = await zendesk.searchTickets({
+          query: params.query,
+          status: params.status,
+          tags: params.tags,
+          requesterEmail: params.requester_email,
+          assigneeId: params.assignee_id,
+          createdAfter: params.created_after,
+          createdBefore: params.created_before,
+          sortBy: params.sort_by,
+          sortOrder: params.sort_order,
+          limit: params.limit ?? 25,
+          scope,
+        });
+        return asSuccess({
+          ...result,
+          tickets: result.tickets.map((ticket) => ({ ...ticket, ticketUrl: zendesk.agentTicketUrl(ticket.ticketId) })),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_send_ticket_followup',
+    'Reviewer-safe write: post a follow-up comment on the Zendesk ticket linked to a template version. CREATOR-FACING when visibility is "public" — use only when the reviewer explicitly asks to send it (correcting a truncated review email, answering a creator question), and pass confirm_public_reply=true to acknowledge that. Requires the reviewer to own the version (assign_self first). The message is delivered verbatim, rendered from Markdown with HTML escaping; the Airtable composer wrapper does NOT apply on this path, so include a greeting and sign-off. Decisions still go through request_changes / approve_version / reject_version, which send the composed review email.',
+    {
+      version_id: z.string().min(1),
+      message: z.string().min(1),
+      visibility: z.enum(['public', 'internal']).default('public'),
+      confirm_public_reply: z
+        .boolean()
+        .default(false)
+        .describe('Must be true for visibility="public". Set it only after the reviewer has explicitly approved sending this exact message to the creator.'),
+    },
+    async ({ version_id, message, visibility, confirm_public_reply }) => {
+      try {
+        if (visibility === 'public' && confirm_public_reply !== true) {
+          throw new ZendeskClientError(
+            'PUBLIC_REPLY_CONFIRMATION_REQUIRED',
+            'A public follow-up reaches the creator. Pass confirm_public_reply=true only after the reviewer has explicitly approved sending this exact message, or use visibility="internal" for a private note.',
+            400,
+            { version_id, visibility },
+          );
+        }
+        const zendesk = requireZendesk(runtimeConfig, 'writes');
+        const reviewer = requireResolvedReviewer(getReviewer);
+        const actingReviewer = currentReviewerAsCollaborator(getReviewer);
+        const version = await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const ticketId = requireLinkedTicket(version);
+        const htmlBody = renderCreatorFacingHtml(message);
+        const result = await zendesk.addTicketComment(ticketId, { htmlBody, isPublic: visibility === 'public' });
+        return asSuccess({
+          reviewer: reviewerPayload(reviewer),
+          version_id,
+          ticket_id: ticketId,
+          ticket_url: zendesk.agentTicketUrl(ticketId),
+          ticket_subject: version.zendeskSubject,
+          visibility,
+          audit_id: result.auditId,
+          ticket_status: result.ticketStatus,
+          html_body: htmlBody,
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_create_ticket',
+    'Reviewer-safe write: open a NEW Zendesk ticket to a template creator (outreach not tied to an existing submission thread — policy notices, relist/delist questions, clarifications). CREATOR-FACING: the message is emailed to the creator, so use only when the reviewer explicitly asks to send it and pass confirm_send=true. The requester is resolved from the template asset\'s creator email (Override, else rollup); requester_email may override it. Ticket lands in the Marketplace Review Team group with a private audit note first, then the public message as an agent update (that is what fires the email); the response reports whether Zendesk recorded the creator notification. This does NOT touch the submission ticket linked on the version — use template_review_send_ticket_followup for that.',
+    {
+      asset_id: z.string().min(1).optional().describe('Template asset record id. Provide this or version_id.'),
+      version_id: z.string().min(1).optional().describe('Template version record id; its asset is used. Provide this or asset_id.'),
+      subject: z.string().min(1).max(150),
+      message: z.string().min(1).describe('Creator-facing Markdown, delivered verbatim (include greeting and sign-off).'),
+      internal_note: z.string().min(1).optional().describe('Private first comment for the team; defaults to a provenance note.'),
+      tags: z.array(z.string().regex(ZENDESK_TAG_VALUE)).optional(),
+      requester_email: z.string().email().optional().describe('Override the creator email resolved from Airtable.'),
+      confirm_send: z
+        .boolean()
+        .default(false)
+        .describe('Must be true. Set it only after the reviewer has explicitly approved sending this exact message to this creator.'),
+    },
+    async ({ asset_id, version_id, subject, message, internal_note, tags, requester_email, confirm_send }) => {
+      try {
+        if (confirm_send !== true) {
+          throw new ZendeskClientError(
+            'SEND_CONFIRMATION_REQUIRED',
+            'Creating a ticket emails the creator. Pass confirm_send=true only after the reviewer has explicitly approved sending this exact message to this creator.',
+            400,
+            { asset_id, version_id },
+          );
+        }
+        if ((asset_id ? 1 : 0) + (version_id ? 1 : 0) !== 1) {
+          throw new ZendeskClientError('ASSET_REFERENCE_REQUIRED', 'Provide exactly one of asset_id or version_id.', 400, { asset_id, version_id });
+        }
+        const zendesk = requireZendesk(runtimeConfig, 'writes');
+        const reviewer = requireResolvedReviewer(getReviewer);
+        let linkedTicketForHint: string | undefined;
+        let asset: Awaited<ReturnType<AirtableClient['getAssetById']>>;
+        if (version_id) {
+          const scoped = await getClient().getScopedVersion(version_id);
+          asset = scoped.asset;
+          linkedTicketForHint = scoped.version.zendeskTicketId;
+        } else {
+          asset = await getClient().getAssetById(asset_id!);
+        }
+        if (!asset) {
+          throw new AirtableClientError('ASSET_NOT_FOUND_OR_OUT_OF_SCOPE', 'Template asset not found in template-review scope.', 404, { asset_id });
+        }
+        const requesterEmail = requester_email ?? asset.creatorEmail;
+        if (!requesterEmail) {
+          throw new ZendeskClientError(
+            'NO_CREATOR_EMAIL',
+            'The template asset has no creator email in Airtable (🎨📧 Creator Email / Override). Pass requester_email explicitly.',
+            404,
+            { asset_id: asset.assetId },
+          );
+        }
+        const provenance =
+          internal_note ??
+          `Outbound ticket opened via Template Review MCP by ${reviewer.name ?? reviewer.email ?? reviewer.accountId} for template "${asset.templateName}" (${asset.assetId}).`;
+        const publicHtml = renderCreatorFacingHtml(message);
+        const externalId = outboundTicketExternalId(asset.assetId, requesterEmail, subject, message);
+        const result = await zendesk.createOutboundTicket({
+          requesterEmail,
+          requesterName: asset.creatorName,
+          subject,
+          publicHtml,
+          internalNoteHtml: renderCreatorFacingHtml(provenance),
+          tags: ['template_review_mcp_outbound', ...(tags ?? [])],
+          externalId,
+        });
+        return asSuccess({
+          reviewer: reviewerPayload(reviewer),
+          asset_id: asset.assetId,
+          template_name: asset.templateName,
+          requester_email: requesterEmail,
+          requester_email_source: requester_email ? 'override' : 'airtable',
+          ticket_id: result.ticketId,
+          ticket_url: zendesk.agentTicketUrl(result.ticketId),
+          external_id: externalId,
+          status: result.status,
+          group_id: result.groupId,
+          brand_id: result.brandId,
+          requester_notified: result.requesterNotified,
+          steps: result.steps,
+          html_body: publicHtml,
+          next_step: version_id
+            ? `Ask the reviewer whether this new ticket should become the version's linked review ticket (🧘ZD ID), replacing ${linkedTicketForHint ?? 'the current empty link'}. If yes, call template_review_link_version_ticket with version_id, ticket_id=${result.ticketId}, expected_current_ticket_id=${linkedTicketForHint ? `"${linkedTicketForHint}"` : 'null'}, confirm_replace=true. Decision emails for this version will then go to the new ticket.`
+            : 'This ticket is not linked to any version. To make it a version\'s review ticket, call template_review_link_version_ticket after the reviewer confirms.',
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_link_version_ticket',
+    'Reviewer-safe write: make a Zendesk ticket the linked review ticket (🧘ZD ID) of a template version — typically after template_review_create_ticket, when the reviewer wants the new outbound ticket to replace the submission ticket. Decision emails (request changes / approve / reject) for the version are sent to the linked ticket, so this changes where the creator hears from us. Requires the reviewer to own the version, a fresh-read precondition (expected_current_ticket_id from template_review_get_version; null when empty), and confirm_replace=true after the reviewer has explicitly agreed to the replacement.',
+    {
+      version_id: z.string().min(1),
+      ticket_id: z.string().regex(/^\d+$/),
+      expected_current_ticket_id: z.string().regex(/^\d+$/).nullable().describe('The 🧘ZD ID currently on the version from a fresh read; null if empty. Mismatch fails with VERSION_TICKET_CONFLICT.'),
+      confirm_replace: z.boolean().default(false),
+    },
+    async ({ version_id, ticket_id, expected_current_ticket_id, confirm_replace }) => {
+      try {
+        if (confirm_replace !== true) {
+          throw new ZendeskClientError(
+            'REPLACE_CONFIRMATION_REQUIRED',
+            'Relinking changes which Zendesk ticket receives this version\'s decision emails. Pass confirm_replace=true only after the reviewer has explicitly agreed.',
+            400,
+            { version_id, ticket_id },
+          );
+        }
+        const zendesk = requireZendesk(runtimeConfig, 'reads');
+        const reviewer = requireResolvedReviewer(getReviewer);
+        const actingReviewer = currentReviewerAsCollaborator(getReviewer);
+        await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const { asset } = await getClient().getScopedVersion(version_id);
+        // Never repoint decision emails at a ticket we cannot tie to this creator: it must sit in
+        // the Marketplace Review group AND either carry this asset's outbound idempotency key or
+        // have the asset's creator as requester.
+        const summary = await zendesk.getTicketSummary(ticket_id);
+        if (summary.groupId !== zendesk.marketplaceGroupId) {
+          throw new ZendeskClientError('ZENDESK_TICKET_OUT_OF_SCOPE', `Ticket ${ticket_id} is not in the Marketplace Review group.`, 403, {
+            ticket_id, group_id: summary.groupId, marketplace_group_id: zendesk.marketplaceGroupId,
+          });
+        }
+        const createdForAsset = summary.externalId?.startsWith(`${OUTBOUND_EXTERNAL_ID_PREFIX}${asset.assetId}:`) === true;
+        const requesterMatches =
+          Boolean(summary.requesterEmail && asset.creatorEmail) && summary.requesterEmail!.toLowerCase() === asset.creatorEmail!.toLowerCase();
+        if (!createdForAsset && !requesterMatches) {
+          throw new ZendeskClientError(
+            'TICKET_CREATOR_MISMATCH',
+            `Ticket ${ticket_id} was not created for this asset and its requester does not match the asset's creator email; refusing to relink.`,
+            409,
+            { ticket_id, asset_id: asset.assetId, ticket_requester_email: summary.requesterEmail, asset_creator_email: asset.creatorEmail ?? null, ticket_external_id: summary.externalId },
+          );
+        }
+        const result = await getClient().setVersionZendeskTicket(version_id, ticket_id, expected_current_ticket_id);
+        return asSuccess({
+          reviewer: reviewerPayload(reviewer),
+          version_id,
+          asset_id: asset.assetId,
+          ticket_id,
+          ticket_url: zendesk.agentTicketUrl(ticket_id),
+          ticket_verified_by: createdForAsset ? 'external_id' : 'requester_email',
+          previous_ticket_id: result.previousTicketId,
+          changed: result.previousTicketId !== ticket_id,
+          version: result.version,
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_update_ticket_status',
+    'Reviewer-safe write: change the status and tags of the Zendesk ticket linked to a template version, optionally with a PRIVATE internal note. Only on explicit reviewer request. The ticket is resolved from the version record (never an arbitrary ticket ID) and the reviewer must own the version (assign_self first). Requires status_change: { confirmed: true, expected_status: "<status from a fresh template_review_get_ticket_thread read>" }; a changed status fails with ZENDESK_STATUS_CONFLICT. Never posts a public reply — use template_review_send_ticket_followup for creator-facing messages. Setting "solved" triggers Zendesk\'s solved-notification email to the creator.',
+    {
+      version_id: z.string().min(1),
+      status: z.enum(ZENDESK_WRITABLE_STATUSES),
+      private_note: z.string().min(1).optional(),
+      additional_tags: z.array(z.string().min(1)).optional(),
+      remove_tags: z.array(z.string().min(1)).optional(),
+      status_change: z.object({ confirmed: z.boolean(), expected_status: z.string().min(1) }).optional(),
+    },
+    async ({ version_id, status, private_note, additional_tags, remove_tags, status_change }) => {
+      try {
+        if (!status_change || status_change.confirmed !== true) {
+          throw new ZendeskClientError(
+            'TICKET_STATUS_CONFIRMATION_REQUIRED',
+            'Supply status_change.confirmed=true and status_change.expected_status from a fresh template_review_get_ticket_thread read after an explicit reviewer request to change the ticket status.',
+            400,
+            { version_id },
+          );
+        }
+        const zendesk = requireZendesk(runtimeConfig, 'writes');
+        const reviewer = requireResolvedReviewer(getReviewer);
+        const actingReviewer = currentReviewerAsCollaborator(getReviewer);
+        const version = await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const ticketId = requireLinkedTicket(version);
+        const result = await zendesk.updateTicketStatus(ticketId, {
+          status,
+          expectedStatus: status_change.expected_status,
+          privateNote: private_note,
+          additionalTags: additional_tags,
+          removeTags: remove_tags,
+        });
+        return asSuccess({
+          reviewer: reviewerPayload(reviewer),
+          version_id,
+          ticket_id: result.ticketId,
+          ticket_url: zendesk.agentTicketUrl(result.ticketId),
+          previous_status: result.previousStatus,
+          status: result.status,
+          tags: result.tags,
+          audit_id: result.auditId,
+          private_note_added: Boolean(private_note?.trim()),
         });
       } catch (error) {
         return asError(error);
@@ -1328,6 +2772,21 @@ export function registerTools(
     },
   );
 
+  server.registerTool(
+    'template_review_observe_handoff',
+    { description: 'Read one exact linked template asset/version and return minimized status evidence and the next inspection action. Does not prove a webhook, infer a processing deadline, send messages, or change review status. Missing evidence is never permission to resubmit.',
+    inputSchema: templateHandoffRequestSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
+    async (input) => {
+      try {
+        return asSuccess(await observeTemplateHandoff(getClient(), input, { observedAt: new Date().toISOString() }));
+      } catch {
+        // Never expose source error details, raw IDs, or authentication material.
+        return jsonContent({ ok: false, error: { code: 'HANDOFF_OBSERVATION_UNAVAILABLE' } }, true);
+      }
+    },
+  );
+
   server.tool(
     'template_review_get_asset',
     'Get one template review payload by asset_id, including version history.',
@@ -1413,7 +2872,7 @@ export function registerTools(
 
   server.tool(
     'template_review_get_metrics',
-    'Return compact marketplace template review metrics for a recent date window.',
+    'Return compact marketplace template review metrics for a recent date window: submissions and decisions for the whole team. It has no comment counts and no per-reviewer comment figures; for those use template_review_comment_metrics.',
     {
       days: z.number().int().min(1).max(90).optional(),
       end_date: z
@@ -1631,18 +3090,25 @@ export function registerTools(
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
+        const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
         const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
+        // Read before the write, so the email recipient never costs a saved status.
+        const noticeAsset = reviewComments ? (await getClient().getScopedVersion(version_id)).asset : undefined;
+        const updatedVersion = await getClient().updateVersionReview(version_id, {
+          review_owner: { id: reviewer.airtableCollaboratorId },
+          review_status: '✅Approved',
+          release_record_id,
+        });
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
           // Advisory only. Express reviews intentionally skip items, so "all checked"
           // is not the correct gate and approval must not be blocked on it.
           warnings: reviewChecklistWarnings(assignedVersion),
-          updated_version: await getClient().updateVersionReview(version_id, {
-            review_owner: { id: reviewer.airtableCollaboratorId },
-            review_status: '✅Approved',
-            release_record_id,
-          }),
+          updated_version: updatedVersion,
+          ...(reviewComments && actorEmail
+            ? { review_comments: await sendDecisionFeedback('template_review_approve_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, undefined, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'approved'), templateDecisionSummary(updatedVersion, 'approved')) }
+            : {}),
         });
       } catch (error) {
         return asError(error);
@@ -1661,17 +3127,24 @@ export function registerTools(
     async ({ version_id, reject_reason, rejection_feedback }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
+        const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
-        await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
+        // Read before the write, so the email recipient never costs a saved status.
+        const noticeAsset = reviewComments ? (await getClient().getScopedVersion(version_id)).asset : undefined;
+        const updatedVersion = await getClient().updateVersionReview(version_id, {
+          review_owner: { id: reviewer.airtableCollaboratorId },
+          review_status: '❌Rejected',
+          reject_reason,
+          rejection_feedback,
+        });
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: await getClient().updateVersionReview(version_id, {
-            review_owner: { id: reviewer.airtableCollaboratorId },
-            review_status: '❌Rejected',
-            reject_reason,
-            rejection_feedback,
-          }),
+          updated_version: updatedVersion,
+          ...(reviewComments && actorEmail
+            ? { review_comments: await sendDecisionFeedback('template_review_reject_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, rejection_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'rejected'), templateDecisionSummary(updatedVersion, 'rejected')) }
+            : {}),
         });
       } catch (error) {
         return asError(error);

@@ -1,9 +1,14 @@
+import { backfillCms } from './cms-backfill.js';
 import {
   backfillCreatorFieldsByName,
+  bumpPublicSearchCacheVersion,
   getPublicSearchCacheVersion,
   getActiveSyncJob,
   getLatestSyncJob,
+  enqueuePendingRecordSyncIds,
   getSyncStateRecords,
+  getTemplateDocumentIdBySlug,
+  hasTemplateDocument,
   healthCounts,
   publicSyncJobRecord,
   publicSyncStateRecord,
@@ -11,8 +16,11 @@ import {
   updateTemplateImagesFromWebflow,
 } from './db.js';
 import { corsPreflight, jsonResponse, textResponse, withCorsHeaders } from './http.js';
-import { parseSearchParams } from './query.js';
+import { handleGuidelines } from './guidelines.js';
+import { popularShuffleFor } from './popular-shuffle.js';
+import { validMaxPrice, parseSearchParams } from './query.js';
 import { searchTemplates } from './search.js';
+import { handleSupportRequest, refreshSupportRequestDeliveries } from './supportRequest.js';
 import { handleTelemetry } from './telemetry.js';
 import {
   SyncAlreadyRunningError,
@@ -22,6 +30,7 @@ import {
   pruneMissingTemplateImages,
   refreshCreatorProfiles,
   refreshImages,
+  refreshTemplateDemoSignals,
   syncTemplateRecordsByIds,
   syncTemplates,
 } from './sync.js';
@@ -38,6 +47,7 @@ const SYNC_STATUS_STATE_KEYS = [
   'last_creator_backfill',
   'last_image_backfill',
   'last_image_prune',
+  'last_demo_signal_refresh',
   'public_search_cache_version',
   'last_sync_error',
   'last_sync_skipped',
@@ -47,8 +57,13 @@ const SYNC_STATUS_STATE_KEYS = [
 const INCREMENTAL_SYNC_CRON = '*/5 * * * *';
 const IMAGE_BACKFILL_MAINTENANCE_CRON = '17 * * * *';
 const IMAGE_PRUNE_MAINTENANCE_CRON = '47 3 * * *';
+const CREATOR_REFRESH_MAINTENANCE_CRON = '37 * * * *';
+const DEMO_SIGNAL_REFRESH_MAINTENANCE_CRON = '7 * * * *';
 const SCHEDULED_IMAGE_BACKFILL_LIMIT = 48;
 const SCHEDULED_IMAGE_PRUNE_LIMIT = 24;
+// 120 demo homepages an hour covers the ~11.5k catalog in about four days and
+// then sustains the 30-day refresh cycle with headroom.
+const SCHEDULED_DEMO_SIGNAL_REFRESH_LIMIT = 120;
 
 const PUBLIC_SEARCH_CACHE_HEADERS = {
   'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=86400',
@@ -120,11 +135,17 @@ function includeCacheValue(params: SearchParams): string {
     .join(',');
 }
 
-function buildPublicSearchCacheRequest(requestUrl: URL, params: SearchParams, cacheVersion: string): Request | null {
-  if (params.page !== 1 || params.q) return null;
+function buildPublicSearchCacheRequest(requestUrl: URL, params: SearchParams, cacheVersion: string, shuffleSeed?: string): Request | null {
+  if (params.discovery || params.templateSlug || params.strict || params.page < 1 || params.page > 10) return null;
+  const cacheQuery = params.q ?? '';
+  if (cacheQuery.length > 64) return null;
 
   const cacheUrl = new URL(requestUrl.pathname, requestUrl.origin);
-  cacheUrl.searchParams.set('cache_version', cacheVersion);
+  cacheUrl.searchParams.set('cache_version', `${cacheVersion}:cms-v1:signals-v1`);
+  if (cacheQuery) cacheUrl.searchParams.set('q', cacheQuery);
+  // The popular order changes at the UTC day boundary; key on it so a cached
+  // page never mixes yesterday's band order with today's.
+  if (shuffleSeed) cacheUrl.searchParams.set('shuffle', shuffleSeed);
   for (const key of PUBLIC_SEARCH_CACHE_PARAM_ORDER) {
     switch (key) {
       case 'view':
@@ -161,7 +182,7 @@ function buildPublicSearchCacheRequest(requestUrl: URL, params: SearchParams, ca
         cacheUrl.searchParams.set(key, params.sort);
         break;
       case 'page':
-        cacheUrl.searchParams.set(key, '1');
+        cacheUrl.searchParams.set(key, String(params.page));
         break;
       case 'page_size':
         cacheUrl.searchParams.set(key, String(params.pageSize));
@@ -172,6 +193,8 @@ function buildPublicSearchCacheRequest(requestUrl: URL, params: SearchParams, ca
   appendSearchCacheList(cacheUrl, 'styles', params.styles);
   appendSearchCacheList(cacheUrl, 'tags', params.tags);
   appendSearchCacheList(cacheUrl, 'types', params.types);
+  if (params.maxPrice != null) cacheUrl.searchParams.set('max_price', String(params.maxPrice));
+  if (params.hasCms !== null) cacheUrl.searchParams.set('has_cms', String(params.hasCms));
   return new Request(cacheUrl.toString(), { method: 'GET' });
 }
 
@@ -182,17 +205,29 @@ function getDefaultCache(): Cache | null {
 async function handleSearch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const defaultPageSize = Number(env.DEFAULT_PAGE_SIZE ?? '24') || 24;
   const url = new URL(request.url);
+  if (!validMaxPrice(url.searchParams.get('max_price'))) return jsonResponse(request, env, { error: 'max_price must be a nonnegative USD amount up to 100000, with at most two decimal places' }, 400);
   const params = parseSearchParams(url, defaultPageSize);
+  // Existing callers already send this parameter; preserve legacy unconstrained
+  // behavior until activation rather than introducing a rollout outage.
+  if (env.CMS_FILTER_ENABLED !== 'true') params.hasCms = null;
+  if (params.hasCms !== null) {
+    const unknown = await env.DB.prepare('SELECT COUNT(*) AS count FROM template_documents WHERE has_cms IS NULL').first<{ count: number }>();
+    if (!unknown || Number(unknown.count) > 0) return jsonResponse(request, env, { error: 'CMS capability backfill is incomplete' }, 503);
+  }
   const cacheVersion = await getPublicSearchCacheVersion(env.DB, DEFAULT_PUBLIC_SEARCH_CACHE_VERSION);
-  const cacheRequest = buildPublicSearchCacheRequest(url, params, cacheVersion);
+  const cacheRequest = buildPublicSearchCacheRequest(url, params, cacheVersion, popularShuffleFor(env, params)?.seed);
   const cache = cacheRequest ? getDefaultCache() : null;
 
   if (cache && cacheRequest) {
-    const cached = await cache.match(cacheRequest);
-    if (cached) return publicSearchResponse(request, env, await cached.text(), 'HIT');
+    try {
+      const cached = await cache.match(cacheRequest);
+      if (cached) return publicSearchResponse(request, env, await cached.text(), 'HIT');
+    } catch {
+      // The edge cache is optional: unreadable entries must not prevent a D1 search.
+    }
   }
 
-  const body = JSON.stringify(await searchTemplates(env, params));
+  const body = JSON.stringify(await searchTemplates(env, params, cacheVersion));
   if (cache && cacheRequest) {
     ctx.waitUntil(
       cache
@@ -298,9 +333,49 @@ function parseCreatorNames(url: URL): string[] {
   );
 }
 
-const WEBHOOK_TRIGGER_TYPES = new Set(['collection_item_created', 'collection_item_changed', 'collection_item_published']);
+const WEBHOOK_TRIGGER_TYPES = new Set([
+  'collection_item_created',
+  'collection_item_changed',
+  'collection_item_published',
+  'collection_item_unpublished',
+  'collection_item_deleted',
+]);
+const NON_LIVE_WEBHOOK_TRIGGER_TYPES = new Set(['collection_item_unpublished', 'collection_item_deleted']);
 
-async function handleWebflowWebhook(request: Request, env: Env): Promise<Response> {
+function webhookFieldString(fieldData: Record<string, unknown> | undefined, key: string): string | null {
+  const value = fieldData?.[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+// Re-run one Airtable record through the sync (and therefore the listing gate).
+// The id is queued in D1 before the immediate attempt: Webflow has already been
+// acknowledged, so a busy sync lock or a request-scoped waitUntil that dies
+// must not lose the event. The incremental cron drains the queue, and a
+// successful records sync clears its own entry.
+function queueRecordSync(env: Env, ctx: ExecutionContext, syncRecordId: string): void {
+  ctx.waitUntil(
+    (async () => {
+      try {
+        await enqueuePendingRecordSyncIds(env.DB, [syncRecordId]);
+      } catch (error) {
+        console.warn(`Could not queue template ${syncRecordId} for record sync: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      try {
+        await syncTemplateRecordsByIds(env, [syncRecordId]);
+      } catch (error) {
+        const detail =
+          error instanceof SyncAlreadyRunningError
+            ? 'another sync job holds the lock; the incremental sweep will drain the queue'
+            : error instanceof Error
+              ? error.message
+              : String(error);
+        console.warn(`Webflow webhook could not sync template ${syncRecordId} immediately: ${detail}`);
+      }
+    })(),
+  );
+}
+
+async function handleWebflowWebhook(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const rawBody = await request.text();
 
   if (env.WEBFLOW_WEBHOOK_SECRET) {
@@ -337,9 +412,46 @@ async function handleWebflowWebhook(request: Request, env: Env): Promise<Respons
 
   if (collectionId === TEMPLATES_COLLECTION_ID) {
     const record = mapWebhookTemplateItem(webhook);
-    if (!record) return jsonResponse(request, env, { status: 'ignored', reason: 'no template identity or item not live' });
-    await updateTemplateImagesFromWebflow(env.DB, [record], syncedAt);
-    return jsonResponse(request, env, { status: 'updated', collection: 'templates', id: record.id ?? record.templateSlug ?? record.name });
+
+    if (record === null || NON_LIVE_WEBHOOK_TRIGGER_TYPES.has(triggerType)) {
+      // The listing is no longer live (archived, draft, unpublished, or deleted)
+      // while Airtable may still say Published. Re-run the record through the
+      // listing gate so an indexed card does not keep linking to a 404.
+      const syncRecordId = webhookFieldString(payload.fieldData, 'sync-record-id');
+      const templateSlug = webhookFieldString(payload.fieldData, 'slug');
+      const documentId = syncRecordId ?? (templateSlug ? await getTemplateDocumentIdBySlug(env.DB, templateSlug) : null);
+      if (!documentId) {
+        return jsonResponse(request, env, { status: 'ignored', reason: 'no template identity for non-live item' });
+      }
+      queueRecordSync(env, ctx, documentId);
+      return jsonResponse(request, env, {
+        status: 'requeued',
+        collection: 'templates',
+        id: documentId,
+        reason: 'listing not live',
+        queued_record_sync: true,
+      });
+    }
+
+    const updated = await updateTemplateImagesFromWebflow(env.DB, [record], syncedAt);
+    if (updated > 0) await bumpPublicSearchCacheVersion(env.DB, 'template_webhook');
+
+    // Published Airtable records are held out of the index until their Templates
+    // CMS item exists. This webhook is the moment that item appears, so index the
+    // record now rather than waiting for the next recent-published sweep.
+    const syncRecordId = record.id;
+    let queuedRecordSync = false;
+    if (syncRecordId && !(await hasTemplateDocument(env.DB, syncRecordId))) {
+      queuedRecordSync = true;
+      queueRecordSync(env, ctx, syncRecordId);
+    }
+
+    return jsonResponse(request, env, {
+      status: 'updated',
+      collection: 'templates',
+      id: record.id ?? record.templateSlug ?? record.name,
+      queued_record_sync: queuedRecordSync,
+    });
   }
 
   if (collectionId === DESIGNERS_COLLECTION_ID) {
@@ -347,6 +459,7 @@ async function handleWebflowWebhook(request: Request, env: Env): Promise<Respons
     if (!record) return jsonResponse(request, env, { status: 'ignored', reason: 'no designer identity or item not live' });
     const updated = await updateCreatorAvatarsFromWebflow(env.DB, [record], syncedAt);
     const backfilled = await backfillCreatorFieldsByName(env.DB, syncedAt);
+    if (updated > 0 || backfilled > 0) await bumpPublicSearchCacheVersion(env.DB, 'designer_webhook');
     return jsonResponse(request, env, { status: 'updated', collection: 'designers', id: record.syncRecordId, updated, backfilled });
   }
 
@@ -378,6 +491,33 @@ async function handleImageBackfill(request: Request, env: Env, ctx?: ExecutionCo
   }
 
   return jsonResponse(request, env, await backfillTemplateImages(env, options));
+}
+
+async function handleDemoSignalRefresh(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  const authError = validateAdminToken(request, env);
+  if (authError) return authError;
+
+  const url = new URL(request.url);
+  const limitParam = url.searchParams.get('limit');
+  const limit = limitParam === null ? undefined : Number(limitParam);
+  const templateSlugs = [
+    ...url.searchParams.getAll('slug'),
+    ...(url.searchParams.get('slugs') ?? '')
+      .split(',')
+      .map((slug) => slug.trim())
+      .filter(Boolean),
+  ];
+  const options = { limit: limit === undefined || Number.isFinite(limit) ? limit : undefined, templateSlugs };
+  if (url.searchParams.get('async') === 'true' && ctx) {
+    ctx.waitUntil(
+      refreshTemplateDemoSignals(env, options).catch((error) => {
+        console.error('Background demo signal refresh failed.', error);
+      }),
+    );
+    return jsonResponse(request, env, { status: 'demo_signal_refresh_started', message: 'Demo signal refresh started in background.' });
+  }
+
+  return jsonResponse(request, env, await refreshTemplateDemoSignals(env, options));
 }
 
 async function handleImagePrune(request: Request, env: Env): Promise<Response> {
@@ -425,6 +565,8 @@ async function handleSyncStatus(request: Request, env: Env): Promise<Response> {
 function scheduledMode(cron: string): string {
   if (cron === IMAGE_BACKFILL_MAINTENANCE_CRON) return 'image_backfill';
   if (cron === IMAGE_PRUNE_MAINTENANCE_CRON) return 'image_prune';
+  if (cron === CREATOR_REFRESH_MAINTENANCE_CRON) return 'creator_refresh';
+  if (cron === DEMO_SIGNAL_REFRESH_MAINTENANCE_CRON) return 'demo_signals';
   return 'incremental';
 }
 
@@ -436,6 +578,26 @@ async function runScheduledJob(cron: string, env: Env): Promise<void> {
 
   if (cron === IMAGE_PRUNE_MAINTENANCE_CRON) {
     await pruneMissingTemplateImages(env, { limit: SCHEDULED_IMAGE_PRUNE_LIMIT });
+    return;
+  }
+
+  if (cron === CREATOR_REFRESH_MAINTENANCE_CRON) {
+    // A Designer CMS slug change (creator rename) does not touch the creator's
+    // template rows in Airtable, so the incremental sync only re-indexes the
+    // templates whose own 📅LMT happened to move. Refresh every creator from the
+    // Designers collection by sync-record-id so a rename reaches all of their
+    // templates within the hour even if the Designers webhook never arrived.
+    // Support-request delivery status rides the same hourly slot; a Knock
+    // outage must not block the creator refresh.
+    await refreshSupportRequestDeliveries(env).catch((error) => {
+      console.error(JSON.stringify({ event: 'support_request_delivery_refresh_failed', error: String(error) }));
+    });
+    await refreshCreatorProfiles(env);
+    return;
+  }
+
+  if (cron === DEMO_SIGNAL_REFRESH_MAINTENANCE_CRON) {
+    await refreshTemplateDemoSignals(env, { limit: SCHEDULED_DEMO_SIGNAL_REFRESH_LIMIT });
     return;
   }
 
@@ -461,10 +623,20 @@ export default {
         return await handleSearch(request, env, ctx);
       }
 
+      if (url.pathname === '/api/templates/guidelines' && request.method === 'GET') {
+        // Template submission guidelines from the Marketplace CMS (see guidelines.ts).
+        return await handleGuidelines(request, env, ctx, () => validateAdminToken(request, env));
+      }
+
       if (url.pathname === '/api/templates/telemetry' && request.method === 'POST') {
         // First-party fallback for the marketplace code components when
         // webflow.com's page-level analytics SDKs are down (see telemetry.ts).
         return await handleTelemetry(request, env, ctx);
+      }
+
+      if (url.pathname === '/api/templates/support-request' && request.method === 'POST') {
+        // Buyer → creator support form on template detail pages (see supportRequest.ts).
+        return await handleSupportRequest(request, env);
       }
 
       if ((url.pathname === '/api/templates/client.js' || url.pathname === '/client.js') && request.method === 'GET') {
@@ -478,6 +650,14 @@ export default {
 
       if (url.pathname === '/api/templates/admin/sync' && request.method === 'POST') {
         return await handleManualSync(request, env, ctx, 'incremental');
+      }
+
+      if (url.pathname === '/api/templates/admin/backfill-cms' && request.method === 'POST') {
+        const authError = validateAdminToken(request, env);
+        if (authError) return authError;
+        const body = await request.json() as { apply?: boolean; limit?: number; recordIds?: string[] };
+        if (body.apply !== undefined && typeof body.apply !== 'boolean') return jsonResponse(request, env, { error: 'apply must be boolean' }, 400);
+        return jsonResponse(request, env, await backfillCms(env, body.apply === true, body.limit ?? 50, body.recordIds));
       }
 
       if (url.pathname === '/api/templates/admin/sync-records' && request.method === 'POST') {
@@ -511,7 +691,7 @@ export default {
       }
 
       if (url.pathname === '/api/templates/webhooks/webflow' && request.method === 'POST') {
-        return await handleWebflowWebhook(request, env);
+        return await handleWebflowWebhook(request, env, ctx);
       }
 
       if (url.pathname === '/api/templates/admin/backfill-images' && request.method === 'POST') {
@@ -520,6 +700,10 @@ export default {
 
       if (url.pathname === '/api/templates/admin/prune-missing-images' && request.method === 'POST') {
         return await handleImagePrune(request, env);
+      }
+
+      if (url.pathname === '/api/templates/admin/refresh-demo-signals' && request.method === 'POST') {
+        return await handleDemoSignalRefresh(request, env, ctx);
       }
 
       return jsonResponse(request, env, { error: 'Not found' }, 404);
@@ -541,6 +725,9 @@ export default {
     // */5 cron: incremental sync — picks up Airtable records modified since last cursor.
     // 17 * cron: bounded stale thumbnail backfill using stable Webflow image sources.
     // 47 3 cron: conservative stale-row prune for missing-image rows whose Webflow listing is 404.
+    // 37 * cron: creator profile refresh from the Designers collection (slug/avatar renames),
+    //          plus support-request delivery status from Knock.
+    // 7 * cron: bounded demo-homepage signal refresh (frameworks, class MinHash) for view=full.
     const mode = scheduledMode(controller.cron);
     try {
       await runScheduledJob(controller.cron, env);

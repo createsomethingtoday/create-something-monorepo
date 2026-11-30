@@ -221,6 +221,7 @@ const ROOT_COMPONENT_EXPORT_POLICIES: CanonPublicExportClassificationRule[] = [
 ];
 
 const PACKAGE_EXPORT_PATH_POLICIES: CanonPublicExportClassificationRule[] = [
+  {exportPath:'./newsletter/attribution',classification:'content-utility',registryPolicy:'classified-out',rationale:'Newsletter attribution parsing is a narrow content utility, not a visual foundation primitive.'},
   {
     exportPath: '.',
     classification: 'supporting-api',
@@ -234,6 +235,30 @@ const PACKAGE_EXPORT_PATH_POLICIES: CanonPublicExportClassificationRule[] = [
     registryPolicy: 'registry-covered',
     registryItemIds: ['token.performance-core'],
     rationale: 'Canonical CSS token source is covered by token.performance-core.'
+  },
+  {
+    exportPath: './styles/workspace.css',
+    classification: 'style-artifact',
+    registryPolicy: 'classified-out',
+    rationale: 'Opt-in workspace chrome is a stylesheet consumption artifact governed by Canon tokens.'
+  },
+  {
+    exportPath: './styles/operator.css',
+    classification: 'token-artifact',
+    registryPolicy: 'classified-out',
+    rationale: 'Opt-in operator palette is governed by its CSS/JSON parity and contrast contract.'
+  },
+  {
+    exportPath: './styles/operator.tokens.json',
+    classification: 'token-artifact',
+    registryPolicy: 'classified-out',
+    rationale: 'Machine-readable operator tokens mirror the canonical operator stylesheet.'
+  },
+  {
+    exportPath: './styles/operator-document',
+    classification: 'style-artifact',
+    registryPolicy: 'classified-out',
+    rationale: 'Inline operator document CSS is a consumption artifact derived from canonical operator tokens.'
   },
   {
     exportPath: './styles/canon.css',
@@ -498,6 +523,48 @@ const PACKAGE_EXPORT_PATH_POLICIES: CanonPublicExportClassificationRule[] = [
       'Threshold Dwelling private-evidence packet is a project-specific intake boundary, not a reusable Canon primitive.'
   },
   {
+    exportPath: './experiments/threshold-dwelling/dimensioned-project',
+    classification: 'experiment',
+    registryPolicy: 'classified-out',
+    rationale:
+      'Threshold Dwelling dimensioned design intent is a project-specific experiment contract, not a reusable Canon primitive.'
+  },
+  {
+    exportPath: './experiments/threshold-dwelling/living-system-revision',
+    classification: 'experiment',
+    registryPolicy: 'classified-out',
+    rationale:
+      'Threshold Dwelling living-system revisions remain project-specific design intent outside the stable registry.'
+  },
+  {
+    exportPath: './experiments/threshold-dwelling/interior-infill',
+    classification: 'experiment',
+    registryPolicy: 'classified-out',
+    rationale:
+      'Threshold Dwelling interior infill is a project-specific concept-resolution artifact, not a reusable Canon primitive.'
+  },
+  {
+    exportPath: './experiments/threshold-dwelling/outfitting-system',
+    classification: 'experiment',
+    registryPolicy: 'classified-out',
+    rationale:
+      'Threshold Dwelling outfitting is a project-specific occupancy and systems study outside the stable registry.'
+  },
+  {
+    exportPath: './experiments/threshold-dwelling/assembly-schedule',
+    classification: 'experiment',
+    registryPolicy: 'classified-out',
+    rationale:
+      'Threshold Dwelling assembly scheduling is a project-specific material study, not a reusable Canon primitive.'
+  },
+  {
+    exportPath: './experiments/threshold-dwelling/professional-review',
+    classification: 'experiment',
+    registryPolicy: 'classified-out',
+    rationale:
+      'Threshold Dwelling professional-review intake is a project-specific evidence boundary outside the stable registry.'
+  },
+  {
     exportPath: './experiments/living-arena',
     classification: 'experiment',
     registryPolicy: 'classified-out',
@@ -608,6 +675,12 @@ const PACKAGE_EXPORT_PATH_POLICIES: CanonPublicExportClassificationRule[] = [
     classification: 'platform-surface',
     registryPolicy: 'classified-out',
     rationale: 'Newsletter helpers are product integration support, not foundation UI primitives.'
+  },
+  {
+    exportPath: './newsletter/subscribe',
+    classification: 'platform-surface',
+    registryPolicy: 'classified-out',
+    rationale: 'Server-side subscription processing is product integration support, not a UI primitive.'
   },
   {
     exportPath: './newsletter/audience',
@@ -786,6 +859,13 @@ const PACKAGE_EXPORT_PATH_POLICIES: CanonPublicExportClassificationRule[] = [
 ];
 
 const SUBPATH_EXPORT_POLICIES: CanonPublicExportClassificationRule[] = [
+  {
+    exportPath: './character',
+    classification: 'brand-surface',
+    registryPolicy: 'classified-out',
+    rationale:
+      'Approved decorative character and asset metadata with caller-owned URLs; not a workflow state or execution primitive. See character/README.md.'
+  },
   {
     exportPath: './components/docs',
     classification: 'docs-only',
@@ -1030,6 +1110,13 @@ const SUBPATH_EXPORT_POLICIES: CanonPublicExportClassificationRule[] = [
   },
   {
     exportPath: './patterns',
+    exportName: 'InspectableJourney',
+    classification: 'experiment',
+    registryPolicy: 'classified-out',
+    rationale: 'Bounded Agency interaction pilot (CRE-2259); provisional controlled composition. Promotion requires accepted journey evidence and a second consumer. See patterns/InspectableJourney.md.'
+  },
+  {
+    exportPath: './patterns',
     classification: 'composition-pattern',
     registryPolicy: 'candidate-review',
     rationale: 'Pattern components should graduate through template/pattern registry contracts.'
@@ -1089,6 +1176,7 @@ const SUBPATH_EXPORT_POLICIES: CanonPublicExportClassificationRule[] = [
 ];
 
 export const CANON_PUBLIC_EXPORT_CLASSIFICATION_RULES: CanonPublicExportClassificationRule[] = [
+  { exportPath: './isometric', classification: 'brand-surface', registryPolicy: 'classified-out', rationale: 'Original conceptual illustration support, not a promoted foundation UI primitive; see isometric/README.md.' },
   ...ROOT_COMPONENT_EXPORT_POLICIES,
   ...PACKAGE_EXPORT_PATH_POLICIES,
   ...SUBPATH_EXPORT_POLICIES

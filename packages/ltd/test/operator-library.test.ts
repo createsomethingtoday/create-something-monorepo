@@ -10,10 +10,10 @@ import {
 import { getPlaybook, playbooks } from '../src/lib/operator-library/playbooks.ts';
 import { assessWorkflowReadiness } from '../src/lib/operator-library/readiness.ts';
 
-test('publishes three concrete operator playbooks with an owned execution path', () => {
+test('publishes four concrete operator playbooks with an owned execution path', () => {
 	assert.deepEqual(
 		playbooks.map((playbook) => playbook.slug),
-		['inbound-triage', 'decision-brief', 'exception-handoff']
+		['inbound-triage', 'decision-brief', 'exception-handoff', 'solo-control-tower']
 	);
 
 	for (const playbook of playbooks) {
@@ -25,6 +25,10 @@ test('publishes three concrete operator playbooks with an owned execution path',
 	}
 
 	assert.equal(getPlaybook('decision-brief')?.title, 'Build a decision brief from scattered work');
+	assert.equal(
+		getPlaybook('solo-control-tower')?.title,
+		'Run parallel work lanes without losing the decision'
+	);
 	assert.equal(getPlaybook('not-a-playbook'), undefined);
 });
 
@@ -73,7 +77,7 @@ test('registers the operator library routes with their intended page contracts',
 	}
 });
 
-test('gives each campaign opening a responsive court study and keeps proof in live HTML', async () => {
+test('keeps optional court media available while public openings expose actions and proof first', async () => {
 	assert.deepEqual(
 		[ltdOperatingFieldMedia.src, ltdOperatingFieldMedia.mobileSrc],
 		[
@@ -97,10 +101,12 @@ test('gives each campaign opening a responsive court study and keeps proof in li
 		'utf8'
 	);
 
-	assert.match(homeSource, /media={ltdOperatingFieldMedia}/);
-	assert.match(playbooksSource, /media={ltdPlaybookRouteMedia}/);
-	assert.match(homeSource, /mode="ink"/);
-	assert.match(playbooksSource, /mode="ink"/);
-	assert.doesNotMatch(homeSource, /paperCanonSheetMedia|mode="paper"/);
-	assert.doesNotMatch(playbooksSource, /paperPrototypeScoreMedia|mode="paper"/);
+	for (const source of [homeSource, playbooksSource]) {
+		assert.match(source, /class="ltd-operator-hero"/);
+		assert.match(source, /class="ltd-operator-hero__actions"/);
+		assert.match(source, /class="ltd-operator-hero__proof"/);
+		assert.doesNotMatch(source, /PerformanceCampaignOpening|media={ltd/);
+	}
+	assert.match(homeSource, /href="\/playbooks"/);
+	assert.match(playbooksSource, /href="\/readiness"/);
 });

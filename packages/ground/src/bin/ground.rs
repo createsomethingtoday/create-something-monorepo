@@ -26,12 +26,21 @@ use ground::VerifiedTriad;
 use ground::exceptions::{check_exception, load_config, smart_threshold};
 use ground::monorepo::{detect_monorepo, suggest_refactoring, generate_linear_command};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 #[derive(Parser)]
 #[command(name = "ground")]
 #[command(about = "Grounded claims for code. You can't claim something until you've checked it.")]
 #[command(version)]
 struct Cli {
+    /// Enable process-local parsed records and graph reuse for this invocation
+    #[arg(long, global = true, conflicts_with = "no_cache")]
+    cache: bool,
+
+    /// Disable process-local parsed records and graph reuse
+    #[arg(long, global = true)]
+    no_cache: bool,
+
     #[command(subcommand)]
     command: Commands,
     
@@ -44,6 +53,19 @@ struct Cli {
 enum Commands {
     /// Print immutable build provenance for this Ground binary
     BuildInfo {
+        /// Emit machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Validate a target and policy; optionally compare reported build provenance
+    Doctor {
+        /// Require the binary to report this 40-character source commit SHA
+        #[arg(long)]
+        expected_source_sha: Option<String>,
+        /// Repository or package path to inspect
+        #[arg(default_value = ".")]
+        directory: PathBuf,
         /// Emit machine-readable JSON
         #[arg(long)]
         json: bool,
@@ -78,7 +100,7 @@ enum Commands {
         #[arg(default_value = ".")]
         directory: PathBuf,
         /// Checks to run (comma-separated: duplicates,dead_exports,orphans,environment)
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', default_values = ground::mcp::DEFAULT_ANALYZE_CHECKS)]
         checks: Vec<String>,
         /// Entry points to include in environment analysis
         #[arg(long)]
@@ -89,6 +111,12 @@ enum Commands {
         /// Maximum duplicate-analysis time in milliseconds
         #[arg(long, default_value_t = 120_000)]
         timeout_ms: u64,
+        /// Duplicate parsing workers (0 = automatic, at most four; 1 = serial)
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=4))]
+        workers: u8,
+        /// Keep semantic results advisory (JSON outcome still records failures/incompleteness)
+        #[arg(long)]
+        advisory: bool,
     },
 
     /// Report only verified issues involving files changed since a git baseline
@@ -100,7 +128,7 @@ enum Commands {
         #[arg(long, default_value = "main")]
         base: String,
         /// Checks to run (comma-separated: duplicates,orphans)
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', default_values = ground::mcp::DEFAULT_DIFF_CHECKS)]
         checks: Vec<String>,
         /// Scan across packages in a monorepo
         #[arg(long)]
@@ -108,6 +136,12 @@ enum Commands {
         /// Maximum duplicate-analysis time in milliseconds
         #[arg(long, default_value_t = 120_000)]
         timeout_ms: u64,
+        /// Duplicate parsing workers (0 = automatic, at most four; 1 = serial)
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=4))]
+        workers: u8,
+        /// Keep semantic results advisory (JSON outcome still records failures/incompleteness)
+        #[arg(long)]
+        advisory: bool,
     },
     
     /// Make a claim (only works if you've checked first)
@@ -160,7 +194,7 @@ enum FindCommands {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Similarity threshold (0.0-1.0)
-        #[arg(long, default_value = "0.75")]
+        #[arg(long, default_value = "0.75", value_parser = parse_similarity)]
         threshold: f64,
         /// File extensions to check (comma-separated)
         #[arg(long, default_value = "ts,tsx,js,jsx,svelte,rs")]
@@ -184,7 +218,7 @@ enum FindCommands {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Similarity threshold (0.0-1.0)
-        #[arg(long, default_value = "0.8")]
+        #[arg(long, default_value = "0.8", value_parser = parse_similarity)]
         threshold: f64,
         /// Max files to analyze
         #[arg(long, default_value = "200")]
@@ -204,7 +238,7 @@ enum FindCommands {
         #[arg(default_value = ".")]
         path: PathBuf,
     },
-    /// Find modules that nothing connects to
+    /// Find orphaned modules through canonical Ground analysis
     Orphans {
         /// Path to search
         #[arg(default_value = ".")]
@@ -333,17 +367,24 @@ enum ClaimCommands {
     },
 }
 
+fn parse_similarity(value: &str) -> Result<f64, String> {
+    value.parse::<f64>().ok().filter(|number| number.is_finite() && (0.0..=1.0).contains(number))
+        .ok_or_else(|| "similarity threshold must be a finite number between 0.0 and 1.0".to_owned())
+}
+
 fn main() {
     let cli = Cli::parse();
+    let structured_analysis = matches!(&cli.command, Commands::Analyze { .. } | Commands::Diff { .. });
     
     if let Err(e) = run(cli) {
         eprintln!("Error: {}", e);
-        std::process::exit(1);
+        std::process::exit(if structured_analysis { 2 } else { 1 });
     }
 }
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
-    if !matches!(&cli.command, Commands::BuildInfo { .. }) {
+    ground::computations::derived_cache::set_enabled(cli.cache && !cli.no_cache);
+    if !matches!(&cli.command, Commands::BuildInfo { .. } | Commands::Doctor { .. }) {
         if let Some(parent) = cli.db.parent().filter(|parent| !parent.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
@@ -359,6 +400,60 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 println!("  Source SHA: {}", build.source_sha);
                 println!("  Target: {}", build.target_triple);
                 println!("  Receipt schema: {}", build.receipt_schema_version);
+            }
+            Ok(())
+        }
+        Commands::Doctor { directory, json: as_json, expected_source_sha } => {
+            let directory = directory.canonicalize().map_err(|error| format!(
+                "doctor target {} is unavailable: {}; provide an existing repository or package directory",
+                directory.display(), error
+            ))?;
+            if !directory.is_dir() {
+                return Err(format!("doctor target {} must be a directory", directory.display()).into());
+            }
+            let build = ground::build_info();
+            if let Some(expected) = &expected_source_sha {
+                if expected.len() != 40 || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                    return Err("--expected-source-sha must be a 40-character hexadecimal commit SHA".into());
+                }
+                if !build.source_sha.eq_ignore_ascii_case(expected) {
+                    return Err(format!("Ground source SHA mismatch: expected {}, binary reports {}; select or rebuild the intended binary", expected, build.source_sha).into());
+                }
+            }
+            let (config, config_path) = ground::config::GroundConfig::load_for_path(&directory)?;
+            let policy_json = serde_json::to_vec(&config)?;
+            let policy_sha256 = format!("{:x}", Sha256::digest(&policy_json));
+            let monorepo = detect_monorepo(&directory);
+            let report = json!({
+                "verification_status": "PASS",
+                "build": build,
+                "provenance": {
+                    "expected_source_sha": expected_source_sha,
+                    "source_sha_matches": expected_source_sha.as_ref().map(|_| true),
+                    "attestation_verified": false,
+                },
+                "policy": {
+                    "source": config_path.map(|path| path.to_string_lossy().to_string()),
+                    "sha256": policy_sha256,
+                    "version": config.version,
+                },
+                "workspace": monorepo.as_ref().map(|info| json!({
+                    "root": info.root,
+                    "is_create_something": info.is_create_something,
+                    "packages": info.packages.len(),
+                    "dependencies": info.dependencies.len(),
+                })),
+            });
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("Ground doctor: PASS");
+                println!("  Version: {}", build.version);
+                println!("  Policy SHA-256: {}", policy_sha256);
+                if let Some(info) = monorepo {
+                    println!("  Workspace packages: {}", info.packages.len());
+                    println!("  Workspace dependencies: {}", info.dependencies.len());
+                }
             }
             Ok(())
         }
@@ -517,30 +612,34 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         
         Commands::Find(find_cmd) => run_find(find_cmd, &cli.db),
 
-        Commands::Analyze { directory, checks, entry_points, cross_package, timeout_ms } => {
+        Commands::Analyze { directory, checks, entry_points, cross_package, timeout_ms, workers, advisory } => {
             run_mcp_analysis(
                 "ground_analyze",
                 &cli.db,
+                advisory,
                 json!({
                     "directory": directory,
                     "checks": checks,
                     "entry_points": entry_points,
                     "cross_package": cross_package,
                     "timeout_ms": timeout_ms,
+                    "workers": workers,
                 }),
             )
         }
 
-        Commands::Diff { directory, base, checks, cross_package, timeout_ms } => {
+        Commands::Diff { directory, base, checks, cross_package, timeout_ms, workers, advisory } => {
             run_mcp_analysis(
                 "ground_diff",
                 &cli.db,
+                advisory,
                 json!({
                     "directory": directory,
                     "base": base,
                     "checks": checks,
                     "cross_package": cross_package,
                     "timeout_ms": timeout_ms,
+                    "workers": workers,
                 }),
             )
         }
@@ -679,6 +778,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 fn run_mcp_analysis(
     tool: &str,
     db: &Path,
+    advisory: bool,
     arguments: serde_json::Value,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut triad = VerifiedTriad::new(db)?;
@@ -686,6 +786,15 @@ fn run_mcp_analysis(
 
     if result.success {
         println!("{}", serde_json::to_string_pretty(&result.content)?);
+        if !advisory {
+            let code = match ground::mcp::analysis_outcome(&result.content) {
+                "CLEAN" => 0,
+                "FINDINGS" => 1,
+                "NOT_APPLICABLE" => 3,
+                _ => 2,
+            };
+            if code != 0 { std::process::exit(code); }
+        }
         Ok(())
     } else {
         Err(std::io::Error::other(result.error.unwrap_or_else(|| "Ground analysis failed".to_string())).into())
@@ -714,9 +823,18 @@ fn run_find(cmd: FindCommands, db: &Path) -> Result<(), Box<dyn std::error::Erro
             }
             Ok(())
         }
-        FindCommands::Orphans { path } => {
-            find_orphans(&path)
-        }
+        FindCommands::Orphans { path } => run_mcp_analysis(
+            "ground_analyze",
+            db,
+            true,
+            json!({
+                "directory": path,
+                "checks": ["orphans"],
+                "entry_points": [],
+                "cross_package": false,
+                "timeout_ms": 120_000,
+            }),
+        ),
         FindCommands::DeadExports { module, scope } => {
             find_dead_exports_cmd(&module, &scope)
         }
@@ -769,7 +887,7 @@ fn find_dead_exports_cmd(module: &Path, scope: &Path) -> Result<(), Box<dyn std:
         
         println!();
         println!("These exports are not imported anywhere in {}.", scope.display());
-        println!("Consider removing them or marking them as internal.");
+        println!("Review public API, external consumers, and dynamic loading before removal; this result is limited to the search scope.");
         
         std::process::exit(1);
     }
@@ -1068,84 +1186,6 @@ fn group_by_size(files: &[PathBuf]) -> HashMap<u64, Vec<PathBuf>> {
     groups
 }
 
-fn find_orphans(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    use ground::computations::analyze_connectivity;
-    
-    println!("Finding orphaned modules in {}", path.display());
-    println!();
-    
-    let mut files: Vec<PathBuf> = Vec::new();
-    collect_files(path, &["ts", "tsx", "js", "jsx"], 0, &mut files);
-    
-    // Filter out test files, index files, and type declaration files
-    let files: Vec<_> = files.into_iter()
-        .filter(|f| {
-            let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            !name.contains(".test.") && 
-            !name.contains(".spec.") &&
-            !name.ends_with(".d.ts") &&
-            name != "index.ts" &&
-            name != "index.js" &&
-            !name.starts_with("+")  // SvelteKit route files
-        })
-        .collect();
-    
-    println!("Checking {} files...", files.len());
-    println!();
-    
-    let mut orphans = Vec::new();
-    let mut connected = 0;
-    let mut errors = 0;
-    
-    for file in &files {
-        match analyze_connectivity(file) {
-            Ok(evidence) => {
-                if evidence.total_connections() == 0 && evidence.architectural.is_none() {
-                    orphans.push((file.clone(), evidence));
-                } else {
-                    connected += 1;
-                }
-            }
-            Err(_) => {
-                errors += 1;
-            }
-        }
-    }
-    
-    if orphans.is_empty() {
-        println!("No orphaned modules found.");
-        println!("  {} modules are connected", connected);
-        if errors > 0 {
-            println!("  {} modules had errors during analysis", errors);
-        }
-    } else {
-        println!("Found {} orphaned modules:", orphans.len());
-        println!();
-        
-        for (i, (file, _evidence)) in orphans.iter().enumerate() {
-            // Try to show relative path
-            let display_path = file.strip_prefix(path).unwrap_or(file);
-            println!("  {}. {}", i + 1, display_path.display());
-        }
-        
-        println!();
-        println!("Summary:");
-        println!("  {} orphaned (nothing imports them)", orphans.len());
-        println!("  {} connected", connected);
-        if errors > 0 {
-            println!("  {} errors", errors);
-        }
-        
-        println!();
-        println!("To verify an individual module:");
-        println!("  ground check connections <path>");
-        
-        std::process::exit(1);
-    }
-    
-    Ok(())
-}
-
 fn find_drift(path: &Path, category: &str, below_threshold: Option<f64>, extensions: Option<&str>, format: &str) -> Result<(), Box<dyn std::error::Error>> {
     use ground::computations::patterns::{analyze_patterns, PatternConfig};
     
@@ -1377,7 +1417,7 @@ fn mine_patterns_cmd(path: &Path, min_occurrences: usize, format: &str) -> Resul
         
         println!();
         println!("To add a suggested token to Canon:");
-        println!("  1. Add to packages/components/src/lib/styles/tokens.css");
+        println!("  1. Review the value against packages/canon/src/lib/styles/tokens.css");
         println!("  2. Update .ground/design-patterns.yml");
     }
     

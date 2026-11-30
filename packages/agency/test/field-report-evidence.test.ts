@@ -251,13 +251,13 @@ test('Products explains the product family and keeps operating surfaces inside C
     'utf8'
   );
 
-  assert.match(products, /Choose where the workflow is now\./);
+  assert.match(products, /How we work together\./);
   assert.match(products, /id: 'map'/);
   assert.match(products, /id: 'build'/);
   assert.match(products, /id: 'control'/);
   assert.doesNotMatch(products, /id: 'proof'/);
-  assert.match(products, /Two products and one implementation service\./);
-  assert.match(products, /Signal, Decision, and Proof are operator surfaces\./);
+  assert.match(products, /Map and Control are subscriptions\./);
+  assert.match(products, /views for incoming work, approvals, and results\./);
   assert.match(products, /Control includes Map/);
   assert.doesNotMatch(products, /Four inspectable surfaces/);
   assert.doesNotMatch(products, /Four visible jobs/);
@@ -266,15 +266,17 @@ test('Products explains the product family and keeps operating surfaces inside C
 test('booking carries the Field Report handoff into the owned mapping scheduler', () => {
   const book = readFileSync(new URL('../src/routes/book/+page.svelte', import.meta.url), 'utf8');
 
-  assert.match(book, /Review the handoff, then choose a time/);
+  assert.match(book, /Choose a time to talk through the task/);
   assert.match(book, /30- or 60-minute/);
-  assert.match(book, /Choose 30 or 60 minutes/);
+  assert.match(book, /30 or 60 minutes\./);
+  assert.match(book, /<Button href="#first-party-scheduler"[^>]*>Choose a time<\/Button>/);
+  assert.match(book, /href=\{schedulerHref\}[^>]*>Open full page/);
   assert.match(book, /first-party scheduler/);
-  assert.match(book, /schedulerHandoffContext/);
-  assert.match(book, /What will travel into booking/);
+  assert.match(book, /createBookingHandoffState/);
+  assert.doesNotMatch(book, /Review your booking context/);
 });
 
-test('the homepage concentrates measured Field Report proof in one primary readback', () => {
+test('homepage links to evidence while Services retains the qualified readback', () => {
   const home = readFileSync(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
   const readback = readFileSync(
     new URL('../src/lib/components/AgencyPerformanceReadback.svelte', import.meta.url),
@@ -282,15 +284,29 @@ test('the homepage concentrates measured Field Report proof in one primary readb
   );
 
   assert.doesNotMatch(home, /PerformanceEvidenceIndex/);
-  assert.match(home, /<AgencyPerformanceReadback \/>/);
+  assert.doesNotMatch(home, /<AgencyPerformanceReadback/);
+  const services = readFileSync(new URL('../src/routes/services/+page.svelte', import.meta.url), 'utf8');
+  const builtWork = readFileSync(new URL('../src/lib/data/builtWork.ts', import.meta.url), 'utf8');
+  assert.match(services, /<AgencyPerformanceReadback embedded/);
+  assert.match(builtWork, /\/field-reports\/template-review/);
   assert.doesNotMatch(home, /class="service-proof-row"/);
   assert.doesNotMatch(home, /class="field-report"/);
-  assert.match(home, /class="ownership-callout"/);
-  assert.match(home, /import \{ templateReviewFieldReport \} from '\$lib\/data\/fieldReports'/);
-  assert.match(home, /templateReviewFieldReport\.id/);
+  const salesHome = readFileSync(new URL('../src/lib/components/AgencySalesHome.svelte', import.meta.url), 'utf8');
+  const content = readFileSync(new URL('../src/lib/content/agency-home.html', import.meta.url), 'utf8');
+  assert.match(home, /<AgencySalesHome/);
+  assert.match(salesHome, /\{@html content\}/);
+  assert.match(salesHome, /<BuiltWork sectionId="engineering-work"/);
+  assert.match(salesHome, /<noscript>[\s\S]*?href="\/field-reports"/);
+  assert.match(content, /href="\/case-studies\/webflow-marketplace"/);
+  assert.match(content, /src="\/films\/webflow-marketplace\/overview\.mp4"/);
+  assert.match(content, /Original conceptual illustration/);
+  assert.match(content, /no measured business outcome/);
+  assert.match(content, /not evidence of client adoption of OpenAI tools/);
+  assert.match(readback, /import \{ templateReviewFieldReport \} from '\$lib\/data\/fieldReports'/);
+  assert.match(readback, /templateReviewFieldReport\.id/);
   assert.match(readback, /evidence\.usableCases/);
   assert.match(readback, /evidence\.selectedCases/);
-  assert.match(readback, /automated judgment[^.]*(?:cannot|blocked|remains)/i);
+  assert.match(readback, /The system cannot approve or reject submissions/i);
   assert.match(
     readback,
     /reviewer time savings[^.]*(?:not|never|remain)[^.]*(?:measured|verified)/i
