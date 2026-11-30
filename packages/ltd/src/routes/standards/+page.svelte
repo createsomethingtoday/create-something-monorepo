@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
 	import {
 		PerformancePageSection,
 		PerformanceNarrativeStage,
@@ -79,6 +80,8 @@
 	]}
 />
 
+<TaskOpening scene="preserve-sequence" caption="Keep the rule and its evidence together.">
+<div class="library-standard-opening">
 <PerformancePageSection
 	variant="hero"
 	titleLevel="h1"
@@ -87,6 +90,10 @@
 	description="Codified criteria for evaluating pages, workflows, experiments, and deliverables. The reader should see the rule, the proof, and the next action."
 	ariaLabel="The Canon standards opening"
 />
+
+
+</div>
+</TaskOpening>
 
 <PerformanceNarrativeStage
 	id="standards-operating-story"

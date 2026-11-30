@@ -123,6 +123,11 @@ export interface ValidationSubmitRequest {
 	siteId: string;
 	siteName?: string;
 	siteUrl?: string;
+	/** Optional site-access proof for clients without the Designer bridge snippet. */
+	evidence?: {
+		type?: string;
+		accessToken?: string;
+	};
 	validationResults: {
 		url?: string;
 		summary?: Record<string, unknown>;
@@ -143,6 +148,8 @@ export interface ValidationSubmitRequest {
 			}>;
 		}>;
 		scope?: Partial<ValidationRunScope>;
+		/** Designer-side run times in milliseconds and item counts per step. Diagnostic only. */
+		timings?: unknown;
 	};
 }
 
@@ -174,6 +181,19 @@ export interface ValidationSubmitResponse {
 		byteSize?: number;
 		reason?: 'r2_not_configured' | 'r2_write_failed';
 	};
+	/** Verified site-access evidence, or null when the submission carried none. */
+	evidence?: OauthSiteAccessEvidence | null;
+}
+
+/** Stored proof that the submitter could read the site through Webflow's MCP server. */
+export interface OauthSiteAccessEvidence {
+	type: 'oauth_site_access';
+	verified: true;
+	verifiedAt: string;
+	workspaceId: string | null;
+	accessTokenSha256: string;
+	rawAccessTokenStored: false;
+	publishedHosts: string[];
 }
 
 export interface ValidationOptions {
@@ -193,6 +213,26 @@ export interface ValidationOptions {
 	 * - 'current': analyze only the current page slug (or homepage fallback)
 	 */
 	pageScope?: 'all' | 'current';
+	/**
+	 * True when `pageSlugs` is the full static page list from the Designer.
+	 * The worker sets it from the Designer data; a value from the client is
+	 * replaced. A page list from a sitemap or from links can be cut short.
+	 */
+	pageListComplete?: boolean;
+	/**
+	 * The template's Webflow preview link
+	 * (`https://preview.webflow.com/preview/<site>?preview=<token>`). With it,
+	 * the unused styles check reads the Designer's own site data and gives
+	 * the list that the Designer's Clean up panel gives. Without it, or when
+	 * the link does not load, the check compares the published pages.
+	 */
+	previewUrl?: string;
+	/**
+	 * Path of the Designer site data on the preview host. The worker sets it
+	 * from its `PREVIEW_SITE_DATA_PATH` secret; a value from the client is
+	 * replaced. Without it, `previewUrl` is not used.
+	 */
+	previewSiteDataPath?: string;
 	/**
 	 * The current page slug from the Designer (e.g., "/about").
 	 * Used when pageScope is 'current'.
@@ -220,6 +260,16 @@ export interface DesignerData {
 	pages: PageData[];
 	assets: AssetData[];
 	siteInfo?: SiteInfo;
+	/** Site breakpoints (Designer API 2.2+). Absent on older extensions/runtimes. */
+	mediaQueries?: MediaQueryData[];
+}
+
+export interface MediaQueryData {
+	id: string;
+	name: string;
+	minWidth: number | null;
+	maxWidth: number | null;
+	isBase: boolean;
 }
 
 export interface VariableData {
@@ -236,6 +286,9 @@ export interface VariableCollection {
 export interface VariableMode {
 	id: string;
 	name: string;
+	// Designer API 2.2+: breakpoint driving an automatic mode, null for a manual
+	// mode. Absent when the extension/runtime could not report it.
+	breakpointId?: string | null;
 }
 
 export interface Variable {
@@ -251,15 +304,32 @@ export interface ComponentData {
 	type: string;
 	instances?: number;
 	isNested?: boolean;
+	// Designer API 2.2+. Absent or null when the runtime did not report the field.
+	readOnly?: boolean | null;
+	codeComponent?: boolean | null;
+	library?: ComponentLibraryInfo | null;
+}
+
+export interface ComponentLibraryInfo {
+	id: string | null;
+	name: string | null;
 }
 
 export interface StyleData {
 	id: string;
 	name: string;
+	/**
+	 * 'global' | 'combo' | 'tag' | 'element' | 'descendant' from Designer API 2.2+.
+	 * Older extensions always send 'class'.
+	 */
 	type: string;
+	/** 'library' for Shared Library / AI Site Generation imports. Absent on older extensions. */
+	source?: 'site' | 'library';
 	isHtmlTag?: boolean;
 	hasVariables?: boolean;
 	properties?: Record<string, any>;
+	/** Whitelisted properties (width, min-width, max-width) keyed by breakpoint id. */
+	breakpointProperties?: Record<string, Record<string, string>>;
 }
 
 export interface PageData {
@@ -325,6 +395,10 @@ export interface ContentAnalysisResult {
 		totalLinks: number;
 		totalBrokenLinks: number;
 		averageLinksPerPage: number;
+		/** CMS item pages read as a sample, in addition to the page list. Absent on a current-page run. */
+		cmsItemPagesChecked?: number;
+		/** Paths of those item pages. The sample is the same on each run while the site's links do not change. */
+		cmsItemPagePaths?: string[];
 	};
 	pages: AnalyzedPage[];
 }
@@ -427,9 +501,88 @@ export interface AnalyzedPage {
 		context: string;
 		selector?: string;
 	}>;
+	/** Images without a positive width and height attribute (layout shift; reviewers ask for both). */
+	imagesMissingDimensions?: number;
+	/** Images with no width and height attributes whose space the published CSS reserves. */
+	imagesSizedByCss?: number;
+	imagesMissingDimensionsDetails?: Array<{
+		src: string;
+		selector: string;
+	}>;
+	/** Reviewer standards found on this page (validators/reviewer-standards.ts). */
+	reviewerAudit?: ReviewerPageAudit;
+	/** A CMS item page read as a sample; it is not in the page list of the run. */
+	isCmsItemSample?: boolean;
 	seo: PageSEOData;
 	links: LinkAnalysis;
 	contentQuality: ContentQualityAnalysis;
+}
+
+export type ReviewerStandardId =
+	| 'form-default-messages'
+	| 'form-default-names'
+	| 'video-play-pause'
+	| '404-navigation'
+	| 'licenses-link'
+	| 'default-favicon'
+	| 'trademark-symbols'
+	| 'self-promotion'
+	| 'licenses-boilerplate'
+	| 'gsap-instructions-page'
+	| 'powered-by-webflow';
+
+export interface ReviewerPageAudit {
+	url: string;
+	/** Pathname without a trailing slash; "/" for the home page. */
+	path: string;
+	/** One detail line per reviewer standard this page fails. */
+	findings: Partial<Record<ReviewerStandardId, string>>;
+	hasNav: boolean;
+	hasFooter: boolean;
+	/** The page calls GSAP from inline custom code (not only Webflow's own GSAP-powered Interactions). */
+	usesCustomGsap: boolean;
+	/** What the review-note checks read on the page. */
+	notes?: ReviewNotePageData;
+}
+
+export type ReviewNoteCheckId =
+	| 'links-placeholder-href'
+	| 'links-own-domain-absolute'
+	| 'links-other-webflow-site'
+	| 'links-internal-not-found'
+	| 'cms-collection-over-item-limit'
+	| 'changelog-future-date'
+	| 'powered-by-webflow-target'
+	| 'gsap-interactions-instructions-page'
+	| 'licenses-asset-type-not-listed'
+	| 'licenses-flaticon-attribution'
+	| 'licenses-ai-not-identified'
+	| 'assets-other-project';
+
+export interface ReviewNotePageData {
+	/** Site id on the html element. */
+	siteId?: string;
+	/** The page is a CMS item page: the platform writes data-wf-collection on its html element. */
+	isCmsItemPage: boolean;
+	/** Links with the target "#" that are not controls (tabs, lightboxes, menu buttons, interaction triggers). */
+	placeholderLinks: Array<{ context: 'navigation' | 'footer' | 'button' | 'social' | 'other'; label: string }>;
+	/** Links that hold the full address of the page's own host (samples). */
+	ownDomainLinks: string[];
+	/** Hosts of other webflow.io sites the page links to. */
+	otherWebflowSites: string[];
+	/** Pathnames of this site that the page links to. */
+	internalTargets: string[];
+	/** Item pathnames ("/collection/item") linked from a collection list on the page. */
+	cmsItemPaths: string[];
+	/** Footer links to webflow.com, and footer links that read "Webflow". `target` is host and path, "webflow.com" for the home page. */
+	footerWebflowLinks: Array<{ text: string; target: string }>;
+	/** Asset folders of cdn.prod.website-files.com that the page's images and videos use. */
+	assetPrefixes: Record<string, { count: number; inCollectionList: boolean }>;
+	loadsGsap: boolean;
+	usesVideo: boolean;
+	usesLottie: boolean;
+	/** Visible text. Kept only for the Licenses and Changelog pages. */
+	pageText?: string;
 }
 
 export interface PageSEOData {

@@ -13,6 +13,7 @@ import type {
   TurnstileResponse,
   PropertyDomain
 } from './types.js';
+import { recordNewsletterSignupAttribution, type NewsletterAttributionContext } from './attribution.js';
 import { recordServerConversion } from '../analytics/conversions.js';
 import type { Property } from '../analytics/types.js';
 import {
@@ -29,6 +30,7 @@ interface NewsletterEnv {
   CACHE?: KVNamespace;
   RESEND_API_KEY: string;
   TURNSTILE_SECRET_KEY?: string;
+  NEWSLETTER_LINK_ORIGIN?: string;
 }
 
 interface D1Database {
@@ -45,6 +47,7 @@ interface D1PreparedStatement {
 
 interface D1Result<T = unknown> {
   success: boolean;
+  meta?: { changes?: number };
   results?: T[];
 }
 
@@ -103,7 +106,9 @@ export function createNewsletterHandler(options: { property: PropertyDomain }) {
       body,
       platform?.env,
       getClientAddress(),
-      options.property
+      options.property,
+      { doNotTrack: request.headers.get('dnt') === '1' || request.headers.get('sec-gpc') === '1',
+        userAgent: request.headers.get('user-agent') ?? undefined, requestUrl: request.url }
     );
 
     if (result.success) {
@@ -133,9 +138,9 @@ export function generateConfirmationEmailHtml(confirmUrl: string): string {
     title: 'Confirm the note.',
     media: PLAYBOOK_EMAIL_MEDIA,
     contentHtml: `
-      <p style="margin:0 0 ${emailTokens.layout.spaceMd};font-size:17px;line-height:1.6;color:${emailTokens.color.inkSoft};">You asked for occasional notes from CREATE SOMETHING.</p>
+      <p style="margin:0 0 ${emailTokens.layout.spaceMd};font-size:16px;line-height:1.6;color:${emailTokens.color.inkSoft};">You asked for occasional notes from CREATE SOMETHING.</p>
       <p style="margin:0 0 ${emailTokens.layout.spaceLg};font-size:16px;line-height:1.65;color:${emailTokens.color.muted};">Confirm once. We will send only when there is a useful playbook, field report, or operating pattern to share.</p>
-      <a href="${escapePerformanceEmailAttribute(confirmUrl)}" style="display:inline-block;padding:14px 20px;border:1px solid ${emailTokens.color.ink};border-radius:${emailTokens.layout.radius};background-color:${emailTokens.color.ink};color:${emailTokens.color.panel};font-family:${emailTokens.font.mono};font-size:13px;line-height:1.2;text-decoration:none;">Confirm the note</a>
+      <a href="${escapePerformanceEmailAttribute(confirmUrl)}" style="display:inline-block;padding:16px 20px;border:1px solid ${emailTokens.color.ink};background-color:${emailTokens.color.ink};color:${emailTokens.color.panel};font-family:${escapePerformanceEmailAttribute(emailTokens.font.mono)};font-size:13px;line-height:1.2;text-decoration:none;">Confirm the note</a>
       <p style="margin:${emailTokens.layout.spaceLg} 0 0;padding-top:${emailTokens.layout.spaceMd};border-top:1px solid ${emailTokens.color.line};font-size:13px;line-height:1.55;color:${emailTokens.color.muted};">If you did not ask for this, ignore the message. Nothing else will be sent.</p>`,
     footerHtml: 'CONTROLLED SUBSCRIPTION&nbsp;&nbsp;/&nbsp;&nbsp;NO FIXED CADENCE'
   });
@@ -159,10 +164,11 @@ If you did not ask for this, ignore the message. Nothing else will be sent.`;
  */
 export function generateWelcomeEmailHtml(
   unsubscribeToken: string,
-  property: PropertyDomain
+  property: PropertyDomain,
+  linkOrigin = 'https://createsomething.io'
 ): string {
   const sourceLabel = property === 'io' ? 'research' : `.${property}`;
-  const unsubscribeUrl = `https://createsomething.io/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`;
+  const unsubscribeUrl = `${linkOrigin}/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`;
 
   return renderPerformanceEmail({
     preheader: 'Your CREATE SOMETHING subscription is confirmed.',
@@ -170,9 +176,9 @@ export function generateWelcomeEmailHtml(
     title: 'You are on the list.',
     media: PLAYBOOK_EMAIL_MEDIA,
     contentHtml: `
-      <p style="margin:0 0 ${emailTokens.layout.spaceMd};font-size:17px;line-height:1.6;color:${emailTokens.color.inkSoft};">Your request from ${sourceLabel} is confirmed.</p>
+      <p style="margin:0 0 ${emailTokens.layout.spaceMd};font-size:16px;line-height:1.6;color:${emailTokens.color.inkSoft};">Your request from ${sourceLabel} is confirmed.</p>
       <p style="margin:0 0 ${emailTokens.layout.spaceLg};font-size:16px;line-height:1.65;color:${emailTokens.color.muted};">We will share useful field evidence, operating patterns, and Playbook updates. No roundup for the sake of a roundup.</p>
-      <a href="https://createsomething.agency/field-reports" style="display:inline-block;padding:14px 20px;border:1px solid ${emailTokens.color.ink};border-radius:${emailTokens.layout.radius};background-color:${emailTokens.color.ink};color:${emailTokens.color.panel};font-family:${emailTokens.font.mono};font-size:13px;line-height:1.2;text-decoration:none;">See the field reports</a>
+      <a href="https://createsomething.agency/field-reports" style="display:inline-block;padding:16px 20px;border:1px solid ${emailTokens.color.ink};background-color:${emailTokens.color.ink};color:${emailTokens.color.panel};font-family:${escapePerformanceEmailAttribute(emailTokens.font.mono)};font-size:13px;line-height:1.2;text-decoration:none;">See the field reports</a>
       <p style="margin:${emailTokens.layout.spaceLg} 0 0;padding-top:${emailTokens.layout.spaceMd};border-top:1px solid ${emailTokens.color.line};font-size:13px;line-height:1.55;color:${emailTokens.color.muted};"><a href="${escapePerformanceEmailAttribute(unsubscribeUrl)}" style="color:${emailTokens.color.muted};text-underline-offset:3px;">Unsubscribe whenever the notes stop being useful.</a></p>`,
     footerHtml:
       'SOURCE&nbsp;&nbsp;/&nbsp;&nbsp;' + escapePerformanceEmailAttribute(sourceLabel.toUpperCase())
@@ -181,10 +187,11 @@ export function generateWelcomeEmailHtml(
 
 export function generateWelcomeEmailText(
   unsubscribeToken: string,
-  property: PropertyDomain
+  property: PropertyDomain,
+  linkOrigin = 'https://createsomething.io'
 ): string {
   const sourceLabel = property === 'io' ? 'research' : `.${property}`;
-  const unsubscribeUrl = `https://createsomething.io/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`;
+  const unsubscribeUrl = `${linkOrigin}/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`;
   return `You are on the list.
 
 Your request from ${sourceLabel} is confirmed.
@@ -220,8 +227,9 @@ const PLAYBOOK_EMAIL_MEDIA = {
 export async function processSubscription(
   body: NewsletterRequest,
   env: NewsletterEnv | undefined,
-  clientIP: string,
-  property: PropertyDomain
+  client: string | { rateLimitBucket: string },
+  property: PropertyDomain,
+  attributionContext: NewsletterAttributionContext = {}
 ): Promise<{ result: NewsletterResult; status: number }> {
   const { email: rawEmail, website, turnstileToken, source } = body;
   const email = rawEmail?.trim().toLowerCase() ?? '';
@@ -276,7 +284,7 @@ export async function processSubscription(
         body: new URLSearchParams({
           secret: env.TURNSTILE_SECRET_KEY,
           response: turnstileToken,
-          remoteip: clientIP
+          ...(typeof client === 'string' && client ? { remoteip: client } : {})
         })
       }
     );
@@ -294,7 +302,8 @@ export async function processSubscription(
 
   // Rate limiting via KV
   if (env.CACHE) {
-    const rateLimitKey = `newsletter_rate:${clientIP}`;
+    const bucket = typeof client === 'string' ? client : client.rateLimitBucket;
+    const rateLimitKey = `newsletter_rate:${bucket}`;
 
     try {
       const currentCount = await env.CACHE.get(rateLimitKey);
@@ -334,7 +343,7 @@ export async function processSubscription(
   }
 
   // If email was previously bounced or complained, reject re-subscription
-  if (existingSubscriber?.status === 'bounced' || existingSubscriber?.status === 'complained') {
+  if (existingSubscriber?.status && ['bounced', 'complained', 'suppressed'].includes(existingSubscriber.status)) {
     return {
       result: { success: false, message: 'This email address cannot receive our newsletters.' },
       status: 400
@@ -353,7 +362,7 @@ export async function processSubscription(
   try {
     if (existingSubscriber) {
       // Update existing subscriber (may have unsubscribed before)
-      await env.DB.prepare(
+      const updated = await env.DB.prepare(
         `UPDATE newsletter_subscribers
 				 SET confirmation_token = ?,
 				     unsubscribe_token = ?,
@@ -363,24 +372,37 @@ export async function processSubscription(
 				     consent_confirmed_at = NULL,
 				     consent_method = 'double_opt_in',
 				     consent_evidence = 'pending_confirmation',
+				     audience_classification = 'confirmed_subscriber',
 				     confirmation_email_id = NULL,
 				     welcome_email_id = NULL,
 				     active = 1,
 				     status = 'active',
 				     subscribed_at = datetime('now'),
 				     source = ?
-				 WHERE email = ?`
+				 WHERE email = ?
+             AND COALESCE(status, 'active') NOT IN ('bounced', 'complained', 'suppressed')
+             AND confirmed_at IS ? AND unsubscribed_at IS ?`
       )
-        .bind(confirmationToken, unsubscribeToken, consentRequestedAt, subscriberSource, email)
+        .bind(
+          confirmationToken, unsubscribeToken, consentRequestedAt, subscriberSource, email,
+          existingSubscriber.confirmed_at, existingSubscriber.unsubscribed_at
+        )
         .run();
+      if (!updated.success) throw new Error('Subscription update failed');
+      if (Number(updated.meta?.changes ?? 0) !== 1) {
+        return {
+          result: { success: false, message: 'Subscription state changed. Please try again.' },
+          status: 409
+        };
+      }
     } else {
       // Insert new subscriber
       await env.DB.prepare(
         `INSERT INTO newsletter_subscribers (
            email, subscribed_at, unsubscribe_token, confirmation_token,
            confirmed_at, source, consent_requested_at, consent_method,
-           consent_evidence, active, status
-         ) VALUES (?, datetime('now'), ?, ?, NULL, ?, ?, 'double_opt_in', 'pending_confirmation', 1, 'active')`
+           consent_evidence, active, status, audience_classification
+         ) VALUES (?, datetime('now'), ?, ?, NULL, ?, ?, 'double_opt_in', 'pending_confirmation', 1, 'active', 'confirmed_subscriber')`
       )
         .bind(email, unsubscribeToken, confirmationToken, subscriberSource, consentRequestedAt)
         .run();
@@ -394,7 +416,7 @@ export async function processSubscription(
   }
 
   // Send confirmation email via Resend (double opt-in)
-  const confirmUrl = `https://createsomething.io/confirm?token=${encodeURIComponent(confirmationToken)}`;
+  const confirmUrl = `${env.NEWSLETTER_LINK_ORIGIN ?? 'https://createsomething.io'}/confirm?token=${encodeURIComponent(confirmationToken)}`;
   const resendResponse = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -425,9 +447,9 @@ export async function processSubscription(
       await env.DB.prepare(
         `UPDATE newsletter_subscribers
          SET confirmation_email_id = ?, updated_at = datetime('now')
-         WHERE email = ?`
+         WHERE email = ? AND confirmation_token = ?`
       )
-        .bind(resendData.id, email)
+        .bind(resendData.id, email, confirmationToken)
         .run();
     } catch (receiptError) {
       console.warn('Newsletter confirmation receipt update failed:', receiptError);
@@ -435,7 +457,15 @@ export async function processSubscription(
   }
 
   try {
-    await recordServerConversion(
+    if (resendData.id) await recordNewsletterSignupAttribution(env.DB, {
+      email, confirmationEmailId: resendData.id, confirmationToken, landingUrl: body.landingUrl, analyticsEnabled: body.analyticsEnabled, sessionId: body.sessionId
+    }, attributionContext);
+  } catch (attributionError) {
+    console.warn('Newsletter attribution unavailable; subscription remains valid', attributionError);
+  }
+
+  try {
+    if (body.analyticsEnabled === true && !attributionContext.doNotTrack && !attributionContext.userOptedOut) await recordServerConversion(
       env.DB,
       {
         property,

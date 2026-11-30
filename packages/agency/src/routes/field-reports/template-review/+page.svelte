@@ -1,7 +1,8 @@
 <script lang="ts">
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import {
     Button,
-    PerformanceCampaignOpening,
     PerformanceConversionHandoff,
     PerformanceEvidenceIndex,
     PerformanceNarrativeStage,
@@ -343,6 +344,9 @@
       >
         Choose a mapping session
       </Button>
+    {/snippet}
+    {#snippet aside()}
+      <AgencyWayfindingSign kind="proof" label="Return to Field Reports" detail="Compare the measured results and limits of each report." href="/field-reports" direction="back" />
     {/snippet}
   </PerformanceConversionHandoff>
 </main>

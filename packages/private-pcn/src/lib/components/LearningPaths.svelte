@@ -1,9 +1,10 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { pathBase, timestamp, type PathView } from '$lib/learning';
+  import { pathBase, playbackProgressLabel, type PathView } from '$lib/learning';
   import { lessonPath } from '$lib/lessons';
   import type { CatalogVideo } from '$lib/client';
   import PathEditor from './PathEditor.svelte';
+  import NetworkContext from './NetworkContext.svelte';
   import StateBadge from './StateBadge.svelte';
   import StatusNotice from './StatusNotice.svelte';
   import Icon from './Icon.svelte';
@@ -15,11 +16,12 @@
       paths: PathView[];
       videos: CatalogVideo[];
       canEdit: boolean;
-      network?: { slug: string; name: string } | null;
+      network?: { slug: string; name: string; status?: string } | null;
       identity?: unknown;
     };
   } = $props();
   const slug = $derived(data.network?.slug === 'create-something' ? undefined : data.network?.slug);
+  const inactiveNetwork = $derived(!!data.network?.status && data.network.status !== 'active');
   const base = $derived(pathBase(slug));
   const detail = $derived(!!page.params.id);
   const next = $derived(data.path?.lessons.find((v) => !v.progress?.watched_at));
@@ -32,10 +34,11 @@
     content="noindex"
   /></svelte:head
 >
-<main id="main" class="paths-workspace" class:paths-list={!detail && !data.path}>
+<main id="main" tabindex="-1" class="paths-workspace" class:paths-list={!detail && !data.path}>
   <a class="back-link" href={detail ? base : slug ? `/n/${slug}` : '/library'}
     ><Icon name="arrow-left" /> {detail ? 'All learning paths' : 'Back to sessions'}</a
   >
+  <NetworkContext network={data.network} canManage={data.canEdit} />
   {#if detail && !data.path}<section class="empty-state">
       <h1>Learning path unavailable.</h1>
       <p>
@@ -48,7 +51,7 @@
     </section>
   {:else if data.path}
     <header>
-      <p class="eyebrow">{data.network?.name || 'CREATE SOMETHING'} / LEARNING PATH</p>
+      <p class="eyebrow">{data.network?.name || 'CREATE SOMETHING'} / Learning path</p>
       <h1>{data.path.title}</h1>
       <p class="outcome">{data.path.outcome}</p>
       <div class="meta">
@@ -92,7 +95,7 @@
                         tone="success"
                         icon="check"
                       />{:else if lesson.progress?.position}<StateBadge
-                        label={`Resume at ${timestamp(lesson.progress.position)}`}
+                        label={playbackProgressLabel(lesson.progress.position, lesson.duration)}
                         tone="info"
                         icon="refresh"
                       />{:else}<span>Ready to start</span
@@ -122,24 +125,41 @@
     </div>
   {:else}
     <header>
-      <p class="eyebrow">PRIVATE / LEARN BY BUILDING</p>
+      <p class="eyebrow">Private / Learn by building</p>
       <h1 class="paths-list-heading">Learning paths.</h1>
       <p class="outcome">
         A deliberate sequence from a technique to something you can put into practice.
       </p>
     </header>
-    {#if data.canEdit}<PathEditor videos={data.videos} {slug} />{/if}
+    {#if data.canEdit && data.videos.length}<PathEditor videos={data.videos} {slug} />{/if}
     {#if !data.paths.length}<section class="empty-state paths-list-empty">
         <h2>No paths available yet.</h2>
         <p>
           {data.canEdit
-            ? 'Create a path from your lessons, then publish it when the sequence is ready.'
+            ? data.videos.length
+              ? 'Create a path from your lessons, then publish it when the sequence is ready.'
+              : inactiveNetwork
+                ? 'Uploads require an active network. Review the network status before preparing your first lesson.'
+                : 'Prepare a lesson first. Once a lesson is available, you can arrange it into a learning path.'
             : 'The creator’s published learning paths will appear here when you have access.'}
         </p>
+        {#if data.canEdit && !data.videos.length}
+          <a
+            class="button secondary"
+            href={inactiveNetwork && slug
+              ? `/n/${slug}/settings`
+              : slug
+                ? `/n/${slug}/studio`
+                : '/admin'}
+            >{inactiveNetwork && slug ? 'Review network settings' : 'Prepare your first lesson'}</a
+          >
+        {:else}
+          <a class="button secondary" href={slug ? `/n/${slug}` : '/library'}>Back to library</a>
+        {/if}
       </section>{:else}<div class="path-cards">
         {#each data.paths as path}<a class="path-card" href={`${base}/${path.id}`}
             ><span class="eyebrow"
-              >{path.lessons.length} LESSONS / ABOUT {path.estimated_minutes} MIN</span
+              >{path.lessons.length} lessons / About {path.estimated_minutes} MIN</span
             >
             <h2>{path.title}</h2>
             <p>{path.outcome}</p>
@@ -294,5 +314,73 @@
     .sequence a {
       gap: 12px;
     }
+  }
+
+  header {
+    --muted: var(--enlightr-ink);
+    background: var(--enlightr-data);
+    max-width: none;
+    padding: clamp(24px, 4vw, 56px);
+  }
+  h1 {
+    font-family: var(--font-serif);
+    font-size: clamp(48px, 7vw, 88px);
+    font-weight: 400;
+  }
+  .outcome,
+  header .meta {
+    color: #111;
+  }
+  .path-cards {
+    gap: 0;
+  }
+  .path-card {
+    background: var(--enlightr-code);
+    border: 0;
+    padding: 32px;
+    min-height: 340px;
+    color: #111;
+  }
+  .path-card:nth-child(3n + 2) {
+    background: var(--enlightr-data);
+  }
+  .path-card:nth-child(3n + 3) {
+    background: var(--enlightr-ai);
+  }
+  .path-card h2 {
+    font-family: var(--font-serif);
+    font-size: 38px;
+    font-weight: 400;
+  }
+  .path-card p,
+  .path-card .eyebrow {
+    color: #111;
+  }
+  .path-card .open {
+    padding-top: 24px;
+    border-top: 1px solid #111;
+  }
+  .sequence {
+    border-bottom: 1px solid var(--line);
+  }
+  .sequence a {
+    padding-inline: 16px;
+  }
+  .sequence a:hover,
+  .sequence a:focus-visible {
+    background: var(--enlightr-data);
+  }
+  .sequence a:hover h3 {
+    color: #111;
+  }
+  .number {
+    font: 14px var(--font-performance-sans, sans-serif);
+    font-variant-numeric: tabular-nums;
+    color: #111;
+  }
+  .path-grid aside {
+    border: 0;
+    background: var(--enlightr-muted);
+    padding: 24px;
   }
 </style>

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { checkLocalLinks, sourceTimestamp } from './agent-wiki-support.mjs';
 
-const packageRoot = path.resolve(new URL('..', import.meta.url).pathname);
+const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const outputDir = path.join(packageRoot, 'docs', 'agent-wiki');
 const check = process.argv.includes('--check');
 const ageIndex = process.argv.indexOf('--max-age-days');
@@ -163,6 +164,7 @@ than inferred as a second documentation truth surface.
 
 ## Operating Doctrine
 
+- [How CREATE SOMETHING works](../../../../docs/COMPANY_OPERATING_WIKI.md) routes marketing, development, socials, and future casting to their operating guidance.
 - [Agent-Run Receipt Charter](../../../../docs/AGENT_RUN_RECEIPT_CHARTER.md): CREATE SOMETHING is agent-run with receipts; topology orientation does not grant mutation authority.
 - [Operator Agent System](../../../../docs/guides/OPERATOR_AGENT_SYSTEM.md): autonomy levels, receipts, rollback, and fail-closed operator-agent behavior.
 
@@ -648,6 +650,13 @@ const ageDays = (Date.now() - Date.parse(snapshotDates[0])) / 86400000;
 if (maxAgeDays !== null && ageDays > maxAgeDays) {
   console.error(`Agent wiki source snapshot is ${ageDays.toFixed(1)} days old; maximum is ${maxAgeDays}. Run the database-layer refresh pipeline.`);
   process.exit(1);
+}
+
+// Render-only local projection for automatic context refresh. Validate the same
+// canonical links and source dates, then return before any filesystem mutation.
+if (process.argv.includes('--json')) {
+  console.log(JSON.stringify({ files: Object.fromEntries(files), snapshotDates }));
+  process.exit(0);
 }
 
 function existingMarkdownFiles() {

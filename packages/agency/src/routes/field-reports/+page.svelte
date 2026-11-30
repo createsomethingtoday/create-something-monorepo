@@ -1,7 +1,10 @@
 <script lang="ts">
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import WorkflowSignalBand from '$lib/components/WorkflowSignalBand.svelte';
+  import AgencyIllustratedOpening from '$lib/components/AgencyIllustratedOpening.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import {
     Button,
-    PerformanceCampaignOpening,
     PerformanceConversionHandoff,
     PerformanceEvidenceIndex,
     SEO,
@@ -9,7 +12,6 @@
   } from '@create-something/canon';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
   import { upstreamContributionFieldReport } from '$lib/data/fieldReports';
-  import { playbookHeroMedia } from '$lib/data/playbookHeroMedia';
 
   const reports: PerformanceEvidenceItem[] = [
     {
@@ -32,6 +34,14 @@
       href: '/field-reports/upstream-contributions'
     }
   ];
+
+  // Concept art illustrates the opening; real workflow evidence remains below.
+  const openingScene = {
+    src: '/images/canon-agency-v1/field-reports-hero-20261116.webp',
+    aspectRatio: 1672 / 941,
+    position: 'right bottom',
+    description: "Concept illustration: Canon inspects a notebook with two recorded symbols and an empty evidence square."
+  };
 </script>
 
 <SEO
@@ -41,14 +51,15 @@
   propertyName="agency"
 />
 
+<AgencyIllustratedOpening>
 <PerformanceCampaignOpening
+  background={openingScene}
   eyebrow="Performance Lab / Public evidence"
   expression="editorial"
   title="Read the results, including the limits."
   lede="Each report shows a test and its evidence. Read what was measured, what failed, and what remains unknown."
-  media={playbookHeroMedia.fieldReports}
-  mediaMobilePlacement="background"
   density="compact"
+  artifactMobilePlacement="flow"
   proof={[
     { label: 'Measured', value: 'Sourced' },
     { label: 'Blocked', value: 'Visible' },
@@ -62,6 +73,9 @@
     </Button>
   {/snippet}
 </PerformanceCampaignOpening>
+</AgencyIllustratedOpening>
+
+<WorkflowSignalBand motionOnly quiet tall showMotionControl />
 
 <PerformanceEvidenceIndex
   id="reports"
@@ -92,5 +106,8 @@
     >
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
+  {/snippet}
+  {#snippet aside()}
+    <AgencyWayfindingSign kind="map" label="Explore Map" detail="Define the workflow and the evidence your team needs." href="/map" />
   {/snippet}
 </PerformanceConversionHandoff>

@@ -5,11 +5,19 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  buildMarketplaceSnapshot,
-  snapshotToFields,
-  snapshotFromFields
-} from '../../webflow-dashboard-core/src/marketplace-snapshot.mjs';
+  buildSnapshotFromAirtable,
+  createAirtableRest,
+  latestMondayBoundary,
+  parseMetric,
+  publishSnapshot,
+  readSellersFromAirtable,
+  readSellers90OrNote
+} from '../../webflow-dashboard-core/src/marketplace-insights-publish.mjs';
 
+// The read/build/publish steps live in webflow-dashboard-core so the dashboard's
+// /api/cron/insights endpoint (driven by the marketplace-insights-cron Worker)
+// runs the same code. This CLI adds the Snowflake source, dry runs and the
+// local review artifacts in runs/.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BASE_ID = 'appMoIgXMTTTNIc3p';
 const SNOWFLAKE_USER = process.env.SNOWFLAKE_USER || 'micah@webflow.com';
@@ -19,49 +27,45 @@ const args = process.argv.slice(2);
 const EXECUTE = args.includes('--execute');
 const AIRTABLE_KEY = process.env.AIRTABLE_API_KEY;
 const snapshotTable = process.env.MARKETPLACE_INSIGHTS_SNAPSHOT_TABLE_ID;
+// Seller rows come from Snowflake directly (needs a live Okta session) or from
+// the Fivetran activation "Marketplace Insights sellers (30d)", which writes the
+// same query's output to an Airtable table (no Snowflake credential needed here).
+const SOURCES = ['snowflake', 'airtable'];
+let source = process.env.MARKETPLACE_INSIGHTS_SOURCE || 'snowflake';
 const log = (...parts) => console.log(new Date().toISOString(), ...parts);
 const fail = (message) => {
   throw new Error(message);
 };
-function latestMondayBoundary(now = new Date()) {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 16));
-  let back = d.getUTCDay() === 0 ? 6 : d.getUTCDay() - 1;
-  if (back === 0 && now < d) back = 7;
-  d.setUTCDate(d.getUTCDate() - back);
-  return d;
-}
-const toSqlTs = (date) => date.toISOString().replace('T', ' ').slice(0, 19);
-function parseMetric(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    (typeof value !== 'number' && typeof value !== 'string') ||
-    String(value).trim() === ''
-  )
-    fail('Missing warehouse metric');
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) fail('Invalid warehouse metric');
-  return parsed;
-}
+// Explicit UTC: the Snowflake session time zone is not UTC, and a bare literal
+// would shift the window by the session offset.
+const toSqlTs = (date) => `'${date.toISOString().replace('T', ' ').slice(0, 19)} +00:00'::TIMESTAMP_TZ`;
 function querySnowflake(windowStart, windowEnd) {
+  // LOADED_THROUGH is the newest order the warehouse holds. The orders table
+  // loads once a day, so a window that closed after the last load is missing
+  // its final hours; refuse it instead of publishing a short week.
   const sql = `
+    WITH loaded AS (SELECT MAX(CREATED_ON) AS LOADED_THROUGH FROM ANALYTICS.WEBFLOW.MARKETPLACE_ORDERS)
     SELECT
       t.TEMPLATE_ID AS TEMPLATE_ID,
       p.DOCUMENT_ID AS MRP_ID,
       t.TEMPLATE_NAME AS NAME,
       COUNT(*) AS SALES_30D,
-      ROUND(SUM(o.PRICE_VALUE), 2) AS REVENUE_30D
+      COALESCE(COUNT_IF(o.TEMPLATE_FULFILLMENT_CODE_ID IS NOT NULL), 0) AS FULFILLMENT_SALES_30D,
+      ROUND(SUM(o.PRICE_VALUE), 2) AS REVENUE_30D,
+      ROUND(SUM(IFF(o.TEMPLATE_FULFILLMENT_CODE_ID IS NOT NULL, o.PRICE_VALUE, 0)), 2) AS FULFILLMENT_REVENUE_30D,
+      TO_VARCHAR(CONVERT_TIMEZONE('UTC', ANY_VALUE(l.LOADED_THROUGH)), 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"') AS LOADED_THROUGH
     FROM ANALYTICS.WEBFLOW.MARKETPLACE_ORDERS o
     JOIN ANALYTICS.WEBFLOW.MARKETPLACE_PRODUCTS p ON o.MARKETPLACE_PRODUCT_ID = p.DOCUMENT_ID
     JOIN ANALYTICS.WEBFLOW.TEMPLATES t ON p.RESOURCE_ID = t.TEMPLATE_ID
+    CROSS JOIN loaded l
     WHERE p.RESOURCE_TYPE = 'Template'
       AND o.STATUS = 'delivered'
-      AND o.CREATED_ON >= '${toSqlTs(windowStart)}'
-      AND o.CREATED_ON < '${toSqlTs(windowEnd)}'
+      AND o.CREATED_ON >= ${toSqlTs(windowStart)}
+      AND o.CREATED_ON < ${toSqlTs(windowEnd)}
     GROUP BY 1, 2, 3
   `;
 
-  log(`Querying Snowflake (window ${toSqlTs(windowStart)} → ${toSqlTs(windowEnd)} UTC)...`);
+  log(`Querying Snowflake (window ${windowStart.toISOString()} → ${windowEnd.toISOString()})...`);
   const result = spawnSync(
     'uvx',
     [
@@ -99,96 +103,55 @@ function querySnowflake(windowStart, windowEnd) {
   const start = stdout.indexOf('[');
   if (start === -1) fail(`snow sql returned no JSON payload: ${stdout.slice(0, 500)}`);
   const rows = JSON.parse(stdout.slice(start));
+  const loadedThrough = Date.parse(rows[0]?.LOADED_THROUGH);
+  if (!(loadedThrough >= windowEnd.getTime()))
+    fail(
+      `Snowflake orders are loaded only through ${rows[0]?.LOADED_THROUGH ?? 'unknown'}, before the window end ${windowEnd.toISOString()}; rerun after the next daily load`
+    );
 
   return rows.map((row) => ({
     templateId: row.TEMPLATE_ID,
     mrpId: row.MRP_ID,
     name: row.NAME,
     sales: parseMetric(row.SALES_30D),
-    revenue: parseMetric(row.REVENUE_30D)
+    fulfillmentSales: parseMetric(row.FULFILLMENT_SALES_30D),
+    revenue: parseMetric(row.REVENUE_30D),
+    fulfillmentRevenue: parseMetric(row.FULFILLMENT_REVENUE_30D)
   }));
 }
 
-let lastRequestAt = 0;
-async function airtable(method, path, body, attempt = 0) {
-  const wait = lastRequestAt + 250 - Date.now();
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-  lastRequestAt = Date.now();
-  const response = await fetch(`https://api.airtable.com/v0/${BASE_ID}/${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${AIRTABLE_KEY}`, 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(30_000)
-  });
-  if (response.status === 429 && attempt < 2) {
-    await new Promise((resolve) => setTimeout(resolve, 31_000));
-    return airtable(method, path, body, attempt + 1);
-  }
-  if (!response.ok) fail(`Airtable ${method} failed (${response.status})`);
-  return response.json();
-}
-async function listAll(table, fields) {
-  const records = [];
-  let offset;
-  do {
-    const params = new URLSearchParams({ pageSize: '100', returnFieldsByFieldId: 'true' });
-    for (const field of fields) params.append('fields[]', field);
-    if (offset) params.set('offset', offset);
-    const page = await airtable('GET', `${table}?${params}`);
-    if (!Array.isArray(page.records)) fail('Malformed Airtable source');
-    records.push(...page.records);
-    offset = page.offset;
-  } while (offset);
-  return records;
-}
-const values = (raw) =>
-  (Array.isArray(raw) ? raw : [raw])
-    .filter((x) => typeof x === 'string' && x.trim())
-    .map((x) => x.trim());
 async function main() {
   if (!AIRTABLE_KEY) fail('AIRTABLE_API_KEY is not set');
   let asOf = latestMondayBoundary();
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--execute') continue;
+    if (args[i] === '--source' && args[i + 1] && !args[i + 1].startsWith('--')) {
+      source = args[++i];
+      continue;
+    }
     if (args[i] === '--as-of' && args[i + 1] && !args[i + 1].startsWith('--'))
       asOf = new Date(args[++i]);
     else fail(`Unknown or incomplete argument: ${args[i]}`);
   }
   if (!Number.isFinite(asOf.getTime())) fail('Invalid --as-of timestamp');
+  if (!SOURCES.includes(source)) fail(`Unknown source "${source}" (known: ${SOURCES.join(', ')})`);
   if (EXECUTE && !/^tbl[a-zA-Z0-9]{14}$/.test(snapshotTable ?? ''))
     fail('Set the approved MARKETPLACE_INSIGHTS_SNAPSHOT_TABLE_ID before executing');
-  const sellers = querySnowflake(new Date(asOf.getTime() - 30 * 86400000), asOf);
-  const categoryRecords = await listAll('tblSygBX7adZ4VNjK', [
-    'fldWQDQuXlqwWxORG',
-    'fldDSMRYPV8KBIeX7'
-  ]);
-  const assetRecords = await listAll('tblRwzpWoLgE9MrUm', [
-    'fldFeWROxzwzCo84b',
-    'fldHhxmfSNMp117SP',
-    'fldBv3YTf6Bd5HDXN',
-    'fldmfcD7pebc82EuN'
-  ]);
-  const snapshot = buildMarketplaceSnapshot({
-    snapshotAt: asOf.toISOString(),
+  const rest = createAirtableRest({ apiKey: AIRTABLE_KEY, baseId: BASE_ID });
+  const sellers =
+    source === 'airtable'
+      ? await readSellersFromAirtable(rest, asOf)
+      : querySnowflake(new Date(asOf.getTime() - 30 * 86400000), asOf);
+  log(`Read ${sellers.length} sellers from ${source} (window ending ${asOf.toISOString()}).`);
+  // The 90-day window comes from its Fivetran table only. The Snowflake source
+  // builds a 30-day snapshot.
+  const ninety =
+    source === 'airtable' ? await readSellers90OrNote(rest, asOf) : { sellers90: undefined, windowNotes: [] };
+  const { snapshot, taxonomyNotes, creatorEmailNotes, windowNotes } = await buildSnapshotFromAirtable(rest, {
     sellers,
-    categories: categoryRecords
-      .filter((r) => r.fields.fldWQDQuXlqwWxORG && values(r.fields.fldDSMRYPV8KBIeX7).length)
-      .map((r) => {
-        const groups = [...new Set(values(r.fields.fldDSMRYPV8KBIeX7))];
-        if (groups.length !== 1) fail(`Ambiguous taxonomy parent group for ${r.id}`);
-        return { name: r.fields.fldWQDQuXlqwWxORG, group: groups[0] };
-      }),
-    assets: assetRecords.filter(r => values(r.fields.fldmfcD7pebc82EuN).includes('recA2YsPEHSuAHOLD')).flatMap((r) =>
-      values(r.fields.fldFeWROxzwzCo84b).flatMap((value) =>
-        value.split(',').map((templateId) => ({
-          templateId: templateId.trim(),
-          creatorEmail: values(r.fields.fldHhxmfSNMp117SP)[0],
-          categories: values(r.fields.fldBv3YTf6Bd5HDXN)
-        }))
-      )
-    )
+    snapshotAt: asOf.toISOString(),
+    sellers90: ninety.sellers90
   });
-  const fields = snapshotToFields(snapshot);
   // Full review artifact exists even if publication fails. Never logs credentials.
   const runs = join(HERE, 'runs');
   mkdirSync(runs, { recursive: true });
@@ -196,27 +159,19 @@ async function main() {
   writeFileSync(join(runs, `snapshot-${stamp}.json`), JSON.stringify(snapshot, null, 2), {
     mode: 0o600
   });
-  let recordId;
-  if (EXECUTE) {
-    const result = await airtable('PATCH', snapshotTable, {
-      performUpsert: { fieldsToMergeOn: ['KEY'] },
-      records: [{ fields }]
-    });
-    recordId = result.records?.[0]?.id;
-    if (!/^rec[a-zA-Z0-9]{14}$/.test(recordId ?? '')) fail('Missing publication record ID');
-    const observed = await airtable('GET', `${snapshotTable}/${recordId}`);
-    const readback = snapshotFromFields(observed.fields);
-    if (JSON.stringify(readback) !== JSON.stringify(snapshot))
-      fail('Publication readback does not match the planned snapshot');
-  }
+  const recordId = EXECUTE ? await publishSnapshot(rest, snapshotTable, snapshot) : undefined;
   const receipt = {
     mode: EXECUTE ? 'execute' : 'dry-run',
+    source,
     snapshotAt: snapshot.snapshotAt,
     summary: snapshot.summary,
     leaderboardRows: snapshot.leaderboard.length,
     categoryRows: snapshot.categories.length,
     recordId,
     legacyTablesModified: false,
+    taxonomyNotes,
+    creatorEmailNotes,
+    windowNotes: [...ninety.windowNotes, ...windowNotes],
     ranAt: new Date().toISOString()
   };
   writeFileSync(

@@ -2,13 +2,14 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-EXPECTED_NODE="v22.21.1"
+EXPECTED_NODE="v22.23.4"
 EXPECTED_PNPM="9.15.0"
 LOCKFILE_PATH="pnpm-lock.yaml"
 LOCKFILE_STAMP_PATH="node_modules/.pnpm-lock.sha256"
 STRICT_OPTIONAL_TOOLS="${ONA_BOOTSTRAP_REQUIRE_OPTIONAL_TOOLS:-0}"
 
-export PATH="/usr/local/bin:/usr/local/sbin:${PATH}"
+# Keep the runtime selected by setup-node or the local toolchain helper first.
+export PATH="${PATH}:/usr/local/bin:/usr/local/sbin"
 export GROUND_MCP_SKIP_BINARY_INSTALL="${GROUND_MCP_SKIP_BINARY_INSTALL:-1}"
 export LOOM_MCP_SKIP_BINARY_INSTALL="${LOOM_MCP_SKIP_BINARY_INSTALL:-1}"
 hash -r
@@ -42,7 +43,7 @@ print_runtime_alignment_help() {
 Use the repo-pinned runtime before rerunning bootstrap:
   - Preferred: open the repository through the dev container defined in .devcontainer/devcontainer.json
   - Fast local fallback: run ./scripts/ona-bootstrap-local.sh
-  - Local fallback: install Node 22.21.1 from .nvmrc, then run corepack prepare "pnpm@9.15.0" --activate
+  - Local fallback: install Node 22.23.4 from .nvmrc, then run corepack prepare "pnpm@9.15.0" --activate
 See docs/guides/ONA_CORE_ROLLOUT.md for the local OrbStack/dev container path.
 EOF
 }

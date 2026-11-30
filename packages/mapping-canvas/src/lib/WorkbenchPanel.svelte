@@ -43,7 +43,7 @@
   }
 </script>
 
-<aside class="workbench-panel" aria-label="Layers and properties">
+<aside id="draw-inspector" class="workbench-panel" aria-label="Layers and properties">
   <section class="properties">
     <header>
       <h2>Properties</h2>
@@ -171,6 +171,7 @@
       bind:value={search}
     />
     <div class="layer-list">
+      {#if !layers.length}<p>{search ? 'No layers match this search.' : 'Add a mark or note to see its layer here.'}</p>{/if}
       {#each layers as object (object.id)}<div
           class="layer"
           class:active={selectedIds.includes(object.id)}
@@ -210,14 +211,14 @@
     width: 248px;
     min-height: 0;
     overflow: auto;
-    border-left: 1px solid var(--line);
-    background: var(--color-performance-shell-surface, #0d0d0d);
-    color: var(--color-performance-fg-primary, #fff);
-    font: 12px var(--font-performance-sans, Arial, sans-serif);
+    border-left: 1px solid var(--alfred-rule);
+    background: var(--alfred-tile);
+    color: var(--alfred-ink);
+    font: var(--text-performance-caption) var(--alfred-sans);
   }
   section {
     padding: 14px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--alfred-rule);
   }
   header {
     display: flex;
@@ -232,10 +233,10 @@
   header span,
   small,
   p {
-    color: var(--color-performance-fg-muted, #999);
+    color: var(--alfred-gray);
   }
   header span {
-    font-size: 10px;
+    font-size: var(--text-performance-operator-label);
   }
   p {
     line-height: 1.6;
@@ -255,10 +256,10 @@
     min-width: 0;
     width: 100%;
     height: 32px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--alfred-rule);
     border-radius: 3px;
     padding: 4px 6px;
-    background: var(--color-performance-shell-surface, #111);
+    background: var(--alfred-white);
     color: inherit;
     font: inherit;
   }
@@ -284,7 +285,7 @@
   }
   button {
     min-height: 32px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--alfred-rule);
     border-radius: 3px;
     background: transparent;
     color: inherit;
@@ -292,19 +293,19 @@
     cursor: pointer;
   }
   button:hover {
-    border-color: var(--amber);
+    border-color: var(--alfred-ink);
   }
   button:disabled {
     opacity: 0.4;
     cursor: not-allowed;
   }
   :focus-visible {
-    outline: 2px solid var(--amber);
+    outline: 2px solid var(--alfred-ink);
     outline-offset: 2px;
   }
   .align-actions button {
     text-transform: capitalize;
-    font-size: 10px;
+    font-size: var(--text-performance-operator-label);
   }
   .layer-list {
     margin-top: 10px;
@@ -317,8 +318,8 @@
     margin-bottom: 3px;
   }
   .layer.active {
-    border-color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 8%, transparent);
+    border-color: var(--alfred-ink);
+    background: color-mix(in srgb, var(--alfred-ink) 8%, transparent);
   }
   .layer-select {
     display: flex;
@@ -338,7 +339,7 @@
     white-space: nowrap;
   }
   .layer-select small {
-    font-size: 9px;
+    font-size: var(--text-performance-operator-label);
   }
   .layer-toggle {
     width: 26px;
@@ -349,12 +350,12 @@
     .workbench-panel {
       width: min(280px, calc(100vw - 24px));
       max-height: calc(100dvh - 260px);
-      border: 1px solid var(--line);
-      box-shadow: 0 12px 30px #0008;
+      border: 1px solid var(--alfred-rule);
+      box-shadow: none;
     }
     input,
     button {
-      min-height: 40px;
+      min-height: 44px;
     }
   }
 </style>
