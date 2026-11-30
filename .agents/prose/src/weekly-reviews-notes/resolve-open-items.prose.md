@@ -15,14 +15,15 @@ version: 0.1.0
 ### Parameters
 
 - `open_items`: every discussion bullet and every "owed" or "still open"
-  phrase from this week's section, each with the system it lives in.
+  phrase from this week's section, each with the system it lives in. When the
+  caller passes none, the function reads them from the section of `doc_id`.
 - `doc_id`: the notes document id, so resolved items can be corrected in
   place.
 - `operator_present`: true when the operator is in the chat and can give a go.
 
 ### Returns
 
-- `result`: three lists.
+- `result`: four lists.
   - `resolved_by_verification`: `{ item, evidence, doc_correction }` for items
     a read closed (a curl of the live listing, a record read, an automation
     script read). The doc line is corrected in place and the evidence is
@@ -56,8 +57,12 @@ version: 0.1.0
   at. The intake-hold automation is expected to place the version On Hold
   and post to the exceptions channel; the function checks both and
   screenshots the row and the post.
-- Doc corrections go through `write-doc-blocks` in refresh mode and
-  `link-doc-anchors`, with the same placement and link verification.
+- Doc corrections go through `write-doc-blocks` in `correct` mode, which
+  replaces one named paragraph of the week's section by exact text match
+  (a Discussion bullet, a carry-over line, any block), then through
+  `link-doc-anchors` with the returned `section_bounds`, with the same
+  placement and link verification. `refresh` is not used here; it only
+  replaces Queue review paragraphs.
 
 ### Strategies
 

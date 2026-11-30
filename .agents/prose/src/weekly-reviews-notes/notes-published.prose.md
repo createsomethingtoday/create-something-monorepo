@@ -20,14 +20,24 @@ this week's board, and the evidence screenshots sit with the items they prove.
 
 ### Requires
 
-- `draft_blocks`: the six blocks, anchors and board plan from `notes-drafted`.
-- `run_request`: doc id, meeting date, mode.
+- `draft_blocks`: the six blocks from `notes-drafted`; anchors are nested on
+  their entries.
+- `board_plan` and `evidence_requests`: the two separate outputs of
+  `notes-drafted`.
+- `run_request`: doc id, meeting date, mode. `mode` is `manual`, `scheduled`
+  or `refresh`; the gateway routes `followup` to `resolve-open-items`, so it
+  never reaches this responsibility.
+- for `mode: refresh`: the prior `publication` (its `board_url` and
+  `screenshots`). Without one the run stops and says there is no board to
+  reuse.
 
 ### Maintains
 
 - `publication`: `{ doc_revision_id, paragraphs_expected, paragraphs_verified,
   links_expected, links_verified, board_url, screenshots: [{ file, caption,
-  placed_in: doc|board|both }], splice_recoveries }`.
+  placed_in: doc|board|both }], splice_recoveries }`. A run that cannot sign
+  returns `{ signed: false, reason, missing_zones? }` instead and keeps no
+  `publication`.
 
 **Canonicalization spec**: the verified counts, board url and screenshot
 captions are material. Revision ids and run timestamps are immaterial.
@@ -39,16 +49,19 @@ captions are material. Revision ids and run timestamps are immaterial.
 - `links_verified == links_expected` by exact run match: each linked text run
   equals its anchor and carries its url.
 - The Visual summary line in this week's section links to `board_url`, and
-  the board has six zones with the titles in the board plan.
+  the board has six zones with the titles in the board plan. A partial board
+  never signs.
 - Each screenshot has a caption naming what it proves and the date it was
   taken, and is placed under the bullet it supports or in the matching board
   zone.
 
 ### Continuity
 
-- **input-driven**: a `notes-drafted` receipt whose `draft_blocks` fingerprint
-  moved. A `run_request` with `mode: refresh` re-renders only the Queue review
-  paragraphs in place.
+- **input-driven**: a `notes-drafted` receipt whose `draft_blocks`,
+  `board_plan` or `evidence_requests` fingerprint moved. A `run_request` with
+  `mode: refresh` re-renders only the Queue review paragraphs in place and
+  re-links their anchors; it reuses the week's existing board and screenshots
+  and builds nothing new.
 
 ### Tools
 
@@ -73,20 +86,42 @@ captions are material. Revision ids and run timestamps are immaterial.
 ### Execution
 
 ```prose
+let anchors = flatten the anchors of every entry in draft_blocks.T_PSA,
+  T_QUEUE, T_DISC, A_PSA, A_QUEUE, A_DISC, in document order
+
 let placed = call write-doc-blocks
   doc_id: run_request.doc_id
   blocks: draft_blocks
   mode: run_request.mode
 
+if run_request.mode == "refresh":
+  let relinked = call link-doc-anchors
+    doc_id: run_request.doc_id
+    anchors: the entries of anchors that sit on draft_blocks.T_QUEUE and A_QUEUE
+    section: placed.section_bounds
+  return {
+    doc_revision_id: relinked.revision_id,
+    paragraphs_expected: placed.expected,
+    paragraphs_verified: placed.verified,
+    links_expected: relinked.expected,
+    links_verified: relinked.verified,
+    board_url: prior publication.board_url,
+    screenshots: prior publication.screenshots,
+    splice_recoveries: placed.recoveries
+  }
+
 let linked = call link-doc-anchors
   doc_id: run_request.doc_id
-  anchors: draft_blocks.anchors
+  anchors: anchors
   section: placed.section_bounds
 
 let board = call build-figjam-board
   meeting_date: run_request.meeting_date
-  plan: draft_blocks.board_plan
+  plan: board_plan
   doc_id: run_request.doc_id
+
+if board.partial:
+  return { signed: false, reason: "partial board", missing_zones: board.missing_zones }
 
 let repointed = call link-doc-anchors
   doc_id: run_request.doc_id
@@ -94,12 +129,12 @@ let repointed = call link-doc-anchors
   section: placed.section_bounds
 
 let evidence = call capture-evidence-screenshots
-  items: draft_blocks.evidence_requests
+  items: evidence_requests
   doc_id: run_request.doc_id
   board_url: board.url
 
 return {
-  doc_revision_id: linked.revision_id,
+  doc_revision_id: repointed.revision_id,
   paragraphs_expected: placed.expected,
   paragraphs_verified: placed.verified,
   links_expected: linked.expected + repointed.expected,
@@ -112,7 +147,8 @@ return {
 
 ### Shape
 
-- `self`: sequence the four functions, hold the verification counts, sign.
+- `self`: flatten the anchors, sequence the four functions, hold the
+  verification counts, refuse to sign a partial board, sign.
 - `delegates`: `write-doc-blocks`, `link-doc-anchors`, `build-figjam-board`,
   `capture-evidence-screenshots`.
 - `prohibited`: sending anything to a creator, developer or shared Slack

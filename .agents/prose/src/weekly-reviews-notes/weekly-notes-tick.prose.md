@@ -28,6 +28,8 @@ external-driven
 - Refresh kick: the operator asks to refresh queue numbers on the morning of
   the meeting after the section was already written.
 - Follow-up kick: the operator asks which open items can be resolved now.
+  It maps to `mode: followup` and goes to `resolve-open-items`, not to
+  collection.
 
 ### Maintains
 
@@ -42,4 +44,8 @@ external-driven
 
 ### Emits
 
-- review-week-collected
+- review-week-collected, when `mode` is `scheduled`, `manual` or `refresh`.
+- `resolve-open-items` (a function, called directly), when `mode` is
+  `followup`: with `doc_id` from `run_request` and `operator_present: true`.
+  It reads the open items from the week's section. Collection, drafting and
+  publication do not run, and `followup` never reaches `write-doc-blocks`.

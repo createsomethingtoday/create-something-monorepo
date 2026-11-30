@@ -23,8 +23,8 @@ version: 0.1.0
 - `result`: `{ url, file_key, board_node_id, size, created_count,
   screenshot }`.
 - if the Figma Collab seat tool-call limit is hit mid-build: return
-  `{ url, partial: true, missing_zones }` and let the caller decide whether to
-  finish by hand.
+  `{ url, partial: true, missing_zones }`. `notes-published` refuses to sign a
+  partial board; the operator decides whether to finish it by hand.
 
 ### Invariants
 

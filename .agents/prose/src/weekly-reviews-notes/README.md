@@ -55,9 +55,13 @@ people in the room are reviewers.
 Wiring: the gateway maintains `run_request`. Collection requires it and
 maintains `week_evidence` (facets `templates`, `apps`, `own_work`,
 `carry_overs`). Drafting requires `week_evidence` and maintains
-`draft_blocks`. Publication requires `draft_blocks` and maintains
-`publication`. `resolve-open-items` is called after publication when the
-operator asks for it; it never runs on the schedule.
+`draft_blocks`, `board_plan` and `evidence_requests`. Publication requires
+those three (anchors are nested on the `draft_blocks` entries and flattened
+by the publisher) and maintains `publication`; a `refresh` run reuses the
+prior board and a partial board never signs. A follow-up kick (`mode:
+followup`) goes from the gateway straight to `resolve-open-items`, which
+never runs on the schedule; its doc corrections use `write-doc-blocks` in
+`correct` mode.
 
 ## Where the humans are
 

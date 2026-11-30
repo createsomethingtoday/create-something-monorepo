@@ -30,8 +30,19 @@ about, and links to the thing it describes.
 - `board_plan`: for each of the six FigJam zones (Templates Queue, This week,
   Decide; Apps Queue, This week, Decide) the card titles, bullet lines and the
   Decide stickies, derived from the blocks, never written separately.
+- `evidence_requests`: list of `{ kind, target, caption, place_under }`, the
+  shape `capture-evidence-screenshots` takes as `items`: one per claim in the
+  blocks that a screenshot lets the meeting verify. May be empty. `place_under`
+  is the exact text of the bullet it supports or a board zone name. Derived
+  from the blocks, never written separately.
 
-**Canonicalization spec**: bullet text, nesting and anchor urls are material.
+The three values are separate outputs. Anchors live only on the entries of
+`draft_blocks`; the publisher flattens them in document order before it calls
+the linker.
+
+**Canonicalization spec**: bullet text, nesting and anchor urls are material,
+as are the `board_plan` card titles and the `evidence_requests` targets and
+captions.
 Whitespace and bullet order inside a block are material too, since the doc is
 read top to bottom. Draft timestamps are immaterial.
 
@@ -79,7 +90,7 @@ read top to bottom. Draft timestamps are immaterial.
 ### Shape
 
 - `self`: order, compress, write the six blocks, choose anchors, derive the
-  board plan.
+  board plan and the evidence requests.
 - `delegates`: none.
 - `prohibited`: inventing a figure, a quote or a name; adding items the
   evidence does not contain; softening a ruling.

@@ -88,7 +88,7 @@ site, the automation script, the version record, the ticket thread.
 ### Continuity
 
 - **input-driven**: a new `weekly-notes-tick` receipt whose `run_request`
-  fingerprint moved.
+  fingerprint moved and whose `mode` is not `followup`.
 
 ### Tools
 

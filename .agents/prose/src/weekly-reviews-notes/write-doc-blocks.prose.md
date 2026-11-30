@@ -14,23 +14,34 @@ version: 0.1.0
 ### Parameters
 
 - `doc_id`: the notes document id.
-- `blocks`: the six ordered lists of `{ text, nested }` from `draft_blocks`.
+- `blocks`: the six ordered lists of `{ text, nested }` from `draft_blocks`
+  (extra fields such as `anchors` are ignored). Not used in `correct` mode.
+- `corrections`: `correct` mode only: list of `{ match_text, new_text }`.
 - `mode`: `manual` or `scheduled` writes the blocks; `refresh` replaces the
-  Queue review paragraphs in place.
+  Queue review paragraphs in place; `correct` replaces the paragraphs named in
+  `corrections`, in any block of the week's section. `followup` is not a mode
+  of this function.
 
 ### Returns
 
 - `result`: `{ section_bounds: { start, end }, expected, verified,
-  recoveries, revision_id }`.
-- if the skeleton for the week is missing: `{ expected: 0, verified: 0,
-  reason: "no skeleton" }` and the caller inserts the whole block at the
-  trailing empty HEADING_2 paragraph, restyling the first line to HEADING_3
-  and bulleting each run (the 9/22 recipe).
+  recoveries, revision_id, unmatched? }`. `unmatched` lists the `correct`
+  targets whose `match_text` occurred zero or more than once; they are not
+  changed and the rest still run.
+- if the skeleton for the week is missing (`manual` or `scheduled` only): the
+  function inserts the whole section itself at the trailing empty HEADING_2
+  paragraph, restyling the first line to HEADING_3 and bulleting each run
+  (the 9/22 recipe), verifies it the same way, and returns the normal result
+  with `section_bounds` of the inserted section. In `refresh` or `correct`
+  mode a missing section is the error `no_section`.
 - if a paragraph is verified at the wrong place: the recovery ran and
   `recoveries` lists what was moved.
 
 ### Errors
 
+- `no_section`: `refresh` or `correct` was asked for and the week's section
+  does not exist, or no trailing empty HEADING_2 paragraph exists to insert
+  at. The caller stops; nothing was written.
 - `anchor_mismatch`: the six empty bullet paragraphs after PSAs, Queue
   review, Discussion topics (twice) were not found in order. The caller stops;
   nothing was written.
@@ -59,6 +70,10 @@ version: 0.1.0
 - A refresh deletes `{ s, e-1 }` of the target paragraph and inserts the new
   sentence at `s`, highest first; style and bullet survive. Links on the
   replaced paragraph are re-applied by the caller.
+- A `correct` target is the one paragraph of the week's section whose text
+  equals `match_text` exactly. It is replaced the same way as in a refresh,
+  so its bullet, nesting and style survive, and it is verified by a fresh GET
+  with the same exact-text and index check. No other paragraph changes.
 
 ### Strategies
 
@@ -76,7 +91,9 @@ version: 0.1.0
 
 ### Shape
 
-- `self`: GET, anchor, build, write, GET, verify, recover.
+- `self`: GET, anchor, build, write (or insert the whole section), GET,
+  verify, recover.
 - `prohibited`: writing outside the first section; deleting anything that is
-  not a span this function inserted; a second write before the first is
+  not a span this function inserted or, in `refresh` and `correct` mode, the
+  text of a paragraph it replaces; a second write before the first is
   verified.
