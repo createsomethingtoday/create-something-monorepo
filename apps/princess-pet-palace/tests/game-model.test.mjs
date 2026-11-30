@@ -17,6 +17,7 @@ import {
   remainingNarrationHoldMs,
   shouldAcceptPoseCompletion,
   canInteractWithRoom,
+  canReplayInstruction,
 } from "../app/game-model.ts";
 
 test("makes Stella the princess's named play companion", () => {
@@ -48,6 +49,15 @@ test("locks every room interaction while the princess is speaking", () => {
   assert.equal(canInteractWithRoom({ instructionPlaying: false, feedbackActive: true, turnNarrating: false }), false);
   assert.equal(canInteractWithRoom({ instructionPlaying: false, feedbackActive: false, turnNarrating: true }), false);
   assert.equal(canInteractWithRoom({ instructionPlaying: false, feedbackActive: false, turnNarrating: false }), true);
+});
+
+test("keeps instruction replay away from a narrating turn so no callback is lost", () => {
+  const idle = { instructionPlaying: false, feedbackActive: false, movementStarting: false, turnNarrating: false };
+  assert.equal(canReplayInstruction(idle), true);
+  assert.equal(canReplayInstruction({ ...idle, turnNarrating: true }), false);
+  assert.equal(canReplayInstruction({ ...idle, instructionPlaying: true }), false);
+  assert.equal(canReplayInstruction({ ...idle, feedbackActive: true }), false);
+  assert.equal(canReplayInstruction({ ...idle, movementStarting: true }), false);
 });
 
 test("gives camera recognition a calm head start before the timer fallback appears", () => {

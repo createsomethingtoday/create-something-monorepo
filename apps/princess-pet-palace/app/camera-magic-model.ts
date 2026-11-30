@@ -1,5 +1,7 @@
 export const CAMERA_MAGIC_COPY = {
   startLabel: "Try camera magic",
+  retryLabel: "Turn camera on",
+  retryAriaLabel: "Turn camera magic on again",
   requestingLabel: "Opening camera…",
   requestingPrompt: "Princess is opening the magic mirror…",
   collapsedPrompt: "Camera is still optional. Keep playing!",
@@ -15,6 +17,10 @@ export type CameraPreference = "unknown" | "enabled" | "disabled";
 
 export function shouldAutoStartCamera(preference: CameraPreference): boolean {
   return preference !== "disabled";
+}
+
+export function shouldOfferCameraRetry(status: string, preference: CameraPreference): boolean {
+  return status === "error" || (status === "idle" && preference === "disabled");
 }
 
 export function shouldCollapseCameraRequest(elapsedMs: number, status: string): boolean {

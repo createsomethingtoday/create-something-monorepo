@@ -10,6 +10,7 @@ import {
   measureMotion,
   shouldAutoStartCamera,
   shouldCompactCamera,
+  shouldOfferCameraRetry,
   type CameraPreference,
 } from "./camera-magic-model";
 import { createBrowserPoseLandmarker } from "./pose-landmarker";
@@ -292,6 +293,7 @@ export function CameraMagic({
   }, [detectionEnabled, poseStatus, preference, requestCollapsed, status]);
 
   return (
+    <>
     <section className={`camera-magic camera-${status} ${cameraCompact ? "camera-compact" : ""}`} aria-label="Optional camera magic">
       <div className="camera-stage">
         <video ref={videoRef} className="camera-video" playsInline muted aria-label="Live camera preview" />
@@ -343,5 +345,9 @@ export function CameraMagic({
       )}
       {message && <p className="camera-message" role="status" aria-live="polite">{message}</p>}
     </section>
+    {shouldOfferCameraRetry(status, preference) && (
+      <button className="camera-retry" type="button" onClick={startCamera} aria-label={CAMERA_MAGIC_COPY.retryAriaLabel}>{CAMERA_MAGIC_COPY.retryLabel}</button>
+    )}
+    </>
   );
 }

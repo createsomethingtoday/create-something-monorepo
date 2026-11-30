@@ -10,6 +10,7 @@ import {
   TRY_AGAIN_DELAY_MS,
   canUsePalaceHomeButton,
   canInteractWithRoom,
+  canReplayInstruction,
   countPetTap,
   createJourney,
   getLetterChoiceFeedback,
@@ -441,7 +442,7 @@ export default function Home() {
   };
 
   const replayInstruction = () => {
-    if (!room) return;
+    if (!room || !canReplayInstruction({ instructionPlaying, feedbackActive: feedbackKind !== null, movementStarting, turnNarrating: countNarrating })) return;
     playRoomInstruction(room, false, true);
   };
 
@@ -449,7 +450,8 @@ export default function Home() {
     const next = !soundOn;
     setSoundOn(next);
     if (!next) stopNarration(true);
-    if (next) window.setTimeout(() => speak(getNarrationCue("sound-on"), true), 100);
+    // A cue that replaces a pending narration would lose its completion callback and lock the room.
+    if (next) window.setTimeout(() => { if (!narrationCompletion.current) speak(getNarrationCue("sound-on"), true); }, 100);
   };
 
   const uniquePartyPets = useMemo(() => [...new Set(joinedPets)], [joinedPets]);
@@ -586,7 +588,7 @@ export default function Home() {
                   <span aria-hidden="true">{room.skillIcon}</span>
                   <span><small>Practicing</small><strong>{room.skillLabel}</strong></span>
                 </div>
-                <button className="hear-button" type="button" onClick={replayInstruction} disabled={instructionPlaying || feedbackKind !== null || movementStarting} aria-label="Hear the instruction again">
+                <button className="hear-button" type="button" onClick={replayInstruction} disabled={!canReplayInstruction({ instructionPlaying, feedbackActive: feedbackKind !== null, movementStarting, turnNarrating: countNarrating })} aria-label="Hear the instruction again">
                   <span className="hear-rings" aria-hidden="true">🔊</span><span>Hear it</span>
                 </button>
               </div>

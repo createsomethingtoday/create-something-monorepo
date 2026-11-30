@@ -10,6 +10,7 @@ import {
   shouldCollapseCameraRequest,
   shouldCompactCamera,
   shouldAutoStartCamera,
+  shouldOfferCameraRetry,
 } from "../app/camera-magic-model.ts";
 
 test("turns local frame changes into a bounded motion level", () => {
@@ -48,4 +49,14 @@ test("gets an unanswered browser camera prompt out of the child’s way", () => 
   assert.equal(shouldCompactCamera("error", false, "unknown"), true);
   assert.equal(shouldCompactCamera("idle", false, "disabled"), true);
   assert.equal(shouldCompactCamera("idle", false, "unknown"), false);
+});
+
+test("keeps a way to turn camera magic back on after it was turned off or denied", () => {
+  assert.equal(shouldOfferCameraRetry("idle", "disabled"), true);
+  assert.equal(shouldOfferCameraRetry("error", "disabled"), true);
+  assert.equal(shouldOfferCameraRetry("error", "enabled"), true);
+  assert.equal(shouldOfferCameraRetry("idle", "unknown"), false);
+  assert.equal(shouldOfferCameraRetry("requesting", "unknown"), false);
+  assert.equal(shouldOfferCameraRetry("active", "enabled"), false);
+  assert.match(CAMERA_MAGIC_COPY.retryAriaLabel, /camera magic on/i);
 });

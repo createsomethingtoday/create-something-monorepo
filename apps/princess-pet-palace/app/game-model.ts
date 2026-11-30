@@ -43,6 +43,15 @@ export function canInteractWithRoom(input: {
   return !input.instructionPlaying && !input.feedbackActive && !input.turnNarrating;
 }
 
+export function canReplayInstruction(input: {
+  instructionPlaying: boolean;
+  feedbackActive: boolean;
+  movementStarting: boolean;
+  turnNarrating: boolean;
+}): boolean {
+  return !input.instructionPlaying && !input.feedbackActive && !input.movementStarting && !input.turnNarrating;
+}
+
 export type AnimalChoice = {
   emoji: string;
   name: string;
