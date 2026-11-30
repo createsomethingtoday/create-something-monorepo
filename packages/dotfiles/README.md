@@ -80,6 +80,23 @@ Or manually:
 ./scripts/install.sh
 ```
 
+### Optional RTK local summaries
+
+RTK reduces terminal noise for an agent or operator reading a successful local
+test, build, or lint summary. It is optional: repositories, CI, and production
+commands always work without it. To install it locally on a Homebrew-enabled
+machine:
+
+```bash
+pnpm --filter @create-something/dotfiles install-rtk
+```
+
+The installer verifies that RTK has **no global hook**. Use it explicitly at a
+final summary boundary, such as `rtk test pnpm test` or `rtk err pnpm check`.
+Do not filter CTX retrieval, Ground findings, Linear/Git receipts, raw diffs,
+exact errors, source reads, or pipelines/redirections; run those natively (or
+use `rtk proxy <command>` only for byte-for-byte native passthrough tracking).
+
 ## Keybinding Grammar
 
 Consistent across all tools:
@@ -96,3 +113,15 @@ Consistent across all tools:
 
 - `.claude/rules/dotfiles-conventions.md` - Full conventions
 - `.claude/rules/neomutt-patterns.md` - Email configuration details
+
+For optional, explicit Codex account policy alignment, see [the manual account helper](CODEX_ACCOUNT.md).
+It is installed separately and does not watch logins or migrate existing task permissions.
+
+### Existing Zellij configuration
+
+The installer preserves an existing `~/.config/zellij/config.kdl` file or other
+symlink in a unique `config.kdl.backup.*/config.kdl` location before linking the
+repo configuration. It prints the backup path, leaves earlier backups intact,
+and makes no change when the intended symlink is already installed. A directory
+at the config-file path is refused. To install only this config, run
+`bash packages/dotfiles/scripts/install-zellij-config.sh` from the repo root.

@@ -2,10 +2,31 @@ import {
   PERFORMANCE_DOCUMENT_STYLE_VERSION,
   performanceDocumentCss
 } from '@create-something/canon/performance/scheduler-document';
+import { operatorDocumentCss } from '@create-something/canon/styles/operator-document';
 import { describe, expect, it } from 'vitest';
 import { renderBookingManagementActions, schedulerPage } from './page.js';
 
 describe('scheduler public page', () => {
+  it('opts into compact editorial presentation while preserving booking controls and nonce', () => {
+    const html = schedulerPage({ nonce: 'editorial-nonce', embedded: true, intent: 'technical-review' });
+    expect(html).toContain('data-scheduler-embed="editorial"');
+    expect(html).toContain('background:#f5f2eb');
+    expect(html).toContain('body { min-width:0;');
+    expect(html).toContain('Available dates &amp; times');
+    expect(html).toContain('<summary>Timezone options</summary>');
+    expect(html).not.toContain('<h1>');
+    expect(html).not.toContain('class="lede"');
+    expect(html).toContain('id="identity"');
+    expect(html).toContain('data-duration="60"');
+    expect(html).toContain('id="selected-summary"');
+    expect(html).toContain('nonce="editorial-nonce"');
+    expect(html).toContain('/api/v1/bookings/prepare');
+    const standalone = schedulerPage({ nonce: 'standalone' });
+    expect(standalone).not.toContain('data-scheduler-embed=');
+    expect(standalone).not.toContain('background:#f5f2eb');
+    expect(standalone).toContain('<h1>Map One Workflow</h1>');
+  });
+
   it('is an API-only client with booking, reschedule, cancel, error, and accessibility states', () => {
     const html = schedulerPage({
       nonce: 'controlled-nonce',
@@ -23,23 +44,21 @@ describe('scheduler public page', () => {
     expect(html).toContain('prefers-reduced-motion');
     expect(html).toContain('nonce="controlled-nonce"');
     expect(html).toContain('data-performance-surface="booking"');
-    expect(html).toContain(
-      `data-performance-contract="${PERFORMANCE_DOCUMENT_STYLE_VERSION}"`
-    );
+    expect(html).toContain(`data-performance-contract="${PERFORMANCE_DOCUMENT_STYLE_VERSION}"`);
     expect(html).toContain(performanceDocumentCss);
+    expect(html).toContain(operatorDocumentCss);
     expect(html).toContain('--color-performance-grid:rgb(9 9 9 / .055)');
     expect(html).toContain('--font-performance-display-weight:500');
-    expect(html).toContain('class="system-bar"');
-    expect(html).toContain('class="hero-spec"');
-    expect(html).toContain('class="proof-footer"');
+    expect(html).toContain('CREATE SOMETHING / Schedule');
+    expect(html).not.toContain('Scheduler control state');
+    expect(html).not.toContain('PERFORMANCE LAB · SCHEDULER');
+    expect(html).not.toContain('Scheduler proof contract');
     expect(html).toContain('<title>Workflow Mapping Session | CREATE SOMETHING</title>');
     expect(html).toContain('<h1>Map One Workflow</h1>');
     expect(html).toContain('30- or 60-minute workflow mapping session with Micah Johnson');
     expect(html).toContain(
       'Bring one real handoff, its decision owner, and the proof your team needs next.'
     );
-    expect(html).toContain('<span>Policy</span><strong>Workflow Mapping / V2</strong>');
-    expect(html).toContain('<span>Calendar</span><strong>Google Calendar</strong>');
     expect(html).not.toContain('focused, 30- or 60-minute conversation');
     expect(html).not.toContain('Createsomething Together / V2');
     expect(html).toContain('class="steps"');
@@ -83,6 +102,11 @@ describe('scheduler public page', () => {
     expect(html).toContain('\\u003cscript>unsafe()\\u003c/script>');
   });
 
+  it('retains the editorial embed after a confirmed booking', () => {
+    const page = schedulerPage({ nonce: 'test', embedded: true });
+    expect(page).toContain("params.set('embed', 'editorial')");
+  });
+
   it('renders an explicit Workflow Compiler Integration fit call for that intent only', () => {
     const integration = schedulerPage({
       nonce: 'controlled-nonce',
@@ -95,9 +119,6 @@ describe('scheduler public page', () => {
     );
     expect(integration).toContain('<h1>Fit One Integration</h1>');
     expect(integration).toContain('one repository, one consequential workflow');
-    expect(integration).toContain(
-      '<span>Policy</span><strong>Compiler Integration / V1</strong>'
-    );
     expect(integration).toContain('const offerIntent="compiler-integration";');
     expect(integration).toContain(
       "history.replaceState({},'',canonicalBookingUrl(state.booking.bookingId));"
@@ -106,6 +127,35 @@ describe('scheduler public page', () => {
     expect(unknown).toContain('<title>Workflow Mapping Session | CREATE SOMETHING</title>');
     expect(unknown).toContain('<h1>Map One Workflow</h1>');
     expect(unknown).toContain('const offerIntent=null;');
+  });
+
+  it('renders and preserves the Agent Foundation offer intent', () => {
+    const foundation = schedulerPage({
+      nonce: 'controlled-nonce',
+      intent: 'agent-foundation'
+    });
+
+    expect(foundation).toContain('<title>Agent Foundation Fit Call | CREATE SOMETHING</title>');
+    expect(foundation).toContain('<h1>Fit One Agent Foundation</h1>');
+    expect(foundation).toContain('one agent project, one role, one job');
+    expect(foundation).toContain('const offerIntent="agent-foundation";');
+    expect(foundation).not.toContain('<h1>Map One Workflow</h1>');
+  });
+
+  it('keeps technical review fit and quote boundaries through the scheduler', () => {
+    const html = schedulerPage({ nonce: 'test-nonce', intent: 'technical-review' });
+    expect(html).toContain('<h1>Discuss Your Existing Project</h1>');
+    expect(html).toContain('before paid work starts');
+    expect(html).toContain('const offerIntent="technical-review";');
+    expect(html).not.toContain('<h1>Map One Workflow</h1>');
+  });
+
+  it('renders the support offer and preserves its allowlisted intent for booking', () => {
+    const html = schedulerPage({ nonce: 'test-nonce', intent: 'system-support' });
+    expect(html).toContain('Remote Software Support Discussion | CREATE SOMETHING');
+    expect(html).toContain('Discuss One Support Problem');
+    expect(html).toContain('const offerIntent="system-support";');
+    expect(html).toContain('This is not emergency coverage.');
   });
 
   it('does not offer booking management actions after cancellation', () => {

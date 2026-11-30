@@ -12,49 +12,18 @@ use tree_sitter::{Parser, Node};
 /// Svelte files contain `<script>` or `<script lang="ts">` tags with TypeScript/JavaScript.
 /// This extracts the content for parsing with tree-sitter.
 /// 
-/// Handles both regular `<script>` and `<script context="module">` tags.
-fn extract_svelte_script(source: &str) -> Option<String> {
-    // Find <script> or <script lang="ts"> tag (not context="module" which is for module-level exports)
-    let mut scripts = Vec::new();
-    let mut search_start = 0;
-    
-    while let Some(tag_start) = source[search_start..].find("<script") {
-        let abs_tag_start = search_start + tag_start;
-        
-        // Find the end of the opening tag
-        let tag_content_start = match source[abs_tag_start..].find('>') {
-            Some(pos) => abs_tag_start + pos + 1,
-            None => {
-                search_start = abs_tag_start + 7; // skip "<script"
-                continue;
-            }
-        };
-        
-        // Find the closing </script> tag
-        let tag_content_end = match source[tag_content_start..].find("</script>") {
-            Some(pos) => tag_content_start + pos,
-            None => {
-                search_start = tag_content_start;
-                continue;
-            }
-        };
-        
-        let script_content = &source[tag_content_start..tag_content_end];
-        scripts.push(script_content.to_string());
-        
-        search_start = tag_content_end + 9; // skip "</script>"
-    }
-    
-    if scripts.is_empty() {
-        return None;
-    }
-    
-    // Combine all script contents (some Svelte files have multiple script tags)
-    Some(scripts.join("\n"))
+/// Handles both regular `<script>` and `<script context="module">` tags while
+/// preserving source line positions.
+fn extract_svelte_script(source: &str) -> Result<Option<String>, String> {
+    super::source_parser::svelte_scripts(source, false)
+}
+
+fn extract_svelte_module_script(source: &str) -> Result<Option<String>, String> {
+    super::source_parser::svelte_scripts(source, true)
 }
 
 /// An import statement extracted from source
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ExtractedImport {
     /// Symbols imported (e.g., ["foo", "bar"])
     pub symbols: Vec<String>,
@@ -69,7 +38,7 @@ pub struct ExtractedImport {
 }
 
 /// An export statement extracted from source
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ExtractedExport {
     /// Symbol name being exported
     pub name: String,
@@ -86,14 +55,26 @@ pub fn extract_imports(path: &Path) -> Result<Vec<ExtractedImport>, String> {
     let source = fs::read_to_string(path)
         .map_err(|e| format!("Failed to read file: {}", e))?;
     
+    extract_imports_from_source(path, &source)
+}
+
+pub(crate) fn extract_imports_from_source(path: &Path, source: &str) -> Result<Vec<ExtractedImport>, String> {
+    super::derived_cache::parse(path, source, "extract_imports", || extract_imports_source(path, source))
+}
+
+fn extract_imports_source(path: &Path, source: &str) -> Result<Vec<ExtractedImport>, String> {
+    let source = source.to_string();
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     
     // Handle Svelte files by extracting script content
     let (parse_source, language) = if ext == "svelte" {
-        let script = extract_svelte_script(&source)
-            .ok_or_else(|| "No script tag found in Svelte file".to_string())?;
+        let Some(script) = extract_svelte_script(&source)? else {
+            return Ok(Vec::new());
+        };
         (script, tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
-    } else if ext == "ts" || ext == "tsx" {
+    } else if ext == "tsx" {
+        (source.clone(), tree_sitter_typescript::LANGUAGE_TSX.into())
+    } else if ext == "ts" {
         (source.clone(), tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
     } else {
         (source.clone(), tree_sitter_javascript::LANGUAGE.into())
@@ -103,9 +84,10 @@ pub fn extract_imports(path: &Path) -> Result<Vec<ExtractedImport>, String> {
     parser.set_language(&language)
         .map_err(|e| format!("Failed to set language: {}", e))?;
     
-    let tree = parser.parse(&parse_source, None)
+    let tree = super::source_parser::parse_typescript(&mut parser, &parse_source)
         .ok_or_else(|| "Failed to parse file".to_string())?;
     
+    if tree.root_node().has_error() { return Err("Syntax errors prevent complete import analysis".to_string()); }
     let mut imports = Vec::new();
     extract_imports_from_node(tree.root_node(), &parse_source, &mut imports);
     
@@ -117,14 +99,27 @@ pub fn extract_exports(path: &Path) -> Result<Vec<ExtractedExport>, String> {
     let source = fs::read_to_string(path)
         .map_err(|e| format!("Failed to read file: {}", e))?;
     
+    extract_exports_from_source(path, &source)
+}
+
+pub(crate) fn extract_exports_from_source(path: &Path, source: &str) -> Result<Vec<ExtractedExport>, String> {
+    super::derived_cache::parse(path, source, "extract_exports", || extract_exports_source(path, source))
+}
+
+fn extract_exports_source(path: &Path, source: &str) -> Result<Vec<ExtractedExport>, String> {
+    let source = source.to_string();
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     
-    // Handle Svelte files by extracting script content
+    // Svelte module exports exist only in module-context scripts. Instance
+    // exports describe the component API and must not enter dead-export checks.
     let (parse_source, language) = if ext == "svelte" {
-        let script = extract_svelte_script(&source)
-            .ok_or_else(|| "No script tag found in Svelte file".to_string())?;
+        let Some(script) = extract_svelte_module_script(&source)? else {
+            return Ok(Vec::new());
+        };
         (script, tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
-    } else if ext == "ts" || ext == "tsx" {
+    } else if ext == "tsx" {
+        (source.clone(), tree_sitter_typescript::LANGUAGE_TSX.into())
+    } else if ext == "ts" {
         (source.clone(), tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
     } else {
         (source.clone(), tree_sitter_javascript::LANGUAGE.into())
@@ -134,13 +129,83 @@ pub fn extract_exports(path: &Path) -> Result<Vec<ExtractedExport>, String> {
     parser.set_language(&language)
         .map_err(|e| format!("Failed to set language: {}", e))?;
     
-    let tree = parser.parse(&parse_source, None)
+    let tree = super::source_parser::parse_typescript(&mut parser, &parse_source)
         .ok_or_else(|| "Failed to parse file".to_string())?;
     
+    if tree.root_node().has_error() { return Err("Syntax errors prevent complete export analysis".to_string()); }
     let mut exports = Vec::new();
     extract_exports_from_node(tree.root_node(), &parse_source, &mut exports);
     
     Ok(exports)
+}
+
+/// An export edge preserves both names. An empty source denotes a local binding.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ReexportEdge {
+    pub source: String,
+    pub imported: String,
+    pub exported: String,
+}
+
+pub fn extract_reexport_edges(path: &Path) -> Result<Vec<ReexportEdge>, String> {
+    let source = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    extract_reexport_edges_from_source(path, &source)
+}
+
+pub(crate) fn extract_reexport_edges_from_source(path: &Path, source: &str) -> Result<Vec<ReexportEdge>, String> {
+    super::derived_cache::parse(path, source, "extract_reexport_edges", || extract_reexport_edges_source(path, source))
+}
+
+fn extract_reexport_edges_source(path: &Path, source: &str) -> Result<Vec<ReexportEdge>, String> {
+    let source = source.to_string();
+    let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("");
+    let source = if ext == "svelte" {
+        match extract_svelte_module_script(&source)? { Some(script) => script, None => return Ok(Vec::new()) }
+    } else { source };
+    let language = match ext {
+        "tsx" => tree_sitter_typescript::LANGUAGE_TSX.into(),
+        "ts" | "svelte" => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+        _ => tree_sitter_javascript::LANGUAGE.into(),
+    };
+    let mut parser = Parser::new();
+    parser.set_language(&language).map_err(|error| error.to_string())?;
+    let tree = super::source_parser::parse_typescript(&mut parser, &source).ok_or("Cannot parse barrel")?;
+    if tree.root_node().has_error() { return Err("Syntax errors prevent complete barrel analysis".to_string()); }
+    let mut edges = Vec::new();
+    let mut cursor = tree.root_node().walk();
+    for statement in tree.root_node().named_children(&mut cursor) {
+        if statement.kind() != "export_statement" { continue; }
+        let from = statement.child_by_field_name("source")
+            .map(|node| node.utf8_text(source.as_bytes()).map(|text| text.trim_matches(|character| character == '\'' || character == '"').to_string()))
+            .transpose().map_err(|error| error.to_string())?.unwrap_or_default();
+        let mut local_cursor = statement.walk();
+        let has_clause = statement.children(&mut local_cursor).any(|child| child.kind() == "export_clause");
+        if from.is_empty() && !has_clause {
+            let mut declarations = Vec::new();
+            parse_export_statement(statement, &source, &mut declarations);
+            for declaration in declarations {
+                edges.push(ReexportEdge { source: String::new(), imported: declaration.name.clone(), exported: declaration.name });
+            }
+        }
+        let mut children = statement.walk();
+        for child in statement.children(&mut children) {
+            if child.kind() == "*" {
+                edges.push(ReexportEdge { source: from.clone(), imported: "*".to_string(), exported: "*".to_string() });
+            } else if child.kind() == "export_clause" {
+                let mut specifiers = child.walk();
+                for specifier in child.named_children(&mut specifiers) {
+                    let Some(name) = specifier.child_by_field_name("name") else { continue; };
+                    let alias = specifier.child_by_field_name("alias").unwrap_or(name);
+                    edges.push(ReexportEdge {
+                        source: from.clone(),
+                        imported: name.utf8_text(source.as_bytes()).map_err(|error| error.to_string())?.to_string(),
+                        exported: alias.utf8_text(source.as_bytes()).map_err(|error| error.to_string())?.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(edges)
 }
 
 fn extract_imports_from_node(node: Node, source: &str, imports: &mut Vec<ExtractedImport>) {
@@ -764,7 +829,7 @@ let count = 0;
 
 <div>Hello {count}</div>"#;
         
-        let script = super::extract_svelte_script(source).unwrap();
+        let script = super::extract_svelte_script(source).unwrap().unwrap();
         assert!(script.contains("import { foo, bar }"));
         assert!(script.contains("let count = 0"));
         assert!(!script.contains("<div>"));
@@ -784,9 +849,56 @@ let ready = false;
 
 <div>Content</div>"#;
         
-        let script = super::extract_svelte_script(source).unwrap();
+        let script = super::extract_svelte_script(source).unwrap().unwrap();
         assert!(script.contains("export const prerender"));
         assert!(script.contains("import { onMount }"));
+    }
+
+    #[test]
+    fn test_extract_svelte_exports_excludes_instance_api() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("Component.svelte");
+
+        File::create(&file)
+            .unwrap()
+            .write_all(br#"<script context="module" lang="ts">
+export const moduleValue = 'ground';
+</script>
+
+<script lang="ts">
+export let title: string;
+export function focus() {}
+</script>
+
+<h1>{title}</h1>
+"#)
+            .unwrap();
+
+        let exports = extract_exports(&file).unwrap();
+        let names: Vec<&str> = exports.iter().map(|export| export.name.as_str()).collect();
+        assert_eq!(names, vec!["moduleValue"]);
+        assert_eq!(exports[0].line, 2);
+    }
+
+    #[test]
+    fn test_extract_svelte_five_module_attribute_export() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("Component.svelte");
+
+        File::create(&file)
+            .unwrap()
+            .write_all(br#"<script module>
+export const moduleValue = 'ground';
+</script>
+
+<p>Ground</p>
+"#)
+            .unwrap();
+
+        let exports = extract_exports(&file).unwrap();
+        assert_eq!(exports.len(), 1);
+        assert_eq!(exports[0].name, "moduleValue");
+        assert_eq!(exports[0].line, 2);
     }
     
     #[test]
@@ -818,9 +930,27 @@ let ready = false;
         let mut f = File::create(&file).unwrap();
         writeln!(f, "<div>Just static content</div>").unwrap();
         
-        // Should return an error for Svelte files without script
+        // Static markup has no imports; it must not invalidate a complete scope scan.
         let result = extract_imports(&file);
-        assert!(result.is_err());
+        assert!(result.unwrap().is_empty());
+    }
+
+    #[test]
+    fn malformed_syntax_is_not_an_empty_success() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("broken.ts");
+        fs::write(&file, "export function broken( { !!!").unwrap();
+        assert!(extract_exports(&file).is_err());
+        assert!(extract_imports(&file).is_err());
+    }
+
+    #[test]
+    fn valid_tsx_uses_jsx_grammar() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("view.tsx");
+        fs::write(&file, "import { value } from './value'; export const View = () => <p>{value}</p>;").unwrap();
+        assert_eq!(extract_imports(&file).unwrap().len(), 1);
+        assert_eq!(extract_exports(&file).unwrap().len(), 1);
     }
 
     #[test]

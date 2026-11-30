@@ -6,8 +6,8 @@ import {
   DEFAULT_OWNER_LABEL,
   DEFAULT_SOURCE_LABEL,
   DEFAULT_SYNC_CLIENT_LABEL,
-  HD_TO_OS_STATUS,
 } from './constants.js';
+import { parseStatusWritebackMap } from './status-policy.js';
 import type { Env } from './types.js';
 
 export type RuntimeConfig = {
@@ -19,13 +19,14 @@ export type RuntimeConfig = {
   sourceDataSourceId?: string;
   sourceDataSourceTitle: string;
   sourceStatusProperty?: string;
-  sourceStatusMap: Record<string, string>;
+  sourceStatusMap: Record<string, string | null>;
   targetDataSourceId?: string;
   targetDatabaseId?: string;
   targetDataSourceTitle: string;
   ownerEmail: string;
   ownerLabel: string;
   clientLabel: string;
+  clientPageId?: string;
   sourceLabel: string;
 };
 
@@ -56,33 +57,13 @@ export function resolveRuntimeConfig(env: Env): RuntimeConfig {
     ownerEmail: env.SYNC_OWNER_EMAIL?.trim() || DEFAULT_OWNER_EMAIL,
     ownerLabel: env.SYNC_OWNER_LABEL?.trim() || DEFAULT_OWNER_LABEL,
     clientLabel: env.SYNC_CLIENT_LABEL?.trim() || DEFAULT_SYNC_CLIENT_LABEL,
+    clientPageId: env.SYNC_CLIENT_PAGE_ID?.trim() || undefined,
     sourceLabel: env.SYNC_SOURCE_LABEL?.trim() || DEFAULT_SOURCE_LABEL,
   };
 }
 
-export function parseStatusMap(value?: string): Record<string, string> {
-  if (!value?.trim()) return {};
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    throw new Error('CLIENT_OS_STATUS_MAP must be a JSON object of Half Dozen status names to client status names.');
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('CLIENT_OS_STATUS_MAP must be a JSON object of Half Dozen status names to client status names.');
-  }
-
-  const statusMap: Record<string, string> = {};
-  for (const [hdStatus, sourceStatus] of Object.entries(parsed)) {
-    if (typeof sourceStatus !== 'string' || !hdStatus.trim() || !sourceStatus.trim()) {
-      throw new Error('CLIENT_OS_STATUS_MAP entries must use non-empty string keys and values.');
-    }
-    if (!HD_TO_OS_STATUS[hdStatus.trim()]) {
-      throw new Error(`CLIENT_OS_STATUS_MAP cannot override unmapped Half Dozen status "${hdStatus.trim()}".`);
-    }
-    statusMap[hdStatus.trim()] = sourceStatus.trim();
-  }
-  return statusMap;
+export function parseStatusMap(value?: string): Record<string, string | null> {
+  return parseStatusWritebackMap(value);
 }
 
 export function toolName(env: Env, suffix: string): string {

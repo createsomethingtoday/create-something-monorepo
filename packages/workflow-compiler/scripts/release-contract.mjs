@@ -5,7 +5,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PACKAGE_NAME = '@create-something/workflow-compiler';
+const PACKAGE_NAME = '@createsomething/workflow-compiler';
 const REPOSITORY_URL = 'git+https://github.com/createsomethingtoday/create-something-monorepo.git';
 const REPOSITORY_DIRECTORY = 'packages/workflow-compiler';
 const REQUIRED_FILES = [
@@ -19,6 +19,7 @@ const REQUIRED_FILES = [
   'MIGRATING.md',
   'README.md',
   'RELEASING.md',
+  'SYSTEM.md',
   'THREAT_MODEL.md'
 ];
 
@@ -166,6 +167,9 @@ function readPackFiles() {
 
 async function main() {
   const manifest = JSON.parse(await readFile(resolve(packageRoot, 'package.json'), 'utf8'));
+  const { WORKFLOW_COMPILER_PACKAGE_VERSION } = await import('../dist/index.js');
+  if (WORKFLOW_COMPILER_PACKAGE_VERSION !== manifest.version)
+    throw new Error('Compiled package version must match package.json.');
   const lock = JSON.parse(await readFile(resolve(packageRoot, 'package-lock.json'), 'utf8'));
   const inventory = JSON.parse(await readFile(resolve(packageRoot, 'package-files.json'), 'utf8'));
   const issues = validateReleaseManifest(manifest);

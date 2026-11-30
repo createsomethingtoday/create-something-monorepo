@@ -1,3 +1,4 @@
+import { commitRecovery, encryptRecovery, readRecovery, recoverySuccessorConsumed } from './services/oauth-refresh-recovery';
 /**
  * Identity Worker
  *
@@ -8,6 +9,7 @@
  */
 
 import type { Env, ErrorResponse, TokenResponse, UserResponse, JWTPayload, CrossDomainToken, User } from './types';
+import { accountPage } from './services/account-page';
 import { hashPassword, verifyPassword, generateUUID, hashToken, generateSecureToken } from './services/crypto';
 import { createSignedToken, generateTokens, refreshTokens, getJWKS, validateJWT, importPublicKey } from './services/tokens';
 import {
@@ -74,6 +76,8 @@ import {
 	isOAuthRefreshFamilyActive,
 	revokeOAuthRefreshFamily,
 } from './db/queries';
+import { startEnrollment, completeEnrollment, enrollmentOpen } from './services/enrollment';
+import { manageEnrollmentInvitation } from './services/enrollment-invitations';
 import { sendVerificationEmail, sendDeletionConfirmationEmail } from './services/email';
 import { claimLmsMagicProof, hashMailboxMagicToken, verifyLmsMagicExchangeToken } from './services/magic-auth';
 import type { RolloutConfig } from '@create-something/policy-os-engine';
@@ -105,7 +109,7 @@ export default {
 			if (path === '/v1/auth/magic-exchange' || path === '/v1/auth/cross-domain/exchange') return response;
 			return cors(response, request, env);
 		} catch (err) {
-			console.error('Identity Worker Error:', err);
+			console.error('Identity Worker Error:', path === '/oauth/token' ? 'token_exchange_failed' : err);
 			const response = json({ error: 'internal_error', message: 'An unexpected error occurred', status: 500 }, 500);
 			return path === '/v1/auth/cross-domain/exchange' ? response : cors(response, request, env);
 		}
@@ -114,6 +118,19 @@ export default {
 
 // Router
 async function route(request: Request, env: Env, method: string, path: string): Promise<Response> {
+  if (method === 'GET') {
+    // Registered OAuth clients retain their existing validation and code/PKCE flow.
+    if (path === '/login' && new URL(request.url).searchParams.has('client_id'))
+      return handleOAuthAuthorizePage(request, env);
+    const query = new URL(request.url).searchParams;
+    const page = accountPage(path, {
+      gigiSignupEnabled: env.GIGI_ENROLLMENT_ENABLED === 'true',
+      a2aSignupEnabled: env.A2A_ENROLLMENT_ENABLED === 'true',
+      app: query.get('app') ?? undefined,
+      verificationMode: query.get('mode') ?? undefined,
+    });
+    if (page) return page;
+  }
 	// Health check
 	if (path === '/' && method === 'GET') {
 		return json({ service: 'identity-worker', version: '0.1.0', status: 'healthy' });
@@ -125,7 +142,21 @@ async function route(request: Request, env: Env, method: string, path: string): 
 		return json(jwks, 200, { 'Cache-Control': 'public, max-age=3600' });
 	}
 	if (path === '/.well-known/create-something-auth' && method === 'GET') {
-		return json(createAuthPlatformContract(new URL(request.url).origin), 200, {
+		const enabled = enrollmentOpen(env) && !!env.RESEND_API_KEY;
+		const contract = createAuthPlatformContract(new URL(request.url).origin, { enrollmentEnabled: enabled, enrollmentMode: env.PUBLIC_ENROLLMENT_ENABLED === 'true' ? 'public' : 'restricted' });
+		return json({ ...contract,
+      applications: { gigi: {
+        enrollment_enabled: env.GIGI_ENROLLMENT_ENABLED === 'true' && !!env.RESEND_API_KEY,
+        signup_uri: 'https://id.createsomething.space/signup?app=gigi',
+        mailbox_proof_required: true,
+        application_access_separate: true,
+      }, a2a: {
+        enrollment_enabled: env.A2A_ENROLLMENT_ENABLED === 'true' && !!env.RESEND_API_KEY,
+        signup_uri: 'https://id.createsomething.space/signup?app=a2a',
+        return_uri: 'https://a2a.createsomething.agency/inboxes',
+        mailbox_proof_required: true, application_access_separate: true,
+      } },
+      recovery: { enabled: !!env.RESEND_API_KEY && (env.VERIFIED_RECOVERY_ENABLED === 'true' || enrollmentOpen(env)), mode: env.VERIFIED_RECOVERY_ENABLED === 'true' ? 'verified-existing-accounts' : 'legacy-enrollment' } }, 200, {
 			'Cache-Control': 'public, max-age=300',
 		});
 	}
@@ -158,6 +189,25 @@ async function route(request: Request, env: Env, method: string, path: string): 
 	}
 
 	// Auth endpoints
+	if (path === '/v1/auth/enrollment/start' && method === 'POST') return startEnrollment(request, env);
+	if (path === '/v1/auth/enrollment/complete' && method === 'POST') return completeEnrollment(request, env);
+  if (
+    (path === '/v1/auth/enrollment/invitations' && ['GET', 'POST'].includes(method)) ||
+    (/^\/v1\/auth\/enrollment\/invitations\/[a-f0-9-]{36}\/revoke$/.test(path) && method === 'POST')
+  ) {
+    if (env.ENROLLMENT_INVITATIONS_ENABLED !== 'true') return json({ error: 'not_found' }, 404);
+    const auth = await authenticateApiKeyForPermissions(request, env, [
+      'enrollment_invitation_manage'
+    ]);
+    if (!auth.ok) return json({ error: auth.error }, auth.status);
+    return manageEnrollmentInvitation(
+      request,
+      env,
+      auth.actor,
+      path.endsWith('/revoke') ? 'revoke' : method === 'GET' ? 'list' : 'issue',
+      path.endsWith('/revoke') ? path.split('/')[5] : undefined
+    );
+  }
 	if (path === '/v1/auth/signup' && method === 'POST') return handleSignup(request, env);
 	if (path === '/v1/auth/login' && method === 'POST') return handleLogin(request, env);
 	if (path === '/v1/auth/magic-login' && method === 'POST') return handleLegacyMagicAuth();
@@ -202,6 +252,7 @@ async function route(request: Request, env: Env, method: string, path: string): 
 	}
 
 	// User endpoints (protected)
+	if (path === '/v1/private/support-target' && method === 'POST') return handlePrivateSupportTarget(request, env);
 	if (path === '/v1/users/me' && method === 'GET') return handleGetMe(request, env);
 	if (path === '/v1/users/me' && method === 'PATCH') return handleUpdateMe(request, env);
 	if (path === '/v1/users/me' && method === 'DELETE') return handleDeleteMe(request, env);
@@ -664,6 +715,7 @@ interface OAuthRefreshTokenClaims extends JWTPayload {
 }
 
 interface OAuthAccessTokenClaims extends JWTPayload {
+	connection_id?: string;
 	kind: 'oauth_access_token';
 	client_id: string;
 	scope: string;
@@ -761,6 +813,8 @@ interface AdminMcpAuditFeedBody {
 }
 
 interface OAuthTokenBody {
+	refresh_request_id?: string;
+	scope?: string;
 	grant_type?: string;
 	code?: string;
 	refresh_token?: string;
@@ -857,9 +911,7 @@ const POLICY_MCP_SESSION_SELF_SERVICE_ID = 'policy.mcp-session-self-service.v1';
 const POLICY_USER_BEARER_TOKEN_GOVERNANCE_ID = 'policy.user-bearer-token-governance.v1';
 const WEBFLOW_TEMPLATE_REVIEW_REVIEWER_ACCOUNT_IDS = new Set([
 	'acct_wf_template_review',
-	'acct_wf_natalia',
 	'acct_wf_eric',
-	'acct_wf_vicki',
 	'acct_wf_mariana',
 	'acct_wf_micah',
 ]);
@@ -910,6 +962,9 @@ const OAUTH_SUPPORTED_SCOPES = [
 	'offer-savings:write',
 	'cracked-sync:read',
 	'cracked-sync:write',
+	'a2a:read',
+	'a2a:write',
+	'a2a:admin',
 ];
 const MIN_MCP_LEGACY_KEY_TTL_SECONDS = 3600;
 const DEFAULT_MCP_LEGACY_KEY_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -922,6 +977,30 @@ const OAUTH_APPLICATION_ACCESS_POLICIES = new Map<string, {
 	expiresIn: number;
 	controlAccess?: true;
 }>([
+	[
+		'https://a2a.createsomething.agency/mcp',
+		{
+			applicationId: 'a2a-inbox',
+			resource: 'https://a2a.createsomething.agency/mcp',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://gigi-connector.createsomething.workers.dev',
+		{
+			applicationId: 'gigi-connector',
+			resource: 'https://gigi-connector.createsomething.workers.dev',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://gigi-connector-dev.createsomething.workers.dev',
+		{
+			applicationId: 'gigi-connector-dev',
+			resource: 'https://gigi-connector-dev.createsomething.workers.dev',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
 	[
 		'https://offer-savings-agent.createsomething.workers.dev/mcp',
 		{
@@ -1447,13 +1526,32 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 	} else {
 		return oauthErrorResponse('unsupported_grant_type', 400, 'Supported grant_types are authorization_code and refresh_token.');
 	}
-	if (!grantKind || !(await consumeOAuthGrant(env.DB, {
+	if (resolveOAuthTokenAccessMode(claims.resource,env.MCP_HUB_URL,env.CONTROL_RUNTIME_RESOURCES).type === 'invalid') return oauthErrorResponse('invalid_target',400,'OAuth resource is not configured.');
+	if (body.resource && body.resource !== claims.resource) return oauthErrorResponse('invalid_target',400,'Resource does not match the grant.');
+	if (body.scope && body.scope !== claims.scope) return oauthErrorResponse('invalid_scope',400,'Scope must match the grant.');
+	const auditedRefresh = grantKind === 'oauth_refresh_token' && claims.resource === 'https://a2a.createsomething.agency/mcp';
+	const recoveryEnabled = auditedRefresh && body.refresh_request_id !== undefined;
+	if (recoveryEnabled && !/^[A-Za-z0-9_-]{43,128}$/.test(body.refresh_request_id!)) return oauthErrorResponse('invalid_request',400,'A high-entropy refresh_request_id is required.');
+	const recoveryBinding = JSON.stringify([claims.jti,claims.client_id,claims.sub,'family_id' in claims ? claims.family_id : null,claims.resource,claims.scope]);
+	const activeRecoveryIdentity = async () => {
+		const current = await findUserById(env.DB,claims.sub);
+		return Boolean(current && isActiveVerifiedIdentity(current) && 'family_id' in claims && typeof claims.family_id === 'string' && await isOAuthRefreshFamilyActive(env.DB,claims.family_id,claims.client_id,claims.sub));
+	};
+	if (recoveryEnabled) {
+		const previous = await readRecovery(env.DB,claims.jti,body.refresh_token!,body.refresh_request_id!,recoveryBinding);
+		if (previous) {
+			if (!(await activeRecoveryIdentity()) || await recoverySuccessorConsumed(env.DB,previous)) return oauthErrorResponse('invalid_grant',400,'Recovery is no longer active.');
+			await env.DB.prepare('UPDATE connection_renewal_audit SET replay_count=replay_count+1,last_recovered_at=? WHERE grant_id=? AND owner_subject=? AND client_id=? AND resource=?').bind(Math.floor(Date.now()/1000),claims.jti,claims.sub,claims.client_id,claims.resource).run();
+			return json(previous,200,{'Cache-Control':'no-store',Pragma:'no-cache'});
+		}
+	}
+	if (!auditedRefresh && (!grantKind || !(await consumeOAuthGrant(env.DB, {
 		grantId: claims.jti,
 		grantKind,
 		clientId: claims.client_id,
 		expiresAt: claims.exp,
 		nowSeconds: Math.floor(Date.now() / 1000),
-	}))) {
+	})))) {
 		if (grantKind === 'oauth_refresh_token' && 'family_id' in claims && typeof claims.family_id === 'string') {
 			await revokeOAuthRefreshFamily(env.DB, claims.family_id);
 		}
@@ -1478,6 +1576,10 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				'OAuth resource is not configured for managed or application access.'
 			);
 		}
+		// A renewable A2A connection is the existing grant family, never a caller-selected ID.
+		const refreshFamilyId = scopeIncludes(claims.scope, 'offline_access')
+			? ('family_id' in claims && typeof claims.family_id === 'string' ? claims.family_id : generateUUID())
+			: undefined;
 		let accessToken: string;
 		let expiresIn: number;
 		if (accessMode.type === 'application') {
@@ -1514,6 +1616,7 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				client_id: claims.client_id,
 				resource: applicationPolicy.resource,
 				scope: claims.scope,
+				...(applicationPolicy.resource === 'https://a2a.createsomething.agency/mcp' && refreshFamilyId ? { connection_id: refreshFamilyId } : {}),
 				...(controlClaims ?? {}),
 			} satisfies OAuthAccessTokenClaims);
 			await createMcpAuthEvent(env.DB, {
@@ -1581,12 +1684,10 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 		}
 		if (scopeIncludes(claims.scope, 'offline_access')) {
 			const now = Math.floor(Date.now() / 1000);
-			const refreshFamilyId = 'family_id' in claims && typeof claims.family_id === 'string'
-				? claims.family_id
-				: generateUUID();
+			const familyId = refreshFamilyId!;
 			if (!('family_id' in claims)) {
 				const created = await createOAuthRefreshFamily(env.DB, {
-					familyId: refreshFamilyId,
+					familyId,
 					clientId: claims.client_id,
 					userId: user.id,
 				});
@@ -1602,7 +1703,7 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				exp: now + OAUTH_REFRESH_TOKEN_TTL_SECONDS,
 				kind: 'oauth_refresh_token',
 				jti: generateUUID(),
-				family_id: refreshFamilyId,
+				family_id: familyId,
 				email: user.email,
 				tier: user.tier,
 				source: user.source,
@@ -1619,12 +1720,41 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 			responseBody.refresh_token = refreshToken;
 		}
 
+		if (recoveryEnabled) {
+			if (!(await activeRecoveryIdentity())) return oauthErrorResponse('invalid_grant',400,'Identity is no longer active.');
+			await commitRecovery(env.DB,claims,body.refresh_request_id!,recoveryBinding,await encryptRecovery(body.refresh_token!,body.refresh_request_id!,recoveryBinding,responseBody));
+			const committed = await readRecovery(env.DB,claims.jti,body.refresh_token!,body.refresh_request_id!,recoveryBinding);
+			if (!committed) {
+				if ('family_id' in claims && typeof claims.family_id === 'string') await revokeOAuthRefreshFamily(env.DB,claims.family_id);
+				return oauthErrorResponse('invalid_grant',400,'Grant has already been used.');
+			}
+			if (!(await activeRecoveryIdentity()) || await recoverySuccessorConsumed(env.DB,committed)) return oauthErrorResponse('invalid_grant',400,'Recovery is no longer active.');
+			return json(committed,200,{'Cache-Control':'no-store',Pragma:'no-cache'});
+		}
+		if (auditedRefresh) {
+			// Prepare the standard response before atomically consuming and auditing.
+			// An audit failure must not burn a host's single-use predecessor. No
+			// encrypted response/replay is added to this non-opt-in exchange.
+			if (!(await activeRecoveryIdentity())) return oauthErrorResponse('invalid_grant',400,'Identity is no longer active.');
+			const now = Math.floor(Date.now()/1000);
+			const committed = await env.DB.batch([
+				env.DB.prepare('DELETE FROM connection_renewal_audit WHERE committed_at<?').bind(now-90*86400),
+				env.DB.prepare('DELETE FROM oauth_grant_consumptions WHERE expires_at<=?').bind(now),
+				env.DB.prepare('INSERT OR IGNORE INTO oauth_grant_consumptions(grant_id,grant_kind,client_id,expires_at) VALUES(?,?,?,?)').bind(claims.jti,'oauth_refresh_token',claims.client_id,claims.exp),
+				env.DB.prepare("INSERT INTO connection_renewal_audit(grant_id,owner_subject,client_id,resource,commit_mode,committed_at) SELECT ?,?,?,?,'response_prepared',? WHERE changes()=1").bind(claims.jti,claims.sub,claims.client_id,claims.resource,now)
+			]);
+			if (committed[2].meta.changes !== 1) {
+				if ('family_id' in claims && typeof claims.family_id === 'string') await revokeOAuthRefreshFamily(env.DB,claims.family_id);
+				return oauthErrorResponse('invalid_grant',400,'Grant has already been used.');
+			}
+			if (!(await activeRecoveryIdentity())) return oauthErrorResponse('invalid_grant',400,'Identity is no longer active.');
+		}
 		return json(responseBody, 200, {
 			'Cache-Control': 'no-store',
 			Pragma: 'no-cache',
 		});
 	} catch (error) {
-		const description = error instanceof Error ? error.message : 'token_exchange_failed';
+		const description = 'token_exchange_failed';
 		console.error('OAuth token exchange failed:', {
 			error: description,
 			user_id: user.id,
@@ -1653,7 +1783,15 @@ async function handleOAuthUserInfo(request: Request, env: Env): Promise<Response
 		if (!isOAuthUserInfoIdentityActive(user)) {
 			return oauthErrorResponse('invalid_token', 401, 'OAuth identity is no longer available.');
 		}
+		if (oauthToken.resource === 'https://a2a.createsomething.agency/mcp' && oauthToken.connection_id !== undefined &&
+			(typeof oauthToken.connection_id !== 'string' || !oauthToken.connection_id ||
+			 !(await isOAuthRefreshFamilyActive(env.DB, oauthToken.connection_id, oauthToken.client_id, oauthToken.sub)))) {
+			return oauthErrorResponse('invalid_token', 401, 'OAuth connection is no longer active.');
+		}
+		const renewal = oauthToken.resource === 'https://a2a.createsomething.agency/mcp' ? await env.DB.prepare('SELECT MAX(committed_at) AS lastCommittedAt,MAX(last_recovered_at) AS lastRecoveredAt,COALESCE(SUM(replay_count),0) AS recoveryResponsesPrepared FROM connection_renewal_audit WHERE owner_subject=? AND client_id=? AND resource=?').bind(user.id,oauthToken.client_id,oauthToken.resource).first() : null;
 		return json({
+			...(oauthToken.resource === 'https://a2a.createsomething.agency/mcp' && oauthToken.connection_id ? { connection_id: oauthToken.connection_id } : {}),
+			...(renewal ? { renewal } : {}),
 			sub: user.id,
 			email: user.email,
 			email_verified: Boolean(user.email_verified),
@@ -3288,6 +3426,23 @@ async function handleMagicSignup(request: Request, env: Env): Promise<Response> 
 
 // User Handlers
 
+// Read-only deputy: no target credentials are minted or disclosed. Private owns
+// the bounded support session and rechecks this endpoint on every request.
+async function handlePrivateSupportTarget(request: Request, env: Env): Promise<Response> {
+ if (request.headers.has('Origin')) return json({ error: 'Server request required.' }, 403);
+ const actor = await authenticate(request, env, 'agency');
+ if (!actor) return json({ error: 'Sign in required.' }, 401);
+ const current = await findUserById(env.DB, actor.sub);
+ const admins = String(env.PCN_SUPPORT_ADMIN_EMAILS || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+ if (!current || !admins.includes(current.email.toLowerCase())) return json({ error: 'Support administrator required.' }, 403);
+ const body = await parseJSON<{ email?: unknown }>(request);
+ if (typeof body?.email !== 'string' || body.email.length > 254 || !isValidEmail(body.email)) return json({ error: 'Valid email required.' }, 400);
+ const target = await findUserByEmail(env.DB, body.email.trim().toLowerCase());
+ if (!isActiveVerifiedIdentity(target) || target.id === actor.sub || admins.includes(target.email.toLowerCase()))
+   return json({ error: 'Eligible active user not found.' }, 404);
+ return json({ id: target.id, email: target.email, email_verified: true }, 200, { 'Cache-Control': 'private, no-store' });
+}
+
 async function handleGetMe(request: Request, env: Env): Promise<Response> {
 	const payload = await authenticate(request, env);
 	if (!payload) {
@@ -4567,6 +4722,10 @@ function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessag
 		requestedResource,
 		env.CONTROL_RUNTIME_RESOURCES
 	);
+	const gigiResource = requestedResource === 'https://gigi-connector.createsomething.workers.dev';
+	const a2aResource = requestedResource === 'https://a2a.createsomething.agency/mcp';
+	const a2aSignupEnabled = a2aResource && env.A2A_ENROLLMENT_ENABLED === 'true';
+	const gigiSignupEnabled = gigiResource && env.GIGI_ENROLLMENT_ENABLED === 'true';
 	const requestedScopes = normalizeScope(params.get('scope') ?? 'openid mcp');
 	const accessEyebrow = applicationPolicy ? 'Application MCP Access' : 'Managed MCP Access';
 	const accessDescription = applicationPolicy
@@ -4581,14 +4740,12 @@ function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessag
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light" />
-  <style>@import url('https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap');</style>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f3f3f0'/%3E%3Cpath d='M20 20h24v24H20z' fill='none' stroke='%23090909' stroke-width='4'/%3E%3C/svg%3E" />
-  <title>Authorize CREATE SOMETHING MCP</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Authorize MCP access | CREATE SOMETHING Identity</title>
   <style>
     :root {
       color-scheme: light;
-      /* Canon Performance Lab tokens. Keep this subset synchronized with
-         @create-something/canon/styles/tokens.css. */
+      /* Worker-rendered subset of Canon tokens.css; no external font requests. */
       --color-performance-paper: #f3f3f0;
       --color-performance-panel: #ffffff;
       --color-performance-ink: #090909;
@@ -4596,168 +4753,80 @@ function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessag
       --color-performance-muted: #5e6268;
       --color-performance-line: #d7d7d2;
       --color-performance-line-strong: #9c9c96;
-      --color-performance-grid: rgb(9 9 9 / 0.055);
-      --color-performance-pressure: #e54800;
+      --color-performance-signal: #0057b8;
+      --color-performance-signal-soft: #dce8f5;
       --color-performance-risk: #c62026;
       --color-performance-risk-soft: #f3dadd;
-      --shadow-performance-panel: none;
+      --color-performance-controlled: var(--color-performance-signal);
       --radius-performance-sm: 0;
-      --radius-performance-md: 4px;
-      --font-performance-display: 'Satoshi', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      --font-performance-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+      --font-performance-sans: 'Geist Variable', Arial, 'Helvetica Neue', Helvetica, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-performance-display: var(--font-performance-sans);
+      --font-performance-mono: 'IBM Plex Mono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; }
-    body {
-      font-family: var(--font-performance-display);
-      color: var(--color-performance-ink);
-      margin: 0;
-      min-height: 100vh;
-      padding: 32px;
-      background:
-        linear-gradient(90deg, var(--color-performance-grid) 1px, transparent 1px) 0 0 / 42px 42px,
-        var(--color-performance-paper);
-      display: grid;
-      place-items: center;
-    }
-    .shell {
-      width: 100%;
-      max-width: 980px;
-      display: grid;
-      gap: 24px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      color: var(--color-performance-ink);
-      font-family: var(--font-performance-mono);
-      font-weight: 700;
-      letter-spacing: 0;
-      text-transform: uppercase;
-      font-size: 0.8rem;
-    }
-    .mark {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--radius-performance-sm);
-      border: 1px solid var(--color-performance-line-strong);
-      background: var(--color-performance-panel);
-      display: grid;
-      place-items: center;
-      box-shadow: var(--shadow-performance-panel);
-    }
-    .mark::before {
-      content: "";
-      width: 18px;
-      height: 18px;
-      border: 2px solid var(--color-performance-ink);
-      display: block;
-    }
-    .card {
-      width: 100%;
-      max-width: 620px;
-      background: var(--color-performance-panel);
-      border: 1px solid var(--color-performance-line);
-      border-top: 4px solid var(--color-performance-pressure);
-      border-radius: var(--radius-performance-md);
-      padding: 28px;
-      box-shadow: var(--shadow-performance-panel);
-    }
-    .eyebrow {
-      margin: 0 0 12px;
-      color: var(--color-performance-pressure);
-      font-family: var(--font-performance-mono);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0;
-      font-size: 0.74rem;
-    }
-    h1 {
-      font-family: var(--font-performance-display);
-      font-size: clamp(2rem, 4vw, 2.7rem);
-      line-height: 1.02;
-      letter-spacing: -0.03em;
-      margin: 0 0 12px;
-    }
+    body { margin: 0; min-height: 100vh; min-height: 100svh; background: var(--color-performance-paper); color: var(--color-performance-ink); font-family: var(--font-performance-sans); }
+    a { color: inherit; text-underline-offset: 4px; }
+    .shell { width: min(1120px, calc(100% - 64px)); margin: auto; }
+    .masthead { background: var(--color-performance-ink); color: var(--color-performance-panel); }
+    .brand { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 88px; font: 500 12px/1.5 var(--font-performance-mono); letter-spacing: .04em; }
+    .brand-name { display: inline-flex; align-items: center; gap: 14px; font-family: var(--font-performance-sans); font-weight: 700; text-decoration: none; }
+    .product-label { padding-left: 20px; border-left: 1px solid currentColor; }
+    .masthead :focus-visible { outline-color: var(--color-performance-panel); }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 80px; padding: 72px 0 88px; align-items: start; }
+    .eyebrow { margin: 0 0 24px; color: var(--color-performance-controlled); font: 500 12px/1.5 var(--font-performance-mono); text-transform: uppercase; letter-spacing: .04em; }
+    h1 { font: 500 clamp(2.5rem, 5vw, 4rem)/1.04 var(--font-performance-display); letter-spacing: -.04em; margin: 0 0 24px; max-width: 12ch; }
     p { color: var(--color-performance-muted); line-height: 1.65; margin: 0; }
-    .lede { max-width: 52ch; }
-    label { display: block; margin-top: 18px; font-weight: 600; font-size: 0.96rem; }
-    input {
-      width: 100%;
-      margin-top: 8px;
-      border: 1px solid var(--color-performance-line-strong);
-      background: var(--color-performance-panel);
-      color: var(--color-performance-ink);
-      border-radius: var(--radius-performance-sm);
-      padding: 14px 16px;
-      font-family: var(--font-performance-mono);
-      font-size: 0.92rem;
-      outline: none;
-      box-shadow: none;
-    }
-    input:focus {
-      border-color: var(--color-performance-ink);
-      box-shadow: 0 0 0 3px var(--color-performance-paper);
-    }
-    button {
-      margin-top: 22px;
-      width: 100%;
-      border: 1px solid var(--color-performance-ink);
-      border-radius: var(--radius-performance-sm);
-      background: var(--color-performance-ink);
-      color: var(--color-performance-panel);
-      padding: 14px 18px;
-      font: inherit;
-      font-weight: 700;
-      cursor: pointer;
-    }
+    .lede { max-width: 48ch; }
+    .boundary { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--color-performance-line); font-size: 14px; max-width: 48ch; }
+    .card { min-width: 0; background: var(--color-performance-panel); border: 1px solid var(--color-performance-line); border-top: 3px solid var(--color-performance-ink); padding: 32px; }
+    h2 { margin: 0 0 16px; font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
+    .meta { padding: 16px; border: 1px solid var(--color-performance-line); border-inline-start: 3px solid var(--color-performance-controlled); background: var(--color-performance-paper); font: 12px/1.7 var(--font-performance-mono); color: var(--color-performance-muted); overflow-wrap: anywhere; }
+    label { display: block; margin-top: 24px; font-size: 14px; font-weight: 500; }
+    input { display: block; width: 100%; min-height: 52px; margin-top: 8px; padding: 14px; border: 1px solid var(--color-performance-line-strong); border-radius: var(--radius-performance-sm); background: var(--color-performance-panel); color: var(--color-performance-ink); font: 400 16px var(--font-performance-sans); }
+    button { width: 100%; min-height: 54px; margin-top: 28px; border: 1px solid var(--color-performance-ink); border-radius: var(--radius-performance-sm); background: var(--color-performance-ink); color: var(--color-performance-panel); padding: 14px 18px; font: 600 15px/1.5 var(--font-performance-sans); cursor: pointer; }
     button:hover { background: var(--color-performance-ink-soft); }
-    button:focus-visible { outline: 2px solid var(--color-performance-pressure); outline-offset: 3px; }
-    .meta {
-      margin-top: 14px;
-      padding: 14px;
-      border: 1px solid var(--color-performance-line);
-      border-inline-start: 4px solid var(--color-performance-pressure);
-      background: var(--color-performance-paper);
-      font-family: var(--font-performance-mono);
-      font-size: .92rem;
-      color: var(--color-performance-muted);
-      overflow-wrap: anywhere;
+    :focus-visible { outline: 3px solid var(--color-performance-controlled); outline-offset: 4px; }
+    .account-help { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 24px; font-size: 14px; line-height: 1.6; }
+    .signup-note { margin-top: 16px; font-size: 14px; }
+    .error { margin-top: 20px; padding: 14px; border: 1px solid var(--color-performance-risk); border-inline-start-width: 3px; background: var(--color-performance-risk-soft); color: var(--color-performance-risk); font-size: 14px; }
+    footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-top: 1px solid var(--color-performance-line); padding: 24px 0; color: var(--color-performance-muted); font-size: 12px; line-height: 1.6; }
+    footer nav { display: flex; gap: 24px; }
+    @media (max-width: 760px) {
+      .shell { width: calc(100% - 40px); }
+      .brand { min-height: 72px; font-size: 11px; }
+      main { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 40px 0 56px; }
+      h1 { max-width: 16ch; }
+      .card { padding: 24px; }
     }
-    .error {
-      margin: 18px 0 0;
-      background: var(--color-performance-risk-soft);
-      border: 1px solid var(--color-performance-risk);
-      border-inline-start-width: 4px;
-      color: var(--color-performance-risk);
-      border-radius: var(--radius-performance-sm);
-      padding: 12px 14px;
-    }
-    @media (max-width: 640px) {
-      body { padding: 18px; }
-      .card { padding: 22px; }
-    }
+    @media (max-width: 360px) { .card { padding: 20px; } .brand { gap: 12px; font-size: 10px; } }
+    @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
   </style>
 </head>
 <body>
+  <header class="masthead"><div class="shell brand"><a class="brand-name" href="/login">CREATE SOMETHING</a><span class="product-label">IDENTITY</span></div></header>
   <div class="shell">
-    <div class="brand">
-      <div class="mark" aria-hidden="true"></div>
-      <div>CREATE SOMETHING</div>
-    </div>
-    <main class="card">
-    <p class="eyebrow">${accessEyebrow}</p>
-    <h1>Authorize MCP Access</h1>
-    <p class="lede">${accessDescription}</p>
-    ${errorMessage ? `<div class="error">${escapeHtml(errorMessage)}</div>` : ''}
-    <form method="post" action="/oauth/authorize">
-      ${hidden}
-      <label>Email<input type="email" name="email" autocomplete="username" required /></label>
-      <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
-      <button type="submit">Authorize</button>
-    </form>
-    <div class="meta">${accessMetadata}</div>
-  </main>
+    <main>
+      <section aria-labelledby="authorize-title">
+        <p class="eyebrow">${accessEyebrow}</p>
+        <h1 id="authorize-title">Authorize MCP access.</h1>
+        <p class="lede">${accessDescription}</p>
+        <p class="boundary">Review the requested access before continuing. Signing in authorizes this connection.</p>
+      </section>
+      <section class="card" aria-labelledby="request-title">
+        <h2 id="request-title">Requested access</h2>
+        <div class="meta">${accessMetadata}</div>
+        ${errorMessage ? `<div class="error" role="alert">${escapeHtml(errorMessage)}</div>` : ''}
+        <form method="post" action="/oauth/authorize">
+          ${hidden}
+          <label>Email<input type="email" name="email" autocomplete="username" required /></label>
+          <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
+          <button type="submit">Sign in and authorize</button>
+        </form>
+        ${a2aResource ? `<nav class="account-help" aria-label="Account help">${a2aSignupEnabled ? '<a href="/signup?app=a2a" target="_blank" rel="noopener noreferrer">Create account ↗</a>' : ''}<a href="/recover?app=a2a" target="_blank" rel="noopener noreferrer">Forgot your password? ↗</a></nav>${a2aSignupEnabled ? '<p class="signup-note">Verify your email and create your account in a separate tab, then return here to sign in. Open your inboxes after signing in.</p>' : ''}` : ''}
+        ${gigiResource ? `<nav class="account-help" aria-label="Account help">${gigiSignupEnabled ? '<a href="/signup?app=gigi" target="_blank" rel="noopener noreferrer">Create account ↗</a>' : ''}<a href="/recover?app=gigi" target="_blank" rel="noopener noreferrer">Forgot your password? ↗</a></nav>${gigiSignupEnabled ? '<p class="signup-note">New to GiGi? Create your account in a separate tab, then return here to sign in. If this request expires, start source sign-in again in GiGi on your Mac.</p>' : ''}` : ''}
+      </section>
+    </main>
+    <footer><span>CREATE SOMETHING Identity</span><nav aria-label="Legal"><a href="https://createsomething.agency/privacy">Privacy</a><a href="https://createsomething.agency/terms">Terms</a></nav></footer>
   </div>
 </body>
 </html>`;
@@ -4780,6 +4849,8 @@ async function parseOAuthTokenBody(request: Request): Promise<OAuthTokenBody | n
 		const params = new URLSearchParams(text);
 		return {
 			grant_type: params.get('grant_type') ?? undefined,
+			refresh_request_id: params.get('refresh_request_id') ?? undefined,
+			scope: params.get('scope') ?? undefined,
 			code: params.get('code') ?? undefined,
 			refresh_token: params.get('refresh_token') ?? undefined,
 			redirect_uri: params.get('redirect_uri') ?? undefined,

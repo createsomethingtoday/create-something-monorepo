@@ -18,6 +18,7 @@
 //! ## Pattern Analysis (v2.1)
 //! - Patterns: Design system drift detection and token adoption
 
+mod source_parser;
 mod similarity;
 mod usage;
 mod connectivity;
@@ -135,3 +136,6 @@ pub enum ComputationError {
     #[error("Analysis timed out")]
     Timeout,
 }
+
+/// Process-local, bounded derived analysis reuse and diagnostics.
+pub mod derived_cache;

@@ -68,8 +68,14 @@ export function clearPageActionTimers(timers: PageActionTimers): void {
   timers.clear();
 }
 
-/** Params the marketplace filter contract owns; cleared as a set on reset. */
+/**
+ * Params the marketplace filter contract owns; cleared as a set on reset.
+ * Includes every alias parseTemplateRoute / TemplateGrid.parseRouteState and
+ * the search worker recognize, so clear_filters actually clears them.
+ */
 const FILTER_PARAM_KEYS = [
+  'max_price',
+  'has_cms',
   'q',
   'query',
   'search',
@@ -78,17 +84,37 @@ const FILTER_PARAM_KEYS = [
   'subcategory',
   'child_category_slug',
   'styles',
+  'style',
+  'style_slug',
   'tags',
+  'tag',
+  'tag_slug',
   'types',
   'free_only',
+  'free',
+  'pricing',
+  'featured',
+  'scope',
+  'creator',
+  'creator_slug',
+  'creator_record_id',
+  'designer',
+  'designer_slug',
+  'designer_record_id',
   'sort',
   'page',
+  'strict',
 ] as const;
 
 /** Does this action change what the grid is showing (rather than just highlight)? */
 export function pageActionChangesFilters(payload: PageActionPayload): boolean {
   return (
+    Object.prototype.hasOwnProperty.call(payload, 'max_price') || Object.prototype.hasOwnProperty.call(payload, 'has_cms') ||
     Boolean(payload.clear_filters) ||
+    payload.child_category_slug != null ||
+    payload.page != null ||
+    payload.scope != null ||
+    payload.strict != null ||
     payload.q != null ||
     payload.category_group_slug != null ||
     payload.styles != null ||
@@ -109,6 +135,14 @@ export function buildPageActionUrl(currentHref: string, payload: PageActionPaylo
   if (payload.clear_filters) {
     for (const key of FILTER_PARAM_KEYS) url.searchParams.delete(key);
   }
+  if (Object.prototype.hasOwnProperty.call(payload, 'max_price')) {
+    if (payload.max_price === null) url.searchParams.delete('max_price');
+    else if (typeof payload.max_price === 'number' && Number.isFinite(payload.max_price) && payload.max_price >= 0 && payload.max_price <= 100000) url.searchParams.set('max_price', String(payload.max_price));
+  }
+  if (Object.prototype.hasOwnProperty.call(payload, 'has_cms')) {
+    if (payload.has_cms === null) url.searchParams.delete('has_cms');
+    else if (typeof payload.has_cms === 'boolean') url.searchParams.set('has_cms', String(payload.has_cms));
+  }
   if (payload.q != null) {
     url.searchParams.delete('query');
     url.searchParams.delete('search');
@@ -122,6 +156,13 @@ export function buildPageActionUrl(currentHref: string, payload: PageActionPaylo
     if (payload.category_group_slug) url.searchParams.set('category', payload.category_group_slug);
     else url.searchParams.delete('category');
   }
+  if (payload.child_category_slug != null) {
+    url.searchParams.delete('child_category_slug');
+    if (payload.child_category_slug) url.searchParams.set('subcategory', payload.child_category_slug);
+    else url.searchParams.delete('subcategory');
+  }
+  if (payload.scope != null) url.searchParams.set('scope', payload.scope);
+  if (payload.strict != null) url.searchParams.set('strict', String(payload.strict));
   if (payload.styles != null) {
     url.searchParams.delete('styles');
     for (const style of payload.styles) url.searchParams.append('styles', style);
@@ -137,6 +178,7 @@ export function buildPageActionUrl(currentHref: string, payload: PageActionPaylo
   if (payload.sort) url.searchParams.set('sort', payload.sort);
   // Any filter change invalidates the current page offset.
   url.searchParams.delete('page');
+  if (payload.page != null) url.searchParams.set('page', String(payload.page));
   return url.toString();
 }
 

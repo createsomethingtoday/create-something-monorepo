@@ -1,30 +1,36 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
 	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
-	import { Button, PerformanceConversionHandoff, SEO } from '@create-something/canon';
+	import { replaceState } from '$app/navigation';
+	import { onMount, tick } from 'svelte';
+	import { Button, SEO } from '@create-something/canon';
 	import { getAnalytics } from '@create-something/canon/analytics';
 	import { PUBLIC_ATLAS_STORAGE_KEYS } from '$lib/atlas/intake-policy';
 	import {
-		buildFirstPartySchedulerUrl,
+		createBookingHandoffState,
+		schedulerHandoffContext,
 		FIRST_PARTY_SCHEDULER_ORIGIN,
 		normalizeSchedulerAccessUrl,
 		normalizeSchedulerLifecycleMessage,
 		normalizeSchedulerResizeMessage,
-		schedulerHandoffContext,
-		schedulerHandoffSheet,
 		type SchedulerAccess,
 		type SchedulerHandoffSheet
 	} from '$lib/scheduling/first-party';
+	import type { PageData } from './$types';
+
+	export let data: PageData;
 
 	const mappingBookingOffer = {
-		seoTitle: 'Book a CREATE SOMETHING Mapping Session',
-		seoDescription: 'Choose a verified 30- or 60-minute opening for a scoped workflow mapping session.',
+		seoTitle: 'Discuss AI-native Technical Support | CREATE SOMETHING',
+		seoDescription:
+			'Choose a 30- or 60-minute time to discuss technical support for your tools and workflows.',
 		eyebrow: 'Workflow mapping session',
-		title: 'Review the handoff, then choose a time.',
+		title: 'Choose a time to talk through the task.',
+		shortDescription: 'Bring one problem or improvement and the person responsible.',
 		description:
-			'Use this scheduler for one real workflow, its decision owner, and the record your team needs next. If you started a private draft, review its handoff before choosing an opening.',
+			'Bring one problem or improvement and the person responsible. We discuss diagnosis, engineering work, and learning needs. If you already have a workflow map, review it before choosing a time.',
 		secondaryHref: '/map',
-		secondaryLabel: 'Start a private workflow draft',
+		secondaryLabel: 'Map your workflow',
 		iframeTitle: 'Schedule a CREATE SOMETHING mapping session',
 		fallbackHref: '/services',
 		fallbackLabel: 'the workflow mapping service'
@@ -35,29 +41,104 @@
 		seoDescription:
 			'Choose a verified 30- or 60-minute opening to assess one fixed-scope Workflow Compiler Integration.',
 		eyebrow: 'Workflow Compiler Integration fit call',
-		title: 'Confirm the integration boundary, then choose a time.',
+		title: 'Choose a time to discuss the integration.',
+		shortDescription: 'Bring one repository and the workflow you want to connect.',
 		description:
-			'Use this scheduler to assess one repository, one consequential workflow, the required MCP or agent tools, and fit for a fixed-scope Build.',
+			'Bring one code repository, the workflow you want to connect, and the tools it needs. We’ll assess the work and whether it fits a defined project.',
 		secondaryHref: '/workflow-compiler-integration',
 		secondaryLabel: 'Review the integration offer',
 		iframeTitle: 'Schedule a Workflow Compiler Integration fit call',
 		fallbackHref: '/workflow-compiler-integration',
 		fallbackLabel: 'the fixed-scope integration offer'
 	} as const;
-	type BookingOffer = typeof mappingBookingOffer | typeof compilerIntegrationBookingOffer;
 
-	let schedulerHref = buildFirstPartySchedulerUrl();
+	const agentFoundationBookingOffer = {
+		seoTitle: 'Book an Agent Foundation Fit Call | CREATE SOMETHING',
+		seoDescription:
+			'Choose a 30- or 60-minute time to discuss an AI project for your business.',
+		eyebrow: 'Agent Foundation fit call',
+		title: 'Choose a time to talk about your project.',
+		shortDescription: 'Bring one useful AI task and the team it should help.',
+		description:
+			'Bring an idea or a project, the team it should help, and an example of the work. We’ll discuss whether we can help and agree on the first useful task.',
+		secondaryHref: '/agent-foundation',
+		secondaryLabel: 'Review the Agent Foundation offer',
+		iframeTitle: 'Schedule an Agent Foundation fit call',
+		fallbackHref: '/agent-foundation',
+		fallbackLabel: 'the Agent Foundation offer'
+	} as const;
+	const technicalReviewBookingOffer = {
+		seoTitle: 'Discuss Your Existing Project | CREATE SOMETHING',
+		seoDescription: 'Talk through a technical review before your customer pilot. Agree on scope and price before work starts.',
+		eyebrow: 'Technical review fit call',
+		title: 'Talk through the project you have built.',
+		shortDescription: 'Discuss fit and scope for a paid technical review.',
+		description: 'Bring a demo, the problem you need help with, and any customer requirement or deadline. We will discuss fit and the scope of a paid review. Do not include credentials or private customer records in booking notes.',
+		secondaryHref: '/technical-review',
+		secondaryLabel: 'Review the technical review service',
+		iframeTitle: 'Schedule a technical review fit call',
+		fallbackHref: '/technical-review',
+		fallbackLabel: 'the technical review service'
+	} as const;
+	const supportBookingOffer = {
+		seoTitle: 'Discuss a Software Support Problem | CREATE SOMETHING',
+		seoDescription: 'Choose a time to discuss remote software or workflow support. Agree on fit, scope and price before work begins.',
+		eyebrow: 'Remote software support discussion',
+		title: 'Choose a time to discuss the failure.',
+		shortDescription: 'Discuss fit and scope for a software problem.',
+		description: 'Bring the tools involved, the last working state and the person who can approve a change. We will discuss fit and scope. Keep credentials and private customer records out of booking notes.',
+		secondaryHref: '/dfw-tech-support',
+		secondaryLabel: 'Review remote software support',
+		iframeTitle: 'Schedule a remote software support discussion',
+		fallbackHref: '/dfw-tech-support',
+		fallbackLabel: 'the remote software support service'
+	} as const;
+	type BookingOffer =
+		| typeof mappingBookingOffer
+		| typeof compilerIntegrationBookingOffer
+		| typeof agentFoundationBookingOffer
+		| typeof technicalReviewBookingOffer
+		| typeof supportBookingOffer;
+
+	let schedulerHref = data.schedulerHref;
 	let schedulerFrame: HTMLIFrameElement;
-	let handoffContext = schedulerHandoffContext();
-	let handoffSheet: SchedulerHandoffSheet = schedulerHandoffSheet(handoffContext);
+	let schedulerSection: HTMLElement;
+	let handoffContext = data.handoffContext;
+	let handoffSheet: SchedulerHandoffSheet = data.handoffSheet;
 	let schedulerAccess: SchedulerAccess | null = null;
+	let warmupNotes: string | undefined;
 	let intent: string | null = null;
 	let bookingOffer: BookingOffer = mappingBookingOffer;
 
-	$: intent = $page.url.searchParams.get('intent');
-	$: bookingOffer = intent === 'compiler-integration'
-		? compilerIntegrationBookingOffer
-		: mappingBookingOffer;
+	$: intent = schedulerHandoffContext($page.url.search).intent ?? null;
+	$: bookingOffer =
+		intent === 'system-support'
+			? supportBookingOffer
+			: intent === 'technical-review'
+			? technicalReviewBookingOffer
+			: intent === 'agent-foundation'
+			? agentFoundationBookingOffer
+			: intent === 'compiler-integration'
+				? compilerIntegrationBookingOffer
+				: mappingBookingOffer;
+	$: {
+		const bookingState = createBookingHandoffState($page.url.search, warmupNotes);
+		schedulerHref = bookingState.schedulerHref;
+		handoffContext = bookingState.handoffContext;
+		handoffSheet = bookingState.handoffSheet;
+	}
+
+	function chooseMeetingTime(event: MouseEvent) {
+		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		if (!schedulerSection) return;
+		event.preventDefault();
+		replaceState('#first-party-scheduler', $page.state);
+		schedulerSection.focus({ preventScroll: true });
+		schedulerSection.scrollIntoView({
+			block: 'start',
+			behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+		});
+	}
 
 	function sendSchedulerContext() {
 		schedulerFrame?.contentWindow?.postMessage(
@@ -88,36 +169,53 @@
 		const lifecycle = normalizeSchedulerLifecycleMessage(event.data);
 		if (!lifecycle) return;
 
+		const lifecycleMetadata = {
+			...lifecycle.metadata,
+			...(handoffContext.intent ? { intent: handoffContext.intent } : {})
+		};
+
 		if (lifecycle.action === 'booking_form_started') {
-			getAnalytics()?.track('interaction', lifecycle.action, { metadata: lifecycle.metadata });
+			getAnalytics()?.track('interaction', lifecycle.action, { metadata: lifecycleMetadata });
 			return;
 		}
 
-		getAnalytics()?.conversion(lifecycle.action, lifecycle.metadata);
+		getAnalytics()?.conversion(lifecycle.action, lifecycleMetadata);
 	}
 
 	onMount(() => {
+		const handleSchedulerLink = (event: MouseEvent) => {
+			const link = event.target instanceof Element ? event.target.closest('a') : null;
+			if (link?.getAttribute('href') === '#first-party-scheduler') chooseMeetingTime(event);
+		};
+		document.addEventListener('click', handleSchedulerLink, true);
 		window.addEventListener('message', receiveSchedulerMessage);
 		schedulerAccess = normalizeSchedulerAccessUrl(window.location.href);
 		if (schedulerAccess) {
 			window.history.replaceState(window.history.state, '', schedulerAccess.cleanPath);
 		}
-		schedulerHref = buildFirstPartySchedulerUrl(window.location.search);
-		const warmupNotes = window.localStorage.getItem(PUBLIC_ATLAS_STORAGE_KEYS.warmupSummary) ?? undefined;
-		handoffContext = schedulerHandoffContext(window.location.search, warmupNotes);
-		handoffSheet = schedulerHandoffSheet(handoffContext);
-		sendSchedulerContext();
-		getAnalytics()?.track('interaction', 'booking_handoff_viewed', {
-			metadata: {
-				surface: 'agency-booking',
-				state: handoffSheet.state,
-				fieldCount: handoffSheet.fields.length,
-				hasWarmupNotes: Boolean(handoffSheet.warmupNotes),
-				...(handoffContext.source ? { source: handoffContext.source } : {}),
-				...(handoffContext.intent ? { intent: handoffContext.intent } : {})
-			}
+		try {
+			warmupNotes = window.localStorage.getItem(PUBLIC_ATLAS_STORAGE_KEYS.warmupSummary) ?? undefined;
+		} catch {
+			// Booking remains available when browser storage is disabled.
+			warmupNotes = undefined;
+		}
+		void tick().then(() => {
+			sendSchedulerContext();
+			getAnalytics()?.track('interaction', 'booking_handoff_received', {
+				metadata: {
+					surface: 'agency-booking',
+					state: handoffSheet.state,
+					fieldCount: handoffSheet.fields.length,
+					hasWarmupNotes: Boolean(handoffSheet.warmupNotes),
+					...(handoffContext.source ? { source: handoffContext.source } : {}),
+					...(handoffContext.intent ? { intent: handoffContext.intent } : {})
+				}
+			});
 		});
-		return () => window.removeEventListener('message', receiveSchedulerMessage);
+		return () => {
+			document.removeEventListener('click', handleSchedulerLink, true);
+			window.removeEventListener('message', receiveSchedulerMessage);
+		};
 	});
 </script>
 
@@ -127,231 +225,90 @@
 	propertyName="agency"
 />
 
-<main class="booking-page" data-performance-surface="booking">
-	<PerformanceConversionHandoff
-		eyebrow={bookingOffer.eyebrow}
-		title={bookingOffer.title}
-		description={bookingOffer.description}
-		handoff={{
-			owner: 'Micah Johnson',
-			authority: 'Conflict-checked scheduling policy',
-			proof: 'Calendar event and booking receipt',
-			state: 'ready'
-		}}
-		steps={[
-		{
-				label: 'Handoff',
-				title: 'Review what will be shared',
-				detail: 'Confirm the source, decision owner, and draft notes that will reach the scheduler.'
-			},
-			{
-				label: 'Time',
-				title: 'Choose 30 or 60 minutes',
-				detail: 'Every opening is checked against the live calendar before it is offered.'
-			},
-			{
-				label: 'Confirm',
-				title: 'Commit with explicit intent',
-				detail: 'Your name and email are used only when you explicitly create the calendar event and meeting receipt.'
-			}
-		]}
-		headingLevel="h1"
-		artifactPlacement="full-width"
-	>
-		{#snippet actions()}
-			<Button href="#first-party-scheduler">Choose a time</Button>
-			<Button href={bookingOffer.secondaryHref} variant="secondary">
-				{bookingOffer.secondaryLabel}
-			</Button>
-		{/snippet}
-		{#snippet aside()}
-			<section
-				class="booking-handoff"
-				data-booking-handoff-state={handoffSheet.state}
-				aria-labelledby="booking-handoff-title"
-			>
-				<div class="booking-handoff__heading">
-					<span>Incoming handoff</span>
-					<h2 id="booking-handoff-title">What will travel into booking</h2>
-					<p>{handoffSheet.summary}</p>
-				</div>
-
-				{#if handoffSheet.state === 'ready'}
-					<dl class="booking-handoff__fields">
-						{#each handoffSheet.fields as field}
-							<div>
-								<dt>{field.label}</dt>
-								<dd>{field.value}</dd>
-							</div>
-						{/each}
-						{#if handoffSheet.warmupNotes}
-							<div class="booking-handoff__notes">
-								<dt>Private draft notes</dt>
-								<dd>{handoffSheet.warmupNotes}</dd>
-							</div>
-						{/if}
-					</dl>
-				{/if}
-
-				<p class="booking-handoff__privacy">
-					Only these fields are shared with the scheduler below. Do not add credentials,
-					client secrets, or private records.
-				</p>
-			</section>
-
-			<section id="first-party-scheduler" class="scheduler-shell" aria-label="Choose a verified opening">
-				<iframe
-					bind:this={schedulerFrame}
-					src={schedulerHref}
-					title={bookingOffer.iframeTitle}
-					loading="eager"
-					referrerpolicy="no-referrer"
-					sandbox="allow-forms allow-popups allow-same-origin allow-scripts"
-					onload={sendSchedulerContext}
-				></iframe>
-
-				<p class="scheduler-shell__fallback">
-					If the embedded scheduler is unavailable,
-					<a href={schedulerHref} target="_blank" rel="noopener noreferrer">open the first-party scheduler</a>.
-					Review <a href={bookingOffer.fallbackHref}>{bookingOffer.fallbackLabel}</a> before choosing a time.
-				</p>
-			</section>
-		{/snippet}
-	</PerformanceConversionHandoff>
-</main>
+<div class="booking-page" data-performance-surface="booking" data-agent-foundation-booking={intent === 'agent-foundation' || intent === 'technical-review' ? true : undefined}>
+  <AgencyHeroFrame compact={true}>
+    <section class="booking-entry" aria-labelledby={intent === 'agent-foundation' || intent === 'technical-review' ? 'agent-booking-title' : 'booking-entry-title'}>
+      <p class="booking-entry__eyebrow">{bookingOffer.eyebrow}</p>
+      <h1 id={intent === 'agent-foundation' || intent === 'technical-review' ? 'agent-booking-title' : 'booking-entry-title'}>{bookingOffer.title}</h1>
+      <p class="booking-entry__description">{bookingOffer.shortDescription}</p>
+      <div class="booking-entry__action">
+        <Button href="#first-party-scheduler" onclick={chooseMeetingTime}>Choose a time</Button>
+        <p>30 or 60 minutes.<br />Review the details before confirming.</p>
+      </div>
+      <details class="booking-preparation">
+        <summary>Before the conversation <span aria-hidden="true">+</span></summary>
+        <div>
+          <p>{bookingOffer.description}</p>
+          {#if intent === 'agent-foundation' || intent === 'technical-review'}
+            <p class="agent-booking__outcome"><strong>What you leave with</strong><br />A fit decision and, if it fits, a proposed scope and the basis for a quote.</p>
+          {/if}
+          <a href={bookingOffer.secondaryHref}>{bookingOffer.secondaryLabel} ↗</a>
+        </div>
+      </details>
+    </section>
+  </AgencyHeroFrame>
+  {#if handoffSheet.warmupNotes}
+    <aside class="agent-booking__context" aria-label="Prepared conversation context">
+      <span>Private draft attached</span>
+      <p>{handoffSheet.warmupNotes}</p>
+      <small>Do not include credentials, client secrets, or private records.</small>
+    </aside>
+  {/if}
+  <div class="booking-content">
+    <section id="first-party-scheduler" bind:this={schedulerSection} tabindex="-1" class="scheduler-shell" aria-labelledby="scheduler-heading">
+      <header class="scheduler-shell__heading">
+        <div><p>Find a time</p><h2 id="scheduler-heading">Choose a time.</h2></div>
+        <a href={schedulerHref} target="_blank" rel="noopener noreferrer">Open full page <span aria-hidden="true">↗</span></a>
+      </header>
+      <iframe bind:this={schedulerFrame} src={schedulerHref} title={bookingOffer.iframeTitle} loading="eager" referrerpolicy="no-referrer" sandbox="allow-forms allow-popups allow-same-origin allow-scripts" onload={sendSchedulerContext}></iframe>
+      <p class="scheduler-shell__fallback">If the embedded scheduler is unavailable, <a href={schedulerHref} target="_blank" rel="noopener noreferrer">open the first-party scheduler</a>. Review <a href={bookingOffer.fallbackHref}>{bookingOffer.fallbackLabel}</a> before choosing a time.</p>
+      <p class="booking-privacy-note">Keep passwords, tokens and private customer records out of booking notes.</p>
+    </section>
+  </div>
+</div>
 
 <style>
-	.booking-page {
-		background: var(--color-performance-paper, #f3f3f0);
-		color: var(--color-performance-ink, #090909);
-	}
-
-	.scheduler-shell {
-		width: 100%;
-		scroll-margin-top: 5rem;
-	}
-
-	.booking-handoff {
-		position: relative;
-		display: grid;
-		gap: 1rem;
-		margin-bottom: 1rem;
-		padding: 1.15rem;
-		border: 1px solid var(--color-performance-line-strong, #9c9c96);
-		background:
-			linear-gradient(90deg, rgba(10, 14, 25, 0.035) 1px, transparent 1px) 0 0 / 3rem 3rem,
-			var(--color-performance-paper, #f3f3f0);
-		color: var(--color-performance-ink, #090909);
-	}
-
-	.booking-handoff::before {
-		position: absolute;
-		top: -1px;
-		right: 1.15rem;
-		width: 4.6rem;
-		height: 0.28rem;
-		background: var(--color-performance-signal, #0057b8);
-		content: '';
-	}
-
-	.booking-handoff__heading {
-		display: grid;
-		gap: 0.35rem;
-	}
-
-	.booking-handoff__heading > span,
-	.booking-handoff dt {
-		font-family: var(--font-performance-mono, monospace);
-		font-size: 0.72rem;
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-	}
-
-	.booking-handoff__heading > span {
-		color: var(--color-performance-signal, #0057b8);
-	}
-
-	.booking-handoff h2,
-	.booking-handoff p,
-	.booking-handoff dd {
-		margin: 0;
-	}
-
-	.booking-handoff h2 {
-		font-size: clamp(1.3rem, 2vw, 1.7rem);
-		font-weight: var(--font-performance-medium, 500);
-		line-height: 1.08;
-	}
-
-	.booking-handoff__heading p,
-	.booking-handoff__privacy {
-		color: var(--color-performance-muted, #5e6268);
-		font-size: 0.9rem;
-		line-height: 1.5;
-	}
-
-	.booking-handoff__fields {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 0.65rem;
-		margin: 0;
-	}
-
-	.booking-handoff__fields > div {
-		min-width: 0;
-		padding: 0.75rem;
-		border: 1px solid var(--color-performance-line, #d7d7d2);
-		background: var(--color-performance-panel, #ffffff);
-	}
-
-	.booking-handoff dd {
-		margin-top: 0.28rem;
-		font-size: 0.95rem;
-		line-height: 1.4;
-		overflow-wrap: anywhere;
-	}
-
-	.booking-handoff__notes {
-		grid-column: 1 / -1;
-	}
-
-	.booking-handoff__privacy {
-		padding-top: 0.8rem;
-		border-top: 1px solid var(--color-performance-line, #d7d7d2);
-	}
-
-	iframe {
-		display: block;
-		width: 100%;
-		min-height: 860px;
-		border: 1px solid var(--color-performance-line, #d7d7d2);
-		background: var(--color-performance-panel, #ffffff);
-	}
-
-	.scheduler-shell__fallback {
-		margin: 0;
-		padding: 0.85rem 1rem;
-		border: 1px solid var(--color-performance-line, #d7d7d2);
-		border-top: 0;
-		background: var(--color-performance-panel, #ffffff);
-		color: var(--color-performance-muted, #5e6268);
-		font-family: var(--font-performance-mono, var(--font-performance-mono));
-		font-size: 0.78rem;
-	}
-
-	.scheduler-shell__fallback a {
-		color: var(--color-performance-ink, #090909);
-		font-weight: 700;
-	}
-
-	@media (max-width: 720px) {
-		.booking-handoff__fields {
-			grid-template-columns: 1fr;
-		}
-
-		iframe {
-			min-height: 940px;
-		}
-	}
+  .booking-page { background:var(--color-performance-paper); color:var(--color-performance-ink); }
+  .booking-entry { min-width:0; }
+  .booking-entry__eyebrow,.scheduler-shell__heading p,.agent-booking__context>span { margin:0 0 18px; font:11px/1.5 var(--font-performance-mono); text-transform:uppercase; letter-spacing:.045em; color:var(--color-performance-muted); }
+  .booking-entry h1 { max-width:22ch; margin:0; font:500 clamp(36px,4.2vw,64px)/1.04 var(--font-performance-interface); letter-spacing:-.055em; text-wrap:balance; }
+  .booking-entry__description { max-width:46ch; margin:22px 0 0; font-size:clamp(17px,1.5vw,20px); line-height:1.6; color:var(--color-performance-muted); }
+  .booking-entry__action { display:flex; align-items:center; gap:24px; flex-wrap:wrap; margin-top:28px; }
+  .booking-entry__action p { margin:0; font-size:13px; line-height:1.6; color:var(--color-performance-muted); }
+  .booking-preparation { max-width:55ch; margin-top:24px; border-block:1px solid var(--color-performance-line); }
+  summary { display:flex; justify-content:space-between; align-items:center; min-height:48px; gap:16px; cursor:pointer; font-size:13px; }
+  summary::marker { content:''; }
+  details[open] summary>span { transform:rotate(45deg); }
+  .booking-preparation>div { padding:0 0 20px; font-size:14px; line-height:1.65; color:var(--color-performance-muted); }
+  .booking-preparation p { margin:0 0 16px; }
+  .booking-preparation a { display:inline-flex; align-items:center; min-height:44px; text-decoration:underline; text-underline-offset:4px; color:var(--color-performance-ink); }
+  .agent-booking__outcome strong { color:var(--color-performance-ink); }
+  .agent-booking__context { width:min(88%,80rem); margin:0 auto 24px; padding:20px; border:1px solid var(--color-performance-line); }
+  .agent-booking__context p { margin:12px 0; line-height:1.65; }
+  .agent-booking__context small { color:var(--color-performance-muted); }
+  .booking-content { width:min(88%,80rem); margin:0 auto; padding-bottom:48px; }
+  .scheduler-shell { padding:0; min-width:0; width:100%; margin:0; scroll-margin-top:100px; }
+  .scheduler-shell:focus { outline:2px solid var(--color-performance-focus); outline-offset:6px; }
+  .scheduler-shell__heading { display:flex; justify-content:space-between; gap:24px; align-items:center; padding:24px; border:1px solid var(--color-performance-line); border-bottom:0; }
+  .scheduler-shell__heading p { margin-bottom:8px; }
+  .scheduler-shell__heading h2 { margin:0; font-size:clamp(24px,2.5vw,36px); line-height:1.15; letter-spacing:-.04em; }
+  .scheduler-shell__heading>a { display:inline-flex; align-items:center; gap:16px; min-height:44px; padding:10px 14px; border:1px solid var(--color-performance-line); font:12px/1.5 var(--font-performance-mono); white-space:nowrap; }
+  iframe { display:block; width:100%; box-sizing:border-box; min-height:860px; border:1px solid var(--color-performance-line); background:var(--color-performance-panel); }
+  .scheduler-shell__fallback { margin:0; padding:16px 24px; border:1px solid var(--color-performance-line); border-top:0; font:12px/1.7 var(--font-performance-mono); color:var(--color-performance-muted); }
+  .scheduler-shell__fallback a { color:var(--color-performance-ink); text-decoration:underline; text-underline-offset:3px; }
+  .booking-privacy-note { margin:14px 0 0; color:var(--color-performance-muted); font-size:12px; line-height:1.6; }
+  @media(max-width:700px){
+    .booking-entry h1 { font-size:clamp(32px,8.6vw,48px); }
+    .booking-entry__description { margin-top:18px; font-size:16px; }
+    .booking-entry__action { margin-top:22px; gap:16px; }
+    .booking-entry__action p { font-size:12px; }
+    .booking-preparation { margin-top:20px; }
+    .booking-content { width:100%; }
+    .scheduler-shell__heading { padding:20px 6vw; gap:16px; align-items:start; flex-wrap:wrap; border-inline:0; }
+    .scheduler-shell__heading h2 { font-size:26px; }
+    .scheduler-shell__heading>a { padding-inline:10px; }
+    iframe { border-inline:0; }
+    .scheduler-shell__fallback { border-inline:0; padding-inline:6vw; }
+    .booking-privacy-note { padding-inline:6vw; }
+  }
 </style>

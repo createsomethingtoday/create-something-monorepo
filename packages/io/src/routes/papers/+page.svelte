@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TaskOpening from '$lib/components/TaskOpening.svelte';
 	/**
 	 * Research Papers Index
 	 *
@@ -112,11 +113,12 @@
 />
 
 <!-- Hero Section -->
-<section class="hero-section">
-	<div class="max-w-7xl mx-auto">
-		<div class="text-center space-y-4">
+<TaskOpening scene="evidence-unknowns" caption="An agent separates the observed evidence from the part still unknown.">
+<div class="hero-section research-index-header">
+	<div class="research-index-inner">
+		<div class="research-index-heading">
 			<h1 class="hero-title">Research Papers</h1>
-			<p class="hero-subtitle">
+			<p class="hero-subtitle" role="status" aria-live="polite" aria-atomic="true">
 				{#if isFiltered}
 					{resultCount} of {papers.length} papers
 				{:else}
@@ -125,11 +127,13 @@
 			</p>
 		</div>
 
+
+
 		<!-- Search & Filter Controls -->
 		<div class="controls-container">
 			<!-- Search Input -->
-			<div class="flex justify-center">
-				<div class="relative w-full max-w-md">
+			<div class="research-control-row">
+				<div class="relative research-search">
 					<label for="papers-search" class="sr-only">Search papers</label>
 					<input
 						id="papers-search"
@@ -166,28 +170,32 @@
 			</div>
 
 			<!-- Category Filter Chips -->
-			<div class="flex justify-center">
-				<div class="flex flex-wrap justify-center gap-2">
+			<div class="research-control-row">
+				<div class="research-filters" role="group" aria-label="Paper category">
 					<button
 						onclick={() => categoryFilter = 'all'}
+						aria-pressed={categoryFilter === 'all'}
 						class="filter-chip {categoryFilter === 'all' ? 'active' : ''}"
 					>
 						All
 					</button>
 					<button
 						onclick={() => categoryFilter = 'research'}
+						aria-pressed={categoryFilter === 'research'}
 						class="filter-chip {categoryFilter === 'research' ? 'active' : ''}"
 					>
 						Research
 					</button>
 					<button
 						onclick={() => categoryFilter = 'case-study'}
+						aria-pressed={categoryFilter === 'case-study'}
 						class="filter-chip {categoryFilter === 'case-study' ? 'active' : ''}"
 					>
 						Case Study
 					</button>
 					<button
 						onclick={() => categoryFilter = 'methodology'}
+						aria-pressed={categoryFilter === 'methodology'}
 						class="filter-chip {categoryFilter === 'methodology' ? 'active' : ''}"
 					>
 						Methodology
@@ -196,22 +204,25 @@
 			</div>
 
 			<!-- Sort Control -->
-			<div class="flex justify-center">
-				<div class="sort-control">
+			<div class="research-control-row">
+				<div class="sort-control" role="group" aria-label="Paper order">
 					<button
 						onclick={() => sortBy = 'newest'}
+						aria-pressed={sortBy === 'newest'}
 						class="sort-button {sortBy === 'newest' ? 'active' : ''}"
 					>
 						Newest
 					</button>
 					<button
 						onclick={() => sortBy = 'oldest'}
+						aria-pressed={sortBy === 'oldest'}
 						class="sort-button {sortBy === 'oldest' ? 'active' : ''}"
 					>
 						Oldest
 					</button>
 					<button
 						onclick={() => sortBy = 'reading-time'}
+						aria-pressed={sortBy === 'reading-time'}
 						class="sort-button {sortBy === 'reading-time' ? 'active' : ''}"
 					>
 						Quick Reads
@@ -220,9 +231,10 @@
 			</div>
 		</div>
 	</div>
-</section>
+</div>
+</TaskOpening>
 
-<main class="papers-page">
+<div class="papers-page">
 
 	{#if resultCount > 0}
 		<section class="papers-grid highlight-flex">
@@ -315,7 +327,7 @@
 			</button>
 		</div>
 	{/if}
-</main>
+</div>
 
 <style>
 	/* Hero Section */
@@ -568,6 +580,8 @@
 
 	/* Papers Grid */
 	.papers-grid {
+		/* The index hero owns separation from controls; avoid global section padding. */
+		padding-block: 0;
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-performance-md);

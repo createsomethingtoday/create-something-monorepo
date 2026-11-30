@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
     Button,
     PerformanceCardGrid,
@@ -13,7 +14,10 @@
     type PerformanceProofItem
   } from '@create-something/canon';
   import type { GovernanceProduct } from '@create-something/canon/governance';
+  import SyntheticWorkflowExample from '$lib/components/SyntheticWorkflowExample.svelte';
   import WorkflowSignalIcon from '$lib/components/WorkflowSignalIcon.svelte';
+  import AgencyWayfindingGroup from '$lib/components/AgencyWayfindingGroup.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
 
   type ProofStateIconName = 'objects' | 'actions' | 'states' | 'receipts';
   type ProductProofItem = PerformanceProofItem & { icon: ProofStateIconName };
@@ -86,7 +90,7 @@
       id: 'contract',
       label: 'Production contract',
       summary: 'Inspect ownership',
-      title: 'The boundary stays small enough for operators to inspect.',
+      title: 'See what this view does and which records it keeps.',
       detail: `In production, ${product.name} is required because it owns ${product.owns.join(', ')}.`,
       tone: 'review',
       evidence: detailCards.map((item) => item.title),
@@ -96,9 +100,9 @@
       id: 'connected-loop',
       label: 'Connected loop',
       summary: 'Continue with context',
-      title: 'Map connects this surface to the rest of the governance loop.',
+      title: 'Map shows how this view connects to the rest of the workflow.',
       detail:
-        'Production workflows need Map, Signal, Decision, and Proof attached to the same operating boundary.',
+        'Keep the workflow plan, incoming tasks, approvals, and results connected.',
       tone: 'allow',
       evidence: relatedCards.map((item) => item.title),
       receipts: relatedLinks.map((link) => link.label),
@@ -107,6 +111,7 @@
   ]);
 </script>
 
+<AgencyHeroFrame>
 <PerformancePageSection
   variant="hero"
   layout="split"
@@ -122,20 +127,19 @@
   {/snippet}
 
   {#snippet aside()}
-    <PerformanceCardGrid
-      items={heroCards}
-      columns={1}
-      density="compact"
-      ariaLabel={`${product.name} operating cards`}
-    />
+    {@const exampleKind = miniArtifactKind(product.id)}
+    {#if exampleKind}<SyntheticWorkflowExample kind={exampleKind} />{:else}
+      <PerformanceCardGrid items={heroCards} columns={1} density="compact" ariaLabel={`${product.name} operating cards`} />
+    {/if}
   {/snippet}
 </PerformancePageSection>
+</AgencyHeroFrame>
 
 <PerformanceNarrativeStage
   id={`${product.id}-operating-boundary`}
   eyebrow={`${product.name} operating boundary`}
   title="One surface. Three questions."
-  description="See what the surface owns, inspect its production contract, then continue through the connected governance loop."
+  description="Read what this view shows, how it works, and where to go next."
   scenes={productScenes}
   ariaLabel={`${product.name} operating boundary`}
 >
@@ -174,11 +178,24 @@
   {/snippet}
 </PerformanceNarrativeStage>
 
+<div class="control-wayfinding">
+  <div class="control-wayfinding__inner">
+    <AgencyWayfindingGroup label={`${product.name} service context`}>
+      <AgencyWayfindingSign
+        kind="control"
+        label="Explore Control"
+        detail="See how Signal, Decision, and Proof fit together."
+        href="/control"
+      />
+    </AgencyWayfindingGroup>
+  </div>
+</div>
+
 <PerformanceConversionHandoff
   expression="editorial"
   eyebrow={`${product.name} implementation`}
   title="Attach this surface to a real workflow."
-  description="Start with one live workflow, connect the source signal, name the decision owner, and decide which proof record must survive the action."
+  description="Start with one live task. Agree on who approves it and what record your team needs afterward."
   steps={ctaItems}
   handoff={{
     owner: `${product.name} operator`,
@@ -194,6 +211,17 @@
 </PerformanceConversionHandoff>
 
 <style>
+  .control-wayfinding {
+    box-sizing: border-box;
+    padding: var(--space-performance-lg) var(--space-performance-md);
+    background: var(--color-performance-panel, #ffffff);
+    color: var(--color-performance-ink, #090909);
+  }
+  .control-wayfinding__inner {
+    width: min(var(--content-width-performance, 85rem), 100%);
+    margin-inline: auto;
+  }
+  .control-wayfinding__inner :global(.agency-wayfinding-group) { max-width: 42rem; }
   .governance-product-artifact {
     display: grid;
     justify-items: center;
