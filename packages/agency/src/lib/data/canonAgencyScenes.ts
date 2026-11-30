@@ -3,7 +3,7 @@ const base = '/images/canon-agency-v1/';
 const portrait = { mobileSrc: base + 'review-nook.webp', mobileAspectRatio: 1122 / 1402, mobilePosition: 'center' };
 
 export const agencyWelcomeScene = {
-  src: base + 'hero-wide-v2.webp', aspectRatio: 1672 / 941, position: 'center', mobileSrc: base + 'hero-portrait-v1.webp', mobileAspectRatio: 1122 / 1402, mobilePosition: 'center',
+  src: base + 'hero-wide-v2.webp', aspectRatio: 1536 / 1024, position: 'center', mobileSrc: base + 'hero-portrait-v1.webp', mobileAspectRatio: 1122 / 1402, mobilePosition: 'center',
   description: 'Concept illustration: the soft felt Canon makes room for a useful task at a warm workshop bench.'
 } as const;
 
@@ -22,7 +22,7 @@ export const agencyCharacter = {
 } as const;
 
 export const agencyInvitationScene = {
-  src: base + 'cta-wide-v1.webp', aspectRatio: 1672 / 941, position: 'center',
+  src: base + 'cta-wide-v1.webp', aspectRatio: 1536 / 1024, position: 'center',
   mobileSrc: base + 'cta-portrait-v1.webp', mobileAspectRatio: 1122 / 1402, mobilePosition: 'center',
-  description: 'Concept illustration: felt Canon offers an open notebook beside a squared tray of paper tasks.'
+  description: 'Concept illustration: felt Canon offers a blank appointment card across the workshop bench.'
 } as const;
