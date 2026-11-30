@@ -1,0 +1,23 @@
+{
+  "base": "app_BASE_ID",
+  "tables": {
+    "assets": "tbl_ASSETS",
+    "creators": "tbl_CREATORS"
+  },
+  "assetFields": {
+    "name": "fld_NAME",
+    "clientId": "fld_CLIENT_ID",
+    "creator": "fld_CREATOR",
+    "workspaceId": "fld_WORKSPACE_ID",
+    "workspaceIdOverride": "fld_WORKSPACE_ID_OVERRIDE",
+    "wfEmailLookup": "fld_WF_EMAIL_LOOKUP",
+    "wfEmailOverride": "fld_WF_EMAIL_OVERRIDE",
+    "wfUserIdLookup": "fld_WF_USER_ID_LOOKUP",
+    "status": "fld_STATUS"
+  },
+  "creatorFields": {
+    "wfEmail": "fld_WF_EMAIL",
+    "wfUserId": "fld_WF_USER_ID",
+    "workspaceIdOverride": "fld_WORKSPACE_ID_OVERRIDE"
+  }
+}

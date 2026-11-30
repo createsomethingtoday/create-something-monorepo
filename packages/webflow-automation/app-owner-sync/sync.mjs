@@ -16,38 +16,57 @@
  *   🎨Creators 📧WF Account Email                owner email when empty
  *
  * Input: --owners <json> exported from Snowflake (see owners.sql), or run with --snowflake
- * to query it (Okta externalbrowser or SNOWFLAKE_PAT). Dry run by default; --execute writes.
+ * to query it (SNOWFLAKE_USER; SNOWFLAKE_PAT if set, with Okta externalbrowser as the fallback). Dry run by default; --execute writes.
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BASE = 'appMoIgXMTTTNIc3p';
-const ASSETS = 'tblRwzpWoLgE9MrUm';
-const CREATORS = 'tbljt0plqxdMARZXb';
-const A = {
-  name: 'fldUzJBor3Gnkykjc',
-  clientId: 'fldtwvVVlTeDRlTYV',
-  creator: 'fldGDWo2VfnTbSUiL',
-  workspaceId: 'fldSk9BexoELpi2AV',
-  workspaceIdOverride: 'fldcKRKXJzFNYGm2D',
-  wfEmailLookup: 'fldYhLsUwL8FJUM5b',
-  wfEmailOverride: 'fldo7ei39ETI7Cjp2',
-  wfUserIdLookup: 'fld2jvWS6WF5rvVXr',
-  status: 'fld51CeQNGDgW9b0D',
+
+// Airtable ids are not committed (public repo). Load them from a schema JSON:
+// APP_OWNER_SYNC_SCHEMA (JSON string), else the file APP_OWNER_SYNC_SCHEMA_FILE
+// (default ~/.config/webflow-automation/app-owner-sync.schema.json). See schema.example.json.
+const SCHEMA_SHAPE = {
+  base: 'app', tables: { assets: 'tbl', creators: 'tbl' },
+  assetFields: { name: 'fld', clientId: 'fld', creator: 'fld', workspaceId: 'fld', workspaceIdOverride: 'fld', wfEmailLookup: 'fld', wfEmailOverride: 'fld', wfUserIdLookup: 'fld', status: 'fld' },
+  creatorFields: { wfEmail: 'fld', wfUserId: 'fld', workspaceIdOverride: 'fld' },
 };
-const C = { wfEmail: 'fldT0VVP9GXMOhajO', wfUserId: 'fldpwkyHcmErSNkzX', workspaceIdOverride: 'fldCBw83kFNJOoNPd' };
+function loadSchema() {
+  const file = process.env.APP_OWNER_SYNC_SCHEMA_FILE || join(homedir(), '.config/webflow-automation/app-owner-sync.schema.json');
+  let schema;
+  try { schema = JSON.parse(process.env.APP_OWNER_SYNC_SCHEMA || readFileSync(file, 'utf8')); }
+  catch (e) { console.error(`schema unavailable (APP_OWNER_SYNC_SCHEMA or ${file}): ${e.message}`); process.exit(1); }
+  const bad = [];
+  const walk = (shape, node, path) => {
+    for (const [k, want] of Object.entries(shape)) {
+      const p = [...path, k], v = node?.[k];
+      if (typeof want === 'object') walk(want, v, p);
+      else if (v === undefined) bad.push(`${p.join('.')} (missing)`);
+      else if (typeof v !== 'string' || !new RegExp(`^${want}[A-Za-z0-9]{14}$`).test(v)) bad.push(`${p.join('.')} (expected ${want}… id)`);
+    }
+  };
+  walk(SCHEMA_SHAPE, schema, []);
+  if (bad.length) { console.error(`schema invalid, fix these keys: ${bad.join(', ')}`); process.exit(1); }
+  return schema;
+}
+const SCHEMA = loadSchema();
+const BASE = SCHEMA.base;
+const ASSETS = SCHEMA.tables.assets;
+const CREATORS = SCHEMA.tables.creators;
+const A = SCHEMA.assetFields;
+const C = SCHEMA.creatorFields;
 
 const args = process.argv.slice(2);
 const EXECUTE = args.includes('--execute');
 const ownersArg = args.indexOf('--owners');
+const CHECK = args.includes('--check'); // validate schema + load owners, no Airtable
 const KEY = process.env.AIRTABLE_API_KEY;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const HEX24 = /^[0-9a-f]{24}$/;
 const log = (...p) => console.log(new Date().toISOString(), ...p);
-if (!KEY) { console.error('AIRTABLE_API_KEY missing'); process.exit(1); }
 
 async function at(path, init = {}) {
   const res = await fetch(`https://api.airtable.com/v0/${BASE}/${path}`, {
@@ -77,13 +96,25 @@ async function patchAll(table, records) {
 const first = (v) => (Array.isArray(v) ? v[0] : v);
 const str = (v) => (v == null ? '' : String(first(v)).trim());
 
+const SNOW_AUTH_FAILURE = /authenticat|incorrect username or password|access token|network policy|\b3901(00|44)\b/i;
+function snow(pat) {
+  const user = process.env.SNOWFLAKE_USER;
+  if (!user) { console.error('SNOWFLAKE_USER missing'); process.exit(1); }
+  return spawnSync('uvx', ['--from', 'snowflake-cli', 'snow', 'sql', '-f', join(HERE, 'owners.sql'), '--temporary-connection',
+    '--account', 'wn71398.us-east-1', '--user', user,
+    '--authenticator', pat ? 'PROGRAMMATIC_ACCESS_TOKEN' : 'externalbrowser', '--database', 'ANALYTICS', '--schema', 'WEBFLOW',
+    '--warehouse', 'SNOWFLAKE_REPORTING', '--format', 'json'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: pat ? { ...process.env, SNOWFLAKE_PASSWORD: pat } : process.env });
+}
 function loadOwners() {
   if (ownersArg !== -1) return JSON.parse(readFileSync(args[ownersArg + 1], 'utf8'));
   const pat = process.env.SNOWFLAKE_PAT;
-  const r = spawnSync('uvx', ['--from', 'snowflake-cli', 'snow', 'sql', '-f', join(HERE, 'owners.sql'), '--temporary-connection',
-    '--account', 'wn71398.us-east-1', '--user', process.env.SNOWFLAKE_USER || 'micah@webflow.com',
-    '--authenticator', pat ? 'PROGRAMMATIC_ACCESS_TOKEN' : 'externalbrowser', '--database', 'ANALYTICS', '--schema', 'WEBFLOW',
-    '--warehouse', 'SNOWFLAKE_REPORTING', '--format', 'json'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: pat ? { ...process.env, SNOWFLAKE_PASSWORD: pat } : process.env });
+  let r = snow(pat);
+  // A rejected PAT (e.g. no network policy) must not stop the job: retry once with cached SSO.
+  // Query errors are not retried.
+  if (r.status !== 0 && pat && SNOW_AUTH_FAILURE.test(r.stderr || '')) {
+    log('Snowflake PAT rejected; using cached SSO (externalbrowser)');
+    r = snow(undefined);
+  }
   if (r.status !== 0) throw new Error(`snow sql failed: ${r.stderr?.slice(0, 500)}`);
   const i = r.stdout.indexOf('['); return JSON.parse(r.stdout.slice(i));
 }
@@ -99,6 +130,8 @@ for (const row of loadOwners()) {
   });
 }
 log(`owners loaded: ${owners.size}`);
+if (CHECK) { log('check ok; no Airtable calls'); process.exit(0); }
+if (!KEY) { console.error('AIRTABLE_API_KEY missing'); process.exit(1); }
 
 const assets = await listAll(ASSETS, Object.values(A), `{${A.clientId}} != ''`);
 const creatorIds = new Set(assets.flatMap((r) => (r.fields[A.creator] || []).map((l) => (typeof l === 'string' ? l : l.id))));

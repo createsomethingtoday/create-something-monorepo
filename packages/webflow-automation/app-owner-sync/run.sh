@@ -2,7 +2,9 @@
 # App owner sync — Webflow (Snowflake) → Airtable 👛Assets / 🎨Creators ownership fields.
 # Dry run:  ./run.sh            Execute: ./run.sh --execute
 # Airtable PAT: AIRTABLE_API_KEY env → Infisical prod /webflow/app-reviewer-airtable-mcp → ~/.config/webflow-automation/airtable-marketplace-assets.key
-# Snowflake: SNOWFLAKE_PAT from keychain item snowflake-pat-popularity-sync when valid, else Okta externalbrowser (cached SSO).
+# Snowflake: SNOWFLAKE_USER required. SNOWFLAKE_PAT from keychain item snowflake-pat-popularity-sync (account in SNOWFLAKE_KEYCHAIN_ACCOUNT; unset = skip),
+# and sync.mjs falls back to Okta externalbrowser (cached SSO) when Snowflake rejects the PAT.
+# Airtable ids: schema JSON, see README.
 set -euo pipefail
 PKG="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${REPO_ROOT:-/Users/micahjohnson/Code/create-something-monorepo}"
@@ -22,8 +24,8 @@ LOG="$PKG/runs/sync-$(date +%Y-%m-%d).log"
   fi
   [ -n "${AIRTABLE_API_KEY:-}" ] || { echo "AIRTABLE_API_KEY unavailable — aborting."; exit 1; }
   export AIRTABLE_API_KEY
-  if [ -z "${SNOWFLAKE_PAT:-}" ]; then
-    SNOWFLAKE_PAT="$(security find-generic-password -s snowflake-pat-popularity-sync -a micah@webflow.com -w 2>/dev/null || true)"
+  if [ -z "${SNOWFLAKE_PAT:-}" ] && [ -n "${SNOWFLAKE_KEYCHAIN_ACCOUNT:-}" ]; then
+    SNOWFLAKE_PAT="$(security find-generic-password -s snowflake-pat-popularity-sync -a "$SNOWFLAKE_KEYCHAIN_ACCOUNT" -w 2>/dev/null || true)"
     [ -n "$SNOWFLAKE_PAT" ] && export SNOWFLAKE_PAT
   fi
   cd "$PKG"
