@@ -357,3 +357,98 @@ test("HTTP status, lost write response and body bounds retain retry/uncertain cl
     );
   }
 });
+
+test("accepted manifests project a bounded deterministic summary and replay settles with no write", async () => {
+  const actor = { tenant: "a", operator: "staff" };
+  for (const count of [10, 300]) {
+    const s = setup();
+    const adapter = new NotionAdapter({
+      mapping,
+      transport: s.transport,
+      mode: "synthetic-http",
+    });
+    const c = new Coordinator(":memory:", () =>
+      Date.parse("2026-10-23T00:00:00Z"),
+    );
+    c.approvePrice(actor, {
+      version: "fixture",
+      currency: "USD",
+      kind: "solo",
+      unit: 100,
+      deposit: 50,
+      min: 1,
+      max: 1,
+    });
+    c.intake(actor, {
+      source: "source1",
+      priceVersion: "fixture",
+      count: 1,
+      payer: "p",
+      participants: ["p"],
+      start: "2026-11-10T10:00:00-06:00",
+      end: "2026-11-10T11:00:00-06:00",
+      resource: "r",
+      holdMs: 60000,
+    });
+    const files = Array.from({ length: count }, (_, i) => ({
+      path: `card-1/DCIM/${String(i).padStart(4, "0")}.RAW`,
+      bytes: 1000 + i,
+      sha256: (i % 16).toString(16).repeat(64),
+    }));
+    c.event(actor, "source1", {
+      id: "manifest",
+      type: "raw_manifest",
+      expected: files,
+      received: [...files].reverse(),
+      evidence: "fixture-manifest",
+    });
+    const item = c.outbox(actor).at(-1);
+    assert.ok(JSON.stringify(item.body.production).length > 2000);
+    const desired = adapter.properties(item);
+    const value =
+      desired.properties[fields.production].rich_text[0].text.content;
+    assert.ok(value.length <= 2000);
+    const summary = JSON.parse(value);
+    assert.equal(summary.rawVerified, true);
+    assert.deepEqual(summary.manifest.differing, []);
+    assert.equal(summary.manifest.expected, count);
+    assert.equal(
+      summary.manifest.expectedDigest,
+      summary.manifest.receivedDigest,
+    );
+    assert.deepEqual(adapter.properties(item), desired);
+    assert.deepEqual(adapter.properties(structuredClone(item)), desired);
+    assert.equal((await adapter.project(item)).reconciled, false);
+    assert.equal((await adapter.project(item)).reconciled, true);
+    assert.equal((await adapter.reconcile(item)).reconciled, true);
+    assert.equal(s.writes(), 1);
+  }
+});
+
+test("mismatched manifests list a fixed number of differing paths within the limit", () => {
+  const adapter = new NotionAdapter({ mapping });
+  const files = Array.from({ length: 400 }, (_, i) => ({
+    path: `${"\u0001".repeat(80)}-${String(i).padStart(4, "0")}`,
+    bytes: 10,
+    sha256: "a".repeat(64),
+  }));
+  const production = {
+    rawReceived: true,
+    rawVerified: false,
+    rawManifest: {
+      expected: files,
+      received: files.slice(0, 100),
+      evidence: "x".repeat(5000),
+    },
+    gallery: { id: "\u0001".repeat(500), recipient: "p", evidence: "x" },
+  };
+  const value = adapter.properties({
+    ...item,
+    body: { ...item.body, production },
+  }).properties[fields.production].rich_text[0].text.content;
+  assert.ok(value.length <= 2000);
+  const { manifest } = JSON.parse(value);
+  assert.equal(manifest.differing.length + manifest.more, 300);
+  assert.ok(manifest.differing.length <= 5);
+  assert.notEqual(manifest.expectedDigest, manifest.receivedDigest);
+});

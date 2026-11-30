@@ -15,6 +15,62 @@ const content = (p) =>
   p?.rich_text?.map((t) => t.plain_text ?? t.text?.content ?? "").join("");
 const property = (page, id) =>
   Object.values(page.properties ?? {}).find((p) => p.id === id);
+const PROPERTY_LIMIT = 2000;
+const sha256 = (v) =>
+  createHash("sha256").update(JSON.stringify(v)).digest("hex");
+const cut = (v) =>
+  typeof v === "string" ? Array.from(v).slice(0, 64).join("") : null;
+const manifestFiles = (list) =>
+  (Array.isArray(list) ? list : [])
+    .map((f) => [f.path, f.bytes, f.sha256])
+    .sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
+/**
+ * Bounded, deterministic Notion view of production state. Complete manifests and
+ * evidence stay in coordinator storage; the digests identify them.
+ */
+export function productionSummary(production = {}) {
+  const summary = Object.fromEntries(
+    ["rawReceived", "rawVerified", "galleryApproved", "documents"].map((k) => [
+      k,
+      production[k] === true,
+    ]),
+  );
+  if (production.gallery) summary.gallery = cut(production.gallery.id);
+  const m = production.rawManifest;
+  if (m) {
+    const expected = manifestFiles(m.expected);
+    const received = manifestFiles(m.received);
+    const keys = (list) => new Set(list.map((f) => JSON.stringify(f)));
+    const [e, r] = [keys(expected), keys(received)];
+    const differing = [
+      ...new Set(
+        [
+          ...expected.filter((f) => !r.has(JSON.stringify(f))),
+          ...received.filter((f) => !e.has(JSON.stringify(f))),
+        ].map((f) => f[0]),
+      ),
+    ].sort();
+    const shown = differing.slice(0, 5).map(cut);
+    summary.manifest = {
+      expected: expected.length,
+      received: received.length,
+      expectedDigest: sha256(expected),
+      receivedDigest: sha256(received),
+      differing: shown,
+      more: differing.length - shown.length,
+    };
+  }
+  summary.stateDigest = sha256(production);
+  // Escaped path text can still be long; drop listed paths until the value fits.
+  while (
+    JSON.stringify(summary).length > PROPERTY_LIMIT &&
+    summary.manifest?.differing.length
+  ) {
+    summary.manifest.differing.pop();
+    summary.manifest.more++;
+  }
+  return JSON.stringify(summary);
+}
 export class NotionAdapter {
   constructor({ mapping, transport, mode = "read-only" }) {
     this.mapping = mapping;
@@ -100,7 +156,7 @@ export class NotionAdapter {
     const values = {
       source: b.source,
       payment: JSON.stringify(b.payment),
-      production: JSON.stringify(b.production),
+      production: productionSummary(b.production),
       delivery: b.delivery,
     };
     const digest = createHash("sha256")
@@ -109,7 +165,8 @@ export class NotionAdapter {
     values.receipt = digest;
     const result = {};
     for (const [k, id] of Object.entries(this.mapping.fields)) {
-      if (values[k].length > 2000) fail("projection exceeds property limit");
+      if (values[k].length > PROPERTY_LIMIT)
+        fail("projection exceeds property limit");
       result[id] = text(values[k]);
     }
     return { properties: result, digest };
