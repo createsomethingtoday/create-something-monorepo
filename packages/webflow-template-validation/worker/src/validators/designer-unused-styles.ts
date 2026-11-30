@@ -14,9 +14,26 @@
  * (2026-11-19): 91 preview links loaded, 86 gave the same list, and 5 gave a
  * shorter list. No run named a style that the panel did not list. So a
  * finding is reliable, and an empty result is not proof of a clean site.
+ *
+ * One cause of a shorter list is known and fixed (2026-11-30): a deleted
+ * interaction stays in the site data, and the Designer does not count a
+ * class that only a deleted interaction names as used.
+ *
+ * The Designer list is not the count. `adjustUnusedStyles` takes off the
+ * styles that the template's own script adds in the browser, names each one
+ * with the rule that removed it, and keeps both lists.
  */
 
+import type { ValidationIssue } from '../types';
 import { UNUSED_STYLES_BLOCK_THRESHOLD, type UnusedStyle, type UnusedStylesResult } from './unused-styles';
+import {
+	createRuntimeClassFinder,
+	frameworkOfUtilityClasses,
+	scriptsInSiteData,
+	type FrameworkClassPolicy,
+	type ScriptSource,
+	type UnusedStyleRule
+} from './unused-style-adjustments';
 
 const PREVIEW_HOST = 'preview.webflow.com';
 const SITE_DATA_TIMEOUT_MS = 20000;
@@ -75,13 +92,21 @@ export function previewSiteDataUrl(link: PreviewLink, pathTemplate: unknown): st
 	return url.hostname === PREVIEW_HOST ? url.href : null;
 }
 
+/** Why the site data did not load. Only `expired` means the link is dead. */
+export type SiteDataFailure = 'expired' | 'rate_limited' | 'request_failed' | 'not_configured';
+
+export type SiteDataAnswer = { ok: true; data: unknown } | { ok: false; cause: SiteDataFailure };
+
 /**
- * The site data behind a preview link, or `null` when it does not load.
+ * The site data behind a preview link, with the cause when it does not load.
+ * An expired preview link answers HTTP 404 (10 of 100 test links on
+ * 2026-11-19, the same 10 on 2026-11-30). HTTP 429 is a rate limit on the
+ * preview host, not a fault of the link.
  * @param pathTemplate The worker secret `PREVIEW_SITE_DATA_PATH`.
  */
-export async function fetchPreviewSiteData(link: PreviewLink, pathTemplate: unknown): Promise<unknown | null> {
+export async function loadPreviewSiteData(link: PreviewLink, pathTemplate: unknown): Promise<SiteDataAnswer> {
 	const url = previewSiteDataUrl(link, pathTemplate);
-	if (!url) return null;
+	if (!url) return { ok: false, cause: 'not_configured' };
 	try {
 		const response = await fetch(url, {
 			headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
@@ -90,22 +115,31 @@ export async function fetchPreviewSiteData(link: PreviewLink, pathTemplate: unkn
 			redirect: 'manual',
 			signal: AbortSignal.timeout(SITE_DATA_TIMEOUT_MS)
 		});
-		// An expired preview link answers HTTP 404. A redirect is not `ok`.
+		// A redirect is not `ok`.
 		if (!response.ok) {
 			console.warn(`Unused styles: the Designer site data answered HTTP ${response.status}.`);
-			return null;
+			return { ok: false, cause: response.status === 404 ? 'expired' : response.status === 429 ? 'rate_limited' : 'request_failed' };
 		}
 		const text = await response.text();
 		if (text.length > SITE_DATA_MAX_BYTES) {
 			console.warn('Unused styles: the Designer site data is too large.');
-			return null;
+			return { ok: false, cause: 'request_failed' };
 		}
-		return JSON.parse(text);
+		return { ok: true, data: JSON.parse(text) };
 	} catch (error) {
 		// The message can hold the request URL, which has the preview token.
 		console.warn(`Unused styles: the Designer site data request failed (${error instanceof Error ? error.name : 'unknown error'}).`);
-		return null;
+		return { ok: false, cause: 'request_failed' };
 	}
+}
+
+/**
+ * The site data behind a preview link, or `null` when it does not load.
+ * @param pathTemplate The worker secret `PREVIEW_SITE_DATA_PATH`.
+ */
+export async function fetchPreviewSiteData(link: PreviewLink, pathTemplate: unknown): Promise<unknown | null> {
+	const answer = await loadPreviewSiteData(link, pathTemplate);
+	return answer.ok ? answer.data : null;
 }
 
 /** Class names in a selector: `.card.is-dark` gives `card` and `is-dark`. */
@@ -113,18 +147,25 @@ function selectorClasses(selector: string | undefined): string[] {
 	return [...(selector || '').matchAll(/\.((?:\\.|[^.\s:\[>+~,])+)/g)].map((match) => match[1]);
 }
 
-/**
- * The styles that the Designer's Clean up panel lists, or `null` when the
- * data does not have the expected shape.
- *
- * A class style is in direct use when a page uses it (`affects`), or when
- * its ID is anywhere in the site data outside the style list: on an element,
- * in a component, or as an interaction target. A style is also in use when
- * an element that has a style in direct use matches its selector. That
- * covers the parent of a combo class, two styles with one selector, and the
- * same combo classes in a different order.
- */
-export function findUnusedStylesInSiteData(siteData: unknown): UnusedStylesResult | null {
+function unescapeClass(name: string): string {
+	return name.replace(/\\(.)/g, '$1');
+}
+
+/** A deleted interaction or timeline stays in the site data with `deleted: true`. */
+function withoutDeleted(list: unknown): unknown {
+	return Array.isArray(list) ? list.filter((entry) => !(entry && typeof entry === 'object' && (entry as { deleted?: unknown }).deleted === true)) : list;
+}
+
+interface SiteStyles {
+	record: Record<string, unknown>;
+	stylesChecked: number;
+	/** The styles on the Clean up list. */
+	unused: StyleBlock[];
+	/** Class names of each selector that an element matches. */
+	usedClassSets: Set<string>[];
+}
+
+function readSiteStyles(siteData: unknown): SiteStyles | null {
 	if (!siteData || typeof siteData !== 'object') return null;
 	const record = siteData as Record<string, unknown>;
 	const blocks = (record.styles as { blocks?: unknown } | undefined)?.blocks;
@@ -140,7 +181,9 @@ export function findUnusedStylesInSiteData(siteData: unknown): UnusedStylesResul
 	if (styles.length === 0) return null;
 
 	const { styles: _styles, ...rest } = record;
-	const restText = JSON.stringify(rest);
+	// The Designer does not count a class that only a deleted interaction
+	// names (measured 2026-11-30: listed on each site that had the case).
+	const restText = JSON.stringify({ ...rest, ix3Interactions: withoutDeleted(rest.ix3Interactions), ix3Timelines: withoutDeleted(rest.ix3Timelines) });
 	const referenced = new Set(restText.match(STYLE_ID) || []);
 	// Most style IDs are UUIDs. An older style has its class name as its ID,
 	// and that is searched for as a whole JSON string.
@@ -157,46 +200,275 @@ export function findUnusedStylesInSiteData(siteData: unknown): UnusedStylesResul
 	// No style in use at all means the data is not what this check expects.
 	if (directIds.size === 0) return null;
 
-	const unused: UnusedStyle[] = [];
+	const unused: StyleBlock[] = [];
 	for (const style of styles) {
 		if (directIds.has(style._id)) continue;
 		const classes = selectorClasses(style.data.sel);
 		if (classes.length === 0) continue;
 		if (usedClassSets.some((used) => classes.every((name) => used.has(name)))) continue;
-		unused.push({ name: classes.join(' '), classes: classes.map(unescapeClass), isCombo: classes.length > 1 });
+		unused.push(style);
 	}
-	unused.sort((a, b) => a.name.localeCompare(b.name));
-	return { unused, stylesChecked: styles.length };
+	return { record, stylesChecked: styles.length, unused, usedClassSets };
 }
 
-function unescapeClass(name: string): string {
-	return name.replace(/\\(.)/g, '$1');
+function toUnusedStyle(style: StyleBlock): UnusedStyle {
+	const classes = selectorClasses(style.data.sel);
+	return { name: classes.join(' '), classes: classes.map(unescapeClass), isCombo: classes.length > 1 };
+}
+
+const byName = (a: UnusedStyle, b: UnusedStyle) => a.name.localeCompare(b.name);
+
+/**
+ * The styles that the Designer's Clean up panel lists, or `null` when the
+ * data does not have the expected shape.
+ *
+ * A class style is in direct use when a page uses it (`affects`), or when
+ * its ID is anywhere in the site data outside the style list: on an element,
+ * in a component, or as the target of an interaction that is not deleted. A
+ * style is also in use when an element that has a style in direct use
+ * matches its selector. That covers the parent of a combo class, two styles
+ * with one selector, and the same combo classes in a different order.
+ */
+export function findUnusedStylesInSiteData(siteData: unknown): UnusedStylesResult | null {
+	const site = readSiteStyles(siteData);
+	if (!site) return null;
+	return { unused: site.unused.map(toUnusedStyle).sort(byName), stylesChecked: site.stylesChecked };
+}
+
+/** A style on the Designer list that the count leaves out, and why. */
+export interface RemovedUnusedStyle {
+	/** The style as the Designer names it: `.nav.is-open`. */
+	style: string;
+	rule: UnusedStyleRule;
+	/** The class that the rule matched. */
+	className: string;
+	/** For `script-adds-class`: where the script is, and the call. For a framework class: the framework. */
+	evidence: string;
+}
+
+export interface AdjustedUnusedStyles {
+	/** The Clean up list, as the Designer gives it. */
+	designer: UnusedStyle[];
+	/** The Clean up list without the removed styles. The count comes from this list. */
+	adjusted: UnusedStyle[];
+	removed: RemovedUnusedStyle[];
+	/** Styles on the adjusted list that are framework utility classes. Empty when the policy removes them. */
+	frameworkUtility: string[];
+	stylesChecked: number;
+}
+
+export interface AdjustOptions {
+	/**
+	 * Script text from the published pages. The site data has the site and
+	 * page custom code, but a code embed on a page that is not loaded is only
+	 * on the published page.
+	 */
+	publishedScripts?: string[];
+	/** Default `count`: a framework utility class stays in the count. */
+	frameworkClasses?: FrameworkClassPolicy;
+}
+
+const selectorOf = (style: UnusedStyle) => style.classes.map((name) => `.${name}`).join('');
+
+/**
+ * The Clean up list and the adjusted list for one site, or `null` when the
+ * data does not have the expected shape.
+ *
+ * A style leaves the count when a script of the template adds one of its
+ * classes by name, the same script names another class of its selector, and
+ * the other classes of the selector are on an element. `.nav.is-open` leaves
+ * when a script that works on `.nav` calls `classList.add('is-open')` and
+ * `.nav` is in use. A style whose base class is also unused stays.
+ *
+ * The adjusted list is a part of the Designer list: no rule adds a style.
+ */
+export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {}): AdjustedUnusedStyles | null {
+	const site = readSiteStyles(siteData);
+	if (!site) return null;
+	const scripts: ScriptSource[] = [
+		...scriptsInSiteData(site.record),
+		...(options.publishedScripts || []).map((code) => ({ where: 'script on a published page', code }))
+	];
+	const addedByScript = createRuntimeClassFinder(scripts);
+	const removeFramework = options.frameworkClasses === 'remove';
+
+	const designer: UnusedStyle[] = [];
+	const adjusted: UnusedStyle[] = [];
+	const removed: RemovedUnusedStyle[] = [];
+	const frameworkUtility: string[] = [];
+	for (const block of site.unused) {
+		const style = toUnusedStyle(block);
+		designer.push(style);
+		const rawClasses = selectorClasses(block.data.sel);
+		const added = style.classes.map((name) => addedByScript(name));
+		// The classes that no script adds must be on an element already, and
+		// the script must name one of them: it then works on that element.
+		const fixed = rawClasses.filter((_, index) => !added[index]);
+		const fixedNames = style.classes.filter((_, index) => !added[index]);
+		const hit = added.findIndex((evidence) => evidence !== null && (fixedNames.length === 0 || fixedNames.some((name) => evidence.names(name))));
+		if (hit >= 0) {
+			if (fixed.length === 0 || site.usedClassSets.some((used) => fixed.every((name) => used.has(name)))) {
+				const evidence = added[hit]!;
+				removed.push({ style: selectorOf(style), rule: 'script-adds-class', className: style.classes[hit], evidence: `${evidence.where}: ${evidence.snippet}` });
+				continue;
+			}
+		}
+		const framework = frameworkOfUtilityClasses(style.classes);
+		if (framework && removeFramework) {
+			removed.push({ style: selectorOf(style), rule: 'framework-utility-class', className: style.classes[style.classes.length - 1], evidence: framework });
+			continue;
+		}
+		if (framework) frameworkUtility.push(selectorOf(style));
+		adjusted.push(style);
+	}
+	designer.sort(byName);
+	adjusted.sort(byName);
+	removed.sort((a, b) => a.style.localeCompare(b.style));
+	frameworkUtility.sort();
+	return { designer, adjusted, removed, frameworkUtility, stylesChecked: site.stylesChecked };
+}
+
+/** What a run does when the preview link is expired. `note` is the behavior before 2026-11-30. */
+export type ExpiredLinkPolicy = 'note' | 'block';
+
+export interface UnusedStylesPolicy {
+	expiredLink: ExpiredLinkPolicy;
+	frameworkClasses: FrameworkClassPolicy;
+}
+
+export const DEFAULT_UNUSED_STYLES_POLICY: UnusedStylesPolicy = { expiredLink: 'note', frameworkClasses: 'count' };
+
+/**
+ * The policy from the worker settings `UNUSED_STYLES_EXPIRED_LINK_POLICY`
+ * (`note` or `block`) and `UNUSED_STYLES_FRAMEWORK_CLASSES` (`count` or
+ * `remove`). Any other value, and no value, gives the default.
+ */
+export function unusedStylesPolicyFromEnv(env: unknown): UnusedStylesPolicy {
+	const settings = (env || {}) as { UNUSED_STYLES_EXPIRED_LINK_POLICY?: unknown; UNUSED_STYLES_FRAMEWORK_CLASSES?: unknown };
+	return {
+		expiredLink: settings.UNUSED_STYLES_EXPIRED_LINK_POLICY === 'block' ? 'block' : 'note',
+		frameworkClasses: settings.UNUSED_STYLES_FRAMEWORK_CLASSES === 'remove' ? 'remove' : 'count'
+	};
 }
 
 /** The answer of the preview-link check for a caller with no site crawl. */
 export type PreviewLinkUnusedStyles =
-	| { status: 'checked'; count: number; unusedStyles: string[]; stylesChecked: number; threshold: number; blocking: boolean }
-	| { status: 'unavailable'; reason: 'invalid_preview_link' | 'not_configured' | 'site_data_unavailable' };
+	| {
+		status: 'checked';
+		/** Number of styles on the adjusted list. The block reads this number. */
+		count: number;
+		/** The adjusted list. */
+		unusedStyles: string[];
+		/** The Clean up list, as the Designer gives it. */
+		designerCount: number;
+		designerUnusedStyles: string[];
+		removedStyles: RemovedUnusedStyle[];
+		frameworkUtilityStyles: string[];
+		stylesChecked: number;
+		threshold: number;
+		blocking: boolean;
+	}
+	| {
+		status: 'unavailable';
+		reason: 'invalid_preview_link' | 'not_configured' | 'site_data_unavailable';
+		/** Why the site data did not load. Only `expired` means the link is dead. */
+		cause?: SiteDataFailure | 'unknown_shape';
+		/** True only for an expired link when the policy is `block`. */
+		blocking: boolean;
+	};
 
 /**
  * The Clean up list for a preview link, with no crawl of the published site.
  * The submission form has the preview link and no Designer session, so it
  * asks this. `unavailable` is "no answer", not "clean": the caller must not
- * block on it.
+ * block on it, unless `blocking` is true (an expired link, and the policy
+ * asks for a new link).
  */
-export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTemplate: unknown): Promise<PreviewLinkUnusedStyles> {
+export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTemplate: unknown, policy: UnusedStylesPolicy = DEFAULT_UNUSED_STYLES_POLICY): Promise<PreviewLinkUnusedStyles> {
 	const link = parsePreviewLink(previewUrl);
-	if (!link) return { status: 'unavailable', reason: 'invalid_preview_link' };
-	if (!pathTemplate) return { status: 'unavailable', reason: 'not_configured' };
-	const result = findUnusedStylesInSiteData(await fetchPreviewSiteData(link, pathTemplate));
-	if (!result) return { status: 'unavailable', reason: 'site_data_unavailable' };
-	const unusedStyles = result.unused.map((style) => style.classes.map((name) => `.${name}`).join(''));
+	if (!link) return { status: 'unavailable', reason: 'invalid_preview_link', blocking: false };
+	if (!pathTemplate) return { status: 'unavailable', reason: 'not_configured', blocking: false };
+	const answer = await loadPreviewSiteData(link, pathTemplate);
+	if (!answer.ok) {
+		if (answer.cause === 'not_configured') return { status: 'unavailable', reason: 'not_configured', blocking: false };
+		return { status: 'unavailable', reason: 'site_data_unavailable', cause: answer.cause, blocking: answer.cause === 'expired' && policy.expiredLink === 'block' };
+	}
+	const result = adjustUnusedStyles(answer.data, { frameworkClasses: policy.frameworkClasses });
+	if (!result) return { status: 'unavailable', reason: 'site_data_unavailable', cause: 'unknown_shape', blocking: false };
+	const unusedStyles = result.adjusted.map(selectorOf);
 	return {
 		status: 'checked',
 		count: unusedStyles.length,
 		unusedStyles,
+		designerCount: result.designer.length,
+		designerUnusedStyles: result.designer.map(selectorOf),
+		removedStyles: result.removed,
+		frameworkUtilityStyles: result.frameworkUtility,
 		stylesChecked: result.stylesChecked,
 		threshold: UNUSED_STYLES_BLOCK_THRESHOLD,
 		blocking: unusedStyles.length > UNUSED_STYLES_BLOCK_THRESHOLD
+	};
+}
+
+const MAX_LISTED = 40;
+
+function listed(names: string[]): string {
+	const shown = names.slice(0, MAX_LISTED);
+	const more = names.length - shown.length;
+	return `${shown.join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+}
+
+/**
+ * The finding for the Designer source. The count and the severity come from
+ * the adjusted list. `details` keeps both lists and each removed style with
+ * its rule, so a reviewer can see what the count left out.
+ */
+export function generateDesignerUnusedStyleIssues(result: AdjustedUnusedStyles): ValidationIssue[] {
+	const names = result.adjusted.map(selectorOf);
+	const byScript = result.removed.filter((entry) => entry.rule === 'script-adds-class').map((entry) => entry.style);
+	const byFramework = result.removed.filter((entry) => entry.rule === 'framework-utility-class').map((entry) => entry.style);
+	const notCounted = [
+		byScript.length > 0 ? `${byScript.length} style(s) on the Clean up list are not counted, because a script of the template adds the class in the browser: ${listed(byScript)}.` : '',
+		byFramework.length > 0 ? `${byFramework.length} framework utility style(s) on the Clean up list are not counted: ${listed(byFramework)}.` : ''
+	].filter(Boolean).join(' ');
+	const details = {
+		unusedStyles: names,
+		designerUnusedStyles: result.designer.map(selectorOf),
+		removedStyles: result.removed,
+		frameworkUtilityStyles: result.frameworkUtility,
+		stylesChecked: result.stylesChecked,
+		source: 'designer'
+	};
+	if (names.length === 0) {
+		if (result.removed.length === 0) return [];
+		return [{
+			id: 'unused-styles-not-counted',
+			category: 'Content & Accessibility',
+			severity: 'info',
+			message: `${result.removed.length} style(s) on the Clean up list are not counted as unused`,
+			description: `The Designer's "Clean up" list has ${result.designer.length} style(s). ${notCounted} Do not delete a style that a script adds.`,
+			details
+		}];
+	}
+	return [{
+		id: 'unused-styles',
+		category: 'Content & Accessibility',
+		severity: names.length > UNUSED_STYLES_BLOCK_THRESHOLD ? 'error' : 'warning',
+		message: `${names.length} style(s) are not used on any element`,
+		description: `The Designer's "Clean up" list has these classes and combo classes. No element on a page or in a component uses them: ${listed(names)}.${notCounted ? ` ${notCounted}` : ''}`,
+		howToFix: `Open the Style selectors panel, select "Clean up", and delete the unused styles.${byScript.length > 0 ? ' Clean up also lists the styles that a script adds. Keep those: clear their check boxes before you delete.' : ''} Then run the Validator again.`,
+		details
+	}];
+}
+
+/** The finding for an expired preview link when the policy asks for a new link. */
+export function expiredPreviewLinkIssue(): ValidationIssue {
+	return {
+		id: 'unused-styles-preview-link-expired',
+		category: 'Content & Accessibility',
+		severity: 'error',
+		message: 'The preview link is expired, so the unused styles check could not read the Designer',
+		description: 'The Webflow preview link of this template does not load. The unused styles check reads the Designer\'s "Clean up" list through that link.',
+		howToFix: 'In the Designer, select Share, copy a new preview link, and send it with the submission. Then run the Validator again.'
 	};
 }

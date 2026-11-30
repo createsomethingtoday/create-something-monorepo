@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkUnusedStylesByPreviewLink, fetchPreviewSiteData, findUnusedStylesInSiteData, parsePreviewLink, previewSiteDataUrl } from '../src/validators/designer-unused-styles';
+import {
+	adjustUnusedStyles,
+	checkUnusedStylesByPreviewLink,
+	expiredPreviewLinkIssue,
+	fetchPreviewSiteData,
+	findUnusedStylesInSiteData,
+	generateDesignerUnusedStyleIssues,
+	loadPreviewSiteData,
+	parsePreviewLink,
+	previewSiteDataUrl,
+	unusedStylesPolicyFromEnv
+} from '../src/validators/designer-unused-styles';
 import { generateUnusedStyleIssues } from '../src/validators/unused-styles';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
@@ -59,6 +70,19 @@ describe('findUnusedStylesInSiteData', () => {
 	it('counts a class that only an interaction target names as used', () => {
 		const open = style('.is-open');
 		expect(names(site([style('.hero', { onPage: true }), open], { interactions: { targets: [['wf:class', [open._id]]] } }))).toEqual([]);
+	});
+
+	it('lists a class that only a deleted interaction names', () => {
+		const price = style('.pricing-price');
+		const live = style('.is-shown');
+		const data = site([style('.hero', { onPage: true }), price, live], {
+			ix3Timelines: [
+				{ id: 't-1', deleted: true, actions: [{ targets: [['wf:class', [price._id]]] }] },
+				{ id: 't-2', deleted: false, actions: [{ targets: [['wf:class', [live._id]]] }] }
+			],
+			ix3Interactions: [{ id: 'i-1', deleted: true, triggers: [['wf:click', {}, ['wf:class', [price._id]]]] }]
+		});
+		expect(names(data)).toEqual(['pricing-price']);
 	});
 
 	it('counts the parent of a used combo class as used', () => {
@@ -172,9 +196,163 @@ describe('checkUnusedStylesByPreviewLink', () => {
 	it('gives no answer for a bad link, a worker with no path, and an expired link', async () => {
 		const fetchMock = vi.fn(async () => new Response('', { status: 404 }));
 		vi.stubGlobal('fetch', fetchMock);
-		expect(await checkUnusedStylesByPreviewLink('https://example.com/preview/x?preview=' + TOKEN, PATH)).toEqual({ status: 'unavailable', reason: 'invalid_preview_link' });
-		expect(await checkUnusedStylesByPreviewLink(PREVIEW, undefined)).toEqual({ status: 'unavailable', reason: 'not_configured' });
+		expect(await checkUnusedStylesByPreviewLink('https://example.com/preview/x?preview=' + TOKEN, PATH)).toEqual({ status: 'unavailable', reason: 'invalid_preview_link', blocking: false });
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, undefined)).toEqual({ status: 'unavailable', reason: 'not_configured', blocking: false });
 		expect(fetchMock).not.toHaveBeenCalled();
-		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable' });
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'expired', blocking: false });
+	});
+
+	it('blocks on an expired link only when the policy asks for it, and never on a rate limit', async () => {
+		const block = { expiredLink: 'block', frameworkClasses: 'count' } as const;
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'expired', blocking: true });
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429 })));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'rate_limited', blocking: false });
+		serve({ styles: {} });
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'unknown_shape', blocking: false });
+	});
+
+	it('keeps the Designer list and counts the adjusted list', async () => {
+		const olds = Array.from({ length: 10 }, (_, index) => style(`.old-${index}`));
+		serve(site([style('.nav', { onPage: true }), style('.nav.is-open'), style('.faq.is-open'), ...olds], {
+			customCodeSitePostBody: '<script>document.querySelector(".nav").classList.toggle("is-open")</script>'
+		}));
+		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
+		// 12 on the Designer list would block. The script adds `is-open` to
+		// `.nav`, so 11 are counted; `.faq.is-open` stays, because `.faq` is unused.
+		expect(result).toMatchObject({ status: 'checked', designerCount: 12, count: 11, blocking: true });
+		expect(result.status === 'checked' && result.removedStyles).toEqual([
+			{ style: '.nav.is-open', rule: 'script-adds-class', className: 'is-open', evidence: expect.stringMatching(/^site footer code: .*classList\.toggle\("is-open"\)$/) }
+		]);
+		expect(result.status === 'checked' && result.designerUnusedStyles).toContain('.nav.is-open');
+		expect(result.status === 'checked' && result.unusedStyles).not.toContain('.nav.is-open');
+	});
+});
+
+describe('loadPreviewSiteData', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('names the cause when the site data does not load', async () => {
+		for (const [status, cause] of [[404, 'expired'], [429, 'rate_limited'], [500, 'request_failed'], [302, 'request_failed']] as const) {
+			vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
+			expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause });
+		}
+		vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network'); }));
+		expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause: 'request_failed' });
+		expect(await loadPreviewSiteData(LINK, undefined)).toEqual({ ok: false, cause: 'not_configured' });
+	});
+});
+
+describe('adjustUnusedStyles', () => {
+	const base = () => [style('.hero', { onPage: true }), style('.nav', { onPage: true })];
+	const removedBy = (data: unknown, options?: Parameters<typeof adjustUnusedStyles>[1]) => adjustUnusedStyles(data, options)!.removed.map((entry) => `${entry.style} ${entry.rule}`);
+
+	it('removes a style when a script of the template adds its class by name', () => {
+		for (const call of [
+			'el.classList.add("is-open")',
+			"el.classList.toggle('is-open', open)",
+			'$(el).addClass("nav is-open")',
+			'el.className += " is-open"',
+			'el.setAttribute("class", "nav is-open")',
+			'gsap.to(el, { className: "+=is-open" })',
+			'box.innerHTML = \'<div class="nav is-open"></div>\''
+		]) {
+			const code = `const el = document.querySelector(".nav"); ${call}`;
+			const data = site([...base(), style('.nav.is-open')], { customCodeSitePostBody: `<script>${code}</script>` });
+			expect(removedBy(data), code).toEqual(['.nav.is-open script-adds-class']);
+			expect(adjustUnusedStyles(data)!.adjusted).toEqual([]);
+		}
+	});
+
+	it('keeps a style when the script only reads, removes or compares the class', () => {
+		for (const call of [
+			'el.classList.remove("is-open")',
+			'if (el.classList.contains("is-open")) run()',
+			'document.querySelector(".nav.is-open")',
+			'if (el.className === "is-open") run()',
+			'const OPEN = "is-open"; el.classList.add(OPEN)',
+			'el.classList.add("is-open-wide")'
+		]) {
+			const code = `const el = document.querySelector(".nav"); ${call}`;
+			const data = site([...base(), style('.nav.is-open')], { customCodeSitePostBody: `<script>${code}</script>` });
+			expect(removedBy(data), code).toEqual([]);
+		}
+	});
+
+	it('keeps a combo class when the script that adds the class does not name its base class', () => {
+		// The script adds `active` to the list wrapper, not to the card.
+		const code = 'document.querySelector(".list").classList.toggle("active"); document.querySelector(".nav-card_body")';
+		const data = site([...base(), style('.nav.active'), style('.nav-card.active')], { customCodeSitePostBody: `<script>${code}</script>` });
+		expect(removedBy(data)).toEqual([]);
+	});
+
+	it('keeps a combo class when its base class is not on an element', () => {
+		const data = site([...base(), style('.faq.is-open'), style('.is-open')], { customCodeSitePostBody: '<script>document.querySelector(".faq").classList.add("is-open")</script>' });
+		// `.is-open` alone needs no other class. `.faq` is on no element.
+		expect(removedBy(data)).toEqual(['.is-open script-adds-class']);
+		expect(adjustUnusedStyles(data)!.adjusted.map((entry) => entry.name)).toEqual(['faq is-open']);
+	});
+
+	it('reads page code, component embeds and published scripts, and not JSON blocks', () => {
+		const open = () => style('.nav.is-open');
+		const call = '<script>document.querySelector(".nav").classList.add("is-open")</script>';
+		expect(removedBy(site([...base(), open()], { pages: [{ _id: PAGE, postBody: call }] }))).toHaveLength(1);
+		expect(removedBy(site([...base(), open()], { symbols: [{ _id: id(), classes: [], data: { embed: { meta: { html: call } } } }] }))).toHaveLength(1);
+		expect(removedBy(site([...base(), open()]), { publishedScripts: ['document.querySelector(".nav").classList.add("is-open")'] })).toHaveLength(1);
+		expect(removedBy(site([...base(), open()], { customCodeSiteHead: '<script type="application/json">{"x":"classList.add(\\"is-open\\")"}</script>' }))).toEqual([]);
+		expect(removedBy(site([...base(), open()]))).toEqual([]);
+	});
+
+	it('tags a framework utility style and removes it only when the policy says so', () => {
+		const data = site([...base(), style('.margin-bottom.margin-small'), style('.text-size-large'), style('.old')]);
+		const counted = adjustUnusedStyles(data)!;
+		expect(counted.removed).toEqual([]);
+		expect(counted.frameworkUtility).toEqual(['.margin-bottom.margin-small', '.text-size-large']);
+		expect(counted.adjusted).toHaveLength(3);
+		const removed = adjustUnusedStyles(data, { frameworkClasses: 'remove' })!;
+		expect(removed.removed.map((entry) => `${entry.style} ${entry.rule} ${entry.evidence}`)).toEqual([
+			'.margin-bottom.margin-small framework-utility-class client-first',
+			'.text-size-large framework-utility-class client-first'
+		]);
+		expect(removed.adjusted.map((entry) => entry.name)).toEqual(['old']);
+	});
+
+	it('never adds a style: the adjusted list is a part of the Designer list', () => {
+		const data = site([...base(), style('.nav.is-open'), style('.old'), style('.margin-small')], { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>' });
+		const result = adjustUnusedStyles(data, { frameworkClasses: 'remove' })!;
+		const designer = result.designer.map((entry) => entry.name);
+		expect(designer).toEqual(findUnusedStylesInSiteData(data)!.unused.map((entry) => entry.name));
+		for (const entry of result.adjusted) expect(designer).toContain(entry.name);
+		expect(result.adjusted.length + result.removed.length).toBe(designer.length);
+	});
+});
+
+describe('generateDesignerUnusedStyleIssues', () => {
+	const script = { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>' };
+
+	it('counts the adjusted list and keeps both lists in the details', () => {
+		const data = site([style('.nav', { onPage: true }), style('.nav.is-open'), ...Array.from({ length: 10 }, (_, index) => style(`.old-${index}`))], script);
+		const [issue] = generateDesignerUnusedStyleIssues(adjustUnusedStyles(data)!);
+		// 11 on the Designer list, 10 counted: a warning, not an error.
+		expect(issue).toMatchObject({ id: 'unused-styles', severity: 'warning', message: '10 style(s) are not used on any element' });
+		expect(issue.details!.designerUnusedStyles).toHaveLength(11);
+		expect(issue.details!.unusedStyles).toHaveLength(10);
+		expect(issue.details!.removedStyles).toMatchObject([{ style: '.nav.is-open', rule: 'script-adds-class' }]);
+		expect(issue.description).toContain('.nav.is-open');
+	});
+
+	it('gives a note and no finding when a script adds every listed style', () => {
+		const issues = generateDesignerUnusedStyleIssues(adjustUnusedStyles(site([style('.nav', { onPage: true }), style('.nav.is-open')], script))!);
+		expect(issues).toMatchObject([{ id: 'unused-styles-not-counted', severity: 'info', details: { unusedStyles: [], designerUnusedStyles: ['.nav.is-open'] } }]);
+		expect(generateDesignerUnusedStyleIssues(adjustUnusedStyles(site([style('.nav', { onPage: true })]))!)).toEqual([]);
+	});
+});
+
+describe('unusedStylesPolicyFromEnv', () => {
+	it('keeps the behavior of today unless a setting asks for a change', () => {
+		expect(unusedStylesPolicyFromEnv(undefined)).toEqual({ expiredLink: 'note', frameworkClasses: 'count' });
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'yes', UNUSED_STYLES_FRAMEWORK_CLASSES: 1 })).toEqual({ expiredLink: 'note', frameworkClasses: 'count' });
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'block', UNUSED_STYLES_FRAMEWORK_CLASSES: 'remove' })).toEqual({ expiredLink: 'block', frameworkClasses: 'remove' });
+		expect(expiredPreviewLinkIssue()).toMatchObject({ id: 'unused-styles-preview-link-expired', severity: 'error' });
 	});
 });

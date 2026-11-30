@@ -18,7 +18,7 @@ import {
 } from '../../shared/designer-enhancements';
 import { normalizePagePath } from '../../shared/page-slugs';
 import { validateContent } from './validators/content-validator';
-import { checkUnusedStylesByPreviewLink } from './validators/designer-unused-styles';
+import { checkUnusedStylesByPreviewLink, unusedStylesPolicyFromEnv } from './validators/designer-unused-styles';
 import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
@@ -1891,7 +1891,8 @@ async function performDesignerValidation(
 
 /**
  * `POST /unused-styles` with `{ previewUrl }`: the Designer's Clean up list
- * for a preview link. The answer never echoes the link or its token.
+ * for a preview link, and the adjusted list that gives the count. The
+ * answer never echoes the link or its token.
  */
 async function handleUnusedStylesByPreviewLink(request: Request, env?: unknown): Promise<Response> {
 	let body: { previewUrl?: unknown } | null = null;
@@ -1900,7 +1901,7 @@ async function handleUnusedStylesByPreviewLink(request: Request, env?: unknown):
 	} catch {
 		// An unreadable body is the same as no link.
 	}
-	const result = await checkUnusedStylesByPreviewLink(body?.previewUrl, previewSiteDataPathFromEnv(env));
+	const result = await checkUnusedStylesByPreviewLink(body?.previewUrl, previewSiteDataPathFromEnv(env), unusedStylesPolicyFromEnv(env));
 	return jsonResponse(result, result.status === 'unavailable' && result.reason === 'invalid_preview_link' ? 400 : 200, request);
 }
 
@@ -1924,7 +1925,8 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 			// A run without Designer data sends a stub with pages only.
 			pageListComplete: Array.isArray(body.designerData?.styles) && body.designerData.styles.length > 0,
 			// Only the worker's own secret names the site data path.
-			previewSiteDataPath: previewSiteDataPathFromEnv(env)
+			previewSiteDataPath: previewSiteDataPathFromEnv(env),
+			unusedStylesPolicy: unusedStylesPolicyFromEnv(env)
 		});
 
 	const accessibilityPromise = options.skipAccessibility
