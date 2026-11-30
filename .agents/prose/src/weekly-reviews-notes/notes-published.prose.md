@@ -36,8 +36,8 @@ this week's board, and the evidence screenshots sit with the items they prove.
 - `publication`: `{ doc_revision_id, paragraphs_expected, paragraphs_verified,
   links_expected, links_verified, board_url, screenshots: [{ file, caption,
   placed_in: doc|board|both }], splice_recoveries }`. A run that cannot sign
-  returns `{ signed: false, reason, missing_zones? }` instead and keeps no
-  `publication`.
+  returns `{ signed: false, reason, missing_zones?, missing_anchors? }` instead
+  and keeps no `publication`.
 
 **Canonicalization spec**: the verified counts, board url and screenshot
 captions are material. Revision ids and run timestamps are immaterial.
@@ -47,7 +47,8 @@ captions are material. Revision ids and run timestamps are immaterial.
 - `paragraphs_verified == paragraphs_expected` by exact text match on a fresh
   GET after the write, and every nested line has `indentStart` 72.
 - `links_verified == links_expected` by exact run match: each linked text run
-  equals its anchor and carries its url.
+  equals its anchor and carries its url. A run with an absent or ambiguous
+  anchor never signs.
 - The Visual summary line in this week's section links to `board_url`, and
   the board has six zones with the titles in the board plan. A partial board
   never signs.
@@ -99,6 +100,8 @@ if run_request.mode == "refresh":
     doc_id: run_request.doc_id
     anchors: the entries of anchors that sit on draft_blocks.T_QUEUE and A_QUEUE
     section: placed.section_bounds
+  if relinked.verified < relinked.expected:
+    return { signed: false, reason: "unverified anchors", missing_anchors: relinked.missing }
   return {
     doc_revision_id: relinked.revision_id,
     paragraphs_expected: placed.expected,
@@ -115,6 +118,9 @@ let linked = call link-doc-anchors
   anchors: anchors
   section: placed.section_bounds
 
+if linked.verified < linked.expected:
+  return { signed: false, reason: "unverified anchors", missing_anchors: linked.missing }
+
 let board = call build-figjam-board
   meeting_date: run_request.meeting_date
   plan: board_plan
@@ -127,6 +133,9 @@ let repointed = call link-doc-anchors
   doc_id: run_request.doc_id
   anchors: [{ text: "Visual summary: FigJam board for today's notes", url: board.url }]
   section: placed.section_bounds
+
+if repointed.verified < repointed.expected:
+  return { signed: false, reason: "visual summary link not verified", missing_anchors: repointed.missing }
 
 let evidence = call capture-evidence-screenshots
   items: evidence_requests
@@ -148,7 +157,8 @@ return {
 ### Shape
 
 - `self`: flatten the anchors, sequence the four functions, hold the
-  verification counts, refuse to sign a partial board, sign.
+  verification counts, refuse to sign a partial board or an unverified link,
+  sign.
 - `delegates`: `write-doc-blocks`, `link-doc-anchors`, `build-figjam-board`,
   `capture-evidence-screenshots`.
 - `prohibited`: sending anything to a creator, developer or shared Slack
