@@ -24,6 +24,8 @@
 		disabled?: boolean;
 		/** Upload type for thumbnail validation */
 		uploadType?: 'image' | 'thumbnail';
+		/** Which template thumbnail this is, for the thumbnail image check */
+		thumbnailRole?: 'main' | 'hover';
 	}
 
 	let {
@@ -35,12 +37,15 @@
 		label = 'Image',
 		description = 'Only WebP images are accepted',
 		disabled = false,
-		uploadType = 'image'
+		uploadType = 'image',
+		thumbnailRole = 'main'
 	}: Props = $props();
 
 	let isDragOver = $state(false);
 	let isUploading = $state(false);
 	let error = $state<string | null>(null);
+	// Notes of the thumbnail image check. They never stop an upload.
+	let checkWarnings = $state<string[]>([]);
 	let uploadProgress = $state(0);
 	let fileInput: HTMLInputElement | undefined = $state();
 	const isInteractive = $derived(isSingleUploadInteractive({ disabled, isUploading }));
@@ -97,6 +102,7 @@
 
 	async function uploadFile(file: File) {
 		error = null;
+		checkWarnings = [];
 
 		// Track upload attempt - security paper trail
 		trackEvent('image_upload_attempted', {
@@ -131,6 +137,9 @@
 			const formData = new FormData();
 			formData.append('file', file);
 			formData.append('type', uploadType);
+			if (uploadType === 'thumbnail') {
+				formData.append('thumbnailRole', thumbnailRole);
+			}
 
 			// Include dimensions for thumbnail validation on server
 			if (dimensions) {
@@ -155,9 +164,15 @@
 				throw new Error(errorData.message || 'Upload failed');
 			}
 
-			const data = (await response.json()) as { url: string; key: string; size: number };
+			const data = (await response.json()) as {
+				url: string;
+				key: string;
+				size: number;
+				warnings?: { message: string }[];
+			};
 			uploadProgress = 100;
 			onchange?.(data.url);
+			checkWarnings = (data.warnings ?? []).map((warning) => warning.message);
 
 			// Track successful upload - security paper trail
 			trackEvent('image_upload_success', {
@@ -223,6 +238,7 @@
 	function handleRemove() {
 		onchange?.(null);
 		error = null;
+		checkWarnings = [];
 		toast.info('Image removed');
 	}
 
@@ -287,6 +303,10 @@
 	{#if error}
 		<p class="error-message">{error}</p>
 	{/if}
+
+	{#each checkWarnings as warning}
+		<p class="check-warning" role="status">{warning}</p>
+	{/each}
 </div>
 
 <style>
@@ -437,6 +457,12 @@
 	.error-message {
 		font-size: var(--text-body-sm);
 		color: var(--color-error-ink);
+		margin: 0;
+	}
+
+	.check-warning {
+		font-size: var(--text-body-sm);
+		color: var(--color-warning-ink);
 		margin: 0;
 	}
 </style>

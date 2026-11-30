@@ -20,6 +20,7 @@
     "./security": "./src/security.ts",
     "./submission": "./src/submission.ts",
     "./sync-schedule": "./src/sync-schedule.ts",
+    "./thumbnail-image-check": "./src/thumbnail-image-check.ts",
     "./upload-validation": "./src/upload-validation.ts",
     "./uploads-url": "./src/uploads-url.ts",
     "./marketplace-snapshot": "./src/marketplace-snapshot.mjs",

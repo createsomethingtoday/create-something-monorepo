@@ -1,6 +1,7 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { uploadToR2 } from '$lib/server/r2';
+import { requestThumbnailCheck } from '@create-something/webflow-dashboard-core/thumbnail-image-check';
 import {
 	validateWebP,
 	validateFileSize,
@@ -77,6 +78,18 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 
 		// Extract origin for absolute URL construction (required for Airtable)
 		const origin = new URL(request.url).origin;
+
+		// Thumbnail image check (added label, multi-page view). It runs beside the
+		// upload and never blocks it: every failure gives an empty list. With no
+		// THUMBNAIL_CHECK_URL / THUMBNAIL_CHECK_SECRET (the default) no request is made.
+		const thumbnailCheck =
+			uploadType === 'thumbnail'
+				? requestThumbnailCheck(platform?.env, {
+						bytes: arrayBuffer,
+						role: formData.get('thumbnailRole')?.toString() === 'hover' ? 'hover' : 'main',
+						source: 'dashboard'
+					})
+				: null;
 		// Upload to R2 using the utility function
 		const result = await uploadToR2(uploads, arrayBuffer, {
 			filename: file.name || 'upload.webp',
@@ -88,10 +101,13 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			}
 		});
 
+		const warnings = thumbnailCheck ? await thumbnailCheck : [];
+
 		return json({
 			url: result.url,
 			key: result.key,
-			size: result.size
+			size: result.size,
+			...(warnings.length > 0 ? { warnings } : {})
 		});
 	} catch (err) {
 		if (err && typeof err === 'object' && 'status' in err) {

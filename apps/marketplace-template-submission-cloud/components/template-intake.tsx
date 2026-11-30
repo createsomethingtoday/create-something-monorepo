@@ -790,6 +790,38 @@ async function uploadIntakeFile(
   return data.url;
 }
 
+/**
+ * Asks the thumbnail image check for warnings (added label, multi-page view).
+ * It never blocks and never throws: on any problem the list is empty.
+ * The route makes no request while the check is not configured (the default).
+ */
+async function fetchThumbnailWarnings(
+  file: File,
+  kind: 'thumbnail' | 'secondary-thumbnail',
+  name: string,
+  category: string
+): Promise<string[]> {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('kind', kind);
+    formData.append('name', name);
+    formData.append('category', category);
+    const response = await fetch(appPath('/api/intake/thumbnail-check'), {
+      method: 'POST',
+      body: formData
+    });
+    const data = (await response.json().catch(() => ({}))) as {
+      warnings?: { message?: unknown }[];
+    };
+    return Array.isArray(data.warnings)
+      ? data.warnings.flatMap((w) => (typeof w?.message === 'string' ? [w.message] : []))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function statusClassName(tone: Tone) {
   if (tone === 'success') return 'submission-status submission-status-success';
   if (tone === 'error') return 'submission-status submission-status-error';
@@ -1611,6 +1643,29 @@ export function TemplateIntake() {
   const [templateSubmitting, setTemplateSubmitting] = useState(false);
   const [fieldFeedback, setFieldFeedback] = useState<Record<string, StatusMessage | null>>({});
   const [imageErrors, setImageErrors] = useState<Record<string, string | null>>({});
+  // Warnings of the thumbnail image check. A warning never blocks the submit.
+  const [thumbnailWarnings, setThumbnailWarnings] = useState<Record<string, string[]>>({});
+  const thumbnailCheckRun = useRef<Record<string, number>>({});
+  const checkThumbnailImage = (
+    field: 'thumbnailFile' | 'secondaryThumbnailFile',
+    file: File | null
+  ) => {
+    const run = (thumbnailCheckRun.current[field] ?? 0) + 1;
+    thumbnailCheckRun.current[field] = run;
+    setThumbnailWarnings((c) => ({ ...c, [field]: [] }));
+    if (!file) return;
+    void fetchThumbnailWarnings(
+      file,
+      field === 'thumbnailFile' ? 'thumbnail' : 'secondary-thumbnail',
+      template.templateName,
+      template.categories.join(', ')
+    ).then((warnings) => {
+      // Only the newest selected file of the field may set the warning.
+      if (thumbnailCheckRun.current[field] === run) {
+        setThumbnailWarnings((c) => ({ ...c, [field]: warnings }));
+      }
+    });
+  };
   const [autofillManaged, setAutofillManaged] = useState<TemplateAutofillState>({});
   const [analyzerSummary, setAnalyzerSummary] = useState<TemplateAnalyzerSummary | null>(null);
   const [validatorAppActionUrl, setValidatorAppActionUrl] = useState<string | null>(null);
@@ -4085,11 +4140,13 @@ export function TemplateIntake() {
                             if (!file) {
                               setImageErrors((c) => ({ ...c, thumbnailFile: null }));
                               updateTemplate('thumbnailFile', null);
+                              checkThumbnailImage('thumbnailFile', null);
                               return;
                             }
                             const err = await validateImageClient(file, 'thumbnail');
                             setImageErrors((c) => ({ ...c, thumbnailFile: err }));
                             updateTemplate('thumbnailFile', err ? null : file);
+                            checkThumbnailImage('thumbnailFile', err ? null : file);
                           }}
                         />
                         <UploadPreviewList
@@ -4102,6 +4159,7 @@ export function TemplateIntake() {
                           onRemove={() => {
                             setImageErrors((current) => ({ ...current, thumbnailFile: null }));
                             updateTemplate('thumbnailFile', null);
+                            checkThumbnailImage('thumbnailFile', null);
                           }}
                         />
                       </div>
@@ -4110,6 +4168,16 @@ export function TemplateIntake() {
                           {imageErrors.thumbnailFile}
                         </div>
                       ) : null}
+                      {(thumbnailWarnings.thumbnailFile ?? []).map((warning) => (
+                        <div
+                          className="submission-field-feedback submission-field-feedback-info"
+                          data-thumbnail-warning="thumbnailFile"
+                          key={warning}
+                          role="status"
+                        >
+                          {warning}
+                        </div>
+                      ))}
                     </div>
 
                     <div className="submission-field">
@@ -4134,11 +4202,13 @@ export function TemplateIntake() {
                             if (!file) {
                               setImageErrors((c) => ({ ...c, secondaryThumbnailFile: null }));
                               updateTemplate('secondaryThumbnailFile', null);
+                              checkThumbnailImage('secondaryThumbnailFile', null);
                               return;
                             }
                             const err = await validateImageClient(file, 'secondary-thumbnail');
                             setImageErrors((c) => ({ ...c, secondaryThumbnailFile: err }));
                             updateTemplate('secondaryThumbnailFile', err ? null : file);
+                            checkThumbnailImage('secondaryThumbnailFile', err ? null : file);
                           }}
                         />
                         <UploadPreviewList
@@ -4158,6 +4228,7 @@ export function TemplateIntake() {
                               secondaryThumbnailFile: null
                             }));
                             updateTemplate('secondaryThumbnailFile', null);
+                            checkThumbnailImage('secondaryThumbnailFile', null);
                           }}
                         />
                       </div>
@@ -4166,6 +4237,16 @@ export function TemplateIntake() {
                           {imageErrors.secondaryThumbnailFile}
                         </div>
                       ) : null}
+                      {(thumbnailWarnings.secondaryThumbnailFile ?? []).map((warning) => (
+                        <div
+                          className="submission-field-feedback submission-field-feedback-info"
+                          data-thumbnail-warning="secondaryThumbnailFile"
+                          key={warning}
+                          role="status"
+                        >
+                          {warning}
+                        </div>
+                      ))}
                     </div>
 
                     <div className="submission-field" id="field-gallery">
