@@ -11,11 +11,22 @@
  * script that adds `active` to one element says nothing about `.card.active`
  * (measured 2026-11-30: 1 of 21 removed styles was wrong without this).
  *
+ * `interaction-adds-class`: a Webflow interaction can add or toggle a class
+ * on its target (`is-open` on `.lightbox`). The Designer counts the class
+ * that the interaction adds as used, but it lists the combo style
+ * `.lightbox.is-open`, because no element has both classes before the
+ * interaction runs. The rule reads the interaction: the class it adds and the
+ * classes of its target.
+ *
+ * `component-default-uses-class`: the default value of a component property
+ * can be rich text with a class on a span. The Designer lists that class,
+ * but the published page shows the text with it.
+ *
  * `framework-utility-class`: a named list of framework utility classes. These
  * styles are in fact unused, so the rule is off unless the policy turns it on.
  */
 
-export type UnusedStyleRule = 'script-adds-class' | 'framework-utility-class';
+export type UnusedStyleRule = 'script-adds-class' | 'interaction-adds-class' | 'component-default-uses-class' | 'framework-utility-class';
 
 /** What to do with a framework utility class that the Designer lists. */
 export type FrameworkClassPolicy = 'count' | 'remove';
@@ -176,4 +187,86 @@ export function frameworkOfUtilityClasses(classes: string[]): string | null {
 		if (classes.every((name) => patterns.some((pattern) => pattern.test(name)))) return framework;
 	}
 	return null;
+}
+
+/** A class that an interaction adds, and the classes of one target it adds it to. */
+export interface InteractionClassChange {
+	added: string;
+	targetClasses: Set<string>;
+}
+
+interface StyleLookup {
+	/** Class names of a style's selector, by style ID. */
+	classesOf(styleId: string): string[];
+	/** Class names on an element, by element ID. */
+	classesOnElement(elementId: string): string[] | null;
+}
+
+type TargetEntry = [kind?: unknown, value?: unknown, ...rest: unknown[]];
+
+/** Class names in the last part of a CSS selector: `.list .pane.is-big:hover` gives `pane` and `is-big`. */
+function classesOfLastCompound(selector: string): string[] {
+	const last = selector.trim().split(/[\s>+~]+/).pop() || '';
+	return [...last.matchAll(/\.((?:\\.|[\w-])+)/g)].map((match) => match[1].replace(/\\(.)/g, '$1'));
+}
+
+/** The classes of the elements that one interaction target names, or `null` when the data does not say. */
+function targetClassSets(target: unknown, lookup: StyleLookup): Set<string>[] | null {
+	if (!Array.isArray(target)) return null;
+	const [kind, value] = target as TargetEntry;
+	if (kind === 'wf:class' && Array.isArray(value) && value.length > 0) {
+		// The IDs are the styles of one element: a class and its combo classes.
+		const classes = new Set<string>();
+		for (const id of value) if (typeof id === 'string') for (const name of lookup.classesOf(id)) classes.add(name);
+		return classes.size > 0 ? [classes] : null;
+	}
+	if (kind === 'wf:selector' && typeof value === 'string') {
+		const classes = classesOfLastCompound(value);
+		return classes.length > 0 ? [new Set(classes)] : null;
+	}
+	if (kind === 'wf:inst' && Array.isArray(value)) {
+		const elementId = value[value.length - 1];
+		const classes = typeof elementId === 'string' ? lookup.classesOnElement(elementId) : null;
+		return classes && classes.length > 0 ? [new Set(classes)] : null;
+	}
+	return null;
+}
+
+/**
+ * Each class that an interaction of the site adds or toggles, with the
+ * classes of the element it works on. A deleted interaction is not read. A
+ * target that the data does not describe (an attribute, "any element") gives
+ * no entry, so its styles stay on the list.
+ */
+export function interactionClassChanges(siteData: Record<string, unknown>, lookup: StyleLookup): InteractionClassChange[] {
+	const changes: InteractionClassChange[] = [];
+	const live = (list: unknown) => (Array.isArray(list) ? (list as Record<string, unknown>[]).filter((entry) => entry && typeof entry === 'object' && entry.deleted !== true) : []);
+	// "The trigger element" as a target: the targets of the triggers of each interaction that plays the timeline.
+	const triggerTargets = new Map<string, unknown[]>();
+	for (const interaction of live(siteData.ix3Interactions)) {
+		const targets = (Array.isArray(interaction.triggers) ? interaction.triggers : []).map((trigger) => (Array.isArray(trigger) ? trigger[2] : null)).filter(Boolean);
+		for (const id of Array.isArray(interaction.timelineIds) ? interaction.timelineIds : []) {
+			if (typeof id === 'string') triggerTargets.set(id, [...(triggerTargets.get(id) || []), ...targets]);
+		}
+	}
+	for (const timeline of live(siteData.ix3Timelines)) {
+		for (const action of Array.isArray(timeline.actions) ? (timeline.actions as Record<string, unknown>[]) : []) {
+			const change = ((action?.properties as Record<string, unknown> | undefined)?.['wf:class'] as { class?: { operation?: unknown; selectors?: unknown } } | undefined)?.class;
+			if (!change || (change.operation !== 'addClass' && change.operation !== 'toggleClass') || !Array.isArray(change.selectors)) continue;
+			// The interaction adds the style's own class: the last class of its selector.
+			const added = change.selectors.map((id) => (typeof id === 'string' ? lookup.classesOf(id).pop() : undefined)).filter((name): name is string => Boolean(name));
+			if (added.length === 0) continue;
+			const targets: unknown[] = [];
+			for (const target of Array.isArray(action.targets) ? action.targets : []) {
+				if (Array.isArray(target) && target[0] === 'wf:trigger-only') targets.push(...(typeof timeline.id === 'string' ? triggerTargets.get(timeline.id) || [] : []));
+				else targets.push(target);
+			}
+			for (const target of targets) {
+				for (const targetClasses of targetClassSets(target, lookup) || []) {
+					for (const name of added) changes.push({ added: name, targetClasses });
+				}
+			}
+		}
+	}
+	return changes;
 }

@@ -105,7 +105,7 @@ describe('Unused styles in the content crawl', () => {
 		it('reports the Designer list and does not need the page list', async () => {
 			serveWithPreview(() => Response.json(siteData));
 			const issue = await unusedStyles(undefined, { previewUrl: PREVIEW, previewSiteDataPath: SITE_DATA_PATH, pageListComplete: false });
-			expect(issue?.severity).toBe('warning');
+			expect(issue?.severity).toBe('error');
 			expect(issue?.details).toMatchObject({ unusedStyles: ['.leftover'], source: 'designer' });
 		});
 

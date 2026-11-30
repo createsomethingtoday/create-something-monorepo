@@ -26,15 +26,33 @@
  */
 
 import type { ValidationIssue } from '../types';
-import { UNUSED_STYLES_BLOCK_THRESHOLD, type UnusedStyle, type UnusedStylesResult } from './unused-styles';
+import type { UnusedStyle, UnusedStylesResult } from './unused-styles';
 import {
 	createRuntimeClassFinder,
 	frameworkOfUtilityClasses,
+	interactionClassChanges,
 	scriptsInSiteData,
 	type FrameworkClassPolicy,
 	type ScriptSource,
 	type UnusedStyleRule
 } from './unused-style-adjustments';
+
+/**
+ * A site blocks when the counted list has more styles than this. The counted
+ * list is the Designer list without the styles that a script or an
+ * interaction adds, so one counted style is one style to delete (owner
+ * decision 2026-11-30; the limit was 10 before). The published-page check in
+ * `unused-styles.ts` keeps its own limit: its list is not the Designer list.
+ */
+export const DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD = 0;
+
+/**
+ * A combo class with the name of a Webflow element class (`w-input`,
+ * `w-button`) gets the class name `_w-input`. No element can have that
+ * class, so the style does nothing (measured 2026-11-30: 19 listed styles on
+ * 3 sites, none on a published element).
+ */
+const isDefaultClassName = (name: string) => name.startsWith('_w-');
 
 const PREVIEW_HOST = 'preview.webflow.com';
 const SITE_DATA_TIMEOUT_MS = 20000;
@@ -175,9 +193,25 @@ function withoutPropertyDefaults(symbols: unknown): unknown {
 	});
 }
 
+/** IDs of the styles that the default value of a component property names. */
+function propertyDefaultStyleIds(symbols: unknown): Set<string> {
+	const ids = new Set<string>();
+	for (const node of Array.isArray(symbols) ? (symbols as Record<string, unknown>[]) : []) {
+		if (!node || typeof node !== 'object') continue;
+		const defaults = [node.dataType, (node.data as { sym?: { defaultData?: unknown } } | undefined)?.sym?.defaultData];
+		for (const value of defaults) {
+			if (value === undefined || value === null) continue;
+			for (const id of (typeof value === 'string' ? value : JSON.stringify(value)).match(STYLE_ID) || []) ids.add(id);
+		}
+	}
+	return ids;
+}
+
 interface SiteStyles {
 	record: Record<string, unknown>;
 	stylesChecked: number;
+	/** Every class style of the site. */
+	styles: StyleBlock[];
 	/** The styles on the Clean up list. */
 	unused: StyleBlock[];
 	/** Class names of each selector that an element matches. */
@@ -249,7 +283,7 @@ function readSiteStyles(siteData: unknown): SiteStyles | null {
 		if (usedClassSets.some((used) => classes.every((name) => used.has(name)))) continue;
 		unused.push(style);
 	}
-	return { record, stylesChecked: styles.length, unused, usedClassSets };
+	return { record, stylesChecked: styles.length, styles, unused, usedClassSets };
 }
 
 function toUnusedStyle(style: StyleBlock): UnusedStyle {
@@ -296,6 +330,8 @@ export interface AdjustedUnusedStyles {
 	removed: RemovedUnusedStyle[];
 	/** Styles on the adjusted list that are framework utility classes. Empty when the policy removes them. */
 	frameworkUtility: string[];
+	/** Styles on the adjusted list that have a `_w-` class. They are counted: the style does nothing. */
+	defaultClass: string[];
 	stylesChecked: number;
 }
 
@@ -334,6 +370,21 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 	const addedByScript = createRuntimeClassFinder(scripts);
 	const removeFramework = options.frameworkClasses === 'remove';
 
+	const classesById = new Map(site.styles.map((style) => [style._id, selectorClasses(style.data.sel).map(unescapeClass)]));
+	const elements = new Map<string, string[]>();
+	for (const key of ['symbols', 'domNodes'] as const) {
+		for (const node of Array.isArray(site.record[key]) ? (site.record[key] as { _id?: unknown; classes?: unknown }[]) : []) {
+			if (node && typeof node._id === 'string' && Array.isArray(node.classes)) {
+				elements.set(node._id, node.classes.flatMap((id) => (typeof id === 'string' ? classesById.get(id) || [] : [])));
+			}
+		}
+	}
+	const addedByInteraction = interactionClassChanges(site.record, {
+		classesOf: (id) => [...(classesById.get(id) || [])],
+		classesOnElement: (id) => elements.get(id) || null
+	});
+	const inPropertyDefault = propertyDefaultStyleIds(site.record.symbols);
+
 	const designer: UnusedStyle[] = [];
 	const adjusted: UnusedStyle[] = [];
 	const removed: RemovedUnusedStyle[] = [];
@@ -355,6 +406,18 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 				continue;
 			}
 		}
+		// An interaction adds one class of the selector to an element that
+		// has all the other classes.
+		const change = addedByInteraction.find((entry) => style.classes.includes(entry.added) && style.classes.every((name) => name === entry.added || entry.targetClasses.has(name)));
+		if (change) {
+			const target = [...change.targetClasses].map((name) => `.${name}`).join('');
+			removed.push({ style: selectorOf(style), rule: 'interaction-adds-class', className: change.added, evidence: `an interaction adds ${change.added} to ${target}` });
+			continue;
+		}
+		if (inPropertyDefault.has(block._id)) {
+			removed.push({ style: selectorOf(style), rule: 'component-default-uses-class', className: style.classes[style.classes.length - 1], evidence: 'the default text of a component property has this class' });
+			continue;
+		}
 		const framework = frameworkOfUtilityClasses(style.classes);
 		if (framework && removeFramework) {
 			removed.push({ style: selectorOf(style), rule: 'framework-utility-class', className: style.classes[style.classes.length - 1], evidence: framework });
@@ -367,7 +430,8 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 	adjusted.sort(byName);
 	removed.sort((a, b) => a.style.localeCompare(b.style));
 	frameworkUtility.sort();
-	return { designer, adjusted, removed, frameworkUtility, stylesChecked: site.stylesChecked };
+	const defaultClass = adjusted.filter((style) => style.classes.some(isDefaultClassName)).map(selectorOf);
+	return { designer, adjusted, removed, frameworkUtility, defaultClass, stylesChecked: site.stylesChecked };
 }
 
 /** What a run does when the preview link is expired. `note` is the behavior before 2026-11-30. */
@@ -406,6 +470,8 @@ export type PreviewLinkUnusedStyles =
 		designerUnusedStyles: string[];
 		removedStyles: RemovedUnusedStyle[];
 		frameworkUtilityStyles: string[];
+		/** Counted styles with a `_w-` class: a combo class with the name of a Webflow element class. */
+		defaultClassStyles: string[];
 		stylesChecked: number;
 		threshold: number;
 		blocking: boolean;
@@ -446,9 +512,10 @@ export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTe
 		designerUnusedStyles: result.designer.map(selectorOf),
 		removedStyles: result.removed,
 		frameworkUtilityStyles: result.frameworkUtility,
+		defaultClassStyles: result.defaultClass,
 		stylesChecked: result.stylesChecked,
-		threshold: UNUSED_STYLES_BLOCK_THRESHOLD,
-		blocking: unusedStyles.length > UNUSED_STYLES_BLOCK_THRESHOLD
+		threshold: DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD,
+		blocking: unusedStyles.length > DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD
 	};
 }
 
@@ -467,17 +534,22 @@ function listed(names: string[]): string {
  */
 export function generateDesignerUnusedStyleIssues(result: AdjustedUnusedStyles): ValidationIssue[] {
 	const names = result.adjusted.map(selectorOf);
-	const byScript = result.removed.filter((entry) => entry.rule === 'script-adds-class').map((entry) => entry.style);
-	const byFramework = result.removed.filter((entry) => entry.rule === 'framework-utility-class').map((entry) => entry.style);
+	const removedBy = (...rules: RemovedUnusedStyle['rule'][]) => result.removed.filter((entry) => rules.includes(entry.rule)).map((entry) => entry.style);
+	const byCode = removedBy('script-adds-class', 'interaction-adds-class');
+	const byDefault = removedBy('component-default-uses-class');
+	const byFramework = removedBy('framework-utility-class');
 	const notCounted = [
-		byScript.length > 0 ? `${byScript.length} style(s) on the Clean up list are not counted, because a script of the template adds the class in the browser: ${listed(byScript)}.` : '',
+		byCode.length > 0 ? `${byCode.length} style(s) on the Clean up list are not counted, because a script or an interaction of the template adds the class in the browser: ${listed(byCode)}.` : '',
+		byDefault.length > 0 ? `${byDefault.length} style(s) on the Clean up list are not counted, because the default text of a component property uses the class: ${listed(byDefault)}.` : '',
 		byFramework.length > 0 ? `${byFramework.length} framework utility style(s) on the Clean up list are not counted: ${listed(byFramework)}.` : ''
 	].filter(Boolean).join(' ');
+	const keep = byCode.length + byDefault.length > 0;
 	const details = {
 		unusedStyles: names,
 		designerUnusedStyles: result.designer.map(selectorOf),
 		removedStyles: result.removed,
 		frameworkUtilityStyles: result.frameworkUtility,
+		defaultClassStyles: result.defaultClass,
 		stylesChecked: result.stylesChecked,
 		source: 'designer'
 	};
@@ -488,17 +560,20 @@ export function generateDesignerUnusedStyleIssues(result: AdjustedUnusedStyles):
 			category: 'Content & Accessibility',
 			severity: 'info',
 			message: `${result.removed.length} style(s) on the Clean up list are not counted as unused`,
-			description: `The Designer's "Clean up" list has ${result.designer.length} style(s). ${notCounted} Do not delete a style that a script adds.`,
+			description: `The Designer's "Clean up" list has ${result.designer.length} style(s). ${notCounted} Do not delete these styles.`,
 			details
 		}];
 	}
+	const defaultClassNote = result.defaultClass.length > 0
+		? ` ${result.defaultClass.length} of these styles have a class that starts with "_w-" (${listed(result.defaultClass.slice(0, 3))}). A combo class with the name of a Webflow element class (w-input, w-button, w-form, w-select) gets that name. No element can have it, so the style does nothing: it is safe to delete.`
+		: '';
 	return [{
 		id: 'unused-styles',
 		category: 'Content & Accessibility',
-		severity: names.length > UNUSED_STYLES_BLOCK_THRESHOLD ? 'error' : 'warning',
+		severity: names.length > DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD ? 'error' : 'warning',
 		message: `${names.length} style(s) are not used on any element`,
-		description: `The Designer's "Clean up" list has these classes and combo classes. No element on a page or in a component uses them: ${listed(names)}.${notCounted ? ` ${notCounted}` : ''}`,
-		howToFix: `Open the Style selectors panel, select "Clean up", and delete the unused styles.${byScript.length > 0 ? ' Clean up also lists the styles that a script adds. Keep those: clear their check boxes before you delete.' : ''} Then run the Validator again.`,
+		description: `A template must have no unused styles. The Designer's "Clean up" list has these classes and combo classes, and no element on a page or in a component uses them: ${listed(names)}.${defaultClassNote}${notCounted ? ` ${notCounted}` : ''}`,
+		howToFix: `Open the Style selectors panel, select "Clean up", and delete the unused styles.${keep ? ' Clean up also lists the styles that are not counted. Keep those: clear their check boxes before you delete.' : ''} Then run the Validator again.`,
 		details
 	}];
 }

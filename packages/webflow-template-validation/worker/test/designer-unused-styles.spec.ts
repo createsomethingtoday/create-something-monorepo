@@ -206,18 +206,25 @@ describe('checkUnusedStylesByPreviewLink', () => {
 	const PREVIEW = `https://preview.webflow.com/preview/my-template?preview=${TOKEN}`;
 	const serve = (data: unknown, status = 200) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(data), { status })));
 
-	it('gives the list and blocks above the threshold', async () => {
+	it('gives the list and blocks on any counted style', async () => {
 		serve(site([style('.hero', { onPage: true }), ...Array.from({ length: 11 }, (_, index) => style(`.old-${index}`))]));
 		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
-		expect(result).toMatchObject({ status: 'checked', count: 11, threshold: 10, blocking: true });
+		expect(result).toMatchObject({ status: 'checked', count: 11, threshold: 0, blocking: true });
 		expect(result.status === 'checked' && result.unusedStyles[0]).toBe('.old-0');
+		serve(site([style('.hero', { onPage: true }), style('.old')]));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 1, threshold: 0, blocking: true });
 	});
 
-	it('does not block at the threshold or on a clean site', async () => {
-		serve(site([style('.hero', { onPage: true }), ...Array.from({ length: 10 }, (_, index) => style(`.old-${index}`))]));
-		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 10, blocking: false });
+	it('does not block on a clean site, or when every listed style is added by code', async () => {
 		serve(site([style('.hero', { onPage: true })]));
 		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 0, blocking: false });
+		serve(site([style('.nav', { onPage: true }), style('.nav.is-open')], { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>' }));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', designerCount: 1, count: 0, blocking: false });
+	});
+
+	it('names the counted styles that have a Webflow element class name', async () => {
+		serve(site([style('.field', { onPage: true }), style('.field._w-input'), style('.old')]));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 2, defaultClassStyles: ['.field._w-input'], blocking: true });
 	});
 
 	it('gives no answer for a bad link, a worker with no path, and an expired link', async () => {
@@ -245,8 +252,8 @@ describe('checkUnusedStylesByPreviewLink', () => {
 			customCodeSitePostBody: '<script>document.querySelector(".nav").classList.toggle("is-open")</script>'
 		}));
 		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
-		// 12 on the Designer list would block. The script adds `is-open` to
-		// `.nav`, so 11 are counted; `.faq.is-open` stays, because `.faq` is unused.
+		// The script adds `is-open` to `.nav`, so 11 of the 12 listed styles
+		// are counted; `.faq.is-open` stays, because `.faq` is unused.
 		expect(result).toMatchObject({ status: 'checked', designerCount: 12, count: 11, blocking: true });
 		expect(result.status === 'checked' && result.removedStyles).toEqual([
 			{ style: '.nav.is-open', rule: 'script-adds-class', className: 'is-open', evidence: expect.stringMatching(/^site footer code: .*classList\.toggle\("is-open"\)$/) }
@@ -354,14 +361,75 @@ describe('adjustUnusedStyles', () => {
 	});
 });
 
+describe('adjustUnusedStyles: classes that an interaction or a component default uses', () => {
+	const classChange = (operation: string, selectors: string[]) => ({ 'wf:class': { class: { operation, selectors } } });
+
+	it('removes a combo class when an interaction adds its class to an element with the other classes', () => {
+		const lightbox = style('.lightbox', { onPage: true });
+		const open = style('.accordion.is-open', { onPage: true });
+		const data = site([lightbox, style('.accordion', { onPage: true }), open, style('.lightbox.is-open'), style('.card.is-open')], {
+			ix3Timelines: [{ id: 't-1', deleted: false, actions: [{ targets: [['wf:class', [lightbox._id], {}]], properties: classChange('addClass', [open._id]) }] }]
+		});
+		const result = adjustUnusedStyles(data)!;
+		// The interaction adds `is-open`, the own class of `.accordion.is-open`, to `.lightbox`.
+		expect(result.removed).toEqual([{ style: '.lightbox.is-open', rule: 'interaction-adds-class', className: 'is-open', evidence: 'an interaction adds is-open to .lightbox' }]);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['card is-open']);
+	});
+
+	it('reads a selector target, an element target and the trigger element, and no deleted or remove-only interaction', () => {
+		const dark = style('.is-dark', { onPage: true });
+		const pane = style('.pane', { onPage: true });
+		const row = style('.row', { onPage: true });
+		const tab = style('.tab', { onPage: true });
+		const gone = style('.gone', { onPage: true });
+		const blocks = [dark, pane, row, tab, gone, style('.pane.is-dark'), style('.row.is-dark'), style('.tab.is-dark'), style('.gone.is-dark'), style('.hero.is-dark'), style('.hero', { onPage: true })];
+		const element = id();
+		const data = site(blocks, {
+			domNodes: [{ _id: element, classes: [row._id] }],
+			ix3Interactions: [{ id: 'i-1', deleted: false, timelineIds: ['t-3'], triggers: [['wf:click', {}, ['wf:class', [tab._id], {}]]] }],
+			ix3Timelines: [
+				{ id: 't-1', deleted: false, actions: [{ targets: [['wf:selector', '.list .pane:nth-child(2)', {}]], properties: classChange('toggleClass', [dark._id]) }] },
+				{ id: 't-2', deleted: false, actions: [{ targets: [['wf:inst', ['page-1', element], {}]], properties: classChange('addClass', [dark._id]) }] },
+				{ id: 't-3', deleted: false, actions: [{ targets: [['wf:trigger-only', '', {}]], properties: classChange('addClass', [dark._id]) }] },
+				{ id: 't-4', deleted: true, actions: [{ targets: [['wf:class', [gone._id], {}]], properties: classChange('addClass', [dark._id]) }] },
+				{ id: 't-5', deleted: false, actions: [{ targets: [['wf:class', [gone._id], {}]], properties: classChange('removeClass', [dark._id]) }, { targets: [['wf:attribute', '[data-x]', {}]], properties: classChange('addClass', [dark._id]) }] }
+			]
+		});
+		const result = adjustUnusedStyles(data)!;
+		expect(result.removed.map((entry) => `${entry.style} ${entry.rule}`)).toEqual(['.pane.is-dark interaction-adds-class', '.row.is-dark interaction-adds-class', '.tab.is-dark interaction-adds-class']);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['gone is-dark', 'hero is-dark']);
+	});
+
+	it('removes a class that the default text of a component property has', () => {
+		const sub = style('.footer-sub');
+		const used = style('.footer');
+		const data = site([style('.hero', { onPage: true }), sub, used, style('.old')], {
+			symbols: [{ _id: id(), classes: [used._id], data: { sym: { root: true, defaultData: JSON.stringify({ styleBlockIds: [sub._id] }) } } }]
+		});
+		const result = adjustUnusedStyles(data)!;
+		// The Designer lists it, and the count leaves it out.
+		expect(result.designer.map((entry) => entry.name)).toEqual(['footer-sub', 'old']);
+		expect(result.removed).toMatchObject([{ style: '.footer-sub', rule: 'component-default-uses-class' }]);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['old']);
+	});
+});
+
 describe('generateDesignerUnusedStyleIssues', () => {
+	it('explains a counted style that has a Webflow element class name', () => {
+		const [issue] = generateDesignerUnusedStyleIssues(adjustUnusedStyles(site([style('.field', { onPage: true }), style('.field._w-input')]))!);
+		expect(issue).toMatchObject({ id: 'unused-styles', severity: 'error', details: { defaultClassStyles: ['.field._w-input'] } });
+		expect(issue.description).toContain('starts with "_w-"');
+		expect(issue.description).toContain('safe to delete');
+	});
+
 	const script = { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>' };
 
 	it('counts the adjusted list and keeps both lists in the details', () => {
 		const data = site([style('.nav', { onPage: true }), style('.nav.is-open'), ...Array.from({ length: 10 }, (_, index) => style(`.old-${index}`))], script);
 		const [issue] = generateDesignerUnusedStyleIssues(adjustUnusedStyles(data)!);
-		// 11 on the Designer list, 10 counted: a warning, not an error.
-		expect(issue).toMatchObject({ id: 'unused-styles', severity: 'warning', message: '10 style(s) are not used on any element' });
+		// 11 on the Designer list, 10 counted. Any counted style is an error.
+		expect(issue).toMatchObject({ id: 'unused-styles', severity: 'error', message: '10 style(s) are not used on any element' });
+		expect(issue.howToFix).toContain('Keep those');
 		expect(issue.details!.designerUnusedStyles).toHaveLength(11);
 		expect(issue.details!.unusedStyles).toHaveLength(10);
 		expect(issue.details!.removedStyles).toMatchObject([{ style: '.nav.is-open', rule: 'script-adds-class' }]);
