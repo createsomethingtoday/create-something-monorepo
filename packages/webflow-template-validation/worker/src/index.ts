@@ -21,6 +21,7 @@ import { validateContent } from './validators/content-validator';
 import { checkUnusedStylesByPreviewLink } from './validators/designer-unused-styles';
 import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
+import { variableShareBlockFromEnv } from './validators/variable-share';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
 import { validateCustomCode } from './validators/custom-code-validator';
 import { RENDERING_CATEGORY, summarizeRendering, type RenderingAnalysisResult } from './validators/rendering-validator';
@@ -1924,7 +1925,9 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 			// A run without Designer data sends a stub with pages only.
 			pageListComplete: Array.isArray(body.designerData?.styles) && body.designerData.styles.length > 0,
 			// Only the worker's own secret names the site data path.
-			previewSiteDataPath: previewSiteDataPathFromEnv(env)
+			previewSiteDataPath: previewSiteDataPathFromEnv(env),
+			// Only the worker's own variable turns the block on. A request cannot set it.
+			variableShareBlock: variableShareBlockFromEnv(env)
 		});
 
 	const accessibilityPromise = options.skipAccessibility

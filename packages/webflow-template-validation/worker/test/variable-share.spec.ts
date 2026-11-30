@@ -7,7 +7,7 @@ vi.mock('../src/utils/fetch-utils', async (importOriginal) => ({
 
 import { fetchHTML } from '../src/utils/fetch-utils';
 import { validateContent } from '../src/validators/content-validator';
-import { generateVariableShareIssues, measureVariableShare, VARIABLE_SHARE_POLICY, type VariableSharePolicy } from '../src/validators/variable-share';
+import { generateVariableShareIssues, measureVariableShare, VARIABLE_SHARE_POLICY, variableShareBlockFromEnv, type VariableSharePolicy } from '../src/validators/variable-share';
 
 // The start of each site stylesheet: Webflow's default styles, with their own colors and spaces.
 const DEFAULTS = 'body{margin:0;color:#333;font-size:14px}.w-button{color:#fff;background-color:#3898ec;padding:9px 15px}.wf-layout-layout{display:grid}';
@@ -73,6 +73,20 @@ describe('measureVariableShare', () => {
 	it('counts a Variable inside a function as linked, and a function with no Variable as static', () => {
 		const css = sheet('.a{font-size:calc(var(--h1) * 2);color:color-mix(in srgb,var(--ink) 50%,transparent);margin-top:calc(100% - 20px);font-size:clamp(1rem,2vw,3rem)!important}');
 		expect(kinds(css)).toEqual({ color: '1/1', fontSize: '0/1', spacing: '0/1' });
+	});
+
+	it('does not count a font size in em units, also inside a function', () => {
+		const css = sheet(
+			'.a{font-size:1.5em}.b{font-size:.875em}.c{font-size:max(14px,.6875em)}.d{font-size:clamp(1em,2vw,2em)}.e{font-size:calc(1em + 2px)}' +
+			'.f{font-size:1.5rem}.g{font-size:18px}.h{font-size:120%}.i{font-size:4vw}.j{font-size:clamp(1rem,2vw,3rem)}.k{font-size:var(--h1)}'
+		);
+		// rem, px, % and vw are counted. The five em sizes are left out.
+		expect(kinds(css).fontSize).toBe('1/6');
+		expect(measureVariableShare(css)!.topStaticStyles.fontSize.map((style) => style.style)).toEqual(['.f', '.g', '.h', '.i', '.j']);
+	});
+
+	it('counts a Variable in an em expression as linked, and spacing in em as static', () => {
+		expect(kinds(sheet('.a{font-size:calc(var(--h1) + 1em);margin-top:1.5em;padding-left:2rem}'))).toEqual({ color: '0/0', fontSize: '1/1', spacing: '0/2' });
 	});
 
 	it('counts each breakpoint and each state, and reads no @font-face or @keyframes', () => {
@@ -235,6 +249,30 @@ describe('Variable share in the content crawl', () => {
 		const issue = await shareIssue();
 		expect(issue).toMatchObject({ severity: 'warning', message: 'Few color values use a Variable (7%)' });
 		expect(issue?.details?.kinds.spacing).toEqual({ linked: 5, static: 5, share: 0.5 });
+	});
+
+	it('does not block without the worker variable, and a request cannot turn the block on', async () => {
+		serve(site([2, 20, 20], [28, 0, 0]));
+		const fromRequest = await validateContent(SITE, [], { variableShareBlock: 'on' } as never);
+		expect(fromRequest.issues.find((issue) => issue.id === 'styles.variable-share')?.severity).toBe('warning');
+		expect((await shareIssue())?.severity).toBe('warning');
+	});
+
+	it('blocks when the worker turns the block on', async () => {
+		serve(site([2, 20, 20], [28, 0, 0]));
+		const result = await validateContent(SITE, [], { variableShareBlock: true });
+		expect(result.issues.find((issue) => issue.id === 'styles.variable-share')).toMatchObject({
+			severity: 'error',
+			message: 'Too few color values use a Variable (7%; the minimum is 50%)'
+		});
+	});
+
+	it('reads the worker variable: only "on" turns the block on', () => {
+		expect(variableShareBlockFromEnv({ VARIABLE_SHARE_BLOCK: 'on' })).toBe(true);
+		expect(variableShareBlockFromEnv({ VARIABLE_SHARE_BLOCK: ' ON ' })).toBe(true);
+		for (const env of [{ VARIABLE_SHARE_BLOCK: 'off' }, { VARIABLE_SHARE_BLOCK: 'true' }, { VARIABLE_SHARE_BLOCK: true }, {}, undefined, null]) {
+			expect(variableShareBlockFromEnv(env)).toBe(false);
+		}
 	});
 
 	it('reports nothing when the stylesheet does not load', async () => {

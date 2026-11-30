@@ -16,6 +16,11 @@
  * - A value that cannot be a Variable: zero, `auto`, `inherit`, `initial`,
  *   `unset`, `revert`, `none`, `normal`, `transparent`, `currentcolor`, a
  *   color with no opacity, and a font size keyword.
+ * - A font size in `em` units: `1.5em`, and a function with an `em` part such
+ *   as `max(14px, .875em)`, `clamp(1em, 2vw, 2em)` or `calc(1em + 2px)`. Such
+ *   a size is a ratio of the size of the parent element (a relative type
+ *   scale), so a Variable for each ratio is not the aim. `rem`, `px`, `%` and
+ *   `vw` font sizes are counted. Spacing in `em` is counted.
  * - Variable definitions and Variable modes.
  *
  * A value uses a Variable when it holds `var(--…)`, also inside `calc()` or
@@ -32,8 +37,10 @@
  *
  * The limits are decisions of the Marketplace owner (2026-11-30): a warning
  * for a color or font size share below 80%, a warning for a spacing share
- * below 50%, and a block for a color or font size share below 50%. The block
- * is a setting that is off: the owner turns it on. Spacing never blocks.
+ * below 50%, and a block for a color or font size share below 50%. Spacing
+ * never blocks. The block is off in the code. The worker variable
+ * `VARIABLE_SHARE_BLOCK` turns it on ("on") and off (each other value, or no
+ * variable), so no code change is necessary to stop it.
  */
 
 import type { ValidationIssue } from '../types';
@@ -106,6 +113,8 @@ const LINE_WIDTHS = new Set(['thin', 'medium', 'thick', 'from-font']);
 const DECORATION_LINES = new Set(['underline', 'overline', 'line-through', 'blink']);
 const NUMBER = /^[-+]?(\d*\.)?\d+([a-z%]*)$/i;
 const USES_VARIABLE = /var\(\s*--/i;
+/** A length in `em`: "1.5em", ".875em", also as a part of `max()` or `calc()`. Not `rem`. */
+const EM_LENGTH = /(^|[^a-z0-9.])[-+]?(\d*\.)?\d+em\b/i;
 
 const LONGHANDS: Record<string, ShareKind> = {
 	color: 'color',
@@ -341,6 +350,8 @@ function judge(kind: ShareKind, value: string): 'linked' | 'static' | null {
 	}
 	// A font size or a space: a number with a unit, or a function of numbers.
 	if (isZero(low) || !isLength(low)) return null;
+	// A font size in em is a ratio of the parent size, and not a value for a Variable.
+	if (kind === 'fontSize' && EM_LENGTH.test(low)) return null;
 	return 'static';
 }
 
@@ -501,8 +512,10 @@ export function generateVariableShareIssues(result: VariableShareResult | null, 
  * The share issue for a published site, from the site stylesheets that the
  * crawl found. A site has one site stylesheet; with more than one, the first
  * with site styles is read. A stylesheet that does not load gives no issue.
+ * `blockEnabled` comes from the worker variable `VARIABLE_SHARE_BLOCK`.
  */
-export async function auditVariableShare(stylesheetUrls: Iterable<string>, policy: VariableSharePolicy = VARIABLE_SHARE_POLICY): Promise<ValidationIssue[]> {
+export async function auditVariableShare(stylesheetUrls: Iterable<string>, blockEnabled = false, basePolicy: VariableSharePolicy = VARIABLE_SHARE_POLICY): Promise<ValidationIssue[]> {
+	const policy: VariableSharePolicy = { ...basePolicy, block: { ...basePolicy.block, enabled: blockEnabled } };
 	try {
 		for (const url of stylesheetUrls) {
 			const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
@@ -514,4 +527,10 @@ export async function auditVariableShare(stylesheetUrls: Iterable<string>, polic
 		console.warn('Variable share check skipped:', error);
 	}
 	return [];
+}
+
+/** The block is on only when the worker variable `VARIABLE_SHARE_BLOCK` is "on". */
+export function variableShareBlockFromEnv(env: unknown): boolean {
+	const value = (env as { VARIABLE_SHARE_BLOCK?: unknown } | null | undefined)?.VARIABLE_SHARE_BLOCK;
+	return typeof value === 'string' && value.trim().toLowerCase() === 'on';
 }

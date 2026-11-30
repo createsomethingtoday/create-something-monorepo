@@ -333,8 +333,8 @@ export async function validateContent(
 			// With a preview link, the Designer's site data gives the Clean
 			// up list and no page list is necessary.
 			...(await auditFontLicenses(siteUrl, classUsage.stylesheetUrls)),
-			// A measure from the site stylesheet. It is a note or a warning, and it does not block.
-			...(await auditVariableShare(classUsage.stylesheetUrls)),
+			// A measure from the site stylesheet. It blocks only when the worker variable turns the block on.
+			...(await auditVariableShare(classUsage.stylesheetUrls, options?.variableShareBlock === true)),
 			...(await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath)
 				?? (maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0 ? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url)) : []))
 		];
