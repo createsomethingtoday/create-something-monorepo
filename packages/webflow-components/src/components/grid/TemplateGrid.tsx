@@ -155,6 +155,16 @@ export function shouldShowTemplateGridCampaign(context: TemplateGridCampaignCont
   );
 }
 
+/**
+ * Inline `display` for the native empty-state element. A `none` that was
+ * captured at mount is kept for the unmount cleanup only: it must not keep the
+ * element hidden when there are no results to show.
+ */
+export function nativeEmptyStateDisplay(capturedDisplay: string, shouldShow: boolean): string {
+  if (!shouldShow) return 'none';
+  return capturedDisplay === 'none' ? '' : capturedDisplay;
+}
+
 export function templateGridColumnCount(viewportWidth: number): 1 | 2 | 3 | 4 {
   if (viewportWidth <= 479) return 1;
   if (viewportWidth <= 767) return 2;
@@ -1724,7 +1734,7 @@ const TemplateGridInner: React.FC<TemplateGridProps> = ({
     const emptyEl = document.querySelector<HTMLElement>('[fs-cmsfilter-element="empty"]');
     if (!emptyEl) return;
     const shouldShow = !rendersComponentEmptyState && !loading && !error && items.length === 0;
-    emptyEl.style.display = shouldShow ? nativeEmptyDisplayRef.current : 'none';
+    emptyEl.style.display = nativeEmptyStateDisplay(nativeEmptyDisplayRef.current, shouldShow);
   }, [loading, error, items.length, rendersComponentEmptyState]);
 
   // Re-parse from URL on browser back/forward navigation
