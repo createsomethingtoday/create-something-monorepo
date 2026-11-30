@@ -45,6 +45,13 @@ import {
 import type { CommunityQueueBinding } from '../src/community-queue.js';
 import type { CapturedScreenshot, PublishedScreenshotRef } from '../src/published-site-screenshots.js';
 import { createBrowserRenderingScreenshotExecutor } from './screenshot-capture.js';
+import {
+  buildThumbnailOptionsGalleryUrl,
+  handleThumbnailOptionsGalleryRequest,
+  THUMBNAIL_OPTIONS_GALLERY_PATH,
+} from '../src/thumbnail-options-gallery.js';
+import type { ThumbnailGalleryManifest } from '../src/thumbnail-options.js';
+import { createBrowserRenderingThumbnailExecutor } from './thumbnail-options-capture.js';
 
 interface Env {
   MCP_OBJECT: DurableObjectNamespace;
@@ -182,6 +189,13 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
                 publishScreenshot: createScreenshotPublisher(this.env),
                 publishGallery: createGalleryPublisher(this.env),
               },
+              thumbnailOptions: {
+                executor: createBrowserRenderingThumbnailExecutor(
+                  this.env.BROWSER as unknown as Parameters<typeof createBrowserRenderingThumbnailExecutor>[0],
+                ),
+                publishFile: createScreenshotPublisher(this.env),
+                publishGallery: createThumbnailGalleryPublisher(this.env),
+              },
             }
           : {}),
       },
@@ -258,7 +272,7 @@ function resolveReviewerDirectory(
  */
 function createScreenshotPublisher(
   env: Pick<Env, 'SCREENSHOTS_KV' | 'WORKER_PUBLIC_ORIGIN' | 'AIRTABLE_API_KEY'>,
-): (screenshot: CapturedScreenshot) => Promise<PublishedScreenshotRef | null> {
+): (screenshot: Pick<CapturedScreenshot, 'data'> & { mime_type: string }) => Promise<PublishedScreenshotRef | null> {
   return async (screenshot) => {
     const kv = env.SCREENSHOTS_KV;
     const origin = env.WORKER_PUBLIC_ORIGIN?.trim();
@@ -291,6 +305,21 @@ function createGalleryPublisher(
       expirationTtl: SCREENSHOT_VIEW_TTL_SECONDS,
     });
     return buildScreenshotGalleryUrl({ origin, secret, id });
+  };
+}
+
+/** Stores the thumbnail options manifest and mints the one signed gallery link. Same TTL as the files. */
+function createThumbnailGalleryPublisher(
+  env: Pick<Env, 'SCREENSHOTS_KV' | 'WORKER_PUBLIC_ORIGIN' | 'AIRTABLE_API_KEY'>,
+): (manifest: ThumbnailGalleryManifest) => Promise<string | null> {
+  return async (manifest) => {
+    const kv = env.SCREENSHOTS_KV;
+    const origin = env.WORKER_PUBLIC_ORIGIN?.trim();
+    const secret = env.AIRTABLE_API_KEY;
+    if (!kv || !origin || !secret || manifest.files.length === 0) return null;
+    const id = crypto.randomUUID();
+    await kv.put(`thumbs:${id}`, JSON.stringify(manifest), { expirationTtl: SCREENSHOT_VIEW_TTL_SECONDS });
+    return buildThumbnailOptionsGalleryUrl({ origin, secret, id });
   };
 }
 
@@ -509,6 +538,29 @@ export default {
             secret: secret ?? '',
             id: screenshotId,
           }),
+      });
+    }
+
+    // One page with every thumbnail option of a run. HMAC-gated, about 1 hour.
+    // See src/thumbnail-options-gallery.ts.
+    if (url.pathname === THUMBNAIL_OPTIONS_GALLERY_PATH) {
+      if (request.method !== 'GET') {
+        return new Response('Method not allowed', { status: 405, headers: CORS_HEADERS });
+      }
+      return handleThumbnailOptionsGalleryRequest(url, {
+        secret: env.AIRTABLE_API_KEY,
+        origin: env.WORKER_PUBLIC_ORIGIN?.trim() || url.origin,
+        getManifest: async (id) => {
+          const kv = env.SCREENSHOTS_KV;
+          if (!kv) return null;
+          const raw = await kv.get(`thumbs:${id}`);
+          if (!raw) return null;
+          try {
+            return JSON.parse(raw) as ThumbnailGalleryManifest;
+          } catch {
+            return null;
+          }
+        },
       });
     }
 

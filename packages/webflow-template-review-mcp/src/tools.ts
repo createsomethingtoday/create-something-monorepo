@@ -69,6 +69,7 @@ import {
   SCREENSHOT_VIEWPORT_NAMES,
   type ScreenshotCaptureConfig,
 } from './published-site-screenshots.js';
+import { runThumbnailOptions, type ThumbnailOptionsConfig } from './thumbnail-options.js';
 import {
   fetchPublishedSiteStylesheet,
   MAX_SEARCH_TERMS,
@@ -492,6 +493,8 @@ export interface ToolRuntimeConfig extends ValidationToolConfig {
   adminExecute?: AdminExecuteConfig;
   marketplaceAdmin?: MarketplaceAdminConfig;
   screenshotCapture?: ScreenshotCaptureConfig;
+  /** Thumbnail options from a published page (read-only reviewer tool). */
+  thumbnailOptions?: ThumbnailOptionsConfig;
   /** Timeout for published-site stylesheet fetches (defaults to 20s). */
   stylesheetTimeoutMs?: number;
   /**
@@ -1116,6 +1119,44 @@ export function registerTools(
     },
   );
 
+
+  server.tool(
+    'template_review_make_thumbnail_options',
+    'Read-only: make Marketplace thumbnail options from a published *.webflow.io template page, for a reviewer who wants to show a creator a thumbnail that follows the thumbnail rules (template-listing-information-15 to -17). Captures the page in real Chromium (Cloudflare Browser Rendering) and returns main + hover images in the two layouts that most live thumbnails use: full-bleed (the screenshot fills the image) and framed (the screenshot as a card on a background made from the site colours: a plain tone, the accent colour when the site has one, and a gradient). Every file is WebP, exactly 750 x 995, at most 300 KB (the submission form limits); nothing is added to the screenshot (no label, name, badge, logo or text) and the screenshot is cropped, never stretched. The hover image shows a later section of the same page. Each file has its checks (type, size, weight) and warnings. A PINNED_ELEMENT_REPEATS or PINNED_ELEMENT_POSSIBLE warning means the page pins an element while it scrolls and the joined capture can show it twice: tell the reviewer to look at that file. IMPORTANT: the human reviewer cannot see inline images; always share the gallery_url (one page with every option, valid about 1 hour). Accepts https://<site>.webflow.io only and follows no redirect to another host. It changes no asset, no listing and no review state, and it does not put a thumbnail on a listing. Set inline_images to true only when you must look at the main images yourself.',
+    {
+      published_url: z.string().url(),
+      inline_images: z.boolean().optional(),
+    },
+    {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    async (input) => {
+      try {
+        const { summary, inline } = await runThumbnailOptions(input, runtimeConfig.thumbnailOptions ?? {});
+        return {
+          structuredContent: { ok: true, data: summary },
+          content: [
+            { type: 'text' as const, text: JSON.stringify({ ok: true, data: summary }, null, 2) },
+            ...inline.map((file) => ({ type: 'image' as const, data: file.data, mimeType: file.mime_type })),
+          ],
+        };
+      } catch (error) {
+        if (error instanceof PublishedSiteScreenshotError) {
+          return jsonContent(
+            {
+              ok: false,
+              error: { code: error.code, message: error.message, status: error.status, details: error.details },
+            },
+            true,
+          );
+        }
+        return asError(error);
+      }
+    },
+  );
 
   server.tool(
     'template_review_fetch_published_site_stylesheet',
