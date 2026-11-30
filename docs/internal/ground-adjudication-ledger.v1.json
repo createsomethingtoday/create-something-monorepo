@@ -1,0 +1,546 @@
+{
+  "schema_version": "ground-adjudication-ledger.v1",
+  "mode": "advisory",
+  "thresholds": {
+    "minimum_complete_receipts": 14,
+    "minimum_adjudicated_findings": 10,
+    "minimum_precision": 0.9,
+    "minimum_recall": 0.9,
+    "maximum_false_positive_rate": 0.1,
+    "minimum_adjudicated_by_check": {
+      "duplicates": 4,
+      "orphans": 3,
+      "dead_exports": 3
+    },
+    "maximum_execution_failures": 0
+  },
+  "notes": [
+    "This ledger combines the 2026-08-12 repository observations with 10 checked-in deterministic positive fixtures and 2 negative fixtures exercised through Ground's public MCP tool-call boundary.",
+    "PR #1403 records 14 pre-existing duplicate-function observations as out of scope; they remain auditable but do not count toward calibration precision or evidence thresholds.",
+    "A complete receipt must carry explicit execution-failure evidence. Historical PR #1390 and #1403 records are partial because their saved sources do not preserve that field; PR #1346 and #1348 inherit the explicit zero-failure aggregate in their linked calibration artifact.",
+    "Correlated duplicate pairs count as one finding. Advisory readiness means the declared evidence threshold is met; it does not make Ground a blocking CI gate."
+  ],
+  "records": [
+    {
+      "receipt": {
+        "id": "ground-review-pr-1321",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1321",
+        "completion": "no_analyzable",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1324",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1324",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1325",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1325",
+        "completion": "no_analyzable",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1327",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1327",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1332",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1332",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1333",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1333",
+        "completion": "no_analyzable",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1334",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1334",
+        "completion": "no_analyzable",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1337",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1337",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1338",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1338",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1344",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1344",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1345",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1345",
+        "completion": "no_analyzable",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1346",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1346",
+        "completion": "complete",
+        "observed_findings": 0,
+        "execution_failures": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1347",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1347",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1348",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1348",
+        "completion": "complete",
+        "observed_findings": 0,
+        "execution_failures": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1349",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1349",
+        "completion": "no_analyzable",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1351",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1351",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1352",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1352",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1353",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1353",
+        "completion": "no_analyzable",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1354",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1354",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1355",
+        "source": "docs/internal/ground-review-calibration-2026-08-12.json#1355",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1394-1d0b7db",
+        "source": "https://github.com/createsomethingtoday/create-something-monorepo/commit/1d0b7dbb8a5b4e6de771290a811f5178f468592f",
+        "completion": "partial",
+        "observed_findings": 1
+      },
+      "verdicts": [
+        {
+          "finding_id": "pr-1394-install-matraix-task-orphan-module",
+          "check": "orphans",
+          "verdict": "false_positive",
+          "rationale": "The new module is a documented operator CLI entry point in the PR README, so its lack of a code import does not make it unreachable."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1390-a245ee3",
+        "source": "https://github.com/createsomethingtoday/create-something-monorepo/commit/a245ee314b04081fafcbfbf4cbd426f2c8b23705",
+        "completion": "partial",
+        "observed_findings": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-review-pr-1403-6c5b0a2",
+        "source": "https://github.com/createsomethingtoday/create-something-monorepo/commit/6c5b0a258bc5c128235e4a08dde1cf52fa45c43a",
+        "completion": "partial",
+        "observed_findings": 14
+      },
+      "verdicts": [
+        {
+          "finding_id": "pr-1403-formatCompactNumber-template-card-template-grid",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-proxyImageUrl-template-grid-popular-category-grid",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-proxyImageUrl-template-grid-template-carousel-section",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-normalizeScope-template-grid-template-search-sidebar",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-formatPrice-template-grid-template-carousel-section",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-resolveApiBase-landing-hero-popular-category-grid",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-resolveApiBase-landing-hero-template-carousel-section",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-resolveApiBase-landing-hero-template-search-sidebar",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-normalizeLimit-landing-hero-popular-category-grid",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-resolveApiBase-template-carousel-section-popular-category-grid",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-resolveApiBase-template-carousel-section-template-search-sidebar",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-proxyImageUrl-template-carousel-section-popular-category-grid",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-resolveApiBase-template-search-sidebar-popular-category-grid",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        },
+        {
+          "finding_id": "pr-1403-resolveApiBase-template-search-sidebar-template-marketplace-heading",
+          "check": "duplicates",
+          "verdict": "out_of_scope",
+          "rationale": "The helper definitions were unchanged from the PR base; Ground observed them because their files changed for unrelated fixes."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-duplicate-typescript",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_duplicate_typescript_function_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "duplicates"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-duplicate-typescript",
+          "check": "duplicates",
+          "verdict": "confirmed",
+          "rationale": "The isolated TypeScript fixture contains one intentional duplicate function pair and the public Ground analysis path reports exactly one finding."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-duplicate-tsx",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_duplicate_tsx_function_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "duplicates"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-duplicate-tsx",
+          "check": "duplicates",
+          "verdict": "confirmed",
+          "rationale": "The isolated TSX fixture contains one intentional duplicate function pair and the public Ground analysis path reports exactly one finding."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-duplicate-javascript",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_duplicate_javascript_function_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "duplicates"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-duplicate-javascript",
+          "check": "duplicates",
+          "verdict": "confirmed",
+          "rationale": "The isolated JavaScript fixture contains one intentional duplicate function pair and the public Ground analysis path reports exactly one finding."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-duplicate-svelte",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_duplicate_svelte_component_script_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "duplicates"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-duplicate-svelte",
+          "check": "duplicates",
+          "verdict": "confirmed",
+          "rationale": "The isolated Svelte component fixture contains one intentional duplicate script function pair and the public Ground analysis path reports exactly one finding."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-orphan-typescript",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_orphan_typescript_module_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "orphans"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-orphan-typescript",
+          "check": "orphans",
+          "verdict": "confirmed",
+          "rationale": "The isolated TypeScript package has one deliberately unreachable module and the public Ground orphan path reports exactly that module."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-orphan-javascript",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_orphan_javascript_module_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "orphans"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-orphan-javascript",
+          "check": "orphans",
+          "verdict": "confirmed",
+          "rationale": "The isolated JavaScript package has one deliberately unreachable module and the public Ground orphan path reports exactly that module."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-orphan-sveltekit",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_orphan_svelte_component_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "orphans"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-orphan-sveltekit",
+          "check": "orphans",
+          "verdict": "confirmed",
+          "rationale": "The isolated SvelteKit fixture has one unreachable component beside a valid route and the public Ground orphan path reports exactly that component."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-dead-export-typescript",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_dead_typescript_export_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "dead_exports"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-dead-export-typescript",
+          "check": "dead_exports",
+          "verdict": "confirmed",
+          "rationale": "The isolated TypeScript module exports one intentionally unused symbol and the public Ground dead-export path reports exactly that symbol."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-dead-export-javascript",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_dead_javascript_export_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "dead_exports"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-dead-export-javascript",
+          "check": "dead_exports",
+          "verdict": "confirmed",
+          "rationale": "The isolated JavaScript module exports one intentionally unused symbol and the public Ground dead-export path reports exactly that symbol."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-dead-export-svelte",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_dead_svelte_module_export_is_confirmed",
+        "completion": "complete",
+        "observed_findings": 1,
+        "execution_failures": 0,
+        "expected_findings": 1,
+        "missed_findings": 0,
+        "recall_check": "dead_exports"
+      },
+      "verdicts": [
+        {
+          "finding_id": "fixture-dead-export-svelte",
+          "check": "dead_exports",
+          "verdict": "confirmed",
+          "rationale": "The isolated Svelte module script exports one intentionally unused symbol and the public Ground dead-export path reports exactly that symbol."
+        }
+      ]
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-dead-export-svelte-instance-api",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_svelte_instance_prop_is_not_a_dead_module_export",
+        "completion": "complete",
+        "observed_findings": 0,
+        "execution_failures": 0
+      },
+      "verdicts": []
+    },
+    {
+      "receipt": {
+        "id": "ground-ga-fixture-dead-export-typescript-used",
+        "source": "docs/internal/ground-ga-calibration-fixtures-2026-08-24.json#ga_used_typescript_export_is_not_dead",
+        "completion": "complete",
+        "observed_findings": 0,
+        "execution_failures": 0
+      },
+      "verdicts": []
+    }
+  ]
+}

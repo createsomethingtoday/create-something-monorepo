@@ -7,19 +7,19 @@ const home = readFileSync(new URL('../src/routes/+page.svelte', import.meta.url)
 test('the mobile homepage keeps its primary journey visible and defers supporting records', () => {
   const mobileRecord = home.indexOf('<details class="home-mobile-supporting-record">');
   const earlySupport = home.indexOf('home-supporting-record__deferred--early');
-  const adoption = home.indexOf('<AdoptionPathChooser />');
+  const example = home.indexOf('<section class="foundation-example"');
   const lateSupport = home.indexOf('home-supporting-record__deferred--late');
   const handoff = home.indexOf('<PerformanceConversionHandoff');
 
   assert.notEqual(mobileRecord, -1, 'mobile needs one native supporting-record disclosure');
   assert.notEqual(earlySupport, -1, 'delivery and evidence need a mobile deferral boundary');
-  assert.notEqual(adoption, -1, 'the audience choice remains in the primary journey');
+  assert.notEqual(example, -1, 'the concrete job example remains in the primary journey');
   assert.notEqual(lateSupport, -1, 'tool and FAQ detail need a mobile deferral boundary');
   assert.notEqual(handoff, -1, 'the map handoff remains visible without opening supporting detail');
 
   assert.ok(mobileRecord < earlySupport);
-  assert.ok(earlySupport < adoption);
-  assert.ok(adoption < lateSupport);
+  assert.ok(example < mobileRecord);
+  assert.ok(earlySupport < lateSupport);
   assert.ok(lateSupport < handoff);
 
   assert.match(home, /<summary>[\s\S]*?Inspect the supporting record[\s\S]*?<\/summary>/);
@@ -27,6 +27,21 @@ test('the mobile homepage keeps its primary journey visible and defers supportin
   assert.match(home, /href="\/services"[\s\S]*?Delivery path/);
   assert.match(home, /href="\/stack"[\s\S]*?Ownership boundary/);
   assert.match(home, /href="\/partners"[\s\S]*?Tool directory/);
+});
+
+test('the homepage evidence slider keeps all proof records, starting with the newest, with two cards visible', () => {
+  const evidence = home.match(/const operatorEvidence: MeridianEvidence\[\] = \[(.*?)\n  \];/s)?.[1];
+
+  assert.ok(evidence, 'the homepage keeps a declared evidence collection');
+  assert.deepEqual([...evidence.matchAll(/eyebrow: '([^']+)'/g)].map(([, eyebrow]) => eyebrow), [
+    'Upstream contribution',
+    'Field report',
+    'Control record',
+    'System boundary'
+  ]);
+  assert.match(evidence, /href: '\/field-reports\/upstream-contributions'/);
+  assert.match(evidence, /href: '\/proof\/marketplace-workflow'/);
+  assert.match(home, /<MeridianEvidenceCarousel[\s\S]*?itemsPerView=\{2\}[\s\S]*?items=\{operatorEvidence\}/);
 });
 
 test('mobile supporting detail is a native disclosure with touch-safe route handoffs', () => {

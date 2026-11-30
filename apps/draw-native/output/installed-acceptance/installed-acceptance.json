@@ -1,0 +1,52 @@
+{
+  "schema": "create-something/draw-installed-acceptance@1",
+  "ok": true,
+  "runId": "2026-08-30T01-50-37-393Z",
+  "artifact": {
+    "name": "CREATE SOMETHING Draw_0.1.0_aarch64.dmg",
+    "sha256": "cc8813b79b3b2cd5117b40080c04ca6fe893bc1ad058bd4fe2518f98fa83ec57",
+    "appSha256": "4b827e9e2d826b878d7f94e671ff6f0c323e31fc0b88681f8136f6e60d2267db"
+  },
+  "bundle": {
+    "identifier": "agency.createsomething.draw",
+    "version": "0.1.0",
+    "binary": "/private/var/folders/5v/bcpy60z558b1y2jctfx6108m0000gq/T/draw-installed-acceptance-D9Ilru/installed/CREATE SOMETHING Draw.app/Contents/MacOS/create_something_draw_native",
+    "selfContained": true
+  },
+  "state": {
+    "sessionId": "session-e90d80d2-f0eb-4150-82d2-4c1395ceb61a",
+    "revision": 0,
+    "documentHash": "b637279c3b50b5366a7070b4ad64a714f7973f952234b6eb62b33e8f080ca4bd",
+    "relaunchExact": true
+  },
+  "evidence": {
+    "hdiutilVerify": true,
+    "readonlyMount": true,
+    "isolatedCopy": true,
+    "processIds": [
+      "72679"
+    ],
+    "relaunchProcessIds": [
+      "72761"
+    ],
+    "externalDylibCheck": true
+  },
+  "gates": {
+    "installedLaunch": "performed",
+    "persistenceRelaunch": "performed",
+    "signing": {
+      "status": "unperformed",
+      "reason": "No valid Apple distribution identity is available on this Mac."
+    },
+    "notarization": {
+      "status": "unperformed",
+      "app": "Processing: /private/var/folders/5v/bcpy60z558b1y2jctfx6108m0000gq/T/draw-installed-acceptance-D9Ilru/installed/CREATE SOMETHING Draw.app\nCREATE SOMETHING Draw.app does not have a ticket stapled to it.",
+      "dmg": "Processing: /private/var/folders/5v/bcpy60z558b1y2jctfx6108m0000gq/T/cre-1895-agent-worktree/apps/draw-native/src-tauri/target/release/bundle/dmg/CREATE SOMETHING Draw_0.1.0_aarch64.dmg\nCREATE SOMETHING Draw_0.1.0_aarch64.dmg does not have a ticket stapled to it."
+    },
+    "gatekeeper": {
+      "status": "unperformed",
+      "assessment": "/private/var/folders/5v/bcpy60z558b1y2jctfx6108m0000gq/T/cre-1895-agent-worktree/apps/draw-native/src-tauri/target/release/bundle/dmg/CREATE SOMETHING Draw_0.1.0_aarch64.dmg: rejected\nsource=no usable signature"
+    },
+    "physicalIPhoneAcceptance": "unperformed"
+  }
+}

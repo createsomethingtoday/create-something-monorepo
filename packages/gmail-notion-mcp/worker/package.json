@@ -5,13 +5,14 @@
   "scripts": {
     "dev": "node ../../../scripts/run-wrangler.mjs dev",
     "deploy": "node ../../../scripts/run-wrangler.mjs deploy",
+    "test": "node --import tsx --test tests/*.test.ts",
     "db:migrate": "node ../../../scripts/run-wrangler.mjs d1 migrations apply gmail-notion-mcp-runs --remote",
     "db:migrate:local": "node ../../../scripts/run-wrangler.mjs d1 migrations apply gmail-notion-mcp-runs --local"
   },
   "dependencies": {
     "@create-something/composio-bridge": "workspace:*",
     "@create-something/mcp-core": "workspace:*",
-    "@modelcontextprotocol/sdk": "1.25.2",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "agents": "^0.3.10",
     "zod": "^3.23.0"
   },

@@ -35,6 +35,27 @@ historical commit was changed.
 The machine-readable summary is
 `docs/internal/ground-review-calibration-2026-08-12.json`.
 
+## Adjudication ledger
+
+`docs/internal/ground-adjudication-ledger.v1.json` carries this calibration
+forward without converting its zero findings into an accuracy claim. Each new
+Ground review receipt can add one record with its receipt source, completion
+state, observed finding count, and a reviewer verdict for every finding:
+`confirmed`, `false_positive`, or `out_of_scope`. Each verdict needs a concrete
+rationale.
+
+Use the deterministic summary before any policy discussion:
+
+```bash
+pnpm ground:adjudication
+pnpm ground:adjudication:json
+```
+
+The ledger is advisory-only. Its coverage and precision thresholds are
+intentionally unconfigured until an operator approves them; an unconfigured
+threshold is reported as **not ready**, never interpreted as permission to
+make Ground blocking.
+
 ## Results
 
 | PR    | Status              | Changed | Duplicate coverage | Orphan coverage | Excluded | Findings |
@@ -120,3 +141,23 @@ adjudicated. Reconsider blocking only after all of these are true:
 3. measured precision and false-positive rate by check;
 4. stable one-path/one-exclusion accounting;
 5. no execution failures across a representative promotion sample.
+
+## Adjudication protocol
+
+Treat Ground output as observations, not automatic PR regressions. For each
+candidate, first compare the relevant function bodies against the PR base:
+
+1. Record `out_of_scope` when the observed duplicate was pre-existing or is
+   otherwise outside the changed behavior under review. Keep its immutable
+   receipt and rationale, but exclude it from precision, false-positive rate,
+   and the minimum calibration-evidence count.
+2. Record `confirmed` only when a reviewer finds an actionable duplicate in the
+   changed behavior. Record `false_positive` only when the analyzer's match is
+   materially wrong, rather than merely pre-existing.
+3. Review correlated pair observations as one helper family before counting a
+   calibration-positive result. Do not inflate evidence by treating one shared
+   helper emitted in several pairs as several independent positives.
+
+The ledger reports all classifications for auditability, while its calibration
+threshold counts only reviewer-adjudicated `confirmed` and `false_positive`
+findings. This keeps out-of-scope volume from looking like detector quality.

@@ -1,6 +1,6 @@
 {
   "id": "substrate:create-something:management-surface:internal",
-  "generatedAt": "2026-07-23T05:11:09.579Z",
+  "generatedAt": "2026-11-22T16:47:42.581Z",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
   "sourceReadinessId": "substrate:create-something:operating-slice-readiness:internal",
@@ -286,6 +286,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-window-take-scripts-agents-skills-window-take-scripts",
+      "kind": "topology_record",
+      "title": "window-take-scripts",
+      "recordId": "substrate:create-something:package:window-take-scripts-agents-skills-window-take-scripts",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-window-take-scripts-agents-skills-window-take-scripts",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-window-take-scripts-agents-skills-window-take-scripts",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-components-archive-components-deprecated",
       "kind": "topology_record",
       "title": "@create-something/components",
@@ -293,6 +307,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-components-archive-components-deprecated",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-components-archive-components-deprecated",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "kind": "topology_record",
+      "title": "@create-something/agency-meta-maintenance",
+      "recordId": "substrate:create-something:app:create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -328,6 +356,34 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "kind": "topology_record",
+      "title": "@create-something/client-collaboration-pilot",
+      "recordId": "substrate:create-something:app:create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-create-something-client-collaboration-pilot-apps-client-collaboration-pilot",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-create-something-client-workspace-desktop-apps-client-workspace-desktop",
+      "kind": "topology_record",
+      "title": "@create-something/client-workspace-desktop",
+      "recordId": "substrate:create-something:app:create-something-client-workspace-desktop-apps-client-workspace-desktop",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-create-something-client-workspace-desktop-apps-client-workspace-desktop",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-create-something-client-workspace-desktop-apps-client-workspace-desktop",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-create-something-create-something-scheduler-apps-create-something-scheduler",
       "kind": "topology_record",
       "title": "@create-something/create-something-scheduler",
@@ -335,6 +391,34 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-create-something-create-something-scheduler-apps-create-something-scheduler",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-create-something-create-something-scheduler-apps-create-something-scheduler",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-create-something-draw-landing-webflow-apps-draw-landing-webflow",
+      "kind": "topology_record",
+      "title": "@create-something/draw-landing-webflow",
+      "recordId": "substrate:create-something:app:create-something-draw-landing-webflow-apps-draw-landing-webflow",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-create-something-draw-landing-webflow-apps-draw-landing-webflow",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-create-something-draw-landing-webflow-apps-draw-landing-webflow",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-create-something-draw-native-apps-draw-native",
+      "kind": "topology_record",
+      "title": "@create-something/draw-native",
+      "recordId": "substrate:create-something:app:create-something-draw-native-apps-draw-native",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-create-something-draw-native-apps-draw-native",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-create-something-draw-native-apps-draw-native",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -370,6 +454,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-create-something-gigi-desktop-apps-gigi-desktop",
+      "kind": "topology_record",
+      "title": "@create-something/gigi-desktop",
+      "recordId": "substrate:create-something:app:create-something-gigi-desktop-apps-gigi-desktop",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-create-something-gigi-desktop-apps-gigi-desktop",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-create-something-gigi-desktop-apps-gigi-desktop",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-create-something-guard-performance-lab-apps-guard-performance-lab",
       "kind": "topology_record",
       "title": "@create-something/guard-performance-lab",
@@ -391,6 +489,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-create-something-marketplace-template-submission-cloud-apps-marketplace-template-submission-cloud",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-create-something-marketplace-template-submission-cloud-apps-marketplace-template-submission-cloud",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-app-princess-pet-palace-apps-princess-pet-palace",
+      "kind": "topology_record",
+      "title": "princess-pet-palace",
+      "recordId": "substrate:create-something:app:princess-pet-palace-apps-princess-pet-palace",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-app-princess-pet-palace-apps-princess-pet-palace",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-app-princess-pet-palace-apps-princess-pet-palace",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -426,6 +538,62 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-base",
+      "kind": "topology_record",
+      "title": "agent-economy-trial-2",
+      "recordId": "substrate:create-something:package:agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-base",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-base",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-base",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-luna",
+      "kind": "topology_record",
+      "title": "agent-economy-trial-2",
+      "recordId": "substrate:create-something:package:agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-luna",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-luna",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-luna",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-sol-high",
+      "kind": "topology_record",
+      "title": "agent-economy-trial-2",
+      "recordId": "substrate:create-something:package:agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-sol-high",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-sol-high",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-sol-high",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-terra-high",
+      "kind": "topology_record",
+      "title": "agent-economy-trial-2",
+      "recordId": "substrate:create-something:package:agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-terra-high",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-terra-high",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-agent-economy-trial-2-docs-internal-experiments-agent-economy-trial-2-fixture-terra-high",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-monorepo",
       "kind": "topology_record",
       "title": "@create-something/monorepo",
@@ -433,6 +601,62 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-monorepo",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-monorepo",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-a2a-packages-a2a",
+      "kind": "topology_record",
+      "title": "@create-something/a2a",
+      "recordId": "substrate:create-something:package:create-something-a2a-packages-a2a",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-a2a-packages-a2a",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-a2a-packages-a2a",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-a2a-private-callback-sender-packages-a2a-sender",
+      "kind": "topology_record",
+      "title": "a2a-private-callback-sender",
+      "recordId": "substrate:create-something:package:a2a-private-callback-sender-packages-a2a-sender",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-a2a-private-callback-sender-packages-a2a-sender",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-a2a-private-callback-sender-packages-a2a-sender",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-abundance-healthcare-mcp-packages-abundance-healthcare-mcp",
+      "kind": "topology_record",
+      "title": "@create-something/abundance-healthcare-mcp",
+      "recordId": "substrate:create-something:package:create-something-abundance-healthcare-mcp-packages-abundance-healthcare-mcp",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-abundance-healthcare-mcp-packages-abundance-healthcare-mcp",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-abundance-healthcare-mcp-packages-abundance-healthcare-mcp",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-abundance-healthcare-mcp-worker-packages-abundance-healthcare-mcp-worker",
+      "kind": "topology_record",
+      "title": "abundance-healthcare-mcp-worker",
+      "recordId": "substrate:create-something:package:abundance-healthcare-mcp-worker-packages-abundance-healthcare-mcp-worker",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-abundance-healthcare-mcp-worker-packages-abundance-healthcare-mcp-worker",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-abundance-healthcare-mcp-worker-packages-abundance-healthcare-mcp-worker",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -461,6 +685,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-abundance-jobs-mcp-worker-packages-abundance-jobs-mcp-worker",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-abundance-jobs-mcp-worker-packages-abundance-jobs-mcp-worker",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-cato-supply-insights-cms-packages-agency-clients-cato-supply-insights-cms",
+      "kind": "topology_record",
+      "title": "@create-something/cato-supply-insights-cms",
+      "recordId": "substrate:create-something:package:create-something-cato-supply-insights-cms-packages-agency-clients-cato-supply-insights-cms",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-cato-supply-insights-cms-packages-agency-clients-cato-supply-insights-cms",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-cato-supply-insights-cms-packages-agency-clients-cato-supply-insights-cms",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -566,6 +804,104 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-algorithms-packages-agency-static-films-algorithms",
+      "kind": "topology_record",
+      "title": "packages/agency/static/films/algorithms",
+      "recordId": "substrate:create-something:package:algorithms-packages-agency-static-films-algorithms",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-algorithms-packages-agency-static-films-algorithms",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-algorithms-packages-agency-static-films-algorithms",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-dashboard-packages-agency-static-films-dashboard",
+      "kind": "topology_record",
+      "title": "packages/agency/static/films/dashboard",
+      "recordId": "substrate:create-something:package:dashboard-packages-agency-static-films-dashboard",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-dashboard-packages-agency-static-films-dashboard",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-dashboard-packages-agency-static-films-dashboard",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-education-packages-agency-static-films-education",
+      "kind": "topology_record",
+      "title": "packages/agency/static/films/education",
+      "recordId": "substrate:create-something:package:education-packages-agency-static-films-education",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-education-packages-agency-static-films-education",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-education-packages-agency-static-films-education",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-forms-packages-agency-static-films-forms",
+      "kind": "topology_record",
+      "title": "packages/agency/static/films/forms",
+      "recordId": "substrate:create-something:package:forms-packages-agency-static-films-forms",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-forms-packages-agency-static-films-forms",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-forms-packages-agency-static-films-forms",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-video-packages-agency-static-films-video",
+      "kind": "topology_record",
+      "title": "packages/agency/static/films/video",
+      "recordId": "substrate:create-something:package:video-packages-agency-static-films-video",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-video-packages-agency-static-films-video",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-video-packages-agency-static-films-video",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-webflow-packages-agency-static-films-webflow",
+      "kind": "topology_record",
+      "title": "packages/agency/static/films/webflow",
+      "recordId": "substrate:create-something:package:webflow-packages-agency-static-films-webflow",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-webflow-packages-agency-static-films-webflow",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-webflow-packages-agency-static-films-webflow",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-websites-packages-agency-static-films-websites",
+      "kind": "topology_record",
+      "title": "packages/agency/static/films/websites",
+      "recordId": "substrate:create-something:package:websites-packages-agency-static-films-websites",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-websites-packages-agency-static-films-websites",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-websites-packages-agency-static-films-websites",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-dental-agent-router-packages-agency-workers-dental-agent-router",
       "kind": "topology_record",
       "title": "@create-something/dental-agent-router",
@@ -636,6 +972,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-airtable-system-architect-packages-airtable-system-architect",
+      "kind": "topology_record",
+      "title": "@create-something/airtable-system-architect",
+      "recordId": "substrate:create-something:package:create-something-airtable-system-architect-packages-airtable-system-architect",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-airtable-system-architect-packages-airtable-system-architect",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-airtable-system-architect-packages-airtable-system-architect",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-app-governance-dashboard-packages-app-governance-db-dashboard",
       "kind": "topology_record",
       "title": "app-governance-dashboard",
@@ -692,6 +1042,34 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-app-review-agent-eval-packages-app-review-agent-eval",
+      "kind": "topology_record",
+      "title": "@create-something/app-review-agent-eval",
+      "recordId": "substrate:create-something:package:create-something-app-review-agent-eval-packages-app-review-agent-eval",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-app-review-agent-eval-packages-app-review-agent-eval",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-app-review-agent-eval-packages-app-review-agent-eval",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-arc-packages-arc",
+      "kind": "topology_record",
+      "title": "@create-something/arc",
+      "recordId": "substrate:create-something:package:create-something-arc-packages-arc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-arc-packages-arc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-arc-packages-arc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-ascii-renderer-packages-ascii-renderer",
       "kind": "topology_record",
       "title": "@create-something/ascii-renderer",
@@ -699,6 +1077,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-ascii-renderer-packages-ascii-renderer",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-ascii-renderer-packages-ascii-renderer",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-atlas-composition-packages-atlas-composition",
+      "kind": "topology_record",
+      "title": "@create-something/atlas-composition",
+      "recordId": "substrate:create-something:package:create-something-atlas-composition-packages-atlas-composition",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-atlas-composition-packages-atlas-composition",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-atlas-composition-packages-atlas-composition",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -1070,6 +1462,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-creator-storefront-packages-creator-storefront",
+      "kind": "topology_record",
+      "title": "@create-something/creator-storefront",
+      "recordId": "substrate:create-something:package:create-something-creator-storefront-packages-creator-storefront",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-creator-storefront-packages-creator-storefront",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-creator-storefront-packages-creator-storefront",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-cs-mcp-hub-notion-bridge-packages-cs-mcp-hub-notion-bridge",
       "kind": "topology_record",
       "title": "@create-something/cs-mcp-hub-notion-bridge",
@@ -1168,6 +1574,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-walkthrough-system-packages-dotfiles-codex-skills-create-something-demo-director-assets-director-kit",
+      "kind": "topology_record",
+      "title": "@create-something/walkthrough-system",
+      "recordId": "substrate:create-something:package:create-something-walkthrough-system-packages-dotfiles-codex-skills-create-something-demo-director-assets-director-kit",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-walkthrough-system-packages-dotfiles-codex-skills-create-something-demo-director-assets-director-kit",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-walkthrough-system-packages-dotfiles-codex-skills-create-something-demo-director-assets-director-kit",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-dotfiles-packages-dotfiles",
       "kind": "topology_record",
       "title": "@create-something/dotfiles",
@@ -1189,6 +1609,76 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-eslint-plugin-canon-packages-eslint-plugin-canon",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-eslint-plugin-canon-packages-eslint-plugin-canon",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-eslint-plugin-evidence-packages-eslint-plugin-evidence",
+      "kind": "topology_record",
+      "title": "@create-something/eslint-plugin-evidence",
+      "recordId": "substrate:create-something:package:create-something-eslint-plugin-evidence-packages-eslint-plugin-evidence",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-eslint-plugin-evidence-packages-eslint-plugin-evidence",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-eslint-plugin-evidence-packages-eslint-plugin-evidence",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-exception-decisions-mcp-packages-exception-decisions-mcp",
+      "kind": "topology_record",
+      "title": "@create-something/exception-decisions-mcp",
+      "recordId": "substrate:create-something:package:create-something-exception-decisions-mcp-packages-exception-decisions-mcp",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-exception-decisions-mcp-packages-exception-decisions-mcp",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-exception-decisions-mcp-packages-exception-decisions-mcp",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-exception-flow-video-packages-exception-flow-video",
+      "kind": "topology_record",
+      "title": "@create-something/exception-flow-video",
+      "recordId": "substrate:create-something:package:create-something-exception-flow-video-packages-exception-flow-video",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-exception-flow-video-packages-exception-flow-video",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-exception-flow-video-packages-exception-flow-video",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-gigi-integrations-packages-gigi-integrations",
+      "kind": "topology_record",
+      "title": "@create-something/gigi-integrations",
+      "recordId": "substrate:create-something:package:create-something-gigi-integrations-packages-gigi-integrations",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-gigi-integrations-packages-gigi-integrations",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-gigi-integrations-packages-gigi-integrations",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
+      "kind": "topology_record",
+      "title": "@create-something/github-actions-runner-broker",
+      "recordId": "substrate:create-something:package:create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -1448,6 +1938,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "kind": "topology_record",
+      "title": "@create-something/halfdozen-transcript-monitor",
+      "recordId": "substrate:create-something:package:create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-halfdozen-zoom-sync-packages-halfdozen-zoom-sync",
       "kind": "topology_record",
       "title": "@create-something/halfdozen-zoom-sync",
@@ -1700,6 +2204,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "kind": "topology_record",
+      "title": "pcn-workshop-starter",
+      "recordId": "substrate:create-something:package:pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-loom-mcp-remote-packages-loom-mcp-remote",
       "kind": "topology_record",
       "title": "@create-something/loom-mcp-remote",
@@ -1763,6 +2281,48 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-arena-sync-worker-packages-ltd-workers-arena-sync",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-arena-sync-worker-packages-ltd-workers-arena-sync",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-mapping-canvas-packages-mapping-canvas",
+      "kind": "topology_record",
+      "title": "@create-something/mapping-canvas",
+      "recordId": "substrate:create-something:package:create-something-mapping-canvas-packages-mapping-canvas",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-mapping-canvas-packages-mapping-canvas",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-mapping-canvas-packages-mapping-canvas",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "kind": "topology_record",
+      "title": "@create-something/marketplace-featured-notifier",
+      "recordId": "substrate:create-something:package:create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
+      "kind": "topology_record",
+      "title": "@create-something/marketplace-insights-cron",
+      "recordId": "substrate:create-something:package:create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-marketplace-insights-cron-packages-marketplace-insights-cron",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -1952,6 +2512,48 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-offer-resolution-packages-offer-resolution",
+      "kind": "topology_record",
+      "title": "@create-something/offer-resolution",
+      "recordId": "substrate:create-something:package:create-something-offer-resolution-packages-offer-resolution",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-offer-resolution-packages-offer-resolution",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-offer-resolution-packages-offer-resolution",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-offer-savings-app-packages-offer-savings-app",
+      "kind": "topology_record",
+      "title": "@create-something/offer-savings-app",
+      "recordId": "substrate:create-something:package:create-something-offer-savings-app-packages-offer-savings-app",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-offer-savings-app-packages-offer-savings-app",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-offer-savings-app-packages-offer-savings-app",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-offer-savings-worker-packages-offer-savings-app-worker",
+      "kind": "topology_record",
+      "title": "@create-something/offer-savings-worker",
+      "recordId": "substrate:create-something:package:create-something-offer-savings-worker-packages-offer-savings-app-worker",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-offer-savings-worker-packages-offer-savings-app-worker",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-offer-savings-worker-packages-offer-savings-app-worker",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-ona-agents-packages-ona-agents",
       "kind": "topology_record",
       "title": "@create-something/ona-agents",
@@ -1959,6 +2561,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-ona-agents-packages-ona-agents",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-ona-agents-packages-ona-agents",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-operator-chat-agent-packages-operator-chat-agent",
+      "kind": "topology_record",
+      "title": "@create-something/operator-chat-agent",
+      "recordId": "substrate:create-something:package:create-something-operator-chat-agent-packages-operator-chat-agent",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-operator-chat-agent-packages-operator-chat-agent",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-operator-chat-agent-packages-operator-chat-agent",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -2008,13 +2624,13 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
-      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-pi-policy-os-packages-pi-policy-os",
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-createsomething-pi-policy-os-packages-pi-policy-os",
       "kind": "topology_record",
-      "title": "@create-something/pi-policy-os",
-      "recordId": "substrate:create-something:package:create-something-pi-policy-os-packages-pi-policy-os",
+      "title": "@createsomething/pi-policy-os",
+      "recordId": "substrate:create-something:package:createsomething-pi-policy-os-packages-pi-policy-os",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
-      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-pi-policy-os-packages-pi-policy-os",
-      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-pi-policy-os-packages-pi-policy-os",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-createsomething-pi-policy-os-packages-pi-policy-os",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-createsomething-pi-policy-os-packages-pi-policy-os",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -2022,13 +2638,13 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
-      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-pi-three-tier-framework-packages-pi-three-tier-framework",
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-createsomething-pi-three-tier-framework-packages-pi-three-tier-framework",
       "kind": "topology_record",
-      "title": "@create-something/pi-three-tier-framework",
-      "recordId": "substrate:create-something:package:create-something-pi-three-tier-framework-packages-pi-three-tier-framework",
+      "title": "@createsomething/pi-three-tier-framework",
+      "recordId": "substrate:create-something:package:createsomething-pi-three-tier-framework-packages-pi-three-tier-framework",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
-      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-pi-three-tier-framework-packages-pi-three-tier-framework",
-      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-pi-three-tier-framework-packages-pi-three-tier-framework",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-createsomething-pi-three-tier-framework-packages-pi-three-tier-framework",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-createsomething-pi-three-tier-framework-packages-pi-three-tier-framework",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -2085,6 +2701,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-policy-os-engine-packages-policy-os-engine",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-policy-os-engine-packages-policy-os-engine",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-private-pcn-packages-private-pcn",
+      "kind": "topology_record",
+      "title": "@create-something/private-pcn",
+      "recordId": "substrate:create-something:package:create-something-private-pcn-packages-private-pcn",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-private-pcn-packages-private-pcn",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-private-pcn-packages-private-pcn",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -2526,6 +3156,48 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-walkthrough-system-packages-walkthrough-system",
+      "kind": "topology_record",
+      "title": "@create-something/walkthrough-system",
+      "recordId": "substrate:create-something:package:create-something-walkthrough-system-packages-walkthrough-system",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-walkthrough-system-packages-walkthrough-system",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-walkthrough-system-packages-walkthrough-system",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-app-forge-packages-webflow-app-forge",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-app-forge",
+      "recordId": "substrate:create-something:package:create-something-webflow-app-forge-packages-webflow-app-forge",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-app-forge-packages-webflow-app-forge",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-app-forge-packages-webflow-app-forge",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-app-slug-packages-webflow-app-forge-template",
+      "kind": "topology_record",
+      "title": "__APP_SLUG__",
+      "recordId": "substrate:create-something:package:app-slug-packages-webflow-app-forge-template",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-app-slug-packages-webflow-app-forge-template",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-app-slug-packages-webflow-app-forge-template",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-app-review-mcp-packages-webflow-app-review-mcp",
       "kind": "topology_record",
       "title": "@create-something/webflow-app-review-mcp",
@@ -2547,6 +3219,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-webflow-app-review-mcp-worker-packages-webflow-app-review-mcp-worker",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-webflow-app-review-mcp-worker-packages-webflow-app-review-mcp-worker",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-app-review-portal",
+      "recordId": "substrate:create-something:package:create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-app-review-portal-packages-webflow-app-review-portal",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -2666,6 +3352,34 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-sla-notifications",
+      "recordId": "substrate:create-something:package:create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-guidelines-registry-packages-webflow-guidelines-registry",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-guidelines-registry",
+      "recordId": "substrate:create-something:package:create-something-webflow-guidelines-registry-packages-webflow-guidelines-registry",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-guidelines-registry-packages-webflow-guidelines-registry",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-guidelines-registry-packages-webflow-guidelines-registry",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-intake-packages-webflow-intake",
       "kind": "topology_record",
       "title": "@create-something/webflow-intake",
@@ -2673,6 +3387,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-intake-packages-webflow-intake",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-intake-packages-webflow-intake",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-marketplace-sync-packages-webflow-marketplace-sync",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-marketplace-sync",
+      "recordId": "substrate:create-something:package:create-something-webflow-marketplace-sync-packages-webflow-marketplace-sync",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-marketplace-sync-packages-webflow-marketplace-sync",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-marketplace-sync-packages-webflow-marketplace-sync",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -2792,6 +3520,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-scope-watcher-packages-webflow-scope-watcher",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-scope-watcher",
+      "recordId": "substrate:create-something:package:create-something-webflow-scope-watcher-packages-webflow-scope-watcher",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-scope-watcher-packages-webflow-scope-watcher",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-scope-watcher-packages-webflow-scope-watcher",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-site-analyzer-mcp-packages-webflow-site-analyzer-mcp",
       "kind": "topology_record",
       "title": "@create-something/webflow-site-analyzer-mcp",
@@ -2827,6 +3569,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-webflow-site-analyzer-mcp-remote-packages-webflow-site-analyzer-mcp-workers-remote",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-webflow-site-analyzer-mcp-remote-packages-webflow-site-analyzer-mcp-workers-remote",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-template-agent-packages-webflow-template-agent",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-template-agent",
+      "recordId": "substrate:create-something:package:create-something-webflow-template-agent-packages-webflow-template-agent",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-template-agent-packages-webflow-template-agent",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-template-agent-packages-webflow-template-agent",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -2904,6 +3660,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-template-validation-cli-packages-webflow-template-validation-cli",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-template-validation-cli",
+      "recordId": "substrate:create-something:package:create-something-webflow-template-validation-cli-packages-webflow-template-validation-cli",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-template-validation-cli-packages-webflow-template-validation-cli",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-template-validation-cli-packages-webflow-template-validation-cli",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-template-validation-extension-packages-webflow-template-validation-extension",
       "kind": "topology_record",
       "title": "@create-something/webflow-template-validation-extension",
@@ -2946,6 +3716,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-webflow-template-views-packages-webflow-template-views",
+      "kind": "topology_record",
+      "title": "@create-something/webflow-template-views",
+      "recordId": "substrate:create-something:package:create-something-webflow-template-views-packages-webflow-template-views",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-webflow-template-views-packages-webflow-template-views",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-webflow-template-views-packages-webflow-template-views",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-wf-search-category-packages-wf-search-category",
       "kind": "topology_record",
       "title": "@create-something/wf-search-category",
@@ -2960,13 +3744,13 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
-      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-workflow-compiler-packages-workflow-compiler",
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-createsomething-workflow-compiler-packages-workflow-compiler",
       "kind": "topology_record",
-      "title": "@create-something/workflow-compiler",
-      "recordId": "substrate:create-something:package:create-something-workflow-compiler-packages-workflow-compiler",
+      "title": "@createsomething/workflow-compiler",
+      "recordId": "substrate:create-something:package:createsomething-workflow-compiler-packages-workflow-compiler",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
-      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-workflow-compiler-packages-workflow-compiler",
-      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-workflow-compiler-packages-workflow-compiler",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-createsomething-workflow-compiler-packages-workflow-compiler",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-createsomething-workflow-compiler-packages-workflow-compiler",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -3030,6 +3814,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-createsomething-workflow-runtime-packages-workflow-runtime",
+      "kind": "topology_record",
+      "title": "@createsomething/workflow-runtime",
+      "recordId": "substrate:create-something:package:createsomething-workflow-runtime-packages-workflow-runtime",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-createsomething-workflow-runtime-packages-workflow-runtime",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-createsomething-workflow-runtime-packages-workflow-runtime",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-workflow-shadow-pilot-packages-workflow-shadow-pilot",
       "kind": "topology_record",
       "title": "@create-something/workflow-shadow-pilot",
@@ -3037,6 +3835,34 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-workflow-shadow-pilot-packages-workflow-shadow-pilot",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-workflow-shadow-pilot-packages-workflow-shadow-pilot",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-workway-core-packages-workway-core",
+      "kind": "topology_record",
+      "title": "@create-something/workway-core",
+      "recordId": "substrate:create-something:package:create-something-workway-core-packages-workway-core",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-workway-core-packages-workway-core",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-workway-core-packages-workway-core",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-workway-edge-packages-workway-edge",
+      "kind": "topology_record",
+      "title": "@create-something/workway-edge",
+      "recordId": "substrate:create-something:package:create-something-workway-edge-packages-workway-edge",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-workway-edge-packages-workway-edge",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-workway-edge-packages-workway-edge",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -3065,6 +3891,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-zendesk-mcp-worker-packages-zendesk-mcp-worker",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-zendesk-mcp-worker-packages-zendesk-mcp-worker",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-agency-meta-maintenance-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "apps/agency-meta-maintenance/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:apps-agency-meta-maintenance-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-agency-meta-maintenance-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-apps-agency-meta-maintenance-wrangler-jsonc",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -3156,6 +3996,34 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-a2a-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/a2a/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-a2a-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-a2a-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-a2a-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-abundance-healthcare-mcp-worker-wrangler-toml",
+      "kind": "topology_record",
+      "title": "abundance-healthcare-mcp worker",
+      "recordId": "substrate:create-something:worker:packages-abundance-healthcare-mcp-worker-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-abundance-healthcare-mcp-worker-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-abundance-healthcare-mcp-worker-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-abundance-jobs-mcp-worker-wrangler-toml",
       "kind": "topology_record",
       "title": "abundance-jobs-mcp worker",
@@ -3163,6 +4031,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-abundance-jobs-mcp-worker-wrangler-toml",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-abundance-jobs-mcp-worker-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-clients-cato-supply-insights-cms-wrangler-toml",
+      "kind": "topology_record",
+      "title": "packages/agency/clients/cato-supply-insights-cms/wrangler.toml",
+      "recordId": "substrate:create-something:worker:packages-agency-clients-cato-supply-insights-cms-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-clients-cato-supply-insights-cms-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-agency-clients-cato-supply-insights-cms-wrangler-toml",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -3492,6 +4374,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-creator-storefront-wrangler-toml",
+      "kind": "topology_record",
+      "title": "packages/creator-storefront/wrangler.toml",
+      "recordId": "substrate:create-something:worker:packages-creator-storefront-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-creator-storefront-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-creator-storefront-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-cs-mcp-hub-notion-bridge-wrangler-toml",
       "kind": "topology_record",
       "title": "packages/cs-mcp-hub-notion-bridge/wrangler.toml",
@@ -3541,6 +4437,48 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-database-layer-worker-wrangler-toml",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-database-layer-worker-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/exception-decisions-mcp/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-exception-decisions-mcp-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-toml",
+      "kind": "topology_record",
+      "title": "gigi-integrations worker",
+      "recordId": "substrate:create-something:worker:packages-gigi-integrations-worker-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-github-actions-runner-broker-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/github-actions-runner-broker/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-github-actions-runner-broker-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-github-actions-runner-broker-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-github-actions-runner-broker-wrangler-jsonc",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -3688,6 +4626,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/halfdozen-transcript-monitor/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-transcript-monitor-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-zoom-sync-worker-wrangler-toml",
       "kind": "topology_record",
       "title": "halfdozen-zoom-sync worker",
@@ -3814,6 +4766,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/lms/starter/pcn-workshop/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-lms-starter-pcn-workshop-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-lms-wrangler-toml",
       "kind": "topology_record",
       "title": "packages/lms/wrangler.toml",
@@ -3877,6 +4843,48 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-ltd-wrangler-jsonc",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-ltd-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-mapping-canvas-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/mapping-canvas/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-mapping-canvas-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-mapping-canvas-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-mapping-canvas-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/marketplace-featured-notifier/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-marketplace-featured-notifier-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-marketplace-insights-cron-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/marketplace-insights-cron/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-marketplace-insights-cron-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-marketplace-insights-cron-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-marketplace-insights-cron-wrangler-jsonc",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -3982,6 +4990,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-offer-savings-app-worker-wrangler-toml",
+      "kind": "topology_record",
+      "title": "offer-savings-app worker",
+      "recordId": "substrate:create-something:worker:packages-offer-savings-app-worker-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-offer-savings-app-worker-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-offer-savings-app-worker-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-ona-agents-wrangler-toml",
       "kind": "topology_record",
       "title": "packages/ona-agents/wrangler.toml",
@@ -3989,6 +5011,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-ona-agents-wrangler-toml",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-ona-agents-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-operator-chat-agent-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/operator-chat-agent/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-operator-chat-agent-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-operator-chat-agent-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-operator-chat-agent-wrangler-jsonc",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -4017,6 +5053,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-playbook-mcp-worker-wrangler-toml",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-playbook-mcp-worker-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-private-pcn-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/private-pcn/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-private-pcn-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-private-pcn-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-private-pcn-wrangler-jsonc",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -4248,6 +5298,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-walkthrough-system-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "packages/walkthrough-system/wrangler.jsonc",
+      "recordId": "substrate:create-something:worker:packages-walkthrough-system-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-walkthrough-system-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-walkthrough-system-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-app-review-mcp-worker-wrangler-toml",
       "kind": "topology_record",
       "title": "webflow-app-review-mcp worker",
@@ -4255,6 +5319,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-app-review-mcp-worker-wrangler-toml",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-app-review-mcp-worker-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-app-review-portal-wrangler-json",
+      "kind": "topology_record",
+      "title": "packages/webflow-app-review-portal/wrangler.json",
+      "recordId": "substrate:create-something:worker:packages-webflow-app-review-portal-wrangler-json",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-app-review-portal-wrangler-json",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-app-review-portal-wrangler-json",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -4304,6 +5382,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "kind": "topology_record",
+      "title": "packages/webflow-dashboard/workers/sla-notifications/wrangler.toml",
+      "recordId": "substrate:create-something:worker:packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-dashboard-wrangler-jsonc",
       "kind": "topology_record",
       "title": "packages/webflow-dashboard/wrangler.jsonc",
@@ -4311,6 +5403,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-dashboard-wrangler-jsonc",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-dashboard-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-marketplace-sync-wrangler-toml",
+      "kind": "topology_record",
+      "title": "packages/webflow-marketplace-sync/wrangler.toml",
+      "recordId": "substrate:create-something:worker:packages-webflow-marketplace-sync-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-marketplace-sync-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-marketplace-sync-wrangler-toml",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -4374,6 +5480,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-scope-watcher-wrangler-toml",
+      "kind": "topology_record",
+      "title": "packages/webflow-scope-watcher/wrangler.toml",
+      "recordId": "substrate:create-something:worker:packages-webflow-scope-watcher-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-scope-watcher-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-scope-watcher-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-site-analyzer-mcp-worker-wrangler-toml",
       "kind": "topology_record",
       "title": "webflow-site-analyzer-mcp worker",
@@ -4409,6 +5529,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-site-analyzer-mcp-wrangler-toml",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-site-analyzer-mcp-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-agent-wrangler-toml",
+      "kind": "topology_record",
+      "title": "packages/webflow-template-agent/wrangler.toml",
+      "recordId": "substrate:create-something:worker:packages-webflow-template-agent-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-agent-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-template-agent-wrangler-toml",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -4465,6 +5599,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-validation-worker-wrangler-jsonc",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-template-validation-worker-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-views-wrangler-toml",
+      "kind": "topology_record",
+      "title": "packages/webflow-template-views/wrangler.toml",
+      "recordId": "substrate:create-something:worker:packages-webflow-template-views-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-views-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-template-views-wrangler-toml",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -4857,6 +6005,34 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-policy-docs-policies-v1-policy-engine-rollout-gates-v1-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-policy-docs-policies-v1-policy-engine-rollout-gates-v1-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-policy-docs-policies-v1-policy-executor-routing-v1-json",
+      "kind": "topology_record",
+      "title": "policy.executor-routing.v1.json",
+      "recordId": "substrate:create-something:policy:docs-policies-v1-policy-executor-routing-v1-json",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-policy-docs-policies-v1-policy-executor-routing-v1-json",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-policy-docs-policies-v1-policy-executor-routing-v1-json",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-policy-docs-policies-v1-policy-executor-routing-v1-md",
+      "kind": "topology_record",
+      "title": "policy.executor-routing.v1.md",
+      "recordId": "substrate:create-something:policy:docs-policies-v1-policy-executor-routing-v1-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-policy-docs-policies-v1-policy-executor-routing-v1-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-policy-docs-policies-v1-policy-executor-routing-v1-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -5494,6 +6670,34 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-agency-meta-attribution-md",
+      "kind": "topology_record",
+      "title": "AGENCY_META_ATTRIBUTION.md",
+      "recordId": "substrate:create-something:guide:docs-guides-agency-meta-attribution-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-agency-meta-attribution-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-agency-meta-attribution-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-agency-mobbin-motion-research-md",
+      "kind": "topology_record",
+      "title": "AGENCY_MOBBIN_MOTION_RESEARCH.md",
+      "recordId": "substrate:create-something:guide:docs-guides-agency-mobbin-motion-research-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-agency-mobbin-motion-research-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-agency-mobbin-motion-research-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-agency-ops-pm-agent-notion-review-2026-md",
       "kind": "topology_record",
       "title": "AGENCY_OPS_PM_AGENT_NOTION_REVIEW_2026.md",
@@ -5550,6 +6754,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
+      "kind": "topology_record",
+      "title": "AI_NATIVE_SDLC.md",
+      "recordId": "substrate:create-something:guide:docs-guides-ai-native-sdlc-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-antigravity-mcp-enablement-md",
       "kind": "topology_record",
       "title": "ANTIGRAVITY_MCP_ENABLEMENT.md",
@@ -5592,6 +6810,62 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-atlas-substrate-agent-context-md",
+      "kind": "topology_record",
+      "title": "ATLAS_SUBSTRATE_AGENT_CONTEXT.md",
+      "recordId": "substrate:create-something:guide:docs-guides-atlas-substrate-agent-context-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-atlas-substrate-agent-context-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-atlas-substrate-agent-context-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-bounded-research-interrupt-runbook-md",
+      "kind": "topology_record",
+      "title": "BOUNDED_RESEARCH_INTERRUPT_RUNBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-bounded-research-interrupt-runbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-bounded-research-interrupt-runbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-bounded-research-interrupt-runbook-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-browser-proof-and-closeout-runbook-md",
+      "kind": "topology_record",
+      "title": "BROWSER_PROOF_AND_CLOSEOUT_RUNBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-browser-proof-and-closeout-runbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-browser-proof-and-closeout-runbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-browser-proof-and-closeout-runbook-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-canon-character-migration-md",
+      "kind": "topology_record",
+      "title": "CANON_CHARACTER_MIGRATION.md",
+      "recordId": "substrate:create-something:guide:docs-guides-canon-character-migration-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-canon-character-migration-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-canon-character-migration-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-chatgpt-mcp-oauth-managed-bearer-md",
       "kind": "topology_record",
       "title": "CHATGPT_MCP_OAUTH_MANAGED_BEARER.md",
@@ -5599,6 +6873,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-chatgpt-mcp-oauth-managed-bearer-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-chatgpt-mcp-oauth-managed-bearer-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-client-agent-codex-pilot-md",
+      "kind": "topology_record",
+      "title": "CLIENT_AGENT_CODEX_PILOT.md",
+      "recordId": "substrate:create-something:guide:docs-guides-client-agent-codex-pilot-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-client-agent-codex-pilot-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-client-agent-codex-pilot-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -5648,6 +6936,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-commit-driven-marketing-schedule-md",
+      "kind": "topology_record",
+      "title": "COMMIT_DRIVEN_MARKETING_SCHEDULE.md",
+      "recordId": "substrate:create-something:guide:docs-guides-commit-driven-marketing-schedule-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-commit-driven-marketing-schedule-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-commit-driven-marketing-schedule-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-component-guide-md",
       "kind": "topology_record",
       "title": "COMPONENT_GUIDE.md",
@@ -5655,6 +6957,34 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-component-guide-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-component-guide-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-ctx-to-draw-storytelling-playbook-md",
+      "kind": "topology_record",
+      "title": "CTX_TO_DRAW_STORYTELLING_PLAYBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-ctx-to-draw-storytelling-playbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-ctx-to-draw-storytelling-playbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-ctx-to-draw-storytelling-playbook-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-daily-work-log-runbook-md",
+      "kind": "topology_record",
+      "title": "DAILY_WORK_LOG_RUNBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-daily-work-log-runbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-daily-work-log-runbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-daily-work-log-runbook-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -5746,6 +7076,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-effect-integration-engineering-md",
+      "kind": "topology_record",
+      "title": "EFFECT_INTEGRATION_ENGINEERING.md",
+      "recordId": "substrate:create-something:guide:docs-guides-effect-integration-engineering-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-effect-integration-engineering-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-effect-integration-engineering-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-examples-md",
       "kind": "topology_record",
       "title": "EXAMPLES.md",
@@ -5802,6 +7146,76 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-ground-incremental-md",
+      "kind": "topology_record",
+      "title": "GROUND_INCREMENTAL.md",
+      "recordId": "substrate:create-something:guide:docs-guides-ground-incremental-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-ground-incremental-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-ground-incremental-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-ground-monorepo-adoption-md",
+      "kind": "topology_record",
+      "title": "GROUND_MONOREPO_ADOPTION.md",
+      "recordId": "substrate:create-something:guide:docs-guides-ground-monorepo-adoption-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-ground-monorepo-adoption-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-ground-monorepo-adoption-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-ground-performance-md",
+      "kind": "topology_record",
+      "title": "GROUND_PERFORMANCE.md",
+      "recordId": "substrate:create-something:guide:docs-guides-ground-performance-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-ground-performance-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-ground-performance-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-ground-seeded-trial-md",
+      "kind": "topology_record",
+      "title": "GROUND_SEEDED_TRIAL.md",
+      "recordId": "substrate:create-something:guide:docs-guides-ground-seeded-trial-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-ground-seeded-trial-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-ground-seeded-trial-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-harness-ablation-loop-md",
+      "kind": "topology_record",
+      "title": "HARNESS_ABLATION_LOOP.md",
+      "recordId": "substrate:create-something:guide:docs-guides-harness-ablation-loop-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-harness-ablation-loop-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-harness-ablation-loop-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-hydra-db-governed-recall-md",
       "kind": "topology_record",
       "title": "HYDRA_DB_GOVERNED_RECALL.md",
@@ -5809,6 +7223,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-hydra-db-governed-recall-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-hydra-db-governed-recall-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-identity-recovery-repair-md",
+      "kind": "topology_record",
+      "title": "identity-recovery-repair.md",
+      "recordId": "substrate:create-something:guide:docs-guides-identity-recovery-repair-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-identity-recovery-repair-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-identity-recovery-repair-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -5851,6 +7279,34 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-map-product-operations-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-map-product-operations-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-marketing-screenshot-image-workflow-md",
+      "kind": "topology_record",
+      "title": "MARKETING_SCREENSHOT_IMAGE_WORKFLOW.md",
+      "recordId": "substrate:create-something:guide:docs-guides-marketing-screenshot-image-workflow-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-marketing-screenshot-image-workflow-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-marketing-screenshot-image-workflow-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-marketplace-submission-governance-playbook-md",
+      "kind": "topology_record",
+      "title": "MARKETPLACE_SUBMISSION_GOVERNANCE_PLAYBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-marketplace-submission-governance-playbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-marketplace-submission-governance-playbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-marketplace-submission-governance-playbook-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -5928,6 +7384,48 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-newsletter-distribution-playbook-md",
+      "kind": "topology_record",
+      "title": "NEWSLETTER_DISTRIBUTION_PLAYBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-newsletter-distribution-playbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-newsletter-distribution-playbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-newsletter-distribution-playbook-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-newsletter-engagement-runbook-md",
+      "kind": "topology_record",
+      "title": "NEWSLETTER_ENGAGEMENT_RUNBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-newsletter-engagement-runbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-newsletter-engagement-runbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-newsletter-engagement-runbook-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-newsletter-workflow-md",
+      "kind": "topology_record",
+      "title": "NEWSLETTER_WORKFLOW.md",
+      "recordId": "substrate:create-something:guide:docs-guides-newsletter-workflow-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-newsletter-workflow-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-newsletter-workflow-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-notion-api-compatibility-audit-2026-md",
       "kind": "topology_record",
       "title": "NOTION_API_COMPATIBILITY_AUDIT_2026.md",
@@ -5949,6 +7447,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-notion-workers-and-cli-2026-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-notion-workers-and-cli-2026-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-npm-saved-auth-and-release-promotion-runbook-md",
+      "kind": "topology_record",
+      "title": "NPM_SAVED_AUTH_AND_RELEASE_PROMOTION_RUNBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-npm-saved-auth-and-release-promotion-runbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-npm-saved-auth-and-release-promotion-runbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-npm-saved-auth-and-release-promotion-runbook-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -6040,6 +7552,48 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-package-source-archive-workflow-md",
+      "kind": "topology_record",
+      "title": "PACKAGE_SOURCE_ARCHIVE_WORKFLOW.md",
+      "recordId": "substrate:create-something:guide:docs-guides-package-source-archive-workflow-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-package-source-archive-workflow-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-package-source-archive-workflow-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-paperclip-autonomous-delivery-md",
+      "kind": "topology_record",
+      "title": "PAPERCLIP_AUTONOMOUS_DELIVERY.md",
+      "recordId": "substrate:create-something:guide:docs-guides-paperclip-autonomous-delivery-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-paperclip-autonomous-delivery-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-paperclip-autonomous-delivery-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-paperclip-instance-operating-model-md",
+      "kind": "topology_record",
+      "title": "PAPERCLIP_INSTANCE_OPERATING_MODEL.md",
+      "recordId": "substrate:create-something:guide:docs-guides-paperclip-instance-operating-model-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-paperclip-instance-operating-model-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-paperclip-instance-operating-model-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-playbook-library-research-2026-02-18-md",
       "kind": "topology_record",
       "title": "PLAYBOOK_LIBRARY_RESEARCH_2026-02-18.md",
@@ -6124,6 +7678,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-slack-help-request-triage-runbook-md",
+      "kind": "topology_record",
+      "title": "SLACK_HELP_REQUEST_TRIAGE_RUNBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-slack-help-request-triage-runbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-slack-help-request-triage-runbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-slack-help-request-triage-runbook-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-solo-operator-agent-loop-md",
       "kind": "topology_record",
       "title": "SOLO_OPERATOR_AGENT_LOOP.md",
@@ -6131,6 +7699,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-solo-operator-agent-loop-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-solo-operator-agent-loop-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-solo-operator-control-tower-playbook-md",
+      "kind": "topology_record",
+      "title": "SOLO_OPERATOR_CONTROL_TOWER_PLAYBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-solo-operator-control-tower-playbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-solo-operator-control-tower-playbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-solo-operator-control-tower-playbook-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -6159,6 +7741,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-substrate-topology-operator-contract-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-substrate-topology-operator-contract-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-t3-code-workflow-md",
+      "kind": "topology_record",
+      "title": "T3_CODE_WORKFLOW.md",
+      "recordId": "substrate:create-something:guide:docs-guides-t3-code-workflow-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-t3-code-workflow-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-t3-code-workflow-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -6229,6 +7825,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-webflow-template-review-dify-agent-manual-md",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-webflow-template-review-dify-agent-manual-md",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-webflow-template-search-image-refresh-runbook-md",
+      "kind": "topology_record",
+      "title": "WEBFLOW_TEMPLATE_SEARCH_IMAGE_REFRESH_RUNBOOK.md",
+      "recordId": "substrate:create-something:guide:docs-guides-webflow-template-search-image-refresh-runbook-md",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-webflow-template-search-image-refresh-runbook-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-webflow-template-search-image-refresh-runbook-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -6810,6 +8420,20 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:client_overlay:cato-supply-insights-cms",
+      "kind": "client_overlay",
+      "title": "Cato Supply Insights Cms Atlas/Substrate overlay",
+      "recordId": "cato-supply-insights-cms",
+      "sourcePath": "packages/database-layer/data/create-something-client-overlay-coverage.json",
+      "apiPath": "/api/substrate/client-overlays/cato-supply-insights-cms",
+      "mcpUri": "substrate://client-overlays/cato-supply-insights-cms",
+      "agentCommand": "databaseLayer.clientOverlays.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:client_overlay:cato-supply-insights-review",
       "kind": "client_overlay",
       "title": "Cato Supply Insights Review Atlas/Substrate overlay",
@@ -6897,37 +8521,6 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
-      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
-      "kind": "slice",
-      "title": "Judgment policy Atlas coverage",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
-      "agentCommand": "databaseLayer.operatingSlices.get",
-      "access": [
-        "read",
-        "propose"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
-      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
-      "kind": "readiness",
-      "title": "Judgment policy Atlas coverage readiness",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy/readiness",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy/readiness",
-      "agentCommand": "databaseLayer.operatingSlices.readiness",
-      "access": [
-        "read",
-        "approve",
-        "receipt"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
       "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-guide",
       "kind": "slice",
       "title": "Mixed guide Atlas coverage",
@@ -6950,6 +8543,37 @@
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
       "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-guide/readiness",
       "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-guide/readiness",
+      "agentCommand": "databaseLayer.operatingSlices.readiness",
+      "access": [
+        "read",
+        "approve",
+        "receipt"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
+      "kind": "slice",
+      "title": "Judgment policy Atlas coverage",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
+      "agentCommand": "databaseLayer.operatingSlices.get",
+      "access": [
+        "read",
+        "propose"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
+      "kind": "readiness",
+      "title": "Judgment policy Atlas coverage readiness",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy/readiness",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-judgment-surface-judgment-policy/readiness",
       "agentCommand": "databaseLayer.operatingSlices.readiness",
       "access": [
         "read",
@@ -7021,37 +8645,6 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
-      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
-      "kind": "slice",
-      "title": "Automation config Atlas coverage",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
-      "agentCommand": "databaseLayer.operatingSlices.get",
-      "access": [
-        "read",
-        "propose"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
-      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
-      "kind": "readiness",
-      "title": "Automation config Atlas coverage readiness",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config/readiness",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config/readiness",
-      "agentCommand": "databaseLayer.operatingSlices.readiness",
-      "access": [
-        "read",
-        "approve",
-        "receipt"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
       "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-package",
       "kind": "slice",
       "title": "Mixed package Atlas coverage",
@@ -7074,6 +8667,37 @@
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
       "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-package/readiness",
       "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-package/readiness",
+      "agentCommand": "databaseLayer.operatingSlices.readiness",
+      "access": [
+        "read",
+        "approve",
+        "receipt"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
+      "kind": "slice",
+      "title": "Automation config Atlas coverage",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
+      "agentCommand": "databaseLayer.operatingSlices.get",
+      "access": [
+        "read",
+        "propose"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
+      "kind": "readiness",
+      "title": "Automation config Atlas coverage readiness",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-automation-config",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config/readiness",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-config/readiness",
       "agentCommand": "databaseLayer.operatingSlices.readiness",
       "access": [
         "read",
@@ -7145,37 +8769,6 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
-      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
-      "kind": "slice",
-      "title": "Judgment MCP Atlas coverage",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
-      "agentCommand": "databaseLayer.operatingSlices.get",
-      "access": [
-        "read",
-        "propose"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
-      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
-      "kind": "readiness",
-      "title": "Judgment MCP Atlas coverage readiness",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp/readiness",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp/readiness",
-      "agentCommand": "databaseLayer.operatingSlices.readiness",
-      "access": [
-        "read",
-        "approve",
-        "receipt"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
       "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-judgment-worker",
       "kind": "slice",
       "title": "Judgment worker Atlas coverage",
@@ -7198,6 +8791,37 @@
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
       "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-judgment-worker/readiness",
       "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-judgment-worker/readiness",
+      "agentCommand": "databaseLayer.operatingSlices.readiness",
+      "access": [
+        "read",
+        "approve",
+        "receipt"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
+      "kind": "slice",
+      "title": "Judgment MCP Atlas coverage",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
+      "agentCommand": "databaseLayer.operatingSlices.get",
+      "access": [
+        "read",
+        "propose"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
+      "kind": "readiness",
+      "title": "Judgment MCP Atlas coverage readiness",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp/readiness",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp/readiness",
       "agentCommand": "databaseLayer.operatingSlices.readiness",
       "access": [
         "read",
@@ -7238,37 +8862,6 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
-      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "kind": "slice",
-      "title": "Database worker Atlas coverage",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "agentCommand": "databaseLayer.operatingSlices.get",
-      "access": [
-        "read",
-        "propose"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
-      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "kind": "readiness",
-      "title": "Database worker Atlas coverage readiness",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
-      "agentCommand": "databaseLayer.operatingSlices.readiness",
-      "access": [
-        "read",
-        "approve",
-        "receipt"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
       "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-package",
       "kind": "slice",
       "title": "Database package Atlas coverage",
@@ -7300,13 +8893,13 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
-      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
+      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
       "kind": "slice",
-      "title": "Mixed doc Atlas coverage",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
+      "title": "Database worker Atlas coverage",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
       "agentCommand": "databaseLayer.operatingSlices.get",
       "access": [
         "read",
@@ -7315,13 +8908,44 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
-      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
+      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
       "kind": "readiness",
-      "title": "Mixed doc Atlas coverage readiness",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
+      "title": "Database worker Atlas coverage readiness",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc/readiness",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc/readiness",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
+      "agentCommand": "databaseLayer.operatingSlices.readiness",
+      "access": [
+        "read",
+        "approve",
+        "receipt"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
+      "kind": "slice",
+      "title": "Mixed worker Atlas coverage",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
+      "agentCommand": "databaseLayer.operatingSlices.get",
+      "access": [
+        "read",
+        "propose"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
+      "kind": "readiness",
+      "title": "Mixed worker Atlas coverage readiness",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker/readiness",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker/readiness",
       "agentCommand": "databaseLayer.operatingSlices.readiness",
       "access": [
         "read",
@@ -7362,13 +8986,13 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
-      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
       "kind": "slice",
-      "title": "Mixed client Atlas coverage",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "title": "Mixed doc Atlas coverage",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
       "agentCommand": "databaseLayer.operatingSlices.get",
       "access": [
         "read",
@@ -7377,44 +9001,13 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
-      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
       "kind": "readiness",
-      "title": "Mixed client Atlas coverage readiness",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "title": "Mixed doc Atlas coverage readiness",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc",
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client/readiness",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client/readiness",
-      "agentCommand": "databaseLayer.operatingSlices.readiness",
-      "access": [
-        "read",
-        "approve",
-        "receipt"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
-      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
-      "kind": "slice",
-      "title": "Mixed worker Atlas coverage",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
-      "agentCommand": "databaseLayer.operatingSlices.get",
-      "access": [
-        "read",
-        "propose"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
-      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
-      "kind": "readiness",
-      "title": "Mixed worker Atlas coverage readiness",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker/readiness",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker/readiness",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc/readiness",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-knowledge-surface-mixed-doc/readiness",
       "agentCommand": "databaseLayer.operatingSlices.readiness",
       "access": [
         "read",
@@ -7477,6 +9070,37 @@
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
       "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-client/readiness",
       "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-automation-surface-automation-client/readiness",
+      "agentCommand": "databaseLayer.operatingSlices.readiness",
+      "access": [
+        "read",
+        "approve",
+        "receipt"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "kind": "slice",
+      "title": "Mixed client Atlas coverage",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "agentCommand": "databaseLayer.operatingSlices.get",
+      "access": [
+        "read",
+        "propose"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "kind": "readiness",
+      "title": "Mixed client Atlas coverage readiness",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-package-surface-mixed-client",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client/readiness",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-package-surface-mixed-client/readiness",
       "agentCommand": "databaseLayer.operatingSlices.readiness",
       "access": [
         "read",

@@ -40,7 +40,9 @@
     "./organization-review.json": "./data/create-something-organization-review.json",
     "./performance-contract.json": "./data/create-something-performance-contract.json",
     "./runtime-binding-coverage.json": "./data/create-something-runtime-binding-coverage.json",
-    "./topology-diagnostics.json": "./data/create-something-topology-diagnostics.json"
+    "./topology-diagnostics.json": "./data/create-something-topology-diagnostics.json",
+    "./ontology": "./scripts/lib/ontology.mjs",
+    "./ontology/v1/contract.json": "./ontology/v1/contract.json"
   },
   "scripts": {
     "prebuild": "pnpm --filter @create-something/canvas-kernel build",
@@ -60,6 +62,8 @@
     "client-overlays:generate": "node scripts/generate-client-overlay-coverage.mjs",
     "management-surface:generate": "node scripts/generate-management-surface.mjs",
     "operating-slice-readiness:generate": "node scripts/generate-operating-slice-readiness.mjs",
+    "operating-slices:review-evidence": "node scripts/review-slice-evidence.mjs",
+    "operating-slices:evaluate-evidence": "node scripts/evaluate-slice-evidence.mjs",
     "operating-slices:generate": "node scripts/generate-operating-slice-review.mjs",
     "organization-review:generate": "node scripts/generate-organization-review.mjs",
     "performance:generate": "node scripts/generate-performance-contract.mjs",
@@ -75,7 +79,15 @@
     "topology:report": "node scripts/report-internal-topology.mjs",
     "topology:atlas-session": "node scripts/export-internal-atlas-session.mjs",
     "topology:3d:mcp": "node scripts/topology-3d-mcp.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "agent-wiki:route": "node scripts/agent-wiki-route.mjs",
+    "context:search": "node scripts/atlas-context.mjs search",
+    "context:index": "node scripts/atlas-context.mjs index",
+    "context:benchmark": "node scripts/benchmark-atlas-context.mjs",
+    "ontology:check": "node scripts/ontology.mjs check",
+    "ontology:export": "node scripts/ontology.mjs export",
+    "ontology:plan": "node scripts/ontology.mjs plan",
+    "ontology:verify:engine": "node scripts/verify-ontology-engine.mjs"
   },
   "dependencies": {
     "@create-something/canvas-kernel": "workspace:*"
@@ -83,6 +95,7 @@
   "devDependencies": {
     "@x402/core": "2.22.0",
     "@x402/evm": "2.22.0",
+    "tsx": "^4.21.0",
     "typescript": "^5.7.0",
     "viem": "2.55.13"
   },

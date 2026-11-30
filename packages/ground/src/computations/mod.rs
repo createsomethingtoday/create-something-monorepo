@@ -18,6 +18,7 @@
 //! ## Pattern Analysis (v2.1)
 //! - Patterns: Design system drift detection and token adoption
 
+mod source_parser;
 mod similarity;
 mod usage;
 mod connectivity;
@@ -79,7 +80,8 @@ pub use lsh::{
 pub use reachability::{
     EntryPointType, EntryPoint, ReachabilityStatus, ModuleReachability,
     ReachabilityReport, ReachabilityStats,
-    analyze_reachability, find_entry_points,
+    analyze_reachability, analyze_reachability_with_config,
+    find_entry_points, find_entry_points_with_config,
 };
 pub use framework::{
     Framework, FrameworkPatterns, PathAlias, ImplicitEntry, FrameworkDetection,
@@ -134,3 +136,6 @@ pub enum ComputationError {
     #[error("Analysis timed out")]
     Timeout,
 }
+
+/// Process-local, bounded derived analysis reuse and diagnostics.
+pub mod derived_cache;
