@@ -47,7 +47,7 @@ interface FacetsPayload {
   subcategory_pills?: SubcategoryPill[];
 }
 
-interface LocalFilters {
+export interface LocalFilters {
   q: string;
   styles: string[];
   tags: string[];
@@ -480,6 +480,10 @@ const FILTER_STYLES = `
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10000;
   width: 100%;
   max-height: 280px;
   margin-top: 8px;
@@ -833,20 +837,36 @@ function applyRouteContextToUrl(url: URL, context: RouteContext): void {
   if (context.tagSlug) url.searchParams.set('tag_slug', toFilterSlug(context.tagSlug));
 }
 
-function buildScopedCategoryHref(slug: string | null): string {
-  if (typeof window === 'undefined') return slug ? `?category=${slug}` : '';
-  const url = new URL(window.location.href);
-  if (!slug) clearCategoryPathContext(url);
-  url.searchParams.delete('subcategory');
-  url.searchParams.delete('child_category_slug');
-  url.searchParams.delete('page');
-  if (slug) {
-    url.searchParams.set('category', slug);
-  } else {
-    url.searchParams.delete('category');
-    url.searchParams.delete('category_group_slug');
-  }
-  return url.toString();
+/**
+ * Write the active search, style, tag, type, free-only and sort filters into
+ * `params`. Shared by the URL writer and the pill fallback hrefs so both agree.
+ */
+function appendFilterParams(
+  params: URLSearchParams,
+  state: LocalFilters,
+  defaultSort: TemplateSort,
+): void {
+  if (state.q) params.set('q', state.q);
+  if (state.sort !== defaultSort) params.set('sort', state.sort);
+  if (state.freeOnly) params.set('free_only', 'true');
+  state.styles.forEach((v) => params.append('styles', v));
+  state.tags.forEach((v) => params.append('tags', v));
+  state.types.forEach((v) => params.append('types', v));
+}
+
+// Fallback hrefs for native link behaviour (middle-click, open in new tab).
+// They derive only from props and state that match on the server and on the
+// first client render, never from window.location, so hydration stays stable.
+export function buildScopedCategoryHref(
+  slug: string | null,
+  filters: LocalFilters = defaultUrlFilters(),
+  defaultSort: TemplateSort = 'popular',
+): string {
+  const params = new URLSearchParams();
+  if (slug) params.set('category', slug);
+  appendFilterParams(params, filters, defaultSort);
+  const query = params.toString();
+  return query ? `?${query}` : '';
 }
 
 function clearCategoryPathContext(url: URL): void {
@@ -856,18 +876,18 @@ function clearCategoryPathContext(url: URL): void {
   }
 }
 
-function buildScopedSubcategoryHref(slug: string | null, context: RouteContext): string {
-  if (typeof window === 'undefined') return slug ? `?subcategory=${slug}` : '';
-  const url = new URL(window.location.href);
-  url.searchParams.delete('page');
-  if (context.categoryGroupSlug) url.searchParams.set('category', context.categoryGroupSlug);
-  if (slug) {
-    url.searchParams.set('subcategory', slug);
-  } else {
-    url.searchParams.delete('subcategory');
-    url.searchParams.delete('child_category_slug');
-  }
-  return url.toString();
+export function buildScopedSubcategoryHref(
+  slug: string | null,
+  context: Pick<RouteContext, 'categoryGroupSlug'>,
+  filters: LocalFilters = defaultUrlFilters(),
+  defaultSort: TemplateSort = 'popular',
+): string {
+  const params = new URLSearchParams();
+  if (context.categoryGroupSlug) params.set('category', context.categoryGroupSlug);
+  if (slug) params.set('subcategory', slug);
+  appendFilterParams(params, filters, defaultSort);
+  const query = params.toString();
+  return query ? `?${query}` : '';
 }
 
 function writeUrlFilters(state: LocalFilters, defaultSort: TemplateSort = 'popular'): void {
@@ -877,12 +897,7 @@ function writeUrlFilters(state: LocalFilters, defaultSort: TemplateSort = 'popul
   ['q', 'query', 'search', 'styles', 'tags', 'types', 'free_only', 'sort', 'page'].forEach((k) =>
     url.searchParams.delete(k),
   );
-  if (state.q) url.searchParams.set('q', state.q);
-  if (state.sort !== defaultSort) url.searchParams.set('sort', state.sort);
-  if (state.freeOnly) url.searchParams.set('free_only', 'true');
-  state.styles.forEach((v) => url.searchParams.append('styles', v));
-  state.tags.forEach((v) => url.searchParams.append('tags', v));
-  state.types.forEach((v) => url.searchParams.append('types', v));
+  appendFilterParams(url.searchParams, state, defaultSort);
   window.history.replaceState({}, '', url.toString());
   notifyTemplateFiltersChanged(state);
 }
@@ -1024,6 +1039,12 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
   const [hasHydrated, setHasHydrated] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
 
   const routeContext = useMemo(
     () =>
@@ -1509,7 +1530,7 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
                       <div className="tmfilter-subcategory-slide" role="listitem">
                         <a
                           className={`cc-subcategory tmfilter-pill${allCategoriesActive ? ' w--current active' : ''}`}
-                          href={buildScopedCategoryHref(null)}
+                          href={buildScopedCategoryHref(null, filters, defaultSort)}
                           aria-current={allCategoriesActive ? 'page' : undefined}
                           onClick={
                             hasSubcategoryPillContext
@@ -1526,7 +1547,7 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
                     <div className="tmfilter-subcategory-slide" role="listitem">
                       <a
                         className={`cc-subcategory tmfilter-pill${parentCategoryActive ? ' w--current active' : ''}`}
-                        href={buildScopedSubcategoryHref(null, routeContext)}
+                        href={buildScopedSubcategoryHref(null, routeContext, filters, defaultSort)}
                         aria-current={parentCategoryActive ? 'page' : undefined}
                         onClick={onParentCategoryPillClick}
                       >
@@ -1539,8 +1560,8 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
                       ? pill.active || routeContext.childCategorySlug === pill.slug
                       : pill.active || routeContext.categoryGroupSlug === pill.slug;
                     const href = hasSubcategoryPillContext
-                      ? buildScopedSubcategoryHref(active ? null : pill.slug, routeContext)
-                      : buildScopedCategoryHref(active ? null : pill.slug);
+                      ? buildScopedSubcategoryHref(active ? null : pill.slug, routeContext, filters, defaultSort)
+                      : buildScopedCategoryHref(active ? null : pill.slug, filters, defaultSort);
                     return (
                       <div className="tmfilter-subcategory-slide" key={pill.slug} role="listitem">
                         <a
@@ -1660,8 +1681,8 @@ export const TemplateFilterBar: React.FC<TemplateFilterBarProps> = ({
           </button>
         </div>
       )}
+        {renderFilterPanel()}
       </div>
-      {renderFilterPanel()}
     </div>
   );
 };
