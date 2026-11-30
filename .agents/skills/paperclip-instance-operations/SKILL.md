@@ -21,6 +21,18 @@ Use this skill when creating, reading, running, or reconciling Paperclip work fo
 3. Keep Linear canonical for shared monorepo scope, owner, acceptance, and delivery evidence. Link the Paperclip run or issue as execution evidence. Distinguish authored, reviewed, merged, deployed, and accepted.
 4. On an uncertain or interrupted run, inspect its output and current state before any retry. Preserve active workspaces and both instance data directories.
 
+## Handoff to a named agent
+
+When asked to share work with an agent, confirm the destination instance, company, assignee and intended use. Read the recipient’s task or runner instructions for required inputs. For example, if an editor needs a cleared source card, attach it to the existing assignment alongside the assets before requesting a run. Preserve any separate approval for scheduling or publication.
+
+Report the furthest step you can verify:
+
+- A local role run can produce a usable draft. If the intended service is unavailable, give the operator the draft and identify the Paperclip handoff as pending.
+- After an authorized assignment or update, read the task back on the intended instance. Check the assignee and the references the recipient will actually receive. Cite the task when reporting delivery to the queue.
+- If execution matters, inspect the corresponding run and its output. A queued assignment alone supports a queue receipt. After a timeout, reconcile the existing assignment and recent runs before deciding whether a retry is needed.
+
+[Practice with three handoff receipts](evals/handoff.md).
+
 ## Changes and migration
 
 - Do not merge or delete the client pilot merely to reduce the number of processes. Its active acceptance work and client access boundary are separate.
