@@ -21,6 +21,7 @@ import { validateContent } from './validators/content-validator';
 import { checkUnusedStylesByPreviewLink, unusedStylesPolicyFromEnv } from './validators/designer-unused-styles';
 import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
+import { variableShareBlockFromEnv } from './validators/variable-share';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
 import { validateCustomCode } from './validators/custom-code-validator';
 import { RENDERING_CATEGORY, summarizeRendering, type RenderingAnalysisResult } from './validators/rendering-validator';
@@ -53,7 +54,7 @@ import {
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.20.3';
+const WORKER_VERSION = '2.22.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -1926,7 +1927,9 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 			pageListComplete: Array.isArray(body.designerData?.styles) && body.designerData.styles.length > 0,
 			// Only the worker's own secret names the site data path.
 			previewSiteDataPath: previewSiteDataPathFromEnv(env),
-			unusedStylesPolicy: unusedStylesPolicyFromEnv(env)
+			unusedStylesPolicy: unusedStylesPolicyFromEnv(env),
+			// Only the worker's own variable turns the block on. A request cannot set it.
+			variableShareBlock: variableShareBlockFromEnv(env)
 		});
 
 	const accessibilityPromise = options.skipAccessibility

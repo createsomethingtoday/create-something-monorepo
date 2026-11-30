@@ -1,9 +1,8 @@
 import {
-  THUMBNAIL_ASPECT_RATIO,
-  getWebPDimensions,
+  getThumbnailFileError,
+  getThumbnailImageError,
   validateFileSize,
   validateMimeType,
-  validateThumbnailAspectRatio,
   validateWebP
 } from '@create-something/webflow-dashboard-core/upload-validation';
 import { uploadToR2 } from '@create-something/webflow-dashboard-core/r2';
@@ -33,6 +32,17 @@ export async function POST(request: Request) {
       return jsonNoStore({ error: 'No file uploaded' }, { status: 400 });
     }
 
+    // A template thumbnail (main and hover) has the submission form's limits:
+    // WebP only, exactly 750x995, max 300 KB. Only this route checks them, so a
+    // stored thumbnail is never re-checked.
+    const isThumbnail = uploadType === 'thumbnail';
+    if (isThumbnail) {
+      const fileError = getThumbnailFileError(file);
+      if (fileError) {
+        return jsonNoStore({ error: fileError }, { status: 400 });
+      }
+    }
+
     if (!validateMimeType(file.type)) {
       return jsonNoStore({ error: 'Only WebP images are allowed' }, { status: 400 });
     }
@@ -42,24 +52,13 @@ export async function POST(request: Request) {
     }
 
     const arrayBuffer = await file.arrayBuffer();
-    if (!validateWebP(arrayBuffer)) {
+    if (isThumbnail) {
+      const imageError = getThumbnailImageError(arrayBuffer);
+      if (imageError) {
+        return jsonNoStore({ error: imageError }, { status: 400 });
+      }
+    } else if (!validateWebP(arrayBuffer)) {
       return jsonNoStore({ error: 'Invalid WebP file format' }, { status: 400 });
-    }
-
-    if (uploadType === 'thumbnail') {
-      const dimensions = getWebPDimensions(arrayBuffer);
-      if (!dimensions) {
-        return jsonNoStore({ error: 'Unable to determine image dimensions' }, { status: 400 });
-      }
-
-      if (!validateThumbnailAspectRatio(dimensions.width, dimensions.height)) {
-        return jsonNoStore(
-          {
-            error: `Invalid thumbnail aspect ratio (${dimensions.width}×${dimensions.height}). Expected ${THUMBNAIL_ASPECT_RATIO.width}:${THUMBNAIL_ASPECT_RATIO.height} ratio.`
-          },
-          { status: 400 }
-        );
-      }
     }
 
     const origin = new URL(request.url).origin;

@@ -233,6 +233,8 @@ export interface ValidationOptions {
 	 * replaced. Without it, `previewUrl` is not used.
 	 */
 	previewSiteDataPath?: string;
+	/** The Variable share block. Only the worker sets it, from its variable `VARIABLE_SHARE_BLOCK`. */
+	variableShareBlock?: boolean;
 	/**
 	 * Policy of the unused styles check. The worker sets it from its
 	 * settings; a value from the client is replaced.

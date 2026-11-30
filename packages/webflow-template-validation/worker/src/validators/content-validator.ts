@@ -36,6 +36,7 @@ import { isWebflowGeneratedVideoPosterSource } from '../utils/asset-utils';
 import { hasTemplateTitleSuffix } from '../utils/template-title';
 import { imageSpaceReserved, loadPageStyles, type PageStyles, type StyledNode } from './image-reserved-space';
 import { auditFontLicenses } from './font-licenses';
+import { auditVariableShare } from './variable-share';
 import {
 	REVIEWER_UTILITY_PATHS,
 	auditReviewerStandards,
@@ -341,7 +342,13 @@ export async function validateContent(
 			// was not read is not unused.
 			// With a preview link, the Designer's site data gives the Clean
 			// up list and no page list is necessary.
-			...(await auditFontLicenses(siteUrl, classUsage.stylesheetUrls)),
+			// The font check and the Variable share both read the site stylesheet. They run
+			// at the same time, so a stylesheet that does not answer costs one timeout, not two.
+			// The share blocks only when the worker variable turns the block on.
+			...(await Promise.all([
+				auditFontLicenses(siteUrl, classUsage.stylesheetUrls),
+				auditVariableShare(classUsage.stylesheetUrls, options?.variableShareBlock === true)
+			])).flat(),
 			...(await auditFromDesignerOrPublishedPages())
 		];
 
