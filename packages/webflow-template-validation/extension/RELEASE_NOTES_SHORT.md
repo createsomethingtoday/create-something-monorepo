@@ -1,11 +1,13 @@
-# Webflow Way Validator v1.3.8
+# Webflow Way Validator v1.3.14
 
 ## Changes/Fixes
 
-- Restores the last report only for the site that produced it; earlier builds could show a different site's report and URL when the panel opened on another site.
-- Keeps the Fix List per site and clears the old global entries on first load.
-- Validator script setup and Designer validation errors now say why the request failed (server status, timeout, or blocked network).
+- New report layout: one result block with the outcome, counts, score and next action. Categories with work come first; long categories show 8 findings and a "Show more" button.
+- A run shows its progress bar and current step.
+- New empty state, a two-column Options menu that fits the panel, and a clearer script setup.
+- Larger small text and higher contrast for muted text.
+- No change to checks, findings or the score.
 
 ## Worker pairing
 
-No Worker change required. Works with Worker 2.5.3.
+No Worker change. Works with Worker 2.20.1.

@@ -19,7 +19,8 @@ const tables = {
   categories: 'tblSygBX7adZ4VNjK',
   creators: 'tbljt0plqxdMARZXb',
   snapshot: 'tblSnapshotTest01',
-  sellers: 'tblkyKZ5nGOcEqb5r'
+  sellers: 'tblkyKZ5nGOcEqb5r',
+  sellers90: 'tblAlUQbYfyQZ81hK'
 };
 const fixture = () => ({
   sellers: [
@@ -28,7 +29,10 @@ const fixture = () => ({
       MRP_ID: 'b'.repeat(24),
       NAME: 'Template',
       SALES_30D: 3,
-      REVENUE_30D: 150
+      FULFILLMENT_SALES_30D: 1,
+      REVENUE_30D: 150,
+      FULFILLMENT_REVENUE_30D: 50,
+      LOADED_THROUGH: '2026-09-22T05:00:00.000Z'
     }
   ],
   records: {
@@ -59,10 +63,8 @@ function run(data, args = ['--execute'], configured = true) {
     const core = join(root, 'packages/webflow-dashboard-core/src');
     mkdirSync(core, { recursive: true });
     copyFileSync(join(here, 'sync.mjs'), join(dir, 'sync.mjs'));
-    copyFileSync(
-      join(here, '../../webflow-dashboard-core/src/marketplace-snapshot.mjs'),
-      join(core, 'marketplace-snapshot.mjs')
-    );
+    for (const file of ['marketplace-snapshot.mjs', 'marketplace-insights-publish.mjs'])
+      copyFileSync(join(here, '../../webflow-dashboard-core/src', file), join(core, file));
     mkdirSync(join(root, 'bin'));
     writeFileSync(
       join(root, 'bin/uvx'),
@@ -137,6 +139,16 @@ test('publishes one complete snapshot and reads it back without legacy writes', 
     [['PATCH', tables.snapshot]]
   );
   assert.equal(result.snapshot.summary.totalSales, 3);
+  assert.equal(result.snapshot.summary.fulfillmentSales, 1);
+  assert.equal(result.snapshot.leaderboard[0].fulfillmentSales30d, 1);
+});
+test('snowflake source refuses a window the orders load does not cover yet', () => {
+  const data = fixture();
+  data.sellers[0].LOADED_THROUGH = '2026-09-21T09:00:00.000Z';
+  const result = run(data);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /loaded only through 2026-09-21T09:00:00.000Z/);
+  assert.deepEqual(result.writes, []);
 });
 test('dry-run writes only a local review artifact', () => {
   const result = run(fixture(), [], false);
@@ -165,7 +177,9 @@ test('duplicate names preserve stable IDs and creator attribution', () => {
     MRP_ID: 'd'.repeat(24),
     NAME: 'Template',
     SALES_30D: 2,
-    REVENUE_30D: 100
+    FULFILLMENT_SALES_30D: 0,
+    REVENUE_30D: 100,
+    FULFILLMENT_REVENUE_30D: 0
   });
   data.records[tables.assets].push({
     id: 'recOther',
@@ -313,4 +327,131 @@ test('airtable source fails when revenue does not match the window total', () =>
   assert.equal(result.status, 1);
   assert.match(result.stderr, /incomplete/);
   assert.equal(result.writes.length, 0);
+});
+
+test('airtable source carries fulfillment-link sales when the activation writes them', () => {
+  const result = run(airtableFixture([sellerRow({ fld7zlIkAV4GDW7rk: 2 })]), ['--execute', '--source', 'airtable']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.snapshot.summary.fulfillmentSales, 2);
+});
+test('airtable source fails when only some rows carry fulfillment-link sales', () => {
+  const second = sellerRow({ fldgZHXYZqlX2HSag: 'c'.repeat(24), fld7zlIkAV4GDW7rk: 1 });
+  const result = run(airtableFixture([sellerRow(), second]), ['--execute', '--source', 'airtable']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /FULFILLMENT_SALES_30D on 1 of 2 rows/);
+  assert.deepEqual(result.writes, []);
+});
+
+// Fivetran → Airtable 90-day source. It is an extra: a window that is missing or
+// fails a check is left out with a note, and the 30-day snapshot is still published.
+const seller90Row = (overrides = {}) => ({
+  id: 'recNinety' + Math.random().toString(36).slice(2, 8),
+  fields: {
+    fldfJICjIS6eofVt6: 'a'.repeat(24),
+    fldpxJApQWqim37qz: 7,
+    fldPyxD0llHujBU3O: 2,
+    fldTGr1pXKuiABrpk: 350,
+    fldrmaKXTVX3FCVTy: '2026-09-21T16:00:00.000Z',
+    fldEG1qLSCRTSULI9: 1,
+    fldq4EZZJ38MH7naO: 7,
+    fld1kUy9e4XD68Tib: 350,
+    ...overrides
+  }
+});
+const ninetyFixture = (rows90, rows30 = [sellerRow({ fld7zlIkAV4GDW7rk: 1 })]) => {
+  const data = airtableFixture(rows30);
+  data.records[tables.sellers90] = rows90;
+  return data;
+};
+// The last log line is "<ISO time> <receipt JSON>".
+const receiptOf = (result) => {
+  const line = result.stdout.trim().split('\n').at(-1);
+  return JSON.parse(line.slice(line.indexOf('{')));
+};
+const published = (result) => {
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.writes.length, 1);
+  assert.equal(result.snapshot.summary.totalSales, 3);
+  return receiptOf(result);
+};
+test('airtable source adds the 90-day window when its table holds the complete window', () => {
+  const second = { fldfJICjIS6eofVt6: 'c'.repeat(24), fldpxJApQWqim37qz: 2, fldPyxD0llHujBU3O: 0, fldTGr1pXKuiABrpk: 98 };
+  const totals = { fldEG1qLSCRTSULI9: 2, fldq4EZZJ38MH7naO: 9, fld1kUy9e4XD68Tib: 448 };
+  const stale = seller90Row({ fldfJICjIS6eofVt6: 'd'.repeat(24), fldrmaKXTVX3FCVTy: '2026-09-14T16:00:00.000Z' });
+  const result = run(ninetyFixture([seller90Row(totals), seller90Row({ ...second, ...totals }), stale]), ['--execute', '--source', 'airtable']);
+  const receipt = published(result);
+  assert.deepEqual(receipt.windowNotes, []);
+  assert.equal(result.snapshot.summary.totalSales90d, 9);
+  assert.equal(result.snapshot.summary.totalRevenue90d, 448);
+  assert.equal(result.snapshot.summary.sellingTemplates90d, 2);
+  const agency = result.snapshot.categories.find((row) => row.subcategory === 'Agency');
+  assert.equal(agency.totalSales90d, 7);
+  assert.equal(agency.fulfillmentSales90d, 2);
+});
+test('a 90-day table with no rows for the window is left out and noted', () => {
+  const result = run(ninetyFixture([seller90Row({ fldrmaKXTVX3FCVTy: '2026-09-14T16:00:00.000Z' })]), ['--execute', '--source', 'airtable']);
+  const receipt = published(result);
+  assert.equal(result.snapshot.summary.totalSales90d, undefined);
+  assert.equal(receipt.windowNotes.length, 1);
+  assert.equal(receipt.windowNotes[0].kind, '90-day-source-left-out');
+  assert.match(receipt.windowNotes[0].reason, /90-day sellers activation has no rows for window 2026-09-21T16:00:00.000Z/);
+});
+test('a partly written 90-day window is left out and noted', () => {
+  const result = run(ninetyFixture([seller90Row({ fldEG1qLSCRTSULI9: 2, fldq4EZZJ38MH7naO: 9 })]), ['--execute', '--source', 'airtable']);
+  const receipt = published(result);
+  assert.equal(result.snapshot.summary.totalSales90d, undefined);
+  assert.match(receipt.windowNotes[0].reason, /90-day sellers rows are incomplete/);
+});
+test('a 90-day window that does not contain a 30-day seller is left out and noted', () => {
+  const other = { fldfJICjIS6eofVt6: 'c'.repeat(24) };
+  const result = run(ninetyFixture([seller90Row(other)]), ['--execute', '--source', 'airtable']);
+  const receipt = published(result);
+  assert.equal(result.snapshot.summary.totalSales90d, undefined);
+  assert.match(receipt.windowNotes[0].reason, /90-day sales below 30-day sales/);
+});
+test('a 90-day table that cannot be read does not stop the 30-day snapshot', () => {
+  // The fixture has no 90-day table, so the mock rejects the read.
+  const result = run(airtableFixture([sellerRow()]), ['--execute', '--source', 'airtable']);
+  const receipt = published(result);
+  assert.equal(receipt.windowNotes[0].kind, '90-day-source-left-out');
+});
+test('snowflake source does not read the 90-day table', () => {
+  const result = run(fixture());
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.calls.some((call) => call.table === tables.sellers90), false);
+  assert.deepEqual(receiptOf(result).windowNotes, []);
+});
+
+// Fulfillment-link revenue (FULFILLMENT_REVENUE_30D). With it, leaderboard revenue
+// and revenue rank use Marketplace checkout only; sales counts keep link sales.
+test('snowflake source gives the leaderboard its checkout revenue', () => {
+  const result = run(fixture());
+  assert.equal(result.status, 0, result.stderr);
+  const [row] = result.snapshot.leaderboard;
+  assert.equal(row.totalSales30d, 3);
+  assert.equal(row.totalRevenue30d, 150);
+  assert.equal(row.checkoutRevenue30d, 100);
+  assert.equal(result.snapshot.summary.totalRevenue, 150);
+  assert.equal(result.snapshot.summary.checkoutRevenue, 100);
+});
+test('airtable source carries fulfillment-link revenue when the activation writes it', () => {
+  const rows = [sellerRow({ fld7zlIkAV4GDW7rk: 2, fldlTdFquWfV8hiL0: 100 })];
+  const result = run(airtableFixture(rows), ['--execute', '--source', 'airtable']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.snapshot.leaderboard[0].checkoutRevenue30d, 50);
+  assert.equal(result.snapshot.summary.checkoutRevenue, 50);
+});
+test('airtable source without the revenue column keeps list-price ranking', () => {
+  const result = run(airtableFixture([sellerRow({ fld7zlIkAV4GDW7rk: 2 })]), ['--execute', '--source', 'airtable']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.snapshot.leaderboard[0].checkoutRevenue30d, undefined);
+  assert.equal(result.snapshot.summary.checkoutRevenue, undefined);
+});
+test('airtable source fails when only some rows carry fulfillment-link revenue', () => {
+  const first = sellerRow({ fld7zlIkAV4GDW7rk: 1, fldlTdFquWfV8hiL0: 50, fldkJiQBUdfWUMP7Q: 2, fld31oTda0kji5IDi: 6, fldzB6kawJH32fDmA: 300 });
+  const second = sellerRow({ fldgZHXYZqlX2HSag: 'c'.repeat(24), fld7zlIkAV4GDW7rk: 0, fldkJiQBUdfWUMP7Q: 2, fld31oTda0kji5IDi: 6, fldzB6kawJH32fDmA: 300 });
+  const result = run(airtableFixture([first, second]), ['--execute', '--source', 'airtable']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /FULFILLMENT_REVENUE_30D on 1 of 2 rows/);
+  assert.deepEqual(result.writes, []);
 });

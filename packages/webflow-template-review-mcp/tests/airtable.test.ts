@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { AirtableClient } from '../src/airtable.js';
+import { AirtableClient, AirtableClientError, findFeedbackTextChange } from '../src/airtable.js';
 import { CONFIRMED_ASSET_FIELDS, CONFIRMED_VERSION_FIELDS, CONFIRMED_WRITE_FIELD_IDS, FEATURED_ASSET_FIELDS, FEATURED_ASSET_FIELD_IDS, METRICS_ASSET_FIELD_IDS, TABLE_IDS } from '../src/schema.js';
 
 const ericReviewer = {
@@ -1619,6 +1619,9 @@ test('listFeaturedCandidates filters to the remaining-eligible pool and summariz
               [FEATURED_ASSET_FIELDS.reviewerPick]: true,
               [FEATURED_ASSET_FIELDS.reviewerPickReason]: 'Strong layout system for agency sites.',
               [FEATURED_ASSET_FIELDS.votingStateLink]: ['rec_state_ald'],
+              [CONFIRMED_ASSET_FIELDS.marketplaceStatus]: '3️⃣Published🚀',
+              [FEATURED_ASSET_FIELDS.creatorWfUserId]: ['5afb33b1a028bed3150386aa'],
+              [FEATURED_ASSET_FIELDS.listingUrlUtm]: 'https://webflow.com/templates/html/alderas-website-template?utm_source=youtube&utm_medium=video-description',
             },
           },
           {
@@ -1632,6 +1635,7 @@ test('listFeaturedCandidates filters to the remaining-eligible pool and summariz
               [FEATURED_ASSET_FIELDS.creatorLink]: ['rec_creator_grabui'],
               [FEATURED_ASSET_FIELDS.creatorName]: 'Grabui Library',
               [FEATURED_ASSET_FIELDS.creatorTimesFeatured]: [4],
+              [CONFIRMED_ASSET_FIELDS.marketplaceStatus]: '3️⃣Published🚀',
             },
           },
         ],
@@ -1645,8 +1649,10 @@ test('listFeaturedCandidates filters to the remaining-eligible pool and summariz
   assert.ok(formula.includes(`{${FEATURED_ASSET_FIELDS.isEligibleForUpcomingFeatured}} = 1`));
   assert.ok(formula.includes(`DATETIME_DIFF(TODAY(), {${CONFIRMED_ASSET_FIELDS.submittedDate}}, 'months') <= 1`));
   assert.ok(formula.includes(`NOT({${FEATURED_ASSET_FIELDS.isFeatured}})`));
+  assert.ok(formula.includes(`{${CONFIRMED_ASSET_FIELDS.marketplaceStatus}} = '3️⃣Published🚀'`));
 
   assert.equal(result.monthsBackApplied, 1);
+  assert.equal(result.publishedOnlyApplied, true);
   assert.equal(result.includeAlreadyFeaturedApplied, false);
   assert.equal(result.summary.templatesAvailable, 2);
   assert.equal(result.summary.creatorsAvailable, 2);
@@ -1655,6 +1661,7 @@ test('listFeaturedCandidates filters to the remaining-eligible pool and summariz
   assert.equal(result.summary.reviewerPicksMade, 1);
   assert.equal(result.summary.pickReasonsWritten, 1);
   assert.deepEqual(result.summary.categoryCounts, { Business: 2, Agency: 1 });
+  assert.equal(result.summary.missingCreatorWfUserIdCount, 1);
 
   // Current-month submissions sort ahead of past-month fallback candidates.
   assert.equal(result.candidates[0]?.templateName, 'Brokerwise');
@@ -1671,6 +1678,20 @@ test('listFeaturedCandidates filters to the remaining-eligible pool and summariz
   assert.equal(result.candidates[1]?.votingStateId, 'rec_state_ald');
   assert.deepEqual(result.candidates[1]?.voteTallies, { up: 3, down: 1, net: 2, inQualifiedPool: true });
   assert.equal(result.candidates[0]?.voteTallies, undefined);
+
+  // Reviewers get a clean listing link (campaign UTM stripped) next to the live site.
+  assert.equal(result.candidates[1]?.listingUrl, 'https://webflow.com/templates/html/alderas-website-template');
+  assert.equal(result.candidates[1]?.websiteUrl, 'https://alderas.webflow.io');
+  assert.equal(result.candidates[0]?.listingUrl, undefined);
+
+  // The notifier skips creators without a WF User ID — flag it before the pick.
+  assert.equal(result.candidates[1]?.hasCreatorWfUserId, true);
+  assert.deepEqual(result.candidates[1]?.readinessWarnings, []);
+  assert.equal(result.candidates[0]?.hasCreatorWfUserId, false);
+  assert.deepEqual(
+    result.candidates[0]?.readinessWarnings.map((warning) => warning.split(':')[0]),
+    ['missing_creator_wf_user_id'],
+  );
 });
 
 test('listFeaturedCandidates keeps already-featured templates only when asked', async () => {
@@ -1689,6 +1710,41 @@ test('listFeaturedCandidates keeps already-featured templates only when asked', 
   const formula = capturedFormulas[0] ?? '';
   assert.ok(!formula.includes(`NOT({${FEATURED_ASSET_FIELDS.isFeatured}})`));
   assert.ok(formula.includes(`DATETIME_DIFF(TODAY(), {${CONFIRMED_ASSET_FIELDS.submittedDate}}, 'months') <= 0`));
+});
+
+test('listFeaturedCandidates can include unpublished assets and flags them', async () => {
+  const capturedFormulas: string[] = [];
+  const client = new AirtableClient({
+    apiKey: 'test',
+    fetchFn: async (input) => {
+      const url = new URL(String(input));
+      capturedFormulas.push(url.searchParams.get('filterByFormula') ?? '');
+      return jsonResponse({
+        records: [
+          {
+            id: 'rec_candidate_archived',
+            createdTime: new Date().toISOString(),
+            fields: {
+              [CONFIRMED_ASSET_FIELDS.name]: 'Terrot Archived 20261015',
+              [CONFIRMED_ASSET_FIELDS.submittedDate]: new Date().toISOString(),
+              [CONFIRMED_ASSET_FIELDS.marketplaceStatus]: '4️⃣Delisted☠️',
+              [FEATURED_ASSET_FIELDS.creatorWfUserId]: ['5afb33b1a028bed3150386aa'],
+            },
+          },
+        ],
+      });
+    },
+  });
+
+  const result = await client.listFeaturedCandidates({ publishedOnly: false });
+
+  assert.ok(!(capturedFormulas[0] ?? '').includes(CONFIRMED_ASSET_FIELDS.marketplaceStatus));
+  assert.equal(result.publishedOnlyApplied, false);
+  assert.equal(result.candidates[0]?.marketplaceStatus, '4️⃣Delisted☠️');
+  assert.deepEqual(
+    result.candidates[0]?.readinessWarnings.map((warning) => warning.split(':')[0]),
+    ['not_published'],
+  );
 });
 
 test('setFeaturedPick stages drafts by field ID and surfaces style warnings', async () => {
@@ -2169,4 +2225,110 @@ test('setVersionZendeskTicket enforces a fresh-read precondition and writes only
   assert.deepEqual(patch!.body, { fields: { fldHKvyh55jJ0VK1u: '1200001' } });
   assert.equal(result.previousTicketId, '1199299');
   assert.equal(result.version.zendeskTicketId, '1200001');
+});
+
+test('findFeedbackTextChange ignores line endings and outer whitespace, and reports the first difference', () => {
+  assert.equal(findFeedbackTextChange('1. Fix the link.\r\n2. Publish.', '1. Fix the link.\n2. Publish.\n'), null);
+  const change = findFeedbackTextChange('The mailto link reads hello\\@example.com.', 'The mailto link reads hello@example.com.');
+  assert.equal(change?.index, 27);
+  assert.match(change?.sent ?? '', /hello\\@example/);
+  assert.match(change?.stored ?? '', /hello@example/);
+});
+
+test('updateVersionReview holds the status change when Airtable stores different feedback text', async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const client = new AirtableClient({
+    apiKey: 'test',
+    fetchFn: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { fields: Record<string, unknown> };
+      bodies.push(body.fields);
+      return jsonResponse({
+        id: 'rec_version_text_changed',
+        createdTime: '2026-11-23T00:00:00.000Z',
+        fields: {
+          [CONFIRMED_VERSION_FIELDS.assetRecordId]: 'rec_asset_current',
+          [CONFIRMED_VERSION_FIELDS.reviewFeedback]: 'The mailto link reads hello@example.com.\n',
+        },
+      });
+    },
+  });
+
+  await assert.rejects(
+    client.updateVersionReview('rec_version_text_changed', {
+      review_status: '📤Changes Requested',
+      review_feedback: 'The mailto link reads hello\\@example.com.',
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof AirtableClientError);
+      assert.equal(error.code, 'FEEDBACK_TEXT_CHANGED');
+      assert.equal(error.status, 409);
+      assert.match(error.message, /status was not changed/);
+      return true;
+    },
+  );
+  // Only the feedback write happened; the status write never ran.
+  assert.deepEqual(bodies, [{ [CONFIRMED_WRITE_FIELD_IDS.versions.reviewFeedback]: 'The mailto link reads hello\\@example.com.' }]);
+});
+
+test('updateVersionReview writes the feedback first and the status second when the stored text matches', async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const client = new AirtableClient({
+    apiKey: 'test',
+    fetchFn: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { fields: Record<string, unknown> };
+      bodies.push(body.fields);
+      return jsonResponse({
+        id: 'rec_version_text_same',
+        createdTime: '2026-11-23T00:00:00.000Z',
+        fields: {
+          [CONFIRMED_VERSION_FIELDS.assetRecordId]: 'rec_asset_current',
+          [CONFIRMED_VERSION_FIELDS.reviewFeedback]: '1. Fix the link.\n',
+          ...(bodies.length === 2 ? { [CONFIRMED_VERSION_FIELDS.reviewStatus]: '📤Changes Requested' } : {}),
+        },
+      });
+    },
+  });
+
+  const version = await client.updateVersionReview('rec_version_text_same', {
+    review_status: '📤Changes Requested',
+    review_feedback: '1. Fix the link.',
+  });
+
+  assert.deepEqual(bodies, [
+    { [CONFIRMED_WRITE_FIELD_IDS.versions.reviewFeedback]: '1. Fix the link.' },
+    { [CONFIRMED_VERSION_FIELDS.reviewStatus]: '📤Changes Requested' },
+  ]);
+  assert.equal(version.reviewStatus, '📤Changes Requested');
+});
+
+test('updateVersionReview reports feedback that another save replaced between the two writes', async () => {
+  let calls = 0;
+  const client = new AirtableClient({
+    apiKey: 'test',
+    fetchFn: async () => {
+      calls += 1;
+      return jsonResponse({
+        id: 'rec_version_text_replaced',
+        createdTime: '2026-11-23T00:00:00.000Z',
+        fields: {
+          [CONFIRMED_VERSION_FIELDS.assetRecordId]: 'rec_asset_current',
+          [CONFIRMED_VERSION_FIELDS.reviewFeedback]: calls === 1 ? '1. Fix the link.\n' : 'An unfinished draft.\n',
+        },
+      });
+    },
+  });
+
+  await assert.rejects(
+    client.updateVersionReview('rec_version_text_replaced', {
+      review_status: '📤Changes Requested',
+      review_feedback: '1. Fix the link.',
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof AirtableClientError);
+      assert.equal(error.code, 'FEEDBACK_REPLACED_DURING_DECISION');
+      assert.deepEqual((error.details as { status_changed: boolean }).status_changed, true);
+      return true;
+    },
+  );
+  assert.equal(calls, 2);
 });

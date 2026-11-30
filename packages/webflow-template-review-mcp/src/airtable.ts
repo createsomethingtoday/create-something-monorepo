@@ -81,6 +81,57 @@ function assertNoRawHtmlInCreatorFeedback(field: 'review_feedback' | 'rejection_
   }
 }
 
+// 📝Review Feedback is a rich text field: Airtable parses the text as Markdown when it is
+// saved and can change it (a backslash before punctuation is dropped; observed: Nooir,
+// 2026-11-23, a quoted "\@" reached the creator as "@"). The Review Status Trigger
+// automation sends the stored text to the creator, so a changed text must stop the decision.
+function normalizeFeedbackText(text: string): string {
+  return text.replace(/\r\n/g, '\n').trim();
+}
+
+/** Null when the stored text is the text that was sent; otherwise where they first differ. */
+export function findFeedbackTextChange(sent: string, stored: string): { index: number; sent: string; stored: string } | null {
+  const a = normalizeFeedbackText(sent);
+  const b = normalizeFeedbackText(stored);
+  if (a === b) return null;
+  let index = 0;
+  while (index < a.length && index < b.length && a[index] === b[index]) index += 1;
+  const from = Math.max(0, index - 30);
+  return { index, sent: a.slice(from, index + 30), stored: b.slice(from, index + 30) };
+}
+
+function assertFeedbackStoredAsSent(
+  field: 'review_feedback' | 'rejection_feedback',
+  sent: string | undefined,
+  stored: string | undefined,
+  statusHeld: boolean,
+): void {
+  // A response without the field cannot be compared; Airtable returns it by name on every update.
+  if (sent === undefined || stored === undefined) return;
+  const change = findFeedbackTextChange(sent, stored);
+  if (change === null) return;
+  throw new AirtableClientError(
+    'FEEDBACK_TEXT_CHANGED',
+    `Airtable changed the ${field} text when it saved it (rich text Markdown), near "${change.sent}" (stored as "${change.stored}"). ` +
+      (statusHeld ? 'The review status was not changed and nothing was sent to the creator. ' : '') +
+      'Reword that part without Markdown characters such as a backslash, then send it again.',
+    409,
+    { field, ...change, status_changed: false },
+  );
+}
+
+function assertFeedbackUnchangedAfterStatus(field: 'review_feedback' | 'rejection_feedback', sent: string | undefined, stored: string | undefined): void {
+  if (sent === undefined || stored === undefined) return;
+  const change = findFeedbackTextChange(sent, stored);
+  if (change === null) return;
+  throw new AirtableClientError(
+    'FEEDBACK_REPLACED_DURING_DECISION',
+    `Another save replaced the ${field} text while this decision was written, near "${change.stored}". The review status WAS changed, so the creator may get the other text. Read the review thread now and send a correction if it is wrong.`,
+    409,
+    { field, ...change, status_changed: true },
+  );
+}
+
 // A published Webflow site legitimately serves assets under two cdn.prod.website-files.com
 // prefixes: the site ID (Designer/Assets-panel uploads) and the CMS database ID (uploads
 // made through CMS image fields). Reviewer sessions that crawl the HTML and group image
@@ -247,6 +298,8 @@ export interface TemplateReviewFeaturedCandidate {
   assetId: string;
   templateName: string;
   websiteUrl?: string;
+  /** Public Marketplace listing page, campaign UTM removed so reviewer visits are not attributed to it. */
+  listingUrl?: string;
   submittedDate?: string;
   monthsSinceSubmission: number | null;
   qualityScore?: string;
@@ -261,6 +314,11 @@ export interface TemplateReviewFeaturedCandidate {
   isFeatured: boolean;
   featuredPeriod?: string;
   votingStateId?: string;
+  marketplaceStatus?: string;
+  /** False means the notifier will skip this creator until 🎨🔑Creator WF User ID is backfilled. */
+  hasCreatorWfUserId: boolean;
+  /** Pre-pick checks a reviewer must clear by hand; empty when the candidate is ready. */
+  readinessWarnings: string[];
   voteTallies?: {
     up: number;
     down: number;
@@ -272,12 +330,15 @@ export interface TemplateReviewFeaturedCandidate {
 export interface TemplateReviewFeaturedCandidatesQuery {
   monthsBack?: number;
   includeAlreadyFeatured?: boolean;
+  /** Default true: only 🚀Marketplace Status = Published (drops archived, delisted and unpublished assets). */
+  publishedOnly?: boolean;
   limit?: number;
 }
 
 export interface TemplateReviewFeaturedCandidatesResult {
   monthsBackApplied: number;
   includeAlreadyFeaturedApplied: boolean;
+  publishedOnlyApplied: boolean;
   summary: {
     templatesAvailable: number;
     creatorsAvailable: number;
@@ -287,6 +348,8 @@ export interface TemplateReviewFeaturedCandidatesResult {
     pickReasonsWritten: number;
     /** Candidate count per template category, for balancing the batch across category trends. */
     categoryCounts: Record<string, number>;
+    /** Candidates whose creator has no 🎨🔑Creator WF User ID — the featured email would be skipped. */
+    missingCreatorWfUserIdCount: number;
   };
   candidates: TemplateReviewFeaturedCandidate[];
 }
@@ -394,6 +457,7 @@ export interface TemplateReviewVersion {
   reviewStatus?: string;
   qualityRating?: string;
   improvementAreas?: string[];
+  creatorTrustLevel?: number;
   reviewFeedback?: string;
   agentReviewFeedback?: string;
   reviewChecklist?: string;
@@ -783,13 +847,35 @@ function monthsSinceSubmission(submittedIso: string | undefined, now: Date): num
   return Math.max(0, months);
 }
 
+function withoutQuery(value?: string): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 function mapFeaturedCandidate(record: AirtableRecord, now: Date): TemplateReviewFeaturedCandidate {
   const fields = record.fields;
   const submittedDate = firstString(fields[CONFIRMED_ASSET_FIELDS.submittedDate]);
+  const marketplaceStatus = firstString(fields[CONFIRMED_ASSET_FIELDS.marketplaceStatus]);
+  const hasCreatorWfUserId = stringArray(fields[FEATURED_ASSET_FIELDS.creatorWfUserId]).some((id) => id.trim() !== '');
+  const readinessWarnings: string[] = [];
+  if (marketplaceStatus !== MARKETPLACE_STATUS_PUBLISHED) {
+    readinessWarnings.push(`not_published: 🚀Marketplace Status is ${marketplaceStatus ?? 'empty'} — a featured template must be live on the Marketplace.`);
+  }
+  if (!hasCreatorWfUserId) {
+    readinessWarnings.push('missing_creator_wf_user_id: the creator has no 🎨🔑Creator WF User ID, so the featured notifier will skip them until it is backfilled.');
+  }
   return {
     assetId: record.id,
     templateName: firstString(fields[CONFIRMED_ASSET_FIELDS.name]) ?? '',
     websiteUrl: firstString(fields[CONFIRMED_ASSET_FIELDS.websiteUrl]),
+    listingUrl: withoutQuery(firstString(fields[FEATURED_ASSET_FIELDS.listingUrlUtm])),
     submittedDate,
     monthsSinceSubmission: monthsSinceSubmission(submittedDate, now),
     qualityScore: firstString(fields[CONFIRMED_ASSET_FIELDS.qualityScore]),
@@ -804,6 +890,9 @@ function mapFeaturedCandidate(record: AirtableRecord, now: Date): TemplateReview
     isFeatured: fields[FEATURED_ASSET_FIELDS.isFeatured] === true,
     featuredPeriod: firstString(fields[FEATURED_ASSET_FIELDS.isFeaturedPeriod]),
     votingStateId: stringArray(fields[FEATURED_ASSET_FIELDS.votingStateLink])[0],
+    marketplaceStatus,
+    hasCreatorWfUserId,
+    readinessWarnings,
   };
 }
 
@@ -1188,6 +1277,7 @@ function mapVersion(record: AirtableRecord): TemplateReviewVersion {
     reviewStatus: firstString(record.fields[CONFIRMED_VERSION_FIELDS.reviewStatus]),
     qualityRating: firstString(record.fields[CONFIRMED_VERSION_FIELDS.qualityRating]),
     improvementAreas: stringArray(record.fields[CONFIRMED_VERSION_FIELDS.improvementAreas]),
+    creatorTrustLevel: firstNumber(record.fields[CONFIRMED_VERSION_FIELDS.creatorTrustLevel]),
     reviewFeedback: firstString(record.fields[CONFIRMED_VERSION_FIELDS.reviewFeedback]),
     agentReviewFeedback: firstString(record.fields[CONFIRMED_VERSION_FIELDS.agentReviewFeedback]),
     reviewChecklist: firstString(record.fields[CONFIRMED_VERSION_FIELDS.reviewChecklist]),
@@ -1515,11 +1605,14 @@ export class AirtableClient {
    * formula, which also caps how often an asset can be re-featured), not
    * already featured, and submitted within the current month or up to
    * `monthsBack` months earlier. Verified against the live interface
-   * 2026-08-26 (monthsBack=1 → 39 templates / 33 creators).
+   * 2026-08-26 (monthsBack=1 → 39 templates / 33 creators). Unlike the
+   * interface stat, it also drops assets that are not Published by default
+   * (archived assets keep a passing eligibility formula).
    */
   async listFeaturedCandidates(query: TemplateReviewFeaturedCandidatesQuery = {}): Promise<TemplateReviewFeaturedCandidatesResult> {
     const monthsBack = query.monthsBack ?? 1;
     const includeAlreadyFeatured = query.includeAlreadyFeatured ?? false;
+    const publishedOnly = query.publishedOnly ?? true;
     const records = await this.listRecords({
       tableId: TABLE_IDS.assets,
       fieldNames: [
@@ -1528,6 +1621,7 @@ export class AirtableClient {
         CONFIRMED_ASSET_FIELDS.submittedDate,
         CONFIRMED_ASSET_FIELDS.qualityScore,
         CONFIRMED_ASSET_FIELDS.categoryNames,
+        CONFIRMED_ASSET_FIELDS.marketplaceStatus,
         ...Object.values(FEATURED_ASSET_FIELDS),
       ],
       filterByFormula: andFormula([
@@ -1535,6 +1629,7 @@ export class AirtableClient {
         `{${FEATURED_ASSET_FIELDS.isEligibleForUpcomingFeatured}} = 1`,
         `DATETIME_DIFF(TODAY(), {${CONFIRMED_ASSET_FIELDS.submittedDate}}, 'months') <= ${monthsBack}`,
         includeAlreadyFeatured ? null : `NOT({${FEATURED_ASSET_FIELDS.isFeatured}})`,
+        publishedOnly ? `{${CONFIRMED_ASSET_FIELDS.marketplaceStatus}} = '${MARKETPLACE_STATUS_PUBLISHED}'` : null,
       ]),
       sortField: CONFIRMED_ASSET_FIELDS.submittedDate,
       sortDirection: 'desc',
@@ -1591,6 +1686,7 @@ export class AirtableClient {
     return {
       monthsBackApplied: monthsBack,
       includeAlreadyFeaturedApplied: includeAlreadyFeatured,
+      publishedOnlyApplied: publishedOnly,
       summary: {
         templatesAvailable: candidates.length,
         creatorsAvailable: creatorIds.size,
@@ -1599,6 +1695,7 @@ export class AirtableClient {
         reviewerPicksMade: candidates.filter((candidate) => candidate.reviewerPick).length,
         pickReasonsWritten: candidates.filter((candidate) => Boolean(candidate.reviewerPickReason)).length,
         categoryCounts,
+        missingCreatorWfUserIdCount: candidates.filter((candidate) => !candidate.hasCreatorWfUserId).length,
       },
       candidates,
     };
@@ -2336,7 +2433,31 @@ export class AirtableClient {
 
     const shouldReassertReviewOwner = requestedReviewOwner !== undefined && Object.keys(fields).some((fieldName) => fieldName !== CONFIRMED_VERSION_FIELDS.reviewOwner);
 
-    const updated = await this.updateRecord(TABLE_IDS.assetVersions, versionId, fields);
+    // Creator-facing feedback is saved first and compared with what was sent. The other
+    // fields (the status change that starts the automation) are written only when it matches.
+    const feedbackFields: Record<string, unknown> = {};
+    for (const key of [CONFIRMED_WRITE_FIELD_IDS.versions.reviewFeedback, CONFIRMED_VERSION_FIELDS.rejectionFeedback]) {
+      if (key in fields) feedbackFields[key] = fields[key];
+    }
+    const hasFeedback = Object.keys(feedbackFields).length > 0;
+    const otherFields = Object.fromEntries(Object.entries(fields).filter(([key]) => !(key in feedbackFields)));
+    const hasOther = Object.keys(otherFields).length > 0;
+
+    let updated = await this.updateRecord(TABLE_IDS.assetVersions, versionId, hasFeedback ? feedbackFields : fields);
+    if (hasFeedback) {
+      const stored = mapVersion(updated);
+      assertFeedbackStoredAsSent('review_feedback', input.review_feedback, stored.reviewFeedback, hasOther);
+      assertFeedbackStoredAsSent('rejection_feedback', input.rejection_feedback, stored.rejectionFeedback, hasOther);
+      if (hasOther) {
+        updated = await this.updateRecord(TABLE_IDS.assetVersions, versionId, otherFields);
+        // Two requests leave a short window in which another save can replace the feedback
+        // (a draft saved from a second session). It cannot be closed from here, so it is reported:
+        // the second answer must still hold the text that was compared.
+        const after = mapVersion(updated);
+        assertFeedbackUnchangedAfterStatus('review_feedback', input.review_feedback, after.reviewFeedback);
+        assertFeedbackUnchangedAfterStatus('rejection_feedback', input.rejection_feedback, after.rejectionFeedback);
+      }
+    }
     if (shouldReassertReviewOwner && requestedReviewOwner !== undefined) {
       return this.reassertVersionReviewOwner(versionId, requestedReviewOwner);
     }

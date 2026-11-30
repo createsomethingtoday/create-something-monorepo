@@ -1,10 +1,10 @@
 // Immutable release identity; never replace bytes at this versioned path.
 export const gigiBeta = {
-  version: '0.2.10',
-  filename: 'GiGi-0.2.10-arm64-private-beta.dmg',
-  bytes: 98757383,
-  sha256: '95a4a59b739187c8d1c8765339f913a1ccb262de10ecac47f67194b946e20b1c',
-  url: 'https://media.createsomething.io/releases/gigi/0.2.10/GiGi-0.2.10-arm64-private-beta.dmg'
+  version: '0.3.8',
+  filename: 'GiGi-0.3.8-arm64-private-beta.dmg',
+  bytes: 143228745,
+  sha256: '8c3d97124a732d2afff62cf35eae90e9cab5e1ae4aa5db4a7a38ee3f91379e61',
+  url: 'https://media.createsomething.io/releases/gigi/0.3.8/GiGi-0.3.8-arm64-private-beta.dmg'
 } as const;
 
 export const gigiWalkthroughs = [
