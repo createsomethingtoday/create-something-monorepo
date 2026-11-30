@@ -245,7 +245,7 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
   .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .66)); height: max(360px, calc((100dvh - 128px) * .66)); padding: 12px 16px 0; }
   .tmfeatured-side { padding: 16px 16px 20px; }
   .tmfeatured-pager { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-  .tmfeatured-viewport { visibility: hidden; }
+  .tmfeatured-caption { min-height: 60px; }
   .tmfeatured-toolbar .tmfeatured-action[data-primary="true"] { min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -422,9 +422,10 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
     ? resolveFeaturedPreviewViewport(viewportMode, stageSize.width, stageSize.height)
     : null;
   const scalePercent = viewport ? Math.round(viewport.scale * 100) : 100;
+  const viewportName = viewportMode === 'fit' ? 'Your screen width' : `${DEVICE_LABELS[viewportMode]} view`;
   const viewportLabel = viewport
-    ? `${DEVICE_LABELS[viewportMode]} view, ${viewport.width} px wide${scalePercent < 100 ? `, shown at ${scalePercent}%` : ''}`
-    : `${DEVICE_LABELS[viewportMode]} view`;
+    ? `${viewportName}, ${viewport.width} px${viewportMode === 'fit' ? '' : ' wide'}${scalePercent < 100 ? `, shown at ${scalePercent}%` : ''}`
+    : viewportName;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -675,11 +676,11 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
             <div
               className="tmfeatured-caption"
               style={viewport && viewportMode !== 'desktop' && viewportMode !== 'fit'
-                ? { maxWidth: Math.max(Math.floor(viewport.width * viewport.scale), 560) }
+                ? { maxWidth: Math.floor(viewport.width * viewport.scale) }
                 : undefined}
             >
-              <p className="tmfeatured-viewport">{previewUrl && previewLoaded ? viewportLabel : ''}</p>
-              <p className="tmfeatured-nav-hint">Use ← → keys to browse</p>
+              <p className="tmfeatured-viewport">{previewUrl ? viewportLabel : ''}</p>
+              {viewportMode === 'desktop' ? <p className="tmfeatured-nav-hint">Use ← → keys to browse</p> : null}
               {previewSlow ? null : openSiteLink(true)}
             </div>
           </div>
