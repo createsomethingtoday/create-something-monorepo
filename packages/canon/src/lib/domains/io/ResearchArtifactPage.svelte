@@ -101,6 +101,9 @@ ${hasInteractive && paper.interactive_demo_url ? `
 	ogType="article"
 	publishedTime={paper.created_at}
 	modifiedTime={paper.updated_at}
+	author={paper.author_name || 'CREATE SOMETHING Research'}
+	authorType="Organization"
+	authorUrl={paper.author_url || 'https://createsomething.io/about'}
 	articleSection={paper.category}
 	articleTags={articleTags}
 	propertyName="io"
@@ -181,15 +184,15 @@ ${hasInteractive && paper.interactive_demo_url ? `
 
 <style>
 	.research-artifact-page {
-		background-color: var(--color-bg-pure);
+		background-color: var(--color-performance-bg-pure);
 	}
 
 	.back-link {
-		color: var(--color-fg-tertiary);
-		transition: color var(--duration-micro) var(--ease-standard);
+		color: var(--color-performance-fg-tertiary);
+		transition: color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.back-link:hover {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 </style>

@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
+	import { replaceState } from '$app/navigation';
+	import { onDestroy, onMount } from 'svelte';
 	import { CheckCircle2, Lock, XCircle } from 'lucide-svelte';
 	import WebflowLogo from '$lib/components/WebflowLogo.svelte';
+	import AuthThemeToggle from '$lib/components/AuthThemeToggle.svelte';
 
 	type VerifyStatus =
 		| 'no-token'
@@ -18,11 +20,17 @@
 		error: string | null;
 		retryAfter?: number;
 		handoffUrl?: string;
+		sentEmail?: string | null;
 	}
 
 	interface VerifyResponse {
 		error?: string;
 		handoffUrl?: string;
+	}
+
+	interface ResendResponse {
+		error?: string;
+		retryAfter?: number;
 	}
 
 	type StorageAccessDocument = Document & {
@@ -32,6 +40,8 @@
 
 	type UIStatus = 'verifying' | 'success' | 'error' | 'blocked' | 'no-token' | 'action-required';
 	type ContinueMode = 'verify' | 'dashboard';
+	const VERIFY_EMAIL_STORAGE_KEY = 'webflow-dashboard:verify-email';
+	const RESEND_COOLDOWN_SECONDS = 30;
 
 	let { data } = $props<{ data: PageData }>();
 
@@ -43,6 +53,7 @@
 
 	const serverStatus = $derived(data.status);
 	const serverError = $derived(data.error);
+	const sentEmail = $derived(data.sentEmail);
 	let status = $state<UIStatus>('verifying');
 	let errorMessage = $state<string | null>(null);
 	let fallbackUrl = $state<string | null>(null);
@@ -52,6 +63,13 @@
 	let canRequestStorageAccess = $state(false);
 	let pendingToken = $state<string | null>(null);
 	let tokenInput = $state('');
+	let rememberedEmail = $state<string | null>(null);
+	let isResendingEmail = $state(false);
+	let resendMessage = $state<string | null>(null);
+	let resendError = $state<string | null>(null);
+	let resendCooldownSeconds = $state(0);
+	let resendCooldownTimer: ReturnType<typeof setInterval> | null = null;
+	const displayEmail = $derived(sentEmail || rememberedEmail);
 
 	$effect(() => {
 		status = getInitialStatus(serverStatus, serverError);
@@ -161,6 +179,76 @@
 		return fallbackUrl || '/login';
 	}
 
+	function getLoginRetryUrl(): string {
+		return displayEmail ? `/login?email=${encodeURIComponent(displayEmail)}` : '/login';
+	}
+
+	function clearResendCooldownTimer() {
+		if (!resendCooldownTimer) return;
+		clearInterval(resendCooldownTimer);
+		resendCooldownTimer = null;
+	}
+
+	function startResendCooldown(seconds = RESEND_COOLDOWN_SECONDS) {
+		clearResendCooldownTimer();
+		resendCooldownSeconds = Math.max(1, Math.ceil(seconds));
+		resendCooldownTimer = setInterval(() => {
+			resendCooldownSeconds = Math.max(0, resendCooldownSeconds - 1);
+			if (resendCooldownSeconds === 0) {
+				clearResendCooldownTimer();
+			}
+		}, 1000);
+	}
+
+	function persistEmailContext(email: string) {
+		rememberedEmail = email;
+		try {
+			window.sessionStorage.setItem(VERIFY_EMAIL_STORAGE_KEY, email);
+		} catch {
+			// Session storage is a convenience only; the page still works without it.
+		}
+	}
+
+	function removeEmailFromVisibleUrl() {
+		const currentUrl = new URL(window.location.href);
+		if (!currentUrl.searchParams.has('email')) return;
+
+		currentUrl.searchParams.delete('email');
+		replaceVisibleUrl(`${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+	}
+
+	async function handleResendEmail() {
+		if (!displayEmail || isResendingEmail || resendCooldownSeconds > 0) return;
+
+		isResendingEmail = true;
+		resendMessage = null;
+		resendError = null;
+
+		try {
+			const response = await fetch('/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: displayEmail })
+			});
+			const responseData = (await response.json().catch(() => ({}))) as ResendResponse;
+
+			if (!response.ok) {
+				if (responseData.retryAfter) {
+					startResendCooldown(responseData.retryAfter);
+				}
+				resendError = responseData.error || 'Could not send another sign-in email.';
+				return;
+			}
+
+			resendMessage = `We sent a fresh sign-in email to ${displayEmail}.`;
+			startResendCooldown();
+		} catch {
+			resendError = 'Could not send another sign-in email. Please try again.';
+		} finally {
+			isResendingEmail = false;
+		}
+	}
+
 	function persistRecoveryUrl(nextHandoffUrl?: string) {
 		if (!nextHandoffUrl) return;
 
@@ -172,11 +260,13 @@
 		const currentUrl = new URL(window.location.href);
 		currentUrl.searchParams.delete('token');
 		currentUrl.searchParams.set('handoff', handoff);
-		window.history.replaceState(
-			window.history.state,
-			'',
-			`${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`
-		);
+		replaceVisibleUrl(`${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+	}
+
+	function replaceVisibleUrl(path: string) {
+		setTimeout(() => {
+			replaceState(path, $page.state);
+		}, 0);
 	}
 
 	function showSessionRecovery() {
@@ -265,9 +355,21 @@
 			isEmbedded && typeof (document as StorageAccessDocument).requestStorageAccess === 'function';
 
 		const token = $page.url.searchParams.get('token');
+		try {
+			const storedEmail = window.sessionStorage.getItem(VERIFY_EMAIL_STORAGE_KEY);
+			if (storedEmail) {
+				rememberedEmail = storedEmail;
+			}
+		} catch {
+			rememberedEmail = null;
+		}
+
+		if (sentEmail) {
+			persistEmailContext(sentEmail);
+			removeEmailFromVisibleUrl();
+		}
 
 		if (serverStatus === 'session-created') {
-			persistRecoveryUrl(data.handoffUrl);
 			await finalizeAuthenticatedSession(data.handoffUrl);
 			return;
 		}
@@ -303,6 +405,10 @@
 			await verifyToken(token);
 		}
 	}
+
+	onDestroy(() => {
+		clearResendCooldownTimer();
+	});
 </script>
 
 <svelte:head>
@@ -310,6 +416,7 @@
 </svelte:head>
 
 <main class="container">
+	<AuthThemeToggle />
 	<div class="verify-card">
 		<div class="logo">
 			<WebflowLogo />
@@ -347,7 +454,7 @@
 						Open dashboard in a new tab
 					</a>
 				</div>
-				<a href="/login" class="retry-link">Try logging in again</a>
+				<a href={getLoginRetryUrl()} class="retry-link">Try logging in again</a>
 			</div>
 		{:else if status === 'action-required'}
 			<div class="status-message">
@@ -357,15 +464,25 @@
 				<button type="button" class="verify-button" onclick={handleActionRequired}>
 					{continueMode === 'verify' ? 'Continue in full page' : 'Open dashboard in full page'}
 				</button>
-				<a href="/login" class="retry-link">
+				<a href={getLoginRetryUrl()} class="retry-link">
 					{continueMode === 'verify' ? 'Request a new verification email' : 'Try logging in again'}
 				</a>
 			</div>
 		{:else if status === 'no-token'}
 			<div class="status-message">
-				<Lock size={48} />
-				<h1>Enter verification token</h1>
-				<p class="subtitle">Paste your verification token from the email</p>
+				{#if displayEmail}
+					<CheckCircle2 size={48} />
+					<h1>Check your inbox</h1>
+					<p class="subtitle">
+						We sent a sign-in email to <strong>{displayEmail}</strong>. Open the link in that
+						email to continue.
+					</p>
+					<p class="manual-token-copy">Have a token instead? Paste it below.</p>
+				{:else}
+					<Lock size={48} />
+					<h1>Enter verification token</h1>
+					<p class="subtitle">Paste your verification token from the email</p>
+				{/if}
 				<form class="token-form" onsubmit={handleSubmit}>
 					<input
 						type="text"
@@ -379,14 +496,38 @@
 						Verify
 					</button>
 				</form>
-				<a href="/login" class="retry-link">Request a new verification email</a>
+				{#if displayEmail}
+					<button
+						type="button"
+						class="resend-button"
+						onclick={handleResendEmail}
+						disabled={isResendingEmail || resendCooldownSeconds > 0}
+					>
+						{#if isResendingEmail}
+							Sending...
+						{:else if resendCooldownSeconds > 0}
+							Send again in {resendCooldownSeconds}s
+						{:else}
+							Send a new sign-in email
+						{/if}
+					</button>
+				{/if}
+				{#if resendMessage}
+					<p class="resend-message" role="status">{resendMessage}</p>
+				{/if}
+				{#if resendError}
+					<p class="resend-error" role="alert">{resendError}</p>
+				{/if}
+				<a href={getLoginRetryUrl()} class="retry-link">
+					{displayEmail ? 'Use a different email' : 'Request a new verification email'}
+				</a>
 			</div>
 		{:else}
 			<div class="status-message error">
 				<XCircle size={48} />
 				<h1>Verification failed</h1>
 				<p class="subtitle">{errorMessage}</p>
-				<a href="/login" class="retry-link">Try logging in again</a>
+				<a href={getLoginRetryUrl()} class="retry-link">Try logging in again</a>
 			</div>
 		{/if}
 	</div>
@@ -430,11 +571,11 @@
 	}
 
 	.status-message.success :global(svg) {
-		color: var(--color-success);
+		color: var(--color-success-ink);
 	}
 
 	.status-message.error :global(svg) {
-		color: var(--color-error);
+		color: var(--color-error-ink);
 	}
 
 	h1 {
@@ -452,11 +593,17 @@
 		margin: 0;
 	}
 
+	.manual-token-copy {
+		margin: var(--space-xs) 0 0;
+		color: var(--color-fg-muted);
+		font-size: var(--text-caption);
+	}
+
 	.spinner {
 		width: 48px;
 		height: 48px;
 		border: 3px solid var(--color-border-default);
-		border-top-color: var(--color-info);
+		border-top-color: var(--color-info-ink);
 		border-radius: 50%;
 		animation: spin 0.8s linear infinite;
 		margin-bottom: var(--space-sm);
@@ -470,7 +617,7 @@
 
 	.retry-link {
 		margin-top: var(--space-md);
-		color: var(--color-info);
+		color: var(--color-info-ink);
 		text-decoration: none;
 		font-size: var(--text-body-sm);
 		font-weight: var(--font-medium);
@@ -478,7 +625,7 @@
 	}
 
 	.retry-link:hover {
-		color: #0055d4;
+		color: var(--color-info-ink);
 	}
 
 	.token-form {
@@ -519,7 +666,7 @@
 
 	.token-input:focus {
 		outline: none;
-		border-color: var(--color-info);
+		border-color: var(--color-info-ink);
 		box-shadow: 0 0 0 4px var(--color-info-muted);
 	}
 
@@ -536,10 +683,10 @@
 		background: var(--color-info);
 		border: 1px solid var(--color-info);
 		border-radius: 999px;
-		color: #ffffff;
+		color: var(--color-on-accent);
 		font-size: var(--text-body-sm);
 		font-weight: var(--font-medium);
-		box-shadow: 0 8px 18px rgba(20, 110, 245, 0.16);
+		box-shadow: 0 8px 18px var(--color-info-shadow);
 		cursor: pointer;
 		transition:
 			transform var(--duration-micro) var(--ease-standard),
@@ -547,7 +694,7 @@
 	}
 
 	.verify-button:hover:not(:disabled) {
-		background: #0055d4;
+		background: color-mix(in srgb, var(--color-info) 82%, var(--color-fg-primary));
 		transform: translateY(-1px);
 	}
 
@@ -558,13 +705,61 @@
 
 	.verify-button--secondary {
 		background: var(--color-bg-surface);
-		color: var(--color-info);
+		color: var(--color-info-ink);
 		text-decoration: none;
 	}
 
 	.verify-button--secondary:hover {
 		background: var(--color-info-muted);
-		color: #0055d4;
+		color: var(--color-info-ink);
+	}
+
+	.resend-button {
+		width: 100%;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: var(--space-sm);
+		margin-top: var(--space-sm);
+		background: var(--color-bg-surface);
+		border: 1px solid var(--color-shell-border-default);
+		border-radius: 999px;
+		color: var(--color-fg-primary);
+		font-size: var(--text-body-sm);
+		font-weight: var(--font-medium);
+		cursor: pointer;
+		transition:
+			background-color var(--duration-micro) var(--ease-standard),
+			border-color var(--duration-micro) var(--ease-standard);
+	}
+
+	.resend-button:hover:not(:disabled) {
+		background: var(--color-bg-subtle);
+		border-color: var(--color-shell-border-strong);
+	}
+
+	.resend-button:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
+	.resend-button:focus-visible {
+		outline: none;
+		box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-focus) 22%, transparent);
+	}
+
+	.resend-message,
+	.resend-error {
+		margin: 0;
+		font-size: var(--text-caption);
+	}
+
+	.resend-message {
+		color: var(--color-success-ink);
+	}
+
+	.resend-error {
+		color: var(--color-error-ink);
 	}
 
 	@media (max-width: 640px) {

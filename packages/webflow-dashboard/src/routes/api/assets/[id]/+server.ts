@@ -2,7 +2,10 @@ import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { getAirtableClient, type AssetUpdateData } from '$lib/server/airtable';
+import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
+import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
 import { sanitizeLongDescriptionHtml } from '@create-something/webflow-dashboard-core/long-description';
+import { isAllowedAssetImageUrl } from '@create-something/webflow-dashboard-core/uploads-url';
 
 function assertOptionalString(
   value: unknown,
@@ -36,6 +39,16 @@ function assertOptionalStringArray(
   }
 }
 
+function assertOptionalAssetVersionChanges(
+  value: unknown,
+  message: string
+): asserts value is Record<string, unknown> | string | undefined {
+  if (value === undefined) return;
+  if (typeof value === 'string') return;
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) return;
+  throw error(400, message);
+}
+
 function validateAssetUpdateBody(body: AssetUpdateData): void {
   assertOptionalString(body.name, 'Name must be a string');
   assertOptionalString(body.description, 'Description must be a string');
@@ -61,7 +74,10 @@ function validateAssetUpdateBody(body: AssetUpdateData): void {
   assertOptionalString(body.visibility, 'Visibility must be a string');
   assertOptionalStringArray(body.appCategory, 'App categories must be an array of strings');
   assertOptionalString(body.creatorName, 'Creator name must be a string');
-  assertOptionalString(body.creatorWebsite, 'Creator website must be a string');
+  assertOptionalString(
+    body.creatorWebsite,
+    'Creator Webflow account email override must be a string'
+  );
   assertOptionalString(body.creatorContactEmail, 'Creator contact email must be a string');
   assertOptionalStringArray(body.appFeaturesOverview, 'App features must be an array of strings');
   assertOptionalString(body.appDeveloperNotes, 'Developer notes must be a string');
@@ -76,6 +92,37 @@ function validateAssetUpdateBody(body: AssetUpdateData): void {
     body.appScreenshotAltTexts,
     'App screenshot alt texts must be an array of strings'
   );
+  assertOptionalAssetVersionChanges(
+    body.assetVersionChanges,
+    'Asset version changes must be a structured object or string'
+  );
+}
+
+/**
+ * Asset images are written into Airtable attachment fields, and Airtable
+ * fetches whatever URL it is handed. Without this check an authenticated
+ * creator could point a listing image at any host and publish content that
+ * never passed the type/size/dimension checks in /api/upload.
+ */
+function assertAssetImageUrls(
+  body: AssetUpdateData,
+  requestOrigin: string,
+  trustedOriginsCsv: string | undefined
+): void {
+  const reject = (label: string): never => {
+    throw error(400, `${label} must be an image uploaded through this dashboard`);
+  };
+
+  const assertUrl = (value: string | null | undefined, label: string): void => {
+    // Blank clears the image; only real URLs need vetting.
+    if (!value) return;
+    if (!isAllowedAssetImageUrl(value, requestOrigin, trustedOriginsCsv)) reject(label);
+  };
+
+  assertUrl(body.thumbnailUrl, 'Thumbnail');
+  assertUrl(body.secondaryThumbnailUrl, 'Secondary thumbnail');
+  body.secondaryThumbnails?.forEach((value) => assertUrl(value, 'Secondary thumbnail'));
+  body.carouselImages?.forEach((value) => assertUrl(value, 'Carousel image'));
 }
 
 function normalizeAssetUpdateBody(body: AssetUpdateData): AssetUpdateData {
@@ -84,6 +131,15 @@ function normalizeAssetUpdateBody(body: AssetUpdateData): AssetUpdateData {
     ...body,
     descriptionLongHtml: sanitizeLongDescriptionHtml(body.descriptionLongHtml)
   };
+}
+
+/**
+ * An app listing changes only through the submission form, where the developer
+ * signs in with Webflow and the update becomes a review version. A direct
+ * write here would change the review record with no review.
+ */
+function assertNotApp(asset: { type?: string | null }): void {
+  if (isAppAssetType(asset.type)) throw error(409, APP_UPDATE_GUIDANCE);
 }
 
 // GET - Fetch single asset
@@ -123,23 +179,31 @@ export const PATCH: RequestHandler = async ({ params, request, locals, platform 
   const airtable = getAirtableClient(platform.env);
 
   // Verify ownership
-  const isOwner = await airtable.verifyAssetOwnership(params.id, locals.user.email);
+  const { asset: existingAsset, isOwner } = await airtable.getAssetForOwner(
+    params.id,
+    locals.user.email
+  );
+  if (!existingAsset) {
+    throw error(404, 'Asset not found');
+  }
   if (!isOwner) {
     throw error(403, 'You do not have permission to edit this asset');
   }
+  assertNotApp(existingAsset);
 
   const body = normalizeAssetUpdateBody((await request.json()) as AssetUpdateData);
   validateAssetUpdateBody(body);
+  const { assetVersionChanges: _assetVersionChanges, ...updateBody } = body;
 
   // Check name uniqueness if name is being changed
-  if (body.name) {
-    const nameCheck = await airtable.checkAssetNameUniqueness(body.name, params.id);
+  if (updateBody.name) {
+    const nameCheck = await airtable.checkAssetNameUniqueness(updateBody.name, params.id);
     if (!nameCheck.unique) {
       throw error(400, 'An asset with this name already exists');
     }
   }
 
-  const updatedAsset = await airtable.updateAsset(params.id, body);
+  const updatedAsset = await airtable.updateAsset(params.id, updateBody);
   if (!updatedAsset) {
     throw error(500, 'Failed to update asset');
   }
@@ -150,7 +214,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals, platform 
 };
 
 // PUT - Update asset with images
-export const PUT: RequestHandler = async ({ params, request, locals, platform }) => {
+export const PUT: RequestHandler = async ({ params, request, locals, platform, url }) => {
   if (!locals.user?.email) {
     throw error(401, 'Unauthorized');
   }
@@ -161,29 +225,53 @@ export const PUT: RequestHandler = async ({ params, request, locals, platform })
 
   const airtable = getAirtableClient(platform.env);
 
-  // Verify ownership
-  const isOwner = await airtable.verifyAssetOwnership(params.id, locals.user.email);
+  // Fetch the original record once so version history can keep the pre-change snapshot.
+  const { asset: originalAsset, isOwner } = await airtable.getAssetForOwner(
+    params.id,
+    locals.user.email
+  );
+  if (!originalAsset) {
+    throw error(404, 'Asset not found');
+  }
   if (!isOwner) {
     throw error(403, 'You do not have permission to edit this asset');
   }
+  assertNotApp(originalAsset);
 
   const body = normalizeAssetUpdateBody((await request.json()) as AssetUpdateData);
   validateAssetUpdateBody(body);
+  assertAssetImageUrls(body, url.origin, platform.env.CSRF_TRUSTED_ORIGINS);
+  const { assetVersionChanges, ...updateBody } = body;
 
   // Check name uniqueness if name is being changed
-  if (body.name) {
-    const nameCheck = await airtable.checkAssetNameUniqueness(body.name, params.id);
+  if (updateBody.name) {
+    const nameCheck = await airtable.checkAssetNameUniqueness(updateBody.name, params.id);
     if (!nameCheck.unique) {
       throw error(400, 'An asset with this name already exists');
     }
   }
 
-  const updatedAsset = await airtable.updateAssetWithImages(params.id, body);
+  const updatedAsset = await airtable.updateAssetWithImages(params.id, updateBody);
   if (!updatedAsset) {
     throw error(500, 'Failed to update asset');
   }
 
+  let versionWarning: string | undefined;
+  if (
+    assetVersionChanges !== undefined &&
+    shouldCreateAssetVersionForChanges(assetVersionChanges)
+  ) {
+    const version = await airtable.createAssetVersionFromAsset(
+      originalAsset,
+      locals.user.email,
+      assetVersionChanges
+    );
+    if (!version) {
+      versionWarning = 'Asset updated, but version history could not be recorded.';
+    }
+  }
+
   await invalidateAssetsCache(platform.env.SESSIONS, locals.user.email);
 
-  return json({ asset: updatedAsset });
+  return json({ asset: updatedAsset, versionWarning });
 };

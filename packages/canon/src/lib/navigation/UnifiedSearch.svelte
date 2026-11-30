@@ -14,7 +14,7 @@
 	 * />
 	 */
 
-	import { onMount, type Component } from 'svelte';
+	import { onMount, type Component, type Snippet } from 'svelte';
 	import FlaskConical from 'lucide-svelte/icons/flask-conical';
 	import BookOpen from 'lucide-svelte/icons/book-open';
 	import Hammer from 'lucide-svelte/icons/hammer';
@@ -106,6 +106,10 @@
 	// =============================================================================
 
 	interface Props {
+    /** Optional property-owned body. Owns search state, focus and result actions.
+     * Canon retains the dialog, mobile launcher, Cmd/Ctrl+K and Escape. */
+    content?: Snippet;
+
 		/** Whether the palette is open */
 		open?: boolean;
 		/** URL of the unified search API */
@@ -124,10 +128,13 @@
 		enableAnalytics?: boolean;
 		/** Show floating search button for mobile */
 		showMobileButton?: boolean;
+		/** Keep the floating search control clear of an opted-in campaign opening. */
+		deferMobileButtonUntilCampaignExit?: boolean;
 	}
 
 	let {
 		open = $bindable(false),
+    content,
 		searchApiUrl = 'https://unified-search.createsomething.workers.dev',
 		localItems = [],
 		placeholder = 'Search across all properties...',
@@ -135,14 +142,42 @@
 		onselect,
 		onclose,
 		enableAnalytics = true,
-		showMobileButton = true
+		showMobileButton = true,
+		deferMobileButtonUntilCampaignExit = false
 	}: Props = $props();
 
 	// Detect if device is touch-primary (mobile)
 	let isTouchDevice = $state(false);
+	let mobileButtonDeferred = $state<boolean | undefined>(undefined);
 	
 	onMount(() => {
 		isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+	});
+
+	// Campaign home pages opt in with a boundary on their hero. The button is
+	// withheld before this effect runs to avoid a first-paint overlap, then
+	// returns once the hero leaves view. An effect keeps that boundary current
+	// across client-side page navigation.
+	$effect(() => {
+		if (!deferMobileButtonUntilCampaignExit) {
+			mobileButtonDeferred = false;
+			return;
+		}
+
+		mobileButtonDeferred = true;
+
+		const boundary = document.querySelector<HTMLElement>('[data-mobile-search-boundary]');
+		if (!boundary || !('IntersectionObserver' in window)) {
+			mobileButtonDeferred = false;
+			return;
+		}
+
+		const observer = new IntersectionObserver(([entry]) => {
+			mobileButtonDeferred = entry?.isIntersecting ?? false;
+		});
+
+		observer.observe(boundary);
+		return () => observer.disconnect();
 	});
 
 	// =============================================================================
@@ -297,6 +332,8 @@
 			clearTimeout(debounceTimer);
 		}
 
+		if (content) return;
+
 		if (query.trim().length >= 2) {
 			debounceTimer = setTimeout(() => {
 				performSearch(query);
@@ -349,11 +386,13 @@
 			if (!open) {
 				trackEvent('search_opened', { trigger: 'keyboard' });
 			}
-			open = !open;
+			if (open && content) close(); else open = !open;
 			return;
 		}
 
 		if (!open) return;
+
+		if (content && event.key !== 'Escape') return;
 
 		const items = allItems();
 
@@ -395,22 +434,16 @@
 		selectedIndex = 0;
 	});
 
-	// Lock body scroll when open
+	// Own only this open interval, restoring the surrounding overlay policy.
 	$effect(() => {
-		if (typeof document !== 'undefined') {
-			if (open) {
-				document.body.style.overflow = 'hidden';
-			} else {
-				document.body.style.overflow = '';
-			}
-		}
+		if (!open || typeof document === 'undefined') return;
+		const previousOverflow=document.body.style.overflow;
+		document.body.style.overflow='hidden';
+		return ()=>{document.body.style.overflow=previousOverflow;};
 	});
 
 	onMount(() => {
 		return () => {
-			if (typeof document !== 'undefined') {
-				document.body.style.overflow = '';
-			}
 			if (debounceTimer) {
 				clearTimeout(debounceTimer);
 			}
@@ -421,7 +454,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 <!-- Mobile Search Button -->
-{#if showMobileButton && !open}
+{#if showMobileButton && !open && (!deferMobileButtonUntilCampaignExit || mobileButtonDeferred === false)}
 	<button
 		class="mobile-search-button"
 		onclick={() => {
@@ -449,7 +482,10 @@
 	></div>
 
 	<!-- Palette -->
-	<div class="palette" role="dialog" aria-modal="true" aria-label="Unified search">
+	<div class="palette" class:custom-content={!!content} role="dialog" aria-modal="true" aria-label="Unified search">
+    {#if content}
+      {@render content()}
+    {:else}
 		<div class="palette-input-wrapper">
 			<svg class="palette-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 				<circle cx="11" cy="11" r="8"/>
@@ -572,16 +608,18 @@
 				</span>
 			{/if}
 		</div>
+    {/if}
 	</div>
 {/if}
 
 <style>
+  .palette.custom-content { overflow: auto; background: var(--color-performance-paper); color: var(--color-performance-ink); }
 	.palette-overlay {
 		position: fixed;
 		inset: 0;
 		z-index: 50;
-		background: color-mix(in srgb, var(--color-shell-surface) 58%, transparent);
-		animation: fadeIn var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+		background: color-mix(in srgb, var(--color-performance-shell-surface) 58%, transparent);
+		animation: fadeIn var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1));
 	}
 
 	.palette {
@@ -592,27 +630,29 @@
 		z-index: 51;
 		width: min(720px, 92vw);
 		max-height: 78vh;
-		background: color-mix(in srgb, var(--color-shell-surface-tertiary) 92%, transparent);
-		backdrop-filter: blur(14px);
-		border-radius: var(--radius-xl, 16px);
-		box-shadow: var(--color-shell-shadow-strong);
+		background:var(--color-performance-panel);
+		color:var(--color-performance-ink);
+		border:1px solid var(--color-performance-line);
+		backdrop-filter:none;
+		border-radius: var(--radius-performance-scale-xl, 16px);
+		box-shadow: var(--color-performance-shell-shadow-strong);
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		animation: scaleIn var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+		animation: scaleIn var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1));
 	}
 
 	.palette-input-wrapper {
 		display: flex;
 		align-items: center;
-		gap: var(--space-sm, 1rem);
-		padding: var(--space-sm, 1rem) var(--space-md, 1.618rem);
+		gap: var(--space-performance-sm, 1rem);
+		padding: var(--space-performance-sm, 1rem) var(--space-performance-md, 1.618rem);
 	}
 
 	.palette-search-icon {
 		width: 20px;
 		height: 20px;
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
 		flex-shrink: 0;
 	}
 
@@ -621,68 +661,68 @@
 		background: transparent;
 		border: none;
 		outline: none;
-		font-size: var(--text-body-lg, 1.125rem);
-		color: var(--color-fg-primary, #fff);
+		font-size: var(--text-performance-body-lg, 1.125rem);
+		color: var(--color-performance-fg-primary, #fff);
 	}
 
 	.palette-input::placeholder {
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
 	}
 
 	.palette-shortcut,
 	.palette-loading {
-		font-size: var(--text-caption, 0.75rem);
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
-		background: var(--color-shell-surface-elevated);
+		font-size: var(--text-performance-caption, 0.75rem);
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
+		background: var(--color-performance-shell-surface-elevated);
 		padding: 4px 8px;
-		border-radius: var(--radius-sm, 6px);
+		border-radius: var(--radius-performance-scale-sm, 6px);
 	}
 
 	.palette-loading {
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	.palette-results {
 		flex: 1;
 		overflow-y: auto;
-		padding: var(--space-xs, 0.5rem);
+		padding: var(--space-performance-xs, 0.5rem);
 	}
 
 	.palette-empty,
 	.palette-error {
-		padding: var(--space-lg, 2.618rem);
+		padding: var(--space-performance-lg, 2.618rem);
 		text-align: center;
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
-		font-size: var(--text-body-sm, 0.875rem);
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
+		font-size: var(--text-performance-body-sm, 0.875rem);
 	}
 
 	.palette-error {
-		color: var(--color-error, #ef4444);
+		color: var(--color-performance-error, #ef4444);
 	}
 
 	/* Group Styles */
 	.palette-group {
-		margin-bottom: var(--space-sm, 1rem);
+		margin-bottom: var(--space-performance-sm, 1rem);
 	}
 
 	.palette-group-header {
 		display: flex;
 		align-items: center;
-		gap: var(--space-xs, 0.5rem);
-		padding: var(--space-xs, 0.5rem) var(--space-sm, 0.75rem);
-		font-size: var(--text-caption, 0.75rem);
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
-		text-transform: uppercase;
+		gap: var(--space-performance-xs, 0.5rem);
+		padding: var(--space-performance-xs, 0.5rem) var(--space-performance-sm, 0.75rem);
+		font-size: var(--text-performance-caption, 0.75rem);
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
+		text-transform:none;
 		letter-spacing: 0.08em;
 	}
 
 	.palette-group-icon {
-		font-size: var(--text-body-sm, 0.875rem);
+		font-size: var(--text-performance-body-sm, 0.875rem);
 	}
 
 	.palette-group-name {
 		font-weight: 600;
-		color: var(--color-fg-secondary, rgba(255, 255, 255, 0.7));
+		color: var(--color-performance-fg-secondary, rgba(255, 255, 255, 0.7));
 	}
 
 	.palette-group-verb {
@@ -692,32 +732,32 @@
 	.palette-item {
 		display: flex;
 		align-items: center;
-		gap: var(--space-sm, 1rem);
+		gap: var(--space-performance-sm, 1rem);
 		width: 100%;
-		padding: var(--space-sm, 1rem);
-		background: color-mix(in srgb, var(--color-shell-surface-secondary) 40%, transparent);
+		padding: var(--space-performance-sm, 1rem);
+		background: color-mix(in srgb, var(--color-performance-shell-surface-secondary) 40%, transparent);
 		border: 1px solid transparent;
-		border-radius: var(--radius-md, 8px);
+		border-radius: var(--radius-performance-scale-md, 8px);
 		cursor: pointer;
 		text-align: left;
 		transition:
-			background var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
-			border-color var(--duration-micro, 200ms) var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+			background var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1)),
+			border-color var(--duration-performance-micro, 200ms) var(--ease-performance-standard, cubic-bezier(0.4, 0, 0.2, 1));
 	}
 
 	.palette-item:hover,
 	.palette-item.selected {
-		background: var(--color-shell-surface-hover);
-		border-color: var(--color-shell-border-default);
+		background: var(--color-performance-shell-surface-hover);
+		border-color: var(--color-performance-shell-border-default);
 	}
 
 	.palette-item:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: 2px;
 	}
 
 	.palette-item-icon {
-		font-size: var(--text-body-lg, 1.125rem);
+		font-size: var(--text-performance-body-lg, 1.125rem);
 		width: 24px;
 		text-align: center;
 	}
@@ -731,62 +771,62 @@
 	}
 
 	.palette-item-label {
-		font-size: var(--text-body, 1rem);
-		color: var(--color-fg-primary, #fff);
+		font-size: var(--text-performance-body, 1rem);
+		color: var(--color-performance-fg-primary, #fff);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 
 	.palette-item-description {
-		font-size: var(--text-caption, 0.75rem);
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
+		font-size: var(--text-performance-caption, 0.75rem);
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 
 	.palette-item-type {
-		font-size: var(--text-caption, 0.75rem);
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
-		background: var(--color-shell-surface-elevated);
+		font-size: var(--text-performance-caption, 0.75rem);
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
+		background: var(--color-performance-shell-surface-elevated);
 		padding: 2px 6px;
-		border-radius: var(--radius-sm, 6px);
+		border-radius: var(--radius-performance-scale-sm, 6px);
 		flex-shrink: 0;
 	}
 
 	.palette-item-hint {
-		font-size: var(--text-caption, 0.75rem);
-		color: var(--color-fg-subtle, rgba(255, 255, 255, 0.2));
+		font-size: var(--text-performance-caption, 0.75rem);
+		color: var(--color-performance-fg-subtle, rgba(255, 255, 255, 0.2));
 		flex-shrink: 0;
 	}
 
 	.palette-footer {
 		display: flex;
-		gap: var(--space-md, 1.618rem);
-		padding: var(--space-sm, 1rem) var(--space-md, 1.618rem);
-		background: color-mix(in srgb, var(--color-shell-surface-secondary) 90%, transparent);
+		gap: var(--space-performance-md, 1.618rem);
+		padding: var(--space-performance-sm, 1rem) var(--space-performance-md, 1.618rem);
+		background: color-mix(in srgb, var(--color-performance-shell-surface-secondary) 90%, transparent);
 	}
 
 	.palette-hint {
-		font-size: var(--text-caption, 0.75rem);
-		color: var(--color-fg-muted, rgba(255, 255, 255, 0.46));
+		font-size: var(--text-performance-caption, 0.75rem);
+		color: var(--color-performance-fg-muted, rgba(255, 255, 255, 0.46));
 		display: flex;
 		align-items: center;
 		gap: 4px;
 	}
 
 	.palette-hint kbd {
-		font-size: var(--text-caption-xs, 0.625rem);
+		font-size: var(--text-performance-caption-xs, 0.625rem);
 		padding: 2px 6px;
-		background: var(--color-shell-surface-elevated);
-		border-radius: var(--radius-sm, 6px);
+		background: var(--color-performance-shell-surface-elevated);
+		border-radius: var(--radius-performance-scale-sm, 6px);
 	}
 
 	.palette-current {
 		margin-left: auto;
-		font-size: var(--text-caption, 0.75rem);
-		color: var(--color-fg-secondary);
+		font-size: var(--text-performance-caption, 0.75rem);
+		color: var(--color-performance-fg-secondary);
 		display: flex;
 		align-items: center;
 		gap: 4px;
@@ -831,23 +871,23 @@
 		display: none;
 		position: fixed;
 		/* Canon spacing: φ² from edges */
-		bottom: var(--space-lg);
-		right: var(--space-md);
-		z-index: var(--z-fixed, 40);
+		bottom: var(--space-performance-lg);
+		right: var(--space-performance-md);
+		z-index: var(--z-performance-fixed, 40);
 		
 		/* Touch target: 56px meets accessibility guidelines */
 		width: 56px;
 		height: 56px;
 		
 		/* Canon: full radius for FAB */
-		border-radius: var(--radius-full);
+		border-radius: var(--radius-performance-scale-full);
 		
 		/* Canon: elevated surface with strong border for visibility */
-		background: var(--color-shell-surface-elevated);
-		color: var(--color-fg-primary);
+		background: var(--color-performance-shell-surface-elevated);
+		color: var(--color-performance-fg-primary);
 		
 		/* Canon shadow for elevation */
-		box-shadow: var(--color-shell-shadow);
+		box-shadow: var(--color-performance-shell-shadow);
 		
 		cursor: pointer;
 		align-items: center;
@@ -855,25 +895,25 @@
 		
 		/* Canon transitions */
 		transition: 
-			transform var(--duration-micro) var(--ease-standard),
-			box-shadow var(--duration-micro) var(--ease-standard),
-			background var(--duration-micro) var(--ease-standard),
-			border-color var(--duration-micro) var(--ease-standard);
+			transform var(--duration-performance-micro) var(--ease-performance-standard),
+			box-shadow var(--duration-performance-micro) var(--ease-performance-standard),
+			background var(--duration-performance-micro) var(--ease-performance-standard),
+			border-color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.mobile-search-button:hover {
-		background: var(--color-shell-surface-hover);
-		border-color: var(--color-shell-border-strong);
-		box-shadow: var(--color-shell-shadow-strong);
+		background: var(--color-performance-shell-surface-hover);
+		border-color: var(--color-performance-shell-border-strong);
+		box-shadow: var(--color-performance-shell-shadow-strong);
 	}
 
 	.mobile-search-button:active {
 		transform: scale(0.95);
-		background: var(--color-active);
+		background: var(--color-performance-active);
 	}
 
 	.mobile-search-button:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: 2px;
 	}
 
@@ -884,29 +924,29 @@
 
 	/* Mobile close button in footer - Canon styling */
 	.palette-close-btn {
-		background: var(--color-shell-surface-elevated);
-		border-radius: var(--radius-md);
-		padding: var(--space-xs) var(--space-sm);
-		color: var(--color-fg-secondary);
-		font-size: var(--text-body-sm);
-		font-family: var(--font-sans);
+		background: var(--color-performance-shell-surface-elevated);
+		border-radius: var(--radius-performance-scale-md);
+		padding: var(--space-performance-xs) var(--space-performance-sm);
+		color: var(--color-performance-fg-secondary);
+		font-size: var(--text-performance-body-sm);
+		font-family: var(--font-performance-sans);
 		cursor: pointer;
 		transition: 
-			background var(--duration-micro) var(--ease-standard),
-			border-color var(--duration-micro) var(--ease-standard);
+			background var(--duration-performance-micro) var(--ease-performance-standard),
+			border-color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.palette-close-btn:hover {
-		background: var(--color-shell-surface-hover);
-		border-color: var(--color-shell-border-strong);
+		background: var(--color-performance-shell-surface-hover);
+		border-color: var(--color-performance-shell-border-strong);
 	}
 
 	.palette-close-btn:active {
-		background: var(--color-active);
+		background: var(--color-performance-active);
 	}
 
 	.palette-close-btn:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: 2px;
 	}
 
@@ -921,22 +961,22 @@
 
 		.palette {
 			/* More accessible position on mobile */
-			top: var(--space-md);
-			width: calc(100vw - var(--space-md) * 2);
-			max-height: calc(100vh - var(--space-md) * 2);
-			border-radius: var(--radius-lg);
+			top: var(--space-performance-md);
+			width: calc(100vw - var(--space-performance-md) * 2);
+			max-height: calc(100vh - var(--space-performance-md) * 2);
+			border-radius: var(--radius-performance-scale-lg);
 		}
 
 		.palette-footer {
-			gap: var(--space-sm);
+			gap: var(--space-performance-sm);
 		}
 
 		.palette-input-wrapper {
-			padding: var(--space-sm);
+			padding: var(--space-performance-sm);
 		}
 
 		.palette-input {
-			font-size: var(--text-body); /* Prevent iOS zoom */
+			font-size: var(--text-performance-body); /* Prevent iOS zoom */
 		}
 
 		.desktop-only {

@@ -1,6 +1,13 @@
 import type { PageServerLoad } from './$types';
 import { getAirtableClient, validateToken } from '$lib/server/airtable';
-import { createSessionHandoff, setSession, generateSessionToken, checkRateLimit } from '$lib/server/kv';
+import {
+	SESSION_COOKIE_NAME,
+	SESSION_COOKIE_OPTIONS,
+	checkRateLimit,
+	createSessionHandoff,
+	generateSessionToken,
+	setSession
+} from '$lib/server/kv';
 
 /**
  * Server-side token verification.
@@ -13,6 +20,7 @@ import { createSessionHandoff, setSession, generateSessionToken, checkRateLimit 
 export const load: PageServerLoad = async ({ url, platform, cookies, getClientAddress }) => {
 	const token = url.searchParams.get('token');
 	const handoff = url.searchParams.get('handoff');
+	const sentEmail = url.searchParams.get('email')?.trim() || null;
 	const sessions = platform?.env?.SESSIONS;
 
 	// If no token, show the verify page (user may paste token manually) or
@@ -22,13 +30,15 @@ export const load: PageServerLoad = async ({ url, platform, cookies, getClientAd
 			return {
 				status: 'session-created' as const,
 				error: null,
-				handoffUrl: `/auth/complete?handoff=${encodeURIComponent(handoff)}`
+				handoffUrl: `/auth/complete?handoff=${encodeURIComponent(handoff)}`,
+				sentEmail
 			};
 		}
 
 		return {
 			status: 'no-token' as const,
-			error: null
+			error: null,
+			sentEmail
 		};
 	}
 
@@ -96,15 +106,7 @@ export const load: PageServerLoad = async ({ url, platform, cookies, getClientAd
 		await setSession(sessions, sessionToken, result.email);
 		const handoffToken = await createSessionHandoff(sessions, sessionToken, result.email);
 
-		// Set HTTP-only cookie
-		// Note: sameSite 'none' required for cross-origin Webflow integration
-		cookies.set('session_token', sessionToken, {
-			httpOnly: true,
-			secure: true,
-			path: '/',
-			maxAge: 60 * 60 * 2, // 2 hours
-			sameSite: 'none'
-		});
+		cookies.set(SESSION_COOKIE_NAME, sessionToken, SESSION_COOKIE_OPTIONS);
 
 		// Clear the verification token in Airtable (one-time use)
 		const user = await airtable.findUserByEmail(result.email);

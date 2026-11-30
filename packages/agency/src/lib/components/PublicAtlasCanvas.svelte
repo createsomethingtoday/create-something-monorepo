@@ -1,28 +1,30 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { onMount } from 'svelte';
+	import PublicAtlasFlow from '$lib/components/PublicAtlasFlow.svelte';
 	import {
 		computePublicAtlasReadiness,
 		createPublicAtlasCanvas,
-		createPublicAtlasCanvasFromStarter,
 		createPublicAtlasEdge,
+		createPublicAtlasFocusGroups,
 		createPublicAtlasNode,
 		normalizePublicAtlasCanvas,
-		PUBLIC_ATLAS_INDUSTRY_STARTERS,
 		PUBLIC_ATLAS_LANES,
-		PUBLIC_ATLAS_LIMITS,
-		PUBLIC_ATLAS_STORAGE_KEYS,
 		summarizePublicAtlasCanvas,
 		type PublicAtlasCanvas,
+		type PublicAtlasFocusGroupId,
 		type PublicAtlasNode,
 		type PublicAtlasNodeKind,
 		type PublicAtlasNodeStatus,
 		type PublicAtlasReadiness
+	} from '@create-something/canon/atlas/headless';
+	import {
+		createPublicAtlasCanvasFromStarter,
+		PUBLIC_ATLAS_INDUSTRY_STARTERS
 	} from '$lib/atlas/public';
-	import type {
-		PublicAtlasFlowController,
-		PublicAtlasFlowProps
-	} from '$lib/components/PublicAtlasFlow';
+	import { buildPublicAtlasBookingUrl } from '$lib/atlas/public-booking';
+	import { PUBLIC_ATLAS_LIMITS, PUBLIC_ATLAS_STORAGE_KEYS } from '$lib/atlas/intake-policy';
+	import { normalizeIntegrationMapContext } from '$lib/atlas/integration-context';
 
 	type AgentMessage = {
 		role: 'assistant' | 'visitor';
@@ -49,6 +51,9 @@
 
 	export let compact = false;
 	export let bookingHref = '/book';
+	export let flowId = 'public-atlas-flow';
+	export let initialIntegration = '';
+	export let initialIntegrationName = '';
 
 	let canvas = createPublicAtlasCanvas();
 	let selectedNodeId = 'data_workflow';
@@ -58,12 +63,12 @@
 	let agentBusy = false;
 	let agentError = '';
 	let copyState = '';
-	let saveState = 'Draft not saved';
+	let saveState = 'Browser draft';
 	let starterState = '';
 	let hydrated = false;
 	let addMenuOpen = false;
-	let flowHost: HTMLDivElement;
-	let flowController: PublicAtlasFlowController | undefined;
+	let activeFocusId: PublicAtlasFocusGroupId = 'owner';
+	let agentSuggestions = ['Name the owner', 'Find the approval point', 'Mark the riskiest handoff'];
 	let usage: AgentResponse['usage'] = {
 		tier: 'anonymous',
 		messagesUsed: 0,
@@ -77,7 +82,7 @@
 		{
 			role: 'assistant',
 			text:
-				'Name the workflow, the owner, and the first decision. I will help turn that into a map with human tasks, AI tasks, systems, data, constraints, and touchpoints.'
+				'Name the workflow, owner, and first decision. I will turn it into a bounded map with run, wait, stop, and proof points.'
 		}
 	];
 	const agentPrompts = [
@@ -85,6 +90,13 @@
 		{ label: 'Approval', text: 'The approval point is...' },
 		{ label: 'Risk', text: 'The riskiest handoff is...' }
 	];
+	const focusControlLabels: Record<PublicAtlasFocusGroupId, string> = {
+		owner: 'Focus owner',
+		run: 'Focus run',
+		wait: 'Focus wait',
+		stop: 'Focus stop',
+		proof: 'Focus proof'
+	};
 
 	function initialUsage(tier: AgentResponse['usage']['tier']): AgentResponse['usage'] {
 		const limits = PUBLIC_ATLAS_LIMITS[tier];
@@ -113,24 +125,13 @@
 			mapped: count > 0
 		};
 	});
-	$: bookingUrl = buildBookingUrl();
+	$: focusGroups = createPublicAtlasFocusGroups(canvas);
+	$: activeFocusGroup = focusGroups.find((group) => group.id === activeFocusId) ?? focusGroups[0];
+	$: activeFocusNodeIds = activeFocusGroup?.nodeIds ?? [];
+	$: activeFocusEdgeIds = activeFocusGroup?.edgeIds ?? [];
+	$: bookingUrl = buildPublicAtlasBookingUrl({ bookingHref, canvas, readiness });
 	$: mappedPercent = Math.round((selectedDimensionCount / PUBLIC_ATLAS_LANES.length) * 100);
 	$: leadTierLabel = usage.tier === 'warmLead' ? 'Warm lead' : 'Anonymous map';
-
-	function buildBookingUrl() {
-		const base = bookingHref.split('?')[0] || '/book';
-		const params = new URLSearchParams({
-			source: 'atlas-canvas',
-			intent: readiness.intent,
-			lane: readiness.lane,
-			warmup: 'atlas_canvas',
-			readiness: readiness.slug,
-			score: String(readiness.score),
-			atlas_session_id: canvas.id,
-			agent_messages: String(canvas.agentMessages)
-		});
-		return `${base}?${params.toString()}`;
-	}
 
 	function persistCanvas() {
 		if (!browser) return;
@@ -161,7 +162,7 @@
 				)
 			})
 		);
-		saveState = 'Saved for booking';
+		saveState = 'Saved in this browser';
 	}
 
 	function loadStarterMap(starterId: string) {
@@ -180,20 +181,16 @@
 			}
 		];
 		usage = initialUsage(visitorEmail.trim() ? 'warmLead' : 'anonymous');
+		agentSuggestions = [
+			'Name the decision owner',
+			'Add the stop condition',
+			'Show where proof should land'
+		];
+		activeFocusId = 'owner';
 		copyState = '';
 		starterState = starter ? `${starter.name} loaded` : 'Starter loaded';
 		saveState = 'Starter loaded';
 		persistCanvas();
-	}
-
-	function buildFlowProps(): PublicAtlasFlowProps {
-		return {
-			canvas,
-			selectedNodeId,
-			onConnectNodes: connectNodes,
-			onMoveNode: moveNode,
-			onSelectNode: selectNode
-		};
 	}
 
 	function updateCanvas(next: PublicAtlasCanvas) {
@@ -300,6 +297,9 @@
 			}
 			usage = result.usage;
 			updateCanvas(result.canvas);
+			agentSuggestions = result.suggestions?.length
+				? result.suggestions.slice(0, 3)
+				: agentPrompts.map((prompt) => prompt.text);
 			messages = [...messages, { role: 'assistant', text: result.reply }];
 		} catch (error) {
 			agentError = error instanceof Error ? error.message : 'The mapping agent is unavailable.';
@@ -338,6 +338,61 @@
 		saveState = 'Draft cleared';
 		starterState = '';
 		addMenuOpen = false;
+		activeFocusId = 'owner';
+		agentSuggestions = ['Name the owner', 'Find the approval point', 'Mark the riskiest handoff'];
+	}
+
+	function seedIntegrationContext() {
+		const integration = normalizeIntegrationMapContext(
+			initialIntegration,
+			initialIntegrationName
+		);
+		if (!integration) return;
+
+		const nodeId = `system_integration_${integration.slug.replaceAll('-', '_')}`;
+		const existingNode = canvas.nodes.find((node) => node.id === nodeId);
+		if (existingNode) {
+			selectedNodeId = existingNode.id;
+			selectedSourceId = existingNode.id;
+			return;
+		}
+
+		const integrationNode = createPublicAtlasNode('system', {
+			id: nodeId,
+			label: integration.name,
+			notes:
+				'Selected from the connector directory. Confirm account ownership, permissions, allowed actions, and approval rules before this tool can run.',
+			createdBy: 'visitor',
+			status: 'unknown'
+		});
+		const workflowNode = canvas.nodes.find((node) => node.id === 'data_workflow');
+		canvas = normalizePublicAtlasCanvas({
+			...canvas,
+			nodes: [...canvas.nodes, integrationNode],
+			edges: workflowNode
+				? [
+						...canvas.edges,
+						createPublicAtlasEdge(workflowNode.id, integrationNode.id, {
+							id: `edge_workflow_integration_${integration.slug.replaceAll('-', '_')}`,
+							label: 'uses tool',
+							createdBy: 'visitor'
+						})
+					]
+				: canvas.edges,
+			mutationCount: canvas.mutationCount + 1,
+			updatedAt: new Date().toISOString()
+		});
+		selectedNodeId = integrationNode.id;
+		selectedSourceId = integrationNode.id;
+		agentInput = `Map a workflow using ${integration.name}. Confirm account ownership, permissions, allowed actions, and approval rules.`;
+		messages = [
+			...messages,
+			{
+				role: 'assistant',
+				text: `${integration.name} is attached as the selected tool. Confirm its account, permissions, actions, approval points, and proof before it can run.`
+			}
+		];
+		saveState = 'Connector context added';
 	}
 
 	onMount(() => {
@@ -352,20 +407,8 @@
 				saveState = 'Draft not saved';
 			}
 		}
+		seedIntegrationContext();
 		hydrated = true;
-
-		let destroyed = false;
-		void (async () => {
-			const module = await import('$lib/components/PublicAtlasFlow');
-			if (destroyed || !flowHost) return;
-			flowController = module.mountPublicAtlasFlow(flowHost, buildFlowProps());
-		})();
-
-		return () => {
-			destroyed = true;
-			flowController?.destroy();
-			flowController = undefined;
-		};
 	});
 
 	$: if (browser && hydrated) {
@@ -373,16 +416,11 @@
 		persistCanvas();
 	}
 
-	$: if (flowController && hydrated) {
-		canvas;
-		selectedNodeId;
-		flowController.update(buildFlowProps());
-	}
 </script>
 
-<section class="public-atlas" class:compact={compact} aria-label="Public Atlas workflow canvas">
+<section class="public-atlas" class:compact={compact} aria-label="Public Map workflow canvas">
 	<div class="atlas-copy">
-		<span>Public Atlas canvas</span>
+		<span>Mapping warmup</span>
 		<h3>Turn one workflow into a map before booking.</h3>
 		<p>
 			Chat with the constrained mapping agent, shape the canvas, then carry the summary into the
@@ -399,10 +437,10 @@
 							<span>Map readiness</span>
 							<strong>{readiness.level}</strong>
 						</div>
-						<div class="progress-meter" aria-label={`${mappedPercent}% of Atlas dimensions mapped`}>
+						<div class="progress-meter" aria-label={`${mappedPercent}% of Map dimensions mapped`}>
 							<span style={`width: ${mappedPercent}%`}></span>
 						</div>
-						<div class="dimension-strip" aria-label="Atlas dimension coverage">
+						<div class="dimension-strip" aria-label="Map dimension coverage">
 							{#each dimensionCoverage as lane}
 								<span class:mapped={lane.mapped} title={lane.description}>
 									{lane.label}
@@ -440,11 +478,36 @@
 					</div>
 				</div>
 
-				<div
-					class="atlas-flow-viewport"
-					bind:this={flowHost}
-					aria-label="Atlas flow canvas"
-				></div>
+				<div class="focus-strip" aria-label="Map focus mode">
+					{#each focusGroups as group}
+						<button
+							type="button"
+							class:active={group.id === activeFocusId}
+							aria-pressed={group.id === activeFocusId}
+							aria-label={focusControlLabels[group.id]}
+							title={group.description}
+							onclick={() => (activeFocusId = group.id)}
+						>
+							<span>{focusControlLabels[group.id]}</span>
+							<strong>{group.nodeIds.length}</strong>
+						</button>
+					{/each}
+				</div>
+
+				<div class="atlas-flow-viewport" aria-label="Map flow canvas">
+					{#key canvas.id}
+						<PublicAtlasFlow
+							{canvas}
+							{flowId}
+							{selectedNodeId}
+							focusedNodeIds={activeFocusNodeIds}
+							focusedEdgeIds={activeFocusEdgeIds}
+							dimUnfocused
+							onMoveNode={moveNode}
+							onSelectNode={selectNode}
+						/>
+					{/key}
+				</div>
 
 				<div class="handoffs">
 					<div class="handoffs-title">
@@ -472,22 +535,6 @@
 		</div>
 
 		<aside class="atlas-side">
-			<section class="starter-panel">
-				<div class="panel-title">
-					<span>Starter maps</span>
-					<strong>{starterState || 'Choose an industry'}</strong>
-				</div>
-				<div class="starter-grid">
-					{#each PUBLIC_ATLAS_INDUSTRY_STARTERS as starter}
-						<button type="button" onclick={() => loadStarterMap(starter.id)}>
-							<span>{starter.industry}</span>
-							<strong>{starter.name}</strong>
-							<small>{starter.description}</small>
-						</button>
-					{/each}
-				</div>
-			</section>
-
 			<section class="agent-panel">
 				<div class="agent-hero">
 					<div>
@@ -499,9 +546,30 @@
 						<small>messages</small>
 					</div>
 				</div>
+				<div class="agent-state-grid" aria-label="Agent mapping state">
+					<span>
+						<strong>{readiness.score}/100</strong>
+						<small>{readiness.level}</small>
+					</span>
+					<span>
+						<strong>{usage.mutationsUsed}/{usage.mutationsLimit}</strong>
+						<small>mutations</small>
+					</span>
+					<span>
+						<strong>{leadTierLabel}</strong>
+						<small>public map only</small>
+					</span>
+				</div>
 				<label class="email-field">
-					<span>{leadTierLabel}</span>
-					<input bind:value={visitorEmail} type="email" placeholder="you@example.com" />
+					<span>Work email (optional)</span>
+					<input
+						bind:value={visitorEmail}
+						type="email"
+						autocomplete="email"
+						placeholder="you@example.com"
+						aria-describedby={`${flowId}-email-help`}
+					/>
+					<small id={`${flowId}-email-help`}>Extends the public mapping allowance. It does not save the map.</small>
 				</label>
 				<div class="chat-log" aria-live="polite">
 					{#each messages as message}
@@ -511,6 +579,11 @@
 						</article>
 					{/each}
 				</div>
+				<div class="agent-suggestions" aria-label="Agent follow-up suggestions">
+					{#each agentSuggestions as suggestion}
+						<button type="button" onclick={() => (agentInput = suggestion)}>{suggestion}</button>
+					{/each}
+				</div>
 				<form
 					class="agent-form"
 					onsubmit={(event) => {
@@ -518,7 +591,9 @@
 						void askAgent();
 					}}
 				>
+					<label class="agent-input-label" for={`${flowId}-agent-input`}>Workflow context</label>
 					<textarea
+						id={`${flowId}-agent-input`}
 						bind:value={agentInput}
 						maxlength={visitorEmail.trim()
 							? PUBLIC_ATLAS_LIMITS.warmLead.maxMessageChars
@@ -537,9 +612,21 @@
 				{#if agentError}
 					<p class="error">{agentError}</p>
 				{/if}
-				<div class="limit-copy">
-					<span>{usage.mutationsUsed}/{usage.mutationsLimit} mutations</span>
-					<span>Public map only</span>
+			</section>
+
+			<section class="starter-panel">
+				<div class="panel-title">
+					<span>Starter maps</span>
+					<strong>{starterState || 'Choose an industry'}</strong>
+				</div>
+				<div class="starter-grid">
+					{#each PUBLIC_ATLAS_INDUSTRY_STARTERS as starter}
+						<button type="button" onclick={() => loadStarterMap(starter.id)}>
+							<span>{starter.industry}</span>
+							<strong>{starter.name}</strong>
+							<small>{starter.description}</small>
+						</button>
+					{/each}
 				</div>
 			</section>
 
@@ -616,6 +703,7 @@
 						<span>Booking context</span>
 						<strong>{saveState}</strong>
 					</summary>
+					<p class="summary-note">Saved only in this browser. Use the authenticated Map workspace for durable versions, review, sharing, and export.</p>
 					<pre>{summary}</pre>
 					<div class="summary-actions">
 						<button type="button" onclick={copySummary}>{copyState || 'Copy summary'}</button>
@@ -631,10 +719,12 @@
 <style>
 	.public-atlas {
 		display: grid;
-		gap: 1rem;
+		gap: clamp(1.5rem, 3vw, 2.5rem);
 	}
 
 	.atlas-copy {
+		display: grid;
+		gap: 0.625rem;
 		max-width: 54rem;
 	}
 
@@ -647,7 +737,8 @@
 	.inspector-panel label span,
 	.summary-panel summary span,
 	.starter-grid button > span {
-		color: var(--color-clear-grey, #636363);
+		color: var(--color-performance-muted, #5e6268);
+		font-family: var(--font-performance-mono);
 		font-size: 0.72rem;
 		font-weight: 700;
 		letter-spacing: 0.08em;
@@ -655,8 +746,8 @@
 	}
 
 	.atlas-copy h3 {
-		margin: 0.25rem 0;
-		color: var(--color-clear-onyx, #0a0e19);
+		margin: 0;
+		color: var(--color-performance-ink, #090909);
 		font-size: clamp(1.45rem, 2vw, 2.2rem);
 		letter-spacing: 0;
 		line-height: 1.08;
@@ -665,8 +756,12 @@
 	.atlas-copy p,
 	.handoffs p {
 		margin: 0;
-		color: var(--color-clear-grey, #636363);
+		color: var(--color-performance-muted, #5e6268);
 		line-height: 1.55;
+	}
+
+	.atlas-copy p {
+		max-width: 46rem;
 	}
 
 	.atlas-layout {
@@ -688,22 +783,24 @@
 	.add-node-trigger,
 	.add-node-options button,
 	.agent-form button,
+	.agent-suggestions button,
+	.focus-strip button,
 	.prompt-row button,
 	.starter-grid button,
 	.summary-actions button,
 	.summary-actions a,
 	.danger {
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 6px;
-		background: #ffffff;
-		color: var(--color-clear-onyx, #0a0e19);
+		background: var(--color-performance-panel, #ffffff);
+		color: var(--color-performance-ink, #090909);
 		font: inherit;
 	}
 
 	.add-node-options small,
 	.handoffs small,
 	.starter-grid small {
-		color: var(--color-clear-grey, #636363);
+		color: var(--color-performance-muted, #5e6268);
 		font-size: 0.72rem;
 		line-height: 1.25;
 	}
@@ -713,9 +810,9 @@
 	.inspector-panel,
 	.starter-panel,
 	.summary-panel {
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 8px;
-		background: #ffffff;
+		background: var(--color-performance-panel, #ffffff);
 		box-shadow: 0 18px 44px rgba(10, 14, 25, 0.045);
 	}
 
@@ -728,7 +825,7 @@
 		justify-content: space-between;
 		gap: 0.75rem;
 		padding: 0.95rem;
-		border-bottom: 1px solid var(--color-clear-border, #e1e1e1);
+		border-bottom: 1px solid var(--color-performance-line, #d7d7d2);
 	}
 
 	.starter-panel {
@@ -750,12 +847,12 @@
 
 	.starter-grid button:hover,
 	.starter-grid button:focus-visible {
-		border-color: #0a0e19;
-		background: #fbfbf8;
+		border-color: var(--color-performance-ink, #090909);
+		background: var(--color-performance-paper, #f3f3f0);
 	}
 
 	.starter-grid strong {
-		color: var(--color-clear-onyx, #0a0e19);
+		color: var(--color-performance-ink, #090909);
 		font-size: 0.88rem;
 		line-height: 1.2;
 	}
@@ -777,7 +874,7 @@
 	.agent-hero strong,
 	.summary-panel summary strong {
 		display: block;
-		color: var(--color-clear-onyx, #0a0e19);
+		color: var(--color-performance-ink, #090909);
 		font-size: 0.95rem;
 		line-height: 1.25;
 	}
@@ -794,10 +891,10 @@
 		display: inline-flex;
 		align-items: baseline;
 		gap: 0.12rem;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 999px;
-		background: #fbfbf8;
-		color: var(--color-clear-onyx, #0a0e19);
+		background: var(--color-performance-paper, #f3f3f0);
+		color: var(--color-performance-ink, #090909);
 		padding: 0.45rem 0.65rem;
 	}
 
@@ -810,7 +907,7 @@
 	}
 
 	.score-pill small {
-		color: var(--color-clear-grey, #636363);
+		color: var(--color-performance-muted, #5e6268);
 		font-size: 0.72rem;
 		font-weight: 700;
 	}
@@ -820,14 +917,14 @@
 		height: 0.45rem;
 		overflow: hidden;
 		border-radius: 999px;
-		background: #ecece6;
+		background: var(--color-performance-line, #d7d7d2);
 	}
 
 	.progress-meter span {
 		display: block;
 		height: 100%;
 		border-radius: inherit;
-		background: #0a0e19;
+		background: var(--color-performance-ink, #090909);
 	}
 
 	.dimension-strip {
@@ -841,10 +938,10 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 999px;
-		background: #fbfbf8;
-		color: var(--color-clear-grey, #636363);
+		background: var(--color-performance-paper, #f3f3f0);
+		color: var(--color-performance-muted, #5e6268);
 		font-size: 0.72rem;
 		font-weight: 700;
 		line-height: 1;
@@ -852,9 +949,9 @@
 	}
 
 	.dimension-strip span.mapped {
-		border-color: #d7e6dc;
-		background: #f5fbf6;
-		color: #1e3c2c;
+		border-color: color-mix(in srgb, var(--color-performance-growth, #007a4d) 24%, white);
+		background: color-mix(in srgb, var(--color-performance-growth-soft, #dcece5) 34%, white);
+		color: var(--color-performance-growth, #007a4d);
 	}
 
 	.dimension-strip small {
@@ -868,7 +965,7 @@
 	}
 
 	.add-node-trigger {
-		min-height: 2rem;
+		min-height: 2.75rem;
 		padding: 0.35rem 0.6rem;
 		white-space: nowrap;
 	}
@@ -881,9 +978,9 @@
 		display: grid;
 		gap: 0.35rem;
 		width: min(19rem, calc(100vw - 2rem));
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 8px;
-		background: #ffffff;
+		background: var(--color-performance-panel, #ffffff);
 		box-shadow: 0 18px 38px rgba(10, 14, 25, 0.14);
 		padding: 0.45rem;
 	}
@@ -897,7 +994,54 @@
 
 	.add-node-options button:hover,
 	.add-node-trigger:hover {
-		background: #f4f4ef;
+		background: var(--color-performance-court, #e6e6e0);
+	}
+
+	.focus-strip {
+		display: grid;
+		grid-template-columns: repeat(5, minmax(0, 1fr));
+		gap: 0.45rem;
+		padding: 0.75rem 0.95rem;
+		border-bottom: 1px solid var(--color-performance-line, #d7d7d2);
+		background: var(--color-performance-panel, #ffffff);
+	}
+
+	.focus-strip button {
+		display: flex;
+		min-width: 0;
+		min-height: 2.75rem;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.45rem;
+		padding: 0.5rem 0.58rem;
+	}
+
+	.focus-strip button.active {
+		border-color: rgba(10, 14, 25, 0.42);
+		background: var(--color-performance-ink, #090909);
+		color: #ffffff;
+	}
+
+	.focus-strip button span {
+		overflow: hidden;
+		font-size: 0.76rem;
+		font-weight: 800;
+		line-height: 1;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.focus-strip button strong {
+		display: inline-grid;
+		min-width: 1.28rem;
+		height: 1.28rem;
+		align-items: center;
+		justify-items: center;
+		border-radius: 999px;
+		background: var(--color-performance-paper, #f3f3f0);
+		color: var(--color-performance-ink, #090909);
+		font-size: 0.7rem;
+		line-height: 1;
 	}
 
 	.atlas-flow-viewport {
@@ -906,16 +1050,20 @@
 		min-height: 31rem;
 		overflow: hidden;
 		background:
-			linear-gradient(180deg, rgba(255, 255, 255, 0.8), rgba(251, 251, 248, 0.92)),
-			#fbfbf8;
+			linear-gradient(
+				180deg,
+				color-mix(in srgb, var(--color-performance-panel, #ffffff) 82%, transparent),
+				color-mix(in srgb, var(--color-performance-paper, #f3f3f0) 92%, transparent)
+			),
+			var(--color-performance-paper, #f3f3f0);
 	}
 
 	.handoffs {
 		display: grid;
 		gap: 0.45rem;
 		padding: 0.85rem 0.95rem;
-		border-top: 1px solid var(--color-clear-border, #e1e1e1);
-		background: #fcfcfa;
+		border-top: 1px solid var(--color-performance-line, #d7d7d2);
+		background: var(--color-performance-paper, #f3f3f0);
 	}
 
 	.handoffs-title {
@@ -927,8 +1075,8 @@
 
 	.handoffs-title strong {
 		border-radius: 999px;
-		background: #ffffff;
-		color: var(--color-clear-onyx, #0a0e19);
+		background: var(--color-performance-panel, #ffffff);
+		color: var(--color-performance-ink, #090909);
 		font-size: 0.8rem;
 		padding: 0.25rem 0.5rem;
 	}
@@ -963,10 +1111,10 @@
 	.agent-meter {
 		display: grid;
 		min-width: 4.6rem;
-		border: 1px solid #d7e6dc;
+		border: 1px solid color-mix(in srgb, var(--color-performance-growth, #007a4d) 24%, white);
 		border-radius: 8px;
-		background: #f5fbf6;
-		color: #1e3c2c;
+		background: color-mix(in srgb, var(--color-performance-growth-soft, #dcece5) 34%, white);
+		color: var(--color-performance-growth, #007a4d);
 		padding: 0.45rem 0.55rem;
 		text-align: right;
 	}
@@ -985,11 +1133,59 @@
 		font-weight: 700;
 	}
 
+	.agent-state-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0.45rem;
+		padding: 0 0.85rem;
+	}
+
+	.agent-state-grid span {
+		display: grid;
+		gap: 0.16rem;
+		min-width: 0;
+		border: 1px solid var(--color-performance-line, #d7d7d2);
+		border-radius: 7px;
+		background: var(--color-performance-paper, #f3f3f0);
+		padding: 0.58rem;
+	}
+
+	.agent-state-grid strong {
+		overflow-wrap: anywhere;
+		color: var(--color-performance-ink, #090909);
+		font-size: 0.86rem;
+		line-height: 1.1;
+	}
+
+	.agent-state-grid small {
+		color: var(--color-performance-muted, #5e6268);
+		font-size: 0.68rem;
+		font-weight: 700;
+		line-height: 1.15;
+	}
+
 	.email-field,
 	.inspector-panel label {
 		display: grid;
 		gap: 0.35rem;
 		padding: 0 0.85rem;
+	}
+
+	.email-field small,
+	.summary-note {
+		margin: 0;
+		color: var(--color-performance-muted, #5e6268);
+		font-size: 0.72rem;
+		line-height: 1.35;
+	}
+
+	.agent-input-label {
+		color: var(--color-performance-muted, #5e6268);
+		font-family: var(--font-performance-mono);
+		font-size: 0.72rem;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
 	}
 
 	.email-field input,
@@ -999,10 +1195,10 @@
 	.agent-form textarea {
 		min-width: 0;
 		width: 100%;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 6px;
-		background: var(--color-clear-porcelain, #f9f9f9);
-		color: var(--color-clear-onyx, #0a0e19);
+		background: var(--color-performance-paper, #f3f3f0);
+		color: var(--color-performance-ink, #090909);
 		font: inherit;
 		padding: 0.75rem;
 		transition:
@@ -1018,7 +1214,7 @@
 	.agent-form textarea:focus {
 		outline: none;
 		border-color: rgba(10, 14, 25, 0.38);
-		background: #ffffff;
+		background: var(--color-performance-panel, #ffffff);
 		box-shadow: 0 0 0 3px rgba(10, 14, 25, 0.06);
 	}
 
@@ -1038,11 +1234,11 @@
 	}
 
 	.chat-log article.assistant {
-		background: #f4f4ef;
+		background: var(--color-performance-court, #e6e6e0);
 	}
 
 	.chat-log article.visitor {
-		background: #eef4ff;
+		background: color-mix(in srgb, var(--color-performance-signal-soft, #dce8f5) 22%, white);
 	}
 
 	.chat-log strong {
@@ -1053,6 +1249,27 @@
 		margin: 0;
 		font-size: 0.9rem;
 		line-height: 1.45;
+	}
+
+	.agent-suggestions {
+		display: grid;
+		gap: 0.38rem;
+		padding: 0 0.85rem;
+	}
+
+	.agent-suggestions button {
+		min-height: 2.75rem;
+		padding: 0.52rem 0.62rem;
+		text-align: left;
+		color: var(--color-performance-ink, #090909);
+		font-size: 0.82rem;
+		font-weight: 700;
+	}
+
+	.agent-suggestions button:hover,
+	.agent-suggestions button:focus-visible {
+		border-color: rgba(10, 14, 25, 0.24);
+		background: var(--color-performance-court, #e6e6e0);
 	}
 
 	.agent-form {
@@ -1074,9 +1291,9 @@
 	}
 
 	.prompt-row button {
-		min-height: 2rem;
-		background: #fbfbf8;
-		color: var(--color-clear-grey, #636363);
+		min-height: 2.75rem;
+		background: var(--color-performance-paper, #f3f3f0);
+		color: var(--color-performance-muted, #5e6268);
 		font-size: 0.78rem;
 		font-weight: 700;
 		padding: 0.35rem 0.5rem;
@@ -1084,8 +1301,8 @@
 
 	.prompt-row button:hover {
 		border-color: rgba(10, 14, 25, 0.18);
-		background: #f4f4ef;
-		color: var(--color-clear-onyx, #0a0e19);
+		background: var(--color-performance-court, #e6e6e0);
+		color: var(--color-performance-ink, #090909);
 	}
 
 	.agent-form button,
@@ -1093,7 +1310,7 @@
 	.summary-actions a,
 	.danger {
 		display: inline-flex;
-		min-height: 2.55rem;
+		min-height: 2.75rem;
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
@@ -1104,13 +1321,13 @@
 
 	.agent-form button,
 	.summary-actions a {
-		background: var(--color-clear-onyx, #0a0e19);
-		color: #ffffff;
+		background: var(--color-performance-ink, #090909);
+		color: var(--color-performance-panel, #ffffff);
 	}
 
 	.agent-form .prompt-row button {
-		background: #fbfbf8;
-		color: var(--color-clear-grey, #636363);
+		background: var(--color-performance-paper, #f3f3f0);
+		color: var(--color-performance-muted, #5e6268);
 	}
 
 	.agent-form button:disabled,
@@ -1119,25 +1336,9 @@
 		opacity: 0.45;
 	}
 
-	.limit-copy,
 	.error {
 		padding: 0 0.85rem;
 		font-size: 0.82rem;
-	}
-
-	.limit-copy {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.35rem;
-		margin: 0;
-		color: var(--color-clear-grey, #636363);
-	}
-
-	.limit-copy span {
-		border: 1px solid var(--color-clear-border, #e1e1e1);
-		border-radius: 999px;
-		background: #fbfbf8;
-		padding: 0.3rem 0.5rem;
 	}
 
 	.error {
@@ -1164,10 +1365,10 @@
 		max-height: 14rem;
 		overflow: auto;
 		margin: 0.75rem 0.85rem 0;
-		border: 1px solid var(--color-clear-border, #e1e1e1);
+		border: 1px solid var(--color-performance-line, #d7d7d2);
 		border-radius: 6px;
-		background: var(--color-clear-porcelain, #f9f9f9);
-		color: var(--color-clear-onyx, #0a0e19);
+		background: var(--color-performance-paper, #f3f3f0);
+		color: var(--color-performance-ink, #090909);
 		font:
 			0.76rem/1.55 ui-monospace,
 			SFMono-Regular,
@@ -1178,6 +1379,10 @@
 		padding: 0.75rem;
 		white-space: pre-wrap;
 		word-break: break-word;
+	}
+
+	.summary-note {
+		padding: 0.75rem 0.85rem 0;
 	}
 
 	.summary-actions {
@@ -1206,7 +1411,7 @@
 	}
 
 	.summary-panel details[open] summary {
-		border-bottom: 1px solid var(--color-clear-border, #e1e1e1);
+		border-bottom: 1px solid var(--color-performance-line, #d7d7d2);
 	}
 
 	.summary-panel details[open] {
@@ -1225,6 +1430,10 @@
 		.atlas-side {
 			position: static;
 		}
+
+		.focus-strip {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
 	}
 
 	@media (max-width: 720px) {
@@ -1239,6 +1448,10 @@
 
 		.field-pair {
 			grid-template-columns: 1fr;
+		}
+
+		.focus-strip {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 
 		.add-node-menu {

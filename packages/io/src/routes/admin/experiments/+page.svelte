@@ -1,456 +1,295 @@
 <script lang="ts">
+	import type { PageData } from './$types';
 	import { SEO } from '@create-something/canon';
-	import { onMount } from 'svelte';
+	import { getAdminExperimentCatalogStats } from '$lib/admin/experiment-catalog';
 
-	let experiments: any[] = [];
-	let loading = true;
-	let filterCategory = 'all';
-	let searchQuery = '';
-	let bulkTagging = false;
+	let { data }: { data: PageData } = $props();
+	let searchQuery = $state('');
+	let filterCategory = $state('all');
 
-	const categories = ['all', 'design', 'engineering', 'research', 'product'];
+	const catalog = $derived(data.catalog);
+	const experiments = $derived(catalog.status === 'ready' ? catalog.experiments : []);
+	const stats = $derived(getAdminExperimentCatalogStats(catalog));
+	const categories = $derived([
+		'all',
+		...Array.from(new Set(experiments.map((experiment) => experiment.category))).sort()
+	]);
+	const filteredExperiments = $derived(
+		experiments.filter((experiment) => {
+			const matchesCategory =
+				filterCategory === 'all' || experiment.category === filterCategory;
+			const query = searchQuery.trim().toLowerCase();
+			const matchesSearch =
+				query.length === 0 ||
+				experiment.title.toLowerCase().includes(query) ||
+				experiment.description.toLowerCase().includes(query);
 
-	onMount(async () => {
-		await loadExperiments();
-	});
+			return matchesCategory && matchesSearch;
+		})
+	);
 
-	async function loadExperiments() {
-		loading = true;
-		try {
-			const response = await fetch('/api/admin/experiments');
-			if (response.ok) {
-				experiments = await response.json();
-			}
-		} catch (error) {
-			console.error('Failed to load experiments:', error);
-		} finally {
-			loading = false;
-		}
+	function formatDate(value: string | null) {
+		if (!value) return null;
+		const date = new Date(value);
+		return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString();
 	}
-
-	async function bulkApplyTags() {
-		if (!confirm('This will automatically tag all experiments based on their content and category. Continue?')) {
-			return;
-		}
-
-		bulkTagging = true;
-		try {
-			const response = await fetch('/api/admin/bulk-tag', {
-				method: 'POST'
-			});
-
-			if (response.ok) {
-				const result = (await response.json()) as { message?: string };
-				alert(result.message);
-				await loadExperiments();
-			} else {
-				alert('Failed to apply bulk tags');
-			}
-		} catch (error) {
-			console.error('Failed to bulk tag:', error);
-			alert('Failed to apply bulk tags');
-		} finally {
-			bulkTagging = false;
-		}
-	}
-
-	async function toggleFeature(experimentId: string, currentStatus: boolean) {
-		try {
-			const response = await fetch('/api/admin/experiments', {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					id: experimentId,
-					featured: !currentStatus
-				})
-			});
-
-			if (response.ok) {
-				await loadExperiments();
-			}
-		} catch (error) {
-			console.error('Failed to toggle feature:', error);
-		}
-	}
-
-	async function deleteExperiment(experimentId: string) {
-		if (!confirm('Are you sure you want to delete this experiment?')) return;
-
-		try {
-			const response = await fetch('/api/admin/experiments', {
-				method: 'DELETE',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ id: experimentId })
-			});
-
-			if (response.ok) {
-				await loadExperiments();
-			}
-		} catch (error) {
-			console.error('Failed to delete experiment:', error);
-		}
-	}
-
-	$: filteredExperiments = experiments.filter((exp) => {
-		const matchesCategory = filterCategory === 'all' || exp.category === filterCategory;
-		const matchesSearch =
-			searchQuery === '' ||
-			exp.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-			exp.description?.toLowerCase().includes(searchQuery.toLowerCase());
-		return matchesCategory && matchesSearch;
-	});
 </script>
 
 <SEO
 	title="Admin - Experiments"
-	description="Administrative dashboard"
+	description="Read-only repository experiment catalog"
 	propertyName="io"
 	noindex={true}
 />
 
 <div class="space-y-6">
-	<div class="flex items-center justify-between">
+	<header class="page-header">
 		<div>
-			<h2 class="page-title">Experiments</h2>
-			<p class="page-subtitle">Manage CREATE SOMETHING experiments</p>
+			<div class="title-row">
+				<h2 class="page-title">Experiments</h2>
+				<span class="read-only-badge">Read-only</span>
+			</div>
+			<p class="page-subtitle">
+				Repository-owned experiment catalog. Changes ship through reviewed source artifacts.
+			</p>
 		</div>
-		<div class="flex gap-3">
-			<button
-				onclick={bulkApplyTags}
-				disabled={bulkTagging}
-				class="btn btn--secondary"
-			>
-				{bulkTagging ? 'Tagging...' : 'Auto-Tag All'}
-			</button>
-			<a
-				href="/admin/experiments/new"
-				class="btn btn--primary"
-			>
-				+ New Experiment
-			</a>
-		</div>
-	</div>
+		<a href="/experiments" class="public-link">View public catalog →</a>
+	</header>
 
-	<!-- Filters -->
-	<div class="flex gap-4 items-center">
-		<input
-			type="text"
-			bind:value={searchQuery}
-			placeholder="Search experiments..."
-			class="search-input"
-		/>
-
-		<select
-			bind:value={filterCategory}
-			class="category-select"
-		>
-			{#each categories as category}
-				<option value={category}>{category.charAt(0).toUpperCase() + category.slice(1)}</option>
-			{/each}
-		</select>
-	</div>
-
-	<!-- Experiments List -->
-	{#if loading}
-		<div class="space-y-4">
-			{#each [1, 2, 3] as _}
-				<div class="skeleton-card">
-					<div class="skeleton-title"></div>
-					<div class="skeleton-text"></div>
-				</div>
-			{/each}
-		</div>
-	{:else if filteredExperiments.length === 0}
-		<div class="empty-state">
-			{#if searchQuery || filterCategory !== 'all'}
-				No experiments match your filters.
-			{:else}
-				No experiments yet. Create your first one!
-			{/if}
+	{#if catalog.status === 'unavailable'}
+		<div class="empty-state error-state" role="alert">
+			<strong>Experiment catalog unavailable</strong>
+			<span>{catalog.message}</span>
+			<span>Catalog metrics are unavailable until the repository source can be read.</span>
 		</div>
 	{:else}
-		<div class="space-y-4">
-			{#each filteredExperiments as experiment}
-				<div class="experiment-card">
-					<div class="flex items-start justify-between mb-3">
-						<div class="flex-1">
-							<h3 class="experiment-title">{experiment.title || 'Untitled Experiment'}</h3>
-							<div class="flex items-center gap-2 mb-2">
+		<div class="catalog-note">
+			<strong>Source of truth: repository</strong>
+			<span>
+				Add or revise experiments through <code>fileBasedExperiments.ts</code>, reviewed content,
+				and the normal production promotion path.
+			</span>
+		</div>
+
+		<div class="filters">
+			<label class="sr-only" for="experiment-search">Search experiments</label>
+			<input
+				id="experiment-search"
+				type="search"
+				bind:value={searchQuery}
+				placeholder="Search experiments..."
+				class="search-input"
+			/>
+
+			<label class="sr-only" for="experiment-category">Filter by category</label>
+			<select id="experiment-category" bind:value={filterCategory} class="category-select">
+				{#each categories as category}
+					<option value={category}>
+						{category === 'all' ? 'All categories' : category}
+					</option>
+				{/each}
+			</select>
+		</div>
+
+		{#if filteredExperiments.length === 0}
+			<div class="empty-state">
+				{#if searchQuery || filterCategory !== 'all'}
+					No experiments match these filters.
+				{:else}
+					The repository catalog contains no experiments.
+				{/if}
+			</div>
+		{:else}
+			<div class="experiment-list">
+				{#each filteredExperiments as experiment (experiment.id)}
+					<article class="experiment-card">
+						<div class="card-copy">
+							<h3 class="experiment-title">{experiment.title}</h3>
+							<div class="badges">
 								{#if experiment.featured}
 									<span class="badge badge--featured">Featured</span>
 								{/if}
-								{#if experiment.category}
-									<span class="badge badge--category">{experiment.category}</span>
-								{/if}
+								<span class="badge badge--category">{experiment.category}</span>
 							</div>
 							{#if experiment.description}
 								<p class="experiment-description">{experiment.description}</p>
 							{/if}
+							{#if formatDate(experiment.updatedAt)}
+								<span class="experiment-meta">Updated {formatDate(experiment.updatedAt)}</span>
+							{/if}
 						</div>
+						<a href={experiment.publicPath} class="experiment-link">View published →</a>
+					</article>
+				{/each}
+			</div>
+		{/if}
 
-						<div class="flex gap-2">
-							<button
-								onclick={() => toggleFeature(experiment.id, experiment.featured)}
-								class="action-btn"
-							>
-								{experiment.featured ? 'Unfeature' : 'Feature'}
-							</button>
-							<a
-								href="/admin/experiments/{experiment.id}/edit"
-								class="action-btn"
-							>
-								Edit
-							</a>
-							<button
-								onclick={() => deleteExperiment(experiment.id)}
-								class="action-btn action-btn--danger"
-							>
-								Delete
-							</button>
-						</div>
-					</div>
-
-					<div class="flex items-center gap-4">
-						{#if experiment.url}
-							<a href={experiment.url} target="_blank" class="experiment-link">
-								View Live →
-							</a>
-						{/if}
-						{#if experiment.created_at}
-							<span class="experiment-meta">Created {new Date(experiment.created_at).toLocaleDateString()}</span>
-						{/if}
-						{#if experiment.execution_count}
-							<span class="experiment-meta">{experiment.execution_count} executions</span>
-						{/if}
-					</div>
-				</div>
-			{/each}
-		</div>
-	{/if}
-
-	<!-- Stats Summary -->
-	<div class="stats-section">
-		<div class="grid grid-cols-3 gap-4">
+		<section class="stats-section" aria-label="Catalog summary">
 			<div class="stat-item">
-				<div class="stat-value">{experiments.length}</div>
-				<div class="stat-label">Total Experiments</div>
+				<div class="stat-value">{stats.total ?? '—'}</div>
+				<div class="stat-label">Published Experiments</div>
 			</div>
 			<div class="stat-item">
-				<div class="stat-value">
-					{experiments.filter((e) => e.featured).length}
-				</div>
+				<div class="stat-value">{stats.featured ?? '—'}</div>
 				<div class="stat-label">Featured</div>
 			</div>
 			<div class="stat-item">
-				<div class="stat-value">
-					{experiments.reduce((sum, e) => sum + (e.execution_count || 0), 0)}
-				</div>
-				<div class="stat-label">Total Executions</div>
+				<div class="stat-value stat-value--text">Repository</div>
+				<div class="stat-label">Authoring Source</div>
 			</div>
-		</div>
-	</div>
+		</section>
+	{/if}
 </div>
 
 <style>
-	/* Typography */
+	.page-header,
+	.title-row,
+	.filters,
+	.experiment-card,
+	.badges {
+		display: flex;
+		align-items: center;
+	}
+
+	.page-header,
+	.experiment-card {
+		justify-content: space-between;
+		gap: var(--space-performance-lg);
+	}
+
+	.title-row,
+	.badges {
+		gap: var(--space-performance-sm);
+	}
+
 	.page-title {
-		font-size: var(--text-h1);
+		font-size: var(--text-performance-h1);
 		font-weight: 700;
-		margin-bottom: var(--space-sm);
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
+	}
+
+	.page-subtitle,
+	.experiment-description,
+	.experiment-meta,
+	.stat-label {
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.page-subtitle {
-		color: var(--color-fg-tertiary);
-		font-size: var(--text-body);
+		margin-top: var(--space-performance-xs);
+		font-size: var(--text-performance-body);
 	}
 
-	/* Buttons */
-	.btn {
-		padding: var(--space-sm) var(--space-md);
-		border-radius: var(--radius-lg);
-		font-weight: 600;
-		transition: all var(--duration-standard) var(--ease-standard);
-		border: none;
-		cursor: pointer;
+	.read-only-badge,
+	.badge {
+		padding: var(--space-performance-xs) var(--space-performance-sm);
+		border-radius: var(--radius-performance-scale-sm);
+		font-size: var(--text-performance-caption);
+	}
+
+	.read-only-badge,
+	.badge--featured {
+		background: var(--color-performance-bg-surface);
+		color: var(--color-performance-fg-secondary);
+	}
+
+	.public-link,
+	.experiment-link {
+		color: var(--color-performance-fg-secondary);
 		text-decoration: none;
-		display: inline-block;
+		white-space: nowrap;
 	}
 
-	.btn:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
+	.public-link:hover,
+	.experiment-link:hover {
+		color: var(--color-performance-fg-primary);
 	}
 
-	.btn--primary {
-		background: var(--color-fg-primary);
-		color: var(--color-bg-pure);
+	.catalog-note {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-performance-xs);
+		padding: var(--space-performance-md);
+		border-radius: var(--radius-performance-scale-lg);
+		background: var(--color-performance-bg-surface);
+		color: var(--color-performance-fg-secondary);
 	}
 
-	.btn--primary:hover:not(:disabled) {
-		background: var(--color-fg-secondary);
+	.catalog-note span {
+		color: var(--color-performance-fg-tertiary);
 	}
 
-	.btn--secondary {
-		background: var(--color-bg-surface);
-		color: var(--color-fg-primary);
+	.filters {
+		gap: var(--space-performance-md);
 	}
 
-	.btn--secondary:hover:not(:disabled) {
-		background: var(--color-hover);
+	.search-input,
+	.category-select {
+		padding: var(--space-performance-sm) var(--space-performance-md);
+		border-radius: var(--radius-performance-scale-lg);
+		color: var(--color-performance-fg-primary);
+		font-size: var(--text-performance-body);
 	}
 
-	/* Form Inputs */
 	.search-input {
 		flex: 1;
-		padding: var(--space-sm) var(--space-md);
-		border-radius: var(--radius-lg);
-		color: var(--color-fg-primary);
-		font-size: var(--text-body);
 	}
 
-	.search-input::placeholder {
-		color: var(--color-fg-muted);
-	}
-
-	.search-input:focus {
-		outline: none;
-		border-color: var(--color-border-emphasis);
-	}
-
-	.category-select {
-		padding: var(--space-sm) var(--space-md);
-		border-radius: var(--radius-lg);
-		color: var(--color-fg-primary);
-		font-size: var(--text-body);
-		cursor: pointer;
-	}
-
+	.search-input:focus,
 	.category-select:focus {
 		outline: none;
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
-	/* Skeleton Loading */
-	.skeleton-card {
-		padding: var(--space-lg);
-		border-radius: var(--radius-lg);
-		animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-	}
-
-	.skeleton-title {
-		height: 1.5rem;
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-sm);
-		width: 33.333333%;
-		margin-bottom: var(--space-sm);
-	}
-
-	.skeleton-text {
-		height: 1rem;
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-sm);
-		width: 66.666667%;
-	}
-
-	@keyframes pulse {
-		0%, 100% { opacity: 1; }
-		50% { opacity: 0.5; }
-	}
-
-	/* Empty State */
 	.empty-state {
+		padding: var(--space-performance-2xl);
 		text-align: center;
-		padding: var(--space-2xl);
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
-	/* Experiment Cards */
+	.error-state {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-performance-xs);
+		color: var(--color-performance-error);
+	}
+
+	.experiment-list {
+		display: grid;
+		gap: var(--space-performance-md);
+	}
+
 	.experiment-card {
-		padding: var(--space-lg);
-		border-radius: var(--radius-lg);
-		transition: border-color var(--duration-standard) var(--ease-standard);
+		padding: var(--space-performance-lg);
+		border-radius: var(--radius-performance-scale-lg);
 	}
 
-	.experiment-card:hover {
-		border-color: var(--color-border-emphasis);
+	.card-copy {
+		display: grid;
+		gap: var(--space-performance-sm);
 	}
 
 	.experiment-title {
-		font-size: var(--text-h3);
+		font-size: var(--text-performance-h3);
 		font-weight: 600;
-		margin-bottom: var(--space-sm);
-		color: var(--color-fg-primary);
-	}
-
-	.experiment-description {
-		color: var(--color-fg-tertiary);
-		font-size: var(--text-body-sm);
-	}
-
-	/* Badges */
-	.badge {
-		padding: var(--space-xs) var(--space-sm);
-		border-radius: var(--radius-sm);
-		font-size: var(--text-caption);
-	}
-
-	.badge--featured {
-		background: var(--color-bg-surface);
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.badge--category {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
-	/* Action Buttons */
-	.action-btn {
-		padding: var(--space-xs) var(--space-sm);
-		background: var(--color-bg-surface);
-		border: none;
-		border-radius: var(--radius-md);
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-primary);
-		transition: all var(--duration-standard) var(--ease-standard);
-		cursor: pointer;
-		text-decoration: none;
-		display: inline-block;
+	.experiment-description,
+	.experiment-meta,
+	.stat-label {
+		font-size: var(--text-performance-body-sm);
 	}
 
-	.action-btn:hover {
-		background: var(--color-hover);
-	}
-
-	.action-btn--danger {
-		background: var(--color-error-muted);
-		color: var(--color-error);
-	}
-
-	.action-btn--danger:hover {
-		background: var(--color-error-border);
-	}
-
-	/* Experiment Metadata */
-	.experiment-link {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-secondary);
-		text-decoration: none;
-		transition: color var(--duration-standard) var(--ease-standard);
-	}
-
-	.experiment-link:hover {
-		color: var(--color-fg-primary);
-	}
-
-	.experiment-meta {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-muted);
-	}
-
-	/* Stats Section */
 	.stats-section {
-		padding-top: var(--space-lg);
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: var(--space-performance-md);
+		padding-top: var(--space-performance-lg);
 	}
 
 	.stat-item {
@@ -458,14 +297,29 @@
 	}
 
 	.stat-value {
-		font-size: var(--text-h1);
+		font-size: var(--text-performance-h1);
 		font-weight: 700;
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
+	}
+
+	.stat-value--text {
+		font-size: var(--text-performance-h3);
 	}
 
 	.stat-label {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-		margin-top: var(--space-xs);
+		margin-top: var(--space-performance-xs);
+	}
+
+	@media (max-width: 720px) {
+		.page-header,
+		.experiment-card,
+		.filters {
+			align-items: stretch;
+			flex-direction: column;
+		}
+
+		.stats-section {
+			grid-template-columns: 1fr;
+		}
 	}
 </style>

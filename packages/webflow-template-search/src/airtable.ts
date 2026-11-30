@@ -11,13 +11,14 @@ import type {
 import {
   canonicalizeCategoryGroupSlug,
   normalizeChildCategorySlug,
+  slugifySegment,
   normalizeStyleSlug,
   normalizeTagSlug,
 } from './slug.js';
 import { ensureStringArray, uniqueStrings } from './utils.js';
 
 const DEFAULT_ASSETS_TABLE_ID = 'tblRwzpWoLgE9MrUm';
-const DEFAULT_CHILD_CATEGORIES_TABLE_ID = 'tblWJXy3M6R8SeoFi';
+const DEFAULT_CHILD_CATEGORIES_TABLE_ID = 'tblSygBX7adZ4VNjK';
 const DEFAULT_STYLES_TABLE_ID = 'tblG7E9LbQj0sBX0o';
 const DEFAULT_TAGS_TABLE_ID = 'tblb4969G7O75gVWV';
 const DEFAULT_CREATORS_TABLE_ID = 'tbljt0plqxdMARZXb';
@@ -42,9 +43,11 @@ export const ASSET_FIELDS = [
   'ℹ️👘Styles',
   'ℹ️🏷️Tags (Multi)',
   '🥞Template Type (🏗️ only)',
+  'ℹ️Type: CMS? (🏗️ only)',
   'Is free?',
   '🥞Is Currently Featured? (🏗️ only)',
   'ℹ️Is Featured? (🖥️, 🏗️only)',
+  '⭐Reviewer Pick Reason (featured templates)',
   '🖌️Popularity Score',
   '📋 Unique Viewers',
   '📋 Cumulative Purchases',
@@ -61,6 +64,7 @@ export const ASSET_FIELDS = [
   '🔗Preview Site URL',
   '🔗Listing URL',
   '🔗Website URL',
+  'ℹ️MRP ID',
   '📅LMT',
 ];
 
@@ -79,6 +83,14 @@ function buildModifiedAfterFormula(cursor: string, until?: string): string {
     return `AND(IS_AFTER({📅LMT}, DATETIME_PARSE("${cursor}")), NOT(IS_AFTER({📅LMT}, DATETIME_PARSE("${until}"))))`;
   }
   return `IS_AFTER({📅LMT}, DATETIME_PARSE("${cursor}"))`;
+}
+
+function buildPublishedSinceFormula(date: string): string {
+  return `AND(${buildPublishedTemplateFormula()}, IS_AFTER({🚀📅Published Date}, DATETIME_PARSE("${date}")))`;
+}
+
+function buildPublishedModifiedSinceFormula(date: string): string {
+  return `AND(${buildPublishedTemplateFormula()}, IS_AFTER({📅LMT}, DATETIME_PARSE("${date}")))`;
 }
 
 function buildRecordIdFormula(recordIds: string[]): string {
@@ -103,6 +115,7 @@ interface FetchOptions {
   optionalFields?: string[];
   formula?: string;
   sortField?: string;
+  sortDirection?: 'asc' | 'desc';
   maxRecords?: number;
 }
 
@@ -140,7 +153,7 @@ async function fetchAirtableRecords<TFields extends Record<string, unknown>>(
       if (options.formula) params.set('filterByFormula', options.formula);
       if (options.sortField) {
         params.set('sort[0][field]', options.sortField);
-        params.set('sort[0][direction]', 'asc');
+        params.set('sort[0][direction]', options.sortDirection ?? 'asc');
       }
       if (offset) params.set('offset', offset);
 
@@ -188,11 +201,17 @@ const IMAGE_REFRESH_FIELDS = [
 ];
 
 interface AirtableCategoryFields extends Record<string, unknown> {
+  Name?: string;
+  '🥞CMS Slug'?: string;
   Category?: string;
   'Display name'?: string;
   'Parent Category'?: string[] | string;
   'Parent Category Name'?: string;
   '🪣Category Groups'?: string[] | string;
+  '🪣Category Group Display Names'?: string[] | string;
+  '🪣Category Group CMS Slug'?: string[] | string;
+  '🪣Category Group(s) Display Name'?: string[] | string;
+  '🪣Category Group(s) CMS Slug'?: string[] | string;
   Tier?: string;
   type?: string;
 }
@@ -214,6 +233,38 @@ export async function fetchPublishedTemplateAssets(env: Env): Promise<Array<Airt
     optionalFields: parseConfiguredSearchVisibilityFields(env),
     formula: buildPublishedTemplateFormula(),
     sortField: '📅LMT',
+  });
+}
+
+export async function fetchRecentlyPublishedTemplateAssets(
+  env: Env,
+  publishedSinceDate: string,
+  maxRecords: number,
+): Promise<Array<AirtableRecord<AirtableAssetFields>>> {
+  return fetchAirtableRecords<AirtableAssetFields>(env, {
+    tableId: env.AIRTABLE_ASSETS_TABLE_ID ?? DEFAULT_ASSETS_TABLE_ID,
+    fields: ASSET_FIELDS,
+    optionalFields: parseConfiguredSearchVisibilityFields(env),
+    formula: buildPublishedSinceFormula(publishedSinceDate),
+    sortField: '📅LMT',
+    sortDirection: 'desc',
+    maxRecords,
+  });
+}
+
+export async function fetchRecentlyModifiedPublishedTemplateAssets(
+  env: Env,
+  modifiedSinceDate: string,
+  maxRecords: number,
+): Promise<Array<AirtableRecord<AirtableAssetFields>>> {
+  return fetchAirtableRecords<AirtableAssetFields>(env, {
+    tableId: env.AIRTABLE_ASSETS_TABLE_ID ?? DEFAULT_ASSETS_TABLE_ID,
+    fields: ASSET_FIELDS,
+    optionalFields: parseConfiguredSearchVisibilityFields(env),
+    formula: buildPublishedModifiedSinceFormula(modifiedSinceDate),
+    sortField: '📅LMT',
+    sortDirection: 'desc',
+    maxRecords,
   });
 }
 
@@ -253,7 +304,7 @@ export async function loadLookupMaps(env: Env): Promise<LookupMaps> {
   const [childCategories, styles, tags, creators] = await Promise.all([
     fetchAirtableRecords<AirtableCategoryFields>(env, {
       tableId: env.AIRTABLE_CHILD_CATEGORIES_TABLE_ID ?? DEFAULT_CHILD_CATEGORIES_TABLE_ID,
-      fields: ['Category', 'Display name', 'Parent Category', 'Parent Category Name', '🪣Category Groups', 'Tier', 'type'],
+      fields: [],
     }),
     fetchAirtableRecords(env, {
       tableId: env.AIRTABLE_STYLES_TABLE_ID ?? DEFAULT_STYLES_TABLE_ID,
@@ -271,18 +322,20 @@ export async function loadLookupMaps(env: Env): Promise<LookupMaps> {
 
   const childCategoryRecordsById = new Map(childCategories.map((record) => [record.id, record]));
   const childCategoryMap = new Map<string, ChildCategoryLookupValue>();
+  const childCategoryAliases: LookupMaps['childCategoryAliases'] = [];
 
   function categoryDisplayName(record: AirtableRecord<AirtableCategoryFields> | undefined): string {
     if (!record) return '';
     const displayName = typeof record.fields['Display name'] === 'string' ? record.fields['Display name'].trim() : '';
     const category = typeof record.fields.Category === 'string' ? record.fields.Category.trim() : '';
-    return displayName || category;
+    const name = typeof record.fields.Name === 'string' ? record.fields.Name.trim() : '';
+    return displayName || category || name;
   }
 
   for (const record of childCategories) {
     const tier = typeof record.fields.Tier === 'string' ? record.fields.Tier.toLowerCase() : '';
     const type = typeof record.fields.type === 'string' ? record.fields.type.toLowerCase() : '';
-    if (tier !== 'child' && type !== 'category') continue;
+    const isLegacyCategoryRecord = Boolean(tier || type);
 
     const name = categoryDisplayName(record);
     if (!name) continue;
@@ -295,15 +348,41 @@ export async function loadLookupMaps(env: Env): Promise<LookupMaps> {
     const fallbackGroupSlugs = ensureStringArray(record.fields['🪣Category Groups']).map((entry) =>
       canonicalizeCategoryGroupSlug(entry),
     );
-    const categoryGroupSlug = parentName ? canonicalizeCategoryGroupSlug(parentName) : fallbackGroupSlugs[0] ?? null;
+    const currentGroupNames = uniqueStrings([
+      ...ensureStringArray(record.fields['🪣Category Group Display Names']),
+      ...ensureStringArray(record.fields['🪣Category Group(s) Display Name']),
+    ]);
+    const currentGroupSlugs = uniqueStrings([
+      ...ensureStringArray(record.fields['🪣Category Group CMS Slug']),
+      ...ensureStringArray(record.fields['🪣Category Group(s) CMS Slug']),
+    ]).map((entry) => canonicalizeCategoryGroupSlug(entry));
+    const categoryGroupName = parentName || currentGroupNames[0] || null;
+    const categoryGroupSlug = parentName ? canonicalizeCategoryGroupSlug(parentName) : currentGroupSlugs[0] ?? fallbackGroupSlugs[0] ?? null;
+
+    if (isLegacyCategoryRecord && tier !== 'child' && type !== 'category') continue;
+    if (!isLegacyCategoryRecord && !categoryGroupName && !categoryGroupSlug) continue;
+
+    const providedSlug = typeof record.fields['🥞CMS Slug'] === 'string' ? record.fields['🥞CMS Slug'] : null;
+    const slug = normalizeChildCategorySlug(name, providedSlug);
+    const publicSlugSource = providedSlug || (!isLegacyCategoryRecord ? name : '');
+    const publicSlug = publicSlugSource ? slugifySegment(publicSlugSource.replace(/-websites$/i, '')) : '';
 
     childCategoryMap.set(record.id, {
       id: record.id,
       name,
-      slug: normalizeChildCategorySlug(name),
-      categoryGroupName: parentName || null,
+      slug,
+      categoryGroupName,
       categoryGroupSlug,
     });
+
+    if (publicSlug && publicSlug !== slug) {
+      childCategoryAliases.push({
+        slugType: 'child_category',
+        aliasSlug: publicSlug,
+        canonicalSlug: slug,
+        note: 'Airtable category CMS slug',
+      });
+    }
   }
 
   const styleMap = new Map<string, LookupValue>();
@@ -349,6 +428,7 @@ export async function loadLookupMaps(env: Env): Promise<LookupMaps> {
 
   return {
     childCategories: childCategoryMap,
+    childCategoryAliases,
     styles: styleMap,
     tags: tagMap,
     creators: creatorMap,

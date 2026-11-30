@@ -42,7 +42,7 @@
 	}: Props = $props();
 
 	// Generate unique ID if not provided
-	const fallbackFieldId = `switch-${crypto.randomUUID().slice(0, 8)}`;
+	const fallbackFieldId = $props.id();
 	const fieldId = $derived(id || fallbackFieldId);
 	const descriptionId = $derived(`${fieldId}-description`);
 
@@ -115,7 +115,7 @@
 	.switch {
 		display: flex;
 		align-items: flex-start;
-		gap: var(--space-sm);
+		gap: var(--space-performance-sm);
 	}
 
 	.switch-label-left {
@@ -127,28 +127,32 @@
 	.switch-track {
 		position: relative;
 		width: 44px;
-		height: 24px;
-		background: var(--color-bg-subtle);
-		border: 2px solid var(--color-border-default);
-		border-radius: var(--radius-full);
+		height: 44px;
+		background: transparent;
+		border: 0;
+		border-radius: var(--radius-performance-scale-full);
 		cursor: pointer;
 		flex-shrink: 0;
-		transition: all var(--duration-micro) var(--ease-standard);
+		transition: all var(--duration-performance-micro) var(--ease-performance-standard);
 		padding: 0;
 	}
 
 	.switch-track:hover:not(:disabled) {
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
 	.switch-track:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: 2px;
 	}
 
-	.switch-track.checked {
-		background: var(--color-fg-primary);
-		border-color: var(--color-fg-primary);
+	.switch-track::before {
+        content:'';position:absolute;left:0;right:0;top:10px;height:24px;box-sizing:border-box;
+        background:var(--color-performance-bg-subtle);border:2px solid var(--color-performance-border-emphasis);border-radius:9999px;
+    }
+    .switch-track.checked::before {
+        background: var(--color-performance-fg-primary);
+        border-color: var(--color-performance-fg-primary);
 	}
 
 	.switch-track:disabled {
@@ -159,32 +163,33 @@
 	/* Thumb */
 	.switch-thumb {
 		position: absolute;
-		top: 2px;
-		left: 2px;
+		top: 14px;
+		left: 4px;
 		width: 16px;
 		height: 16px;
-		background: var(--color-fg-muted);
-		border-radius: var(--radius-full);
-		transition: all var(--duration-micro) var(--ease-standard);
+		background: var(--color-performance-fg-muted);
+		border-radius: var(--radius-performance-scale-full);
+		transition: all var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.switch-track.checked .switch-thumb {
-		left: calc(100% - 18px);
-		background: var(--color-bg-pure);
+		left: calc(100% - 20px);
+		background: var(--color-performance-bg-pure);
 	}
 
 	/* Content area */
 	.switch-content {
+		justify-content:center;min-height:44px;
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		padding-top: 2px; /* Align with switch */
+		padding-top: 14px; /* Align with switch */
 	}
 
 	/* Label */
 	.switch-label {
-		font-size: var(--text-body);
-		color: var(--color-fg-primary);
+		font-size: var(--text-performance-body);
+		color: var(--color-performance-fg-primary);
 		cursor: pointer;
 		user-select: none;
 	}
@@ -197,45 +202,70 @@
 
 	/* Description */
 	.switch-description {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
+		font-size: var(--text-performance-caption);
+		color: var(--color-performance-fg-muted);
 		margin: 0;
 	}
 
 	/* Size variants */
 	.switch-sm .switch-track {
-		width: 36px;
-		height: 20px;
+		width: 44px;
+		height: 44px;
 	}
 
 	.switch-sm .switch-thumb {
+		top:16px;
 		width: 12px;
 		height: 12px;
 	}
 
 	.switch-sm .switch-track.checked .switch-thumb {
-		left: calc(100% - 14px);
+		left: calc(100% - 18px);
 	}
 
 	.switch-sm .switch-label {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.switch-lg .switch-track {
 		width: 52px;
-		height: 28px;
+		height: 44px;
 	}
 
 	.switch-lg .switch-thumb {
+		top:12px;
 		width: 20px;
 		height: 20px;
 	}
 
 	.switch-lg .switch-track.checked .switch-thumb {
-		left: calc(100% - 22px);
+		left: calc(100% - 24px);
 	}
 
 	.switch-lg .switch-label {
-		font-size: var(--text-body-lg);
+		font-size: var(--text-performance-body-lg);
+	}
+
+	/* Preserve the thumb's position and boundary in the user's contrast palette. */
+	@media (forced-colors: active) {
+		.switch-track::before,
+		.switch-track.checked::before {
+			background: Canvas;
+			border-color: ButtonText;
+		}
+		.switch-thumb,
+		.switch-track.checked .switch-thumb {
+			box-sizing: border-box;
+			background: Canvas;
+			border: 2px solid ButtonText;
+		}
+		.switch-track:focus-visible { outline-color: Highlight; }
+		.switch-track:disabled { opacity: 1; }
+		.switch-track:disabled::before,
+		.switch-track:disabled .switch-thumb { border-color: GrayText; }
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.switch-track, .switch-thumb { transition:none; }
 	}
 </style>

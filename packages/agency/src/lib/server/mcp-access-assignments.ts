@@ -87,6 +87,7 @@ const WEBFLOW_TEMPLATE_REVIEW_PHASE_A_ALLOWED_TOOL_PREFIXES = [
 	'webflow-template-review-mcp__template_review_set_review_status',
 	'webflow-template-review-mcp__template_review_save_agent_feedback',
 	'webflow-template-review-mcp__template_review_save_draft_feedback',
+	'webflow-reviewer-exceptions-mcp__reviewer_exceptions_',
 ];
 
 const LANE_CONFIGS: Record<string, LaneConfig> = {
@@ -139,35 +140,11 @@ const LANE_CONFIGS: Record<string, LaneConfig> = {
 		bridgeUsername: 'acct_danny',
 		defaultToolkitProfile: LEGACY_SHARED_AUTH_TOOLKITS,
 	},
-	wf_natalia: {
-		displayName: 'Natalia Ledford',
-		hubSubdomain: 'wf-template-review-natalia',
-		bridgeSubdomain: 'wf-template-review-natalia',
-		bridgeUsername: 'acct_wf_natalia',
-		defaultToolkitProfile: LEGACY_WEBFLOW_REVIEWER_TOOLKITS,
-		defaultAllowedToolPrefixes: WEBFLOW_TEMPLATE_REVIEW_PHASE_A_ALLOWED_TOOL_PREFIXES,
-	},
-	wf_sudiksha: {
-		displayName: 'Sudiksha Khanduja',
-		hubSubdomain: 'wf-template-review-sudiksha',
-		bridgeSubdomain: 'wf-template-review-sudiksha',
-		bridgeUsername: 'acct_wf_sudiksha',
-		defaultToolkitProfile: LEGACY_WEBFLOW_REVIEWER_TOOLKITS,
-		defaultAllowedToolPrefixes: WEBFLOW_TEMPLATE_REVIEW_PHASE_A_ALLOWED_TOOL_PREFIXES,
-	},
 	wf_eric: {
 		displayName: 'Eric Unger',
 		hubSubdomain: 'wf-template-review-eric',
 		bridgeSubdomain: 'wf-template-review-eric',
 		bridgeUsername: 'acct_wf_eric',
-		defaultToolkitProfile: LEGACY_WEBFLOW_REVIEWER_TOOLKITS,
-		defaultAllowedToolPrefixes: WEBFLOW_TEMPLATE_REVIEW_PHASE_A_ALLOWED_TOOL_PREFIXES,
-	},
-	wf_vicki: {
-		displayName: 'Vicki Chen',
-		hubSubdomain: 'wf-template-review-vicki',
-		bridgeSubdomain: 'wf-template-review-vicki',
-		bridgeUsername: 'acct_wf_vicki',
 		defaultToolkitProfile: LEGACY_WEBFLOW_REVIEWER_TOOLKITS,
 		defaultAllowedToolPrefixes: WEBFLOW_TEMPLATE_REVIEW_PHASE_A_ALLOWED_TOOL_PREFIXES,
 	},

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { SEO } from '@create-something/canon';
   import type { PageData } from './$types';
-  import { abundanceJobAgentPrompts } from '$lib/delivery/abundance';
   import DeliveryOutcomeStrip, {
     type DeliveryOutcomeItem
   } from '$lib/components/DeliveryOutcomeStrip.svelte';
@@ -47,14 +46,14 @@
       label: 'Before',
       title: 'Nurse intake, job search, staff data, and review lived in separate places.',
       detail:
-        'The workflow needed one client-safe path from candidate conversation to recruiter judgment.',
+        'The project connects candidate intake to recruiter review without exposing private information.',
       tone: 'neutral'
     },
     {
       label: 'Now',
       title: 'The polished Concierge app is the nurse-facing front door.',
       detail:
-        'The delivery page now explains how intake, public job discovery, review, and evidence fit together.',
+        'Follow the steps from nurse intake and public job search to recruiter review.',
       tone: 'success'
     },
     {
@@ -68,7 +67,7 @@
       label: 'Next decision',
       title: 'Account, webhook, mapping, and roster choices remain visible.',
       detail:
-        'The open decisions are explicit, attributable, and separated from private token-bearing evidence.',
+        'The record names the open decisions and who must make them. Private access links remain excluded.',
       tone: 'warning'
     }
   ];
@@ -88,31 +87,6 @@
     error?: string;
   };
 
-  type JobAgentMessage = {
-    role: 'agent' | 'client';
-    body: string;
-    tools?: string[];
-  };
-
-  type JobAgentResponse = {
-    answer: string;
-    conversationId?: string;
-    tools?: string[];
-    error?: string;
-  };
-
-  let jobAgentMessages: JobAgentMessage[] = [
-    {
-      role: 'agent',
-      body: 'Ask for public nursing and healthcare roles. This panel can read public jobs; funnel writes stay outside the delivery page.'
-    }
-  ];
-
-  let jobAgentQuestion = '';
-  let jobAgentConversationId = '';
-  let isAskingJobAgent = false;
-  let jobAgentError = '';
-
   let deliveryMessages: DeliveryAgentMessage[] = context.agent.initialMessages.map((message) => ({
     role: 'agent' as const,
     body: message.body,
@@ -123,55 +97,7 @@
   let isAskingDeliveryAgent = false;
   let deliveryAgentError = '';
 
-  async function askJobAgent(prompt?: string) {
-    const message = (prompt ?? jobAgentQuestion).trim();
-
-    if (!message || isAskingJobAgent) {
-      return;
-    }
-
-    jobAgentError = '';
-    jobAgentMessages = [...jobAgentMessages, { role: 'client', body: message }];
-    jobAgentQuestion = '';
-    isAskingJobAgent = true;
-
-    try {
-      const response = await fetch('/api/delivery/abundance/job-agent', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({ message, conversationId: jobAgentConversationId })
-      });
-
-      const payload = (await response.json()) as JobAgentResponse;
-
-      if (!response.ok) {
-        throw new Error(
-          payload?.error ?? 'The Abundance Jobs Agent could not answer that question.'
-        );
-      }
-
-      jobAgentConversationId = payload.conversationId ?? jobAgentConversationId;
-      jobAgentMessages = [
-        ...jobAgentMessages,
-        {
-          role: 'agent',
-          body: payload.answer,
-          tools: payload.tools ?? []
-        }
-      ];
-    } catch (error) {
-      jobAgentError =
-        error instanceof Error
-          ? error.message
-          : 'The Abundance Jobs Agent could not answer that question.';
-    } finally {
-      isAskingJobAgent = false;
-    }
-  }
-
-  async function askDeliveryAgent(prompt?: string) {
+  async function askDeliveryAgent(prompt: string | undefined = undefined) {
     const message = (prompt ?? deliveryQuestion).trim();
 
     if (!message || isAskingDeliveryAgent) {
@@ -224,7 +150,7 @@
   description="Client delivery page for The NP Group's Abundance nurse staffing workflow: intake, public job discovery, recruiter-gated agent work, walkthroughs, and private source materials."
   keywords="Abundance, The NP Group, nurse staffing, workflow delivery, recruiter agent workflow, CREATE SOMETHING"
   canonical="https://createsomething.agency/delivery/abundance"
-  ogImage="/og-image.svg"
+  ogImage="/og-image.png"
   propertyName="agency"
   noindex={true}
 />
@@ -235,9 +161,7 @@
       <span class="product-kicker">Abundance delivery record</span>
       <h1>The nurse intake experience is now the front door.</h1>
       <p>
-        A client-safe view of the Abundance pilot: nurses start in Concierge, public role discovery
-        stays read-only, protected steps wait for verification, and recruiter judgment remains the
-        gate before candidates or clients are moved.
+        In this pilot, nurses start in Concierge and can search public jobs. Protected steps require verification. A recruiter must approve moving candidates or clients forward.
       </p>
       <div class="delivery-actions" aria-label="Primary Abundance delivery actions">
         <a
@@ -248,7 +172,7 @@
         >
           Open live intake
         </a>
-        <a class="delivery-action" href="#job-agent">Review job agent</a>
+        <a class="delivery-action" href="#delivery-agent">Review delivery notes</a>
       </div>
     </div>
 
@@ -279,7 +203,7 @@
 <DeliveryOutcomeStrip
   eyebrow="Business outcome"
   title="The pilot reads as an operating path."
-  description="A buyer can see what changed, what is safer, and which decisions still gate the next phase without reading private evidence."
+  description="Review what changed and which decisions are still needed before the next phase. Private records remain excluded."
   items={outcomeItems}
 />
 
@@ -289,9 +213,7 @@
       <span class="product-kicker">Review packet</span>
       <h2>Client-safe links and proof.</h2>
       <p>
-        Start with the live nurse intake surface, then use the walkthroughs and delivery package to
-        review the operating boundary. Token-bearing URLs, employee rows, and private notes stay out
-        of this page.
+        Start with the nurse intake app, then review the walkthroughs and delivery files. Private access links, employee records, and notes are not shown here.
       </p>
     </div>
 
@@ -311,82 +233,14 @@
   </div>
 </section>
 
-<section class="delivery-section" id="job-agent">
-  <div class="shell-inner-pad">
-    <div class="job-agent product-surface">
-      <div class="job-agent__intro">
-        <span class="product-kicker">Public role discovery</span>
-        <h2>Search jobs without opening the funnel.</h2>
-        <p>
-          This panel calls the production-smoked Abundance Hub agent from the server. It can answer
-          against public nursing roles while credentials and funnel writes stay out of the browser.
-        </p>
-      </div>
-
-      <div class="job-agent__guardrails" aria-label="Job agent guardrails">
-        <span>Read-only job discovery</span>
-        <span>Server-side job search path</span>
-        <span>No exposed keys</span>
-      </div>
-
-      <div class="suggested-prompts" aria-label="Suggested job agent prompts">
-        {#each abundanceJobAgentPrompts as prompt}
-          <button type="button" on:click={() => askJobAgent(prompt)} disabled={isAskingJobAgent}>
-            {prompt}
-          </button>
-        {/each}
-      </div>
-
-      <div class="job-chat-log" aria-live="polite">
-        {#each jobAgentMessages as message}
-          <article class:message-client={message.role === 'client'} class="chat-message">
-            <span>{message.role === 'client' ? 'Client prompt' : 'Abundance Jobs Agent'}</span>
-            {#each message.body.split('\n\n') as paragraph}
-              <p>{paragraph}</p>
-            {/each}
-
-            {#if message.tools?.length}
-              <div class="agent-meta">
-                <strong>Tools used</strong>
-                <span>{message.tools.join(', ')}</span>
-              </div>
-            {/if}
-          </article>
-        {/each}
-      </div>
-
-      <form class="delivery-agent__form" on:submit|preventDefault={() => askJobAgent()}>
-        <label for="job-agent-question">Search public jobs</label>
-        <div>
-          <textarea
-            id="job-agent-question"
-            bind:value={jobAgentQuestion}
-            rows="3"
-            maxlength="700"
-            placeholder="Try: Search for ICU travel nurse roles in Texas."
-          ></textarea>
-          <button type="submit" disabled={isAskingJobAgent || !jobAgentQuestion.trim()}>
-            {isAskingJobAgent ? 'Searching' : 'Search'}
-          </button>
-        </div>
-      </form>
-
-      {#if jobAgentError}
-        <p class="delivery-agent__error">{jobAgentError}</p>
-      {/if}
-    </div>
-  </div>
-</section>
-
-<section class="delivery-section">
+<section class="delivery-section" id="delivery-agent">
   <div class="shell-inner-pad">
     <div class="delivery-agent product-surface">
       <div class="delivery-agent__intro">
         <span class="product-kicker">Delivery notes</span>
         <h2>Ask what is safe, blocked, or ready.</h2>
         <p>
-          This bounded agent answers from the sanitized delivery context. Use it to explain the
-          work, name the open decisions, and turn client replies into structured next steps.
+          This agent answers from the approved public project notes. Ask it about the work, open decisions, or next steps.
         </p>
       </div>
 
@@ -501,4 +355,3 @@
     </div>
   </div>
 </section>
-

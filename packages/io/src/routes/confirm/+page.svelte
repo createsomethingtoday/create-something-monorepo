@@ -1,4 +1,6 @@
 <script lang="ts">
+  import '$lib/styles/newsletter-editorial.css';
+  import '$lib/styles/newsletter-readers.css';
 	import { SEO } from '@create-something/canon';
 	import type { PageData } from './$types';
 
@@ -12,7 +14,8 @@
 	noindex={true}
 />
 
-<div class="confirm-container">
+<div class="newsletter-editorial newsletter-state confirm-container">
+  <a class="reader-wordmark" href="/newsletters">CREATE SOMETHING / Field notes</a>
 	<div class="confirm-card">
 		{#if data.success}
 			<div class="icon success-icon">
@@ -41,78 +44,3 @@
 		{/if}
 	</div>
 </div>
-
-<style>
-	.confirm-container {
-		min-height: calc(100vh - 200px);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding: var(--space-lg);
-	}
-
-	.confirm-card {
-		max-width: 480px;
-		text-align: center;
-		padding: var(--space-xl);
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
-	}
-
-	.icon {
-		margin-bottom: var(--space-md);
-	}
-
-	.success-icon {
-		color: var(--color-success);
-	}
-
-	.error-icon {
-		color: var(--color-error);
-	}
-
-	.title {
-		font-size: var(--text-h2);
-		color: var(--color-fg-primary);
-		margin-bottom: var(--space-sm);
-	}
-
-	.message {
-		font-size: var(--text-body);
-		color: var(--color-fg-secondary);
-		margin-bottom: var(--space-sm);
-	}
-
-	.email {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-muted);
-		font-family: var(--font-mono);
-		margin-bottom: var(--space-md);
-	}
-
-	.cta {
-		display: inline-block;
-		margin-top: var(--space-md);
-		padding: var(--space-sm) var(--space-md);
-		background: var(--color-fg-primary);
-		color: var(--color-bg-pure);
-		text-decoration: none;
-		font-weight: 500;
-		border-radius: var(--radius-md);
-		transition: all var(--duration-micro) var(--ease-standard);
-	}
-
-	.cta:hover {
-		opacity: 0.9;
-		transform: translateY(-1px);
-	}
-
-	.cta.secondary {
-		background: var(--color-bg-subtle);
-		color: var(--color-fg-primary);
-	}
-
-	.cta.secondary:hover {
-		background: var(--color-hover);
-	}
-</style>

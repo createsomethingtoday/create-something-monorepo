@@ -1,4 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
+import { Langfuse } from 'langfuse';
+import { runProductionWatchdog } from './production-watchdog.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -76,31 +79,6 @@ type HubState = {
   enabledBundles: string[];
   enabledServers: string[];
   disabledServers: string[];
-};
-
-type BraintrustSpan = {
-  log(payload: unknown): void;
-};
-
-type BraintrustLogger = {
-  flush(): Promise<void>;
-  traced(
-    callback: (span: BraintrustSpan) => void | Promise<void>,
-    options: { name: string; type: string },
-  ): Promise<void>;
-};
-
-type BraintrustLoggerConfig = {
-  apiKey: string;
-  projectName: string;
-  asyncFlush: boolean;
-  setCurrent: boolean;
-  projectId?: string;
-};
-
-type BraintrustModule = {
-  flush(): Promise<void>;
-  initLogger(config: BraintrustLoggerConfig): BraintrustLogger;
 };
 
 type StateResolution = {
@@ -210,6 +188,7 @@ type DiscoveryPreferences = {
   mode: DiscoveryMode;
   activeServers: string[];
   maxProxyTools: number | null;
+  excludedProxyTools?: string[];
 };
 
 type DiscoveryPackDefinition = {
@@ -217,6 +196,7 @@ type DiscoveryPackDefinition = {
   mode?: DiscoveryMode;
   activeServers?: string[];
   maxProxyTools?: number | null;
+  excludedProxyTools?: string[];
 };
 
 type DiscoveryPackRegistry = {
@@ -370,10 +350,19 @@ interface Env {
   OSO_FETCH_TIMEOUT_MS?: string;
   OSO_BOOTSTRAP_POLICY?: string;
   ENGINE_FALLBACK_ENABLED?: string;
-  BRAINTRUST_API_KEY?: string;
-  BRAINTRUST_PROJECT_NAME?: string;
-  BRAINTRUST_PROJECT_ID?: string;
-  BRAINTRUST_ENABLED?: string;
+  LANGFUSE_PUBLIC_KEY?: string;
+  LANGFUSE_SECRET_KEY?: string;
+  LANGFUSE_PROJECT_NAME?: string;
+  LANGFUSE_HOST?: string;
+  LANGFUSE_BASE_URL?: string;
+  LANGFUSE_ENABLED?: string;
+  LANGFUSE_TRACING_ENVIRONMENT?: string;
+  LANGFUSE_RELEASE?: string;
+  RESEND_API_KEY?: string;
+  WATCHDOG_ALERT_EMAIL?: string;
+  WATCHDOG_EMAIL_FROM?: string;
+  WATCHDOG_HEALTH_URL?: string;
+  CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
   HUB_STATE_KV?: KVNamespace;
   TELEMETRY_DB?: D1Database;
   IDENTITY_WORKER?: Fetcher;
@@ -737,11 +726,10 @@ const discoveryPreferencesByAccount = new Map<string, DiscoveryPreferences>();
 const HUB_DISCOVERY_KV_PREFIX = 'hub_discovery_v1::';
 const DEFAULT_REQUIRED_GLOBAL_SERVERS: string[] = [];
 const DEFAULT_REQUIRED_DISCOVERY_SERVERS: string[] = [];
-const DEFAULT_BRAINTRUST_PROJECT_NAME = 'CREATE SOMETHING';
+const DEFAULT_LANGFUSE_PROJECT_NAME = 'CREATE SOMETHING';
 
-let braintrustUnavailableLogged = false;
-let braintrustLogger: BraintrustLogger | null = null;
-let braintrustLoggerKey: string | null = null;
+let langfuseClient: Langfuse | null = null;
+let langfuseClientKey: string | null = null;
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -782,13 +770,10 @@ export default {
         return withCors(authFailure);
       }
 
-      if (normalizedRequest.method === 'GET') {
-        const acceptHeader = (normalizedRequest.headers.get('accept') ?? '').toLowerCase();
-        if (!acceptHeader.includes('text/event-stream')) {
-          return withCors(
-            jsonResponse({ error: 'Not Acceptable: Client must accept text/event-stream' }, 406),
-          );
-        }
+      // This stateless transport has neither a notification stream nor sessions
+      // to terminate. Reject before creating a runtime or downstream connections.
+      if (normalizedRequest.method === 'GET' || normalizedRequest.method === 'DELETE') {
+        return withCors(new Response(null, { status: 405, headers: { Allow: 'POST, OPTIONS' } }));
       }
 
       try {
@@ -867,6 +852,48 @@ export default {
     }
 
     return withCors(new Response('Not found', { status: 404 }));
+  },
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      (async () => {
+        const result = await runProductionWatchdog(env);
+        const errorMessage =
+          result.findings.length > 0
+            ? result.findings.map((finding) => `${finding.rule}: ${finding.message}`).join(' | ')
+            : null;
+
+        await recordHubInvocation(
+          env,
+          {
+            accountId: 'production-watchdog',
+            toolName: 'production_watchdog',
+            success: result.findings.length === 0,
+            durationMs: result.durationMs,
+            errorMessage,
+            trace: {
+              requestId: result.correlationId,
+              correlationId: result.correlationId,
+              transportRequestId: result.correlationId,
+            },
+            metadata: {
+              type: 'synthetic',
+              entrypoint: 'cloudflare-cron',
+              checkedAt: result.checkedAt,
+              healthStatus: result.healthStatus,
+              invocationCount: result.invocationCount,
+              failureCount: result.failureCount,
+              alertDelivered: result.alertDelivered,
+              rules: result.findings.map((finding) => finding.rule),
+            },
+          },
+          ctx,
+        );
+      })().catch((error) => {
+        console.error(
+          `[production-watchdog] scheduled run failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }),
+    );
   },
 };
 
@@ -1173,10 +1200,7 @@ async function connectSingleDownstream(
 
   const maxBootstrapAttempts = 2;
   for (let attempt = 1; attempt <= maxBootstrapAttempts; attempt += 1) {
-    const client = new Client({
-      name: `${HUB_NAME}:${name}`,
-      version: HUB_VERSION,
-    });
+    const client = createDownstreamClient(name);
 
     try {
       const transport = new StreamableHTTPClientTransport(new URL(config.url), { requestInit });
@@ -1216,6 +1240,18 @@ async function connectSingleDownstream(
   }
 
   return { name, error: `Unknown downstream bootstrap failure for "${name}"` };
+}
+
+export function createDownstreamClient(name: string): Client {
+  return new Client(
+    {
+      name: `${HUB_NAME}:${name}`,
+      version: HUB_VERSION,
+    },
+    {
+      jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
+    },
+  );
 }
 
 function isRetryableBootstrapTimeoutError(message: string, serverName: string): boolean {
@@ -1326,10 +1362,7 @@ async function callDownstreamToolWithTrace(
   trace: InvocationTrace,
   accountId: string,
 ): Promise<any> {
-  const client = new Client({
-    name: `${HUB_NAME}:${server.name}:proxy`,
-    version: HUB_VERSION,
-  });
+  const client = createDownstreamClient(`${server.name}:proxy`);
 
   const headers: Record<string, string> = {
     ...server.baseHeaders,
@@ -1511,6 +1544,7 @@ function buildHubServer(runtime: HubRuntime, env: Env, executionCtx?: WaitUntilC
             mode: pack.preferences.mode,
             activeServers: pack.preferences.activeServers,
             maxProxyTools: pack.preferences.maxProxyTools,
+            excludedProxyTools: pack.preferences.excludedProxyTools ?? [],
           })),
         });
       }
@@ -2044,6 +2078,7 @@ function buildHubServer(runtime: HubRuntime, env: Env, executionCtx?: WaitUntilC
             maxProxyTools: resolveDiscoveryMaxProxyTools(
               optionalNumberArg(args.maxProxyTools, 'maxProxyTools') ?? basePrefs.maxProxyTools,
             ),
+            excludedProxyTools: basePrefs.excludedProxyTools ?? [],
           };
           await persistDiscoveryPreferences(accountId, nextPrefs, env);
         }
@@ -2654,9 +2689,13 @@ export function buildVisibleProxyRoutes(
     .filter((entry): entry is { tool: Tool; route: ProxyRoute } => Boolean(entry))
     .filter((entry) => isRouteAllowedForSession(entry.route, accountContext.allowedToolPrefixes));
 
+  const exclusionScoped = sessionScoped.filter(
+    (entry) => !(prefs.excludedProxyTools ?? []).includes(entry.route.proxyToolName),
+  );
+
   const discoveryScoped = prefs.mode === 'full'
-    ? sessionScoped
-    : sessionScoped.filter((entry) => prefs.activeServers.includes(entry.route.serverName));
+    ? exclusionScoped
+    : exclusionScoped.filter((entry) => prefs.activeServers.includes(entry.route.serverName));
 
   const capped = prefs.maxProxyTools && prefs.maxProxyTools > 0
     ? discoveryScoped.slice(0, prefs.maxProxyTools)
@@ -3934,6 +3973,7 @@ async function getDiscoveryPreferences(
               maxProxyTools: resolveDiscoveryMaxProxyTools(
                 typeof parsed.maxProxyTools === 'number' ? parsed.maxProxyTools : null,
               ),
+              excludedProxyTools: parseStateStringArray(parsed.excludedProxyTools),
             },
             runtime,
             env,
@@ -3971,6 +4011,7 @@ function buildDefaultDiscoveryPreferences(runtime: HubRuntime, env: Env): Discov
       runtime,
     ),
     maxProxyTools: maxProxyToolsFromEnv ?? sharedPack?.preferences.maxProxyTools ?? null,
+    excludedProxyTools: sharedPack?.preferences.excludedProxyTools ?? [],
   }, runtime, env);
 }
 
@@ -4028,6 +4069,7 @@ function normalizeDiscoveryPreferences(
   env?: Env,
 ): DiscoveryPreferences {
   const requiredActiveServers = getRequiredDiscoveryServers(runtime, env);
+  const mandatoryExcludedProxyTools = getMandatoryExcludedProxyTools(env);
   return {
     mode: prefs.mode,
     activeServers: resolveDiscoveryActiveServers(
@@ -4035,7 +4077,18 @@ function normalizeDiscoveryPreferences(
       runtime,
     ),
     maxProxyTools: resolveDiscoveryMaxProxyTools(prefs.maxProxyTools),
+    excludedProxyTools: uniqueSortedStrings([
+      ...(prefs.excludedProxyTools ?? []),
+      ...mandatoryExcludedProxyTools,
+    ]),
   };
+}
+
+function getMandatoryExcludedProxyTools(env?: Env): string[] {
+  if (!env) return [];
+  const sharedPackId = readEnvString(env, 'HUB_DISCOVERY_SHARED_PACK');
+  if (!sharedPackId) return [];
+  return parseStateStringArray(discoveryPackRegistry.packs?.[sharedPackId]?.excludedProxyTools);
 }
 
 function buildDiscoveryKvKey(env: Env, accountId: string): string {
@@ -4098,6 +4151,7 @@ function resolveDiscoveryPackDefinition(
   const maxProxyTools = resolveDiscoveryMaxProxyTools(
     typeof definition.maxProxyTools === 'number' ? definition.maxProxyTools : null,
   );
+  const excludedProxyTools = parseStateStringArray(definition.excludedProxyTools);
 
   return {
     id: packId,
@@ -4106,6 +4160,7 @@ function resolveDiscoveryPackDefinition(
       mode,
       activeServers,
       maxProxyTools,
+      excludedProxyTools,
     }, runtime, env),
   };
 }
@@ -5007,66 +5062,50 @@ function getCurrentPeriod(): string {
   return `${year}-${month}`;
 }
 
-async function loadBraintrustModule(): Promise<BraintrustModule | null> {
-  if (!braintrustUnavailableLogged) {
-    console.warn(`[${HUB_NAME}] braintrust disabled: package is not bundled in this worker build`);
-    braintrustUnavailableLogged = true;
-  }
-
-  return null;
-}
-
-async function getBraintrustLogger(env: Env): Promise<BraintrustLogger | null> {
-  const rawEnabled = readEnvString(env, 'BRAINTRUST_ENABLED');
+function getLangfuseClient(env: Env): Langfuse | null {
+  const rawEnabled = readEnvString(env, 'LANGFUSE_ENABLED');
   if (rawEnabled && rawEnabled.trim().toLowerCase() === 'false') {
     return null;
   }
 
-  const apiKey = readEnvString(env, 'BRAINTRUST_API_KEY')?.trim();
-  if (!apiKey) return null;
-  const braintrust = await loadBraintrustModule();
-  if (!braintrust) return null;
+  const publicKey = readEnvString(env, 'LANGFUSE_PUBLIC_KEY')?.trim();
+  const secretKey = readEnvString(env, 'LANGFUSE_SECRET_KEY')?.trim();
+  if (!publicKey || !secretKey) return null;
 
   const projectName =
-    readEnvString(env, 'BRAINTRUST_PROJECT_NAME')?.trim() || DEFAULT_BRAINTRUST_PROJECT_NAME;
-  const projectId = readEnvString(env, 'BRAINTRUST_PROJECT_ID')?.trim();
-  const nextKey = `${apiKey}::${projectId ?? ''}::${projectName}`;
+    readEnvString(env, 'LANGFUSE_PROJECT_NAME')?.trim() || DEFAULT_LANGFUSE_PROJECT_NAME;
+  const host =
+    readEnvString(env, 'LANGFUSE_BASE_URL')?.trim() ||
+    readEnvString(env, 'LANGFUSE_HOST')?.trim() ||
+    'https://us.cloud.langfuse.com';
+  const environment =
+    readEnvString(env, 'LANGFUSE_TRACING_ENVIRONMENT')?.trim() || 'production';
+  const release =
+    readEnvString(env, 'LANGFUSE_RELEASE')?.trim() || env.CF_VERSION_METADATA?.id || HUB_VERSION;
+  const nextKey = `${publicKey}::${secretKey}::${host}::${projectName}::${environment}::${release}`;
 
-  if (!braintrustLogger || braintrustLoggerKey !== nextKey) {
-    const loggerConfig: BraintrustLoggerConfig = {
-      apiKey,
-      projectName,
-      asyncFlush: true,
-      setCurrent: true,
-    };
-
-    if (projectId) {
-      (loggerConfig as Record<string, unknown>).projectId = projectId;
-    }
-
-    braintrustLogger = braintrust.initLogger(loggerConfig);
-    braintrustLoggerKey = nextKey;
+  if (!langfuseClient || langfuseClientKey !== nextKey) {
+    langfuseClient = new Langfuse({
+      publicKey,
+      secretKey,
+      baseUrl: host,
+      flushAt: 1,
+      flushInterval: 250,
+      environment,
+      release,
+    });
+    langfuseClientKey = nextKey;
   }
 
-  return braintrustLogger;
+  return langfuseClient;
 }
 
-async function flushBraintrust(logger: BraintrustLogger): Promise<void> {
+async function flushLangfuse(client: Langfuse): Promise<void> {
   try {
-    await logger.flush();
+    await client.flushAsync();
   } catch (error) {
     console.warn(
-      `[${HUB_NAME}] braintrust logger flush failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  try {
-    const braintrust = await loadBraintrustModule();
-    if (!braintrust) return;
-    await braintrust.flush();
-  } catch (error) {
-    console.warn(
-      `[${HUB_NAME}] braintrust global flush failed: ${error instanceof Error ? error.message : String(error)}`,
+      `[${HUB_NAME}] langfuse flush failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }
@@ -5079,104 +5118,122 @@ function enqueueWithWaitUntil(task: Promise<void>, executionCtx?: WaitUntilConte
   void task;
 }
 
-async function emitHubInvocationToBraintrust(env: Env, log: HubInvocationLog): Promise<void> {
-  const logger = await getBraintrustLogger(env);
-  if (!logger) return;
+async function emitHubInvocationToLangfuse(env: Env, log: HubInvocationLog): Promise<void> {
+  const client = getLangfuseClient(env);
+  if (!client) return;
   const metadata = asRecord(log.metadata);
   try {
-    await logger.traced(
-      (span: BraintrustSpan) => {
-        span.log({
-          input: {
-            tool: log.toolName,
-            accountId: log.accountId,
-            correlationId: log.trace.correlationId,
-            requestId: log.trace.requestId,
-          },
-          output: {
-            success: log.success,
-            durationMs: Math.max(0, Math.floor(log.durationMs)),
-            error: log.errorMessage ?? null,
-          },
-          error: log.errorMessage ?? undefined,
-          tags: buildHubBraintrustTags(['mcp', HUB_NAME, log.toolName], metadata),
-          metadata: {
-            server: HUB_NAME,
-            tool: log.toolName,
-            accountId: log.accountId,
-            success: log.success,
-            durationMs: Math.max(0, Math.floor(log.durationMs)),
-            correlationId: log.trace.correlationId,
-            requestId: log.trace.requestId,
-            ...(metadata ?? {}),
-          },
-        });
+    const traceMetadata = {
+      server: HUB_NAME,
+      tool: log.toolName,
+      accountId: log.accountId,
+      success: log.success,
+      durationMs: Math.max(0, Math.floor(log.durationMs)),
+      correlationId: log.trace.correlationId,
+      requestId: log.trace.requestId,
+      ...(metadata ?? {}),
+    };
+    const trace = client.trace({
+      name: `mcp:${HUB_NAME}:${log.toolName}`,
+      userId: log.accountId,
+      input: {
+        tool: log.toolName,
+        accountId: log.accountId,
+        correlationId: log.trace.correlationId,
+        requestId: log.trace.requestId,
       },
-      {
-        name: `mcp:${HUB_NAME}:${log.toolName}`,
-        type: 'tool',
+      output: {
+        success: log.success,
+        durationMs: Math.max(0, Math.floor(log.durationMs)),
+        error: log.errorMessage ?? null,
       },
-    );
-    await flushBraintrust(logger);
+      metadata: traceMetadata,
+      tags: buildHubLangfuseTags(['mcp', HUB_NAME, log.toolName], metadata),
+    });
+    trace
+      .span({
+        name: `execute:${log.toolName}`,
+        output: traceMetadata,
+        metadata: traceMetadata,
+        level: log.success ? 'DEFAULT' : 'ERROR',
+        statusMessage: log.errorMessage ?? undefined,
+      })
+      .end();
+    trace.score({
+      name: 'execution_success',
+      value: log.success ? 1 : 0,
+      dataType: 'BOOLEAN',
+      comment: log.errorMessage ?? undefined,
+    });
+    await flushLangfuse(client);
   } catch (error) {
     console.warn(
-      `[${HUB_NAME}] braintrust hub emit failed: ${error instanceof Error ? error.message : String(error)}`,
+      `[${HUB_NAME}] langfuse hub emit failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }
 
-async function emitHubRouteToBraintrust(env: Env, log: HubRouteLog): Promise<void> {
-  const logger = await getBraintrustLogger(env);
-  if (!logger) return;
+async function emitHubRouteToLangfuse(env: Env, log: HubRouteLog): Promise<void> {
+  const client = getLangfuseClient(env);
+  if (!client) return;
   const metadata = asRecord(log.metadata);
   try {
-    await logger.traced(
-      (span: BraintrustSpan) => {
-        span.log({
-          input: {
-            downstreamServer: log.downstreamServer,
-            downstreamTool: log.downstreamTool,
-            accountId: log.accountId,
-            correlationId: log.trace.correlationId,
-            requestId: log.trace.requestId,
-          },
-          output: {
-            success: log.success,
-            durationMs: Math.max(0, Math.floor(log.durationMs)),
-            error: log.errorMessage ?? null,
-          },
-          error: log.errorMessage ?? undefined,
-          tags: buildHubBraintrustTags(
-            ['mcp', HUB_NAME, log.downstreamServer, log.downstreamTool],
-            metadata,
-          ),
-          metadata: {
-            server: HUB_NAME,
-            accountId: log.accountId,
-            downstreamServer: log.downstreamServer,
-            downstreamTool: log.downstreamTool,
-            success: log.success,
-            durationMs: Math.max(0, Math.floor(log.durationMs)),
-            correlationId: log.trace.correlationId,
-            requestId: log.trace.requestId,
-            ...(metadata ?? {}),
-          },
-        });
+    const traceMetadata = {
+      server: HUB_NAME,
+      accountId: log.accountId,
+      downstreamServer: log.downstreamServer,
+      downstreamTool: log.downstreamTool,
+      success: log.success,
+      durationMs: Math.max(0, Math.floor(log.durationMs)),
+      correlationId: log.trace.correlationId,
+      requestId: log.trace.requestId,
+      ...(metadata ?? {}),
+    };
+    const trace = client.trace({
+      name: `mcp:${log.downstreamServer}:${log.downstreamTool}`,
+      userId: log.accountId,
+      input: {
+        downstreamServer: log.downstreamServer,
+        downstreamTool: log.downstreamTool,
+        accountId: log.accountId,
+        correlationId: log.trace.correlationId,
+        requestId: log.trace.requestId,
       },
-      {
-        name: `mcp:${log.downstreamServer}:${log.downstreamTool}`,
-        type: 'tool',
+      output: {
+        success: log.success,
+        durationMs: Math.max(0, Math.floor(log.durationMs)),
+        error: log.errorMessage ?? null,
       },
-    );
-    await flushBraintrust(logger);
+      metadata: traceMetadata,
+      tags: buildHubLangfuseTags(
+        ['mcp', HUB_NAME, log.downstreamServer, log.downstreamTool],
+        metadata,
+      ),
+    });
+    trace
+      .span({
+        name: `execute:${log.downstreamServer}:${log.downstreamTool}`,
+        output: traceMetadata,
+        metadata: traceMetadata,
+        level: log.success ? 'DEFAULT' : 'ERROR',
+        statusMessage: log.errorMessage ?? undefined,
+      })
+      .end();
+    trace.score({
+      name: 'execution_success',
+      value: log.success ? 1 : 0,
+      dataType: 'BOOLEAN',
+      comment: log.errorMessage ?? undefined,
+    });
+    await flushLangfuse(client);
   } catch (error) {
     console.warn(
-      `[${HUB_NAME}] braintrust route emit failed: ${error instanceof Error ? error.message : String(error)}`,
+      `[${HUB_NAME}] langfuse route emit failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }
 
-function buildHubBraintrustTags(
+function buildHubLangfuseTags(
   baseTags: string[],
   metadata: Record<string, unknown> | null,
 ): string[] {
@@ -5201,7 +5258,7 @@ async function recordHubInvocation(
   log: HubInvocationLog,
   executionCtx?: WaitUntilContext,
 ): Promise<void> {
-  enqueueWithWaitUntil(emitHubInvocationToBraintrust(env, log), executionCtx);
+  enqueueWithWaitUntil(emitHubInvocationToLangfuse(env, log), executionCtx);
 
   const db = env.TELEMETRY_DB;
   if (!db) return;
@@ -5355,7 +5412,7 @@ async function recordHubRouteInvocation(
   log: HubRouteLog,
   executionCtx?: WaitUntilContext,
 ): Promise<void> {
-  enqueueWithWaitUntil(emitHubRouteToBraintrust(env, log), executionCtx);
+  enqueueWithWaitUntil(emitHubRouteToLangfuse(env, log), executionCtx);
 
   const db = env.TELEMETRY_DB;
   if (!db) return;
@@ -5947,7 +6004,8 @@ function parseBooleanWithDefault(raw: string | undefined, fallback: boolean): bo
   return fallback;
 }
 
-function isDirectProxyToolAllowed(env: Env, proxyToolName: string): boolean {
+export function isDirectProxyToolAllowed(env: Env, proxyToolName: string): boolean {
+  if (getMandatoryExcludedProxyTools(env).includes(proxyToolName)) return false;
   const directProxyEnabled = parseBooleanWithDefault(
     readEnvString(env, 'HUB_ALLOW_DIRECT_PROXY_TOOLS'),
     false,

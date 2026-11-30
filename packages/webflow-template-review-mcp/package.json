@@ -23,6 +23,8 @@
     "rubric:reviewer:dry-run": "node --import tsx scripts/run-rubric-reviewer-dry-run.ts",
     "rubric:reviewer:eval": "node --import tsx scripts/run-rubric-reviewer-shadow-eval.ts",
     "rubric:reviewer:score": "node --import tsx scripts/score-rubric-reviewer-batch.ts",
+    "unit-economics:report": "node --import tsx scripts/report-template-review-unit-economics.ts",
+    "unit-economics:typecheck": "tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --lib ES2022,DOM --types node scripts/report-template-review-unit-economics.ts scripts/run-published-site-e2b-sandbox.ts scripts/run-rubric-reviewer-dry-run.ts",
     "exceptional:lane:run": "node --import tsx scripts/run-exceptional-candidate-lane.ts",
     "exceptional:lane:score": "node --import tsx scripts/score-exceptional-candidate-lane.ts",
     "coordinator:exposure-policy": "node --import tsx scripts/derive-coordinator-exposure-policy.ts",
@@ -51,6 +53,9 @@
     "published-site:sandbox:e2b-run": "node --import tsx scripts/run-published-site-e2b-sandbox.ts",
     "published-site:sandbox:normalize": "node --import tsx scripts/normalize-published-site-sandbox-output.ts",
     "published-site:sandbox:prepare": "node --import tsx scripts/prepare-published-site-sandbox-run.ts",
+    "e2b:template:build": "node --import tsx e2b/build-template.ts",
+    "e2b:template:typecheck": "tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --lib ES2022,DOM --types node e2b/template.ts e2b/build-template.ts",
+    "worker:dev:verify": "node --import tsx scripts/verify-dev-worker.ts",
     "visual-quality:extract-proxies": "node --import tsx scripts/extract-visual-quality-proxies.ts",
     "visual-quality:proxy-canary": "node --import tsx scripts/run-visual-quality-proxy-canary.ts",
     "build": "tsc",
@@ -62,7 +67,9 @@
   },
   "dependencies": {
     "@e2b/code-interpreter": "^2.5.0",
-    "@modelcontextprotocol/sdk": "^1.25.3",
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "e2b": "2.24.0",
+    "jose": "6.1.3",
     "zod": "^3.23.0"
   },
   "devDependencies": {

@@ -7,6 +7,11 @@
 		validateMimeType,
 		getImageDimensions
 	} from '$lib/utils/upload-validation';
+	import {
+		canAcceptCarouselFiles,
+		getRemainingCarouselSlots,
+		hasUploadWork
+	} from '$lib/utils/uploader-interactions';
 	import { X, Upload } from 'lucide-svelte';
 
 	interface Props {
@@ -37,7 +42,23 @@
 
 	let uploadQueue = $state<UploadItem[]>([]);
 	let isDragOver = $state(false);
+	let isProcessingQueue = $state(false);
 	let fileInput: HTMLInputElement | undefined = $state();
+	const remainingSlots = $derived(
+		getRemainingCarouselSlots({
+			uploadedCount: value.length,
+			maxImages,
+			queue: uploadQueue
+		})
+	);
+	const canAcceptFiles = $derived(
+		canAcceptCarouselFiles({
+			disabled,
+			uploadedCount: value.length,
+			maxImages,
+			queue: uploadQueue
+		})
+	);
 
 	/**
 	 * Validate file on the client side before uploading.
@@ -96,6 +117,8 @@
 			return;
 		}
 
+		let progressInterval: ReturnType<typeof setInterval> | undefined;
+
 		try {
 			// Get dimensions for server-side validation
 			const dimensions = await getImageDimensions(item.file);
@@ -110,7 +133,7 @@
 			}
 
 			// Simulate progress for better UX
-			const progressInterval = setInterval(() => {
+			progressInterval = setInterval(() => {
 				if (item.progress < 90) {
 					item.progress += 10;
 				}
@@ -120,8 +143,6 @@
 				method: 'POST',
 				body: formData
 			});
-
-			clearInterval(progressInterval);
 
 			if (!response.ok) {
 				const errorData = (await response.json().catch(() => ({}))) as { message?: string };
@@ -139,6 +160,12 @@
 			const message = err instanceof Error ? err.message : 'Upload failed';
 			item.status = 'error';
 			item.error = message;
+		} finally {
+			// Always stop the progress simulation, including when fetch rejects
+			// (offline/abort/network) and control jumps straight to catch.
+			if (progressInterval !== undefined) {
+				clearInterval(progressInterval);
+			}
 		}
 	}
 
@@ -146,13 +173,25 @@
 	 * Process upload queue in parallel batches
 	 */
 	async function processUploadQueue(): Promise<void> {
-		const concurrent = 3;
-		const pendingItems = uploadQueue.filter((i) => i.status === 'pending');
+		if (isProcessingQueue) return;
 
-		// Process in chunks of 3
-		for (let i = 0; i < pendingItems.length; i += concurrent) {
-			const chunk = pendingItems.slice(i, i + concurrent);
-			await Promise.all(chunk.map((item) => uploadSingleImage(item)));
+		isProcessingQueue = true;
+		const concurrent = 3;
+
+		try {
+			while (true) {
+				const pendingItems = uploadQueue.filter((i) => i.status === 'pending');
+				if (pendingItems.length === 0) break;
+
+				// Process in chunks of 3. New files queued during an active batch are picked up by
+				// the next loop pass instead of starting a competing processor.
+				for (let i = 0; i < pendingItems.length; i += concurrent) {
+					const chunk = pendingItems.slice(i, i + concurrent);
+					await Promise.all(chunk.map((item) => uploadSingleImage(item)));
+				}
+			}
+		} finally {
+			isProcessingQueue = false;
 		}
 
 		// Remove completed items after a delay
@@ -166,8 +205,12 @@
 	 */
 	async function handleMultipleFiles(files: File[]): Promise<void> {
 		// Validate count
-		if (value.length + files.length > maxImages) {
-			toast.error(`Maximum ${maxImages} images allowed`);
+		if (files.length > remainingSlots) {
+			toast.error(
+				remainingSlots > 0
+					? `You can add ${remainingSlots} more image${remainingSlots === 1 ? '' : 's'}`
+					: `Maximum ${maxImages} images allowed`
+			);
 			return;
 		}
 
@@ -188,7 +231,7 @@
 	function handleFileSelect(event: Event) {
 		const input = event.target as HTMLInputElement;
 		const files = Array.from(input.files || []);
-		if (files.length > 0) {
+		if (files.length > 0 && canAcceptFiles) {
 			handleMultipleFiles(files);
 		}
 		// Reset input so same files can be selected again
@@ -197,7 +240,7 @@
 
 	function handleDragOver(event: DragEvent) {
 		event.preventDefault();
-		if (!disabled && value.length < maxImages) {
+		if (canAcceptFiles) {
 			isDragOver = true;
 		}
 	}
@@ -210,7 +253,7 @@
 		event.preventDefault();
 		isDragOver = false;
 
-		if (disabled || value.length >= maxImages) return;
+		if (!canAcceptFiles) return;
 
 		const files = Array.from(event.dataTransfer?.files || []);
 		if (files.length > 0) {
@@ -225,9 +268,26 @@
 	}
 
 	function handleClick() {
-		if (!disabled && value.length < maxImages && uploadQueue.length === 0) {
+		if (canAcceptFiles) {
 			fileInput?.click();
 		}
+	}
+
+	function hasActiveUploads() {
+		return hasUploadWork(uploadQueue);
+	}
+
+	function retryUpload(item: UploadItem) {
+		if (disabled || isProcessingQueue) return;
+		item.status = 'pending';
+		item.progress = 0;
+		item.error = undefined;
+		uploadQueue = [...uploadQueue];
+		void processUploadQueue();
+	}
+
+	function dismissUpload(item: UploadItem) {
+		uploadQueue = uploadQueue.filter((queuedItem) => queuedItem !== item);
 	}
 </script>
 
@@ -253,6 +313,17 @@
 							</div>
 						{:else if item.status === 'error'}
 							<span class="upload-error">{item.error}</span>
+							<div class="upload-error-actions">
+								<Button
+									variant="outline"
+									size="sm"
+									onclick={() => retryUpload(item)}
+									disabled={disabled || hasActiveUploads()}>Retry</Button
+								>
+								<Button variant="ghost" size="sm" onclick={() => dismissUpload(item)}
+									>Dismiss</Button
+								>
+							</div>
 						{:else if item.status === 'complete'}
 							<span class="upload-success">✓ Uploaded</span>
 						{/if}
@@ -282,27 +353,26 @@
 	{/if}
 
 	{#if value.length < maxImages}
-		<!-- svelte-ignore a11y_click_events_have_key_events -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div
+		<input
+			bind:this={fileInput}
+			type="file"
+			accept="image/webp"
+			multiple
+			onchange={handleFileSelect}
+			disabled={disabled}
+			class="file-input"
+		/>
+		<button
+			type="button"
 			class="dropzone"
 			class:drag-over={isDragOver}
-			class:disabled
+			class:disabled={!canAcceptFiles}
 			ondragover={handleDragOver}
 			ondragleave={handleDragLeave}
 			ondrop={handleDrop}
 			onclick={handleClick}
+			aria-disabled={!canAcceptFiles}
 		>
-			<input
-				bind:this={fileInput}
-				type="file"
-				accept="image/webp"
-				multiple
-				onchange={handleFileSelect}
-				disabled={disabled}
-				class="file-input"
-			/>
-
 		<Upload class="upload-icon" size={32} />
 		<p class="dropzone-text">
 			{isDragOver ? 'Drop images here' : 'Drag & drop or click to upload'}
@@ -310,7 +380,7 @@
 		<p class="dropzone-hint">
 			WebP images only • Max {maxImages} images • 10MB per image
 		</p>
-		</div>
+		</button>
 	{/if}
 
 	{#if value.length < minImages}
@@ -398,12 +468,18 @@
 
 	.upload-error {
 		font-size: var(--text-caption);
-		color: var(--color-error);
+		color: var(--color-error-ink);
 	}
 
 	.upload-success {
 		font-size: var(--text-caption);
-		color: var(--color-success);
+		color: var(--color-success-ink);
+	}
+
+	.upload-error-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-xs);
 	}
 
 	.image-grid {
@@ -447,7 +523,7 @@
 	.image-remove:hover:not(:disabled) {
 		background: var(--color-error-muted);
 		border-color: var(--color-error-border);
-		color: var(--color-error);
+		color: var(--color-error-ink);
 	}
 
 	.image-remove:disabled {
@@ -465,11 +541,15 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
+		width: 100%;
 		padding: var(--space-lg);
 		border: 2px dashed var(--color-border-default);
 		border-radius: var(--radius-lg);
 		background: var(--color-bg-surface);
+		color: inherit;
 		cursor: pointer;
+		font: inherit;
+		text-align: center;
 		transition: all var(--duration-micro) var(--ease-standard);
 	}
 
@@ -486,6 +566,11 @@
 	.dropzone.disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+
+	.dropzone:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
 	}
 
 	.file-input {
@@ -513,7 +598,7 @@
 
 	.requirement-hint {
 		font-size: var(--text-body-sm);
-		color: var(--color-warning);
+		color: var(--color-warning-ink);
 		margin: 0;
 		text-align: center;
 	}

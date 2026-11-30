@@ -1,16 +1,21 @@
 <script lang="ts">
   import {
     Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
+    PerformanceCampaignOpening,
+    PerformanceCardGrid,
+    PerformanceConversionHandoff,
+    PerformanceEvidenceIndex,
+    PerformanceFieldSequence,
+    PerformancePageSection,
     SEO,
-    type ClearCardItem,
-    type ClearCtaItem
+    type PerformanceCardItem,
+    type PerformanceEvidenceItem,
+    type PerformanceFieldStudyMetric,
+    type PerformanceFieldStudyProof
   } from '@create-something/canon';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
-  const layerCards: ClearCardItem[] = [
+  const layerCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Dify',
       icon: 'settings',
@@ -26,15 +31,15 @@
         'MCP server cards define what the agent can see, call, and describe without burying access in prompt text.'
     },
     {
-      eyebrow: 'Policy OS',
+      eyebrow: 'Control',
       icon: 'check',
       title: 'Approval and evidence layer',
       detail:
-        'Policy OS decides what can run automatically, what needs approval, and what stops with a reason.'
+        'Control decides what can run automatically, what needs approval, and what stops with a reason.'
     }
   ];
 
-  const implementationCards: ClearCardItem[] = [
+  const implementationCards: PerformanceCardItem[] = [
     {
       eyebrow: '01',
       icon: 'search',
@@ -45,7 +50,8 @@
       eyebrow: '02',
       icon: 'folder',
       title: 'Confirm the MCP card',
-      detail: 'Create or confirm the MCP server card and tool scope before the agent can claim capability.'
+      detail:
+        'Create or confirm the MCP server card and tool scope before the agent can claim capability.'
     },
     {
       eyebrow: '03',
@@ -57,7 +63,8 @@
       eyebrow: '04',
       icon: 'check',
       title: 'Add eval gates',
-      detail: 'Check expected tool use, forbidden tool use, secret refusal, latency, and write confirmation.'
+      detail:
+        'Check expected tool use, forbidden tool use, secret refusal, latency, and write confirmation.'
     },
     {
       eyebrow: '05',
@@ -67,7 +74,7 @@
     }
   ];
 
-  const contractBundleCards: ClearCardItem[] = [
+  const contractBundleCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Surface',
       icon: 'settings',
@@ -79,8 +86,7 @@
       eyebrow: 'Capability',
       icon: 'folder',
       title: 'MCP contract',
-      detail:
-        'The tool and resource boundary names what the agent may read, call, and describe.'
+      detail: 'The tool and resource boundary names what the agent may read, call, and describe.'
     },
     {
       eyebrow: 'Behavior',
@@ -105,99 +111,113 @@
     }
   ];
 
-  const useCases: ClearCardItem[] = [
+  const useCases: PerformanceCardItem[] = [
     {
       eyebrow: 'Builders',
       icon: 'settings',
       title: 'Package one useful workflow',
-      detail: 'Use Dify to package the agent and MCP to expose the narrow tools needed for the workflow.'
+      detail:
+        'Use Dify to package the agent and MCP to expose the narrow tools needed for the workflow.'
     },
     {
       eyebrow: 'Operators',
       icon: 'user',
       title: 'Make governance visible',
-      detail: 'Use Policy OS to show approval states, blocked states, runbooks, and evidence before scale.'
+      detail:
+        'Use Control to show approval states, blocked states, runbooks, and evidence before scale.'
     },
     {
       eyebrow: 'Agencies',
       icon: 'users',
       title: 'Turn proof into reusable assets',
-      detail: 'Turn repeatable workflows into Dify templates or plugin candidates after sanitizing setup and proof.'
+      detail:
+        'Turn repeatable workflows into Dify templates or plugin candidates after sanitizing setup and proof.'
     }
   ];
 
-  const ctaItems: ClearCtaItem[] = [
-    {
-      label: 'Surface',
-      icon: 'settings',
-      title: 'Dify app',
-      detail: 'The user-facing place where the workflow runs.'
-    },
-    {
-      label: 'Boundary',
-      icon: 'folder',
-      title: 'MCP card',
-      detail: 'The tool contract and access description.'
-    },
-    {
-      label: 'Rule',
-      icon: 'check',
-      title: 'Policy OS',
-      detail: 'The allowed, approval, blocked, and evidence behavior.'
-    }
+  const contractEvidence: PerformanceEvidenceItem[] = contractBundleCards.map((item, index) => ({
+    id: `DIFY-CONTROL-${String(index + 1).padStart(2, '0')}`,
+    kind: item.eyebrow ?? 'Contract',
+    title: item.title,
+    detail: item.detail,
+    state: 'verified',
+    date: 'Jul 10, 2026'
+  }));
+
+  const traceStudyMetrics: PerformanceFieldStudyMetric[] = [
+    { label: 'Surface', value: 'Dify', detail: 'The workflow remains visible to the operator.' },
+    { label: 'Boundary', value: 'MCP + policy', detail: 'Capability and approval stay independently inspectable.' },
+    { label: 'Trace', value: 'Receipt attached', detail: 'Outcome, owner, and recovery travel with the action.' }
   ];
+
+  const traceStudyProof: PerformanceFieldStudyProof = {
+    id: 'ARTICLE-DIFY-MCP-CONTROL-PLANE',
+    owner: 'CREATE SOMETHING',
+    state: 'PUBLIC GUIDANCE',
+    verified: '2026-07-10',
+    version: '2026-07-10',
+    classification: 'Public article'
+  };
 </script>
 
 <SEO
   title="Dify + MCP Control Plane | CREATE SOMETHING .agency"
-  description="How CREATE SOMETHING packages Dify, MCP server cards, and Policy OS contract bundles into a governed control plane for agent workflows."
-  keywords="Dify MCP control plane, Dify agent governance, MCP server cards, Policy OS, contract bundle, Dify app templates"
+  description="How CREATE SOMETHING packages Dify, MCP server cards, and Control contract bundles into a governed control plane for agent workflows."
+  keywords="Dify MCP control plane, Dify agent governance, MCP server cards, Control, contract bundle, Dify app templates"
   ogType="article"
-  ogImage="/og/dify-mcp-control-plane.svg"
+  ogImage="/og/dify-mcp-control-plane.png"
   publishedTime="2026-05-18"
   modifiedTime="2026-06-22"
   articleSection="Dify Implementation"
-  articleTags={['Dify', 'MCP', 'Policy OS', 'agent workflows']}
+  articleTags={['Dify', 'MCP', 'Control', 'agent workflows']}
   propertyName="agency"
+  noindex={true}
 />
 
-<ClearPageSection
-  variant="hero"
-  layout="split"
-  titleLevel="h1"
+<PerformanceCampaignOpening
   eyebrow="Dify + MCP Control Plane"
-  title="Dify is the surface. MCP is the boundary. Policy OS is the operating rule."
-  description="The fastest path to serious Dify adoption is not another generic chatbot. It is a visible Dify app with scoped MCP tools, repo-owned manifests, eval gates, and an approval layer the operator can inspect."
+  title="Dify is the surface. MCP is the boundary. Control is the operating rule."
+  lede="The fastest path to serious Dify adoption is not another generic chatbot. It is a visible Dify app with scoped MCP tools, repo-owned manifests, eval gates, and an approval layer the operator can inspect."
+  media={{ src: '/images/performance-lab/trace-wake-natural.webp', mobileSrc: '/images/performance-lab/trace-wake-natural-mobile.webp', alt: 'Aerial black-and-white view of a survey craft leaving a directional wake' }}
+  proof={[{ label: 'Surface', value: 'Dify' }, { label: 'Boundary', value: 'MCP' }, { label: 'Rule', value: 'Control' }]}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowTeardownHref}>
       {agencyCoreMessaging.workflowTeardownLabel}
     </Button>
-    <Button href="/dify" variant="secondary">Back To Dify Lane</Button>
+    <Button href="/dify" variant="secondary">Back To Dify</Button>
   {/snippet}
 
-  {#snippet aside()}
-    <ClearCardGrid
-      items={layerCards}
-      columns={1}
-      density="compact"
-      ariaLabel="Dify MCP control plane layers"
-    />
-  {/snippet}
-</ClearPageSection>
+</PerformanceCampaignOpening>
 
-<ClearPageSection
+<PerformanceFieldSequence
+  eyebrow="Control-plane field study"
+  title="Every action leaves a wake."
+  studies={[{
+    image: '/images/performance-lab/controlled-flow-natural.webp',
+    mobileImage: '/images/performance-lab/controlled-flow-natural-mobile.webp',
+    alt: 'Aerial black-and-white view of water routed through a concrete sluice.',
+    title: 'Flow. Gate. Trace.',
+    description: 'The app surface, capability boundary, and operating rule stay distinct. Work can move through the system because every intervention and outcome remains inspectable.',
+    principle: 'Every intervention remains inspectable.',
+    metrics: traceStudyMetrics,
+    proof: traceStudyProof,
+    stage: 'receipt-settled'
+  }]}
+/>
+
+<PerformancePageSection
   variant="white"
   eyebrow="Layer map"
   title="Each layer has one job."
   description="The control plane only works when the app surface, tool boundary, and policy layer are not collapsed into one prompt."
 >
   {#snippet after()}
-    <ClearCardGrid items={layerCards} columns={3} ariaLabel="Control plane layer map" />
+    <PerformanceCardGrid items={layerCards} columns={3} ariaLabel="Control plane layer map" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
+<PerformancePageSection
   id="evals"
   variant="soft"
   eyebrow="Build order"
@@ -205,31 +225,23 @@
   description="A Dify app becomes production-worthy when the workflow, tool boundary, approval behavior, and evidence model are explicit enough for another operator to review."
 >
   {#snippet after()}
-    <ClearCardGrid
+    <PerformanceCardGrid
       items={implementationCards}
       columns={4}
       ariaLabel="Dify control plane implementation steps"
     />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
+<PerformanceEvidenceIndex
   id="contract-bundle"
-  variant="white"
   eyebrow="Contract bundle"
   title="The control plane becomes real when the bundle is reviewable."
   description="Dify provides the visible workflow surface, but the operating boundary should travel as artifacts: MCP capability, agent behavior, outcome success, golden tasks, and a runbook."
->
-  {#snippet after()}
-    <ClearCardGrid
-      items={contractBundleCards}
-      columns={4}
-      ariaLabel="Dify control plane contract bundle"
-    />
-  {/snippet}
-</ClearPageSection>
+  items={contractEvidence}
+/>
 
-<ClearPageSection
+<PerformancePageSection
   id="adoption"
   variant="soft"
   eyebrow="Who it serves"
@@ -237,27 +249,26 @@
   description="Builder adoption, operator governance, and agency packaging all become easier when the control plane is visible."
 >
   {#snippet after()}
-    <ClearCardGrid items={useCases} columns={3} ariaLabel="Dify control plane use cases" />
+    <PerformanceCardGrid items={useCases} columns={3} ariaLabel="Dify control plane use cases" />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearCtaBand
+<PerformanceConversionHandoff
   eyebrow="Next step"
   title="Use the control-plane article to qualify the next action."
-  description="Readers can take the governance checklist, request a workflow map, or book the mapping session once the Dify workflow and approval owner are clear."
-  items={ctaItems}
+  description="Readers can take the governance checklist, request a workflow map, or book the mapping session once the Dify workflow and decision owner are clear."
+  handoff={{ owner: 'Workflow operator', authority: 'Approval before writes', proof: 'Contract bundle + eval receipt', state: 'ready' }}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowMappingSessionHref}>
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
-    <Button href="/dify/ship-dify-app-with-mcp-tools" variant="secondary">
-      Read Shipping Guide
-    </Button>
+    <Button href="/dify/ship-dify-app-with-mcp-tools" variant="secondary"
+      >Read Shipping Guide</Button
+    >
     <Button href="/dify/agent-eval-gates" variant="secondary">Read Eval Gates</Button>
-    <Button href="/dify/content-engine" variant="secondary">See Content Engine</Button>
     <Button href="https://createsomething.io/papers/policy-os-contract-bundle" variant="secondary">
       Read Contract Bundle Paper
     </Button>
   {/snippet}
-</ClearCtaBand>
+</PerformanceConversionHandoff>

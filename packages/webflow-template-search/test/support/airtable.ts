@@ -6,6 +6,9 @@ interface MockDataset {
   webflowAssets?: Array<Record<string, unknown>>;
   webflowCollections?: Array<Record<string, unknown>>;
   webflowCollectionItems?: Record<string, Array<Record<string, unknown>>>;
+  // Served from `/items/live`; a collection without an entry here serves the
+  // staged `webflowCollectionItems` from both endpoints.
+  webflowLiveCollectionItems?: Record<string, Array<Record<string, unknown>>>;
   webflowCollectionItemErrors?: Record<string, { status: number; body: unknown; headers?: Record<string, string> }>;
   webflowCollectionItemErrorSequences?: Record<string, Array<{ status: number; body: unknown; headers?: Record<string, string> }>>;
   publishedTemplatePages?: Record<string, string>;
@@ -25,6 +28,13 @@ function dateMatchesModifiedWindow(record: { fields: Record<string, unknown> }, 
   return modifiedTime > afterTime && (untilTime === null || modifiedTime <= untilTime);
 }
 
+function dateMatchesPublishedSince(record: { fields: Record<string, unknown> }, formula: string): boolean {
+  const since = formula.match(/DATETIME_PARSE\("([^"]+)"\)/)?.[1];
+  const publishedAt = record.fields['🚀📅Published Date'];
+  if (!since || typeof publishedAt !== 'string') return true;
+  return Date.parse(publishedAt) > Date.parse(since);
+}
+
 export function installAirtableFetchMock(dataset: MockDataset) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
@@ -36,9 +46,10 @@ export function installAirtableFetchMock(dataset: MockDataset) {
         return Response.json({ collections: dataset.webflowCollections ?? [] });
       }
 
-      const collectionItemsMatch = url.pathname.match(/\/v2\/collections\/([^/]+)\/items$/);
+      const collectionItemsMatch = url.pathname.match(/\/v2\/collections\/([^/]+)\/items(\/live)?$/);
       if (collectionItemsMatch) {
         const collectionId = collectionItemsMatch[1] ?? '';
+        const liveItems = collectionItemsMatch[2] ? dataset.webflowLiveCollectionItems?.[collectionId] : undefined;
         const sequencedError = dataset.webflowCollectionItemErrorSequences?.[collectionId]?.shift();
         if (sequencedError) {
           return Response.json(sequencedError.body, { status: sequencedError.status, headers: sequencedError.headers });
@@ -53,7 +64,7 @@ export function installAirtableFetchMock(dataset: MockDataset) {
         const limit = Number(url.searchParams.get('limit') ?? '100') || 100;
         const requestedName = url.searchParams.get('name');
         const requestedSlug = url.searchParams.get('slug');
-        const items = (dataset.webflowCollectionItems?.[collectionId] ?? []).filter((item) => {
+        const items = (liveItems ?? dataset.webflowCollectionItems?.[collectionId] ?? []).filter((item) => {
           const fieldData = (item.fieldData ?? {}) as Record<string, unknown>;
           if (requestedName && fieldData.name !== requestedName) return false;
           if (requestedSlug && fieldData.slug !== requestedSlug) return false;
@@ -101,6 +112,20 @@ export function installAirtableFetchMock(dataset: MockDataset) {
       }
 
       if (formula.includes('IS_AFTER(')) {
+        if (formula.includes('🚀📅Published Date')) {
+          const matchingRecords = dataset.publishedAssets.filter((record) => dateMatchesPublishedSince(record, formula));
+          return Response.json({
+            records: maxRecords ? matchingRecords.slice(0, maxRecords) : matchingRecords,
+          });
+        }
+
+        if (formula.includes('🚀Marketplace Status') && formula.includes('⚙️🆎Type (Text)') && formula.includes('📅LMT')) {
+          const matchingRecords = dataset.publishedAssets.filter((record) => dateMatchesModifiedWindow(record, formula));
+          return Response.json({
+            records: maxRecords ? matchingRecords.slice(0, maxRecords) : matchingRecords,
+          });
+        }
+
         const records = dataset.incrementalAssets ?? [];
         const matchingRecords = records.some((record) => typeof record.fields['📅LMT'] === 'string')
           ? records.filter((record) => dateMatchesModifiedWindow(record, formula))
@@ -117,7 +142,7 @@ export function installAirtableFetchMock(dataset: MockDataset) {
       return Response.json({ records: dataset.styles ?? [] });
     }
 
-    if (tableId === 'tblWJXy3M6R8SeoFi') {
+    if (tableId === 'tblWJXy3M6R8SeoFi' || tableId === 'tblSygBX7adZ4VNjK') {
       return Response.json({ records: dataset.childCategories ?? [] });
     }
 

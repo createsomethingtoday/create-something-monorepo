@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+	"check": "tsc --noEmit",
     "dev": "node ../../../../scripts/run-wrangler.mjs dev",
     "deploy": "node ../../../../scripts/run-wrangler.mjs deploy"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20250109.0",
+    "@cloudflare/workers-types": "^4.20260621.1",
     "typescript": "^5.7.0",
-    "wrangler": "^4.59.0"
+    "wrangler": "^4.103.0"
   }
 }

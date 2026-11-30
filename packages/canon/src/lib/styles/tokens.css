@@ -18,185 +18,193 @@
  * @see .claude/rules/css-canon.md for token reference
  */
 
-@font-face {
-  font-family: 'ABC Diatype';
-  src:
-    url('https://ona.com/fonts/ABCDiatype-Regular.woff2') format('woff2'),
-    url('https://ona.com/fonts/ABCDiatype-Regular.woff') format('woff');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'ABC Diatype';
-  src:
-    url('https://ona.com/fonts/ABCDiatype-Bold.woff2') format('woff2'),
-    url('https://ona.com/fonts/ABCDiatype-Bold.woff') format('woff');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'ABC Diatype Mono';
-  src:
-    url('https://ona.com/fonts/ABCDiatypeSemi-Mono-Regular.woff2') format('woff2'),
-    url('https://ona.com/fonts/ABCDiatypeSemi-Mono-Regular.woff') format('woff');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'ABC Diatype Mono';
-  src:
-    url('https://ona.com/fonts/ABCDiatypeSemi-Mono-Medium.woff2') format('woff2'),
-    url('https://ona.com/fonts/ABCDiatypeSemi-Mono-Medium.woff') format('woff');
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Martina Plantijn';
-  src: url('https://ona.com/fonts/Martina-Plantijn-Light.woff2') format('woff2');
-  font-weight: 300;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root {
   /* ==========================================================================
      Colors - Functional Minimalism
      ========================================================================== */
 
-  /* Backgrounds - Pure to near-black
-   * These form the dark canvas on which content appears.
+  /* Backgrounds - Black website foundation
+   * Explicit light boundaries support inverse work surfaces and comparisons.
    * Use elevation to create hierarchy, not color.
    */
-  --color-bg-pure: #000000;
-  --color-bg-elevated: #0a0a0a;
-  --color-bg-surface: #111111;
-  --color-bg-subtle: #1a1a1a;
+  --color-performance-bg-pure: #000000;
+  --color-performance-bg-elevated: #111111;
+  --color-performance-bg-surface: #111111;
+  --color-performance-bg-subtle: #1a1a1a;
+  --color-performance-bg-surface-hover: #242424;
 
-  /* Foreground - White with semantic opacity
-   * Opacity creates hierarchy. Primary for headlines,
+  /* Foreground - Readable neutral roles
+   * Solid role pairs carry hierarchy in each palette. Primary for headlines,
    * muted for captions, subtle for disabled.
    */
-  --color-fg-primary: #ffffff;
-  --color-fg-secondary: rgba(255, 255, 255, 0.8);
-  --color-fg-tertiary: rgba(255, 255, 255, 0.6);
-  --color-fg-muted: rgba(255, 255, 255, 0.46); /* WCAG AA compliant: 4.56:1 on pure black */
-  --color-fg-subtle: rgba(255, 255, 255, 0.2);
+  --color-performance-fg-primary: #f2f2f2;
+  --color-performance-fg-secondary: #c7c7c7;
+  --color-performance-fg-tertiary: #aaaaaa;
+  --color-performance-fg-muted: #aaaaaa; /* Readable secondary role; scoped pairs are covered by foundation contrast tests. */
+  --color-performance-fg-subtle: #777777;
 
   /* Borders - Subtle separation */
-  --color-border-default: rgba(255, 255, 255, 0.1);
-  --color-border-emphasis: rgba(255, 255, 255, 0.2);
-  --color-border-strong: rgba(255, 255, 255, 0.3);
+  --color-performance-border-default: #3b3b3b;
+  --color-performance-border-emphasis: #777777;
+  --color-performance-border-strong: #aaaaaa;
 
-  /* Shell surfaces - OpenAI-aligned neutral layers for nav/search/footer
-   * Keep the same black foundation while introducing clearer surface steps.
+  /* Shell surfaces - Canon neutral layers for nav/search/footer
+   * Use the owning light or dark palette with explicit surface steps.
    */
-  --color-shell-surface: #0d0d0d;
-  --color-shell-surface-secondary: #101010;
-  --color-shell-surface-tertiary: #131313;
-  --color-shell-surface-elevated: #161616;
-  --color-shell-surface-hover: #1c1c1c;
-  --color-shell-border-subtle: rgba(255, 255, 255, 0.06);
-  --color-shell-border-default: rgba(255, 255, 255, 0.12);
-  --color-shell-border-strong: rgba(255, 255, 255, 0.2);
-  --color-shell-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  --color-shell-shadow-strong: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --color-performance-shell-surface: #000000;
+  --color-performance-shell-surface-secondary: #111111;
+  --color-performance-shell-surface-tertiary: #1a1a1a;
+  --color-performance-shell-surface-elevated: #1a1a1a;
+  --color-performance-shell-surface-hover: #242424;
+  --color-performance-shell-border-subtle: #292929;
+  --color-performance-shell-border-default: #3b3b3b;
+  --color-performance-shell-border-strong: #777777;
+  --color-performance-shell-shadow: none;
+  --color-performance-shell-shadow-strong: 0 12px 36px rgb(0 0 0 / 0.24);
 
-  /* Product accent - restrained cobalt surface language
+  /* Product action - neutral graphite authority
    * Used for productized shells, proof panels, and governance surfaces.
    */
-  --color-brand-primary: #315cff;
-  --color-brand-primary-soft: rgba(49, 92, 255, 0.14);
-  --color-brand-primary-muted: rgba(49, 92, 255, 0.08);
-  --color-brand-primary-border: rgba(49, 92, 255, 0.28);
-  --color-brand-secondary: #a7b8ff;
-  --color-brand-ink: #dce4ff;
+  --color-performance-brand-primary: #f2f2f2;
+  --color-performance-brand-primary-soft: #242424;
+  --color-performance-brand-primary-muted: #1a1a1a;
+  --color-performance-brand-primary-border: #777777;
+  --color-performance-brand-secondary: #c7c7c7;
+  --color-performance-brand-ink: #f2f2f2;
 
   /* Semantic colors - Functional, not decorative
-   * All colors are WCAG AA compliant (4.5:1+ on pure black).
+   * Foreground/status pairs are tested against their explicit light/dark surfaces.
    */
-  --color-success: #44aa44;               /* 7.08:1 */
-  --color-success-muted: rgba(68, 170, 68, 0.2);
-  --color-success-border: rgba(68, 170, 68, 0.3);
-  --color-error: #d44d4d;                 /* 4.97:1 */
-  --color-error-muted: rgba(212, 77, 77, 0.2);
-  --color-error-border: rgba(212, 77, 77, 0.3);
-  --color-warning: #aa8844;               /* 6.31:1 */
-  --color-warning-muted: rgba(170, 136, 68, 0.2);
-  --color-warning-border: rgba(170, 136, 68, 0.3);
-  --color-info: #5082b9;                  /* 5.23:1 */
-  --color-info-muted: rgba(80, 130, 185, 0.2);
-  --color-info-border: rgba(80, 130, 185, 0.3);
+  --color-performance-success: #9cdbb6; /* See scoped contrast tests. */
+  --color-performance-success-muted: #203b2b;
+  --color-performance-success-border: #9cdbb6;
+  --color-performance-success-bg: var(--color-performance-growth-soft);
+  --color-performance-success-text: var(--color-performance-growth);
+  --color-performance-error: #ffb3b8; /* See scoped contrast tests. */
+  --color-performance-error-muted: #49292c;
+  --color-performance-error-border: #ffb3b8;
+  --color-performance-warning: #ebce86; /* See scoped contrast tests. */
+  --color-performance-warning-muted: #3e3520;
+  --color-performance-warning-border: #ebce86;
+  --color-performance-warning-background: var(--color-performance-gold-soft);
+  --color-performance-warning-subtle: var(--color-performance-gold-soft);
+  --color-performance-warning-text: var(--color-performance-gold);
+  --color-performance-info: #aad7f1; /* See scoped contrast tests. */
+  --color-performance-info-muted: #243a48;
+  --color-performance-info-border: #aad7f1;
+  --color-performance-info-subtle: var(--color-performance-signal-soft);
 
-  /* Clear communication - light, operational, proof-first surfaces
-   * Ona is the communication reference; these tokens are the owned CREATE
-   * SOMETHING implementation surface. Use them for mapped workflows, proof
-   * panels, receipts, governed action states, and operator handoff UI.
+  /* Performance Lab - readiness, testing, and decision intensity
+   * Inspired by elite performance-product discipline: precise contrast,
+   * measured motion, lab/field material cues, and visible pressure states.
+   * Keep these brand-safe: use them as CREATE SOMETHING system tokens, not
+   * third-party brand identifiers.
    */
-  --color-clear-porcelain: #f9f9f9;
-  --color-clear-porcelain-soft: #f2f2f2;
-  --color-clear-panel: #ffffff;
-  --color-clear-onyx: #0a0e19;
-  --color-clear-chocolate: #541500;
-  --color-clear-grey: #636363;
-  --color-clear-grey-quiet: #818181;
-  --color-clear-border: #e1e1e1;
-  --color-clear-border-strong: #cecece;
-  --color-clear-moss: #1e3c2c;
-  --color-clear-fern: #3e7f5c;
-  --color-clear-link-green: #397554;
-  --color-clear-ocean: #0048ff;
-  --color-clear-pastel-blue: #afc1fd;
-  --color-clear-frosted-mint: #d9fff7;
-  --color-clear-candy-purple: #efd4ff;
-  --color-clear-pistachio: #dbefdb;
-  --color-clear-pill-active: #cad7fa;
-  --color-clear-stop: #c41e3a;
-  --content-width-clear: 85rem;
-  --radius-clear-sm: 4px;
-  --radius-clear-md: 8px;
-  --shadow-clear-restraint: 0 4px 20px rgba(0, 0, 0, 0.06);
-
-  /* Performance excellence - Ona clarity with athletic discipline
-   * Inspired by elite performance-product design: precise contrast, measured
-   * motion, court/field material cues, and visible pressure states. Keep these
-   * brand-safe: use them as CREATE SOMETHING system tokens, not third-party
-   * brand identifiers.
-   */
-  --color-performance-paper: #f7f5ef;
-  --color-performance-panel: #ffffff;
-  --color-performance-ink: #111111;
-  --color-performance-muted: #60646c;
-  --color-performance-line: #d9d6cf;
-  --color-performance-line-strong: #bdb6aa;
-  --color-performance-court: #d39a4d;
+  --color-performance-paper: #000000;
+  /* Licensed editorial public system. Brand accent is not an approval state. */
+  --color-performance-editorial-dark: #f2f2f2;
+  --color-performance-editorial-dark-secondary: #c7c7c7;
+  --color-performance-editorial-light: #000000;
+  --color-performance-editorial-light-secondary: #1a1a1a;
+  --color-performance-editorial-brand: #f2f2f2;
+  --color-performance-paper-fiber: transparent;
+  --color-performance-paper-edge: #3b3b3b;
+  --color-performance-paper-fold: #1a1a1a;
+  --color-performance-paper-shadow: rgb(0 0 0 / 0.18);
+  --color-performance-panel: #111111;
+  --color-performance-ink: #f2f2f2;
+  --color-performance-ink-soft: #c7c7c7;
+  --color-performance-muted: #aaaaaa;
+  --color-performance-line: #3b3b3b;
+  --color-performance-line-strong: #777777;
+  --color-performance-grid: rgb(255 255 255 / 0.06);
+  --color-performance-court: #1a1a1a;
   --color-performance-court-line: rgba(255, 255, 255, 0.86);
-  --color-performance-growth: #28724f;
-  --color-performance-signal: #255f85;
-  --color-performance-pressure: #c35d21;
-  --color-performance-risk: #b83f36;
-  --color-performance-gold: #b48a2c;
-  --shadow-performance-panel: 0 22px 70px rgba(18, 18, 18, 0.08);
-  --shadow-performance-node: 0 16px 32px rgba(17, 17, 17, 0.1);
-  --radius-performance-sm: 4px;
-  --radius-performance-md: 8px;
-  --content-width-performance: 73.75rem;
+  --color-performance-growth: #9cdbb6;
+  --color-performance-growth-soft: #203b2b;
+  --color-performance-signal: #aad7f1;
+  --color-performance-signal-soft: #243a48;
+  --color-performance-pressure: #f6bb94;
+  --color-performance-pressure-soft: #452f23;
+  --color-performance-risk: #ffb3b8;
+  --color-performance-risk-soft: #49292c;
+  --color-performance-gold: #ebce86;
+  --color-performance-gold-soft: #3e3520;
+  /* Performance and Safety states: action authority, not decoration. */
+  --color-performance-controlled: var(--color-performance-signal);
+  --color-performance-controlled-soft: var(--color-performance-signal-soft);
+  --color-performance-ready: var(--color-performance-growth);
+  --color-performance-ready-soft: var(--color-performance-growth-soft);
+  --color-performance-review: var(--color-performance-gold);
+  --color-performance-review-soft: var(--color-performance-gold-soft);
+  --color-performance-stop: var(--color-performance-risk);
+  --color-performance-stop-soft: var(--color-performance-risk-soft);
+
+  /* Surface modes share the same raw palette while changing information priority. */
+  --color-performance-mode-campaign-surface: var(--color-performance-ink);
+  --color-performance-mode-campaign-ink: var(--color-performance-panel);
+  --color-performance-mode-campaign-accent: var(--color-performance-pressure);
+  --color-performance-mode-proof-surface: var(--color-performance-paper);
+  --color-performance-mode-proof-ink: var(--color-performance-ink);
+  --color-performance-mode-proof-accent: var(--color-performance-signal);
+  --color-performance-mode-operator-surface: var(--color-performance-panel);
+  --color-performance-mode-operator-ink: var(--color-performance-ink);
+  --color-performance-mode-operator-accent: var(--color-performance-growth);
+
+  /* Live-work states: complete text/background/border roles.
+   * Products map their agent, tool, approval, preview, and outcome states to
+   * this lifecycle instead of inventing local status colors.
+   */
+  --color-performance-work-idle-text: var(--color-performance-muted);
+  --color-performance-work-idle-background: var(--color-performance-paper);
+  --color-performance-work-idle-border: var(--color-performance-line);
+  --color-performance-work-planning-text: var(--color-performance-signal);
+  --color-performance-work-planning-background: var(--color-performance-signal-soft);
+  --color-performance-work-planning-border: var(--color-performance-signal);
+  --color-performance-work-running-text: var(--color-performance-pressure);
+  --color-performance-work-running-background: var(--color-performance-pressure-soft);
+  --color-performance-work-running-border: var(--color-performance-pressure);
+  --color-performance-work-approval-text: var(--color-performance-review);
+  --color-performance-work-approval-background: var(--color-performance-review-soft);
+  --color-performance-work-approval-border: var(--color-performance-review);
+  --color-performance-work-success-text: var(--color-performance-ready);
+  --color-performance-work-success-background: var(--color-performance-ready-soft);
+  --color-performance-work-success-border: var(--color-performance-ready);
+  --color-performance-work-warning-text: var(--color-performance-gold);
+  --color-performance-work-warning-background: var(--color-performance-gold-soft);
+  --color-performance-work-warning-border: var(--color-performance-gold);
+  --color-performance-work-failure-text: var(--color-performance-stop);
+  --color-performance-work-failure-background: var(--color-performance-stop-soft);
+  --color-performance-work-failure-border: var(--color-performance-stop);
+  --shadow-performance-panel: none;
+  --shadow-performance-node: none;
+  --radius-performance-sm: 12px;
+  --radius-performance-md: 20px;
+  --radius-performance-editorial: 12px;
+  --content-width-performance: 85rem;
+  --space-performance-page-gutter: clamp(0.75rem, 2.5vw, 1.25rem);
+  --height-performance-stage: 34rem;
+  --distance-performance-stage-sticky-offset: calc(var(--height-performance-header, 72px) + 1rem);
+  --width-performance-stage-index: 18rem;
+  --height-performance-control-min: 2.75rem;
+  --opacity-performance-stage-inactive: 0.66;
+  --space-performance-stage-block: 3.5rem;
+  --space-performance-stage-block-compact: 2.75rem;
+
+  /* Legacy Clear aliases
+   * Keep these for registry and downstream compatibility only. New surfaces
+   * must use the Performance Lab tokens above.
+   */
 
   /* Interactive states */
-  --color-hover: rgba(255, 255, 255, 0.05);
-  --color-active: rgba(255, 255, 255, 0.1);
-  --color-focus: rgba(255, 255, 255, 0.5); /* WCAG AA compliant: 5.28:1 for focus indicators */
+  --color-performance-hover: rgb(255 255 255 / 0.07);
+  --color-performance-active: rgb(255 255 255 / 0.12);
+  --color-performance-focus: #e8e8e8; /* Focus contrast is measured against each explicit palette. */
+  --color-performance-focus-ring: var(--color-performance-focus);
 
   /* Overlay - for modals, dialogs, backdrops */
-  --color-overlay: rgba(0, 0, 0, 0.5);
-  --color-overlay-heavy: rgba(0, 0, 0, 0.7);
+  --color-performance-overlay: rgba(0, 0, 0, 0.5);
+  --color-performance-overlay-heavy: rgba(0, 0, 0, 0.7);
 
   /* ==========================================================================
      Glass Design System - "The Automation Layer"
@@ -239,11 +247,11 @@
    * | xl   | 64px  | Modals, prominent overlays         |
    * | 2xl  | 80px  | Maximum texture, hero glass        |
    */
-  --glass-blur-sm: 20px;
-  --glass-blur-md: 32px;
-  --glass-blur-lg: 48px;
-  --glass-blur-xl: 64px;
-  --glass-blur-2xl: 80px;
+  --glass-performance-blur-sm: 0px;
+  --glass-performance-blur-md: 0px;
+  --glass-performance-blur-lg: 0px;
+  --glass-performance-blur-xl: 0px;
+  --glass-performance-blur-2xl: 0px;
 
   /* Glass saturation levels - adds color richness to blurred content
    * Higher saturation at higher blur levels compensates for color loss.
@@ -255,10 +263,10 @@
    * | lg   | 130%  | Elevated UI, navigation            |
    * | xl   | 140%  | Maximum richness for modals        |
    */
-  --glass-saturate-sm: saturate(110%);
-  --glass-saturate-md: saturate(120%);
-  --glass-saturate-lg: saturate(130%);
-  --glass-saturate-xl: saturate(140%);
+  --glass-performance-saturate-sm: saturate(110%);
+  --glass-performance-saturate-md: saturate(120%);
+  --glass-performance-saturate-lg: saturate(130%);
+  --glass-performance-saturate-xl: saturate(140%);
 
   /* Glass background - dark/black tinted for true obsidian effect
    * Black backgrounds ensure glass stays dark regardless of content behind.
@@ -273,10 +281,10 @@
    * | medium | 0.78    | rgba(0, 0, 0, 0.78)     | Elevated glass         |
    * | strong | 0.85    | rgba(0, 0, 0, 0.85)     | Prominent glass panels |
    */
-  --glass-bg-subtle: rgba(0, 0, 0, 0.65);
-  --glass-bg-light: rgba(0, 0, 0, 0.72);
-  --glass-bg-medium: rgba(0, 0, 0, 0.78);
-  --glass-bg-strong: rgba(0, 0, 0, 0.85);
+  --glass-performance-bg-subtle: var(--color-performance-panel);
+  --glass-performance-bg-light: var(--color-performance-panel);
+  --glass-performance-bg-medium: var(--color-performance-panel);
+  --glass-performance-bg-strong: var(--color-performance-panel);
 
   /* Glass border styles
    * Subtle white borders define edges like light catching obsidian.
@@ -288,10 +296,10 @@
    * | medium | 0.15    | rgba(255, 255, 255, 0.15) | Emphasized edge       |
    * | strong | 0.22    | rgba(255, 255, 255, 0.22) | High contrast edge    |
    */
-  --glass-border-subtle: rgba(255, 255, 255, 0.06);
-  --glass-border-light: rgba(255, 255, 255, 0.10);
-  --glass-border-medium: rgba(255, 255, 255, 0.15);
-  --glass-border-strong: rgba(255, 255, 255, 0.22);
+  --glass-performance-border-subtle: var(--color-performance-line);
+  --glass-performance-border-light: var(--color-performance-line);
+  --glass-performance-border-medium: var(--color-performance-line);
+  --glass-performance-border-strong: var(--color-performance-line);
 
   /* Glass shadows - deeper shadows for dramatic floating effect
    * Higher opacity creates more prominent depth separation.
@@ -302,17 +310,17 @@
    * | md   | 8px      | 40px  | 0.5     | Standard elevation  |
    * | lg   | 16px     | 64px  | 0.6     | Prominent floating  |
    */
-  --glass-shadow-sm: 0 4px 24px rgba(0, 0, 0, 0.4);
-  --glass-shadow-md: 0 8px 40px rgba(0, 0, 0, 0.5);
-  --glass-shadow-lg: 0 16px 64px rgba(0, 0, 0, 0.6);
+  --glass-performance-shadow-sm: none;
+  --glass-performance-shadow-md: none;
+  --glass-performance-shadow-lg: none;
 
   /* ==========================================================================
      Liquid Glass Design System - Apple-style Refraction Effect
-     
+
      Extends the Glass System with refraction, highlights, and depth layers.
      Unlike frosted glass (blur only), liquid glass warps/refracts background.
      Elements appear to "sit on" glass that bends light behind it.
-     
+
      Philosophy: The cockpit of the automation vehicle.
      Like the 930's driver-centric layout: minimal, focused, everything angled toward your destination.
      This is Zuhandenheit made visual: the controls recede, the journey remains.
@@ -327,9 +335,9 @@
    * | medium | 8     | Balanced effect, cards             |
    * | strong | 14    | Heavy refraction, hero sections    |
    */
-  --liquid-glass-refraction-subtle: 4;
-  --liquid-glass-refraction-medium: 8;
-  --liquid-glass-refraction-strong: 14;
+  --liquid-glass-performance-refraction-subtle: 4;
+  --liquid-glass-performance-refraction-medium: 8;
+  --liquid-glass-performance-refraction-strong: 14;
 
   /* Highlight gradients - simulating overhead light reflection
    * Creates the appearance of light catching the glass surface.
@@ -340,19 +348,19 @@
    * | subtle  | 8%→2%     | Secondary elements            |
    * | strong  | 18%→6%    | Hero sections, featured items |
    */
-  --liquid-glass-highlight-primary: linear-gradient(
+  --liquid-glass-performance-highlight-primary: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.12) 0%,
     rgba(255, 255, 255, 0.04) 30%,
     transparent 60%
   );
-  --liquid-glass-highlight-subtle: linear-gradient(
+  --liquid-glass-performance-highlight-subtle: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.08) 0%,
     rgba(255, 255, 255, 0.02) 40%,
     transparent 70%
   );
-  --liquid-glass-highlight-strong: linear-gradient(
+  --liquid-glass-performance-highlight-strong: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.18) 0%,
     rgba(255, 255, 255, 0.06) 25%,
@@ -362,7 +370,7 @@
   /* Top edge glow - simulates overhead light source
    * Creates a subtle bright line at the top edge of glass elements.
    */
-  --liquid-glass-edge-glow: linear-gradient(
+  --liquid-glass-performance-edge-glow: linear-gradient(
     90deg,
     transparent,
     rgba(255, 255, 255, 0.3),
@@ -372,7 +380,7 @@
   /* Inner shadow - creates depth and "thickness" to the glass
    * Makes elements feel like they have physical presence.
    */
-  --liquid-glass-inner-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3);
+  --liquid-glass-performance-inner-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3);
 
   /* Semantic tint colors - functional color overlays
    * Each tint serves a specific semantic purpose in the UI.
@@ -387,37 +395,37 @@
    * | rose    | Error, critical              | #fb7185  |
    * | cyan    | SDK, developer tools         | #22d3ee  |
    */
-  --liquid-glass-tint-purple: #a78bfa;
-  --liquid-glass-tint-blue: #60a5fa;
-  --liquid-glass-tint-emerald: #34d399;
-  --liquid-glass-tint-amber: #fbbf24;
-  --liquid-glass-tint-rose: #fb7185;
-  --liquid-glass-tint-cyan: #22d3ee;
+  --liquid-glass-performance-tint-purple: #a78bfa;
+  --liquid-glass-performance-tint-blue: #60a5fa;
+  --liquid-glass-performance-tint-emerald: #34d399;
+  --liquid-glass-performance-tint-amber: #fbbf24;
+  --liquid-glass-performance-tint-rose: #fb7185;
+  --liquid-glass-performance-tint-cyan: #22d3ee;
 
   /* Tint mix percentages - how much color to blend with glass background */
-  --liquid-glass-tint-mix-standard: 12%;
-  --liquid-glass-tint-mix-subtle: 8%;
+  --liquid-glass-performance-tint-mix-standard: 12%;
+  --liquid-glass-performance-tint-mix-subtle: 8%;
 
   /* Data Visualization Palette */
-  --color-data-1: #60a5fa; /* Blue */
-  --color-data-1-muted: rgba(96, 165, 250, 0.2);
-  --color-data-2: #22c55e; /* Green */
-  --color-data-2-muted: rgba(34, 197, 94, 0.2);
-  --color-data-3: #c084fc; /* Purple */
-  --color-data-3-muted: rgba(192, 132, 252, 0.2);
-  --color-data-3-border: rgba(192, 132, 252, 0.3);
-  --color-data-4: #fbbf24; /* Amber/Gold */
-  --color-data-4-muted: rgba(251, 191, 36, 0.2);
-  --color-data-5: #f472b6; /* Pink */
-  --color-data-5-muted: rgba(244, 114, 182, 0.2);
-  --color-data-6: #facc15; /* Yellow */
-  --color-data-6-muted: rgba(250, 204, 21, 0.2);
+  --color-performance-data-1: #60a5fa; /* Blue */
+  --color-performance-data-1-muted: rgba(96, 165, 250, 0.2);
+  --color-performance-data-2: #22c55e; /* Green */
+  --color-performance-data-2-muted: rgba(34, 197, 94, 0.2);
+  --color-performance-data-3: #c084fc; /* Purple */
+  --color-performance-data-3-muted: rgba(192, 132, 252, 0.2);
+  --color-performance-data-3-border: rgba(192, 132, 252, 0.3);
+  --color-performance-data-4: #fbbf24; /* Amber/Gold */
+  --color-performance-data-4-muted: rgba(251, 191, 36, 0.2);
+  --color-performance-data-5: #f472b6; /* Pink */
+  --color-performance-data-5-muted: rgba(244, 114, 182, 0.2);
+  --color-performance-data-6: #facc15; /* Yellow */
+  --color-performance-data-6-muted: rgba(250, 204, 21, 0.2);
 
   /* Rank colors - for leaderboards, medals, badges */
-  --color-rank-gold: #ca8a04;              /* Gold/1st place */
-  --color-rank-gold-muted: rgba(202, 138, 4, 0.2);
-  --color-rank-bronze: #c2410c;            /* Bronze/3rd place */
-  --color-rank-bronze-muted: rgba(194, 65, 12, 0.2);
+  --color-performance-rank-gold: #ca8a04; /* Gold/1st place */
+  --color-performance-rank-gold-muted: rgba(202, 138, 4, 0.2);
+  --color-performance-rank-bronze: #c2410c; /* Bronze/3rd place */
+  --color-performance-rank-bronze-muted: rgba(194, 65, 12, 0.2);
 
   /* ==========================================================================
      Typography - Golden Ratio Scale (φ = 1.618)
@@ -432,32 +440,48 @@
      ========================================================================== */
 
   /* Font families */
-  --font-sans: 'ABC Diatype', 'Stack Sans Notch', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-heading: var(--font-sans);
-  --font-mono: 'ABC Diatype Mono', "JetBrains Mono", "Fira Code", "SF Mono", Consolas, monospace;
-  --font-serif: 'Martina Plantijn', Georgia, "Times New Roman", serif;
+  --font-performance-sans:
+    'Geist Variable', Arial, 'Helvetica Neue', Helvetica, system-ui, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-performance-heading: var(--font-performance-sans);
+  --font-performance-display: var(--font-performance-sans);
+  --font-performance-mono:
+    'IBM Plex Mono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  --font-performance-display-weight: 500;
+  --tracking-performance-display: -0.03em;
+  --leading-performance-display: 1.08;
+  --leading-performance-editorial: 1.1;
+  --font-performance-serif: Georgia, 'Times New Roman', serif;
+  --font-performance-editorial: var(--font-performance-sans);
+  --font-performance-interface: var(--font-performance-sans);
+  --font-performance-prose: var(--font-performance-sans);
+  --font-performance-record: var(--font-performance-mono);
+  --font-performance-topology-label: var(--font-performance-mono);
+  --font-performance-code: var(--font-performance-mono);
+  /* Editorial is a single regular face; hierarchy comes from scale and space, never faux bold. */
+  --font-performance-editorial-weight: 400;
 
   /* Font weights */
-  --font-light: 300;
-  --font-regular: 400;
-  --font-medium: 500;
-  --font-semibold: 600;
-  --font-bold: 700;
+  --font-performance-light: 300;
+  --font-performance-regular: 400;
+  --font-performance-medium: 500;
+  --font-performance-semibold: 600;
+  --font-performance-bold: 700;
 
   /* Line heights */
-  --leading-tight: 1.25;
-  --leading-snug: 1.375;
-  --leading-normal: 1.5;
-  --leading-relaxed: 1.618; /* φ - Golden ratio */
-  --leading-loose: 1.75;
+  --leading-performance-tight: 1.25;
+  --leading-performance-snug: 1.375;
+  --leading-performance-normal: 1.5;
+  --leading-performance-relaxed: 1.618; /* φ - Golden ratio */
+  --leading-performance-loose: 1.75;
 
   /* Letter spacing */
-  --tracking-tighter: -0.025em;
-  --tracking-tight: -0.015em;
-  --tracking-normal: 0;
-  --tracking-wide: 0.025em;
-  --tracking-wider: 0.05em;
-  --tracking-widest: 0.1em;
+  --tracking-performance-tighter: -0.025em;
+  --tracking-performance-tight: -0.015em;
+  --tracking-performance-normal: 0;
+  --tracking-performance-wide: 0.025em;
+  --tracking-performance-wider: 0.05em;
+  --tracking-performance-widest: 0.1em;
 
   /* Type scale - DERIVED from mathematical foundations
    *
@@ -476,22 +500,34 @@
    * | h4         | 1.2⁰·⁵| 1.095   | 1 × √1.2       |
    * | h5/body    | —     | 1.000   | base           |
    * | h6/body-sm | 1.2⁻⁰·⁵| 0.913  | 1 / √1.2       |
-   * | caption    | 1.2⁻¹ | 0.833   | 1 / 1.2        |
-   * | overline   | φ⁻¹   | 0.618   | 1 / φ          |
+   * | caption    | floor | 0.875   | readable 14px minimum |
+   * | overline   | floor | 0.875   | readable 14px minimum |
    */
-  --text-display-xl: clamp(4.236rem, 6vw + 2rem, 6.854rem);  /* φ⁴ max */
-  --text-display: clamp(2.618rem, 4vw + 1.5rem, 4.236rem);   /* φ³ max */
-  --text-h1: clamp(1.618rem, 3vw + 1rem, 2.618rem);          /* φ² max */
-  --text-h2: clamp(1.2rem, 2vw + 0.5rem, 1.618rem);          /* φ¹ max */
-  --text-h3: clamp(1.02rem, 1vw + 0.5rem, 1.2rem);           /* 1.2¹ max */
-  --text-h4: clamp(0.931rem, 0.5vw + 0.5rem, 1.095rem);      /* √1.2 max */
-  --text-h5: 1rem;                                            /* base */
-  --text-h6: 0.913rem;                                        /* 1/√1.2 */
-  --text-body-lg: 1.095rem;                                   /* √1.2 */
-  --text-body: 1rem;                                          /* base */
-  --text-body-sm: 0.913rem;                                   /* 1/√1.2 */
-  --text-caption: 0.833rem;                                   /* 1/1.2 */
-  --text-overline: 0.618rem;                                  /* 1/φ */
+  --text-performance-display-xl: clamp(4.236rem, 6vw + 2rem, 6.854rem); /* φ⁴ max */
+  --text-performance-display: clamp(2.618rem, 4vw + 1.5rem, 4.236rem); /* φ³ max */
+  --text-performance-display-sm: clamp(1.618rem, 3vw + 1rem, 2.618rem);
+  --text-performance-h1: clamp(1.618rem, 3vw + 1rem, 2.618rem); /* φ² max */
+  --text-performance-h2: clamp(1.2rem, 2vw + 0.5rem, 1.618rem); /* φ¹ max */
+  --text-performance-h3: clamp(1.02rem, 1vw + 0.5rem, 1.2rem); /* 1.2¹ max */
+  --text-performance-h4: clamp(0.931rem, 0.5vw + 0.5rem, 1.095rem); /* √1.2 max */
+  --text-performance-h5: 1rem; /* base */
+  --text-performance-h6: 0.913rem; /* 1/√1.2 */
+  --text-performance-body-lg: 1.095rem; /* √1.2 */
+  --text-performance-body-md: 1rem;
+  --text-performance-body: 1rem; /* base */
+  --text-performance-body-sm: 0.913rem; /* 1/√1.2 */
+  --text-performance-caption: 0.875rem; /* 14px at the default root size */
+  --text-performance-caption-xs: 0.625rem;
+  --text-performance-overline: 0.875rem; /* 1/φ */
+  --text-performance-record: var(--text-performance-body-sm);
+  --text-performance-record-meta: var(--text-performance-caption);
+  --text-performance-operator-label: 0.72rem;
+  --text-performance-topology-label: 0.72rem;
+  --tracking-performance-record: 0;
+  --tracking-performance-operator-label: 0;
+  --tracking-performance-topology-label: 0;
+  --leading-performance-record: 1.35;
+  --leading-performance-topology-label: 1.2;
 
   /* Watermark typography - oversized decorative text
    * Used for background watermarks in editorial layouts.
@@ -504,11 +540,11 @@
    * | base | 8rem   | 25rem  | Standard watermarks         |
    * | lg   | 10rem  | 30rem  | Large watermarks            |
    */
-  --text-watermark: clamp(8rem, 25vw, 25rem);
-  --text-watermark-lg: clamp(10rem, 30vw, 30rem);
-  --text-watermark-md: clamp(6rem, 20vw, 20rem);
-  --text-watermark-sm: clamp(4rem, 15vw, 15rem);
-  --text-watermark-mobile: clamp(4rem, 20vw, 15rem);  /* Responsive mobile variant */
+  --text-performance-watermark: clamp(8rem, 25vw, 25rem);
+  --text-performance-watermark-lg: clamp(10rem, 30vw, 30rem);
+  --text-performance-watermark-md: clamp(6rem, 20vw, 20rem);
+  --text-performance-watermark-sm: clamp(4rem, 15vw, 15rem);
+  --text-performance-watermark-mobile: clamp(4rem, 20vw, 15rem); /* Responsive mobile variant */
 
   /* ==========================================================================
      Spacing - Golden Ratio (φ = 1.618)
@@ -525,38 +561,36 @@
      | 3xl  | φ⁵    | 11.090  | φ⁵         |
      ========================================================================== */
 
-  --space-xs: 0.618rem;   /* φ⁻¹ */
-  --space-sm: 1rem;       /* φ⁰ (base) */
-  --space-md: 1.618rem;   /* φ¹ */
-  --space-lg: 2.618rem;   /* φ² */
-  --space-xl: 4.236rem;   /* φ³ */
-  --space-2xl: 6.854rem;  /* φ⁴ */
-  --space-3xl: 11.09rem;  /* φ⁵ */
+  --space-performance-xs: 0.618rem; /* φ⁻¹ */
+  --space-performance-sm: 1rem; /* φ⁰ (base) */
+  --space-performance-md: 1.618rem; /* φ¹ */
+  --space-performance-lg: 2.618rem; /* φ² */
+  --space-performance-xl: 4.236rem; /* φ³ */
+  --space-performance-2xl: 6.854rem; /* φ⁴ */
+  --space-performance-3xl: 11.09rem; /* φ⁵ */
 
   /* ==========================================================================
-     Border Radius - 4px Base Unit
+     Border Radius - approachable soft-square scale
 
-     DERIVED from 4px base × integer multipliers.
-     4px aligns with common design system grid (4px/8px).
+     Current values are chosen for control and surface roles. Square artwork
+     frames remain a composition choice, independent of control rounding.
 
-     Mathematical derivation in: src/lib/visual/layout.ts
-
-     | Step | Multiplier | Calculation | Value  | Use Case            |
-     |------|------------|-------------|--------|---------------------|
-     | sm   | 1.5        | 4 × 1.5     | 6px    | Subtle rounding     |
-     | md   | 2          | 4 × 2       | 8px    | Standard components |
-     | lg   | 3          | 4 × 3       | 12px   | Cards, modals       |
-     | xl   | 4          | 4 × 4       | 16px   | Large containers    |
-     | 2xl  | 6          | 4 × 6       | 24px   | Hero elements       |
-     | full | ∞          | —           | 9999px | Pills, avatars      |
+     | Step | Value  | Use Case                  |
+     |------|--------|---------------------------|
+     | sm   | 8px    | Compact controls          |
+     | md   | 12px   | Standard controls         |
+     | lg   | 20px   | Cards and dialogs         |
+     | xl   | 24px   | Large surfaces            |
+     | 2xl  | 28px   | Broad work surfaces       |
+     | full | 9999px | Explicit pills or avatars |
      ========================================================================== */
 
-  --radius-sm: 6px;    /* 4 × 1.5 */
-  --radius-md: 8px;    /* 4 × 2 */
-  --radius-lg: 12px;   /* 4 × 3 */
-  --radius-xl: 16px;   /* 4 × 4 */
-  --radius-2xl: 24px;  /* 4 × 6 */
-  --radius-full: 9999px;
+  --radius-performance-scale-sm: 8px;
+  --radius-performance-scale-md: 12px;
+  --radius-performance-scale-lg: 20px;
+  --radius-performance-scale-xl: 24px;
+  --radius-performance-scale-2xl: 28px;
+  --radius-performance-scale-full: 9999px;
 
   /* ==========================================================================
      Shadows & Elevation
@@ -581,12 +615,12 @@
      | 2xl  | 25px     | 50px  | -12px  | Full overlay             |
      ========================================================================== */
 
-  --shadow-none: none;
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -4px rgba(0, 0, 0, 0.5);
-  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
-  --shadow-2xl: 0 25px 50px -12px rgba(0, 0, 0, 0.75);
+  --shadow-performance-scale-none: none;
+  --shadow-performance-scale-sm: 0 1px 3px rgb(41 43 40 / 0.06);
+  --shadow-performance-scale-md: 0 4px 12px rgb(41 43 40 / 0.08);
+  --shadow-performance-scale-lg: 0 12px 28px rgb(41 43 40 / 0.10);
+  --shadow-performance-scale-xl: 0 20px 40px rgb(41 43 40 / 0.12);
+  --shadow-performance-scale-2xl: 0 24px 56px rgb(41 43 40 / 0.14);
 
   /* Glow shadows - DERIVED: blur doubles per step (10, 20, 40)
    *
@@ -597,15 +631,15 @@
    * | md   | 20px | 0.10    | 10 × 2¹        |
    * | lg   | 40px | 0.15    | 10 × 2²        |
    */
-  --shadow-glow-sm: 0 0 10px rgba(255, 255, 255, 0.05);
-  --shadow-glow-md: 0 0 20px rgba(255, 255, 255, 0.1);
-  --shadow-glow-lg: 0 0 40px rgba(255, 255, 255, 0.15);
+  --shadow-performance-scale-glow-sm: none;
+  --shadow-performance-scale-glow-md: none;
+  --shadow-performance-scale-glow-lg: none;
 
   /* Inner shadows - DERIVED: base 2px, lg = 2× base
    * Used for inset effects, pressed states.
    */
-  --shadow-inner: inset 0 2px 4px 0 rgba(0, 0, 0, 0.5);
-  --shadow-inner-lg: inset 0 4px 8px 0 rgba(0, 0, 0, 0.5);
+  --shadow-performance-scale-inner: inset 0 1px 2px rgb(41 43 40 / 0.08);
+  --shadow-performance-scale-inner-lg: inset 0 2px 4px rgb(41 43 40 / 0.10);
 
   /* ==========================================================================
      Animation & Motion
@@ -624,9 +658,9 @@
    *
    * See easing.ts for mathematical derivation of control points.
    */
-  --ease-standard: cubic-bezier(0.4, 0.0, 0.2, 1);
-  --ease-decelerate: cubic-bezier(0.0, 0.0, 0.2, 1);
-  --ease-accelerate: cubic-bezier(0.4, 0.0, 1, 1);
+  --ease-performance-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-performance-decelerate: cubic-bezier(0, 0, 0.2, 1);
+  --ease-performance-accelerate: cubic-bezier(0.4, 0, 1, 1);
 
   /* Duration - perceptual thresholds
    *
@@ -646,12 +680,12 @@
    *
    * The 100ms base with ~1.5-2× increments balances perception with purpose.
    */
-  --duration-instant: 100ms;
-  --duration-micro: 200ms;
-  --duration-fast: 200ms;     /* Alias for --duration-micro (common naming expectation) */
-  --duration-standard: 300ms;
-  --duration-complex: 500ms;
-  --duration-slow: 700ms;
+  --duration-performance-instant: 100ms;
+  --duration-performance-micro: 150ms;
+  --duration-performance-fast: 200ms; /* Retained fast-transition duration */
+  --duration-performance-standard: 220ms;
+  --duration-performance-complex: 350ms;
+  --duration-performance-slow: 700ms;
 
   /* Cascade timing - DERIVED from perceptual grouping
    *
@@ -665,16 +699,16 @@
    * | step  | 50ms  | Between sibling items          |
    * | group | 100ms | Between logical groups         |
    *
-   * Usage: transition-delay: calc(var(--cascade-step) * var(--index));
+   * Usage: transition-delay: calc(var(--cascade-performance-step) * var(--index));
    */
-  --cascade-step: 50ms;
-  --cascade-group: 100ms;
+  --cascade-performance-step: 50ms;
+  --cascade-performance-group: 100ms;
 
   /* Loading animation duration - longer for continuous visual rhythm
    * Used for skeleton loaders, shimmer effects, pulse animations.
    * 2s is a UX best practice: visible but not distracting.
    */
-  --duration-loading: 2000ms;
+  --duration-performance-loading: 2000ms;
 
   /* Scale transforms - DERIVED for hover emphasis
    *
@@ -688,17 +722,17 @@
    * | small  | 1.05  | Emphasized hover states        |
    * | medium | 1.1   | Modal/overlay entrance         |
    *
-   * Usage: transform: scale(var(--scale-micro));
+   * Usage: transform: scale(var(--scale-performance-micro));
    */
-  --scale-subtle: 0.98;
-  --scale-micro: 1.02;
-  --scale-small: 1.05;
-  --scale-medium: 1.1;
+  --scale-performance-subtle: 0.98;
+  --scale-performance-micro: 1.02;
+  --scale-performance-small: 1.05;
+  --scale-performance-medium: 1.1;
 
   /* Opacity states */
-  --opacity-muted: 0.6;
-  --opacity-hover: 0.8;
-  --opacity-full: 1;
+  --opacity-performance-muted: 0.6;
+  --opacity-performance-hover: 0.8;
+  --opacity-performance-full: 1;
 
   /* ==========================================================================
      Z-Index Layers
@@ -727,13 +761,13 @@
      - 200, 300: Nested overlay hierarchy (popover in modal, tooltip over all)
      ========================================================================== */
 
-  --z-base: 0;
-  --z-dropdown: 10;
-  --z-sticky: 20;
-  --z-fixed: 50;
-  --z-modal: 100;
-  --z-popover: 200;
-  --z-tooltip: 300;
+  --z-performance-base: 0;
+  --z-performance-dropdown: 10;
+  --z-performance-sticky: 20;
+  --z-performance-fixed: 50;
+  --z-performance-modal: 100;
+  --z-performance-popover: 200;
+  --z-performance-tooltip: 300;
 
   /* ==========================================================================
      Layout Constants
@@ -743,24 +777,24 @@
    * Navigation component: py-4 (32px) + content (~40px) = 72px
    * Used for: fixed sidebars, skip-to-content, scroll offsets
    */
-  --header-height: 72px;
+  --height-performance-header: 72px;
 
   /* ==========================================================================
      Breakpoints & Containers
      ========================================================================== */
 
-  --breakpoint-sm: 640px;
-  --breakpoint-md: 768px;
-  --breakpoint-lg: 1024px;
-  --breakpoint-xl: 1280px;
-  --breakpoint-2xl: 1536px;
+  --breakpoint-performance-sm: 640px;
+  --breakpoint-performance-md: 768px;
+  --breakpoint-performance-lg: 1024px;
+  --breakpoint-performance-xl: 1280px;
+  --breakpoint-performance-2xl: 1536px;
 
-  --container-sm: 640px;
-  --container-md: 768px;
-  --container-lg: 1024px;
-  --container-xl: 1280px;
-  --container-2xl: 1400px;
-  --container-prose: 65ch;
+  --container-performance-sm: 640px;
+  --container-performance-md: 768px;
+  --container-performance-lg: 1024px;
+  --container-performance-xl: 1280px;
+  --container-performance-2xl: 1400px;
+  --container-performance-prose: 65ch;
 
   /* Content widths - DERIVED from golden ratio (φ = 1.618)
 
@@ -785,17 +819,261 @@
      - 26 × φ = 42rem ≈ 66-75 chars (optimal reading)
      - 20rem = 320px, classic mobile viewport
      ========================================================================== */
-  --width-tight: 16.07rem;   /* 26 / φ - narrow sidebars */
-  --width-narrow: 32.36rem;  /* 20 × φ - narrow content */
-  --width-prose: 42rem;      /* 26 × φ - optimal reading (66-75 chars) */
-  --width-content: 52.36rem; /* 20 × φ² - content sections */
-  --width-wide: 68rem;       /* 26 × φ² - full-width content */
+  --width-performance-tight: 16.07rem; /* 26 / φ - narrow sidebars */
+  --width-performance-narrow: 32.36rem; /* 20 × φ - narrow content */
+  --width-performance-prose: 42rem; /* 26 × φ - optimal reading (66-75 chars) */
+  --width-performance-content: 52.36rem; /* 20 × φ² - content sections */
+  --width-performance-wide: 68rem; /* 26 × φ² - full-width content */
 
   /* ==========================================================================
      View Transitions
      ========================================================================== */
 
-  --view-transition-duration: var(--duration-standard);
+  --duration-performance-view-transition: var(--duration-performance-standard);
+
+  /* Legacy compatibility aliases. First-party consumers use Performance tokens. */
+  --liquid-glass-refraction-subtle: var(--liquid-glass-performance-refraction-subtle);
+  --liquid-glass-refraction-medium: var(--liquid-glass-performance-refraction-medium);
+  --liquid-glass-refraction-strong: var(--liquid-glass-performance-refraction-strong);
+  --liquid-glass-highlight-primary: var(--liquid-glass-performance-highlight-primary);
+  --liquid-glass-tint-mix-standard: var(--liquid-glass-performance-tint-mix-standard);
+  --color-shell-surface-secondary: var(--color-performance-shell-surface-secondary);
+  --liquid-glass-highlight-subtle: var(--liquid-glass-performance-highlight-subtle);
+  --liquid-glass-highlight-strong: var(--liquid-glass-performance-highlight-strong);
+  --color-shell-surface-tertiary: var(--color-performance-shell-surface-tertiary);
+  --color-shell-surface-elevated: var(--color-performance-shell-surface-elevated);
+  --liquid-glass-tint-mix-subtle: var(--liquid-glass-performance-tint-mix-subtle);
+  --color-shell-border-default: var(--color-performance-shell-border-default);
+  --color-brand-primary-border: var(--color-performance-brand-primary-border);
+  --color-clear-porcelain-soft: var(--color-performance-court);
+  --color-shell-surface-hover: var(--color-performance-shell-surface-hover);
+  --color-shell-border-subtle: var(--color-performance-shell-border-subtle);
+  --color-shell-border-strong: var(--color-performance-shell-border-strong);
+  --color-shell-shadow-strong: var(--color-performance-shell-shadow-strong);
+  --color-brand-primary-muted: var(--color-performance-brand-primary-muted);
+  --color-clear-border-strong: var(--color-performance-line-strong);
+  --liquid-glass-inner-shadow: var(--liquid-glass-performance-inner-shadow);
+  --liquid-glass-tint-emerald: var(--liquid-glass-performance-tint-emerald);
+  --color-brand-primary-soft: var(--color-performance-brand-primary-soft);
+  --color-clear-frosted-mint: var(--color-performance-growth-soft);
+  --color-clear-candy-purple: var(--color-performance-pressure-soft);
+  --liquid-glass-tint-purple: var(--liquid-glass-performance-tint-purple);
+  --view-transition-duration: var(--duration-performance-view-transition);
+  --color-clear-pastel-blue: var(--color-performance-signal-soft);
+  --color-clear-pill-active: var(--color-performance-signal-soft);
+  --liquid-glass-tint-amber: var(--liquid-glass-performance-tint-amber);
+  --color-rank-bronze-muted: var(--color-performance-rank-bronze-muted);
+  --tracking-operator-label: var(--tracking-performance-operator-label);
+  --tracking-topology-label: var(--tracking-performance-topology-label);
+  --color-clear-grey-quiet: var(--color-performance-muted);
+  --color-clear-link-green: var(--color-performance-growth);
+  --shadow-clear-restraint: var(--shadow-performance-panel);
+  --liquid-glass-edge-glow: var(--liquid-glass-performance-edge-glow);
+  --liquid-glass-tint-blue: var(--liquid-glass-performance-tint-blue);
+  --liquid-glass-tint-rose: var(--liquid-glass-performance-tint-rose);
+  --liquid-glass-tint-cyan: var(--liquid-glass-performance-tint-cyan);
+  --leading-topology-label: var(--leading-performance-topology-label);
+  --color-border-emphasis: var(--color-performance-border-emphasis);
+  --color-brand-secondary: var(--color-performance-brand-secondary);
+  --color-clear-porcelain: var(--color-performance-paper);
+  --color-clear-chocolate: var(--color-performance-pressure);
+  --color-clear-pistachio: var(--color-performance-growth-soft);
+  --color-rank-gold-muted: var(--color-performance-rank-gold-muted);
+  --text-watermark-mobile: var(--text-performance-watermark-mobile);
+  --color-border-default: var(--color-performance-border-default);
+  --color-success-border: var(--color-performance-success-border);
+  --color-warning-border: var(--color-performance-warning-border);
+  --color-border-strong: var(--color-performance-border-strong);
+  --color-shell-surface: var(--color-performance-shell-surface);
+  --color-brand-primary: var(--color-performance-brand-primary);
+  --color-success-muted: var(--color-performance-success-muted);
+  --color-warning-muted: var(--color-performance-warning-muted);
+  --content-width-clear: var(--content-width-performance);
+  --color-overlay-heavy: var(--color-performance-overlay-heavy);
+  --glass-border-subtle: var(--glass-performance-border-subtle);
+  --glass-border-medium: var(--glass-performance-border-medium);
+  --glass-border-strong: var(--glass-performance-border-strong);
+  --color-data-3-border: var(--color-performance-data-3-border);
+  --font-topology-label: var(--font-performance-topology-label);
+  --text-operator-label: var(--text-performance-operator-label);
+  --text-topology-label: var(--text-performance-topology-label);
+  --color-fg-secondary: var(--color-performance-fg-secondary);
+  --color-shell-shadow: var(--color-performance-shell-shadow);
+  --color-error-border: var(--color-performance-error-border);
+  --color-clear-border: var(--color-performance-line);
+  --glass-border-light: var(--glass-performance-border-light);
+  --color-data-1-muted: var(--color-performance-data-1-muted);
+  --color-data-2-muted: var(--color-performance-data-2-muted);
+  --color-data-3-muted: var(--color-performance-data-3-muted);
+  --color-data-4-muted: var(--color-performance-data-4-muted);
+  --color-data-5-muted: var(--color-performance-data-5-muted);
+  --color-data-6-muted: var(--color-performance-data-6-muted);
+  --color-bg-elevated: var(--color-performance-bg-elevated);
+  --color-fg-tertiary: var(--color-performance-fg-tertiary);
+  --color-error-muted: var(--color-performance-error-muted);
+  --color-info-border: var(--color-performance-info-border);
+  --color-clear-panel: var(--color-performance-panel);
+  --color-clear-ocean: var(--color-performance-signal);
+  --glass-saturate-sm: var(--glass-performance-saturate-sm);
+  --glass-saturate-md: var(--glass-performance-saturate-md);
+  --glass-saturate-lg: var(--glass-performance-saturate-lg);
+  --glass-saturate-xl: var(--glass-performance-saturate-xl);
+  --color-rank-bronze: var(--color-performance-rank-bronze);
+  --text-watermark-lg: var(--text-performance-watermark-lg);
+  --text-watermark-md: var(--text-performance-watermark-md);
+  --text-watermark-sm: var(--text-performance-watermark-sm);
+  --duration-standard: var(--duration-performance-standard);
+  --color-bg-surface: var(--color-performance-bg-surface);
+  --color-fg-primary: var(--color-performance-fg-primary);
+  --color-info-muted: var(--color-performance-info-muted);
+  --color-clear-onyx: var(--color-performance-ink);
+  --color-clear-grey: var(--color-performance-muted);
+  --color-clear-moss: var(--color-performance-growth);
+  --color-clear-fern: var(--color-performance-growth);
+  --color-clear-stop: var(--color-performance-risk);
+  --tracking-tighter: var(--tracking-performance-tighter);
+  --text-record-meta: var(--text-performance-record-meta);
+  --duration-instant: var(--duration-performance-instant);
+  --duration-complex: var(--duration-performance-complex);
+  --duration-loading: var(--duration-performance-loading);
+  --color-bg-subtle: var(--color-performance-bg-subtle);
+  --color-fg-subtle: var(--color-performance-fg-subtle);
+  --color-brand-ink: var(--color-performance-brand-ink);
+  --radius-clear-sm: var(--radius-performance-sm);
+  --radius-clear-md: var(--radius-performance-md);
+  --glass-bg-subtle: var(--glass-performance-bg-subtle);
+  --glass-bg-medium: var(--glass-performance-bg-medium);
+  --glass-bg-strong: var(--glass-performance-bg-strong);
+  --glass-shadow-sm: var(--glass-performance-shadow-sm);
+  --glass-shadow-md: var(--glass-performance-shadow-md);
+  --glass-shadow-lg: var(--glass-performance-shadow-lg);
+  --color-rank-gold: var(--color-performance-rank-gold);
+  --leading-relaxed: var(--leading-performance-relaxed);
+  --tracking-normal: var(--tracking-performance-normal);
+  --tracking-widest: var(--tracking-performance-widest);
+  --text-display-xl: var(--text-performance-display-xl);
+  --tracking-record: var(--tracking-performance-record);
+  --shadow-inner-lg: var(--shadow-performance-scale-inner-lg);
+  --ease-decelerate: var(--ease-performance-decelerate);
+  --ease-accelerate: var(--ease-performance-accelerate);
+  --container-prose: var(--container-performance-prose);
+  --color-fg-muted: var(--color-performance-fg-muted);
+  --glass-blur-2xl: var(--glass-performance-blur-2xl);
+  --glass-bg-light: var(--glass-performance-bg-light);
+  --font-interface: var(--font-performance-interface);
+  --leading-normal: var(--leading-performance-normal);
+  --tracking-tight: var(--tracking-performance-tight);
+  --tracking-wider: var(--tracking-performance-wider);
+  --leading-record: var(--leading-performance-record);
+  --text-watermark: var(--text-performance-watermark);
+  --shadow-glow-sm: var(--shadow-performance-scale-glow-sm);
+  --shadow-glow-md: var(--shadow-performance-scale-glow-md);
+  --shadow-glow-lg: var(--shadow-performance-scale-glow-lg);
+  --duration-micro: var(--duration-performance-micro);
+  --breakpoint-2xl: var(--breakpoint-performance-2xl);
+  --color-bg-pure: var(--color-performance-bg-pure);
+  --color-success: var(--color-performance-success);
+  --color-warning: var(--color-performance-warning);
+  --color-overlay: var(--color-performance-overlay);
+  --glass-blur-sm: var(--glass-performance-blur-sm);
+  --glass-blur-md: var(--glass-performance-blur-md);
+  --glass-blur-lg: var(--glass-performance-blur-lg);
+  --glass-blur-xl: var(--glass-performance-blur-xl);
+  --font-semibold: var(--font-performance-semibold);
+  --leading-tight: var(--leading-performance-tight);
+  --leading-loose: var(--leading-performance-loose);
+  --tracking-wide: var(--tracking-performance-wide);
+  --text-overline: var(--text-performance-overline);
+  --ease-standard: var(--ease-performance-standard);
+  --duration-fast: var(--duration-performance-fast);
+  --duration-slow: var(--duration-performance-slow);
+  --cascade-group: var(--cascade-performance-group);
+  --opacity-muted: var(--opacity-performance-muted);
+  --opacity-hover: var(--opacity-performance-hover);
+  --header-height: var(--height-performance-header);
+  --breakpoint-sm: var(--breakpoint-performance-sm);
+  --breakpoint-md: var(--breakpoint-performance-md);
+  --breakpoint-lg: var(--breakpoint-performance-lg);
+  --breakpoint-xl: var(--breakpoint-performance-xl);
+  --container-2xl: var(--container-performance-2xl);
+  --width-content: var(--width-performance-content);
+  --color-active: var(--color-performance-active);
+  --color-data-1: var(--color-performance-data-1);
+  --color-data-2: var(--color-performance-data-2);
+  --color-data-3: var(--color-performance-data-3);
+  --color-data-4: var(--color-performance-data-4);
+  --color-data-5: var(--color-performance-data-5);
+  --color-data-6: var(--color-performance-data-6);
+  --font-display: var(--font-performance-display);
+  --font-heading: var(--font-performance-heading);
+  --font-regular: var(--font-performance-regular);
+  --leading-snug: var(--leading-performance-snug);
+  --text-display: var(--text-performance-display);
+  --text-body-lg: var(--text-performance-body-lg);
+  --text-body-sm: var(--text-performance-body-sm);
+  --text-caption: var(--text-performance-caption);
+  --shadow-inner: var(--shadow-performance-scale-inner);
+  --cascade-step: var(--cascade-performance-step);
+  --scale-subtle: var(--scale-performance-subtle);
+  --scale-medium: var(--scale-performance-medium);
+  --opacity-full: var(--opacity-performance-full);
+  --container-sm: var(--container-performance-sm);
+  --container-md: var(--container-performance-md);
+  --container-lg: var(--container-performance-lg);
+  --container-xl: var(--container-performance-xl);
+  --width-narrow: var(--width-performance-narrow);
+  --color-error: var(--color-performance-error);
+  --color-hover: var(--color-performance-hover);
+  --color-focus: var(--color-performance-focus);
+  --font-record: var(--font-performance-record);
+  --font-medium: var(--font-performance-medium);
+  --text-record: var(--text-performance-record);
+  --radius-full: var(--radius-performance-scale-full);
+  --shadow-none: var(--shadow-performance-scale-none);
+  --scale-micro: var(--scale-performance-micro);
+  --scale-small: var(--scale-performance-small);
+  --width-tight: var(--width-performance-tight);
+  --width-prose: var(--width-performance-prose);
+  --color-info: var(--color-performance-info);
+  --font-serif: var(--font-performance-serif);
+  --font-prose: var(--font-performance-prose);
+  --font-light: var(--font-performance-light);
+  --radius-2xl: var(--radius-performance-scale-2xl);
+  --shadow-2xl: var(--shadow-performance-scale-2xl);
+  --z-dropdown: var(--z-performance-dropdown);
+  --width-wide: var(--width-performance-wide);
+  --font-sans: var(--font-performance-sans);
+  --font-mono: var(--font-performance-mono);
+  --font-code: var(--font-performance-code);
+  --font-bold: var(--font-performance-bold);
+  --text-body: var(--text-performance-body);
+  --space-2xl: var(--space-performance-2xl);
+  --space-3xl: var(--space-performance-3xl);
+  --radius-sm: var(--radius-performance-scale-sm);
+  --radius-md: var(--radius-performance-scale-md);
+  --radius-lg: var(--radius-performance-scale-lg);
+  --radius-xl: var(--radius-performance-scale-xl);
+  --shadow-sm: var(--shadow-performance-scale-sm);
+  --shadow-md: var(--shadow-performance-scale-md);
+  --shadow-lg: var(--shadow-performance-scale-lg);
+  --shadow-xl: var(--shadow-performance-scale-xl);
+  --z-popover: var(--z-performance-popover);
+  --z-tooltip: var(--z-performance-tooltip);
+  --space-xs: var(--space-performance-xs);
+  --space-sm: var(--space-performance-sm);
+  --space-md: var(--space-performance-md);
+  --space-lg: var(--space-performance-lg);
+  --space-xl: var(--space-performance-xl);
+  --z-sticky: var(--z-performance-sticky);
+  --text-h1: var(--text-performance-h1);
+  --text-h2: var(--text-performance-h2);
+  --text-h3: var(--text-performance-h3);
+  --text-h4: var(--text-performance-h4);
+  --text-h5: var(--text-performance-h5);
+  --text-h6: var(--text-performance-h6);
+  --z-fixed: var(--z-performance-fixed);
+  --z-modal: var(--z-performance-modal);
+  --z-base: var(--z-performance-base);
 }
 
 /* ==========================================================================
@@ -803,80 +1081,12 @@
    Apply via: <html data-theme="light"> or .theme-light
    ========================================================================== */
 
-[data-theme="light"],
-.theme-light {
-  --color-bg-pure: #ffffff;
-  --color-bg-elevated: #fafafa;
-  --color-bg-surface: #f5f5f5;
-  --color-bg-subtle: #eeeeee;
-
-  --color-fg-primary: #1a1a1a;
-  --color-fg-secondary: rgba(0, 0, 0, 0.8);
-  --color-fg-tertiary: rgba(0, 0, 0, 0.6);
-  --color-fg-muted: rgba(0, 0, 0, 0.46);
-  --color-fg-subtle: rgba(0, 0, 0, 0.2);
-
-  --color-border-default: rgba(0, 0, 0, 0.1);
-  --color-border-emphasis: rgba(0, 0, 0, 0.15);
-  --color-border-strong: rgba(0, 0, 0, 0.25);
-
-  --color-shell-surface: #ffffff;
-  --color-shell-surface-secondary: #fafafa;
-  --color-shell-surface-tertiary: #f5f5f5;
-  --color-shell-surface-elevated: #eeeeee;
-  --color-shell-surface-hover: #e8e8e8;
-  --color-shell-border-subtle: rgba(0, 0, 0, 0.05);
-  --color-shell-border-default: rgba(0, 0, 0, 0.1);
-  --color-shell-border-strong: rgba(0, 0, 0, 0.16);
-  --color-shell-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
-  --color-shell-shadow-strong: 0 20px 50px rgba(0, 0, 0, 0.14);
-
-  --color-hover: rgba(0, 0, 0, 0.03);
-  --color-active: rgba(0, 0, 0, 0.06);
-  --color-focus: rgba(0, 0, 0, 0.2);
-
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
-  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
-}
-
-/* ==========================================================================
-   High Contrast Mode
-   ========================================================================== */
-
-@media (prefers-contrast: more) {
-  :root {
-    --color-bg-elevated: #050505;
-    --color-bg-surface: #0a0a0a;
-    --color-bg-subtle: #121212;
-
-    --color-fg-secondary: rgba(255, 255, 255, 0.95);
-    --color-fg-tertiary: rgba(255, 255, 255, 0.85);
-    --color-fg-muted: rgba(255, 255, 255, 0.75);
-    --color-fg-subtle: rgba(255, 255, 255, 0.5);
-
-    --color-border-default: rgba(255, 255, 255, 0.3);
-    --color-border-emphasis: rgba(255, 255, 255, 0.5);
-    --color-border-strong: rgba(255, 255, 255, 0.7);
-
-    --color-hover: rgba(255, 255, 255, 0.15);
-    --color-active: rgba(255, 255, 255, 0.25);
-    --color-focus: rgba(255, 255, 255, 0.9);
-
-    /* Semantic colors - brighter for high contrast */
-    --color-success: #5ddb5d;
-    --color-error: #ff6b6b;
-    --color-warning: #ffc857;
-    --color-info: #7eb8ff;
-  }
-}
-
 /* ==========================================================================
    Mobile Typography Optimization
    ==========================================================================
 
    Mobile-first typography adjustments for better readability on small screens.
-   
+
    Philosophy: On mobile, display text needs to scale down more aggressively
    while body text needs to maintain minimum readable sizes.
 
@@ -896,21 +1106,530 @@
      * Mobile display: 1.75rem (28px) min ensures comfortable reading
      * On 375px screen: 5vw = 18.75px, +0.5rem = 26.75px → clamps to 28px min
      */
-    --text-display-xl: clamp(2.25rem, 7vw + 0.75rem, 3.5rem);   /* 36px - 56px */
-    --text-display: clamp(1.75rem, 5vw + 0.5rem, 2.25rem);      /* 28px - 36px */
-    
+    --text-performance-display-xl: clamp(2.25rem, 7vw + 0.75rem, 3.5rem); /* 36px - 56px */
+    --text-performance-display: clamp(1.75rem, 5vw + 0.5rem, 2.25rem); /* 28px - 36px */
+
     /* Heading text - slightly reduced for mobile hierarchy
      * H1 needs room to breathe on mobile without overwhelming
      */
-    --text-h1: clamp(1.375rem, 3.5vw + 0.5rem, 1.75rem);        /* 22px - 28px */
-    --text-h2: clamp(1.125rem, 2.5vw + 0.5rem, 1.375rem);       /* 18px - 22px */
-    
+    --text-performance-h1: clamp(1.375rem, 3.5vw + 0.5rem, 1.75rem); /* 22px - 28px */
+    --text-performance-h2: clamp(1.125rem, 2.5vw + 0.5rem, 1.375rem); /* 18px - 22px */
+
     /* Small text - increased minimums for mobile readability
-     * WCAG recommends 14px+ for body text
-     * Original caption: 0.833rem (13.3px) - too small on mobile
-     * Original overline: 0.618rem (9.9px) - much too small
+     * Canon uses a 14px minimum for supporting labels
+     * Caption and overline retain the same readable floor on mobile
      */
-    --text-caption: 0.875rem;                                   /* 14px - readable */
-    --text-overline: 0.75rem;                                   /* 12px - minimum readable */
+    --text-performance-caption: 0.875rem; /* 14px - readable */
+    --text-performance-overline: 0.875rem; /* 14px - readable */
   }
+}
+
+/* Complete palette boundaries rebind derived aliases; nested themes remain independent. */
+[data-theme='light'], .theme-light {
+  --color-performance-bg-pure: #f7f8f6;
+  --color-performance-bg-elevated: #ffffff;
+  --color-performance-bg-surface: #ffffff;
+  --color-performance-bg-subtle: #eef0ec;
+  --color-performance-bg-surface-hover: #e6e9e3;
+  --color-performance-fg-primary: #292b28;
+  --color-performance-fg-secondary: #535950;
+  --color-performance-fg-tertiary: #62695e;
+  --color-performance-fg-muted: #62695e;
+  --color-performance-fg-subtle: #8b9286;
+  --color-performance-border-default: #cbd0c5;
+  --color-performance-border-emphasis: #858e7e;
+  --color-performance-border-strong: #62695e;
+  --color-performance-shell-surface: #ffffff;
+  --color-performance-shell-surface-secondary: #f7f8f6;
+  --color-performance-shell-surface-tertiary: #eef0ec;
+  --color-performance-shell-surface-elevated: #ffffff;
+  --color-performance-shell-surface-hover: #e6e9e3;
+  --color-performance-shell-border-subtle: #dce0d7;
+  --color-performance-shell-border-default: #cbd0c5;
+  --color-performance-shell-border-strong: #858e7e;
+  --color-performance-shell-shadow: none;
+  --color-performance-shell-shadow-strong: 0 12px 36px rgb(41 43 40 / 0.12);
+  --color-performance-brand-primary: #292b28;
+  --color-performance-brand-primary-soft: #e6e9e3;
+  --color-performance-brand-primary-muted: #eef0ec;
+  --color-performance-brand-primary-border: #858e7e;
+  --color-performance-brand-secondary: #535950;
+  --color-performance-brand-ink: #292b28;
+  --color-performance-success: #216443;
+  --color-performance-success-muted: #e3f1e8;
+  --color-performance-success-border: #81ad91;
+  --color-performance-success-bg: var(--color-performance-growth-soft);
+  --color-performance-success-text: var(--color-performance-growth);
+  --color-performance-error: #a52b32;
+  --color-performance-error-muted: #fce8e8;
+  --color-performance-error-border: #cf8589;
+  --color-performance-warning: #795713;
+  --color-performance-warning-muted: #faf0d5;
+  --color-performance-warning-border: #bda363;
+  --color-performance-warning-background: var(--color-performance-gold-soft);
+  --color-performance-warning-subtle: var(--color-performance-gold-soft);
+  --color-performance-warning-text: var(--color-performance-gold);
+  --color-performance-info: #235e82;
+  --color-performance-info-muted: #e3f1fa;
+  --color-performance-info-border: #80a9c1;
+  --color-performance-info-subtle: var(--color-performance-signal-soft);
+  --color-performance-paper: #f7f8f6;
+  --color-performance-editorial-dark: #292b28;
+  --color-performance-editorial-dark-secondary: #42473e;
+  --color-performance-editorial-light: #f7f8f6;
+  --color-performance-editorial-light-secondary: #eef0ec;
+  --color-performance-editorial-brand: #292b28;
+  --color-performance-paper-fiber: transparent;
+  --color-performance-paper-edge: #cbd0c5;
+  --color-performance-paper-fold: #eef0ec;
+  --color-performance-paper-shadow: rgb(41 43 40 / 0.10);
+  --color-performance-panel: #ffffff;
+  --color-performance-ink: #292b28;
+  --color-performance-ink-soft: #42473e;
+  --color-performance-muted: #535950;
+  --color-performance-line: #cbd0c5;
+  --color-performance-line-strong: #858e7e;
+  --color-performance-grid: rgb(41 43 40 / 0.06);
+  --color-performance-court: #eef0ec;
+  --color-performance-court-line: rgba(255, 255, 255, 0.86);
+  --color-performance-growth: #216443;
+  --color-performance-growth-soft: #e3f1e8;
+  --color-performance-signal: #235e82;
+  --color-performance-signal-soft: #e3f1fa;
+  --color-performance-pressure: #8d421b;
+  --color-performance-pressure-soft: #fbeadd;
+  --color-performance-risk: #a52b32;
+  --color-performance-risk-soft: #fce8e8;
+  --color-performance-gold: #795713;
+  --color-performance-gold-soft: #faf0d5;
+  --color-performance-controlled: var(--color-performance-signal);
+  --color-performance-controlled-soft: var(--color-performance-signal-soft);
+  --color-performance-ready: var(--color-performance-growth);
+  --color-performance-ready-soft: var(--color-performance-growth-soft);
+  --color-performance-review: var(--color-performance-gold);
+  --color-performance-review-soft: var(--color-performance-gold-soft);
+  --color-performance-stop: var(--color-performance-risk);
+  --color-performance-stop-soft: var(--color-performance-risk-soft);
+  --color-performance-mode-campaign-surface: var(--color-performance-ink);
+  --color-performance-mode-campaign-ink: var(--color-performance-panel);
+  --color-performance-mode-campaign-accent: var(--color-performance-pressure);
+  --color-performance-mode-proof-surface: var(--color-performance-paper);
+  --color-performance-mode-proof-ink: var(--color-performance-ink);
+  --color-performance-mode-proof-accent: var(--color-performance-signal);
+  --color-performance-mode-operator-surface: var(--color-performance-panel);
+  --color-performance-mode-operator-ink: var(--color-performance-ink);
+  --color-performance-mode-operator-accent: var(--color-performance-growth);
+  --color-performance-work-idle-text: var(--color-performance-muted);
+  --color-performance-work-idle-background: var(--color-performance-paper);
+  --color-performance-work-idle-border: var(--color-performance-line);
+  --color-performance-work-planning-text: var(--color-performance-signal);
+  --color-performance-work-planning-background: var(--color-performance-signal-soft);
+  --color-performance-work-planning-border: var(--color-performance-signal);
+  --color-performance-work-running-text: var(--color-performance-pressure);
+  --color-performance-work-running-background: var(--color-performance-pressure-soft);
+  --color-performance-work-running-border: var(--color-performance-pressure);
+  --color-performance-work-approval-text: var(--color-performance-review);
+  --color-performance-work-approval-background: var(--color-performance-review-soft);
+  --color-performance-work-approval-border: var(--color-performance-review);
+  --color-performance-work-success-text: var(--color-performance-ready);
+  --color-performance-work-success-background: var(--color-performance-ready-soft);
+  --color-performance-work-success-border: var(--color-performance-ready);
+  --color-performance-work-warning-text: var(--color-performance-gold);
+  --color-performance-work-warning-background: var(--color-performance-gold-soft);
+  --color-performance-work-warning-border: var(--color-performance-gold);
+  --color-performance-work-failure-text: var(--color-performance-stop);
+  --color-performance-work-failure-background: var(--color-performance-stop-soft);
+  --color-performance-work-failure-border: var(--color-performance-stop);
+  --color-performance-hover: rgb(41 43 40 / 0.05);
+  --color-performance-active: rgb(41 43 40 / 0.10);
+  --color-performance-focus: #626f59;
+  --color-performance-focus-ring: var(--color-performance-focus);
+  --color-performance-overlay: rgba(0, 0, 0, 0.5);
+  --color-performance-overlay-heavy: rgba(0, 0, 0, 0.7);
+  --glass-performance-bg-subtle: var(--color-performance-panel);
+  --glass-performance-bg-light: var(--color-performance-panel);
+  --glass-performance-bg-medium: var(--color-performance-panel);
+  --glass-performance-bg-strong: var(--color-performance-panel);
+  --glass-performance-border-subtle: var(--color-performance-line);
+  --glass-performance-border-light: var(--color-performance-line);
+  --glass-performance-border-medium: var(--color-performance-line);
+  --glass-performance-border-strong: var(--color-performance-line);
+  --color-performance-data-1: #60a5fa;
+  --color-performance-data-1-muted: rgba(96, 165, 250, 0.2);
+  --color-performance-data-2: #22c55e;
+  --color-performance-data-2-muted: rgba(34, 197, 94, 0.2);
+  --color-performance-data-3: #c084fc;
+  --color-performance-data-3-muted: rgba(192, 132, 252, 0.2);
+  --color-performance-data-3-border: rgba(192, 132, 252, 0.3);
+  --color-performance-data-4: #fbbf24;
+  --color-performance-data-4-muted: rgba(251, 191, 36, 0.2);
+  --color-performance-data-5: #f472b6;
+  --color-performance-data-5-muted: rgba(244, 114, 182, 0.2);
+  --color-performance-data-6: #facc15;
+  --color-performance-data-6-muted: rgba(250, 204, 21, 0.2);
+  --color-performance-rank-gold: #ca8a04;
+  --color-performance-rank-gold-muted: rgba(202, 138, 4, 0.2);
+  --color-performance-rank-bronze: #c2410c;
+  --color-performance-rank-bronze-muted: rgba(194, 65, 12, 0.2);
+  --color-shell-surface-secondary: var(--color-performance-shell-surface-secondary);
+  --color-shell-surface-tertiary: var(--color-performance-shell-surface-tertiary);
+  --color-shell-surface-elevated: var(--color-performance-shell-surface-elevated);
+  --color-shell-border-default: var(--color-performance-shell-border-default);
+  --color-brand-primary-border: var(--color-performance-brand-primary-border);
+  --color-clear-porcelain-soft: var(--color-performance-court);
+  --color-shell-surface-hover: var(--color-performance-shell-surface-hover);
+  --color-shell-border-subtle: var(--color-performance-shell-border-subtle);
+  --color-shell-border-strong: var(--color-performance-shell-border-strong);
+  --color-shell-shadow-strong: var(--color-performance-shell-shadow-strong);
+  --color-brand-primary-muted: var(--color-performance-brand-primary-muted);
+  --color-clear-border-strong: var(--color-performance-line-strong);
+  --color-brand-primary-soft: var(--color-performance-brand-primary-soft);
+  --color-clear-frosted-mint: var(--color-performance-growth-soft);
+  --color-clear-candy-purple: var(--color-performance-pressure-soft);
+  --color-clear-pastel-blue: var(--color-performance-signal-soft);
+  --color-clear-pill-active: var(--color-performance-signal-soft);
+  --color-rank-bronze-muted: var(--color-performance-rank-bronze-muted);
+  --color-clear-grey-quiet: var(--color-performance-muted);
+  --color-clear-link-green: var(--color-performance-growth);
+  --color-border-emphasis: var(--color-performance-border-emphasis);
+  --color-brand-secondary: var(--color-performance-brand-secondary);
+  --color-clear-porcelain: var(--color-performance-paper);
+  --color-clear-chocolate: var(--color-performance-pressure);
+  --color-clear-pistachio: var(--color-performance-growth-soft);
+  --color-rank-gold-muted: var(--color-performance-rank-gold-muted);
+  --color-border-default: var(--color-performance-border-default);
+  --color-success-border: var(--color-performance-success-border);
+  --color-warning-border: var(--color-performance-warning-border);
+  --color-border-strong: var(--color-performance-border-strong);
+  --color-shell-surface: var(--color-performance-shell-surface);
+  --color-brand-primary: var(--color-performance-brand-primary);
+  --color-success-muted: var(--color-performance-success-muted);
+  --color-warning-muted: var(--color-performance-warning-muted);
+  --color-overlay-heavy: var(--color-performance-overlay-heavy);
+  --color-data-3-border: var(--color-performance-data-3-border);
+  --color-fg-secondary: var(--color-performance-fg-secondary);
+  --color-shell-shadow: var(--color-performance-shell-shadow);
+  --color-error-border: var(--color-performance-error-border);
+  --color-clear-border: var(--color-performance-line);
+  --color-data-1-muted: var(--color-performance-data-1-muted);
+  --color-data-2-muted: var(--color-performance-data-2-muted);
+  --color-data-3-muted: var(--color-performance-data-3-muted);
+  --color-data-4-muted: var(--color-performance-data-4-muted);
+  --color-data-5-muted: var(--color-performance-data-5-muted);
+  --color-data-6-muted: var(--color-performance-data-6-muted);
+  --color-bg-elevated: var(--color-performance-bg-elevated);
+  --color-fg-tertiary: var(--color-performance-fg-tertiary);
+  --color-error-muted: var(--color-performance-error-muted);
+  --color-info-border: var(--color-performance-info-border);
+  --color-clear-panel: var(--color-performance-panel);
+  --color-clear-ocean: var(--color-performance-signal);
+  --color-rank-bronze: var(--color-performance-rank-bronze);
+  --color-bg-surface: var(--color-performance-bg-surface);
+  --color-fg-primary: var(--color-performance-fg-primary);
+  --color-info-muted: var(--color-performance-info-muted);
+  --color-clear-onyx: var(--color-performance-ink);
+  --color-clear-grey: var(--color-performance-muted);
+  --color-clear-moss: var(--color-performance-growth);
+  --color-clear-fern: var(--color-performance-growth);
+  --color-clear-stop: var(--color-performance-risk);
+  --color-bg-subtle: var(--color-performance-bg-subtle);
+  --color-fg-subtle: var(--color-performance-fg-subtle);
+  --color-brand-ink: var(--color-performance-brand-ink);
+  --color-rank-gold: var(--color-performance-rank-gold);
+  --color-fg-muted: var(--color-performance-fg-muted);
+  --color-bg-pure: var(--color-performance-bg-pure);
+  --color-success: var(--color-performance-success);
+  --color-warning: var(--color-performance-warning);
+  --color-overlay: var(--color-performance-overlay);
+  --color-active: var(--color-performance-active);
+  --color-data-1: var(--color-performance-data-1);
+  --color-data-2: var(--color-performance-data-2);
+  --color-data-3: var(--color-performance-data-3);
+  --color-data-4: var(--color-performance-data-4);
+  --color-data-5: var(--color-performance-data-5);
+  --color-data-6: var(--color-performance-data-6);
+  --color-error: var(--color-performance-error);
+  --color-hover: var(--color-performance-hover);
+  --color-focus: var(--color-performance-focus);
+  --color-info: var(--color-performance-info);
+  --glass-border-subtle: var(--glass-performance-border-subtle);
+  --glass-border-medium: var(--glass-performance-border-medium);
+  --glass-border-strong: var(--glass-performance-border-strong);
+  --glass-border-light: var(--glass-performance-border-light);
+  --glass-saturate-sm: var(--glass-performance-saturate-sm);
+  --glass-saturate-md: var(--glass-performance-saturate-md);
+  --glass-saturate-lg: var(--glass-performance-saturate-lg);
+  --glass-saturate-xl: var(--glass-performance-saturate-xl);
+  --glass-bg-subtle: var(--glass-performance-bg-subtle);
+  --glass-bg-medium: var(--glass-performance-bg-medium);
+  --glass-bg-strong: var(--glass-performance-bg-strong);
+  --glass-shadow-sm: var(--glass-performance-shadow-sm);
+  --glass-shadow-md: var(--glass-performance-shadow-md);
+  --glass-shadow-lg: var(--glass-performance-shadow-lg);
+  --glass-blur-2xl: var(--glass-performance-blur-2xl);
+  --glass-bg-light: var(--glass-performance-bg-light);
+  --glass-blur-sm: var(--glass-performance-blur-sm);
+  --glass-blur-md: var(--glass-performance-blur-md);
+  --glass-blur-lg: var(--glass-performance-blur-lg);
+  --glass-blur-xl: var(--glass-performance-blur-xl);
+}
+[data-theme='dark'], .theme-dark, .cs-workspace {
+  --color-performance-bg-pure: #000000;
+  --color-performance-bg-elevated: #111111;
+  --color-performance-bg-surface: #111111;
+  --color-performance-bg-subtle: #1a1a1a;
+  --color-performance-bg-surface-hover: #242424;
+  --color-performance-fg-primary: #f2f2f2;
+  --color-performance-fg-secondary: #c7c7c7;
+  --color-performance-fg-tertiary: #aaaaaa;
+  --color-performance-fg-muted: #aaaaaa;
+  --color-performance-fg-subtle: #777777;
+  --color-performance-border-default: #3b3b3b;
+  --color-performance-border-emphasis: #777777;
+  --color-performance-border-strong: #aaaaaa;
+  --color-performance-shell-surface: #000000;
+  --color-performance-shell-surface-secondary: #111111;
+  --color-performance-shell-surface-tertiary: #1a1a1a;
+  --color-performance-shell-surface-elevated: #1a1a1a;
+  --color-performance-shell-surface-hover: #242424;
+  --color-performance-shell-border-subtle: #292929;
+  --color-performance-shell-border-default: #3b3b3b;
+  --color-performance-shell-border-strong: #777777;
+  --color-performance-shell-shadow: none;
+  --color-performance-shell-shadow-strong: 0 12px 36px rgb(0 0 0 / 0.24);
+  --color-performance-brand-primary: #f2f2f2;
+  --color-performance-brand-primary-soft: #242424;
+  --color-performance-brand-primary-muted: #1a1a1a;
+  --color-performance-brand-primary-border: #777777;
+  --color-performance-brand-secondary: #c7c7c7;
+  --color-performance-brand-ink: #f2f2f2;
+  --color-performance-success: #9cdbb6;
+  --color-performance-success-muted: #203b2b;
+  --color-performance-success-border: #9cdbb6;
+  --color-performance-success-bg: var(--color-performance-growth-soft);
+  --color-performance-success-text: var(--color-performance-growth);
+  --color-performance-error: #ffb3b8;
+  --color-performance-error-muted: #49292c;
+  --color-performance-error-border: #ffb3b8;
+  --color-performance-warning: #ebce86;
+  --color-performance-warning-muted: #3e3520;
+  --color-performance-warning-border: #ebce86;
+  --color-performance-warning-background: var(--color-performance-gold-soft);
+  --color-performance-warning-subtle: var(--color-performance-gold-soft);
+  --color-performance-warning-text: var(--color-performance-gold);
+  --color-performance-info: #aad7f1;
+  --color-performance-info-muted: #243a48;
+  --color-performance-info-border: #aad7f1;
+  --color-performance-info-subtle: var(--color-performance-signal-soft);
+  --color-performance-paper: #000000;
+  --color-performance-editorial-dark: #f2f2f2;
+  --color-performance-editorial-dark-secondary: #c7c7c7;
+  --color-performance-editorial-light: #000000;
+  --color-performance-editorial-light-secondary: #1a1a1a;
+  --color-performance-editorial-brand: #f2f2f2;
+  --color-performance-paper-fiber: transparent;
+  --color-performance-paper-edge: #3b3b3b;
+  --color-performance-paper-fold: #1a1a1a;
+  --color-performance-paper-shadow: rgb(0 0 0 / 0.18);
+  --color-performance-panel: #111111;
+  --color-performance-ink: #f2f2f2;
+  --color-performance-ink-soft: #c7c7c7;
+  --color-performance-muted: #aaaaaa;
+  --color-performance-line: #3b3b3b;
+  --color-performance-line-strong: #777777;
+  --color-performance-grid: rgb(255 255 255 / 0.06);
+  --color-performance-court: #1a1a1a;
+  --color-performance-court-line: rgba(255, 255, 255, 0.86);
+  --color-performance-growth: #9cdbb6;
+  --color-performance-growth-soft: #203b2b;
+  --color-performance-signal: #aad7f1;
+  --color-performance-signal-soft: #243a48;
+  --color-performance-pressure: #f6bb94;
+  --color-performance-pressure-soft: #452f23;
+  --color-performance-risk: #ffb3b8;
+  --color-performance-risk-soft: #49292c;
+  --color-performance-gold: #ebce86;
+  --color-performance-gold-soft: #3e3520;
+  --color-performance-controlled: var(--color-performance-signal);
+  --color-performance-controlled-soft: var(--color-performance-signal-soft);
+  --color-performance-ready: var(--color-performance-growth);
+  --color-performance-ready-soft: var(--color-performance-growth-soft);
+  --color-performance-review: var(--color-performance-gold);
+  --color-performance-review-soft: var(--color-performance-gold-soft);
+  --color-performance-stop: var(--color-performance-risk);
+  --color-performance-stop-soft: var(--color-performance-risk-soft);
+  --color-performance-mode-campaign-surface: var(--color-performance-ink);
+  --color-performance-mode-campaign-ink: var(--color-performance-panel);
+  --color-performance-mode-campaign-accent: var(--color-performance-pressure);
+  --color-performance-mode-proof-surface: var(--color-performance-paper);
+  --color-performance-mode-proof-ink: var(--color-performance-ink);
+  --color-performance-mode-proof-accent: var(--color-performance-signal);
+  --color-performance-mode-operator-surface: var(--color-performance-panel);
+  --color-performance-mode-operator-ink: var(--color-performance-ink);
+  --color-performance-mode-operator-accent: var(--color-performance-growth);
+  --color-performance-work-idle-text: var(--color-performance-muted);
+  --color-performance-work-idle-background: var(--color-performance-paper);
+  --color-performance-work-idle-border: var(--color-performance-line);
+  --color-performance-work-planning-text: var(--color-performance-signal);
+  --color-performance-work-planning-background: var(--color-performance-signal-soft);
+  --color-performance-work-planning-border: var(--color-performance-signal);
+  --color-performance-work-running-text: var(--color-performance-pressure);
+  --color-performance-work-running-background: var(--color-performance-pressure-soft);
+  --color-performance-work-running-border: var(--color-performance-pressure);
+  --color-performance-work-approval-text: var(--color-performance-review);
+  --color-performance-work-approval-background: var(--color-performance-review-soft);
+  --color-performance-work-approval-border: var(--color-performance-review);
+  --color-performance-work-success-text: var(--color-performance-ready);
+  --color-performance-work-success-background: var(--color-performance-ready-soft);
+  --color-performance-work-success-border: var(--color-performance-ready);
+  --color-performance-work-warning-text: var(--color-performance-gold);
+  --color-performance-work-warning-background: var(--color-performance-gold-soft);
+  --color-performance-work-warning-border: var(--color-performance-gold);
+  --color-performance-work-failure-text: var(--color-performance-stop);
+  --color-performance-work-failure-background: var(--color-performance-stop-soft);
+  --color-performance-work-failure-border: var(--color-performance-stop);
+  --color-performance-hover: rgb(255 255 255 / 0.07);
+  --color-performance-active: rgb(255 255 255 / 0.12);
+  --color-performance-focus: #e8e8e8;
+  --color-performance-focus-ring: var(--color-performance-focus);
+  --color-performance-overlay: rgba(0, 0, 0, 0.5);
+  --color-performance-overlay-heavy: rgba(0, 0, 0, 0.7);
+  --glass-performance-bg-subtle: var(--color-performance-panel);
+  --glass-performance-bg-light: var(--color-performance-panel);
+  --glass-performance-bg-medium: var(--color-performance-panel);
+  --glass-performance-bg-strong: var(--color-performance-panel);
+  --glass-performance-border-subtle: var(--color-performance-line);
+  --glass-performance-border-light: var(--color-performance-line);
+  --glass-performance-border-medium: var(--color-performance-line);
+  --glass-performance-border-strong: var(--color-performance-line);
+  --color-performance-data-1: #60a5fa;
+  --color-performance-data-1-muted: rgba(96, 165, 250, 0.2);
+  --color-performance-data-2: #22c55e;
+  --color-performance-data-2-muted: rgba(34, 197, 94, 0.2);
+  --color-performance-data-3: #c084fc;
+  --color-performance-data-3-muted: rgba(192, 132, 252, 0.2);
+  --color-performance-data-3-border: rgba(192, 132, 252, 0.3);
+  --color-performance-data-4: #fbbf24;
+  --color-performance-data-4-muted: rgba(251, 191, 36, 0.2);
+  --color-performance-data-5: #f472b6;
+  --color-performance-data-5-muted: rgba(244, 114, 182, 0.2);
+  --color-performance-data-6: #facc15;
+  --color-performance-data-6-muted: rgba(250, 204, 21, 0.2);
+  --color-performance-rank-gold: #ca8a04;
+  --color-performance-rank-gold-muted: rgba(202, 138, 4, 0.2);
+  --color-performance-rank-bronze: #c2410c;
+  --color-performance-rank-bronze-muted: rgba(194, 65, 12, 0.2);
+  --color-shell-surface-secondary: var(--color-performance-shell-surface-secondary);
+  --color-shell-surface-tertiary: var(--color-performance-shell-surface-tertiary);
+  --color-shell-surface-elevated: var(--color-performance-shell-surface-elevated);
+  --color-shell-border-default: var(--color-performance-shell-border-default);
+  --color-brand-primary-border: var(--color-performance-brand-primary-border);
+  --color-clear-porcelain-soft: var(--color-performance-court);
+  --color-shell-surface-hover: var(--color-performance-shell-surface-hover);
+  --color-shell-border-subtle: var(--color-performance-shell-border-subtle);
+  --color-shell-border-strong: var(--color-performance-shell-border-strong);
+  --color-shell-shadow-strong: var(--color-performance-shell-shadow-strong);
+  --color-brand-primary-muted: var(--color-performance-brand-primary-muted);
+  --color-clear-border-strong: var(--color-performance-line-strong);
+  --color-brand-primary-soft: var(--color-performance-brand-primary-soft);
+  --color-clear-frosted-mint: var(--color-performance-growth-soft);
+  --color-clear-candy-purple: var(--color-performance-pressure-soft);
+  --color-clear-pastel-blue: var(--color-performance-signal-soft);
+  --color-clear-pill-active: var(--color-performance-signal-soft);
+  --color-rank-bronze-muted: var(--color-performance-rank-bronze-muted);
+  --color-clear-grey-quiet: var(--color-performance-muted);
+  --color-clear-link-green: var(--color-performance-growth);
+  --color-border-emphasis: var(--color-performance-border-emphasis);
+  --color-brand-secondary: var(--color-performance-brand-secondary);
+  --color-clear-porcelain: var(--color-performance-paper);
+  --color-clear-chocolate: var(--color-performance-pressure);
+  --color-clear-pistachio: var(--color-performance-growth-soft);
+  --color-rank-gold-muted: var(--color-performance-rank-gold-muted);
+  --color-border-default: var(--color-performance-border-default);
+  --color-success-border: var(--color-performance-success-border);
+  --color-warning-border: var(--color-performance-warning-border);
+  --color-border-strong: var(--color-performance-border-strong);
+  --color-shell-surface: var(--color-performance-shell-surface);
+  --color-brand-primary: var(--color-performance-brand-primary);
+  --color-success-muted: var(--color-performance-success-muted);
+  --color-warning-muted: var(--color-performance-warning-muted);
+  --color-overlay-heavy: var(--color-performance-overlay-heavy);
+  --color-data-3-border: var(--color-performance-data-3-border);
+  --color-fg-secondary: var(--color-performance-fg-secondary);
+  --color-shell-shadow: var(--color-performance-shell-shadow);
+  --color-error-border: var(--color-performance-error-border);
+  --color-clear-border: var(--color-performance-line);
+  --color-data-1-muted: var(--color-performance-data-1-muted);
+  --color-data-2-muted: var(--color-performance-data-2-muted);
+  --color-data-3-muted: var(--color-performance-data-3-muted);
+  --color-data-4-muted: var(--color-performance-data-4-muted);
+  --color-data-5-muted: var(--color-performance-data-5-muted);
+  --color-data-6-muted: var(--color-performance-data-6-muted);
+  --color-bg-elevated: var(--color-performance-bg-elevated);
+  --color-fg-tertiary: var(--color-performance-fg-tertiary);
+  --color-error-muted: var(--color-performance-error-muted);
+  --color-info-border: var(--color-performance-info-border);
+  --color-clear-panel: var(--color-performance-panel);
+  --color-clear-ocean: var(--color-performance-signal);
+  --color-rank-bronze: var(--color-performance-rank-bronze);
+  --color-bg-surface: var(--color-performance-bg-surface);
+  --color-fg-primary: var(--color-performance-fg-primary);
+  --color-info-muted: var(--color-performance-info-muted);
+  --color-clear-onyx: var(--color-performance-ink);
+  --color-clear-grey: var(--color-performance-muted);
+  --color-clear-moss: var(--color-performance-growth);
+  --color-clear-fern: var(--color-performance-growth);
+  --color-clear-stop: var(--color-performance-risk);
+  --color-bg-subtle: var(--color-performance-bg-subtle);
+  --color-fg-subtle: var(--color-performance-fg-subtle);
+  --color-brand-ink: var(--color-performance-brand-ink);
+  --color-rank-gold: var(--color-performance-rank-gold);
+  --color-fg-muted: var(--color-performance-fg-muted);
+  --color-bg-pure: var(--color-performance-bg-pure);
+  --color-success: var(--color-performance-success);
+  --color-warning: var(--color-performance-warning);
+  --color-overlay: var(--color-performance-overlay);
+  --color-active: var(--color-performance-active);
+  --color-data-1: var(--color-performance-data-1);
+  --color-data-2: var(--color-performance-data-2);
+  --color-data-3: var(--color-performance-data-3);
+  --color-data-4: var(--color-performance-data-4);
+  --color-data-5: var(--color-performance-data-5);
+  --color-data-6: var(--color-performance-data-6);
+  --color-error: var(--color-performance-error);
+  --color-hover: var(--color-performance-hover);
+  --color-focus: var(--color-performance-focus);
+  --color-info: var(--color-performance-info);
+  --glass-border-subtle: var(--glass-performance-border-subtle);
+  --glass-border-medium: var(--glass-performance-border-medium);
+  --glass-border-strong: var(--glass-performance-border-strong);
+  --glass-border-light: var(--glass-performance-border-light);
+  --glass-saturate-sm: var(--glass-performance-saturate-sm);
+  --glass-saturate-md: var(--glass-performance-saturate-md);
+  --glass-saturate-lg: var(--glass-performance-saturate-lg);
+  --glass-saturate-xl: var(--glass-performance-saturate-xl);
+  --glass-bg-subtle: var(--glass-performance-bg-subtle);
+  --glass-bg-medium: var(--glass-performance-bg-medium);
+  --glass-bg-strong: var(--glass-performance-bg-strong);
+  --glass-shadow-sm: var(--glass-performance-shadow-sm);
+  --glass-shadow-md: var(--glass-performance-shadow-md);
+  --glass-shadow-lg: var(--glass-performance-shadow-lg);
+  --glass-blur-2xl: var(--glass-performance-blur-2xl);
+  --glass-bg-light: var(--glass-performance-bg-light);
+  --glass-blur-sm: var(--glass-performance-blur-sm);
+  --glass-blur-md: var(--glass-performance-blur-md);
+  --glass-blur-lg: var(--glass-performance-blur-lg);
+  --glass-blur-xl: var(--glass-performance-blur-xl);
+  --color-performance-success-soft: #203b2b;
+  --color-performance-growth-muted: #203b2b;
+  --color-performance-error-soft: #49292c;
+  --color-performance-risk-muted: #49292c;
+  --color-performance-warning-soft: #3e3520;
+  --color-performance-gold-muted: #3e3520;
+  --color-performance-info-soft: #243a48;
+  --color-performance-signal-muted: #243a48;
+}
+
+@media (prefers-contrast: more) {
+  :root, [data-theme], .theme-light, .theme-dark { --color-performance-border-default: currentColor; --color-performance-line: currentColor; }
 }

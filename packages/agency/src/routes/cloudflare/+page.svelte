@@ -1,16 +1,19 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
     Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
+    PerformanceCardGrid,
+    PerformanceConversionHandoff,
+    PerformanceNarrativeStage,
+    PerformancePageSection,
     SEO,
-    type ClearCardItem,
-    type ClearCtaItem
+    type PerformanceCardItem,
+    type PerformanceCtaItem,
+    type PerformanceNarrativeScene
   } from '@create-something/canon';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
-  const statusCards: ClearCardItem[] = [
+  const statusCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Primary',
       icon: 'settings',
@@ -21,7 +24,8 @@
       eyebrow: 'Account',
       icon: 'users',
       title: 'Self-Serve Agency',
-      detail: 'Client account management, tenant administration, and centralized billing when needed.'
+      detail:
+        'Client account management, tenant administration, and centralized billing when needed.'
     },
     {
       eyebrow: 'Later',
@@ -31,20 +35,20 @@
     }
   ];
 
-  const proofCards: ClearCardItem[] = [
+  const proofCards: PerformanceCardItem[] = [
     {
       eyebrow: 'Operating model',
       icon: 'folder',
       title: 'Cloudflare Runtime Stack',
       detail:
-        'Workers, Pages, D1, queues, routes, and durable primitives carry the deployable workflow substrate.'
+        'Cloudflare can host the application, store its records, and queue tasks for later. We choose the services that fit the workflow.'
     },
     {
       eyebrow: 'Implementation proof',
       icon: 'settings',
       title: 'Remote MCP Fleet',
       detail:
-        'Cloudflare-hosted MCP endpoints expose scoped tools with bearer-token controls and tenant boundaries.'
+        'An MCP server lets AI use approved tools. We check access tokens and keep each customer’s data separate.'
     },
     {
       eyebrow: 'Control proof',
@@ -58,7 +62,7 @@
       icon: 'document',
       title: 'Client Review Surfaces',
       detail:
-        'Pages and Workers support review builds, operator consoles, delivery updates, and rollback-ready handoffs.'
+        'Pages and Workers support review builds, operator consoles, delivery updates, rollback-ready handoffs, and client-safe evidence.'
     }
   ];
 
@@ -66,7 +70,7 @@
     {
       question: 'Why use Cloudflare for workflow systems?',
       answer:
-        'Cloudflare Workers, Pages, D1, queues, routes, and durable primitives provide a deployable runtime substrate for controlled workflow paths.'
+        'Cloudflare provides application hosting, data storage, and task queues. We connect these services to support the agreed workflow.'
     },
     {
       question: 'What does CREATE SOMETHING add around Cloudflare?',
@@ -80,7 +84,7 @@
     }
   ];
 
-  const runtimeFlow: ClearCardItem[] = [
+  const runtimeFlow: PerformanceCardItem[] = [
     {
       eyebrow: '01 Route',
       icon: 'arrow-right',
@@ -91,19 +95,22 @@
       eyebrow: '02 Gate',
       icon: 'check',
       title: 'Control check',
-      detail: 'Classify the action as allowed, approval-needed, blocked, or recoverable before execution.'
+      detail:
+        'Classify the action as allowed, approval-needed, blocked, or recoverable before execution.'
     },
     {
       eyebrow: '03 State',
       icon: 'folder',
       title: 'Durable record',
-      detail: 'Store request state, approvals, retries, and evidence in D1 or another durable primitive.'
+      detail:
+        'Store request state, approvals, retries, and evidence in D1 or another durable primitive.'
     },
     {
       eyebrow: '04 Act',
       icon: 'settings',
       title: 'Tool or API call',
-      detail: 'Execute against scoped tools or APIs with tenant, account, and bearer boundaries intact.'
+      detail:
+        'Execute against scoped tools or APIs with tenant, account, and bearer boundaries intact.'
     },
     {
       eyebrow: '05 Prove',
@@ -113,76 +120,70 @@
     }
   ];
 
-  const audienceCards: ClearCardItem[] = [
+  const ecosystemCards: PerformanceCardItem[] = [
     {
-      eyebrow: 'Operators',
-      icon: 'user',
-      title: 'Run controlled workflows close to the business.',
-      detail:
-        'Use Cloudflare routes for previews, approvals, status checks, and evidence before actions execute.'
-    },
-    {
-      eyebrow: 'Builders',
+      eyebrow: 'Intelligence',
       icon: 'settings',
-      title: 'Deploy tool and agent surfaces without platform weight.',
-      detail:
-        'Package Workers, Pages, D1, and durable runtime primitives into portable workflow infrastructure.'
+      title: 'OpenAI',
+      detail: 'Model intelligence and agent execution behind CREATE SOMETHING-owned contracts.',
+      href: '/stack'
     },
     {
-      eyebrow: 'Agencies',
-      icon: 'users',
-      title: 'Standardize delivery without hiding ownership.',
-      detail:
-        'Separate CREATE SOMETHING delivery receipts from client-owned zones, accounts, billing, and data rights.'
-    }
-  ];
-
-  const ecosystemCards: ClearCardItem[] = [
-    {
-      eyebrow: 'Agent runtime',
-      icon: 'settings',
-      title: 'Dify',
-      detail: 'Client-facing agent workflows and marketplace-ready agent packaging.',
-      href: '/dify'
-    },
-    {
-      eyebrow: 'Operator workspace',
+      eyebrow: 'Owned operating layer',
       icon: 'document',
-      title: 'Notion',
-      detail: 'Workspace systems, templates, and reviewable operating receipts.',
-      href: '/notion'
+      title: 'Substrate',
+      detail:
+        'Source records, operator review, decisions, and receipts remain in the owned system.',
+      href: '/products'
     },
     {
       eyebrow: 'Vendor boundary',
       icon: 'check',
       title: 'Stack',
-      detail: 'Ownership boundaries across Cloudflare, Dify, Notion, tools, and delivery surfaces.',
+      detail:
+        'Ownership boundaries across Substrate, OpenAI, Cloudflare, client tools, account data, billing, tokens, and public proof.',
       href: '/stack'
     }
   ];
 
-  const complianceCards: ClearCardItem[] = [
+  const cloudflareScenes: PerformanceNarrativeScene[] = [
     {
-      eyebrow: 'Claim',
-      icon: 'warning',
-      title: 'No partner claim before acceptance',
-      detail: 'No official Cloudflare Partner or certified provider claim before acceptance.'
+      id: 'proof',
+      label: 'Proof',
+      summary: 'Routes, tools, evidence',
+      title: 'Choose hosting that your team can manage.',
+      detail:
+        'Cloudflare hosts the workflow. We document account ownership, permissions, stored records, and the steps to recover from a failed release.',
+      tone: 'allow',
+      receipts: ['Workers + Pages', 'scoped MCP tools', 'control routes', 'review surfaces']
     },
     {
-      eyebrow: 'Alliance',
-      icon: 'warning',
-      title: 'Technology Alliance waits',
-      detail: 'No Technology Alliance claim until a public integration and Cloudflare approval exist.'
+      id: 'flow',
+      label: 'Flow',
+      summary: 'Route → gate → prove',
+      title: 'Follow a task from start to result.',
+      detail:
+        'See how a task arrives, which checks it passes, what is saved, and what result comes back.',
+      tone: 'review',
+      evidence: ['Route', 'Control gate', 'Durable state', 'Scoped action', 'Handoff evidence']
     },
     {
-      eyebrow: 'Privacy',
-      icon: 'folder',
-      title: 'No private account data',
-      detail: 'No client-private account names, zones, tokens, emails, billing details, or raw traces in public proof.'
+      id: 'ecosystem',
+      label: 'Boundary',
+      summary: 'One runtime role',
+      title: 'Understand what Cloudflare provides.',
+      detail:
+        'Your team can see which services provide AI, store records, and host the application. That helps you review, move, or recover the system.',
+      tone: 'neutral',
+      actions: [
+        { label: 'See what you keep', href: '/stack' },
+        { label: 'Inspect the products', href: '/products' },
+        { label: 'See the tool stack', href: '/partners' }
+      ]
     }
   ];
 
-  const ctaItems: ClearCtaItem[] = [
+  const ctaItems: PerformanceCtaItem[] = [
     {
       label: 'Route',
       icon: 'arrow-right',
@@ -205,104 +206,95 @@
 </script>
 
 <SEO
-  title="Cloudflare Partner Lane | CREATE SOMETHING .agency"
-  description="CREATE SOMETHING builds Cloudflare-native workflow systems with Workers, Pages, D1, scoped tool surfaces, and runtime control paths."
-  keywords="Cloudflare partner, Cloudflare PowerUP, Cloudflare Workers, scoped tools, D1, workflow control, AI workflow infrastructure"
-  ogImage="/og/cloudflare-lane.svg"
+  title="Cloudflare Workflow Runtime | CREATE SOMETHING .agency"
+  description="AI-native technical support for Cloudflare workflows on Workers, Pages and D1. We diagnose failures, engineer improvements and document recovery."
+  keywords="Cloudflare workflow runtime, Cloudflare Workers, scoped tools, D1, workflow control, AI workflow infrastructure"
+  ogImage="/og/cloudflare-lane.png"
   propertyName="agency"
   {faqItems}
 />
 
-<ClearPageSection
+<AgencyHeroFrame>
+<PerformancePageSection
   variant="hero"
   layout="split"
   titleLevel="h1"
-  eyebrow="Cloudflare Partner Lane"
+  expression="editorial"
+  eyebrow="Cloudflare Workflow Runtime"
   title="Cloudflare runtime with controlled workflows."
-  description="Cloudflare is the deployable substrate for controlled workflow surfaces: routes, state, queues, approvals, scoped tool endpoints, and rollback-ready handoffs."
+  description="Cloudflare hosts the application, stores records, and runs background tasks. Within agreed technical support, we diagnose failures, build improvements around your access rules, and document how to undo a release."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowMappingSessionHref}>
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
-    <Button href="/partners" variant="secondary">See Partner Stack</Button>
+    <Button href="/partners" variant="secondary">See Workflow Tool Stack</Button>
   {/snippet}
 
   {#snippet aside()}
-    <ClearCardGrid
+    <PerformanceCardGrid
       items={statusCards}
       columns={1}
       density="compact"
-      ariaLabel="Cloudflare partner status"
+      ariaLabel="Cloudflare workflow runtime status"
     />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
+</AgencyHeroFrame>
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Runtime proof"
-  title="The runtime carries routes, tools, and evidence."
-  description="Cloudflare is strongest when workflow infrastructure needs ownership, durability, and a reviewable delivery path."
+<PerformanceNarrativeStage
+  id="cloudflare-runtime-story"
+  eyebrow="One runtime story"
+  title="Hosting, storage, and background work in one place."
+  description="See which services the workflow uses, how a task moves through them, and who owns the accounts."
+  scenes={cloudflareScenes}
+  ariaLabel="Cloudflare runtime story"
 >
-  {#snippet after()}
-    <ClearCardGrid items={proofCards} columns={4} ariaLabel="Cloudflare runtime proof" />
+  {#snippet artifact(scene: PerformanceNarrativeScene)}
+    {#if scene.id === 'proof'}
+      <PerformanceCardGrid items={proofCards} columns={4} ariaLabel="Cloudflare runtime proof" />
+    {:else if scene.id === 'flow'}
+      <PerformanceCardGrid items={runtimeFlow} columns={4} ariaLabel="Cloudflare runtime flow" />
+    {:else}
+      <PerformanceCardGrid
+        items={ecosystemCards}
+        columns={3}
+        ariaLabel="Cloudflare ecosystem roles"
+      />
+      <p class="boundary-note">
+        Public claims stay conservative: show readiness, proof, and client-safe evidence without
+        implying official authorization before acceptance.
+      </p>
+    {/if}
   {/snippet}
-</ClearPageSection>
+</PerformanceNarrativeStage>
 
-<ClearPageSection
-  variant="soft"
-  eyebrow="Runtime flow"
-  title="Route. Gate. State. Act. Prove."
-  description="The operating model makes the Cloudflare layer easy to explain before it becomes a hidden infrastructure decision."
->
-  {#snippet after()}
-    <ClearCardGrid items={runtimeFlow} columns={4} ariaLabel="Cloudflare runtime flow" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="white"
-  eyebrow="Who it serves"
-  title="The same substrate helps operators, builders, and agencies."
-  description="Each audience gets a clear reason for Cloudflare without turning the page into infrastructure shopping."
->
-  {#snippet after()}
-    <ClearCardGrid items={audienceCards} columns={3} ariaLabel="Cloudflare audience fit" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="soft"
-  eyebrow="Ecosystem"
-  title="Cloudflare is the runtime, not the whole operating model."
-  description="The partner lane works because each adjacent surface keeps a distinct role."
->
-  {#snippet after()}
-    <ClearCardGrid items={ecosystemCards} columns={3} ariaLabel="Cloudflare ecosystem lanes" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="white"
-  eyebrow="Compliance"
-  title="Keep the partner claim conservative."
-  description="The public lane should show readiness and proof without implying authorization before Cloudflare grants it."
->
-  {#snippet after()}
-    <ClearCardGrid items={complianceCards} columns={3} ariaLabel="Cloudflare compliance guardrails" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearCtaBand
+<PerformanceConversionHandoff
+  expression="editorial"
   eyebrow="Map the runtime"
   title="Bring the workflow that needs a controlled route."
-  description="I’ll map the route, state, permissions, tool boundary, and evidence your team needs before a Cloudflare build becomes production work."
-  items={ctaItems}
+  description="We’ll plan the task, permissions, and checks before launching it on Cloudflare."
+  steps={ctaItems}
+  handoff={{
+    owner: 'Runtime owner',
+    authority: 'Controlled Cloudflare route',
+    proof: 'Deploy note + rollback path',
+    state: 'review'
+  }}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowMappingSessionHref}>
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
-    <Button href="/stack" variant="secondary">See Stack Boundary</Button>
+    <Button href="/stack" variant="secondary">See what you keep</Button>
   {/snippet}
-</ClearCtaBand>
+</PerformanceConversionHandoff>
+
+<style>
+  .boundary-note {
+    max-width: 52rem;
+    margin: 1rem 0 0;
+    color: var(--color-performance-muted, #5e6268);
+    line-height: 1.55;
+  }
+</style>

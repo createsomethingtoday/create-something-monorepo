@@ -67,17 +67,21 @@
 	];
 	const fallbackHostUrl = 'https://YOUR-MCP-URL/mcp';
 
-	let token = $state<ManagedToken>(data.access.token ?? null);
+	function initial<T>(read: () => T): T {
+		return read();
+	}
+
+	let token = $state<ManagedToken>(initial(() => data.access.token ?? null));
 	let busy = $state(false);
 	let revealedToken = $state('');
-	let errorMessage = $state(data.access.tokenAvailable ? '' : (data.access.tokenError ?? ''));
+	let errorMessage = $state(initial(() => data.access.tokenAvailable ? '' : (data.access.tokenError ?? '')));
 	let successMessage = $state('');
 	let tokenCopiedState = $state('');
 	let snippetCopiedState = $state('');
 	let passwordBusy = $state(false);
-	let passwordError = $state(data.access.password.available ? '' : (data.access.password.error ?? ''));
+	let passwordError = $state(initial(() => data.access.password.available ? '' : (data.access.password.error ?? '')));
 	let passwordSuccess = $state('');
-	let oauthPassword = $state<OAuthPasswordPayload | null>({
+	let oauthPassword = $state<OAuthPasswordPayload | null>(initial(() => ({
 		email: data.access.password.email,
 		auth_subject: data.user.id,
 		account_id: data.entitlement.accountId,
@@ -86,7 +90,7 @@
 		email_verified: data.access.password.emailVerified,
 		identity_user_exists: data.access.password.identityUserExists,
 		entitlement: data.entitlement.decision,
-	});
+	})));
 	let newPassword = $state('');
 	let confirmPassword = $state('');
 	let selectedHost = $state<HostId>('codex');
@@ -151,7 +155,7 @@ OAuth login email
 ${oauthHostEmail}
 
 OAuth login password
-Optional compatibility flow. Use the OAuth host password shown above in MCP Access only if the host requires OAuth onboarding. It is separate from Auth0 and separate from the bearer token.
+Optional compatibility flow. Use the OAuth host password shown above in MCP Access only if the host requires OAuth onboarding. It is separate from CREATE SOMETHING Identity and separate from the bearer token.
 
 `);
 	const activeSnippet = $derived(
@@ -202,7 +206,7 @@ Optional compatibility flow. Use the OAuth host password shown above in MCP Acce
 	const credentialRows = $derived([
 		{
 			lane: 'Portal sign-in',
-			credential: 'Auth0',
+			credential: 'CREATE SOMETHING Identity',
 			use: 'Authenticates the web session for `.agency`.',
 			status: 'Session active',
 			note: 'Never reused as the bearer token or OAuth host authorize password.',
@@ -362,7 +366,7 @@ Optional compatibility flow. Use the OAuth host password shown above in MCP Acce
 		<SummaryItem label="Bearer Token" value={tokenStatus} note={token?.token_prefix ? `Prefix ${token.token_prefix}` : 'Managed bearer token'} />
 		<SummaryItem label="OAuth Password" value={passwordStatus} note={oauthPassword?.email ?? data.user.email} />
 		<SummaryItem label="Linked Account" value={data.entitlement.accountId ?? 'Not linked'} note={data.entitlement.tenantId ?? 'No tenant linked'} />
-		<SummaryItem label="Portal Identity" value="Auth0" note="Web session boundary only" />
+		<SummaryItem label="Portal Identity" value="CREATE SOMETHING Identity" note="Web session boundary only" />
 		{#if assignment}
 			<SummaryItem label="Assigned Lane" value={assignment.displayName} note={assignment.bridgeUsername} />
 		{/if}
@@ -551,7 +555,7 @@ Optional compatibility flow. Use the OAuth host password shown above in MCP Acce
 				</div>
 
 				<p class="annotation-copy">
-					Auth0 remains the portal identity boundary. The snippet below configures only the MCP host connection. For Notion AI, use bearer auth by default; the OAuth host password above is only for hosts that require an authorize flow.
+					CREATE SOMETHING Identity remains the portal identity boundary. The snippet below configures only the MCP host connection. For Notion AI, use bearer auth by default; the OAuth host password above is only for hosts that require an authorize flow.
 				</p>
 			</div>
 
@@ -596,7 +600,7 @@ Optional compatibility flow. Use the OAuth host password shown above in MCP Acce
 	.annotation-block p,
 	.annotation-copy {
 		margin: 0;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 		font-size: 0.82rem;
 		line-height: 1.6;
 	}
@@ -619,7 +623,7 @@ Optional compatibility flow. Use the OAuth host password shown above in MCP Acce
 		font-size: 0.76rem;
 		letter-spacing: 0.1em;
 		text-transform: uppercase;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.form-stack input {
@@ -684,14 +688,14 @@ Optional compatibility flow. Use the OAuth host password shown above in MCP Acce
 
 	.panel-head p {
 		margin: 0.22rem 0 0;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 		font-size: 0.8rem;
 		line-height: 1.55;
 	}
 
 	code,
 	pre {
-		font-family: var(--font-mono, monospace);
+		font-family: var(--font-performance-mono, monospace);
 		font-size: 0.86rem;
 	}
 
@@ -749,7 +753,7 @@ Optional compatibility flow. Use the OAuth host password shown above in MCP Acce
 		font-size: 0.72rem;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.instruction-row strong {

@@ -11,6 +11,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@create-something/canon/utils';
+import { recordNewsletterDeliveryReceipt } from '$lib/server/newsletter-delivery-receipt';
+import { recordEditionDeliveryReceipt } from '$lib/server/newsletter-workflow';
 
 const logger = createLogger('NewsletterWebhook');
 
@@ -23,6 +25,7 @@ type ResendEventType =
 	| 'email.delivery_delayed'
 	| 'email.complained'
 	| 'email.bounced'
+	| 'email.suppressed'
 	| 'email.opened'
 	| 'email.clicked';
 
@@ -67,10 +70,15 @@ async function verifyWebhookSignature(
 	svixId: string | null,
 	svixTimestamp: string | null,
 	svixSignature: string | null,
-	webhookSecret: string | undefined
+	webhookSecret: string | undefined,
+	environment: string | undefined
 ): Promise<boolean> {
-	// If no secret configured, skip verification (development mode)
+	// Local development may omit the secret. Production fails closed.
 	if (!webhookSecret) {
+		if (environment === 'production') {
+			logger.error('RESEND_WEBHOOK_SECRET is required in production');
+			return false;
+		}
 		logger.warn('RESEND_WEBHOOK_SECRET not configured - skipping signature verification');
 		return true;
 	}
@@ -91,9 +99,7 @@ async function verifyWebhookSignature(
 	}
 
 	// Extract the base64 secret (remove 'whsec_' prefix if present)
-	const secretKey = webhookSecret.startsWith('whsec_')
-		? webhookSecret.slice(6)
-		: webhookSecret;
+	const secretKey = webhookSecret.startsWith('whsec_') ? webhookSecret.slice(6) : webhookSecret;
 
 	try {
 		// Decode the base64 secret
@@ -115,9 +121,7 @@ async function verifyWebhookSignature(
 
 		// Calculate expected signature
 		const signatureBuffer = await crypto.subtle.sign('HMAC', key, data);
-		const expectedSignature = btoa(
-			String.fromCharCode(...new Uint8Array(signatureBuffer))
-		);
+		const expectedSignature = btoa(String.fromCharCode(...new Uint8Array(signatureBuffer)));
 
 		// Parse the signature header (may contain multiple signatures)
 		// Format: "v1,base64sig v1,base64sig2"
@@ -154,7 +158,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			svixId,
 			svixTimestamp,
 			svixSignature,
-			webhookSecret
+			webhookSecret,
+			platform?.env?.ENVIRONMENT
 		);
 
 		if (!isValid) {
@@ -164,22 +169,24 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		// Parse the verified payload
 		const event = JSON.parse(payload) as ResendWebhookPayload;
 
-		// Only process bounce and complaint events
-		if (event.type !== 'email.bounced' && event.type !== 'email.complained') {
-			// Acknowledge other events but don't process them
-			return json({ success: true, message: `Event ${event.type} acknowledged` });
-		}
-
 		if (!platform?.env?.DB) {
 			logger.error('Database not available');
 			return json({ success: false, message: 'Database not available' }, { status: 500 });
 		}
 
 		const db = platform.env.DB;
+		await recordNewsletterDeliveryReceipt(db, event.data.email_id, event.type);
+		await recordEditionDeliveryReceipt(db, event.data.email_id, event.type);
+
+		// Open and click events are deliberately not retained. Delivery events are
+		// recorded above; bounces, complaints and provider suppressions also exclude subscribers.
+		if (event.type !== 'email.bounced' && event.type !== 'email.complained' && event.type !== 'email.suppressed') {
+			return json({ success: true, message: `Event ${event.type} acknowledged` });
+		}
 		const recipients = event.data.to;
 
 		// Determine status based on event type
-		const status = event.type === 'email.bounced' ? 'bounced' : 'complained';
+		const status = event.type === 'email.bounced' ? 'bounced' : event.type === 'email.suppressed' ? 'suppressed' : 'complained';
 
 		// Build bounce reason
 		let bounceReason = `${event.type} at ${event.created_at}`;
@@ -190,6 +197,10 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		// Update each recipient's status
 		const updatePromises = recipients.map(async (email) => {
 			try {
+				if (event.type === 'email.suppressed') {
+					await db.prepare("UPDATE newsletter_subscribers SET status = 'suppressed', active = 0, bounce_reason = ? WHERE email = ?").bind(bounceReason, email).run();
+					return { success: true };
+				}
 				// Check if this is a hard bounce (Permanent) that should count toward auto-unsubscribe
 				const isHardBounce = event.data.bounce?.type === 'Permanent';
 
@@ -223,13 +234,16 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 						.bind(newStatus, autoUnsubscribeReason, newBounceCount, email)
 						.run();
 
-					logger.info('Hard bounce processed', { 
-						email, 
-						status: newStatus, 
-						bounceCount: newBounceCount, 
-						autoUnsubscribed: newBounceCount >= 3 
+					logger.info('Hard bounce processed', {
+						status: newStatus,
+						bounceCount: newBounceCount,
+						autoUnsubscribed: newBounceCount >= 3
 					});
-					return { email, success: true, bounceCount: newBounceCount, autoUnsubscribed: newBounceCount >= 3 };
+					return {
+						success: true,
+						bounceCount: newBounceCount,
+						autoUnsubscribed: newBounceCount >= 3
+					};
 				} else {
 					// Soft bounce or complaint - don't increment bounce count
 					await db
@@ -244,12 +258,12 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 						.bind(status, bounceReason, email)
 						.run();
 
-					logger.info('Soft bounce/complaint processed', { email, status });
-					return { email, success: true };
+					logger.info('Soft bounce/complaint processed', { status });
+					return { success: true };
 				}
 			} catch (err) {
-				logger.error('Failed to update subscriber', { email, error: err });
-				return { email, success: false, error: err };
+				logger.error('Failed to update subscriber suppression state', { error: err });
+				return { success: false, error: err };
 			}
 		});
 

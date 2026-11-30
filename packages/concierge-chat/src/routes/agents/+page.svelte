@@ -1,210 +1,274 @@
 <script lang="ts">
+  import {
+    abundanceAgents,
+    publicHeroVisuals,
+    staffingCareCards,
+    trustProof
+  } from '$lib/site/abundance';
+  import '$lib/site/public-page.css';
+  import { absoluteUrl, breadcrumbJsonLd, jsonLdScript, serviceJsonLd } from '$lib/site/seo';
   import type { PageData } from './$types';
 
   export let data: PageData;
 
-  $: availableCount = data.agents.filter((agent) => agent.credentialState === 'available').length;
-  $: missingCount = data.agents.length - availableCount;
+  const pageTitle = 'Abundance Agents | Staffing Desk Support';
+  const pageDescription =
+    'Abundance-branded staffing agents help nurses start clearly, facilities request coverage, and recruiters review prepared handoffs.';
+  const pagePath = '/agents';
+  const pageVisual = publicHeroVisuals.agents;
+  const pageImage = absoluteUrl(pageVisual.src);
+  const structuredData = jsonLdScript([
+    serviceJsonLd({
+      name: 'Abundance staffing agent support',
+      description: pageDescription,
+      path: pagePath,
+      audience: 'Staffing recruiters and operations teams'
+    }),
+    breadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: 'Agents', path: pagePath }
+    ])
+  ]);
 </script>
 
 <svelte:head>
-  <title>Ona Operator Agents</title>
+  <title>{pageTitle}</title>
+  <meta name="description" content={pageDescription} />
+  <link rel="canonical" href={absoluteUrl(pagePath)} />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Abundance Staffing" />
+  <meta property="og:title" content={pageTitle} />
+  <meta property="og:description" content={pageDescription} />
+  <meta property="og:url" content={absoluteUrl(pagePath)} />
+  <meta property="og:image" content={pageImage} />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content={pageTitle} />
+  <meta name="twitter:description" content={pageDescription} />
+  <meta name="twitter:image" content={pageImage} />
+  {@html structuredData}
 </svelte:head>
 
-{#if !data.accessAllowed}
-  <section class="access-shell glass panel">
-    <div class="access-copy">
-      <div class="eyebrow">Operator Access</div>
-      <h1 class="section-title">Sign in through .agency to use the Dify operator shell.</h1>
-      <p class="muted">
-        Agent keys stay server-side. Staff access is required before agent names, credentials, or
-        chat actions are available.
-      </p>
-    </div>
-    <a class="link-button" href={data.controlPlaneHref} target="_blank" rel="noreferrer"
-      >Staff sign-in</a
-    >
-  </section>
-{:else}
-  <section class="agents-shell">
-    <header class="agents-header glass panel">
-      <div>
-        <div class="eyebrow">Ona Operator Chat</div>
-        <h1 class="section-title">Dify agents in one staff chat surface</h1>
+<div class="public-page">
+  <section class="public-hero">
+    <div class="public-shell public-hero-grid">
+      <div class="public-hero-copy">
+        <span class="public-kicker">The Abundance agent system</span>
+        <h1 class="public-title">Support for better staffing <em>conversations.</em></h1>
+        <p class="public-lede">
+          Abundance agents organize role, fit, credential, and coverage context. Nurses, facilities,
+          and recruiters keep the judgment that belongs with people.
+        </p>
+        <div class="public-actions">
+          <a class="public-button primary" href="/apply">
+            <span>Start an application</span>
+            <span class="public-button-arrow" aria-hidden="true">↗</span>
+          </a>
+          <a
+            class="public-button secondary"
+            href={data.controlPlaneHref}
+            target="_blank"
+            rel="noreferrer">Staff access ↗</a
+          >
+        </div>
+        <div class="public-trust-inline" aria-label="Agent system boundaries">
+          <span>Named lanes</span>
+          <span>Visible handoffs</span>
+          <span>Human decisions</span>
+        </div>
       </div>
-      <div class="header-proof" aria-label="Agent credential summary">
-        <span class="status-pill good">{availableCount} ready</span>
-        <span class={`status-pill ${missingCount ? 'warn' : 'good'}`}>{missingCount} needs key</span
-        >
-      </div>
-    </header>
 
-    <div class="agent-grid">
-      {#each data.agents as agent}
-        <a class="agent-row glass" href={`/agents/${agent.id}`}>
-          <div class="agent-main">
-            <div class="agent-title-line">
-              <h2>{agent.label}</h2>
-              <span
-                class={`status-pill ${agent.credentialState === 'available' ? 'good' : 'warn'}`}
-              >
-                {agent.credentialState === 'available' ? 'Key ready' : 'Needs key'}
-              </span>
+      <div class="public-visual" aria-label="Abundance recruiter handoff preview">
+        <div class="public-visual-frame">
+          <img src={pageVisual.src} alt={pageVisual.alt} />
+        </div>
+        <div class="public-visual-note">
+          <div class="public-visual-note-head">
+            <div>
+              <span class="public-mini-label">{abundanceAgents.length} focused agents</span>
+              <strong>One human decision boundary</strong>
             </div>
-            <p>{agent.operatorSummary}</p>
-            <div class="agent-meta" aria-label={`${agent.label} metadata`}>
-              <span>{agent.client}</span>
-              <span>{agent.lane}</span>
-              <span>{agent.operatorStateLabel}</span>
-            </div>
+            <span class="public-visual-mark" aria-hidden="true">A</span>
           </div>
-          <div class="agent-proof">
-            <strong>{agent.nextAction}</strong>
-            <span>{agent.apiKeyEnv}</span>
-          </div>
-        </a>
-      {/each}
+          <p>Agents prepare the request, profile, and evidence. Recruiters decide what moves.</p>
+        </div>
+      </div>
     </div>
   </section>
-{/if}
+
+  <section class="public-section bright">
+    <div class="public-shell">
+      <div class="public-section-head">
+        <div>
+          <span class="public-section-kicker">The roster</span>
+          <h2 class="public-section-title">Useful support, clearly bounded.</h2>
+        </div>
+        <p class="public-section-copy">
+          Each agent owns one preparation lane: clarify the request, keep context together, and make
+          the next human review easier to see.
+        </p>
+      </div>
+
+      <div class="public-agent-grid">
+        {#each abundanceAgents as agent}
+          <article class="public-agent-card">
+            <div class="public-agent-card-head">
+              <span class="public-agent-lane">{agent.lane}</span>
+              <span class="public-agent-mark" aria-hidden="true">A</span>
+            </div>
+            <div>
+              <h3>{agent.name}</h3>
+              <p>{agent.summary}</p>
+              <span class="public-agent-proof">{agent.proof}</span>
+            </div>
+          </article>
+        {/each}
+      </div>
+
+      <a class="npg-delivery-card" href="/client-service">
+        <span class="npg-delivery-mark" aria-hidden="true">
+          <img src="/npg-client-service/logo-mark.png" alt="" />
+        </span>
+        <div>
+          <span class="npg-delivery-index">Client delivery 01</span>
+          <h2>NPG Client Service Representative</h2>
+          <p>
+            A dedicated voice agent for Loyal Source location assistance, shared-office access, and
+            controlled attendance handoffs.
+          </p>
+        </div>
+        <span class="npg-delivery-action">Open live experience ↗</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="public-section deep">
+    <div class="public-shell">
+      <div class="public-section-head">
+        <div>
+          <span class="public-section-kicker">Both sides of the desk</span>
+          <h2 class="public-section-title">The right context for each person.</h2>
+        </div>
+        <p class="public-section-copy">
+          Nurses get a clearer start. Facilities get cleaner coverage requests. Recruiters get a
+          prepared handoff instead of a loose thread.
+        </p>
+      </div>
+
+      <div class="public-lane-grid">
+        {#each staffingCareCards as card}
+          <a class="public-lane-card" href={card.href}>
+            <img src={card.image} alt="" />
+            <span class="public-lane-shade"></span>
+            <span class="public-lane-copy">
+              <strong>{card.title}</strong>
+              <span>{card.body}</span>
+            </span>
+          </a>
+        {/each}
+      </div>
+    </div>
+  </section>
+
+  <section class="public-section bright">
+    <div class="public-shell">
+      <div class="public-section-head">
+        <div>
+          <span class="public-section-kicker">Protection by design</span>
+          <h2 class="public-section-title">Public where useful. Protected where necessary.</h2>
+        </div>
+        <p class="public-section-copy">
+          Public pages explain the service. Documents, keys, private records, and staffing actions
+          stay behind the appropriate staff or verified applicant access.
+        </p>
+      </div>
+
+      <div class="public-proof-list">
+        {#each trustProof.slice(0, 4) as item, index}
+          <div class="public-proof-row">
+            <span>0{index + 1}</span>
+            <strong>{item}</strong>
+            <span
+              >{index === 0
+                ? 'Service credentials never ship into public browser code.'
+                : index === 1
+                  ? 'Recruiters own consequential staffing calls.'
+                  : index === 2
+                    ? 'Sensitive uploads require a verified applicant session.'
+                    : 'Discovery can inform a choice without mutating inventory.'}</span
+            >
+          </div>
+        {/each}
+      </div>
+    </div>
+  </section>
+</div>
 
 <style>
-  .access-shell,
-  .agents-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-  }
-
-  .access-copy {
+  .npg-delivery-card {
     display: grid;
-    gap: 0.75rem;
-    max-width: 42rem;
+    grid-template-columns: 84px 1fr auto;
+    gap: 32px;
+    align-items: center;
+    margin-bottom: clamp(72px, 8vw, 110px);
+    padding: clamp(28px, 4vw, 46px);
+    border-radius: 30px;
+    background:
+      radial-gradient(circle at 90% 10%, rgba(29, 111, 138, 0.2), transparent 28%), #020202;
+    color: white;
+    text-decoration: none;
+    transition: transform 160ms ease;
   }
 
-  .link-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0.8rem 1.1rem;
-    border-radius: 999px;
-    background: var(--button-bg);
-    color: var(--button-ink);
-    font-weight: 700;
-    text-decoration: none;
-    box-shadow: 0 16px 34px rgba(49, 92, 255, 0.22);
+  .npg-delivery-card:hover {
+    transform: translateY(-3px);
+  }
+
+  .npg-delivery-mark {
+    display: grid;
+    place-items: center;
+    width: 76px;
+    height: 76px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 24px;
+    background: #fffaf4;
+  }
+
+  .npg-delivery-mark img {
+    width: 58px;
+    height: 58px;
+  }
+
+  .npg-delivery-index,
+  .npg-delivery-action {
+    color: #d7b79e;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .npg-delivery-card h2 {
+    margin: 9px 0 10px;
+    font-size: clamp(1.8rem, 3vw, 3.2rem);
+    font-weight: 560;
+    letter-spacing: -0.055em;
+  }
+
+  .npg-delivery-card p {
+    max-width: 760px;
+    margin: 0;
+    color: rgba(255, 255, 255, 0.58);
+    line-height: 1.55;
+  }
+
+  .npg-delivery-action {
     white-space: nowrap;
   }
 
-  .agents-shell {
-    display: grid;
-    gap: 1rem;
-  }
-
-  .header-proof {
-    display: flex;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
-  .agent-grid {
-    display: grid;
-    gap: 0.85rem;
-  }
-
-  .agent-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.7fr);
-    gap: 1rem;
-    padding: 1rem;
-    text-decoration: none;
-    transition:
-      border-color 140ms ease,
-      transform 140ms ease,
-      background 140ms ease;
-  }
-
-  .agent-row:hover {
-    border-color: var(--line-strong);
-    transform: translateY(-1px);
-  }
-
-  .agent-main {
-    display: grid;
-    gap: 0.65rem;
-    min-width: 0;
-  }
-
-  .agent-title-line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
-
-  .agent-title-line h2 {
-    margin: 0;
-    font-size: 1.12rem;
-    letter-spacing: 0;
-  }
-
-  .agent-main p {
-    margin: 0;
-    color: var(--muted);
-  }
-
-  .agent-meta {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    color: var(--muted-strong);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-
-  .agent-meta span,
-  .agent-proof span {
-    border: 1px solid var(--line);
-    border-radius: var(--radius-tight);
-    padding: 0.35rem 0.5rem;
-    background: rgba(7, 10, 16, 0.42);
-  }
-
-  .agent-proof {
-    display: grid;
-    gap: 0.65rem;
-    align-content: center;
-    color: var(--ink-soft);
-  }
-
-  .agent-proof strong {
-    font-size: 0.94rem;
-    line-height: 1.45;
-  }
-
-  .agent-proof span {
-    overflow-wrap: anywhere;
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-  }
-
-  @media (max-width: 820px) {
-    .access-shell,
-    .agents-header,
-    .agent-row {
+  @media (max-width: 800px) {
+    .npg-delivery-card {
       grid-template-columns: 1fr;
-      flex-direction: column;
-      align-items: stretch;
-    }
-
-    .header-proof {
-      justify-content: flex-start;
+      gap: 20px;
     }
   }
 </style>

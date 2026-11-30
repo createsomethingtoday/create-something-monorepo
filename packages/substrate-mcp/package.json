@@ -1,7 +1,7 @@
 {
   "name": "@create-something/substrate-mcp",
   "version": "0.1.0",
-  "description": "Substrate — the agent-native data layer. Replaces Notion with MCP-managed workspaces where teams interact through agents, not UI.",
+  "description": "Substrate — the first-class CREATE SOMETHING database-layer runtime direction: Cloudflare records, API/MCP access, Atlas topology, receipts, and fast operator UI.",
   "type": "module",
   "createSomething": {
     "agentLegibilityContract": true,
@@ -30,7 +30,7 @@
     "zod": "^3.23.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20240620.0",
+    "@cloudflare/workers-types": "^4.20260621.1",
     "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"

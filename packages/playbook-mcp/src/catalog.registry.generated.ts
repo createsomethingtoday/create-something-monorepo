@@ -34,7 +34,7 @@ export const REGISTRY_CATALOG_ENTRIES = [
     "name": "Hydra DB Recall",
     "slug": "hydra-db-recall",
     "url": "https://hydra-db-recall-mcp.createsomething.workers.dev",
-    "description": "CREATE SOMETHING governed read-only HydraDB recall wrapper with D1 and Braintrust telemetry",
+    "description": "CREATE SOMETHING governed read-only HydraDB recall wrapper with D1 and Langfuse telemetry",
     "category": "create-something",
     "transports": [
       "http",
@@ -83,7 +83,7 @@ export const REGISTRY_CATALOG_ENTRIES = [
     "name": "Spotify",
     "slug": "spotify",
     "url": "https://spotify-mcp.createsomething.workers.dev",
-    "description": "CREATE SOMETHING governed Spotify MCP wrapper over RapidAPI with D1 and Braintrust telemetry",
+    "description": "CREATE SOMETHING governed Spotify MCP wrapper over RapidAPI with D1 and Langfuse telemetry",
     "category": "create-something",
     "transports": [
       "http",
@@ -131,6 +131,19 @@ export const REGISTRY_CATALOG_ENTRIES = [
     "authType": "bearer"
   },
   {
+    "name": "Webflow Reviewer Exceptions",
+    "slug": "webflow-reviewer-exceptions",
+    "url": "https://webflow-reviewer-exceptions-mcp.createsomething.workers.dev",
+    "description": "Standalone read/write reviewer exception memory MCP for template-review agents and Dify external knowledge retrieval",
+    "category": "create-something",
+    "transports": [
+      "http",
+      "sse"
+    ],
+    "requiresAuth": true,
+    "authType": "bearer"
+  },
+  {
     "name": "Webflow Template Review",
     "slug": "webflow-template-review",
     "url": "https://webflow-template-review-mcp.createsomething.workers.dev",
@@ -166,18 +179,6 @@ export const REGISTRY_CATALOG_ENTRIES = [
     ],
     "requiresAuth": true,
     "authType": "bearer"
-  },
-  {
-    "name": "Gmail Sync",
-    "slug": "gmail-sync",
-    "url": "https://gmail.mcp.workway.co",
-    "description": "Half Dozen Gmail sync MCP (Danny)",
-    "category": "workway",
-    "transports": [
-      "http",
-      "sse"
-    ],
-    "requiresAuth": true
   },
   {
     "name": "QuickBooks Notion Sync",

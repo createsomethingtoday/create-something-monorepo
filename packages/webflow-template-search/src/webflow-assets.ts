@@ -80,6 +80,14 @@ export interface WebflowTemplateImageIndex {
   byTemplateKey: Map<string, WebflowTemplateImageCandidate[]>;
   offerByTemplateKey: Map<string, WebflowTemplateOffer>;
   identityByTemplateKey: Map<string, WebflowTemplateIdentity[]>;
+  // Live Templates CMS items keyed by their `sync-record-id` (the Airtable asset
+  // record ID). This is the most reliable listing-existence signal because it
+  // survives slug renames and duplicate template names.
+  identityBySyncRecordId: Map<string, WebflowTemplateIdentity>;
+  // True only when every Templates CMS item relevant to the current sync was
+  // read successfully. Sync uses this to decide whether "no CMS item found"
+  // means the listing does not exist yet, or merely that the lookup failed.
+  listingCoverageComplete: boolean;
 }
 
 export interface ResolvedWebflowTemplateImages {
@@ -286,7 +294,8 @@ function candidateScore(candidate: WebflowTemplateImageCandidate, purpose: 'prim
   if (purpose === 'primary') {
     if (/\b(hover|secondary|alternate|alt|rollover|2)\b/i.test(name)) score -= 20;
     if (/\b(thumbnail|thumb)\b/i.test(name)) score += 10;
-    if (/\b(primary|main|default)\b/i.test(name)) score += 5;
+    if (/\bmain\b/i.test(name)) score += 6;
+    else if (/\b(primary|default)\b/i.test(name)) score += 5;
   } else {
     if (/\b(hover|secondary|alternate|alt|rollover|2)\b/i.test(name)) score += 20;
     if (/\b(primary|main|default)\b/i.test(name)) score -= 5;
@@ -295,7 +304,9 @@ function candidateScore(candidate: WebflowTemplateImageCandidate, purpose: 'prim
 }
 
 function chooseCandidate(candidates: WebflowTemplateImageCandidate[], purpose: 'primary' | 'secondary') {
-  return [...candidates].sort((a, b) => candidateScore(b, purpose) - candidateScore(a, purpose))[0]?.hostedUrl ?? null;
+  const candidate = [...candidates].sort((a, b) => candidateScore(b, purpose) - candidateScore(a, purpose))[0];
+  if (!candidate || (purpose === 'secondary' && candidateScore(candidate, purpose) < 0)) return null;
+  return candidate.hostedUrl;
 }
 
 function decodeHtmlAttribute(value: string) {
@@ -436,10 +447,30 @@ async function resolveTemplateCollectionIds(env: Env, siteId: string, token: str
   }
 }
 
+function explicitCmsImageRole(fieldName: string): 'main thumbnail' | 'primary thumbnail' | 'secondary thumbnail' | 'carousel image' | null {
+  const normalized = fieldName.trim().toLowerCase();
+  if (['main-thumbnail', 'main-thumbnail-image'].includes(normalized)) return 'main thumbnail';
+  if (['thumbnail', 'thumbnail-image'].includes(normalized)) return 'primary thumbnail';
+  if (['thumbnail-secondary', 'thumbnail-image-secondary'].includes(normalized)) return 'secondary thumbnail';
+  if (['slider-images', 'carousel-images'].includes(normalized)) return 'carousel image';
+  return null;
+}
+
+function appendSyncRecordIdentity(
+  identityBySyncRecordId: WebflowTemplateImageIndex['identityBySyncRecordId'],
+  syncRecordId: string | null | undefined,
+  templateSlug: string,
+) {
+  const key = typeof syncRecordId === 'string' ? syncRecordId.trim() : '';
+  if (!key || !templateSlug || identityBySyncRecordId.has(key)) return;
+  identityBySyncRecordId.set(key, { templateSlug, listingUrl: publishedTemplateUrl(templateSlug, null) });
+}
+
 function appendCollectionItemImages(
   byTemplateKey: WebflowTemplateImageIndex['byTemplateKey'],
   offerByTemplateKey: WebflowTemplateImageIndex['offerByTemplateKey'],
   identityByTemplateKey: WebflowTemplateImageIndex['identityByTemplateKey'],
+  identityBySyncRecordId: WebflowTemplateImageIndex['identityBySyncRecordId'],
   item: WebflowCollectionItem,
 ): number {
   const fieldData = item.fieldData ?? {};
@@ -450,13 +481,15 @@ function appendCollectionItemImages(
   const offer = extractTemplateOffer(fieldData);
   if (offer) appendTemplateOfferCandidate(offerByTemplateKey, templateSlug, name, offer);
   appendTemplateIdentityCandidate(identityByTemplateKey, templateSlug, name);
+  appendSyncRecordIdentity(identityBySyncRecordId, fieldData['sync-record-id'] as string | undefined, templateSlug);
 
   let added = 0;
   for (const [fieldName, value] of Object.entries(fieldData)) {
+    const explicitRole = explicitCmsImageRole(fieldName);
     for (const hostedUrl of extractImageUrls(value)) {
       appendTemplateCandidate(byTemplateKey, templateSlug, name, {
         hostedUrl,
-        scoreName: normalizeScoreName(`${fieldName} ${basenameFromUrl(hostedUrl)}`),
+        scoreName: normalizeScoreName(explicitRole ?? `${fieldName} ${basenameFromUrl(hostedUrl)}`),
       });
       added += 1;
     }
@@ -464,10 +497,19 @@ function appendCollectionItemImages(
   return added;
 }
 
-export function buildWebflowTemplateImageIndexFromRecords(records: WebflowTemplateImageRecord[]): WebflowTemplateImageIndex | null {
+// `listingCoverageComplete` says the records are the full, successfully fetched
+// set of live CMS items for the templates being synced. Only then does an empty
+// or non-matching index mean "this template has no Webflow listing yet"; with
+// it unset, a missing match is treated as unknown and never gates indexing.
+export function buildWebflowTemplateImageIndexFromRecords(
+  records: WebflowTemplateImageRecord[],
+  options: { listingCoverageComplete?: boolean } = {},
+): WebflowTemplateImageIndex | null {
   const byTemplateKey = new Map<string, WebflowTemplateImageCandidate[]>();
   const offerByTemplateKey = new Map<string, WebflowTemplateOffer>();
   const identityByTemplateKey = new Map<string, WebflowTemplateIdentity[]>();
+  const identityBySyncRecordId = new Map<string, WebflowTemplateIdentity>();
+  const listingCoverageComplete = options.listingCoverageComplete === true;
 
   for (const record of records) {
     const templateSlug = record.templateSlug ?? '';
@@ -481,30 +523,31 @@ export function buildWebflowTemplateImageIndexFromRecords(records: WebflowTempla
       });
     }
     appendTemplateIdentityCandidate(identityByTemplateKey, templateSlug, name);
+    appendSyncRecordIdentity(identityBySyncRecordId, record.id, templateSlug);
 
     if (isImageUrl(record.thumbnailImageUrl ?? undefined)) {
       appendTemplateCandidate(byTemplateKey, templateSlug, name, {
         hostedUrl: record.thumbnailImageUrl as string,
-        scoreName: normalizeScoreName(`main thumbnail ${basenameFromUrl(record.thumbnailImageUrl as string)}`),
+        scoreName: normalizeScoreName('main thumbnail'),
       });
     }
     if (isImageUrl(record.thumbnailImageSecondaryUrl ?? undefined)) {
       appendTemplateCandidate(byTemplateKey, templateSlug, name, {
         hostedUrl: record.thumbnailImageSecondaryUrl as string,
-        scoreName: normalizeScoreName(`secondary thumbnail ${basenameFromUrl(record.thumbnailImageSecondaryUrl as string)}`),
+        scoreName: normalizeScoreName('secondary thumbnail'),
       });
     }
     for (const imageUrl of record.carouselImageUrls) {
       if (!isImageUrl(imageUrl)) continue;
       appendTemplateCandidate(byTemplateKey, templateSlug, name, {
         hostedUrl: imageUrl,
-        scoreName: normalizeScoreName(`carousel image ${basenameFromUrl(imageUrl)}`),
+        scoreName: normalizeScoreName('carousel image'),
       });
     }
   }
 
-  return byTemplateKey.size > 0 || offerByTemplateKey.size > 0 || identityByTemplateKey.size > 0
-    ? { byTemplateKey, offerByTemplateKey, identityByTemplateKey }
+  return listingCoverageComplete || byTemplateKey.size > 0 || offerByTemplateKey.size > 0 || identityByTemplateKey.size > 0
+    ? { byTemplateKey, offerByTemplateKey, identityByTemplateKey, identityBySyncRecordId, listingCoverageComplete }
     : null;
 }
 
@@ -515,16 +558,22 @@ async function appendWebflowCmsImages(
   byTemplateKey: WebflowTemplateImageIndex['byTemplateKey'],
   offerByTemplateKey: WebflowTemplateImageIndex['offerByTemplateKey'],
   identityByTemplateKey: WebflowTemplateImageIndex['identityByTemplateKey'],
+  identityBySyncRecordId: WebflowTemplateImageIndex['identityBySyncRecordId'],
   options: { onPage?: () => Promise<void> } = {},
-): Promise<number> {
+): Promise<{ added: number; complete: boolean }> {
   const collectionIds = await resolveTemplateCollectionIds(env, siteId, token);
   let added = 0;
+  // Coverage is complete only when at least one template collection was read
+  // to its final page. A request failure mid-way leaves the index usable for
+  // images but not trustworthy as proof that a listing does not exist.
+  let complete = collectionIds.length > 0;
   const limit = 100;
 
   for (const collectionId of collectionIds) {
     let offset = 0;
     while (true) {
-      const url = new URL(`https://api.webflow.com/v2/collections/${collectionId}/items`);
+      // Live items only: this pass is the listing gate's proof that a public page exists.
+      const url = new URL(`https://api.webflow.com/v2/collections/${collectionId}/items/live`);
       url.searchParams.set('limit', String(limit));
       url.searchParams.set('offset', String(offset));
 
@@ -536,13 +585,14 @@ async function appendWebflowCmsImages(
       });
       if (!response.ok) {
         console.warn(`Webflow collection items request failed (${response.status}); skipping collection ${collectionId}.`);
+        complete = false;
         break;
       }
 
       const payload = (await response.json()) as WebflowCollectionItemsResponse;
       const items = payload.items ?? [];
       for (const item of items) {
-        added += appendCollectionItemImages(byTemplateKey, offerByTemplateKey, identityByTemplateKey, item);
+        added += appendCollectionItemImages(byTemplateKey, offerByTemplateKey, identityByTemplateKey, identityBySyncRecordId, item);
       }
 
       const total = payload.pagination?.total ?? items.length;
@@ -552,7 +602,7 @@ async function appendWebflowCmsImages(
     }
   }
 
-  return added;
+  return { added, complete };
 }
 
 async function appendWebflowAssetImages(
@@ -628,10 +678,26 @@ export async function loadWebflowTemplateImageIndex(
   const byTemplateKey = new Map<string, WebflowTemplateImageCandidate[]>();
   const offerByTemplateKey = new Map<string, WebflowTemplateOffer>();
   const identityByTemplateKey = new Map<string, WebflowTemplateIdentity[]>();
-  const cmsToken = env.WEBFLOW_API_TOKEN?.trim() || env.CMS_READ_ONLY?.trim();
+  const identityBySyncRecordId = new Map<string, WebflowTemplateIdentity>();
+  // Same preference as the targeted lookups in webflow.ts: CMS_READ_ONLY is the
+  // cms:read token, while WEBFLOW_API_TOKEN may only carry assets:read. Using
+  // the asset token here would fail the CMS pass and leave listing coverage
+  // incomplete on every full rebuild.
+  const cmsToken = env.CMS_READ_ONLY?.trim() || env.WEBFLOW_API_TOKEN?.trim();
   const cmsIndexEnabled = env.WEBFLOW_TEMPLATE_ENABLE_CMS_INDEX !== 'false';
+  let listingCoverageComplete = false;
   if (cmsToken && cmsIndexEnabled) {
-    await appendWebflowCmsImages(env, siteId, cmsToken, byTemplateKey, offerByTemplateKey, identityByTemplateKey, options);
+    const cms = await appendWebflowCmsImages(
+      env,
+      siteId,
+      cmsToken,
+      byTemplateKey,
+      offerByTemplateKey,
+      identityByTemplateKey,
+      identityBySyncRecordId,
+      options,
+    );
+    listingCoverageComplete = cms.complete;
   }
 
   const assetToken = env.WEBFLOW_API_TOKEN?.trim();
@@ -639,8 +705,10 @@ export async function loadWebflowTemplateImageIndex(
     await appendWebflowAssetImages(env, siteId, assetToken, byTemplateKey, options);
   }
 
-  return byTemplateKey.size > 0 || offerByTemplateKey.size > 0 || identityByTemplateKey.size > 0
-    ? { byTemplateKey, offerByTemplateKey, identityByTemplateKey }
+  // A fully read but empty Templates collection is still a complete answer
+  // about which listings exist, so it is returned rather than treated as absent.
+  return listingCoverageComplete || byTemplateKey.size > 0 || offerByTemplateKey.size > 0 || identityByTemplateKey.size > 0
+    ? { byTemplateKey, offerByTemplateKey, identityByTemplateKey, identityBySyncRecordId, listingCoverageComplete }
     : null;
 }
 
@@ -683,9 +751,15 @@ export function resolveWebflowTemplateOffer(
 
 export function resolveWebflowTemplateIdentity(
   index: WebflowTemplateImageIndex | null,
-  template: { templateSlug: string; name: string },
+  template: { templateSlug: string; name: string; syncRecordId?: string | null },
 ): WebflowTemplateIdentity | null {
   if (!index) return null;
+
+  const syncRecordId = template.syncRecordId?.trim();
+  if (syncRecordId) {
+    const bySyncRecordId = index.identityBySyncRecordId.get(syncRecordId);
+    if (bySyncRecordId) return bySyncRecordId;
+  }
 
   const groups = templateKeyGroups(template.templateSlug, template.name);
   for (const keyGroup of [groups.exactSlug, groups.exactName]) {

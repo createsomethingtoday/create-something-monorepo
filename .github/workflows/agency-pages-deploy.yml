@@ -7,9 +7,15 @@ on:
       - 'codex/**'
     paths:
       - 'packages/agency/**'
+      - 'packages/ground/npm/package.json'
       - 'packages/canon/**'
       - 'packages/tufte/**'
       - 'scripts/run-wrangler.mjs'
+      - 'scripts/agency-pages-deploy-eligibility.mjs'
+      - 'scripts/agency-ground-release-parity.mjs'
+      - 'scripts/agency-ground-release-parity.test.mjs'
+      - 'scripts/ground-release-evidence.mjs'
+      - 'scripts/ground-release-evidence.test.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/agency-pages-deploy.yml'
@@ -31,21 +37,36 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.0
 
       - name: Setup Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
           cache: 'pnpm'
 
+      - name: Resolve deploy eligibility
+        id: deploy
+        shell: bash
+        run: |
+          node scripts/agency-pages-deploy-eligibility.mjs \
+            --event "${{ github.event_name }}" \
+            --ref "${{ github.ref_name }}" \
+            --before "${{ github.event.before }}" \
+            --after "${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Reject retired Canon character assets
+        run: node scripts/check-canon-character-retirement.mjs
 
       - name: Build Canon package
         run: pnpm --filter @create-something/canon package
@@ -55,6 +76,69 @@ jobs:
 
       - name: Build Agency
         run: pnpm --filter @create-something/agency build
+
+      - name: Verify Canon character release artifact
+        run: node scripts/check-canon-character-retirement.mjs --artifact packages/agency/.svelte-kit/cloudflare
+
+      - name: Require matching Ground release before production deploy
+        if: steps.deploy.outputs.eligible == 'true' && github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          version=$(node -p "require('./packages/ground/npm/package.json').version")
+          package_name=$(node -p "require('./packages/ground/npm/package.json').name")
+          tag="ground-v${version}"
+          release_sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${tag}" --jq '.sha')
+          git merge-base --is-ancestor "$release_sha" "$GITHUB_SHA"
+          node --test scripts/agency-ground-release-parity.test.mjs
+          node scripts/agency-ground-release-parity.mjs "$release_sha" "$GITHUB_SHA"
+          for release_path in \
+            config/ground-ga.v1.json \
+            scripts/ground-adjudication.mjs \
+            scripts/ground-calibration-execution-receipt.mjs \
+            scripts/ground-calibration-verify.mjs \
+            scripts/ground-ga-policy.mjs \
+            scripts/ground-ga-verify.mjs \
+            docs/internal/ground-adjudication-ledger.v1.json; do
+            test "$(git rev-parse "${release_sha}:${release_path}")" = \
+              "$(git rev-parse "${GITHUB_SHA}:${release_path}")"
+          done
+          assets=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.assets[].name')
+          for asset in \
+            ground-darwin-arm64.tar.gz \
+            ground-darwin-x64.tar.gz \
+            ground-linux-x64.tar.gz \
+            ground-linux-arm64.tar.gz \
+            ground-win32-x64.zip \
+            ground-darwin-arm64-smoke.json \
+            ground-darwin-x64-smoke.json \
+            ground-linux-x64-smoke.json \
+            ground-linux-arm64-smoke.json \
+            ground-win32-x64-smoke.json \
+            ground-darwin-arm64-consumer-smoke.json \
+            ground-darwin-x64-consumer-smoke.json \
+            ground-linux-x64-consumer-smoke.json \
+            ground-linux-arm64-consumer-smoke.json \
+            ground-win32-x64-consumer-smoke.json \
+            ground-calibration-receipt.json \
+            CONSUMER-SHA256SUMS \
+            SHA256SUMS; do
+            grep -Fx "$asset" <<< "$assets"
+          done
+          receipt_dir=$(mktemp -d)
+          trap 'rm -rf "$receipt_dir"' EXIT
+          gh release download "$tag" \
+            --pattern 'ground-*' \
+            --pattern SHA256SUMS \
+            --pattern CONSUMER-SHA256SUMS \
+            --dir "$receipt_dir"
+          npm view "${package_name}@${version}" name version gitHead dist.integrity --json \
+            > "$receipt_dir/npm-metadata.json"
+          node --test scripts/ground-release-evidence.test.mjs
+          node scripts/ground-release-evidence.mjs \
+            "$receipt_dir" "$release_sha" "$version" "$receipt_dir/npm-metadata.json"
 
       - name: Resolve Pages branch alias
         id: branch
@@ -68,13 +152,18 @@ jobs:
           fi
 
       - name: Deploy Agency to Cloudflare Pages
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: steps.deploy.outputs.eligible == 'true' && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: |
           node scripts/run-wrangler.mjs --cwd packages/agency pages deploy .svelte-kit/cloudflare \
             --project-name=create-something-agency \
             --branch="${{ steps.branch.outputs.alias }}"
 
+      - name: Skip Agency deploy
+        if: steps.deploy.outputs.eligible != 'true'
+        run: |
+          echo "Skipping Agency Pages deploy: ${{ steps.deploy.outputs.reason }}"
+
       - name: Emit preview URL
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' && github.ref_name != 'main'
+        if: steps.deploy.outputs.eligible == 'true' && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' && github.ref_name != 'main'
         run: |
           echo "Preview URL: https://${{ steps.branch.outputs.alias }}.create-something-agency.pages.dev"

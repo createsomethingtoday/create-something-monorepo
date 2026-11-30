@@ -15,7 +15,7 @@ import { McpAgent } from 'agents/mcp';
 import { enableTelemetry } from '@create-something/mcp-core';
 import { z } from 'zod';
 
-import { flush as flushBraintrust } from '@create-something/observability/braintrust';
+import { flush as flushLangfuse } from '@create-something/observability/langfuse';
 
 import { registerResources } from '../src/resources.js';
 import { registerTools } from '../src/tools.js';
@@ -30,7 +30,10 @@ import {
   runHalfDozenInboxTriage
 } from './halfdozenFleetWatchdog.js';
 import type { HalfDozenScenarioRunResult } from './halfdozenFleetWatchdog.js';
+import { runDeterministicFleetWatchdog } from './deterministicFleetWatchdog.js';
+import { runScheduledDeterministicFleetWatchdog } from './scheduledFleetWatchdog.js';
 import { inferredProxyToolCount, liveHubTotalServerCount } from './registrySweepTelemetry.js';
+import { handleLangfuseAlertWebhook, type LangfuseMonitorAlert } from './langfuseAlertWebhook.js';
 
 // =============================================================================
 // Types
@@ -39,14 +42,17 @@ import { inferredProxyToolCount, liveHubTotalServerCount } from './registrySweep
 interface Env {
   MCP_OBJECT: DurableObjectNamespace;
   TELEMETRY_DB?: D1Database;
+  ALERT_STATE_KV?: KVNamespace;
   MCP_ACCOUNT_ID?: string;
   OPENAI_API_KEY?: string;
-  BRAINTRUST_API_KEY?: string;
-  BRAINTRUST_PROJECT_NAME?: string;
-  BRAINTRUST_ORG_NAME?: string;
-  BRAINTRUST_PROJECT_ID?: string;
-  BRAINTRUST_APP_URL?: string;
-  BRAINTRUST_ENABLED?: string;
+  LANGFUSE_PUBLIC_KEY?: string;
+  LANGFUSE_SECRET_KEY?: string;
+  LANGFUSE_PROJECT_NAME?: string;
+  LANGFUSE_ORG_NAME?: string;
+  LANGFUSE_APP_URL?: string;
+  LANGFUSE_HOST?: string;
+  LANGFUSE_ENABLED?: string;
+  LANGFUSE_ALERT_WEBHOOK_SECRET?: string;
   HALFDOZEN_AGENT_ROUTE_TOKEN?: string;
   HALFDOZEN_TELEMETRY_MCP_URL?: string;
   HALFDOZEN_GMAIL_MCP_URL?: string;
@@ -81,14 +87,16 @@ const HALFDOZEN_NOTIFY_TEST_ROUTE = '/clients/halfdozen/agents/notifications/tes
 const HALFDOZEN_SLACK_COMMAND_ROUTE = '/clients/halfdozen/slack/commands';
 const HALFDOZEN_FLEET_WATCHDOG_CRON_ROUTE = 'cron:clients/halfdozen/agents/fleet-watchdog';
 const MCP_REGISTRY_SWEEP_ROUTE = '/create-something/agents/mcp-registry-sweep/run';
+const LANGFUSE_ALERT_WEBHOOK_ROUTE = '/webhooks/langfuse/alerts';
 const SLACK_TIMESTAMP_TOLERANCE_SECONDS = 300;
-const DEFAULT_BRAINTRUST_PROJECT_NAME = 'CREATE SOMETHING';
+const DEFAULT_LANGFUSE_PROJECT_NAME = 'CREATE SOMETHING';
 const RESEND_EMAIL_API_URL = 'https://api.resend.com/emails';
 const DEFAULT_NOTIFY_EMAIL_FROM = 'CREATE SOMETHING Ops <notifications@createsomething.io>';
 const DEFAULT_NOTIFY_EMAIL_TO = ['micah@createsomething.io'] as const;
 const DEFAULT_MCP_REGISTRY_SWEEP_HUB_HEALTH_URL =
   'https://cs-mcp-hub-remote.createsomething.workers.dev/health';
 const DEFAULT_MCP_REGISTRY_SWEEP_TIMEOUT_MS = 60_000;
+const LANGFUSE_ALERT_STATE_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const HALFDOZEN_PROTECTED_ROUTES = [
   HALFDOZEN_FLEET_WATCHDOG_ROUTE,
@@ -484,12 +492,12 @@ function inkBridgeToken(env: Env): string | undefined {
   return env.INK_SOURCE_TOKEN?.trim() || env.INK_BRIDGE_TOKEN?.trim() || undefined;
 }
 
-async function safeFlushBraintrust(context: string): Promise<void> {
+async function safeFlushLangfuse(context: string): Promise<void> {
   try {
-    await flushBraintrust();
+    await flushLangfuse();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.warn(`[observability] Braintrust flush failed during ${context}: ${message}`);
+    console.warn(`[observability] Langfuse flush failed during ${context}: ${message}`);
   }
 }
 
@@ -905,6 +913,59 @@ async function sendNotificationEmail(
   }
 
   return { sent: true, providerId };
+}
+
+async function sendLangfuseAlertEmail(env: Env, alert: LangfuseMonitorAlert): Promise<void> {
+  if (!env.RESEND_API_KEY) {
+    throw new Error('RESEND_API_KEY is not configured.');
+  }
+
+  const title = `${alert.payload.severity}: ${alert.payload.message.title}`;
+  const permalink = alert.payload.permalink ?? 'not provided';
+  const fields = [
+    ['Project ID', alert.payload.projectId],
+    ['Monitor ID', alert.payload.monitorId],
+    ['Window', alert.payload.window ?? 'unknown'],
+    ['Alert time', alert.payload.timestamp],
+    ['Langfuse', permalink]
+  ];
+  const text = `${title}\n\n${fields.map(([key, value]) => `${key}: ${value}`).join('\n')}\n\n${alert.payload.message.body}`;
+  const fieldRows = fields
+    .map(
+      ([key, value]) =>
+        `<tr><td style="padding:6px 0;color:#737373">${htmlEscape(key)}</td><td style="padding:6px 0;color:#e5e5e5;text-align:right">${htmlEscape(value)}</td></tr>`
+    )
+    .join('');
+
+  const body: Record<string, unknown> = {
+    from: env.HALFDOZEN_AGENT_NOTIFY_EMAIL_FROM?.trim() || DEFAULT_NOTIFY_EMAIL_FROM,
+    to: parseEmailList(env.HALFDOZEN_AGENT_NOTIFY_EMAIL_TO),
+    subject: title,
+    text,
+    html: `<!doctype html><html><body style="margin:0;padding:0;background:#050505;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#f5f5f5"><table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px"><table width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%"><tr><td style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#737373;padding-bottom:20px">CREATE SOMETHING Ops</td></tr><tr><td style="border:1px solid #262626;background:#0a0a0a;padding:28px;border-radius:10px"><div style="font-size:13px;color:#f59e0b">${htmlEscape(alert.payload.severity)}</div><h1 style="font-size:22px;line-height:1.3;margin:10px 0 20px;color:#fff">${htmlEscape(alert.payload.message.title)}</h1><table width="100%" cellpadding="0" cellspacing="0">${fieldRows}</table><div style="border-top:1px solid #262626;margin:22px 0"></div><div style="font-size:14px;line-height:1.65;color:#d4d4d4;white-space:pre-wrap">${htmlEscape(truncateText(alert.payload.message.body, 1800))}</div></td></tr></table></td></tr></table></body></html>`,
+    tags: [
+      { name: 'surface', value: 'playbook-mcp' },
+      { name: 'scenario', value: 'langfuse-alert' }
+    ]
+  };
+  const replyTo = env.HALFDOZEN_AGENT_NOTIFY_EMAIL_REPLY_TO?.trim();
+  if (replyTo) body.replyTo = replyTo;
+
+  const response = await fetch(RESEND_EMAIL_API_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': `playbook-mcp:langfuse-alert:${alert.id}`
+    },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const responseText = await response.text();
+    throw new Error(
+      `Resend Langfuse alert email failed (${response.status}): ${responseText.slice(0, 500)}`
+    );
+  }
 }
 
 function queueEmailNotification(ctx: ExecutionContext, env: Env, event: NotificationEvent): void {
@@ -1700,15 +1761,15 @@ async function recordNotificationTestEvidence(
   }
 }
 
-function resolveBraintrustProjectName(env: { BRAINTRUST_PROJECT_NAME?: string }): string {
-  const configured = env.BRAINTRUST_PROJECT_NAME?.trim();
-  return configured && configured.length > 0 ? configured : DEFAULT_BRAINTRUST_PROJECT_NAME;
+function resolveLangfuseProjectName(env: { LANGFUSE_PROJECT_NAME?: string }): string {
+  const configured = env.LANGFUSE_PROJECT_NAME?.trim();
+  return configured && configured.length > 0 ? configured : DEFAULT_LANGFUSE_PROJECT_NAME;
 }
 
-function isBraintrustRouteTracingEnabled(env: Env): boolean {
-  const enabled = env.BRAINTRUST_ENABLED?.trim().toLowerCase();
+function isLangfuseRouteTracingEnabled(env: Env): boolean {
+  const enabled = env.LANGFUSE_ENABLED?.trim().toLowerCase();
   if (enabled === 'false' || enabled === '0' || enabled === 'off') return false;
-  return Boolean(env.BRAINTRUST_API_KEY);
+  return Boolean(env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY);
 }
 
 function parseSlackCommandFields(rawBody: string): SlackCommandFields {
@@ -1771,12 +1832,12 @@ function queueSlackScenarioRun(
 
   ctx.waitUntil(
     (async () => {
-      const braintrustTracingEnabled = isBraintrustRouteTracingEnabled(env);
+      const langfuseTracingEnabled = isLangfuseRouteTracingEnabled(env);
 
       try {
         const result = await runScenarioByKey(scenario, {
           ...runInput,
-          tracingDisabled: !braintrustTracingEnabled
+          tracingDisabled: !langfuseTracingEnabled
         });
         const payload = buildSlackCompletedResponse(result, runId, route);
         try {
@@ -1785,8 +1846,8 @@ function queueSlackScenarioRun(
           console.error('Half Dozen Ink snapshot failed', error);
         }
         await postSlackResponse(responseUrl, payload);
-        if (braintrustTracingEnabled) {
-          await safeFlushBraintrust('slack scenario run');
+        if (langfuseTracingEnabled) {
+          await safeFlushLangfuse('slack scenario run');
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -1799,8 +1860,8 @@ function queueSlackScenarioRun(
           console.error('Half Dozen Ink error snapshot failed', inkError);
         }
         await postSlackResponse(responseUrl, buildSlackRunFailedResponse(scenario, runId, message));
-        if (braintrustTracingEnabled) {
-          await safeFlushBraintrust('slack scenario error');
+        if (langfuseTracingEnabled) {
+          await safeFlushLangfuse('slack scenario error');
         }
       }
     })()
@@ -1817,66 +1878,20 @@ async function runScheduledFleetWatchdog(
   const scenario: ScenarioKey = 'fleet-watchdog';
   const route = HALFDOZEN_FLEET_WATCHDOG_CRON_ROUTE;
   const runId = crypto.randomUUID();
-  const startedAt = Date.now();
-
-  if (!env.OPENAI_API_KEY) {
-    const message = 'OPENAI_API_KEY is not set.';
-    const durationMs = Date.now() - startedAt;
-    await recordFleetWatchdogRunEvidence(env, {
-      runId,
-      route,
-      cron: new Date(scheduledTimeMs).toISOString(),
-      success: false,
-      durationMs,
-      errorMessage: message
-    });
-    queueErrorNotification(ctx, env, scenario, route, runId, message, durationMs);
-    return;
-  }
-
-  const runInput = buildHalfDozenRunInput(env, {
-    query:
-      'Scheduled fleet watchdog review. Use the standard 24-hour fleet watchdog contract and escalate degraded services or required-tool coverage failures.'
+  await runScheduledDeterministicFleetWatchdog({
+    runId,
+    route,
+    scheduledTimeMs,
+    run: () =>
+      runDeterministicFleetWatchdog({
+        telemetryMcpUrl: env.HALFDOZEN_TELEMETRY_MCP_URL
+      }),
+    record: (evidence) => recordFleetWatchdogRunEvidence(env, evidence),
+    notifySuccess: (result, completedRunId, durationMs) =>
+      queueSuccessNotifications(ctx, env, result, route, completedRunId, durationMs),
+    notifyError: (message, failedRunId, durationMs) =>
+      queueErrorNotification(ctx, env, scenario, route, failedRunId, message, durationMs)
   });
-  const braintrustTracingEnabled = isBraintrustRouteTracingEnabled(env);
-
-  try {
-    const result = await runHalfDozenFleetWatchdog({
-      ...runInput,
-      tracingDisabled: !braintrustTracingEnabled
-    });
-    const durationMs = Date.now() - startedAt;
-    await recordFleetWatchdogRunEvidence(env, {
-      runId,
-      route,
-      cron: new Date(scheduledTimeMs).toISOString(),
-      success: !shouldEscalate(result),
-      durationMs,
-      result,
-      errorMessage: shouldEscalate(result)
-        ? (result.degraded_reason ?? 'Fleet watchdog degraded.')
-        : undefined
-    });
-    queueSuccessNotifications(ctx, env, result, route, runId, durationMs);
-    if (braintrustTracingEnabled) {
-      ctx.waitUntil(safeFlushBraintrust('scheduled fleet watchdog success'));
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const durationMs = Date.now() - startedAt;
-    await recordFleetWatchdogRunEvidence(env, {
-      runId,
-      route,
-      cron: new Date(scheduledTimeMs).toISOString(),
-      success: false,
-      durationMs,
-      errorMessage: message
-    });
-    queueErrorNotification(ctx, env, scenario, route, runId, message, durationMs);
-    if (braintrustTracingEnabled) {
-      ctx.waitUntil(safeFlushBraintrust('scheduled fleet watchdog error'));
-    }
-  }
 }
 
 async function runScheduledMcpRegistrySweep(
@@ -1914,9 +1929,10 @@ export class PlaybookMCP extends McpAgent<Env> {
         'playbook',
         () => this.env.MCP_ACCOUNT_ID?.trim() || 'operator',
         {
-          apiKey: (this.env as any).BRAINTRUST_API_KEY,
-          projectName: resolveBraintrustProjectName(this.env),
-          projectId: (this.env as any).BRAINTRUST_PROJECT_ID
+          publicKey: (this.env as any).LANGFUSE_PUBLIC_KEY,
+          secretKey: (this.env as any).LANGFUSE_SECRET_KEY,
+          projectName: resolveLangfuseProjectName(this.env),
+          host: (this.env as any).LANGFUSE_HOST
         }
       );
     }
@@ -1941,6 +1957,22 @@ export default {
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
+
+    if (url.pathname === LANGFUSE_ALERT_WEBHOOK_ROUTE) {
+      return handleLangfuseAlertWebhook(request, {
+        signingSecret: env.LANGFUSE_ALERT_WEBHOOK_SECRET?.split(','),
+        notificationState: env.ALERT_STATE_KV
+          ? {
+              get: (key) => env.ALERT_STATE_KV!.get(key),
+              put: (key, value) =>
+                env.ALERT_STATE_KV!.put(key, value, {
+                  expirationTtl: LANGFUSE_ALERT_STATE_TTL_SECONDS
+                })
+            }
+          : undefined,
+        deliver: (alert) => sendLangfuseAlertEmail(env, alert)
+      });
+    }
 
     if (url.pathname === HALFDOZEN_SLACK_COMMAND_ROUTE) {
       if (request.method !== 'POST') {
@@ -2288,23 +2320,23 @@ export default {
 
       const baseInput = buildHalfDozenRunInput(env, body);
       const scenario = parseScenarioFromRoute(url.pathname);
-      const braintrustTracingEnabled = isBraintrustRouteTracingEnabled(env);
+      const langfuseTracingEnabled = isLangfuseRouteTracingEnabled(env);
 
       try {
         const result = await runScenarioByKey(scenario, {
           ...baseInput,
-          tracingDisabled: !braintrustTracingEnabled
+          tracingDisabled: !langfuseTracingEnabled
         });
         queueSuccessNotifications(ctx, env, result, url.pathname, runId);
-        if (braintrustTracingEnabled) {
-          ctx.waitUntil(safeFlushBraintrust('halfdozen HTTP route success'));
+        if (langfuseTracingEnabled) {
+          ctx.waitUntil(safeFlushLangfuse('halfdozen HTTP route success'));
         }
         return jsonResponse(result);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         queueErrorNotification(ctx, env, scenario, url.pathname, runId, message);
-        if (braintrustTracingEnabled) {
-          ctx.waitUntil(safeFlushBraintrust('halfdozen HTTP route error'));
+        if (langfuseTracingEnabled) {
+          ctx.waitUntil(safeFlushLangfuse('halfdozen HTTP route error'));
         }
         return jsonResponse(
           {
@@ -2336,6 +2368,7 @@ export default {
           halfdozen_inbox_triage: HALFDOZEN_INBOX_TRIAGE_ROUTE,
           halfdozen_dedup: HALFDOZEN_DEDUP_ROUTE,
           halfdozen_notification_test: HALFDOZEN_NOTIFY_TEST_ROUTE,
+          langfuse_alert_webhook: LANGFUSE_ALERT_WEBHOOK_ROUTE,
           halfdozen_slack_commands: HALFDOZEN_SLACK_COMMAND_ROUTE,
           mcp_registry_sweep: MCP_REGISTRY_SWEEP_ROUTE
         },
@@ -2347,6 +2380,7 @@ export default {
             .length,
           halfdozenSlackCommandSigningConfigured: Boolean(env.HALFDOZEN_SLACK_SIGNING_SECRET),
           halfdozenSlackTeamRestricted: Boolean(env.HALFDOZEN_SLACK_TEAM_ID),
+          langfuseAlertWebhookSigningConfigured: Boolean(env.LANGFUSE_ALERT_WEBHOOK_SECRET),
           halfdozenFleetWatchdogCronEnabled: isFlagEnabled(
             env.HALFDOZEN_FLEET_WATCHDOG_CRON_ENABLED,
             true

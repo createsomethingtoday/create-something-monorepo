@@ -74,14 +74,14 @@
 	}: Props = $props();
 
 	// Generate unique ID if not provided
-	const fallbackFieldId = `textfield-${crypto.randomUUID().slice(0, 8)}`;
+	const fallbackFieldId = $props.id();
 	const fieldId = $derived(id || fallbackFieldId);
 	const descriptionId = $derived(`${fieldId}-description`);
 	const errorId = $derived(`${fieldId}-error`);
 
 	// Determine aria-describedby based on what's shown
 	const ariaDescribedBy = $derived(
-		[error ? errorId : null, description ? descriptionId : null].filter(Boolean).join(' ') || undefined
+		[error ? errorId : null, description && !error ? descriptionId : null].filter(Boolean).join(' ') || undefined
 	);
 </script>
 
@@ -132,100 +132,108 @@
 	.textfield {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-xs);
+		gap: var(--space-performance-xs);
 	}
 
 	/* Label */
 	.textfield-label {
-		font-size: var(--text-body-sm);
-		font-weight: var(--font-medium);
-		color: var(--color-fg-secondary);
+		font-size: var(--text-performance-body-sm);
+		font-weight: var(--font-performance-medium);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	.required-indicator {
-		color: var(--color-error);
+		color: var(--color-performance-error);
 		margin-left: 2px;
 	}
 
 	/* Input */
 	.textfield-input {
+		background: var(--color-performance-panel);
+		border: 1px solid var(--color-performance-line-strong);
+		box-sizing: border-box;
 		width: 100%;
-		padding: var(--space-sm) var(--space-md);
-		border-radius: var(--radius-md);
-		color: var(--color-fg-primary);
-		font-size: var(--text-body);
+		padding: var(--space-performance-sm) var(--space-performance-md);
+		border-radius: var(--radius-performance-scale-md);
+		color: var(--color-performance-fg-primary);
+		font-size: var(--text-performance-body);
 		font-family: inherit;
-		transition: border-color var(--duration-micro) var(--ease-standard),
-			box-shadow var(--duration-micro) var(--ease-standard);
+		transition: border-color var(--duration-performance-micro) var(--ease-performance-standard),
+			box-shadow var(--duration-performance-micro) var(--ease-performance-standard);
 		min-height: 44px; /* WCAG touch target */
 	}
 
 	.textfield-input::placeholder {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.textfield-input:hover:not(:disabled):not(:focus) {
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
 	.textfield-input:focus {
-		outline: none;
-		border-color: var(--color-border-emphasis);
-		box-shadow: 0 0 0 3px var(--color-focus);
+		outline: 3px solid var(--color-performance-focus);
+		outline-offset:2px;
+		border-color: var(--color-performance-border-emphasis);
+		box-shadow:none;
 	}
 
 	.textfield-input:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
-		background: var(--color-bg-subtle);
+		background: var(--color-performance-bg-subtle);
 	}
 
 	.textfield-input:read-only {
-		background: var(--color-bg-subtle);
+		background: var(--color-performance-bg-subtle);
 		cursor: default;
 	}
 
 	/* Error state */
 	.has-error .textfield-input {
-		border-color: var(--color-error);
+		border-color: var(--color-performance-error);
 	}
 
 	.has-error .textfield-input:focus {
-		box-shadow: 0 0 0 3px var(--color-error-muted);
+		box-shadow:none;
 	}
 
 	/* Size variants */
 	.textfield-sm .textfield-input {
-		padding: var(--space-xs) var(--space-sm);
-		font-size: var(--text-body-sm);
-		min-height: 36px;
+		padding: var(--space-performance-xs) var(--space-performance-sm);
+		font-size: var(--text-performance-body-sm);
+		min-height: 44px;
 	}
 
 	.textfield-sm .textfield-label {
-		font-size: var(--text-caption);
+		font-size: var(--text-performance-caption);
 	}
 
 	.textfield-lg .textfield-input {
-		padding: var(--space-md) var(--space-lg);
-		font-size: var(--text-body-lg);
+		padding: var(--space-performance-md) var(--space-performance-lg);
+		font-size: var(--text-performance-body-lg);
 		min-height: 52px;
 	}
 
 	.textfield-lg .textfield-label {
-		font-size: var(--text-body);
+		font-size: var(--text-performance-body);
 	}
 
 	/* Description */
 	.textfield-description {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
+		font-size: var(--text-performance-caption);
+		color: var(--color-performance-fg-muted);
 		margin: 0;
 	}
 
 	/* Error message */
 	.textfield-error {
-		font-size: var(--text-caption);
-		color: var(--color-error);
+		font-size: var(--text-performance-caption);
+		color: var(--color-performance-error);
 		margin: 0;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.textfield-input { transition:none; }
 	}
 </style>

@@ -2,36 +2,40 @@
   import { browser } from '$app/environment';
   import { SEO } from '@create-something/canon';
 
-  // Asset definitions
+  // V3 source assets are static, outlined files. The download links intentionally
+  // target the canonical files rather than rebuilding a mark or wordmark at request time.
   const icons = [
     {
-      name: 'Icon with Background',
-      file: 'icon-with-bg.svg',
-      description: '512×512 with black background'
+      name: 'Master Mark',
+      file: 'create-something-mark-black.svg',
+      description: 'Continuous double-ring master mark for light fields',
+      bg: 'light'
     },
     {
-      name: 'Icon Circular',
-      file: 'icon-circular.svg',
-      description: 'Circular variant for avatars'
+      name: 'Reversed Master Mark',
+      file: 'create-something-mark-white.svg',
+      description: 'Continuous double-ring master mark for dark fields',
+      bg: 'dark'
     },
     {
-      name: 'Icon Only',
-      file: 'icon-only.svg',
-      description: 'Transparent, scalable'
+      name: 'Site Icon',
+      file: 'create-something-site-icon.svg',
+      description: 'Prepared master ring mark on the owned black app field',
+      bg: 'dark'
     }
   ];
 
   const wordmarks = [
     {
       name: 'Wordmark White',
-      file: 'wordmark-white.svg',
-      description: 'For dark backgrounds',
+      file: 'create-something-wordmark-white.svg',
+      description: 'Outlined Arial Bold wordmark for dark backgrounds',
       bg: 'dark'
     },
     {
       name: 'Wordmark Black',
-      file: 'wordmark-black.svg',
-      description: 'For light backgrounds',
+      file: 'create-something-wordmark-black.svg',
+      description: 'Outlined Arial Bold wordmark for light backgrounds',
       bg: 'light'
     }
   ];
@@ -39,35 +43,35 @@
   const lockups = [
     {
       name: 'Horizontal Light',
-      file: 'lockup-horizontal-light.svg',
-      description: 'For dark backgrounds',
+      file: 'create-something-horizontal-white.svg',
+      description: 'Shared ring geometry for dark backgrounds',
       bg: 'dark'
     },
     {
       name: 'Horizontal Dark',
-      file: 'lockup-horizontal-dark.svg',
-      description: 'For light backgrounds',
+      file: 'create-something-horizontal-black.svg',
+      description: 'Shared ring geometry for light backgrounds',
       bg: 'light'
     },
     {
       name: 'Stacked Light',
-      file: 'lockup-stacked-light.svg',
-      description: 'For dark backgrounds',
+      file: 'create-something-stacked-white.svg',
+      description: 'Shared ring geometry for dark backgrounds',
       bg: 'dark'
     },
     {
       name: 'Stacked Dark',
-      file: 'lockup-stacked-dark.svg',
-      description: 'For light backgrounds',
+      file: 'create-something-stacked-black.svg',
+      description: 'Shared ring geometry for light backgrounds',
       bg: 'light'
     }
   ];
 
   const colors = [
-    { name: 'Pure Black', value: '#000000', token: '--color-bg-pure' },
-    { name: 'Elevated', value: '#0a0a0a', token: '--color-bg-elevated' },
-    { name: 'Surface', value: '#111111', token: '--color-bg-surface' },
-    { name: 'Pure White', value: '#ffffff', token: '--color-fg-primary' }
+    { name: 'Pure Black', value: '#000000', token: '--color-performance-bg-pure' },
+    { name: 'Elevated', value: '#0a0a0a', token: '--color-performance-bg-elevated' },
+    { name: 'Surface', value: '#111111', token: '--color-performance-bg-surface' },
+    { name: 'Pure White', value: '#ffffff', token: '--color-performance-fg-primary' }
   ];
 
   function copyToClipboard(text: string) {
@@ -79,7 +83,7 @@
   function downloadSvg(filename: string) {
     if (browser) {
       const link = document.createElement('a');
-      link.href = `/brand/${filename}?download=1&v=${Date.now()}`;
+      link.href = `/brand/${filename}`;
       link.download = filename;
       link.rel = 'noopener';
       document.body.appendChild(link);
@@ -91,7 +95,7 @@
 
 <SEO
   title="Brand Assets"
-  description="Official brand assets for CREATE SOMETHING. Download logos, wordmarks, and lockups."
+  description="Official V3 brand assets for CREATE SOMETHING. Download outlined logos, wordmarks, and lockups."
   propertyName="ltd"
   breadcrumbs={[
     { name: 'Home', url: 'https://createsomething.ltd' },
@@ -102,7 +106,7 @@
 <main class="brand-page">
   <header class="brand-header">
     <h1 class="brand-title">Brand Assets</h1>
-    <p class="brand-subtitle">Official assets for CREATE SOMETHING. Use responsibly.</p>
+    <p class="brand-subtitle">Official V3 source assets for CREATE SOMETHING. Use responsibly.</p>
   </header>
 
   <!-- Icons Section -->
@@ -111,7 +115,7 @@
     <div class="asset-grid icons-grid">
       {#each icons as icon}
         <button class="asset-card" onclick={() => downloadSvg(icon.file)} type="button">
-          <div class="asset-preview dark">
+          <div class="asset-preview {icon.bg}">
             <img src="/brand/{icon.file}" alt={icon.name} class="preview-image" />
           </div>
           <div class="asset-info">
@@ -186,12 +190,12 @@
     <h2 class="section-title">Typography</h2>
     <div class="typography-grid">
       <div class="type-card">
-        <span class="type-sample sans">Stack Sans Notch</span>
-        <span class="type-meta">Primary · Weight 600 · Tight tracking</span>
+        <span class="type-sample sans">Canon Sans</span>
+        <span class="type-meta">Arial / Helvetica / system · Weight 700 · Neutral tracking</span>
       </div>
       <div class="type-card">
-        <span class="type-sample mono">JetBrains Mono</span>
-        <span class="type-meta">Code · Technical content</span>
+        <span class="type-sample mono">Canon Mono</span>
+        <span class="type-meta">Platform monospace · Operational state and technical content</span>
       </div>
     </div>
   </section>
@@ -201,10 +205,14 @@
     <h2 class="section-title">Usage Guidelines</h2>
     <ul class="guidelines-list">
       <li>Match logo variant to background (light logo on dark, dark on light)</li>
-      <li>Maintain clear space around the logo equal to the cube height</li>
+      <li>Maintain clear space around the master mark equal to at least one ring band width</li>
       <li>Do not rotate, skew, or apply effects to the logo</li>
       <li>Do not change the logo colors or opacity values</li>
       <li>Do not place on busy or patterned backgrounds</li>
+      <li>
+        Use the prepared site icon for browser and web-clip surfaces; use the full master mark at 40
+        CSS px or larger in page layouts
+      </li>
     </ul>
   </section>
 </main>
@@ -213,41 +221,41 @@
   .brand-page {
     max-width: 1200px;
     margin: 0 auto;
-    padding: var(--space-xl) var(--space-lg);
+    padding: var(--space-performance-xl) var(--space-performance-lg);
   }
 
   .brand-header {
     text-align: center;
-    margin-bottom: var(--space-2xl);
-    padding-bottom: var(--space-xl);
+    margin-bottom: var(--space-performance-2xl);
+    padding-bottom: var(--space-performance-xl);
   }
 
   .brand-title {
-    font-size: var(--text-display);
-    font-weight: var(--font-bold);
-    color: var(--color-fg-primary);
-    margin-bottom: var(--space-sm);
+    font-size: var(--text-performance-display);
+    font-weight: var(--font-performance-bold);
+    color: var(--color-performance-fg-primary);
+    margin-bottom: var(--space-performance-sm);
   }
 
   .brand-subtitle {
-    font-size: var(--text-body-lg);
-    color: var(--color-fg-muted);
+    font-size: var(--text-performance-body-lg);
+    color: var(--color-performance-fg-muted);
   }
 
   .asset-section {
-    margin-bottom: var(--space-2xl);
+    margin-bottom: var(--space-performance-2xl);
   }
 
   .section-title {
-    font-size: var(--text-h2);
-    font-weight: var(--font-semibold);
-    color: var(--color-fg-primary);
-    margin-bottom: var(--space-lg);
+    font-size: var(--text-performance-h2);
+    font-weight: var(--font-performance-semibold);
+    color: var(--color-performance-fg-primary);
+    margin-bottom: var(--space-performance-lg);
   }
 
   .asset-grid {
     display: grid;
-    gap: var(--space-md);
+    gap: var(--space-performance-md);
   }
 
   .icons-grid {
@@ -266,19 +274,19 @@
     display: flex;
     flex-direction: column;
     background: transparent;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-performance-scale-lg);
     overflow: hidden;
     cursor: pointer;
-    transition: border-color var(--duration-micro) var(--ease-standard);
+    transition: border-color var(--duration-performance-micro) var(--ease-performance-standard);
     text-align: left;
   }
 
   .asset-card:hover {
-    border-color: var(--color-border-emphasis);
+    border-color: var(--color-performance-border-emphasis);
   }
 
   .asset-card:focus-visible {
-    outline: 2px solid var(--color-focus);
+    outline: 2px solid var(--color-performance-focus);
     outline-offset: 2px;
   }
 
@@ -286,12 +294,12 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: var(--space-xl);
+    padding: var(--space-performance-xl);
     min-height: 160px;
   }
 
   .asset-preview.dark {
-    background: var(--color-bg-pure);
+    background: var(--color-performance-bg-pure);
   }
 
   .asset-preview.light {
@@ -316,40 +324,40 @@
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
-    padding: var(--space-md);
+    padding: var(--space-performance-md);
   }
 
   .asset-name {
-    font-size: var(--text-body);
-    font-weight: var(--font-medium);
-    color: var(--color-fg-primary);
+    font-size: var(--text-performance-body);
+    font-weight: var(--font-performance-medium);
+    color: var(--color-performance-fg-primary);
   }
 
   .asset-description {
-    font-size: var(--text-caption);
-    color: var(--color-fg-muted);
+    font-size: var(--text-performance-caption);
+    color: var(--color-performance-fg-muted);
   }
 
   /* Colors */
   .colors-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: var(--space-md);
+    gap: var(--space-performance-md);
   }
 
   .color-card {
     display: flex;
     flex-direction: column;
     background: transparent;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-performance-scale-lg);
     overflow: hidden;
     cursor: pointer;
-    transition: border-color var(--duration-micro) var(--ease-standard);
+    transition: border-color var(--duration-performance-micro) var(--ease-performance-standard);
     text-align: left;
   }
 
   .color-card:hover {
-    border-color: var(--color-border-emphasis);
+    border-color: var(--color-performance-border-emphasis);
   }
 
   .color-swatch {
@@ -360,68 +368,68 @@
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
-    padding: var(--space-sm);
+    padding: var(--space-performance-sm);
   }
 
   .color-name {
-    font-size: var(--text-body-sm);
-    font-weight: var(--font-medium);
-    color: var(--color-fg-primary);
+    font-size: var(--text-performance-body-sm);
+    font-weight: var(--font-performance-medium);
+    color: var(--color-performance-fg-primary);
   }
 
   .color-value {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    color: var(--color-fg-secondary);
+    font-family: var(--font-performance-mono);
+    font-size: var(--text-performance-caption);
+    color: var(--color-performance-fg-secondary);
   }
 
   .color-token {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    color: var(--color-fg-muted);
+    font-family: var(--font-performance-mono);
+    font-size: var(--text-performance-caption);
+    color: var(--color-performance-fg-muted);
   }
 
   /* Typography */
   .typography-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: var(--space-md);
+    gap: var(--space-performance-md);
   }
 
   .type-card {
     display: flex;
     flex-direction: column;
-    gap: var(--space-sm);
-    padding: var(--space-lg);
-    border-radius: var(--radius-lg);
+    gap: var(--space-performance-sm);
+    padding: var(--space-performance-lg);
+    border-radius: var(--radius-performance-scale-lg);
   }
 
   .type-sample {
-    font-size: var(--text-h2);
-    color: var(--color-fg-primary);
+    font-size: var(--text-performance-h2);
+    color: var(--color-performance-fg-primary);
   }
 
   .type-sample.sans {
-    font-family: var(--font-sans);
-    font-weight: var(--font-semibold);
-    letter-spacing: var(--tracking-tight);
+    font-family: var(--font-performance-sans);
+    font-weight: var(--font-performance-semibold);
+    letter-spacing: var(--tracking-performance-tight);
   }
 
   .type-sample.mono {
-    font-family: var(--font-mono);
-    font-weight: var(--font-regular);
+    font-family: var(--font-performance-mono);
+    font-weight: var(--font-performance-regular);
   }
 
   .type-meta {
-    font-size: var(--text-caption);
-    color: var(--color-fg-muted);
+    font-size: var(--text-performance-caption);
+    color: var(--color-performance-fg-muted);
   }
 
   /* Guidelines */
   .guidelines-section {
-    padding: var(--space-lg);
-    background: var(--color-bg-surface);
-    border-radius: var(--radius-lg);
+    padding: var(--space-performance-lg);
+    background: var(--color-performance-bg-surface);
+    border-radius: var(--radius-performance-scale-lg);
   }
 
   .guidelines-list {
@@ -430,13 +438,13 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-sm);
+    gap: var(--space-performance-sm);
   }
 
   .guidelines-list li {
-    font-size: var(--text-body);
-    color: var(--color-fg-secondary);
-    padding-left: var(--space-md);
+    font-size: var(--text-performance-body);
+    color: var(--color-performance-fg-secondary);
+    padding-left: var(--space-performance-md);
     position: relative;
   }
 
@@ -444,13 +452,13 @@
     content: '—';
     position: absolute;
     left: 0;
-    color: var(--color-fg-muted);
+    color: var(--color-performance-fg-muted);
   }
 
   /* Responsive */
   @media (max-width: 768px) {
     .brand-page {
-      padding: var(--space-lg) var(--space-md);
+      padding: var(--space-performance-lg) var(--space-performance-md);
     }
 
     .icons-grid,

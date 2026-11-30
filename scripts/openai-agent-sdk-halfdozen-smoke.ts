@@ -622,6 +622,20 @@ function summarizeRequiredToolCoverageLegacy(requiredToolNames: string[], toolCa
   };
 }
 
+async function registerOptionalLangfuseTracing(): Promise<boolean> {
+  const enabled = process.env.LANGFUSE_ENABLED?.trim().toLowerCase();
+  if (enabled === 'false' || enabled === '0' || enabled === 'off') return false;
+  if (!process.env.LANGFUSE_PUBLIC_KEY || !process.env.LANGFUSE_SECRET_KEY) return false;
+
+  const { registerOpenAIAgentsLangfuseTracing } = await import(
+    '@create-something/observability/openai-agents'
+  );
+  return registerOpenAIAgentsLangfuseTracing({
+    projectName: process.env.LANGFUSE_PROJECT_NAME ?? 'Create Something',
+    tags: ['halfdozen', 'smoke'],
+  });
+}
+
 async function main(): Promise<void> {
   const parsedArgs = parseArgs(process.argv.slice(2));
 
@@ -705,15 +719,9 @@ async function main(): Promise<void> {
       mcpServers: mcpServers.active,
     });
 
-    const { registerOpenAIAgentsBraintrustTracing } = await import(
-      '@create-something/observability/openai-agents'
-    );
-    const braintrustTracingEnabled = registerOpenAIAgentsBraintrustTracing({
-      projectName: process.env.BRAINTRUST_PROJECT_NAME ?? 'Create Something',
-      tags: ['halfdozen', 'smoke']
-    });
+    const langfuseTracingEnabled = await registerOptionalLangfuseTracing();
 
-    const runner = new Runner({ tracingDisabled: !braintrustTracingEnabled });
+    const runner = new Runner({ tracingDisabled: !langfuseTracingEnabled });
     const result = await runner.run(agent, options.query, {
       maxTurns: options.maxTurns,
     });

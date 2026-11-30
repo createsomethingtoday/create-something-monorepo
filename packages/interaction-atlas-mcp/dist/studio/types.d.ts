@@ -1,7 +1,37 @@
+import type { SharedCanvasState } from '@create-something/canvas-kernel/shared-canvas-state';
 export type AtlasCanvasNodeKind = 'actor' | 'human' | 'ai' | 'system' | 'data' | 'constraint' | 'touchpoint';
 export type AtlasCanvasNodeStatus = 'run' | 'wait' | 'stop' | 'unknown';
 export type AtlasSessionActor = 'operator' | 'agent' | 'system';
 export type AtlasSuggestionStatus = 'queued' | 'accepted' | 'rejected';
+export type AtlasGovernanceProductId = 'atlas' | 'signal' | 'decision' | 'proof';
+export type AtlasGovernanceProductSurface = 'map' | 'inbox' | 'queue' | 'proof-graph';
+export type AtlasGovernanceProductAttachmentMode = 'connects' | 'consumes' | 'produces' | 'records';
+export type AtlasGovernanceProductAttachment = {
+    productId: AtlasGovernanceProductId;
+    mode: AtlasGovernanceProductAttachmentMode;
+    surface: AtlasGovernanceProductSurface;
+    required?: boolean;
+    source?: string;
+};
+export type AtlasGovernanceRecordProductId = Exclude<AtlasGovernanceProductId, 'atlas'>;
+export type AtlasGovernanceRecordRef = {
+    id: string;
+    productId: AtlasGovernanceRecordProductId;
+    title: string;
+    summary?: string;
+    status?: string;
+    href?: string;
+    source?: string;
+    attachedAt: string;
+    attachedBy: AtlasSessionActor;
+};
+export type AtlasGovernanceProductLink = {
+    source: AtlasGovernanceProductId;
+    target: AtlasGovernanceProductId;
+    mode: AtlasGovernanceProductAttachmentMode;
+    label: string;
+    required: boolean;
+};
 export type AtlasPrimitiveBindingKind = 'airtable_table' | 'cloudflare_d1' | 'cloudflare_r2' | 'cloudflare_worker' | 'config' | 'dify_agent' | 'mcp_server' | 'policy' | 'repo_path' | 'script' | 'webflow_cloud_app' | 'webflow_code_component';
 export type AtlasPrimitiveSyncStatus = 'synced' | 'partial' | 'missing' | 'unbound' | 'unknown';
 export type AtlasPrimitiveBinding = {
@@ -80,6 +110,8 @@ export type AtlasCanvasNode = {
     status: AtlasCanvasNodeStatus;
     notes?: string;
     evidence?: string;
+    products?: AtlasGovernanceProductAttachment[];
+    governanceRecords?: AtlasGovernanceRecordRef[];
     bindings?: AtlasPrimitiveBinding[];
     sync?: AtlasNodeSync;
     createdBy: AtlasSessionActor;
@@ -99,6 +131,44 @@ export type AtlasObservation = {
     text: string;
     source: AtlasSessionActor;
     createdAt: string;
+};
+export type AtlasStoryCallout = {
+    id: string;
+    nodeId?: string;
+    text: string;
+    severity: 'info' | 'risk' | 'decision';
+};
+export type AtlasStoryQuestion = {
+    id: string;
+    nodeId?: string;
+    owner?: string;
+    question: string;
+    status: 'open' | 'answered';
+};
+export type AtlasStoryStep = {
+    id: string;
+    title: string;
+    summary: string;
+    focusNodeIds?: string[];
+    focusEdgeIds?: string[];
+    owner?: string;
+    proof?: string;
+    status?: 'current' | 'done' | 'next';
+};
+export type AtlasStoryState = {
+    active: boolean;
+    activeStepId?: string;
+    title?: string;
+    narration?: string;
+    nextAction?: string;
+    focusNodeIds: string[];
+    focusEdgeIds: string[];
+    dimUnfocused: boolean;
+    callouts: AtlasStoryCallout[];
+    questions: AtlasStoryQuestion[];
+    steps: AtlasStoryStep[];
+    updatedAt: string;
+    updatedBy: AtlasSessionActor;
 };
 export type AtlasSuggestion = {
     id: string;
@@ -121,7 +191,11 @@ export type AtlasSession = {
     createdAt: string;
     updatedAt: string;
     canvas: AtlasSessionCanvas;
+    products?: AtlasGovernanceProductId[];
+    productLinks?: AtlasGovernanceProductLink[];
     observations: AtlasObservation[];
+    story?: AtlasStoryState;
+    canvasState?: SharedCanvasState;
     proposals?: AtlasWritebackProposal[];
     suggestions: AtlasSuggestion[];
 };

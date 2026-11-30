@@ -43,23 +43,88 @@ Run the fast contract checks before relying on this lane for broader work:
 pnpm agent:solo-loop:check
 ```
 
+The check includes an advisory Ground review of package source changed from
+`origin/main`. The receipt reports every discovered change, which files Ground
+could analyze with its duplicate and orphan checks, explicit coverage
+exclusions, and observed findings. Duplicate findings are marked as observations
+because Ground does not yet baseline duplicate pairs against the base revision.
+The receipt also separates per-check coverage: duplicate analysis applies to all
+analyzable changed files, while orphan analysis applies only to files absent from
+the base revision and not excluded by the extended `.ground.yml` path policy.
+During calibration, a finding or unavailable
+Ground binary is visible in the step evidence but does not make the solo-loop
+fail.
+
+Run or capture the receipt directly when it belongs in a Linear or promotion
+handoff:
+
+```bash
+pnpm ground:review -- --base origin/main
+pnpm ground:review:json -- --base origin/main
+```
+
+The pilot covers changed TypeScript, JavaScript, and `.mjs` files beneath a
+package with `package.json`. Svelte, Rust, root scripts, other unsupported
+paths, and source files following the repository's
+`*.generated.{ts,tsx,js,jsx,mjs}` convention remain named exclusions rather
+than being reported as checked-clean. A file whose staged content differs from
+its worktree content is also named as an `index_worktree_mismatch` exclusion;
+Ground analyzes the live worktree and cannot claim coverage of both versions.
+Mode-only source changes remain visible as `mode_only_change` exclusions rather
+than producing findings from unchanged code.
+
+Keep the receipt advisory until at least 20 representative PRs have recorded
+finding precision, false positives, and coverage exclusions. Promotion to a
+blocking gate requires an explicit policy change based on that calibration; a
+successful advisory receipt is not approval to merge or deploy.
+
 The default command is read-only. It reports checkout dirtiness, upstream
-divergence, Hermes/Codex command availability, and the recommended operating
+divergence, Codex command availability, and the recommended operating
 loop. It does not mutate git, Linear, deployments, secrets, or production
 state.
+
+## Root Home-Base Contract
+
+The repository root is useful as a boring control surface only while it is
+clean `main` at the exact `origin/main` SHA. Verify that stronger invariant
+before starting a root-home-base loop:
+
+```bash
+pnpm agent:home-base
+```
+
+The command is read-only and fails when the checkout is dirty, not on `main`,
+does not track `origin/main`, is ahead or behind, or resolves to a different
+SHA. A failure means use or claim an isolated worktree; it is not permission to
+reset, stash, delete, or overwrite existing work.
 
 Generate an inspectable starter prompt for the next loop without launching or
 mutating anything:
 
 ```bash
 pnpm agent:solo-loop:starter
-pnpm agent:solo-loop -- --provider hermes --task "Fix the failing agency SEO smoke"
-pnpm agent:solo-loop -- --provider codex --task "Add a CLI smoke for the template sync path"
+pnpm agent:solo-loop -- --task "Add a CLI smoke for the template sync path"
 ```
 
 The starter output includes the provider launch shape plus the prompt to paste
 or hand to the worker. Use `--starter` without `--task` when you want the same
 prompt scaffold with a task placeholder.
+
+## Spark Mode
+
+Use Codex Spark inside the solo loop when speed is the constraint and the
+operator is actively watching:
+
+- interactive UI/code edits with hot reload or quick tests
+- fast repo scans where the output is a short target list
+- Slack, Drive, Meet, GitHub, or log summaries that inform the next task
+- duplicate issue or PR-comment triage before a deeper implementation pass
+
+Keep the task compact and inspectable. Spark mode should produce one patch,
+one target inventory, or one handoff packet at a time. Escalate to the strongest
+full Codex model when the task needs long unattended reasoning, production
+promotion, security review, destructive actions, or high-confidence final
+judgment.
 
 ## Operating Loop
 
@@ -102,17 +167,22 @@ Use `pnpm agent:claim-worktree -- --issue CRE-123` instead of the solo loop when
 work needs shared ownership, parallel isolation, long-running background
 execution, or cleanup guarantees.
 
+At tracked-work closeout, record one explicit `Worktree disposition:` value in
+Linear: `removed`, `preserved at <path/branch>`, or `retained until
+<checkpoint>`. Clean status alone does not prove a worktree is safe to remove.
+
 Use Linear when the work should be tracked across sessions, delegated to
 another agent, reported externally, or marked complete with durable evidence.
 
-## Hermes Use
+## Local Ornith Use
 
-Hermes can be used as the solo loop worker when it is installed and configured.
-For normal local repo tests it does not require E2B. Use a normal user-owned
-checkout path so Hermes file tools can write safely.
+Ornith is the local, open-weight execution lane for coding tasks that should not
+consume metered model-API tokens. Run it through the governed operator-agent or
+Zellij surfaces; Codex, Symphony, Linear, worktree contracts, and receipts retain
+loop ownership and done authority.
 
-Use E2B or another sandbox only when the task is untrusted, destructive,
-resource-heavy, or needs parallel disposable environments.
+"Tokenless" means no metered model-API tokens on the Ornith path. Local compute,
+electricity, storage, and operator time remain real costs.
 
 ## Quick Decision Table
 
@@ -130,6 +200,7 @@ For this guide and its command:
 
 ```bash
 pnpm agent:solo-loop:test
+node --test scripts/test/ground-review.test.mjs
 pnpm agent:solo-loop:check
 git diff --check
 ```

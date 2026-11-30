@@ -15,7 +15,7 @@
 </script>
 
 	<section class="papers-section py-16 px-6">
-		<div class="max-w-7xl mx-auto">
+		<div class="papers-inner max-w-7xl mx-auto">
 			{#if title || subtitle}
 				<div class="section-header mb-12">
 					{#if title}
@@ -57,32 +57,46 @@
 
 <style>
 	.papers-section {
-		background: var(--color-bg-pure);
+		background: var(--color-performance-bg-pure);
+		overflow-x: clip;
+	}
+
+	.papers-inner {
+		min-width: 0;
 	}
 
 	.papers-list {
 		list-style: none;
 		margin: 0;
 		padding: 0;
+		min-width: 0;
+	}
+
+	.papers-list > li {
+		min-width: 0;
 	}
 
 	.section-title {
-		font-size: var(--text-h2);
-		color: var(--color-fg-primary);
+		font-size: var(--text-performance-h2);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.section-subtitle {
-		font-size: var(--text-body-lg);
-		color: var(--color-fg-tertiary);
+		font-size: var(--text-performance-body-lg);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	@media (max-width: 640px) {
 		.papers-section {
-			padding: var(--space-md) var(--space-md) var(--space-xl);
+			padding: var(--space-performance-md) 1rem var(--space-performance-xl);
 		}
 
 		.section-header {
-			margin-bottom: var(--space-md);
+			margin-bottom: var(--space-performance-md);
+		}
+
+		.papers-list {
+			gap: var(--space-performance-sm);
 		}
 	}
 
@@ -91,12 +105,12 @@
 	}
 
 	.empty-title {
-		font-size: var(--text-h2);
-		color: var(--color-fg-primary);
+		font-size: var(--text-performance-h2);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.empty-text {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	/* Fade in animation - CSS only */

@@ -1,327 +1,52 @@
 <script lang="ts">
-  import {
-    Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
-    SEO,
-    type ClearCardItem,
-    type ClearCtaItem
-  } from '@create-something/canon';
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import { nativeDisclosure } from '$lib/motion/evidenceDisclosure';
+  import AgencyWayfindingHero from '$lib/components/AgencyWayfindingHero.svelte';
+  import AgencyWayfindingOpening from '$lib/components/AgencyWayfindingOpening.svelte';
+  import AgencyRecordedWork from '$lib/components/AgencyRecordedWork.svelte';
+  import BuiltWork from '$lib/components/BuiltWork.svelte';
+  import MembershipOffer from '$lib/components/MembershipOffer.svelte';
+  import ProjectReviewEntry from '$lib/components/ProjectReviewEntry.svelte';
+  import { Button, PerformancePageSection, SEO } from '@create-something/canon';
+  import AgencyPerformanceReadback from '$lib/components/AgencyPerformanceReadback.svelte';
+  import ServicesMapPreview from '$lib/components/ServicesMapPreview.svelte';
+  import ServicesProductPath from '$lib/components/ServicesProductPath.svelte';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
-  import PublicAtlasCanvas from '$lib/components/PublicAtlasCanvas.svelte';
+  import { getPublicProduct } from '$lib/data/productFamily';
+  import { PUBLIC_PRICING } from '$lib/data/publicPricing';
+
+  const mapProduct = getPublicProduct('map');
+  const buildProduct = getPublicProduct('build');
+  const controlProduct = getPublicProduct('control');
 
   const services = [
+    { name: 'AI-native technical support membership', description: 'Recurring diagnosis, engineering improvements and learning support within an agreed scope.', type: 'Membership', price: PUBLIC_PRICING.membership.monthlyUsd, priceDescription: `${PUBLIC_PRICING.membership.label}; ${PUBLIC_PRICING.membership.terms}` },
     {
-      name: 'Trust Map',
-      description:
-        'A fixed first map of the workflow, object model, action boundary, approval path, and first safe delegation point.',
-      type: 'Entry wedge',
-      price: 'Custom',
-      priceDescription: 'Scoped diagnostic'
+      name: mapProduct.name,
+      description: mapProduct.customerJob,
+      type: 'Standalone product',
+      price: 0,
+      priceDescription: `${PUBLIC_PRICING.map.publicStarterLabel}; ${PUBLIC_PRICING.map.workspaceLabel}`
     },
     {
-      name: 'Workflow Pilot',
-      description:
-        'A single workflow rebuilt with clear rules, clean handoffs, and production-safe behavior.',
-      type: 'Implementation Sprint',
-      price: 'Custom',
+      name: buildProduct.name,
+      description: buildProduct.customerJob,
+      type: 'Implementation service',
       priceDescription: 'Scoped build'
     },
     {
-      name: 'Trust Layer',
-      description:
-        'Scoped actions, approval states, release checks, blocked states, and incident loops for workflows already in motion.',
-      type: 'Workflow Control Plan',
-      price: 'Custom',
-      priceDescription: 'Monthly'
+      name: controlProduct.name,
+      description: controlProduct.customerJob,
+      type: 'Managed AI Operations',
+      price: PUBLIC_PRICING.managedControl.startingMonthlyUsd,
+      priceDescription: `${PUBLIC_PRICING.managedControl.label}; after launch; Control includes Map`
     },
     {
       name: 'Enterprise Extension',
       description:
         'Audit-ready orchestration for regulated, high-volume, or multi-system workflows that need deterministic recovery.',
       type: 'Project + Managed',
-      price: 'Custom',
       priceDescription: 'Scoped implementation'
-    }
-  ];
-
-  const heroSignals: ClearCardItem[] = [
-    {
-      eyebrow: 'Map',
-      icon: 'folder',
-      title: '1 workflow',
-      detail: 'The handoff your team needs done without constant human coverage.'
-    },
-    {
-      eyebrow: 'Control',
-      icon: 'check',
-      title: '3 decision states',
-      detail: 'Auto-allow, approval-needed, or blocked with a reason.'
-    },
-    {
-      eyebrow: 'Surface',
-      icon: 'document',
-      title: 'Quiet brief',
-      detail: 'The operator sees only what needs judgment.'
-    }
-  ];
-
-  const fitCards: ClearCardItem[] = [
-    {
-      eyebrow: 'Good fit',
-      icon: 'success',
-      title: 'A named workflow is dragging',
-      detail:
-        'The strongest starting point is one workflow with a visible owner, repeated handoffs, and consequences when the handoff fails.',
-      points: [
-        'Crosses systems, teams, or permissions',
-        'Creates rework, customer risk, compliance concern, or revenue drag',
-        'Has someone who owns approval without wanting to watch all day'
-      ]
-    },
-    {
-      eyebrow: 'Not the fit',
-      icon: 'warning',
-      title: 'A vague automation wishlist',
-      detail:
-        'The work is not broad admin coverage, staff augmentation, or fake autonomy. It needs a concrete operating path.',
-      points: [
-        'No one can name the approval owner',
-        'The failure mode is still abstract',
-        'The goal is unattended action without scoped rules'
-      ]
-    }
-  ];
-
-  const commercialShape: ClearCardItem[] = [
-    {
-      eyebrow: 'Trust Map',
-      icon: 'search',
-      title: 'Diagnostic before build',
-      detail: 'Use this when the workflow is real but the safe delegation point is still unclear.',
-      points: [
-        'Timing: before implementation or platform selection',
-        'Output: workflow map, owner map, action boundary, first receipt plan',
-        'Exit: pilot recommendation, trust-layer scope, or no-build handoff'
-      ]
-    },
-    {
-      eyebrow: 'Workflow Pilot',
-      icon: 'settings',
-      title: 'One workflow to production proof',
-      detail:
-        'Use this when the first handoff is clear enough to rebuild and verify with real operating evidence.',
-      points: [
-        'Timing: one scoped workflow before broader automation',
-        'Output: implemented path, operator surface, runbook, release evidence',
-        'Exit: accepted handoff, blocked decisions, or trust-layer retainer'
-      ]
-    },
-    {
-      eyebrow: 'Trust Layer',
-      icon: 'check',
-      title: 'Monthly control around live work',
-      detail:
-        'Use this when a live workflow needs approval states, blocked states, release checks, and recovery loops.',
-      points: [
-        'Cadence: monthly control around work already in motion',
-        'Output: monitored decisions, receipts, incident notes, iteration queue',
-        'Exit: maintained control layer or transfer-ready operating package'
-      ]
-    },
-    {
-      eyebrow: 'Enterprise Extension',
-      icon: 'users',
-      title: 'Multi-team control path',
-      detail:
-        'Use this when the workflow crosses teams, systems, compliance needs, or account boundaries.',
-      points: [
-        'Shape: phased rollout with explicit procurement and access gates',
-        'Output: rollout plan, access model, audit posture, ownership design',
-        'Exit: managed implementation, platform handoff, or account transfer'
-      ]
-    }
-  ];
-
-  const directToolComparison: ClearCardItem[] = [
-    {
-      eyebrow: 'Agent tools',
-      icon: 'user',
-      title: 'The operator stays the safety system',
-      detail:
-        'Chat, coding agents, and copilots can move fast, but someone still has to know the workflow, watch the boundary, and decide what is allowed.'
-    },
-    {
-      eyebrow: 'Connector setup',
-      icon: 'settings',
-      title: 'Connection does not create trust',
-      detail:
-        'MCP servers and app integrations expose capability. The workflow still needs owners, action rules, approval paths, and recovery notes.'
-    },
-    {
-      eyebrow: 'Generic automation',
-      icon: 'refresh',
-      title: 'Speed without receipts creates cleanup debt',
-      detail:
-        'A workflow can run and still be unsafe if nobody can see what changed, why it ran, what stopped, or who approves the next move.'
-    },
-    {
-      eyebrow: 'Workflow Trust Layer',
-      icon: 'check',
-      title: 'The layer underneath the agent work',
-      detail:
-        'CREATE SOMETHING defines the operating path first, then wires agents, tools, approvals, and evidence into one controlled workflow.'
-    }
-  ];
-
-  const calibrationCards: ClearCardItem[] = [
-    {
-      eyebrow: 'Explore',
-      icon: 'document',
-      title: 'Start with the checklist',
-      detail:
-        'Use this when you know AI should help but the approval rule, owner, or first workflow is not clear yet.',
-      href: agencyCoreMessaging.governanceChecklistHref,
-      points: ['Buyer gives: a rough workflow', 'Buyer gets: the questions needed before scope']
-    },
-    {
-      eyebrow: 'Map',
-      icon: 'search',
-      title: 'Request a trust map',
-      detail:
-        'Use this when the workflow, stack, bottleneck, and risk boundary can be named without a long discovery cycle.',
-      href: agencyCoreMessaging.workflowTeardownHref,
-      points: [
-        'Buyer gives: systems, owner, drag, risk',
-        'Buyer gets: the first safe delegation path'
-      ]
-    },
-    {
-      eyebrow: 'Book',
-      icon: 'check',
-      title: 'Book the mapping session',
-      detail:
-        'Use this when there is urgency, an approval owner, and a real decision to make about workflow capacity.',
-      href: agencyCoreMessaging.servicesMappingSessionHref,
-      points: ['Buyer gives: decision timeline', 'Buyer gets: map, lane, and build recommendation']
-    }
-  ];
-
-  const proofRecords: ClearCardItem[] = [
-    {
-      eyebrow: 'Abundance',
-      icon: 'settings',
-      title: 'Workflow pilot with recruiter-gated agent work',
-      detail:
-        'Recruiter-gated agent work, shared operating data, job discovery, eval evidence, and explicit account-owner decisions.',
-      href: '/delivery/abundance',
-      points: ['Shows: pilot proof, agent boundary, public/private evidence split']
-    },
-    {
-      eyebrow: 'ShivWorks',
-      icon: 'folder',
-      title: 'Backend handoff with named access lanes',
-      detail:
-        'Developer runbook, named access lanes, production data boundaries, and a named-recipient approval gate.',
-      href: '/delivery/shivworks',
-      points: ['Shows: handoff proof, access control, ownership transfer options']
-    }
-  ];
-
-  const boundaryCards: ClearCardItem[] = [
-    {
-      eyebrow: 'You bring',
-      icon: 'user',
-      title: 'Workflow and approval owner',
-      detail:
-        'The business path, source accounts, constraints, and the person who can approve risk.'
-    },
-    {
-      eyebrow: 'I deliver',
-      icon: 'settings',
-      title: 'Rules, handoff, and evidence',
-      detail:
-        'The workflow map, action boundary, safe delegation path, runbook, and release evidence.'
-    },
-    {
-      eyebrow: 'Your team keeps',
-      icon: 'folder',
-      title: 'Context and control',
-      detail: 'Business context, approval ownership, operating receipts, code, and handoff notes.'
-    }
-  ];
-
-  const artifactCards: ClearCardItem[] = [
-    {
-      eyebrow: 'Map',
-      icon: 'folder',
-      title: 'Workflow map',
-      detail: 'Objects, owners, source systems, handoffs, and known failure points.'
-    },
-    {
-      eyebrow: 'Boundary',
-      icon: 'check',
-      title: 'Action rules',
-      detail: 'Auto-allow, approval-needed, and blocked states with reasons.'
-    },
-    {
-      eyebrow: 'Surface',
-      icon: 'document',
-      title: 'Operator brief',
-      detail: 'The visible state for Webflow, Dify, Linear, Notion, or a custom app.'
-    },
-    {
-      eyebrow: 'Evidence',
-      icon: 'download',
-      title: 'Runbook and receipts',
-      detail: 'Validation commands, deploy IDs, recovery paths, and handoff notes.'
-    }
-  ];
-
-  const objectionCards: ClearCardItem[] = [
-    {
-      eyebrow: 'Objection',
-      icon: 'refresh',
-      title: 'We already have automations',
-      detail:
-        'Keep the automations that work. The service adds the missing boundary: which actions can run, which wait for approval, and which stop with a reason.'
-    },
-    {
-      eyebrow: 'Objection',
-      icon: 'settings',
-      title: 'We can use agents directly',
-      detail:
-        'Use agents directly for low-risk work. Bring in a trust layer when the workflow touches customers, revenue, production, credentials, or account ownership.'
-    },
-    {
-      eyebrow: 'Objection',
-      icon: 'folder',
-      title: 'This sounds like a platform build',
-      detail:
-        'The first step is intentionally smaller: one workflow, one owner, one safe delegation path, and a clear no-build exit if the map is not convincing.'
-    }
-  ];
-
-  const ctaItems: ClearCtaItem[] = [
-    {
-      label: 'Before build',
-      icon: 'folder',
-      title: 'Name the workflow',
-      detail: 'Bring the handoff, owner, source systems, and risk you want out of manual rescue.'
-    },
-    {
-      label: 'During session',
-      icon: 'settings',
-      title: 'Map the control path',
-      detail: 'We define what can run, what waits, what stops, and what evidence proves it.'
-    },
-    {
-      label: 'After session',
-      icon: 'check',
-      title: 'Leave with the first safe path',
-      detail:
-        'You get the service lane, trust boundary, and implementation path before build work starts.'
     }
   ];
 
@@ -329,184 +54,216 @@
     {
       question: 'What is your primary service?',
       answer:
-        'Workflow Pilot fixes the first painful workflow. Trust Layer becomes the ongoing plan once speed needs approvals, release controls, and oversight.'
+        'We provide AI-native technical support: diagnosis, engineering improvements and help using what we deliver. We work between check-ins, show what changed and agree the next step. Focused is $900/month for one workstream and one milestone, with two check-ins and two remote work sessions available when useful. Team is $2,500/month for up to two workstreams and two milestones, with two check-ins and four remote sessions available. Remote sessions are an option for onboarding, pairing or troubleshooting. Larger Builds, managed Control and project costs are separate.'
     },
     {
       question: 'Are agents part of the workforce?',
       answer:
-        'They can be, when the workflow gives them a clear job, scoped tools, approval boundaries, and evidence.'
+        'Agents can help with tasks, but Control is not a replacement employee. You pay to manage the agreed live system, with no per-agent fees.'
+    },
+    {
+      question: 'How are AI usage and new workflows billed?',
+      answer:
+        'AI usage stays in your account when practical or is separately metered and reported. At 75% of forecasted monthly coverage, we schedule a capacity review rather than an automatic charge. New workflows and integrations are separately scoped through CREATE SOMETHING Build.'
     },
     {
       question: 'Do we need to understand MCP first?',
       answer:
-        'No. Bring the workflow and the accounts involved. I translate the technical choices into a stack boundary and implementation path.'
+        'No. Bring the task and the tools you use. We explain the technical choices and agree on what to build.'
     },
     {
       question: 'Do clients own the implementation?',
       answer:
-        'Yes. Clients retain ownership of code, workflows, operating documentation, and approval authority.'
+        'You retain your materials and approval authority. After full payment, you own commissioned code, workflows and documentation, except reusable provider tools licensed for continued use.'
     }
   ];
 </script>
 
 <SEO
-  title="Workflow Trust Layer | How I Work"
-  description="How CREATE SOMETHING makes one workflow safe to delegate: clear stack boundaries, decision states, evidence, and escalation when judgment is required."
-  keywords="workflow trust layer, workflow mapping, AI interaction design, safe to delegate AI workflow, workflow pilot, production automation, agent reliability"
-  ogImage="/og-image.svg"
+  title="AI-native Technical Support | How It Works"
+  description="Recurring technical support for your tools and workflows. We diagnose problems, engineer improvements and help your team use the result within an agreed scope."
+  keywords="AI workflow systems, workflow mapping, AI interaction design, governed AI workflow, workflow pilot, production automation, agent reliability"
+  ogImage="/og-image.png"
   propertyName="agency"
   {services}
   {faqItems}
 />
 
-<ClearPageSection
-  variant="hero"
-  layout="split"
-  titleLevel="h1"
-  eyebrow="How I Work"
-  title="Make one workflow safe to delegate."
-  description="Bring the operating path your team cannot keep covering by hand. I map the inputs, owners, approvals, and failure modes; rebuild the handoff; and add controlled agent capacity only where the boundary is clear."
->
-  {#snippet actions()}
-    <Button href="#atlas-warmup">
-      {agencyCoreMessaging.selfMapLabel}
-    </Button>
-    <Button href={agencyCoreMessaging.servicesMappingSessionHref} variant="secondary">
-      {agencyCoreMessaging.bookMappingSessionLabel}
-    </Button>
-  {/snippet}
+<div class="services-performance property-performance">
+  <div class="services-opening">
+  <AgencyWayfindingOpening>
+  <PerformanceCampaignOpening
+    eyebrow="AI-native technical support"
+    expression="editorial"
+    title="Bring a workflow, software problem or existing product."
+    lede="We diagnose problems in your software and AI workflows, agree on the change, build it, and help your team use the result."
+    density="compact"
+    artifactMobilePlacement="flow"
+    proof={[
+      { label: 'Owner', value: 'Named' },
+      { label: 'Protected action', value: 'Held' },
+      { label: 'Evidence', value: 'Attached' }
+    ]}
+  >
+    {#snippet actions()}
+      <Button href={agencyCoreMessaging.membershipInquiryHref}>
+        {agencyCoreMessaging.membershipInquiryLabel}
+      </Button>
+      <Button href={agencyCoreMessaging.servicesMappingSessionHref} variant="secondary">
+        {agencyCoreMessaging.bookMappingSessionLabel}
+      </Button>
+    {/snippet}
 
-  {#snippet aside()}
-    <ClearCardGrid
-      items={heroSignals}
-      columns={1}
-      density="compact"
-      ariaLabel="Workflow service signals"
-    />
-  {/snippet}
-</ClearPageSection>
+  </PerformanceCampaignOpening>
+  </AgencyWayfindingOpening>
+  </div>
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Fit check"
-  title="Bring one workflow with an owner, risk, and repeatable drag."
-  description="The work is strongest when the problem is concrete enough to map and important enough that brittle handoffs are already costing attention."
->
-  {#snippet after()}
-    <ClearCardGrid items={fitCards} columns={2} ariaLabel="Workflow fit check" />
-  {/snippet}
-</ClearPageSection>
+  <AgencyRecordedWork id="service-recorded-work" title="See what the work looks like." />
 
-<ClearPageSection
-  variant="soft"
-  eyebrow="Why this layer exists"
-  title="Tools can connect the work. They do not decide what should be trusted."
-  description="The durable value is the layer underneath the agent: the workflow boundary, approval model, recovery path, and evidence trail."
->
-  {#snippet after()}
-    <ClearCardGrid
-      items={directToolComparison}
-      columns={4}
-      ariaLabel="Direct tool setup versus Workflow Trust Layer"
-    />
-  {/snippet}
-</ClearPageSection>
+  <PerformancePageSection
+    id="support-scope"
+    eyebrow="Membership and scope"
+    title="Agree on the work before it begins."
+    variant="white"
+    layout="split"
+    density="compact"
+    ariaLabel="Technical support pricing, scope and ownership"
+  >
+    <p>
+      We work between check-ins, show what changed and agree the next step.
+      Compare the plans and complete membership terms below.
+    </p>
+    <p>
+      Delivered code follows your agreement; reusable provider tools are licensed for continued use.
+      Your team keeps approval authority.
+    </p>
+    {#snippet aside()}
+      <p>
+        Managed Control starts at $900/month for agreed live operations under a separate agreement.
+        Larger Builds and project costs are separate.
+      </p>
+    {/snippet}
+  </PerformancePageSection>
 
-<ClearPageSection
-  id="atlas-warmup"
-  variant="soft"
-  eyebrow="Public Atlas canvas"
-  title="Map the workflow before booking."
-  description="The public Atlas surface turns human tasks, AI tasks, system operations, data, constraints, and touchpoints into a first onboarding artifact. A constrained mapping agent can help shape the canvas without touching production systems."
->
-  {#snippet after()}
-    <PublicAtlasCanvas />
-  {/snippet}
-</ClearPageSection>
+  <details class="service-work-library" use:nativeDisclosure>
+    <summary>Explore more work and delivery stages <span aria-hidden="true">+</span></summary>
+    <div data-disclosure-body><BuiltWork /></div>
+  </details>
 
-<ClearPageSection
-  id="service-path"
-  variant="white"
-  eyebrow="Service path"
-  title="Every engagement has a clean exit."
-  description="Start with the smallest safe delegation point, prove the first workflow, then add the trust layer only when live work needs more control. Each step has a concrete output, a decision point, and a next-state the buyer can understand."
->
-  {#snippet after()}
-    <ClearCardGrid
-      items={commercialShape}
-      columns={4}
-      ariaLabel="Service path from map to trust layer"
-    />
-  {/snippet}
-</ClearPageSection>
+  <MembershipOffer />
 
-<ClearPageSection
-  variant="soft"
-  eyebrow="Offer calibration"
-  title="The funnel routes by readiness, not curiosity."
-  description="Explorers get the trust questions. Qualified buyers get a workflow map. Ready buyers bring the owner, systems, and timeline into a mapping session."
->
-  {#snippet after()}
-    <ClearCardGrid items={calibrationCards} columns={3} ariaLabel="Buyer readiness paths" />
-  {/snippet}
-</ClearPageSection>
+  <ProjectReviewEntry />
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Delivery proof"
-  title="Delivery records show what happens after the call."
-  description="The proof surface is not a portfolio screenshot. It shows the operating result, what stayed private, which decisions remain, and how ownership moves."
->
-  {#snippet after()}
-    <ClearCardGrid items={proofRecords} columns={2} ariaLabel="Delivery proof records" />
-  {/snippet}
-</ClearPageSection>
+  <details class="service-path-library" use:nativeDisclosure><summary>Compare Map, Build and Control <span aria-hidden="true">+</span></summary><div data-disclosure-body><AgencyWayfindingHero route="services" /><ServicesProductPath /></div></details>
+  <PerformancePageSection
+    id="remote-support"
+    eyebrow="Remote support"
+    title="Get help where the problem happens."
+    description="If a sign-in, local agent, or integration blocks your work, we can troubleshoot it together on your Mac."
+    variant="white"
+    layout="split"
+    density="compact"
+    ariaLabel="Remote support for client workflows"
+  >
+    <p>
+      Remote support is available when needed within an agreed client engagement.
+      Ask your CREATE SOMETHING contact to arrange a session. We confirm the task with you before connecting.
+    </p>
+    <p>
+      Our current setup kit supports Apple Silicon Macs.
+      Support scope and response times follow your agreement.
+      We do not enable unattended access as part of this setup.
+    </p>
+    {#snippet aside()}
+      <ol class="support-steps">
+        <li>
+          <h3>Set up once</h3>
+          <p>We send a Mac setup kit. You install RustDesk and grant the screen-sharing permissions yourself.</p>
+        </li>
+        <li>
+          <h3>Approve the session</h3>
+          <p>Share a one-time password when we agree to connect. You approve account sign-ins and any new permissions.</p>
+        </li>
+        <li>
+          <h3>Verify and close</h3>
+          <p>We test the fix together and record what changed. Quit RustDesk when the session ends.</p>
+        </li>
+      </ol>
+    {/snippet}
+  </PerformancePageSection>
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Ownership boundary"
-  title="Transparency creates calm when the workflow has clear boundaries."
-  description="Your team sees enough to trust and inherit the system. Sensitive credentials, private data, and platform-specific complexity stay behind the right operational boundary."
->
-  {#snippet after()}
-    <ClearCardGrid items={boundaryCards} columns={3} ariaLabel="Workflow ownership boundary" />
-  {/snippet}
-</ClearPageSection>
+  <AgencyPerformanceReadback embedded={true} wayfinding />
 
-<ClearPageSection
-  variant="soft"
-  eyebrow="What your team keeps"
-  title="Leave with maps, runbooks, and receipts your team can operate."
-  description="Every trust-layer project ships with artifacts your team can inspect, run, inherit, and improve after launch."
->
-  {#snippet after()}
-    <ClearCardGrid items={artifactCards} columns={4} ariaLabel="Service artifacts" />
-  {/snippet}
-</ClearPageSection>
+  <ServicesMapPreview />
+</div>
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Common objections"
-  title="The point is not more automation. The point is safer delegation."
-  description="The first engagement should make the next step clearer before it asks for a build."
->
-  {#snippet after()}
-    <ClearCardGrid items={objectionCards} columns={3} ariaLabel="Workflow Trust Layer objections" />
-  {/snippet}
-</ClearPageSection>
+<style>
+  .service-work-library, .service-path-library { border-block: 1px solid var(--color-performance-shell-border-default); }
+  .service-work-library > summary, .service-path-library > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-performance-md); min-height: 64px; padding: var(--space-performance-md) 6vw; cursor: pointer; font: var(--text-performance-body-sm)/1.5 var(--font-performance-interface); }
+  .service-work-library > summary > span, .service-path-library > summary > span { display: inline-block; transition: transform var(--duration-performance-micro) var(--ease-performance-standard); }
+  .service-work-library[open]:not(:global(.is-closing)) > summary > span, .service-path-library[open]:not(:global(.is-closing)) > summary > span { transform: rotate(45deg); }
+  @media (prefers-reduced-motion: reduce) { .service-work-library > summary > span, .service-path-library > summary > span { transition: none; } }
+  .service-work-library > summary:focus-visible, .service-path-library > summary:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 
-<ClearCtaBand
-  eyebrow="Map the workflow"
-  title="Map the workflow your team still protects by hand."
-  description="We will define the handoffs, approvals, failure modes, and escalation path before any implementation work starts."
-  items={ctaItems}
->
-  {#snippet actions()}
-    <Button href="#atlas-warmup">
-      {agencyCoreMessaging.selfMapLabel}
-    </Button>
-    <Button href={agencyCoreMessaging.servicesMappingSessionHref} variant="secondary">
-      {agencyCoreMessaging.bookMappingSessionLabel}
-    </Button>
-  {/snippet}
-</ClearCtaBand>
+  .services-opening :global(.performance-campaign-opening[data-density='compact']) { min-height: 0; }
+  .services-opening :global(.performance-campaign-opening[data-expression='editorial'][data-density='compact'] .performance-campaign-opening__content) { padding-bottom: var(--space-performance-xl); }
+
+  @media (min-width: 64rem) {
+    .services-opening :global(.performance-campaign-opening[data-expression='editorial'][data-density='compact']) {
+      grid-template-columns: minmax(0, 49fr) minmax(0, 44fr);
+      grid-template-rows: auto auto;
+      column-gap: 7%;
+      padding: 8.5rem 5% var(--space-performance-xl);
+    }
+    .services-opening :global(.performance-campaign-opening[data-expression='editorial'][data-density='compact'] .performance-campaign-opening__content) {
+      display: contents;
+    }
+    .services-opening :global(.performance-campaign-opening[data-expression='editorial'][data-density='compact'] .performance-campaign-opening__content header) {
+      grid-column: 1;
+      grid-row: 1;
+      width: 100%;
+      align-self: center;
+    }
+    .services-opening :global(.performance-campaign-opening[data-expression='editorial'][data-density='compact'] .performance-campaign-opening__artifact) {
+      position: relative;
+      inset: auto;
+      grid-column: 2;
+      grid-row: 1;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+      align-self: center;
+    }
+    .services-opening :global(.performance-campaign-opening[data-expression='editorial'][data-density='compact'] .performance-campaign-opening__proof) {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      margin-top: var(--space-performance-xl);
+    }
+  }
+
+  .services-performance {
+    background: var(--color-performance-paper, #f3f3f0);
+  }
+  .support-steps {
+    display: grid;
+    gap: 1.5rem;
+    margin: 0;
+    padding-left: 1.5rem;
+  }
+
+  .support-steps li {
+    padding-left: 0.5rem;
+  }
+
+  .support-steps h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1.125rem;
+    font-weight: var(--font-performance-semibold);
+  }
+
+  .support-steps p {
+    margin: 0;
+    color: var(--color-performance-muted);
+    line-height: 1.6;
+  }
+</style>

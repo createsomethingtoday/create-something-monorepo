@@ -112,7 +112,10 @@ class AcceptanceClient {
 }
 
 function assertOk(result, message) {
-	assert.ok(result.status >= 200 && result.status < 300, `${message} (${result.status}): ${result.bodyText}`);
+	assert.ok(
+		result.status >= 200 && result.status < 300,
+		`${message} (${result.status}): ${result.bodyText}`
+	);
 }
 
 function getConfirmableFieldKeys(threadView) {
@@ -200,8 +203,91 @@ async function prepareBookedCandidateThread(client) {
 	const reset = await client.postJson('/api/threads/reset', {});
 	assertOk(reset, 'Failed to reset session');
 
+	const homePage = await client.get('/');
+	assert.equal(homePage.status, 200, 'Expected / to render');
+	assert.match(
+		homePage.bodyText,
+		/\/abundance\/logo-mark\.png/,
+		'Expected the shared navigation to use the Abundance raster mark'
+	);
+	assert.match(
+		homePage.bodyText,
+		/rel="apple-touch-icon"[^>]+\/abundance\/apple-touch-icon\.png/,
+		'Expected the Abundance webclip metadata'
+	);
+	assert.match(
+		homePage.bodyText,
+		/rel="manifest"[^>]+\/abundance\/site\.webmanifest/,
+		'Expected the Abundance manifest metadata'
+	);
+	assert.match(homePage.bodyText, /Skip to main content/, 'Expected the shared skip link');
+	assert.match(
+		homePage.bodyText,
+		/aria-controls="primary-navigation"/,
+		'Expected the mobile navigation control relationship'
+	);
+	assert.match(
+		homePage.bodyText,
+		/aria-label="Open navigation"/,
+		'Expected an explicit closed navigation label'
+	);
+	assert.match(
+		homePage.bodyText,
+		/Start application/,
+		'Expected the applicant action to remain explicit in shared navigation'
+	);
+
+	const jobsPage = await client.get('/jobs');
+	assert.equal(jobsPage.status, 200, 'Expected /jobs to render');
+	assert.match(
+		jobsPage.bodyText,
+		/Filter open nursing roles/,
+		'Expected role discovery filters'
+	);
+	assert.match(
+		jobsPage.bodyText,
+		/Try ICU, Austin, or nights/,
+		'Expected a concrete role-search prompt'
+	);
+
 	const applyPage = await client.get('/apply');
 	assert.equal(applyPage.status, 200, 'Expected /apply to render');
+	assert.match(applyPage.bodyText, /Voice Concierge/i, 'Expected /apply voice entry point');
+
+	const voicePage = await client.get('/voice');
+	assert.equal(voicePage.status, 200, 'Expected /voice to render');
+	assert.match(voicePage.bodyText, /Say what fits/i, 'Expected branded voice experience');
+
+	const clientServicePage = await client.get('/client-service');
+	assert.equal(clientServicePage.status, 200, 'Expected /client-service to render');
+	assert.match(
+		clientServicePage.bodyText,
+		/Find the office/i,
+		'Expected the NPG client-service experience'
+	);
+	assert.match(
+		clientServicePage.bodyText,
+		/\/npg-client-service\/logo-mark\.png/,
+		'Expected the NPG client-service identity mark'
+	);
+	assert.match(
+		clientServicePage.bodyText,
+		/rel="apple-touch-icon"[^>]+\/npg-client-service\/apple-touch-icon\.png/,
+		'Expected the NPG client-service webclip metadata'
+	);
+	assert.match(
+		clientServicePage.bodyText,
+		/rel="manifest"[^>]+\/npg-client-service\/site\.webmanifest/,
+		'Expected the NPG client-service manifest metadata'
+	);
+
+	const clientServiceWebclip = await client.get('/npg-client-service/apple-touch-icon.png');
+	assert.equal(clientServiceWebclip.status, 200, 'Expected the NPG client-service webclip asset');
+	assert.doesNotMatch(
+		clientServicePage.bodyText,
+		/\/npg-client-service\/[^"']+\.svg/,
+		'Expected the NPG client-service identity to remain raster-only'
+	);
 
 	const created = await client.postJson('/api/threads', {});
 	assertOk(created, 'Failed to create thread');
@@ -212,6 +298,27 @@ async function prepareBookedCandidateThread(client) {
 		body: "I'm an ICU travel nurse looking for night shifts within 50 miles of Dallas, and I have an active compact license."
 	});
 	assertOk(sent, 'Failed to send intake message');
+
+	const threadPage = await client.get(`/chat/${threadId}`);
+	assert.equal(threadPage.status, 200, 'Expected candidate thread to render');
+	assert.match(
+		threadPage.bodyText,
+		/<title>[^<]+ \| Abundance Concierge<\/title>/,
+		'Expected a route-specific candidate thread title'
+	);
+	assert.match(
+		threadPage.bodyText,
+		/id="application-next-step"/,
+		'Expected the candidate next-step anchor'
+	);
+
+	const profilePage = await client.get(`/chat/${threadId}/profile`);
+	assert.equal(profilePage.status, 200, 'Expected candidate profile to render');
+	assert.match(
+		profilePage.bodyText,
+		/<title>[^<]+ details \| Abundance Concierge<\/title>/,
+		'Expected a route-specific candidate profile title'
+	);
 
 	let threadView = sent.body.threadView;
 	threadView = await confirmIfNeeded(client, threadId, threadView);

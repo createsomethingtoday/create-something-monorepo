@@ -1,8 +1,8 @@
 # Agency Article Image Workflow
 
-> Parent plan: `docs/AGENCY_BUYER_INTENT_ARTICLE_ENGINE.md`
-> Brief template: `packages/agency/content/templates/marketing/buyer-intent-article-brief.md`
-> Tracker template: `docs/examples/agency-buyer-intent-article-tracker.template.csv`
+> Parent plan: `docs/AGENCY_WORKFLOW_INTENT_ARTICLE_ENGINE.md`
+> Brief template: `packages/agency/content/templates/marketing/workflow-intent-article-brief.md`
+> Tracker template: `docs/examples/agency-workflow-intent-article-tracker.template.csv`
 
 ## Decision
 
@@ -16,6 +16,63 @@ Use the Canon image guidelines as the shared standard for generated and designed
 marketing visuals: `packages/ltd/src/lib/content/canon/guidelines/images.md`.
 Ona.com is the design and communication foundation, but CREATE SOMETHING owns the
 system-map, policy, receipt, validation, and handoff language.
+
+Use `docs/IMAGE_LANGUAGE_FOUNDATION.md` as the foundation for TASTE-backed image
+generation. TASTE supplies judgment context; generated images still need a named
+image family, proof requirement, source prompt, metadata, and review gate.
+For public-quality article and education visuals, prefer approved OpenAI
+generated exports over raw SVG or Atlas renders when the generated image better
+communicates the proof object.
+
+## Canvas-First Visual Language
+
+When a visual needs to explain a workflow, service, offer, case study, tool
+comparison, governance boundary, or agent behavior, default to a graph, SVG, or
+Atlas-style source brief with nodes and mapped relationships before creating a
+decorative graphic.
+
+The canvas is the communication artifact because it can serve both audiences:
+
+- Humans see ownership, handoffs, waits, stops, and proof surfaces quickly.
+- Agents receive a structured graph with roles, relationships, policy
+  boundaries, and next-action context.
+
+Use this hierarchy:
+
+1. Approved OpenAI generated export for marketing, articles, education,
+   presentations, social crops, client updates, and non-interactive route
+   sections when visual quality matters.
+2. Static story canvas or SVG/Atlas brief as source context, layout structure,
+   and fallback evidence when it meets the quality bar.
+3. Interactive Atlas canvas for education, intake, editing, accessibility, and
+   agent-operable workflow state.
+4. Sigma or Cosmograph only for large read-only network exploration where the
+   graph is too large for rich workflow editing.
+
+Do not move the source of truth into a renderer. The source of truth should be a
+graph artifact that can be adapted into a story canvas, an interactive canvas,
+large-network renderer, or an OpenAI generated export.
+
+When the source brief needs exact labels, topology, policy states, or evidence
+relationships, invoke the repo-owned `svg-education-precision` skill and run
+`pnpm agent:svg-education check <spec.json> <review.svg>`. Its geometry gate
+must pass before the SVG is used directly or supplied as Image2 context. A clean
+gate makes the source brief dependable; it does not by itself make the SVG the
+preferred `.agency` publication surface.
+
+Canvas visuals should show, at minimum:
+
+- accountable owner
+- durable workflow or data artifact
+- automation or system route
+- AI-assisted task when present
+- human judgment point
+- stop condition or policy boundary
+- receipt, log, dashboard, or inspection surface
+
+Animations can support story presentation, but they should only emphasize chapter
+focus, handoff traces, stop boundaries, and proof reveals. The underlying visual
+must remain understandable with motion disabled.
 
 ## Visual Asset Mix
 
@@ -46,9 +103,19 @@ Create original visuals for the operating-design point of view:
 These should be owned assets with editable source files. They can be reused,
 updated, and adapted across articles, demos, sales decks, and social posts.
 
+Prefer generating these from a graph, SVG, or Atlas source brief when the visual
+is about system behavior, not just brand mood. If the live route already has a
+matching starter map, reuse its graph as generation context instead of redrawing
+the workflow by hand.
+
 For generated images, use `gpt-image-2` when access is available and keep the
-source prompt beside the export. The prompt must state the image family, proof
-requirement, target surface, and constraints before style direction.
+source prompt and source brief beside the export. The prompt must state the
+image family, proof requirement, target surface, and constraints before style
+direction.
+Use the Image API for one completed prompt or direct edits. Use the Responses API
+image generation tool when the work needs conversational, multi-turn refinement.
+Use edits from an approved export when continuity matters more than fresh
+variation.
 
 ## Collect
 
@@ -101,6 +168,8 @@ Maintain a reusable visual kit with:
 
 - article hero template
 - comparison table style
+- Atlas node and relationship blocks
+- static story-canvas section layout
 - workflow diagram blocks
 - app icon cards
 - allowed / ask / blocked chips
@@ -200,6 +269,8 @@ Before publishing:
 
 - [ ] Visual plan is complete in the article brief.
 - [ ] Original hero or framework visual exists.
+- [ ] Workflow, governance, or agent-behavior visuals were attempted as an Atlas
+      canvas before a one-off graphic was created.
 - [ ] Primary owned visual is placed in the article body, not only as OG/social art.
 - [ ] Screenshot targets support concrete claims.
 - [ ] Screenshots are redacted and annotated.

@@ -1,18 +1,21 @@
-# @create-something/pi-policy-os
+# @createsomething/pi-policy-os
 
 **Policy OS starter** for [Pi](https://pi.dev) coding agents — governed AI execution with quality gates, policy auditing, and the Subtractive Triad review methodology.
 
 ## Install
 
 ```bash
-pi install npm:@create-something/pi-policy-os
+pi install npm:@createsomething/pi-policy-os
 ```
+
+Source price: **$0 under the MIT License**. Managed CREATE SOMETHING Control is a separate service, available from $900/month.
 
 ## What You Get
 
 ### Extension
 
 A lightweight quality gate extension that:
+
 - Warns when code files lack basic quality signals (missing types, untested exports)
 - Provides a `/policy-check` command to audit any codebase against Policy OS patterns
 - Shows governance status in the Pi footer
@@ -20,6 +23,9 @@ A lightweight quality gate extension that:
 ### Skills
 
 - `/skill:policy-os-starter` — What Policy OS is, how contract bundles work, the MCP-First Thesis
+- `/skill:debug-feedback-loop` — Repro-first debugging for bugs, failing checks, and performance regressions
+- `/skill:intent-mapping` — Decision, scope, validation, and handoff capture before ambiguous or long-running work
+- `/skill:tdd-vertical-slice` — Test-first vertical-slice development through public interfaces
 
 ### Prompt Templates
 
@@ -39,5 +45,5 @@ Policy OS is CREATE SOMETHING's governed execution platform:
 ## Go Further
 
 - [CREATE SOMETHING](https://createsomething.agency) — Custom MCP development and Policy OS delivery
-- [Three-Tier Framework](https://www.npmjs.com/package/@create-something/pi-three-tier-framework) — The architectural model
+- [Three-Tier Framework](https://www.npmjs.com/package/@createsomething/pi-three-tier-framework) — The architectural model
 - [Policy OS paper](https://createsomething.io/papers/policy-os-development-infrastructure)

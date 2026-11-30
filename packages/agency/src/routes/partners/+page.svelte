@@ -1,197 +1,127 @@
 <script lang="ts">
+  import AgencyHeroFrame from '$lib/components/AgencyHeroFrame.svelte';
   import {
     Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
+    PerformanceCardGrid,
+    PerformanceConversionHandoff,
+    PerformancePageSection,
     SEO,
-    type ClearCardItem,
-    type ClearCtaItem
+    type PerformanceCardItem,
+    type PerformanceCtaItem
   } from '@create-something/canon';
+  import IntegrationCatalog from '$lib/components/IntegrationCatalog.svelte';
+  import IntegrationCompatibilityRail from '$lib/components/IntegrationCompatibilityRail.svelte';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
-  const statusCards: ClearCardItem[] = [
+  const fitCards: PerformanceCardItem[] = [
     {
-      eyebrow: 'Primary',
-      icon: 'settings',
-      title: 'Dify Service Partner',
-      detail: 'Implementation, training, support, MCP setup, and trust-layer controls.'
+      eyebrow: 'Owned substrate',
+      icon: 'folder',
+      title: 'Substrate keeps the operating record.',
+      detail:
+        'Substrate is our database and work view. It keeps records, tasks, approvals, and results together.',
+      href: '/products',
+      points: ['Operating state', 'Human review', 'Receipts']
+    },
+    {
+      eyebrow: 'Agent environment',
+      icon: 'check',
+      title: 'OpenAI provides the AI models and coding tools we use.',
+      detail:
+        'We use OpenAI with agreed permissions and tests. The same tool definitions and checks help us evaluate Claude, open-weight and custom models when needed.',
+      href: '/stack',
+      points: ['Reasoning layer', 'Agent delivery', 'Portable contracts']
     },
     {
       eyebrow: 'Runtime',
       icon: 'folder',
-      title: 'Cloudflare PowerUP Consult',
-      detail: 'Workers, Pages, D1, and remote MCP surfaces as the controlled delivery substrate.'
-    },
-    {
-      eyebrow: 'Workspace',
-      icon: 'document',
-      title: 'Notion Solutions Partner',
-      detail: 'The operator workspace, PM layer, and template distribution proof.'
-    }
-  ];
-
-  const applicationQueue: ClearCardItem[] = [
-    {
-      eyebrow: 'Agent runtime',
-      icon: 'settings',
-      title: 'Dify',
+      title: 'Cloudflare runs the route.',
       detail:
-        'Use the Dify lane for implementation, marketplace readiness, and affiliate routing after acceptance.',
-      href: '/dify',
-      points: ['Service Partner first', 'Marketplace Partner after proof', 'Affiliate lane after acceptance']
-    },
-    {
-      eyebrow: 'Runtime substrate',
-      icon: 'folder',
-      title: 'Cloudflare',
-      detail:
-        'Use the Cloudflare lane for Workers, Pages, D1, remote MCPs, runbooks, and delivery evidence.',
+        'Cloudflare provides hosting, storage, and background tasks. We document ownership and recovery for the services we use.',
       href: '/cloudflare',
-      points: ['PowerUP Consult first', 'Self-Serve Agency when volume justifies it']
-    },
+      points: ['Workers and Pages', 'Durable state', 'Rollback path']
+    }
+  ];
+
+  const deliverables: PerformanceCardItem[] = [
     {
-      eyebrow: 'Operator workspace',
+      eyebrow: 'Map',
       icon: 'document',
-      title: 'Notion',
-      detail:
-        'Use the Notion lane for PM visibility, client-readable evidence, templates, and human review.',
-      href: '/notion',
-      points: ['Solutions Partner first', 'Technology Partner later']
+      title: 'Workflow map',
+      detail: 'The handoff, owner, source systems, allowed actions, and risk boundary.'
     },
     {
-      eyebrow: 'Reasoning host',
-      icon: 'check',
-      title: 'OpenAI readiness',
-      detail:
-        'Use OpenAI as reasoning and agent-host proof while CREATE SOMETHING owns scoped tools, approvals, evals, and trust boundaries.',
-      href: '/stack',
-      points: ['Do not overclaim', 'No unsupported affiliate or reseller claim']
-    }
-  ];
-
-  const operatingLoop: ClearCardItem[] = [
-    {
-      eyebrow: '01',
-      icon: 'document',
-      title: 'Apply with one story',
-      detail:
-        'CREATE SOMETHING builds controlled AI workflow systems: agent surface, runtime substrate, operator workspace, and trust receipts.'
-    },
-    {
-      eyebrow: '02',
-      icon: 'arrow-right',
-      title: 'Route each lead correctly',
-      detail:
-        'Self-serve buyers use disclosed affiliate or marketplace paths only after approval. Implementation and co-sell buyers stay in partner lanes.'
-    },
-    {
-      eyebrow: '03',
-      icon: 'check',
-      title: 'Publish sanitized proof',
-      detail:
-        'Use inventories, public trust catalogs, screenshots, diagrams, templates, and setup steps without exposing private records.'
-    },
-    {
-      eyebrow: '04',
-      icon: 'refresh',
-      title: 'Convert delivery into distribution',
-      detail:
-        'Turn repeated builds into Dify templates, Notion templates, Cloudflare runbooks, and reusable MCP cards once proven.'
-    }
-  ];
-
-  const partnerArtifacts: ClearCardItem[] = [
-    {
-      eyebrow: 'Strategy',
-      icon: 'document',
-      title: 'partner_stack_packet.md',
-      detail: 'One narrative tying Dify, Cloudflare, Notion, and OpenAI to the same controlled workflow system.'
-    },
-    {
-      eyebrow: 'Review',
-      icon: 'search',
-      title: 'surface_review_2026_05_17.md',
-      detail: 'Current review of partner, affiliate, MCP, agent, trust, and public-page alignment.'
-    },
-    {
-      eyebrow: 'Apply',
-      icon: 'edit',
-      title: 'application_drafts.md',
-      detail: 'Program-specific copy with conservative claims and sanitized implementation proof.'
-    },
-    {
-      eyebrow: 'Route',
-      icon: 'arrow-right',
-      title: 'lead_routing_rules.md',
-      detail: 'Rules separating affiliate, marketplace, partner, reseller, and client delivery opportunities.'
-    }
-  ];
-
-  const guardrails: ClearCardItem[] = [
-    {
-      eyebrow: 'Claims',
-      icon: 'warning',
-      title: 'No unsupported partner claim',
-      detail: 'No official partner, certified provider, reseller, or technology alliance claim before acceptance.'
-    },
-    {
-      eyebrow: 'Brand',
-      icon: 'warning',
-      title: 'No implied endorsement',
-      detail: 'No vendor commercial brand use in sales collateral unless the relevant program authorizes it.'
-    },
-    {
-      eyebrow: 'Privacy',
-      icon: 'folder',
-      title: 'No private proof',
-      detail: 'No raw traces, secrets, private hub details, client records, billing details, or broad connector surfaces in public proof.'
-    },
-    {
-      eyebrow: 'Disclosure',
-      icon: 'check',
-      title: 'No affiliate links before approval',
-      detail: 'Affiliate links wait for acceptance, disclosure language, declared domains, and payment/tax setup.'
-    }
-  ];
-
-  const ctaItems: ClearCtaItem[] = [
-    {
-      label: 'Agent surface',
+      eyebrow: 'Boundary',
       icon: 'settings',
-      title: 'Dify',
-      detail: 'Visible workflows, app packaging, templates, and eval gates.'
+      title: 'Tool boundary',
+      detail: 'Which tool reads, writes, routes, waits, stops, or asks for approval.'
+    },
+    {
+      eyebrow: 'Control',
+      icon: 'check',
+      title: 'Approval path',
+      detail: 'What can run automatically, what needs a person, and what must stop.'
+    },
+    {
+      eyebrow: 'Proof',
+      icon: 'arrow-right',
+      title: 'Evidence trail',
+      detail: 'Runbook, receipt, rollback note, or review surface the operator can keep.'
+    }
+  ];
+
+  const ctaItems: PerformanceCtaItem[] = [
+    {
+      label: 'Agent environment',
+      icon: 'check',
+      title: 'OpenAI',
+      detail: 'Primary reasoning and agent delivery.'
     },
     {
       label: 'Runtime',
       icon: 'folder',
       title: 'Cloudflare',
-      detail: 'Workers, Pages, D1, queues, remote MCP endpoints, and rollback paths.'
+      detail: 'Owned route and state.'
+    }
+  ];
+
+  const faqItems = [
+    {
+      question: 'What is the workflow tool stack?',
+      answer:
+        'CREATE SOMETHING maintains the system layer for agreed support. Cloudflare provides infrastructure and OpenAI provides intelligence. Substrate keeps workflow records, approvals, and results together. Ownership follows the agreed service scope.'
     },
     {
-      label: 'Workspace',
-      icon: 'document',
-      title: 'Notion',
-      detail: 'PM visibility, evidence surfaces, templates, and human review.'
+      question: 'Why not lead with vendor badges?',
+      answer:
+        'Start with the task and the tools it needs. The directory lists available connections. A listing does not mean an account is connected or that access has been approved.'
+    },
+    {
+      question: 'How does this help a team choose the right path?',
+      answer:
+        'We agree on the task first. Then we choose the tools, data storage, and hosting it needs, with permissions for each.'
     }
   ];
 </script>
 
 <SEO
-  title="Partner Stack | CREATE SOMETHING .agency"
-  description="CREATE SOMETHING partner stack for controlled AI workflow systems: Dify agent surfaces, Cloudflare runtime, Notion workspaces, and OpenAI readiness."
-  keywords="Dify partner, Cloudflare partner, Notion partner, AI workflow systems, MCP partner stack"
-  ogImage="/og-image.svg"
+  title="Connected Tools | CREATE SOMETHING .agency"
+  description="AI-native technical support for the tools your team uses. See available connections and how we support AI, hosting, and work records."
+  keywords="workflow tool stack, AI workflow systems, Substrate database, OpenAI agents, Cloudflare workflow runtime, MCP tool boundary"
+  ogImage="/og-image.png"
   propertyName="agency"
+  {faqItems}
 />
 
-<ClearPageSection
+<AgencyHeroFrame>
+<PerformancePageSection
   variant="hero"
-  layout="split"
+  layout="stack"
   titleLevel="h1"
-  eyebrow="Partner Stack"
-  title="One partner story for controlled AI workflow systems."
-  description="The partner surface should not read like unrelated badges. Dify carries the visible agent runtime, Cloudflare carries the deployable substrate, Notion carries the operator workspace, and OpenAI readiness stays bounded by real authorization."
+  expression="editorial"
+  eyebrow="Tools we support"
+  title="Connect the tools your task needs."
+  description="Bring the task and the tools your team uses. We diagnose the problem, check available connections, and agree on access before making changes."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -201,66 +131,53 @@
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
   {/snippet}
+</PerformancePageSection>
+</AgencyHeroFrame>
 
-  {#snippet aside()}
-    <ClearCardGrid
-      items={statusCards}
-      columns={1}
-      density="compact"
-      ariaLabel="Partner stack status"
+<PerformancePageSection
+  id="tool-fit"
+  variant="white"
+  eyebrow="Tool fit"
+  title="What each part of the system does."
+  description="CREATE SOMETHING maintains the system layer for agreed support. Cloudflare provides infrastructure and OpenAI provides intelligence. Your materials and agreed deliverables remain distinct from our reusable tools."
+>
+  {#snippet after()}
+    <PerformanceCardGrid items={fitCards} columns={3} ariaLabel="Workflow tool fit" />
+    <p class="dots-guide-link">Curious about personal agents? <a href="/openai-dots">Meet Canon in our OpenAI dots guide.</a> Follow a task from first thought to human review.</p>
+    <p class="dots-guide-link">For a practice-specific example, <a href="/dental-ai-agents">see how OpenAI can support a dental front desk.</a> Approved answers, confirmation, and visible records.</p>
+    <IntegrationCompatibilityRail surface="partners" />
+    <IntegrationCatalog />
+  {/snippet}
+</PerformancePageSection>
+
+<PerformancePageSection
+  id="tool-deliverables"
+  variant="soft"
+  eyebrow="What you keep"
+  title="See how the tools work together."
+  description="The plan shows each step, who approves it, when the system stops, and what record is kept."
+>
+  {#snippet after()}
+    <PerformanceCardGrid
+      items={deliverables}
+      columns={4}
+      ariaLabel="Workflow tool stack deliverables"
     />
   {/snippet}
-</ClearPageSection>
+</PerformancePageSection>
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Application lanes"
-  title="Each partner page has one job."
-  description="The public pages qualify the lane, explain the boundary, and route buyers without implying approval before the partner program actually grants it."
->
-  {#snippet after()}
-    <ClearCardGrid items={applicationQueue} columns={4} ariaLabel="Partner application lanes" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="soft"
-  eyebrow="Operating loop"
-  title="Apply, route, prove, then productize."
-  description="The partner system turns delivery evidence into distribution only after the workflow, disclosure, setup, and support path are ready."
->
-  {#snippet after()}
-    <ClearCardGrid items={operatingLoop} columns={4} ariaLabel="Partner operating loop" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="white"
-  eyebrow="Evidence files"
-  title="Partner proof stays sanitized and traceable."
-  description="The useful artifacts are strategy packets, application drafts, lead-routing rules, and proof inventories that can be shared without leaking client-private records."
->
-  {#snippet after()}
-    <ClearCardGrid items={partnerArtifacts} columns={4} ariaLabel="Partner evidence files" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="soft"
-  eyebrow="Guardrails"
-  title="Conservative claims protect the channel."
-  description="The partner stack is credible because it does not pretend approval, endorsement, or affiliate rights exist before they do."
->
-  {#snippet after()}
-    <ClearCardGrid items={guardrails} columns={4} ariaLabel="Partner guardrails" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearCtaBand
-  eyebrow="Map the lane"
-  title="Bring one workflow into the right partner path."
-  description="I’ll identify whether the work belongs in agent runtime, infrastructure runtime, operator workspace, or a broader implementation referral."
-  items={ctaItems}
+<PerformanceConversionHandoff
+  expression="editorial"
+  eyebrow="Map the workflow"
+  title="Choose the task before choosing the tools."
+  description="Diagnose the task with the person responsible. Agree on the improvement, then build and test it. If you deliver client work, read the service-provider guide."
+  steps={ctaItems}
+  handoff={{
+    owner: 'Workflow owner',
+    authority: 'Named tool boundary',
+    proof: 'Shared workflow receipt',
+    state: 'review'
+  }}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -269,5 +186,11 @@
     <Button href={agencyCoreMessaging.workflowMappingSessionHref} variant="secondary">
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
+    <Button href="/for-service-providers" variant="secondary">Use it with clients</Button>
   {/snippet}
-</ClearCtaBand>
+</PerformanceConversionHandoff>
+
+<style>
+  .dots-guide-link {margin-block:24px; max-width:65ch; line-height:1.7; color:var(--color-performance-muted);}
+  .dots-guide-link a {color:var(--color-performance-ink); text-decoration:underline; text-underline-offset:4px;}
+</style>

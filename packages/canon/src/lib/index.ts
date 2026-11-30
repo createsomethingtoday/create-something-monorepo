@@ -4,6 +4,11 @@
 // Components
 export * from './components/index.js';
 
+// Machine-readable Canon registry
+export * from './registry/index.js';
+export * from './overlays/index.js';
+export * from './modality-readiness/index.js';
+
 // Utils (excluding clipboard which conflicts with diagrams export)
 export {
     markExperimentCompleted,
@@ -142,6 +147,9 @@ export * from './brand/index.js';
 // Newsletter (subscription and unsubscribe)
 export * from './newsletter/index.js';
 
+// Search discovery contracts (sitemaps and related machine-readable surfaces)
+export * from './search/index.js';
+
 // Icons (Canon icon system)
 export * from './icons/index.js';
 
@@ -150,6 +158,12 @@ export * from './patterns/index.js';
 
 // Diagrams (data visualization)
 export * from './diagrams/index.js';
+
+// Atlas (workflow graph and renderer primitives)
+export * from './atlas/index.js';
+
+// Governance products (Atlas, Signal, Decision, Proof)
+export * from './governance/index.js';
 
 // Insights (shareable key insight visuals)
 export * from './insights/index.js';
@@ -171,3 +185,6 @@ export * from './filtering/index.js';
 
 // MagicUI (premium UI effects - use sparingly)
 export * from './magicui/index.js';
+
+// Original conceptual illustrations; static by default, no implied live telemetry.
+export * from './isometric/index.js';

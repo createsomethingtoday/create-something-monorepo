@@ -1,182 +1,308 @@
 <script lang="ts">
-	import '../app.css';
-	import { onMount } from 'svelte';
-	import { afterNavigate, onNavigate, goto, invalidateAll } from '$app/navigation';
-	import { Navigation, Footer, Analytics, ModeIndicator, LayoutSEO } from '@create-something/canon';
-	import { UnifiedSearch } from '@create-something/canon/navigation';
-	import { page } from '$app/stores';
+  import { SkipToContent } from '@create-something/canon/components';
+  import '../app.css';
+  import '$lib/styles/research.css';
+  import '$lib/styles/operator.css';
+  import '$lib/styles/io-journal.css';
+  import { onMount } from 'svelte';
+  import { afterNavigate, onNavigate, goto, invalidateAll } from '$app/navigation';
+  import { Navigation, Footer, Analytics, ModeIndicator, LayoutSEO } from '@create-something/canon';
+  import { UnifiedSearch } from '@create-something/canon/navigation';
+  import { getIoFooterHandoff } from '$lib/config/footerHandoff';
+  import { isIoResearchSurface } from '$lib/config/researchSurface';
+  import { isWebflowDocument } from '$lib/config/webflowDocuments';
+  import { page } from '$app/stores';
+  import { newsletterMetadata } from '$lib/newsletter/measurement';
 
-	// View Transitions API - Hermeneutic Navigation
-	// "Navigation should feel like dwelling, not jumping"
-	onNavigate((navigation) => {
-		// Progressive enhancement: skip if API not available
-		if (!document.startViewTransition) return;
+  // View Transitions API - Hermeneutic Navigation
+  // "Navigation should feel like dwelling, not jumping"
+  onNavigate((navigation) => {
+    // Progressive enhancement: skip if API not available
+    if (!document.startViewTransition) return;
 
-		// Respect reduced motion preference
-		if (typeof window !== 'undefined') {
-			const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-			if (prefersReducedMotion) return;
-		}
+    // Respect reduced motion preference
+    if (typeof window !== 'undefined') {
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReducedMotion) return;
+    }
 
-		// Set mode-specific duration (300ms for .io - analytical)
-		document.documentElement.style.setProperty('--view-transition-duration', '300ms');
+    // Set mode-specific duration (300ms for .io - analytical)
+    document.documentElement.style.setProperty('--duration-performance-view-transition', '300ms');
 
-		return new Promise((resolve) => {
-			document.startViewTransition(async () => {
-				resolve();
-				await navigation.complete;
-			});
-		});
-	});
+    return new Promise((resolve) => {
+      document.startViewTransition(async () => {
+        resolve();
+        await navigation.complete;
+      });
+    });
+  });
 
-	// Handle cross-property entry animations
-	onMount(() => {
-		// Check if arriving from another CREATE Something property
-		const transitionFrom = sessionStorage.getItem('cs-transition-from');
-		if (transitionFrom) {
-			sessionStorage.removeItem('cs-transition-from');
-			sessionStorage.removeItem('cs-transition-to');
-			sessionStorage.removeItem('cs-transition-time');
+  // Let the edge select Webflow-owned documents instead of the retained SPA router.
+  // Capture runs before SvelteKit's document click handler; browser defaults and hashes remain intact.
+  onMount(() => {
+    const markDocumentNavigation = (event: MouseEvent) => {
+      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin === window.location.origin && isWebflowDocument(destination.pathname) &&
+          !(destination.pathname === window.location.pathname && destination.hash)) {
+        anchor.setAttribute('data-sveltekit-reload', '');
+      }
+    };
+    document.addEventListener('click', markDocumentNavigation, true);
+    return () => document.removeEventListener('click', markDocumentNavigation, true);
+  });
 
-			// Play entry animation
-			document.body.classList.add('transitioning-in');
-			setTimeout(() => {
-				document.body.classList.remove('transitioning-in');
-			}, 500);
-		}
-	});
+  // Handle cross-property entry animations
+  onMount(() => {
+    // Check if arriving from another CREATE Something property
+    const transitionFrom = sessionStorage.getItem('cs-transition-from');
+    if (transitionFrom) {
+      sessionStorage.removeItem('cs-transition-from');
+      sessionStorage.removeItem('cs-transition-to');
+      sessionStorage.removeItem('cs-transition-time');
 
-	let { children, data } = $props();
+      // Play entry animation
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.body.classList.add('transitioning-in');
+        setTimeout(() => {
+          document.body.classList.remove('transitioning-in');
+        }, 500);
+      }
+    }
+  });
 
-	// Handle logout
-	async function handleLogout() {
-		await fetch('/api/auth/logout', { method: 'POST' });
-		await invalidateAll();
-		goto('/');
-	}
+  let { children, data } = $props();
+  let mobileNavigationOpen = $state(false);
+  const isResearchSurface = $derived(isIoResearchSurface($page.url.pathname, $page.route.id));
+  const footerHandoff = $derived(getIoFooterHandoff($page.url.pathname));
 
-	const navLinks = [
-		{ label: 'Experiments', href: '/experiments' },
-		{ label: 'Papers', href: '/papers' },
-		{ label: 'Methodology', href: '/methodology' },
-		{ label: 'About', href: '/about' }
-	];
+  // Handle logout
+  async function handleLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    await invalidateAll();
+    goto('/');
+  }
 
-	// Quick access items for unified search
-	const quickAccessItems = [
-		{ id: 'nav-papers', label: 'Papers', description: 'Research papers and analysis', href: '/papers', icon: '📖', keywords: ['read', 'research', 'learn'] },
-		{ id: 'nav-experiments', label: 'Experiments', description: 'Tracked experiment results', href: '/experiments', icon: '🧪', keywords: ['try', 'data', 'results'] },
-		{ id: 'nav-methodology', label: 'Methodology', description: 'Research methodology', href: '/methodology', icon: '📐', keywords: ['process', 'approach'] },
-		{ id: 'nav-categories', label: 'Categories', description: 'Browse by topic', href: '/categories', icon: '🏷️', keywords: ['topics', 'browse'] },
-		{ id: 'nav-space', label: 'Go to .space', description: 'Interactive experiments', href: 'https://createsomething.space', icon: '🧪', keywords: ['explore', 'try', 'interactive'] },
-		{ id: 'nav-agency', label: 'Go to .agency', description: 'Professional services', href: 'https://createsomething.agency', icon: '🔨', keywords: ['services', 'hire', 'work'] },
-		{ id: 'nav-ltd', label: 'Go to .ltd', description: 'Canon principles and patterns', href: 'https://createsomething.ltd', icon: '📜', keywords: ['canon', 'principles', 'foundation'] },
-	];
+  const navLinks = [
+    { label: 'Experiments', href: '/experiments' },
+    { label: 'Papers', href: '/papers' },
+    { label: 'Methodology', href: '/methodology' },
+    { label: 'About', href: '/about' }
+  ];
 
-	// Handle hash scrolling
-	function scrollToHash(hash: string) {
-		if (!hash) return;
+  // Quick access items for unified search
+  const quickAccessItems = [
+    {
+      id: 'nav-papers',
+      label: 'Papers',
+      description: 'Research papers and analysis',
+      href: '/papers',
+      icon: '📖',
+      keywords: ['read', 'research', 'learn']
+    },
+    {
+      id: 'nav-experiments',
+      label: 'Experiments',
+      description: 'Tracked experiment results',
+      href: '/experiments',
+      icon: '🧪',
+      keywords: ['try', 'data', 'results']
+    },
+    {
+      id: 'nav-methodology',
+      label: 'Methodology',
+      description: 'Research methodology',
+      href: '/methodology',
+      icon: '📐',
+      keywords: ['process', 'approach']
+    },
+    {
+      id: 'nav-categories',
+      label: 'Categories',
+      description: 'Browse by topic',
+      href: '/categories',
+      icon: '🏷️',
+      keywords: ['topics', 'browse']
+    },
+    {
+      id: 'nav-newsletters',
+      label: 'Newsletter archive',
+      description: 'Operator field notes and practical links',
+      href: '/newsletters',
+      icon: '✉️',
+      keywords: ['newsletter', 'field notes', 'archive', 'subscribe']
+    },
+    {
+      id: 'nav-space',
+      label: 'Go to .space',
+      description: 'Interactive experiments',
+      href: 'https://createsomething.space',
+      icon: '🧪',
+      keywords: ['explore', 'try', 'interactive']
+    },
+    {
+      id: 'nav-agency',
+      label: 'Go to .agency',
+      description: 'Professional services',
+      href: 'https://createsomething.agency',
+      icon: '🔨',
+      keywords: ['services', 'hire', 'work']
+    },
+    {
+      id: 'nav-ltd',
+      label: 'Go to .ltd',
+      description: 'Canon principles and patterns',
+      href: 'https://createsomething.ltd',
+      icon: '📜',
+      keywords: ['canon', 'principles', 'foundation']
+    }
+  ];
 
-		// Try multiple times with increasing delays to ensure component is rendered
-		const attemptScroll = (attempts = 0, maxAttempts = 5) => {
-			const element = document.querySelector(hash);
-			if (element) {
-				// Account for fixed navigation height (approximately 72px)
-				const navHeight = 72;
-				const elementPosition = element.getBoundingClientRect().top + window.pageYOffset;
-				const offsetPosition = elementPosition - navHeight;
+  // Handle hash scrolling
+  function scrollToHash(hash: string) {
+    if (!hash) return;
 
-				window.scrollTo({
-					top: offsetPosition,
-					behavior: 'smooth'
-				});
-			} else if (attempts < maxAttempts) {
-				setTimeout(() => attemptScroll(attempts + 1, maxAttempts), 100 * (attempts + 1));
-			}
-		};
+    // Try multiple times with increasing delays to ensure component is rendered
+    const attemptScroll = (attempts = 0, maxAttempts = 5) => {
+      const element = document.querySelector(hash);
+      if (element) {
+        // Account for fixed navigation height (approximately 72px)
+        const navHeight = document.querySelector('nav')?.getBoundingClientRect().height ?? 72;
+        const elementPosition = element.getBoundingClientRect().top + window.pageYOffset;
+        const offsetPosition = elementPosition - navHeight;
 
-		attemptScroll();
-	}
+        window.scrollTo({
+          top: offsetPosition,
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+        });
+      } else if (attempts < maxAttempts) {
+        setTimeout(() => attemptScroll(attempts + 1, maxAttempts), 100 * (attempts + 1));
+      }
+    };
 
-	// Scroll to hash on mount (for direct links)
-	onMount(() => {
-		if (window.location.hash) {
-			setTimeout(() => scrollToHash(window.location.hash), 100);
-		}
-	});
+    attemptScroll();
+  }
 
-	// Scroll to hash after navigation
-	afterNavigate(({ to }) => {
-		if (to?.url.hash) {
-			setTimeout(() => scrollToHash(to.url.hash), 100);
-		}
-	});
+  // Scroll to hash on mount (for direct links)
+  onMount(() => {
+    if (window.location.hash) {
+      setTimeout(() => scrollToHash(window.location.hash), 100);
+    }
+  });
+
+  // Scroll to hash after navigation
+  afterNavigate(({ to }) => {
+    if (to?.url.hash) {
+      setTimeout(() => scrollToHash(to.url.hash), 100);
+    }
+  });
 </script>
 
 <LayoutSEO property="io" />
 
-<Analytics property="io" userId={data.user?.id} userOptedOut={data.user?.analytics_opt_out ?? false} />
-
-<!-- Unified Search - Cmd/Ctrl+K to open -->
-<UnifiedSearch
-	currentProperty="io"
-	localItems={quickAccessItems}
-	showMobileButton={!$page.url.pathname.startsWith('/papers') &&
-		!$page.url.pathname.startsWith('/experiments')}
+<Analytics
+  property="io"
+  globalMetadata={newsletterMetadata($page.url)}
+  userId={data.user?.id}
+  userOptedOut={data.user?.analytics_opt_out ?? false}
 />
 
-<div class="layout-root property-performance">
-	<Navigation
-		logo="CREATE SOMETHING"
-		links={navLinks}
-		currentPath={$page.url.pathname}
-		fixed={true}
-		ctaLabel="Contact"
-		ctaHref="/contact"
-		user={data.user}
-		onLogout={handleLogout}
-		showLogin={true}
-		loginHref="/login"
-		accountHref="/account"
-		visualStyle="clear"
-	/>
+{#if $page.url.pathname === '/newsletters/signup-form'}
+  <main class="io-journal newsletter-form-document" id="main-content">{@render children()}</main>
+{:else if $page.url.pathname.startsWith('/admin')}
+  <div class="io-journal io-journal-admin">{@render children()}</div>
+{:else}
+  <div
+    class="layout-root property-performance io-journal"
+    class:io-research-shell={isResearchSurface}
+    data-theme="light"
+  >
+    <!-- Unified Search - Cmd/Ctrl+K to open -->
+    <UnifiedSearch
+      currentProperty="io"
+      localItems={quickAccessItems}
+      showMobileButton={!$page.url.pathname.startsWith('/papers') &&
+        !$page.url.pathname.startsWith('/experiments') &&
+        !mobileNavigationOpen}
+      deferMobileButtonUntilCampaignExit={false}
+    />
 
-	<!-- Add top padding to account for fixed navigation -->
-	<main id="main-content" class="main-content">
-		{@render children()}
-	</main>
+    <SkipToContent />
+    <Navigation
+      logo="CREATE SOMETHING"
+      logoSuffix=".io"
+      logoAsset={{
+        src: '/brand/create-something-horizontal-black.svg',
+        mobileSrc: '/brand/create-something-mark-black.svg',
+        label: 'CREATE SOMETHING .io'
+      }}
+      links={navLinks}
+      currentPath={$page.url.pathname}
+      fixed={true}
+      ctaLabel="Contact"
+      ctaHref="/contact"
+      user={data.user}
+      onLogout={handleLogout}
+      showLogin={true}
+      loginHref="/login"
+      accountHref="/account"
+      visualStyle="editorial"
+      onMobileMenuChange={(open) => (mobileNavigationOpen = open)}
+    />
 
-	<Footer
-		mode="io"
-		showNewsletter={true}
-		turnstileSiteKey={data.turnstileSiteKey}
-		newsletterTitle="Get the monthly research digest"
-		newsletterDescription="Papers, experiments, and patterns—delivered."
-		aboutText="Systematic evaluation of AI-native development through tracked experiments. Real data from building with Claude Code and Cloudflare."
-		quickLinks={[
-			{ label: 'Experiments', href: '/experiments' },
-			{ label: 'Methodology', href: '/methodology' },
-			{ label: 'Categories', href: '/categories' },
-			{ label: 'About', href: '/about' },
-			{ label: 'Contact', href: '/contact' }
-		]}
-		showSocial={true}
-		isAuthenticated={!!data.user}
-		visualStyle="clear"
-	/>
+    <!-- Add top padding to account for fixed navigation -->
+    <main id="main-content" class="main-content" tabindex="-1">
+      {@render children()}
+    </main>
 
-	<!-- Mode of Being Indicator - Hermeneutic Circle Position -->
-	<ModeIndicator current="io" />
-</div>
+    <div data-footer-handoff={footerHandoff.kind}>
+      <Footer
+        mode="io"
+        showNewsletter={footerHandoff.showNewsletter}
+        turnstileSiteKey={data.turnstileSiteKey}
+        newsletterTitle="Get the monthly research digest"
+        newsletterDescription="Papers, experiments, and patterns—delivered."
+        aboutText="Systematic evaluation of AI-native development through tracked experiments. Real data from building with Claude Code and Cloudflare."
+        quickLinks={[
+          { label: 'Experiments', href: '/experiments' },
+          { label: 'Methodology', href: '/methodology' },
+          { label: 'Categories', href: '/categories' },
+          { label: 'About', href: '/about' },
+          { label: 'Newsletters', href: '/newsletters' },
+          { label: 'Contact', href: '/contact' }
+        ]}
+        footerCta={footerHandoff.showCommercialCta
+          ? {
+              title: 'Ready to turn evidence into an operating decision?',
+              label: 'Bring the workflow to .agency',
+              href: 'https://createsomething.agency/practice?source=io&intent=research-to-practice',
+              description: 'Carry the paper, method, and open question into a bounded workflow map.'
+            }
+          : undefined}
+        showSocial={true}
+        isAuthenticated={!!data.user}
+        visualStyle="editorial"
+        brandAsset={{
+          src: '/brand/create-something-footer-white.svg',
+          label: 'CREATE SOMETHING .io'
+        }}
+      />
+    </div>
+
+    <!-- Mode of Being Indicator - Hermeneutic Circle Position -->
+    <ModeIndicator current="io" />
+  </div>
+{/if}
 
 <style>
-	.layout-root {
-		min-height: 100vh;
-		background: var(--color-clear-porcelain, #f9f9f9);
-	}
+  .layout-root {
+    min-height: 100vh;
+    background: var(--color-performance-paper, #f3f3f0);
+  }
 
-	.main-content {
-		/* Navigation bar height offset: header (72px) + breathing room */
-		padding-top: calc(var(--header-height) + var(--space-md));
-	}
+  .main-content {
+    /* Reserve the fixed navigation; each route owns its internal section spacing. */
+    padding-top: var(--height-performance-header);
+  }
 </style>

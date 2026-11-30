@@ -56,7 +56,7 @@
   interface Props {
     asset: Asset;
     onClose: () => void;
-    onSave: (data: AssetUpdateData) => Promise<void>;
+    onSave: (data: AssetUpdateData) => Promise<{ versionWarning?: string } | void>;
     onArchive?: () => Promise<void>;
   }
 
@@ -214,7 +214,11 @@
       selectedScope = '';
       error = null;
       nameError = null;
+      nameWarning = null;
       isCheckingName = false;
+      nameCheckPending = false;
+      // Retire any in-flight check from the previously opened asset.
+      nameCheckSequence += 1;
     }
   });
 
@@ -222,8 +226,14 @@
   let isArchiving = $state(false);
   let error = $state<string | null>(null);
   let nameError = $state<string | null>(null);
+  let nameWarning = $state<string | null>(null);
   let isCheckingName = $state(false);
   let nameCheckTimeout: ReturnType<typeof setTimeout> | null = null;
+  // Identifies the newest check so a slow earlier response cannot overwrite it.
+  let nameCheckSequence = 0;
+  // True between a keystroke and the matching check resolving, so the
+  // "available" hint cannot appear for a name nothing has verified yet.
+  let nameCheckPending = $state(false);
   let showArchiveConfirm = $state(false);
 
   const originalName = $derived(asset.name);
@@ -295,17 +305,27 @@
   }
 
   async function checkNameUniqueness(name: string) {
+    // Claiming the sequence here also retires any in-flight request, so the
+    // synchronous branches below cannot be overwritten by a late response.
+    const requestId = ++nameCheckSequence;
+    const isCurrent = () => requestId === nameCheckSequence;
+
     if (!canEditName || name === originalName) {
       nameError = null;
+      nameWarning = null;
+      nameCheckPending = false;
       return;
     }
 
     if (!name.trim()) {
       nameError = 'Name is required';
+      nameWarning = null;
+      nameCheckPending = false;
       return;
     }
 
     isCheckingName = true;
+    nameWarning = null;
     try {
       const response = await fetch('/api/assets/check-name', {
         method: 'POST',
@@ -318,11 +338,19 @@
       }
 
       const data = (await response.json()) as { available: boolean };
+      if (!isCurrent()) return;
       nameError = data.available ? null : 'An asset with this name already exists';
+      nameWarning = null;
     } catch {
+      if (!isCurrent()) return;
       nameError = null;
+      nameWarning =
+        'Could not verify name availability. You can still save; the server will validate it.';
     } finally {
-      isCheckingName = false;
+      if (isCurrent()) {
+        isCheckingName = false;
+        nameCheckPending = false;
+      }
     }
   }
 
@@ -336,6 +364,7 @@
       clearTimeout(nameCheckTimeout);
     }
 
+    nameCheckPending = target.value.trim() !== originalName;
     nameCheckTimeout = setTimeout(() => {
       checkNameUniqueness(target.value);
     }, 500);
@@ -446,11 +475,6 @@
       return;
     }
 
-    if (isAppAsset && formData.appCategory.length > 2) {
-      error = 'Select at most two app categories';
-      return;
-    }
-
     isLoading = true;
 
     try {
@@ -555,7 +579,7 @@
           formData.creatorName
         );
         registerTextChange(
-          'creator website',
+          'creator Webflow account email override',
           '👀🎨📧 Creator WF Account Email (Override)',
           asset.creatorWebsite || '',
           formData.creatorWebsite
@@ -629,7 +653,12 @@
         );
       }
 
-      if (thumbnailUrl !== asset.thumbnailUrl) {
+      // asset.thumbnailUrl is undefined when there is no thumbnail while the
+      // local state normalizes to null, so compare against the same shape or
+      // every save of a thumbnail-less asset reports a phantom image change.
+      const thumbnailChanged = thumbnailUrl !== (asset.thumbnailUrl || null);
+
+      if (thumbnailChanged) {
         changedFields.push(isAppAsset ? 'app icon' : 'thumbnail');
         const oldUrls = asset.thumbnailUrl ? [{ url: asset.thumbnailUrl }] : [];
         const newUrls = thumbnailUrl ? [{ url: thumbnailUrl }] : [];
@@ -662,29 +691,13 @@
         };
       }
 
-      if (shouldCreateAssetVersionForChanges(structuredChanges)) {
-        fetch(`/api/assets/${asset.id}/versions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ changes: structuredChanges })
-        })
-          .then((response) => {
-            if (!response.ok) throw new Error(`Version snapshot failed (${response.status})`);
-          })
-          .catch((err) => {
-            // The save itself succeeded; warn so the user knows the history entry is missing.
-            console.error('Version snapshot failed:', err);
-            toast.warning('Saved, but version history could not be recorded for this change.');
-          });
-      }
-
       trackEvent('asset_update_started', {
         asset_id: asset.id,
         asset_name: asset.name,
         asset_category: asset.category,
         asset_subcategory: asset.subcategory,
         fields_changed: changedFields,
-        has_thumbnail_change: thumbnailUrl !== asset.thumbnailUrl,
+        has_thumbnail_change: thumbnailChanged,
         has_secondary_change: !arraysEqual(asset.secondaryThumbnails || [], secondaryThumbnails),
         has_carousel_change: !arraysEqual(asset.carouselImages || [], carouselImages)
       });
@@ -696,6 +709,9 @@
         thumbnailUrl,
         carouselImages
       };
+      if (shouldCreateAssetVersionForChanges(structuredChanges)) {
+        payload.assetVersionChanges = structuredChanges;
+      }
 
       if (canEditName) {
         payload.name = formData.name.trim();
@@ -708,8 +724,8 @@
         payload.appAvatarAltText = formData.appAvatarAltText;
         payload.paymentType = [...formData.paymentType];
         payload.visibility = formData.visibility;
-        payload.appCategory = [...formData.appCategory];
-        payload.creatorName = formData.creatorName;
+        // App category and creator name are read-only in Airtable, so they are
+        // shown for reference but never submitted.
         payload.creatorWebsite = formData.creatorWebsite;
         payload.creatorContactEmail = formData.creatorContactEmail;
         payload.appFeaturesOverview = [...formData.appFeaturesOverview];
@@ -728,7 +744,7 @@
         payload.secondaryThumbnails = [...secondaryThumbnails];
       }
 
-      await onSave(payload);
+      const saveResult = await onSave(payload);
 
       trackEvent('asset_update_completed', {
         asset_id: asset.id,
@@ -739,6 +755,9 @@
       });
 
       toast.success('Asset updated successfully');
+      if (saveResult?.versionWarning) {
+        toast.warning(saveResult.versionWarning);
+      }
       onClose();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save changes';
@@ -846,7 +865,9 @@
             <span class="field-hint checking">Checking availability...</span>
           {:else if nameError}
             <span class="field-hint error">{nameError}</span>
-          {:else if formData.name !== originalName && formData.name.trim()}
+          {:else if nameWarning}
+            <span class="field-hint warning">{nameWarning}</span>
+          {:else if !nameCheckPending && formData.name !== originalName && formData.name.trim()}
             <span class="field-hint success">Name is available</span>
           {/if}
         {:else}
@@ -1052,6 +1073,8 @@
             class="form-control native-select native-select--multi"
             multiple
             size="8"
+            disabled
+            aria-describedby="appCategory-hint"
             onchange={handleCategoryChange}
           >
             {#each APP_CATEGORY_OPTIONS as option}
@@ -1060,7 +1083,10 @@
               </option>
             {/each}
           </select>
-          <span class="field-hint">{formData.appCategory.length} of 2 categories selected</span>
+          <span class="field-hint" id="appCategory-hint">
+            {formData.appCategory.length} of 2 categories selected. Categories are managed by the
+            Marketplace team — contact support to change them.
+          </span>
         </div>
 
         <div class="form-field">
@@ -1083,11 +1109,25 @@
         <div class="form-row">
           <div class="form-field">
             <Label for="creatorName">Creator Name</Label>
-            <Input id="creatorName" type="text" bind:value={formData.creatorName} />
+            <Input
+              id="creatorName"
+              type="text"
+              disabled
+              aria-describedby="creatorName-hint"
+              bind:value={formData.creatorName}
+            />
+            <span class="field-hint" id="creatorName-hint">
+              Taken from your creator profile. Edit it in Profile settings.
+            </span>
           </div>
           <div class="form-field">
-            <Label for="creatorWebsite">Creator Website</Label>
-            <Input id="creatorWebsite" type="text" bind:value={formData.creatorWebsite} />
+            <Label for="creatorWebsite">Creator Webflow Account Email Override</Label>
+            <Input
+              id="creatorWebsite"
+              type="email"
+              bind:value={formData.creatorWebsite}
+              placeholder="creator@example.com"
+            />
           </div>
         </div>
 
@@ -1324,11 +1364,15 @@
   }
 
   .field-hint.error {
-    color: var(--color-error);
+    color: var(--color-error-ink);
+  }
+
+  .field-hint.warning {
+    color: var(--color-warning-ink);
   }
 
   .field-hint.success {
-    color: var(--color-success);
+    color: var(--color-success-ink);
   }
 
   .error-message {
@@ -1336,7 +1380,7 @@
     background: color-mix(in srgb, var(--color-error) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
     border-radius: var(--radius-md);
-    color: var(--color-error);
+    color: var(--color-error-ink);
     font-size: var(--text-body-sm);
   }
 

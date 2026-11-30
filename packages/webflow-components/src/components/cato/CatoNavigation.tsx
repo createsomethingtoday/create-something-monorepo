@@ -1,5 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { CatoInsightsMegaMenu, type CatoInsightLinkProp, type CatoInsightsDataProps } from './CatoInsights';
+import {
+  CatoInsightsMegaMenu,
+  type CatoInsightLinkProp,
+  type CatoInsightsDataProps
+} from './CatoInsights';
 
 export interface CatoNavigationImage {
   src: string;
@@ -14,8 +18,6 @@ export interface CatoNavigationProps extends CatoInsightsDataProps {
   aboutHref?: string;
   leadershipLink?: CatoInsightLinkProp;
   leadershipHref?: string;
-  boardLink?: CatoInsightLinkProp;
-  boardHref?: string;
   solutionsLink?: CatoInsightLinkProp;
   solutionsHref?: string;
   technologyLink?: CatoInsightLinkProp;
@@ -34,6 +36,20 @@ export interface CatoNavigationProps extends CatoInsightsDataProps {
   productSearchLink?: CatoInsightLinkProp;
   productSearchHref?: string;
   productSearchLabel?: string;
+  introKicker?: string;
+  heading?: string;
+  summary?: string;
+  introCtaLabel?: string;
+  browseKicker?: string;
+  featureTitle?: string;
+  featureSummary?: string;
+  featureCta?: string;
+  featureLabel?: string;
+  featureHref?: string;
+  featureItemsJson?: string;
+  showFeatureItems?: boolean;
+  showFeatureCta?: boolean;
+  featureItemLimit?: number;
   fixed?: boolean;
   showInsightsMegaMenu?: boolean;
 }
@@ -66,11 +82,11 @@ const CATO_NAV_CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1.5rem;
+    gap: 2.5rem;
     width: min(100%, 80rem);
     min-height: 5.5rem;
     margin: 0 auto;
-    padding: 1rem 2rem;
+    padding: 1.25rem 2.5rem;
   }
   .cato-nav a {
     color: inherit;
@@ -116,7 +132,7 @@ const CATO_NAV_CSS = `
   .cato-nav__links {
     display: flex;
     align-items: center;
-    gap: .35rem;
+    gap: 2rem;
     padding: .25rem;
     border-radius: .75rem;
   }
@@ -130,7 +146,7 @@ const CATO_NAV_CSS = `
     border-radius: .5rem;
     background: transparent;
     color: var(--cato-nav-muted);
-    padding: .65rem .85rem;
+    padding: .5rem 1rem;
     font: inherit;
     font-size: 1rem;
     line-height: 1.2;
@@ -167,10 +183,10 @@ const CATO_NAV_CSS = `
     left: 0;
     min-width: 14rem;
     border: 1px solid var(--cato-nav-border);
-    border-radius: .625rem;
+    border-radius: 1rem;
     background: var(--cato-nav-bg);
     box-shadow: 0 1.25rem 3rem rgba(17,16,15,.12);
-    padding: .5rem;
+    padding: 1rem 1.75rem 1rem 1.5rem;
     opacity: 0;
     transform: translate3d(0, .4rem, 0);
     pointer-events: none;
@@ -195,7 +211,7 @@ const CATO_NAV_CSS = `
     display: block;
     border-radius: .45rem;
     color: var(--cato-nav-muted);
-    padding: .72rem .85rem;
+    padding: .5rem 0;
     font-weight: 700;
   }
   .cato-nav__dropdown-item:hover,
@@ -250,13 +266,13 @@ const CATO_NAV_CSS = `
     min-height: 3.25rem;
     border-radius: .5rem;
     color: var(--cato-nav-white) !important;
-    background: #245a9f;
+    background: linear-gradient(135deg, #2f70b7, #245a9f 64%, #1f4e8b);
     padding: .8rem 1rem;
     font-weight: 700;
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 .7rem 1.35rem rgba(31,78,139,.12);
   }
   .cato-nav__cta:hover {
-    background: #1f4e8b;
+    background: linear-gradient(135deg, #2a65a7, #214f8c 64%, #1a4276);
   }
   .cato-nav__cta svg {
     width: 1rem;
@@ -339,7 +355,11 @@ function normalizePrefix(prefix = '') {
   return prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
 }
 
-function hrefForPage(page: string, linkMode: CatoInsightsDataProps['linkMode'] = 'webflow', pathPrefix = '') {
+function hrefForPage(
+  page: string,
+  linkMode: CatoInsightsDataProps['linkMode'] = 'webflow',
+  pathPrefix = ''
+) {
   const prefix = normalizePrefix(pathPrefix);
   const clean = linkMode === 'export' ? page : page.replace(/\.html$/, '');
   return `${prefix}/${clean}`.replace(/\/{2,}/g, '/');
@@ -349,20 +369,36 @@ function displayHref(value: string | undefined, fallback: string) {
   return value && value.trim() ? value.trim() : fallback;
 }
 
-function resolveLink(link: CatoInsightLinkProp | undefined, href: string | undefined, fallback: string) {
+function resolveLink(
+  link: CatoInsightLinkProp | undefined,
+  href: string | undefined,
+  fallback: string
+) {
   const resolvedHref = link?.href?.trim() || displayHref(href, fallback);
   const target = link?.target || undefined;
   return {
     href: resolvedHref,
     target,
-    rel: target === '_blank' ? 'noreferrer' : undefined,
+    rel: target === '_blank' ? 'noreferrer' : undefined
   };
 }
 
 function CaretIcon() {
   return (
-    <svg className="cato-nav__caret" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    <svg
+      className="cato-nav__caret"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+    >
+      <path
+        d="M4 6l4 4 4-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -370,7 +406,14 @@ function CaretIcon() {
 function ArrowIcon() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M7.5 15L12.5 10L7.5 5" fill="none" stroke="currentColor" strokeWidth="1.66667" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M7.5 15L12.5 10L7.5 5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.66667"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -385,8 +428,6 @@ export const CatoNavigation: React.FC<CatoNavigationProps> = ({
   aboutHref,
   leadershipLink,
   leadershipHref,
-  boardLink,
-  boardHref,
   solutionsLink,
   solutionsHref,
   technologyLink,
@@ -409,16 +450,51 @@ export const CatoNavigation: React.FC<CatoNavigationProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<OpenDropdown>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const resolvedHomeLink = resolveLink(homeLink, homeHref, linkMode === 'export' ? 'index.html' : '/');
-  const resolvedAboutLink = resolveLink(aboutLink, aboutHref, hrefForPage('about-us.html', linkMode, pathPrefix));
-  const resolvedLeadershipLink = resolveLink(leadershipLink, leadershipHref, hrefForPage('leadership.html', linkMode, pathPrefix));
-  const resolvedBoardLink = resolveLink(boardLink, boardHref, hrefForPage('board-of-directors.html', linkMode, pathPrefix));
-  const resolvedSolutionsLink = resolveLink(solutionsLink, solutionsHref, hrefForPage('solutions.html', linkMode, pathPrefix));
-  const resolvedTechnologyLink = resolveLink(technologyLink, technologyHref, hrefForPage('technology.html', linkMode, pathPrefix));
-  const resolvedInsightsLink = resolveLink(insightsLink, insightsHref, hrefForPage('insights.html', linkMode, pathPrefix));
-  const resolvedCaseStudiesLink = resolveLink(caseStudiesLink, caseStudiesHref, hrefForPage('case-studies.html', linkMode, pathPrefix));
-  const resolvedRiskRadarLink = resolveLink(riskRadarLink, riskRadarHref, 'https://app.catosupply.com/risk_radar/');
-  const resolvedProductSearchLink = resolveLink(productSearchLink, productSearchHref, 'https://app.catosupply.com/product_search/');
+  const resolvedHomeLink = resolveLink(
+    homeLink,
+    homeHref,
+    linkMode === 'export' ? 'index.html' : '/'
+  );
+  const resolvedAboutLink = resolveLink(
+    aboutLink,
+    aboutHref,
+    hrefForPage('about-us.html', linkMode, pathPrefix)
+  );
+  const resolvedLeadershipLink = resolveLink(
+    leadershipLink,
+    leadershipHref,
+    hrefForPage('leadership.html', linkMode, pathPrefix)
+  );
+  const resolvedSolutionsLink = resolveLink(
+    solutionsLink,
+    solutionsHref,
+    hrefForPage('solutions.html', linkMode, pathPrefix)
+  );
+  const resolvedTechnologyLink = resolveLink(
+    technologyLink,
+    technologyHref,
+    hrefForPage('technology.html', linkMode, pathPrefix)
+  );
+  const resolvedInsightsLink = resolveLink(
+    insightsLink,
+    insightsHref,
+    hrefForPage('insights.html', linkMode, pathPrefix)
+  );
+  const resolvedCaseStudiesLink = resolveLink(
+    caseStudiesLink,
+    caseStudiesHref,
+    hrefForPage('case-studies.html', linkMode, pathPrefix)
+  );
+  const resolvedRiskRadarLink = resolveLink(
+    riskRadarLink,
+    riskRadarHref,
+    'https://app.catosupply.com/risk_radar/'
+  );
+  const resolvedProductSearchLink = resolveLink(
+    productSearchLink,
+    productSearchHref,
+    'https://app.catosupply.com/product_search/'
+  );
   const logoSrc = logoImage?.src || '';
   const clearCloseTimer = () => {
     if (closeTimerRef.current) {
@@ -449,8 +525,21 @@ export const CatoNavigation: React.FC<CatoNavigationProps> = ({
     <header className="cato-nav-shell" data-fixed={fixed ? 'true' : undefined}>
       <style>{CATO_NAV_CSS}</style>
       <nav className="cato-nav" aria-label="Primary navigation">
-        <a className="cato-nav__brand" href={resolvedHomeLink.href} target={resolvedHomeLink.target} rel={resolvedHomeLink.rel} aria-label="Cato home">
-          {logoSrc ? <img src={logoSrc} alt={logoImage?.alt || 'Cato'} loading="eager" /> : <><span className="cato-nav__brand-mark">C</span><span>cato</span></>}
+        <a
+          className="cato-nav__brand"
+          href={resolvedHomeLink.href}
+          target={resolvedHomeLink.target}
+          rel={resolvedHomeLink.rel}
+          aria-label="Cato home"
+        >
+          {logoSrc ? (
+            <img src={logoSrc} alt={logoImage?.alt || 'Cato'} loading="eager" />
+          ) : (
+            <>
+              <span className="cato-nav__brand-mark">C</span>
+              <span>cato</span>
+            </>
+          )}
         </a>
 
         <div className="cato-nav__center" data-open={menuOpen ? 'true' : undefined}>
@@ -475,11 +564,38 @@ export const CatoNavigation: React.FC<CatoNavigationProps> = ({
                 <CaretIcon />
               </a>
               <div className="cato-nav__dropdown-menu">
-                <a href={resolvedAboutLink.href} target={resolvedAboutLink.target} rel={resolvedAboutLink.rel} className="cato-nav__dropdown-item">Who We Are</a>
-                <a href={resolvedLeadershipLink.href} target={resolvedLeadershipLink.target} rel={resolvedLeadershipLink.rel} className="cato-nav__dropdown-item">Leadership</a>
-                <a href={resolvedBoardLink.href} target={resolvedBoardLink.target} rel={resolvedBoardLink.rel} className="cato-nav__dropdown-item">Board of Directors</a>
-                <a href={resolvedSolutionsLink.href} target={resolvedSolutionsLink.target} rel={resolvedSolutionsLink.rel} className="cato-nav__dropdown-item">Solutions</a>
-                <a href={resolvedTechnologyLink.href} target={resolvedTechnologyLink.target} rel={resolvedTechnologyLink.rel} className="cato-nav__dropdown-item">Technology</a>
+                <a
+                  href={resolvedAboutLink.href}
+                  target={resolvedAboutLink.target}
+                  rel={resolvedAboutLink.rel}
+                  className="cato-nav__dropdown-item"
+                >
+                  Who We Are
+                </a>
+                <a
+                  href={resolvedLeadershipLink.href}
+                  target={resolvedLeadershipLink.target}
+                  rel={resolvedLeadershipLink.rel}
+                  className="cato-nav__dropdown-item"
+                >
+                  Leadership
+                </a>
+                <a
+                  href={resolvedSolutionsLink.href}
+                  target={resolvedSolutionsLink.target}
+                  rel={resolvedSolutionsLink.rel}
+                  className="cato-nav__dropdown-item"
+                >
+                  Solutions
+                </a>
+                <a
+                  href={resolvedTechnologyLink.href}
+                  target={resolvedTechnologyLink.target}
+                  rel={resolvedTechnologyLink.rel}
+                  className="cato-nav__dropdown-item"
+                >
+                  Technology
+                </a>
               </div>
             </div>
 
@@ -514,17 +630,41 @@ export const CatoNavigation: React.FC<CatoNavigationProps> = ({
               ) : null}
             </div>
 
-            <a href={resolvedCaseStudiesLink.href} target={resolvedCaseStudiesLink.target} rel={resolvedCaseStudiesLink.rel} className="cato-nav__link">Case Studies</a>
-            <a href={resolvedRiskRadarLink.href} target={resolvedRiskRadarLink.target} rel={resolvedRiskRadarLink.rel} className="cato-nav__link">Risk Radar</a>
+            <a
+              href={resolvedCaseStudiesLink.href}
+              target={resolvedCaseStudiesLink.target}
+              rel={resolvedCaseStudiesLink.rel}
+              className="cato-nav__link"
+            >
+              Case Studies
+            </a>
+            <a
+              href={resolvedRiskRadarLink.href}
+              target={resolvedRiskRadarLink.target}
+              rel={resolvedRiskRadarLink.rel}
+              className="cato-nav__link"
+            >
+              Risk Radar
+            </a>
           </div>
         </div>
 
         <div className="cato-nav__actions">
-          <a href={resolvedProductSearchLink.href} target={resolvedProductSearchLink.target} rel={resolvedProductSearchLink.rel} className="cato-nav__cta">
+          <a
+            href={resolvedProductSearchLink.href}
+            target={resolvedProductSearchLink.target}
+            rel={resolvedProductSearchLink.rel}
+            className="cato-nav__cta"
+          >
             <span>{productSearchLabel}</span>
             <ArrowIcon />
           </a>
-          <button className="cato-nav__menu-button" type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+          <button
+            className="cato-nav__menu-button"
+            type="button"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
             Menu
           </button>
         </div>

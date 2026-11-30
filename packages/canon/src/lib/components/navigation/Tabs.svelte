@@ -36,7 +36,7 @@
 
 	let {
 		tabs,
-		activeTab = $bindable(tabs[0]?.id ?? ''),
+		activeTab = $bindable(tabs.find(tab=>!tab.disabled)?.id ?? ''),
 		children,
 		onchange,
 		variant = 'default',
@@ -44,6 +44,7 @@
 	}: Props = $props();
 
 	let tablistRef: HTMLDivElement;
+	const instanceId=$props.id();
 
 	function selectTab(tabId: string) {
 		const tab = tabs.find((t) => t.id === tabId);
@@ -94,7 +95,7 @@
 		<div
 			class="tabs-list"
 			role="tablist"
-			tabindex={0}
+			tabindex={-1}
 			bind:this={tablistRef}
 			onkeydown={handleKeyDown}
 		>
@@ -102,12 +103,12 @@
 			<button
 				type="button"
 				role="tab"
-				id="tab-{tab.id}"
+				id="{instanceId}-tab-{tab.id}"
 				data-tab-id={tab.id}
 				class="tabs-tab"
 				class:active={activeTab === tab.id}
 				aria-selected={activeTab === tab.id}
-				aria-controls="panel-{tab.id}"
+				aria-controls="{instanceId}-panel-{tab.id}"
 				tabindex={activeTab === tab.id ? 0 : -1}
 				disabled={tab.disabled}
 				onclick={() => selectTab(tab.id)}
@@ -119,9 +120,9 @@
 
 	{#each tabs as tab}
 		<div
-			id="panel-{tab.id}"
+			id="{instanceId}-panel-{tab.id}"
 			role="tabpanel"
-			aria-labelledby="tab-{tab.id}"
+			aria-labelledby="{instanceId}-tab-{tab.id}"
 			class="tabs-panel"
 			class:active={activeTab === tab.id}
 			hidden={activeTab !== tab.id}
@@ -142,32 +143,34 @@
 
 	/* Tab list */
 	.tabs-list {
+		flex-wrap:wrap;
 		display: flex;
 		gap: 2px;
 	}
 
 	/* Tab button base */
 	.tabs-tab {
+		min-height:44px;
 		position: relative;
-		padding: var(--space-sm) var(--space-md);
+		padding: var(--space-performance-sm) var(--space-performance-md);
 		background: none;
 		border: none;
-		color: var(--color-fg-muted);
-		font-size: var(--text-body);
-		font-weight: var(--font-medium);
+		color: var(--color-performance-fg-muted);
+		font-size: var(--text-performance-body);
+		font-weight: var(--font-performance-medium);
 		cursor: pointer;
-		transition: all var(--duration-micro) var(--ease-standard);
+		transition: all var(--duration-performance-micro) var(--ease-performance-standard);
 		white-space: nowrap;
 	}
 
 	.tabs-tab:hover:not(:disabled) {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.tabs-tab:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: -2px;
-		border-radius: var(--radius-sm);
+		border-radius: var(--radius-performance-scale-sm);
 	}
 
 	.tabs-tab:disabled {
@@ -176,7 +179,7 @@
 	}
 
 	.tabs-tab.active {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	/* Default variant - underline indicator */
@@ -188,39 +191,40 @@
 		right: 0;
 		height: 2px;
 		background: transparent;
-		transition: background var(--duration-micro) var(--ease-standard);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.tabs-default .tabs-tab.active::after {
-		background: var(--color-fg-primary);
+		background: var(--color-performance-fg-primary);
 	}
 
 	/* Pills variant */
 	.tabs-pills .tabs-list {
 		border-bottom: none;
-		gap: var(--space-xs);
-		background: var(--color-bg-subtle);
+		gap: var(--space-performance-xs);
+		background: var(--color-performance-bg-subtle);
 		padding: 4px;
-		border-radius: var(--radius-md);
+		border-radius: var(--radius-performance-scale-md);
 		width: fit-content;
 	}
 
 	.tabs-pills .tabs-tab {
-		border-radius: var(--radius-sm);
-		padding: var(--space-xs) var(--space-sm);
+		border-radius: var(--radius-performance-scale-sm);
+		padding: var(--space-performance-xs) var(--space-performance-sm);
 	}
 
 	.tabs-pills .tabs-tab.active {
-		box-shadow: var(--shadow-sm);
+		background:var(--color-performance-panel);
+		box-shadow: var(--shadow-performance-scale-sm);
 	}
 
 	/* Underline variant - minimal */
 	.tabs-underline .tabs-list {
-		gap: var(--space-md);
+		gap: var(--space-performance-md);
 	}
 
 	.tabs-underline .tabs-tab {
-		padding: var(--space-sm) 0;
+		padding: var(--space-performance-sm) 0;
 	}
 
 	.tabs-underline .tabs-tab::after {
@@ -231,36 +235,62 @@
 		right: 0;
 		height: 2px;
 		background: transparent;
-		transition: background var(--duration-micro) var(--ease-standard);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.tabs-underline .tabs-tab.active::after {
-		background: var(--color-fg-primary);
+		background: var(--color-performance-fg-primary);
 	}
 
 	/* Size variants */
 	.tabs-sm .tabs-tab {
-		padding: var(--space-xs) var(--space-sm);
-		font-size: var(--text-body-sm);
+		padding: var(--space-performance-xs) var(--space-performance-sm);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.tabs-lg .tabs-tab {
-		padding: var(--space-md) var(--space-lg);
-		font-size: var(--text-body-lg);
+		padding: var(--space-performance-md) var(--space-performance-lg);
+		font-size: var(--text-performance-body-lg);
 	}
 
 	/* Panel */
 	.tabs-panel {
-		padding: var(--space-md) 0;
+		padding: var(--space-performance-md) 0;
 	}
 
 	.tabs-panel:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: 2px;
-		border-radius: var(--radius-sm);
+		border-radius: var(--radius-performance-scale-sm);
 	}
 
 	.tabs-panel[hidden] {
 		display: none;
+	}
+
+	@media (forced-colors: active) {
+		/* Borders survive OS palette substitution when fills and shadows do not. */
+		.tabs-default .tabs-tab.active::after,
+		.tabs-underline .tabs-tab.active::after {
+			border-bottom: 2px solid CanvasText;
+		}
+
+		.tabs-pills .tabs-tab.active::after {
+			content: '';
+			position: absolute;
+			inset: 3px;
+			border: 1px solid CanvasText;
+			border-radius: var(--radius-performance-scale-sm);
+			pointer-events: none;
+		}
+
+		.tabs-tab:focus-visible,
+		.tabs-panel:focus-visible {
+			outline-color: Highlight;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.tabs-tab, .tabs-tab::after { transition:none; }
 	}
 </style>

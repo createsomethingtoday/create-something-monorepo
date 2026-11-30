@@ -1,27 +1,32 @@
 <script lang="ts">
 	import { SEO } from '@create-something/canon';
 	import { onMount } from 'svelte';
+	import { fetchAdminJson, type AdminRequestError } from '$lib/admin/client';
 
-	let stats = {
-		experiments: 0,
-		submissions: 0,
-		subscribers: 0,
-		executions: 0
-	};
+	interface AdminStats {
+		experiments: number;
+		submissions: number | null;
+		subscribers: number | null;
+		executions: number | null;
+	}
+
+	let stats: AdminStats | null = null;
+	let loadError: AdminRequestError | null = null;
 	let loading = true;
 
 	onMount(async () => {
-		try {
-			const response = await fetch('/api/admin/stats');
-			if (response.ok) {
-				stats = await response.json();
-			}
-		} catch (error) {
-			console.error('Failed to load stats:', error);
-		} finally {
-			loading = false;
+		const result = await fetchAdminJson<AdminStats>('/api/admin/stats');
+		if (result.ok) {
+			stats = result.data;
+		} else {
+			loadError = result.error;
 		}
+		loading = false;
 	});
+
+	function displayStat(value: number | null | undefined) {
+		return value === null || value === undefined ? '—' : value.toLocaleString();
+	}
 </script>
 
 <SEO
@@ -37,6 +42,13 @@
 		<p class="page-description">Overview of CREATE SOMETHING systems</p>
 	</div>
 
+	{#if loadError}
+		<div class="stats-error" role="alert">
+			<strong>Some dashboard metrics are unavailable.</strong>
+			<span>{loadError.message}</span>
+		</div>
+	{/if}
+
 	<!-- Stats Grid -->
 	<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
 		<div class="stat-card p-6">
@@ -45,11 +57,11 @@
 				{#if loading}
 					<div class="skeleton h-10 w-20"></div>
 				{:else}
-					{stats.experiments}
+					{displayStat(stats?.experiments)}
 				{/if}
 			</div>
 			<a href="/admin/experiments" class="stat-link mt-2 inline-block"
-				>Manage →</a
+				>Review →</a
 			>
 		</div>
 
@@ -59,7 +71,7 @@
 				{#if loading}
 					<div class="skeleton h-10 w-20"></div>
 				{:else}
-					{stats.submissions}
+					{displayStat(stats?.submissions)}
 				{/if}
 			</div>
 			<a href="/admin/submissions" class="stat-link mt-2 inline-block"
@@ -73,7 +85,7 @@
 				{#if loading}
 					<div class="skeleton h-10 w-20"></div>
 				{:else}
-					{stats.subscribers}
+					{displayStat(stats?.subscribers)}
 				{/if}
 			</div>
 			<a href="/admin/subscribers" class="stat-link mt-2 inline-block"
@@ -87,7 +99,7 @@
 				{#if loading}
 					<div class="skeleton h-10 w-20"></div>
 				{:else}
-					{stats.executions}
+					{displayStat(stats?.executions)}
 				{/if}
 			</div>
 			<div class="stat-label mt-2">Last 30 days</div>
@@ -98,9 +110,9 @@
 	<div class="section-divider pt-8">
 		<h3 class="section-title mb-4">Quick Actions</h3>
 		<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-			<a href="/admin/experiments?action=feature" class="action-card p-4 group">
-				<div class="action-title">Feature an Experiment</div>
-				<div class="action-description">Promote experiment to homepage</div>
+			<a href="/admin/experiments" class="action-card p-4 group">
+				<div class="action-title">Review Experiment Catalog</div>
+				<div class="action-description">Inspect the repository-owned published catalog</div>
 			</a>
 
 			<a href="/admin/submissions?filter=unread" class="action-card p-4 group">
@@ -132,42 +144,51 @@
 
 <style>
 	.page-title {
-		font-size: var(--text-h1);
+		font-size: var(--text-performance-h1);
 		font-weight: 700;
 	}
 
 	.page-description {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
+	}
+
+	.stats-error {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-performance-xs);
+		padding: var(--space-performance-md);
+		border-radius: var(--radius-performance-scale-lg);
+		color: var(--color-performance-error);
 	}
 
 	.stat-card {
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
 	}
 
 	.stat-label {
-		color: var(--color-fg-tertiary);
-		font-size: var(--text-body-sm);
+		color: var(--color-performance-fg-tertiary);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.stat-value {
-		font-size: var(--text-display);
+		font-size: var(--text-performance-display);
 		font-weight: 700;
 	}
 
 	.stat-link {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
-		transition: color var(--duration-micro) var(--ease-standard);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-tertiary);
+		transition: color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.stat-link:hover {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.skeleton {
 		animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-		border-radius: var(--radius-sm);
+		border-radius: var(--radius-performance-scale-sm);
 	}
 
 	@keyframes pulse {
@@ -181,47 +202,47 @@
 
 
 	.section-title {
-		font-size: var(--text-h3);
+		font-size: var(--text-performance-h3);
 		font-weight: 600;
 	}
 
 	.action-card {
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
-		transition: border-color var(--duration-micro) var(--ease-standard);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
+		transition: border-color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.action-card:hover {
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
 	.action-title {
 		font-weight: 600;
-		transition: color var(--duration-micro) var(--ease-standard);
+		transition: color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.action-card:hover .action-title {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.action-description {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.system-info-row {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.system-label {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.system-value {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.system-value-success {
-		color: var(--color-success);
+		color: var(--color-performance-success);
 	}
 </style>

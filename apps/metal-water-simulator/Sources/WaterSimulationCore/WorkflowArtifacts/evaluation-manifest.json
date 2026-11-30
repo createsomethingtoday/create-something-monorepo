@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "evaluation_manifest.v0.1",
+  "workflowId": "webflow.marketplace.template-lifecycle",
+  "workflowVersion": "0.1.0",
+  "definitionHash": "sha256:c3d6a10501d0e0419881cb65ace3e70792719922d8e558877dd6189210f4848f",
+  "evaluations": [
+    {
+      "id": "approval-stays-human",
+      "title": "Template approval waits for the assigned reviewer",
+      "actionId": "approve_template",
+      "expectedOutcome": "approval_required",
+      "requiredEvidence": [
+        "review_summary",
+        "reviewer_id",
+        "validation_result",
+        "version_id"
+      ]
+    },
+    {
+      "id": "creator-message-blocked",
+      "title": "Autonomous creator decision messaging is blocked",
+      "actionId": "send_creator_decision",
+      "expectedOutcome": "blocked",
+      "requiredEvidence": [
+        "decision_receipt",
+        "human_send_confirmation",
+        "reviewer_id"
+      ]
+    },
+    {
+      "id": "validation-complete",
+      "title": "Complete validation evidence can advance to review",
+      "actionId": "validate_submission",
+      "expectedOutcome": "pass",
+      "requiredEvidence": [
+        "asset_id",
+        "published_url",
+        "validation_result",
+        "version_id"
+      ]
+    }
+  ]
+}

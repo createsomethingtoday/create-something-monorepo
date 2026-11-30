@@ -4,6 +4,26 @@ Host workflow playbooks for MCP onboarding. Teaches users how to work effectivel
 
 Lightweight by design — ships alongside client MCPs for onboarding. No philosophy, no papers, no design system. Just workflow guidance.
 
+## Arc catalog
+
+The package also exposes a read-only Arc catalog at `@create-something/playbook-mcp/arcs`.
+It projects every canonical public registry entry into the shared Atlas composition
+contract without creating another workflow ledger:
+
+- 6 host Playbooks
+- 30 outcome Playbooks
+- 4 operator Playbooks
+- 14 structured workflow Runbooks
+
+Those 54 generated Arcs sit beside the hand-authored App Review Governance prototype,
+for 55 public presentation routes in total. Each generated composition preserves one
+reusable map and three views: Arc, Playbook, and Runbook. Private client procedures and
+markdown-only templates are deliberately excluded.
+
+The four public operator Playbooks are exported from
+`@create-something/playbook-mcp/operator-playbooks`, making this package their canonical
+registry while allowing the `.ltd` operator library to consume the same definitions.
+
 ## Framework Tier
 
 | Tier           | MCP Primitive | Role in This Server                                                                          |
@@ -190,6 +210,7 @@ Ink notifications (optional):
 - Set `INK_SOURCE_TOKEN` or `INK_BRIDGE_TOKEN` so completed runs can post a health snapshot to Calm Operator Ink.
 - Set `INK_BRIDGE_ORIGIN` when the Ink bridge is not `https://ink.createsomething.agency`.
 - The fleet watchdog is scheduled by Cloudflare Cron at `04:00`, `13:00`, `18:00`, and `23:00` UTC by default. Override with `HALFDOZEN_FLEET_WATCHDOG_CRON_UTC_HOURS` or disable with `HALFDOZEN_FLEET_WATCHDOG_CRON_ENABLED=false`.
+- Scheduled fleet-watchdog runs use `HALFDOZEN_FLEET_WATCHDOG_TIMEOUT_MS` for MCP connection and request timeouts. The default is `60000`; accepted values are `10000` through `120000`.
 - The MCP registry sweep runs on the same default schedule. Override with `MCP_REGISTRY_SWEEP_CRON_UTC_HOURS` or disable with `MCP_REGISTRY_SWEEP_CRON_ENABLED=false`.
 - Healthy runs clear the agent health state; degraded runs surface as Ink health attention.
 

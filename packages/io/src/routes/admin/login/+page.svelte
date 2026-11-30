@@ -1,10 +1,25 @@
 <script lang="ts">
 	import { SEO } from '@create-something/canon';
+	import { page } from '$app/stores';
 
 	let email = '';
 	let password = '';
 	let loading = false;
 	let error = '';
+
+	function getNextPath() {
+		const next = $page.url.searchParams.get('next');
+		if (
+			!next ||
+			!next.startsWith('/admin') ||
+			next.startsWith('//') ||
+			next === '/admin/login' ||
+			next.startsWith('/admin/login?')
+		) {
+			return '/admin';
+		}
+		return next;
+	}
 
 	async function handleLogin() {
 		if (!email || !password) {
@@ -23,8 +38,7 @@
 			});
 
 			if (response.ok) {
-				// Redirect to admin dashboard
-				window.location.href = '/admin';
+				window.location.href = getNextPath();
 			} else {
 				const result = (await response.json()) as { error?: string };
 				error = result.error || 'Invalid credentials';
@@ -113,46 +127,46 @@
 
 <style>
 	.login-title {
-		font-size: var(--text-h1);
+		font-size: var(--text-performance-h1);
 		font-weight: 700;
 	}
 
 	.login-subtitle {
-		color: var(--color-fg-tertiary);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.login-card {
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
 	}
 
 	.error-alert {
-		background: var(--color-error-muted);
-		border: 1px solid var(--color-error-border);
-		border-radius: var(--radius-lg);
-		color: var(--color-error);
-		font-size: var(--text-body-sm);
+		background: var(--color-performance-error-muted);
+		border: 1px solid var(--color-performance-error-border);
+		border-radius: var(--radius-performance-scale-lg);
+		color: var(--color-performance-error);
+		font-size: var(--text-performance-body-sm);
 	}
 
 	.field-label {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 		font-weight: 500;
 	}
 
 	.input-field {
-		background: var(--color-bg-surface);
-		border-radius: var(--radius-lg);
-		color: var(--color-fg-primary);
-		transition: border-color var(--duration-micro) var(--ease-standard);
+		background: var(--color-performance-bg-surface);
+		border-radius: var(--radius-performance-scale-lg);
+		color: var(--color-performance-fg-primary);
+		transition: border-color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.input-field::placeholder {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	.input-field:focus {
 		outline: none;
-		border-color: var(--color-border-emphasis);
+		border-color: var(--color-performance-border-emphasis);
 	}
 
 	.input-field:disabled {
@@ -160,11 +174,11 @@
 	}
 
 	.btn-primary {
-		background: var(--color-fg-primary);
-		color: var(--color-bg-pure);
-		border-radius: var(--radius-lg);
+		background: var(--color-performance-fg-primary);
+		color: var(--color-performance-bg-pure);
+		border-radius: var(--radius-performance-scale-lg);
 		font-weight: 600;
-		transition: opacity var(--duration-micro) var(--ease-standard);
+		transition: opacity var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.btn-primary:hover:not(:disabled) {
@@ -177,12 +191,12 @@
 	}
 
 	.back-link {
-		color: var(--color-fg-tertiary);
-		font-size: var(--text-body-sm);
-		transition: color var(--duration-micro) var(--ease-standard);
+		color: var(--color-performance-fg-tertiary);
+		font-size: var(--text-performance-body-sm);
+		transition: color var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.back-link:hover {
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 </style>

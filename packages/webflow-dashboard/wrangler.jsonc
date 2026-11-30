@@ -32,19 +32,30 @@
 
 	// Environment variables (secrets set via wrangler secret put)
 	"vars": {
-		"ENVIRONMENT": "production"
+		"ENVIRONMENT": "production",
+		// First-party template view beacon (packages/webflow-template-views, Webflow Hosting account).
+		"TEMPLATE_VIEWS_STATS_URL": "https://webflow-template-views.webflow-inc.workers.dev"
 	}
 
-	// Cron triggers: Configure in Cloudflare Dashboard > Workers & Pages > webflow-dashboard > Triggers
-	// Schedule: 0 0 * * * (midnight UTC daily) for /api/cron/snapshot
-	// Schedule: 0 1 * * * (1am UTC daily) for /api/cron/cleanup
+	// Cron triggers: NOT available here. This is a Pages project, and scheduled
+	// handlers are a Workers-only feature — a Pages project has no Triggers tab.
+	// /api/cron/* must be driven by an external scheduler:
+	//   - /api/cron/snapshot (daily) and /api/cron/insights (Tuesdays)
+	//       -> packages/marketplace-insights-cron (Worker, SCHEDULER_CRON_SECRET)
+	//   - /api/cron/cleanup  -> currently unscheduled
+	// Callers authenticate with `Authorization: Bearer $CRON_SECRET`.
 
 	// Secrets (set via: wrangler secret put <SECRET_NAME>)
 	// - AIRTABLE_API_KEY
 	// - AIRTABLE_BASE_ID
 	// - CRON_SECRET (required in production for /api/cron/* auth)
-	// - TEMPLATE_OFFER_DIAGNOSTIC_TOKEN (required for /api/admin/template-offer-requests/reproduce bearer auth)
+	// - TEMPLATE_VIEWS_STATS_API_KEY (beacon /stats bearer key; Infisical prod WEBFLOW_TEMPLATE_VIEWS_STATS_API_KEY)
 	// Optional vars/secrets:
 	// - ADMIN_EMAILS (comma-separated allowlist for admin-only API reads)
 	// - CSRF_TRUSTED_ORIGINS (comma-separated extra trusted origins for cookie-authenticated API mutations)
+	// - KNOCK_API_KEY (production Knock secret key; enables Knock delivery of login codes)
+	// - KNOCK_LOGIN_ENABLED ("true" to send login codes via Knock instead of the Airtable Gmail automation)
+	// - KNOCK_LOGIN_WORKFLOW_KEY (defaults to asset-dashboard-login-validation)
+	// - REVIEW_COMMENTS_URL + REVIEW_COMMENTS_API_KEY (repo webflow/marketplace-review-comments, creator-role key; either unset = review progress and comments hidden)
+	// - REVIEW_COMMENTS_ASSET_TYPES (comma-separated asset types that use review comments, for example "App"; unset = every type)
 }

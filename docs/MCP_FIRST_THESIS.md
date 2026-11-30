@@ -1,12 +1,18 @@
 # The MCP-First Thesis
 
 > Research conducted: February 4, 2026
-> Updated: February 16, 2026 (Creation Moat pivot + Codex-vector packaging)
+> Updated: July 16, 2026 (Map -> Build -> Control public packaging)
 > Context: Strategic pivot for WORKWAY and CREATE SOMETHING
 
 ## Executive Summary
 
 **The entry point to automation is connectivity, not intelligence.**
+
+The 20-year CREATE SOMETHING category is **Delegated Work Control**: the control
+plane for what delegated workers can do, what waits for approval, what must
+stop, who owns the decision, and what evidence proves the work. MCP is the
+connectivity and authority substrate inside that category, not the whole
+category by itself.
 
 MCP (Model Context Protocol) has emerged as the universal connector layer for AI. The pattern from Claude Cowork, Codex App, and industry adoption (100M+ monthly downloads) is clear:
 
@@ -54,20 +60,48 @@ Scaffolding tools have *started* to lower the barrier, but they still require:
 
 ### Strategic Implication
 
-The value is not in **commodity scaffolds** but in **creation expertise** applied to specific domains. CREATE SOMETHING pivots all properties toward this:
+The value is not in **commodity scaffolds** but in **creation expertise** applied
+to specific domains. Within Delegated Work Control, custom MCP creation is the
+technical moat because it turns tool access into governed workflow boundaries:
 
 ```
 OLD: Scaffolds → Learning → Services (scaffolds as entry point)
 NEW: MCP Servers → Connectivity → Intelligence Layer (creation as entry point)
 ```
 
+The longer-lived claim is broader than MCP:
+
+```
+Delegated Work Control → Map / Build / Control → Policy OS and Atlas contracts → MCP/Skills/runtime artifacts
+```
+
+The simplest operating language for that hierarchy is:
+
+```text
+Signal → Decision → Proof
+```
+
+- **Signal**: a change, request, exception, tool result, message, schema diff,
+  or workflow event that may matter.
+- **Decision**: the routed judgment by a human, agent, policy, or automation:
+  ignore, approve, update docs, request changes, escalate, block, or run.
+- **Proof**: the durable record of the evidence, policy, owner, action,
+  outcome, and rollback or follow-up path.
+
+This language is the visitor-facing and operator-facing explanation. The
+technical architecture still uses Delegated Work Control, Policy OS, Atlas,
+MCP, Skills, and runtime artifacts underneath.
+
 ### Packaging Rule (Codex Vector)
 
 The go-to-market sequence is explicit:
 
-1. **Entry wedge**: `MCP-only` for discovery and compliance-constrained cases.
-2. **Default paid offer**: `Policy OS` (custom MCP + agent layer + policy operations).
-3. **Vector**: Codex-first setup and demos, with MCP/policy artifacts portable to Claude and Cursor.
+1. **Standalone definition**: `CREATE SOMETHING Map` on a monthly or yearly cadence.
+2. **Implementation bridge**: `CREATE SOMETHING Build` for an approved Map.
+3. **Standalone operation**: `CREATE SOMETHING Control`, including Map, with Policy OS as the internal governed contract.
+4. **Technical wedge**: `MCP-only` for discovery and compliance-constrained cases.
+5. **Vector**: Codex-first setup and demos, with MCP/policy artifacts portable to Claude and Cursor.
+6. **Category**: Delegated Work Control.
 
 ---
 
@@ -201,6 +235,29 @@ The Atlas provides vocabulary for reasoning about AI systems "beyond 'User → M
 CREATE SOMETHING stays **horizontal** (the MCP-first thesis applies to any vertical).
 WORKWAY goes **vertical** (construction via Procore).
 
+The horizontal category is **Delegated Work Control**. CREATE SOMETHING should
+not be positioned as a generic AI agency, prompt engineering shop, model
+reseller, or Webflow implementation shop. The durable value is the operating
+boundary around delegated work: objects, owners, authority, run/wait/stop
+states, receipts, and recovery paths.
+
+For humans in the loop, the product should read as an operating loop:
+
+> Signals come from the tools. Decisions route to the right human or agent.
+> Proof records what happened.
+
+The interface language that supports this loop is:
+
+| Surface | Job |
+| --- | --- |
+| **Inbox** | Shows decisions waiting for action. |
+| **Map** | Shows where the decision sits in the workflow and which systems it touches. |
+| **Proof** | Shows the evidence, policy, owner, outcome, and receipt trail. |
+
+Atlas is the preferred context surface for the Map, but the operator does not
+need to start from a blank canvas. The daily surface should feel like a governed
+inbox backed by Atlas context and Proof records.
+
 ### Ona as Communication Reference
 
 Ona is the right communication reference for CREATE SOMETHING's public and
@@ -221,31 +278,46 @@ CREATE SOMETHING speaks through evidence: system maps, MCP boundaries, policy
 artifacts, implementation contracts, live workflow surfaces, validation gates,
 and delivery proof.
 
+For visitors, this means the public page should be legible before it is
+technical: name the category, state the operator outcome, show the proof object,
+then reveal the stack. Avoid borrowed market-stat claims or internal
+implementation language unless the page also shows the owned evidence behind
+the claim.
+
 The operating claim:
+
+> CREATE SOMETHING makes delegated work trustworthy.
+
+The implementation claim remains:
 
 > CREATE SOMETHING turns AI ambition into operational systems.
 
 ### Property Roles (Post-Pivot)
 
-Templates are no longer the entry point. **MCP creation expertise** is.
+Templates are no longer the entry point. **Delegated Work Control** is the
+category; **MCP creation expertise** is one of the hard-to-copy capabilities
+inside it.
 
-| Property | Old Focus | New Focus (Creation Moat) |
+| Property | Old Focus | New Focus (Delegated Work Control) |
 |----------|-----------|---------------------------|
-| **.ltd** | Philosophy of creation | Philosophy of *automation infrastructure*—articulate why creation > consumption |
-| **.io** | Research, tools, docs | MCP patterns, SDK research, reference implementations for *builders* |
-| **.space** | Practice via experiments | **The Workbench**—live tools for code execution, motion analysis, data dashboards |
-| **.agency** | Client services | **Custom MCP development**—the creation moat as a service |
+| **.ltd** | Philosophy of creation | Philosophy of controlled delegation and automation infrastructure |
+| **.io** | Research, tools, docs | MCP, SDK, policy, and proof patterns for builders |
+| **.space** | Practice via experiments | **The Workbench** for maps, checks, code execution, and proof tools |
+| **.agency** | Client services | Map, Build, and Control for delegated work |
 
 ### .agency Service Offerings
 
 | Service | Description | Value |
 |---------|-------------|-------|
-| **MCP Audit** | What MCPs would unlock value for your business? | Strategic clarity |
+| **CREATE SOMETHING Map** | Standalone living workflow definition | Workflow, owner, action, stop, and receipt clarity |
+| **CREATE SOMETHING Build** | Implementation of an approved Map | Connected owned system, tests, runbook, and handoff |
+| **CREATE SOMETHING Control** | Standalone governed execution; includes Map | Managed Signal, Decision, Proof, approvals, and recovery |
 | **MCP-only (Discovery/Compliance)** | Limited-scope or read-only connectivity for teams operating agents internally | Fast trust setup with lower autonomy risk |
-| **Policy OS (Default)** | Custom MCP server(s) + Codex setup + policy + runbook + managed judgment loop | Differentiated outcomes + premium margin |
 | **Ongoing Support** | Auth updates, policy tuning, golden-task regressions, new capabilities | Recurring relationship |
 
-**Positioning shift**: From "We build websites/apps with modern stacks" to "We build the connectivity and outcome layers between your tools and AI."
+**Positioning shift**: From "We build websites/apps with modern stacks" to "We
+make delegated work trustworthy." In technical proof surfaces, that becomes "we
+build the connectivity and control layer between tools and AI."
 
 ### The Hermeneutic Circle
 
@@ -352,7 +424,7 @@ Client Request → CREATE SOMETHING MCP Server (mcp-core)
 - Client never knows the supplier exists
 - mcp-core is always the server framework
 - Intelligence Layer is always custom
-- Policy OS is the default commercial package
+- Control is the public governed product; Policy OS remains its internal package contract
 - Supplier is swappable (MIT-licensed SDK, wrapper pattern = contained blast radius)
 
 ### Supplier Comparison
@@ -411,7 +483,7 @@ The `@create-something/composio-bridge` package provides the wrap pattern adapte
 ### CREATE SOMETHING (Horizontal - Creation Moat)
 1. [ ] Update .io content: focus on MCP *creation* patterns, not consumption
 2. [x] Redefine .space as The Workbench — live tools, not articles
-3. [ ] Define .agency service packages: MCP Audit, MCP-only wedge, Policy OS (default)
+3. [x] Define .agency product family: Map, Build, and Control; retain MCP-only and Policy OS as technical contracts
 4. [ ] Publish client contract templates: `mcp_contract.yaml`, `agent_contract.yaml`, `outcome_contract.md`
 5. [ ] Build reference MCPs for common integration patterns (CRM, project management, etc.)
 6. [ ] Document the creation moat thesis on .ltd

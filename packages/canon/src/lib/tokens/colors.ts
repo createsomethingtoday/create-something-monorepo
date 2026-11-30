@@ -15,71 +15,78 @@
  * @packageDocumentation
  */
 
+const performanceColors = {
+	paper: '#000000',
+	paperFiber: 'transparent',
+	paperEdge: '#3b3b3b',
+	paperFold: '#1a1a1a',
+	paperShadow: 'rgb(0 0 0 / 0.18)',
+	court: '#1a1a1a',
+	panel: '#111111',
+	ink: '#f2f2f2',
+	inkSoft: '#c7c7c7',
+	muted: '#aaaaaa',
+	line: '#3b3b3b',
+	lineStrong: '#777777',
+	grid: 'rgb(255 255 255 / 0.06)',
+	growth: '#9cdbb6',
+	growthSoft: '#203b2b',
+	signal: '#aad7f1',
+	signalSoft: '#243a48',
+	pressure: '#f6bb94',
+	pressureSoft: '#452f23',
+	risk: '#ffb3b8',
+	riskSoft: '#49292c',
+	gold: '#ebce86',
+	goldSoft: '#3e3520'
+} as const;
+
 export const colors = {
-	// Backgrounds - Pure to near-black
+	// Backgrounds - black website foundation; explicit light scopes remain available.
 	background: {
 		pure: '#000000',
-		elevated: '#0a0a0a',
+		elevated: '#111111',
 		surface: '#111111',
 		subtle: '#1a1a1a'
 	},
 
-	// Foreground - White with semantic opacity
+	// Foreground - readable neutral roles.
 	foreground: {
-		primary: '#ffffff',
-		secondary: 'rgba(255, 255, 255, 0.8)',
-		tertiary: 'rgba(255, 255, 255, 0.6)',
-		muted: 'rgba(255, 255, 255, 0.4)',
-		subtle: 'rgba(255, 255, 255, 0.2)'
+		primary: '#f2f2f2',
+		secondary: '#c7c7c7',
+		tertiary: '#aaaaaa',
+		muted: '#aaaaaa',
+		subtle: '#777777'
 	},
 
 	// Borders - Subtle separation
 	border: {
-		default: 'rgba(255, 255, 255, 0.1)',
-		emphasis: 'rgba(255, 255, 255, 0.2)',
-		strong: 'rgba(255, 255, 255, 0.3)'
+		default: '#3b3b3b',
+		emphasis: '#777777',
+		strong: '#aaaaaa'
 	},
 
 	// Functional accents - Muted, purposeful
 	accent: {
-		success: '#44aa44',
-		successMuted: 'rgba(68, 170, 68, 0.2)',
-		error: '#cc4444',
-		errorMuted: 'rgba(204, 68, 68, 0.2)',
-		warning: '#aa8844',
-		warningMuted: 'rgba(170, 136, 68, 0.2)',
-		info: '#4477aa',
-		infoMuted: 'rgba(68, 119, 170, 0.2)'
+		success: '#9cdbb6',
+		successMuted: '#203b2b',
+		error: '#ffb3b8',
+		errorMuted: '#49292c',
+		warning: '#ebce86',
+		warningMuted: '#3e3520',
+		info: '#aad7f1',
+		infoMuted: '#243a48'
 	},
 
-	// Clear communication pilot - light, operational, proof-first surfaces
-	clear: {
-		porcelain: '#f9f9f9',
-		porcelainSoft: '#f2f2f2',
-		panel: '#ffffff',
-		onyx: '#0a0e19',
-		chocolate: '#541500',
-		grey: '#636363',
-		greyQuiet: '#818181',
-		border: '#e1e1e1',
-		borderStrong: '#cecece',
-		moss: '#1e3c2c',
-		fern: '#3e7f5c',
-		linkGreen: '#397554',
-		ocean: '#0048ff',
-		pastelBlue: '#afc1fd',
-		frostedMint: '#d9fff7',
-		candyPurple: '#efd4ff',
-		pistachio: '#dbefdb',
-		pillActive: '#cad7fa',
-		stop: '#c41e3a'
-	},
+	performance: performanceColors,
+	/** @deprecated Use colors.performance. */
+	clear: performanceColors,
 
 	// Interactive states
 	interactive: {
-		hover: 'rgba(255, 255, 255, 0.05)',
-		active: 'rgba(255, 255, 255, 0.1)',
-		focus: 'rgba(255, 255, 255, 0.2)'
+		hover: 'rgb(255 255 255 / 0.07)',
+		active: 'rgb(255 255 255 / 0.12)',
+		focus: '#e8e8e8'
 	}
 } as const;
 
@@ -90,58 +97,70 @@ export type ColorCategory = keyof typeof colors;
  */
 export const colorVars = {
 	// Backgrounds
-	'--color-bg-pure': colors.background.pure,
-	'--color-bg-elevated': colors.background.elevated,
-	'--color-bg-surface': colors.background.surface,
-	'--color-bg-subtle': colors.background.subtle,
+	'--color-performance-bg-pure': colors.background.pure,
+	'--color-performance-bg-elevated': colors.background.elevated,
+	'--color-performance-bg-surface': colors.background.surface,
+	'--color-performance-bg-subtle': colors.background.subtle,
 
 	// Foreground
-	'--color-fg-primary': colors.foreground.primary,
-	'--color-fg-secondary': colors.foreground.secondary,
-	'--color-fg-tertiary': colors.foreground.tertiary,
-	'--color-fg-muted': colors.foreground.muted,
-	'--color-fg-subtle': colors.foreground.subtle,
+	'--color-performance-fg-primary': colors.foreground.primary,
+	'--color-performance-fg-secondary': colors.foreground.secondary,
+	'--color-performance-fg-tertiary': colors.foreground.tertiary,
+	'--color-performance-fg-muted': colors.foreground.muted,
+	'--color-performance-fg-subtle': colors.foreground.subtle,
 
 	// Borders
-	'--color-border-default': colors.border.default,
-	'--color-border-emphasis': colors.border.emphasis,
-	'--color-border-strong': colors.border.strong,
+	'--color-performance-border-default': colors.border.default,
+	'--color-performance-border-emphasis': colors.border.emphasis,
+	'--color-performance-border-strong': colors.border.strong,
 
 	// Accents
-	'--color-success': colors.accent.success,
-	'--color-success-muted': colors.accent.successMuted,
-	'--color-error': colors.accent.error,
-	'--color-error-muted': colors.accent.errorMuted,
-	'--color-warning': colors.accent.warning,
-	'--color-warning-muted': colors.accent.warningMuted,
-	'--color-info': colors.accent.info,
-	'--color-info-muted': colors.accent.infoMuted,
+	'--color-performance-success': colors.accent.success,
+	'--color-performance-success-muted': colors.accent.successMuted,
+	'--color-performance-error': colors.accent.error,
+	'--color-performance-error-muted': colors.accent.errorMuted,
+	'--color-performance-warning': colors.accent.warning,
+	'--color-performance-warning-muted': colors.accent.warningMuted,
+	'--color-performance-info': colors.accent.info,
+	'--color-performance-info-muted': colors.accent.infoMuted,
 
-	// Clear communication
-	'--color-clear-porcelain': colors.clear.porcelain,
-	'--color-clear-porcelain-soft': colors.clear.porcelainSoft,
-	'--color-clear-panel': colors.clear.panel,
-	'--color-clear-onyx': colors.clear.onyx,
-	'--color-clear-chocolate': colors.clear.chocolate,
-	'--color-clear-grey': colors.clear.grey,
-	'--color-clear-grey-quiet': colors.clear.greyQuiet,
-	'--color-clear-border': colors.clear.border,
-	'--color-clear-border-strong': colors.clear.borderStrong,
-	'--color-clear-moss': colors.clear.moss,
-	'--color-clear-fern': colors.clear.fern,
-	'--color-clear-link-green': colors.clear.linkGreen,
-	'--color-clear-ocean': colors.clear.ocean,
-	'--color-clear-pastel-blue': colors.clear.pastelBlue,
-	'--color-clear-frosted-mint': colors.clear.frostedMint,
-	'--color-clear-candy-purple': colors.clear.candyPurple,
-	'--color-clear-pistachio': colors.clear.pistachio,
-	'--color-clear-pill-active': colors.clear.pillActive,
-	'--color-clear-stop': colors.clear.stop,
+	// Performance Lab
+	'--color-performance-paper': colors.performance.paper,
+	'--color-performance-paper-fiber': colors.performance.paperFiber,
+	'--color-performance-paper-edge': colors.performance.paperEdge,
+	'--color-performance-paper-fold': colors.performance.paperFold,
+	'--color-performance-paper-shadow': colors.performance.paperShadow,
+	'--color-performance-court': colors.performance.court,
+	'--color-performance-panel': colors.performance.panel,
+	'--color-performance-ink': colors.performance.ink,
+	'--color-performance-ink-soft': colors.performance.inkSoft,
+	'--color-performance-muted': colors.performance.muted,
+	'--color-performance-line': colors.performance.line,
+	'--color-performance-line-strong': colors.performance.lineStrong,
+	'--color-performance-grid': colors.performance.grid,
+	'--color-performance-growth': colors.performance.growth,
+	'--color-performance-growth-soft': colors.performance.growthSoft,
+	'--color-performance-signal': colors.performance.signal,
+	'--color-performance-signal-soft': colors.performance.signalSoft,
+	'--color-performance-pressure': colors.performance.pressure,
+	'--color-performance-pressure-soft': colors.performance.pressureSoft,
+	'--color-performance-risk': colors.performance.risk,
+	'--color-performance-risk-soft': colors.performance.riskSoft,
+	'--color-performance-gold': colors.performance.gold,
+	'--color-performance-gold-soft': colors.performance.goldSoft,
+	'--color-performance-controlled': colors.performance.signal,
+	'--color-performance-controlled-soft': colors.performance.signalSoft,
+	'--color-performance-ready': colors.performance.growth,
+	'--color-performance-ready-soft': colors.performance.growthSoft,
+	'--color-performance-review': colors.performance.gold,
+	'--color-performance-review-soft': colors.performance.goldSoft,
+	'--color-performance-stop': colors.performance.risk,
+	'--color-performance-stop-soft': colors.performance.riskSoft,
 
 	// Interactive
-	'--color-hover': colors.interactive.hover,
-	'--color-active': colors.interactive.active,
-	'--color-focus': colors.interactive.focus
+	'--color-performance-hover': colors.interactive.hover,
+	'--color-performance-active': colors.interactive.active,
+	'--color-performance-focus': colors.interactive.focus
 } as const;
 
 /**

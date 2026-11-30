@@ -5,22 +5,47 @@
   "type": "module",
   "main": "dist/index.js",
   "exports": {
-    ".": "./dist/index.js",
-    "./playbooks": "./dist/playbooks.js",
-    "./catalog": "./dist/catalog.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./playbooks": {
+      "types": "./dist/playbooks.d.ts",
+      "import": "./dist/playbooks.js",
+      "default": "./dist/playbooks.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js",
+      "default": "./dist/catalog.js"
+    },
+    "./arcs": {
+      "types": "./dist/arcs.d.ts",
+      "import": "./dist/arcs.js",
+      "default": "./dist/arcs.js"
+    },
+    "./operator-playbooks": {
+      "types": "./dist/operator-playbooks.d.ts",
+      "import": "./dist/operator-playbooks.js",
+      "default": "./dist/operator-playbooks.js"
+    }
   },
   "bin": {
     "playbook-mcp": "dist/index.js"
   },
   "scripts": {
+    "prebuild": "pnpm --filter @create-something/atlas-composition build",
     "build": "tsc",
     "dev": "tsc --watch",
     "lint": "pnpm run typecheck",
     "start": "node dist/index.js",
+    "test": "pnpm build && node --test test/*.test.mjs && node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.3",
+    "@create-something/atlas-composition": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {

@@ -88,7 +88,7 @@ export const POST: RequestHandler = async ({ request, params, platform }) => {
 			return json(
 				{
 					error: 'missing_identity_user',
-					message: 'Lane is missing identity_user_id. Managed bearer tokens require a mapped Auth0 subject.',
+					message: 'Lane is missing identity_user_id. Managed bearer tokens require a mapped CREATE SOMETHING Identity subject.',
 				},
 				{ status: 409 },
 			);
@@ -254,16 +254,16 @@ function isIssuableStatus(status: string): boolean {
 	return status === 'active' || status === 'initialized';
 }
 
-function resolveObservabilityBaseline(metadata: Record<string, unknown>): { telemetry: true; braintrust: true } {
+function resolveObservabilityBaseline(metadata: Record<string, unknown>): { telemetry: true; langfuse: true } {
 	const baseline = metadata.observability_baseline;
 	if (baseline && typeof baseline === 'object' && !Array.isArray(baseline)) {
 		return {
 			telemetry: true,
-			braintrust: true,
+			langfuse: true,
 		};
 	}
 	return {
 		telemetry: true,
-		braintrust: true,
+		langfuse: true,
 	};
 }

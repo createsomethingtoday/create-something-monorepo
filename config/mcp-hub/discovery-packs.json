@@ -143,7 +143,8 @@
         "composio-toolkit-notion",
         "composio-toolkit-exa",
         "meetings",
-        "webflow-template-review-mcp"
+        "webflow-template-review-mcp",
+        "webflow-reviewer-exceptions-mcp"
       ],
       "maxProxyTools": null
     },
@@ -166,12 +167,16 @@
       "maxProxyTools": null
     },
     "abundance-thenpgroup-review": {
-      "description": "NPG Abundance review pack: compact brokered access for Jotform, Mailchimp, and WhatsApp account status during final delivery review.",
+      "description": "NPG Abundance review pack: compact brokered access for account status plus read-only nationwide healthcare coverage during delivery review.",
       "mode": "compact",
       "activeServers": [
         "composio-toolkit-jotform",
         "composio-toolkit-mailchimp",
-        "composio-toolkit-whatsapp"
+        "composio-toolkit-whatsapp",
+        "abundance-healthcare-mcp"
+      ],
+      "excludedProxyTools": [
+        "abundance-healthcare-mcp__enrich_provider_professional_contact"
       ],
       "maxProxyTools": 30
     },
@@ -179,18 +184,20 @@
       "description": "Phase A reviewer pack for Webflow Marketplace template review. Compact reviewer workflow reads plus bounded reviewer-safe actions and metrics.",
       "mode": "compact",
       "activeServers": [
-        "webflow-template-review-mcp"
+        "webflow-template-review-mcp",
+        "webflow-reviewer-exceptions-mcp"
       ],
-      "maxProxyTools": 18
+      "maxProxyTools": 24
     },
     "webflow-marketplace-review-phase-b": {
       "description": "Phase B reviewer pack for Webflow Marketplace template review. Compact reviewer workflow reads plus selected analysis/originality tools.",
       "mode": "compact",
       "activeServers": [
         "webflow-template-review-mcp",
+        "webflow-reviewer-exceptions-mcp",
         "webflow-local"
       ],
-      "maxProxyTools": 30
+      "maxProxyTools": 36
     },
     "webflow-marketplace-app-review-phase-a": {
       "description": "Phase A reviewer pack for Webflow Marketplace app review. Read-only app review context only.",

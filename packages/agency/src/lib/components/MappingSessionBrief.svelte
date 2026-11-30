@@ -5,7 +5,7 @@
   export let eyebrow = 'Mapping session';
   export let title = 'The first call turns the pitch into a scoped operating path.';
   export let description =
-    'The buyer does not need a technical scavenger hunt. They need to see what agents and tools can do, what stays human, where MCPs fit, and what evidence makes the workflow safe to delegate.';
+    'Your team does not need a technical scavenger hunt. You need to see what agents and tools can do, what stays human, where MCPs fit, and what evidence makes the workflow safe to delegate.';
   export let ctaHref: string = agencyCoreMessaging.workflowMappingSessionHref;
   export let ctaLabel: string = agencyCoreMessaging.bookMappingSessionLabel;
 
@@ -24,7 +24,7 @@
       label: 'Decide',
       title: 'The first path',
       detail:
-        'Whether the right first move is Trust Map, Workflow Pilot, Trust Layer, referral, or controlled agent capacity.'
+        'Whether the right first move is Map, Build, Control, referral, or controlled agent capacity.'
     },
     {
       label: 'Keep',
@@ -75,7 +75,7 @@
 
   .mapping-brief__copy h3 {
     margin: 0;
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
     font-size: clamp(1.8rem, 3vw, 3rem);
     line-height: 1.02;
     letter-spacing: -0.04em;
@@ -85,7 +85,7 @@
   .mapping-brief__copy p,
   .mapping-brief__step p {
     margin: 0;
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
     line-height: 1.68;
     text-wrap: pretty;
   }
@@ -109,15 +109,15 @@
   }
 
   .mapping-brief__step span {
-    color: var(--color-fg-muted);
-    font-family: var(--font-mono);
+    color: var(--color-performance-fg-muted);
+    font-family: var(--font-performance-mono);
     font-size: 0.7rem;
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
 
   .mapping-brief__step strong {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
     font-size: 1.04rem;
     line-height: 1.2;
   }

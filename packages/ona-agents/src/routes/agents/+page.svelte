@@ -1,335 +1,98 @@
 <script lang="ts">
-  import type { PageData } from './$types';
+  import {
+    PerformanceEvidenceIndex,
+    PerformanceThesisConditions,
+    type PerformanceCondition,
+    type PerformanceEvidenceItem
+  } from '@create-something/canon';
 
-  export let data: PageData;
+  const transitionConditions = [
+    {
+      label: 'Ownership',
+      title: 'CREATE SOMETHING owns the contract',
+      detail: 'Agent policy, state, tool access, receipts, and operator boundaries stay in repo-owned artifacts.',
+      tone: 'signal'
+    },
+    {
+      label: 'Infrastructure',
+      title: 'Cloudflare runs the edge',
+      detail: 'Network security, rate limits, compute, and durable state remain on the Cloudflare substrate.',
+      tone: 'growth'
+    },
+    {
+      label: 'Intelligence',
+      title: 'OpenAI executes the model loop',
+      detail: 'Model execution stays behind the provider-neutral CREATE SOMETHING HTTP and SSE boundary.',
+      tone: 'neutral'
+    }
+  ] satisfies PerformanceCondition[];
 
-  $: availableCount = data.agents.filter((agent) => agent.credentialState === 'available').length;
-  $: missingCount = data.agents.length - availableCount;
+  const transitionEvidence = [
+    {
+      id: 'CRE-1233-RUNTIME',
+      kind: 'Owned contract',
+      title: 'Cloudflare and OpenAI runtime candidate',
+      detail: 'Normalized failures, D1 continuation receipts, MCP allowlists, and edge admission checks are verified in the candidate.',
+      state: 'verified',
+      date: '2026-07-13',
+      href: 'https://createsomething.agency/stack'
+    },
+    {
+      id: 'CRE-1233-ROUTE',
+      kind: 'Retirement',
+      title: 'Standalone provider shell closed',
+      detail: 'Legacy agent detail routes permanently return operators to this owned runtime boundary.',
+      state: 'verified',
+      date: '2026-07-13'
+    },
+    {
+      id: 'CRE-1233-GATE',
+      kind: 'Promotion',
+      title: 'Production cutover remains approval-gated',
+      detail: 'Deployment, merge, and provider-secret retirement require the owning promotion workflow and rollback receipt.',
+      state: 'review',
+      date: 'Awaiting approval'
+    }
+  ] satisfies PerformanceEvidenceItem[];
 </script>
 
 <svelte:head>
-  <title>Ona Operator Agents</title>
+  <title>CREATE SOMETHING Operator Agents</title>
 </svelte:head>
 
-{#if !data.accessAllowed}
-  <section class="access-shell clear-paper">
-    <div class="access-copy">
-      <div class="eyebrow">Clerk Access</div>
-      <h1 class="section-title">Sign in with Clerk to use the Ona agent shell.</h1>
-      <p class="muted">
-        Agent keys stay server-side. Staff access is required before agent names, credentials,
-        or chat actions are available. {data.accessDetail}
-      </p>
-    </div>
-    <a class="link-button" href={data.signInUrl}>Staff sign-in</a>
-  </section>
-{:else}
-  <section class="agents-shell">
-    <header class="agents-header clear-grid">
-      <div>
-        <div class="eyebrow">Workflow Trust Layer</div>
-        <h1 class="page-title">Dify agents in one standalone operator surface.</h1>
-        <p>
-          Each agent keeps its API key server-side, exposes its lane and proof path, and waits
-          behind Clerk before any operator chat can run.
-        </p>
-      </div>
-      <div class="header-proof" aria-label="Agent credential summary">
-        <article>
-          <strong>{availableCount}</strong>
-          <span>ready</span>
-        </article>
-        <article>
-          <strong>{missingCount}</strong>
-          <span>needs key</span>
-        </article>
-        <article>
-          <strong>{data.agents.length}</strong>
-          <span>agent lanes</span>
-        </article>
-      </div>
-    </header>
+<section class="agents-shell">
+  <PerformanceThesisConditions
+    eyebrow="Runtime transition"
+    title="Operator agents now use the CREATE SOMETHING runtime boundary."
+    description="This legacy standalone shell is closed. Cloudflare provides infrastructure and OpenAI provides intelligence behind a CREATE SOMETHING-owned contract."
+    conditions={transitionConditions}
+    headingLevel="h1"
+    ariaLabel="Owned operator agent runtime"
+  />
 
-    <div class="proof-strip" aria-label="Operator proof surfaces">
-      <span>Proof surfaces</span>
-      <article>
-        <strong>Objects</strong>
-        <small>Client, lane, state</small>
-      </article>
-      <article>
-        <strong>Actions</strong>
-        <small>Read, draft, route</small>
-      </article>
-      <article>
-        <strong>Receipts</strong>
-        <small>Smoke, eval, tool calls</small>
-      </article>
-    </div>
+  <PerformanceEvidenceIndex
+    eyebrow="Transition receipts"
+    title="The owned boundary is explicit and reviewable."
+    description="These receipts distinguish the verified candidate, the retired standalone route, and the approval still required for production promotion."
+    items={transitionEvidence}
+    ariaLabel="Operator runtime transition evidence"
+  />
 
-    <div class="agent-grid">
-      {#each data.agents as agent}
-        <a class="agent-row clear-panel" href={`/agents/${agent.id}`}>
-          <div class="agent-main">
-            <div class="agent-title-line">
-              <h2>{agent.label}</h2>
-              <span
-                class={`status-pill ${agent.credentialState === 'available' ? 'good' : 'warn'}`}
-              >
-                {agent.credentialState === 'available' ? 'Key ready' : 'Needs key'}
-              </span>
-            </div>
-            <p>{agent.operatorSummary}</p>
-            <div class="agent-meta" aria-label={`${agent.label} metadata`}>
-              <span>{agent.client}</span>
-              <span>{agent.lane}</span>
-              <span>{agent.operatorStateLabel}</span>
-            </div>
-          </div>
-          <div class="agent-proof">
-            <strong>{agent.nextAction}</strong>
-            <span>{agent.apiKeyEnv}</span>
-          </div>
-        </a>
-      {/each}
-    </div>
-  </section>
-{/if}
+  <div class="transition-action">
+    <a class="link-button" href="https://createsomething.agency/stack">Review the owned stack</a>
+  </div>
+</section>
 
 <style>
-  .access-shell,
-  .agents-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    width: min(var(--content-width-clear), calc(100% - 2.5rem));
-    margin-inline: auto;
-  }
-
-  .access-shell {
-    margin-top: 2rem;
-    padding: 1.1rem;
-  }
-
-  .access-copy {
-    display: grid;
-    gap: 0.75rem;
-    max-width: 42rem;
-  }
-
   .agents-shell {
     display: grid;
-    gap: 0;
-  }
-
-  .agents-header {
-    align-items: end;
-    min-height: 26rem;
-    padding-block: 3rem 2rem;
-    border-bottom: 1px solid var(--color-clear-border);
-  }
-
-  .agents-header > div:first-child {
-    display: grid;
-    gap: 1rem;
-    max-width: 48rem;
-  }
-
-  .agents-header p {
-    max-width: 41rem;
-    margin: 0;
-    color: var(--color-clear-grey);
-    font-size: 1.08rem;
-  }
-
-  .header-proof {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(6.4rem, 1fr));
-    gap: 0.5rem;
-    width: min(100%, 24rem);
-  }
-
-  .header-proof article {
-    display: grid;
-    gap: 0.22rem;
-    min-height: 5.1rem;
-    align-content: center;
-    padding: 0.8rem;
-    border: 1px solid var(--color-clear-border);
-    border-radius: var(--radius-clear-sm);
-    background: rgba(255, 255, 255, 0.76);
-  }
-
-  .header-proof strong {
-    font-family: var(--font-mono);
-    font-size: 1.4rem;
-    font-weight: 500;
-    line-height: 1;
-  }
-
-  .header-proof span {
-    color: var(--color-clear-grey);
-    font-size: 0.84rem;
-  }
-
-  .proof-strip {
-    display: grid;
-    grid-template-columns: minmax(9rem, 0.22fr) repeat(3, minmax(0, 1fr));
-    gap: 0.5rem;
-    align-items: center;
-    width: min(var(--content-width-clear), calc(100% - 2.5rem));
-    margin-inline: auto;
-    padding-block: 1rem;
-    border-bottom: 1px solid var(--color-clear-border);
-  }
-
-  .proof-strip > span {
-    color: var(--color-clear-grey);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 500;
-    letter-spacing: 0;
-    text-transform: uppercase;
-  }
-
-  .proof-strip article {
-    display: grid;
-    gap: 0.16rem;
-    min-height: 3.3rem;
-    align-content: center;
-    padding: 0.62rem 0.72rem;
-    border: 1px solid var(--color-clear-border);
-    border-radius: var(--radius-clear-sm);
-    background: var(--color-clear-panel);
-  }
-
-  .proof-strip strong {
-    font-size: 0.94rem;
-    line-height: 1.16;
-  }
-
-  .proof-strip small {
-    color: var(--color-clear-grey);
-    font-size: 0.78rem;
-    line-height: 1.25;
-  }
-
-  .agent-grid {
-    display: grid;
-    gap: 0.7rem;
-    width: min(var(--content-width-clear), calc(100% - 2.5rem));
-    margin-inline: auto;
-    padding-block: 1rem 3rem;
-  }
-
-  .agent-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.7fr);
-    gap: 1rem;
-    padding: 0.95rem;
-    text-decoration: none;
-  }
-
-  .agent-row:hover {
-    border-color: var(--color-clear-border-strong);
-    background: var(--color-clear-porcelain);
-    opacity: 1;
-  }
-
-  .agent-main {
-    display: grid;
-    gap: 0.65rem;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
+    padding-bottom: clamp(3rem, 7vw, 7rem);
   }
 
-  .agent-title-line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
-
-  .agent-title-line h2 {
-    margin: 0;
-    font-size: 1.12rem;
-    letter-spacing: 0;
-    line-height: 1.16;
-  }
-
-  .agent-main p {
-    margin: 0;
-    color: var(--color-clear-grey);
-  }
-
-  .agent-meta {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    color: var(--color-clear-grey);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0;
-  }
-
-  .agent-meta span,
-  .agent-proof span {
-    border: 1px solid var(--color-clear-border);
-    border-radius: var(--radius-clear-sm);
-    padding: 0.35rem 0.5rem;
-    background: var(--color-clear-panel);
-  }
-
-  .agent-proof {
-    display: grid;
-    gap: 0.65rem;
-    align-content: center;
-    color: var(--color-clear-onyx);
-  }
-
-  .agent-proof strong {
-    font-size: 0.94rem;
-    line-height: 1.45;
-  }
-
-  .agent-proof span {
-    overflow-wrap: anywhere;
-    color: var(--color-clear-grey);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-  }
-
-  @media (max-width: 820px) {
-    .access-shell,
-    .agents-header,
-    .agent-row,
-    .proof-strip {
-      grid-template-columns: 1fr;
-      flex-direction: column;
-      align-items: stretch;
-    }
-
-    .agents-header,
-    .access-shell,
-    .agent-grid,
-    .proof-strip {
-      width: min(100% - 1.5rem, var(--content-width-clear));
-    }
-
-    .agents-header {
-      min-height: auto;
-      padding-block: 2rem;
-    }
-
-    .header-proof {
-      width: 100%;
-    }
-  }
-
-  @media (max-width: 560px) {
-    .header-proof {
-      grid-template-columns: 1fr;
-    }
+  .transition-action {
+    width: min(var(--content-width-performance, 85rem), calc(100% - 2.5rem));
+    margin: 0 auto;
   }
 </style>

@@ -46,6 +46,7 @@
   }
 
   const animationScene = $derived(getAnimationScene(paper));
+  const hasAsciiArt = $derived(!!paper.ascii_art);
 
   // Map category to display name
   const categoryDisplayNames: Record<string, string> = {
@@ -70,7 +71,7 @@
   const href = $derived((paper as Paper & { route?: string }).route || `/experiments/${paper.slug}`);
 </script>
 
-<a href={href} class="block h-full">
+<a href={href} class="paper-card-link block h-full">
   <article
     class="group animate-reveal h-full"
     style="transform: rotate({rotation}deg); --delay: {index};"
@@ -78,9 +79,9 @@
     <div class="paper-card relative h-full overflow-hidden">
       <!-- Image or ASCII Art -->
       <div
-        class="paper-image aspect-[4/3] flex items-center justify-center p-4 relative overflow-hidden"
+        class="paper-image aspect-[4/3] flex items-center justify-center p-4 relative overflow-hidden {hasAsciiArt ? '' : 'paper-image--empty'}"
       >
-        {#if paper.ascii_art && animate}
+        {#if hasAsciiArt && animate}
           <AnimatedAsciiThumbnail
             staticArt={paper.ascii_art}
             scene={animationScene}
@@ -88,7 +89,7 @@
             rows={18}
             speed={0.8}
           />
-        {:else if paper.ascii_art}
+        {:else if hasAsciiArt}
           <pre
             class="ascii-art text-[0.45rem] leading-[1.1] font-mono select-none">{paper.ascii_art}</pre>
         {:else}
@@ -150,35 +151,40 @@
 </a>
 
 <style>
-  /* Card container: clear Ona panel, retained for legacy paper grids. */
+  /* Card container: Performance Lab clear panel, retained for legacy paper grids. */
   .paper-card {
-    background: var(--color-clear-panel, #ffffff);
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
+    background: var(--color-performance-panel, #ffffff);
+    border: 1px solid var(--color-performance-line, #d7d7d2);
+    border-radius: var(--radius-performance-sm, 4px);
     transition:
-      background var(--duration-standard) var(--ease-standard),
-      border-color var(--duration-standard) var(--ease-standard);
+      background var(--duration-performance-standard) var(--ease-performance-standard),
+      border-color var(--duration-performance-standard) var(--ease-performance-standard);
+  }
+
+  .paper-card-link,
+  .paper-card {
+    min-width: 0;
   }
 
   .paper-card:hover {
-    background: var(--color-clear-porcelain, #f9f9f9);
-    border-color: var(--color-clear-border-strong, #cecece);
+    background: var(--color-performance-paper, #f3f3f0);
+    border-color: var(--color-performance-line-strong, #9c9c96);
   }
 
   .paper-card:active {
-    transform: scale(var(--scale-subtle));
+    transform: scale(var(--scale-performance-subtle));
   }
 
   /* Image Section */
   .paper-image {
-    background: var(--color-bg-pure);
+    background: var(--color-performance-bg-pure);
   }
 
   /* ASCII Art */
   .ascii-art {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
     opacity: 0.9;
-    transition: opacity var(--duration-micro) var(--ease-standard);
+    transition: opacity var(--duration-performance-micro) var(--ease-performance-standard);
   }
 
   .group:hover .ascii-art {
@@ -187,48 +193,52 @@
 
   /* Placeholder */
   .paper-placeholder {
-    color: var(--color-fg-subtle);
+    color: var(--color-performance-fg-subtle);
   }
 
   /* Arrow Button */
   .arrow-button {
-    background: var(--color-clear-panel, #ffffff);
-    border: 1px solid var(--color-clear-border, #e1e1e1);
-    border-radius: var(--radius-clear-sm, 4px);
+    background: var(--color-performance-panel, #ffffff);
+    border: 1px solid var(--color-performance-line, #d7d7d2);
+    border-radius: var(--radius-performance-sm, 4px);
   }
 
   .arrow-icon {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
   }
 
   /* Metadata */
   .paper-meta {
-    font-size: var(--text-caption);
-    color: var(--color-fg-tertiary);
+    font-size: var(--text-performance-caption);
+    color: var(--color-performance-fg-tertiary);
+    min-width: 0;
   }
 
   .meta-dot {
-    background: var(--color-fg-muted);
-    border-radius: var(--radius-full);
+    background: var(--color-performance-fg-muted);
+    border-radius: var(--radius-performance-scale-full);
   }
 
   /* Title */
   .paper-title {
-    font-size: var(--text-body-lg);
-    color: var(--color-fg-primary);
-    transition: color var(--duration-micro) var(--ease-standard);
+    font-size: var(--text-performance-body-lg);
+    color: var(--color-performance-fg-primary);
+    transition: color var(--duration-performance-micro) var(--ease-performance-standard);
+    overflow-wrap: anywhere;
   }
 
   .group:hover .paper-title {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
   }
 
   /* Category Badge */
   .category-badge {
-    font-size: var(--text-caption);
-    background: var(--color-hover);
-    border-radius: var(--radius-sm);
-    color: var(--color-fg-secondary);
+    font-size: var(--text-performance-caption);
+    background: var(--color-performance-hover);
+    border-radius: var(--radius-performance-scale-sm);
+    color: var(--color-performance-fg-secondary);
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   /* Hover Overlay */
@@ -243,7 +253,17 @@
 
     .paper-image {
       aspect-ratio: 16 / 9;
-      padding: var(--space-xs);
+      padding: var(--space-performance-xs);
+    }
+
+    .paper-image--empty {
+      aspect-ratio: auto;
+      min-height: 4rem;
+      padding: var(--space-performance-sm);
+    }
+
+    .paper-placeholder {
+      font-size: 2rem;
     }
 
     .paper-image :global(.ascii-art),
@@ -254,20 +274,24 @@
     }
 
     .paper-title {
-      font-size: var(--text-body);
+      font-size: var(--text-performance-body);
     }
 
     .paper-meta {
       flex-wrap: wrap;
       row-gap: 0.25rem;
     }
+
+    .category-badge {
+      font-size: var(--text-performance-overline);
+    }
   }
 
   /* Staggered reveal animation - CSS only */
   .animate-reveal {
     opacity: 0;
-    animation: reveal var(--duration-complex) var(--ease-standard) forwards;
-    animation-delay: calc(var(--delay, 0) * var(--cascade-group));
+    animation: reveal var(--duration-performance-complex) var(--ease-performance-standard) forwards;
+    animation-delay: calc(var(--delay, 0) * var(--cascade-performance-group));
   }
 
   @keyframes reveal {

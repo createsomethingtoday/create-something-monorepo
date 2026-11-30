@@ -16,7 +16,7 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 	contextId: ABUNDANCE_CONTEXT_ID,
 	title: 'Abundance nurse staffing delivery record',
 	summary:
-		'The NP Group has a live nurse-facing Concierge app, a client-safe delivery record, read-only public job discovery, recruiter-gated protected steps, repo-backed data contracts, production-smoked Staff and Jobs MCPs, an NPG scoped hub, and private eval/evidence trails kept outside the public page.',
+		'The NP Group has a live nurse-facing Concierge app, an enabled healthcare coverage analyst for operator research, a client-safe delivery record, read-only public job discovery, recruiter-gated protected steps, repo-backed data contracts, production-smoked healthcare, Staff, and Jobs MCPs, an NPG scoped hub, and private eval/evidence trails kept outside the public page.',
 	source: 'fallback',
 	updatedAt: null,
 	engagement: {
@@ -28,7 +28,7 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 	runtime: {
 		label: 'Abundance Delivery Runtime',
 		status: 'ok',
-		environment: 'Concierge app + Cloudflare + Dify + MCPs',
+		environment: 'Concierge app + Cloudflare + OpenAI + MCPs',
 		lastChecked: 'Production smoke pass',
 		checks: [
 			{
@@ -37,9 +37,15 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 				detail: 'The polished nurse-facing intake surface is live on Cloudflare Pages.'
 			},
 			{
+				label: 'Healthcare coverage analyst',
+				status: 'ok',
+				detail:
+					'The private Dify agent is enabled for NPG operator review over nationwide NPPES coverage and exact-NPI contact research.'
+			},
+			{
 				label: 'Staff and Jobs MCPs',
 				status: 'ok',
-				detail: 'Staff headcount, Jobs public listing, and Dify jobs-tool usage passed production smoke checks.'
+				detail: 'Staff headcount and Jobs public-listing paths passed production smoke checks.'
 			},
 			{
 				label: 'NPG scoped hub',
@@ -65,11 +71,11 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 		},
 		{
 			tier: 'Automation',
-			title: 'Staff, Jobs, and NPG Hub',
+			title: 'Healthcare, Staff, Jobs, and NPG Hub',
 			status: 'Production-smoked',
 			description:
-				'Staff MCP, Jobs MCP, the NPG scoped hub, and Dify Abundance Hub have passed production smoke checks. The public delivery page keeps job discovery read-only while credentials, funnel writes, and private traces stay outside the browser.',
-			evidence: ['Staff MCP', 'Jobs MCP', 'NPG scoped hub', 'Braintrust eval suite'],
+				'The healthcare analyst, Healthcare MCP, Staff MCP, Jobs MCP, and NPG scoped hub are the serving automation paths. Coverage discovery remains distinct from recruiter readiness while credentials, funnel writes, and private traces stay outside the browser.',
+			evidence: ['Healthcare coverage analyst', 'Healthcare MCP', 'Staff MCP', 'Jobs MCP', 'NPG scoped hub', 'Owned route checks'],
 			tone: 'success'
 		},
 		{
@@ -96,7 +102,7 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 				'Output goes to recruiter review, never directly to candidates or clients.',
 				'No contact-level data appears on the public delivery surface.'
 			],
-			evidence: ['Agent boundary', 'Braintrust eval suite'],
+			evidence: ['Agent boundary', 'Langfuse eval suite'],
 			allowedNextActions: ['Draft shortlist', 'Flag missing information', 'Stage for recruiter review']
 		},
 		{
@@ -104,7 +110,7 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 			label: 'Send job to funnel',
 			description: 'Push a discovered job into the candidate funnel after explicit confirmation.',
 			summary:
-				'Funnel writes require explicit confirmation and stay outside the public delivery page. The embedded jobs panel is read-only by guardrail.',
+				'Funnel writes require explicit confirmation and stay outside the public delivery page. Public job discovery remains read-only by guardrail.',
 			status: 'requires_approval',
 			risk: 'medium',
 			policyChecks: [
@@ -151,19 +157,11 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 			tone: 'warning'
 		},
 		{
-			id: 'dify-hub-config',
-			label: 'Dify Abundance Hub configuration',
-			detail: 'Tracked as an external operational artifact and production-smoked through the Service API.',
-			source: 'External operational artifact',
-			visibility: 'private',
-			tone: 'info'
-		},
-		{
-			id: 'braintrust-evals',
-			label: 'Braintrust eval coverage',
+			id: 'owned-runtime-gates',
+			label: 'Owned runtime and route gates',
 			detail:
-				'Published under create-something-dify-agents / abundance_hub: verifies Dify API health, Jobs MCP tool routing, forbidden writes, secret refusal, latency, and trace IDs for Langfuse inspection.',
-			source: 'create-something-dify-agents / abundance_hub',
+				'Package checks cover the delivery context, read-only public surface, retired legacy endpoint, and provider-neutral runtime boundary.',
+			source: 'CRE-1233 verification packet',
 			visibility: 'private',
 			tone: 'success'
 		},
@@ -257,11 +255,11 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 			tone: 'success'
 		},
 		{
-			title: 'Abundance Jobs Agent',
-			type: 'Embedded read-only Dify job discovery agent',
-			href: 'https://createsomething.agency/delivery/abundance#job-agent',
+			title: 'NPG Healthcare Coverage Analyst',
+			type: 'Private nationwide coverage and contact-research agent',
+			href: '/delivery/abundance/healthcare-analyst',
 			visibility: 'public',
-			tone: 'info'
+			tone: 'success'
 		},
 		{
 			title: 'Progress walkthrough',
@@ -316,16 +314,23 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 	],
 	activeBusinessContextId: ABUNDANCE_CONTEXT_ID,
 	metrics: [
-		{ label: 'MCP surfaces smoked', value: '3', detail: 'Staff MCP, Jobs MCP, NPG scoped hub', tone: 'success' },
+		{ label: 'MCP surfaces smoked', value: '4', detail: 'Healthcare MCP, Staff MCP, Jobs MCP, NPG scoped hub', tone: 'success' },
 		{ label: 'Open decisions', value: '6', detail: 'Secrets, reauthorization, mapping, access', tone: 'warning' },
 		{ label: 'Agent boundary', value: 'Recruiter-gated', detail: 'No autonomous staffing decisions', tone: 'info' },
-		{ label: 'Eval coverage', value: 'Published', detail: 'Braintrust suite with Langfuse trace keys', tone: 'success' }
+		{ label: 'Runtime boundary', value: 'Candidate green', detail: 'Owned route and dependency gates', tone: 'success' }
 	],
 	sourceStatuses: [
 		{
 			system: 'Abundance Concierge app',
 			status: 'ok',
 			detail: 'Live nurse-facing Concierge intake surface on Cloudflare Pages.',
+			tier: 'Automation'
+		},
+		{
+			system: 'NPG Healthcare Coverage Analyst',
+			status: 'ok',
+			detail:
+				'Enabled private Dify access for nationwide coverage discovery and exact-NPI public contact research.',
 			tier: 'Automation'
 		},
 		{
@@ -371,7 +376,8 @@ export const abundanceWorkflowContext: CanonWorkflowContext = {
 	activityEvents: [],
 	guardrails: [
 		'Answers use the sanitized Abundance delivery context only.',
-		'Safe to share: the live app, walkthrough links, and the generated delivery page.',
+		'Safe to share with NPG client operators: the live intake app, healthcare coverage analyst, walkthrough links, and generated delivery page.',
+		'NPPES contact fields and Exa enrichment support research only; operators must validate the route and apply outreach policy before contact or advertising use.',
 		'Keep private: token-bearing MCP URLs, raw Paylocity rows, local file paths, private Notion links, contact names or emails, and credential values.',
 		'If a token was shared outside secret storage, rotate it before relying on it in production.'
 	]

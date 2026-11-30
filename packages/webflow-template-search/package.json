@@ -13,16 +13,17 @@
     "typecheck": "tsc --noEmit",
     "sync": "node scripts/sync.mjs",
     "rebuild": "node scripts/rebuild.mjs",
-    "featured-creators": "node scripts/featured-creators.mjs"
+    "featured-creators": "node scripts/featured-creators.mjs",
+    "featured-feedback": "pnpm exec tsx scripts/enrich-featured-feedback.ts"
   },
   "dependencies": {
     "zod": "^3.23.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260205.0",
+    "@cloudflare/workers-types": "^4.20260621.1",
     "@types/node": "^24.10.9",
     "typescript": "^5.9.3",
     "vitest": "^4.0.18",
-    "wrangler": "^4.64.0"
+    "wrangler": "^4.103.0"
   }
 }

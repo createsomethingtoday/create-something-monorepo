@@ -69,7 +69,7 @@
 	>
 		<svelte:fragment slot="summary">
 			<SummaryItem label="Claimable" value={String(claimableCount)} note="Ready to bind now" />
-			<SummaryItem label="Claimed" value={String(claimedCount)} note="Already bound to this Auth0 account" />
+			<SummaryItem label="Claimed" value={String(claimedCount)} note="Already bound to this CREATE SOMETHING Identity account" />
 			<SummaryItem label="Review" value={String(reviewCount)} note="Blocked or unavailable workspaces" />
 			<SummaryItem label="Grad Ready" value={String(graduationReadyCount)} note="Ready for operator promotion" />
 			<SummaryItem label="Connected Toolkits" value={String(connectedToolkitCount)} note="Active provider connections" />
@@ -79,7 +79,7 @@
 			<p class="feedback error">{data.error}</p>
 		{/if}
 
-		<ProspectWorkspaceSection prospects={prospects} emptyMessage="No prospect workspaces are currently assigned to this Auth0 account." />
+		<ProspectWorkspaceSection prospects={prospects} emptyMessage="No prospect workspaces are currently assigned to this CREATE SOMETHING Identity account." />
 	</ReportShell>
 {/if}
 
@@ -105,7 +105,7 @@
 		font-size: 0.72rem;
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 	}
 
 	h1 {
@@ -117,7 +117,7 @@
 
 	.lede,
 	.footnote {
-		color: var(--color-fg-muted);
+		color: var(--color-performance-fg-muted);
 		line-height: 1.72;
 	}
 
@@ -153,7 +153,7 @@
 
 	.secondary-action {
 		border: 1px solid rgba(255, 255, 255, 0.18);
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.footnote {

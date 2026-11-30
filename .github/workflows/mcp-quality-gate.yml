@@ -5,18 +5,40 @@ on:
     paths:
       - 'packages/**'
       - 'scripts/mcp-quality-gate.mjs'
+      - 'scripts/test/ci-minimal-pass.test.mjs'
+      - 'scripts/test/mcp-quality-gate.test.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/mcp-quality-gate.yml'
+      # Execute the CI contract test when any workflow it inspects changes.
+      - '.github/workflows/agent-legibility-check.yml'
+      - '.github/workflows/svelte-strict-check.yml'
+      - '.github/workflows/mcp-authz-policy.yml'
+      - '.github/workflows/shared-auth-regressions.yml'
+      - '.github/workflows/draw-agent.yml'
+      - '.github/workflows/chatgpt-connection.yml'
+      - '.github/workflows/public-distribution-ga.yml'
+      - '.github/workflows/github-actions-policy.yml'
   push:
     branches:
       - main
     paths:
       - 'packages/**'
       - 'scripts/mcp-quality-gate.mjs'
+      - 'scripts/test/ci-minimal-pass.test.mjs'
+      - 'scripts/test/mcp-quality-gate.test.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/mcp-quality-gate.yml'
+      # Execute the CI contract test when any workflow it inspects changes.
+      - '.github/workflows/agent-legibility-check.yml'
+      - '.github/workflows/svelte-strict-check.yml'
+      - '.github/workflows/mcp-authz-policy.yml'
+      - '.github/workflows/shared-auth-regressions.yml'
+      - '.github/workflows/draw-agent.yml'
+      - '.github/workflows/chatgpt-connection.yml'
+      - '.github/workflows/public-distribution-ga.yml'
+      - '.github/workflows/github-actions-policy.yml'
 
 permissions:
   contents: read
@@ -30,27 +52,31 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.0
 
       - name: Setup Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: MCP typecheck gate
-        run: pnpm mcp:gate:typecheck
+      - name: Verify CI coverage and failure contracts
+        run: node --test scripts/test/ci-minimal-pass.test.mjs scripts/test/mcp-quality-gate.test.mjs
 
-      - name: MCP lint gate
-        run: pnpm mcp:gate:lint
+      - name: MCP typecheck, lint and test gates
+        # The all-stage entry point builds prerequisites once and aggregates failures.
+        run: pnpm mcp:gate
 
-      - name: MCP test gate
-        run: pnpm mcp:gate:test
+      - name: Local MCP hub typecheck
+        run: pnpm --filter @create-something/cs-mcp-hub typecheck
+
+      - name: Local MCP hub tests
+        run: pnpm --filter @create-something/cs-mcp-hub test

@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'packages/**/src/**/*.svelte'
+      # Shared TypeScript contracts affect Svelte consumers without editing a component.
+      - 'packages/canon/**'
+      - 'packages/auth-platform/**'
       - 'packages/**/package.json'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -20,17 +23,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.0
 
       - name: Setup Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'pnpm'
 
       - name: Install dependencies
@@ -43,4 +46,8 @@ jobs:
         run: pnpm --filter @create-something/composio-bridge build
 
       - name: Strict workspace check
+        # Agency prepares Canon during its check; concurrent consumers can read
+        # a partially rebuilt dist directory. Keep every gate, serialize packages.
+        env:
+          npm_config_workspace_concurrency: '1'
         run: pnpm check

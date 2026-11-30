@@ -26,6 +26,8 @@
 	let { user, onLogout, settingsHref = '/account', avatarUrl, name }: Props = $props();
 
 	let isOpen = $state(false);
+	let triggerRef: HTMLButtonElement;
+	const menuId = $props.id();
 	let menuRef = $state<HTMLDivElement | null>(null);
 
 	// Get display name or fallback to email
@@ -58,7 +60,8 @@
 		isOpen = !isOpen;
 	}
 
-	function close() {
+	function close(restoreFocus = false) {
+		if (restoreFocus) triggerRef?.focus();
 		isOpen = false;
 	}
 
@@ -69,8 +72,19 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
-			close();
+			e.preventDefault();
+			close(true);
 		}
+	}
+
+	function handleMenuKeydown(event: KeyboardEvent) {
+		const items = [...(menuRef?.querySelectorAll<HTMLElement>('[role=menuitem]') || [])];
+		const index = items.indexOf(document.activeElement as HTMLElement);
+		if (['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+			event.preventDefault();
+			const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length-1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+			items[next]?.focus();
+		} else if (event.key === 'Tab') close();
 	}
 
 	function handleClickOutside(e: MouseEvent) {
@@ -81,6 +95,7 @@
 
 	$effect(() => {
 		if (isOpen) {
+			menuRef?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
 			document.addEventListener('click', handleClickOutside);
 			document.addEventListener('keydown', handleKeydown);
 		}
@@ -92,7 +107,7 @@
 </script>
 
 <div class="user-menu" bind:this={menuRef}>
-	<button class="trigger" onclick={toggle} aria-expanded={isOpen} aria-haspopup="true">
+	<button type="button" class="trigger" bind:this={triggerRef} aria-label={`Account menu for ${displayName}`} onclick={toggle} aria-expanded={isOpen} aria-haspopup="menu" aria-controls={isOpen ? menuId : undefined}>
 		<span class="avatar" style="background-image: url({gravatarUrl})">
 			{#if !avatarUrl}
 				<span class="initials">{initials}</span>
@@ -106,7 +121,7 @@
 	</button>
 
 	{#if isOpen}
-		<div class="dropdown" role="menu">
+		<div class="dropdown" role="menu" id={menuId} tabindex="-1" onkeydown={handleMenuKeydown}>
 			<div class="user-info">
 				<span class="user-name">{displayName}</span>
 				<span class="user-email">{user.email}</span>
@@ -115,7 +130,7 @@
 
 			<div class="divider"></div>
 
-			<a href={settingsHref} class="menu-item" role="menuitem" onclick={close}>
+			<a href={settingsHref} class="menu-item" role="menuitem" tabindex="-1" onclick={() => close()}>
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<circle cx="12" cy="12" r="3" />
 					<path
@@ -125,7 +140,7 @@
 				Account settings
 			</a>
 
-			<button type="button" class="menu-item logout" role="menuitem" onclick={handleLogout}>
+			<button type="button" class="menu-item logout" role="menuitem" tabindex="-1" onclick={handleLogout}>
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
 					<polyline points="16 17 21 12 16 7" />
@@ -143,31 +158,33 @@
 	}
 
 	.trigger {
+		min-height: 44px;
+		min-width: 44px;
 		display: flex;
 		align-items: center;
-		gap: var(--space-xs);
-		padding: var(--space-xs);
+		gap: var(--space-performance-xs);
+		padding: var(--space-performance-xs);
 		background: transparent;
 		border: none;
-		border-radius: var(--radius-full);
+		border-radius: var(--radius-performance-scale-md);
 		cursor: pointer;
-		transition: background var(--duration-micro) var(--ease-standard);
+		transition: background var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.trigger:hover {
-		background: var(--color-hover);
+		background: var(--color-performance-hover);
 	}
 
 	.trigger:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: 2px;
 	}
 
 	.avatar {
 		width: 32px;
 		height: 32px;
-		border-radius: var(--radius-full);
-		background-color: var(--color-bg-surface);
+		border-radius: var(--radius-performance-scale-md);
+		background-color: var(--color-performance-bg-surface);
 		background-size: cover;
 		background-position: center;
 		display: flex;
@@ -177,14 +194,14 @@
 	}
 
 	.initials {
-		font-size: var(--text-body-sm);
+		font-size: var(--text-performance-body-sm);
 		font-weight: 600;
-		color: var(--color-fg-secondary);
+		color: var(--color-performance-fg-secondary);
 	}
 
 	.chevron {
-		color: var(--color-fg-muted);
-		transition: transform var(--duration-micro) var(--ease-standard);
+		color: var(--color-performance-fg-muted);
+		transition: transform var(--duration-performance-micro) var(--ease-performance-standard);
 		display: flex;
 	}
 
@@ -194,27 +211,17 @@
 
 	.dropdown {
 		position: absolute;
-		top: calc(100% + var(--space-xs));
+		top: calc(100% + var(--space-performance-xs));
 		right: 0;
 		min-width: 220px;
-		border-radius: var(--radius-lg);
-		background-color: var(--glass-bg-medium);
-		backdrop-filter: blur(var(--glass-blur-lg)) var(--glass-saturate-lg);
-		-webkit-backdrop-filter: blur(var(--glass-blur-lg)) var(--glass-saturate-lg);
-		border: 1px solid var(--glass-border-medium);
-		box-shadow: var(--glass-shadow-md);
-		padding: var(--space-xs);
+		border-radius: var(--radius-performance-scale-lg);
+		background-color: var(--color-performance-bg-elevated);
+		border: 1px solid var(--color-performance-border-default);
+		box-shadow: var(--glass-performance-shadow-md);
+		padding: var(--space-performance-xs);
 		z-index: 50;
 		overflow: hidden;
-		animation: fadeIn var(--duration-micro) var(--ease-standard);
-	}
-
-	.dropdown::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: var(--liquid-glass-highlight-subtle);
-		pointer-events: none;
+		animation: fadeIn var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	@keyframes fadeIn {
@@ -231,84 +238,81 @@
 	.user-info {
 		position: relative;
 		z-index: 1;
-		padding: var(--space-sm);
+		padding: var(--space-performance-sm);
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
 	}
 
 	.user-name {
-		font-size: var(--text-body);
+		font-size: var(--text-performance-body);
 		font-weight: 600;
-		color: var(--color-fg-primary);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.user-email {
-		font-size: var(--text-body-sm);
-		color: var(--color-fg-tertiary);
+		font-size: var(--text-performance-body-sm);
+		color: var(--color-performance-fg-tertiary);
 	}
 
 	.user-tier {
-		font-size: var(--text-caption);
-		color: var(--color-fg-muted);
+		font-size: var(--text-performance-caption);
+		color: var(--color-performance-fg-muted);
 		text-transform: capitalize;
-		margin-top: var(--space-xs);
+		margin-top: var(--space-performance-xs);
 	}
 
 	.divider {
 		position: relative;
 		z-index: 1;
 		height: 1px;
-		background: var(--glass-border-light);
-		margin: var(--space-xs) 0;
+		background: var(--glass-performance-border-light);
+		margin: var(--space-performance-xs) 0;
 	}
 
 	.menu-item {
+		min-height: 44px;
 		position: relative;
 		z-index: 1;
 		display: flex;
 		align-items: center;
-		gap: var(--space-sm);
+		gap: var(--space-performance-sm);
 		width: 100%;
-		padding: var(--space-sm);
+		padding: var(--space-performance-sm);
 		background: transparent;
 		border: none;
-		border-radius: var(--radius-md);
-		color: var(--color-fg-secondary);
-		font-size: var(--text-body-sm);
+		border-radius: var(--radius-performance-scale-md);
+		color: var(--color-performance-fg-secondary);
+		font-size: var(--text-performance-body-sm);
 		text-decoration: none;
 		cursor: pointer;
-		transition: all var(--duration-micro) var(--ease-standard);
+		transition: all var(--duration-performance-micro) var(--ease-performance-standard);
 	}
 
 	.menu-item:hover {
-		background: var(--color-hover);
-		color: var(--color-fg-primary);
+		background: var(--color-performance-hover);
+		color: var(--color-performance-fg-primary);
 	}
 
 	.menu-item:focus-visible {
-		outline: 2px solid var(--color-focus);
+		outline: 2px solid var(--color-performance-focus);
 		outline-offset: -2px;
 	}
 
 	.menu-item.logout {
-		color: var(--color-error);
+		color: var(--color-performance-error);
 	}
 
 	.menu-item.logout:hover {
-		background: var(--color-error-muted);
+		background: var(--color-performance-error-muted);
 	}
 
 	@media (prefers-reduced-transparency: reduce) {
 		.dropdown {
-			backdrop-filter: none;
-			-webkit-backdrop-filter: none;
-			background-color: var(--color-bg-surface);
-			border-color: var(--color-border-emphasis);
+			background-color: var(--color-performance-bg-surface);
+			border-color: var(--color-performance-border-emphasis);
 		}
 
-		.dropdown::before {
-			display: none;
-		}
 	}
+	@media (prefers-reduced-motion: reduce) {.dropdown {animation:none;}}
 </style>

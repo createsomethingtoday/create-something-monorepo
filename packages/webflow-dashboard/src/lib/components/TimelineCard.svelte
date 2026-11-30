@@ -6,7 +6,9 @@
 	 * Submitted → In Review → Decision → Published/Rejected
 	 */
 	import type { Asset } from '$lib/server/airtable';
-	import DOMPurify from 'isomorphic-dompurify';
+	import { formatLongDate, formatRelativeAge } from '$lib/utils/format';
+	import { creatorReviewStatusLabel, isReviewFeedbackReleased } from '$lib/utils/review-status';
+	import { sanitizeFeedbackHtml } from '$lib/utils/sanitize';
 	import { Card, CardHeader, CardTitle, CardContent } from './ui';
 	import {
 		Clock,
@@ -19,53 +21,23 @@
 		FileCheck
 	} from 'lucide-svelte';
 
-	// Sanitize HTML to prevent XSS
-	function sanitizeHtml(html: string | undefined): string {
-		if (!html) return '';
-		return DOMPurify.sanitize(html, {
-			ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'ul', 'ol', 'li', 'a'],
-			ALLOWED_ATTR: ['href', 'target', 'rel']
-		});
-	}
-
 	interface Props {
 		asset: Asset;
+		/**
+		 * Release-time snapshot of the feedback (🌐Released Feedback) — the
+		 * exact text sent to the creator. Preferred over the live lookup,
+		 * which can be redrafted after release. Null for rounds released
+		 * before the release-evidence automation existed.
+		 */
+		releasedFeedback?: string | null;
 	}
 
-	let { asset }: Props = $props();
+	let { asset, releasedFeedback = null }: Props = $props();
 
 	// Format date for display
 	function formatDate(dateStr?: string): string {
 		if (!dateStr) return 'Pending';
-		try {
-			return new Date(dateStr).toLocaleDateString('en-US', {
-				month: 'short',
-				day: 'numeric',
-				year: 'numeric'
-			});
-		} catch {
-			return 'Invalid date';
-		}
-	}
-
-	// Format relative time (e.g., "5 days ago")
-	function formatRelativeTime(dateStr?: string): string {
-		if (!dateStr) return '';
-		try {
-			const date = new Date(dateStr);
-			const now = new Date();
-			const diffMs = now.getTime() - date.getTime();
-			const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-			
-			if (diffDays === 0) return 'Today';
-			if (diffDays === 1) return 'Yesterday';
-			if (diffDays < 7) return `${diffDays} days ago`;
-			if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
-			if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
-			return `${Math.floor(diffDays / 365)} years ago`;
-		} catch {
-			return '';
-		}
+		return formatLongDate(dateStr) || 'Invalid date';
 	}
 
 	// Calculate days between two dates
@@ -98,7 +70,7 @@
 			label: 'Submitted',
 			date: asset.submittedDate,
 			status: asset.submittedDate ? 'completed' : 'pending',
-			description: asset.submittedDate ? formatRelativeTime(asset.submittedDate) : 'Not yet submitted'
+			description: asset.submittedDate ? formatRelativeAge(asset.submittedDate) : 'Not yet submitted'
 		});
 
 		// 2. In Review
@@ -109,7 +81,7 @@
 			label: 'In Review',
 			date: asset.latestReviewDate,
 			status: pastReview ? 'completed' : isInReview ? 'current' : 'pending',
-			description: isInReview ? 'Currently under review' : asset.latestReviewDate ? formatRelativeTime(asset.latestReviewDate) : undefined
+			description: isInReview ? 'Currently under review' : asset.latestReviewDate ? formatRelativeAge(asset.latestReviewDate) : undefined
 		});
 
 		// 3. Decision
@@ -120,7 +92,7 @@
 			label: isRejected ? 'Rejected' : 'Approved',
 			date: asset.decisionDate,
 			status: isRejected ? 'rejected' : hasDecision ? 'completed' : 'pending',
-			description: asset.decisionDate ? formatRelativeTime(asset.decisionDate) : undefined
+			description: asset.decisionDate ? formatRelativeAge(asset.decisionDate) : undefined
 		});
 
 		// 4. Published (only if not rejected)
@@ -133,12 +105,35 @@
 				label: 'Published',
 				date: publishDate,
 				status: isPublished ? 'completed' : 'pending',
-				description: publishDate ? formatRelativeTime(publishDate) : undefined
+				description: publishDate ? formatRelativeAge(publishDate) : undefined
 			});
 		}
 
 		return items;
 	});
+
+	// Creator-safe review presentation. Raw statuses include internal pipeline
+	// states; feedback renders only once the review team has released it.
+	const reviewStatusLabel = $derived(creatorReviewStatusLabel(asset.latestReviewStatus));
+	// Prefer the release-time snapshot over the live (redraftable) lookup —
+	// the snapshot also survives the live field being cleared after release.
+	const feedbackText = $derived(releasedFeedback || asset.latestReviewFeedback);
+
+	const showReviewFeedback = $derived(
+		isReviewFeedbackReleased(asset.latestReviewStatus) && Boolean(feedbackText)
+	);
+
+	// App-review rejections write the version's review feedback, not the legacy
+	// rejection fields. When those are empty, fall back to the released
+	// latest-review feedback so a rejected asset never shows no feedback at all.
+	const rejectionFallbackFeedback = $derived(
+		asset.status === 'Rejected' &&
+		!asset.rejectionFeedback &&
+		!asset.rejectionFeedbackHtml &&
+		showReviewFeedback
+			? feedbackText
+			: undefined
+	);
 
 	// Calculate time metrics
 	const timeToReview = $derived(daysBetween(asset.submittedDate, asset.latestReviewDate || asset.decisionDate));
@@ -238,7 +233,7 @@
 	</Card>
 
 	<!-- Review Feedback (if rejected) -->
-	{#if asset.status === 'Rejected' && (asset.rejectionFeedback || asset.rejectionFeedbackHtml)}
+	{#if asset.status === 'Rejected' && (asset.rejectionFeedback || asset.rejectionFeedbackHtml || rejectionFallbackFeedback)}
 		<Card class="rejection-card">
 			<CardHeader>
 				<div class="rejection-header">
@@ -249,17 +244,19 @@
 			<CardContent>
 				{#if asset.rejectionFeedbackHtml}
 					<div class="rejection-content">
-						{@html sanitizeHtml(asset.rejectionFeedbackHtml)}
+						{@html sanitizeFeedbackHtml(asset.rejectionFeedbackHtml)}
 					</div>
-				{:else}
+				{:else if asset.rejectionFeedback}
 					<p class="rejection-text">{asset.rejectionFeedback}</p>
+				{:else}
+					<p class="rejection-text">{rejectionFallbackFeedback}</p>
 				{/if}
 			</CardContent>
 		</Card>
 	{/if}
 
 	<!-- Latest Review Status -->
-	{#if asset.latestReviewStatus && asset.status !== 'Rejected'}
+	{#if reviewStatusLabel && asset.status !== 'Rejected'}
 		<Card>
 			<CardHeader>
 				<CardTitle>Latest Review</CardTitle>
@@ -268,12 +265,18 @@
 				<div class="review-info">
 					<div class="review-status">
 						<span class="review-label">Status:</span>
-						<span class="review-value">{asset.latestReviewStatus}</span>
+						<span class="review-value">{reviewStatusLabel}</span>
 					</div>
 					{#if asset.latestReviewDate}
 						<div class="review-date">
 							<span class="review-label">Date:</span>
 							<span class="review-value">{formatDate(asset.latestReviewDate)}</span>
+						</div>
+					{/if}
+					{#if showReviewFeedback}
+						<div class="review-feedback">
+							<span class="review-label">Feedback:</span>
+							<p class="review-feedback-text">{feedbackText}</p>
 						</div>
 					{/if}
 				</div>
@@ -322,21 +325,21 @@
 
 	.milestone.completed .milestone-icon {
 		background: var(--color-success-muted);
-		border-color: var(--color-success);
-		color: var(--color-success);
+		border-color: var(--color-success-ink);
+		color: var(--color-success-ink);
 	}
 
 	.milestone.current .milestone-icon {
 		background: var(--color-info-muted);
-		border-color: var(--color-info);
-		color: var(--color-info);
+		border-color: var(--color-info-ink);
+		color: var(--color-info-ink);
 		animation: pulse 2s infinite;
 	}
 
 	.milestone.rejected .milestone-icon {
 		background: var(--color-error-muted);
-		border-color: var(--color-error);
-		color: var(--color-error);
+		border-color: var(--color-error-ink);
+		color: var(--color-error-ink);
 	}
 
 	@keyframes pulse {
@@ -428,7 +431,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-sm);
-		color: var(--color-error);
+		color: var(--color-error-ink);
 	}
 
 	.rejection-content,
@@ -436,6 +439,10 @@
 		font-size: var(--text-body-sm);
 		color: var(--color-fg-secondary);
 		line-height: 1.6;
+	}
+
+	.rejection-text {
+		white-space: pre-line;
 	}
 
 	/* Review Info */
@@ -449,6 +456,22 @@
 	.review-date {
 		display: flex;
 		gap: var(--space-sm);
+	}
+
+	.review-feedback {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-xs);
+		padding-top: var(--space-sm);
+		border-top: 1px solid var(--color-border-default);
+	}
+
+	.review-feedback-text {
+		font-size: var(--text-body-sm);
+		color: var(--color-fg-secondary);
+		line-height: 1.6;
+		white-space: pre-line;
+		margin: 0;
 	}
 
 	.review-label {

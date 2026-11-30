@@ -1,7 +1,7 @@
 <script lang="ts">
   import BrandLogo from '$lib/components/BrandLogo.svelte';
 
-  const vendorMarks = ['Cloudflare Workers', 'Composio', 'Dify', 'Notion', 'OpenAI', 'Linear'];
+  const vendorMarks = ['OpenAI', 'Dify', 'Cloudflare Workers'];
 
   const boundaryNotes = [
     {
@@ -10,11 +10,11 @@
     },
     {
       label: 'CREATE SOMETHING owns',
-      detail: 'Workflow contracts, action boundaries, runbooks, evidence, and handoff notes.'
+      detail: 'Substrate records, workflow contracts, action boundaries, runbooks, evidence, and handoff notes.'
     },
     {
       label: 'Vendors provide',
-      detail: 'Replaceable runtime, connectors, model hosts, identity, and operator surfaces.'
+      detail: 'Replaceable agent environment, app surface, and runtime.'
     }
   ];
 </script>
@@ -24,7 +24,7 @@
     <span class="boundary-map__eyebrow">System boundary</span>
     <h3 id="boundary-map-title">The vendor stack stays outside the product promise.</h3>
     <p>
-      Your team sees which services help the workflow, but the durable value is the trust layer:
+      Your team sees which services help the workflow, but the durable value is the control layer:
       contracts, action boundaries, evidence, and the operating handoff.
     </p>
   </div>
@@ -32,16 +32,16 @@
   <div class="boundary-map__diagram" aria-label="Client accounts feed the CREATE SOMETHING control layer, which routes to replaceable vendor services and operator surfaces.">
     <div class="boundary-node boundary-node--client">
       <span>Client accounts</span>
-      <strong>Business data + approval owner</strong>
+      <strong>Business data + approval authority</strong>
       <small>Source systems, customer context, constraints</small>
     </div>
 
     <div class="boundary-connector" aria-hidden="true"></div>
 
     <div class="boundary-node boundary-node--core">
-      <span>CREATE SOMETHING control layer</span>
-      <strong>MCP contracts + trust layer</strong>
-      <small>Rules, runbooks, receipts, operator handoff</small>
+      <span>CREATE SOMETHING Substrate</span>
+      <strong>Owned data + operator layer</strong>
+      <small>Records, actions, approvals, receipts, MCP</small>
     </div>
 
     <div class="boundary-connector" aria-hidden="true"></div>
@@ -53,7 +53,7 @@
           <BrandLogo name={mark} size={18} className="vendor-mark" />
         {/each}
       </div>
-      <small>Runtime, connectors, models, surfaces</small>
+      <small>Agent environment, app surface, runtime</small>
     </div>
   </div>
 
@@ -88,8 +88,8 @@
   .boundary-map__eyebrow,
   .boundary-node span,
   .boundary-map__notes span {
-    color: var(--color-fg-muted);
-    font-family: var(--font-mono);
+    color: var(--color-performance-fg-muted);
+    font-family: var(--font-performance-mono);
     font-size: 0.7rem;
     letter-spacing: 0.11em;
     text-transform: uppercase;
@@ -97,7 +97,7 @@
 
   .boundary-map__copy h3 {
     margin: 0;
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
     font-size: clamp(1.75rem, 3vw, 2.8rem);
     line-height: 1.02;
     letter-spacing: -0.04em;
@@ -107,7 +107,7 @@
   .boundary-map__copy p,
   .boundary-map__notes p {
     margin: 0;
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
     line-height: 1.68;
     text-wrap: pretty;
   }
@@ -134,21 +134,21 @@
   }
 
   .boundary-node--core {
-    border-color: color-mix(in srgb, var(--color-brand-primary-border, #315cff) 72%, transparent);
+    border-color: color-mix(in srgb, var(--color-performance-brand-primary-border, #315cff) 72%, transparent);
     background:
       linear-gradient(135deg, rgba(49, 92, 255, 0.16), rgba(45, 212, 191, 0.055)),
       rgba(0, 0, 0, 0.4);
   }
 
   .boundary-node strong {
-    color: var(--color-fg-primary);
+    color: var(--color-performance-fg-primary);
     font-size: 1.08rem;
     line-height: 1.2;
     text-wrap: balance;
   }
 
   .boundary-node small {
-    color: var(--color-fg-secondary);
+    color: var(--color-performance-fg-secondary);
     font-size: 0.9rem;
     line-height: 1.5;
   }
@@ -168,7 +168,7 @@
   }
 
   .vendor-mark-grid :global(.vendor-mark) {
-    color: var(--color-brand-ink);
+    color: var(--color-performance-brand-ink);
   }
 
   .boundary-map__notes {

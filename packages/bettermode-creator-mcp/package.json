@@ -12,15 +12,21 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.3",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260317.1",
+    "@cloudflare/workers-types": "^4.20260621.1",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.3"
   },
-  "keywords": ["mcp", "bettermode", "webflow", "marketplace", "creator"],
+  "keywords": [
+    "mcp",
+    "bettermode",
+    "webflow",
+    "marketplace",
+    "creator"
+  ],
   "author": "CREATE SOMETHING <hello@createsomething.agency>",
   "license": "MIT"
 }

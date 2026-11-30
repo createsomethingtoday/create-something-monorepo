@@ -11,6 +11,7 @@
 	} from '$lib/utils/upload-validation';
 	import { Upload, Loader2 } from 'lucide-svelte';
 	import { trackEvent } from '$lib/utils/analytics';
+	import { isSingleUploadInteractive } from '$lib/utils/uploader-interactions';
 
 	interface Props {
 		value?: string | null;
@@ -42,6 +43,7 @@
 	let error = $state<string | null>(null);
 	let uploadProgress = $state(0);
 	let fileInput: HTMLInputElement | undefined = $state();
+	const isInteractive = $derived(isSingleUploadInteractive({ disabled, isUploading }));
 
 	/**
 	 * Validate file on the client side before uploading.
@@ -121,6 +123,8 @@
 		isUploading = true;
 		uploadProgress = 0;
 
+		let progressInterval: ReturnType<typeof setInterval> | undefined;
+
 		try {
 			// Get dimensions for server-side validation
 			const dimensions = await getImageDimensions(file);
@@ -136,7 +140,7 @@
 			}
 
 			// Simulate progress for better UX (actual progress tracking would require XHR)
-			const progressInterval = setInterval(() => {
+			progressInterval = setInterval(() => {
 				if (uploadProgress < 90) {
 					uploadProgress += 10;
 				}
@@ -146,8 +150,6 @@
 				method: 'POST',
 				body: formData
 			});
-
-			clearInterval(progressInterval);
 
 			if (!response.ok) {
 				const errorData = (await response.json().catch(() => ({}))) as { message?: string };
@@ -176,6 +178,11 @@
 				error_message: message
 			});
 		} finally {
+			// Always stop the progress simulation, including when fetch rejects
+			// (offline/abort/network) and control jumps straight to catch.
+			if (progressInterval !== undefined) {
+				clearInterval(progressInterval);
+			}
 			isUploading = false;
 			uploadProgress = 0;
 		}
@@ -184,7 +191,7 @@
 	function handleFileSelect(event: Event) {
 		const input = event.target as HTMLInputElement;
 		const file = input.files?.[0];
-		if (file) {
+		if (file && isInteractive) {
 			uploadFile(file);
 		}
 		// Reset input so same file can be selected again
@@ -193,7 +200,7 @@
 
 	function handleDragOver(event: DragEvent) {
 		event.preventDefault();
-		if (!disabled) {
+		if (isInteractive) {
 			isDragOver = true;
 		}
 	}
@@ -206,7 +213,7 @@
 		event.preventDefault();
 		isDragOver = false;
 
-		if (disabled) return;
+		if (!isInteractive) return;
 
 		const file = event.dataTransfer?.files[0];
 		if (file) {
@@ -221,7 +228,7 @@
 	}
 
 	function handleClick() {
-		if (!disabled && !isUploading) {
+		if (isInteractive) {
 			fileInput?.click();
 		}
 	}
@@ -234,31 +241,30 @@
 		<div class="preview-container">
 			<img src={value} alt="Uploaded preview" class="preview-image" loading="lazy" decoding="async" />
 			<div class="preview-actions">
-				<Button variant="ghost" size="sm" onclick={handleRemove} {disabled}>Remove</Button>
+				<Button type="button" variant="ghost" size="sm" onclick={handleRemove} {disabled}>Remove</Button>
 			</div>
 		</div>
 	{:else}
-		<!-- svelte-ignore a11y_click_events_have_key_events -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div
+		<input
+			bind:this={fileInput}
+			type="file"
+			{accept}
+			onchange={handleFileSelect}
+			{disabled}
+			class="file-input"
+		/>
+		<button
+			type="button"
 			class="dropzone"
 			class:drag-over={isDragOver}
-			class:disabled
+			class:disabled={!isInteractive}
 			class:uploading={isUploading}
 			ondragover={handleDragOver}
 			ondragleave={handleDragLeave}
 			ondrop={handleDrop}
 			onclick={handleClick}
+			aria-disabled={!isInteractive}
 		>
-			<input
-				bind:this={fileInput}
-				type="file"
-				{accept}
-				onchange={handleFileSelect}
-				{disabled}
-				class="file-input"
-			/>
-
 		{#if isUploading}
 			<div class="upload-progress">
 				<div class="progress-bar-container">
@@ -276,7 +282,7 @@
 			</p>
 			<p class="dropzone-hint">{description}</p>
 		{/if}
-		</div>
+		</button>
 	{/if}
 
 	{#if error}
@@ -302,11 +308,15 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
+		width: 100%;
 		padding: var(--space-lg);
 		border: 2px dashed var(--color-border-default);
 		border-radius: var(--radius-lg);
 		background: var(--color-bg-surface);
+		color: inherit;
 		cursor: pointer;
+		font: inherit;
+		text-align: center;
 		transition: all var(--duration-micro) var(--ease-standard);
 	}
 
@@ -323,6 +333,11 @@
 	.dropzone.disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+
+	.dropzone:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
 	}
 
 	.dropzone.uploading {
@@ -422,7 +437,7 @@
 
 	.error-message {
 		font-size: var(--text-body-sm);
-		color: var(--color-error);
+		color: var(--color-error-ink);
 		margin: 0;
 	}
 </style>

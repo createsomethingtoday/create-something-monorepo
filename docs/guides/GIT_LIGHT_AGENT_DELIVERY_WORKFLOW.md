@@ -4,10 +4,16 @@
 
 Use this workflow when AI agents need fast DEV iteration without paying the cost of commit and push steps that do not materially improve confidence.
 
+This is an inner-loop exception. The normal terminal state for
+production-relevant agentic work is still: commit, push, merge, deploy, and
+prove the live production surface is stable.
+
 The operating rule is simple:
 
 - deploy is the DEV checkpoint
 - Git is the default PROD promotion boundary
+- production is not done until the deployed surface has been verified or the
+  work is explicitly marked blocked
 
 ## When To Use It
 
@@ -18,7 +24,8 @@ Use the Git-light path when:
 - the main goal is validation, smoke testing, or runtime confirmation
 - no human review or production promotion is being requested yet
 
-Do not use the Git-light path as a substitute for production provenance.
+Do not use the Git-light path as a substitute for production provenance or as a
+reason to leave production-relevant agentic work at a local diff.
 
 ## Inner Loop
 
@@ -26,6 +33,9 @@ Do not use the Git-light path as a substitute for production provenance.
    checkout. For delegated or shared work, start from a Linear issue.
 2. Build context from repo artifacts and package docs.
 3. Run the narrow relevant checks for the touched surface.
+   Include `pnpm ground:review -- --base origin/main` for an advisory,
+   machine-derived changed-code receipt; preserve its exclusions alongside its
+   findings instead of treating unsupported files as checked-clean.
 4. Deploy directly to DEV or preview from the current workspace if runtime evidence is needed.
 5. Record the deploy evidence in Linear when the checkpoint affects handoff,
    review, rollback, or promotion.
@@ -72,6 +82,21 @@ Default production promotion remains:
 4. merge to `main`
 5. production deploy
 6. post-deploy verification
+7. stability evidence recorded in Linear, the PR, or the release record
+
+For most production-relevant agentic work, keep going through all seven steps.
+Stop earlier only when the task is explicitly exploratory, draft/review-only,
+blocked on external access, or scoped to non-production evidence. In that case,
+the final note must say what prevented commit, merge, deploy, or live
+verification.
+
+For CREATE SOMETHING internal production-lab work, the agent may auto-rollback
+the deploy it just performed when post-deploy verification fails and the
+recorded rollback path is reversible, scoped to that deploy, and verified after
+rollback. This exception is governed by
+`docs/policies/v1/policy.operator-agent-production-lab.v1.md`; client
+production, credential, billing, destructive data, and irreversible third-party
+changes still require operator approval.
 
 An alternative production path is acceptable only when it uses an explicitly defined immutable release artifact with equivalent provenance and rollback properties.
 
@@ -88,16 +113,15 @@ Use repo-side controls in this order:
 
 This repo keeps expensive scheduled automations behind repository variables. Keep these variables set to `true` while the GitHub Actions budget is healthy. Set one to `false` or delete it to pause that scheduled run; manual `workflow_dispatch` remains available.
 
-| Repository variable                             | Scheduled workflow                   |
-| ----------------------------------------------- | ------------------------------------ |
-| `ENABLE_TEMPLATE_REVIEW_HUB_SCHEDULE=true`      | `Template Review Hub Agent Feedback` |
-| `ENABLE_TEMPLATE_DESCRIPTION_FIX_SCHEDULE=true` | `Fix Broken Template Descriptions`   |
-| `ENABLE_BRAINTRUST_MCP_EVALS_SCHEDULE=true`     | `Braintrust MCP Evals`               |
+| Repository variable                             | Scheduled workflow                 |
+| ----------------------------------------------- | ---------------------------------- |
+| `ENABLE_TEMPLATE_DESCRIPTION_FIX_SCHEDULE=true` | `Fix Broken Template Descriptions` |
+| `ENABLE_LANGFUSE_MCP_EVALS_SCHEDULE=true`       | `Langfuse MCP Evals`               |
 
 To re-enable one scheduled automation after budget review:
 
 ```bash
-gh variable set ENABLE_TEMPLATE_REVIEW_HUB_SCHEDULE --body true --repo createsomethingtoday/create-something-monorepo
+gh variable set ENABLE_LANGFUSE_MCP_EVALS_SCHEDULE --body true --repo createsomethingtoday/create-something-monorepo
 ```
 
 Manual runs are still the preferred escape hatch during a budget crunch because they preserve GitHub logs, secrets, and provenance without silently spending on background loops.
@@ -106,7 +130,8 @@ Manual runs are still the preferred escape hatch during a budget crunch because 
 
 - Do not commit or push only to create a checkpoint.
 - Prefer direct DEV deploys when they are the fastest trustworthy validation surface.
-- Keep Git as the production and shared-review boundary.
+- Keep Git as the production and shared-review boundary, then deploy and verify
+  production before closing production-relevant work.
 - Use Linear comments for non-terminal deploy evidence and final Linear evidence on completion.
 
 ## Source Anchors

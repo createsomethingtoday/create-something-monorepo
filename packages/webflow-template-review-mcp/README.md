@@ -28,28 +28,154 @@ Phase 1 is intentionally conservative:
 
 ## Auth
 
-Worker boundary bearer auth:
+The worker supports two production auth modes plus the legacy hub bridge:
+
+### OAuth 2.1 + DCR via CREATE SOMETHING Identity (Claude Enterprise connector)
+
+For claude.ai / Claude Enterprise custom connectors. CREATE SOMETHING Identity
+is the authorization server; this worker remains a pure OAuth resource server:
+
+- Connector URL: `https://webflow-template-review-mcp.createsomething.workers.dev/mcp`.
+  Do not attach a `createsomething.agency` custom domain to this worker and do
+  not point the connector at `wf-template-review.mcp.createsomething.agency`:
+  that domain is the hub remote, and a same-zone custom domain here breaks the
+  hub's downstream fetch with Cloudflare error 1042.
+- Discovery: the worker serves RFC 9728 metadata at
+  `/.well-known/oauth-protected-resource`, pointing clients at
+  `https://id.createsomething.space`. Claude registers itself through Dynamic
+  Client Registration and sends users through the owned Identity authorize
+  flow.
+- Token validation: the worker sends Claude's bearer to the Identity Worker
+  `/oauth/userinfo` endpoint, requires a verified email, then applies the
+  explicit access policy in `src/oauth-access.ts`.
+- Access policy:
+  - email must be a `@webflow.com` account (`OAUTH_ALLOWED_EMAIL_DOMAIN`)
+  - when `OAUTH_ALLOWED_EMAILS` is set, only those emails may connect at all
+  - only identities that resolve through a canonical `REVIEWER_DIRECTORY_JSON`
+    email or `authEmailAliases` entry get `template-review:write`; admitted but
+    unmapped identities remain `template-review:read`
+- Write tools are **not registered** on read-only sessions, so non-reviewers
+  never see them.
+
+Claude Enterprise rollout: an org Owner adds a custom connector pointing at
+`https://webflow-template-review-mcp.createsomething.workers.dev/mcp`. Claude discovers
+CREATE SOMETHING Identity via protected-resource metadata, registers via DCR,
+and each reviewer signs in once through the owned Identity flow.
+
+### Cloudflare Access Managed OAuth (direct Review teammate connector)
+
+The dedicated connector surface is
+`https://webflow-template-review-mcp-access.createsomething.workers.dev/mcp`.
+Cloudflare Managed OAuth cannot protect a domain containing a path, so a
+fail-closed proxy Worker owns that entire hostname and forwards only `/mcp` to
+this Worker's internal `/access/mcp` surface. The existing Worker hostname and
+its Identity connector or trusted hub bridge remain untouched.
+
+- Cloudflare Access owns OAuth discovery, dynamic client registration, SSO,
+  opaque client tokens, and refresh for the dedicated proxy hostname.
+- The proxy requires the Access assertion, forwards only MCP transport headers
+  plus that assertion, strips the opaque bearer and unsigned forwarded email,
+  and exposes no origin route other than `/mcp`.
+- After Access admits the request, the Worker validates the signed
+  `Cf-Access-Jwt-Assertion` with the account's rotating JWKS, exact team-domain
+  issuer, exact application audience, RS256, expiry, application-token type,
+  subject, and identity-provider-verified email.
+- The verified email then crosses the same `OAUTH_ALLOWED_EMAILS` and reviewer
+  directory policy as Identity OAuth. A mapped reviewer receives read/write
+  scope; an explicitly admitted but unmapped identity remains read-only.
+- The Worker never treats the opaque `Authorization` bearer or an unsigned
+  forwarded email header as reviewer identity.
+
+The Webflow-owned app assertion has been read back from the authenticated
+`wf.app` connector and is pinned to its exact issuer and audience:
+
+- `CF_ACCESS_TEAM_DOMAIN` — `https://webflow.cloudflareaccess.com`.
+- `CF_ACCESS_AUD` — `3b4a38c7c99ec7127bcbb99d9c8aae7b0011a51370bff31b7085385e1a2807ba`.
+
+Promotion order: create/read back the dedicated-hostname Access application and
+AUD, deploy the tested Template Review Worker plus its fail-closed proxy, then
+verify native Claude Cowork plus canonical D1 attribution. Rollback disables
+the Access application and proxy while continuing to use the unchanged
+existing `/mcp` Identity connector or recorded prior Worker version.
+
+### Legacy shared bearer (hub bridges)
 
 - Header: `Authorization: Bearer <MCP_API_KEY>`
-- `MCP_API_KEY` is required in all environments.
-- If `MCP_API_KEY` is missing, `/mcp` and `/sse` return `503` with `MISCONFIGURED`.
+- Reviewer identity via trusted `x-mcp-account-id` / `x-hub-account-id` header
+  (per-reviewer hub bridges only).
+- Legacy sessions keep the full tool surface. If `MCP_API_KEY` is unset, the
+  legacy path is disabled and only OAuth traffic is served.
 
 ## Secrets / Vars
 
 Required:
 
 - `AIRTABLE_API_KEY` (Airtable PAT)
-- `MCP_API_KEY` (worker boundary bearer token)
+
+OAuth mode:
+
+- `CS_IDENTITY_ISSUER` (owned authorization-server origin; production uses
+  `https://id.createsomething.space`)
+- `OAUTH_ALLOWED_EMAIL_DOMAIN` (defaults to `webflow.com`)
+- `OAUTH_ALLOWED_EMAILS` (comma-separated sign-in allowlist; allowlisted users
+  may connect, while only identities resolved through the reviewer directory
+  receive write scope)
+
+Cloudflare Access Managed OAuth mode:
+
+- `CF_ACCESS_TEAM_DOMAIN` (exact Access team-domain issuer; no default)
+- `CF_ACCESS_AUD` (exact dedicated-hostname Access application audience; no default)
+
+Legacy mode:
+
+- `MCP_API_KEY` (shared worker boundary bearer token for hub bridges)
 
 Optional:
 
 - `AIRTABLE_BASE_ID` (defaults to `appMoIgXMTTTNIc3p`)
-- `REVIEWER_DIRECTORY_JSON` (JSON map from hub `account_id` to reviewer identity, used by `template_review_assign_self` and reviewer resources)
+- `REVIEWER_DIRECTORY_JSON` (JSON map from hub `account_id` to reviewer identity;
+  entries need a canonical `email` for OAuth write-scope matching and may carry
+  normalized `authEmailAliases` that resolve alternate login emails to the same
+  account and Airtable collaborator; used by `template_review_assign_self` and
+  reviewer resources)
+- `REVIEWER_AUTH_EMAIL_ALIASES_JSON` (non-secret JSON map from canonical reviewer
+  `account_id` to approved login-email aliases; merged over the directory without
+  replacing or duplicating canonical reviewer profiles)
 - `WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL` (defaults to `https://validation-worker.createsomething.workers.dev/validate`)
 - `GSAP_VALIDATION_WORKER_URL` (defaults to `https://gsap-validation-worker.createsomething.workers.dev/validateGsap`)
 - `TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS` (defaults to `45000`)
+- `E2B_API_KEY` (coordinator-only Worker secret that enables bounded published-site evidence execution; never sent into the sandbox)
+- `E2B_BROWSER_TEMPLATE` (defaults to `webflow-template-review-browser-v1`)
+
+Zendesk leg (optional; the four ticket tools fail closed with
+`ZENDESK_NOT_CONFIGURED` until the secret is provisioned):
+
+- `ZENDESK_API_TOKEN` (Worker secret via `wrangler secret put`; value lives in
+  Infisical at `/webflow/zendesk` key `wfm` — the same token the App Review MCP
+  and the Zendesk MCP use)
+- `ZENDESK_API_EMAIL` (defaults in `wrangler.toml` to `support-admin@webflow.com`,
+  the support-admin integration user; writes are attributed to it)
+- `ZENDESK_SUBDOMAIN` (defaults to `webflow2579`)
+- `MARKETPLACE_ZENDESK_GROUP_ID` (defaults to `1500002744702`, the Marketplace
+  Review Team group; ticket search defaults to it and status writes refuse
+  tickets outside it)
 
 ## Published Site Sandbox Bundle
+
+Claude Chat and Cowork can call `template_review_run_published_site_sandbox`
+directly. The MCP Worker creates a short-lived E2B sandbox, runs only the
+repo-owned published-site collector, returns bounded evidence and screenshots,
+and kills the sandbox. Callers cannot provide code, shell commands, packages,
+secrets, or output destinations. The tool blocks credential-bearing and
+private-network targets, performs no Airtable writes, and never chooses a review
+decision.
+
+Build the pinned browser-ready E2B template with an Infisical-backed API key:
+
+```bash
+infisical run --env=prod --path=/ --include-imports=true -- \
+  pnpm --filter @create-something/webflow-template-review-mcp e2b:template:build
+```
 
 Generate a Dify/E2B-ready evidence runner for published-site rendering checks:
 
@@ -93,6 +219,25 @@ infisical run --env=prod --path=/ --include-imports=true -- \
 ```
 
 The calibration command writes `manifest.blind.jsonl`, `outcomes.private.jsonl`, `sandbox-results.jsonl`, `status-alignment.jsonl`, and `summary.json`. The joined alignment files are private diagnostics only; they compare sandbox evidence to human review status without writing Airtable, D1, R2, Dify, approvals, rejections, ratings, or feedback.
+
+## Unit economics receipts
+
+Completed direct-E2B runs write `published-site-sandbox-unit-economics-receipt.json` after the coordinator kills the sandbox. The receipt uses the E2B-observed CPU count, memory, start time, and coordinator-observed completion time. It records model tokens as `not_applicable`. Runs using `--keep-sandbox` do not produce a completed receipt because the billable duration is still open.
+
+Successful OpenAI rubric-reviewer runs write `rubric-reviewer-unit-economics-receipt.json`. The receipt preserves input tokens, cached input tokens, output tokens, and reasoning tokens from Responses API metadata. Reasoning tokens are included in output tokens and are not priced twice. Storage, external-tool, and failed-retry costs remain explicitly `unmeasured` unless an owning system supplies observed amounts.
+
+Combine one completed collector receipt and one completed reviewer receipt with an explicit dated rate card and annual scenario:
+
+```bash
+pnpm unit-economics:report -- \
+  --collector /tmp/template-review-sandbox-e2b/published-site-sandbox-unit-economics-receipt.json \
+  --reviewer /tmp/template-review-rubric/rubric-reviewer-unit-economics-receipt.json \
+  --rate-card /secure/path/template-review-rate-card.json \
+  --scenario /secure/path/template-review-annual-scenario.json \
+  --out /tmp/template-review-unit-economics
+```
+
+Provider prices are never embedded in the runner; the report requires dated rate-card input with source URLs. Annual output separates operating cost, capacity hours, and optional scenario-only capacity value. `cash_savings.status` remains `unmeasured` until actual human handle time, fully loaded cost, utilization, an approved displaced-cost counterfactual, finance actuals, and finance sign-off exist. Budgeted team spend, SLA/turnaround, ARR/GMV, implementation-agent tokens, and one-time research-agent cost are not per-review savings.
 
 Draft reviewer-approved creator guidance from sandbox evidence:
 
@@ -456,18 +601,26 @@ creator-facing feedback.
 - `template_review_get_metrics`
 - `template_review_list_queue` (compact queue summaries)
 - `template_review_my_queue` (compact active queue summaries for the authenticated reviewer; pass `status` or `include_completed` for history)
+- `template_review_featured_candidates` (eligible pool for the upcoming Featured batch, with pick/vote state — see `docs/FEATURED_BATCH_RUNBOOK.md`)
+- `template_review_set_featured_pick` (star ⭐Reviewer pick; live reason gated by `confirm_creator_safe`)
+- `template_review_cast_featured_vote` (per-reviewer up/down/comment upsert)
+- `template_review_set_featured_flag` (batch finalization; coordinator-only via `featuredCoordinator` directory grant)
 - `template_review_search_assets`
 - `template_review_search_versions`
+- `template_review_observe_handoff` (exact linked asset/version status evidence; no raw records)
 - `template_review_get_asset`
 - `template_review_list_versions`
 - `template_review_get_version`
-- `template_review_get_review_context`
+- `template_review_get_review_context` (includes `checklistProgress` counts for both checklist fields)
+- `template_review_get_checklists` (read-only structured items, sections, and progress for `📝Review Checklist` and `🚀Publishing Checklist`)
 - `template_review_get_comprehensive_review_contract` (read-only comprehensive evidence contract for Auto/Partial/Manual coverage, rubric dimensions, manual checks, and Agent Review Feedback format)
 - `template_review_format_agent_review_feedback` (read-only comprehensive evidence validator/formatter for Agent Review Feedback drafts; does not write Airtable)
 - `template_review_prepare_published_site_sandbox` (read-only E2B sandbox job/runner bundle for first-class published-site evidence; does not execute E2B or write Airtable)
-- `template_review_run_published_site_validation` (read-only published-site validation; no Designer/Preview data or Airtable writes)
+- `template_review_run_published_site_sandbox` (read-only bounded E2B execution for rendered-page evidence and screenshots; fixed collector only, no caller-provided code or Airtable writes)
+- `template_review_run_published_site_validation` (read-only published-site validation; no Airtable writes. With `asset_id`, the server reads the preview link on the asset record and the validator reports the unused styles in the Designer "Clean up" list. A caller never passes a Preview link.)
 - `template_review_list_releases`
-- `template_review_complete_publishing`
+- `template_review_set_checklist_items` (check/uncheck individual checklist items by index; byte-preserving)
+- `template_review_complete_publishing` (attaches a release; bulk checklist marking is opt-in via `mark_all_publishing_items`)
 - `template_review_assign_reviewer`
 - `template_review_assign_self`
 - `template_review_unassign_self`
@@ -480,6 +633,151 @@ creator-facing feedback.
 - `template_review_save_agent_feedback`
 - `template_review_approve_version`
 - `template_review_reject_version`
+- `template_review_get_ticket_thread` (read-only; the creator's Zendesk conversation for a version)
+- `template_review_search_tickets` (read-only; Marketplace Review group by default)
+- `template_review_send_ticket_followup` (creator-facing when public; requires `confirm_public_reply: true` and reviewer ownership of the version)
+- `template_review_update_ticket_status` (status/tags + private note on the version's linked ticket; reviewer must own the version; never a public reply)
+- `template_review_create_ticket` (opens a NEW outbound ticket to a template creator and emails them; requires `confirm_send: true`)
+- `template_review_link_version_ticket` (make a ticket the version's 🧘ZD ID; fresh-read precondition + `confirm_replace: true`)
+
+### Community response queue
+
+The Marketplace Creators community (Bettermode) has a response queue in another system: one item for each thread where a creator is waiting for staff. These tools reach it through the `COMMUNITY_QUEUE` service binding (the creator MCP's private `QueueApi` entrypoint) and fail closed with `COMMUNITY_QUEUE_NOT_CONFIGURED` without it.
+
+- `template_review_community_queue` (open items as flat rows, longest wait first, with the reply draft)
+- `template_review_community_thread` (one thread: messages, authors, staff or creator)
+- `template_review_community_health` (sweep, webhook, counts, sends; `viewer_can_write`)
+- `template_review_community_history` (closed items: sent, answered, dismissed, removed)
+- `template_review_community_save_draft` (internal; replaces the draft)
+- `template_review_community_dismiss` (internal; closes an item with a reason)
+- `template_review_community_send` (CREATOR-FACING: posts a public reply; requires `confirm_public_reply: true`)
+
+The three write tools need the `template-review:write` scope and a directory account listed in `COMMUNITY_QUEUE_ADMIN_ACCOUNT_IDS`. Other reviewers can read.
+
+## Zendesk ticket leg
+
+Template submissions open a Zendesk ticket in the Marketplace Review Team group
+(`webflow2579`), and the intake automation stamps its ID on the Asset Versions
+row (`🧘ZD ID`, `fldHKvyh55jJ0VK1u`; subject formula `🧘ZD Msg Subject`). The
+Airtable email composer delivers decision emails (request changes / approve /
+reject) on that ticket. These tools give reviewers the rest of the thread
+without leaving the MCP. They mirror the App Review MCP's Zendesk tools
+one-for-one; `src/zendesk.ts` is a copy of that package's client with three
+deliberate divergences listed in its header (subdomain-aware agent links and
+safe group-ID parsing). Consolidating the client into a shared package is
+tracked as follow-up work.
+
+- `template_review_get_ticket_thread` resolves the ticket from the version
+  record (never an arbitrary ticket ID) and returns subject, status,
+  requester/assignee, and the conversation oldest → newest. Public comments
+  only by default; `include_internal_notes: true` adds private agent notes and
+  requires a resolved reviewer identity (admitted-but-unmapped read sessions
+  get public comments only). Read this before drafting any creator-facing
+  message.
+- `template_review_search_tickets` is read-only cross-ticket search, scoped by
+  default to the Marketplace Review Team group; `scope: "all"` widens to the
+  whole account only on explicit request and requires a resolved reviewer
+  identity. Free-text `group:` terms are rejected in the default scope so the
+  group boundary cannot be OR-widened from the query.
+- `template_review_send_ticket_followup` posts on the version's linked ticket.
+  It is a write tool (hidden from read-only sessions), requires the reviewer to
+  own the version (`assign_self` first), refuses a public reply unless
+  `confirm_public_reply: true` is passed, and renders Markdown with HTML
+  escaping so a literal `<script>` tag cannot truncate the delivered email
+  (the failure the composer patch fixed; see
+  `docs/airtable-email-composer/README.md`). It bypasses the composer wrapper,
+  so messages carry their own greeting and sign-off. Use only on explicit
+  reviewer request; decisions still go through the Airtable decision tools.
+- `template_review_update_ticket_status` changes the linked ticket's status
+  (new/open/pending/hold/solved) and tags, optionally with a private note. It
+  takes a `version_id`, not a ticket ID: the ticket is resolved from the
+  version record and the reviewer must own the version, so one reviewer
+  cannot solve another reviewer's (or an app's) ticket. It also refuses
+  tickets outside the Marketplace Review group
+  (`ZENDESK_TICKET_OUT_OF_SCOPE`), requires
+  `status_change: { confirmed: true, expected_status }` from a fresh read, and
+  fails with `ZENDESK_STATUS_CONFLICT` if the ticket moved. It never posts a
+  public comment. `solved` fires Zendesk's solved-notification email to the
+  creator, so use it only on explicit reviewer request.
+
+Submission tickets are still created by the submission-form intake automation,
+so every version row has a ticket behind it. For outreach that is *not* a
+submission thread (policy notices, relist/delist questions, clarifications),
+`template_review_create_ticket` opens a new ticket to the creator:
+
+- The requester is the asset's creator email (`👀🎨📧 Creator Email (Override)`,
+  else the `🎨📧 Creator Email` rollup); `requester_email` may override it.
+- It follows the sequence Zendesk needs before a Marketplace-brand requester is
+  actually emailed: create with a private, agent-authored provenance note
+  (an author-less create comment is attributed to the requester and sends
+  nothing), pin the group back to Marketplace Review (triggers re-route new
+  tickets to Programs Support), then post the public message as an agent
+  update that also sets `status: open` — the "Email > Public reply" triggers
+  all require the status to be something other than `new`, so without that
+  the requester notification never fires. The response reports
+  `requester_notified` from the audit trail; treat `false`/`null` as "check the
+  ticket" rather than "sent".
+- If any step after creation fails, the error carries the ticket id
+  (`ZENDESK_OUTBOUND_TICKET_INCOMPLETE`) so the operator finishes that ticket
+  instead of opening a duplicate.
+- Requires `confirm_send: true` and a resolved reviewer identity. Every ticket
+  is tagged `template_review_mcp_outbound`.
+- When created for a version, the response ends with a `next_step` asking the
+  reviewer whether the new ticket should replace the version's linked review
+  ticket. `template_review_link_version_ticket` performs that write on
+  `🧘ZD ID` with a fresh-read precondition (`expected_current_ticket_id`) and
+  `confirm_replace: true`; decision emails for the version then go to the new
+  ticket. Before writing it reads the ticket from Zendesk and refuses unless it
+  is in the Marketplace Review group and either carries this asset's outbound
+  idempotency key (`external_id`) or has the asset's creator as requester
+  (`TICKET_CREATOR_MISMATCH`). It is the only write path to that field in
+  this MCP.
+- Creation is idempotent: the ticket's `external_id` is
+  `template-review-mcp:<asset>:<hash of requester+subject+message>`, and a
+  second call with the same inputs fails with `ZENDESK_OUTBOUND_TICKET_EXISTS`
+  carrying the existing ticket id instead of creating a duplicate.
+
+## Reviewer checklists
+
+`📝Review Checklist` and `🚀Publishing Checklist` are rich-text fields whose
+checkable units are lines anchored at the start with `[ ]` / `[x]`. Nested
+`- 🔵 …` and `    1. …` lines are sub-criteria and are never treated as items.
+
+Read indexes first, then write them back:
+
+```
+template_review_get_checklists      { version_id }
+  -> checklists.review.items[]      { index, text, checked, section, lineNumber }
+     checklists.review.summary      { total, checked, unchecked, complete }
+
+template_review_set_checklist_items { version_id, checklist: "review",
+                                      items: [{ index: 3, checked: true,
+                                                expected_text: "Current item text" }],
+                                      expected_total: 10 }
+```
+
+Rules that matter:
+
+- **Indexes are 1-based and derived from the current field value.** Always read
+  before writing, then pass `expected_total` and each item's `expected_text`
+  from the same read. The write is rejected if the count or selected item text
+  changed before the update.
+- **Only the three-character `[ ]`/`[x]` token is rewritten.** Indentation, item
+  text, sub-bullets, headings, and trailing whitespace are preserved byte-for-byte.
+- **No-op edits do not write.** If every requested state already matches, the
+  tool returns `written: false` and issues no Airtable request.
+- **Whole-field overwrite is not available.** `review_checklist` and
+  `publishing_checklist` were removed from `template_review_update_version_review`
+  and `template_review_approve_version`; they accepted arbitrary values and could
+  destroy a multi-thousand-character checklist in one call.
+- **Publishing no longer bulk-marks by default.** `template_review_complete_publishing`
+  attaches the release and leaves the checklist alone unless you pass
+  `mark_all_publishing_items: true`. Use per-item writes so the checklist reflects
+  work actually performed.
+- **Approval is not gated on checklist completion.** `template_review_approve_version`
+  returns an advisory `warnings` entry when review items are unchecked. The
+  checklist's own express-review branch permits skipping items, so blocking would
+  be wrong.
 
 ## Resources
 
@@ -498,6 +796,72 @@ pnpm install
 pnpm dev
 pnpm deploy
 ```
+
+### Isolated development Worker
+
+The stable development Worker is `webflow-template-review-mcp-dev`. It is a
+Wrangler named environment, not a long-lived Git branch. Check out the feature
+branch to test, run the dry run, then explicitly deploy that checkout:
+
+```bash
+cd packages/webflow-template-review-mcp/worker
+pnpm deploy:dev:dry-run
+pnpm deploy:dev
+```
+
+After deployment, run the reusable protocol verifier with the dev MCP bearer
+and E2B coordinator key present in the process environment:
+
+```bash
+cd packages/webflow-template-review-mcp
+pnpm worker:dev:verify
+```
+
+The verifier checks health and discovery, performs a real MCP initialize and
+tool listing, reads one queue item, proves a known write tool is unavailable,
+runs the bounded E2B collector against `example.com`, and confirms its sandbox
+is absent from the active inventory after cleanup. It prints only a compact
+receipt, not queue contents or secrets.
+
+The dev Worker is intentionally different from production:
+
+- only `micah@webflow.com` and `micah@createsomething.io` are admitted through
+  CREATE SOMETHING Identity
+- `TEMPLATE_REVIEW_FORCE_READ_ONLY=true` hides every Airtable write tool for
+  both OAuth and the dev operator bearer
+- protected-resource discovery advertises only `template-review:read`
+- telemetry and Durable Object state use dev-only namespaces
+- only the stable dev hostname is enabled; per-version preview URLs are disabled
+- Webflow Cloudflare Access issuer and audience are explicitly empty
+- the fixed, bounded E2B evidence tool remains available; its coordinator key
+  stays in the Worker and is never sent to the sandbox
+
+Dev secrets are separate Cloudflare bindings. Source them from Infisical
+without placing values in shell history or repo files:
+
+```bash
+infisical secrets get AIRTABLE_API_KEY --env=dev --path=/ --plain --silent \
+  | pnpm exec wrangler secret put AIRTABLE_API_KEY --env dev
+infisical secrets get MCP_API_KEY --env=dev --path=/ --plain --silent \
+  | pnpm exec wrangler secret put MCP_API_KEY --env dev
+infisical secrets get E2B_API_KEY --env=prod --path=/ --plain --silent \
+  | pnpm exec wrangler secret put E2B_API_KEY --env dev
+```
+
+The Airtable PAT reads the explicitly configured existing template-review base;
+the server-enforced policy prevents every MCP write route. Use the dev operator bearer only for protocol
+smoke tests and include `x-mcp-account-id: acct_wf_micah` for reviewer-scoped
+reads.
+
+Rollback affects only dev:
+
+```bash
+pnpm exec wrangler rollback <prior-dev-version-id> --env dev
+```
+
+If the first dev deployment must be removed entirely, delete only
+`webflow-template-review-mcp-dev`. Never run the production deploy command as a
+dev rollback.
 
 ## Token Rotation
 
@@ -541,44 +905,25 @@ Behavior:
 - skips rows that already have agent feedback unless `--overwrite` is set
 - does lightweight same-origin page discovery from the asset `Website URL` or preview URL when available, so the draft is not limited to a single page when no sitemap exists
 
-## Template Review Hub Agent Feedback Runner
+### Handoff observation boundary
 
-Run the standalone `TEMPLATE REVIEW HUB` Dify agent over the most recently submitted Ready for Review versions with blank `📝Agent Review Feedback`:
+`template_review_observe_handoff` accepts exact Airtable `assetId` and `versionId`
+and reads both through the source-owned client. It returns `confirmed`,
+`insufficient_evidence`, or `conflicting_evidence`, a fixed next inspection
+action, observation time, request digest and evidence digest. Names, record IDs,
+feedback, creator/reviewer details and raw errors are omitted from the response.
+Queue-only sessions cannot discover this tool.
 
-```bash
-infisical run --env=prod --path=/ --include-imports=true -- \
-  pnpm template-review:hub-agent-feedback -- --dry-run --since-days 7 --limit 20
-```
+Confirmed means the selected linked version currently has a recognized active
+or completed review status. Archived or unknown statuses cannot establish that
+handoff. This is not a webhook receipt or proof that an unknown submission maps
+to those records. It does not identify submissions without source correlation,
+infer a stall timeout, retry intake, notify creators or change review status.
+Missing records and source failures must not be relabeled as successful delivery
+or as authority to resubmit. The intake owner's polling timeout remains processing.
 
-The default is list-only dry run. A no-write Dify probe for one candidate is available when validating prompt/tool behavior:
-
-```bash
-infisical run --env=prod --path=/ --include-imports=true -- \
-  pnpm template-review:hub-agent-feedback -- --run-dify-dry-run --since-days 7 --limit 1
-```
-
-To authorize the agent to save feedback:
-
-```bash
-infisical run --env=prod --path=/ --include-imports=true -- \
-  pnpm template-review:hub-agent-feedback -- --write --since-days 7 --limit 5 --concurrency 1
-```
-
-Ongoing operation should use small recurring batches, for example every 30-60 minutes:
-
-```bash
-infisical run --env=prod --path=/ --include-imports=true -- \
-  pnpm template-review:hub-agent-feedback -- --write --since-days 7 --limit 5 --concurrency 1 --timeout-ms 600000
-```
-
-The repo also includes `.github/workflows/template-review-hub-agent-feedback.yml` for ongoing hourly runs. Scheduled runs use `--write --since-days 7 --limit 5 --concurrency 1`; manual dispatch defaults to dry-run unless the `write` input is enabled. GitHub must have `AIRTABLE_API_KEY` and `DIFY_TEMPLATE_REVIEW_HUB_API_KEY` configured as repository secrets before the scheduled job can run.
-
-Behavior:
-
-- lists newest submitted rows first using `📅Submission Datetime`
-- scopes to `🆕Ready for Review` and blank `📝Agent Review Feedback` by default
-- re-reads each version immediately before calling Dify and skips rows that are no longer blank or no longer in scope
-- calls the Dify Service API using `DIFY_TEMPLATE_REVIEW_HUB_API_KEY`, stored at `prod:/dify/template-review-hub`
-- lets the Dify agent use Hub MCP and first-class E2B tools for comprehensive review
-- expects comprehensive reviews to take several minutes per item; keep scheduled concurrency at `1` until live timings are stable
-- authorizes only the narrow `template_review_save_agent_feedback` write path; the runner does not write review status, creator-facing feedback, owner, or publishing fields directly
+The evidence digest binds the minimized source facts to the exact request and
+observation time. It is a content digest, not a signature or source attestation.
+A Control host must independently supply authenticated transport, current
+activation authority, a durable attempt, freshness policy, duplicate suppression
+and a verifier before treating the observation as a runtime checkpoint.

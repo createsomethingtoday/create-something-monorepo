@@ -1,5 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { trackMarketplaceEvent } from './analytics';
+import type { MarketplaceAnalyticsData } from './analytics';
+import { trackMarketplaceEvent, trackMarketplaceEventExact } from './analytics';
+import { forwardAttributionToCheckoutAnchor } from './checkoutAttribution';
+import { getStoredChatHoldoutArm } from '../chat/templateChatHoldout';
 import {
   attributionAnalytics,
   getSafeAnalyticsOverrides,
@@ -20,6 +23,8 @@ export interface TemplateDetailConversionTrackerProps {
   trackPreviewClicks?: boolean;
   /** Track purchase/use-template CTA clicks. */
   trackPurchaseClicks?: boolean;
+  /** Append browse attribution (source component, filters, position) to the checkout URL on purchase clicks. */
+  forwardAttributionToCheckout?: boolean;
 }
 
 const PURCHASE_SELECTOR = [
@@ -36,6 +41,9 @@ const PREVIEW_SELECTOR = [
   '#footer-browser-preview',
   '#footer-designer-preview',
 ].join(',');
+const CODE_COMPONENT_EVENT_NAME = 'Code Component Event';
+
+export const LEGACY_TEMPLATE_DETAIL_PURCHASE_CTA_EVENT = 'Template Detail Page - Purchase CTA Clicked';
 
 function inferTemplateSlug(explicitSlug?: string): string | null {
   const propSlug = explicitSlug?.trim();
@@ -85,6 +93,14 @@ function purchaseType(element: Element, price?: string): string {
   return priceBucket(price) === 'free' ? 'use_free_template' : 'checkout';
 }
 
+export function trackTemplateDetailPurchaseCtaClick(
+  data: MarketplaceAnalyticsData,
+  enabled = true,
+): void {
+  trackMarketplaceEvent(CODE_COMPONENT_EVENT_NAME, data, enabled);
+  trackMarketplaceEventExact(LEGACY_TEMPLATE_DETAIL_PURCHASE_CTA_EVENT, data, enabled);
+}
+
 export const TemplateDetailConversionTracker: React.FC<TemplateDetailConversionTrackerProps> = ({
   templateSlug = '',
   price = '',
@@ -92,6 +108,7 @@ export const TemplateDetailConversionTracker: React.FC<TemplateDetailConversionT
   trackView = true,
   trackPreviewClicks = true,
   trackPurchaseClicks = true,
+  forwardAttributionToCheckout = true,
 }) => {
   const viewTrackedRef = useRef(false);
 
@@ -102,9 +119,13 @@ export const TemplateDetailConversionTracker: React.FC<TemplateDetailConversionT
 
     const baseData = () => {
       const attribution = readTemplateAttribution();
+      // Stamp (never assign) the chat-launcher holdout arm, so per-arm
+      // purchase funnels need only aggregate counts — see templateChatHoldout.
+      const holdoutArm = getStoredChatHoldoutArm();
       return {
         ...getSafeAnalyticsOverrides(),
         ...attributionAnalytics(attribution, resolvedTemplateSlug),
+        ...(holdoutArm ? { holdout_arm: holdoutArm } : {}),
         component: 'TemplateDetailConversionTracker',
         detail_template_slug: resolvedTemplateSlug,
         detail_price_bucket: priceBucket(price),
@@ -118,7 +139,7 @@ export const TemplateDetailConversionTracker: React.FC<TemplateDetailConversionT
     if (trackView && !viewTrackedRef.current) {
       viewTrackedRef.current = true;
       trackMarketplaceEvent(
-        'Code Component Event',
+        CODE_COMPONENT_EVENT_NAME,
         {
           ...baseData(),
           scope: 'detail_viewed',
@@ -134,7 +155,7 @@ export const TemplateDetailConversionTracker: React.FC<TemplateDetailConversionT
       const previewEl = trackPreviewClicks ? target.closest(PREVIEW_SELECTOR) : null;
       if (previewEl) {
         trackMarketplaceEvent(
-          'Code Component Event',
+          CODE_COMPONENT_EVENT_NAME,
           {
             ...baseData(),
             scope: 'detail_preview_cta_clicked',
@@ -148,13 +169,28 @@ export const TemplateDetailConversionTracker: React.FC<TemplateDetailConversionT
 
       const purchaseEl = trackPurchaseClicks ? target.closest(PURCHASE_SELECTOR) : null;
       if (purchaseEl) {
-        trackMarketplaceEvent(
-          'Code Component Event',
+        // Capture phase runs before the browser follows the link, so the
+        // navigation that is about to happen carries the browse attribution.
+        let attributionForwarded = false;
+        if (forwardAttributionToCheckout) {
+          try {
+            attributionForwarded = forwardAttributionToCheckoutAnchor(
+              purchaseEl,
+              readTemplateAttribution(),
+              resolvedTemplateSlug,
+            );
+          } catch {
+            // Forwarding must never block the purchase click.
+          }
+        }
+
+        trackTemplateDetailPurchaseCtaClick(
           {
             ...baseData(),
             scope: 'detail_purchase_cta_clicked',
             cta_location: ctaLocation(purchaseEl),
             purchase_type: purchaseType(purchaseEl, price),
+            attribution_forwarded: attributionForwarded,
           },
           enableAnalytics,
         );
@@ -163,7 +199,15 @@ export const TemplateDetailConversionTracker: React.FC<TemplateDetailConversionT
 
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [enableAnalytics, price, templateSlug, trackPreviewClicks, trackPurchaseClicks, trackView]);
+  }, [
+    enableAnalytics,
+    forwardAttributionToCheckout,
+    price,
+    templateSlug,
+    trackPreviewClicks,
+    trackPurchaseClicks,
+    trackView,
+  ]);
 
   return <span data-template-detail-conversion-tracker="" style={{ display: 'none' }} />;
 };

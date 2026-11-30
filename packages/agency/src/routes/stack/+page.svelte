@@ -1,307 +1,217 @@
 <script lang="ts">
+  import PerformanceCampaignOpening from '$lib/components/AgencyMeasuredOpening.svelte';
+  import PublicHandoffExplorer from '$lib/components/PublicHandoffExplorer.svelte';
+  import WorkflowSignalBand from '$lib/components/WorkflowSignalBand.svelte';
+  import AgencyIllustratedOpening from '$lib/components/AgencyIllustratedOpening.svelte';
+  import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import {
     Button,
-    ClearCardGrid,
-    ClearCtaBand,
-    ClearPageSection,
+    PerformanceCardGrid,
+    PerformanceConversionHandoff,
+    PerformanceNarrativeStage,
     SEO,
-    type ClearCardItem,
-    type ClearCtaItem
+    type PerformanceCardItem,
+    type PerformanceCtaItem,
+    type PerformanceNarrativeScene
   } from '@create-something/canon';
+  import OpenAIQualifications from '$lib/components/OpenAIQualifications.svelte';
+  import PublicAtlasStoryCanvas from '$lib/components/PublicAtlasStoryCanvas.svelte';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
-  const boundarySummary: ClearCardItem[] = [
+  const journey: PerformanceCardItem[] = [
     {
-      eyebrow: 'Your team keeps',
-      icon: 'user',
-      title: 'Accounts, context, decisions',
+      eyebrow: '01 Map',
+      icon: 'folder',
+      title: 'Map',
       detail:
-        'Business ownership, approval authority, source accounts, data rights, and final operating decisions.'
+        'List the steps, tools, and people involved. Agree on what AI may do and how you will check the result.'
     },
     {
-      eyebrow: 'I deliver',
+      eyebrow: '02 Build',
       icon: 'settings',
-      title: 'Maps, rules, evidence',
+      title: 'Build',
       detail:
-        'Workflow maps, action contracts, control rules, release evidence, runbooks, and handoff notes.'
-    },
-    {
-      eyebrow: 'Vendors provide',
-      icon: 'refresh',
-      title: 'Replaceable infrastructure',
-      detail: 'Hosted services, APIs, uptime, product limits, and platform-specific capabilities.'
-    }
-  ];
-
-  const journey: ClearCardItem[] = [
-    {
-      eyebrow: '01 Connect',
-      icon: 'plus',
-      title: 'Trust Map',
-      detail:
-        'Name the business objects, source accounts, first action boundary, and evidence needed before delegation.'
-    },
-    {
-      eyebrow: '02 Automate',
-      icon: 'settings',
-      title: 'Workflow Pilot',
-      detail:
-        'Turn one repeated handoff into callable actions, durable data, controlled agent capacity, and a runbook.'
+        'Build and test one agreed task. Keep its code, work history, and instructions together.'
     },
     {
       eyebrow: '03 Control',
       icon: 'check',
-      title: 'Control layer',
+      title: 'Control',
       detail:
-        'Classify actions as auto-allowed, approval-needed, or blocked with reason before the workflow touches risk.'
-    },
-    {
-      eyebrow: '04 Operate',
-      icon: 'document',
-      title: 'Operator Surface',
-      detail:
-        'Put the right state in Webflow, Dify, Linear, Notion, or a custom app, with evidence attached.'
+        'Decide which tasks can run automatically, which need approval, and which must stop.'
     }
   ];
 
-  const deliveryArtifacts: ClearCardItem[] = [
+  const platformConviction: PerformanceCardItem[] = [
     {
-      eyebrow: 'Map',
-      icon: 'folder',
-      title: 'Workflow map',
-      detail: 'One workflow, source systems, owners, handoffs, and failure points.'
+      eyebrow: 'Development tool',
+      icon: 'info',
+      title: 'OpenAI Codex',
+      detail:
+        'The AI coding tool we use to build the project and help your team make the next change.'
     },
     {
-      eyebrow: 'Boundary',
+      eyebrow: 'Owned system',
       icon: 'check',
-      title: 'Stack boundary',
-      detail: 'What your team owns, what CREATE SOMETHING owns, and what vendors provide.'
+      title: 'Code, rules, and work history',
+      detail:
+        'Your team keeps the business context, permissions, tests, work history, and recovery instructions.'
     },
     {
-      eyebrow: 'Contract',
-      icon: 'document',
-      title: 'Tool/API contract',
-      detail: 'Tools, resources, auth scopes, allowed actions, and transport limits.'
-    },
-    {
-      eyebrow: 'Control',
-      icon: 'settings',
-      title: 'Policy rules',
-      detail: 'Auto-allow, approval-needed, and blocked states with reasons.'
-    },
-    {
-      eyebrow: 'Operate',
+      eyebrow: 'Exit path',
       icon: 'refresh',
-      title: 'Runbook',
-      detail: 'Recovery, release evidence, rollback notes, and operator handoff.'
-    },
-    {
-      eyebrow: 'Surface',
-      icon: 'document',
-      title: 'Operator brief',
-      detail: 'The visible state for Webflow, Dify, Linear, Notion, or a custom app.'
+      title: 'Test a different AI model',
+      detail:
+        'The same tool definitions and test tasks can help compare Claude, open-weight models, and custom models.'
     }
   ];
 
   const faqItems = [
     {
-      question: 'What is the stack boundary?',
+      question: 'Who owns the system?',
       answer:
-        'The stack boundary separates what the client owns, what CREATE SOMETHING delivers, and what vendors provide before agent work becomes production work.'
+        'We record ownership in the agreement. You retain your materials. After full payment, you own specifically commissioned deliverables, except our reusable tools. Incorporated provider tools are licensed for continued use.'
     },
     {
       question: 'Why does vendor ownership matter?',
       answer:
-        'Vendor services are replaceable infrastructure. The durable value is the workflow map, action contract, control rules, runbook, and evidence that travel with the handoff.'
+        'Changing a vendor should not erase your operating knowledge. Your team keeps the workflow plan, rules, instructions, and records needed to evaluate a replacement.'
     },
     {
-      question: 'What does the control layer decide?',
+      question: 'Who decides what the agent can do?',
       answer:
-        'The control layer classifies actions as auto-allowed, approval-needed, or blocked with a reason before execution touches customer, revenue, or production risk.'
+        'Your team sets the rules. The system checks whether each action is allowed, needs approval, or must stop before it affects live work.'
     }
   ];
 
-  const procurementTrust: ClearCardItem[] = [
+  const stackRoles: PerformanceCardItem[] = [
     {
-      eyebrow: 'Accounts',
-      icon: 'user',
-      title: 'Client-owned systems stay client-owned',
+      eyebrow: 'Database and work view',
+      icon: 'folder',
+      title: 'Substrate',
       detail:
-        'Source accounts, business context, approval authority, and data rights stay with the team that operates the workflow.',
-      points: ['No hidden platform dependency', 'No forced account transfer to start']
+        'Our database system stores the records, tasks, approvals, and work history. APIs and MCP let approved software access it.',
+      href: '/products'
     },
-    {
-      eyebrow: 'Access',
-      icon: 'check',
-      title: 'Least privilege before automation',
-      detail:
-        'The build names which systems are read, which writes are allowed, and where execution must stop for approval.',
-      points: ['Scoped app permissions', 'Revocation path documented']
-    },
-    {
-      eyebrow: 'Secrets',
-      icon: 'warning',
-      title: 'Credentials stay out of prompts and docs',
-      detail:
-        'Secrets, tokens, and private evidence are handled as operational boundaries, not pasted into handoff notes or model context.',
-      points: ['Secret manager boundary', 'Client-safe public proof split']
-    },
-    {
-      eyebrow: 'Audit',
-      icon: 'document',
-      title: 'Receipts travel with the workflow',
-      detail:
-        'Validation output, deploy IDs, release notes, blocked-state records, and rollback notes stay close to the work.',
-      points: ['Readable evidence for operators', 'Private evidence for reviewers']
-    },
-    {
-      eyebrow: 'Vendors',
-      icon: 'refresh',
-      title: 'Tools can change without losing the map',
-      detail:
-        'The durable asset is the workflow boundary: objects, actions, states, owners, approvals, and evidence.',
-      points: ['Replaceable services', 'Portable operating model']
-    },
-    {
-      eyebrow: 'Authority',
-      icon: 'settings',
-      title: 'Humans keep the final risk decisions',
-      detail:
-        'Revenue, customer trust, compliance, and production-impacting work waits for named approval when the lane requires it.',
-      points: ['Named owner', 'Run, wait, and stop states']
-    }
-  ];
-
-  const stackRoles: ClearCardItem[] = [
     {
       eyebrow: 'Runtime',
       icon: 'settings',
       title: 'Cloudflare',
       detail:
-        'Workers, D1, Durable Objects, queues, and edge routes keep the system deployable without a heavyweight client-owned platform team.',
+        'Cloudflare provides hosting and storage. We document who owns the account, who pays for it, and how to undo a release.',
       href: '/cloudflare'
-    },
-    {
-      eyebrow: 'Connectivity',
-      icon: 'plus',
-      title: 'Composio',
-      detail:
-        'OAuth, connect links, and standard app actions stay commodity when the integration is not the strategic differentiator.'
-    },
-    {
-      eyebrow: 'Agent surface',
-      icon: 'document',
-      title: 'Dify',
-      detail:
-        'Visible agent surfaces, repeatable server cards, and lightweight operator-facing automation when the workflow needs packaging.',
-      href: '/dify'
-    },
-    {
-      eyebrow: 'Workspace',
-      icon: 'folder',
-      title: 'Notion',
-      detail:
-        'PM visibility, client-readable evidence, template distribution, and human review around agent work.',
-      href: '/notion'
     },
     {
       eyebrow: 'Reasoning',
       icon: 'info',
       title: 'OpenAI',
       detail:
-        'Reasoning and agent hosting become useful when surrounded by scoped tools, approval behavior, evals, and traceable context.'
-    },
-    {
-      eyebrow: 'Surface',
-      icon: 'document',
-      title: 'Webflow',
-      detail:
-        'Sites, templates, apps, forms, dashboards, and marketplace-facing operator experiences become controlled interfaces.'
-    },
-    {
-      eyebrow: 'Ledger',
-      icon: 'check',
-      title: 'Linear',
-      detail:
-        'Tracked work, ownership, status, validation, release notes, and unresolved decisions become a shared evidence ledger.'
-    },
-    {
-      eyebrow: 'Boundary',
-      icon: 'warning',
-      title: 'Infisical + Clerk',
-      detail:
-        'Secrets and identity stay out of prompts and handoff docs, with sign-in, token issuance, entitlement checks, and revocation separated.'
+        'OpenAI provides the AI models and coding tools. Your rules determine which tools an agent can use and when it needs approval.'
     }
   ];
 
-  const proofPaths: ClearCardItem[] = [
+  const stackScenes: PerformanceNarrativeScene[] = [
     {
-      eyebrow: 'Entry map',
-      icon: 'search',
-      title: 'Outerfields',
-      detail: 'A first technical layer without pretending the client is now the engineering team.'
+      id: 'path',
+      label: 'Path',
+      summary: 'Map → pilot → control',
+      title: 'Know what happens at each stage.',
+      detail:
+        'Diagnose the problem, agree on the change, then build and test it. Ongoing support preserves context and helps your team use the result.',
+      tone: 'allow',
+      receipts: ['workflow map', 'controlled pilot', 'operating control']
     },
     {
-      eyebrow: 'Complete system',
-      icon: 'settings',
-      title: 'Abundance',
+      id: 'boundary',
+      label: 'Boundary',
+      summary: 'Show what must stop',
+      title: 'Your team decides which actions are allowed.',
       detail:
-        'Database, callable actions, tool/API surface, and explainable matching show the full operating path.'
+        'The plan shows the information AI uses, the work it can prepare, who approves it, and the record kept afterward.',
+      tone: 'block',
+      evidence: ['allowed routing', 'named authority', 'stop conditions', 'audit trail']
     },
     {
-      eyebrow: 'Surface work',
-      icon: 'document',
-      title: 'Webflow systems',
+      id: 'ownership',
+      label: 'Ownership',
+      summary: 'Keep the durable assets',
+      title: 'Keep the instructions and work history.',
       detail:
-        'Templates, apps, forms, dashboards, and review tools turn the stack into something operators can use.'
+        'Your team keeps its account details, access rules, approvals, instructions, and work history. We document deliverables and reusable tools under the agreement. The handover explains how to remove access.',
+      tone: 'review',
+      receipts: ['workflow map', 'tool contract', 'policy rules', 'runbook', 'operator brief']
     },
     {
-      eyebrow: 'Expansion layer',
-      icon: 'check',
-      title: 'Control layer',
+      id: 'portability',
+      label: 'Portability',
+      summary: 'Change models after testing.',
+      title: 'Built with OpenAI. Prepared for change.',
       detail:
-        'Linear evidence, identity, entitlement, approvals, blocked states, and auditability make the system serious enough to scale.'
+        'We build primarily with OpenAI Codex. Your project keeps its data, code, tool definitions, instructions, tests, and recovery guide. A different model must pass the relevant checks before you switch. CREATE SOMETHING maintains the system layer; Cloudflare provides infrastructure and OpenAI provides intelligence.',
+      tone: 'neutral',
+      actions: [
+        { label: 'Inspect Substrate products', href: '/products' },
+        { label: 'See the Cloudflare runtime', href: '/cloudflare' }
+      ]
     }
   ];
 
-  const ctaItems: ClearCtaItem[] = [
+  const ctaItems: PerformanceCtaItem[] = [
     {
       label: 'Workflow',
       icon: 'folder',
       title: 'First workflow map',
-      detail: 'Objects, source systems, owners, handoffs, and failure points.'
+      detail: 'Objects, source systems, owners, handoffs, and failure points.',
+      state: 'ready'
     },
     {
       label: 'Boundary',
       icon: 'user',
       title: 'Vendor and ownership boundary',
-      detail: 'What your team owns, what I deliver, and what vendors provide.'
+      detail: 'What your team owns, what we deliver, and what vendors provide.',
+      state: 'controlled'
     },
     {
       label: 'Control',
       icon: 'check',
       title: 'Decision states',
-      detail: 'Auto-allow, approval-needed, and blocked states with reasons.'
+      detail: 'Auto-allow, approval-needed, and blocked states with reasons.',
+      state: 'review'
     }
   ];
+
+  // Concept art illustrates the opening; real workflow evidence remains below.
+  const openingScene = {
+    src: '/images/canon-agency-v1/stack-hero-20261116.webp',
+    aspectRatio: 1672 / 941,
+    position: 'right bottom',
+    description: "Concept illustration: Canon presents a portable connected toolkit and its matching guide."
+  };
 </script>
 
 <SEO
-  title="Stack Boundary | CREATE SOMETHING .agency"
-  description="CREATE SOMETHING separates what your team owns, what vendors provide, and what the workflow needs before agent work becomes production work."
-  keywords="workflow trust layer, transparent AI stack, MCP stack, vendor boundaries, Composio, Cloudflare, Dify, Notion, OpenAI, Webflow"
-  ogImage="/og-image.svg"
+  title="What You Keep | CREATE SOMETHING .agency"
+  description="AI-native technical support with clear ownership. See what your team keeps, what we maintain, and what outside vendors provide."
+  keywords="delegated work control, workflow control layer, Substrate database, transparent AI stack, MCP stack, vendor boundaries, Cloudflare, OpenAI"
+  ogImage="/og-image.png"
   propertyName="agency"
   {faqItems}
 />
 
-<ClearPageSection
-  variant="hero"
-  layout="split"
-  titleLevel="h1"
-  eyebrow="Stack Boundary"
-  title="The tools are replaceable. The workflow boundary is the product."
-  description="Proven services help the work run. CREATE SOMETHING owns the durable part: who owns the accounts, which actions can run, which decisions need approval, what stops, and what evidence travels with the handoff."
+<AgencyIllustratedOpening>
+<PerformanceCampaignOpening
+  background={openingScene}
+  expression="editorial"
+  eyebrow="What You Keep"
+  title="Your system should stay yours."
+  lede="Your accounts, data, and decisions stay with your team. We document the work so you can use it, change it, and evaluate other tools. Deliverable ownership follows your agreement."
+  density="compact"
+  artifactMobilePlacement="flow"
+  proof={[
+    { label: 'Your team keeps', value: 'Accounts + decisions' },
+    { label: 'Work records', value: 'Status + evidence' },
+    { label: 'Vendors provide', value: 'Replaceable infrastructure' }
+  ]}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -311,81 +221,70 @@
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
   {/snippet}
+</PerformanceCampaignOpening>
+</AgencyIllustratedOpening>
 
-  {#snippet aside()}
-    <ClearCardGrid
-      items={boundarySummary}
-      columns={1}
-      density="compact"
-      ariaLabel="Stack boundary summary"
-    />
-  {/snippet}
-</ClearPageSection>
+<WorkflowSignalBand motionOnly quiet tall showMotionControl />
 
-<ClearPageSection
-  variant="white"
-  eyebrow="How the stack becomes a service"
-  title="From tool choices to a controlled handoff."
-  description="The story stays simple for a non-technical team: map the boundary, prove one workflow, control the risky actions, then operate through the right visible surface."
+<PerformanceNarrativeStage
+  id="stack-ownership-story"
+  eyebrow="One ownership story"
+  title="Know what your team keeps and what we maintain."
+  description="See what we deliver, what your team controls, and which services come from outside vendors."
+  scenes={stackScenes}
+  ariaLabel="Stack ownership story"
 >
-  {#snippet after()}
-    <ClearCardGrid items={journey} columns={4} ariaLabel="Stack service journey" />
+  {#snippet artifact(scene: PerformanceNarrativeScene)}
+    {#if scene.id === 'path'}
+      <PerformanceCardGrid items={journey} columns={3} ariaLabel="Stack service journey" />
+    {:else if scene.id === 'boundary'}
+      <PublicAtlasStoryCanvas
+        starterId="insurance-claims-intake"
+        storyId="stack-insurance-claims-intake-story"
+        eyebrow="Who owns what canvas"
+        title="Your team decides which actions are allowed."
+        description="This example shows how a claim moves through review. AI can prepare the work; the responsible person approves consequential actions."
+        compact
+      />
+    {:else if scene.id === 'ownership'}
+      <PublicHandoffExplorer />
+    {:else}
+      <div class="stack-proof-pair">
+        <section aria-labelledby="platform-conviction-title">
+          <h4 id="platform-conviction-title">Development tool and portable exit</h4>
+          <PerformanceCardGrid
+            items={platformConviction}
+            columns={3}
+            ariaLabel="Current platform, owned system, and portable exit path"
+          />
+        </section>
+        <section aria-labelledby="stack-roles-title">
+          <h4 id="stack-roles-title">What each part does</h4>
+          <PerformanceCardGrid
+            items={stackRoles}
+            columns={3}
+            ariaLabel="Owned Substrate with Cloudflare infrastructure and OpenAI intelligence"
+          />
+        </section>
+      </div>
+    {/if}
   {/snippet}
-</ClearPageSection>
+</PerformanceNarrativeStage>
 
-<ClearPageSection
-  variant="soft"
-  eyebrow="What your team keeps"
-  title="You keep the receipts, not a mystery stack."
-  description="The technical stack can change. These maps, runbooks, and evidence make the system explainable, inheritable, and easier to trust after launch."
->
-  {#snippet after()}
-    <ClearCardGrid items={deliveryArtifacts} columns={3} ariaLabel="Stack delivery artifacts" />
-  {/snippet}
-</ClearPageSection>
+<OpenAIQualifications />
 
-<ClearPageSection
-  variant="white"
-  eyebrow="Procurement trust"
-  title="The stack is buyable because the boundary is explicit."
-  description="A serious workflow buyer needs to know who owns accounts, where secrets live, what access is granted, how revocation works, and what evidence survives after launch."
->
-  {#snippet after()}
-    <ClearCardGrid items={procurementTrust} columns={3} ariaLabel="Procurement trust controls" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="soft"
-  eyebrow="Vendor roles"
-  title="Vendor names are receipts, not the product."
-  description="Each service earns a clear job. The connected tools are not the moat. CREATE SOMETHING owns the operating boundary around the workflow: what connects, what runs, what pauses, what stops, and what the operator receives."
->
-  {#snippet after()}
-    <ClearCardGrid
-      items={stackRoles}
-      columns={4}
-      ariaLabel="Vendor roles in the trust layer stack"
-    />
-  {/snippet}
-</ClearPageSection>
-
-<ClearPageSection
-  variant="white"
-  eyebrow="Proof path"
-  title="The examples tell the whole story without tool sprawl."
-  description="Each proof surface shows a different part of the same path: connect, verify, coordinate, control, and leave evidence behind."
->
-  {#snippet after()}
-    <ClearCardGrid items={proofPaths} columns={4} ariaLabel="Stack proof paths" />
-  {/snippet}
-</ClearPageSection>
-
-<ClearCtaBand
+<PerformanceConversionHandoff
+  expression="editorial"
   eyebrow="Start with the workflow"
-  title="Bring the workflow, the accounts, and the approval owner."
-  description="CREATE SOMETHING will map the stack boundary, define the first safe delegation path, identify what can become agent capacity, and show what stays visible to the operator before implementation starts."
-  items={ctaItems}
+  title="Bring the workflow, the accounts, and the decision owner."
+  description="We’ll diagnose the problem and agree on scope, ownership, and approvals before implementation. Support helps your team use the delivered changes."
+  steps={ctaItems}
+  handoff={{
+    owner: 'Workflow owner',
+    authority: 'Owned stack boundary',
+    proof: 'Controlled path + decision states',
+    state: 'review'
+  }}
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -395,4 +294,26 @@
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
   {/snippet}
-</ClearCtaBand>
+  {#snippet aside()}
+    <AgencyWayfindingSign kind="proof" label="Read the Template Review report" detail="Measured collection, blocked judgment, unmeasured time savings." href="/field-reports/template-review" />
+  {/snippet}
+</PerformanceConversionHandoff>
+
+<style>
+  .stack-proof-pair {
+    display: grid;
+    gap: clamp(1.25rem, 3vw, 2.5rem);
+  }
+
+  .stack-proof-pair section {
+    display: grid;
+    gap: 0.8rem;
+  }
+
+  .stack-proof-pair h4 {
+    margin: 0;
+    font-family: var(--font-performance-mono);
+    font-size: 0.78rem;
+    text-transform: uppercase;
+  }
+</style>

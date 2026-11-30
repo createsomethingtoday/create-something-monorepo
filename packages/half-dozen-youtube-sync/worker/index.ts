@@ -20,6 +20,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpAgent } from 'agents/mcp';
 import { z } from 'zod';
 import { registerFeedbackTool, D1FeedbackStore, enableTelemetry } from '@create-something/mcp-core';
+import { authorizeMcpTransport } from './transport-auth.js';
 
 // =============================================================================
 // Types
@@ -28,13 +29,15 @@ import { registerFeedbackTool, D1FeedbackStore, enableTelemetry } from '@create-
 interface Env {
   NOTION_API_KEY: string;
   NOTION_DATABASE_ID: string;
-  BRAINTRUST_API_KEY?: string;
-  BRAINTRUST_PROJECT_NAME?: string;
+  LANGFUSE_PUBLIC_KEY?: string;
+  LANGFUSE_SECRET_KEY?: string;
+  LANGFUSE_PROJECT_NAME?: string;
   RESEND_API_KEY?: string;
   SYNC_PLAYLIST_URLS?: string;  // Comma-separated playlist URLs for cron
   ALERT_EMAIL?: string;
   FEEDBACK_DB: any;  // D1Database — shared feedback across Half Dozen MCPs
   MCP_OBJECT: DurableObjectNamespace;
+  MCP_BEARER_TOKEN?: string;
 }
 
 // =============================================================================
@@ -43,11 +46,11 @@ interface Env {
 
 const SERVER_NAME = 'half-dozen-youtube-sync';
 const SERVER_VERSION = '2.0.0';
-const DEFAULT_BRAINTRUST_PROJECT_NAME = 'CREATE SOMETHING';
+const DEFAULT_LANGFUSE_PROJECT_NAME = 'CREATE SOMETHING';
 
-function resolveBraintrustProjectName(env: { BRAINTRUST_PROJECT_NAME?: string }): string {
-  const configured = env.BRAINTRUST_PROJECT_NAME?.trim();
-  return configured && configured.length > 0 ? configured : DEFAULT_BRAINTRUST_PROJECT_NAME;
+function resolveLangfuseProjectName(env: { LANGFUSE_PROJECT_NAME?: string }): string {
+  const configured = env.LANGFUSE_PROJECT_NAME?.trim();
+  return configured && configured.length > 0 ? configured : DEFAULT_LANGFUSE_PROJECT_NAME;
 }
 
 const NOTION_API = 'https://api.notion.com/v1';
@@ -483,9 +486,9 @@ export class YouTubeSyncMCP extends McpAgent<Env> {
     // Telemetry: meter all tool calls + register health/usage resources
     if (this.env.FEEDBACK_DB) {
       enableTelemetry(this.server, this.env.FEEDBACK_DB, SERVER_NAME, undefined, {
-        apiKey: (this.env as any).BRAINTRUST_API_KEY,
-        projectName: resolveBraintrustProjectName(this.env),
-        projectId: (this.env as any).BRAINTRUST_PROJECT_ID,
+        publicKey: (this.env as any).LANGFUSE_PUBLIC_KEY,
+        secretKey: (this.env as any).LANGFUSE_SECRET_KEY,
+        projectName: resolveLangfuseProjectName(this.env),
       });
     }
 
@@ -710,10 +713,16 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
 
-    if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/'))
+    if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) {
+      const authError = authorizeMcpTransport(request, env);
+      if (authError) return authError;
       return YouTubeSyncMCP.serve('/mcp').fetch(request, env, ctx);
-    if (url.pathname === '/sse' || url.pathname.startsWith('/sse/'))
+    }
+    if (url.pathname === '/sse' || url.pathname.startsWith('/sse/')) {
+      const authError = authorizeMcpTransport(request, env);
+      if (authError) return authError;
       return YouTubeSyncMCP.serve('/sse').fetch(request, env, ctx);
+    }
 
     if (url.pathname === '/' || url.pathname === '/health') {
       return new Response(JSON.stringify({

@@ -7,6 +7,7 @@ import {
   DEFAULT_SOURCE_LABEL,
   DEFAULT_SYNC_CLIENT_LABEL,
 } from './constants.js';
+import { parseStatusWritebackMap } from './status-policy.js';
 import type { Env } from './types.js';
 
 export type RuntimeConfig = {
@@ -18,12 +19,14 @@ export type RuntimeConfig = {
   sourceDataSourceId?: string;
   sourceDataSourceTitle: string;
   sourceStatusProperty?: string;
+  sourceStatusMap: Record<string, string | null>;
   targetDataSourceId?: string;
   targetDatabaseId?: string;
   targetDataSourceTitle: string;
   ownerEmail: string;
   ownerLabel: string;
   clientLabel: string;
+  clientPageId?: string;
   sourceLabel: string;
 };
 
@@ -47,14 +50,20 @@ export function resolveRuntimeConfig(env: Env): RuntimeConfig {
       env.BLONDISH_SUPPORT_TICKETS_DATA_SOURCE_TITLE?.trim() ||
       DEFAULT_BLONDISH_SOURCE_DATA_SOURCE_TITLE,
     sourceStatusProperty: env.CLIENT_OS_STATUS_PROPERTY?.trim() || env.BLONDISH_OS_STATUS_PROPERTY?.trim(),
+    sourceStatusMap: parseStatusMap(env.CLIENT_OS_STATUS_MAP),
     targetDataSourceId: env.HALFDOZEN_TICKETS_DATA_SOURCE_ID?.trim(),
     targetDatabaseId: env.HALFDOZEN_TICKETS_DATABASE_ID?.trim(),
     targetDataSourceTitle: env.HALFDOZEN_TICKETS_DATA_SOURCE_TITLE?.trim() || DEFAULT_HALFDOZEN_TARGET_DATA_SOURCE_TITLE,
     ownerEmail: env.SYNC_OWNER_EMAIL?.trim() || DEFAULT_OWNER_EMAIL,
     ownerLabel: env.SYNC_OWNER_LABEL?.trim() || DEFAULT_OWNER_LABEL,
     clientLabel: env.SYNC_CLIENT_LABEL?.trim() || DEFAULT_SYNC_CLIENT_LABEL,
+    clientPageId: env.SYNC_CLIENT_PAGE_ID?.trim() || undefined,
     sourceLabel: env.SYNC_SOURCE_LABEL?.trim() || DEFAULT_SOURCE_LABEL,
   };
+}
+
+export function parseStatusMap(value?: string): Record<string, string | null> {
+  return parseStatusWritebackMap(value);
 }
 
 export function toolName(env: Env, suffix: string): string {
