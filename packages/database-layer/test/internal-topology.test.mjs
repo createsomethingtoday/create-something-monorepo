@@ -31,7 +31,11 @@ test('internal topology covers the current repo package and runtime surfaces', (
   assert.ok(topology.coverage.policyCount >= 40);
   assert.ok(topology.coverage.guideCount >= 40);
   assert.ok(topology.coverage.configCount >= 20);
-  assert.equal(topology.coverage.clientOverlayCount, 6);
+  assert.equal(
+    topology.coverage.clientOverlayCount,
+    topology.nodes.filter((node) => node.surface === 'client').length
+  );
+  assert.ok(topology.coverage.clientOverlayCount >= 6);
 });
 
 test('internal topology includes the key Atlas and Substrate packages', () => {
@@ -44,6 +48,15 @@ test('internal topology includes the key Atlas and Substrate packages', () => {
   assert.equal(substrate?.surface, 'mcp');
   assert.equal(substrate?.status, 'mapped');
   assert.equal(atlas?.status, 'mapped');
+});
+
+test('internal topology records the canonical workflow compiler package scope', () => {
+  const compiler = nodeByPackageName('@createsomething/workflow-compiler');
+  const retiredCompiler = nodeByPackageName('@create-something/workflow-compiler');
+
+  assert.equal(compiler?.path, 'packages/workflow-compiler');
+  assert.equal(compiler?.status, 'mapped');
+  assert.equal(retiredCompiler, undefined);
 });
 
 test('internal topology maps managed client overlays when coverage exists', () => {

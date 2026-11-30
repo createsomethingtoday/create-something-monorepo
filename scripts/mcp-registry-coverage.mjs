@@ -49,6 +49,14 @@ const REQUIRED_FLEET_NOTION_DEPLOYMENTS = {
 };
 
 const PACKAGE_COVERAGE = {
+  'packages/abundance-healthcare-mcp': {
+    registry: ['abundance-healthcare-mcp'],
+    fleetDeployments: ['abundance-healthcare-mcp']
+  },
+  'packages/abundance-healthcare-mcp/worker': {
+    registry: ['abundance-healthcare-mcp'],
+    fleetDeployments: ['abundance-healthcare-mcp']
+  },
   'packages/abundance-jobs-mcp': {
     registry: ['abundance-jobs-mcp'],
     fleetDeployments: ['abundance-jobs-mcp']
@@ -100,6 +108,9 @@ const PACKAGE_COVERAGE = {
   },
   'packages/cs-telemetry-mcp/worker': {
     registry: ['cs-telemetry']
+  },
+  'packages/exception-decisions-mcp': {
+    note: 'standalone decision surface at exceptions.mcp.createsomething.agency with per-person bearer keys; deliberately not Hub-routed — decision rights are enforced per identity, not shared through Hub routing'
   },
   'packages/gmail-notion-mcp': {
     registry: ['gmail-notion-mcp']

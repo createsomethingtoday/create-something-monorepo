@@ -4,6 +4,18 @@
 
 > "Weniger, aber besser" — Dieter Rams
 
+## Current foundation
+
+Canon keeps a black website foundation: black canvas, neutral gray surfaces, clear white actions, locally loaded Geist, readable state colors and comfortable controls. Tactile characters and workshop scenes bring the whimsy; measured rules, precise labels and square artwork frames hold the composition. Existing token names, root components and family imports carry this direction; no `data-canon-next` boundary is required. Use `data-theme="light"` for an explicit light work surface or comparison, and `data-theme="dark"` to restore the black foundation inside it. `.cs-workspace` retains dark chrome; the separate namespaced operator palette remains opt-in. State and compatibility aliases rebind at palette boundaries.
+
+The complete `canon.css` import owns base styles and local font loading. `tokens.css` is framework-neutral and contains only token definitions; token-only consumers own font assets and base resets. Glass-named compatibility tokens now provide solid surfaces by default. Explicit decorative modules remain opt-in; they do not define standard controls or dialogs.
+
+Use the existing Button/Card/form/feedback/navigation/data families. Canonical controls own their sizing and padding without requiring Tailwind utility CSS. `Performance*` compositions retain evidence, authority and receipt semantics; `Clear*` names remain compatibility exports. The guided `/next`, component `/next/components`, and pattern `/next/patterns` routes are local review examples, not deployed product acceptance.
+
+Start with the [current system guide](APPROACHABLE-SYSTEM.md) and [local review index](LOCAL-REVIEW.md). The [foundation adoption](FOUNDATION-MIGRATION.md), [family contracts](FAMILY-MIGRATION.md), and [shared patterns convergence](PATTERNS-MIGRATION.md) reports preserve checkpoint history and evidence; superseded defaults in those reports are not the current specification.
+
+Generate portable CSS/SCSS/JSON with `node scripts/generate-foundation-artifacts.mjs` from this package. The TS generator covers its documented public subset; it is not a complete replacement for canonical CSS modes.
+
 ## Philosophy
 
 Canon is the unified design system for all CREATE SOMETHING properties and client surfaces.
@@ -59,6 +71,14 @@ import { Dialog, Toast, Spinner } from '@create-something/canon/components/feedb
 import { Tabs, Breadcrumbs, Drawer } from '@create-something/canon/components/navigation';
 ```
 
+### Button navigation and actions
+
+`Button` renders a native link when given a nonempty `href` and not disabled.
+Use that form for navigation; assistive technology receives link semantics.
+Without `href`, it renders a native button and honors `type` for actions or form
+submission. A disabled destination renders a disabled button, so it cannot
+navigate or activate its click handler.
+
 ## First-Party Authentication
 
 Canon is the reusable application layer for CREATE SOMETHING Identity. Server consumers use narrow subpath exports so authentication code does not import the visual component graph:
@@ -71,6 +91,32 @@ import { verifyIdentityToken } from '@create-something/canon/auth/server';
 ```
 
 Identity Worker owns users, credentials, tokens, and signing keys. Canon owns login/session adaptation, cryptographic verification, and normalized access evaluation. Each application still owns its explicit allow policy and promotion approval. See [`docs/guides/FIRST_PARTY_AUTH_PLATFORM.md`](../../docs/guides/FIRST_PARTY_AUTH_PLATFORM.md) for the complete contract.
+
+`validateToken` remains a third-party/Auth0 compatibility helper and refuses
+first-party Identity credentials because its call shape has no required
+application audience. First-party server consumers must use
+`verifyIdentityToken` and supply one exact audience.
+
+### Canon character
+
+Use the narrow `@create-something/canon/character` entrypoint for the approved
+static felt companion. Consumers serve the approved r42 head and pass its URL;
+the package does not install image assets into a consuming application.
+
+```svelte
+<script lang="ts">
+  import { CanonCompanion } from '@create-something/canon/character';
+</script>
+
+<CanonCompanion size={96} headSrc="/images/canon-agency-v1/head-r42.webp" />
+<p>Canon / choose a next step.</p>
+```
+
+Only 96px renders the decorative head. Smaller sizes, a missing URL or an image
+load failure render plain Canon text. Adjacent words and controls carry actual
+state and authority. The same entrypoint exports approved asset metadata;
+see [the character contract](src/lib/character/README.md) for framing,
+background and gesture limits.
 
 ### Domain-Specific Components
 
@@ -154,6 +200,17 @@ Canon uses CSS custom properties for all design decisions:
 | **Performance Lab** | `--color-performance-*`, `--radius-performance-*`, `--shadow-performance-*` |
 | **Legacy compatibility** | `--color-clear-*`, `Clear*` exports, and `component.clear-*` registry IDs resolve to Performance Lab but are not used by new surfaces. |
 
+### Opt-in operator dark neutrals
+
+Import `@create-something/canon/styles/operator.css` and add
+`data-canon-palette="operator"` to the owning surface to expose the namespaced
+`--color-operator-*` roles and `--radius-operator-*` geometry. Consumers
+explicitly bind those roles; existing
+global Performance values and workspace aliases stay unchanged. The separate
+`@create-something/canon/styles/operator.tokens.json` export supplies artifact
+parity. See [palette integration, contrast and accessible status usage](src/lib/styles/operator.md)
+before mapping controls or status badges. Validate with `pnpm tokens:operator:check`.
+
 ### Typography Roles
 
 Canon separates type by job, not only by size. Use the base families for brand
@@ -174,39 +231,46 @@ Atlas Studio, and Substrate views keep the same typography contract.
 
 ## Performance Lab Surfaces
 
-Canon uses Performance Lab as the CREATE SOMETHING design-language direction:
-delegated work should feel trained, tested, governed, and proven before it
-runs. The operative definition is intelligent systems trained for pressure:
-engineered in the lab, tested under load, and proven in the field. The house
-language is Performance Lab: plain claims, readable type,
-porcelain and near-black proof surfaces, visible artifacts, compact navigation,
-readiness rails, and restrained action states. The micro-interaction rule is
-performance first: use motion or selection only when it clarifies state,
-evidence, pressure, or the next action. `.agency` is the first verified rollout
-surface; the shared primitives are the path for the rest of CREATE SOMETHING as
-surfaces are migrated.
+Canon's shared expression is a capable workshop companion: an approachable beginning,
+precise review, visible authority and a useful handback. Performance Lab names the
+shared evidence and composition layer. A black website foundation, neutral gray
+surfaces, locally loaded Geist, deliberate state colors and soft-square controls
+support readable work. Explicit light surfaces remain available for work and
+comparison. Motion clarifies a state or handoff and never supplies
+proof that an action ran. Properties provide content and policy while Canon owns
+the reusable roles and behavior contracts.
 
-Performance Lab has two coordinated surface modes:
+The current [approachable system guide](APPROACHABLE-SYSTEM.md) joins measured
+structure with tactile Canon and the original workshop scenes. Hero and CTA
+imagery forms a CSS background behind HTML copy. Inline imagery belongs in
+subsequent editorial sections. Dense proof, control states and authority records
+must not obscure a character's face or the task depicted in a scene.
+
+Performance Lab has three coordinated surface modes:
 
 - **Campaign mode** uses original human/system motion, material studies,
   asymmetric editorial composition, decisive type, technical annotation, and
   integrated measurement on homepage, services, editorial, case-study, and
   social surfaces.
-- **Product mode** keeps workflow-native maps, traces, policy, owners, state,
-  receipts, and recovery primary on Atlas, product, proof, booking, and operator
-  surfaces.
+- **Proof mode** keeps claims, measurements, receipts, limitations, and provenance
+  primary on case studies, field reports, and evidence indexes.
+- **Operator mode** keeps workflow-native maps, traces, policy, owners, state,
+  and recovery primary on Atlas, product, booking, and control surfaces.
+
+Apply `data-performance-mode="campaign"`, `"proof"`, or `"operator"` at the
+owning surface boundary. The selectors resolve only shared `--color-performance-mode-*`
+aliases; consumers must not recreate the mode palette with route-local values.
 
 Standalone HTML products such as Workers consume the narrow
 `@create-something/canon/performance/scheduler-document` export. It supplies the
-versioned Performance font links, design tokens, and typography roles without
-coupling application markup or behavior to Svelte. Satoshi remains hosted by
-Fontshare; IBM Plex Mono is loaded from the pinned official package through
-jsDelivr for standalone documents.
+versioned Performance design tokens and typography roles without coupling
+application markup or behavior to Svelte. Standalone documents use system sans
+and monospace stacks and require no remote font request.
 
 Transactional email uses the narrower
 `@create-something/canon/performance/scheduler-email` export. It provides
-literal colors, spacing, widths, and Satoshi/IBM Plex Mono system-fallback
-stacks for inline styles. Email copy and document composition remain owned by
+literal colors, spacing, widths, and system font stacks for inline styles.
+Email copy and document composition remain owned by
 the product sending the message.
 
 Readable Control is the proof/readability substrate inside both modes. It is not
@@ -632,6 +696,14 @@ property can inherit the discipline without copying third-party identity.
 Use the performance layer for labs, systems maps, operational dashboards, simulation surfaces, and
 high-stakes decision rooms where clarity needs more physical energy than a standard SaaS panel.
 
+`Navigation` uses button disclosures for desktop submenus. Tab follows native link order;
+Escape closes the disclosure and returns focus to its trigger. Clicking or moving focus
+outside dismisses it without taking focus from the next control. Menus stay anchored
+while the document scrolls, contain scrolling on short viewports, and close when the
+viewport width changes so a hidden desktop or mobile menu cannot remain open.
+Height-only viewport changes preserve the active menu. Consumer layers such as reading
+progress should use the sticky layer below fixed navigation.
+
 ```svelte
 <Navigation visualStyle="performance" {...navProps} />
 
@@ -665,16 +737,16 @@ high-stakes decision rooms where clarity needs more physical energy than a stand
 
 ## Glass Design System
 
-Glass conveys "The Automation Layer" — the transparent interface between user and outcome.
+Glass-named classes remain compatibility presentation APIs. Their default tokens
+now resolve to solid surfaces and zero blur. New Canon surfaces should use the
+normal Card, navigation and panel contracts. Historical names do not establish
+glass as the current material direction.
 
 ```html
-<!-- Frosted glass -->
+<!-- Existing navigation consumer; current tokens provide a solid surface -->
 <nav class="glass-lg">Navigation</nav>
 
-<!-- Liquid glass with tint -->
-<div class="liquid-glass liquid-glass-tint-purple">Premium feature</div>
-
-<!-- Glass card -->
+<!-- Existing compatibility card -->
 <article class="glass-card">Workflow content</article>
 ```
 
@@ -691,7 +763,7 @@ Canon is shared between CREATE SOMETHING properties and [WORKWAY](https://workwa
 
 **Reference file**: `WORKWAY/workway-platform/apps/web/src/styles.css`
 
-New Canon features are first implemented in WORKWAY, then backported to the shared Canon package. This ensures the design system evolves through production use rather than theoretical additions.
+WORKWAY remains a historical reference consumer. Current shared foundation values and component contracts are owned by this Canon package and validated here before consumer adoption.
 
 ### Shared Utilities (v1.1.0+)
 
@@ -705,7 +777,7 @@ These utilities are now synchronized between Canon and WORKWAY:
 
 ## Accessibility
 
-All components and styles include fallbacks for:
+Shared tokens, controls and motion patterns support these preferences; verify the consuming surface as part of its rendered acceptance:
 - `prefers-reduced-motion`
 - `prefers-reduced-transparency`
 - `prefers-contrast: more`
@@ -738,3 +810,85 @@ All exports are compatible—just change the package name.
 ## License
 
 MIT © Create Something
+
+### Email documents
+
+`@create-something/canon/performance/email` renders a 640px inline-table document
+with a compact sans heading, mono metadata and an Outlook conditional width wrapper.
+It uses literal Canon email tokens, including fallback font stacks, with no external
+stylesheet requirement. Plain-text title, status, preheader and media attributes are
+escaped. `contentHtml` and `footerHtml` are trusted HTML: each consuming surface must
+escape user fields before interpolation. Source contact renderers own their copy;
+subscription confirmation, welcome and check-in remain separate messages.
+
+For the focused source-email contract checks after worktree bootstrap and SvelteKit
+sync in Canon, IO and Agency:
+
+```bash
+node packages/canon/node_modules/vitest/vitest.mjs run --config scripts/email-review.vitest.config.mjs
+```
+
+This validates local rendering, not delivery or hosted Resend templates. See
+`docs/CRE_2151_EMAIL_SOURCE_HANDOFF.md` for the review and provider boundaries.
+
+### Property-owned unified search
+
+`UnifiedSearch` accepts an optional `content` snippet. Without it, existing cross-property search is unchanged. With it, Canon retains the dialog shell, mobile launcher, Cmd/Ctrl+K, Escape and scroll lock; the property owns its form, state, focus management and result navigation. Legacy input, Enter/arrow selection and remote search are bypassed. Set `enableAnalytics={false}` when search state must remain local. Agency's shared public search is the reference consumer and its browser QA covers this opt-in contract.
+
+Local-only input surfaces can set `data-analytics-ignore` on their root to exclude descendant interaction/error, copy and content-link events from Canon trackers. Existing page-level consent and page views are unchanged. This does not suppress DOM events or break delegated controls. Agency uses this alongside `enableAnalytics={false}`; search text remains only in session history.
+
+### Progressive scroll entrances
+
+For authored campaign HTML, import `scrollEntrance` from
+`@create-something/canon/motion`, apply `use:scrollEntrance` to its stable root,
+and mark independent child groups with `data-scroll-entrance`. IntersectionObserver
+triggers one-time entrances; the helper dynamically imports Canon's pinned GSAP
+runtime and CustomEase to apply Canon duration and cubic-bezier easing tokens.
+Once loaded, unseen offscreen groups are prepared at zero opacity and 16px
+displacement before the reader can see them. Entrances play once the group is
+12% into the viewport (64–120px), pause for the 100ms instant token, then ease to
+rest over the 700ms slow token. A per-reveal real-time deadline (delay + duration
++ 100ms scheduling grace) restores authored styles if animation frames stall;
+completion, focus, hash, printing, reduced-motion changes and teardown clear that deadline.
+Loading-time visibility still uses the full viewport so already-viewed groups
+stay settled.
+The runtime is bundled with the application; no CDN script or inline script is
+required. GSAP writes inline animation styles, so consumers with a restrictive
+style CSP must account for that runtime requirement.
+
+Server-rendered, loading and fallback content is always visible. Missing browser APIs or
+failed runtime loading leave it visible. Groups viewed while the runtime loads
+remain settled on later visits. The helper preserves native scrolling,
+settles on focus/hash navigation, printing and reduced-motion changes, restores authored
+inline styles after completion or cancellation, and returns `destroy()` for plain
+HTML consumers. It skips initial-viewport, nested and already-transformed groups.
+See `docs/PERFORMANCE_LAB_VISUAL_GRAMMAR.md` for the motion and review contract.
+
+### Newsletter attribution
+
+`NewsletterSignup` sends the existing analytics preference separately from subscription
+consent. Campaign attribution is collected only when `AnalyticsClient.isTrackingDisabled()`
+is false; the handler also honors DNT and GPC headers. A newsletter confirmation is still
+required before the strict audience selector considers a fresh subscriber eligible.
+Existing legacy records are not promoted by this change.
+
+All first-party signup clients use `newsletterSignupContext()`: the shared signup
+component, shared footer, and `.io` subscribe page. It forwards the existing enabled
+analytics context only; absent clients, disabled preferences, and GPC return an explicit
+disabled flag without session or landing data. It does not create a client or grant consent.
+
+The `@create-something/canon/newsletter/attribution` entrypoint owns reviewed public
+campaign IDs and validates edition/channel/campaign tags. It can reuse the latest tagged
+landing in the existing analytics session for 30 minutes when a reader navigates to an
+untagged signup page. It creates no tracking cookie and does not copy arbitrary UTM
+content, recipient identifiers, or unsubscribe tokens into attribution. Properties must
+apply the owning `.io` attribution migration before reporting these snapshots, and must
+pass the current privacy context when confirming them. See
+[the newsletter workflow](../../docs/guides/NEWSLETTER_WORKFLOW.md) for delivery and
+measurement boundaries.
+
+Receipt and attribution writes require the request's current confirmation token.
+Out-of-order provider responses cannot attach an older campaign to a newer link.
+The token is used only as a write condition; attribution does not retain it.
+
+Hero and CTA scene composition now uses the optional shared `background` prop on CampaignOpening, ClearPlatformHero, ClearCtaBand, ConversionHandoff and MeridianOfferPanel. Static scenes render as CSS backgrounds; editorial inline media remains below. See [background composition migration](./BACKGROUND-COMPOSITION-MIGRATION.md) for semantics, compatibility, preload ownership and consumer gaps. The local `/next/compositions` fixture demonstrates the actual families.

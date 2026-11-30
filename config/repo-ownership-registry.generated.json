@@ -1694,8 +1694,8 @@
       "cautions": []
     },
     {
-      "path": "packages/calm-operator-ink-firmware",
-      "name": "@create-something/calm-operator-ink-firmware",
+      "path": "packages/calm-operator-stopwatch-firmware",
+      "name": "@create-something/calm-operator-stopwatch-firmware",
       "kind": "package",
       "lane": null,
       "private": true,
@@ -4178,7 +4178,7 @@
     },
     {
       "path": "packages/pi-policy-os",
-      "name": "@create-something/pi-policy-os",
+      "name": "@createsomething/pi-policy-os",
       "kind": "package",
       "lane": null,
       "private": false,
@@ -4207,7 +4207,7 @@
     },
     {
       "path": "packages/pi-three-tier-framework",
-      "name": "@create-something/pi-three-tier-framework",
+      "name": "@createsomething/pi-three-tier-framework",
       "kind": "package",
       "lane": null,
       "private": false,

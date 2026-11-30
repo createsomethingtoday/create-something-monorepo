@@ -10,6 +10,8 @@ export const controlledFlowMedia = {
   src: controlledFlow,
   mobileSrc: controlledFlowMobile,
   alt: 'Aerated water moving over a sculptural concrete performance boundary',
+  condition: 'flow',
+  material: 'water',
   video: {
     mp4: controlledFlowMotionMp4,
     webm: controlledFlowMotionWebm,

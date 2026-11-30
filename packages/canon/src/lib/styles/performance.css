@@ -1,5 +1,13 @@
-@import url('https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap');
 @import '@ibm/plex-mono/css/ibm-plex-mono-all.css';
+@import '@fontsource-variable/geist/wght.css';
+
+@font-face {
+  font-family: 'CS Editorial';
+  src: url('/fonts/create-something-editorial.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
 
 /*
   Canon Performance Excellence Layer
@@ -27,9 +35,9 @@
   color: var(--color-performance-pressure);
   font-family: var(--font-performance-mono, var(--font-performance-mono));
   font-size: 0.76rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .performance-panel {
@@ -49,7 +57,7 @@
   padding: 0 18px;
   color: var(--color-performance-ink);
   font-size: 0.88rem;
-  font-weight: 800;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -86,9 +94,16 @@
   border-top-color: var(--color-performance-risk);
 }
 
+.performance-paper-field,
 .performance-court-grid {
   background:
-    linear-gradient(90deg, rgba(9, 9, 9, 0.055) 1px, transparent 1px) 0 0 / 42px 42px,
+    repeating-linear-gradient(
+      7deg,
+      transparent 0 18px,
+      var(--color-performance-paper-fiber) 18px 19px,
+      transparent 19px 41px
+    ),
+    linear-gradient(90deg, var(--color-performance-grid) 1px, transparent 1px) 0 0 / 42px 42px,
     var(--color-performance-paper);
 }
 
@@ -102,7 +117,11 @@
   border: 1px solid var(--color-performance-line);
   border-inline-start: 4px solid var(--performance-control-color);
   border-radius: var(--radius-performance-sm);
-  background: color-mix(in srgb, var(--performance-control-surface) 24%, var(--color-performance-panel));
+  background: color-mix(
+    in srgb,
+    var(--performance-control-surface) 24%,
+    var(--color-performance-panel)
+  );
 }
 
 .performance-control-rail[data-control-state='ready'] {
@@ -136,23 +155,44 @@
   font-weight: 700;
   letter-spacing: 0;
   line-height: 1;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .property-performance {
-  --font-performance-sans: var(--font-performance-display);
-  --font-performance-display: var(--font-performance-display);
-  --font-performance-heading: var(--font-performance-display);
-  --font-performance-interface: var(--font-performance-display);
-  --font-performance-prose: var(--font-performance-display);
-  --font-performance-mono: var(--font-performance-mono);
-  --font-performance-record: var(--font-performance-mono);
-  --font-performance-topology-label: var(--font-performance-mono);
-  --font-performance-code: var(--font-performance-mono);
+  /* Consume the owning canonical palette; never reset nested dark contexts. */
   --property-performance-panel-shadow: var(--shadow-performance-panel);
   background: var(--color-performance-paper);
   color: var(--color-performance-ink);
-  font-family: var(--font-performance-display, var(--font-performance-sans));
+  font-family: var(--font-performance-sans);
+  font-synthesis: none;
+}
+
+.property-performance :where(h1, h2) {
+  font-family: var(--font-performance-heading);
+  font-weight: var(--font-performance-display-weight, 500);
+}
+
+[data-performance-mode] {
+  background: var(--performance-mode-surface);
+  color: var(--performance-mode-ink);
+}
+
+[data-performance-mode='campaign'] {
+  --performance-mode-surface: var(--color-performance-mode-campaign-surface);
+  --performance-mode-ink: var(--color-performance-mode-campaign-ink);
+  --performance-mode-accent: var(--color-performance-mode-campaign-accent);
+}
+
+[data-performance-mode='proof'] {
+  --performance-mode-surface: var(--color-performance-mode-proof-surface);
+  --performance-mode-ink: var(--color-performance-mode-proof-ink);
+  --performance-mode-accent: var(--color-performance-mode-proof-accent);
+}
+
+[data-performance-mode='operator'] {
+  --performance-mode-surface: var(--color-performance-mode-operator-surface);
+  --performance-mode-ink: var(--color-performance-mode-operator-ink);
+  --performance-mode-accent: var(--color-performance-mode-operator-accent);
 }
 
 .property-performance:is(.layout-root, .layout, .min-h-screen) {
@@ -169,44 +209,44 @@
   border-color: var(--color-performance-line);
   background: var(--color-performance-panel);
   color: var(--color-performance-pressure);
-  font-weight: 800;
+  font-weight: 600;
 }
 
-.property-performance :where(
-  .clear-card-grid__card,
-  .clear-pillar,
-  .clear-proof-strip__item,
-  .clear-platform-hero__proof article,
-  .clear-use-case-band__item,
-  .product-surface
-) {
+.property-performance
+  :where(
+    .clear-card-grid__card,
+    .clear-pillar,
+    .clear-proof-strip__item,
+    .clear-platform-hero__proof article,
+    .clear-use-case-band__item,
+    .product-surface
+  ) {
   border-color: var(--color-performance-line);
   border-radius: var(--radius-performance-md);
   background: var(--color-performance-panel);
   box-shadow: none;
 }
 
-.property-performance :where(
-  .clear-card-grid__card,
-  .clear-pillar,
-  .clear-proof-strip__item,
-  .clear-platform-hero__proof article,
-  .clear-use-case-band__item
-)::before {
+.property-performance
+  :where(
+    .clear-card-grid__card,
+    .clear-pillar,
+    .clear-proof-strip__item,
+    .clear-platform-hero__proof article,
+    .clear-use-case-band__item
+  )::before {
   background: var(--color-performance-pressure);
 }
 
-.property-performance :where(
-  a.clear-card-grid__card,
-  a.clear-pillar,
-  a.clear-use-case-band__item
-):hover {
+.property-performance
+  :where(a.clear-card-grid__card, a.clear-pillar, a.clear-use-case-band__item):hover {
   border-color: var(--color-performance-line-strong);
   background: var(--color-performance-panel);
   transform: translateY(-1px);
 }
 
-.property-performance :where(.clear-card-grid__icon, .clear-proof-strip__icon, .clear-pillar__number) {
+.property-performance
+  :where(.clear-card-grid__icon, .clear-proof-strip__icon, .clear-pillar__number) {
   border-color: var(--color-performance-line);
   background: var(--color-performance-paper);
 }
@@ -214,6 +254,7 @@
 .property-performance :where(.clear-page-section .btn-primary, .btn-primary) {
   background: var(--color-performance-ink);
   border-color: var(--color-performance-ink);
+  color: var(--color-performance-panel);
 }
 
 @media (max-width: 640px) {

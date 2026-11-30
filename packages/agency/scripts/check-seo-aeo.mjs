@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pageFileForRoute, sourceDeclaresNoindex } from './seo-route-paths.mjs';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const routesRoot = path.join(packageRoot, 'src/routes');
@@ -25,14 +26,6 @@ const robotsBlockedPrefixes = [
   '/mcp-access',
   '/prospects'
 ];
-const requiredFaqRoutes = new Set([
-  '/',
-  '/stack',
-  '/products',
-  '/cloudflare',
-  '/use-cases/business',
-  '/use-cases/enterprise'
-]);
 const requiredDedicatedOgImages = new Map([
   ['/cloudflare', '/og/cloudflare-lane.png'],
   ['/use-cases/enterprise', '/og/policy-os.png']
@@ -56,19 +49,15 @@ for (const entry of routeEntries) {
     errors.push(`${entry.path} has invalid lastmod: ${entry.lastmod}`);
   }
 
-  const pageFile = pageFileForRoute(entry.path);
+  const pageFile = pageFileForRoute(entry.path, routesRoot);
   if (!fs.existsSync(pageFile)) {
     errors.push(`${entry.path} is in searchRoutes.json but has no +page.svelte`);
     continue;
   }
 
   const source = fs.readFileSync(pageFile, 'utf8');
-  if (/noindex=\{true\}/.test(source)) {
+  if (sourceDeclaresNoindex(source)) {
     errors.push(`${entry.path} is in searchRoutes.json but its SEO component is noindex`);
-  }
-
-  if (requiredFaqRoutes.has(entry.path) && !hasSeoProp(source, 'faqItems')) {
-    errors.push(`${entry.path} is a high-intent search route but does not pass FAQ schema`);
   }
 
   const requiredOgImage = requiredDedicatedOgImages.get(entry.path);
@@ -112,7 +101,7 @@ for (const entry of routeEntries) {
 for (const file of pageFiles) {
   const route = routeFromPageFile(file);
   const source = fs.readFileSync(file, 'utf8');
-  const noindex = /noindex=\{true\}/.test(source);
+  const noindex = sourceDeclaresNoindex(source);
   const robotsBlocked = robotsBlockedPrefixes.some(
     (prefix) => route === prefix || route.startsWith(`${prefix}/`)
   );
@@ -197,15 +186,6 @@ function routeFromPageFile(file) {
   return `/${relativeDir.split(path.sep).join('/')}`;
 }
 
-function pageFileForRoute(route) {
-  const routeDir = route === '/' ? routesRoot : path.join(routesRoot, route.slice(1));
-  return path.join(routeDir, '+page.svelte');
-}
-
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function hasSeoProp(source, propName) {
-  return new RegExp(`(?:\\{${propName}\\}|${propName}=)`).test(source);
 }

@@ -14,6 +14,7 @@
  */
 
 import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -543,11 +544,22 @@ async function buildGraph(): Promise<string> {
     }
   }
 
-  const rawNodes = JSON.parse(nodesRaw);
-  const rawEdges = JSON.parse(edgesRaw);
+  const rawNodes = JSON.parse(nodesRaw) as Record<string, unknown>[];
+  const rawEdges = JSON.parse(edgesRaw) as Record<string, unknown>[];
+
+  // Graph snapshots can outlive documents removed from the repository. Keep the
+  // generated MCP projection truthful even when the source graph has not yet
+  // been rebuilt, and drop edges that would point at a filtered node.
+  const activeNodes = rawNodes.filter(
+    (node) => typeof node.id === 'string' && existsSync(join(ROOT, node.id)),
+  );
+  const activeNodeIds = new Set(activeNodes.map((node) => node.id));
+  const activeEdges = rawEdges.filter(
+    (edge) => activeNodeIds.has(edge.source) && activeNodeIds.has(edge.target),
+  );
 
   // Simplify nodes — strip absolutePath, keep essential fields
-  const nodes = rawNodes.map((n: Record<string, unknown>) => ({
+  const nodes = activeNodes.map((n: Record<string, unknown>) => ({
     id: n.id,
     title: n.title,
     package: n.package,
@@ -557,7 +569,7 @@ async function buildGraph(): Promise<string> {
   }));
 
   // Simplify edges — flatten metadata
-  const edges = rawEdges.map((e: Record<string, unknown>) => ({
+  const edges = activeEdges.map((e: Record<string, unknown>) => ({
     source: e.source,
     target: e.target,
     type: e.type,
@@ -589,6 +601,21 @@ async function main() {
 
   // Ensure output directory exists
   await mkdir(OUT_DIR, { recursive: true });
+
+  // Bounded Canon-only regeneration avoids rewriting unrelated property/graph content.
+  if (process.argv.includes('--canon-only')) {
+    const snapshot = await buildCanonMcpSnapshot();
+    const outputs = [
+      ['canon-registry.ts', 'CanonRegistryManifest', 'CANON_REGISTRY_MANIFEST', snapshot.registryManifest],
+      ['canon-public-export-classification.ts', 'CanonPublicExportClassificationRule', 'CANON_PUBLIC_EXPORT_CLASSIFICATION_RULES', snapshot.publicExportClassificationRules]
+    ] as const;
+    for (const [file, typeName, constName, value] of outputs) {
+      const source = renderCanonSnapshotModule({description: 'Generated Canon '+(file==='canon-registry.ts'?'registry':'public export classification')+' content', source:'packages/canon/src/lib/mcp-snapshot/',typeName,typeAnnotation:file==='canon-registry.ts'?undefined:'CanonPublicExportClassificationRule[]',constName,value});
+      await writeFile(join(OUT_DIR,file),source,'utf-8');
+    }
+    console.log('Regenerated Canon registry and export classification only.');
+    return;
+  }
 
   // Build all content in parallel
   const [

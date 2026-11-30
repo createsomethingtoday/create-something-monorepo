@@ -206,15 +206,17 @@ test('checks library user existence and permission against legacy library tables
       };
     }
 
-    if (url.pathname === '/v0/appTest/creators') {
+    if (url.pathname === '/v0/appTest/tbljt0plqxdMARZXb') {
       assert.match(url.searchParams.get('filterByFormula'), /fldhvneqrRuoF5grB/);
+      // Default permission field is a field ID, so the worker must ask Airtable to key fields by ID.
+      assert.equal(url.searchParams.get('returnFieldsByFieldId'), 'true');
       return {
         records: [
           {
             id: 'recPermission',
             fields: {
-              Name: 'Template User',
-              '⚙️Can submit Libraries?': 1
+              fldQIcXYW9GJY7NKG: 'Template User',
+              fldfhEDlfAbZqpIhb: 1
             }
           }
         ]
@@ -222,7 +224,7 @@ test('checks library user existence and permission against legacy library tables
     }
   });
 
-  const { response, payload } = await checkLibraryUser('creator@example.com');
+  const { response, payload } = await checkLibraryUser('creator@example.com', { ...BASE_ENV, AIRTABLE_CREATORS_TABLE_ID: undefined });
 
   assert.equal(response.status, 200);
   assert.deepEqual(payload, {
@@ -292,6 +294,7 @@ test('checks configured library user permission', async () => {
   const calls = installAirtableMock((url) => {
     if (url.pathname === '/v0/appTest/libraryUsers') {
       assert.match(url.searchParams.get('filterByFormula'), /REGEX_MATCH/);
+      assert.equal(url.searchParams.get('returnFieldsByFieldId'), null);
       return {
         records: [
           {
@@ -476,3 +479,142 @@ test('blocks non-whitelisted creators with an active review in progress', async 
   assert.equal(payload.isWhitelisted, false);
   assert.match(payload.message, /active review in progress/);
 });
+
+test('blocks a creator when recent submissions are beyond Airtable page one', async () => {
+  const recentSubmissionDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({
+    id: `recPublished${index}`,
+    fields: {
+      Name: `Published Template ${index}`,
+      '🚀Marketplace Status': 'Published',
+      '📅Submitted Date': '2024-01-01T00:00:00.000Z'
+    }
+  }));
+  const secondPage = Array.from({ length: 6 }, (_, index) => ({
+    id: `recRecent${index}`,
+    fields: {
+      Name: `Recent Template ${index}`,
+      '🚀Marketplace Status': 'Submitted for review',
+      '📅Submitted Date': recentSubmissionDate
+    }
+  }));
+
+  const calls = installAirtableMock((url) => {
+    if (url.pathname === '/v0/appTest/creators') {
+      return { records: [creatorRecord({})] };
+    }
+
+    if (url.pathname === '/v0/appTest/assets') {
+      return url.searchParams.get('offset') === 'page-2'
+        ? { records: secondPage }
+        : { records: firstPage, offset: 'page-2' };
+    }
+  });
+
+  const { response, payload } = await checkTemplateUser('creator@example.com', {
+    ...BASE_ENV,
+    AIRTABLE_ASSETS_VIEW_ID: 'viewThatExcludesDelistedTemplates'
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.assetsSubmitted30, 6);
+  assert.equal(payload.submittedTemplates, 106);
+  assert.equal(payload.hasError, true);
+  assert.match(payload.message, /past 30 days/);
+
+  const assetCalls = calls.filter((call) => call.pathname === '/v0/appTest/assets');
+  assert.equal(assetCalls.length, 2);
+  assert.equal(assetCalls[0].searchParams.has('view'), false);
+  assert.equal(assetCalls[1].searchParams.get('offset'), 'page-2');
+});
+
+test('uses exact asset timestamps when the creator rollup retains expired submissions', async () => {
+  const recentSubmissionDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const expiredSubmissionDate = new Date(
+    Date.now() - (30 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000)
+  ).toISOString();
+
+  installAirtableMock((url) => {
+    if (url.pathname === '/v0/appTest/creators') {
+      return {
+        records: [
+          creatorRecord({
+            '#️⃣👛Templates Published': 310,
+            '#️⃣👛Templates Submitted': 348,
+            '#️⃣👛Templates Delisted': 8,
+            '#️⃣Submission cap count': 7
+          })
+        ]
+      };
+    }
+
+    if (url.pathname === '/v0/appTest/assets') {
+      return {
+        records: [
+          {
+            id: 'recRecentPublished',
+            fields: {
+              Name: 'Recent Published Template',
+              '🚀Marketplace Status': 'Published',
+              '📅Submitted Date': recentSubmissionDate
+            }
+          },
+          {
+            id: 'recRecentRejected',
+            fields: {
+              Name: 'Recent Rejected Template',
+              '🚀Marketplace Status': 'Rejected',
+              '📅Submitted Date': recentSubmissionDate
+            }
+          },
+          {
+            id: 'recRecentDelisted',
+            fields: {
+              Name: 'Recent Delisted Template',
+              '🚀Marketplace Status': 'Delisted',
+              '📅Submitted Date': recentSubmissionDate
+            }
+          },
+          ...Array.from({ length: 2 }, (_, index) => ({
+            id: `recRecent${index}`,
+            fields: {
+              Name: `Recent Template ${index}`,
+              '🚀Marketplace Status': 'Published',
+              '📅Submitted Date': recentSubmissionDate
+            }
+          })),
+          ...Array.from({ length: 2 }, (_, index) => ({
+            id: `recExpired${index}`,
+            fields: {
+              Name: `Expired Template ${index}`,
+              '🚀Marketplace Status': index === 0 ? 'Published' : 'Rejected',
+              '📅Submitted Date': expiredSubmissionDate
+            }
+          }))
+        ]
+      };
+    }
+  });
+
+  const { payload } = await checkTemplateUser('creator@example.com');
+
+  assert.equal(payload.assetsSubmitted30, 5);
+  assert.equal(payload.submittedTemplates, 348);
+  assert.equal(payload.publishedTemplates, 310);
+  assert.equal(payload.hasError, false);
+  assert.match(payload.message, /5 out of 6 templates/);
+});
+
+for (const tableOverride of ['AIRTABLE_LIBRARY_USERS_TABLE_ID', 'AIRTABLE_LIBRARY_PERMISSION_TABLE_ID', 'AIRTABLE_CREATORS_TABLE_ID']) {
+  test(`preserves label fallback for custom table via ${tableOverride}`, async () => {
+    installAirtableMock((url) => {
+      assert.equal(url.searchParams.get('returnFieldsByFieldId'), null);
+      return { records: [{ id: 'recAllowed', fields: { '⚙️Can submit Libraries?': 1 } }] };
+    });
+    const { response, payload } = await checkLibraryUser('creator@example.com', {
+      ...BASE_ENV, [tableOverride]: 'customPermissionTable'
+    });
+    assert.equal(response.status, 200);
+    assert.equal(payload.canSubmitLibraries, true);
+  });
+}

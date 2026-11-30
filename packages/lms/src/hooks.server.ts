@@ -43,10 +43,16 @@ interface JWTPayload {
 	aud: string[];
 	iat: number;
 	exp: number;
+	kind?: string;
+	email_verified?: boolean;
+	session_version?: number;
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const pathname = event.url.pathname;
+
+	// Public reference retrieval has its own request controls and never uses learner credentials.
+	if (pathname === '/api/foundation' || pathname.startsWith('/api/foundation/')) return resolve(event);
 
 	// Hard-retired surfaces: return 410 Gone with replacement guidance.
 	if (RETIRED_PAGE_PATTERN.test(pathname)) {
@@ -231,6 +237,9 @@ async function validateJWT(token: string): Promise<JWTPayload | null> {
 
 		// Check issuer
 		if (payload.iss !== ISSUER) return null;
+		if (payload.kind !== 'identity_access_token') return null;
+		if (payload.session_version !== 2 || payload.email_verified !== true) return null;
+		if (payload.aud?.length !== 1 || payload.aud[0] !== 'lms') return null;
 
 		return payload;
 	} catch {

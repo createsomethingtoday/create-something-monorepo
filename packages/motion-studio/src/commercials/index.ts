@@ -62,6 +62,43 @@ export {
   HUB_ONBOARDING_SPEC,
 } from './hub-onboarding';
 
+// CREATE SOMETHING workflow-performance reel
+export {
+  WorkflowReel,
+  WORKFLOW_REEL_CONFIG,
+  WORKFLOW_REEL_SPEC,
+  workflowReelPerformance,
+} from './workflow-reel';
+
+// Reusable AI-native workflow-film format and 24-hour proof composition
+export {
+  WorkflowFilm,
+  WorkflowFilmTimeRail,
+  WORKFLOW_FILM_FORMAT,
+  validateWorkflowFilmSpec,
+} from './workflow-film';
+export type {
+  WorkflowActor,
+  WorkflowExecutionMode,
+  WorkflowFilmEvent,
+  WorkflowFilmScene,
+  WorkflowFilmSpec,
+  WorkflowGate,
+  WorkflowReceipt,
+  WorkflowRunState,
+} from './workflow-film';
+export {
+  WorkflowDayReel,
+  WORKFLOW_DAY_REEL_CONFIG,
+  WORKFLOW_DAY_REEL_SPEC,
+} from './workflow-day-reel';
+
+// Cracked Live status walkthrough
+export {
+  CrackedStatusWalkthrough,
+  CRACKED_STATUS_WALKTHROUGH_CONFIG,
+} from './cracked-status-walkthrough';
+
 // Shared primitives
 export {
   KineticHeadline,

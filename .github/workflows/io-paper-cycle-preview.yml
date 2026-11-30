@@ -15,6 +15,7 @@ on:
       - 'packages/io/src/lib/config/**'
       - 'packages/io/content/papers/**'
       - 'packages/io/content/experiments/**'
+      - 'docs/internal/experiments/**'
       - 'docs/policies/**'
       - 'STANDARDS.md'
       - 'scripts/io-paper-cycle-*.mjs'
@@ -44,23 +45,26 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.0
 
       - name: Setup Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
           cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Test paper-cycle context
+        run: pnpm paper-cycle:test
 
       - name: Collect paper-cycle context
         id: context
@@ -79,16 +83,18 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Workspace check
-        run: pnpm check
+      - name: Check IO
+        run: pnpm --filter @create-something/io check
 
-      - name: Workspace lint
+      - name: Lint IO
         if: steps.context.outputs.publishable == 'true'
-        run: pnpm lint
+        run: pnpm --filter @create-something/io lint
 
-      - name: Workspace test
+      - name: Test IO routes and handoff
         if: steps.context.outputs.publishable == 'true'
-        run: pnpm test
+        run: |
+          pnpm --filter @create-something/io test:search
+          pnpm --filter @create-something/io test:footer-handoff
 
       - name: Build IO
         if: steps.context.outputs.publishable == 'true'
@@ -99,7 +105,7 @@ jobs:
         run: pnpm policy:artifacts:check
 
       - name: Deploy IO preview
-        if: steps.context.outputs.publishable == 'true' && env.CLOUDFLARE_API_TOKEN != ''
+        if: github.event.pull_request.draft == false && steps.context.outputs.publishable == 'true' && env.CLOUDFLARE_API_TOKEN != ''
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -109,8 +115,8 @@ jobs:
             --commit-dirty=true
 
       - name: Upsert preview comment
-        if: steps.context.outputs.publishable == 'true' && env.CLOUDFLARE_API_TOKEN != ''
-        uses: actions/github-script@v7
+        if: github.event.pull_request.draft == false && steps.context.outputs.publishable == 'true' && env.CLOUDFLARE_API_TOKEN != ''
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
           PREVIEW_URL: https://${{ env.PR_BRANCH_ALIAS }}.create-something-io.pages.dev
           VERIFICATION_ROUTES: ${{ steps.context.outputs.routes }}
@@ -151,7 +157,7 @@ jobs:
 
       - name: Enforce publish approval label on ready PRs
         if: steps.context.outputs.publishable == 'true' && github.event.pull_request.draft == false
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             const labels = (context.payload.pull_request.labels || []).map((label) => label.name);

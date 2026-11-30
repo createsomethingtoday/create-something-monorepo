@@ -1,3 +1,4 @@
+import { commitRecovery, encryptRecovery, readRecovery, recoverySuccessorConsumed } from './services/oauth-refresh-recovery';
 /**
  * Identity Worker
  *
@@ -8,6 +9,7 @@
  */
 
 import type { Env, ErrorResponse, TokenResponse, UserResponse, JWTPayload, CrossDomainToken, User } from './types';
+import { accountPage } from './services/account-page';
 import { hashPassword, verifyPassword, generateUUID, hashToken, generateSecureToken } from './services/crypto';
 import { createSignedToken, generateTokens, refreshTokens, getJWKS, validateJWT, importPublicKey } from './services/tokens';
 import {
@@ -39,8 +41,7 @@ import {
 	findEmailChangeRequestByToken,
 	deleteEmailChangeRequest,
 	createCrossDomainToken,
-	findCrossDomainTokenByHash,
-	markCrossDomainTokenUsed,
+	claimCrossDomainToken,
 	countRecentCrossDomainTokens,
 	ensureMcpAccountForUserTenant,
 	findMcpAccountById,
@@ -62,14 +63,32 @@ import {
 	findMcpLegacyKeyById,
 	revokeMcpLegacyKey,
 	revokeMcpLongLivedToken,
+	revokeAllIdentityLinkedCredentials,
 	upsertMcpLongLivedToken,
 	findMcpPolicyRollout,
 	createMcpPolicyEvent,
 	listRecentMcpPolicyEvents,
+	consumeOAuthGrant,
+	createOAuthClient,
+	findOAuthClientById,
+	type OAuthClientRecord,
+	createOAuthRefreshFamily,
+	isOAuthRefreshFamilyActive,
+	revokeOAuthRefreshFamily,
 } from './db/queries';
+import { startEnrollment, completeEnrollment, enrollmentOpen } from './services/enrollment';
+import { manageEnrollmentInvitation } from './services/enrollment-invitations';
 import { sendVerificationEmail, sendDeletionConfirmationEmail } from './services/email';
+import { claimLmsMagicProof, hashMailboxMagicToken, verifyLmsMagicExchangeToken } from './services/magic-auth';
 import type { RolloutConfig } from '@create-something/policy-os-engine';
-import { createAuthOpenApi, createAuthPlatformContract } from '@create-something/auth-platform';
+import {
+	createAuthOpenApi,
+	createAuthPlatformContract,
+	IDENTITY_APPLICATION_AUDIENCES,
+	IDENTITY_SESSION_VERSION,
+	isIdentityApplicationAudience,
+	type IdentityApplicationAudience,
+} from '@create-something/auth-platform';
 
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
@@ -79,25 +98,39 @@ export default {
 
 		// CORS preflight
 		if (method === 'OPTIONS') {
+			if (path === '/v1/auth/cross-domain/exchange') {
+				return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+			}
 			return cors(new Response(null, { status: 204 }), request, env);
 		}
 
 		try {
 			const response = await route(request, env, method, path);
+			if (path === '/v1/auth/magic-exchange' || path === '/v1/auth/cross-domain/exchange') return response;
 			return cors(response, request, env);
 		} catch (err) {
-			console.error('Identity Worker Error:', err);
-			return cors(
-				json({ error: 'internal_error', message: 'An unexpected error occurred', status: 500 }, 500),
-				request,
-				env
-			);
+			console.error('Identity Worker Error:', path === '/oauth/token' ? 'token_exchange_failed' : err);
+			const response = json({ error: 'internal_error', message: 'An unexpected error occurred', status: 500 }, 500);
+			return path === '/v1/auth/cross-domain/exchange' ? response : cors(response, request, env);
 		}
 	},
 };
 
 // Router
 async function route(request: Request, env: Env, method: string, path: string): Promise<Response> {
+  if (method === 'GET') {
+    // Registered OAuth clients retain their existing validation and code/PKCE flow.
+    if (path === '/login' && new URL(request.url).searchParams.has('client_id'))
+      return handleOAuthAuthorizePage(request, env);
+    const query = new URL(request.url).searchParams;
+    const page = accountPage(path, {
+      gigiSignupEnabled: env.GIGI_ENROLLMENT_ENABLED === 'true',
+      a2aSignupEnabled: env.A2A_ENROLLMENT_ENABLED === 'true',
+      app: query.get('app') ?? undefined,
+      verificationMode: query.get('mode') ?? undefined,
+    });
+    if (page) return page;
+  }
 	// Health check
 	if (path === '/' && method === 'GET') {
 		return json({ service: 'identity-worker', version: '0.1.0', status: 'healthy' });
@@ -109,7 +142,21 @@ async function route(request: Request, env: Env, method: string, path: string): 
 		return json(jwks, 200, { 'Cache-Control': 'public, max-age=3600' });
 	}
 	if (path === '/.well-known/create-something-auth' && method === 'GET') {
-		return json(createAuthPlatformContract(new URL(request.url).origin), 200, {
+		const enabled = enrollmentOpen(env) && !!env.RESEND_API_KEY;
+		const contract = createAuthPlatformContract(new URL(request.url).origin, { enrollmentEnabled: enabled, enrollmentMode: env.PUBLIC_ENROLLMENT_ENABLED === 'true' ? 'public' : 'restricted' });
+		return json({ ...contract,
+      applications: { gigi: {
+        enrollment_enabled: env.GIGI_ENROLLMENT_ENABLED === 'true' && !!env.RESEND_API_KEY,
+        signup_uri: 'https://id.createsomething.space/signup?app=gigi',
+        mailbox_proof_required: true,
+        application_access_separate: true,
+      }, a2a: {
+        enrollment_enabled: env.A2A_ENROLLMENT_ENABLED === 'true' && !!env.RESEND_API_KEY,
+        signup_uri: 'https://id.createsomething.space/signup?app=a2a',
+        return_uri: 'https://a2a.createsomething.agency/inboxes',
+        mailbox_proof_required: true, application_access_separate: true,
+      } },
+      recovery: { enabled: !!env.RESEND_API_KEY && (env.VERIFIED_RECOVERY_ENABLED === 'true' || enrollmentOpen(env)), mode: env.VERIFIED_RECOVERY_ENABLED === 'true' ? 'verified-existing-accounts' : 'legacy-enrollment' } }, 200, {
 			'Cache-Control': 'public, max-age=300',
 		});
 	}
@@ -128,6 +175,8 @@ async function route(request: Request, env: Env, method: string, path: string): 
 			'Cache-Control': 'public, max-age=300',
 		});
 	}
+	if (path === '/agent/auth' && method === 'POST') return handleAgentAuthRegister(request, env);
+	if (path === '/agent/claim' && method === 'POST') return handleAgentAuthClaim(request, env);
 	if (path === '/oauth/register' && method === 'POST') return handleOAuthRegister(request, env);
 	if (path === '/oauth/authorize' && method === 'GET') return handleOAuthAuthorizePage(request, env);
 	if (path === '/oauth/authorize' && method === 'POST') return handleOAuthAuthorize(request, env);
@@ -140,10 +189,30 @@ async function route(request: Request, env: Env, method: string, path: string): 
 	}
 
 	// Auth endpoints
+	if (path === '/v1/auth/enrollment/start' && method === 'POST') return startEnrollment(request, env);
+	if (path === '/v1/auth/enrollment/complete' && method === 'POST') return completeEnrollment(request, env);
+  if (
+    (path === '/v1/auth/enrollment/invitations' && ['GET', 'POST'].includes(method)) ||
+    (/^\/v1\/auth\/enrollment\/invitations\/[a-f0-9-]{36}\/revoke$/.test(path) && method === 'POST')
+  ) {
+    if (env.ENROLLMENT_INVITATIONS_ENABLED !== 'true') return json({ error: 'not_found' }, 404);
+    const auth = await authenticateApiKeyForPermissions(request, env, [
+      'enrollment_invitation_manage'
+    ]);
+    if (!auth.ok) return json({ error: auth.error }, auth.status);
+    return manageEnrollmentInvitation(
+      request,
+      env,
+      auth.actor,
+      path.endsWith('/revoke') ? 'revoke' : method === 'GET' ? 'list' : 'issue',
+      path.endsWith('/revoke') ? path.split('/')[5] : undefined
+    );
+  }
 	if (path === '/v1/auth/signup' && method === 'POST') return handleSignup(request, env);
 	if (path === '/v1/auth/login' && method === 'POST') return handleLogin(request, env);
-	if (path === '/v1/auth/magic-login' && method === 'POST') return handleMagicLogin(request, env);
-	if (path === '/v1/auth/magic-signup' && method === 'POST') return handleMagicSignup(request, env);
+	if (path === '/v1/auth/magic-login' && method === 'POST') return handleLegacyMagicAuth();
+	if (path === '/v1/auth/magic-signup' && method === 'POST') return handleLegacyMagicAuth();
+	if (path === '/v1/auth/magic-exchange' && method === 'POST') return handleMagicExchange(request, env);
 	if (path === '/v1/auth/refresh' && method === 'POST') return handleRefresh(request, env);
 	if (path === '/v1/auth/logout' && method === 'POST') return handleLogout(request, env);
 
@@ -183,6 +252,7 @@ async function route(request: Request, env: Env, method: string, path: string): 
 	}
 
 	// User endpoints (protected)
+	if (path === '/v1/private/support-target' && method === 'POST') return handlePrivateSupportTarget(request, env);
 	if (path === '/v1/users/me' && method === 'GET') return handleGetMe(request, env);
 	if (path === '/v1/users/me' && method === 'PATCH') return handleUpdateMe(request, env);
 	if (path === '/v1/users/me' && method === 'DELETE') return handleDeleteMe(request, env);
@@ -213,71 +283,81 @@ async function route(request: Request, env: Env, method: string, path: string): 
 // Auth Handlers
 
 async function handleSignup(request: Request, env: Env): Promise<Response> {
-	const db = env.DB;
+	void request;
+	void env;
+	return json({
+		error: 'mailbox_verification_required',
+		message: 'Public password signup cannot issue credentials before mailbox verification.',
+		status: 403,
+	}, 403);
+}
 
-	// Rate limit
-	const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-	const { allowed } = await checkRateLimit(db, `signup:${ip}`, 3, 300);
-	if (!allowed) {
-		return json({ error: 'rate_limited', message: 'Too many signup attempts', status: 429 }, 429);
+function handleLegacyMagicAuth(): Response {
+	return json({
+		error: 'magic_exchange_required',
+		message: 'Email-only magic authentication is disabled. Use a mailbox-verified exchange.',
+		status: 410,
+	}, 410);
+}
+
+async function handleMagicExchange(request: Request, env: Env): Promise<Response> {
+	if (!(await verifyLmsMagicExchangeToken(
+		request.headers.get('X-LMS-Magic-Exchange-Token'),
+		env.LMS_MAGIC_EXCHANGE_TOKEN,
+	))) {
+		return json({ error: 'service_auth_required', message: 'LMS service authentication required', status: 401 }, 401);
 	}
-
-	const body = await parseJSON<{ email?: string; password?: string; name?: string; source?: string }>(request);
-	if (!body) return json({ error: 'invalid_request', message: 'Invalid JSON', status: 400 }, 400);
-
-	const { email, password, name, source = 'templates' } = body;
-
-	if (!email || !password) {
-		return json({ error: 'invalid_request', message: 'Email and password required', status: 400 }, 400);
+	const body = await parseJSON<{ token?: string; session_id?: string }>(request);
+	if (!body?.token?.trim() || !body.session_id?.trim()) {
+		return json({ error: 'mailbox_proof_required', message: 'Magic token and session id are required', status: 400 }, 400);
 	}
-
-	if (!isValidEmail(email)) {
-		return json({ error: 'invalid_email', message: 'Invalid email format', status: 400 }, 400);
+	if (!env.LMS_DB) return json({ error: 'service_unavailable', message: 'Mailbox proof store unavailable', status: 503 }, 503);
+	const claimed = await claimLmsMagicProof(
+		env.LMS_DB,
+		body.session_id.trim(),
+		await hashMailboxMagicToken(body.token.trim()),
+		Math.floor(Date.now() / 1000),
+	);
+	if (!claimed.ok) {
+		const message = claimed.reason === 'expired' ? 'Magic link expired' : claimed.reason === 'used' ? 'Magic link already used' : 'Invalid magic link';
+		return json({ error: `magic_proof_${claimed.reason}`, message, status: 400 }, 400);
 	}
-
-	if (password.length < 8) {
-		return json({ error: 'weak_password', message: 'Password must be at least 8 characters', status: 400 }, 400);
+	let user = await findUserByEmail(env.DB, claimed.session.email);
+	if (user?.deleted_at) return json({ error: 'account_deleted', message: 'This account has been deleted', status: 401 }, 401);
+	if (!user) {
+		user = await createUser(env.DB, {
+			id: generateUUID(),
+			email: claimed.session.email,
+			password_hash: await hashPassword(generateSecureToken(32)),
+			// The durable identity schema predates the LMS source label. Keep the
+			// account in the shared space identity lane; credential scope is bound
+			// independently and exactly to the LMS audience below.
+			source: 'space',
+		});
 	}
-
-	const existing = await findUserByEmail(db, email);
-	if (existing) {
-		return json({ error: 'email_exists', message: 'Email already registered', status: 409 }, 409);
-	}
-
-	await incrementRateLimit(db, `signup:${ip}`);
-
-	const passwordHash = await hashPassword(password);
-	const user = await createUser(db, {
-		id: generateUUID(),
-		email,
-		password_hash: passwordHash,
-		name,
-		source: source as 'workway' | 'templates' | 'io' | 'space' | 'lms',
-	});
-
-	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user);
-
+	if (user.email_verified !== 1) user = (await updateUser(env.DB, user.id, { email_verified: 1 })) ?? user;
+	const { accessToken, refreshToken, expiresIn } = await generateTokens(env.DB, user, 'lms');
 	return json({
 		access_token: accessToken,
 		refresh_token: refreshToken,
 		token_type: 'Bearer',
 		expires_in: expiresIn,
-		user: {
-			id: user.id,
-			email: user.email,
-		},
-	});
+		user: { id: user.id, email: user.email },
+	}, 200, { 'Cache-Control': 'no-store' });
 }
 
 async function handleLogin(request: Request, env: Env): Promise<Response> {
 	const db = env.DB;
 
-	const body = await parseJSON<{ email?: string; password?: string }>(request);
+	const body = await parseJSON<{ email?: string; password?: string; audience?: string }>(request);
 	if (!body) return json({ error: 'invalid_request', message: 'Invalid JSON', status: 400 }, 400);
 
 	const { email, password } = body;
 	if (!email || !password) {
 		return json({ error: 'invalid_request', message: 'Email and password required', status: 400 }, 400);
+	}
+	if (body.audience !== undefined && !isIdentityApplicationAudience(body.audience)) {
+		return json({ error: 'invalid_audience', message: 'A recognized application audience is required', status: 400 }, 400);
 	}
 
 	// Rate limit
@@ -297,6 +377,13 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
 	if (user.deleted_at) {
 		return json({ error: 'account_deleted', message: 'This account has been deleted', status: 401 }, 401);
 	}
+	if (user.email_verified !== 1) {
+		return json({ error: 'email_not_verified', message: 'Verify your email before signing in', status: 403 }, 403);
+	}
+	const audience = resolveIdentityLoginAudience(body.audience, user.source);
+	if (!audience) {
+		return json({ error: 'invalid_audience', message: 'A recognized application audience is required', status: 400 }, 400);
+	}
 
 	const valid = await verifyPassword(password, user.password_hash);
 	if (!valid) {
@@ -304,7 +391,7 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
 		return json({ error: 'invalid_credentials', message: 'Invalid email or password', status: 401 }, 401);
 	}
 
-	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user);
+	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user, audience);
 
 	return json({
 		access_token: accessToken,
@@ -318,6 +405,14 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
 	});
 }
 
+export function resolveIdentityLoginAudience(
+	requestedAudience: unknown,
+	legacySource: User['source'],
+): IdentityApplicationAudience | null {
+	if (isIdentityApplicationAudience(requestedAudience)) return requestedAudience;
+	return isIdentityApplicationAudience(legacySource) ? legacySource : null;
+}
+
 async function handleRefresh(request: Request, env: Env): Promise<Response> {
 	const db = env.DB;
 
@@ -326,18 +421,7 @@ async function handleRefresh(request: Request, env: Env): Promise<Response> {
 		return json({ error: 'invalid_request', message: 'Refresh token required', status: 400 }, 400);
 	}
 
-	const tokenHash = await hashToken(body.refresh_token);
-	const storedToken = await findRefreshTokenByHash(db, tokenHash);
-	if (!storedToken) {
-		return json({ error: 'invalid_token', message: 'Invalid refresh token', status: 401 }, 401);
-	}
-
-	const user = await findUserById(db, storedToken.user_id);
-	if (!user) {
-		return json({ error: 'user_not_found', message: 'User not found', status: 401 }, 401);
-	}
-
-	const tokens = await refreshTokens(db, body.refresh_token, user);
+	const tokens = await refreshTokens(db, body.refresh_token);
 	if (!tokens) {
 		return json({ error: 'invalid_token', message: 'Token expired or revoked', status: 401 }, 401);
 	}
@@ -533,23 +617,27 @@ async function handleCrossDomainGenerate(request: Request, env: Env): Promise<Re
 
 async function handleCrossDomainExchange(request: Request, env: Env): Promise<Response> {
 	const db = env.DB;
+	if (request.headers.has('Origin')) {
+		return json({ error: 'server_exchange_required', message: 'Cross-domain exchange is server-only', status: 403 }, 403);
+	}
 
 	// Parse request
-	const body = await parseJSON<{ token?: string }>(request);
+	const body = await parseJSON<{ token?: string; target?: string }>(request);
 	if (!body?.token) {
 		return json({ error: 'invalid_request', message: 'Token required', status: 400 }, 400);
 	}
+	if (!body.target || !VALID_TARGETS.includes(body.target as CrossDomainToken['target'])) {
+		return json({ error: 'invalid_target', message: 'Exact target required', status: 400 }, 400);
+	}
+	const target = body.target as CrossDomainToken['target'];
 
-	// Find token
+	// Atomically claim the single-use, host-bound intermediary.
 	const tokenHash = await hashToken(body.token);
-	const storedToken = await findCrossDomainTokenByHash(db, tokenHash);
+	const storedToken = await claimCrossDomainToken(db, tokenHash, target);
 
 	if (!storedToken) {
 		return json({ error: 'invalid_token', message: 'Invalid or expired token', status: 401 }, 401);
 	}
-
-	// Mark as used immediately (single-use)
-	await markCrossDomainTokenUsed(db, storedToken.id);
 
 	// Get user
 	const user = await findUserById(db, storedToken.user_id);
@@ -558,12 +646,12 @@ async function handleCrossDomainExchange(request: Request, env: Env): Promise<Re
 	}
 
 	// Check if user is deleted
-	if (user.deleted_at) {
+	if (user.deleted_at || user.email_verified !== 1) {
 		return json({ error: 'account_deleted', message: 'This account has been deleted', status: 401 }, 401);
 	}
 
 	// Generate new tokens for this domain
-	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user);
+	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user, target);
 
 	return json({
 		access_token: accessToken,
@@ -591,11 +679,12 @@ const DEFAULT_MCP_SESSION_TTL_SECONDS = 86400;
 const MAX_MCP_SESSION_TTL_SECONDS = 604800;
 
 type McpToolMode = 'read_only' | 'read_write';
-type OauthCodeChallengeMethod = 'S256' | 'plain';
+type OauthCodeChallengeMethod = 'S256';
 type FormEntryValue = string | File;
 
 interface OAuthAuthorizationCodeClaims extends JWTPayload {
 	kind: 'oauth_authorization_code';
+	jti: string;
 	client_id: string;
 	redirect_uri: string;
 	scope: string;
@@ -611,6 +700,8 @@ interface OAuthAuthorizationCodeClaims extends JWTPayload {
 
 interface OAuthRefreshTokenClaims extends JWTPayload {
 	kind: 'oauth_refresh_token';
+	jti: string;
+	family_id: string;
 	client_id: string;
 	scope: string;
 	resource: string;
@@ -624,6 +715,7 @@ interface OAuthRefreshTokenClaims extends JWTPayload {
 }
 
 interface OAuthAccessTokenClaims extends JWTPayload {
+	connection_id?: string;
 	kind: 'oauth_access_token';
 	client_id: string;
 	scope: string;
@@ -632,6 +724,18 @@ interface OAuthAccessTokenClaims extends JWTPayload {
 	tenant_id?: string;
 	workspace_account_id?: string;
 	roles?: Array<'account_owner' | 'agency_operator' | 'account_reader'>;
+}
+
+interface AgentAuthAccessTokenClaims extends JWTPayload {
+	kind: 'agent_auth_access_token';
+	scope: 'mcp';
+	resource: typeof AGENCY_PUBLIC_DISCOVERY_RESOURCE;
+}
+
+interface AgentAuthRegistrationBody {
+	type?: unknown;
+	requested_credential_type?: unknown;
+	resource?: unknown;
 }
 
 interface CreateMcpSessionBody {
@@ -709,6 +813,8 @@ interface AdminMcpAuditFeedBody {
 }
 
 interface OAuthTokenBody {
+	refresh_request_id?: string;
+	scope?: string;
 	grant_type?: string;
 	code?: string;
 	refresh_token?: string;
@@ -805,9 +911,7 @@ const POLICY_MCP_SESSION_SELF_SERVICE_ID = 'policy.mcp-session-self-service.v1';
 const POLICY_USER_BEARER_TOKEN_GOVERNANCE_ID = 'policy.user-bearer-token-governance.v1';
 const WEBFLOW_TEMPLATE_REVIEW_REVIEWER_ACCOUNT_IDS = new Set([
 	'acct_wf_template_review',
-	'acct_wf_natalia',
 	'acct_wf_eric',
-	'acct_wf_vicki',
 	'acct_wf_mariana',
 	'acct_wf_micah',
 ]);
@@ -840,8 +944,11 @@ const DEFAULT_OAUTH_RESOURCE = DEFAULT_MCP_HUB_URL;
 const OAUTH_AUTHORIZATION_CODE_TTL_SECONDS = 300;
 const OAUTH_MANAGED_BEARER_EXPIRES_IN = 31536000;
 const OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN = 3600;
+const AGENT_AUTH_ACCESS_TOKEN_EXPIRES_IN = 15 * 60;
+const AGENCY_PUBLIC_DISCOVERY_RESOURCE = 'https://createsomething.agency';
 const OAUTH_ID_TOKEN_TTL_SECONDS = 3600;
 const OAUTH_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+const OAUTH_PUBLIC_TOKEN_ENDPOINT_AUTH_METHOD = 'none' as const;
 const OAUTH_SUPPORTED_SCOPES = [
 	'openid',
 	'profile',
@@ -851,6 +958,13 @@ const OAUTH_SUPPORTED_SCOPES = [
 	'template-review:read',
 	'template-review:write',
 	'template-review:queue-read',
+	'offer-savings:read',
+	'offer-savings:write',
+	'cracked-sync:read',
+	'cracked-sync:write',
+	'a2a:read',
+	'a2a:write',
+	'a2a:admin',
 ];
 const MIN_MCP_LEGACY_KEY_TTL_SECONDS = 3600;
 const DEFAULT_MCP_LEGACY_KEY_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -864,10 +978,66 @@ const OAUTH_APPLICATION_ACCESS_POLICIES = new Map<string, {
 	controlAccess?: true;
 }>([
 	[
+		'https://a2a.createsomething.agency/mcp',
+		{
+			applicationId: 'a2a-inbox',
+			resource: 'https://a2a.createsomething.agency/mcp',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://gigi-connector.createsomething.workers.dev',
+		{
+			applicationId: 'gigi-connector',
+			resource: 'https://gigi-connector.createsomething.workers.dev',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://gigi-connector-dev.createsomething.workers.dev',
+		{
+			applicationId: 'gigi-connector-dev',
+			resource: 'https://gigi-connector-dev.createsomething.workers.dev',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://offer-savings-agent.createsomething.workers.dev/mcp',
+		{
+			applicationId: 'offer-savings-agent',
+			resource: 'https://offer-savings-agent.createsomething.workers.dev/mcp',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
 		'https://webflow-template-review-mcp.createsomething.workers.dev/mcp',
 		{
 			applicationId: 'webflow-template-review-mcp',
 			resource: 'https://webflow-template-review-mcp.createsomething.workers.dev/mcp',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://halfdozen-onboarding-mcp.half-dozen.workers.dev/mcp',
+		{
+			applicationId: 'halfdozen-onboarding-mcp',
+			resource: 'https://halfdozen-onboarding-mcp.half-dozen.workers.dev/mcp',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://halfdozen-cracked-sync-mcp.createsomething.workers.dev/mcp',
+		{
+			applicationId: 'halfdozen-cracked-sync-mcp',
+			resource: 'https://halfdozen-cracked-sync-mcp.createsomething.workers.dev/mcp',
+			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
+		},
+	],
+	[
+		'https://createsomething.agency',
+		{
+			applicationId: 'agency-public-agent-discovery',
+			resource: 'https://createsomething.agency',
 			expiresIn: OAUTH_APPLICATION_ACCESS_TOKEN_EXPIRES_IN,
 		},
 	],
@@ -1047,30 +1217,145 @@ export function isOAuthAccessTokenClaimsForApplication(
 }
 
 export function isOAuthUserInfoIdentityActive(user: User | null): user is User {
-	return Boolean(user && !user.deleted_at);
+	return isActiveVerifiedIdentity(user);
 }
 
-async function handleOAuthRegister(request: Request, _env: Env): Promise<Response> {
+async function handleOAuthRegister(request: Request, env: Env): Promise<Response> {
 	const body = await parseJSON<OAuthRegisterBody>(request);
+	if (!body) return oauthErrorResponse('invalid_client_metadata', 400, 'Invalid JSON body.');
 	const clientName = normalizeOptionalId(body?.client_name) ?? 'chatgpt-mcp-client';
 	const clientId = `oauth_${slugify(clientName)}_${generateUUID().replace(/-/g, '').slice(0, 12)}`;
 	const redirectUris = Array.isArray(body?.redirect_uris)
 		? body!.redirect_uris.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
 		: [];
+	if (redirectUris.length === 0 || redirectUris.some((value) => !isOAuthRedirectUriAllowed(value))) {
+		return oauthErrorResponse('invalid_redirect_uri', 400, 'At least one safe redirect_uri is required.');
+	}
+	if (body.token_endpoint_auth_method && body.token_endpoint_auth_method !== OAUTH_PUBLIC_TOKEN_ENDPOINT_AUTH_METHOD) {
+		return oauthErrorResponse('invalid_client_metadata', 400, 'Only public PKCE clients are supported.');
+	}
+	const grantTypes = body.grant_types ?? ['authorization_code', 'refresh_token'];
+	const responseTypes = body.response_types ?? ['code'];
+	if (grantTypes.some((value) => value !== 'authorization_code' && value !== 'refresh_token') || responseTypes.some((value) => value !== 'code')) {
+		return oauthErrorResponse('invalid_client_metadata', 400, 'Unsupported OAuth response or grant type.');
+	}
+	const scope = normalizeScope(body.scope ?? 'openid profile email mcp offline_access');
+	await createOAuthClient(env.DB, {
+		client_id: clientId,
+		client_name: clientName,
+		redirect_uris: redirectUris,
+		token_endpoint_auth_method: OAUTH_PUBLIC_TOKEN_ENDPOINT_AUTH_METHOD,
+		grant_types: grantTypes,
+		response_types: responseTypes,
+		scope,
+	});
 	return json({
 		client_id: clientId,
 		client_name: clientName,
 		redirect_uris: redirectUris,
-		token_endpoint_auth_method: body?.token_endpoint_auth_method ?? 'none',
-		grant_types: body?.grant_types ?? ['authorization_code', 'refresh_token'],
-		response_types: body?.response_types ?? ['code'],
-		scope: body?.scope ?? 'openid profile email mcp offline_access',
-	});
+		token_endpoint_auth_method: body?.token_endpoint_auth_method ?? OAUTH_PUBLIC_TOKEN_ENDPOINT_AUTH_METHOD,
+		grant_types: grantTypes,
+		response_types: responseTypes,
+		scope,
+	}, 201);
+}
+
+/**
+ * Browserless agent registration has a deliberately small blast radius. It
+ * never creates a user or account; the resulting token can only inspect the
+ * public .agency discovery directory for fifteen minutes.
+ */
+async function handleAgentAuthRegister(request: Request, env: Env): Promise<Response> {
+	const body = await parseJSON<AgentAuthRegistrationBody>(request);
+	if (!body) return json({ error: 'invalid_request', message: 'Invalid JSON', status: 400 }, 400);
+	if (body.type !== 'anonymous') {
+		return json(
+			{ error: 'unsupported_identity_type', message: 'Only anonymous agent registration is supported', status: 400 },
+			400
+		);
+	}
+	if (body.requested_credential_type !== 'access_token') {
+		return json(
+			{ error: 'unsupported_credential_type', message: 'Only access_token credentials are supported', status: 400 },
+			400
+		);
+	}
+	const requestedResource =
+		typeof body.resource === 'string' ? body.resource.trim().replace(/\/+$/, '') : AGENCY_PUBLIC_DISCOVERY_RESOURCE;
+	if (requestedResource !== AGENCY_PUBLIC_DISCOVERY_RESOURCE) {
+		return json(
+			{ error: 'invalid_resource', message: 'The requested resource is not available for anonymous registration', status: 400 },
+			400
+		);
+	}
+
+	const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+	const rateKey = `agent_auth:${ip}`;
+	const { allowed } = await checkRateLimit(env.DB, rateKey, 10, 60);
+	if (!allowed) {
+		return json({ error: 'rate_limited', message: 'Too many agent registration attempts', status: 429 }, 429);
+	}
+	await incrementRateLimit(env.DB, rateKey);
+
+	const now = Math.floor(Date.now() / 1000);
+	const accessToken = await createSignedToken(env.DB, {
+		sub: `agent_${generateUUID().replace(/-/g, '')}`,
+		email: 'anonymous-agent@createsomething.agency',
+		tier: 'free',
+		source: 'space',
+		iss: getOauthIssuer(new URL(request.url), env),
+		aud: [AGENCY_PUBLIC_DISCOVERY_RESOURCE],
+		iat: now,
+		exp: now + AGENT_AUTH_ACCESS_TOKEN_EXPIRES_IN,
+		kind: 'agent_auth_access_token',
+		scope: 'mcp',
+		resource: AGENCY_PUBLIC_DISCOVERY_RESOURCE,
+	} satisfies AgentAuthAccessTokenClaims);
+
+	return json(
+		{
+			credential_type: 'access_token',
+			access_token: accessToken,
+			token_type: 'Bearer',
+			expires_in: AGENT_AUTH_ACCESS_TOKEN_EXPIRES_IN,
+			scope: 'mcp',
+			resource: AGENCY_PUBLIC_DISCOVERY_RESOURCE,
+		},
+		201,
+		{ 'Cache-Control': 'no-store' }
+	);
+}
+
+/**
+ * Anonymous registrations cannot be attached to an account. This gives an
+ * agent a verifiable claim receipt for its live credential without expanding
+ * its scope or minting a replacement token.
+ */
+async function handleAgentAuthClaim(request: Request, env: Env): Promise<Response> {
+	const token = request.headers.get('Authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+	if (!token) return json({ error: 'invalid_token', message: 'Bearer token required', status: 401 }, 401);
+	const issuer = getOauthIssuer(new URL(request.url), env);
+	const claims = await validateAgentAuthAccessToken(token, env, issuer);
+	if (!claims) return json({ error: 'invalid_token', message: 'Invalid or expired agent credential', status: 401 }, 401);
+
+	return json(
+		{
+			claim_type: 'anonymous_agent_access',
+			subject: claims.sub,
+			credential_type: 'access_token',
+			resource: claims.resource,
+			scope: claims.scope,
+			expires_at: new Date(claims.exp * 1000).toISOString(),
+			boundary: 'This claim does not create an account or grant write authority.',
+		},
+		200,
+		{ 'Cache-Control': 'no-store' }
+	);
 }
 
 async function handleOAuthAuthorizePage(request: Request, env: Env): Promise<Response> {
 	const params = new URL(request.url).searchParams;
-	const validationError = validateOAuthAuthorizeRequest(params);
+	const validationError = await validateRegisteredOAuthAuthorizeRequest(params, env.DB);
 	if (validationError) {
 		return oauthErrorResponse(validationError, 400);
 	}
@@ -1118,13 +1403,13 @@ async function handleOAuthAuthorize(request: Request, env: Env): Promise<Respons
 		...(toolMode ? { tool_mode: toolMode } : {}),
 		...(toolkitProfile.length > 0 ? { toolkit_profile: toolkitProfile.join(',') } : {}),
 	});
-	const validationError = validateOAuthAuthorizeRequest(params);
+	const validationError = await validateRegisteredOAuthAuthorizeRequest(params, env.DB);
 	if (validationError) {
 		return oauthErrorResponse(validationError, 400);
 	}
 
 	const user = await findUserByEmail(env.DB, email);
-	if (!user || user.deleted_at) {
+	if (!user || !isActiveVerifiedIdentity(user)) {
 		return renderOAuthAuthorizeError(params, env, 'Invalid email or password.');
 	}
 
@@ -1144,6 +1429,7 @@ async function handleOAuthAuthorize(request: Request, env: Env): Promise<Respons
 		iat: now,
 		exp: now + OAUTH_AUTHORIZATION_CODE_TTL_SECONDS,
 		kind: 'oauth_authorization_code',
+		jti: generateUUID(),
 		client_id: clientId,
 		redirect_uri: redirectUri,
 		scope,
@@ -1172,13 +1458,28 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 	if (!body.client_id) {
 		return oauthErrorResponse('invalid_request', 400, 'client_id is required.');
 	}
+	const registeredClient = await findOAuthClientById(env.DB, body.client_id);
+	if (!registeredClient) return oauthErrorResponse('invalid_client', 400, 'OAuth client is not registered.');
+	const authorization = request.headers.get('authorization')?.trim() ?? '';
+	if (
+		registeredClient.token_endpoint_auth_method !== OAUTH_PUBLIC_TOKEN_ENDPOINT_AUTH_METHOD
+		|| Boolean(body.client_secret)
+		|| /^Basic\s/i.test(authorization)
+	) {
+		return oauthErrorResponse(
+			'invalid_client',
+			400,
+			'Only public clients using token_endpoint_auth_method none are supported.',
+		);
+	}
 
 	type OAuthExchangeClaims = Pick<
 		OAuthAuthorizationCodeClaims,
-		'sub' | 'client_id' | 'scope' | 'resource' | 'account_id' | 'tenant_id' | 'tool_mode' | 'toolkit_profile' | 'nonce'
+		'sub' | 'client_id' | 'scope' | 'resource' | 'account_id' | 'tenant_id' | 'tool_mode' | 'toolkit_profile' | 'nonce' | 'jti' | 'exp'
 	>;
 
 	let claims: OAuthExchangeClaims | null = null;
+	let grantKind: 'oauth_authorization_code' | 'oauth_refresh_token' | null = null;
 	const oauthIssuer = getOauthIssuer(new URL(request.url), env);
 	if (body.grant_type === 'authorization_code') {
 		if (!body.code || !body.redirect_uri) {
@@ -1192,13 +1493,19 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 		if (authorizationCodeClaims.client_id !== body.client_id || authorizationCodeClaims.redirect_uri !== body.redirect_uri) {
 			return oauthErrorResponse('invalid_grant', 400, 'Authorization code does not match client_id or redirect_uri.');
 		}
+		if (!isOAuthClientRedirectAllowed(registeredClient, body.redirect_uri)) {
+			return oauthErrorResponse('invalid_grant', 400, 'redirect_uri is not registered for this client.');
+		}
 		if (
-			authorizationCodeClaims.code_challenge
-			&& !(await verifyPkce(body.code_verifier, authorizationCodeClaims.code_challenge, authorizationCodeClaims.code_challenge_method))
+			(!authorizationCodeClaims.code_challenge ||
+				authorizationCodeClaims.code_challenge_method !== 'S256' ||
+				!body.code_verifier ||
+				!(await verifyPkce(body.code_verifier, authorizationCodeClaims.code_challenge, 'S256')))
 		) {
-			return oauthErrorResponse('invalid_grant', 400, 'Invalid code_verifier.');
+			return oauthErrorResponse('invalid_grant', 400, 'S256 code_verifier is required.');
 		}
 		claims = authorizationCodeClaims;
+		grantKind = 'oauth_authorization_code';
 	} else if (body.grant_type === 'refresh_token') {
 		if (!body.refresh_token) {
 			return oauthErrorResponse('invalid_request', 400, 'refresh_token and client_id are required.');
@@ -1211,13 +1518,48 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 		if (refreshTokenClaims.client_id !== body.client_id) {
 			return oauthErrorResponse('invalid_grant', 400, 'Refresh token does not match client_id.');
 		}
+		if (!(await isOAuthRefreshFamilyActive(env.DB, refreshTokenClaims.family_id, refreshTokenClaims.client_id, refreshTokenClaims.sub))) {
+			return oauthErrorResponse('invalid_grant', 400, 'Refresh token family is revoked.');
+		}
 		claims = refreshTokenClaims;
+		grantKind = 'oauth_refresh_token';
 	} else {
 		return oauthErrorResponse('unsupported_grant_type', 400, 'Supported grant_types are authorization_code and refresh_token.');
 	}
+	if (resolveOAuthTokenAccessMode(claims.resource,env.MCP_HUB_URL,env.CONTROL_RUNTIME_RESOURCES).type === 'invalid') return oauthErrorResponse('invalid_target',400,'OAuth resource is not configured.');
+	if (body.resource && body.resource !== claims.resource) return oauthErrorResponse('invalid_target',400,'Resource does not match the grant.');
+	if (body.scope && body.scope !== claims.scope) return oauthErrorResponse('invalid_scope',400,'Scope must match the grant.');
+	const auditedRefresh = grantKind === 'oauth_refresh_token' && claims.resource === 'https://a2a.createsomething.agency/mcp';
+	const recoveryEnabled = auditedRefresh && body.refresh_request_id !== undefined;
+	if (recoveryEnabled && !/^[A-Za-z0-9_-]{43,128}$/.test(body.refresh_request_id!)) return oauthErrorResponse('invalid_request',400,'A high-entropy refresh_request_id is required.');
+	const recoveryBinding = JSON.stringify([claims.jti,claims.client_id,claims.sub,'family_id' in claims ? claims.family_id : null,claims.resource,claims.scope]);
+	const activeRecoveryIdentity = async () => {
+		const current = await findUserById(env.DB,claims.sub);
+		return Boolean(current && isActiveVerifiedIdentity(current) && 'family_id' in claims && typeof claims.family_id === 'string' && await isOAuthRefreshFamilyActive(env.DB,claims.family_id,claims.client_id,claims.sub));
+	};
+	if (recoveryEnabled) {
+		const previous = await readRecovery(env.DB,claims.jti,body.refresh_token!,body.refresh_request_id!,recoveryBinding);
+		if (previous) {
+			if (!(await activeRecoveryIdentity()) || await recoverySuccessorConsumed(env.DB,previous)) return oauthErrorResponse('invalid_grant',400,'Recovery is no longer active.');
+			await env.DB.prepare('UPDATE connection_renewal_audit SET replay_count=replay_count+1,last_recovered_at=? WHERE grant_id=? AND owner_subject=? AND client_id=? AND resource=?').bind(Math.floor(Date.now()/1000),claims.jti,claims.sub,claims.client_id,claims.resource).run();
+			return json(previous,200,{'Cache-Control':'no-store',Pragma:'no-cache'});
+		}
+	}
+	if (!auditedRefresh && (!grantKind || !(await consumeOAuthGrant(env.DB, {
+		grantId: claims.jti,
+		grantKind,
+		clientId: claims.client_id,
+		expiresAt: claims.exp,
+		nowSeconds: Math.floor(Date.now() / 1000),
+	})))) {
+		if (grantKind === 'oauth_refresh_token' && 'family_id' in claims && typeof claims.family_id === 'string') {
+			await revokeOAuthRefreshFamily(env.DB, claims.family_id);
+		}
+		return oauthErrorResponse('invalid_grant', 400, 'Grant has already been used.');
+	}
 
 	const user = await findUserById(env.DB, claims.sub);
-	if (!user) {
+	if (!user || !isActiveVerifiedIdentity(user)) {
 		return oauthErrorResponse('invalid_grant', 400, 'User no longer exists.');
 	}
 
@@ -1234,6 +1576,10 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				'OAuth resource is not configured for managed or application access.'
 			);
 		}
+		// A renewable A2A connection is the existing grant family, never a caller-selected ID.
+		const refreshFamilyId = scopeIncludes(claims.scope, 'offline_access')
+			? ('family_id' in claims && typeof claims.family_id === 'string' ? claims.family_id : generateUUID())
+			: undefined;
 		let accessToken: string;
 		let expiresIn: number;
 		if (accessMode.type === 'application') {
@@ -1270,6 +1616,7 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				client_id: claims.client_id,
 				resource: applicationPolicy.resource,
 				scope: claims.scope,
+				...(applicationPolicy.resource === 'https://a2a.createsomething.agency/mcp' && refreshFamilyId ? { connection_id: refreshFamilyId } : {}),
 				...(controlClaims ?? {}),
 			} satisfies OAuthAccessTokenClaims);
 			await createMcpAuthEvent(env.DB, {
@@ -1337,6 +1684,17 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 		}
 		if (scopeIncludes(claims.scope, 'offline_access')) {
 			const now = Math.floor(Date.now() / 1000);
+			const familyId = refreshFamilyId!;
+			if (!('family_id' in claims)) {
+				const created = await createOAuthRefreshFamily(env.DB, {
+					familyId,
+					clientId: claims.client_id,
+					userId: user.id,
+				});
+				if (!created) {
+					return oauthErrorResponse('invalid_grant', 401, 'Identity is no longer active.');
+				}
+			}
 			const refreshToken = await createSignedToken(env.DB, {
 				sub: user.id,
 				iss: getOauthIssuer(new URL(request.url), env),
@@ -1344,6 +1702,8 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 				iat: now,
 				exp: now + OAUTH_REFRESH_TOKEN_TTL_SECONDS,
 				kind: 'oauth_refresh_token',
+				jti: generateUUID(),
+				family_id: familyId,
 				email: user.email,
 				tier: user.tier,
 				source: user.source,
@@ -1360,12 +1720,41 @@ async function handleOAuthToken(request: Request, env: Env): Promise<Response> {
 			responseBody.refresh_token = refreshToken;
 		}
 
+		if (recoveryEnabled) {
+			if (!(await activeRecoveryIdentity())) return oauthErrorResponse('invalid_grant',400,'Identity is no longer active.');
+			await commitRecovery(env.DB,claims,body.refresh_request_id!,recoveryBinding,await encryptRecovery(body.refresh_token!,body.refresh_request_id!,recoveryBinding,responseBody));
+			const committed = await readRecovery(env.DB,claims.jti,body.refresh_token!,body.refresh_request_id!,recoveryBinding);
+			if (!committed) {
+				if ('family_id' in claims && typeof claims.family_id === 'string') await revokeOAuthRefreshFamily(env.DB,claims.family_id);
+				return oauthErrorResponse('invalid_grant',400,'Grant has already been used.');
+			}
+			if (!(await activeRecoveryIdentity()) || await recoverySuccessorConsumed(env.DB,committed)) return oauthErrorResponse('invalid_grant',400,'Recovery is no longer active.');
+			return json(committed,200,{'Cache-Control':'no-store',Pragma:'no-cache'});
+		}
+		if (auditedRefresh) {
+			// Prepare the standard response before atomically consuming and auditing.
+			// An audit failure must not burn a host's single-use predecessor. No
+			// encrypted response/replay is added to this non-opt-in exchange.
+			if (!(await activeRecoveryIdentity())) return oauthErrorResponse('invalid_grant',400,'Identity is no longer active.');
+			const now = Math.floor(Date.now()/1000);
+			const committed = await env.DB.batch([
+				env.DB.prepare('DELETE FROM connection_renewal_audit WHERE committed_at<?').bind(now-90*86400),
+				env.DB.prepare('DELETE FROM oauth_grant_consumptions WHERE expires_at<=?').bind(now),
+				env.DB.prepare('INSERT OR IGNORE INTO oauth_grant_consumptions(grant_id,grant_kind,client_id,expires_at) VALUES(?,?,?,?)').bind(claims.jti,'oauth_refresh_token',claims.client_id,claims.exp),
+				env.DB.prepare("INSERT INTO connection_renewal_audit(grant_id,owner_subject,client_id,resource,commit_mode,committed_at) SELECT ?,?,?,?,'response_prepared',? WHERE changes()=1").bind(claims.jti,claims.sub,claims.client_id,claims.resource,now)
+			]);
+			if (committed[2].meta.changes !== 1) {
+				if ('family_id' in claims && typeof claims.family_id === 'string') await revokeOAuthRefreshFamily(env.DB,claims.family_id);
+				return oauthErrorResponse('invalid_grant',400,'Grant has already been used.');
+			}
+			if (!(await activeRecoveryIdentity())) return oauthErrorResponse('invalid_grant',400,'Identity is no longer active.');
+		}
 		return json(responseBody, 200, {
 			'Cache-Control': 'no-store',
 			Pragma: 'no-cache',
 		});
 	} catch (error) {
-		const description = error instanceof Error ? error.message : 'token_exchange_failed';
+		const description = 'token_exchange_failed';
 		console.error('OAuth token exchange failed:', {
 			error: description,
 			user_id: user.id,
@@ -1394,7 +1783,15 @@ async function handleOAuthUserInfo(request: Request, env: Env): Promise<Response
 		if (!isOAuthUserInfoIdentityActive(user)) {
 			return oauthErrorResponse('invalid_token', 401, 'OAuth identity is no longer available.');
 		}
+		if (oauthToken.resource === 'https://a2a.createsomething.agency/mcp' && oauthToken.connection_id !== undefined &&
+			(typeof oauthToken.connection_id !== 'string' || !oauthToken.connection_id ||
+			 !(await isOAuthRefreshFamilyActive(env.DB, oauthToken.connection_id, oauthToken.client_id, oauthToken.sub)))) {
+			return oauthErrorResponse('invalid_token', 401, 'OAuth connection is no longer active.');
+		}
+		const renewal = oauthToken.resource === 'https://a2a.createsomething.agency/mcp' ? await env.DB.prepare('SELECT MAX(committed_at) AS lastCommittedAt,MAX(last_recovered_at) AS lastRecoveredAt,COALESCE(SUM(replay_count),0) AS recoveryResponsesPrepared FROM connection_renewal_audit WHERE owner_subject=? AND client_id=? AND resource=?').bind(user.id,oauthToken.client_id,oauthToken.resource).first() : null;
 		return json({
+			...(oauthToken.resource === 'https://a2a.createsomething.agency/mcp' && oauthToken.connection_id ? { connection_id: oauthToken.connection_id } : {}),
+			...(renewal ? { renewal } : {}),
 			sub: user.id,
 			email: user.email,
 			email_verified: Boolean(user.email_verified),
@@ -1419,7 +1816,7 @@ async function handleOAuthUserInfo(request: Request, env: Env): Promise<Response
 
 async function handleCreateMcpSession(request: Request, env: Env): Promise<Response> {
 	const db = env.DB;
-	const payload = await authenticate(request, env);
+	const payload = await authenticate(request, env, IDENTITY_APPLICATION_AUDIENCES.mcpSession);
 	if (!payload) {
 		return json({ error: 'unauthorized', message: 'Invalid token', status: 401 }, 401);
 	}
@@ -1472,6 +1869,7 @@ async function handleCreateMcpSession(request: Request, env: Env): Promise<Respo
 			},
 		},
 		metadata: {
+			auth_audience: payload.aud[0],
 			host,
 			tenant_id: tenantId,
 			tool_mode: toolMode,
@@ -1497,7 +1895,7 @@ async function handleCreateMcpSession(request: Request, env: Env): Promise<Respo
 	const tokenHash = await hashToken(rawToken);
 	const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
-	await createMcpSession(db, {
+	const created = await createMcpSession(db, {
 		id: sessionId,
 		user_id: payload.sub,
 		tenant_id: tenantId,
@@ -1510,6 +1908,9 @@ async function handleCreateMcpSession(request: Request, env: Env): Promise<Respo
 		token_hash: tokenHash,
 		expires_at: expiresAt,
 	});
+	if (!created) {
+		return json({ error: 'identity_inactive', message: 'Identity is no longer active', status: 409 }, 409);
+	}
 
 	await replaceMcpSessionScopes(
 		db,
@@ -1526,6 +1927,7 @@ async function handleCreateMcpSession(request: Request, env: Env): Promise<Respo
 		user_id: payload.sub,
 		event_type: 'mcp_session_created',
 		event_data_json: JSON.stringify({
+			auth_audience: payload.aud[0],
 			host,
 			bound_host: host,
 			tenant_id: tenantId,
@@ -1664,7 +2066,7 @@ async function handleAdminMintMcpSession(request: Request, env: Env): Promise<Re
 	const tokenHash = await hashToken(rawToken);
 	const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
-	await createMcpSession(db, {
+	const created = await createMcpSession(db, {
 		id: sessionId,
 		user_id: account.user_id,
 		tenant_id: account.tenant_id,
@@ -1677,6 +2079,9 @@ async function handleAdminMintMcpSession(request: Request, env: Env): Promise<Re
 		token_hash: tokenHash,
 		expires_at: expiresAt,
 	});
+	if (!created) {
+		return json({ error: 'identity_inactive', message: 'Identity is no longer active', status: 409 }, 409);
+	}
 
 	await replaceMcpSessionScopes(
 		db,
@@ -2020,7 +2425,7 @@ async function issueManagedBearerToken(
 	const tokenHash = await hashToken(rawToken);
 	const tokenPrefix = rawToken.slice(0, 14);
 
-	await upsertMcpLongLivedToken(db, {
+	const created = await upsertMcpLongLivedToken(db, {
 		id: tokenId,
 		auth_subject: input.authSubject,
 		auth_email: normalizeNullableString(input.authEmail) ?? existing?.auth_email ?? null,
@@ -2035,6 +2440,14 @@ async function issueManagedBearerToken(
 		issued_by: input.actor,
 		metadata_json: JSON.stringify(metadata),
 	});
+	if (!created) {
+		return {
+			ok: false,
+			status: 409,
+			error: 'identity_inactive',
+			message: 'Identity is no longer active',
+		};
+	}
 
 	await createMcpAuthEvent(db, {
 		id: generateUUID(),
@@ -2309,7 +2722,7 @@ async function handleIssueMcpLegacyKey(request: Request, env: Env): Promise<Resp
 	const keyHash = await hashToken(rawLegacyKey);
 	const keyPrefix = rawLegacyKey.slice(0, 14);
 
-	await createMcpLegacyKey(db, {
+	const created = await createMcpLegacyKey(db, {
 		id: legacyKeyId,
 		key_hash: keyHash,
 		key_prefix: keyPrefix,
@@ -2322,6 +2735,9 @@ async function handleIssueMcpLegacyKey(request: Request, env: Env): Promise<Resp
 		expires_at: expiresAt,
 		sunset_at: sunsetAt,
 	});
+	if (!created) {
+		return json({ error: 'identity_inactive', message: 'Identity is no longer active', status: 409 }, 409);
+	}
 
 	await createMcpAuthEvent(db, {
 		id: generateUUID(),
@@ -2519,6 +2935,17 @@ async function handleResolveMcpSession(request: Request, env: Env): Promise<Resp
 			accountId: session.account_id,
 			tenantId: session.tenant_id,
 		});
+
+		if (!isAgencyEntitlementAllowed(entitlement)) {
+			await createMcpAuthEvent(db, {
+				id: generateUUID(),
+				session_id: session.id,
+				user_id: session.user_id,
+				event_type: 'mcp_session_resolve_rejected',
+				event_data_json: JSON.stringify({ reason: entitlement.reason ?? 'entitlement_denied' }),
+			});
+			return json({ valid: false, reason: entitlement.reason ?? 'entitlement_denied', session_id: session.id });
+		}
 
 		await createMcpAuthEvent(db, {
 			id: generateUUID(),
@@ -2936,7 +3363,7 @@ async function handleMagicLogin(request: Request, env: Env): Promise<Response> {
 		return json({ error: 'account_deleted', message: 'This account has been deleted', status: 401 }, 401);
 	}
 
-	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user);
+	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user, 'lms');
 
 	return json({
 		access_token: accessToken,
@@ -2983,7 +3410,7 @@ async function handleMagicSignup(request: Request, env: Env): Promise<Response> 
 		source: source as 'workway' | 'templates' | 'io' | 'space' | 'lms',
 	});
 
-	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user);
+	const { accessToken, refreshToken, expiresIn } = await generateTokens(db, user, 'lms');
 
 	return json({
 		access_token: accessToken,
@@ -2998,6 +3425,23 @@ async function handleMagicSignup(request: Request, env: Env): Promise<Response> 
 }
 
 // User Handlers
+
+// Read-only deputy: no target credentials are minted or disclosed. Private owns
+// the bounded support session and rechecks this endpoint on every request.
+async function handlePrivateSupportTarget(request: Request, env: Env): Promise<Response> {
+ if (request.headers.has('Origin')) return json({ error: 'Server request required.' }, 403);
+ const actor = await authenticate(request, env, 'agency');
+ if (!actor) return json({ error: 'Sign in required.' }, 401);
+ const current = await findUserById(env.DB, actor.sub);
+ const admins = String(env.PCN_SUPPORT_ADMIN_EMAILS || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+ if (!current || !admins.includes(current.email.toLowerCase())) return json({ error: 'Support administrator required.' }, 403);
+ const body = await parseJSON<{ email?: unknown }>(request);
+ if (typeof body?.email !== 'string' || body.email.length > 254 || !isValidEmail(body.email)) return json({ error: 'Valid email required.' }, 400);
+ const target = await findUserByEmail(env.DB, body.email.trim().toLowerCase());
+ if (!isActiveVerifiedIdentity(target) || target.id === actor.sub || admins.includes(target.email.toLowerCase()))
+   return json({ error: 'Eligible active user not found.' }, 404);
+ return json({ id: target.id, email: target.email, email_verified: true }, 200, { 'Cache-Control': 'private, no-store' });
+}
 
 async function handleGetMe(request: Request, env: Env): Promise<Response> {
 	const payload = await authenticate(request, env);
@@ -3223,8 +3667,7 @@ async function handleVerifyEmailChange(request: Request, env: Env): Promise<Resp
 	await deleteEmailChangeRequest(db, changeRequest.id);
 
 	// Revoke all tokens (security - force re-login with new email)
-	await revokeAllUserTokens(db, changeRequest.user_id);
-	await revokeAllMcpSessionsForUser(db, changeRequest.user_id);
+	await revokeAllIdentityLinkedCredentials(db, changeRequest.user_id);
 
 	return json({
 		success: true,
@@ -3265,10 +3708,6 @@ async function handleDeleteMe(request: Request, env: Env): Promise<Response> {
 	if (!deleted) {
 		return json({ error: 'delete_failed', message: 'Failed to delete account', status: 500 }, 500);
 	}
-
-	// Revoke all tokens immediately
-	await revokeAllUserTokens(db, user.id);
-	await revokeAllMcpSessionsForUser(db, user.id);
 
 	// Send confirmation email (if email service is configured)
 	if (env.RESEND_API_KEY) {
@@ -3438,20 +3877,17 @@ async function handleUpdateAnalytics(request: Request, env: Env): Promise<Respon
 // Service-to-Service Handlers
 
 async function handleValidate(request: Request, env: Env): Promise<Response> {
-	const apiKey = request.headers.get('X-API-Key');
-	if (!apiKey) {
-		return json({ error: 'unauthorized', message: 'API key required', status: 401 }, 401);
+	const auth = await authenticateApiKeyForPermissions(request, env, ['validate_identity_session']);
+	if (!auth.ok) {
+		return json({ error: auth.error, message: auth.message, status: auth.status }, auth.status);
 	}
 
-	const keyHash = await hashToken(apiKey);
-	const storedKey = await findApiKeyByHash(env.DB, keyHash);
-	if (!storedKey) {
-		return json({ error: 'unauthorized', message: 'Invalid API key', status: 401 }, 401);
-	}
-
-	const body = await parseJSON<{ access_token?: string }>(request);
+	const body = await parseJSON<{ access_token?: string; audience?: string }>(request);
 	if (!body?.access_token) {
 		return json({ error: 'invalid_request', message: 'Access token required', status: 400 }, 400);
+	}
+	if (!isIdentityApplicationAudience(body.audience)) {
+		return json({ error: 'invalid_request', message: 'Recognized application audience required', status: 400 }, 400);
 	}
 
 	const jwks = await getJWKS(env.DB);
@@ -3463,13 +3899,17 @@ async function handleValidate(request: Request, env: Env): Promise<Response> {
 		if (payload) break;
 	}
 
-	if (!payload) {
+	if (!payload || !isIdentityAccessSession(payload, body.audience)) {
 		return json({ error: 'invalid_token', message: 'Invalid or expired token', status: 401 }, 401);
+	}
+	const user = await findUserById(env.DB, payload.sub);
+	if (!isActiveVerifiedIdentity(user)) {
+		return json({ error: 'invalid_token', message: 'Identity is no longer active', status: 401 }, 401);
 	}
 
 	return json({
 		valid: true,
-		user: { id: payload.sub, email: payload.email, tier: payload.tier, source: payload.source },
+		user: { id: user.id, email: user.email, tier: user.tier, source: user.source },
 		exp: payload.exp,
 	});
 }
@@ -3551,11 +3991,7 @@ async function handleHardDelete(request: Request, env: Env, userId: string): Pro
 		}
 	}
 
-	// Revoke all tokens first (in case any are still valid)
-	await revokeAllUserTokens(db, userId);
-	await revokeAllMcpSessionsForUser(db, userId);
-
-	// Hard delete the user
+	// Atomically revoke every linked credential before removing the identity.
 	const deleted = await hardDeleteUser(db, userId);
 	if (!deleted) {
 		return json({ error: 'delete_failed', message: 'Failed to delete user', status: 500 }, 500);
@@ -3595,11 +4031,7 @@ async function handleCleanupDeletedUsers(request: Request, env: Env): Promise<Re
 	const results: { user_id: string; email: string; deleted: boolean }[] = [];
 
 	for (const user of usersToDelete) {
-		// Revoke any remaining tokens
-		await revokeAllUserTokens(db, user.id);
-		await revokeAllMcpSessionsForUser(db, user.id);
-
-		// Hard delete
+		// Atomically revoke every linked credential before removing the identity.
 		const deleted = await hardDeleteUser(db, user.id);
 		results.push({ user_id: user.id, email: user.email, deleted });
 	}
@@ -4189,8 +4621,17 @@ function buildOAuthAuthorizationServerMetadata(url: URL, env: Env) {
 		scopes_supported: OAUTH_SUPPORTED_SCOPES,
 		response_types_supported: ['code'],
 		grant_types_supported: ['authorization_code', 'refresh_token'],
-		token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
-		code_challenge_methods_supported: ['S256', 'plain'],
+		token_endpoint_auth_methods_supported: [OAUTH_PUBLIC_TOKEN_ENDPOINT_AUTH_METHOD],
+		code_challenge_methods_supported: ['S256'],
+		agent_auth: {
+			skill: 'https://createsomething.agency/auth.md',
+			register_uri: `${issuer}/agent/auth`,
+			identity_types_supported: ['anonymous'],
+			anonymous: {
+				credential_types_supported: ['access_token'],
+				claim_uri: `${issuer}/agent/claim`,
+			},
+		},
 	};
 }
 
@@ -4208,8 +4649,8 @@ function buildOpenIdConfigurationMetadata(url: URL, env: Env) {
 		subject_types_supported: ['public'],
 		id_token_signing_alg_values_supported: ['ES256'],
 		scopes_supported: OAUTH_SUPPORTED_SCOPES,
-		token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
-		code_challenge_methods_supported: ['S256', 'plain'],
+		token_endpoint_auth_methods_supported: [OAUTH_PUBLIC_TOKEN_ENDPOINT_AUTH_METHOD],
+		code_challenge_methods_supported: ['S256'],
 		claims_supported: ['sub', 'email', 'email_verified', 'name', 'nonce'],
 	};
 }
@@ -4222,14 +4663,51 @@ function normalizeUrlOrigin(origin: string): string {
 	return origin.replace(/\/+$/, '');
 }
 
+export function requiresS256PkceForOAuthResource(resource: string): boolean {
+	void resource;
+	return true;
+}
+
+export function isOAuthRedirectUriAllowed(value: string): boolean {
+	try {
+		const url = new URL(value);
+		if (url.hash || url.username || url.password) return false;
+		if (url.protocol === 'https:') return true;
+		return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]');
+	} catch {
+		return false;
+	}
+}
+
 function validateOAuthAuthorizeRequest(params: URLSearchParams): string | null {
 	if (params.get('response_type') !== 'code') return 'unsupported_response_type';
 	if (!params.get('client_id')) return 'invalid_client';
 	const redirectUri = params.get('redirect_uri');
-	if (!redirectUri || !isValidHttpUrl(redirectUri)) return 'invalid_redirect_uri';
+	if (!redirectUri || !isOAuthRedirectUriAllowed(redirectUri)) return 'invalid_redirect_uri';
 	const resource = params.get('resource');
 	if (resource && !isValidHttpUrl(resource)) return 'invalid_target';
+	if (!params.get('code_challenge') || params.get('code_challenge_method') !== 'S256') {
+		return 'invalid_request';
+	}
 	return null;
+}
+
+async function validateRegisteredOAuthAuthorizeRequest(params: URLSearchParams, db: D1Database): Promise<string | null> {
+	const structuralError = validateOAuthAuthorizeRequest(params);
+	if (structuralError) return structuralError;
+	const client = await findOAuthClientById(db, params.get('client_id')!);
+	if (!client) return 'invalid_client';
+	return isOAuthClientRedirectAllowed(client, params.get('redirect_uri')!) ? null : 'invalid_redirect_uri';
+}
+
+export function isOAuthClientRedirectAllowed(client: OAuthClientRecord, redirectUri: string): boolean {
+	if (!isOAuthRedirectUriAllowed(redirectUri)) return false;
+	try {
+		const registered = JSON.parse(client.redirect_uris_json) as unknown;
+		return Array.isArray(registered) && registered.every((value) => typeof value === 'string') && registered.includes(redirectUri);
+	} catch {
+		return false;
+	}
 }
 
 function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessage?: string): string {
@@ -4244,6 +4722,10 @@ function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessag
 		requestedResource,
 		env.CONTROL_RUNTIME_RESOURCES
 	);
+	const gigiResource = requestedResource === 'https://gigi-connector.createsomething.workers.dev';
+	const a2aResource = requestedResource === 'https://a2a.createsomething.agency/mcp';
+	const a2aSignupEnabled = a2aResource && env.A2A_ENROLLMENT_ENABLED === 'true';
+	const gigiSignupEnabled = gigiResource && env.GIGI_ENROLLMENT_ENABLED === 'true';
 	const requestedScopes = normalizeScope(params.get('scope') ?? 'openid mcp');
 	const accessEyebrow = applicationPolicy ? 'Application MCP Access' : 'Managed MCP Access';
 	const accessDescription = applicationPolicy
@@ -4258,14 +4740,12 @@ function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessag
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light" />
-  <style>@import url('https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap');</style>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f3f3f0'/%3E%3Cpath d='M20 20h24v24H20z' fill='none' stroke='%23090909' stroke-width='4'/%3E%3C/svg%3E" />
-  <title>Authorize CREATE SOMETHING MCP</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Authorize MCP access | CREATE SOMETHING Identity</title>
   <style>
     :root {
       color-scheme: light;
-      /* Canon Performance Lab tokens. Keep this subset synchronized with
-         @create-something/canon/styles/tokens.css. */
+      /* Worker-rendered subset of Canon tokens.css; no external font requests. */
       --color-performance-paper: #f3f3f0;
       --color-performance-panel: #ffffff;
       --color-performance-ink: #090909;
@@ -4273,168 +4753,80 @@ function renderOAuthAuthorizePage(params: URLSearchParams, env: Env, errorMessag
       --color-performance-muted: #5e6268;
       --color-performance-line: #d7d7d2;
       --color-performance-line-strong: #9c9c96;
-      --color-performance-grid: rgb(9 9 9 / 0.055);
-      --color-performance-pressure: #e54800;
+      --color-performance-signal: #0057b8;
+      --color-performance-signal-soft: #dce8f5;
       --color-performance-risk: #c62026;
       --color-performance-risk-soft: #f3dadd;
-      --shadow-performance-panel: none;
+      --color-performance-controlled: var(--color-performance-signal);
       --radius-performance-sm: 0;
-      --radius-performance-md: 4px;
-      --font-performance-display: 'Satoshi', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      --font-performance-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+      --font-performance-sans: 'Geist Variable', Arial, 'Helvetica Neue', Helvetica, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-performance-display: var(--font-performance-sans);
+      --font-performance-mono: 'IBM Plex Mono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; }
-    body {
-      font-family: var(--font-performance-display);
-      color: var(--color-performance-ink);
-      margin: 0;
-      min-height: 100vh;
-      padding: 32px;
-      background:
-        linear-gradient(90deg, var(--color-performance-grid) 1px, transparent 1px) 0 0 / 42px 42px,
-        var(--color-performance-paper);
-      display: grid;
-      place-items: center;
-    }
-    .shell {
-      width: 100%;
-      max-width: 980px;
-      display: grid;
-      gap: 24px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      color: var(--color-performance-ink);
-      font-family: var(--font-performance-mono);
-      font-weight: 700;
-      letter-spacing: 0;
-      text-transform: uppercase;
-      font-size: 0.8rem;
-    }
-    .mark {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--radius-performance-sm);
-      border: 1px solid var(--color-performance-line-strong);
-      background: var(--color-performance-panel);
-      display: grid;
-      place-items: center;
-      box-shadow: var(--shadow-performance-panel);
-    }
-    .mark::before {
-      content: "";
-      width: 18px;
-      height: 18px;
-      border: 2px solid var(--color-performance-ink);
-      display: block;
-    }
-    .card {
-      width: 100%;
-      max-width: 620px;
-      background: var(--color-performance-panel);
-      border: 1px solid var(--color-performance-line);
-      border-top: 4px solid var(--color-performance-pressure);
-      border-radius: var(--radius-performance-md);
-      padding: 28px;
-      box-shadow: var(--shadow-performance-panel);
-    }
-    .eyebrow {
-      margin: 0 0 12px;
-      color: var(--color-performance-pressure);
-      font-family: var(--font-performance-mono);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0;
-      font-size: 0.74rem;
-    }
-    h1 {
-      font-family: var(--font-performance-display);
-      font-size: clamp(2rem, 4vw, 2.7rem);
-      line-height: 1.02;
-      letter-spacing: -0.03em;
-      margin: 0 0 12px;
-    }
+    body { margin: 0; min-height: 100vh; min-height: 100svh; background: var(--color-performance-paper); color: var(--color-performance-ink); font-family: var(--font-performance-sans); }
+    a { color: inherit; text-underline-offset: 4px; }
+    .shell { width: min(1120px, calc(100% - 64px)); margin: auto; }
+    .masthead { background: var(--color-performance-ink); color: var(--color-performance-panel); }
+    .brand { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 88px; font: 500 12px/1.5 var(--font-performance-mono); letter-spacing: .04em; }
+    .brand-name { display: inline-flex; align-items: center; gap: 14px; font-family: var(--font-performance-sans); font-weight: 700; text-decoration: none; }
+    .product-label { padding-left: 20px; border-left: 1px solid currentColor; }
+    .masthead :focus-visible { outline-color: var(--color-performance-panel); }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 80px; padding: 72px 0 88px; align-items: start; }
+    .eyebrow { margin: 0 0 24px; color: var(--color-performance-controlled); font: 500 12px/1.5 var(--font-performance-mono); text-transform: uppercase; letter-spacing: .04em; }
+    h1 { font: 500 clamp(2.5rem, 5vw, 4rem)/1.04 var(--font-performance-display); letter-spacing: -.04em; margin: 0 0 24px; max-width: 12ch; }
     p { color: var(--color-performance-muted); line-height: 1.65; margin: 0; }
-    .lede { max-width: 52ch; }
-    label { display: block; margin-top: 18px; font-weight: 600; font-size: 0.96rem; }
-    input {
-      width: 100%;
-      margin-top: 8px;
-      border: 1px solid var(--color-performance-line-strong);
-      background: var(--color-performance-panel);
-      color: var(--color-performance-ink);
-      border-radius: var(--radius-performance-sm);
-      padding: 14px 16px;
-      font-family: var(--font-performance-mono);
-      font-size: 0.92rem;
-      outline: none;
-      box-shadow: none;
-    }
-    input:focus {
-      border-color: var(--color-performance-ink);
-      box-shadow: 0 0 0 3px var(--color-performance-paper);
-    }
-    button {
-      margin-top: 22px;
-      width: 100%;
-      border: 1px solid var(--color-performance-ink);
-      border-radius: var(--radius-performance-sm);
-      background: var(--color-performance-ink);
-      color: var(--color-performance-panel);
-      padding: 14px 18px;
-      font: inherit;
-      font-weight: 700;
-      cursor: pointer;
-    }
+    .lede { max-width: 48ch; }
+    .boundary { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--color-performance-line); font-size: 14px; max-width: 48ch; }
+    .card { min-width: 0; background: var(--color-performance-panel); border: 1px solid var(--color-performance-line); border-top: 3px solid var(--color-performance-ink); padding: 32px; }
+    h2 { margin: 0 0 16px; font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
+    .meta { padding: 16px; border: 1px solid var(--color-performance-line); border-inline-start: 3px solid var(--color-performance-controlled); background: var(--color-performance-paper); font: 12px/1.7 var(--font-performance-mono); color: var(--color-performance-muted); overflow-wrap: anywhere; }
+    label { display: block; margin-top: 24px; font-size: 14px; font-weight: 500; }
+    input { display: block; width: 100%; min-height: 52px; margin-top: 8px; padding: 14px; border: 1px solid var(--color-performance-line-strong); border-radius: var(--radius-performance-sm); background: var(--color-performance-panel); color: var(--color-performance-ink); font: 400 16px var(--font-performance-sans); }
+    button { width: 100%; min-height: 54px; margin-top: 28px; border: 1px solid var(--color-performance-ink); border-radius: var(--radius-performance-sm); background: var(--color-performance-ink); color: var(--color-performance-panel); padding: 14px 18px; font: 600 15px/1.5 var(--font-performance-sans); cursor: pointer; }
     button:hover { background: var(--color-performance-ink-soft); }
-    button:focus-visible { outline: 2px solid var(--color-performance-pressure); outline-offset: 3px; }
-    .meta {
-      margin-top: 14px;
-      padding: 14px;
-      border: 1px solid var(--color-performance-line);
-      border-inline-start: 4px solid var(--color-performance-pressure);
-      background: var(--color-performance-paper);
-      font-family: var(--font-performance-mono);
-      font-size: .92rem;
-      color: var(--color-performance-muted);
-      overflow-wrap: anywhere;
+    :focus-visible { outline: 3px solid var(--color-performance-controlled); outline-offset: 4px; }
+    .account-help { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 24px; font-size: 14px; line-height: 1.6; }
+    .signup-note { margin-top: 16px; font-size: 14px; }
+    .error { margin-top: 20px; padding: 14px; border: 1px solid var(--color-performance-risk); border-inline-start-width: 3px; background: var(--color-performance-risk-soft); color: var(--color-performance-risk); font-size: 14px; }
+    footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-top: 1px solid var(--color-performance-line); padding: 24px 0; color: var(--color-performance-muted); font-size: 12px; line-height: 1.6; }
+    footer nav { display: flex; gap: 24px; }
+    @media (max-width: 760px) {
+      .shell { width: calc(100% - 40px); }
+      .brand { min-height: 72px; font-size: 11px; }
+      main { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 40px 0 56px; }
+      h1 { max-width: 16ch; }
+      .card { padding: 24px; }
     }
-    .error {
-      margin: 18px 0 0;
-      background: var(--color-performance-risk-soft);
-      border: 1px solid var(--color-performance-risk);
-      border-inline-start-width: 4px;
-      color: var(--color-performance-risk);
-      border-radius: var(--radius-performance-sm);
-      padding: 12px 14px;
-    }
-    @media (max-width: 640px) {
-      body { padding: 18px; }
-      .card { padding: 22px; }
-    }
+    @media (max-width: 360px) { .card { padding: 20px; } .brand { gap: 12px; font-size: 10px; } }
+    @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
   </style>
 </head>
 <body>
+  <header class="masthead"><div class="shell brand"><a class="brand-name" href="/login">CREATE SOMETHING</a><span class="product-label">IDENTITY</span></div></header>
   <div class="shell">
-    <div class="brand">
-      <div class="mark" aria-hidden="true"></div>
-      <div>CREATE SOMETHING</div>
-    </div>
-    <main class="card">
-    <p class="eyebrow">${accessEyebrow}</p>
-    <h1>Authorize MCP Access</h1>
-    <p class="lede">${accessDescription}</p>
-    ${errorMessage ? `<div class="error">${escapeHtml(errorMessage)}</div>` : ''}
-    <form method="post" action="/oauth/authorize">
-      ${hidden}
-      <label>Email<input type="email" name="email" autocomplete="username" required /></label>
-      <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
-      <button type="submit">Authorize</button>
-    </form>
-    <div class="meta">${accessMetadata}</div>
-  </main>
+    <main>
+      <section aria-labelledby="authorize-title">
+        <p class="eyebrow">${accessEyebrow}</p>
+        <h1 id="authorize-title">Authorize MCP access.</h1>
+        <p class="lede">${accessDescription}</p>
+        <p class="boundary">Review the requested access before continuing. Signing in authorizes this connection.</p>
+      </section>
+      <section class="card" aria-labelledby="request-title">
+        <h2 id="request-title">Requested access</h2>
+        <div class="meta">${accessMetadata}</div>
+        ${errorMessage ? `<div class="error" role="alert">${escapeHtml(errorMessage)}</div>` : ''}
+        <form method="post" action="/oauth/authorize">
+          ${hidden}
+          <label>Email<input type="email" name="email" autocomplete="username" required /></label>
+          <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
+          <button type="submit">Sign in and authorize</button>
+        </form>
+        ${a2aResource ? `<nav class="account-help" aria-label="Account help">${a2aSignupEnabled ? '<a href="/signup?app=a2a" target="_blank" rel="noopener noreferrer">Create account ↗</a>' : ''}<a href="/recover?app=a2a" target="_blank" rel="noopener noreferrer">Forgot your password? ↗</a></nav>${a2aSignupEnabled ? '<p class="signup-note">Verify your email and create your account in a separate tab, then return here to sign in. Open your inboxes after signing in.</p>' : ''}` : ''}
+        ${gigiResource ? `<nav class="account-help" aria-label="Account help">${gigiSignupEnabled ? '<a href="/signup?app=gigi" target="_blank" rel="noopener noreferrer">Create account ↗</a>' : ''}<a href="/recover?app=gigi" target="_blank" rel="noopener noreferrer">Forgot your password? ↗</a></nav>${gigiSignupEnabled ? '<p class="signup-note">New to GiGi? Create your account in a separate tab, then return here to sign in. If this request expires, start source sign-in again in GiGi on your Mac.</p>' : ''}` : ''}
+      </section>
+    </main>
+    <footer><span>CREATE SOMETHING Identity</span><nav aria-label="Legal"><a href="https://createsomething.agency/privacy">Privacy</a><a href="https://createsomething.agency/terms">Terms</a></nav></footer>
   </div>
 </body>
 </html>`;
@@ -4457,6 +4849,8 @@ async function parseOAuthTokenBody(request: Request): Promise<OAuthTokenBody | n
 		const params = new URLSearchParams(text);
 		return {
 			grant_type: params.get('grant_type') ?? undefined,
+			refresh_request_id: params.get('refresh_request_id') ?? undefined,
+			scope: params.get('scope') ?? undefined,
 			code: params.get('code') ?? undefined,
 			refresh_token: params.get('refresh_token') ?? undefined,
 			redirect_uri: params.get('redirect_uri') ?? undefined,
@@ -4517,6 +4911,28 @@ async function validateOAuthAccessToken(
 	return null;
 }
 
+async function validateAgentAuthAccessToken(
+	token: string,
+	env: Env,
+	expectedIssuer: string
+): Promise<AgentAuthAccessTokenClaims | null> {
+	const jwks = await getJWKS(env.DB);
+	for (const jwk of jwks.keys) {
+		const publicKey = await importPublicKey(jwk);
+		const payload = (await validateJWT(token, publicKey, expectedIssuer)) as AgentAuthAccessTokenClaims | null;
+		if (
+			payload?.kind === 'agent_auth_access_token' &&
+			payload.resource === AGENCY_PUBLIC_DISCOVERY_RESOURCE &&
+			Array.isArray(payload.aud) &&
+			payload.aud.includes(AGENCY_PUBLIC_DISCOVERY_RESOURCE) &&
+			scopeIncludes(payload.scope, 'mcp')
+		) {
+			return payload;
+		}
+	}
+	return null;
+}
+
 function normalizeScope(raw: string): string {
 	return raw
 		.split(/\s+/)
@@ -4560,7 +4976,7 @@ function normalizeToolModeNullable(raw: FormEntryValue | null): McpToolMode | un
 }
 
 function normalizeCodeChallengeMethod(raw: string): OauthCodeChallengeMethod | undefined {
-	if (raw === 'S256' || raw === 'plain') return raw;
+	if (raw === 'S256') return raw;
 	return undefined;
 }
 
@@ -4570,7 +4986,7 @@ async function verifyPkce(
 	method: OauthCodeChallengeMethod | undefined,
 ): Promise<boolean> {
 	if (!codeVerifier) return false;
-	if (!method || method === 'plain') return codeVerifier === codeChallenge;
+	if (method !== 'S256') return false;
 	return (await sha256Base64Url(codeVerifier)) === codeChallenge;
 }
 
@@ -4615,7 +5031,11 @@ function escapeHtml(value: string): string {
 		.replace(/'/g, '&#39;');
 }
 
-async function authenticate(request: Request, env: Env): Promise<JWTPayload | null> {
+async function authenticate(
+	request: Request,
+	env: Env,
+	expectedAudience?: IdentityApplicationAudience,
+): Promise<JWTPayload | null> {
 	const auth = request.headers.get('Authorization');
 	if (!auth?.startsWith('Bearer ')) return null;
 
@@ -4625,10 +5045,31 @@ async function authenticate(request: Request, env: Env): Promise<JWTPayload | nu
 	for (const jwk of jwks.keys) {
 		const publicKey = await importPublicKey(jwk);
 		const payload = await validateJWT(token, publicKey);
-		if (payload) return payload;
+		if (!payload || !isIdentityAccessSession(payload, expectedAudience)) continue;
+		const user = await findUserById(env.DB, payload.sub);
+		if (isActiveVerifiedIdentity(user)) return payload;
 	}
 
 	return null;
+}
+
+export function isIdentityAccessSession(payload: {
+	kind?: unknown;
+	session_version?: unknown;
+	email_verified?: unknown;
+	aud?: unknown;
+}, expectedAudience?: IdentityApplicationAudience): boolean {
+	if (payload.kind !== 'identity_access_token' || payload.session_version !== IDENTITY_SESSION_VERSION || payload.email_verified !== true) return false;
+	if (!Array.isArray(payload.aud) || payload.aud.length !== 1 || !isIdentityApplicationAudience(payload.aud[0])) return false;
+	return expectedAudience ? payload.aud[0] === expectedAudience : true;
+}
+
+export function isActiveVerifiedIdentity<T extends Pick<User, 'deleted_at' | 'email_verified'>>(user: T | null): user is T {
+	return Boolean(user && !user.deleted_at && user.email_verified === 1);
+}
+
+export function isAgencyEntitlementAllowed(entitlement: Pick<AgencyEntitlementDecision, 'allowed'> | null): boolean {
+	return entitlement?.allowed === true;
 }
 
 function cors(response: Response, request: Request, env: Env): Response {

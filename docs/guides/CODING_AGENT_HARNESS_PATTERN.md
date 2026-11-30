@@ -131,6 +131,11 @@ The default question is not "did the model produce code?"
 
 It is "did the system produce a validated change that survives review?"
 
+When instructions, hooks, skills, MCP surfaces, policy, memory, or review layers
+change materially, use [HARNESS_ABLATION_LOOP.md](./HARNESS_ABLATION_LOOP.md) to
+measure their marginal contribution. A passing full harness proves the system
+works; it does not prove every layer helped.
+
 ## 6. Escalate uncertainty explicitly
 
 When the agent hits ambiguity, missing authority, or conflicting evidence:
@@ -156,6 +161,20 @@ A useful checkpoint captures:
 This makes pause/resume and handoff real instead of conversational.
 
 For DEV or preview work, a direct deploy with linked Linear evidence is a valid checkpoint. Use Linear comments for non-terminal checkpoints that affect handoff, review, rollback, or promotion. Do not force a commit just to manufacture state.
+
+Tracked-work closeout also records workspace ownership explicitly. Include one
+of these lines in the final Linear evidence:
+
+```text
+Worktree disposition: removed
+Worktree disposition: preserved at <path> on <branch> because <reason>
+Worktree disposition: retained until <named checkpoint>, owner <operator>
+```
+
+Do not infer removability from clean status alone. Before removal, prove the
+branch is disposable or merged, no process owns the cwd, and ignored local
+state does not need preservation. If that proof is incomplete, preserve or
+retain the worktree and name the next decision point.
 
 For production-relevant agentic work, the checkpoint is not enough. The normal
 closeout is:

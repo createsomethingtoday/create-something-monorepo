@@ -7,9 +7,15 @@ on:
       - 'codex/**'
     paths:
       - 'packages/agency/**'
+      - 'packages/ground/npm/package.json'
       - 'packages/canon/**'
       - 'packages/tufte/**'
       - 'scripts/run-wrangler.mjs'
+      - 'scripts/agency-pages-deploy-eligibility.mjs'
+      - 'scripts/agency-ground-release-parity.mjs'
+      - 'scripts/agency-ground-release-parity.test.mjs'
+      - 'scripts/ground-release-evidence.mjs'
+      - 'scripts/ground-release-evidence.test.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/agency-pages-deploy.yml'
@@ -31,23 +37,36 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.0
 
       - name: Setup Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
           cache: 'pnpm'
 
+      - name: Resolve deploy eligibility
+        id: deploy
+        shell: bash
+        run: |
+          node scripts/agency-pages-deploy-eligibility.mjs \
+            --event "${{ github.event_name }}" \
+            --ref "${{ github.ref_name }}" \
+            --before "${{ github.event.before }}" \
+            --after "${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Reject retired Canon character assets
+        run: node scripts/check-canon-character-retirement.mjs
 
       - name: Build Canon package
         run: pnpm --filter @create-something/canon package
@@ -58,6 +77,69 @@ jobs:
       - name: Build Agency
         run: pnpm --filter @create-something/agency build
 
+      - name: Verify Canon character release artifact
+        run: node scripts/check-canon-character-retirement.mjs --artifact packages/agency/.svelte-kit/cloudflare
+
+      - name: Require matching Ground release before production deploy
+        if: steps.deploy.outputs.eligible == 'true' && github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          version=$(node -p "require('./packages/ground/npm/package.json').version")
+          package_name=$(node -p "require('./packages/ground/npm/package.json').name")
+          tag="ground-v${version}"
+          release_sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${tag}" --jq '.sha')
+          git merge-base --is-ancestor "$release_sha" "$GITHUB_SHA"
+          node --test scripts/agency-ground-release-parity.test.mjs
+          node scripts/agency-ground-release-parity.mjs "$release_sha" "$GITHUB_SHA"
+          for release_path in \
+            config/ground-ga.v1.json \
+            scripts/ground-adjudication.mjs \
+            scripts/ground-calibration-execution-receipt.mjs \
+            scripts/ground-calibration-verify.mjs \
+            scripts/ground-ga-policy.mjs \
+            scripts/ground-ga-verify.mjs \
+            docs/internal/ground-adjudication-ledger.v1.json; do
+            test "$(git rev-parse "${release_sha}:${release_path}")" = \
+              "$(git rev-parse "${GITHUB_SHA}:${release_path}")"
+          done
+          assets=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.assets[].name')
+          for asset in \
+            ground-darwin-arm64.tar.gz \
+            ground-darwin-x64.tar.gz \
+            ground-linux-x64.tar.gz \
+            ground-linux-arm64.tar.gz \
+            ground-win32-x64.zip \
+            ground-darwin-arm64-smoke.json \
+            ground-darwin-x64-smoke.json \
+            ground-linux-x64-smoke.json \
+            ground-linux-arm64-smoke.json \
+            ground-win32-x64-smoke.json \
+            ground-darwin-arm64-consumer-smoke.json \
+            ground-darwin-x64-consumer-smoke.json \
+            ground-linux-x64-consumer-smoke.json \
+            ground-linux-arm64-consumer-smoke.json \
+            ground-win32-x64-consumer-smoke.json \
+            ground-calibration-receipt.json \
+            CONSUMER-SHA256SUMS \
+            SHA256SUMS; do
+            grep -Fx "$asset" <<< "$assets"
+          done
+          receipt_dir=$(mktemp -d)
+          trap 'rm -rf "$receipt_dir"' EXIT
+          gh release download "$tag" \
+            --pattern 'ground-*' \
+            --pattern SHA256SUMS \
+            --pattern CONSUMER-SHA256SUMS \
+            --dir "$receipt_dir"
+          npm view "${package_name}@${version}" name version gitHead dist.integrity --json \
+            > "$receipt_dir/npm-metadata.json"
+          node --test scripts/ground-release-evidence.test.mjs
+          node scripts/ground-release-evidence.mjs \
+            "$receipt_dir" "$release_sha" "$version" "$receipt_dir/npm-metadata.json"
+
       - name: Resolve Pages branch alias
         id: branch
         shell: bash
@@ -67,35 +149,6 @@ jobs:
           else
             alias=$(printf '%s' "${GITHUB_REF_NAME}" | tr '/[:upper:]' '-[:lower:]')
             echo "alias=${alias}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Resolve deploy eligibility
-        id: deploy
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "eligible=true" >> "$GITHUB_OUTPUT"
-            echo "reason=manual workflow dispatch" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          base="${{ github.event.before }}"
-          head="${{ github.sha }}"
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
-            base="$(git merge-base "$head" "origin/main")"
-          elif ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            base="$(git merge-base "$head" "origin/main")"
-          fi
-
-          changed_paths="$(git diff --name-only "$base" "$head")"
-          printf '%s\n' "$changed_paths"
-
-          if printf '%s\n' "$changed_paths" | grep -E '^(packages/agency/|packages/canon/|packages/tufte/)' >/dev/null; then
-            echo "eligible=true" >> "$GITHUB_OUTPUT"
-            echo "reason=agency source changed" >> "$GITHUB_OUTPUT"
-          else
-            echo "eligible=false" >> "$GITHUB_OUTPUT"
-            echo "reason=no agency source change; build-only guard" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Deploy Agency to Cloudflare Pages

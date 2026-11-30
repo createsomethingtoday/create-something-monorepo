@@ -43,9 +43,11 @@ export const ASSET_FIELDS = [
   'ℹ️👘Styles',
   'ℹ️🏷️Tags (Multi)',
   '🥞Template Type (🏗️ only)',
+  'ℹ️Type: CMS? (🏗️ only)',
   'Is free?',
   '🥞Is Currently Featured? (🏗️ only)',
   'ℹ️Is Featured? (🖥️, 🏗️only)',
+  '⭐Reviewer Pick Reason (featured templates)',
   '🖌️Popularity Score',
   '📋 Unique Viewers',
   '📋 Cumulative Purchases',
@@ -85,6 +87,10 @@ function buildModifiedAfterFormula(cursor: string, until?: string): string {
 
 function buildPublishedSinceFormula(date: string): string {
   return `AND(${buildPublishedTemplateFormula()}, IS_AFTER({🚀📅Published Date}, DATETIME_PARSE("${date}")))`;
+}
+
+function buildPublishedModifiedSinceFormula(date: string): string {
+  return `AND(${buildPublishedTemplateFormula()}, IS_AFTER({📅LMT}, DATETIME_PARSE("${date}")))`;
 }
 
 function buildRecordIdFormula(recordIds: string[]): string {
@@ -240,6 +246,22 @@ export async function fetchRecentlyPublishedTemplateAssets(
     fields: ASSET_FIELDS,
     optionalFields: parseConfiguredSearchVisibilityFields(env),
     formula: buildPublishedSinceFormula(publishedSinceDate),
+    sortField: '📅LMT',
+    sortDirection: 'desc',
+    maxRecords,
+  });
+}
+
+export async function fetchRecentlyModifiedPublishedTemplateAssets(
+  env: Env,
+  modifiedSinceDate: string,
+  maxRecords: number,
+): Promise<Array<AirtableRecord<AirtableAssetFields>>> {
+  return fetchAirtableRecords<AirtableAssetFields>(env, {
+    tableId: env.AIRTABLE_ASSETS_TABLE_ID ?? DEFAULT_ASSETS_TABLE_ID,
+    fields: ASSET_FIELDS,
+    optionalFields: parseConfiguredSearchVisibilityFields(env),
+    formula: buildPublishedModifiedSinceFormula(modifiedSinceDate),
     sortField: '📅LMT',
     sortDirection: 'desc',
     maxRecords,

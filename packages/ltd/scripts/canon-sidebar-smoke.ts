@@ -22,6 +22,7 @@ interface DevServer {
 
 interface NavSnapshot {
   path: string;
+  reducedMotion: boolean;
   totalLinks: number;
   visibleLinks: string[];
   groupLabels: string[];
@@ -162,10 +163,29 @@ async function sleep(ms: number): Promise<void> {
 }
 
 async function gotoCanonPath(page: Page, baseUrl: string, path: string): Promise<NavSnapshot> {
-  await page.goto(`${baseUrl}${path}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${baseUrl}${path}`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('.sidebar-nav');
   await page.waitForSelector('.nav-link-active');
-  await sleep(150);
+  // Route hydration scrolls the active item into view. Wait for the actual
+  // geometry to settle instead of sampling a smooth scroll after 150ms.
+  await page.evaluate(`(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) => {
+      const started = performance.now();
+      let previous = '';
+      let stable = 0;
+      const frame = () => {
+        const active = document.querySelector('.nav-link-active');
+        const rect = active?.getBoundingClientRect();
+        const position = rect ? [rect.top, rect.bottom, document.querySelector('.sidebar-nav')?.scrollTop].join(':') : '';
+        stable = position && position === previous ? stable + 1 : 0;
+        previous = position;
+        if (stable >= 8 || performance.now() - started > 3000) resolve();
+        else requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+  })()`);
   return await collectNavSnapshot(page);
 }
 
@@ -212,6 +232,7 @@ async function collectNavSnapshot(page: Page): Promise<NavSnapshot> {
 
 		return {
 			path: window.location.pathname,
+			reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
 			totalLinks: links.length,
 			visibleLinks,
 			groupLabels: groups.map((group) => text(group.querySelector('summary .nav-link-text')) ?? ''),
@@ -339,17 +360,32 @@ async function runSmoke(baseUrl: string): Promise<NavSnapshot[]> {
     snapshots.push(convictionDesktop);
 
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true });
-    await page.goto(`${baseUrl}/canon/concepts/conviction-without-dependence`, {
-      waitUntil: 'domcontentloaded'
-    });
-    await page.waitForSelector('.menu-toggle');
-    await page.click('.menu-toggle');
-    await page.waitForSelector('.sidebar.sidebar-open');
-    await page.waitForSelector('.nav-link-active');
-    await sleep(150);
-    const convictionMobile = await collectNavSnapshot(page);
-    assertConvictionRoute(convictionMobile);
-    snapshots.push(convictionMobile);
+    for (const motion of ['no-preference', 'reduce']) {
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: motion }]);
+      await page.goto(`${baseUrl}/canon/concepts/conviction-without-dependence`, {
+        waitUntil: 'networkidle0'
+      });
+      await page.waitForSelector('.menu-toggle');
+      await page.click('.menu-toggle');
+      await page.waitForSelector('.sidebar.sidebar-open');
+      await page.waitForSelector('.nav-link-active');
+      // The open class precedes the panel and inherited link-visibility transitions.
+      // Wait for the subtree to settle; a hidden link must still fail below.
+      await page.waitForFunction(
+        `(() => {
+          const sidebar = document.querySelector('.sidebar.sidebar-open');
+          if (!sidebar) return false;
+          const rect = sidebar.getBoundingClientRect();
+          return rect.width > 0 && Math.abs(rect.left) < 0.5 &&
+            sidebar.getAnimations({ subtree: true }).every((animation) => animation.playState === 'finished');
+        })()`,
+        { timeout: 5_000, polling: 'raf' }
+      );
+      const convictionMobile = await collectNavSnapshot(page);
+      assert.equal(convictionMobile.reducedMotion, motion === 'reduce');
+      assertConvictionRoute(convictionMobile);
+      snapshots.push(convictionMobile);
+    }
 
     return snapshots;
   } catch (error) {

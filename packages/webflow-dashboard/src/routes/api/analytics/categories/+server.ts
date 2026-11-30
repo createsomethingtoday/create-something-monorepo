@@ -1,10 +1,11 @@
-import { json, error } from '@sveltejs/kit';
+import { json, error, isHttpError } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getAirtableClient } from '$lib/server/airtable';
 import { marketplaceAnalyticsCacheHeaders } from '$lib/server/marketplace-cache';
 import { enrichCategoriesWithHistory } from '$lib/server/marketplace-history';
 import { requireTemplateAssetAccess } from '$lib/server/template-access';
 import { getSyncMetadata } from '$lib/utils/sync-schedule';
+import { getCategoryCompetition } from '$lib/utils/marketplace-insights-filters';
 
 /**
  * API endpoint to fetch category performance data
@@ -38,32 +39,40 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 
 		// Calculate summary statistics
 		const topCategories = categories.slice(0, 5);
-		const totalSales = categories.reduce((sum, c) => sum + c.totalSales30d, 0);
+		// A multi-tag template is counted in every category it carries, so the
+		// category rows overlap and must never be summed into a marketplace total.
+		// Only the unique snapshot summary can supply these; otherwise they are null.
+		const totalSales = categoryResult.marketplaceSummary?.totalSales ?? null;
 		const avgRevenue =
 			categories.length > 0
 				? categories.reduce((sum, c) => sum + c.avgRevenuePerTemplate, 0) / categories.length
 				: 0;
 
-		// Find lowest competition categories with good revenue
+		// Lowest competition with revenue. With listed supply this counts the
+		// templates a new one sits beside; older snapshots only know the
+		// templates that sold.
+		const hasSupply = categories.some((c) => c.listedTemplates !== undefined);
+		const competitors = (c: (typeof categories)[number]) => c.listedTemplates ?? c.templatesInSubcategory;
 		const lowestCompetition = categories
-			.filter((c) => c.templatesInSubcategory < 10 && c.avgRevenuePerTemplate > 0)
-			.sort((a, b) => a.templatesInSubcategory - b.templatesInSubcategory)
+			.filter((c) => getCategoryCompetition(c).key === 'low' && c.avgRevenuePerTemplate > 0)
+			.sort((a, b) => competitors(a) - competitors(b))
 			.slice(0, 3)
 			.map((c) => ({
 				category: c.category,
 				subcategory: c.subcategory,
-				templateCount: c.templatesInSubcategory,
+				templateCount: competitors(c),
 				avgRevenue: c.avgRevenuePerTemplate,
-				competitionLevel: getCompetitionLevel(c.templatesInSubcategory)
+				competitionLevel: getCategoryCompetition(c).level
 			}));
 
 		// Generate insights
 		const insights: Array<{ type: 'opportunity' | 'trend' | 'warning'; message: string }> = [];
 
 		if (lowestCompetition.length > 0) {
+			const lowest = lowestCompetition[0];
 			insights.push({
 				type: 'opportunity',
-				message: `"${lowestCompetition[0].subcategory}" has low competition with ${lowestCompetition[0].templateCount} templates and $${Math.round(lowestCompetition[0].avgRevenue)} avg revenue.`
+				message: `"${lowest.subcategory}" has low competition with ${lowest.templateCount} ${hasSupply ? 'listed templates' : 'templates'} and $${Math.round(lowest.avgRevenue)} avg revenue.`
 			});
 		}
 
@@ -81,15 +90,19 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 			actualSource: categoryResult.freshness.source
 		});
 
-		// Calculate total marketplace revenue across all categories
-		const totalRevenue = categories.reduce((sum, c) => {
-			// avgRevenuePerTemplate * templatesInSubcategory approximates total revenue
-			// but we also have totalSales30d. Use available aggregate data.
-			return sum + (c.totalRevenue30d || 0);
-		}, 0);
-
-		// Total templates across all categories
-		const totalTemplates = categories.reduce((sum, c) => sum + c.templatesInSubcategory, 0);
+		const totalRevenue = categoryResult.marketplaceSummary?.totalRevenue ?? null;
+		const totalTemplates = categoryResult.marketplaceSummary?.sellingTemplates ?? null;
+		const snapshotSummary = categoryResult.marketplaceSummary;
+		const segments = {
+			listedTemplates: snapshotSummary?.listedTemplates ?? null,
+			sellingTemplates: snapshotSummary?.sellingTemplates ?? null,
+			fulfillmentSales: snapshotSummary?.fulfillmentSales ?? null,
+			totalSales: snapshotSummary?.totalSales ?? null,
+			totalRevenue: snapshotSummary?.totalRevenue ?? null,
+			totalSales90d: snapshotSummary?.totalSales90d ?? null,
+			totalRevenue90d: snapshotSummary?.totalRevenue90d ?? null,
+			sellingTemplates90d: snapshotSummary?.sellingTemplates90d ?? null
+		};
 
 			return json(
 				{
@@ -100,6 +113,8 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 						totalCategories: categories.length,
 						totalTemplates,
 						totalSales,
+            snapshotVersion: categoryResult.snapshotVersion,
+        salesSource: categoryResult.marketplaceSummary ? 'marketplace-snapshot' : 'category-performance',
 						totalRevenue,
 						avgRevenue: Math.round(avgRevenue),
 						lowestCompetition,
@@ -112,20 +127,20 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
 						freshnessSource: syncMetadata.freshnessSource,
 						isFreshnessEstimated: syncMetadata.isEstimated,
 						isStale: syncMetadata.isStale,
-						staleSinceHours: syncMetadata.staleSinceHours
+						staleSinceHours: syncMetadata.staleSinceHours,
+						segments
 					}
 				},
 				{ headers: marketplaceAnalyticsCacheHeaders }
 			);
 	} catch (err) {
+		// requireTemplateAssetAccess throws 401/403/503 from inside this try. Those
+		// carry the real reason (not entitled vs. upstream outage) and must reach the
+		// client instead of being flattened into a generic 500.
+		if (isHttpError(err)) {
+			throw err;
+		}
 		console.error('Categories API Error:', err);
 		throw error(500, 'Failed to fetch category data');
 	}
 };
-
-function getCompetitionLevel(templateCount: number): string {
-	if (templateCount < 10) return 'Low';
-	if (templateCount < 30) return 'Medium';
-	if (templateCount < 70) return 'High';
-	return 'Very High';
-}

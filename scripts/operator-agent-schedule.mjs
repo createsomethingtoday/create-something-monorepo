@@ -6,6 +6,8 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import path from 'node:path';
 import process from 'node:process';
 
+import { buildContextPacket } from './operator-agent-context.mjs';
+
 const DEFAULT_OUT_DIR = '.cache/operator-agent-schedule';
 const DEFAULT_SYSTEM_SCRIPT = path.resolve(import.meta.dirname, 'operator-agent-system.mjs');
 const DEFAULT_SCHEDULE_SCRIPT = path.resolve(import.meta.dirname, 'operator-agent-schedule.mjs');
@@ -113,6 +115,17 @@ export function parseArgs(argv) {
   if (!Number.isInteger(options.evalLimit) || options.evalLimit < 1) {
     throw new Error('--eval-limit must be a positive integer');
   }
+  if (options.jobs.length === 0) {
+    throw new Error('--jobs must include at least one of: fast, model');
+  }
+  for (const [flag, interval] of [
+    ['--fast-interval-seconds', options.fastIntervalSeconds],
+    ['--model-interval-seconds', options.modelIntervalSeconds],
+  ]) {
+    if (!Number.isInteger(interval) || interval < 1) {
+      throw new Error(`${flag} must be a positive integer`);
+    }
+  }
   for (const job of options.jobs) {
     if (!['fast', 'model'].includes(job)) throw new Error(`Unknown launchd job: ${job}`);
   }
@@ -184,6 +197,7 @@ export function launchdDefinitions(options) {
     node: process.execPath,
     script: path.resolve(options.scheduleScript),
     pathEnv: stableLaunchdPath(process.env.PATH, process.execPath),
+    home: process.env.HOME ?? '',
   };
   return [
     {
@@ -239,6 +253,7 @@ export function plistForJob(job, options) {
     LowPriorityIO: true,
     EnvironmentVariables: {
       PATH: job.pathEnv,
+      HOME: job.home,
       NO_COLOR: '1',
     },
   }).replace(
@@ -248,6 +263,8 @@ export function plistForJob(job, options) {
       '    <dict>',
       '      <key>PATH</key>',
       `      <string>${xmlEscape(job.pathEnv)}</string>`,
+      '      <key>HOME</key>',
+      `      <string>${xmlEscape(job.home)}</string>`,
       '      <key>NO_COLOR</key>',
       '      <string>1</string>',
       '    </dict>',
@@ -260,7 +277,12 @@ export function validateLaunchdPlist(plistText, job) {
   if (!plistText.includes(job.label)) issues.push(`plist is missing label ${job.label}`);
   if (!plistText.includes(job.script)) issues.push('plist is missing operator-agent schedule script');
   if (plistText.includes('operator-agent-system.mjs')) issues.push('plist must not call operator-agent-system.mjs directly');
-  if (!plistText.includes(String(job.intervalSeconds))) issues.push(`plist is missing interval ${job.intervalSeconds}`);
+  if (!Number.isInteger(job.intervalSeconds) || job.intervalSeconds < 1) {
+    issues.push('plist StartInterval must be a positive integer');
+  } else {
+    const startInterval = new RegExp(`<key>StartInterval</key>\\s*<integer>${job.intervalSeconds}</integer>`);
+    if (!startInterval.test(plistText)) issues.push('plist StartInterval must be a positive integer');
+  }
   if (plistText.includes('.codex/tmp') || plistText.includes('.cache/codex-runtimes')) {
     issues.push('plist PATH includes transient Codex runtime paths');
   }
@@ -270,7 +292,7 @@ export function validateLaunchdPlist(plistText, job) {
   };
 }
 
-export function buildRunPlan(options) {
+export function buildRunPlan(options, contextPacket = null) {
   const evalModelArgs = options.noModel ? ['--no-model'] : [];
   const patternModelArgs = options.noModel || options.patternNoModel ? ['--no-model'] : [];
   const plan = [
@@ -318,6 +340,7 @@ export function buildRunPlan(options) {
         String(options.evalLimit),
         '--timeout-ms',
         String(options.evalTimeoutMs),
+        ...(contextPacket?.modelContext ? ['--task', contextPacket.modelContext] : []),
         ...evalModelArgs,
         ...(options.noRevise ? ['--no-revise'] : []),
         '--json',
@@ -444,7 +467,7 @@ function modelHealthForSchedule(options, patternRun, modelProbeRun, batchRun, ba
   };
 }
 
-export function scheduleReport(options, runs) {
+export function scheduleReport(options, runs, contextPacket = null) {
   const patternRun = runs.find((run) => run.id === 'pattern-review');
   const modelProbeRun = runs.find((run) => run.id === 'model-probe');
   const batchRun = runs.find((run) => run.id === 'batch-eval');
@@ -461,6 +484,15 @@ export function scheduleReport(options, runs) {
     patternScope: options.patternScope,
     evalSurface: options.evalSurface,
     evalLimit: options.evalLimit,
+    ctxHistory: contextPacket
+      ? {
+          mode: contextPacket.mode,
+          available: contextPacket.available,
+          citations: contextPacket.citations,
+          highlightCount: contextPacket.highlights.length,
+          failure: contextPacket.failure ?? null,
+        }
+      : null,
     runs,
     scorecard: {
       patternReviewPassed: Boolean(patternRun?.report?.passed),
@@ -634,16 +666,29 @@ async function main() {
   else if (options.command === 'uninstall-launchd') report = uninstallLaunchd(options);
   else if (options.command === 'launchd-status') report = launchdStatus(options);
   else {
+    const contextPacket = options.noModel
+      ? {
+          mode: 'ctx-history-packet',
+          available: false,
+          citations: [],
+          highlights: [],
+          failure: 'CTX retrieval is reserved for model-backed runs.',
+          modelContext: '',
+        }
+      : buildContextPacket({
+          surface: options.evalSurface,
+          task: 'Find one bounded, evidence-led improvement candidate. CTX citations are advisory and must be verified against current sources.',
+        });
     const runs = [];
     let forceNoModel = false;
-    for (const step of buildRunPlan(options)) {
+    for (const step of buildRunPlan(options, contextPacket)) {
       const effectiveStep = forceNoModel && step.id === 'batch-eval' ? forceNoModelForBatchStep(step) : step;
       const runResult = runStep(effectiveStep);
       if (effectiveStep.forcedNoModel) runResult.forcedNoModel = true;
       runs.push(runResult);
       if (step.id === 'model-probe' && !runResult.ok) forceNoModel = true;
     }
-    report = scheduleReport(options, runs);
+    report = scheduleReport(options, runs, contextPacket);
     report.receiptPath = writeReceipt(options, report);
   }
   print(report, options.json);

@@ -16,11 +16,50 @@ export const staffingStats = [
   }
 ];
 
+/**
+ * The candidate-facing application sequence appears both before and during an
+ * intake. Keeping the language in one place prevents the marketing preview
+ * from quietly drifting away from the live application rail.
+ */
+export const applicationProgress = [
+  {
+    label: 'Start',
+    detail: 'Tell us what work fits.'
+  },
+  {
+    label: 'Details',
+    detail: 'Confirm the profile together.'
+  },
+  {
+    label: 'Recruiter review',
+    detail: 'A person decides the next move.'
+  }
+] as const;
+
 export const heroVisual = {
-  src: '/abundance/hero-handoff.png',
-  alt: 'Nurse and staffing recruiter reviewing a tablet together in a bright clinical office',
+  src: '/abundance/hero-home-overlay-2026.webp',
+  alt: 'Nurse and staffing recruiter discussing a role together in a bright clinical office',
   caption: 'Guided intake. Recruiter review. Clear handoff.',
   note: 'Designed for nurses, recruiters, and coordinators.'
+};
+
+export const publicHeroVisuals = {
+  nurses: {
+    src: '/abundance/hero-nurses-2026.webp',
+    alt: 'Travel nurse reviewing role preferences on her phone with a notebook nearby'
+  },
+  jobs: {
+    src: '/abundance/hero-jobs-2026.webp',
+    alt: 'Registered nurse comparing nursing opportunities on a tablet at a hospital desk'
+  },
+  facilities: {
+    src: '/abundance/hero-facilities-2026.webp',
+    alt: 'Nurse and staffing coordinator reviewing a facility coverage request together'
+  },
+  agents: {
+    src: '/abundance/hero-agents-2026.webp',
+    alt: 'Staffing recruiter reviewing nurse application context during a video conversation'
+  }
 };
 
 export const staffingPages = [

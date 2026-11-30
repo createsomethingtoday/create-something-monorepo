@@ -5,6 +5,7 @@
 	type ClearSectionLayout = 'stack' | 'split';
 	type ClearHeadingLevel = 'h1' | 'h2' | 'h3';
 	type ClearSectionDensity = 'standard' | 'compact';
+	type ClearSectionExpression = 'field' | 'editorial';
 
 	interface Props {
 		id?: string;
@@ -15,6 +16,8 @@
 		variant?: ClearSectionVariant;
 		layout?: ClearSectionLayout;
 		density?: ClearSectionDensity;
+		/** Uses the owned editorial face for a public proposition, not interface copy. */
+		expression?: ClearSectionExpression;
 		ariaLabel?: string;
 		class?: string;
 		children?: Snippet;
@@ -32,6 +35,7 @@
 		variant = 'porcelain',
 		layout = 'stack',
 		density = 'standard',
+		expression = 'field',
 		ariaLabel,
 		class: className = '',
 		children,
@@ -45,7 +49,13 @@
 	);
 </script>
 
-<section {id} class={sectionClass} data-density={density} aria-label={ariaLabel}>
+<section
+	{id}
+	class={sectionClass}
+	data-density={density}
+	data-expression={expression}
+	aria-label={ariaLabel}
+>
 	<div class="clear-page-section__inner">
 		<div class="clear-page-section__layout">
 			<div class="clear-page-section__copy">
@@ -113,9 +123,7 @@
 
 	.clear-page-section--hero {
 		padding-block: 5.35rem 4rem;
-		background:
-			linear-gradient(90deg, rgba(10, 14, 25, 0.035) 1px, transparent 1px) 0 0 / 4.25rem 4.25rem,
-			linear-gradient(180deg, var(--color-performance-panel, #ffffff) 0%, #fbfbfb 100%);
+		background: var(--color-performance-panel);
 	}
 
 	.clear-page-section--white {
@@ -163,12 +171,12 @@
 		border-radius: var(--radius-performance-sm, 4px);
 		background: var(--color-performance-panel, #ffffff);
 		color: var(--color-performance-muted, #5e6268);
-		font-family: var(--font-performance-mono);
-		font-size: 0.76rem;
+		font-family: var(--font-performance-interface);
+		font-size:0.875rem;
 		font-weight: var(--font-performance-semibold);
 		letter-spacing: 0;
 		line-height: 1.15;
-		text-transform: uppercase;
+		text-transform:none;
 	}
 
 	.clear-page-section__title {
@@ -194,6 +202,20 @@
 		font-size: 5.45rem;
 		font-weight: var(--font-performance-display-weight, var(--font-performance-medium, 500));
 		line-height: var(--leading-performance-display, 0.94);
+	}
+
+	/* A commercial proposition may use the owned editorial face. Interface and
+	 * operational sections keep the field expression by default. */
+	.clear-page-section[data-expression='editorial'] .clear-page-section__title {
+		font-family: var(--font-performance-editorial);
+		font-weight: var(--font-performance-editorial-weight, 400);
+		letter-spacing: -0.04em;
+		line-height: var(--leading-performance-editorial, 1.1);
+	}
+
+	.clear-page-section[data-expression='editorial'].clear-page-section--hero
+		.clear-page-section__title {
+		line-height: var(--leading-performance-editorial, 1.1);
 	}
 
 	.clear-page-section__description {
@@ -236,12 +258,12 @@
 	.clear-page-section :global(.btn-primary) {
 		background: var(--color-performance-ink, #090909);
 		border-color: var(--color-performance-ink, #090909);
-		color: #ffffff;
+		color:var(--color-performance-panel);
 	}
 
 	.clear-page-section :global(.btn-primary:hover) {
-		background: #1a2030;
-		border-color: #1a2030;
+		background:var(--color-performance-ink-soft);
+		border-color:var(--color-performance-ink-soft);
 		box-shadow: none;
 	}
 
@@ -258,7 +280,7 @@
 	.clear-page-section :global(.btn-secondary:hover) {
 		background: var(--color-performance-ink, #090909);
 		border-color: var(--color-performance-ink, #090909);
-		color: #ffffff;
+		color:var(--color-performance-panel);
 	}
 
 	@media (max-width: 980px) {
@@ -319,4 +341,8 @@
 			width: 100%;
 		}
 	}
+
+ .clear-page-section { overflow-wrap: anywhere; }
+ .clear-page-section :global(*) { min-width: 0; }
+
 </style>

@@ -1,14 +1,14 @@
 [project]
 name = "create-something-agents"
 version = "0.1.0"
-description = "CREATE SOMETHING Agent SDK - Reliable Claude agents with Anthropic's official SDK"
+description = "CREATE SOMETHING legacy Anthropic agent harness"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [
     { name = "CREATE SOMETHING", email = "micah@createsomething.io" }
 ]
-keywords = ["anthropic", "claude", "agents", "ai", "automation"]
+keywords = ["anthropic", "claude", "agents", "ai", "automation", "legacy"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -33,7 +33,7 @@ moonshot = [
     "openai>=1.0.0",  # OpenAI-compatible SDK for Moonshot Kimi K2 API
 ]
 modal = [
-    "modal>=0.66.0",  # Modal for sandboxed RLM execution
+    "modal>=1.0.0",  # Modal for sandboxed RLM execution
     "RestrictedPython>=7.0",  # Secure sandbox for RLM code execution
 ]
 server = [

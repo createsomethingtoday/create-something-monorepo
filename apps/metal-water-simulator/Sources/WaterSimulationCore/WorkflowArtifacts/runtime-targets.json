@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "runtime_targets.v0.1",
+  "workflowId": "webflow.marketplace.template-lifecycle",
+  "workflowVersion": "0.1.0",
+  "definitionHash": "sha256:c3d6a10501d0e0419881cb65ace3e70792719922d8e558877dd6189210f4848f",
+  "systems": [
+    {
+      "id": "airtable-marketplace",
+      "title": "Airtable Marketplace Assets",
+      "tier": "database",
+      "owningSurface": "Airtable Assets, Asset Versions, and Asset Releases",
+      "sourceOfTruth": true
+    },
+    {
+      "id": "atlas-studio",
+      "title": "Atlas Studio",
+      "tier": "automation",
+      "owningSurface": "apps/atlas-studio-desktop",
+      "sourceOfTruth": false
+    },
+    {
+      "id": "marketplace-submission-cloud",
+      "title": "Marketplace Template Submission Cloud",
+      "tier": "automation",
+      "owningSurface": "apps/marketplace-template-submission-cloud",
+      "sourceOfTruth": false
+    },
+    {
+      "id": "policy-os",
+      "title": "Policy OS",
+      "tier": "judgment",
+      "owningSurface": "packages/policy-os-engine",
+      "sourceOfTruth": true
+    },
+    {
+      "id": "substrate",
+      "title": "Substrate operational memory",
+      "tier": "database",
+      "owningSurface": "packages/substrate-mcp",
+      "sourceOfTruth": false
+    },
+    {
+      "id": "template-review-mcp",
+      "title": "Webflow Template Review MCP",
+      "tier": "automation",
+      "owningSurface": "packages/webflow-template-review-mcp",
+      "sourceOfTruth": false
+    },
+    {
+      "id": "template-validation",
+      "title": "Webflow Template Validation",
+      "tier": "automation",
+      "owningSurface": "packages/webflow-template-validation",
+      "sourceOfTruth": false
+    }
+  ]
+}
