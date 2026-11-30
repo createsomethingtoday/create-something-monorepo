@@ -288,7 +288,7 @@ try {
       release();
       await expect(page.locator('.npg-messages')).toContainText('Synthetic delayed answer.');
       await expect(page.getByRole('button', { name: 'Send question', exact: true })).toBeDisabled();
-      await expect(page.locator('.npg-state')).toHaveText('Ready');
+      await expect(page.locator('.npg-state')).toHaveText('Chat ready');
       const positions = await thread.evaluate(async (node) => {
         const samples = [];
         for (let index = 0; index < 20; index++) {
@@ -369,7 +369,7 @@ try {
         'The exact request starts at the beginning of the reading region'
       );
       await expect(
-        page.getByRole('button', { name: 'Approve this action', exact: true })
+        page.getByRole('button', { name: 'Approve paid lookup', exact: true })
       ).toBeInViewport();
     },
     { viewport: { width: 320, height: 568 } }
@@ -656,7 +656,7 @@ try {
       assert.ok(labels.indexOf('Provider') < labels.indexOf('Scope'));
       const provider = await page
         .locator('.npg-review')
-        .getByText('Apify one-api/skip-trace', { exact: true })
+        .getByText('Apify Skip Trace', { exact: true })
         .boundingBox();
       const thread = await page.locator('.npg-thread').boundingBox();
       assert.ok(

@@ -1,4 +1,7 @@
 import {
+  BACKEND_DECLARATION_FIELD_KEYS,
+  BACKEND_HOSTING_MODEL_OPTIONS,
+  BACKEND_RUNTIME_OPTIONS,
   CAPABILITIES_OPTIONS,
   DEFAULT_AIRTABLE_BASE_ID,
   DEFAULT_GOVERNANCE_FINDINGS_TABLE_ID,
@@ -70,6 +73,17 @@ const PREFLIGHT_FIELD_IDS = {
   versions: Object.values(PREFLIGHT_FIELD_KEYS).map((key) => FIELD_IDS.versions[key]),
 };
 
+const BACKEND_DECLARATION_FIELD_IDS = {
+  assets: [
+    ...Object.values(BACKEND_DECLARATION_FIELD_KEYS).map((key) => FIELD_IDS.assets[key]),
+    FIELD_IDS.assets.backendDeclaredAt,
+  ],
+  versions: [
+    ...Object.values(BACKEND_DECLARATION_FIELD_KEYS).map((key) => FIELD_IDS.versions[key]),
+    FIELD_IDS.versions.backendObservedInReview,
+  ],
+};
+
 const ASSET_DETAIL_FIELD_IDS = [
   ...ASSET_QUEUE_FIELD_IDS,
   FIELD_IDS.assets.relationshipOwner,
@@ -98,6 +112,7 @@ const ASSET_DETAIL_FIELD_IDS = [
   FIELD_IDS.assets.previewSiteUrl,
   FIELD_IDS.assets.promoVideoUrl,
   ...PREFLIGHT_FIELD_IDS.assets,
+  ...BACKEND_DECLARATION_FIELD_IDS.assets,
 ] as const;
 
 const VERSION_FIELD_IDS = [
@@ -133,6 +148,7 @@ const VERSION_FIELD_IDS = [
   FIELD_IDS.versions.zendeskTicketId,
   FIELD_IDS.versions.zendeskSubject,
   ...PREFLIGHT_FIELD_IDS.versions,
+  ...BACKEND_DECLARATION_FIELD_IDS.versions,
 ] as const;
 
 // Airtable-side twin of isAppLikeAsset: the Assets table is ~90% template records, so
@@ -227,6 +243,11 @@ export interface AppReviewQueueItem {
   appCapabilities?: string;
   clientId?: string;
   appId?: string;
+  /**
+   * Every value of the Airtable `App ID` lookup (same field as appId). Checked against Snowflake 2026-11-17:
+   * the value is the live listing profile (MRP) ID when the app has a listing, else the Webflow app ID.
+   */
+  listingProfileIds?: string[];
   visibilityStatus?: string;
   assignableVersionId?: string;
   reviewer?: CollaboratorRef | null;
@@ -266,6 +287,32 @@ export interface AppReviewAsset extends AppReviewQueueItem {
   previewSiteUrl?: string;
   promoVideoUrl?: string;
   preflight?: AppReviewPreflight | null;
+  backend?: AppReviewBackendDeclaration | null;
+}
+
+/**
+ * Developer-declared backend hosting and runtime, written by the Marketplace submission
+ * form (New and every Update) after the PHP2Shell / Node2Shell CVEs. Self-attested: Webflow
+ * does not verify developer infrastructure; reviewers check plausibility only. Assets carry
+ * the live declaration (plus `declaredAt`); versions carry the snapshot taken at submission.
+ */
+export interface AppReviewBackendDeclaration {
+  hostingModel?: string;
+  runtime?: string;
+  runtimeVersion?: string;
+  hostingProvider?: string;
+  /** Optional stack labels, comma-separated (e.g. "Express, Next.js"). */
+  frameworks?: string;
+  /** Optional web server, proxy, or gateway labels, comma-separated (e.g. "nginx, Cloudflare"). */
+  webServers?: string;
+  declaredAt?: string;
+  /**
+   * Versions only. What the reviewer saw of a backend during bundle, injected-script, or
+   * install checks that the declaration does not cover (.php endpoints, API calls to a
+   * developer domain, a chatbot backend). Reviewer-written; never a substitute for the
+   * declaration, which the developer completes on the next Update.
+   */
+  observedInReview?: string | null;
 }
 
 /**
@@ -319,6 +366,7 @@ export interface AppReviewVersion {
   zendeskTicketId?: string;
   zendeskSubject?: string;
   preflight?: AppReviewPreflight | null;
+  backend?: AppReviewBackendDeclaration | null;
   createdTime?: string;
 }
 
@@ -525,6 +573,8 @@ export interface VersionReviewUpdateInput {
   exception_decision_notes?: string;
   hold_reason?: string | null;
   hold_notes?: string;
+  /** Reviewer-observed backend the declaration does not cover. Not the declaration itself. */
+  backend_observed_in_review?: string;
 }
 
 export interface ExceptionItemCreateInput {
@@ -586,6 +636,17 @@ export interface VersionExceptionWebhookContext {
   partnershipApp: boolean;
   zendeskTicketId: string | null;
   versionNumber: number | null;
+}
+
+/** What the review-ticket CC needs to know about a version (CRE-2567). */
+export interface VersionTicketCcContext {
+  versionId: string;
+  assetId: string | null;
+  /** False for templates and libraries, which share the versions table. */
+  isApp: boolean;
+  zendeskTicketId: string | null;
+  /** The creator's Webflow account email(s); the 👀 Override wins when set. */
+  wfAccountEmails: string[];
 }
 
 export interface ExceptionItemWebhookContext {
@@ -754,6 +815,26 @@ function mapPreflight(fields: Record<string, unknown>, table: 'assets' | 'versio
   return Object.values(preflight).some((value) => value !== undefined) ? preflight : null;
 }
 
+function mapBackendDeclaration(
+  fields: Record<string, unknown>,
+  table: 'assets' | 'versions',
+): AppReviewBackendDeclaration | null {
+  const ids = FIELD_IDS[table];
+  const backend: AppReviewBackendDeclaration = {
+    hostingModel: firstString(fields[ids.backendHostingModel]),
+    runtime: firstString(fields[ids.backendRuntime]),
+    runtimeVersion: firstString(fields[ids.backendRuntimeVersion]),
+    hostingProvider: firstString(fields[ids.backendHostingProvider]),
+    frameworks: firstString(fields[ids.backendFrameworks]),
+    webServers: firstString(fields[ids.backendWebServers]),
+    declaredAt: table === 'assets' ? firstString(fields[FIELD_IDS.assets.backendDeclaredAt]) : undefined,
+  };
+  if (table === 'versions') {
+    backend.observedInReview = firstString(fields[FIELD_IDS.versions.backendObservedInReview]) ?? null;
+  }
+  return Object.values(backend).some((value) => value !== undefined && value !== null) ? backend : null;
+}
+
 function mapQueueRecord(record: AirtableRecord): AppReviewQueueItem {
   const fields = record.fields;
   return {
@@ -768,6 +849,7 @@ function mapQueueRecord(record: AirtableRecord): AppReviewQueueItem {
     appCapabilities: firstString(fields[FIELD_IDS.assets.capabilities]),
     clientId: firstString(fields[FIELD_IDS.assets.clientId]),
     appId: firstString(fields[FIELD_IDS.assets.appId]),
+    listingProfileIds: toStringArray(fields[FIELD_IDS.assets.appId]),
     visibilityStatus: firstString(fields[FIELD_IDS.assets.visibility]),
   };
 }
@@ -802,6 +884,7 @@ function mapAssetRecord(record: AirtableRecord): AppReviewAsset {
     previewSiteUrl: firstString(fields[FIELD_IDS.assets.previewSiteUrl]),
     promoVideoUrl: firstString(fields[FIELD_IDS.assets.promoVideoUrl]),
     preflight: mapPreflight(fields, 'assets'),
+    backend: mapBackendDeclaration(fields, 'assets'),
   };
 }
 
@@ -844,6 +927,7 @@ function mapVersionRecord(record: AirtableRecord): AppReviewVersion {
     zendeskTicketId: firstString(fields[FIELD_IDS.versions.zendeskTicketId]),
     zendeskSubject: firstString(fields[FIELD_IDS.versions.zendeskSubject]),
     preflight: mapPreflight(fields, 'versions'),
+    backend: mapBackendDeclaration(fields, 'versions'),
     createdTime: record.createdTime,
   };
 }
@@ -1978,6 +2062,10 @@ export class AirtableClient {
       fields[FIELD_IDS.versions.holdNotes] = input.hold_notes;
     }
 
+    if (input.backend_observed_in_review !== undefined) {
+      fields[FIELD_IDS.versions.backendObservedInReview] = input.backend_observed_in_review;
+    }
+
     if (Object.keys(fields).length === 0) {
       throw new AirtableClientError('NO_MUTATION_FIELDS', 'No version review fields were provided.', 400);
     }
@@ -2238,6 +2326,36 @@ export class AirtableClient {
     };
   }
 
+  /** Version → asset read for the review-ticket CC. Returns null when the version does not exist. */
+  async getVersionTicketCcContext(versionId: string): Promise<VersionTicketCcContext | null> {
+    const v = FIELD_IDS.versions;
+    const a = FIELD_IDS.assets;
+    const version = await this.getRecord(TABLE_IDS.assetVersions, versionId, [v.assetLink, v.zendeskTicketId]);
+    if (!version) return null;
+
+    const assetId = toStringArray(version.fields[v.assetLink])[0] ?? null;
+    const zendeskTicketId = firstString(version.fields[v.zendeskTicketId]) ?? null;
+    const asset = assetId
+      ? await this.getRecord(TABLE_IDS.assets, assetId, [
+          a.capabilities,
+          a.clientId,
+          a.visibility,
+          a.creatorWfAccountEmail,
+          a.creatorWfAccountEmailOverride,
+        ])
+      : null;
+    if (!asset) return { versionId: version.id, assetId, isApp: false, zendeskTicketId, wfAccountEmails: [] };
+
+    const override = firstString(asset.fields[a.creatorWfAccountEmailOverride]);
+    return {
+      versionId: version.id,
+      assetId,
+      isApp: isAppLikeAsset(asset.fields),
+      zendeskTicketId,
+      wfAccountEmails: override ? [override] : toStringArray(asset.fields[a.creatorWfAccountEmail]),
+    };
+  }
+
   async getExceptionItemWebhookContext(itemId: string): Promise<ExceptionItemWebhookContext | null> {
     const e = FIELD_IDS.exceptions;
     const record = await this.getRecord(TABLE_IDS.exceptions, itemId, [
@@ -2377,7 +2495,30 @@ export class AirtableClient {
         case 'support_email_or_url':
         case 'preview_site_url':
         case 'promo_video_url':
+        case 'backend_runtime_version':
+        case 'backend_hosting_provider':
+        case 'backend_frameworks':
+        case 'backend_web_servers':
+        case 'backend_declared_at':
           fields[FIELD_IDS.assets[mapWritableKeyToAssetFieldName(key)]] = value ?? null;
+          break;
+        case 'backend_hosting_model':
+          if (value !== null && value !== undefined && !(BACKEND_HOSTING_MODEL_OPTIONS as readonly string[]).includes(String(value))) {
+            throw new AirtableClientError('INVALID_BACKEND_HOSTING_MODEL', 'Unsupported backend hosting model.', 400, {
+              value,
+              allowed: BACKEND_HOSTING_MODEL_OPTIONS,
+            });
+          }
+          fields[FIELD_IDS.assets.backendHostingModel] = value ?? null;
+          break;
+        case 'backend_runtime':
+          if (value !== null && value !== undefined && !(BACKEND_RUNTIME_OPTIONS as readonly string[]).includes(String(value))) {
+            throw new AirtableClientError('INVALID_BACKEND_RUNTIME', 'Unsupported backend runtime.', 400, {
+              value,
+              allowed: BACKEND_RUNTIME_OPTIONS,
+            });
+          }
+          fields[FIELD_IDS.assets.backendRuntime] = value ?? null;
           break;
         case 'app_capabilities':
           if (value !== null && value !== undefined && !(CAPABILITIES_OPTIONS as readonly string[]).includes(String(value))) {
@@ -2491,7 +2632,12 @@ function mapWritableKeyToAssetFieldName(
     | 'website_url'
     | 'support_email_or_url'
     | 'preview_site_url'
-    | 'promo_video_url',
+    | 'promo_video_url'
+    | 'backend_runtime_version'
+    | 'backend_hosting_provider'
+    | 'backend_frameworks'
+    | 'backend_web_servers'
+    | 'backend_declared_at',
 ):
   | 'name'
   | 'clientId'
@@ -2509,7 +2655,12 @@ function mapWritableKeyToAssetFieldName(
   | 'websiteUrl'
   | 'supportEmailOrUrl'
   | 'previewSiteUrl'
-  | 'promoVideoUrl' {
+  | 'promoVideoUrl'
+  | 'backendRuntimeVersion'
+  | 'backendHostingProvider'
+  | 'backendFrameworks'
+  | 'backendWebServers'
+  | 'backendDeclaredAt' {
   switch (key) {
     case 'app_name':
       return 'name';
@@ -2545,6 +2696,16 @@ function mapWritableKeyToAssetFieldName(
       return 'previewSiteUrl';
     case 'promo_video_url':
       return 'promoVideoUrl';
+    case 'backend_runtime_version':
+      return 'backendRuntimeVersion';
+    case 'backend_hosting_provider':
+      return 'backendHostingProvider';
+    case 'backend_frameworks':
+      return 'backendFrameworks';
+    case 'backend_web_servers':
+      return 'backendWebServers';
+    case 'backend_declared_at':
+      return 'backendDeclaredAt';
   }
 }
 

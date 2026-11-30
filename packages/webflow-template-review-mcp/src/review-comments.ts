@@ -75,6 +75,73 @@ export interface ReleaseResult {
   notification?: ReleaseNotification;
 }
 
+/**
+ * The decision summary the service stores per version. The service builds the
+ * creator-facing wording (`text`) from these fields; the MCP only sends facts.
+ */
+export interface SummaryInput {
+  outcome: ReviewOutcome;
+  /** The Airtable "✨ Quality Rating" value as is, e.g. "🥇Exceptional". Cut to 80 characters. */
+  qualityRating: string | null;
+  /** The Airtable "✨Improvement Areas" values. At most 20, each cut to 200 characters. */
+  improvementAreas: string[];
+  /** The Airtable "🎨Creator Trust Level" (integer 0 to 100), or null. */
+  creatorTrustLevel: number | null;
+  assetType: string | null;
+}
+
+export interface DecisionSummary extends SummaryInput {
+  versionRef: string;
+  assetRef: string;
+  setAt: string;
+  text: {
+    before: string[];
+    areasLabel: string | null;
+    areas: string[];
+    after: string[];
+    links: Array<{ phrase: string; url: string }>;
+  };
+}
+
+/**
+ * A dated fact about a version's review that the creator was told about, such
+ * as "the review started". The service records it once per version and sends
+ * at most one email for it; `email` says whether the creator got that email.
+ */
+export interface ReviewEvent {
+  id: string;
+  versionRef: string;
+  assetRef: string;
+  kind: 'review_started';
+  occurredAt: string;
+  email?: 'sent' | 'pending' | 'not_sent';
+  emailSentAt?: string | null;
+}
+
+const MAX_SUMMARY_RATING_CHARS = 80;
+const MAX_SUMMARY_AREAS = 20;
+const MAX_SUMMARY_AREA_CHARS = 200;
+
+/**
+ * The summary for a decision, from the version record the MCP already loaded.
+ * Values are cut to the service's limits so a long value cannot fail the send.
+ * A trust level that is not an integer from 0 to 100 becomes null.
+ */
+export function buildDecisionSummary(
+  version: { qualityRating?: string | null; improvementAreas?: readonly string[] | null; creatorTrustLevel?: number | null },
+  asset: { assetType?: string | null } | null | undefined,
+  outcome: ReviewOutcome,
+): SummaryInput {
+  const qualityRating = version.qualityRating?.trim().slice(0, MAX_SUMMARY_RATING_CHARS) || null;
+  const improvementAreas = (version.improvementAreas ?? [])
+    .map((area) => area.trim().slice(0, MAX_SUMMARY_AREA_CHARS))
+    .filter(Boolean)
+    .slice(0, MAX_SUMMARY_AREAS);
+  const trust = version.creatorTrustLevel;
+  const creatorTrustLevel = typeof trust === 'number' && Number.isInteger(trust) && trust >= 0 && trust <= 100 ? trust : null;
+  return { outcome, qualityRating, improvementAreas, creatorTrustLevel, assetType: asset?.assetType?.trim() || null };
+}
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
@@ -107,6 +174,57 @@ export function buildReleaseNotice(input: {
       : {}),
     ...(input.outcome ? { outcome: input.outcome } : {}),
   };
+}
+
+/** A time window as two ISO timestamps: `from` is included, `to` is not. Without them the window is all time. */
+export interface CommentWindow {
+  from?: string;
+  to?: string;
+}
+
+export interface CommentSearchQuery extends CommentWindow {
+  author?: string;
+  assetRef?: string;
+  visibility?: CommentVisibility;
+  authorRole?: 'creator' | 'reviewer';
+  limit?: number;
+  cursor?: string;
+}
+
+export interface CommentSearchPage {
+  /** Newest first. */
+  comments: ReviewComment[];
+  nextCursor: string | null;
+}
+
+/** "Written" goes by the time a comment was created; "sent" goes by the time it was released to the creator. */
+export interface CommentCounts {
+  written: number;
+  sent: number;
+  draft: number;
+  internal: number;
+  versions: number;
+  assets: number;
+  lastAt: string | null;
+}
+
+export interface CommentMetrics {
+  from: string;
+  to: string;
+  author: string | null;
+  totals: CommentCounts;
+  reviewers: Array<CommentCounts & { email: string }>;
+  /** Null when the counts are for one reviewer. */
+  creatorReplies: number | null;
+}
+
+function queryString(query: object): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== '') params.set(name, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : '';
 }
 
 /** The comment service's limit for one comment. */
@@ -166,6 +284,16 @@ export class ReviewCommentsClient {
     return this.request('GET', `/v1/versions/${encodeURIComponent(versionRef)}/comments`, actorEmail);
   }
 
+  /** Comments across versions in this review program, newest first, one page at a time. */
+  search(actorEmail: string, query: CommentSearchQuery = {}): Promise<CommentSearchPage> {
+    return this.request('GET', `/v1/search/comments${queryString(query)}`, actorEmail);
+  }
+
+  /** Written and sent counts for this review program: in total and per reviewer, or for one author. */
+  metrics(actorEmail: string, query: CommentWindow & { author?: string } = {}): Promise<CommentMetrics> {
+    return this.request('GET', `/v1/metrics/comments${queryString(query)}`, actorEmail);
+  }
+
   add(versionRef: string, actorEmail: string, input: NewReviewComment): Promise<ReviewComment> {
     return this.request('POST', `/v1/versions/${encodeURIComponent(versionRef)}/comments`, actorEmail, input);
   }
@@ -182,14 +310,38 @@ export class ReviewCommentsClient {
    * Releases the drafts. With a notice, the Worker also emails the creator when it released something new.
    * With `expected`, the Worker releases only when the drafts on the version are exactly those, unchanged;
    * otherwise it releases nothing and answers 409.
+   * With `summary`, the Worker stores the decision summary for the version as part of the release.
    */
-  release(versionRef: string, actorEmail: string, notice?: ReleaseNotice, expected?: ExpectedDraft[]): Promise<ReleaseResult> {
+  release(
+    versionRef: string,
+    actorEmail: string,
+    notice?: ReleaseNotice,
+    expected?: ExpectedDraft[],
+    summary?: SummaryInput,
+  ): Promise<ReleaseResult> {
     return this.request(
       'POST',
       `/v1/versions/${encodeURIComponent(versionRef)}/release`,
       actorEmail,
-      notice || expected ? { ...(notice ? { notify: notice } : {}), ...(expected ? { expected } : {}) } : undefined,
+      notice || expected || summary
+        ? { ...(notice ? { notify: notice } : {}), ...(expected ? { expected } : {}), ...(summary ? { summary } : {}) }
+        : undefined,
     );
+  }
+
+  /** What the creator was told about the review of a version (for example "review started"), oldest first. */
+  listEvents(versionRef: string, actorEmail: string): Promise<ReviewEvent[]> {
+    return this.request('GET', `/v1/versions/${encodeURIComponent(versionRef)}/events`, actorEmail);
+  }
+
+  /** The decision summary of a version, or null when none is set. */
+  getSummary(versionRef: string, actorEmail: string): Promise<DecisionSummary | null> {
+    return this.request('GET', `/v1/versions/${encodeURIComponent(versionRef)}/summary`, actorEmail);
+  }
+
+  /** Sets the decision summary of a version. Fails with 404 when the version has no thread yet. */
+  setSummary(versionRef: string, summary: SummaryInput, actorEmail: string): Promise<DecisionSummary> {
+    return this.request('PUT', `/v1/versions/${encodeURIComponent(versionRef)}/summary`, actorEmail, { summary });
   }
 
   resolve(commentId: string, actorEmail: string, resolution: CommentResolution): Promise<ReviewComment> {

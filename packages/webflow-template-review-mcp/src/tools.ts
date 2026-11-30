@@ -33,13 +33,17 @@ import type { AirtableClient, TemplateReviewAssetThumbnails, TemplateReviewQueue
 import { AirtableClientError } from './airtable.js';
 import { renderCreatorFacingHtml, ZENDESK_WRITABLE_STATUSES, ZendeskClientError, type ZendeskClient } from './zendesk.js';
 import {
+  buildDecisionSummary,
   buildReleaseNotice,
+  type DecisionSummary,
+  type ReviewEvent,
   ReviewCommentsClientError,
   type ReleaseNotice,
   type ReleaseNotification,
   type ReviewComment,
   type ReviewCommentsClient,
   type ReviewOutcome,
+  type SummaryInput,
   splitCommentBody,
 } from './review-comments.js';
 import { observeTemplateHandoff, templateHandoffRequestSchema } from './handoff-observation.js';
@@ -76,7 +80,7 @@ import {
 import { TEMPLATE_REVIEW_FIELD_MAP } from './schema.js';
 import { REVIEW_WORKFLOW } from './prompts.js';
 import type { ReviewerProfile } from './reviewer-directory.js';
-import { PUBLISHED_SITE_VALIDATION_CHECKS, runPublishedSiteValidation, type ValidationToolConfig } from './validation.js';
+import { PUBLISHED_SITE_VALIDATION_CHECKS, previewLinkForValidation, runPublishedSiteValidation, type ValidationToolConfig } from './validation.js';
 
 type ClientFactory = () => AirtableClient;
 type ReviewerFactory = () => ReviewerProfile | null;
@@ -187,6 +191,71 @@ function requireReviewerEmail(getReviewer: ReviewerFactory): string {
   return reviewer.email;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const commentWindowShape = {
+  days: z.number().int().min(1).max(366).optional().describe('The last N days, ending now or at end_date. Ignored when start_date is set.'),
+  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('First day, UTC (YYYY-MM-DD).'),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Last day, UTC, included (YYYY-MM-DD).'),
+};
+
+const commentReviewerSchema = z
+  .string()
+  .min(1)
+  .max(254)
+  .default('me')
+  .describe('"me" (default) for the signed-in reviewer, "all" for every reviewer, or one reviewer\'s email.');
+
+/** The window for the comment service. With no input it is all time. */
+export function commentWindow(
+  input: { days?: number; start_date?: string; end_date?: string },
+  now: Date = new Date(),
+): { from?: string; to?: string } {
+  const end = input.end_date ? Date.parse(`${input.end_date}T00:00:00Z`) + DAY_MS : undefined;
+  const to = end === undefined ? undefined : new Date(end).toISOString();
+  if (input.start_date) return { from: `${input.start_date}T00:00:00.000Z`, ...(to ? { to } : {}) };
+  if (input.days) return { from: new Date((end ?? now.getTime()) - input.days * DAY_MS).toISOString(), ...(to ? { to } : {}) };
+  return to ? { to } : {};
+}
+
+/** The author to filter on: undefined for every reviewer. */
+function commentAuthor(reviewer: string, actorEmail: string): string | undefined {
+  const value = reviewer.trim().toLowerCase();
+  if (value === 'me') return actorEmail.toLowerCase();
+  if (value === 'all') return undefined;
+  if (!EMAIL_SHAPE.test(value)) {
+    throw new AirtableClientError('INVALID_REVIEWER', 'reviewer must be "me", "all", or an email address.', 400);
+  }
+  return value;
+}
+
+type CommentKind = 'sent' | 'draft' | 'internal' | 'creator_reply';
+
+function commentKind(comment: ReviewComment): CommentKind {
+  if (comment.authorRole === 'creator') return 'creator_reply';
+  return comment.visibility === 'released' ? 'sent' : comment.visibility;
+}
+
+/** One comment for a list: short keys, no nulls, the body cut to `bodyChars`. */
+function compactComment(comment: ReviewComment, bodyChars: number): Record<string, unknown> {
+  const cut = comment.body.length > bodyChars;
+  return {
+    id: comment.id,
+    version_id: comment.versionRef,
+    asset_id: comment.assetRef,
+    author: comment.authorEmail,
+    kind: commentKind(comment),
+    created_at: comment.createdAt,
+    ...(comment.releasedAt && comment.releasedAt !== comment.createdAt ? { sent_at: comment.releasedAt } : {}),
+    ...(comment.resolution !== 'open' ? { resolution: comment.resolution } : {}),
+    ...(comment.parentId ? { parent_id: comment.parentId } : {}),
+    ...(comment.rubricRef ? { rubric_ref: comment.rubricRef } : {}),
+    body: cut ? `${comment.body.slice(0, bodyChars).trimEnd()}…` : comment.body,
+    ...(cut ? { body_chars: comment.body.length } : {}),
+  };
+}
+
 /**
  * The creator address is the one review tickets go to today: the override on
  * the asset when set, else the creator's. No usable address means no email.
@@ -204,6 +273,35 @@ function templateReleaseNotice(
     versionNumber,
     outcome,
   });
+}
+
+/** A decision's summary from the version record after the status write: rating, improvement areas, trust level. */
+function templateDecisionSummary(
+  version: Parameters<typeof buildDecisionSummary>[0],
+  outcome: ReviewOutcome,
+): SummaryInput {
+  return buildDecisionSummary(version, { assetType: 'Template' }, outcome);
+}
+
+/** The outcome a decision review status stands for; "(No Notification)" variants count the same. Other statuses: undefined. */
+function outcomeOfReviewStatus(status: string | undefined): ReviewOutcome | undefined {
+  const text = (status ?? '').toLowerCase();
+  if (text.includes('changes requested')) return 'changes_requested';
+  if (text.includes('rejected')) return 'rejected';
+  if (text.includes('approved')) return 'approved';
+  return undefined;
+}
+
+/**
+ * The summary "Send to creator" (release_feedback) sends when no decision is made in the same call:
+ * - the version's review status is a decision status: that outcome, with the version's rating;
+ * - otherwise `changes_requested`, but only when the version has a quality rating;
+ * - otherwise none (no rating means nothing to tell the creator).
+ */
+function releaseFeedbackSummary(version: Parameters<typeof buildDecisionSummary>[0] & { reviewStatus?: string }): SummaryInput | undefined {
+  const outcome = outcomeOfReviewStatus(version.reviewStatus);
+  if (outcome) return templateDecisionSummary(version, outcome);
+  return version.qualityRating?.trim() ? templateDecisionSummary(version, 'changes_requested') : undefined;
 }
 
 /** How the "feedback is ready" email went, in the shape every release result carries. */
@@ -234,6 +332,7 @@ async function releaseFeedbackAfterDecision(
   actorEmail: string,
   feedback?: string,
   notice?: ReleaseNotice,
+  summary?: SummaryInput,
 ): Promise<Record<string, unknown>> {
   try {
     let added = false;
@@ -255,7 +354,7 @@ async function releaseFeedbackAfterDecision(
         added = true;
       }
     }
-    const { released, notification } = await comments.release(versionId, actorEmail, ...(notice ? [notice] : []));
+    const { released, notification } = await (summary ? comments.release(versionId, actorEmail, notice, undefined, summary) : comments.release(versionId, actorEmail, ...(notice ? [notice] : [])));
     return { ok: true, feedback_comment_added: added, released, ...emailResult(notification) };
   } catch (error) {
     const known = error instanceof ReviewCommentsClientError || error instanceof AirtableClientError;
@@ -609,16 +708,103 @@ export function registerTools(
 
     server.tool(
       'template_review_list_comments',
-      'Read-only: every review comment on a template version (drafts, internal notes, released feedback, and creator replies), oldest first. Requires a mapped reviewer identity.',
+      'Read-only: every review comment on a template version (drafts, internal notes, released feedback, and creator replies), oldest first, plus decision_summary: the quality rating, improvement areas and next-step text the service sends to the creator with the feedback (null when none is set), plus events: what the service told the creator about the review outside the comments, such as review_started (the notice a creator gets the first time the version moves to In Review), each with its time and whether the email was sent. Requires a mapped reviewer identity.',
       { version_id: z.string().min(1) },
       async ({ version_id }) => {
         try {
           const actorEmail = requireReviewerEmail(getReviewer);
           const { version } = await getClient().getScopedVersion(version_id);
+          const comments = await reviewComments.listVersion(version_id, actorEmail);
+          // A failed events read must not hide the comments.
+          let events: ReviewEvent[] = [];
+          let eventsError: string | undefined;
+          try {
+            events = await reviewComments.listEvents(version_id, actorEmail);
+          } catch (error) {
+            eventsError = error instanceof Error ? error.message : String(error);
+          }
+          let decisionSummary: DecisionSummary | null = null;
+          let decisionSummaryError: string | undefined;
+          try {
+            decisionSummary = await reviewComments.getSummary(version_id, actorEmail);
+          } catch (error) {
+            decisionSummaryError = error instanceof Error ? error.message : String(error);
+          }
           return asSuccess({
             version_id,
             asset_id: version.assetId,
-            comments: await reviewComments.listVersion(version_id, actorEmail),
+            comments,
+            decision_summary: decisionSummary,
+            ...(decisionSummaryError ? { decision_summary_error: decisionSummaryError } : {}),
+            events,
+            ...(eventsError ? { events_error: eventsError } : {}),
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_comment_metrics',
+      'Read-only: how many review comments a reviewer wrote and sent to creators, in one call. Use this for "how many comments have I sent"; do not tally template_review_list_comments results. Returns written (created in the window), sent (released to the creator in the window), draft and internal (written in the window, still in that state), and the versions and assets the comments are on. reviewer "all" adds one row per reviewer and the count of creator replies. With no dates the window is all time. Counts cover the review comment threads only: feedback that went through a Zendesk ticket or the Airtable Review Feedback field is not counted. Requires a mapped reviewer identity.',
+      { reviewer: commentReviewerSchema, ...commentWindowShape },
+      async ({ reviewer, days, start_date, end_date }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const author = commentAuthor(reviewer, actorEmail);
+          const metrics = await reviewComments.metrics(actorEmail, { ...commentWindow({ days, start_date, end_date }), ...(author ? { author } : {}) });
+          return asSuccess({
+            reviewer: author ?? 'all',
+            from: metrics.from.startsWith('1970-') ? null : metrics.from,
+            to: metrics.to,
+            ...metrics.totals,
+            ...(author
+              ? {}
+              : {
+                  creator_replies: metrics.creatorReplies,
+                  reviewers: metrics.reviewers.map(({ email, ...counts }) => ({ reviewer: email, ...counts })),
+                }),
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    server.tool(
+      'template_review_search_comments',
+      'Read-only: review comments across template versions, newest first. Use it to read what a reviewer wrote or sent ("show my last comments"), every comment on one asset across its versions (asset_id with reviewer "all"), or creator replies (kind "creator_reply"). Bodies are cut to body_chars; raise it, or call template_review_list_comments with the version_id, to read a comment in full. For counts use template_review_comment_metrics. Pass next_cursor back as cursor for the next page. Requires a mapped reviewer identity.',
+      {
+        reviewer: commentReviewerSchema,
+        kind: z
+          .enum(['sent', 'draft', 'internal', 'creator_reply'])
+          .optional()
+          .describe('sent = released to the creator; draft = waiting for release; internal = reviewer-only note; creator_reply = written by the creator (the reviewer filter then applies only when it is an email).'),
+        asset_id: z.string().min(1).max(64).optional().describe('Only comments on this template asset, across its versions.'),
+        ...commentWindowShape,
+        limit: z.number().int().min(1).max(100).default(20),
+        cursor: z.string().min(1).max(120).optional(),
+        body_chars: z.number().int().min(40).max(20_000).default(300),
+      },
+      async ({ reviewer, kind, asset_id, days, start_date, end_date, limit, cursor, body_chars }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const creatorReplies = kind === 'creator_reply';
+          const author = creatorReplies && reviewer.trim().toLowerCase() === 'me' ? undefined : commentAuthor(reviewer, actorEmail);
+          const page = await reviewComments.search(actorEmail, {
+            ...commentWindow({ days, start_date, end_date }),
+            ...(author ? { author } : {}),
+            ...(asset_id ? { assetRef: asset_id } : {}),
+            ...(kind ? { authorRole: creatorReplies ? 'creator' : 'reviewer' } : {}),
+            ...(kind && !creatorReplies ? { visibility: kind === 'sent' ? 'released' : kind } : {}),
+            limit,
+            ...(cursor ? { cursor } : {}),
+          });
+          return asSuccess({
+            count: page.comments.length,
+            next_cursor: page.nextCursor,
+            comments: page.comments.map((comment) => compactComment(comment, body_chars)),
           });
         } catch (error) {
           return asError(error);
@@ -628,7 +814,7 @@ export function registerTools(
 
     server.tool(
       'template_review_add_comment',
-      'Reviewer write: add a review comment to a template version. "draft" (default) is feedback for the creator; it stays hidden until template_review_release_feedback, request_changes, approve, or reject releases it, and needs you to be the assigned reviewer. "internal" is a reviewer-only note any mapped reviewer may leave; it is never shown to the creator. The asset comes from the version record, not from input.',
+      'Reviewer write: add a review comment to a template version\'s comment thread. Use this tool when the reviewer asks for a draft, a draft comment, or a note on a version; template_review_save_draft_feedback writes a different place (the Airtable Review Feedback field). "draft" (default) is feedback for the creator; it stays hidden until template_review_release_feedback, request_changes, approve, or reject releases it, and needs you to be the assigned reviewer. "internal" is a reviewer-only note any mapped reviewer may leave; it is never shown to the creator. The asset comes from the version record, not from input.',
       {
         version_id: z.string().min(1),
         body: z.string().min(1).max(20_000),
@@ -704,8 +890,9 @@ export function registerTools(
           const version = await getClient().requireAssignedVersion(version_id, currentReviewerAsCollaborator(getReviewer));
           const { asset } = await getClient().getScopedVersion(version_id);
           const notice = templateReleaseNotice(asset, version.versionNumber);
+          const summary = releaseFeedbackSummary(version);
           const expected = expected_drafts.map((draft) => ({ id: draft.id, editedAt: draft.edited_at }));
-          const { released, notification } = await reviewComments.release(version_id, actorEmail, notice, expected);
+          const { released, notification } = await reviewComments.release(version_id, actorEmail, notice, expected, ...(summary ? [summary] : []));
           return asSuccess({ version_id, released, ...emailResult(notification) });
         } catch (error) {
           return asError(error);
@@ -1957,16 +2144,20 @@ export function registerTools(
 
   server.tool(
     'template_review_run_published_site_validation',
-    'Read-only: run published-site validators for content, assets, accessibility signals, interactions/IX2, GSAP, and custom-code policy evidence. Uses published_url only; does not use Designer/Preview data or write to Airtable.',
+    'Read-only: run published-site validators for content, assets, accessibility signals, interactions/IX2, GSAP, and custom-code policy evidence. The result starts with submissionGate: whether the stored Validator pass was run after the site was last published. Pass published_url, never a Preview link. With asset_id, the server reads the preview link on that asset record and the validator also reports the unused styles in the Designer "Clean up" list. Does not write to Airtable.',
     {
       published_url: z.string().url(),
+      asset_id: z.string().regex(/^rec[A-Za-z0-9]{14}$/).optional().describe('Airtable asset record ID of this template. Turns on the unused styles check.'),
       page_slugs: z.array(z.string().min(1)).max(100).optional(),
       checks: z.array(z.enum(PUBLISHED_SITE_VALIDATION_CHECKS)).min(1).optional(),
       max_pages: z.number().int().min(1).max(100).optional(),
       include_raw: z.boolean().optional(),
     },
-    async ({ published_url, page_slugs, checks, max_pages, include_raw }) => {
+    async ({ published_url, asset_id, page_slugs, checks, max_pages, include_raw }) => {
       try {
+        // A failed asset read does not stop the validation; it runs without
+        // the unused styles check.
+        const asset = asset_id ? await getClient().getAssetById(asset_id).catch(() => null) : null;
         return asSuccess({
           validation: await runPublishedSiteValidation(
             {
@@ -1975,6 +2166,7 @@ export function registerTools(
               checks,
               max_pages,
               include_raw,
+              preview_url: previewLinkForValidation(asset, published_url),
             },
             runtimeConfig,
           ),
@@ -2056,7 +2248,7 @@ export function registerTools(
           acting_reviewer: actingReviewer,
           updated_version: updatedVersion,
           ...(reviewComments && actorEmail
-            ? { review_comments: await sendDecisionFeedback('template_review_request_changes', reviewComments, version_id, assignedVersion.assetId, actorEmail, review_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'changes_requested')) }
+            ? { review_comments: await sendDecisionFeedback('template_review_request_changes', reviewComments, version_id, assignedVersion.assetId, actorEmail, review_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'changes_requested'), templateDecisionSummary(updatedVersion, 'changes_requested')) }
             : {}),
         });
       } catch (error) {
@@ -2122,7 +2314,7 @@ export function registerTools(
 
   server.tool(
     'template_review_save_draft_feedback',
-    'Reviewer-safe write: save draft reviewer feedback for a template version without changing the official decision state.',
+    'Reviewer-safe write: save text to the Airtable Review Feedback field and Improvement Areas of a template version without changing the review status. Review Feedback is the decision message that request_changes, approve, or reject sends; it is NOT a review comment and does not show in the version\'s comment thread. When the reviewer asks for a draft, a draft comment, or a note for the creator and template_review_add_comment is present, use template_review_add_comment instead.',
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1).optional(),
@@ -2680,7 +2872,7 @@ export function registerTools(
 
   server.tool(
     'template_review_get_metrics',
-    'Return compact marketplace template review metrics for a recent date window.',
+    'Return compact marketplace template review metrics for a recent date window: submissions and decisions for the whole team. It has no comment counts and no per-reviewer comment figures; for those use template_review_comment_metrics.',
     {
       days: z.number().int().min(1).max(90).optional(),
       end_date: z
@@ -2915,7 +3107,7 @@ export function registerTools(
           warnings: reviewChecklistWarnings(assignedVersion),
           updated_version: updatedVersion,
           ...(reviewComments && actorEmail
-            ? { review_comments: await sendDecisionFeedback('template_review_approve_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, undefined, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'approved')) }
+            ? { review_comments: await sendDecisionFeedback('template_review_approve_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, undefined, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'approved'), templateDecisionSummary(updatedVersion, 'approved')) }
             : {}),
         });
       } catch (error) {
@@ -2951,7 +3143,7 @@ export function registerTools(
           acting_reviewer: actingReviewer,
           updated_version: updatedVersion,
           ...(reviewComments && actorEmail
-            ? { review_comments: await sendDecisionFeedback('template_review_reject_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, rejection_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'rejected')) }
+            ? { review_comments: await sendDecisionFeedback('template_review_reject_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, rejection_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'rejected'), templateDecisionSummary(updatedVersion, 'rejected')) }
             : {}),
         });
       } catch (error) {

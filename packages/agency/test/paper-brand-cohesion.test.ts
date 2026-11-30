@@ -34,7 +34,7 @@ test('Agency uses its property-owned outlined logo assets without changing Canon
     /<img class="footer-editorial-identity__asset" src=\{brandAsset\.src\} alt="" \/>/
   );
   assert.match(layout, /create-something-horizontal-black\.svg/);
-  assert.match(layout, /create-something-mark-black\.svg/);
+  assert.doesNotMatch(layout, /mobileSrc:\s*'\/brand\/create-something-mark-black\.svg'/, 'Editorial navigation keeps the readable full wordmark on mobile');
   assert.match(layout, /create-something-agency-white\.svg/);
   assert.match(layout, /enableRouteLogoMotion=\{true\}/);
   for (const asset of [headerLogo, footerLogo]) {
@@ -114,8 +114,8 @@ test('the homepage retains a readable listing independent of scene motion', () =
   assert.match(content, /We connect your tools and make AI systems for your team/);
   assert.match(content, /Focused/);
   assert.match(content, /Team/);
-  assert.match(content, /canon-agency-v1\/request-transfer-v1\.webp/);
-  assert.ok(existsSync(resolve(agencyRoot, 'static/images/canon-agency-v1/request-transfer-v1.webp')));
+  assert.match(content, /agency-approved-20261116\/05-connected-workflow\.webp/);
+  assert.ok(existsSync(resolve(agencyRoot, 'static/images/agency-approved-20261116/05-connected-workflow.webp')));
   assert.match(content, /Illustrative example/);
   assert.doesNotMatch(content, /<canvas|autoplay/);
   assert.match(salesHome, /<details id="work-library" class="work-library" bind:open=\{libraryOpen\}>/);
@@ -226,10 +226,14 @@ test('the Agency footer adopts the approved public scene while retaining utility
   assert.match(metadata, /text, logos, people/i);
 });
 
-test('Field Reports uses the original isometric evidence route in place of campaign media', () => {
+test('Field Reports keeps concept illustration separate from report evidence', () => {
   const reports = read('src/routes/field-reports/+page.svelte');
 
-  assert.match(reports, /<AgencyWayfindingHero route="fieldReports"/);
+  assert.match(reports, /background=\{openingScene\}/);
+  assert.match(reports, /field-reports-hero-20261116\.webp/);
+  assert.match(reports, /description: "Concept illustration:/);
+  assert.match(reports, /href: '\/field-reports\/template-review'/);
+  assert.match(reports, /upstreamContributionFieldReport/);
   assert.match(reports, /artifactMobilePlacement="flow"/);
   assert.doesNotMatch(reports, /media=\{playbookHeroMedia\.fieldReports\}/);
   assert.match(reports, /Read the results, including the limits\./);

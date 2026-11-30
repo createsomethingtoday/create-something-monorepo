@@ -1621,7 +1621,8 @@ describe('Content Validator', () => {
 
 		const issue = generateContentIssues(pages as any, allTogglesOff as any).find(i => i.id === 'images-missing-dimensions');
 		expect(issue).toEqual(expect.objectContaining({ severity: 'error', category: 'Content & Accessibility' }));
-		expect(issue!.message).toBe('2 image(s) on 1 page(s) have no width and height attributes');
+		expect(issue!.message).toBe('2 image(s) on 1 page(s) have no reserved width and height');
+		expect(issue!.howToFix).toContain('A percentage width needs a parent with a set width.');
 		expect(issue!.details!.pagesWithIssues).toEqual([
 			expect.objectContaining({ url: 'https://example.com', imagesMissingDimensions: 2 })
 		]);
@@ -2933,6 +2934,10 @@ describe('Validation Submission Endpoint', () => {
 					validationResults: {
 						url: 'https://artifact.example.com',
 						summary: { totalErrors: 1, totalWarnings: 0, passedCategories: 1, failedCategories: 1 },
+						timings: {
+							steps: { styles: 60000.4, total: 61000, 'bad key': 5, nested: { no: 1 }, huge: 1e12 },
+							counts: { styles: 3912, label: 'text' }
+						},
 						categories: [
 							{
 								category: 'Assets & Images',
@@ -2952,7 +2957,7 @@ describe('Validation Submission Endpoint', () => {
 									howToFix: 'Set a unique SEO title in the page settings.',
 									location: 'Designer pages panel',
 									details: {
-										pages: ['Log In (/log-in)'],
+										pages: ['Log In (/log-in)', { url: 'https://x.webflow.io/404', detail: '"More templates" → store.example' }, { other: 1 }],
 										duplicates: [['About (/about)', 'Contact (/contact)']],
 										samples: ['About us (/about)', { name: 'not a label' }],
 										locations: ['/about — 375px: scrolls 40px sideways (widest: div.hero)'],
@@ -2988,6 +2993,8 @@ describe('Validation Submission Endpoint', () => {
 		expect(body).not.toContain('wfbt_should_not_persist');
 		expect(body).toContain('"raw_bridge_token_stored": false');
 		const artifact = JSON.parse(body);
+		expect(artifact.client_timings).toEqual({ steps: { styles: 60000, total: 61000, huge: 3600000 }, counts: { styles: 3912 } });
+		expect(artifact.validation_results.timings).toBeUndefined();
 		expect(artifact.validation_results.categories[0].stats).toEqual({
 			totalModes: 3,
 			hasResponsiveModes: false,
@@ -3000,7 +3007,7 @@ describe('Validation Submission Endpoint', () => {
 			howToFix: 'Set a unique SEO title in the page settings.',
 			location: 'Designer pages panel',
 			details: {
-				pages: ['Log In (/log-in)'],
+				pages: ['Log In (/log-in)', 'https://x.webflow.io/404 — "More templates" → store.example'],
 				duplicates: [['About (/about)', 'Contact (/contact)']],
 				samples: ['About us (/about)'],
 				locations: ['/about — 375px: scrolls 40px sideways (widest: div.hero)']

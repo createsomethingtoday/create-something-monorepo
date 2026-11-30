@@ -1,3 +1,4 @@
+import { associatedPhones } from './phones';
 // Plain text plus validated links. Model output never becomes HTML.
 export function readDrafts(raw: string | null): Record<string, string> {
   const drafts: Record<string, string> = Object.create(null);
@@ -113,7 +114,7 @@ const actionLabels: Record<string, string> = {
   estimate_registry_travel: 'Estimate practice-to-clinic driving times',
   enrich_candidate_profile: 'Look up one candidate with People Data Labs',
   enrich_candidate_skip_trace: 'Look up one candidate with Skip Trace',
-  enrich_candidate_complete_profile: 'Enrich one candidate with all four providers',
+  enrich_candidate_complete_profile: 'Enrich one candidate’s complete profile',
   request_professional_contact_enrichment: 'Request public professional contacts from Clay',
   enrich_provider_professional_contact: 'Research public professional contacts with Exa',
   search_registry_sourcing: 'Registry sourcing',
@@ -275,6 +276,7 @@ export function sourceArtifact(data: unknown) {
         )
       : [];
   const sections = [
+    { title: 'Treg contact evidence · vendor verification only; ownership, reachability and consent unknown', value: record.verification === 'unverified' && record.contacts && typeof record.contacts === 'object' && 'phone' in record.contacts ? record.contacts : undefined },
     { title: 'Public registry record · unverified', value: record.provider ?? record.registry },
     { title: 'Registry contact · outreach authority not established', value: record.contact },
     { title: 'Recruiting readiness and unknowns', value: record.readiness },
@@ -340,8 +342,9 @@ export function sourceArtifact(data: unknown) {
       pdl: 'PDL',
       clay: 'Clay',
       exa: 'Exa',
-      apify: 'Skip Trace'
+      apify: 'Skip Trace', treg: 'Treg'
     })) {
+      if (provider === 'treg' && !(provider in results) && !(Array.isArray(record.active_providers) && record.active_providers.includes('treg'))) continue;
       if (!(provider in results)) {
         sections.push({ title: label + ' · not started or no result supplied', fields: [] });
         continue;
@@ -399,6 +402,19 @@ export function sourceArtifact(data: unknown) {
         sections.push({ title: label + ' · ' + section.title, fields: section.fields });
     }
   }
+  for (const phone of associatedPhones(record)) {
+    sections.unshift({
+      title: phone.kind === 'associated' ? 'Associated phone candidate · ownership, reachability and consent unknown' : phone.kind === 'fax' ? 'Fax evidence · separate from phone candidates' : 'Shared practice line · separate from personal phone candidates',
+      fields: [
+        {label:'Number',value:phone.number},
+        {label:'Sources and roles',value:phone.sources.join('\n')},
+        {label:'Reported roles',value:phone.roles.join(' · ')},
+        {label:'Line type · vendor reported',value:phone.lineType},
+        {label:'Reachability / ownership / consent',value:'Unknown / Unknown / Unknown'},
+        ...phone.vendorReports.map(value => ({label:'Vendor verification report · does not establish ownership or permission',value}))
+      ]
+    });
+  }
   const tracking =
     record.spend_tracking && typeof record.spend_tracking === 'object'
       ? (record.spend_tracking as Record<string, unknown>)
@@ -440,7 +456,7 @@ const fieldLabels: Record<string, string> = {
   cost: 'Credits and cost',
   currency: 'Currency',
   maximumCost: 'Legacy cost ceiling',
-  confirmedTrackedUsd: 'Confirmed tracked subtotal (USD)',
+  confirmedTrackedUsd: 'Confirmed subtotal (USD)',
   estimatedUsd: 'Estimate (USD)',
   pendingReceipts: 'Pending receipts',
   historicalSpend: 'Historical spend',
@@ -452,7 +468,7 @@ const fieldLabels: Record<string, string> = {
   skipTraceMaximumCost: 'Skip Trace maximum',
   maximum_shared_usd: 'Approved shared maximum',
   reserved: 'Reserved allowance',
-  providers: 'Provider maximums',
+  providers: 'Providers in this approval',
   totalAllowance: 'One-time shared allowance',
   recordedSpend: 'Recorded spending',
   remaining: 'Remaining allowance',
@@ -502,6 +518,8 @@ export function reviewFields(value: unknown): Array<{ label: string; value: stri
           Number.isFinite(v)
         )
           text = formatUsd(v);
+        else if (key === 'providers' && Array.isArray(v) && v.every((provider) => typeof provider === 'string'))
+          text = v.map((provider) => ({pdl:'PDL', exa:'Exa', apify:'Skip Trace', treg:'Treg', clay:'Clay'}[provider] ?? provider)).join(', ');
         else if (key === 'providerEstimates' && Array.isArray(v))
           text = v
             .map((p) => {
@@ -509,7 +527,7 @@ export function reviewFields(value: unknown): Array<{ label: string; value: stri
                 pdl: 'PDL',
                 clay: 'Clay',
                 exa: 'Exa',
-                apify: 'Skip Trace'
+                apify: 'Skip Trace', treg: 'Treg'
               };
               return (
                 (names[p?.provider] ?? 'Provider') +
@@ -542,9 +560,18 @@ export function reviewFields(value: unknown): Array<{ label: string; value: stri
 export type NpgView = {
   id: string;
   version: number;
+  enrichmentRecovery?: Array<{
+    actionId: string;
+    npi: string;
+    status: 'pending' | 'complete' | 'exhausted' | 'blocked';
+    attempts: number;
+    nextAttemptAt: number;
+    deadlineAt: number;
+    reason?: string;
+  }>;
   status: string;
   messages: Array<{ role: 'user' | 'assistant'; text: string }>;
-  sources: Array<{ tool: string; data: unknown }>;
+  sources: Array<{ tool: string; data: unknown; assistantMessageIndex?: number; existingReceipt?: boolean; receiptConversationId?: string }>;
   pending: null | {
     id: string;
     tool: string;
@@ -558,6 +585,7 @@ export type NpgView = {
 export function canRefreshSkipTrace(view: NpgView | null): boolean {
   if (!view || !['idle', 'ambiguous'].includes(view.status) || view.pending) return false;
   return view.sources.some((source) => {
+    if (source.existingReceipt) return false;
     const data = source.data as any;
     const receipt =
       source.tool === 'enrich_candidate_complete_profile'

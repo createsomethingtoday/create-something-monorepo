@@ -1,10 +1,13 @@
-# Webflow Way Validator v1.3.9
+# Webflow Way Validator v1.3.14
 
 ## Changes/Fixes
 
-- No change to checks, results, or the panel. Creators see the same report as in 1.3.8.
-- The client-side checks (Style System, canvas heading order and image alt text, Page Structure, Variable Modes) now come from one shared module that the template validation command line tool also uses, so both report the same findings.
+- New report layout: one result block with the outcome, counts, score and next action. Categories with work come first; long categories show 8 findings and a "Show more" button.
+- A run shows its progress bar and current step.
+- New empty state, a two-column Options menu that fits the panel, and a clearer script setup.
+- Larger small text and higher contrast for muted text.
+- No change to checks, findings or the score.
 
 ## Worker pairing
 
-No Worker change required. Works with Worker 2.7.0.
+No Worker change. Works with Worker 2.20.1.

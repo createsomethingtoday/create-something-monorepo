@@ -1,5 +1,5 @@
 /** Spend tracking and dispatch idempotency. There is no financial admission ceiling. */
-export type Provider = 'pdl' | 'clay' | 'exa' | 'apify';
+export type Provider = 'pdl' | 'clay' | 'exa' | 'apify' | 'treg';
 export type BudgetGrant = { id: string; provider: Provider; token: string; npi: string };
 export type BudgetOptions = {
   agencyApiKey?: string;
@@ -44,6 +44,7 @@ export async function budgetRequest(
   return data.data;
 }
 export async function readEnrichmentReadiness(provider: Provider, options: BudgetOptions) {
+  if(provider === 'clay') throw new Error('Provider retired.');
   try {
     return await budgetRequest(options, provider);
   } catch {

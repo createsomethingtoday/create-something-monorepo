@@ -3,6 +3,7 @@ import type { HistoryItem } from '../../src/lib/npg/astryx/types';
 const id = '0d0822cf-c2ac-4713-a6ba-fef887b7bccc';
 const source = {
   tool: 'search_registry_sourcing',
+  assistantMessageIndex: 1,
   data: {
     run_id: 'abnationalrun_fixture',
     total: 231,
@@ -23,7 +24,7 @@ const source = {
       }
     ],
     csv_download_url:
-      'https://createsomething.agency/delivery/abundance/sourcing.csv?run_id=abnationalrun_fixture&taxonomy_code=363LF0000X%2C363LA2200X'
+      'https://createsomething.agency/delivery/abundance/sourcing.csv?run_id=abnationalrun_fixture&taxonomy_code=363LF0000X%2C363LA2200X%2C363LG0600X'
   }
 };
 export function fixture(mode: string | null) {
@@ -42,7 +43,7 @@ export function fixture(mode: string | null) {
         { role: 'user', text: 'Find NPs near Springfield, MO, and keep the complete CSV.' },
         {
           role: 'assistant',
-          text: '231 matching candidates in this snapshot. [Download complete CSV](https://createsomething.agency/delivery/abundance/sourcing.csv?run_id=abnationalrun_fixture&taxonomy_code=363LF0000X%2C363LA2200X). Board certification and active licensure remain unknown.'
+          text: '231 matching candidates in this snapshot. [Download complete CSV](https://createsomething.agency/delivery/abundance/sourcing.csv?run_id=abnationalrun_fixture&taxonomy_code=363LF0000X%2C363LA2200X%2C363LG0600X). Board certification and active licensure remain unknown.'
         }
       ],
       sources: [source]
@@ -207,7 +208,7 @@ export function fixture(mode: string | null) {
     view.messages = [
       {
         role: 'user',
-        text: 'Enrich Jamie Example with all four providers, including personal-contact candidates. NPI 1234567890.'
+        text: 'Enrich Jamie Example with PDL, Exa and Skip Trace. Include personal-contact candidates. NPI 1234567890.'
       }
     ];
     view.sources = [source];
@@ -227,23 +228,24 @@ export function fixture(mode: string | null) {
           operation_id: '1d0822cf-c2ac-4713-a6ba-fef887b7bccc'
         },
         review: {
-          provider: 'PDL + Clay + Exa + Skip Trace',
+          providers: ['pdl', 'exa', 'apify', 'treg'],
+          provider: 'PDL + Exa + Skip Trace + Treg',
           currency: 'USD',
           confirmedTrackedUsd: 0.2,
           pendingReceipts: 2,
           historicalSpend: 'Unknown; tracked receipts are not a lifetime total.',
           providerEstimates: [
             { provider: 'pdl', estimated_usd: null },
-            { provider: 'clay', estimated_usd: 0.25 },
+
             { provider: 'exa', estimated_usd: null },
             { provider: 'apify', estimated_usd: null }
           ],
           spendPolicy:
             'Spend tracking only. Estimates are separate from confirmed USD; unknown estimates do not block this request. No application spend limit.',
           contactScope:
-            'One selected NPI. Professional and personal-contact candidates from PDL, public professional contacts from Clay and Exa, and broker personal-contact candidates from Skip Trace. Identity, ownership and consent are unverified.',
+            'One selected NPI. Professional and personal-contact candidates from PDL, public professional contacts from Exa, broker personal-contact candidates from Skip Trace, and contact discovery with vendor line checks from Treg. Identity, ownership and consent are unverified.',
           execution:
-            'All four providers are attempted independently. Failures stay visible. Do not repeat uncertain operations; recover exact existing receipts.'
+            'PDL, Exa, Skip Trace and Treg are attempted independently. Failures stay visible. Do not repeat uncertain operations; recover exact existing receipts.'
         },
         expiresAt: Date.now() + 600000
       };
@@ -282,7 +284,12 @@ export function fixture(mode: string | null) {
           retrieved_at: '2026-11-13T12:00:00Z',
           registry,
           professional: { job_title: 'Nurse practitioner' },
-          personal_contact: { emails: ['synthetic-jamie@example.invalid'] },
+          personal_contact: {
+            personal_emails: ['synthetic-jamie@example.invalid'],
+            recommended_personal_email: 'synthetic-jamie@example.invalid',
+            phone_numbers: ['+15555550100'],
+            mobile_phone: '+15555550100'
+          },
           provenance: { verification: 'unverified', consent_basis: 'not_recorded' }
         },
         clay: uncertain
@@ -349,10 +356,24 @@ export function fixture(mode: string | null) {
           }
         };
       }
+      if (mode === 'complete-treg') {
+        delete providers.clay;
+        providers.treg = {status:'complete',verification:'unverified',contacts:{phone:{status:'found',value:'(555) 555-0100',source:{system:'treg',served_by:'Synthetic finder',identity_source_url:'https://example.invalid/jamie'},verification:{verdict:'live',provider:'Synthetic line checker',checked:true,pending:false,line_type:'mobile'},receipt:{call_id:'synthetic',actual_usd:null,reported_usd:null,settled:false}},email:{status:'not_found'}}};
+        Object.assign(registry,{phone_evidence:{status:'available',phones:[{number:'555-555-0102',role:'practice'},{number:'555-555-0103',role:'practice fax'},{number:'+15555550100',role:'mailing'}]}});
+      }
+      if (mode === 'complete-three') {
+        providers.pdl = {status:'no_match'};
+        providers.exa = {status:'no_match'};
+        providers.apify = {status:'no_contact'};
+        delete providers.clay;
+      }
+      if (['complete-pending','complete-identity-blocked'].includes(mode ?? '')) delete providers.clay;
       view.sources.push({
         tool: 'enrich_candidate_complete_profile',
         data: {
-          status: 'partial',
+          ...(mode === 'complete-treg' ? {active_providers:['pdl','exa','apify','treg']} : {}),
+          status: mode === 'complete-three' ? 'complete' : 'partial',
+          ...(['complete-three','complete-pending','complete-identity-blocked'].includes(mode ?? '') ? {active_providers:['pdl','exa','apify']} : {}),
           npi,
           profile: {
             registry,
@@ -369,7 +390,7 @@ export function fixture(mode: string | null) {
             operation_id: '1d0822cf-c2ac-4713-a6ba-fef887b7bccc',
             actual_usd: 0.2,
             estimated_usd: null,
-            pending_receipts: 2,
+            pending_receipts: mode === 'complete-three' || mode === 'complete-identity-blocked' ? 0 : mode === 'complete-pending' ? 1 : 2,
             historical_status: 'unknown'
           },
           recovery:
@@ -386,7 +407,56 @@ export function fixture(mode: string | null) {
       });
     }
   }
+  if (
+    ['complete-pending', 'complete-partial', 'complete-done', 'complete-identity-blocked'].includes(
+      mode ?? ''
+    )
+  ) {
+    const data = view.sources.find((entry) => entry.tool === 'enrich_candidate_complete_profile')
+      ?.data as any;
+    if (data) {
+      if (mode === 'complete-done') {
+        data.providers.clay = {
+          status: 'review_required',
+          result: { contacts: [{ type: 'email', value: 'synthetic@example.invalid' }] }
+        };
+        data.providers.apify = { status: 'no_contact', charge_reconciled: true };
+        data.status = 'complete';
+        data.spend_tracking.pending_receipts = 0;
+      }
+      if (mode === 'complete-identity-blocked') {
+        data.providers.apify = { status: 'blocked', reason: 'identity_not_resolved' };
+        delete data.providers.clay;
+      }
+      view.enrichmentRecovery = [
+        {
+          actionId: '1d0822cf-c2ac-4713-a6ba-fef887b7bccc',
+          npi: data.npi,
+          status:
+            mode === 'complete-done'
+              ? 'complete'
+              : mode === 'complete-identity-blocked'
+                ? 'blocked'
+                : 'pending',
+          attempts: 1,
+          nextAttemptAt: Date.now() + 60000,
+          deadlineAt: Date.now() + 86400000
+        }
+      ];
+    }
+  }
+  if (mode === 'complete-later-chat') view.messages.push(
+    { role: 'user', text: 'What did Exa return?' },
+    { role: 'assistant', text: 'Exa returned no confirmed contact match. That does not establish that no contact exists.' }
+  );
+  if (mode === 'multi-turn') {
+    view.messages.push({role: 'user', text: 'Now show a different market.'},
+      {role: 'assistant', text: 'A different snapshot has 19 source records.'});
+    view.sources.push({...source, assistantMessageIndex: 3, data: {...source.data, total: 19, unresolved_count: 2}});
+  }
   function listing(): HistoryItem[] {
+    if (mode === 'history-error' && commands.some(command => command.type === 'message'))
+      throw new Error('Synthetic conversation list unavailable');
     return created
       ? [
           {
@@ -471,7 +541,7 @@ export function fixture(mode: string | null) {
               text: '231 matching candidates. Certification remains unknown. <script>alert("untrusted")</script>'
             }
           ],
-          sources: [source]
+          sources: [...view.sources, {...source, assistantMessageIndex: view.messages.length + 1}]
         };
       } else
         view = {

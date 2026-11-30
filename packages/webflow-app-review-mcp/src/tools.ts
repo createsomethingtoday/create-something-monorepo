@@ -4,6 +4,10 @@ import { createHash } from 'node:crypto';
 
 import type { AirtableClient, AppReviewVersion, CollaboratorRef } from './airtable.js';
 import { AirtableClientError, assertReviewerAssignmentReadOnly, compareExceptionItems } from './airtable.js';
+import type { DeveloperDocsConfig } from './developer-docs.js';
+import { DOCS_SEARCH_MODES, searchDeveloperDocs } from './developer-docs.js';
+import type { LiveListing, LiveListingConfig } from './live-listing.js';
+import { LIVE_LISTING_STATUSES, LIVE_LISTING_VISIBILITIES, readLiveListing, writeLiveListing } from './live-listing.js';
 import type { ZendeskClient } from './zendesk.js';
 import { ZENDESK_WRITABLE_STATUSES, ZendeskClientError, renderCreatorFacingHtml } from './zendesk.js';
 import {
@@ -18,6 +22,8 @@ import {
 } from './review-comments.js';
 import {
   APP_REVIEW_FIELD_MAP,
+  BACKEND_HOSTING_MODEL_OPTIONS,
+  BACKEND_RUNTIME_OPTIONS,
   CAPABILITIES_OPTIONS,
   EXCEPTION_STATUS_OPTIONS,
   EXCEPTION_TYPE_OPTIONS,
@@ -40,6 +46,10 @@ type ClientFactory = () => AirtableClient;
 type ReviewerFactory = () => { email?: string | null } | null;
 type ZendeskFactory = () => ZendeskClient | null;
 type ReviewCommentsFactory = () => ReviewCommentsClient | null;
+/** Config for the live Marketplace listing route. No apiKey = the live listing tools refuse to run. */
+type LiveListingFactory = () => LiveListingConfig;
+/** Config for the developer docs search. No index = the search uses the docs site answer only. */
+type DeveloperDocsFactory = () => DeveloperDocsConfig;
 
 const collaboratorRefSchema = z.object({
   id: z.string().min(1),
@@ -472,12 +482,102 @@ function requireZendesk(getZendesk: ZendeskFactory, verb: 'reads' | 'writes'): Z
   return zendesk;
 }
 
+const APP_LISTING_RESOURCE_TYPE = 'INTEGRATION';
+
+type ListingAsset = { assetId?: string; listingProfileIds?: string[] };
+
+/**
+ * The Airtable `App ID` values of the asset. Checked against Snowflake 2026-11-17: the value is the listing
+ * profile (MRP) ID when the app has a listing, and the Webflow app ID when it has none yet.
+ */
+function assetListingIds(asset: ListingAsset): string[] {
+  return (asset.listingProfileIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * Picks the listing profile ID to call the route with. Without mrp_id, the asset must hold exactly one ID.
+ * With mrp_id, a read may target any listing; a write needs the asset to hold at least one ID, because
+ * ownership is proved against those IDs after the read.
+ */
+function resolveListingId(asset: ListingAsset, requested: string | undefined, isWrite: boolean): { mrpId: string; fromAsset: boolean } {
+  const linked = assetListingIds(asset);
+  const wanted = requested?.trim().toLowerCase();
+  if (wanted) {
+    if (isWrite && linked.length === 0) {
+      throw new AirtableClientError(
+        'LIVE_LISTING_ASSET_MISMATCH',
+        'The asset has no App ID in Airtable, so this listing cannot be matched to it. A write needs that match.',
+        409,
+        { assetId: asset.assetId ?? null, mrpId: wanted },
+      );
+    }
+    return { mrpId: wanted, fromAsset: linked.includes(wanted) };
+  }
+  if (linked.length === 1) return { mrpId: linked[0]!, fromAsset: true };
+  throw new AirtableClientError(
+    linked.length === 0 ? 'LIVE_LISTING_ID_UNAVAILABLE' : 'LIVE_LISTING_ID_AMBIGUOUS',
+    linked.length === 0
+      ? 'The asset has no App ID in Airtable, so no listing is linked. Supply mrp_id to read a listing.'
+      : 'The asset holds more than one App ID. Supply mrp_id to pick one.',
+    409,
+    { assetId: asset.assetId ?? null, assetAppIds: linked },
+  );
+}
+
+/** Reads the listing. A 404 on an ID taken from the asset means that ID is the Webflow app ID, not a listing. */
+async function readListingForAsset(config: LiveListingConfig, target: { mrpId: string; fromAsset: boolean }, asset: ListingAsset): Promise<LiveListing> {
+  try {
+    return await readLiveListing(config, target.mrpId);
+  } catch (error) {
+    if (target.fromAsset && error instanceof AirtableClientError && error.code === 'LIVE_LISTING_NOT_FOUND') {
+      throw new AirtableClientError(
+        'LIVE_LISTING_NOT_FOUND',
+        'No listing profile has the App ID on this asset. Airtable holds the Webflow app ID until the listing sync links the listing, so the app has no listing yet or the sync has not run. Supply mrp_id if the listing exists.',
+        404,
+        { assetId: asset.assetId ?? null, assetAppId: target.mrpId },
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * An app listing belongs to the asset when the asset's App ID is the listing profile ID, or is the Webflow
+ * app ID that the listing is for (a listing the daily sync has not linked yet).
+ */
+function listingMatchesAsset(listing: LiveListing, asset: ListingAsset): boolean {
+  const ids = assetListingIds(asset);
+  if (listing.resourceType !== APP_LISTING_RESOURCE_TYPE) return false;
+  const resourceId = listing.resourceId?.toLowerCase();
+  return ids.includes(listing.mrpId.toLowerCase()) || (resourceId !== undefined && ids.includes(resourceId));
+}
+
+/** A listing write must target the app listing of the asset under review, not a template, library, or other app. */
+function assertListingBelongsToAsset(listing: LiveListing, asset: ListingAsset): void {
+  if (!listingMatchesAsset(listing, asset)) {
+    throw new AirtableClientError(
+      'LIVE_LISTING_ASSET_MISMATCH',
+      'This listing does not belong to the asset. It must be an app listing (INTEGRATION) whose profile ID or app ID is the App ID on the Airtable asset.',
+      409,
+      {
+        assetId: asset.assetId ?? null,
+        assetAppIds: assetListingIds(asset),
+        listingMrpId: listing.mrpId,
+        listingResourceType: listing.resourceType,
+        listingResourceId: listing.resourceId,
+      },
+    );
+  }
+}
+
 export function registerTools(
   server: McpServer,
   getClient: ClientFactory,
   getReviewer: ReviewerFactory = () => null,
   getZendesk: ZendeskFactory = () => null,
   getReviewComments: ReviewCommentsFactory = () => null,
+  getLiveListing: LiveListingFactory = () => ({}),
+  getDeveloperDocs: DeveloperDocsFactory = () => ({}),
 ): void {
   // Null until the comments Worker URL and key are set; every comment behaviour below is then off.
   const reviewComments = getReviewComments();
@@ -1438,7 +1538,7 @@ export function registerTools(
 
   server.tool(
     'app_review_update_version_review',
-    'Update review fields on an Asset Version record, including exception and hold fields. Reviewer assignment is read-only; never send reviewer, even null. review_status requires explicit operator status_change confirmation and a fresh expected status. Preparing a review cycle is read-only via app_review_get_review_context. Exception sequencing rule: fill exception_type + exception_rationale first, then flip exception_status to 🆕Requested in a separate call — the status flip triggers the #app-review-exceptions Slack post. Refuses an approved review_status while any ⚖️exception on the app is undecided, and refuses exception_status ❌Denied while ⚖️Exceptions items are undecided.',
+    'Update review fields on an Asset Version record, including exception and hold fields, and backend_observed_in_review (what the reviewer saw of a backend during bundle, injected-script, or install checks that the developer declaration does not cover; it never substitutes for the declaration, which the developer completes on the next Update). Reviewer assignment is read-only; never send reviewer, even null. review_status requires explicit operator status_change confirmation and a fresh expected status. Preparing a review cycle is read-only via app_review_get_review_context. Exception sequencing rule: fill exception_type + exception_rationale first, then flip exception_status to 🆕Requested in a separate call — the status flip triggers the #app-review-exceptions Slack post. Refuses an approved review_status while any ⚖️exception on the app is undecided, and refuses exception_status ❌Denied while ⚖️Exceptions items are undecided.',
     {
       version_id: z.string().min(1),
       review_status: z.enum(REVIEW_STATUS_OPTIONS).optional(),
@@ -1454,6 +1554,7 @@ export function registerTools(
       exception_decision_notes: z.string().optional(),
       hold_reason: z.union([z.enum(HOLD_REASON_OPTIONS), z.null()]).optional(),
       hold_notes: z.string().optional(),
+      backend_observed_in_review: z.string().optional().describe('Reviewer-observed backend the declaration does not cover, e.g. .php endpoints, API calls to a developer domain, a chatbot backend. Never a substitute for the declaration.'),
     },
     async (params) => {
       try {
@@ -1478,6 +1579,7 @@ export function registerTools(
           exception_decision_notes: params.exception_decision_notes,
           hold_reason: params.hold_reason,
           hold_notes: params.hold_notes,
+          backend_observed_in_review: params.backend_observed_in_review,
         });
 
         if (Object.keys(mutation).length === 0) {
@@ -1818,7 +1920,7 @@ export function registerTools(
 
   server.tool(
     'app_review_update_asset_metadata',
-    'Update writable app metadata fields on Assets. Read-only/computed fields are rejected or routed. latest_review_status requires explicit status_change confirmation and a fresh expected status; never change status merely to prepare a review cycle.',
+    'Update writable app metadata fields on Assets, including the self-attested backend declaration (backend_hosting_model, backend_runtime, backend_runtime_version, backend_hosting_provider, backend_frameworks, backend_web_servers, backend_declared_at) when a reviewer corrects a plausibility error. Read-only/computed fields are rejected or routed. latest_review_status requires explicit status_change confirmation and a fresh expected status; never change status merely to prepare a review cycle.',
     {
       asset_id: z.string().min(1),
       app_name: z.string().optional(),
@@ -1845,6 +1947,13 @@ export function registerTools(
       support_email_or_url: z.string().optional(),
       preview_site_url: z.string().url().optional(),
       promo_video_url: z.string().url().optional(),
+      backend_hosting_model: z.enum(BACKEND_HOSTING_MODEL_OPTIONS).optional(),
+      backend_runtime: z.enum(BACKEND_RUNTIME_OPTIONS).optional(),
+      backend_runtime_version: z.string().optional(),
+      backend_hosting_provider: z.string().optional(),
+      backend_frameworks: z.string().optional().describe('Comma-separated framework labels, e.g. "Express, Next.js".'),
+      backend_web_servers: z.string().optional().describe('Comma-separated web server, proxy, or gateway labels, e.g. "nginx, Cloudflare".'),
+      backend_declared_at: z.string().datetime({ offset: true }).optional(),
       marketplace_status: z.enum(MARKETPLACE_STATUS_OPTIONS).optional(),
       latest_review_status: z.enum(REVIEW_STATUS_OPTIONS).optional(),
       status_change: statusChangeSchema.optional(),
@@ -1907,6 +2016,13 @@ export function registerTools(
           support_email_or_url: params.support_email_or_url,
           preview_site_url: params.preview_site_url,
           promo_video_url: params.promo_video_url,
+          backend_hosting_model: params.backend_hosting_model,
+          backend_runtime: params.backend_runtime,
+          backend_runtime_version: params.backend_runtime_version,
+          backend_hosting_provider: params.backend_hosting_provider,
+          backend_frameworks: params.backend_frameworks,
+          backend_web_servers: params.backend_web_servers,
+          backend_declared_at: params.backend_declared_at,
           marketplace_status: params.marketplace_status,
         });
 
@@ -1979,7 +2095,7 @@ export function registerTools(
 
   server.tool(
     'app_review_set_marketplace_status',
-    'Set the Marketplace Status on an app asset.',
+    'Set the Marketplace Status on an app asset. This updates the Airtable record only. 6️⃣Suspended⏸️ records a suspension that was set in Webflow Admin; it does not suspend the app.',
     {
       asset_id: z.string().min(1),
       marketplace_status: z.enum(MARKETPLACE_STATUS_OPTIONS),
@@ -1990,6 +2106,105 @@ export function registerTools(
         await requireAppAsset(client, params.asset_id);
         const updated = await client.setMarketplaceStatus(params.asset_id, params.marketplace_status);
         return asSuccess({ updated_asset: updated });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_get_live_listing',
+    'Read-only: return the live Webflow Marketplace listing profile (MRP) for an app asset: status, visibility, and whether it shows in the Marketplace (APPROVED and PUBLIC). This is the Webflow record, not the Airtable Marketplace Status. The listing profile ID comes from the asset (the Airtable App ID field, filled by the daily listing sync). Pass mrp_id only when that fails: the asset has no ID, more than one, or a listing the sync has not linked yet. The result says whether the listing belongs to the asset.',
+    {
+      asset_id: z.string().min(1),
+      mrp_id: z.string().min(1).optional(),
+    },
+    async (params) => {
+      try {
+        const asset = await requireAppAsset(getClient(), params.asset_id);
+        const listing = await readListingForAsset(getLiveListing(), resolveListingId(asset, params.mrp_id, false), asset);
+        return asSuccess({
+          listing,
+          belongs_to_asset: listingMatchesAsset(listing, asset),
+          asset: { assetId: asset.assetId, appIds: assetListingIds(asset), marketplaceStatus: asset.marketplaceStatus ?? null },
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_set_live_listing',
+    'PRODUCTION WRITE to Webflow: set the status, visibility, or both on the live Marketplace listing profile (MRP) of an app. APPROVED + PUBLIC makes the app show in the Marketplace; any other pair removes it. Use only when the reviewer explicitly asks for this exact change. Read first with app_review_get_live_listing and pass the values you read as expected. Does not change Airtable: update Marketplace Status there separately. Needs a signed-in reviewer.',
+    {
+      asset_id: z.string().min(1),
+      mrp_id: z.string().min(1).optional(),
+      status: z.enum(LIVE_LISTING_STATUSES).optional(),
+      visibility: z.enum(LIVE_LISTING_VISIBILITIES).optional(),
+      expected: z.object({
+        status: z.string().nullable(),
+        visibility: z.string().nullable(),
+      }),
+      confirm_live_listing_write: z.literal(true),
+    },
+    async (params) => {
+      try {
+        const actor = requireReviewerEmail(getReviewer);
+        if (params.confirm_live_listing_write !== true) {
+          throw new AirtableClientError(
+            'LIVE_LISTING_CONFIRMATION_REQUIRED',
+            'Set confirm_live_listing_write to true only after the reviewer approves this exact change.',
+            400,
+          );
+        }
+        if (params.status === undefined && params.visibility === undefined) {
+          throw new AirtableClientError('NO_MUTATION_FIELDS', 'Supply status, visibility, or both.', 400);
+        }
+        const asset = await requireAppAsset(getClient(), params.asset_id);
+        const config = getLiveListing();
+        const target = resolveListingId(asset, params.mrp_id, true);
+        const before = await readListingForAsset(config, target, asset);
+        const mrpId = before.mrpId;
+        assertListingBelongsToAsset(before, asset);
+        if (before.status !== params.expected.status || before.visibility !== params.expected.visibility) {
+          throw new AirtableClientError(
+            'LIVE_LISTING_CONFLICT',
+            'The live listing differs from the expected starting state. Read it again and reconfirm before you write.',
+            409,
+            { expected: params.expected, current: { status: before.status, visibility: before.visibility } },
+          );
+        }
+        const after = await writeLiveListing(config, mrpId, {
+          status: params.status,
+          visibility: params.visibility,
+        });
+        return asSuccess({ before, after, changed_by: actor, airtable_updated: false });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_search_developer_docs',
+    'Read-only: find what the Webflow developer docs (developers.webflow.com) state about a rule, API method, scope, or limit. Use it to check an app against the docs and before you cite a rule in feedback. Mode "passages" (the default) returns exact text from the current docs with the section URL: quote that text and link that URL. Mode "answer" returns a summary that the docs site search generated, with source URLs: use it to find your way, and do not quote it as the rule. Ask one question per call and include the exact identifier when you know it (custom_code:write, setExtensionSize). The docs are public and the question leaves this MCP, so do not put secrets or developer personal data in it. The docs do not hold exception decisions: for those use the review context.',
+    {
+      query: z.string().trim().min(3).max(500),
+      mode: z.enum(DOCS_SEARCH_MODES).optional(),
+      top_k: z.number().int().min(1).max(10).optional(),
+      include_beta: z.boolean().optional().describe('Also search the v2 beta docs. Passages mode only.'),
+    },
+    async (params) => {
+      try {
+        return asSuccess(
+          await searchDeveloperDocs(getDeveloperDocs(), {
+            query: params.query,
+            mode: params.mode,
+            topK: params.top_k,
+            includeBeta: params.include_beta,
+          }),
+        );
       } catch (error) {
         return asError(error);
       }

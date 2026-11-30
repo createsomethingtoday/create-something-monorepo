@@ -218,7 +218,7 @@ test('chat availability does not imply paid provider readiness', () => {
     'utf8'
   ).replace(/\s+/g, ' ');
   assert.match(ui, /Enrichment availability/);
-  assert.match(ui, /Complete enrichment attempts PDL, Clay, Exa/);
+  assert.match(ui, /Complete enrichment attempts PDL, Exa, Skip Trace and Treg/);
   assert.match(ui, /There are no application spending limits/);
   assert.match(ui, /Skip Trace review/);
   assert.match(ui, /unknown estimate does not block your review/);
@@ -267,9 +267,7 @@ test('review separates confirmed USD, unknown estimates and historical spend', (
     maximumCost: 100,
     remaining: 99
   });
-  assert.ok(
-    fields.some((f) => f.label === 'Confirmed tracked subtotal (USD)' && f.value === '$0.20 USD')
-  );
+  assert.ok(fields.some((f) => f.label === 'Confirmed subtotal (USD)' && f.value === '$0.20 USD'));
   assert.ok(fields.some((f) => f.label === 'Estimate (USD)' && f.value === 'Unknown'));
   assert.ok(
     fields.some(
@@ -319,6 +317,8 @@ test('only exact known receipt recovery is allowed from an uncertain conversatio
   assert.equal((display as any).canRefreshSkipTrace(view), true);
   assert.equal((display as any).canSendNpgMessage(view, 'Refresh Skip Trace'), true);
   assert.equal((display as any).canSendNpgMessage(view, 'Enrich another person'), false);
+  const linked = { ...view, sources: [{ ...view.sources[0], existingReceipt: true }] };
+  assert.equal(display.canRefreshSkipTrace(linked as any), false);
   view.sources[0].data.providers.apify.npi = '9999999999';
   assert.equal((display as any).canRefreshSkipTrace(view), false);
 });
@@ -361,34 +361,132 @@ test('explicit original cache status controls per-operation confirmed spend afte
   }
 });
 
-const realExaContactShape={
-  match_status:'verified_match',identity_reason:'Sources associate this practitioner.',
-  professional_contact:{profile_url:'https://clinic.example.com/team',email:'synthetic-exa@example.com',phone:'+15125550101'},
-  source_citations:[{url:'https://clinic.example.com/team'}],
-  identity_verification_status:'source_grounded',contact_route_status:'unverified_enrichment_candidate',outreach_authority_status:'not_established'
+const realExaContactShape = {
+  match_status: 'verified_match',
+  identity_reason: 'Sources associate this practitioner.',
+  professional_contact: {
+    profile_url: 'https://clinic.example.com/team',
+    email: 'synthetic-exa@example.com',
+    phone: '+15125550101'
+  },
+  source_citations: [{ url: 'https://clinic.example.com/team' }],
+  identity_verification_status: 'source_grounded',
+  contact_route_status: 'unverified_enrichment_candidate',
+  outreach_authority_status: 'not_established'
 };
-const realClayContactShape={
-  status:'review_required',contact_status:'public_professional_candidate_unverified',outreach_authority:'not_established',
-  result:{outcome:'candidate',identity_evidence:'Exact NPI is linked to the professional clinic source.',contacts:[{type:'email',value:'synthetic-clay@example.com',source_url:'https://clinic.example.com/contact',publication_context:'professional_contact',evidence_quote:'This clinic lists this professional contact for the practitioner.'}]}
+const realClayContactShape = {
+  status: 'review_required',
+  contact_status: 'public_professional_candidate_unverified',
+  outreach_authority: 'not_established',
+  result: {
+    outcome: 'candidate',
+    identity_evidence: 'Exact NPI is linked to the professional clinic source.',
+    contacts: [
+      {
+        type: 'email',
+        value: 'synthetic-clay@example.com',
+        source_url: 'https://clinic.example.com/contact',
+        publication_context: 'professional_contact',
+        evidence_quote: 'This clinic lists this professional contact for the practitioner.'
+      }
+    ]
+  }
 };
-test('combined evidence projects actual accepted Exa and Clay contacts with source and review labels',()=>{
-  const artifact=display.sourceArtifact({providers:{exa:realExaContactShape,clay:realClayContactShape}});
-  for(const [provider,email] of [['Exa','synthetic-exa@example.com'],['Clay','synthetic-clay@example.com']]){
-    const sections=artifact.sections.filter(s=>s.title.startsWith(provider)&&/professional contact/i.test(s.title));
-    assert.ok(sections.some(s=>s.fields.some(f=>f.value===email)),provider);
-    assert.match(sections.map(s=>s.title).join(' '),/unverified|review required/i);
-    assert.ok(sections.some(s=>s.fields.some(f=>f.value.startsWith('https://clinic.example.com/'))),provider+' provenance');
+test('combined evidence projects actual accepted Exa and Clay contacts with source and review labels', () => {
+  const artifact = display.sourceArtifact({
+    providers: { exa: realExaContactShape, clay: realClayContactShape }
+  });
+  for (const [provider, email] of [
+    ['Exa', 'synthetic-exa@example.com'],
+    ['Clay', 'synthetic-clay@example.com']
+  ]) {
+    const sections = artifact.sections.filter(
+      (s) => s.title.startsWith(provider) && /professional contact/i.test(s.title)
+    );
+    assert.ok(
+      sections.some((s) => s.fields.some((f) => f.value === email)),
+      provider
+    );
+    assert.match(sections.map((s) => s.title).join(' '), /unverified|review required/i);
+    assert.ok(
+      sections.some((s) => s.fields.some((f) => f.value.startsWith('https://clinic.example.com/'))),
+      provider + ' provenance'
+    );
   }
 });
-test('unaccepted Exa or Clay identity states do not project professional contacts',()=>{
-  for(const match_status of ['ambiguous','no_match','unknown']){
-    const a=display.sourceArtifact({...realExaContactShape,match_status});
-    assert.equal(a.sections.some(s=>s.fields.some(f=>f.value==='synthetic-exa@example.com')),false);
+test('unaccepted Exa or Clay identity states do not project professional contacts', () => {
+  for (const match_status of ['ambiguous', 'no_match', 'unknown']) {
+    const a = display.sourceArtifact({ ...realExaContactShape, match_status });
+    assert.equal(
+      a.sections.some((s) => s.fields.some((f) => f.value === 'synthetic-exa@example.com')),
+      false
+    );
   }
-  for(const outcome of ['ambiguous','no_match','unknown']){
-    const a=display.sourceArtifact({...realClayContactShape,result:{...realClayContactShape.result,outcome}});
-    assert.equal(a.sections.some(s=>s.fields.some(f=>f.value==='synthetic-clay@example.com')),false);
+  for (const outcome of ['ambiguous', 'no_match', 'unknown']) {
+    const a = display.sourceArtifact({
+      ...realClayContactShape,
+      result: { ...realClayContactShape.result, outcome }
+    });
+    assert.equal(
+      a.sections.some((s) => s.fields.some((f) => f.value === 'synthetic-clay@example.com')),
+      false
+    );
   }
-  assert.equal(display.sourceArtifact({...realExaContactShape,source_citations:[]}).sections.some(s=>s.fields.some(f=>f.value==='synthetic-exa@example.com')),false);
-  assert.equal(display.sourceArtifact({...realClayContactShape,status:'pending'}).sections.some(s=>s.fields.some(f=>f.value==='synthetic-clay@example.com')),false);
+  assert.equal(
+    display
+      .sourceArtifact({ ...realExaContactShape, source_citations: [] })
+      .sections.some((s) => s.fields.some((f) => f.value === 'synthetic-exa@example.com')),
+    false
+  );
+  assert.equal(
+    display
+      .sourceArtifact({ ...realClayContactShape, status: 'pending' })
+      .sections.some((s) => s.fields.some((f) => f.value === 'synthetic-clay@example.com')),
+    false
+  );
+});
+
+test('approval scope array names providers without presenting cost maximums', () => {
+  const fields = display.reviewFields({providers:['pdl','exa','apify']});
+  assert.deepEqual(fields, [{label:'Providers in this approval',value:'PDL, Exa, Skip Trace'}]);
+});
+
+
+test('Treg is a named provider in exact approval scope and estimates', () => {
+  const fields = display.reviewFields({providers:['pdl','exa','apify','treg'], providerEstimates:[{provider:'treg',estimated_usd:null}]});
+  assert.equal(fields[0].value, 'PDL, Exa, Skip Trace, Treg');
+  assert.equal(fields[1].value, 'Treg: Estimate unknown');
+  const artifact = display.sourceArtifact({providers:{treg:{status:'no_contact',reason:'Synthetic lookup returned no associated numbers'}}});
+  assert.ok(artifact.sections.some(s => s.title.startsWith('Treg · provider outcome') && s.fields.some(f => f.value.includes('Synthetic lookup'))));
+});
+
+test('associated phones deduplicate formats, retain sources and separate fax/shared evidence', async () => {
+  const { associatedPhones } = await import('../src/lib/npg/phones.ts');
+  const rows = associatedPhones({registry:{practice_phone:'(555) 555-0100',practice_fax:'555-555-0101'},providers:{
+    pdl:{status:'matched',personal_contact:{phone_numbers:['+1 555 555 0100','5555550100'],mobile_phone:'5555550100'}},
+    treg:{status:'complete',contacts:{phone:{status:'found',value:'555-555-0100',source:{served_by:'Synthetic provider',identity_source_url:'https://example.invalid/profile'},verification:{line_type:'mobile',verdict:'valid',checked:true}}}}
+  }});
+  assert.equal(rows.length,2);
+  const associated = rows.find(row => row.kind === 'associated')!;
+  assert.equal(associated.sources.length,3);
+  assert.equal(associated.lineType,'mobile');
+  assert.equal(associated.reachability,'Unknown');
+  assert.equal(associated.ownership,'Unknown');
+  assert.equal(associated.consent,'Unknown');
+  assert.deepEqual(associated.vendorReports,['valid']);
+  assert.ok(associated.sources.some(source => source.includes('practice')));
+  assert.ok(rows.some(row => row.kind === 'fax'));
+  assert.deepEqual(associatedPhones({providers:{pdl:{status:'ambiguous',personal_contact:{phone_numbers:['5555550100']}},treg:{contacts:{phone:{status:'unresolved',value:'5555550100'}}}}}),[]);
+});
+
+test('registry phone roles retain conflicts while extensions and international formats stay distinct', async () => {
+  const {associatedPhones} = await import('../src/lib/npg/phones.ts');
+  const rows = associatedPhones({profile:{registry:{phone_evidence:{status:'available',phones:[
+    {number:'5555550100',role:'practice'}, {number:'+1 (555) 555-0100',role:'mailing fax'},
+    {number:'5555550100 x12',role:'mailing'}, {number:'+44 5555550100',role:'mailing'}
+  ]}}}});
+  assert.equal(rows.length,3);
+  assert.ok(rows.some(row=>row.roles.includes('Fax') && row.roles.includes('Associated phone candidate') && row.sources.length===2));
+  assert.ok(rows.some(row=>row.number.endsWith('x12')));
+  assert.ok(rows.some(row=>row.number.startsWith('+44')));
 });

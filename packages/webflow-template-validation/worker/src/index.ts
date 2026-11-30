@@ -18,6 +18,7 @@ import {
 } from '../../shared/designer-enhancements';
 import { normalizePagePath } from '../../shared/page-slugs';
 import { validateContent } from './validators/content-validator';
+import { checkUnusedStylesByPreviewLink } from './validators/designer-unused-styles';
 import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
@@ -52,7 +53,7 @@ import {
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.13.0';
+const WORKER_VERSION = '2.20.3';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -241,6 +242,8 @@ interface ValidationResultRecord {
 	scope?: ValidationRunScope;
 	evidence?: OauthSiteAccessEvidence | null;
 	artifact: ValidationResultArtifactPersistResult;
+	/** Version of the worker, and so of the rule set, that stored the result. Absent on records stored before 2.20.0. */
+	workerVersion?: string;
 }
 
 type BridgeUsageEvent =
@@ -589,11 +592,16 @@ export default {
 				case '/validate':
 					if (request.method !== 'POST') return methodNotAllowed(request);
 					if (await validationStartRateLimited(request, env)) return rateLimitedStartResponse(request, correlationId);
-					return await handleEnhancedValidation(request);
+					return await handleEnhancedValidation(request, env);
 
 				case '/validate/assets':
 					if (request.method !== 'POST') return methodNotAllowed(request);
 					return await handleBatchedAssetValidation(request);
+
+				case '/unused-styles':
+					if (request.method !== 'POST') return methodNotAllowed(request);
+					if (await validationStartRateLimited(request, env)) return rateLimitedStartResponse(request, correlationId);
+					return await handleUnusedStylesByPreviewLink(request, env);
 
 				case '/health':
 					return jsonResponse(
@@ -605,6 +613,7 @@ export default {
 								'/api/validate',
 								'/validate',
 								'/validate/assets',
+								'/unused-styles',
 								'/app-validator/review/start',
 								'/app-validator/review/:jobId/status',
 								'/app-validator/review/:jobId/events',
@@ -1116,6 +1125,8 @@ async function handleValidationSubmit(
 			? body.siteUrl.trim()
 			: undefined;
 	const sanitizedResults = sanitizeValidationResults(body.validationResults);
+	// Kept out of sanitizedResults so the payload hash still identifies the findings, not the run speed.
+	const clientTimings = sanitizeRunTimings(body.validationResults.timings);
 	const payloadHash =
 		(await hashTelemetryValue(JSON.stringify(sanitizedResults))) || `inline_${siteId}`;
 	const clientHash = await getRequestClientHash(request);
@@ -1273,6 +1284,7 @@ async function handleValidationSubmit(
 		correlationId,
 		payloadHash,
 		evidence,
+		clientTimings,
 		validationResults: resultsToRecord
 	});
 	const latestResult: ValidationResultRecord = {
@@ -1289,7 +1301,8 @@ async function handleValidationSubmit(
 		warningCategoryDetails: getWarningCategoryDetails(resultsToRecord),
 		scope: sanitizeValidationScope(resultsToRecord.scope),
 		evidence,
-		artifact: artifactResult
+		artifact: artifactResult,
+		workerVersion: WORKER_VERSION
 	};
 	const previousResult = await getValidationResultState(env, siteId);
 	await persistValidationResultState(env, latestResult);
@@ -1355,6 +1368,8 @@ async function handleValidationSubmit(
 				artifactReason: artifactResult.reason,
 				evidenceType: evidence?.type,
 				evidenceVerified: evidence ? true : undefined,
+				clientTimings,
+				pageSlugsCount: resultsToRecord.scope?.pageSlugsCount,
 				remaining,
 				anomalyReasons
 			}
@@ -1532,7 +1547,8 @@ async function handleValidationSubmissionLatest(
 			warningCategoryDetails: record.warningCategoryDetails || [],
 			scope: record.scope,
 			evidence: record.evidence ?? null,
-			artifact: record.artifact
+			artifact: record.artifact,
+			workerVersion: record.workerVersion
 		},
 		200,
 		request
@@ -1668,7 +1684,7 @@ async function runReviewJob(jobId: string, env: unknown): Promise<void> {
 				skipContent: !runContent,
 				skipAccessibility: !runAccessibility
 			}
-		});
+		}, env);
 
 		await advance(65, 'Merging validation result sets');
 		const merged = mergeReviewResults(job.request.siteUrl, designerResult, enhancedResult);
@@ -1834,7 +1850,7 @@ async function handleDesignerValidation(request: Request): Promise<Response> {
 	}
 }
 
-async function handleEnhancedValidation(request: Request): Promise<Response> {
+async function handleEnhancedValidation(request: Request, env?: unknown): Promise<Response> {
 	try {
 		const body = (await request.json()) as ValidationRequest;
 		if (!body.siteUrl || !body.designerData) {
@@ -1845,7 +1861,7 @@ async function handleEnhancedValidation(request: Request): Promise<Response> {
 			);
 		}
 
-		const result = await performEnhancedValidation(body);
+		const result = await performEnhancedValidation(body, env);
 		return jsonResponse(result, 200, request);
 	} catch (error) {
 		return jsonResponse(
@@ -1873,7 +1889,27 @@ async function performDesignerValidation(
 	};
 }
 
-async function performEnhancedValidation(body: ValidationRequest): Promise<ValidationResponse> {
+/**
+ * `POST /unused-styles` with `{ previewUrl }`: the Designer's Clean up list
+ * for a preview link. The answer never echoes the link or its token.
+ */
+async function handleUnusedStylesByPreviewLink(request: Request, env?: unknown): Promise<Response> {
+	let body: { previewUrl?: unknown } | null = null;
+	try {
+		body = (await request.json()) as { previewUrl?: unknown } | null;
+	} catch {
+		// An unreadable body is the same as no link.
+	}
+	const result = await checkUnusedStylesByPreviewLink(body?.previewUrl, previewSiteDataPathFromEnv(env));
+	return jsonResponse(result, result.status === 'unavailable' && result.reason === 'invalid_preview_link' ? 400 : 200, request);
+}
+
+function previewSiteDataPathFromEnv(env: unknown): string | undefined {
+	const value = (env as { PREVIEW_SITE_DATA_PATH?: unknown } | null | undefined)?.PREVIEW_SITE_DATA_PATH;
+	return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+async function performEnhancedValidation(body: ValidationRequest, env?: unknown): Promise<ValidationResponse> {
 	const options = body.options || {};
 	const cmsTemplateHints = extractCmsTemplateHints(body.designerData);
 
@@ -1883,7 +1919,13 @@ async function performEnhancedValidation(body: ValidationRequest): Promise<Valid
 
 	const contentPromise = options.skipContent
 		? Promise.resolve(createEmptyContentAnalysis())
-		: validateContent(body.siteUrl, body.pageSlugs, options);
+		: validateContent(body.siteUrl, body.pageSlugs, {
+			...options,
+			// A run without Designer data sends a stub with pages only.
+			pageListComplete: Array.isArray(body.designerData?.styles) && body.designerData.styles.length > 0,
+			// Only the worker's own secret names the site data path.
+			previewSiteDataPath: previewSiteDataPathFromEnv(env)
+		});
 
 	const accessibilityPromise = options.skipAccessibility
 		? Promise.resolve(createEmptyAccessibilityAnalysis())
@@ -3086,10 +3128,17 @@ function sanitizeBoundedString(value: unknown, maxLength: number): string | unde
 	return trimmed.slice(0, maxLength);
 }
 
+/** Reviewer-standard issues list pages as { url, detail }; keep both as one label. */
+function labelText(value: unknown): unknown {
+	if (!value || typeof value !== 'object') return value;
+	const { url, detail } = value as { url?: unknown; detail?: unknown };
+	return [url, detail].filter((part) => typeof part === 'string' && part.trim() !== '').join(' — ');
+}
+
 function sanitizeLabelList(value: unknown): string[] {
 	return Array.isArray(value)
 		? value
-				.map((label) => sanitizeBoundedString(label, ISSUE_DETAIL_LABEL_MAX_LENGTH))
+				.map((label) => sanitizeBoundedString(labelText(label), ISSUE_DETAIL_LABEL_MAX_LENGTH))
 				.filter((label): label is string => Boolean(label))
 				.slice(0, ISSUE_DETAIL_PAGE_LIMIT)
 		: [];
@@ -3145,6 +3194,34 @@ function sanitizeValidationIssue(value: unknown): ValidationCategoryIssueDetail 
 		...(location ? { location } : {}),
 		...(details ? { details } : {})
 	};
+}
+
+interface ClientRunTimings {
+	steps: Record<string, number>;
+	counts: Record<string, number>;
+}
+
+const RUN_TIMING_KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
+const RUN_TIMING_KEY_LIMIT = 20;
+const RUN_TIMING_MAX_MS = 60 * 60 * 1000;
+const RUN_TIMING_MAX_COUNT = 1_000_000;
+
+function sanitizeNumberMap(value: unknown, max: number): Record<string, number> {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+	const entries = Object.entries(value as Record<string, unknown>)
+		.filter((entry): entry is [string, number] => RUN_TIMING_KEY.test(entry[0]) && typeof entry[1] === 'number' && Number.isFinite(entry[1]))
+		.slice(0, RUN_TIMING_KEY_LIMIT)
+		.map(([key, number]) => [key, Math.min(max, Math.max(0, Math.round(number)))] as const);
+	return Object.fromEntries(entries);
+}
+
+/** Designer-side run times sent by the extension. Numbers only, bounded, never used for a decision. */
+function sanitizeRunTimings(value: unknown): ClientRunTimings | undefined {
+	if (!value || typeof value !== 'object') return undefined;
+	const { steps, counts } = value as { steps?: unknown; counts?: unknown };
+	const cleanSteps = sanitizeNumberMap(steps, RUN_TIMING_MAX_MS);
+	if (Object.keys(cleanSteps).length === 0) return undefined;
+	return { steps: cleanSteps, counts: sanitizeNumberMap(counts, RUN_TIMING_MAX_COUNT) };
 }
 
 function sanitizeValidationScope(
@@ -3515,6 +3592,7 @@ async function persistValidationResultArtifact(
 		correlationId: string;
 		payloadHash: string;
 		evidence: OauthSiteAccessEvidence | null;
+		clientTimings?: ClientRunTimings;
 		validationResults: ValidationSubmitRequest['validationResults'];
 	}
 ): Promise<ValidationResultArtifactPersistResult> {
@@ -3532,6 +3610,7 @@ async function persistValidationResultArtifact(
 		payload_hash: input.payloadHash,
 		raw_bridge_token_stored: false,
 		evidence: input.evidence,
+		...(input.clientTimings ? { client_timings: input.clientTimings } : {}),
 		validation_results: input.validationResults
 	};
 	const body = JSON.stringify(artifact, null, 2);

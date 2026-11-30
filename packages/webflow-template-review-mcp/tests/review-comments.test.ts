@@ -5,13 +5,14 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { AirtableClient } from '../src/airtable.js';
 import {
+  buildDecisionSummary,
   buildReviewCommentsClient,
   ReviewCommentsClient,
   ReviewCommentsClientError,
   type ReviewComment,
 } from '../src/review-comments.js';
 import type { ReviewerProfile } from '../src/reviewer-directory.js';
-import { registerTools, WRITE_TOOL_NAMES } from '../src/tools.js';
+import { commentWindow, registerTools, WRITE_TOOL_NAMES } from '../src/tools.js';
 import type { ZendeskClient } from '../src/zendesk.js';
 
 type ToolResult = { content: Array<{ type?: string; text?: string }>; isError?: boolean };
@@ -24,6 +25,8 @@ const COMMENT_WRITE_TOOLS = [
   'template_review_release_feedback',
   'template_review_resolve_comment',
 ];
+
+const COMMENT_READ_TOOLS = ['template_review_list_comments', 'template_review_comment_metrics', 'template_review_search_comments'];
 
 const VERSION_ID = 'recTEST_VERSION_1';
 const ASSET_ID = 'recTEST_ASSET_1';
@@ -85,7 +88,9 @@ function comment(overrides: Partial<ReviewComment>): ReviewComment {
 }
 
 /** Records every call; `existing` seeds listVersion, `failWith` makes every call throw. */
-function fakeComments(options: { existing?: ReviewComment[]; failWith?: Error } = {}) {
+const counts = { written: 4, sent: 2, draft: 1, internal: 1, versions: 2, assets: 2, lastAt: '2026-11-11T09:30:00.000Z' };
+
+function fakeComments(options: { existing?: ReviewComment[]; failWith?: Error; nextCursor?: string; summary?: unknown; events?: unknown[] } = {}) {
   const calls: Array<[string, ...unknown[]]> = [];
   const record = <T>(name: string, args: unknown[], value: T): Promise<T> => {
     calls.push([name, ...args]);
@@ -93,11 +98,25 @@ function fakeComments(options: { existing?: ReviewComment[]; failWith?: Error } 
   };
   const client = {
     listVersion: (...args: unknown[]) => record('listVersion', args, options.existing ?? []),
+    search: (...args: unknown[]) => record('search', args, { comments: options.existing ?? [], nextCursor: options.nextCursor ?? null }),
+    metrics: (...args: unknown[]) => {
+      const author = (args[1] as { author?: string }).author ?? null;
+      return record('metrics', args, {
+        from: (args[1] as { from?: string }).from ?? '1970-01-01T00:00:00.000Z',
+        to: '2026-11-17T16:00:00.000Z',
+        author,
+        totals: counts,
+        reviewers: [{ email: 'reviewer@example.com', ...counts }],
+        creatorReplies: author ? null : 3,
+      });
+    },
     add: (...args: unknown[]) => record('add', args, comment({ body: (args[2] as { body: string }).body })),
     edit: (...args: unknown[]) => record('edit', args, comment({ body: args[2] as string, editedAt: 'now' })),
     remove: (...args: unknown[]) => record('remove', args, { deleted: args[0] }),
     release: (...args: unknown[]) => record('release', args, { released: 2 }),
     resolve: (...args: unknown[]) => record('resolve', args, comment({ resolution: args[2] as 'resolved' })),
+    listEvents: (...args: unknown[]) => record('listEvents', args, options.events ?? []),
+    getSummary: (...args: unknown[]) => record('getSummary', args, options.summary ?? null),
   } as unknown as ReviewCommentsClient;
   return { client, calls };
 }
@@ -119,7 +138,7 @@ function fakeAirtable(overrides: Record<string, unknown> = {}) {
 test('comment tools stay unregistered until the comments service is configured', () => {
   const { server, names } = harness();
   registerTools(server, () => fakeAirtable().client, () => reviewer);
-  for (const name of [...COMMENT_WRITE_TOOLS, 'template_review_list_comments']) {
+  for (const name of [...COMMENT_WRITE_TOOLS, ...COMMENT_READ_TOOLS]) {
     assert.equal(names.includes(name), false, `${name} should not register without the service`);
   }
   assert.equal(buildReviewCommentsClient(undefined, 'key'), null);
@@ -128,16 +147,16 @@ test('comment tools stay unregistered until the comments service is configured',
 
 test('comment writes are hidden from read-only sessions; listing stays available', () => {
   for (const name of COMMENT_WRITE_TOOLS) assert.ok(WRITE_TOOL_NAMES.has(name), `${name} must be a write tool`);
-  assert.equal(WRITE_TOOL_NAMES.has('template_review_list_comments'), false);
+  for (const name of COMMENT_READ_TOOLS) assert.equal(WRITE_TOOL_NAMES.has(name), false, name);
 
   const { client } = fakeComments();
   const full = harness();
   registerTools(full.server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => client });
-  for (const name of [...COMMENT_WRITE_TOOLS, 'template_review_list_comments']) assert.ok(full.names.includes(name), name);
+  for (const name of [...COMMENT_WRITE_TOOLS, ...COMMENT_READ_TOOLS]) assert.ok(full.names.includes(name), name);
 
   const readOnly = harness();
   registerTools(readOnly.server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => client }, { allowWrites: false });
-  assert.ok(readOnly.names.includes('template_review_list_comments'));
+  for (const name of COMMENT_READ_TOOLS) assert.ok(readOnly.names.includes(name), name);
   for (const name of COMMENT_WRITE_TOOLS) assert.equal(readOnly.names.includes(name), false, name);
 });
 
@@ -274,7 +293,16 @@ test('approve releases drafts without adding a comment', async () => {
 
   const result = payload(await handlers.get('template_review_approve_version')?.({ version_id: VERSION_ID }));
   assert.equal(result.ok, true);
-  assert.deepEqual(calls, [['release', VERSION_ID, 'Reviewer@Example.com']]);
+  assert.deepEqual(calls, [
+    [
+      'release',
+      VERSION_ID,
+      'Reviewer@Example.com',
+      undefined,
+      undefined,
+      { outcome: 'approved', qualityRating: null, improvementAreas: [], creatorTrustLevel: null, assetType: 'Template' },
+    ],
+  ]);
   assert.equal(result.data.review_comments.feedback_comment_added, false);
 });
 
@@ -311,6 +339,8 @@ test('decisions and release_feedback name the creator from the asset record for 
       versionNumber: 2,
       outcome: 'changes_requested',
     },
+    undefined,
+    { outcome: 'changes_requested', qualityRating: null, improvementAreas: [], creatorTrustLevel: null, assetType: 'Template' },
   ]);
   assert.equal(decision.data.review_comments.creator_email_sent, true);
   assert.deepEqual(decision.data.review_comments.notification, { status: 'sent', sent: 1 });
@@ -508,4 +538,308 @@ test('decision feedback over the comment limit goes out as several comments, and
   registerTools(second.server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => again.client });
   await second.handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: long });
   assert.equal(again.calls.filter(([name]) => name === 'add').length, 0);
+});
+
+test('comment_metrics counts the signed-in reviewer by default, over all time', async () => {
+  const { client, calls } = fakeComments();
+  const { server, handlers } = harness();
+  registerTools(server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => client });
+
+  const mine = payload(await handlers.get('template_review_comment_metrics')?.({ reviewer: 'me' }));
+  assert.deepEqual(calls[0], ['metrics', 'Reviewer@Example.com', { author: 'reviewer@example.com' }]);
+  assert.deepEqual(mine.data, { reviewer: 'reviewer@example.com', from: null, to: '2026-11-17T16:00:00.000Z', ...counts });
+});
+
+test('comment_metrics lists every reviewer for "all" and takes a window and an email', async () => {
+  const { client, calls } = fakeComments();
+  const { server, handlers } = harness();
+  registerTools(server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => client });
+
+  const team = payload(
+    await handlers.get('template_review_comment_metrics')?.({ reviewer: 'all', start_date: '2026-11-01', end_date: '2026-11-15' }),
+  );
+  assert.deepEqual(calls[0], ['metrics', 'Reviewer@Example.com', { from: '2026-11-01T00:00:00.000Z', to: '2026-11-16T00:00:00.000Z' }]);
+  assert.equal(team.data.reviewer, 'all');
+  assert.equal(team.data.from, '2026-11-01T00:00:00.000Z');
+  assert.equal(team.data.creator_replies, 3);
+  assert.deepEqual(team.data.reviewers, [{ reviewer: 'reviewer@example.com', ...counts }]);
+
+  await handlers.get('template_review_comment_metrics')?.({ reviewer: ' Other@Example.com ' });
+  assert.deepEqual(calls[1]?.[2], { author: 'other@example.com' });
+
+  const bad = payload(await handlers.get('template_review_comment_metrics')?.({ reviewer: 'everyone' }));
+  assert.equal(bad.error.code, 'INVALID_REVIEWER');
+  assert.equal(calls.length, 2);
+});
+
+test('commentWindow turns days and dates into a window, end date included', () => {
+  const now = new Date('2026-11-17T12:00:00.000Z');
+  assert.deepEqual(commentWindow({}, now), {});
+  assert.deepEqual(commentWindow({ days: 7 }, now), { from: '2026-11-10T12:00:00.000Z' });
+  assert.deepEqual(commentWindow({ days: 7, end_date: '2026-11-15' }, now), { from: '2026-11-09T00:00:00.000Z', to: '2026-11-16T00:00:00.000Z' });
+  assert.deepEqual(commentWindow({ days: 7, start_date: '2026-11-01' }, now), { from: '2026-11-01T00:00:00.000Z' });
+  assert.deepEqual(commentWindow({ end_date: '2026-11-15' }, now), { to: '2026-11-16T00:00:00.000Z' });
+});
+
+test('search_comments maps kind to the service filters and returns compact rows', async () => {
+  const long = 'x'.repeat(500);
+  const { client, calls } = fakeComments({
+    nextCursor: '2026-11-09T00:00:00.000Z~c-1',
+    existing: [
+      comment({ id: 'c-2', visibility: 'released', releasedAt: '2026-11-10T00:00:00.000Z', body: long, resolution: 'resolved' }),
+      comment({ id: 'c-1', authorRole: 'creator', authorEmail: 'creator@example.com', visibility: 'released', releasedAt: '2026-11-09T00:00:00.000Z', parentId: 'c-0' }),
+    ],
+  });
+  const { server, handlers } = harness();
+  registerTools(server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => client });
+  const search = handlers.get('template_review_search_comments');
+
+  const sent = payload(await search?.({ reviewer: 'me', kind: 'sent', days: undefined, limit: 20, body_chars: 300 }));
+  assert.deepEqual(calls[0], ['search', 'Reviewer@Example.com', { author: 'reviewer@example.com', authorRole: 'reviewer', visibility: 'released', limit: 20 }]);
+  assert.equal(sent.data.count, 2);
+  assert.equal(sent.data.next_cursor, '2026-11-09T00:00:00.000Z~c-1');
+  assert.deepEqual(sent.data.comments[0], {
+    id: 'c-2',
+    version_id: VERSION_ID,
+    asset_id: ASSET_ID,
+    author: 'reviewer@example.com',
+    kind: 'sent',
+    created_at: '2026-11-09T00:00:00.000Z',
+    sent_at: '2026-11-10T00:00:00.000Z',
+    resolution: 'resolved',
+    body: `${'x'.repeat(300)}…`,
+    body_chars: 500,
+  });
+  assert.deepEqual(sent.data.comments[1], {
+    id: 'c-1',
+    version_id: VERSION_ID,
+    asset_id: ASSET_ID,
+    author: 'creator@example.com',
+    kind: 'creator_reply',
+    created_at: '2026-11-09T00:00:00.000Z',
+    parent_id: 'c-0',
+    body: 'Fix the 404 page',
+  });
+
+  // Creator replies have no reviewer author, so "me" does not narrow them.
+  await search?.({ reviewer: 'me', kind: 'creator_reply', asset_id: ASSET_ID, limit: 5, cursor: 'abc', body_chars: 300 });
+  assert.deepEqual(calls[1]?.[2], { assetRef: ASSET_ID, authorRole: 'creator', limit: 5, cursor: 'abc' });
+
+  await search?.({ reviewer: 'all', kind: 'internal', limit: 20, body_chars: 300 });
+  assert.deepEqual(calls[2]?.[2], { authorRole: 'reviewer', visibility: 'internal', limit: 20 });
+
+  await search?.({ reviewer: 'all', asset_id: ASSET_ID, limit: 20, body_chars: 300 });
+  assert.deepEqual(calls[3]?.[2], { assetRef: ASSET_ID, limit: 20 });
+});
+
+test('the comments client sends search and metrics filters as a query string', async () => {
+  const urls: string[] = [];
+  const client = new ReviewCommentsClient({
+    baseUrl: 'https://comments.test/',
+    apiKey: 'k',
+    fetch: (async (input: unknown) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ success: true, data: {} }));
+    }) as typeof fetch,
+  });
+  await client.metrics('r@example.com', { author: 'a+b@example.com', from: '2026-11-01T00:00:00.000Z' });
+  await client.metrics('r@example.com');
+  await client.search('r@example.com', { visibility: 'released', limit: 5, cursor: '2026-11-09T00:00:00.000Z~c-1' });
+  assert.deepEqual(urls, [
+    'https://comments.test/v1/metrics/comments?author=a%2Bb%40example.com&from=2026-11-01T00%3A00%3A00.000Z',
+    'https://comments.test/v1/metrics/comments',
+    'https://comments.test/v1/search/comments?visibility=released&limit=5&cursor=2026-11-09T00%3A00%3A00.000Z%7Ec-1',
+  ]);
+});
+
+const ratedVersion = {
+  ...version,
+  qualityRating: '🥇Exceptional',
+  improvementAreas: ['Template: Accessibility', 'Template: Hierarchy'],
+  creatorTrustLevel: 80,
+};
+const expectedSummary = (outcome: string) => ({
+  outcome,
+  qualityRating: '🥇Exceptional',
+  improvementAreas: ['Template: Accessibility', 'Template: Hierarchy'],
+  creatorTrustLevel: 80,
+  assetType: 'Template',
+});
+
+function summaryHarness(versionRecord: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  const fake = fakeComments();
+  const airtable = fakeAirtable({
+    getScopedVersion: async () => ({ version: versionRecord, asset: { assetId: ASSET_ID } }),
+    requireAssignedVersion: async () => versionRecord,
+    updateVersionReview: async (_id: string, input: object) => ({ ...versionRecord, ...input, reviewStatus: (input as { review_status?: string }).review_status }),
+  });
+  const { server, handlers } = harness();
+  registerTools(server, () => airtable.client, () => reviewer, { getReviewCommentsClient: () => fake.client, ...extra });
+  return { ...fake, handlers };
+}
+
+test('buildDecisionSummary reads the version record and keeps to the service limits', () => {
+  assert.deepEqual(buildDecisionSummary(ratedVersion, { assetType: 'Template' }, 'approved'), expectedSummary('approved'));
+  const cut = buildDecisionSummary(
+    { qualityRating: ' '.concat('x'.repeat(100)), improvementAreas: Array.from({ length: 25 }, () => 'y'.repeat(300)), creatorTrustLevel: 101 },
+    undefined,
+    'rejected',
+  );
+  assert.equal(cut.qualityRating?.length, 80);
+  assert.equal(cut.improvementAreas.length, 20);
+  assert.equal(cut.improvementAreas[0].length, 200);
+  assert.equal(cut.creatorTrustLevel, null);
+  assert.equal(cut.assetType, null);
+  assert.deepEqual(buildDecisionSummary({}, null, 'approved'), { outcome: 'approved', qualityRating: null, improvementAreas: [], creatorTrustLevel: null, assetType: null });
+});
+
+test('each decision tool sends its summary with the release', async () => {
+  const cases: Array<[string, Record<string, unknown>, string]> = [
+    ['template_review_request_changes', { review_feedback: 'Fix it' }, 'changes_requested'],
+    ['template_review_reject_version', { reject_reason: 'Quality', rejection_feedback: 'No' }, 'rejected'],
+    ['template_review_approve_version', {}, 'approved'],
+  ];
+  for (const [tool, input, outcome] of cases) {
+    const { calls, handlers } = summaryHarness(ratedVersion);
+    const result = payload(await handlers.get(tool)?.({ version_id: VERSION_ID, ...input }));
+    assert.equal(result.ok, true, tool);
+    const release = calls.find(([name]) => name === 'release');
+    assert.ok(release, tool);
+    assert.deepEqual(release.slice(1), [VERSION_ID, 'Reviewer@Example.com', undefined, undefined, expectedSummary(outcome)], tool);
+  }
+});
+
+test('with the Airtable automation as sender, decisions send no summary', async () => {
+  for (const [tool, input] of [
+    ['template_review_request_changes', { review_feedback: 'Fix it' }],
+    ['template_review_reject_version', { reject_reason: 'Quality', rejection_feedback: 'No' }],
+    ['template_review_approve_version', {}],
+  ] as const) {
+    const { calls, handlers } = summaryHarness(ratedVersion, { decisionFeedbackByAutomation: true });
+    await handlers.get(tool)?.({ version_id: VERSION_ID, ...input });
+    assert.deepEqual(calls, [], tool);
+  }
+});
+
+test('release_feedback sends the outcome of a decision status, with its rating', async () => {
+  for (const [status, outcome] of [
+    ['📤Changes Requested', 'changes_requested'],
+    ['📤Changes Requested (No Notification)', 'changes_requested'],
+    ['❌Rejected', 'rejected'],
+    ['❌Rejected (No Notification)', 'rejected'],
+    ['✅Approved', 'approved'],
+    ['✅Approved (No Notification)', 'approved'],
+  ]) {
+    const { calls, handlers } = summaryHarness({ ...ratedVersion, reviewStatus: status });
+    await handlers.get('template_review_release_feedback')?.({ version_id: VERSION_ID, expected_drafts: [] });
+    assert.deepEqual(calls.at(-1)?.slice(1), [VERSION_ID, 'Reviewer@Example.com', undefined, [], expectedSummary(outcome)], status);
+  }
+  // A decision status with no rating still sends the outcome.
+  const bare = summaryHarness({ ...version, reviewStatus: '✅Approved' });
+  await bare.handlers.get('template_review_release_feedback')?.({ version_id: VERSION_ID, expected_drafts: [] });
+  assert.equal((bare.calls.at(-1)?.[5] as { outcome: string }).outcome, 'approved');
+});
+
+test('release_feedback without a decision status defaults to changes_requested only with a rating', async () => {
+  const rated = summaryHarness({ ...ratedVersion, reviewStatus: '🏃🏾In Review' });
+  await rated.handlers.get('template_review_release_feedback')?.({ version_id: VERSION_ID, expected_drafts: [] });
+  assert.deepEqual(rated.calls.at(-1)?.[5], expectedSummary('changes_requested'));
+
+  const unrated = summaryHarness({ ...version, reviewStatus: '🏃🏾In Review', improvementAreas: ['Template: Hierarchy'] });
+  await unrated.handlers.get('template_review_release_feedback')?.({ version_id: VERSION_ID, expected_drafts: [] });
+  assert.deepEqual(unrated.calls.at(-1), ['release', VERSION_ID, 'Reviewer@Example.com', undefined, []]);
+});
+
+test('release_feedback still sends its summary when the Airtable automation sends decisions', async () => {
+  const { calls, handlers } = summaryHarness({ ...ratedVersion, reviewStatus: '❌Rejected' }, { decisionFeedbackByAutomation: true });
+  await handlers.get('template_review_release_feedback')?.({ version_id: VERSION_ID, expected_drafts: [] });
+  assert.deepEqual(calls.at(-1)?.[5], expectedSummary('rejected'));
+});
+
+test('list_comments returns the decision summary, and survives a failed summary read', async () => {
+  const summary = { ...expectedSummary('changes_requested'), versionRef: VERSION_ID, assetRef: ASSET_ID, setAt: '2026-11-19T00:00:00.000Z', text: { before: [], areasLabel: null, areas: [], after: [], links: [] } };
+  const ok = fakeComments({ summary });
+  const first = harness();
+  registerTools(first.server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => ok.client });
+  const result = payload(await first.handlers.get('template_review_list_comments')?.({ version_id: VERSION_ID }));
+  assert.deepEqual(result.data.decision_summary, summary);
+  assert.equal(result.data.decision_summary_error, undefined);
+  assert.deepEqual(ok.calls.at(-1), ['getSummary', VERSION_ID, 'Reviewer@Example.com']);
+
+  const none = harness();
+  registerTools(none.server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => fakeComments().client });
+  assert.equal(payload(await none.handlers.get('template_review_list_comments')?.({ version_id: VERSION_ID })).data.decision_summary, null);
+
+  const broken = {
+    listVersion: async () => [comment({})],
+    getSummary: async () => {
+      throw new ReviewCommentsClientError('REVIEW_COMMENTS_UNREACHABLE', 'Review comments service did not respond: down', 503);
+    },
+  } as unknown as ReviewCommentsClient;
+  const failing = harness();
+  registerTools(failing.server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => broken });
+  const failed = payload(await failing.handlers.get('template_review_list_comments')?.({ version_id: VERSION_ID }));
+  assert.equal(failed.ok, true);
+  assert.equal(failed.data.decision_summary, null);
+  assert.match(failed.data.decision_summary_error, /did not respond/);
+  assert.equal(failed.data.comments.length, 1);
+});
+
+test('list_comments returns what the creator was told about the review, and survives a failed events read', async () => {
+  const started = { id: 'e1', versionRef: VERSION_ID, assetRef: ASSET_ID, kind: 'review_started', occurredAt: '2026-11-24T20:00:00.000Z', email: 'sent', emailSentAt: '2026-11-24T20:00:00.000Z' };
+  const ok = fakeComments({ events: [started] });
+  const first = harness();
+  registerTools(first.server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => ok.client });
+  const result = payload(await first.handlers.get('template_review_list_comments')?.({ version_id: VERSION_ID }));
+  assert.deepEqual(result.data.events, [started]);
+  assert.equal(result.data.events_error, undefined);
+  assert.ok(ok.calls.some((call) => call[0] === 'listEvents' && call[1] === VERSION_ID && call[2] === 'Reviewer@Example.com'));
+
+  const broken = {
+    listVersion: async () => [comment({})],
+    getSummary: async () => null,
+    listEvents: async () => {
+      throw new ReviewCommentsClientError('REVIEW_COMMENTS_UNREACHABLE', 'Review comments service did not respond: down', 503);
+    },
+  } as unknown as ReviewCommentsClient;
+  const failing = harness();
+  registerTools(failing.server, () => fakeAirtable().client, () => reviewer, { getReviewCommentsClient: () => broken });
+  const failed = payload(await failing.handlers.get('template_review_list_comments')?.({ version_id: VERSION_ID }));
+  assert.equal(failed.ok, true);
+  assert.deepEqual(failed.data.events, []);
+  assert.match(failed.data.events_error, /did not respond/);
+  assert.equal(failed.data.comments.length, 1);
+});
+
+test('the client reads the events of a version with GET', async () => {
+  const seen: Array<{ url: string; method?: string }> = [];
+  const client = new ReviewCommentsClient({
+    baseUrl: 'https://comments.test',
+    apiKey: 'k',
+    fetch: (async (url: string, init?: RequestInit) => {
+      seen.push({ url, method: init?.method });
+      return new Response(JSON.stringify({ success: true, data: [] }), { status: 200 });
+    }) as unknown as typeof fetch,
+  });
+  assert.deepEqual(await client.listEvents('v1', 'a@example.com'), []);
+  assert.deepEqual(seen, [{ url: 'https://comments.test/v1/versions/v1/events', method: 'GET' }]);
+});
+
+test('the client sends summary on release and reads and sets it with GET and PUT', async () => {
+  const seen: Array<{ url: string; method?: string; body?: unknown }> = [];
+  const client = new ReviewCommentsClient({
+    baseUrl: 'https://comments.test',
+    apiKey: 'k',
+    fetch: (async (url: string, init?: RequestInit) => {
+      seen.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({ success: true, data: init?.method === 'POST' ? { released: 1 } : null }), { status: 200 });
+    }) as unknown as typeof fetch,
+  });
+  const summary = buildDecisionSummary(ratedVersion, { assetType: 'Template' }, 'approved');
+  await client.release('v1', 'a@example.com', undefined, undefined, summary);
+  assert.deepEqual(seen[0], { url: 'https://comments.test/v1/versions/v1/release', method: 'POST', body: { summary } });
+  await client.getSummary('v1', 'a@example.com');
+  assert.deepEqual(seen[1], { url: 'https://comments.test/v1/versions/v1/summary', method: 'GET', body: undefined });
+  await client.setSummary('v1', summary, 'a@example.com');
+  assert.deepEqual(seen[2], { url: 'https://comments.test/v1/versions/v1/summary', method: 'PUT', body: { summary } });
 });

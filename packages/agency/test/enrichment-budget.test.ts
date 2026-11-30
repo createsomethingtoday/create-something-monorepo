@@ -11,6 +11,7 @@ import {
 function fixture() {
   const sql = new DatabaseSync(':memory:');
   sql.exec(readFileSync('migrations/0064_enrichment_budget.sql', 'utf8'));
+  sql.exec(readFileSync('migrations/0068_npg_treg_enrichment_provider.sql', 'utf8'));
   class Statement {
     constructor(
       readonly q: string,
@@ -47,7 +48,7 @@ test('tracking admits distinct requests without known prices or historical USD',
     f.sql.close();
   }
 });
-test('four one-use candidate grants retain replay protection without a financial hold', async () => {
+test('four active one-use candidate grants retain replay protection without a financial hold', async () => {
   const f = fixture();
   try {
     const r = await reserveEnrichment(f.db, 'complete', 'c'.repeat(64), '1234567893');
@@ -55,7 +56,7 @@ test('four one-use candidate grants retain replay protection without a financial
     await assert.rejects(claimEnrichment(f.db, { ...grant, npi: '1234567894' }));
     await claimEnrichment(f.db, grant);
     await assert.rejects(claimEnrichment(f.db, grant));
-    for (const p of ['clay', 'exa', 'apify'] as const) await claimEnrichment(f.db, r.grants[p]!);
+    for (const p of ['exa', 'apify', 'treg'] as const) await claimEnrichment(f.db, r.grants[p]!);
     assert.throws(() => f.sql.exec('DELETE FROM npg_enrichment_requests'));
     assert.throws(() => f.sql.exec('UPDATE npg_enrichment_grants SET consumed=0'));
   } finally {
