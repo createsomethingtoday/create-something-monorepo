@@ -1,0 +1,13 @@
+{
+  "base": "app_BASE_ID",
+  "tables": {
+    "assets": "tbl_ASSETS"
+  },
+  "assetFields": {
+    "name": "fld_NAME",
+    "clientId": "fld_CLIENT_ID",
+    "workspaceId": "fld_WORKSPACE_ID",
+    "workspaceIdOverride": "fld_WORKSPACE_ID_OVERRIDE",
+    "wfEmailOverride": "fld_WF_EMAIL_OVERRIDE"
+  }
+}
