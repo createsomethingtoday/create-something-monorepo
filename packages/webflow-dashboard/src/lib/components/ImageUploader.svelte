@@ -46,6 +46,7 @@
 	let error = $state<string | null>(null);
 	// Notes of the thumbnail image check. They never stop an upload.
 	let checkWarnings = $state<string[]>([]);
+	let checkRun = 0;
 	let uploadProgress = $state(0);
 	let fileInput: HTMLInputElement | undefined = $state();
 	const isInteractive = $derived(isSingleUploadInteractive({ disabled, isUploading }));
@@ -100,9 +101,34 @@
 		return null;
 	}
 
+	/**
+	 * Asks the thumbnail image check for notes on the file that was just uploaded.
+	 * It runs after the upload and never blocks: on any problem there is no note.
+	 * Only the newest upload of this field may set the notes.
+	 */
+	async function requestCheckWarnings(file: File) {
+		const run = ++checkRun;
+		try {
+			const formData = new FormData();
+			formData.append('file', file);
+			formData.append('thumbnailRole', thumbnailRole);
+			const response = await fetch('/api/upload/thumbnail-check', { method: 'POST', body: formData });
+			const data = (await response.json().catch(() => ({}))) as {
+				warnings?: { message?: unknown }[];
+			};
+			const messages = Array.isArray(data.warnings)
+				? data.warnings.flatMap((w) => (typeof w?.message === 'string' ? [w.message] : []))
+				: [];
+			if (run === checkRun) checkWarnings = messages;
+		} catch {
+			// No note.
+		}
+	}
+
 	async function uploadFile(file: File) {
 		error = null;
 		checkWarnings = [];
+		checkRun += 1;
 
 		// Track upload attempt - security paper trail
 		trackEvent('image_upload_attempted', {
@@ -137,9 +163,6 @@
 			const formData = new FormData();
 			formData.append('file', file);
 			formData.append('type', uploadType);
-			if (uploadType === 'thumbnail') {
-				formData.append('thumbnailRole', thumbnailRole);
-			}
 
 			// Include dimensions for thumbnail validation on server
 			if (dimensions) {
@@ -164,15 +187,13 @@
 				throw new Error(errorData.message || 'Upload failed');
 			}
 
-			const data = (await response.json()) as {
-				url: string;
-				key: string;
-				size: number;
-				warnings?: { message: string }[];
-			};
+			const data = (await response.json()) as { url: string; key: string; size: number };
 			uploadProgress = 100;
 			onchange?.(data.url);
-			checkWarnings = (data.warnings ?? []).map((warning) => warning.message);
+			// The upload is done. The image check runs after it and never delays it.
+			if (uploadType === 'thumbnail') {
+				void requestCheckWarnings(file);
+			}
 
 			// Track successful upload - security paper trail
 			trackEvent('image_upload_success', {
@@ -239,6 +260,7 @@
 		onchange?.(null);
 		error = null;
 		checkWarnings = [];
+		checkRun += 1;
 		toast.info('Image removed');
 	}
 

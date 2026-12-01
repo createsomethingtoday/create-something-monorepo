@@ -48,9 +48,10 @@ export const DEFAULTS = {
    * - Through OpenRouter (the service path), 2026-12-01: median 6.0 s, 95% within
    *   8.6 s, 99% within 10.4 s. At 8 s, 818 of 897 calls finish (91.2%); at 10 s,
    *   887 (98.9%). The two runs were on different days, so part of the difference
-   *   can be the provider's load. The owner decides if this value changes.
+   *   can be the provider's load.
+   * Owner decision of 2026-12-01: 10 s.
    */
-  timeoutMs: 8000,
+  timeoutMs: 10000,
   /** A thumbnail is at most 300 KB by the upload rule. A larger image is not sent. */
   maxImageBytes: 1024 * 1024,
   /** Spend guard: model calls for each UTC day. Over it, the check is skipped. */
