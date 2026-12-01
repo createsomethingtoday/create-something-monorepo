@@ -21,7 +21,7 @@
  */
 
 import type { ReviewNoteCheckId, ReviewNotePageData, ReviewerPageAudit, ValidationIssue } from '../types';
-import { ancestors, attr, classes, isFooter, isNav, normalize, renderedDescendants, text, type MarkupNode } from '../utils/markup';
+import { ancestors, attr, classes, isFooter, isNav, normalize, rawText, renderedDescendants, text, type MarkupNode } from '../utils/markup';
 
 const CATEGORY = 'Content & Accessibility';
 const LICENSES_PATH = '/licenses';
@@ -111,10 +111,10 @@ const AI_OTHER_SOURCE = /\bchatgpt\b|\bgoogle gemini\b|\bfirefly\b|\bkling\b|\bs
 const AI_SOURCE = new RegExp(`${AI_IMAGE_SOURCE.source}|${AI_OTHER_SOURCE.source}`, 'i');
 /**
  * Any mention of AI in the page content. With one, the page can identify its AI images in words that AI_IDENTIFIED does
- * not know ("Lummi (AI)", "AI illustrations"), so the finding does not block. "AI" is read in capitals only: "lummi.ai"
- * is an address, not a statement.
+ * not know ("Lummi (AI)", "Lummi (ai)", "AI illustrations"), so the finding does not block. The word "AI" counts in
+ * any capitalization when it stands alone. The end of an address does not count: "lummi.ai" names a site.
  */
-const AI_MENTIONED = /\bAI\b|\bA\.I\.|\b[Aa]rtificial [Ii]ntelligence\b|\b[Gg]enerat(?:ed|ion|ive)\b/;
+const AI_MENTIONED = /(?<![\w./@])ai(?!\w|\.\w)|\ba\.i\.|\bartificial intelligence\b|\bgenerat(?:ed|ion|ive)\b/i;
 const AI_IDENTIFIED = new RegExp(
 	`\\bgenerat(?:ed|ion|ive)\\b|\\bartificial intelligence\\b|\\bai[\\s-](?:images?|imagery|art|artwork|visuals?|photos?|photography|created|made)\\b` +
 		// "made by the author with <tool>" also says how the image was made.
@@ -430,8 +430,8 @@ function isControl(link: MarkupNode): boolean {
 	if (Object.keys(link.attribs ?? {}).some((name) => CUSTOM_DATA_ATTRIBUTE.test(name))) return true;
 	const label = linkLabel(link);
 	if (CONTROL_LABEL.test(label) || CONTROL_LABEL.test(attr(link, 'aria-label').trim())) return true;
-	// An icon with no text names its action in its alt text ("Play", "Close").
-	if (!normalize(text(link)) && renderedDescendants(link).some((el) => CONTROL_LABEL.test(attr(el, 'alt').trim()))) return true;
+	// An icon with no text names its action in its alt text or in the title of an inline SVG ("Play", "Close").
+	if (!normalize(text(link)) && renderedDescendants(link).some((el) => CONTROL_LABEL.test(attr(el, 'alt').trim()) || (el.name === 'title' && CONTROL_LABEL.test(rawText(el).trim())))) return true;
 	const ownClasses = classes(link).filter((name) => !name.startsWith('w-'));
 	if (ownClasses.some((name) => CONTROL_CLASS_WORD.test(name))) return true;
 	// An arrow with no text is the control of a slider or a carousel. An arrow next to text is a link with an icon.
@@ -467,12 +467,22 @@ function linkContext(link: MarkupNode): ReviewNotePageData['placeholderLinks'][n
 	// A social icon often shows its network only in the icon inside the link: the class, the alt text or the file name of the image.
 	const elements = [link, ...parents.slice(0, 1), ...renderedDescendants(link)];
 	const classNames = elements.map((el) => attr(el, 'class')).join(' ');
-	const labels = [...elements.map((el) => `${attr(el, 'aria-label')} ${attr(el, 'alt')} ${attr(el, 'title')} ${fileName(attr(el, 'src'))}`), normalize(text(link))].join(' ');
+	const labels = [...elements.map(iconLabel), normalize(text(link))].join(' ');
 	if (SOCIAL.test(`${classNames} ${labels}`) || SOCIAL_X.test(labels)) return 'social';
 	if (parents.some(isNav)) return 'navigation';
 	if (parents.some(isFooter)) return 'footer';
 	if (classes(link).some((name) => name === 'w-button' || BUTTON_CLASS.test(name))) return 'button';
 	return 'other';
+}
+
+/**
+ * The words an element gives an icon: its label attributes, the file name of an image, the <title> of an inline SVG,
+ * and the symbol an SVG <use> points to. The page text leaves SVG content out, so the title is read here.
+ */
+function iconLabel(el: MarkupNode): string {
+	const title = el.name === 'title' ? rawText(el) : '';
+	const symbol = el.name === 'use' ? `${attr(el, 'href')} ${attr(el, 'xlink:href')}` : '';
+	return `${attr(el, 'aria-label')} ${attr(el, 'alt')} ${attr(el, 'title')} ${fileName(attr(el, 'src'))} ${title} ${symbol}`;
 }
 
 /** The file name of an asset address, without the folder and the query. */

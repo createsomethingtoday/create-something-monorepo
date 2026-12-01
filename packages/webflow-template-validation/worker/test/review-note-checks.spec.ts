@@ -98,6 +98,16 @@ describe('Review-note checks', () => {
 			expect(both[0].howToFix).toContain('role="button"');
 		});
 
+		it('reads the network of an inline SVG icon from its title or its symbol', () => {
+			const icons =
+				'<footer class="footer"><a href="#" class="icon-link w-inline-block"><svg role="img" viewBox="0 0 24 24"><title>Instagram</title><path d="M0 0h24v24H0z"/></svg></a>' +
+				'<a href="#" class="icon-link w-inline-block"><svg viewBox="0 0 24 24"><use href="#icon-linkedin"></use></svg></a></footer>';
+			expect(issues([page('/', NAV + icons)]).map((issue) => [issue.id, issue.severity])).toEqual([['links-placeholder-social', 'warning']]);
+			// An SVG icon with no network name is still a link that goes nowhere.
+			const plain = '<a href="#" class="icon-link w-inline-block"><svg viewBox="0 0 24 24"><title>Arrow right</title><path d="M0 0h24v24H0z"/></svg></a>';
+			expect(issues([page('/', NAV + plain + FOOTER)]).map((issue) => issue.id)).toEqual(['links-placeholder-href']);
+		});
+
 		it('reads the network X from a label or a file name, not from a class', () => {
 			const x = '<footer class="footer"><a href="#" class="icon-link w-inline-block"><img src="https://cdn.example.com/6ab0_x.svg" alt=""/></a><a href="#" class="icon-link" aria-label="X"></a></footer>';
 			expect(issues([page('/', NAV + x)]).map((issue) => issue.id)).toEqual(['links-placeholder-social']);
@@ -402,9 +412,21 @@ describe('Review-note checks', () => {
 		});
 
 		it('only warns when the page mentions AI in words the check does not know', () => {
-			for (const sentence of ['Images: Lummi (AI). Fonts: Google.', 'Illustrations: AI illustrations from Midjourney.', 'Download the images for free from Unsplash and Lummi AI.']) {
+			for (const sentence of [
+				'Images: Lummi (AI). Fonts: Google.',
+				'Images: Lummi (ai).',
+				'Images: Lummi (Ai).',
+				'Illustrations: AI illustrations from Midjourney.',
+				'Download the images for free from Unsplash and Lummi AI.'
+			]) {
 				const result = issues([page('/licenses', `<p>${sentence}</p>`)]);
 				expect(result.map((issue) => [issue.id, issue.severity]), sentence).toEqual([['licenses-ai-source-unclear', 'warning']]);
+			}
+		});
+
+		it('does not read the end of an address as a mention of AI', () => {
+			for (const sentence of ['Images: lummi.ai and unsplash.com.', 'Images: https://www.lummi.ai/ and https://leonardo.ai/', 'Photos: Lummi. Contact: hello@studio.ai. Main paid plan.']) {
+				expect(issues([page('/licenses', `<p>${sentence}</p>`)]).map((issue) => [issue.id, issue.severity]), sentence).toEqual([['licenses-ai-not-identified', 'error']]);
 			}
 		});
 
