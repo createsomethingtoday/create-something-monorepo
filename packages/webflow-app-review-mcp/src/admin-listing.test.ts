@@ -295,6 +295,25 @@ describe('Airtable values', () => {
     expect(parseSupportContact('https://example.com/@team/help')).toEqual({ url: 'https://example.com/@team/help' });
   });
 
+  it('keeps a comma or a semicolon that is part of a support URL', () => {
+    expect(parseSupportContact('https://example.com/help;lang=en')).toEqual({ url: 'https://example.com/help;lang=en' });
+    expect(parseSupportContact('https://example.com/help?topics=forms,automation')).toEqual({
+      url: 'https://example.com/help?topics=forms,automation',
+    });
+    expect(parseSupportContact('help@example.com; https://example.com/help?topics=forms,automation')).toEqual({
+      email: 'help@example.com',
+      url: 'https://example.com/help?topics=forms,automation',
+    });
+  });
+
+  it('splits contacts that a comma or a semicolon joins with no space', () => {
+    const both = { email: 'help@example.com', url: 'https://example.com/help' };
+    expect(parseSupportContact('https://example.com/help, help@example.com')).toEqual(both);
+    expect(parseSupportContact('https://example.com/help;help@example.com')).toEqual(both);
+    expect(parseSupportContact('mailto:help@example.com,https://example.com/help')).toEqual(both);
+    expect(parseSupportContact('https://example.com/help,https://example.com/other')).toEqual({ url: 'https://example.com/help' });
+  });
+
   it('counts an emoji as one character, as the route does', () => {
     const emoji = String.fromCodePoint(0x1f680);
 

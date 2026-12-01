@@ -147,6 +147,8 @@ export function parseAltTextLines(value: unknown): string[] {
 }
 
 const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+/** A "," or ";" in a URL that a second URL, a mailto link, or an email follows. */
+const NEXT_CONTACT_PATTERN = /[,;]+(?=https?:\/\/|mailto:|[^\s@<>,;/]+@[^\s@<>,;/]+\.[^\s@<>,;/]+(?:[,;]|$))/i;
 
 /**
  * The asset has one field for the support contact. It holds an email, a URL, or both
@@ -154,14 +156,24 @@ const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
  */
 export function parseSupportContact(value: unknown): AdminListingSupport {
   const support: AdminListingSupport = {};
-  for (const part of trimmed(value).split(/[\s,;]+/).filter(Boolean)) {
-    // A URL is checked first: a URL can hold an "@" and must not be read as an email.
-    if (/^https?:\/\/\S+$/i.test(part)) {
-      if (!support.url) support.url = part;
-      continue;
+  // A URL has no space, so each part between spaces holds one contact or contacts joined by "," or ";".
+  for (const token of trimmed(value).split(/\s+/).filter(Boolean)) {
+    let rest = token;
+    while (rest) {
+      // A URL is checked first: a URL can hold an "@" and must not be read as an email.
+      if (/^https?:\/\//i.test(rest)) {
+        // A URL can hold "," and ";". Only a separator that starts a new contact ends the URL.
+        const next = NEXT_CONTACT_PATTERN.exec(rest);
+        const url = (next ? rest.slice(0, next.index) : rest).replace(/[,;]+$/, '');
+        rest = next ? rest.slice(next.index + next[0].length) : '';
+        if (!support.url && /^https?:\/\/\S+$/i.test(url)) support.url = url;
+        continue;
+      }
+      const cut = rest.search(/[,;]/);
+      const candidate = (cut === -1 ? rest : rest.slice(0, cut)).replace(/^mailto:/i, '');
+      rest = cut === -1 ? '' : rest.slice(cut + 1);
+      if (!support.email && EMAIL_PATTERN.test(candidate)) support.email = candidate;
     }
-    const candidate = part.replace(/^mailto:/i, '');
-    if (!support.email && EMAIL_PATTERN.test(candidate)) support.email = candidate;
   }
   return support;
 }
