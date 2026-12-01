@@ -602,7 +602,7 @@ describe('adjustUnusedStyles: a style that the creator states with a keep-style 
 
 	it('takes a stated style off the count, with its own rule and the place of the comment', () => {
 		const data = site(reel(), code('<script>/* keep-style: .reel.is-pin */\nvar el = pick(); el.classList.add(cls)</script>'));
-		expect(stated(data)).toEqual({ counted: ['.old'], removed: ['.reel.is-pin creator-stated'], limit: 3, accepted: ['.reel.is-pin'], notAccepted: [] });
+		expect(stated(data)).toEqual({ counted: ['.old'], removed: ['.reel.is-pin creator-stated'], limit: 2, accepted: ['.reel.is-pin'], notAccepted: [] });
 		expect(adjustUnusedStyles(data)!.removed[0]).toMatchObject({ className: 'is-pin', evidence: expect.stringContaining('site footer code') });
 		// The Designer list does not change.
 		expect(adjustUnusedStyles(data)!.designer).toHaveLength(2);
@@ -620,7 +620,7 @@ describe('adjustUnusedStyles: a style that the creator states with a keep-style 
 		}
 		expect(stated(site(reel()), { publishedScripts: ['/* keep-style: .reel.is-pin */ run()'] }).accepted).toEqual(['.reel.is-pin']);
 		// No comment: nothing changes.
-		expect(stated(site(reel()))).toEqual({ counted: ['.old', '.reel.is-pin'], removed: [], limit: 3, accepted: [], notAccepted: [] });
+		expect(stated(site(reel()))).toEqual({ counted: ['.old', '.reel.is-pin'], removed: [], limit: 2, accepted: [], notAccepted: [] });
 		// A line comment or plain text is not the marked comment.
 		expect(stated(site(reel(), code('<script>// keep-style: .reel.is-pin\nvar s = "keep-style: .reel.is-pin"</script>'))).accepted).toEqual([]);
 	});
@@ -654,13 +654,13 @@ describe('adjustUnusedStyles: a style that the creator states with a keep-style 
 		const comments = olds.map((_, index) => `/* keep-style: .old-${index} */`).join('\n');
 		const data = site([style('.hero', { onPage: true }), ...olds], code(`<script>${comments}</script>`));
 		expect(stated(data)).toMatchObject({
-			counted: ['.old-3', '.old-4'],
-			accepted: ['.old-0', '.old-1', '.old-2'],
-			notAccepted: [{ value: '.old-3', reason: 'over-limit' }, { value: '.old-4', reason: 'over-limit' }]
+			counted: ['.old-2', '.old-3', '.old-4'],
+			accepted: ['.old-0', '.old-1'],
+			notAccepted: [{ value: '.old-2', reason: 'over-limit' }, { value: '.old-3', reason: 'over-limit' }, { value: '.old-4', reason: 'over-limit' }]
 		});
 		// One style stated two times is one style.
-		const twice = site([style('.hero', { onPage: true }), ...olds], code('<script>/* keep-style: .old-0 */ /* keep-style: .old-0 */ /* keep-style: .old-1 */ /* keep-style: .old-2 */</script>'));
-		expect(stated(twice)).toMatchObject({ accepted: ['.old-0', '.old-1', '.old-2'], notAccepted: [] });
+		const twice = site([style('.hero', { onPage: true }), ...olds], code('<script>/* keep-style: .old-0 */ /* keep-style: .old-0 */ /* keep-style: .old-1 */</script>'));
+		expect(stated(twice)).toMatchObject({ accepted: ['.old-0', '.old-1'], notAccepted: [] });
 		// The limit is a setting. 0 turns the comment off.
 		expect(stated(data, { keepStyleLimit: 5 }).counted).toEqual([]);
 		expect(stated(data, { keepStyleLimit: 0 })).toMatchObject({ counted: ['.old-0', '.old-1', '.old-2', '.old-3', '.old-4'], limit: 0, accepted: [], notAccepted: [] });
@@ -685,7 +685,7 @@ describe('adjustUnusedStyles: a style that the creator states with a keep-style 
 
 	it('does not use the limit for a style that a rule takes off the count', () => {
 		const data = site([style('.nav', { onPage: true }), style('.nav.is-open'), style('.old')], code('<script>/* keep-style: .nav.is-open */ /* keep-style: .old */\ndocument.querySelector(".nav").classList.add("is-open")</script>'));
-		expect(stated(data)).toEqual({ counted: [], removed: ['.nav.is-open script-adds-class', '.old creator-stated'], limit: 3, accepted: ['.old'], notAccepted: [{ value: '.nav.is-open', reason: 'already-not-counted' }] });
+		expect(stated(data)).toEqual({ counted: [], removed: ['.nav.is-open script-adds-class', '.old creator-stated'], limit: 2, accepted: ['.old'], notAccepted: [{ value: '.nav.is-open', reason: 'already-not-counted' }] });
 	});
 
 	it('accepts a stated style that is in fact unused: the check does not verify the statement', () => {
@@ -701,7 +701,7 @@ describe('adjustUnusedStyles: a style that the creator states with a keep-style 
 	it('tells the creator how to state a style, and which comments were not accepted', () => {
 		const [plain] = generateDesignerUnusedStyleIssues(adjustUnusedStyles(site(reel()))!);
 		expect(plain.howToFix).toContain('/* keep-style: .card.is-open */');
-		expect(plain.howToFix).toContain('at most 3 styles');
+		expect(plain.howToFix).toContain('at most 2 styles');
 		const [off] = generateDesignerUnusedStyleIssues(adjustUnusedStyles(site(reel()), { keepStyleLimit: 0 })!);
 		expect(off.howToFix).not.toContain('keep-style');
 		const [refused] = generateDesignerUnusedStyleIssues(adjustUnusedStyles(site(reel(), code('<script>/* keep-style: .reel.* */ /* keep-style: .gone */</script>')))!);
@@ -719,7 +719,7 @@ describe('checkUnusedStylesByPreviewLink with a keep-style comment', () => {
 	it('gives the stated styles on the form route, which has the site data only', async () => {
 		vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(site([style('.reel', { onPage: true }), style('.reel.is-pin')], { pages: [{ _id: PAGE, postBody: '<script>/* keep-style: .reel.is-pin */</script>' }] })))));
 		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
-		expect(result).toMatchObject({ status: 'checked', designerCount: 1, count: 0, blocking: false, creatorStated: { limit: 3, accepted: ['.reel.is-pin'], notAccepted: [] } });
+		expect(result).toMatchObject({ status: 'checked', designerCount: 1, count: 0, blocking: false, creatorStated: { limit: 2, accepted: ['.reel.is-pin'], notAccepted: [] } });
 		expect(result.status === 'checked' && result.removedStyles).toMatchObject([{ style: '.reel.is-pin', rule: 'creator-stated' }]);
 		// The setting turns the comment off.
 		const off = await checkUnusedStylesByPreviewLink(PREVIEW, PATH, { expiredLink: 'note', frameworkClasses: 'count', publishedLimit: 10, keepStyleLimit: 0 });
@@ -729,10 +729,10 @@ describe('checkUnusedStylesByPreviewLink with a keep-style comment', () => {
 
 describe('unusedStylesPolicyFromEnv', () => {
 	it('keeps the behavior of today unless a setting asks for a change', () => {
-		expect(unusedStylesPolicyFromEnv(undefined)).toEqual({ expiredLink: 'note', frameworkClasses: 'count', publishedLimit: 10, keepStyleLimit: 3 });
-		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'yes', UNUSED_STYLES_FRAMEWORK_CLASSES: 1, UNUSED_STYLES_PUBLISHED_LIMIT: 'any', UNUSED_STYLES_KEEP_COMMENT_LIMIT: 'all' })).toEqual({ expiredLink: 'note', frameworkClasses: 'count', publishedLimit: 10, keepStyleLimit: 3 });
+		expect(unusedStylesPolicyFromEnv(undefined)).toEqual({ expiredLink: 'note', frameworkClasses: 'count', publishedLimit: 10, keepStyleLimit: 2 });
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'yes', UNUSED_STYLES_FRAMEWORK_CLASSES: 1, UNUSED_STYLES_PUBLISHED_LIMIT: 'any', UNUSED_STYLES_KEEP_COMMENT_LIMIT: 'all' })).toEqual({ expiredLink: 'note', frameworkClasses: 'count', publishedLimit: 10, keepStyleLimit: 2 });
 		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'block', UNUSED_STYLES_FRAMEWORK_CLASSES: 'remove', UNUSED_STYLES_PUBLISHED_LIMIT: '0', UNUSED_STYLES_KEEP_COMMENT_LIMIT: '0' })).toEqual({ expiredLink: 'block', frameworkClasses: 'remove', publishedLimit: 0, keepStyleLimit: 0 });
-		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_KEEP_COMMENT_LIMIT: '51' }).keepStyleLimit).toBe(3);
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_KEEP_COMMENT_LIMIT: '51' }).keepStyleLimit).toBe(2);
 		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_KEEP_COMMENT_LIMIT: '5' }).keepStyleLimit).toBe(5);
 		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_PUBLISHED_LIMIT: '-1' }).publishedLimit).toBe(10);
 		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_PUBLISHED_LIMIT: 3 }).publishedLimit).toBe(10);

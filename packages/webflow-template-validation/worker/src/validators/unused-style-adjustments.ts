@@ -132,9 +132,10 @@ export function scriptsInSiteData(siteData: Record<string, unknown>): ScriptSour
 /**
  * The largest number of styles that a creator can state with keep-style
  * comments on one site. Measured 2026-11-30 on 286 sites: the rules missed a
- * style that code adds on 4 sites, at most 2 styles on one site.
+ * style that code adds on 4 sites, at most 2 styles on one site. The limit
+ * covers each measured case.
  */
-export const DEFAULT_KEEP_STYLE_LIMIT = 3;
+export const DEFAULT_KEEP_STYLE_LIMIT = 2;
 
 /** One `keep-style` comment in the custom code. */
 export interface KeepStyleComment {

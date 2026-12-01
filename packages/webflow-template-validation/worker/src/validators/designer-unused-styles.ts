@@ -368,7 +368,7 @@ export interface AdjustOptions {
 	publishedElementIds?: Map<string, string[][]>;
 	/** Default `count`: a framework utility class stays in the count. */
 	frameworkClasses?: FrameworkClassPolicy;
-	/** The largest number of styles that keep-style comments can state. Default 3; `0` turns the comment off. */
+	/** The largest number of styles that keep-style comments can state. Default 2; `0` turns the comment off. */
 	keepStyleLimit?: number;
 }
 
