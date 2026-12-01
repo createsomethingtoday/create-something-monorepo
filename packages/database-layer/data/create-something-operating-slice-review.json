@@ -1,6 +1,6 @@
 {
   "id": "substrate:create-something:operating-slice-review:internal",
-  "generatedAt": "2026-11-22T16:47:41.660Z",
+  "generatedAt": "2026-12-01T16:46:07.965Z",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
   "sourceCoverageId": "substrate:create-something:atlas-coverage:internal",
@@ -65,6 +65,9 @@
         "substrate:create-something:package:create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
         "substrate:create-something:worker:packages-github-actions-runner-broker-wrangler-jsonc",
         "substrate:create-something:worker:packages-gmail-notion-mcp-worker-wrangler-toml",
+        "substrate:create-something:worker:packages-goldin-coordinator-isolated-app-wrangler-jsonc",
+        "substrate:create-something:worker:packages-goldin-coordinator-production-app-wrangler-jsonc",
+        "substrate:create-something:worker:packages-goldin-coordinator-wrangler-jsonc",
         "substrate:create-something:package:create-something-gsap-validation-worker-packages-gsap-validation-worker",
         "substrate:create-something:worker:packages-gsap-validation-worker-wrangler-toml",
         "substrate:create-something:package:halfdozen-youtube-sync-worker-packages-half-dozen-youtube-sync-worker",
@@ -150,6 +153,7 @@
         "substrate:create-something:package:create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
         "substrate:create-something:worker:packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
         "substrate:create-something:worker:packages-webflow-dashboard-wrangler-jsonc",
+        "substrate:create-something:worker:packages-webflow-docs-index-wrangler-toml",
         "substrate:create-something:package:create-something-webflow-marketplace-sync-packages-webflow-marketplace-sync",
         "substrate:create-something:worker:packages-webflow-marketplace-sync-wrangler-toml",
         "substrate:create-something:worker:packages-webflow-mcp-worker-wrangler-toml",
@@ -174,7 +178,7 @@
       "owner": "CREATE SOMETHING",
       "tier": "Automation",
       "surface": "worker",
-      "nodeCount": 157,
+      "nodeCount": 161,
       "evidence": [
         "apps/agency-meta-maintenance/wrangler.jsonc",
         "apps/bettermode-marketplace-creator-agent/wrangler.jsonc",
@@ -225,6 +229,7 @@
         "substrate:create-something:guide:docs-guides-chatgpt-mcp-oauth-managed-bearer-md",
         "substrate:create-something:guide:docs-guides-client-agent-codex-pilot-md",
         "substrate:create-something:guide:docs-guides-cloudflare-bot-access-hardening-md",
+        "substrate:create-something:guide:docs-guides-codex-deepagents-runtime-comparison-md",
         "substrate:create-something:guide:docs-guides-codex-presence-even-g2-md",
         "substrate:create-something:guide:docs-guides-coding-agent-harness-pattern-md",
         "substrate:create-something:guide:docs-guides-commit-driven-marketing-schedule-md",
@@ -250,6 +255,7 @@
         "substrate:create-something:guide:docs-guides-hydra-db-governed-recall-md",
         "substrate:create-something:guide:docs-guides-identity-recovery-repair-md",
         "substrate:create-something:guide:docs-guides-judgment-layer-dogfood-playbook-md",
+        "substrate:create-something:guide:docs-guides-learning-from-shipped-work-md",
         "substrate:create-something:guide:docs-guides-loops-above-agents-md",
         "substrate:create-something:guide:docs-guides-map-product-operations-md",
         "substrate:create-something:guide:docs-guides-marketing-screenshot-image-workflow-md",
@@ -297,7 +303,7 @@
       "owner": "CREATE SOMETHING",
       "tier": "Mixed",
       "surface": "guide",
-      "nodeCount": 88,
+      "nodeCount": 90,
       "evidence": [
         "docs/guides/AGENCY_ARTICLE_IMAGE_WORKFLOW.md",
         "docs/guides/AGENCY_GOVERNANCE_PRODUCTS_OPERATIONS_RUNBOOK.md",
@@ -814,6 +820,7 @@
         "substrate:create-something:package:app-governance-dashboard-packages-app-governance-db-dashboard",
         "substrate:create-something:package:create-something-clearway-packages-clearway",
         "substrate:create-something:package:create-something-concierge-chat-packages-concierge-chat",
+        "substrate:create-something:package:create-something-goldin-coordinator-packages-goldin-coordinator",
         "substrate:create-something:package:create-something-identity-worker-packages-identity-worker",
         "substrate:create-something:package:create-something-webflow-validation-packages-io-workers-webflow-validation",
         "substrate:create-something:package:create-something-lms-packages-lms",
@@ -828,11 +835,12 @@
       "owner": "CREATE SOMETHING",
       "tier": "Judgment",
       "surface": "worker",
-      "nodeCount": 13,
+      "nodeCount": 14,
       "evidence": [
         "packages/app-governance-db/dashboard",
         "packages/clearway",
         "packages/concierge-chat",
+        "packages/goldin-coordinator",
         "packages/identity-worker",
         "packages/io/workers/webflow-validation",
         "packages/lms",
@@ -840,8 +848,7 @@
         "packages/mapping-canvas",
         "packages/maverick",
         "packages/private-pcn",
-        "packages/tend",
-        "packages/webflow-apps-admin/dashboard"
+        "packages/tend"
       ],
       "validationCommands": [
         "pnpm --filter @create-something/database-layer runtime-bindings:generate",
@@ -895,6 +902,94 @@
       "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
       "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
       "nextAction": "Review tool risk, agent ownership, and MCP evidence before enabling production workflow use."
+    },
+    {
+      "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
+      "title": "Mixed worker Atlas coverage",
+      "status": "review_ready",
+      "atlasCoverageGroupIds": [
+        "substrate:create-something:atlas-coverage-group:automation-surface-mixed-worker"
+      ],
+      "recordIds": [
+        "substrate:create-something:package:create-something-a2a-packages-a2a",
+        "substrate:create-something:package:create-something-calm-operator-ink-bridge-packages-calm-operator-ink-bridge",
+        "substrate:create-something:package:goldin-coordination-test-packages-goldin-coordinator-isolated-app",
+        "substrate:create-something:package:goldin-operations-packages-goldin-coordinator-production-app",
+        "substrate:create-something:package:create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
+        "substrate:create-something:package:create-something-landing-page-filter-packages-landing-page-filter",
+        "substrate:create-something:package:pcn-workshop-starter-packages-lms-starter-pcn-workshop",
+        "substrate:create-something:package:create-something-meetings-packages-meetings",
+        "substrate:create-something:package:create-something-relay-packages-relay",
+        "substrate:create-something:package:webflow-template-analyzer-cloudflare-packages-webflow-template-analyzer-cloudflare",
+        "substrate:create-something:package:create-something-webflow-template-views-packages-webflow-template-views"
+      ],
+      "owner": "CREATE SOMETHING",
+      "tier": "Mixed",
+      "surface": "worker",
+      "nodeCount": 11,
+      "evidence": [
+        "packages/a2a",
+        "packages/calm-operator-ink-bridge",
+        "packages/goldin-coordinator/isolated-app",
+        "packages/goldin-coordinator/production-app",
+        "packages/halfdozen-transcript-monitor",
+        "packages/landing-page-filter",
+        "packages/lms/starter/pcn-workshop",
+        "packages/meetings",
+        "packages/relay",
+        "packages/webflow-template-analyzer/cloudflare",
+        "packages/webflow-template-views"
+      ],
+      "validationCommands": [
+        "pnpm --filter @create-something/database-layer runtime-bindings:generate",
+        "pnpm --filter @create-something/database-layer test"
+      ],
+      "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
+      "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
+      "nextAction": "Review runtime ownership and bind approved worker slices to production workflow checks before Cloudflare mutation."
+    },
+    {
+      "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "title": "Database worker Atlas coverage",
+      "status": "review_ready",
+      "atlasCoverageGroupIds": [
+        "substrate:create-something:atlas-coverage-group:database-surface-database-worker"
+      ],
+      "recordIds": [
+        "substrate:create-something:package:app-governance-db-worker-packages-app-governance-db-worker",
+        "substrate:create-something:package:create-something-codebase-vector-database-packages-codebase-vector-database",
+        "substrate:create-something:package:create-something-database-layer-worker-packages-database-layer-worker",
+        "substrate:create-something:package:create-something-halfdozen-zoom-transcript-sync-packages-halfdozen-zoom-transcript-sync",
+        "substrate:create-something:package:create-something-search-packages-search",
+        "substrate:create-something:package:create-something-webflow-docs-index-packages-webflow-docs-index",
+        "substrate:create-something:package:create-something-webflow-scope-watcher-packages-webflow-scope-watcher",
+        "substrate:create-something:package:create-something-webflow-template-search-packages-webflow-template-search",
+        "substrate:create-something:package:create-something-webflow-template-validation-worker-packages-webflow-template-validation-worker",
+        "substrate:create-something:package:create-something-wf-search-category-packages-wf-search-category"
+      ],
+      "owner": "CREATE SOMETHING",
+      "tier": "Database",
+      "surface": "worker",
+      "nodeCount": 10,
+      "evidence": [
+        "packages/app-governance-db/worker",
+        "packages/codebase-vector-database",
+        "packages/database-layer/worker",
+        "packages/halfdozen-zoom-transcript-sync",
+        "packages/search",
+        "packages/webflow-docs-index",
+        "packages/webflow-scope-watcher",
+        "packages/webflow-template-search",
+        "packages/webflow-template-validation/worker",
+        "packages/wf-search-category"
+      ],
+      "validationCommands": [
+        "pnpm --filter @create-something/database-layer runtime-bindings:generate",
+        "pnpm --filter @create-something/database-layer test"
+      ],
+      "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
+      "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
+      "nextAction": "Review runtime ownership and bind approved worker slices to production workflow checks before Cloudflare mutation."
     },
     {
       "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-database-mcp",
@@ -977,88 +1072,6 @@
       "nextAction": "Review the mapped slice and promote only approved records into production workflow use."
     },
     {
-      "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "title": "Database worker Atlas coverage",
-      "status": "review_ready",
-      "atlasCoverageGroupIds": [
-        "substrate:create-something:atlas-coverage-group:database-surface-database-worker"
-      ],
-      "recordIds": [
-        "substrate:create-something:package:app-governance-db-worker-packages-app-governance-db-worker",
-        "substrate:create-something:package:create-something-codebase-vector-database-packages-codebase-vector-database",
-        "substrate:create-something:package:create-something-database-layer-worker-packages-database-layer-worker",
-        "substrate:create-something:package:create-something-halfdozen-zoom-transcript-sync-packages-halfdozen-zoom-transcript-sync",
-        "substrate:create-something:package:create-something-search-packages-search",
-        "substrate:create-something:package:create-something-webflow-scope-watcher-packages-webflow-scope-watcher",
-        "substrate:create-something:package:create-something-webflow-template-search-packages-webflow-template-search",
-        "substrate:create-something:package:create-something-webflow-template-validation-worker-packages-webflow-template-validation-worker",
-        "substrate:create-something:package:create-something-wf-search-category-packages-wf-search-category"
-      ],
-      "owner": "CREATE SOMETHING",
-      "tier": "Database",
-      "surface": "worker",
-      "nodeCount": 9,
-      "evidence": [
-        "packages/app-governance-db/worker",
-        "packages/codebase-vector-database",
-        "packages/database-layer/worker",
-        "packages/halfdozen-zoom-transcript-sync",
-        "packages/search",
-        "packages/webflow-scope-watcher",
-        "packages/webflow-template-search",
-        "packages/webflow-template-validation/worker",
-        "packages/wf-search-category"
-      ],
-      "validationCommands": [
-        "pnpm --filter @create-something/database-layer runtime-bindings:generate",
-        "pnpm --filter @create-something/database-layer test"
-      ],
-      "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
-      "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
-      "nextAction": "Review runtime ownership and bind approved worker slices to production workflow checks before Cloudflare mutation."
-    },
-    {
-      "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
-      "title": "Mixed worker Atlas coverage",
-      "status": "review_ready",
-      "atlasCoverageGroupIds": [
-        "substrate:create-something:atlas-coverage-group:automation-surface-mixed-worker"
-      ],
-      "recordIds": [
-        "substrate:create-something:package:create-something-a2a-packages-a2a",
-        "substrate:create-something:package:create-something-calm-operator-ink-bridge-packages-calm-operator-ink-bridge",
-        "substrate:create-something:package:create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
-        "substrate:create-something:package:create-something-landing-page-filter-packages-landing-page-filter",
-        "substrate:create-something:package:pcn-workshop-starter-packages-lms-starter-pcn-workshop",
-        "substrate:create-something:package:create-something-meetings-packages-meetings",
-        "substrate:create-something:package:create-something-relay-packages-relay",
-        "substrate:create-something:package:webflow-template-analyzer-cloudflare-packages-webflow-template-analyzer-cloudflare",
-        "substrate:create-something:package:create-something-webflow-template-views-packages-webflow-template-views"
-      ],
-      "owner": "CREATE SOMETHING",
-      "tier": "Mixed",
-      "surface": "worker",
-      "nodeCount": 9,
-      "evidence": [
-        "packages/a2a",
-        "packages/calm-operator-ink-bridge",
-        "packages/halfdozen-transcript-monitor",
-        "packages/landing-page-filter",
-        "packages/lms/starter/pcn-workshop",
-        "packages/meetings",
-        "packages/relay",
-        "packages/webflow-template-analyzer/cloudflare",
-        "packages/webflow-template-views"
-      ],
-      "validationCommands": [
-        "pnpm --filter @create-something/database-layer runtime-bindings:generate",
-        "pnpm --filter @create-something/database-layer test"
-      ],
-      "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
-      "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
-      "nextAction": "Review runtime ownership and bind approved worker slices to production workflow checks before Cloudflare mutation."
-    },
-    {
       "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-application-surface-mixed-app",
       "title": "Mixed app Atlas coverage",
       "status": "review_ready",
@@ -1071,23 +1084,55 @@
         "substrate:create-something:app:create-something-draw-landing-webflow-apps-draw-landing-webflow",
         "substrate:create-something:app:create-something-draw-native-apps-draw-native",
         "substrate:create-something:app:create-something-gigi-desktop-apps-gigi-desktop",
-        "substrate:create-something:app:princess-pet-palace-apps-princess-pet-palace",
         "substrate:create-something:app:create-something-webflow-dashboard-cloud-apps-webflow-dashboard-cloud",
         "substrate:create-something:app:create-something-webflow-marketplace-category-cloud-apps-webflow-marketplace-category-cloud"
       ],
       "owner": "CREATE SOMETHING",
       "tier": "Mixed",
       "surface": "app",
-      "nodeCount": 8,
+      "nodeCount": 7,
       "evidence": [
         "apps/atlas-studio-desktop",
         "apps/client-workspace-desktop",
         "apps/draw-landing-webflow",
         "apps/draw-native",
         "apps/gigi-desktop",
-        "apps/princess-pet-palace",
         "apps/webflow-dashboard-cloud",
         "apps/webflow-marketplace-category-cloud"
+      ],
+      "validationCommands": [
+        "pnpm --filter @create-something/database-layer test"
+      ],
+      "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
+      "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
+      "nextAction": "Review the mapped slice and promote only approved records into production workflow use."
+    },
+    {
+      "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-application-surface-automation-app",
+      "title": "Automation app Atlas coverage",
+      "status": "review_ready",
+      "atlasCoverageGroupIds": [
+        "substrate:create-something:atlas-coverage-group:application-surface-automation-app"
+      ],
+      "recordIds": [
+        "substrate:create-something:app:create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
+        "substrate:create-something:app:create-something-bettermode-marketplace-creator-agent-apps-bettermode-marketplace-creator-agent",
+        "substrate:create-something:app:create-something-even-codex-presence-apps-even-codex-presence",
+        "substrate:create-something:app:create-something-even-operator-brief-apps-even-operator-brief",
+        "substrate:create-something:app:create-something-marketplace-template-submission-cloud-apps-marketplace-template-submission-cloud",
+        "substrate:create-something:app:princess-pet-palace-apps-princess-pet-palace"
+      ],
+      "owner": "CREATE SOMETHING",
+      "tier": "Automation",
+      "surface": "app",
+      "nodeCount": 6,
+      "evidence": [
+        "apps/agency-meta-maintenance",
+        "apps/bettermode-marketplace-creator-agent",
+        "apps/even-codex-presence",
+        "apps/even-operator-brief",
+        "apps/marketplace-template-submission-cloud",
+        "apps/princess-pet-palace"
       ],
       "validationCommands": [
         "pnpm --filter @create-something/database-layer test"
@@ -1130,38 +1175,6 @@
       "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
       "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
       "nextAction": "Review the mapped knowledge lane, attach it to owning workflows, and promote approved policy/guide references into operator runbooks."
-    },
-    {
-      "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-application-surface-automation-app",
-      "title": "Automation app Atlas coverage",
-      "status": "review_ready",
-      "atlasCoverageGroupIds": [
-        "substrate:create-something:atlas-coverage-group:application-surface-automation-app"
-      ],
-      "recordIds": [
-        "substrate:create-something:app:create-something-agency-meta-maintenance-apps-agency-meta-maintenance",
-        "substrate:create-something:app:create-something-bettermode-marketplace-creator-agent-apps-bettermode-marketplace-creator-agent",
-        "substrate:create-something:app:create-something-even-codex-presence-apps-even-codex-presence",
-        "substrate:create-something:app:create-something-even-operator-brief-apps-even-operator-brief",
-        "substrate:create-something:app:create-something-marketplace-template-submission-cloud-apps-marketplace-template-submission-cloud"
-      ],
-      "owner": "CREATE SOMETHING",
-      "tier": "Automation",
-      "surface": "app",
-      "nodeCount": 5,
-      "evidence": [
-        "apps/agency-meta-maintenance",
-        "apps/bettermode-marketplace-creator-agent",
-        "apps/even-codex-presence",
-        "apps/even-operator-brief",
-        "apps/marketplace-template-submission-cloud"
-      ],
-      "validationCommands": [
-        "pnpm --filter @create-something/database-layer test"
-      ],
-      "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
-      "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
-      "nextAction": "Review the mapped slice and promote only approved records into production workflow use."
     },
     {
       "id": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-automation-client",
