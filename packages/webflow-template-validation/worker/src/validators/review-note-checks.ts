@@ -89,7 +89,8 @@ const CONTROL_LABEL = /^(?:open|close|menu|toggle|submit|send|search|play|pause|
 const CREDIT_IN_LINK = /©|\(c\)|\bcopyright\b|\ball rights reserved\b|\b(?:design|develop|ma[dk]e|built|build|creat|craft|power|template|theme|site|website)\w*\b[^.]{0,30}\bby\b/i;
 /** The words right before the link, which the link completes: "… by", "©", "Copyright 2026". */
 const CREDIT_BEFORE_LINK = /(?:\bby|©|\(c\)|\bcopyright)\s*(?:\d{4}\s*)?[:\-–—]?\s*["'“‘«(\[]?\s*$/i;
-const SOCIAL = /facebook|instagram|twitter|linkedin|youtube|tiktok|dribbble|behance|pinterest|github|whatsapp|telegram|threads|social/i;
+/** Names of social networks and communities, read in classes, labels and file names. Names that are also common words ("medium", "line") are left out. */
+const SOCIAL = /facebook|instagram|twitter|linkedin|youtube|tiktok|dribbble|behance|pinterest|github|whatsapp|telegram|threads|discord|reddit|snapchat|twitch|mastodon|bluesky|spotify|vimeo|soundcloud|tumblr|substack|messenger|wechat|social/i;
 /** The network X has a one-letter name, so it counts only as a whole word of a label or a file name ("X", "x.svg"). A class such as "overflow-x-hidden" does not name it. */
 const SOCIAL_X = /(?:^|[\s_-])x(?:$|[\s_.-])/i;
 const BUTTON_CLASS = /(?:^|[-_])(?:button|btn|cta)(?:[-_]|$)/i;
@@ -430,8 +431,11 @@ function isControl(link: MarkupNode): boolean {
 	if (Object.keys(link.attribs ?? {}).some((name) => CUSTOM_DATA_ATTRIBUTE.test(name))) return true;
 	const label = linkLabel(link);
 	if (CONTROL_LABEL.test(label) || CONTROL_LABEL.test(attr(link, 'aria-label').trim())) return true;
-	// An icon with no text names its action in its alt text or in the title of an inline SVG ("Play", "Close").
-	if (!normalize(text(link)) && renderedDescendants(link).some((el) => CONTROL_LABEL.test(attr(el, 'alt').trim()) || (el.name === 'title' && CONTROL_LABEL.test(rawText(el).trim())))) return true;
+	// An icon with no text names its action in its alt text or in the title of an inline SVG ("Play", "Close", "Back to top").
+	if (!normalize(text(link))) {
+		const iconNames = renderedDescendants(link).map((el) => (el.name === 'title' ? rawText(el) : attr(el, 'alt')).trim());
+		if (iconNames.some((name) => CONTROL_LABEL.test(name) || BACK_TO_TOP.test(name))) return true;
+	}
 	const ownClasses = classes(link).filter((name) => !name.startsWith('w-'));
 	if (ownClasses.some((name) => CONTROL_CLASS_WORD.test(name))) return true;
 	// An arrow with no text is the control of a slider or a carousel. An arrow next to text is a link with an icon.

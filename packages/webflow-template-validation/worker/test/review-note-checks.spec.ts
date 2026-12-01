@@ -103,6 +103,8 @@ describe('Review-note checks', () => {
 				'<footer class="footer"><a href="#" class="icon-link w-inline-block"><svg role="img" viewBox="0 0 24 24"><title>Instagram</title><path d="M0 0h24v24H0z"/></svg></a>' +
 				'<a href="#" class="icon-link w-inline-block"><svg viewBox="0 0 24 24"><use href="#icon-linkedin"></use></svg></a></footer>';
 			expect(issues([page('/', NAV + icons)]).map((issue) => [issue.id, issue.severity])).toEqual([['links-placeholder-social', 'warning']]);
+			const community = '<footer class="footer"><a href="#" class="icon-link" aria-label="Discord"><svg viewBox="0 0 24 24"></svg></a><a href="#" class="icon-link" aria-label="Reddit"></a></footer>';
+			expect(issues([page('/', NAV + community)]).map((issue) => [issue.id, issue.severity])).toEqual([['links-placeholder-social', 'warning']]);
 			// An SVG icon with no network name is still a link that goes nowhere.
 			const plain = '<a href="#" class="icon-link w-inline-block"><svg viewBox="0 0 24 24"><title>Arrow right</title><path d="M0 0h24v24H0z"/></svg></a>';
 			expect(issues([page('/', NAV + plain + FOOTER)]).map((issue) => issue.id)).toEqual(['links-placeholder-href']);
@@ -144,7 +146,9 @@ describe('Review-note checks', () => {
 			const controls = [
 				'<a href="#" class="back-to-top w-inline-block"><img src="https://cdn.example.com/a.svg" alt=""/></a>',
 				'<a href="#" class="scroll-top-link w-inline-block"><img src="https://cdn.example.com/a.svg" alt=""/></a>',
-				'<a href="#" class="video-thumb w-inline-block"><img src="https://cdn.example.com/p.svg" alt="Play"/></a>'
+				'<a href="#" class="video-thumb w-inline-block"><img src="https://cdn.example.com/p.svg" alt="Play"/></a>',
+				'<a href="#" class="utility-link w-inline-block"><img src="https://cdn.example.com/up.svg" alt="Back to top"/></a>',
+				'<a href="#" class="utility-link w-inline-block"><svg viewBox="0 0 24 24"><title>Back to top</title><path d="M0 0h24v24H0z"/></svg></a>'
 			].join('');
 			expect(detail('links-placeholder-href', [page('/', NAV + controls + FOOTER)])).toBeUndefined();
 			// A class that only holds the word "top" is not a link to the top of the page.
