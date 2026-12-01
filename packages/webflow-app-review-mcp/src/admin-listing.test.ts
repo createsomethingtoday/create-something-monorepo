@@ -111,6 +111,10 @@ class FakeElement {
   ) {
     this._value = value;
   }
+  /** The script reads an input as a page script does. It writes through the prototype setter. */
+  get value() {
+    return this._value;
+  }
   dispatchEvent(event: { type: string }) {
     this.events.push(event.type);
     return true;
@@ -126,6 +130,8 @@ interface RunOptions {
   confirms?: boolean[];
   /** Names of the inputs in the Admin edit form. */
   formInputs?: string[];
+  /** Values that form inputs hold at the start. An input with no entry holds "form value". */
+  formValues?: Record<string, string>;
   addFeatureButton?: boolean;
   patchStatus?: number;
   /** A change that another person saves after the script's first read. */
@@ -140,7 +146,9 @@ async function runScript(script: string, options: RunOptions = {}) {
   const confirms: string[] = [];
   const answers = [...(options.confirms ?? [])];
   const elements = new Map<string, FakeElement>();
-  for (const name of options.formInputs ?? []) elements.set(name, new FakeElement(name, name === 'description' ? 'TEXTAREA' : 'INPUT', 'form value'));
+  for (const name of options.formInputs ?? []) {
+    elements.set(name, new FakeElement(name, name === 'description' ? 'TEXTAREA' : 'INPUT', options.formValues?.[name] ?? 'form value'));
+  }
 
   const valueAccessor = {
     get(this: FakeElement) {
@@ -568,6 +576,32 @@ describe('fill script', () => {
     const run = await runScript(scriptFor('fill', { privacy_policy_url: 'https://example.com/new-privacy' }), { formInputs: FORM });
 
     expect(run.tables[0]![0]!.result).toBe('skipped: no form input named privacyPolicyUrl');
+    expect(run.log.join('\n')).toContain('no field was filled');
+  });
+
+  it('corrects a form input that differs from Airtable when the listing already matches', async () => {
+    // The listing and Airtable agree, but the form holds "form value": an edit that is not saved.
+    const run = await runScript(scriptFor('fill', { short_description: 'Old short description', features: ['Old feature one', 'Old feature two'] }), {
+      formInputs: FORM,
+    });
+
+    expect(run.requests.map((request) => request.method)).toEqual(['GET']);
+    expect(run.elements.get('integrationMetadata.shortDescription')!._value).toBe('Old short description');
+    expect(['features.0', 'features.1'].map((name) => run.elements.get(name)!._value)).toEqual(['Old feature one', 'Old feature two']);
+    expect(run.tables[0]!.map((row) => row.result)).toEqual(['filled', 'filled']);
+    expect(run.warn.join('\n')).toContain('the form held a value that the listing does not have for: short_description, features');
+  });
+
+  it('leaves a form input that already holds the Airtable value', async () => {
+    const first = await runScript(scriptFor('fill', { short_description: 'Old short description' }), { formInputs: FORM });
+    expect(first.elements.get('integrationMetadata.shortDescription')!.events).toEqual(['input', 'change']);
+
+    const run = await runScript(scriptFor('fill', { short_description: 'Old short description' }), {
+      formInputs: FORM,
+      formValues: { 'integrationMetadata.shortDescription': 'Old short description' },
+    });
+    expect(run.elements.get('integrationMetadata.shortDescription')!.events).toEqual([]);
+    expect(run.tables[0]![0]!.result).toBe('same');
     expect(run.log.join('\n')).toContain('no field was filled');
   });
 

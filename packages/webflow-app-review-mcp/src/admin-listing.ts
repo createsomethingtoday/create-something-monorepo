@@ -595,21 +595,39 @@ const FILL_BODY = String.raw`
     if (featureInputs().length !== features.length) return 'skipped: the form did not add the feature rows';
     return fillAll(features.map((feature, index) => ['features.' + index, feature]));
   };
+  const pairsOf = (result) => {
+    if (result.field === 'features') return result.target.map((feature, index) => ['features.' + index, feature]);
+    if (result.field === 'support') return [['support.email', result.target.email], ['support.url', result.target.url]];
+    if (result.field === 'screenshot_alt_text') return result.target.map((altText, index) => ['sliderImages.' + index + '.altText', altText]);
+    return [[inputNames[result.field], result.target]];
+  };
+  // Save sends the form, not the listing. The form can hold an edit that is not saved, or the
+  // values of a page that is not current, so a field that matches on the listing is also checked here.
+  const formHolds = (result) => {
+    if (result.field === 'features' && featureInputs().length !== result.target.length) return false;
+    return pairsOf(result).every((pair) => {
+      const element = byName(pair[0]);
+      return Boolean(element) && sameText(element.value, pair[1]);
+    });
+  };
 
   const report = [];
+  const corrected = [];
   for (const result of results) {
     if (!result.selected) continue;
     let outcome = result.state;
-    if (result.state === 'differs') {
-      if (result.field === 'features') outcome = await fillFeatures(result.target);
-      else if (result.field === 'support') outcome = fillAll([['support.email', result.target.email], ['support.url', result.target.url]]);
-      else if (result.field === 'screenshot_alt_text') outcome = fillAll(result.target.map((altText, index) => ['sliderImages.' + index + '.altText', altText]));
-      else outcome = fillAll([[inputNames[result.field], result.target]]);
+    const formDiffers = result.state === 'same' && !formHolds(result);
+    if (result.state === 'differs' || formDiffers) {
+      outcome = result.field === 'features' ? await fillFeatures(result.target) : fillAll(pairsOf(result));
+      if (formDiffers && outcome === 'filled') corrected.push(result.field);
     }
     report.push({ field: result.field, live: show(result.field, result.live), airtable: result.target === undefined ? '' : show(result.field, result.target), result: outcome });
   }
   console.table(report);
   const filled = report.filter((row) => row.result === 'filled');
+  if (corrected.length) {
+    caution('the form held a value that the listing does not have for: ' + corrected.join(', ') + '. The cause is an edit that is not saved or a page that is not current. The script put the Airtable value in the form.');
+  }
   if (filled.length) {
     caution('filled ' + filled.length + ' field(s) in the form: ' + filled.map((row) => row.field).join(', ') + '. This script sent nothing. Check each value, then click Save.');
   } else {
