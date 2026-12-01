@@ -391,6 +391,10 @@ async function deleteStoredState(storage: DurableObjectStorage): Promise<void> {
 	await storage.delete(['state', STATE_CHUNK_COUNT_KEY, ...Array.from({ length: count }, (_, index) => `state:${index}`)]);
 }
 
+// Thumbnail option jobs for creators: reached only through this entrypoint (service binding), never by URL.
+export { ThumbnailJobsApi } from './thumbnail-jobs';
+import { handleThumbnailObjectRequest, runThumbnailObjectAlarm, workerThumbnailDeps } from './thumbnail-jobs';
+
 export class ReviewJobsDurableObject {
 	private readonly state: DurableObjectState;
 	private readonly env: unknown;
@@ -406,6 +410,8 @@ export class ReviewJobsDurableObject {
 	 * start request returns; an alarm may run for 15 minutes.
 	 */
 	async alarm(): Promise<void> {
+		// A thumbnail job object (keys `tj:`) has its own alarm work. See src/thumbnail-jobs.ts.
+		if (await runThumbnailObjectAlarm(this.state.storage, workerThumbnailDeps(this.env))) return;
 		const stored = (await readStoredState(this.state.storage)) as ReviewJobState | undefined;
 		if (!stored || !stored.pendingRendering) return;
 		const finished = await completeRenderingStage(reviveReviewJobState(stored), this.env);
@@ -417,6 +423,9 @@ export class ReviewJobsDurableObject {
 
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
+
+		const thumbnailResponse = await handleThumbnailObjectRequest(request, this.state.storage, workerThumbnailDeps(this.env));
+		if (thumbnailResponse) return thumbnailResponse;
 
 		if (url.pathname === '/render' && request.method === 'POST') {
 			await this.state.storage.setAlarm(Date.now());
