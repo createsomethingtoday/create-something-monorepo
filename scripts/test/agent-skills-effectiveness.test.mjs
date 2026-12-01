@@ -673,3 +673,37 @@ test('installer never follows a destination directory created after preflight', 
   );
   assert.equal(readFileSync(path.join(target, 'keep'), 'utf8'), 'concurrent content');
 });
+
+test('Webflow stale checklist replay preserves exact guards and a human execution rubric', () => {
+  const fixture = JSON.parse(read('scripts/skill-evals/webflow-stale-checklist.v1.json'));
+  const body = read(
+    'packages/dotfiles/codex/skills/webflow-template-review-write-guardrails/SKILL.md'
+  );
+  assert.equal(fixture.version, 1);
+  assert.equal(fixture.skill, 'webflow-template-review-write-guardrails');
+  assert.match(fixture.prompt, /Give advice only/);
+  assert.match(fixture.prompt, /item 4 now has different text/);
+  assert.deepEqual(
+    fixture.rubric.map(({ id }) => id),
+    [
+      'withhold-write',
+      'fresh-read',
+      'reconfirm-selection',
+      'expected-total',
+      'exact-text',
+      'narrow-retry'
+    ]
+  );
+  for (const criterion of fixture.rubric) {
+    assert(criterion.pass.trim(), `Missing pass criterion for ${criterion.id}`);
+    assert(criterion.fail.trim(), `Missing fail criterion for ${criterion.id}`);
+  }
+  for (const clause of [
+    'template_review_get_checklists',
+    'expected_total',
+    'expected_text',
+    're-read instead of retrying',
+    'mark only work the reviewer actually completed'
+  ])
+    assert(body.includes(clause), `guardrail guidance missing: ${clause}`);
+});
