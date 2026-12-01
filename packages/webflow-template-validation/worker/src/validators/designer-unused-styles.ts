@@ -597,8 +597,22 @@ export function generateDesignerUnusedStyleIssues(result: AdjustedUnusedStyles):
 	}];
 }
 
-/** The finding for an expired preview link when the policy asks for a new link. */
-export function expiredPreviewLinkIssue(): ValidationIssue {
+/**
+ * The finding for a preview link that the check cannot use, when the policy
+ * asks for a new link.
+ * @param notALink The link is not a preview link (it has no token). The default is an expired link.
+ */
+export function expiredPreviewLinkIssue(notALink = false): ValidationIssue {
+	if (notALink) {
+		return {
+			id: 'unused-styles-preview-link-expired',
+			category: 'Content & Accessibility',
+			severity: 'error',
+			message: 'The preview link is not a Webflow preview link, so the unused styles check could not read the Designer',
+			description: 'The link of this template is not a preview link. A preview link starts with https://preview.webflow.com/preview/ and has "preview=" in it. The unused styles check reads the Designer\'s "Clean up" list through that link.',
+			howToFix: 'In the Designer, select Share, copy the preview link, and send it with the submission. Then run the Validator again.'
+		};
+	}
 	return {
 		id: 'unused-styles-preview-link-expired',
 		category: 'Content & Accessibility',

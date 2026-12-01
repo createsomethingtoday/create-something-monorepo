@@ -330,7 +330,7 @@ export async function validateContent(
 			const published = maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0
 				? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url))
 				: [];
-			return designer.expired && options?.unusedStylesPolicy?.expiredLink === 'block' ? [expiredPreviewLinkIssue(), ...published] : published;
+			return (designer.expired || designer.notALink) && options?.unusedStylesPolicy?.expiredLink === 'block' ? [expiredPreviewLinkIssue(designer.notALink === true), ...published] : published;
 		};
 		const issues = [
 			...generateContentIssues(allPages, resolvedChecks),
@@ -486,8 +486,11 @@ const UNUSED_STYLES_ITEM_ROUNDS = 3;
  * @param publishedScripts Script text from the crawled pages. A script on a
  *   page can add a class that the Designer lists as unused.
  */
-async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, publishedScripts: string[], policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean }> {
+async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, publishedScripts: string[], policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean; notALink?: boolean }> {
 	const link = parsePreviewLink(previewUrl);
+	// A link was sent, and it is not a preview link (no token): nobody can
+	// open the site with it. No link at all is a run without the check.
+	if (!link && typeof previewUrl === 'string' && previewUrl.trim() !== '') return { issues: null, expired: false, notALink: true };
 	if (!link || !siteDataPath) return { issues: null, expired: false };
 	try {
 		const answer = await loadPreviewSiteData(link, siteDataPath);

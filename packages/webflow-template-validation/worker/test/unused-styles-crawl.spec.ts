@@ -116,6 +116,26 @@ describe('Unused styles in the content crawl', () => {
 			expect(issue?.details?.unusedStyles).toHaveLength(11);
 		});
 
+		it('reports a link that the check cannot use only when the policy is block', async () => {
+			const linkIssue = async (options: Record<string, unknown>) => {
+				const result = await validateContent(SITE, ['contact'], { excludePageSlugs: ['/style-guide', '/styleguide'], pageListComplete: true, previewSiteDataPath: SITE_DATA_PATH, ...options });
+				return result.issues.find((issue) => issue.id === 'unused-styles-preview-link-expired');
+			};
+			const block = { expiredLink: 'block', frameworkClasses: 'count' };
+			const noToken = 'https://preview.webflow.com/preview/example-template';
+			// A link with no token is not a preview link.
+			serveWithPreview(() => new Response('Not found', { status: 404 }));
+			expect(await linkIssue({ previewUrl: noToken })).toBeUndefined();
+			expect((await linkIssue({ previewUrl: noToken, unusedStylesPolicy: block }))?.message).toContain('not a Webflow preview link');
+			// An expired link.
+			expect((await linkIssue({ previewUrl: PREVIEW, unusedStylesPolicy: block }))?.message).toContain('expired');
+			// No link at all is a run without the check, also with the policy.
+			expect(await linkIssue({ unusedStylesPolicy: block })).toBeUndefined();
+			// A rate limit is not a fault of the link.
+			serveWithPreview(() => new Response('', { status: 429 }));
+			expect(await linkIssue({ previewUrl: PREVIEW, unusedStylesPolicy: block })).toBeUndefined();
+		});
+
 		it('compares the published pages when the worker has no site data path', async () => {
 			const fetchMock = vi.fn(async () => new Response(CSS, { status: 200 }));
 			serve();

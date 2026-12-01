@@ -308,6 +308,8 @@ describe('adjustUnusedStyles', () => {
 			'document.querySelector(".nav.is-open")',
 			'if (el.className === "is-open") run()',
 			'const OPEN = "is-open"; el.classList.add(OPEN)',
+			'const prefix = (name) => "js-" + name; el.classList.add(prefix("is-open"))',
+			'$(el).addClass(prefix("is-open"))',
 			'el.classList.add("is-open-wide")'
 		]) {
 			const code = `const el = document.querySelector(".nav"); ${call}`;
@@ -432,6 +434,16 @@ describe('adjustUnusedStyles: classes that an interaction or a component default
 		const result = adjustUnusedStyles(data)!;
 		expect(result.removed.map((entry) => `${entry.style} ${entry.rule}`)).toEqual(['.pane.is-dark interaction-adds-class', '.row.is-dark interaction-adds-class', '.tab.is-dark interaction-adds-class']);
 		expect(result.adjusted.map((entry) => entry.name)).toEqual(['gone is-dark', 'hero is-dark']);
+	});
+
+	it('reads each part of a selector list as its own interaction target', () => {
+		const dark = style('.is-dark', { onPage: true });
+		const data = site([style('.hero', { onPage: true }), dark, style('.pane', { onPage: true }), style('.tab', { onPage: true }), style('.pane.tab.is-dark'), style('.pane.is-dark'), style('.tab.is-dark')], {
+			ix3Timelines: [{ id: 't-1', deleted: false, actions: [{ targets: [['wf:selector', '.pane, .list .tab', {}]], properties: classChange('addClass', [dark._id]) }] }]
+		});
+		const result = adjustUnusedStyles(data)!;
+		expect(result.removed.map((entry) => entry.style)).toEqual(['.pane.is-dark', '.tab.is-dark']);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['pane tab is-dark']);
 	});
 
 	it('does not read a class inside :not() as a class of the interaction target', () => {

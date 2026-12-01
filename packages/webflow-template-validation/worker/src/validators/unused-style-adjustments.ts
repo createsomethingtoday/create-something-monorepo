@@ -117,13 +117,15 @@ export function createRuntimeClassFinder(scripts: ScriptSource[]): (className: s
 			// The class as one whole word of a string: 'is-open' or "nav is-open".
 			const inString = `["'\`](?:[^"'\`\\n]*\\s)?${name}(?:\\s[^"'\`\\n]*)?["'\`]`;
 			const whole = `(?<![\\w-])${name}(?![\\w-])`;
+			// The class must be a string argument of the call itself: in
+			// add(prefix("is-open")) the string is the argument of another function.
 			const patterns = [
-				new RegExp(`classList\\s*\\.\\s*(?:add|toggle)\\s*\\([^)]{0,200}?${inString}`, 'g'),
+				new RegExp(`classList\\s*\\.\\s*(?:add|toggle)\\s*\\([^()]{0,200}?${inString}`, 'g'),
 				// replace(old, new) adds only its second class.
-				new RegExp(`classList\\s*\\.\\s*replace\\s*\\([^),]{0,200},[^)]{0,200}?${inString}`, 'g'),
-				new RegExp(`\\.(?:addClass|toggleClass)\\s*\\([^)]{0,200}?${inString}`, 'g'),
+				new RegExp(`classList\\s*\\.\\s*replace\\s*\\([^(),]{0,200},[^()]{0,200}?${inString}`, 'g'),
+				new RegExp(`\\.(?:addClass|toggleClass)\\s*\\([^()]{0,200}?${inString}`, 'g'),
 				new RegExp(`className\\s*\\+?=(?!=)[^;\\n]{0,200}?${inString}`, 'g'),
-				new RegExp(`setAttribute\\(\\s*["']class["']\\s*,[^)]{0,200}?${inString}`, 'g'),
+				new RegExp(`setAttribute\\(\\s*["']class["']\\s*,[^()]{0,200}?${inString}`, 'g'),
 				// GSAP: className: "+=is-open"
 				new RegExp(`className\\s*:\\s*["'\`][+-]?=?[^"'\`\\n]{0,200}?${whole}`, 'g'),
 				// Markup that the script writes: class="card is-open"
@@ -250,8 +252,9 @@ function targetClassSets(target: unknown, lookup: StyleLookup): Set<string>[] | 
 		return classes.size > 0 ? [classes] : null;
 	}
 	if (kind === 'wf:selector' && typeof value === 'string') {
-		const classes = classesOfLastCompound(value);
-		return classes.length > 0 ? [new Set(classes)] : null;
+		// `.pane, .tab` names two kinds of element: one class set for each.
+		const sets = value.split(',').map((part) => classesOfLastCompound(part)).filter((classes) => classes.length > 0).map((classes) => new Set(classes));
+		return sets.length > 0 ? sets : null;
 	}
 	if (kind === 'wf:inst' && Array.isArray(value)) {
 		const elementId = value[value.length - 1];
