@@ -24,10 +24,13 @@ import {
 } from './thumbnail-jobs-engine';
 
 import { handleThumbnailFormRoute, isThumbnailFormRouteRequest } from './thumbnail-form-route';
-import { capturePolicyModeFrom } from '../../../webflow-template-review-mcp/src/capture-network-policy';
+import { capturePolicyModeFrom, type CaptureConnection } from '../../../webflow-template-review-mcp/src/capture-network-policy';
 
 export * from './thumbnail-jobs-engine';
 export * from './thumbnail-form-route';
+
+/** This Worker's browser is the hosted one: it answers through the service's own proxy. The capture policy must be told so; it cannot find it out. */
+export const HOSTED_BROWSER: CaptureConnection = 'hosted-proxy';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const json = (value: unknown, status = 200): Response => new Response(JSON.stringify(value), { status, headers: JSON_HEADERS });
@@ -62,7 +65,7 @@ export function browserRenderingThumbnailCapture(env: unknown): ThumbnailJobDeps
 		// When the budget ends first, the browser is closed as soon as it exists.
 		void launching.then((late) => (abandoned ? late.close().catch(() => undefined) : undefined)).catch(() => undefined);
 		try {
-			return await withThumbnailRunLimit(async () => captureThumbnailOptions((await launching) as unknown as ThumbnailBrowser, request, policyMode));
+			return await withThumbnailRunLimit(async () => captureThumbnailOptions((await launching) as unknown as ThumbnailBrowser, request, policyMode, HOSTED_BROWSER));
 		} finally {
 			abandoned = true;
 			await launching.then((browser) => browser.close()).catch(() => undefined);
