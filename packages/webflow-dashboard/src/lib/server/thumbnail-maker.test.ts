@@ -87,6 +87,20 @@ describe('ownership', () => {
 		expect(binding.start).toHaveBeenCalledWith({ source: 'dashboard', ownerKey: OWNER, publishedUrl: 'https://example-template.webflow.io/' });
 	});
 
+	it('passes the id of the press on, so a repeat of the same press gives the same run; a value that is not an id is not passed', async () => {
+		const binding = jobs();
+		const attempt = '0f8fad5b-d9cb-469f-a165-70867728950e';
+		await startThumbnailOptions({ assetId: 'recOwn', email: OWNER, airtable, jobs: binding, attempt });
+		await startThumbnailOptions({ assetId: 'recOwn', email: OWNER, airtable, jobs: binding, attempt });
+		expect(binding.start).toHaveBeenNthCalledWith(1, { source: 'dashboard', ownerKey: OWNER, publishedUrl: 'https://example-template.webflow.io/', attemptId: attempt });
+		expect(binding.start).toHaveBeenNthCalledWith(2, { source: 'dashboard', ownerKey: OWNER, publishedUrl: 'https://example-template.webflow.io/', attemptId: attempt });
+		for (const wrong of [undefined, '', 'abc', 7, { id: attempt }, `${attempt}x`, '../x']) {
+			const other = jobs();
+			await startThumbnailOptions({ assetId: 'recOwn', email: OWNER, airtable, jobs: other, attempt: wrong });
+			expect(other.start, String(wrong)).toHaveBeenCalledWith({ source: 'dashboard', ownerKey: OWNER, publishedUrl: 'https://example-template.webflow.io/' });
+		}
+	});
+
 	it("refuses another creator's listing and a listing that does not exist, and starts nothing", async () => {
 		const binding = jobs();
 		expect(await startThumbnailOptions({ assetId: 'recOther', email: OWNER, airtable, jobs: binding })).toMatchObject({ status: 403, body: { code: 'FORBIDDEN' } });

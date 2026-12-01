@@ -41,7 +41,7 @@ export type ThumbnailJobStart =
 
 /** The service binding to the validation worker's ThumbnailJobsApi entrypoint. */
 export interface ThumbnailJobsBinding {
-	start(input: { source: 'dashboard'; ownerKey: string; publishedUrl: string }): Promise<ThumbnailJobStart>;
+	start(input: { source: 'dashboard'; ownerKey: string; publishedUrl: string; attemptId?: string }): Promise<ThumbnailJobStart>;
 	status(input: { jobId: string; ownerKey: string }): Promise<ThumbnailJobView | null>;
 	file(input: { jobId: string; ownerKey: string; name: string }): Promise<ArrayBuffer | null>;
 }
@@ -88,12 +88,16 @@ export interface AssetLookup {
 	getAssetForOwner(assetId: string, email: string): Promise<{ asset: Asset | null; isOwner: boolean }>;
 }
 
+const ATTEMPT_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /** Starts a run for a listing of the signed-in creator. */
 export async function startThumbnailOptions(input: {
 	assetId: string;
 	email: string;
 	airtable: AssetLookup;
 	jobs: ThumbnailJobsBinding | null;
+	/** The id of one press of the start button, made by the page. A repeat with the same id gives the same run. */
+	attempt?: unknown;
 }): Promise<ThumbnailMakerResponse> {
 	if (!input.jobs) return refused(404, 'DISABLED', 'Thumbnail options are turned off.');
 	const { asset, isOwner } = await input.airtable.getAssetForOwner(input.assetId, input.email);
@@ -103,7 +107,9 @@ export async function startThumbnailOptions(input: {
 	if (!publishedUrl) return refused(400, 'NO_PUBLISHED_ADDRESS', 'This listing has no published webflow.io address.');
 	let started: ThumbnailJobStart;
 	try {
-		started = await input.jobs.start({ source: 'dashboard', ownerKey: input.email, publishedUrl });
+		// Only an id in the form of a UUID goes on. Any other value starts a run with no id, as before.
+		const attemptId = typeof input.attempt === 'string' && ATTEMPT_PATTERN.test(input.attempt) ? input.attempt : undefined;
+		started = await input.jobs.start({ source: 'dashboard', ownerKey: input.email, publishedUrl, ...(attemptId ? { attemptId } : {}) });
 	} catch {
 		return refused(502, 'UNAVAILABLE', 'The thumbnail service did not answer.');
 	}

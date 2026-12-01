@@ -20,10 +20,38 @@ describe('the setting on the page', () => {
 });
 
 describe('a run', () => {
-	it('starts with a POST that carries no address', async () => {
-		const fetcher = vi.fn(async () => json({ ok: true, job: job('queued') }, 202));
+	it('starts with a POST that carries no address, only the id of this press', async () => {
+		const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => json({ ok: true, job: job('queued') }, 202));
 		expect(await startThumbnailRun('rec1', fetcher as unknown as typeof fetch)).toMatchObject({ job: { jobId: 'j1' } });
-		expect(fetcher).toHaveBeenCalledWith('/api/assets/rec1/thumbnail-options', { method: 'POST' });
+		const [url, init] = fetcher.mock.calls[0];
+		expect(url).toBe('/api/assets/rec1/thumbnail-options');
+		expect(init?.method).toBe('POST');
+		const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+		expect(Object.keys(body)).toEqual(['attempt']);
+		expect(body.attempt).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+		// Each press has its own id.
+		await startThumbnailRun('rec1', fetcher as unknown as typeof fetch);
+		expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body)).attempt).not.toBe(body.attempt);
+	});
+
+	it('repeats a start one time when its answer was lost, with the same id, so the service gives the same run', async () => {
+		let calls = 0;
+		const bodies: string[] = [];
+		const fetcher = (async (_url: string, init?: RequestInit) => {
+			bodies.push(String(init?.body));
+			calls += 1;
+			if (calls === 1) throw new Error('network');
+			return json({ ok: true, job: job('queued') }, 202);
+		}) as unknown as typeof fetch;
+		expect(await startThumbnailRun('rec1', fetcher)).toMatchObject({ job: { jobId: 'j1' } });
+		expect(bodies.length).toBe(2);
+		expect(bodies[1]).toBe(bodies[0]);
+		// Two lost answers: the page says that the service is not available. No third try.
+		const down = vi.fn(async () => {
+			throw new Error('network');
+		});
+		expect(await startThumbnailRun('rec1', down as unknown as typeof fetch)).toEqual({ code: 'UNAVAILABLE' });
+		expect(down).toHaveBeenCalledTimes(2);
 	});
 
 	it('gives the code and the wait of a refused start', async () => {

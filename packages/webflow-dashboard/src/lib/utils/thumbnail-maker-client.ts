@@ -37,11 +37,25 @@ async function readJob(response: Response): Promise<{ job: ThumbnailJobView } | 
 	return { code: body?.code ?? 'UNAVAILABLE', retryAfterSeconds: body?.retryAfterSeconds };
 }
 
-export async function startThumbnailRun(assetId: string, fetcher: Fetch = fetch): Promise<{ job: ThumbnailJobView } | ThumbnailMakerFailure> {
+/** A new id for one press of the start button. */
+export const newThumbnailAttempt = (): string => crypto.randomUUID();
+
+/**
+ * Starts a run. `attempt` is the id of this press of the button: the same id
+ * sent again (a second click, a repeat after a lost answer) gives the same run
+ * and takes no second count.
+ */
+export async function startThumbnailRun(assetId: string, fetcher: Fetch = fetch, attempt: string = newThumbnailAttempt()): Promise<{ job: ThumbnailJobView } | ThumbnailMakerFailure> {
+	const send = () => fetcher(base(assetId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attempt }) });
 	try {
-		return await readJob(await fetcher(base(assetId), { method: 'POST' }));
+		return await readJob(await send());
 	} catch {
-		return { code: 'UNAVAILABLE' };
+		// The request or its answer was lost. One repeat with the same id: if the first one started a run, this gives that run.
+		try {
+			return await readJob(await send());
+		} catch {
+			return { code: 'UNAVAILABLE' };
+		}
 	}
 }
 
