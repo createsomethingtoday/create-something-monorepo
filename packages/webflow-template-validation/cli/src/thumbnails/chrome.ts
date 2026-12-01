@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import type {
 	ThumbnailBrowser,
+	ThumbnailBrowserResponse,
 	ThumbnailBrowserPage,
 	ThumbnailBrowserRequest
 } from '../../../../webflow-template-review-mcp/src/thumbnail-options-capture.ts';
@@ -171,11 +172,13 @@ class Page implements ThumbnailBrowserPage {
 	private currentUrl = 'about:blank';
 	private mainFrameId = '';
 	private readonly requestHandlers: Array<(request: ThumbnailBrowserRequest) => void> = [];
+	private readonly responseHandlers: Array<(response: ThumbnailBrowserResponse) => void> = [];
 
 	constructor(
 		private readonly connection: Connection,
 		private readonly targetId: string,
-		private readonly sessionId: string
+		private readonly sessionId: string,
+		private readonly proxyAuth?: { username: string; password: string }
 	) {}
 
 	private send(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
@@ -192,6 +195,24 @@ class Page implements ThumbnailBrowserPage {
 			const frame = params.frame as { id?: string; parentId?: string; url?: string } | undefined;
 			if (frame && !frame.parentId && frame.url) this.currentUrl = frame.url;
 		});
+		// The address that answered each request, for the check of the network policy.
+		await this.send('Network.enable');
+		this.connection.on(this.sessionId, 'Network.responseReceived', (params) => {
+			const response = params.response as { url?: string; remoteIPAddress?: string } | undefined;
+			const seen: ThumbnailBrowserResponse = { url: () => String(response?.url ?? ''), remoteAddress: () => ({ ip: response?.remoteIPAddress }) };
+			for (const handler of this.responseHandlers) handler(seen);
+		});
+		if (this.proxyAuth) {
+			const auth = this.proxyAuth;
+			this.connection.on(this.sessionId, 'Fetch.authRequired', (params) => {
+				const fromProxy = (params.authChallenge as { source?: string } | undefined)?.source === 'Proxy';
+				// Only the proxy of this run gets the password. A site that asks for a login gets no answer.
+				void this.send('Fetch.continueWithAuth', {
+					requestId: String(params.requestId),
+					authChallengeResponse: fromProxy ? { response: 'ProvideCredentials', username: auth.username, password: auth.password } : { response: 'CancelAuth' }
+				}).catch(() => undefined);
+			});
+		}
 		this.connection.on(this.sessionId, 'Page.navigatedWithinDocument', (params) => {
 			if (params.frameId === this.mainFrameId && typeof params.url === 'string') this.currentUrl = params.url;
 		});
@@ -210,6 +231,7 @@ class Page implements ThumbnailBrowserPage {
 			const requestId = String(params.requestId);
 			const request: ThumbnailBrowserRequest = {
 				isNavigationRequest: () => params.resourceType === 'Document',
+				resourceType: () => String(params.resourceType ?? 'other').toLowerCase(),
 				frame: () => params.frameId,
 				url: () => String((params.request as { url?: string } | undefined)?.url ?? ''),
 				abort: async () => {
@@ -222,11 +244,20 @@ class Page implements ThumbnailBrowserPage {
 			if (this.requestHandlers.length === 0) void request.continue().catch(() => undefined);
 			for (const handler of this.requestHandlers) handler(request);
 		});
-		await this.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+		// With a proxy that asks for a password, Chrome hands the question to this client.
+		await this.send('Fetch.enable', { patterns: [{ urlPattern: '*' }], handleAuthRequests: Boolean(this.proxyAuth) });
 	}
 
-	on(_event: 'request', handler: (request: ThumbnailBrowserRequest) => void): void {
-		this.requestHandlers.push(handler);
+	on(event: 'request', handler: (request: ThumbnailBrowserRequest) => void): void;
+	on(event: 'response', handler: (response: ThumbnailBrowserResponse) => void): void;
+	on(event: 'request' | 'response', handler: ((request: ThumbnailBrowserRequest) => void) | ((response: ThumbnailBrowserResponse) => void)): void {
+		if (event === 'request') this.requestHandlers.push(handler as (request: ThumbnailBrowserRequest) => void);
+		else this.responseHandlers.push(handler as (response: ThumbnailBrowserResponse) => void);
+	}
+
+	/** Adds a script that runs in every document of this page before the page's own code. */
+	async evaluateOnNewDocument(script: string): Promise<void> {
+		await this.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
 	}
 
 	mainFrame(): unknown {
@@ -314,7 +345,7 @@ export interface LaunchedChrome extends ThumbnailBrowser {
 }
 
 /** Starts the browser at `executablePath`, headless, with a temporary profile that is deleted on close. */
-export async function launchChrome(executablePath: string): Promise<LaunchedChrome> {
+export async function launchChrome(executablePath: string, options: { extraSwitches?: string[]; proxyAuth?: { username: string; password: string } } = {}): Promise<LaunchedChrome> {
 	const profile = mkdtempSync(join(tmpdir(), 'wf-template-thumbnails-'));
 	let child: ChildProcess;
 	try {
@@ -334,6 +365,7 @@ export async function launchChrome(executablePath: string): Promise<LaunchedChro
 				'--disable-background-timer-throttling',
 				'--disable-renderer-backgrounding',
 				'--disable-backgrounding-occluded-windows',
+				...(options.extraSwitches ?? []),
 				'about:blank'
 			],
 			{ stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] }
@@ -366,7 +398,7 @@ export async function launchChrome(executablePath: string): Promise<LaunchedChro
 		async newPage(): Promise<ThumbnailBrowserPage> {
 			const { targetId } = (await connection.send('Target.createTarget', { url: 'about:blank' })) as { targetId: string };
 			const { sessionId } = (await connection.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
-			const page = new Page(connection, targetId, sessionId);
+			const page = new Page(connection, targetId, sessionId, options.proxyAuth);
 			await page.init();
 			return page;
 		},

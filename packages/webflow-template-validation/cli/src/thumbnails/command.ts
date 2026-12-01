@@ -11,6 +11,7 @@
  * this file adds only the local browser, the folder and the text.
  */
 
+import { egressProxySwitches, startEgressProxy } from './egress-proxy';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PublishedSiteScreenshotError } from '../../../../webflow-template-review-mcp/src/published-site-screenshots.ts';
@@ -199,11 +200,18 @@ export async function runThumbnails(options: ThumbnailsCommandOptions): Promise<
 			{ published_url: options.publishedUrl },
 			{
 				executor: async (request) => {
-					const browser = await launchChrome(chromePath);
+					// The published page is not trusted content and this computer is inside a private network.
+					// Every connection of the browser goes through a proxy that refuses a private destination
+					// at the time of the connection (egress-proxy.ts). The page rules of the capture come on top.
+					const proxy = await startEgressProxy();
+					let browser: Awaited<ReturnType<typeof launchChrome>> | undefined;
 					try {
-						return await withThumbnailRunLimit(() => captureThumbnailOptions(browser, request));
+						browser = await launchChrome(chromePath, { extraSwitches: egressProxySwitches(proxy.port), proxyAuth: { username: 'capture', password: proxy.password } });
+						const launched = browser;
+						return await withThumbnailRunLimit(() => captureThumbnailOptions(launched, request, 'enforce'));
 					} finally {
-						await browser.close().catch(() => undefined);
+						await browser?.close().catch(() => undefined);
+						await proxy.close().catch(() => undefined);
 					}
 				}
 			}
