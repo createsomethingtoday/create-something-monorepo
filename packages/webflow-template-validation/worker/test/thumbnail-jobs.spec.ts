@@ -19,6 +19,9 @@ import { PublishedSiteScreenshotError } from '../../../webflow-template-review-m
 import { checkThumbnailFile, type ThumbnailOptionsResult } from '../../../webflow-template-review-mcp/src/thumbnail-options';
 
 const SITE = 'https://example-template.webflow.io/';
+const OTHER_SITE = 'https://other-template.webflow.io/';
+/** The owner key that the form sends: the validated site. */
+const FORM_KEY = 'site:example-template.webflow.io';
 const ON = { THUMBNAIL_JOBS: 'on' };
 
 /** WebP header of a lossy 750 x 995 frame, padded: enough for the file check. */
@@ -244,8 +247,8 @@ describe('the limit for each creator', () => {
 		const w = world();
 		expect((await start(w)).ok).toBe(true);
 		expect(await start(w)).toMatchObject({ ok: false, code: 'RUN_IN_PROGRESS' });
-		// Another creator is not held back.
-		expect((await start(w, 'other@example.com')).ok).toBe(true);
+		// Another creator with another site is not held back.
+		expect((await start(w, 'other@example.com', OTHER_SITE)).ok).toBe(true);
 		await w.runAlarms();
 		expect((await start(w)).ok).toBe(true);
 	});
@@ -265,6 +268,47 @@ describe('the limit for each creator', () => {
 		expect(await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'CREATOR@example.com', publishedUrl: SITE }, w.deps)).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
 		w.advance(THUMBNAIL_JOB_SETTINGS.limitWindowMs);
 		expect((await start(w)).ok).toBe(true);
+	});
+
+	it('counts a site once over the form and the dashboard: 5 runs in total, then both places are refused', async () => {
+		const w = world();
+		const form = () => startThumbnailJob(ON, { source: 'form', ownerKey: FORM_KEY, publishedUrl: SITE }, w.deps);
+		const dashboard = () => startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: SITE }, w.deps);
+		for (const run of [form, dashboard, form, dashboard, form]) {
+			expect((await run()).ok).toBe(true);
+			await w.runAlarms();
+			w.advance(60_000);
+		}
+		expect(await dashboard()).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
+		expect(await form()).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
+		expect(w.captures.length).toBe(THUMBNAIL_JOB_SETTINGS.runsPerCreator);
+	});
+
+	it('holds one run at a time for a site over both places', async () => {
+		const w = world();
+		expect((await startThumbnailJob(ON, { source: 'form', ownerKey: FORM_KEY, publishedUrl: SITE }, w.deps)).ok).toBe(true);
+		expect(await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: SITE }, w.deps)).toMatchObject({ ok: false, code: 'RUN_IN_PROGRESS' });
+	});
+
+	it('counts the dashboard account over all its sites, and a refused start takes no run from the site', async () => {
+		const w = world();
+		const site = (index: number) => `https://template-${index}.webflow.io/`;
+		const dashboard = (index: number) => startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: site(index) }, w.deps);
+		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator; run += 1) {
+			expect((await dashboard(run)).ok, `run ${run + 1}`).toBe(true);
+			await w.runAlarms();
+			w.advance(60_000);
+		}
+		// Refused two times for a new site: the account is at its limit.
+		expect(await dashboard(9)).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
+		expect(await dashboard(9)).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
+		// The new site still has all its runs, and no slot of it is held.
+		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator; run += 1) {
+			expect((await startThumbnailJob(ON, { source: 'form', ownerKey: 'site:template-9.webflow.io', publishedUrl: site(9) }, w.deps)).ok, `form run ${run + 1}`).toBe(true);
+			await w.runAlarms();
+			w.advance(1_000);
+		}
+		expect(await startThumbnailJob(ON, { source: 'form', ownerKey: 'site:template-9.webflow.io', publishedUrl: site(9) }, w.deps)).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
 	});
 
 	it('frees a slot that never reported back after the busy time', async () => {

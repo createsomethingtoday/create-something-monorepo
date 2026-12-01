@@ -11,7 +11,7 @@
  * The caller (the form's server or the dashboard's server) decides which
  * address a creator may capture: it reads the address from its own record and
  * checks that the creator owns it. This module applies the address rule again,
- * counts the runs of each creator, runs the capture and keeps the result for a
+ * counts the runs (for the site and for the caller's owner key), runs the capture and keeps the result for a
  * short time.
  *
  * Where the state lives. Each job and each creator's run counter is one
@@ -36,9 +36,11 @@ import {
 /** Every number that is a decision, in one place. */
 export const THUMBNAIL_JOB_SETTINGS = {
 	/**
-	 * Runs that one owner key may start in one window. The dashboard's key is
-	 * the signed-in account; the form's key is the validated site. Proposed
-	 * default; the number is the owner's decision.
+	 * Runs in one window, over the form and the dashboard together (owner's
+	 * decision, Nov 30: "5 in total"). Each run counts for the published site
+	 * and for the caller's owner key. The site is the key that both places
+	 * share: the form has no sign-in, so the validated site is all it knows;
+	 * the dashboard also counts for the signed-in account. See limitKeysOf.
 	 */
 	runsPerCreator: 5,
 	limitWindowMs: 60 * 60 * 1000,
@@ -67,6 +69,8 @@ interface StoredJob {
 	kind: 'thumbnail-job';
 	jobId: string;
 	ownerHash: string;
+	/** Hashes of the keys whose run counters hold a slot for this job. A job stored before this field has only ownerHash. */
+	limitHashes?: string[];
 	source: ThumbnailJobSource;
 	url: string;
 	status: ThumbnailJobStatus;
@@ -174,6 +178,27 @@ export async function takeThumbnailRunSlot(
 	return { ok: true, remaining: settings.runsPerCreator - starts.length };
 }
 
+/** Gives a slot back whole: the run did not start, so it does not count. */
+export async function cancelThumbnailRunSlot(storage: ThumbnailJobStorage, jobId: string): Promise<void> {
+	const stored = await storage.get<LimitState>(LIMIT_KEY);
+	if (stored?.active?.jobId !== jobId) return;
+	const starts = [...stored.starts];
+	const index = starts.lastIndexOf(stored.active.at);
+	if (index >= 0) starts.splice(index, 1);
+	await storage.put({ [LIMIT_KEY]: { starts, active: null } });
+}
+
+/**
+ * The keys that one run counts for. The site key is made here, from the
+ * address that is captured, so the form and the dashboard cannot name it
+ * differently: a run of one site counts once for that site in both places.
+ * The form's owner key is the same site key; the dashboard's is the account.
+ */
+export function limitKeysOf(ownerKey: string, capturedUrl: string): string[] {
+	const site = `site:${new URL(capturedUrl).hostname.toLowerCase()}`;
+	return [...new Set([ownerKey.trim().toLowerCase(), site])];
+}
+
 export async function releaseThumbnailRunSlot(storage: ThumbnailJobStorage, jobId: string): Promise<void> {
 	const stored = await storage.get<LimitState>(LIMIT_KEY);
 	if (stored?.active?.jobId === jobId) await storage.put({ [LIMIT_KEY]: { starts: stored.starts, active: null } });
@@ -222,6 +247,11 @@ export async function handleThumbnailObjectRequest(request: Request, storage: Th
 	if (url.pathname === '/thumbnail-limit/take' && request.method === 'POST') {
 		const { jobId } = (await request.json()) as { jobId: string };
 		return json(await takeThumbnailRunSlot(storage, jobId, deps.now(), deps.settings));
+	}
+	if (url.pathname === '/thumbnail-limit/cancel' && request.method === 'POST') {
+		const { jobId } = (await request.json()) as { jobId: string };
+		await cancelThumbnailRunSlot(storage, jobId);
+		return json({ ok: true });
 	}
 	if (url.pathname === '/thumbnail-limit/release' && request.method === 'POST') {
 		const { jobId } = (await request.json()) as { jobId: string };
@@ -276,7 +306,9 @@ export async function runThumbnailObjectAlarm(storage: ThumbnailJobStorage, deps
 		const expiresAt = finishedAt + deps.settings.resultTtlMs;
 		await storage.put({ [STATE_KEY]: { ...job, ...update, finishedAt, expiresAt } });
 		await storage.setAlarm(expiresAt);
-		await deps.call(limitObjectName(job.ownerHash), '/thumbnail-limit/release', { method: 'POST', body: { jobId: job.jobId } }).catch(() => undefined);
+		for (const hash of job.limitHashes ?? [job.ownerHash]) {
+			await deps.call(limitObjectName(hash), '/thumbnail-limit/release', { method: 'POST', body: { jobId: job.jobId } }).catch(() => undefined);
+		}
 	};
 
 	if (job.status === 'running') {
@@ -329,16 +361,27 @@ export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartIn
 	}
 	const ownerHash = await thumbnailOwnerHash(input.ownerKey);
 	const jobId = deps.newJobId();
-	const slot = (await (await deps.call(limitObjectName(ownerHash), '/thumbnail-limit/take', { method: 'POST', body: { jobId } })).json()) as Awaited<ReturnType<typeof takeThumbnailRunSlot>>;
-	if (!slot.ok) {
-		return slot.reason === 'busy'
-			? { ok: false, code: 'RUN_IN_PROGRESS', message: 'A run of this creator is in progress.', retryAfterSeconds: slot.retryAfterSeconds }
-			: { ok: false, code: 'LIMIT_REACHED', message: 'The creator reached the limit of runs.', retryAfterSeconds: slot.retryAfterSeconds };
+	// One slot in each counter (account and site), always in the same order. A refusal gives back the slots already taken.
+	const limitHashes = (await Promise.all(limitKeysOf(input.ownerKey, request.url).map(thumbnailOwnerHash))).sort();
+	const giveBack = async (hashes: string[]): Promise<void> => {
+		for (const hash of hashes) await deps.call(limitObjectName(hash), '/thumbnail-limit/cancel', { method: 'POST', body: { jobId } }).catch(() => undefined);
+	};
+	const taken: string[] = [];
+	for (const hash of limitHashes) {
+		const slot = (await (await deps.call(limitObjectName(hash), '/thumbnail-limit/take', { method: 'POST', body: { jobId } })).json()) as Awaited<ReturnType<typeof takeThumbnailRunSlot>>;
+		if (!slot.ok) {
+			await giveBack(taken);
+			return slot.reason === 'busy'
+				? { ok: false, code: 'RUN_IN_PROGRESS', message: 'A run of this creator is in progress.', retryAfterSeconds: slot.retryAfterSeconds }
+				: { ok: false, code: 'LIMIT_REACHED', message: 'The creator reached the limit of runs.', retryAfterSeconds: slot.retryAfterSeconds };
+		}
+		taken.push(hash);
 	}
 	const job: StoredJob = {
 		kind: 'thumbnail-job',
 		jobId,
 		ownerHash,
+		limitHashes,
 		source: input.source,
 		url: request.url,
 		status: 'queued',
@@ -351,7 +394,7 @@ export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartIn
 	};
 	const started = await deps.call(jobObjectName(jobId), '/thumbnail-job/start', { method: 'POST', body: job });
 	if (!started.ok) {
-		await deps.call(limitObjectName(ownerHash), '/thumbnail-limit/release', { method: 'POST', body: { jobId } }).catch(() => undefined);
+		await giveBack(taken);
 		return { ok: false, code: 'UNAVAILABLE', message: 'The run could not start.' };
 	}
 	return { ok: true, job: thumbnailJobView(job, deps.now(), deps.settings) };

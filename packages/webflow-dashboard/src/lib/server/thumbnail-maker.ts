@@ -7,8 +7,9 @@
  *
  * The job service is the `ThumbnailJobsApi` entrypoint of the validation
  * worker, reached through the service binding THUMBNAIL_JOBS. It has no public
- * URL. It applies the address rule again, counts the runs of each creator and
- * keeps the result for about 1 hour.
+ * URL. It applies the address rule again, counts the runs and keeps the result
+ * for about 1 hour. A run counts for the signed-in account and for the site;
+ * the site count is shared with the submission form (5 runs in total).
  *
  * Off by default: nothing shows and every route refuses unless THUMBNAIL_MAKER
  * is "on" and the binding exists.
