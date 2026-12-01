@@ -27,6 +27,7 @@
 
 import type { ValidationIssue } from '../types';
 import type { UnusedStyle, UnusedStylesResult } from './unused-styles';
+import { auditDesignerAltText, describeImagesWithoutAlt } from './designer-alt-text';
 import {
 	createRuntimeClassFinder,
 	customCodeInSiteData,
@@ -585,6 +586,27 @@ export function unusedStylesPolicyFromEnv(env: unknown): UnusedStylesPolicy {
 	};
 }
 
+/** The alt text answer of the preview-link check. */
+export interface PreviewLinkAltText {
+	/** Title of the page that was read. */
+	pageTitle: string;
+	imagesChecked: number;
+	imagesWithoutAlt: number;
+	/** One line for each image, to find it in the Designer. */
+	locations: string[];
+	blocking: boolean;
+}
+
+function altTextOfSiteData(siteData: unknown, block: boolean): PreviewLinkAltText | undefined {
+	try {
+		const result = auditDesignerAltText(siteData);
+		if (!result) return undefined;
+		return { pageTitle: result.pageTitle, imagesChecked: result.imagesChecked, imagesWithoutAlt: result.missing.length, locations: describeImagesWithoutAlt(result.missing), blocking: block && result.missing.length > 0 };
+	} catch {
+		return undefined;
+	}
+}
+
 /** The answer of the preview-link check for a caller with no site crawl. */
 export type PreviewLinkUnusedStyles =
 	| {
@@ -605,6 +627,13 @@ export type PreviewLinkUnusedStyles =
 		stylesChecked: number;
 		threshold: number;
 		blocking: boolean;
+		/**
+		 * Images with no alt text that are not set as decorative, from the same site data (the Home page and the
+		 * components on it). Absent when the data has no page in the shape that check knows. Its `blocking` is
+		 * separate from the `blocking` of the unused styles, and it is true only when the worker variable
+		 * `ALT_TEXT_DESIGNER_BLOCK` turns the block on.
+		 */
+		altText?: PreviewLinkAltText;
 	}
 	| {
 		status: 'unavailable';
@@ -622,7 +651,7 @@ export type PreviewLinkUnusedStyles =
  * block on it, unless `blocking` is true (an expired link or a link that is
  * not a preview link, and the policy asks for a new link).
  */
-export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTemplate: unknown, policy: UnusedStylesPolicy = DEFAULT_UNUSED_STYLES_POLICY): Promise<PreviewLinkUnusedStyles> {
+export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTemplate: unknown, policy: UnusedStylesPolicy = DEFAULT_UNUSED_STYLES_POLICY, altTextBlock = false): Promise<PreviewLinkUnusedStyles> {
 	const link = parsePreviewLink(previewUrl);
 	// Not a preview link at all (for example the address of the Designer,
 	// with no `preview=` token): nobody can open the site with it, so the
@@ -637,6 +666,7 @@ export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTe
 	const result = adjustUnusedStyles(answer.data, { frameworkClasses: policy.frameworkClasses, keepStyleLimit: policy.keepStyleLimit });
 	if (!result) return { status: 'unavailable', reason: 'site_data_unavailable', cause: 'unknown_shape', blocking: false };
 	const unusedStyles = result.adjusted.map(selectorOf);
+	const altText = altTextOfSiteData(answer.data, altTextBlock);
 	return {
 		status: 'checked',
 		count: unusedStyles.length,
@@ -649,7 +679,8 @@ export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTe
 		creatorStated: result.creatorStated,
 		stylesChecked: result.stylesChecked,
 		threshold: DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD,
-		blocking: unusedStyles.length > DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD
+		blocking: unusedStyles.length > DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD,
+		...(altText ? { altText } : {})
 	};
 }
 

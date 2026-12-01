@@ -22,6 +22,7 @@ import { checkUnusedStylesByPreviewLink, unusedStylesPolicyFromEnv } from './val
 import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
 import { variableShareBlockFromEnv } from './validators/variable-share';
+import { designerAltTextBlockFromEnv } from './validators/designer-alt-text';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
 import { validateCustomCode } from './validators/custom-code-validator';
 import { RENDERING_CATEGORY, summarizeRendering, type RenderingAnalysisResult } from './validators/rendering-validator';
@@ -55,7 +56,7 @@ import {
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.26.0';
+const WORKER_VERSION = '2.27.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -1907,7 +1908,7 @@ async function handleUnusedStylesByPreviewLink(request: Request, env?: unknown):
 	} catch {
 		// An unreadable body is the same as no link.
 	}
-	const result = await checkUnusedStylesByPreviewLink(body?.previewUrl, previewSiteDataPathFromEnv(env), unusedStylesPolicyFromEnv(env));
+	const result = await checkUnusedStylesByPreviewLink(body?.previewUrl, previewSiteDataPathFromEnv(env), unusedStylesPolicyFromEnv(env), designerAltTextBlockFromEnv(env));
 	return jsonResponse(result, result.status === 'unavailable' && result.reason === 'invalid_preview_link' ? 400 : 200, request);
 }
 
@@ -1934,7 +1935,8 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 			previewSiteDataPath: previewSiteDataPathFromEnv(env),
 			unusedStylesPolicy: unusedStylesPolicyFromEnv(env),
 			// Only the worker's own variable turns the block on. A request cannot set it.
-			variableShareBlock: variableShareBlockFromEnv(env)
+			variableShareBlock: variableShareBlockFromEnv(env),
+			designerAltTextBlock: designerAltTextBlockFromEnv(env)
 		});
 
 	const accessibilityPromise = options.skipAccessibility

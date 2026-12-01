@@ -109,6 +109,43 @@ describe('Unused styles in the content crawl', () => {
 			expect(issue?.details).toMatchObject({ unusedStyles: ['.leftover'], source: 'designer' });
 		});
 
+		it('reports an image with no alt text from the same site data, with one request to the preview host', async () => {
+			const withImages = {
+				...siteData,
+				pageId: 'home',
+				pages: [{ _id: 'home', title: 'Home' }],
+				files: [{ _id: 'asset-1', origFileName: 'hero.avif' }, { _id: 'asset-2', origFileName: 'team.webp', alt: 'The team' }],
+				domNodes: [
+					{ _id: 'n1', type: 'Image', classes: [], children: [], data: { attr: { alt: '__wf_reserved_inherit' }, img: { id: 'asset-1' } } },
+					{ _id: 'n2', type: 'Image', classes: [], children: [], data: { attr: { alt: '__wf_reserved_inherit' }, img: { id: 'asset-2' } } },
+					{ _id: 'n3', type: 'Image', classes: [], children: [], data: { attr: { alt: '__wf_reserved_decorative' }, img: { id: 'asset-1' } } }
+				]
+			};
+			const preview = vi.fn(() => Response.json(withImages));
+			serveWithPreview(preview);
+			const options = { excludePageSlugs: ['/style-guide', '/styleguide'], previewUrl: PREVIEW, previewSiteDataPath: SITE_DATA_PATH, pageListComplete: false, designerAltTextBlock: true };
+			const result = await validateContent(SITE, undefined, options);
+			const issue = result.issues.find((entry) => entry.id === 'missing-alt-text-designer');
+			expect(issue?.severity).toBe('error');
+			expect(issue?.details?.locations).toEqual(['Page "Home" — image (hero.avif) uses the alt text of its asset, and the asset has none']);
+			expect(result.issues.find((entry) => entry.id === 'unused-styles')?.details).toMatchObject({ unusedStyles: ['.leftover'] });
+			expect(preview).toHaveBeenCalledTimes(1);
+
+			// Without the worker's block setting the finding is a warning.
+			const warned = await validateContent(SITE, undefined, { ...options, designerAltTextBlock: false });
+			expect(warned.issues.find((entry) => entry.id === 'missing-alt-text-designer')?.severity).toBe('warning');
+
+			// The alt text option of the run turns the finding off.
+			const off = await validateContent(SITE, undefined, { ...options, contentChecks: { altText: false } });
+			expect(off.issues.find((entry) => entry.id === 'missing-alt-text-designer')).toBeUndefined();
+		});
+
+		it('reports no alt text finding when the site data does not load', async () => {
+			serveWithPreview(() => new Response('', { status: 404 }));
+			const result = await validateContent(SITE, undefined, { excludePageSlugs: ['/style-guide', '/styleguide'], previewUrl: PREVIEW, previewSiteDataPath: SITE_DATA_PATH, pageListComplete: false });
+			expect(result.issues.find((entry) => entry.id === 'missing-alt-text-designer')).toBeUndefined();
+		});
+
 		it('compares the published pages when the preview link is expired', async () => {
 			serveWithPreview(() => new Response('Not found', { status: 404 }));
 			const issue = await unusedStyles(['contact'], { previewUrl: PREVIEW, previewSiteDataPath: SITE_DATA_PATH });

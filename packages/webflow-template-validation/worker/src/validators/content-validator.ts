@@ -30,6 +30,7 @@ import {
 	type ClassUsage
 } from './unused-styles';
 import { adjustUnusedStyles, expiredPreviewLinkIssue, generateDesignerUnusedStyleIssues, loadPreviewSiteData, parsePreviewLink, type UnusedStylesPolicy } from './designer-unused-styles';
+import { auditDesignerAltText, generateDesignerAltTextIssues } from './designer-alt-text';
 import { fetchHTML, isPlatformManagedHeading, parseHTML } from '../utils/fetch-utils';
 import { analyzeHeadingSequence, extractDocumentOutline, visibleOutlineHeadings } from '../utils/document-outline';
 import { isWebflowGeneratedVideoPosterSource } from '../utils/asset-utils';
@@ -326,11 +327,15 @@ export async function validateContent(
 		// pages are compared as before; the policy can also ask for a new link.
 		const auditFromDesignerOrPublishedPages = async (): Promise<ValidationIssue[]> => {
 			const designer = await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath, { scripts: classUsage.scriptText, elementIds: classUsage.elementIds }, options?.unusedStylesPolicy);
-			if (designer.issues) return designer.issues;
+			// The same site data shows which images have no alt text and are not decorative.
+			// A published page shows an empty alt attribute for both, so only this source can tell.
+			const altText = resolvedChecks?.altText !== false ? designerAltTextIssues(designer.siteData, options?.designerAltTextBlock === true) : [];
+			if (designer.issues) return [...designer.issues, ...altText];
 			const published = maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0
 				? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url), options?.unusedStylesPolicy?.publishedLimit)
 				: [];
-			return (designer.expired || designer.notALink) && options?.unusedStylesPolicy?.expiredLink === 'block' ? [expiredPreviewLinkIssue(designer.notALink === true), ...published] : published;
+			const expired = (designer.expired || designer.notALink) && options?.unusedStylesPolicy?.expiredLink === 'block' ? [expiredPreviewLinkIssue(designer.notALink === true)] : [];
+			return [...expired, ...published, ...altText];
 		};
 		const issues = [
 			...generateContentIssues(allPages, resolvedChecks),
@@ -476,6 +481,17 @@ async function analyzePage(url: string, parsedHTML: ParsedHTML, classUsage?: Cla
 const UNUSED_STYLES_ITEM_PAGE_LIMIT = 30;
 const UNUSED_STYLES_ITEM_ROUNDS = 3;
 
+/** The alt text finding from the Designer's site data, or nothing when the data did not load or has a shape the check does not know. */
+function designerAltTextIssues(siteData: unknown, block: boolean): ValidationIssue[] {
+	try {
+		const result = auditDesignerAltText(siteData);
+		return result ? generateDesignerAltTextIssues(result, block) : [];
+	} catch (error) {
+		console.warn('Alt text: Designer site data check failed:', error);
+		return [];
+	}
+}
+
 /**
  * Unused styles from the Designer's site data, read with the preview link.
  * `issues: null` means "no answer": no link, a link that is not a Webflow
@@ -487,7 +503,7 @@ const UNUSED_STYLES_ITEM_ROUNDS = 3;
  *   script on a page can add a class that the Designer lists as unused, and
  *   it can select its element by id.
  */
-async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, published: { scripts: string[]; elementIds: Map<string, string[][]> }, policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean; notALink?: boolean }> {
+async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, published: { scripts: string[]; elementIds: Map<string, string[][]> }, policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean; notALink?: boolean; siteData?: unknown }> {
 	const link = parsePreviewLink(previewUrl);
 	// A link was sent, and it is not a preview link (no token): nobody can
 	// open the site with it. No link at all is a run without the check.
@@ -496,11 +512,13 @@ async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unkn
 	try {
 		const answer = await loadPreviewSiteData(link, siteDataPath);
 		const result = answer.ok ? adjustUnusedStyles(answer.data, { publishedScripts: published.scripts, publishedElementIds: published.elementIds, frameworkClasses: policy?.frameworkClasses, keepStyleLimit: policy?.keepStyleLimit }) : null;
+		// The site data that loaded is kept for the other check that reads it (alt text), also when it gives no Clean up list.
+		const siteData = answer.ok ? answer.data : undefined;
 		if (!result) {
 			console.warn('Unused styles: no Designer site data for the preview link; the published pages are compared.');
-			return { issues: null, expired: !answer.ok && answer.cause === 'expired' };
+			return { issues: null, expired: !answer.ok && answer.cause === 'expired', siteData };
 		}
-		return { issues: generateDesignerUnusedStyleIssues(result), expired: false };
+		return { issues: generateDesignerUnusedStyleIssues(result), expired: false, siteData };
 	} catch (error) {
 		console.warn('Unused styles: Designer site data check failed:', error);
 		return { issues: null, expired: false };
