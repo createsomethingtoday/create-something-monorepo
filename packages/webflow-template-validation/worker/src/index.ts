@@ -26,6 +26,7 @@ import { validateInteractions, type CmsTemplateHint } from './validators/interac
 import { validateCustomCode } from './validators/custom-code-validator';
 import { RENDERING_CATEGORY, summarizeRendering, type RenderingAnalysisResult } from './validators/rendering-validator';
 import { validateRendering } from './utils/browser-rendering';
+import { capturePolicyModeFrom } from '../../../webflow-template-review-mcp/src/capture-network-policy';
 import type { BrowserWorker } from '@cloudflare/puppeteer';
 import { fetchHTML } from './utils/fetch-utils';
 import { Langfuse } from 'langfuse';
@@ -1802,7 +1803,11 @@ async function completeRenderingStage(job: ReviewJobState, env: unknown): Promis
 		const rendering = await validateRendering(
 			(env as { BROWSER?: BrowserWorker } | undefined)?.BROWSER,
 			pending.urls,
-			{ deadline: Date.now() + RENDERING_STAGE_BUDGET_MS }
+			{
+				deadline: Date.now() + RENDERING_STAGE_BUDGET_MS,
+				// Not set = enforce. See src/utils/browser-rendering.ts and wrangler.jsonc.
+				policyMode: capturePolicyModeFrom((env as { CAPTURE_NETWORK_POLICY?: unknown } | undefined)?.CAPTURE_NETWORK_POLICY)
+			}
 		);
 		await finishReviewJob(env, job, withRenderingCategory(pending.result, rendering), false);
 	} catch (error) {

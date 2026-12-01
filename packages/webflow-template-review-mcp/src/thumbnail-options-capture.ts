@@ -17,7 +17,6 @@ import {
   buildThumbnailBackgrounds,
   checkThumbnailFile,
   hoverStartCandidates,
-  isAllowedNavigation,
   pickSiteColours,
   pinnedWarningsForFile,
   rgbToHex,
@@ -35,20 +34,26 @@ import {
   type ThumbnailOptionsResult,
   type ThumbnailWarning,
 } from './thumbnail-options.js';
+import {
+  applyCapturePolicy,
+  captureOrigin,
+  checkTopNavigation,
+  type CapturePolicyMode,
+  type CapturePolicyRequest,
+  type CapturePolicyResponse,
+} from './capture-network-policy.js';
 
 /** The part of a Puppeteer request, page and browser that this code uses. */
-export interface ThumbnailBrowserRequest {
-  isNavigationRequest(): boolean;
-  frame(): unknown;
-  url(): string;
-  abort(): Promise<void>;
-  continue(): Promise<void>;
-}
+export type ThumbnailBrowserRequest = CapturePolicyRequest;
+export type ThumbnailBrowserResponse = CapturePolicyResponse;
 
 export interface ThumbnailBrowserPage {
   setViewport(viewport: { width: number; height: number; deviceScaleFactor: number }): Promise<void>;
   setRequestInterception(enabled: boolean): Promise<void>;
   on(event: 'request', handler: (request: ThumbnailBrowserRequest) => void): unknown;
+  on(event: 'response', handler: (response: ThumbnailBrowserResponse) => void): unknown;
+  /** Adds a script that runs in every document before the page's own code. */
+  evaluateOnNewDocument?(script: string): Promise<unknown>;
   mainFrame(): unknown;
   goto(url: string, options: { waitUntil: 'networkidle0'; timeout: number }): Promise<unknown>;
   setContent(html: string): Promise<void>;
@@ -358,6 +363,7 @@ function fail(code: string, message: string, status: number, details?: Record<st
 export async function captureThumbnailOptions(
   browser: ThumbnailBrowser,
   request: ThumbnailOptionsRequest,
+  policyMode: CapturePolicyMode | 'off' = 'enforce',
 ): Promise<ThumbnailOptionsResult> {
   const settings = THUMBNAIL_OPTION_SETTINGS;
   const limits = THUMBNAIL_OPTION_LIMITS;
@@ -367,46 +373,40 @@ export async function captureThumbnailOptions(
   const site = await browser.newPage();
   try {
     await compose.setViewport({ width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT, deviceScaleFactor: 1 });
+    // The compose page holds our own markup and pictures as data. It needs no network at all.
+    if (policyMode !== 'off') await applyCapturePolicy(compose, () => null, policyMode);
     await compose.setContent(COMPOSE_HTML);
     await site.bringToFront();
     const viewW = settings.captureWidth;
     const viewH = settings.segmentHeight;
     await site.setViewport({ width: viewW, height: viewH, deviceScaleFactor: 1 });
 
-    // Address rule: the main frame stays on the requested host. Page assets (CDN) load as usual.
-    let blockedNavigation: string | null = null;
-    await site.setRequestInterception(true);
-    site.on('request', (intercepted) => {
-      const isMainNavigation = intercepted.isNavigationRequest() && intercepted.frame() === site.mainFrame();
-      if (isMainNavigation && !isAllowedNavigation(request.hostname, intercepted.url())) {
-        blockedNavigation = intercepted.url();
-        void intercepted.abort().catch(() => undefined);
-        return;
+    // The network policy (capture-network-policy.ts): the top document stays on the requested origin,
+    // and every request of every frame goes to a public https address or is refused.
+    const allowedOrigin = captureOrigin(request.hostname);
+    const network = policyMode === 'off' ? null : await applyCapturePolicy(site, () => allowedOrigin, policyMode);
+    const failOnAddress = (): void => {
+      if (network?.addressViolation) {
+        fail('DESTINATION_NOT_ALLOWED', 'The page loaded content from an address that is not public. No picture was made.', 400);
       }
-      void intercepted.continue().catch(() => undefined);
-    });
+    };
 
     let loadState: 'networkidle' | 'timeout' = 'networkidle';
     try {
       await site.goto(request.url, { waitUntil: 'networkidle0', timeout: limits.navigationTimeoutMs });
     } catch (error) {
-      if (blockedNavigation) {
-        let host = 'another host';
-        try {
-          host = new URL(blockedNavigation).hostname;
-        } catch {
-          // keep the generic word
-        }
-        fail('REDIRECT_NOT_ALLOWED', 'The page redirects to another host. Redirects away from the requested site are not followed.', 400, {
-          redirect_host: host,
+      if (network?.topNavigationRefused) {
+        fail('REDIRECT_NOT_ALLOWED', 'The page redirects to another address. Redirects away from the requested site are not followed.', 400, {
+          redirect_host: network.topNavigationRefused.host || 'another host',
         });
       }
       if (error instanceof Error && error.name === 'TimeoutError') loadState = 'timeout';
       else throw error;
     }
-    if (blockedNavigation || !isAllowedNavigation(request.hostname, site.url())) {
+    if (network?.topNavigationRefused || (policyMode === 'enforce' && !checkTopNavigation(allowedOrigin, site.url()).allowed)) {
       fail('REDIRECT_NOT_ALLOWED', 'The page left the requested site. Redirects away from the requested site are not followed.', 400);
     }
+    failOnAddress();
 
     await delay(settings.introSettleMs);
     await site.evaluate(call(PRIME_SCROLL, { step: viewH, maxScrollPx: limits.maxScrollPx }));
@@ -564,6 +564,8 @@ export async function captureThumbnailOptions(
       }
     }
 
+    // Checked again at the end: a page can ask for more after it loaded.
+    failOnAddress();
     return {
       final_url: finalUrl,
       page_title: title || null,
@@ -575,6 +577,7 @@ export async function captureThumbnailOptions(
         hover_start_y: hoverY,
         duration_ms: Date.now() - started,
         segments,
+        network: { requests: network?.requests ?? 0, refused: network?.refusedCount ?? 0, refused_requests: (network?.refused ?? []).slice(0, 20) },
       },
       colours: { base: rgbToHex(colours.base), accent: colours.accent ? rgbToHex(colours.accent) : null },
       backgrounds,

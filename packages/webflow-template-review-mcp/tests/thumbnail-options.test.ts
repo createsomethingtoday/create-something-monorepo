@@ -291,9 +291,9 @@ test('a redirect to another host is aborted and reported, and no screenshot is t
   const makePage = (): ThumbnailBrowserPage => ({
     setViewport: async () => undefined,
     setRequestInterception: async () => undefined,
-    on: (_event, value) => {
-      handler = value;
-    },
+    on: ((event: 'request' | 'response', value: (request: ThumbnailBrowserRequest) => void) => {
+      if (event === 'request') handler = value;
+    }) as ThumbnailBrowserPage['on'],
     mainFrame: () => frame,
     goto: async () => {
       handler?.({
@@ -366,4 +366,57 @@ test('the gallery page needs a valid signature and shows checks and warnings', a
   const expired = new URL(await buildThumbnailOptionsGalleryUrl({ origin, secret, id: 'g1', ttlSeconds: -10 }));
   assert.equal((await handleThumbnailOptionsGalleryRequest(expired, deps)).status, 410);
   assert.equal((await handleThumbnailOptionsGalleryRequest(good, { ...deps, secret: undefined })).status, 503);
+});
+
+test('a capture refuses a page request to an address that is not a public https name, in the top frame and in a child frame', async () => {
+  const outcomes: Record<string, string> = {};
+  let handler: ((request: ThumbnailBrowserRequest) => void) | undefined;
+  const frame = {};
+  const childFrame = {};
+  const ask = (url: string, options: { navigation?: boolean; frame?: unknown } = {}) =>
+    handler?.({
+      isNavigationRequest: () => options.navigation ?? false,
+      frame: () => options.frame ?? frame,
+      url: () => url,
+      abort: async () => void (outcomes[url] = 'aborted'),
+      continue: async () => void (outcomes[url] = 'continued'),
+    });
+  const makePage = (): ThumbnailBrowserPage => ({
+    setViewport: async () => undefined,
+    setRequestInterception: async () => undefined,
+    on: ((event: 'request' | 'response', value: (request: ThumbnailBrowserRequest) => void) => {
+      if (event === 'request') handler = value;
+    }) as ThumbnailBrowserPage['on'],
+    mainFrame: () => frame,
+    goto: async () => {
+      ask('https://example-template.webflow.io/', { navigation: true });
+      ask('https://cdn.prod.website-files.com/site/hero.webp');
+      ask('https://192.0.2.7/pixel.gif');
+      ask('http://assets.example.com/a.js');
+      ask('https://assets.example.com:8443/a.js');
+      ask('https://localhost/', { navigation: true, frame: childFrame });
+      throw new Error('stop here: the test reads the request decisions only');
+    },
+    setContent: async () => undefined,
+    evaluate: async () => undefined,
+    screenshot: async () => '',
+    bringToFront: async () => undefined,
+    url: () => 'https://example-template.webflow.io/',
+    title: async () => '',
+    close: async () => undefined,
+  });
+  await assert.rejects(captureThumbnailOptions({ newPage: async () => makePage() }, { url: 'https://example-template.webflow.io/', hostname: 'example-template.webflow.io', inlineImages: false }));
+  assert.deepEqual(outcomes, {
+    'https://example-template.webflow.io/': 'continued',
+    'https://cdn.prod.website-files.com/site/hero.webp': 'continued',
+    'https://192.0.2.7/pixel.gif': 'aborted',
+    'http://assets.example.com/a.js': 'aborted',
+    'https://assets.example.com:8443/a.js': 'aborted',
+    'https://localhost/': 'aborted',
+  });
+});
+
+test('a redirect of the top document to another port of the same host is not followed', () => {
+  assert.equal(isAllowedNavigation('example-template.webflow.io', 'https://example-template.webflow.io:8443/'), false);
+  assert.equal(isAllowedNavigation('example-template.webflow.io', 'https://example-template.webflow.io:443/'), true);
 });

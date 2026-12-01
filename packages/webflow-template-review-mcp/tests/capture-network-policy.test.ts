@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  CAPTURE_PAGE_GUARD,
+  CAPTURE_POLICY_LIMITS,
+  applyCapturePolicy,
+  capturePolicyModeFrom,
+  captureOrigin,
+  checkCaptureRequest,
+  checkRemoteAddress,
+  checkTopNavigation,
+  isSpecialUseAddress,
+  type CapturePolicyPage,
+  type CapturePolicyRequest,
+  type CapturePolicyResponse,
+} from '../src/capture-network-policy.js';
+
+const reasonOf = (verdict: ReturnType<typeof checkCaptureRequest>) => (verdict.allowed ? 'allowed' : verdict.reason);
+
+test('a request goes to a public https name on the default port, or it is refused', () => {
+  const cases: Array<[string, string]> = [
+    ['https://cdn.prod.website-files.com/a/b.png', 'allowed'],
+    ['https://fonts.googleapis.com/css2?family=Inter', 'allowed'],
+    ['https://example-template.webflow.io:443/', 'allowed'],
+    ['data:image/png;base64,AAAA', 'allowed'],
+    ['blob:https://example-template.webflow.io/1b2c', 'allowed'],
+    ['about:blank', 'allowed'],
+    ['http://cdn.example.com/a.js', 'scheme'],
+    ['ws://example.com/socket', 'scheme'],
+    ['wss://example.com/socket', 'scheme'],
+    ['ftp://example.com/a', 'scheme'],
+    ['file:///etc/hosts', 'scheme'],
+    ['chrome://settings', 'scheme'],
+    ['javascript:void(0)', 'scheme'],
+    ['https://user:secret@example.com/', 'credentials'],
+    ['https://example.com:8443/', 'port'],
+    ['https://example.com:80/', 'port'],
+    ['https://192.0.2.10/', 'address-literal'],
+    ['https://8.8.8.8/', 'address-literal'],
+    ['https://2130706433/', 'address-literal'],
+    ['https://0x7f.1/', 'address-literal'],
+    ['https://017700000001/', 'address-literal'],
+    ['https://[2001:db8::1]/', 'address-literal'],
+    ['https://[::ffff:192.0.2.1]/', 'address-literal'],
+    ['https://localhost/', 'local-name'],
+    ['https://intranet/', 'local-name'],
+    ['https://printer.local/', 'local-name'],
+    ['https://app.localhost/', 'local-name'],
+    ['https://service.internal/', 'local-name'],
+    ['https://router.home.arpa/', 'local-name'],
+    ['https://example.com./', 'allowed'],
+    ['https://localhost./', 'local-name'],
+    ['not a url', 'not-a-url'],
+    ['', 'not-a-url'],
+  ];
+  for (const [url, expected] of cases) assert.equal(reasonOf(checkCaptureRequest(url)), expected, url);
+});
+
+test('the top document stays on the one allowed origin: scheme, host and port', () => {
+  const origin = captureOrigin('Example-Template.webflow.io');
+  assert.equal(origin, 'https://example-template.webflow.io');
+  const cases: Array<[string, string]> = [
+    ['https://example-template.webflow.io/', 'allowed'],
+    ['https://example-template.webflow.io/about?x=1#top', 'allowed'],
+    ['https://EXAMPLE-template.webflow.io:443/', 'allowed'],
+    ['about:blank', 'allowed'],
+    ['https://example-template.webflow.io:8443/', 'port'],
+    ['http://example-template.webflow.io/', 'scheme'],
+    ['https://deeper.example-template.webflow.io/', 'other-origin'],
+    ['https://other-template.webflow.io/', 'other-origin'],
+    ['https://example-template.webflow.io.example.com/', 'other-origin'],
+    ['https://example.com/', 'other-origin'],
+    ['data:text/html,hi', 'scheme'],
+    ['blob:https://example-template.webflow.io/1b2c', 'scheme'],
+  ];
+  for (const [url, expected] of cases) assert.equal(reasonOf(checkTopNavigation(origin, url)), expected, url);
+});
+
+test('an address for private, loopback, link-local or other special use is told from a public one, for IPv4 and IPv6', () => {
+  const special = [
+    '0.0.0.0', '10.0.0.1', '10.255.255.255', '100.64.0.1', '100.127.255.254', '127.0.0.1', '127.255.255.254', '169.254.0.1', '169.254.169.254',
+    '172.16.0.1', '172.31.255.255', '192.0.0.1', '192.0.2.1', '192.88.99.1', '192.168.0.1', '198.18.0.1', '198.19.255.255', '198.51.100.1',
+    '203.0.113.1', '224.0.0.1', '239.255.255.255', '240.0.0.1', '255.255.255.255',
+    '::', '::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1', '::ffff:a00:1', '::10.0.0.1', '64:ff9b::a00:1', '64:ff9b:1::1', '2002:a00:1::1', '2002:7f00:1::',
+    '2001::1', '2001:db8::1', '100::1', 'fc00::1', 'fd12:3456:789a::1', 'fe80::1', 'fe80::1%eth0', 'fec0::1', 'ff02::1', '[::1]', '4000::1',
+    'not-an-address', '', '1.2.3', '1.2.3.4.5', '256.1.1.1', ':::', '1::2::3',
+  ];
+  const publicOnes = ['1.1.1.1', '8.8.8.8', '100.63.255.255', '100.128.0.1', '172.15.255.255', '172.32.0.1', '192.167.255.255', '198.17.255.255', '198.20.0.1', '223.255.255.254',
+    '2606:4700:4700::1111', '2001:4860:4860::8888', '2a00:1450:4001:81b::200e', '::ffff:8.8.8.8', '64:ff9b::808:808', '2002:808:808::1', '[2606:4700::6810:84e5]'];
+  for (const address of special) assert.equal(isSpecialUseAddress(address), true, `special: ${address}`);
+  for (const address of publicOnes) assert.equal(isSpecialUseAddress(address), false, `public: ${address}`);
+  assert.equal(checkRemoteAddress('10.0.0.1').allowed, false);
+  assert.equal(checkRemoteAddress('1.1.1.1').allowed, true);
+  // An answer with no address (from the browser's own cache) makes no connection.
+  assert.equal(checkRemoteAddress(undefined).allowed, true);
+  assert.equal(checkRemoteAddress('').allowed, true);
+});
+
+test('only the exact words turn enforcement off', () => {
+  assert.equal(capturePolicyModeFrom(undefined), 'enforce');
+  assert.equal(capturePolicyModeFrom(''), 'enforce');
+  assert.equal(capturePolicyModeFrom('OFF'), 'enforce');
+  assert.equal(capturePolicyModeFrom('false'), 'enforce');
+  assert.equal(capturePolicyModeFrom('report'), 'report');
+  assert.equal(capturePolicyModeFrom('off'), 'off');
+});
+
+// ---------- the policy on a page ----------
+
+function fakePage() {
+  const main = { name: 'main' };
+  const child = { name: 'child' };
+  let onRequest: ((request: CapturePolicyRequest) => void) | undefined;
+  let onResponse: ((response: CapturePolicyResponse) => void) | undefined;
+  const scripts: string[] = [];
+  let intercepting = false;
+  const page: CapturePolicyPage = {
+    setRequestInterception: async (enabled) => {
+      intercepting = enabled;
+    },
+    on: ((event: 'request' | 'response', handler: never) => {
+      if (event === 'request') onRequest = handler;
+      else onResponse = handler;
+    }) as CapturePolicyPage['on'],
+    mainFrame: () => main,
+    evaluateOnNewDocument: async (script) => void scripts.push(script),
+  };
+  const send = (url: string, options: { navigation?: boolean; frame?: unknown; kind?: string } = {}) => {
+    let outcome = 'pending';
+    onRequest!({
+      url: () => url,
+      isNavigationRequest: () => options.navigation ?? false,
+      frame: () => options.frame ?? main,
+      resourceType: () => options.kind ?? (options.navigation ? 'document' : 'image'),
+      abort: async () => void (outcome = 'aborted'),
+      continue: async () => void (outcome = 'continued'),
+    });
+    return outcome;
+  };
+  const answer = (url: string, ip: string | undefined) => onResponse!({ url: () => url, remoteAddress: () => ({ ip }) });
+  return { page, main, child, send, answer, scripts, intercepting: () => intercepting };
+}
+
+const ORIGIN = 'https://example-template.webflow.io';
+
+test('every request of every frame is checked: an image, a script and a child frame get the same rules as the top document', async () => {
+  const fake = fakePage();
+  const report = await applyCapturePolicy(fake.page, () => ORIGIN);
+  assert.equal(fake.intercepting(), true);
+  assert.deepEqual(fake.scripts, [CAPTURE_PAGE_GUARD]);
+
+  assert.equal(fake.send(`${ORIGIN}/`, { navigation: true }), 'continued');
+  assert.equal(fake.send('https://cdn.prod.website-files.com/a.png'), 'continued');
+  assert.equal(fake.send('https://www.youtube.com/embed/x', { navigation: true, frame: fake.child }), 'continued');
+  // Requests that the earlier code let through without a check.
+  assert.equal(fake.send('https://192.0.2.7/pixel.gif'), 'aborted');
+  assert.equal(fake.send('http://assets.example.com/a.js', { kind: 'script' }), 'aborted');
+  assert.equal(fake.send('https://assets.example.com:8443/a.js', { kind: 'script' }), 'aborted');
+  assert.equal(fake.send('https://localhost/admin', { navigation: true, frame: fake.child }), 'aborted');
+  assert.equal(fake.send('https://[fd00::1]/', { kind: 'fetch' }), 'aborted');
+  assert.equal(report.topNavigationRefused, null);
+  assert.equal(report.requests, 8);
+  assert.equal(report.refusedCount, 5);
+  assert.deepEqual(report.refused.map((refused) => `${refused.kind} ${refused.reason} ${refused.host}`), [
+    'image address-literal 192.0.2.7',
+    'script scheme assets.example.com',
+    'script port assets.example.com',
+    'document local-name localhost',
+    'fetch address-literal [fd00::1]',
+  ]);
+  // A report holds hosts, never a path or a query.
+  assert.ok(!JSON.stringify(report.refused).includes('pixel.gif'));
+});
+
+test('a navigation of the top document to another port, a deeper subdomain or another host is refused and recorded', async () => {
+  for (const url of [`${ORIGIN}:8443/`, 'https://deeper.example-template.webflow.io/', 'https://other-template.webflow.io/', 'http://example-template.webflow.io/']) {
+    const fake = fakePage();
+    const report = await applyCapturePolicy(fake.page, () => ORIGIN);
+    assert.equal(fake.send(url, { navigation: true }), 'aborted', url);
+    assert.equal(report.topNavigationRefused?.top, true, url);
+  }
+  // No allowed origin: no top document loads (the page that only composes pictures).
+  const closed = fakePage();
+  await applyCapturePolicy(closed.page, () => null);
+  assert.equal(closed.send(`${ORIGIN}/`, { navigation: true }), 'aborted');
+  assert.equal(closed.send('data:image/png;base64,AAAA'), 'continued');
+});
+
+test('an answer from a special-use address is a violation; the origin can change between page loads in one tab', async () => {
+  const fake = fakePage();
+  let origin = ORIGIN;
+  const report = await applyCapturePolicy(fake.page, () => origin);
+  fake.answer('https://cdn.example.com/a.png', '203.0.113.9');
+  assert.deepEqual(report.addressViolation, { host: 'cdn.example.com' });
+  report.reset();
+  assert.equal(report.addressViolation, null);
+  fake.answer('https://cdn.example.com/a.png', '1.1.1.1');
+  fake.answer('https://cdn.example.com/b.png', undefined);
+  assert.equal(report.addressViolation, null);
+  origin = 'https://other-template.webflow.io';
+  assert.equal(fake.send('https://other-template.webflow.io/', { navigation: true }), 'continued');
+  assert.equal(fake.send(`${ORIGIN}/`, { navigation: true }), 'aborted');
+});
+
+test('a page that asks for more requests than the budget gets no more answers', async () => {
+  const fake = fakePage();
+  const report = await applyCapturePolicy(fake.page, () => ORIGIN);
+  for (let index = 0; index < CAPTURE_POLICY_LIMITS.maxRequests; index += 1) fake.send(`https://cdn.example.com/${index}.png`);
+  assert.equal(report.refusedCount, 0);
+  assert.equal(fake.send('https://cdn.example.com/one-more.png'), 'aborted');
+  assert.equal(report.refused[0].reason, 'request-budget');
+  assert.ok(report.refused.length <= CAPTURE_POLICY_LIMITS.maxRefusedKept);
+});
+
+test('report mode records the same refusals and lets every request through, without the page stand-ins', async () => {
+  const fake = fakePage();
+  const report = await applyCapturePolicy(fake.page, () => ORIGIN, 'report');
+  assert.deepEqual(fake.scripts, []);
+  assert.equal(fake.send('https://192.0.2.7/pixel.gif'), 'continued');
+  assert.equal(fake.send('https://other-template.webflow.io/', { navigation: true }), 'continued');
+  fake.answer('https://cdn.example.com/a.png', '10.0.0.1');
+  assert.equal(report.refusedCount, 3);
+  assert.equal(report.topNavigationRefused, null);
+  assert.equal(report.addressViolation, null);
+});
+
+test('the page stand-ins open no connection and do not throw', () => {
+  const made: string[] = [];
+  const windowLike: Record<string, unknown> = {
+    WebSocket: function () { made.push('real socket'); },
+    RTCPeerConnection: function () { made.push('real peer'); },
+    SharedWorker: function () { made.push('real shared worker'); },
+  };
+  const navigatorLike = Object.create({ serviceWorker: { register: () => void made.push('real registration') } });
+  new Function('window', 'navigator', 'Navigator', CAPTURE_PAGE_GUARD)(windowLike, navigatorLike, { prototype: Object.getPrototypeOf(navigatorLike) });
+  const Socket = windowLike.WebSocket as new (url: string) => { readyState: number; send(data: string): void; addEventListener(name: string, handler: () => void): void; close(): void };
+  const socket = new Socket('wss://example.com/x');
+  socket.addEventListener('open', () => made.push('opened'));
+  socket.send('x');
+  socket.close();
+  assert.equal(socket.readyState, 3);
+  const Peer = windowLike.RTCPeerConnection as new () => { createDataChannel(name: string): { readyState: string }; getSenders(): unknown[] };
+  const peer = new Peer();
+  assert.equal(peer.createDataChannel('x').readyState, 'closed');
+  assert.deepEqual(peer.getSenders(), []);
+  new (windowLike.SharedWorker as new (url: string) => { port: { postMessage(m: string): void } })('/w.js').port.postMessage('x');
+  void (navigatorLike as { serviceWorker: { register(url: string): Promise<unknown> } }).serviceWorker.register('/sw.js');
+  assert.deepEqual(made, []);
+});

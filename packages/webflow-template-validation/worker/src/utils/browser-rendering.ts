@@ -24,6 +24,12 @@ import {
 	type RenderingAnalysisResult,
 	type ViewportObservation
 } from '../validators/rendering-validator';
+import {
+	applyCapturePolicy,
+	type CaptureNetworkReport,
+	type CapturePolicyMode,
+	type CapturePolicyPage
+} from '../../../../webflow-template-review-mcp/src/capture-network-policy';
 
 const NAVIGATION_TIMEOUT_MS = 25_000;
 const NETWORK_IDLE_TIMEOUT_MS = 4_000;
@@ -72,16 +78,25 @@ interface ViewportTab {
 	page: Page;
 	/** Where page errors go; set for the page being rendered, null in between. */
 	errors: Map<string, PageErrorObservation> | null;
+	/** The origin that the top document of this tab may show now: the origin of the page being rendered. */
+	allowedOrigin: string | null;
+	/** What the network policy saw for the page being rendered; null when the policy is off. */
+	network: CaptureNetworkReport | null;
 }
 
 /** The page's own failure (an HTTP error status, or no response at all); retrying it would not help. */
 class PageLoadError extends Error {}
 
-async function openTabs(browser: Browser, userAgent: string): Promise<ViewportTab[]> {
+async function openTabs(browser: Browser, userAgent: string, policyMode: CapturePolicyMode | 'off'): Promise<ViewportTab[]> {
 	return Promise.all(
 		RENDER_VIEWPORTS.map(async (viewport) => {
 			const page = await browser.newPage();
-			const tab: ViewportTab = { viewport, page, errors: null };
+			const tab: ViewportTab = { viewport, page, errors: null, allowedOrigin: null, network: null };
+			// The network policy (capture-network-policy.ts): the top document stays on the origin of the
+			// page being rendered, and every request of every frame goes to a public https address.
+			if (policyMode !== 'off') {
+				tab.network = await applyCapturePolicy(page as unknown as CapturePolicyPage, () => tab.allowedOrigin, policyMode);
+			}
 			page.on('pageerror', (error: Error) => {
 				if (!tab.errors) return;
 				const observed = describePageError(error?.message || String(error), error?.stack);
@@ -109,10 +124,21 @@ async function renderViewport(tab: ViewportTab, url: string, errors: Map<string,
 	await page.goto('about:blank').catch(() => undefined);
 	tab.errors = errors;
 	try {
+		tab.allowedOrigin = new URL(url).origin;
+	} catch {
+		tab.allowedOrigin = null;
+	}
+	tab.network?.reset();
+	const failOnPolicy = (): void => {
+		if (tab.network?.topNavigationRefused) throw new PageLoadError('The page redirects to an address that is not allowed for a published page.');
+		if (tab.network?.addressViolation) throw new PageLoadError('The page loaded content from an address that is not public.');
+	};
+	try {
 		let response: Awaited<ReturnType<Page['goto']>> = null;
 		try {
 			response = await page.goto(url, { waitUntil: 'load', timeout: NAVIGATION_TIMEOUT_MS });
 		} catch (error) {
+			failOnPolicy();
 			if (!(error instanceof Error && error.name === 'TimeoutError')) throw error;
 			// A page that never fires load (a stalled beacon or video) is still measurable,
 			// but only if its document arrived. Otherwise the tab is still on about:blank.
@@ -120,6 +146,7 @@ async function renderViewport(tab: ViewportTab, url: string, errors: Map<string,
 				throw new PageLoadError(`The page did not respond within ${NAVIGATION_TIMEOUT_MS / 1000}s.`);
 			}
 		}
+		failOnPolicy();
 		if (response && response.status() >= 400) throw new PageLoadError(`HTTP ${response.status()}`);
 		await page.waitForNetworkIdle({ idleTime: 500, timeout: NETWORK_IDLE_TIMEOUT_MS }).catch(() => undefined);
 		await page
@@ -151,6 +178,8 @@ async function renderViewport(tab: ViewportTab, url: string, errors: Map<string,
 				.catch(() => undefined);
 		}
 
+		// Checked again at the end: a page can ask for more after it loaded.
+		failOnPolicy();
 		return {
 			viewport: viewport.name,
 			width: viewport.width,
@@ -160,7 +189,28 @@ async function renderViewport(tab: ViewportTab, url: string, errors: Map<string,
 		};
 	} finally {
 		tab.errors = null;
+		logRefusedRequests(tab, url);
 	}
+}
+
+/** One log line for a page with refused requests: the count, and each kind, reason and host. No full address. */
+function logRefusedRequests(tab: ViewportTab, url: string): void {
+	const network = tab.network;
+	if (!network || network.refusedCount === 0) return;
+	let host = '';
+	try {
+		host = new URL(url).hostname;
+	} catch {
+		host = '';
+	}
+	const kinds = new Map<string, number>();
+	for (const refused of network.refused) {
+		const key = `${refused.kind} ${refused.reason} ${refused.host}${refused.top ? ' (top document)' : ''}`;
+		kinds.set(key, (kinds.get(key) ?? 0) + 1);
+	}
+	console.log(
+		JSON.stringify({ event: 'capture_policy_refused', page_host: host, viewport: tab.viewport.name, requests: network.requests, refused: network.refusedCount, kinds: Object.fromEntries(kinds) })
+	);
 }
 
 /** Load one page at every viewport, each tab at its own width, as a visitor would. */
@@ -196,8 +246,9 @@ export function renderTargets(pageUrls: string[]): string[] {
 export async function validateRendering(
 	binding: BrowserWorker | undefined,
 	pageUrls: string[],
-	options: { deadline?: number } = {}
+	options: { deadline?: number; policyMode?: CapturePolicyMode | 'off' } = {}
 ): Promise<RenderingAnalysisResult> {
+	const policyMode = options.policyMode ?? 'enforce';
 	const all = renderTargets(pageUrls);
 	const targets = all.slice(0, MAX_RENDERED_PAGES);
 	const context = { pagesRequested: all.length };
@@ -229,7 +280,7 @@ export async function validateRendering(
 			// tabs, and the browser is relaunched once per run if it disconnected.
 			for (let attempt = 0; observation === null; attempt += 1) {
 				try {
-					tabs ??= await openTabs(browser, userAgent);
+					tabs ??= await openTabs(browser, userAgent, policyMode);
 					observation = await renderPage(tabs, url);
 				} catch (error) {
 					tabs = await closeTabs(tabs);

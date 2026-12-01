@@ -14,6 +14,7 @@
  */
 
 import { assertPublishedWebflowUrl, PublishedSiteScreenshotError, type PublishedScreenshotRef } from './published-site-screenshots.js';
+import { captureOrigin, checkTopNavigation, type RefusedCaptureRequest } from './capture-network-policy.js';
 
 export const THUMBNAIL_WIDTH = 750;
 export const THUMBNAIL_HEIGHT = 995;
@@ -101,19 +102,13 @@ export function normalizeThumbnailOptionsInput(input: ThumbnailOptionsInput): Th
 }
 
 /**
- * The address rule for every main-frame navigation of the capture: https and
- * the same host as the requested page. A redirect to another host (also
- * another *.webflow.io site) is not followed.
+ * The address rule for every navigation of the top document of the capture:
+ * the one origin of the requested page (https, the same host, the default
+ * port). A redirect to another host (also another *.webflow.io site) or to
+ * another port is not followed. See capture-network-policy.ts.
  */
 export function isAllowedNavigation(requestedHostname: string, targetUrl: string): boolean {
-  if (targetUrl === 'about:blank') return true;
-  let target: URL;
-  try {
-    target = new URL(targetUrl);
-  } catch {
-    return false;
-  }
-  return target.protocol === 'https:' && target.hostname.toLowerCase() === requestedHostname.toLowerCase();
+  return checkTopNavigation(captureOrigin(requestedHostname), targetUrl).allowed;
 }
 
 // ---------- layout measures ----------
@@ -427,6 +422,8 @@ export interface ThumbnailOptionsResult {
     duration_ms: number;
     /** The window captures (PNG) that went from the browser to the server and back to the compose page. */
     segments: { count: number; png_bytes_total: number; png_bytes_largest: number };
+    /** What the network policy saw: all requests, the refused ones, and the first refused ones by kind and host. */
+    network?: { requests: number; refused: number; refused_requests: RefusedCaptureRequest[] };
   };
   colours: { base: string; accent: string | null };
   backgrounds: Partial<Record<ThumbnailOptionName, ThumbnailBackground>>;
