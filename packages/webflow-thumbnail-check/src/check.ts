@@ -18,6 +18,8 @@ export interface CheckStore {
 export interface CheckEnv {
   THUMBNAIL_CHECK_POLICY?: string;
   THUMBNAIL_CHECK_MODEL?: string;
+  /** "low" by default. "none" sends no reasoning field (for a model that does not reason). */
+  THUMBNAIL_CHECK_REASONING_EFFORT?: string;
   THUMBNAIL_CHECK_TIMEOUT_MS?: string;
   THUMBNAIL_CHECK_MAX_IMAGE_BYTES?: string;
   THUMBNAIL_CHECK_MAX_CALLS_PER_DAY?: string;
@@ -28,13 +30,20 @@ export interface CheckEnv {
 
 export const DEFAULTS = {
   /**
-   * An OpenAI vision model through OpenRouter (the key request names OpenAI).
-   * It does not spend output tokens on reasoning, so its time is the most
-   * predictable of the list. The owner sets the real one after the measurement.
+   * Owner decision of 2026-11-30 after the measurement: gpt-5-mini with low
+   * reasoning, through OpenRouter. The two smaller OpenAI models gave too many
+   * false notes.
    */
-  model: 'openai/gpt-4.1-nano',
-  /** Time budget of the model call. After it the upload continues with no finding. */
-  timeoutMs: 6000,
+  model: 'openai/gpt-5-mini',
+  reasoningEffort: 'low',
+  /**
+   * Time budget of the model call. After it the check stops with no finding and
+   * the upload continues. Measured with this model on 897 public thumbnails
+   * (OpenAI API, direct, 2026-11-30): median 4.4 s, 95% within 6.4 s, 99% within
+   * 7.7 s, slowest 9.4 s. At 8 s, 892 of 897 calls finish (99.4%); at 6 s, 92.5%;
+   * at 10 s, all. Not measured through OpenRouter.
+   */
+  timeoutMs: 8000,
   /** A thumbnail is at most 300 KB by the upload rule. A larger image is not sent. */
   maxImageBytes: 1024 * 1024,
   /** Spend guard: model calls for each UTC day. Over it, the check is skipped. */
@@ -63,6 +72,7 @@ export type CheckOutcome =
   | 'skipped_daily_cap'
   | 'error_timeout'
   | 'error_model'
+  | 'error_empty_answer'
   | 'error_parse';
 
 export interface StoredResult {
@@ -208,11 +218,17 @@ export async function checkThumbnail(
         role: input.role,
         templateName: input.templateName,
         category: input.category,
+        reasoningEffort: env.THUMBNAIL_CHECK_REASONING_EFFORT?.trim() || DEFAULTS.reasoningEffort,
         signal: controller.signal,
         fetchImpl: deps.fetchImpl
       });
     } catch (error) {
       if (controller.signal.aborted) return done('error_timeout', [], { model });
+      // An empty answer is a failed check. It is never read as "the image is clean":
+      // nothing is stored, no note goes to the creator, and the log names it.
+      if (error instanceof ModelCallError && error.reason === 'empty_answer') {
+        return done('error_empty_answer', [], { model, reason: 'empty answer' });
+      }
       const reason = error instanceof ModelCallError ? error.message : 'fetch_failed';
       return done('error_model', [], { model, reason });
     } finally {
@@ -220,7 +236,11 @@ export async function checkThumbnail(
     }
 
     const parsed = parseModelAnswer(answer.text);
-    if (!parsed.ok) return done('error_parse', [], { model, reason: parsed.error });
+    if (!parsed.ok) {
+      return parsed.error === 'empty'
+        ? done('error_empty_answer', [], { model, reason: 'empty answer' })
+        : done('error_parse', [], { model, reason: parsed.error });
+    }
 
     const result: StoredResult = {
       sha256,

@@ -93,7 +93,8 @@ test('creator: reliable kinds become warnings; low-trust kinds are stored, not s
   assert.equal(model.calls.length, 1);
   assert.equal(model.calls[0].auth, 'Bearer test-key');
   assert.deepEqual(model.calls[0].body.provider, { data_collection: 'deny', zdr: true });
-  assert.equal(model.calls[0].body.model, 'openai/gpt-4.1-nano');
+  assert.equal(model.calls[0].body.model, 'openai/gpt-5-mini');
+  assert.deepEqual(model.calls[0].body.reasoning, { effort: 'low', exclude: true });
   assert.equal('temperature' in model.calls[0].body, false);
 });
 
@@ -159,6 +160,34 @@ test('fails open: model error, bad answer, timeout, missing key', async () => {
   // One log line for each event, and none of them holds the key or a template name.
   assert.deepEqual(logs.map((l) => l.outcome), ['error_model', 'error_parse', 'error_timeout', 'skipped_no_key']);
   assert.ok(!JSON.stringify(logs).includes('test-key'));
+});
+
+test('an empty answer is a failed check, never "no finding"', async () => {
+  for (const content of ['', '   ', null]) {
+    const logs: any[] = [];
+    const e = env('creator');
+    const empty = mockModel(
+      async () => new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'length' }], usage: { completion_tokens: 2000 } }), { status: 200 })
+    );
+    const result = await checkThumbnail(e, { bytes: webp(), role: 'main' }, { fetchImpl: empty.fetchImpl, log: (x) => logs.push(x) });
+    assert.equal(result.outcome, 'error_empty_answer');
+    assert.deepEqual(result.warnings, []);
+    // Nothing is stored: a reviewer must not read it as a clean result, and the next upload is checked again.
+    assert.equal([...e.THUMBNAIL_CHECKS.data.keys()].filter((k) => k.startsWith('r:') || k.startsWith('latest:')).length, 0);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].reason, 'empty answer');
+    const again = mockModel(answer({ added_label: 0.9 }));
+    const second = await checkThumbnail(e, { bytes: webp(), role: 'main' }, { ...quiet, fetchImpl: again.fetchImpl });
+    assert.equal(second.outcome, 'checked');
+    assert.equal(again.calls.length, 1);
+  }
+});
+
+test('reasoning effort: "none" sends no reasoning field', async () => {
+  const model = mockModel(answer({}));
+  await checkThumbnail({ ...env('creator'), THUMBNAIL_CHECK_REASONING_EFFORT: 'none', THUMBNAIL_CHECK_MODEL: 'openai/gpt-4.1' }, { bytes: webp(), role: 'main' }, { ...quiet, fetchImpl: model.fetchImpl });
+  assert.equal('reasoning' in model.calls[0].body, false);
+  assert.equal(model.calls[0].body.model, 'openai/gpt-4.1');
 });
 
 test('a failed call is not cached: the next upload of the image is checked again', async () => {

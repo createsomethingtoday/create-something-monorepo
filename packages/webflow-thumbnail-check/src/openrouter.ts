@@ -12,6 +12,11 @@ export interface ModelCallInput {
   templateName?: string | null;
   category?: string | null;
   maxTokens?: number;
+  /**
+   * Reasoning effort for a model that reasons before it answers ("minimal", "low", ...).
+   * Empty or "none": the field is not sent.
+   */
+  reasoningEffort?: string | null;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   /** Only for the measurement harness: a different system text for the second, independent read. */
@@ -37,13 +42,20 @@ export class ModelCallError extends Error {
   }
 }
 
+export const DEFAULT_MAX_OUTPUT_TOKENS = 2000;
+
 export function buildRequestBody(input: ModelCallInput): Record<string, unknown> {
+  const effort = String(input.reasoningEffort ?? '').trim().toLowerCase();
   return {
     model: input.model,
     // Only parameters that every model of the comparison list accepts (OpenRouter
     // model list, 2026-11-30): no temperature, and max_completion_tokens.
-    // The limit leaves room for a model that spends output tokens on reasoning.
-    max_completion_tokens: input.maxTokens ?? 1200,
+    // Reasoning tokens count against this limit, so it leaves room for them.
+    max_completion_tokens: input.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+    // OpenRouter's reasoning object. Without an effort, a reasoning model can spend
+    // the whole limit on reasoning and return no text. "exclude" keeps the reasoning
+    // text out of the answer; it is still billed.
+    ...(effort && effort !== 'none' ? { reasoning: { effort, exclude: true } } : {}),
     response_format: { type: 'json_object' },
     // Route only to endpoints that do not train on the data and do not retain it.
     provider: { data_collection: 'deny', zdr: true },

@@ -25,22 +25,13 @@ export function openAiCost(model: string, promptTokens: number | null, completio
   return (promptTokens * price.input + completionTokens * price.output) / 1_000_000;
 }
 
-/**
- * Options of a measurement run. reasoningEffort is sent only to models that
- * reason before the answer (ids that start with "gpt-5"). Without it, such a
- * model can spend the whole output limit on reasoning and return no text.
- */
-export const directOptions: { reasoningEffort?: string; maxTokens?: number } = {};
-
 export async function callOpenAiDirect(input: ModelCallInput): Promise<ModelCallResult> {
   // Same messages as the service. The OpenRouter routing field is not sent.
-  const { provider: _routing, ...body } = buildRequestBody({
-    ...input,
-    maxTokens: directOptions.maxTokens ?? input.maxTokens
-  });
-  if (directOptions.reasoningEffort && input.model.startsWith('gpt-5')) {
-    (body as Record<string, unknown>).reasoning_effort = directOptions.reasoningEffort;
-  }
+  // The OpenAI API takes the effort as "reasoning_effort", and only for a model that reasons.
+  const { provider: _routing, reasoning, ...body } = buildRequestBody(input) as Record<string, unknown> & {
+    reasoning?: { effort?: string };
+  };
+  if (reasoning?.effort && input.model.startsWith('gpt-5')) body.reasoning_effort = reasoning.effort;
   const response = await (input.fetchImpl ?? fetch)(OPENAI_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${input.apiKey}`, 'content-type': 'application/json' },

@@ -18,7 +18,7 @@ import { mkdir, readFile, readdir, writeFile, appendFile } from 'node:fs/promise
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { callModel } from '../src/openrouter';
-import { callOpenAiDirect, directOptions } from './openai-direct';
+import { callOpenAiDirect } from './openai-direct';
 import { parseModelAnswer, type Finding } from '../src/parse';
 import { DEFAULT_THRESHOLDS, isRuleForRole } from '../src/policy';
 import {
@@ -54,16 +54,21 @@ interface AnswerLine {
 }
 
 /**
- * The comparison list: OpenAI vision models, lowest list price first (the key
- * request names OpenAI). Ids checked against the OpenRouter model list on 2026-11-30.
+ * The comparison list. First: the model of the service, gpt-5-mini with low
+ * reasoning (owner decision of 2026-11-30). The two others were measured and gave
+ * too many false notes; they stay as a reference. Ids checked against the
+ * OpenRouter model list on 2026-11-30.
  */
-export const DEFAULT_MODELS = ['openai/gpt-5-nano', 'openai/gpt-4.1-nano', 'openai/gpt-4o-mini'];
+export const DEFAULT_MODELS = ['openai/gpt-5-mini', 'openai/gpt-5-nano', 'openai/gpt-4o-mini'];
+/** Sent to both providers for a model that reasons. Change it with --reasoning-effort. */
+export const DEFAULT_REASONING_EFFORT = 'low';
 export const DEFAULT_JUDGE_MODEL = 'openai/gpt-4.1';
 /** The same list for --provider openai (the OpenAI API uses ids with no prefix). */
 const DIRECT = (id: string) => id.replace(/^openai\//, '');
 
 /** Spend guard of one run. The cost is computed from token counts, so it is a close estimate. */
 const budget = { limit: Number.POSITIVE_INFINITY, spent: 0, stopped: false };
+const runOptions: { reasoningEffort: string; maxTokens?: number } = { reasoningEffort: DEFAULT_REASONING_EFFORT };
 /** Other providers. Off: added to a run only with --other-providers true. */
 export const OTHER_PROVIDER_MODELS = ['google/gemini-2.5-flash-lite', 'anthropic/claude-haiku-5.5'];
 
@@ -198,6 +203,8 @@ async function readWithModel(setDir: string, rows: Row[], model: string, outDir:
             role: row.role,
             templateName: row.template_name,
             category: row.category,
+            reasoningEffort: runOptions.reasoningEffort,
+            maxTokens: runOptions.maxTokens,
             signal: controller.signal
           });
           line = { id: row.id, raw: result.text, ms: Date.now() - started, cost_usd: result.costUsd, prompt_tokens: result.promptTokens, completion_tokens: result.completionTokens };
@@ -225,8 +232,8 @@ async function run(a: Record<string, string>) {
     process.exit(2);
   }
   if (a['max-usd']) budget.limit = Number(a['max-usd']);
-  if (a['reasoning-effort']) directOptions.reasoningEffort = a['reasoning-effort'];
-  if (a['max-tokens']) directOptions.maxTokens = Number(a['max-tokens']);
+  if (a['reasoning-effort']) runOptions.reasoningEffort = a['reasoning-effort'];
+  if (a['max-tokens']) runOptions.maxTokens = Number(a['max-tokens']);
   const setDir = path.resolve(a.set);
   const out = path.resolve(a.out);
   const models = (a.models || DEFAULT_MODELS.map((m) => (direct ? DIRECT(m) : m)).join(',')).split(',').map((m) => m.trim()).filter(Boolean);
@@ -373,6 +380,6 @@ if (command === 'prepare') await prepare(a);
 else if (command === 'run') await run(a);
 else if (command === 'report') await report(a);
 else {
-  console.error('Usage: measure.ts run|prepare|report --set <dir> --out <dir or file> [--provider openai] [--key-env NAME] [--max-usd N] [--reasoning-effort minimal] [--max-tokens N] [--models a,b] [--other-providers true] [--judge-model m] [--read label=dir,...] [--second dir]');
+  console.error('Usage: measure.ts run|prepare|report --set <dir> --out <dir or file> [--provider openai] [--key-env NAME] [--max-usd N] [--reasoning-effort low] [--max-tokens N] [--models a,b] [--other-providers true] [--judge-model m] [--read label=dir,...] [--second dir]');
   process.exit(2);
 }

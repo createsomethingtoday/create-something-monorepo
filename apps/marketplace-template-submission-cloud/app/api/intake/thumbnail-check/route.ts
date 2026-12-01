@@ -8,6 +8,7 @@ import {
   requestThumbnailCheck,
   type ThumbnailCheckEnv
 } from '@create-something/webflow-dashboard-core/thumbnail-image-check';
+import { THUMBNAIL_UPLOAD_LIMITS } from '@create-something/webflow-dashboard-core/upload-validation';
 import { getOptionalEnv } from '../../../../lib/server/env';
 import { jsonNoStore } from '../../../../lib/server/responses';
 
@@ -25,9 +26,8 @@ import { jsonNoStore } from '../../../../lib/server/responses';
  * of the check service.
  */
 
-// Same limits as the upload route (app/api/intake/upload/route.ts). Only a
-// file that the upload accepts is sent to the service.
-const THUMBNAIL = { width: 750, height: 995, maxSize: 300 * 1024 } as const;
+// The limits of the upload route. Only a file that the upload accepts is sent to the service.
+const THUMBNAIL = THUMBNAIL_UPLOAD_LIMITS;
 const ROLE_BY_KIND = { thumbnail: 'main', 'secondary-thumbnail': 'hover' } as const;
 
 const NONE = { warnings: [] as { kind: string; message: string }[] };
