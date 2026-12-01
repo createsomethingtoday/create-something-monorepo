@@ -40,8 +40,12 @@ export interface ClassUsage {
 	stylesheetUrls: Set<string>;
 	/** The site's own Webflow JavaScript, which holds the interaction data. */
 	scriptUrls: Set<string>;
-	/** Class list of each element that has an `id`, by that id. A script can select an element by its id. */
-	elementIds: Map<string, string[]>;
+	/**
+	 * The class list of each element that has an `id`, by that id. A script
+	 * can select an element by its id. Two pages can use one id for different
+	 * elements, so each element keeps its own list.
+	 */
+	elementIds: Map<string, string[][]>;
 	/** Raw `href` values of every link, so the caller can reach CMS item pages. */
 	linkHrefs: Set<string>;
 	/** Set by the caller when a page it meant to read did not load. */
@@ -72,6 +76,9 @@ const MAX_LISTED = 40;
 const SITE_SCRIPT = /^https:\/\/(?:cdn\.prod\.website-files\.com|assets\.website-files\.com|assets-global\.website-files\.com|uploads-ssl\.webflow\.com)\/[0-9a-f]{24}\/js\/[^?#]+\.js(?:[?#].*)?$/i;
 const SITE_STYLESHEET = /^https:\/\/(?:cdn\.prod\.website-files\.com|assets\.website-files\.com|assets-global\.website-files\.com|uploads-ssl\.webflow\.com)\/[^?#]+\.css(?:[?#].*)?$/i;
 
+/** The class lists that one id keeps. A list item of a collection can repeat an id many times. */
+const MAX_ELEMENTS_PER_ID = 50;
+
 export function createClassUsage(): ClassUsage {
 	return { classLists: new Map(), classes: new Set(), scriptText: [], stylesheetUrls: new Set(), scriptUrls: new Set(), elementIds: new Map(), linkHrefs: new Set(), incomplete: false, pageCount: 0 };
 }
@@ -101,9 +108,12 @@ export function collectClassUsage(html: string, usage: ClassUsage): void {
 				for (const name of list) usage.classes.add(name);
 			}
 			if (attribs.id && classValue) {
-				// Two pages can use one id for different elements: keep each class once.
+				// Two pages can use one id for different elements: each element keeps its own class list.
 				const known = usage.elementIds.get(attribs.id) || [];
-				usage.elementIds.set(attribs.id, [...new Set([...known, ...classValue.split(/\s+/).filter(Boolean)])]);
+				const key = classValue.trim().split(/\s+/).sort().join(' ');
+				if (known.length < MAX_ELEMENTS_PER_ID && !known.some((list) => [...list].sort().join(' ') === key)) {
+					usage.elementIds.set(attribs.id, [...known, classValue.trim().split(/\s+/)]);
+				}
 			}
 			if (node.name === 'a' && attribs.href) usage.linkHrefs.add(attribs.href);
 			if (node.name === 'link' && /\bstylesheet\b/i.test(attribs.rel || '') && SITE_STYLESHEET.test(attribs.href || '')) {

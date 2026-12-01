@@ -62,6 +62,25 @@ function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** A string in script text: the quote, then the text to the same quote on the same line. */
+const STRING_LITERAL = /(["'`])((?:\\.|(?!\1)[^\\\n]){1,300})\1/g;
+
+/**
+ * The ids of the elements that a selector selects: an id in the last
+ * compound of each part of the selector list. `#hero` and `div#hero.on`
+ * select the element with the id. `a[href="#hero"]` selects a link, and
+ * `#hero .card` selects an element inside: neither selects `#hero`.
+ */
+export function idsThatSelectorTargets(selector: string): string[] {
+	const ids: string[] = [];
+	// An attribute value can hold a `#`, a space or a comma.
+	for (const part of selector.replace(/\[[^\]]*\]/g, '').split(',')) {
+		const last = part.trim().split(/[\s>+~]+/).pop() || '';
+		for (const match of last.matchAll(/#([A-Za-z][\w-]*)/g)) ids.push(match[1]);
+	}
+	return ids;
+}
+
 /** Script bodies in a piece of HTML. JSON blocks cannot change a class list. */
 export function scriptsInHtml(html: unknown, where: string): ScriptSource[] {
 	if (typeof html !== 'string' || !html.includes('<script')) return [];
@@ -169,7 +188,9 @@ export function createRuntimeClassFinder(scripts: ScriptSource[]): (className: s
 							for (const code of adding) {
 								for (const match of code.matchAll(/getElementById\(\s*["'`]([A-Za-z][\w-]*)["'`]/g)) ids.add(match[1]);
 								// `#hero` in a selector string. A hex color gives an id that no element has.
-								for (const match of code.matchAll(/["'`][^"'`\n]{0,200}?#([A-Za-z][\w-]*)/g)) ids.add(match[1]);
+								for (const match of code.matchAll(STRING_LITERAL)) {
+									if (match[2].includes('#')) for (const id of idsThatSelectorTargets(match[2])) ids.add(id);
+								}
 							}
 							return [...ids];
 						}

@@ -343,11 +343,11 @@ export interface AdjustOptions {
 	 */
 	publishedScripts?: string[];
 	/**
-	 * Class list of each published element that has an `id`, by that id. A
-	 * script can select its element by id (`#reel`) and name no class. Only a
-	 * full run has the published pages.
+	 * The class list of each published element that has an `id`, by that id.
+	 * A script can select its element by id (`#reel`) and name no class. Only
+	 * a full run has the published pages.
 	 */
-	publishedElementIds?: Map<string, string[]>;
+	publishedElementIds?: Map<string, string[][]>;
 	/** Default `count`: a framework utility class stays in the count. */
 	frameworkClasses?: FrameworkClassPolicy;
 }
@@ -379,22 +379,19 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 	const classesById = new Map(site.styles.map((style) => [style._id, selectorClasses(style.data.sel).map(unescapeClass)]));
 	const elements = new Map<string, string[]>();
 	// Elements by their HTML id: the published pages, and the elements that the site data holds.
-	const elementsByHtmlId = new Map<string, string[]>(options.publishedElementIds || []);
+	const elementsByHtmlId = new Map<string, string[][]>([...(options.publishedElementIds || [])].map(([htmlId, lists]) => [htmlId, [...lists]]));
 	for (const key of ['symbols', 'domNodes'] as const) {
 		for (const node of Array.isArray(site.record[key]) ? (site.record[key] as { _id?: unknown; classes?: unknown; data?: { attr?: { id?: unknown } } }[]) : []) {
 			if (node && typeof node._id === 'string' && Array.isArray(node.classes)) {
 				const classes = node.classes.flatMap((id) => (typeof id === 'string' ? classesById.get(id) || [] : []));
 				elements.set(node._id, classes);
 				const htmlId = node.data?.attr?.id;
-				if (typeof htmlId === 'string' && htmlId && classes.length > 0) elementsByHtmlId.set(htmlId, [...new Set([...(elementsByHtmlId.get(htmlId) || []), ...classes])]);
+				if (typeof htmlId === 'string' && htmlId && classes.length > 0) elementsByHtmlId.set(htmlId, [...(elementsByHtmlId.get(htmlId) || []), classes]);
 			}
 		}
 	}
-	/** The id of an element that the script selects and that has all these classes. */
-	const selectedById = (ids: string[], classes: string[]) => ids.find((id) => {
-		const onElement = elementsByHtmlId.get(id);
-		return onElement !== undefined && classes.every((name) => onElement.includes(name));
-	});
+	/** The id of an element that the script selects and that has all these classes. One element must have them all. */
+	const selectedById = (ids: string[], classes: string[]) => ids.find((id) => (elementsByHtmlId.get(id) || []).some((onElement) => classes.every((name) => onElement.includes(name))));
 	const addedByInteraction = interactionClassChanges(site.record, {
 		classesOf: (id) => [...(classesById.get(id) || [])],
 		classesOnElement: (id) => elements.get(id) || null

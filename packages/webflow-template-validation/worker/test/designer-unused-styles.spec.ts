@@ -352,17 +352,48 @@ describe('adjustUnusedStyles', () => {
 		// Without the published pages, nothing says which element has the id.
 		expect(removedBy(data)).toEqual([]);
 		// A full run has the element ids of the published pages.
-		const full = adjustUnusedStyles(data, { publishedElementIds: new Map([['stage', ['reel', 'section']]]) })!;
+		const full = adjustUnusedStyles(data, { publishedElementIds: new Map([['stage', [['reel', 'section']]]]) })!;
 		expect(full.removed).toMatchObject([{ style: '.reel.is-pin', rule: 'script-adds-class', className: 'is-pin' }]);
 		expect(full.removed[0].evidence).toContain('the script selects #stage');
 		// getElementById is read too.
 		const byGet = site([...base(), reel, style('.reel.is-pin')], { customCodeSitePostBody: '<script>document.getElementById("stage").classList.add("is-pin")</script>' });
-		expect(removedBy(byGet, { publishedElementIds: new Map([['stage', ['reel']]]) })).toEqual(['.reel.is-pin script-adds-class']);
+		expect(removedBy(byGet, { publishedElementIds: new Map([['stage', [['reel']]]]) })).toEqual(['.reel.is-pin script-adds-class']);
 		// The element with the id has other classes: the style stays.
-		expect(removedBy(data, { publishedElementIds: new Map([['stage', ['other']]]) })).toEqual([]);
+		expect(removedBy(data, { publishedElementIds: new Map([['stage', [['other']]]]) })).toEqual([]);
 		// No element has the id (a hex color in a string looks like an id).
 		const color = site([...base(), reel, style('.reel.is-pin')], { customCodeSitePostBody: '<script>el.style.color = "#stage"; el.classList.add("is-pin")</script>' });
-		expect(removedBy(color, { publishedElementIds: new Map([['hero', ['reel']]]) })).toEqual([]);
+		expect(removedBy(color, { publishedElementIds: new Map([['hero', [['reel']]]]) })).toEqual([]);
+	});
+
+	it('reads an id only when the selector selects the element with that id', () => {
+		const card = style('.card', { onPage: true });
+		const ids = { publishedElementIds: new Map([['hero', [['card']]]]) };
+		const withCode = (code: string) => site([...base(), card, style('.card.is-open')], { customCodeSitePostBody: `<script>${code}</script>` });
+		// A link to #hero is not the element #hero.
+		expect(removedBy(withCode(`document.querySelector('a[href="#hero"]').classList.add("is-open")`), ids)).toEqual([]);
+		// An element inside #hero is not the element #hero.
+		expect(removedBy(withCode('document.querySelector("#hero .title").classList.add("is-open")'), ids)).toEqual([]);
+		expect(removedBy(withCode('document.querySelector("#hero > span").classList.add("is-open")'), ids)).toEqual([]);
+		// The element itself, also with a tag, in a list, or below another element.
+		for (const selector of ['#hero', 'div#hero', '.x, #hero', 'main #hero', "section[data-x='a b'] #hero"]) {
+			expect(removedBy(withCode(`document.querySelector("${selector}").classList.add("is-open")`), ids), selector).toEqual(['.card.is-open script-adds-class']);
+		}
+	});
+
+	it('needs one element with the id to have all the other classes', () => {
+		const a = style('.a', { onPage: true });
+		const ab = style('.a.b', { onPage: true });
+		const data = site([...base(), a, ab, style('.a.b.is-open')], { customCodeSitePostBody: '<script>document.getElementById("shared").classList.add("is-open")</script>' });
+		// Two pages use the id for two elements: no element has `a` and `b`.
+		expect(removedBy(data, { publishedElementIds: new Map([['shared', [['a'], ['b']]]]) })).toEqual([]);
+		expect(removedBy(data, { publishedElementIds: new Map([['shared', [['a'], ['b', 'a']]]]) })).toEqual(['.a.b.is-open script-adds-class']);
+		// The same for the elements in the site data.
+		const b = style('.b', { onPage: true });
+		const twoNodes = site([...base(), a, b, ab, style('.a.b.is-open')], {
+			domNodes: [{ _id: id(), classes: [a._id], data: { attr: { id: 'shared' } } }, { _id: id(), classes: [b._id], data: { attr: { id: 'shared' } } }],
+			customCodeSitePostBody: '<script>document.getElementById("shared").classList.add("is-open")</script>'
+		});
+		expect(removedBy(twoNodes)).toEqual([]);
 	});
 
 	it('reads the id of an element that the site data holds', () => {

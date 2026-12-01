@@ -487,7 +487,7 @@ const UNUSED_STYLES_ITEM_ROUNDS = 3;
  *   script on a page can add a class that the Designer lists as unused, and
  *   it can select its element by id.
  */
-async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, published: { scripts: string[]; elementIds: Map<string, string[]> }, policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean; notALink?: boolean }> {
+async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, published: { scripts: string[]; elementIds: Map<string, string[][]> }, policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean; notALink?: boolean }> {
 	const link = parsePreviewLink(previewUrl);
 	// A link was sent, and it is not a preview link (no token): nobody can
 	// open the site with it. No link at all is a run without the check.
