@@ -92,7 +92,8 @@
 	 * - its own Durable Object namespace and storage (a namespace belongs to the
 	 *   Worker that defines the class);
 	 * - its own R2 bucket;
-	 * - no secrets, so it cannot read or write Airtable and sends no traces;
+	 * - no production secrets, so it cannot read or write Airtable and sends no
+	 *   traces (its one secret is a dev key for the form route);
 	 * - no public address (`workers_dev` and `preview_urls` are off): a caller
 	 *   reaches it through a service binding only.
 	 *
@@ -122,7 +123,9 @@
 				}
 			],
 			// THUMBNAIL_JOBS: the thumbnail job service for creators. On in dev only.
-			"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "THUMBNAIL_JOBS": "on" }
+			// THUMBNAIL_FORM_ROUTE: the keyed route for the submission form. It also needs the dev
+			// secret THUMBNAIL_FORM_ROUTE_KEY (a random dev value, never a production value).
+			"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" }
 		}
 	}
 	/**
