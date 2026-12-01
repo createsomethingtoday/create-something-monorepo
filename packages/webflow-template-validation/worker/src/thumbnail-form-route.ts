@@ -61,8 +61,15 @@ export const THUMBNAIL_FORM_ROUTE_SETTINGS = {
 	windowMs: 60 * 60 * 1000,
 	/** Refused starts of one site in one window. After that the site is answered at once until the window moves on. */
 	refusedPerSite: 20,
-	/** Requests with a right key and a bad proof in one window. One log line is written when the count passes this number. */
+	/**
+	 * Requests with a right key and a bad proof. They are counted in 12 buckets of 5 minutes. One log
+	 * line is written when the count of the hour reaches badProofAlarm. The count stops at
+	 * badProofCap: from then on a bad proof writes nothing.
+	 */
 	badProofAlarm: 50,
+	badProofCap: 1000,
+	badProofBucketMs: 5 * 60 * 1000,
+	badProofBuckets: 12,
 	/** The form's receipt lives 1 hour. A longer one is not the form's. */
 	receiptTtlMs: 60 * 60 * 1000,
 	maxFutureSkewMs: 5 * 60 * 1000,
@@ -187,6 +194,8 @@ export interface ThumbnailFormRouteDeps {
 	/** The keyed hash of a site, for the name of its refusal count. */
 	siteHash: (host: string) => Promise<string>;
 	start(input: { source: 'form'; ownerKey: string; publishedUrl: string; attemptId: string }): Promise<ThumbnailJobStartResult>;
+	/** The run of an earlier start with this attempt id (the job, or "pending"), or null. It takes no count. */
+	replay(input: { ownerKey: string; attemptId: string }): Promise<ThumbnailJobView | null>;
 	status(input: { jobId: string; ownerKey: string }): Promise<ThumbnailJobView | null>;
 	file(input: { jobId: string; ownerKey: string; name: string }): Promise<ArrayBuffer | null>;
 }
@@ -263,10 +272,20 @@ export async function handleThumbnailFormRoute(request: Request, env: unknown, d
 	// Only the fields of the route. A request that names accounts, or anything else, is refused before the proof is looked at.
 	if (Object.keys(body).some((field) => !THUMBNAIL_FORM_ROUTE_FIELDS.has(field))) return json({ ok: false, code: 'BAD_REQUEST', message: 'The request has a field that this route does not take.' }, 400);
 
+	// A field of the route with a wrong type is refused. It is not read as "not there".
+	const textFields = ['url', 'receipt', 'tag', 'attempt', 'jobId', 'name'] as const;
+	if (textFields.some((field) => field in body && typeof body[field] !== 'string') || (['issuedAt', 'expiresAt'] as const).some((field) => field in body && !Number.isInteger(body[field]))) {
+		return json({ ok: false, code: 'BAD_REQUEST', message: 'A field of the request has a wrong type.' }, 400);
+	}
+
 	const refusedProof = async (): Promise<Response> => {
-		// A bad proof with a right key has its own count. It takes nothing from the start allowance.
-		const counted = await count(BAD_PROOF_OBJECT, Number.MAX_SAFE_INTEGER, crypto.randomUUID()).catch(() => null);
-		if (counted?.count === settings.badProofAlarm) deps.log(`thumbnail form route: ${settings.badProofAlarm} requests with a bad proof in one window`);
+		// A bad proof with a right key has its own count, in a fixed number of time buckets. It takes nothing from the
+		// start allowance, and after the cap it writes nothing.
+		const counted = await deps
+			.call(BAD_PROOF_OBJECT, '/thumbnail-route/tally', { method: 'POST', body: { bucketMs: settings.badProofBucketMs, buckets: settings.badProofBuckets, cap: settings.badProofCap, threshold: settings.badProofAlarm } })
+			.then((response) => response.json() as Promise<{ count: number; crossed: boolean }>)
+			.catch(() => null);
+		if (counted?.crossed) deps.log(`thumbnail form route: ${settings.badProofAlarm} requests with a bad proof in one window`);
 		return json({ ok: false, code: 'VALIDATION_STALE', message: 'The validation receipt is not valid for this site.' }, 409);
 	};
 
@@ -309,7 +328,12 @@ export async function handleThumbnailFormRoute(request: Request, env: unknown, d
 		return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 	}
 
-	// A start. First the site's own count of refused starts: a site that is refused again and again is answered here.
+	// A start. A repeat of an earlier start (the same attempt id) gets that run, or "pending", before any gate:
+	// a full gate must not turn a repeat into a refusal. It takes no count and no place.
+	const earlier = await deps.replay({ ownerKey, attemptId: attempt }).catch(() => null);
+	if (earlier) return json({ ok: true, job: earlier }, 202);
+
+	// First the site's own count of refused starts: a site that is refused again and again is answered here.
 	const refusedName = refusedObjectName(await deps.siteHash(host));
 	const refusedSoFar = (await (await deps.call(refusedName, '/thumbnail-route/count', { method: 'POST', body: { windowMs: settings.windowMs } })).json()) as { count: number; retryAfterSeconds: number };
 	if (refusedSoFar.count >= settings.refusedPerSite) {

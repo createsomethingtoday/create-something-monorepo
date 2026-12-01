@@ -14,6 +14,7 @@ import {
 	thumbnailHashKey,
 	thumbnailOwnerHash,
 	readThumbnailJob,
+	findThumbnailJobByAttempt,
 	readThumbnailJobFile,
 	startThumbnailJob,
 	type ThumbnailJobDeps,
@@ -24,7 +25,7 @@ import {
 } from './thumbnail-jobs-engine';
 
 import { handleThumbnailFormRoute, isThumbnailFormRouteRequest } from './thumbnail-form-route';
-import { capturePolicyModeFrom, type CaptureConnection } from '../../../webflow-template-review-mcp/src/capture-network-policy';
+import { type CaptureConnection } from '../../../webflow-template-review-mcp/src/capture-network-policy';
 
 export * from './thumbnail-jobs-engine';
 export * from './thumbnail-form-route';
@@ -49,26 +50,85 @@ export function thumbnailObjectCall(env: unknown): ThumbnailObjectCall {
 	};
 }
 
+/** What this module uses of the hosted browser library. Tests give stand-ins. */
+export interface HostedBrowserApi {
+	launch(binding: BrowserWorker, options: { keep_alive: number }): Promise<{ close(): Promise<void>; sessionId?(): string }>;
+	sessions(binding: BrowserWorker): Promise<Array<{ sessionId: string }>>;
+}
+
+/** The browser service ends a session that gets no command for this long. Set at each launch, so the safe time of the capacity does not rest on a default. */
+export const HOSTED_SESSION_IDLE_MS = 60_000;
+
+/**
+ * Ends the browser session of one run, in a bounded time, and says whether the end is confirmed.
+ *
+ * What the hosted browser lets this code confirm: `close()` came back, and the service's list of
+ * active sessions no longer has the session's id. That is "confirmed".
+ * What it does not: a launch that has not come back gives no session id, so nothing can be closed or
+ * looked up; a `close()` or a list that does not answer in the bound; a session that is still
+ * listed. Each of these is "unconfirmed". The service then ends the session by itself when it got no
+ * command for HOSTED_SESSION_IDLE_MS; the capacity keeps the place until that time has passed
+ * (uncertainSessionHoldMs). There is no call that cancels a launch that is under way.
+ */
+export async function endHostedBrowserSession(
+	launching: Promise<{ close(): Promise<void>; sessionId?(): string }>,
+	binding: BrowserWorker,
+	api: Pick<HostedBrowserApi, 'sessions'>,
+	boundMs: number
+): Promise<'confirmed' | 'unconfirmed'> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const bound = new Promise<'unconfirmed'>((resolve) => {
+		timer = setTimeout(() => resolve('unconfirmed'), boundMs);
+	});
+	const ended = (async (): Promise<'confirmed' | 'unconfirmed'> => {
+		const browser = await launching;
+		const sessionId = browser.sessionId?.();
+		await browser.close();
+		if (!sessionId) return 'unconfirmed';
+		// The list can name a session for a moment after its close. Look a few times inside the bound.
+		for (let look = 0; look < 4; look += 1) {
+			if (!(await api.sessions(binding)).some((session) => session.sessionId === sessionId)) return 'confirmed';
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+		}
+		return 'unconfirmed';
+	})().catch(() => 'unconfirmed' as const);
+	try {
+		return await Promise.race([ended, bound]);
+	} finally {
+		if (timer) clearTimeout(timer);
+	}
+}
+
 /**
  * Capture on the Worker's Browser Rendering binding: one browser session for
- * one run. One time budget covers the whole session: the start of the browser,
- * the capture and the close. A browser that starts after the budget is closed
- * at once.
+ * one run. One time budget covers the launch and the capture. The cleanup
+ * after it has its own bound, and tells the job whether the end of the session
+ * is confirmed (endHostedBrowserSession). A browser that starts after the
+ * budget is closed at once.
+ *
+ * The network policy is always enforced here. The Worker's setting
+ * CAPTURE_NETWORK_POLICY is a rollback switch for the reviewer tools and the
+ * validation rendering; it does not reach a capture for a creator. A capture
+ * of a creator's page for a creator never runs in report mode or with the
+ * policy off. To stop creator captures, turn THUMBNAIL_JOBS off.
  */
-export function browserRenderingThumbnailCapture(env: unknown): ThumbnailJobDeps['capture'] {
-	return async (request) => {
+export function browserRenderingThumbnailCapture(env: unknown, api: HostedBrowserApi = puppeteer as unknown as HostedBrowserApi, cleanupBoundMs: number = THUMBNAIL_JOB_SETTINGS.cleanupBoundMs): ThumbnailJobDeps['capture'] {
+	return async (request, session) => {
 		const binding = (env as { BROWSER?: BrowserWorker } | undefined)?.BROWSER;
 		if (!binding) throw new PublishedSiteScreenshotError('BROWSER_BINDING_MISSING', 'The browser service is not configured.', 503);
-		const policyMode = capturePolicyModeFrom((env as { CAPTURE_NETWORK_POLICY?: unknown } | undefined)?.CAPTURE_NETWORK_POLICY);
+		// From here a browser session may exist. Its end is not confirmed until the cleanup says so.
+		if (session) session.end = 'unconfirmed';
 		let abandoned = false;
-		const launching = puppeteer.launch(binding);
+		const launching = api.launch(binding, { keep_alive: HOSTED_SESSION_IDLE_MS });
 		// When the budget ends first, the browser is closed as soon as it exists.
 		void launching.then((late) => (abandoned ? late.close().catch(() => undefined) : undefined)).catch(() => undefined);
 		try {
-			return await withThumbnailRunLimit(async () => captureThumbnailOptions((await launching) as unknown as ThumbnailBrowser, request, policyMode, HOSTED_BROWSER));
+			return await withThumbnailRunLimit(async () => captureThumbnailOptions((await launching) as unknown as ThumbnailBrowser, request, 'enforce', HOSTED_BROWSER));
 		} finally {
 			abandoned = true;
-			await launching.then((browser) => browser.close()).catch(() => undefined);
+			const end = await endHostedBrowserSession(launching, binding, api, cleanupBoundMs);
+			if (session) session.end = end;
+			console.log(`thumbnail job: browser session end ${end}`);
 		}
 	};
 }
@@ -125,6 +185,7 @@ export async function workerThumbnailFormRoute(request: Request, env: unknown): 
 		log: (line) => console.log(line),
 		siteHash: (host) => (deps.hashKey ? thumbnailOwnerHash(`site:${host}`, deps.hashKey) : Promise.resolve(host)),
 		start: (input) => startThumbnailJob(env, input, deps),
+		replay: (input) => findThumbnailJobByAttempt(env, input, deps),
 		status: (input) => readThumbnailJob(input, deps),
 		file: (input) => readThumbnailJobFile(input, deps)
 	});

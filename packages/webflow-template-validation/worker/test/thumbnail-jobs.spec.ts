@@ -7,7 +7,10 @@ import {
 	THUMBNAIL_JOB_SETTINGS,
 	handleThumbnailObjectRequest,
 	readThumbnailJob,
+	findThumbnailJobByAttempt,
 	readThumbnailJobFile,
+	releaseThumbnailRunSlot,
+	renewThumbnailRunSlot,
 	runThumbnailObjectAlarm,
 	startThumbnailJob,
 	takeThumbnailRunSlot,
@@ -423,6 +426,8 @@ describe('a whole job in the real Durable Object', () => {
 		const stub = namespace().get(namespace().idFromName(`thumbnail-job:${jobId}`));
 		// The run holds a place in the shared capacity, as a started run does.
 		await deps.call(THUMBNAIL_CAPACITY_OBJECT, '/thumbnail-capacity/enter', { method: 'POST', body: { jobId } });
+		// And the lease of its owner key, as a started run does: a job that holds no lease does not run.
+		await deps.call(`thumbnail-limit:${await thumbnailOwnerHash(ownerKey, HASH_KEY)}`, '/thumbnail-limit/take', { method: 'POST', body: { jobId } });
 		await runInDurableObject(stub, async (_instance, state) => {
 			await state.storage.put('tj:state', queuedJob(jobId, await thumbnailOwnerHash(ownerKey, HASH_KEY)));
 			expect(await runThumbnailObjectAlarm(state.storage as unknown as ThumbnailJobStorage, deps)).toBe(true);
@@ -689,3 +694,254 @@ describe('byte limits of stored files', () => {
 		expect(stored).not.toContain('framed-accent');
 	});
 });
+
+// ---------- the second review: leases, the end of a browser session, the start claim ----------
+
+const S = THUMBNAIL_JOB_SETTINGS;
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+const siteOf = (index: number) => `https://lease-${index}.webflow.io/`;
+const formStart = (w: ReturnType<typeof world>, url: string, attemptId?: string) => startThumbnailJob(ON, { source: 'form', ownerKey: `site:${new URL(url).hostname}`, publishedUrl: url, ...(attemptId ? { attemptId } : {}) }, w.deps);
+const capacityOf = (w: ReturnType<typeof world>) => (w.stores.get(THUMBNAIL_CAPACITY_OBJECT)?.get('tj:capacity') as { active: Array<{ jobId: string; held?: boolean }>; waiting: unknown[] }) ?? { active: [], waiting: [] };
+
+describe('a browser session whose end is not confirmed', () => {
+	it('keeps its place in the capacity after the run ended, by no job, until the safe time; the site and the account are free at once', async () => {
+		const w = world({
+			capture: async (_request, session) => {
+				if (session) session.end = 'unconfirmed';
+				return captured();
+			}
+		});
+		// Three runs end, each with a browser session that nobody could confirm as closed.
+		for (let index = 0; index < S.maxConcurrentRuns; index += 1) expect((await formStart(w, siteOf(index))).ok).toBe(true);
+		await w.runAlarms();
+		expect(capacityOf(w).active.map((entry) => entry.held)).toEqual([true, true, true]);
+		// The runs read as done, and their sites can start again: the lease of a site ends with its job.
+		const fourth = await formStart(w, siteOf(0));
+		if (!fourth.ok) throw new Error('not started');
+		// But no browser starts: the three places are still counted.
+		await w.runAlarms();
+		expect(w.captures.length).toBe(0);
+		expect((await readThumbnailJob({ jobId: fourth.job.jobId, ownerKey: 'site:lease-0.webflow.io' }, w.deps))!.status).toBe('queued');
+		w.advance(S.uncertainSessionHoldMs - 2_000);
+		await w.runAlarms();
+		expect((await readThumbnailJob({ jobId: fourth.job.jobId, ownerKey: 'site:lease-0.webflow.io' }, w.deps))!.status).toBe('queued');
+		// After the safe time the places are free and the waiting run gets its browser.
+		w.advance(2_001 + S.waitRetryMs);
+		await w.runAlarms();
+		expect((await readThumbnailJob({ jobId: fourth.job.jobId, ownerKey: 'site:lease-0.webflow.io' }, w.deps))!.status).toBe('done');
+	});
+
+	it('gives the place back at once when the end of the session is confirmed (the capture says nothing, or says confirmed)', async () => {
+		const w = world();
+		for (let index = 0; index < S.maxConcurrentRuns; index += 1) expect((await formStart(w, siteOf(index))).ok).toBe(true);
+		await w.runAlarms();
+		expect(capacityOf(w).active).toEqual([]);
+	});
+
+	it('keeps the place of a run that was cut off: nobody closed its browser', async () => {
+		const w = world({ capture: () => new Promise(() => undefined) });
+		const started = await formStart(w, siteOf(0));
+		if (!started.ok) throw new Error('not started');
+		void w.startAlarms();
+		await tick();
+		// The platform runs the alarm again after it was cut off.
+		await runThumbnailObjectAlarm(storageOfJob(w, started.job.jobId), w.deps);
+		expect((await readThumbnailJob({ jobId: started.job.jobId, ownerKey: 'site:lease-0.webflow.io' }, w.deps))!.status).toBe('failed');
+		expect(capacityOf(w).active.map((entry) => [entry.jobId, entry.held])).toEqual([[`held:${started.job.jobId}`, true]]);
+	});
+
+	it(`counts a run that never reported back for ${S.capacityLeaseMs / 1000} s: the run, the cleanup, and the idle time of the browser service`, async () => {
+		const w = world({ capture: () => new Promise(() => undefined) });
+		for (let index = 0; index < S.maxConcurrentRuns; index += 1) expect((await formStart(w, siteOf(index))).ok).toBe(true);
+		void w.startAlarms();
+		await tick();
+		// The old lease was 150 s. At 160 s a hanging browser can still be alive, so its place must still be counted.
+		w.advance(160_000);
+		const waiting = await formStart(w, siteOf(7));
+		if (!waiting.ok) throw new Error('not started');
+		expect(capacityOf(w).active.length).toBe(S.maxConcurrentRuns);
+		expect(capacityOf(w).waiting.length).toBe(1);
+		expect(S.capacityLeaseMs).toBeGreaterThanOrEqual(110_000 + S.cleanupBoundMs + 60_000);
+		w.advance(S.capacityLeaseMs - 160_000 + 1);
+		expect((await formStart(w, siteOf(8))).ok).toBe(true);
+		expect(capacityOf(w).active.filter((entry) => !entry.jobId.includes('lease')).length).toBeLessThanOrEqual(S.maxConcurrentRuns);
+	});
+});
+
+/** The storage of one job object, as the alarm gets it. */
+function storageOfJob(w: ReturnType<typeof world>, jobId: string): ThumbnailJobStorage {
+	const map = w.stores.get(`thumbnail-job:${jobId}`)!;
+	return {
+		get: async <T>(key: string) => map.get(key) as T | undefined,
+		put: async (entries) => void Object.entries(entries).forEach(([key, value]) => map.set(key, structuredClone(value))),
+		deleteAll: async () => map.clear(),
+		setAlarm: async () => undefined
+	};
+}
+
+describe('the lease of a site and of an account', () => {
+	it('covers the wait and the run: a second start of the site is refused while its first job waits, and while it then runs', async () => {
+		const release: Array<() => void> = [];
+		const w = world({ capture: () => new Promise((resolve) => release.push(() => resolve(captured()))) });
+		// Three other runs hold the browsers. The run of our site waits in the line.
+		for (let index = 0; index < S.maxConcurrentRuns; index += 1) expect((await formStart(w, siteOf(index))).ok).toBe(true);
+		void w.startAlarms();
+		await tick();
+		const ours = await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: SITE }, w.deps);
+		if (!ours.ok) throw new Error('not started');
+		// It waits 80 s, then a browser is free and it runs.
+		w.advance(80_000);
+		release.splice(0, 1).forEach((done) => done());
+		await tick();
+		void w.startAlarms();
+		await tick();
+		expect((await readThumbnailJob({ jobId: ours.job.jobId, ownerKey: 'creator@example.com' }, w.deps))!.status).toBe('running');
+		// 100 s into its run: 180 s after its start. The old lease ended at 150 s, so a second run of the same site and account was admitted here.
+		w.advance(100_000);
+		expect(await formStart(w, SITE)).toMatchObject({ ok: false, code: 'RUN_IN_PROGRESS' });
+		expect(await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: OTHER_SITE }, w.deps)).toMatchObject({ ok: false, code: 'RUN_IN_PROGRESS' });
+		// The run ends: the next start is admitted at once.
+		release.splice(0).forEach((done) => done());
+		await tick();
+		expect((await readThumbnailJob({ jobId: ours.job.jobId, ownerKey: 'creator@example.com' }, w.deps))!.status).toBe('done');
+		expect((await formStart(w, SITE)).ok).toBe(true);
+	});
+
+	it('is renewed and ended only by the job that holds it', async () => {
+		const w = world();
+		const map = new Map<string, unknown>();
+		const storage: ThumbnailJobStorage = { get: async <T>(key: string) => map.get(key) as T | undefined, put: async (entries) => void Object.entries(entries).forEach(([key, value]) => map.set(key, structuredClone(value))), deleteAll: async () => map.clear(), setAlarm: async () => undefined };
+		expect((await takeThumbnailRunSlot(storage, 'job-a', 1_000)).ok).toBe(true);
+		// Another job cannot renew or end the lease of job a.
+		expect(await renewThumbnailRunSlot(storage, 'job-b', 2_000)).toEqual({ ok: false });
+		await releaseThumbnailRunSlot(storage, 'job-b');
+		expect(await takeThumbnailRunSlot(storage, 'job-b', 3_000)).toMatchObject({ ok: false, reason: 'busy' });
+		// While it waits, the lease lasts for the whole wait. Then the holder renews it for the run.
+		expect(await takeThumbnailRunSlot(storage, 'job-b', 1_000 + S.waitLeaseMs - 1)).toMatchObject({ ok: false, reason: 'busy' });
+		expect(await renewThumbnailRunSlot(storage, 'job-a', 1_000 + S.waitLeaseMs - 1)).toEqual({ ok: true });
+		expect(await takeThumbnailRunSlot(storage, 'job-b', 1_000 + S.waitLeaseMs + S.busySlotMs - 2)).toMatchObject({ ok: false, reason: 'busy' });
+		// A job that did not report back loses the lease after the run time. The next job takes it, and the old job cannot renew it or end it.
+		expect((await takeThumbnailRunSlot(storage, 'job-b', 1_000 + S.waitLeaseMs + S.busySlotMs)).ok).toBe(true);
+		expect(await renewThumbnailRunSlot(storage, 'job-a', 1_000 + S.waitLeaseMs + S.busySlotMs + 1)).toEqual({ ok: false });
+		await releaseThumbnailRunSlot(storage, 'job-a');
+		expect(await takeThumbnailRunSlot(storage, 'job-c', 1_000 + S.waitLeaseMs + S.busySlotMs + 2)).toMatchObject({ ok: false, reason: 'busy' });
+		expect(S.waitLeaseMs).toBeGreaterThan(S.waitBudgetMs + S.waitRetryMs);
+		void w;
+	});
+
+	it('does not start a job after its waiting time, and a job that lost its lease starts no browser and leaves the lease of the new holder alone', async () => {
+		const w = world({ capture: () => new Promise(() => undefined) });
+		for (let index = 0; index < S.maxConcurrentRuns; index += 1) expect((await formStart(w, siteOf(index))).ok).toBe(true);
+		void w.startAlarms();
+		await tick();
+		const first = await formStart(w, SITE);
+		if (!first.ok) throw new Error('not started');
+		// Nothing wakes the first job for longer than its lease. A second job of the site is then admitted and waits.
+		w.advance(S.waitLeaseMs + 1);
+		const second = await formStart(w, SITE);
+		if (!second.ok) throw new Error('not started');
+		// The first job wakes late: it fails, and its end does not free the lease that the second job holds.
+		await runThumbnailObjectAlarm(storageOfJob(w, first.job.jobId), w.deps);
+		expect((await readThumbnailJob({ jobId: first.job.jobId, ownerKey: FORM_KEY }, w.deps))!.error?.code).toBe('CAPACITY_TIMEOUT');
+		expect(await formStart(w, SITE)).toMatchObject({ ok: false, code: 'RUN_IN_PROGRESS' });
+	});
+});
+
+describe('one attempt id has one state and one job id', () => {
+	const ATTEMPT_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+	const press = { source: 'dashboard' as const, ownerKey: 'creator@example.com', publishedUrl: SITE, attemptId: ATTEMPT_ID };
+
+	/** A world in which the first start stops between its claim and the making of its job, until the test lets it go on. */
+	function slowFirstStart() {
+		const w = world();
+		let hold: (() => void) | null = null;
+		let held = false;
+		const call = w.deps.call;
+		w.deps.call = async (name, path, init) => {
+			if (path === '/thumbnail-limit/take' && !held) {
+				held = true;
+				await new Promise<void>((resolve) => (hold = resolve));
+			}
+			return call(name, path, init);
+		};
+		return { w, letGo: () => hold?.() };
+	}
+
+	it('answers a repeat with "pending" under the same job id while the first start has not made the job, and with the job after that; one run, one count', async () => {
+		const { w, letGo } = slowFirstStart();
+		const first = startThumbnailJob(ON, press, w.deps);
+		await tick();
+		// The repeat arrives in the gap. The old code gave it a new job id and let it start a second job.
+		const repeat = await startThumbnailJob(ON, press, w.deps);
+		expect(repeat).toMatchObject({ ok: true, replayed: true, job: { status: 'queued', result: null } });
+		const asked = await findThumbnailJobByAttempt(ON, { ownerKey: press.ownerKey, attemptId: ATTEMPT_ID }, w.deps);
+		letGo();
+		const made = await first;
+		if (!made.ok || !repeat.ok) throw new Error('not started');
+		expect(made.replayed).toBeUndefined();
+		expect(repeat.job.jobId).toBe(made.job.jobId);
+		expect(asked?.jobId).toBe(made.job.jobId);
+		await w.runAlarms();
+		expect(await startThumbnailJob(ON, press, w.deps)).toMatchObject({ ok: true, replayed: true, job: { jobId: made.job.jobId, status: 'done' } });
+		expect((await findThumbnailJobByAttempt(ON, { ownerKey: press.ownerKey, attemptId: ATTEMPT_ID }, w.deps))?.status).toBe('done');
+		expect(w.captures.length).toBe(1);
+		// One count: four more presses fit in the limit of 5.
+		for (let run = 0; run < S.runsPerCreator - 1; run += 1) {
+			w.advance(1_000);
+			expect((await startThumbnailJob(ON, { ...press, attemptId: `0f8fad5b-d9cb-469f-a165-7086772895${String(run).padStart(2, '0')}` }, w.deps)).ok, `press ${run + 2}`).toBe(true);
+			await w.runAlarms();
+		}
+	});
+
+	it('lets only the holder of the pending record clear it: a repeat that got "pending" changes nothing', async () => {
+		const w = world();
+		const name = [...(await claimNames(w, press))][0];
+		const claim = (token: string, jobId: string) => w.deps.call(name, '/thumbnail-idem/claim', { method: 'POST', body: { jobId, token } }).then((response) => response.json());
+		const state = () => w.deps.call(name, '/thumbnail-idem/state').then((response) => (response.ok ? response.json() : null));
+		expect(await claim('holder', 'job-1')).toMatchObject({ fresh: true, jobId: 'job-1' });
+		expect(await claim('other', 'job-2')).toMatchObject({ fresh: false, jobId: 'job-1', state: 'pending' });
+		await w.deps.call(name, '/thumbnail-idem/clear', { method: 'POST', body: { token: 'other' } });
+		await w.deps.call(name, '/thumbnail-idem/commit', { method: 'POST', body: { token: 'other' } });
+		expect(await state()).toMatchObject({ jobId: 'job-1', state: 'pending' });
+		await w.deps.call(name, '/thumbnail-idem/commit', { method: 'POST', body: { token: 'holder' } });
+		expect(await state()).toMatchObject({ jobId: 'job-1', state: 'committed' });
+		// A committed record is not cleared by anyone: the job's own state is the state of the id.
+		await w.deps.call(name, '/thumbnail-idem/clear', { method: 'POST', body: { token: 'holder' } });
+		expect(await state()).toMatchObject({ jobId: 'job-1', state: 'committed' });
+	});
+
+	it('takes over a pending record whose start did not end, under the same job id, and a refused holder clears its own record', async () => {
+		const w = world();
+		const name = [...(await claimNames(w, press))][0];
+		// A start wrote its record and then stopped (the Worker was cut off).
+		await w.deps.call(name, '/thumbnail-idem/claim', { method: 'POST', body: { jobId: '00000000-0000-4000-8000-00000000dead', token: 'gone' } });
+		expect(await startThumbnailJob(ON, press, w.deps)).toMatchObject({ ok: true, replayed: true, job: { jobId: '00000000-0000-4000-8000-00000000dead', status: 'queued' } });
+		w.advance(S.pendingClaimMs + 1);
+		const taken = await startThumbnailJob(ON, press, w.deps);
+		expect(taken).toMatchObject({ ok: true, job: { jobId: '00000000-0000-4000-8000-00000000dead' } });
+		expect(taken.ok && taken.replayed).toBeUndefined();
+		await w.runAlarms();
+		expect(w.captures.length).toBe(1);
+
+		// A start that is refused clears its own record, so the same press can start later.
+		const other = { ...press, attemptId: '11111111-1111-4111-8111-111111111111' };
+		w.advance(1_000);
+		expect((await start(w)).ok).toBe(true);
+		expect(await startThumbnailJob(ON, other, w.deps)).toMatchObject({ ok: false, code: 'RUN_IN_PROGRESS' });
+		expect(await findThumbnailJobByAttempt(ON, { ownerKey: other.ownerKey, attemptId: other.attemptId }, w.deps)).toBeNull();
+	});
+
+	it('answers nothing about an attempt of another owner, an id that is not an id, or with the service off', async () => {
+		const w = world();
+		const made = await startThumbnailJob(ON, press, w.deps);
+		expect(made.ok).toBe(true);
+		expect(await findThumbnailJobByAttempt(ON, { ownerKey: 'other@example.com', attemptId: ATTEMPT_ID }, w.deps)).toBeNull();
+		expect(await findThumbnailJobByAttempt(ON, { ownerKey: press.ownerKey, attemptId: '../x' }, w.deps)).toBeNull();
+		expect(await findThumbnailJobByAttempt({}, { ownerKey: press.ownerKey, attemptId: ATTEMPT_ID }, w.deps)).toBeNull();
+	});
+});
+
+/** The names of the attempt records in a world after one claim of this press. */
+async function claimNames(w: ReturnType<typeof world>, press: { ownerKey: string; attemptId: string }): Promise<Set<string>> {
+	return new Set([`thumbnail-idem:${await thumbnailOwnerHash(`${press.ownerKey}\n${press.attemptId}`, HASH_KEY)}`]);
+}

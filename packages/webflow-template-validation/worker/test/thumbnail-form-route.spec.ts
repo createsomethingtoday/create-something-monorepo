@@ -6,6 +6,7 @@ import {
 	THUMBNAIL_FORM_ROUTE_SETTINGS,
 	THUMBNAIL_JOB_SETTINGS,
 	constantTimeEqual,
+	findThumbnailJobByAttempt,
 	handleThumbnailFormRoute,
 	handleThumbnailObjectRequest,
 	isThumbnailFormRouteRequest,
@@ -91,6 +92,7 @@ function world() {
 			starts.push(input);
 			return startThumbnailJob(env, input, jobDeps);
 		},
+		replay: (input) => findThumbnailJobByAttempt(env, input, jobDeps),
 		status: (input) => readThumbnailJob(input, jobDeps),
 		file: (input) => readThumbnailJobFile(input, jobDeps)
 	});
@@ -207,7 +209,7 @@ describe('the body of a request', () => {
 			handleThumbnailFormRoute(
 				new Request(URL_OF_ROUTE, { method: 'POST', headers: { 'Content-Type': 'application/json', [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: key }, body: endless(), duplex: 'half' } as RequestInit),
 				ON,
-				{ now: w.now, call: w.jobDeps.call, log: () => undefined, siteHash: async (host) => host, start: async () => ({ ok: false, code: 'UNAVAILABLE', message: '' }), status: async () => null, file: async () => null }
+				{ now: w.now, call: w.jobDeps.call, log: () => undefined, siteHash: async (host) => host, start: async () => ({ ok: false, code: 'UNAVAILABLE', message: '' }), replay: async () => null, status: async () => null, file: async () => null }
 			);
 		expect(await send('wrong')).toBeNull();
 		expect(pulled).toBeLessThanOrEqual(1);
@@ -385,11 +387,88 @@ describe('the counts of the route', () => {
 		expect((await w.call(startBody(w, 'https://one-more.webflow.io/')))!.status).toBe(202);
 	});
 
-	it('counts requests with a bad proof apart, and writes one log line when there are many', async () => {
+	it('counts requests with a bad proof apart, in a fixed number of time buckets: one log line at the threshold, a count that stops, and a stored value that does not grow', async () => {
 		const w = world();
-		for (let index = 0; index < THUMBNAIL_FORM_ROUTE_SETTINGS.badProofAlarm + 5; index += 1) await w.call(startBody(w), { tag: '00' });
+		const S = THUMBNAIL_FORM_ROUTE_SETTINGS;
+		const stored = () => w.stores.get('thumbnail-form-route-bad-proof');
+		const size = () => JSON.stringify([...(stored()?.entries() ?? [])]).length;
+		const bad = async (count: number) => {
+			for (let index = 0; index < count; index += 1) await w.call(startBody(w), { tag: '00' });
+		};
+		await bad(S.badProofAlarm + 5);
 		expect(w.logs.filter((line) => line.includes('bad proof')).length).toBe(1);
 		expect(allowance(w)).toBe(0);
+		// No list with one entry for each request (the old code kept one, with a new id each time).
+		expect(stored()?.get('tj:route')).toBeUndefined();
+		const sizeAtThreshold = size();
+		// Many more, spread over the hour. The value keeps its size: a few buckets, each a number.
+		for (let step = 0; step < 10; step += 1) {
+			await bad(120);
+			w.advance(S.badProofBucketMs);
+		}
+		const tally = stored()!.get('tj:tally') as { counts: Record<string, number> };
+		expect(Object.keys(tally.counts).length).toBeLessThanOrEqual(S.badProofBuckets);
+		expect(Object.values(tally.counts).reduce((sum, value) => sum + value, 0)).toBe(S.badProofCap);
+		expect(size()).toBeLessThan(sizeAtThreshold + 200);
+		// At the cap nothing is written any more, and the answer is the same refusal.
+		const before = JSON.stringify(tally);
+		expect(await codeOf(await w.call(startBody(w), { tag: '00' }))).toEqual([409, 'VALIDATION_STALE']);
+		expect(JSON.stringify(stored()!.get('tj:tally'))).toBe(before);
+		// Still one log line for this window, and no place of the start allowance was taken.
+		expect(w.logs.filter((line) => line.includes('bad proof')).length).toBe(1);
+		expect(allowance(w)).toBe(0);
+		// A good start is not held back by all of this.
+		expect((await w.call(startBody(w)))!.status).toBe(202);
+		// After the window the count is empty again (the object deletes itself), and a new window can report again.
+		w.advance(S.badProofBucketMs * S.badProofBuckets + 2_000);
+		await w.runAlarms();
+		expect(stored()?.get('tj:tally')).toBeUndefined();
+		await bad(S.badProofAlarm);
+		expect(w.logs.filter((line) => line.includes('bad proof')).length).toBe(2);
+	});
+
+	it('gives a repeat of an earlier start its run also when the gates of the route are full', async () => {
+		const w = world();
+		const first = startBody(w);
+		const made = (await (await w.call(first))!.json()) as { job: { jobId: string } };
+		// The site gate: 20 refused starts of this site while its run is in progress.
+		for (let index = 0; index < THUMBNAIL_FORM_ROUTE_SETTINGS.refusedPerSite; index += 1) await w.call(startBody(w));
+		expect(await codeOf(await w.call(startBody(w)))).toEqual([429, 'RUN_IN_PROGRESS']);
+		// The repeat of the first press (the same attempt id, a new receipt and tag) is not a new start: it gets its run.
+		const repeat = await w.call({ ...first, receipt: receiptFor(SITE, w.now()) });
+		expect(repeat!.status).toBe(202);
+		expect(((await repeat!.json()) as { job: { jobId: string } }).job.jobId).toBe(made.job.jobId);
+		// The global gate: the allowance of the route is full.
+		await w.runAlarms();
+		for (let index = 0; allowance(w) < THUMBNAIL_FORM_ROUTE_SETTINGS.startsPerWindow; index += 1) {
+			expect((await w.call(startBody(w, `https://fill-${index}.webflow.io/`)))!.status).toBe(202);
+			await w.runAlarms();
+		}
+		expect(await codeOf(await w.call(startBody(w, 'https://one-more.webflow.io/')))).toEqual([429, 'ROUTE_LIMIT_REACHED']);
+		const startsBefore = w.starts.length;
+		const later = await w.call({ ...first, receipt: receiptFor(SITE, w.now()) });
+		expect(later!.status).toBe(202);
+		expect(((await later!.json()) as { job: { jobId: string; status: string } }).job).toMatchObject({ jobId: made.job.jobId, status: 'done' });
+		// The repeat asked the service for no start and took no place.
+		expect(w.starts.length).toBe(startsBefore);
+		expect(allowance(w)).toBe(THUMBNAIL_FORM_ROUTE_SETTINGS.startsPerWindow);
+	});
+
+	it('refuses a field of the route that has a wrong type: it is not read as empty', async () => {
+		const w = world();
+		const cases: Array<[string, Record<string, unknown>]> = [
+			['a run id that is a number, in a start', { ...startBody(w), jobId: 7 }],
+			['a file name that is a list, in a start', { ...startBody(w), name: ['a.webp'] }],
+			['an attempt that is an object', { ...startBody(w), attempt: { id: ATTEMPT } }],
+			['a receipt that is a number', { ...startBody(w), receipt: 1 }],
+			['a site that is a list', { ...startBody(w), url: [SITE] }],
+			['an attempt that is null, in a read', { action: 'status', url: SITE, receipt: receiptFor(SITE, w.now()), jobId: '22222222-2222-4222-8222-222222222222', attempt: null }]
+		];
+		for (const [label, body] of cases) expect(await codeOf(await w.call(body)), label).toEqual([400, 'BAD_REQUEST']);
+		expect(await codeOf(await w.call(startBody(w), { change: { tag: 5 } }))).toEqual([400, 'BAD_REQUEST']);
+		expect(await codeOf(await w.call(startBody(w), { change: { issuedAt: '5' } }))).toEqual([400, 'BAD_REQUEST']);
+		expect(w.starts.length).toBe(0);
+		expect((await w.call(startBody(w)))!.status).toBe(202);
 	});
 });
 

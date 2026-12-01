@@ -44,7 +44,11 @@ export const THUMBNAIL_JOB_SETTINGS = {
 	 */
 	runsPerCreator: 5,
 	limitWindowMs: 60 * 60 * 1000,
-	/** A creator has one run at a time. A run that did not report back frees the slot after this time. */
+	/**
+	 * A creator has one run at a time. The lease of a site or an account is held by one job. From the
+	 * moment the job gets its browser it lasts this long; a job that did not report back frees it then.
+	 * While the job waits for a browser the lease lasts for the whole wait (waitLeaseMs below).
+	 */
 	busySlotMs: 150 * 1000,
 	/** The result (state and files) is deleted this long after the run ends. */
 	resultTtlMs: 60 * 60 * 1000,
@@ -63,11 +67,28 @@ export const THUMBNAIL_JOB_SETTINGS = {
 	/** A waiting run asks again after this time, and gives up after waitBudgetMs. */
 	waitRetryMs: 3 * 1000,
 	waitBudgetMs: 90 * 1000,
+	/** The lease of a site or an account while its job waits: the whole wait, two more tries and a margin. */
+	waitLeaseMs: (90 + 2 * 3 + 9) * 1000,
+	/**
+	 * How long a place in the browser capacity stays taken by a run that did not report back: the run
+	 * (110 s), the bound of the cleanup (15 s), the time after which the browser service ends a
+	 * session that gets no command (60 s, set at the launch), and a margin (15 s).
+	 */
+	capacityLeaseMs: (110 + 15 + 60 + 15) * 1000,
+	/** The cleanup after a run (close the browser, read the list of sessions) has this much time. */
+	cleanupBoundMs: 15 * 1000,
+	/**
+	 * A browser session whose end was not confirmed keeps its place in the capacity for this long
+	 * from the moment the cleanup gave up: the idle time of the browser service (60 s) and a margin.
+	 */
+	uncertainSessionHoldMs: 75 * 1000,
 	/** One file, and all files of one run, in storage. A file over the limit is not stored and not served. */
 	maxFileBytes: THUMBNAIL_MAX_BYTES,
 	maxFilesPerRun: 8,
 	/** The same start (one attempt id) gives the same run for this long. */
-	idempotencyMs: 10 * 60 * 1000
+	idempotencyMs: 10 * 60 * 1000,
+	/** A start claim that stays "pending" this long was left by a start that did not end. The next repeat takes it over, under the same job id. */
+	pendingClaimMs: 30 * 1000
 } as const;
 
 export type ThumbnailJobSettings = typeof THUMBNAIL_JOB_SETTINGS;
@@ -130,12 +151,25 @@ export type ThumbnailObjectCall = (name: string, path: string, init?: { method?:
 export interface ThumbnailJobDeps {
 	now: () => number;
 	call: ThumbnailObjectCall;
-	/** Runs the capture. The Worker uses Browser Rendering; a local run uses a local Chrome. */
-	capture: (request: ThumbnailOptionsRequest) => Promise<ThumbnailOptionsResult>;
+	/**
+	 * Runs the capture. The Worker uses Browser Rendering; a local run uses a local Chrome. The
+	 * capture writes into `session` whether the end of its browser session was confirmed.
+	 */
+	capture: (request: ThumbnailOptionsRequest, session?: ThumbnailCaptureSession) => Promise<ThumbnailOptionsResult>;
 	newJobId: () => string;
 	settings: ThumbnailJobSettings;
 	/** The key for the hashes of owner keys. Null turns the jobs off. */
 	hashKey: string | null;
+}
+
+/**
+ * What the capture knows about its browser session when it returns or throws. `confirmed`: the
+ * session is closed and the service no longer lists it. `unconfirmed`: the close did not end in its
+ * time, or the session could not be named or is still listed. An unconfirmed session keeps its place
+ * in the capacity until the stated safe time.
+ */
+export interface ThumbnailCaptureSession {
+	end: 'confirmed' | 'unconfirmed';
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -148,6 +182,7 @@ const LIMIT_KEY = 'tj:limit';
 const ROUTE_KEY = 'tj:route';
 const CAPACITY_KEY = 'tj:capacity';
 const IDEMPOTENCY_KEY = 'tj:idem';
+const TALLY_KEY = 'tj:tally';
 const fileCountKey = (name: string): string => `tj:file:${name}:chunks`;
 const fileChunkKey = (name: string, index: number): string => `tj:file:${name}:${index}`;
 
@@ -205,8 +240,11 @@ function isExpired(job: StoredJob, now: number): boolean {
 
 interface LimitState {
 	starts: number[];
-	active: { jobId: string; at: number } | null;
+	/** The lease of this key: the job that holds it, the time of its start, and the time until it holds. A record with no `until` is from older code. */
+	active: { jobId: string; at: number; until?: number } | null;
 }
+
+const leaseHolds = (active: LimitState['active'], now: number, settings: ThumbnailJobSettings): boolean => active !== null && now < (active.until ?? active.at + settings.busySlotMs);
 
 /** Counts and decides in one storage step of one object, so two starts at the same moment cannot both pass. */
 export async function takeThumbnailRunSlot(
@@ -217,19 +255,20 @@ export async function takeThumbnailRunSlot(
 ): Promise<{ ok: true; remaining: number } | { ok: false; reason: 'limit' | 'busy'; retryAfterSeconds: number }> {
 	const stored = (await storage.get<LimitState>(LIMIT_KEY)) ?? { starts: [], active: null };
 	const starts = stored.starts.filter((at) => now - at < settings.limitWindowMs);
-	const active = stored.active && now - stored.active.at < settings.busySlotMs ? stored.active : null;
+	const active = leaseHolds(stored.active, now, settings) ? stored.active : null;
 	// The counter deletes itself when its window is empty (runThumbnailObjectAlarm).
 	await storage.setAlarm(now + settings.limitWindowMs + 1000);
 	if (active) {
 		await storage.put({ [LIMIT_KEY]: { starts, active } });
-		return { ok: false, reason: 'busy', retryAfterSeconds: Math.ceil((settings.busySlotMs - (now - active.at)) / 1000) };
+		return { ok: false, reason: 'busy', retryAfterSeconds: Math.ceil(((active.until ?? active.at + settings.busySlotMs) - now) / 1000) };
 	}
 	if (starts.length >= settings.runsPerCreator) {
 		await storage.put({ [LIMIT_KEY]: { starts, active: null } });
 		return { ok: false, reason: 'limit', retryAfterSeconds: Math.ceil((settings.limitWindowMs - (now - starts[0])) / 1000) };
 	}
 	starts.push(now);
-	await storage.put({ [LIMIT_KEY]: { starts, active: { jobId, at: now } } });
+	// The lease covers the wait for a browser. The job renews it when it gets its browser (renewThumbnailRunSlot).
+	await storage.put({ [LIMIT_KEY]: { starts, active: { jobId, at: now, until: now + settings.waitLeaseMs } } });
 	return { ok: true, remaining: settings.runsPerCreator - starts.length };
 }
 
@@ -256,6 +295,19 @@ export function limitKeysOf(ownerKey: string, capturedUrl: string): string[] {
 	return [...new Set([ownerKey.trim().toLowerCase(), site])];
 }
 
+/**
+ * The job got its browser: its lease now covers the run. Only the job that holds the lease can renew
+ * it. A job that lost its lease (its time passed and another job took the key) gets `false` and
+ * must not run.
+ */
+export async function renewThumbnailRunSlot(storage: ThumbnailJobStorage, jobId: string, now: number, settings: ThumbnailJobSettings = THUMBNAIL_JOB_SETTINGS): Promise<{ ok: boolean }> {
+	const stored = await storage.get<LimitState>(LIMIT_KEY);
+	if (stored?.active?.jobId !== jobId) return { ok: false };
+	await storage.put({ [LIMIT_KEY]: { starts: stored.starts, active: { ...stored.active, until: now + settings.busySlotMs } } });
+	return { ok: true };
+}
+
+/** Ends the lease. Only the job that holds it can: the call of another job changes nothing. */
 export async function releaseThumbnailRunSlot(storage: ThumbnailJobStorage, jobId: string): Promise<void> {
 	const stored = await storage.get<LimitState>(LIMIT_KEY);
 	if (stored?.active?.jobId === jobId) await storage.put({ [LIMIT_KEY]: { starts: stored.starts, active: null } });
@@ -266,6 +318,10 @@ export async function releaseThumbnailRunSlot(storage: ThumbnailJobStorage, jobI
 interface CapacityEntry {
 	jobId: string;
 	at: number;
+	/** Active entries: the place is taken until this time. A record with no `until` is from older code. */
+	until?: number;
+	/** True for a place that is kept for a browser session whose end was not confirmed. No job runs in it. */
+	held?: boolean;
 }
 interface CapacityState {
 	active: CapacityEntry[];
@@ -275,8 +331,8 @@ interface CapacityState {
 async function readCapacity(storage: ThumbnailJobStorage, now: number, settings: ThumbnailJobSettings): Promise<CapacityState> {
 	const stored = (await storage.get<CapacityState>(CAPACITY_KEY)) ?? { active: [], waiting: [] };
 	return {
-		// A run that never reported back gives its place up after the session budget.
-		active: stored.active.filter((entry) => now - entry.at < settings.busySlotMs),
+		// A run that never reported back gives its place up only after its browser session cannot be alive any more.
+		active: stored.active.filter((entry) => now < (entry.until ?? entry.at + settings.capacityLeaseMs)),
 		waiting: stored.waiting.filter((entry) => now - entry.at < settings.waitBudgetMs + settings.waitRetryMs * 2)
 	};
 }
@@ -293,9 +349,9 @@ export async function enterThumbnailCapacity(
 	settings: ThumbnailJobSettings = THUMBNAIL_JOB_SETTINGS
 ): Promise<{ ok: true; run: boolean } | { ok: false; retryAfterSeconds: number }> {
 	const state = await readCapacity(storage, now, settings);
-	await storage.setAlarm(now + settings.busySlotMs + settings.waitBudgetMs);
+	await storage.setAlarm(now + settings.capacityLeaseMs + settings.waitBudgetMs);
 	if (state.active.length < settings.maxConcurrentRuns && state.waiting.length === 0) {
-		state.active.push({ jobId, at: now });
+		state.active.push({ jobId, at: now, until: now + settings.capacityLeaseMs });
 		await storage.put({ [CAPACITY_KEY]: state });
 		return { ok: true, run: true };
 	}
@@ -320,6 +376,7 @@ export async function acquireThumbnailCapacity(
 	if (active) {
 		// The session budget starts when the browser can start, not when the run entered.
 		active.at = now;
+		active.until = now + settings.capacityLeaseMs;
 		await storage.put({ [CAPACITY_KEY]: state });
 		return { ok: true };
 	}
@@ -330,12 +387,26 @@ export async function acquireThumbnailCapacity(
 	}
 	if (position === 0 && state.active.length < settings.maxConcurrentRuns) {
 		state.waiting.shift();
-		state.active.push({ jobId, at: now });
+		state.active.push({ jobId, at: now, until: now + settings.capacityLeaseMs });
 		await storage.put({ [CAPACITY_KEY]: state });
 		return { ok: true };
 	}
 	await storage.put({ [CAPACITY_KEY]: state });
 	return { ok: false, lost: false };
+}
+
+/**
+ * The run ended, but the end of its browser session was not confirmed. Its place stays taken, by no
+ * job, until the stated safe time. So the count of live browsers stays under the limit also when a
+ * browser outlives its run.
+ */
+export async function holdThumbnailCapacity(storage: ThumbnailJobStorage, jobId: string, now: number, settings: ThumbnailJobSettings = THUMBNAIL_JOB_SETTINGS): Promise<void> {
+	const state = await readCapacity(storage, now, settings);
+	const held: CapacityEntry = { jobId: `held:${jobId}`, at: now, until: now + settings.uncertainSessionHoldMs, held: true };
+	await storage.put({
+		[CAPACITY_KEY]: { active: [...state.active.filter((entry) => entry.jobId !== jobId && entry.jobId !== held.jobId), held], waiting: state.waiting.filter((entry) => entry.jobId !== jobId) }
+	});
+	await storage.setAlarm(now + settings.capacityLeaseMs + settings.waitBudgetMs);
 }
 
 export async function leaveThumbnailCapacity(storage: ThumbnailJobStorage, jobId: string, now: number, settings: ThumbnailJobSettings = THUMBNAIL_JOB_SETTINGS): Promise<void> {
@@ -384,6 +455,22 @@ interface TimedEntry {
 	at: number;
 }
 
+/** A count in time buckets: at most `buckets` keys, each a number. The size does not grow with the requests. */
+interface TallyState {
+	counts: Record<string, number>;
+	/** The bucket in which the threshold was reported, or null. */
+	flagged: number | null;
+}
+
+/** The record of one attempt id. `pending`: its start has not made the job yet. `committed`: the job exists, and the job's own state is the state of this id. A record with no `state` is from older code. */
+interface ClaimState {
+	jobId: string;
+	at: number;
+	token?: string;
+	state?: 'pending' | 'committed';
+	pendingAt?: number;
+}
+
 /**
  * Handles the thumbnail routes of one object. Returns null for every other
  * path, so the object's existing routes are not touched.
@@ -419,20 +506,65 @@ export async function handleThumbnailObjectRequest(request: Request, storage: Th
 		const entries = ((await storage.get<TimedEntry[]>(ROUTE_KEY)) ?? []).filter((entry) => now - entry.at < windowMs);
 		return json({ count: entries.length, retryAfterSeconds: entries.length ? Math.ceil((windowMs - (now - entries[0].at)) / 1000) : 0 });
 	}
+	if (url.pathname === '/thumbnail-route/tally' && request.method === 'POST') {
+		// A count in a fixed number of time buckets. It stops at `cap`: from then on nothing is written.
+		// `crossed` is true one time in a window, for the request that brings the count to `threshold`.
+		const { bucketMs, buckets, cap, threshold } = (await request.json()) as { bucketMs: number; buckets: number; cap: number; threshold: number };
+		const index = Math.floor(now / bucketMs);
+		const stored = (await storage.get<TallyState>(TALLY_KEY)) ?? { counts: {}, flagged: null };
+		const counts: Record<string, number> = {};
+		for (const [key, value] of Object.entries(stored.counts)) if (Number(key) > index - buckets) counts[key] = value;
+		const before = Object.values(counts).reduce((sum, value) => sum + value, 0);
+		if (before >= cap) return json({ count: cap, crossed: false, saturated: true });
+		counts[String(index)] = (counts[String(index)] ?? 0) + 1;
+		const flaggedInWindow = stored.flagged !== null && stored.flagged > index - buckets;
+		const crossed = before + 1 >= threshold && !flaggedInWindow;
+		await storage.put({ [TALLY_KEY]: { counts, flagged: crossed ? index : flaggedInWindow ? stored.flagged : null } });
+		await storage.setAlarm(now + bucketMs * buckets + 1000);
+		return json({ count: before + 1, crossed, saturated: false });
+	}
 	if (url.pathname === '/thumbnail-idem/claim' && request.method === 'POST') {
-		// The first start with an attempt id stores its job id. A repeat gets that job id back.
-		const { jobId } = (await request.json()) as { jobId: string };
-		const stored = await storage.get<{ jobId: string; at: number }>(IDEMPOTENCY_KEY);
-		if (stored && now - stored.at < deps.settings.idempotencyMs) return json({ jobId: stored.jobId, fresh: false });
-		await storage.put({ [IDEMPOTENCY_KEY]: { jobId, at: now } });
+		// One record for one attempt id. The first start writes it as "pending" with its job id and its own token.
+		// A repeat reads it: the job id never changes. A pending record whose start did not end is taken over, under the same job id.
+		const { jobId, token } = (await request.json()) as { jobId: string; token: string };
+		const stored = await storage.get<ClaimState>(IDEMPOTENCY_KEY);
+		if (stored && now - stored.at < deps.settings.idempotencyMs) {
+			if (stored.state === 'pending' && now - (stored.pendingAt ?? stored.at) >= deps.settings.pendingClaimMs) {
+				await storage.put({ [IDEMPOTENCY_KEY]: { ...stored, token, pendingAt: now } });
+				return json({ jobId: stored.jobId, fresh: true, takenOver: true, at: stored.at });
+			}
+			return json({ jobId: stored.jobId, fresh: false, state: stored.state ?? 'committed', at: stored.at });
+		}
+		await storage.put({ [IDEMPOTENCY_KEY]: { jobId, token, state: 'pending', at: now, pendingAt: now } });
 		await storage.setAlarm(now + deps.settings.idempotencyMs + 1000);
-		return json({ jobId, fresh: true });
+		return json({ jobId, fresh: true, takenOver: false, at: now });
+	}
+	if (url.pathname === '/thumbnail-idem/commit' && request.method === 'POST') {
+		// The job exists now. Only the holder of the pending record can say so.
+		const { token } = (await request.json()) as { token: string };
+		const stored = await storage.get<ClaimState>(IDEMPOTENCY_KEY);
+		if (stored?.state === 'pending' && stored.token === token) await storage.put({ [IDEMPOTENCY_KEY]: { ...stored, state: 'committed' } });
+		return json({ ok: true });
 	}
 	if (url.pathname === '/thumbnail-idem/clear' && request.method === 'POST') {
-		const { jobId } = (await request.json()) as { jobId: string };
-		const stored = await storage.get<{ jobId: string; at: number }>(IDEMPOTENCY_KEY);
-		if (stored?.jobId === jobId) await storage.deleteAll();
+		// The start was refused, so the same press can start later. Only the holder of the pending record can clear it.
+		const { token } = (await request.json()) as { token: string };
+		const stored = await storage.get<ClaimState>(IDEMPOTENCY_KEY);
+		if (stored?.state === 'pending' && stored.token === token) await storage.deleteAll();
 		return json({ ok: true });
+	}
+	if (url.pathname === '/thumbnail-idem/state' && request.method === 'GET') {
+		const stored = await storage.get<ClaimState>(IDEMPOTENCY_KEY);
+		return stored && now - stored.at < deps.settings.idempotencyMs ? json({ jobId: stored.jobId, state: stored.state ?? 'committed', at: stored.at }) : json({ error: 'Not found' }, 404);
+	}
+	if (url.pathname === '/thumbnail-capacity/hold' && request.method === 'POST') {
+		const { jobId } = (await request.json()) as { jobId: string };
+		await holdThumbnailCapacity(storage, jobId, now, deps.settings);
+		return json({ ok: true });
+	}
+	if (url.pathname === '/thumbnail-limit/renew' && request.method === 'POST') {
+		const { jobId } = (await request.json()) as { jobId: string };
+		return json(await renewThumbnailRunSlot(storage, jobId, now, deps.settings));
 	}
 	if (url.pathname === '/thumbnail-capacity/enter' && request.method === 'POST') {
 		const { jobId } = (await request.json()) as { jobId: string };
@@ -503,7 +635,7 @@ async function runThumbnailCounterAlarm(storage: ThumbnailJobStorage, deps: Pick
 	const limit = await storage.get<LimitState>(LIMIT_KEY);
 	if (limit) {
 		const starts = limit.starts.filter((at) => now - at < settings.limitWindowMs);
-		const active = limit.active && now - limit.active.at < settings.busySlotMs ? limit.active : null;
+		const active = leaseHolds(limit.active, now, settings) ? limit.active : null;
 		if (starts.length === 0 && !active) await storage.deleteAll();
 		else await storage.setAlarm(Math.max(...starts, active?.at ?? 0) + settings.limitWindowMs + 1000);
 		return true;
@@ -516,7 +648,13 @@ async function runThumbnailCounterAlarm(storage: ThumbnailJobStorage, deps: Pick
 		else await storage.setAlarm(Math.max(...recent.map((entry) => entry.at)) + settings.limitWindowMs + 1000);
 		return true;
 	}
-	const attempt = await storage.get<{ jobId: string; at: number }>(IDEMPOTENCY_KEY);
+	const tally = await storage.get<TallyState>(TALLY_KEY);
+	if (tally) {
+		// The window of a tally is given with each request; the longest one is the limit window.
+		await storage.deleteAll();
+		return true;
+	}
+	const attempt = await storage.get<ClaimState>(IDEMPOTENCY_KEY);
 	if (attempt) {
 		if (now - attempt.at >= settings.idempotencyMs) await storage.deleteAll();
 		else await storage.setAlarm(attempt.at + settings.idempotencyMs + 1000);
@@ -527,7 +665,7 @@ async function runThumbnailCounterAlarm(storage: ThumbnailJobStorage, deps: Pick
 		if (state.active.length === 0 && state.waiting.length === 0) await storage.deleteAll();
 		else {
 			await storage.put({ [CAPACITY_KEY]: state });
-			await storage.setAlarm(now + settings.busySlotMs + settings.waitBudgetMs);
+			await storage.setAlarm(now + settings.capacityLeaseMs + settings.waitBudgetMs);
 		}
 		return true;
 	}
@@ -550,13 +688,15 @@ export async function runThumbnailObjectAlarm(storage: ThumbnailJobStorage, deps
 		return true;
 	}
 
-	const finish = async (update: Partial<StoredJob>): Promise<void> => {
+	const finish = async (update: Partial<StoredJob>, sessionEnd: ThumbnailCaptureSession['end'] = 'confirmed'): Promise<void> => {
 		// The slots go back before the job reads as ended: a caller that sees "done" or "failed" can start the next run at once.
+		// The place in the browser capacity goes back only when the browser session is known to be closed. If not, it is
+		// kept, by no job, until the stated safe time.
 		await Promise.all([
 			...(job.limitHashes ?? [job.ownerHash]).map((hash) =>
 				deps.call(limitObjectName(hash), '/thumbnail-limit/release', { method: 'POST', body: { jobId: job.jobId } }).catch(() => undefined)
 			),
-			deps.call(THUMBNAIL_CAPACITY_OBJECT, '/thumbnail-capacity/leave', { method: 'POST', body: { jobId: job.jobId } }).catch(() => undefined)
+			deps.call(THUMBNAIL_CAPACITY_OBJECT, sessionEnd === 'confirmed' ? '/thumbnail-capacity/leave' : '/thumbnail-capacity/hold', { method: 'POST', body: { jobId: job.jobId } }).catch(() => undefined)
 		]);
 		const finishedAt = deps.now();
 		const expiresAt = finishedAt + deps.settings.resultTtlMs;
@@ -566,12 +706,19 @@ export async function runThumbnailObjectAlarm(storage: ThumbnailJobStorage, deps
 
 	if (job.status === 'running') {
 		// The alarm ran again after it was cut off. The run is not repeated: a creator starts a new one.
-		await finish({ status: 'failed', error: { code: 'RUN_INTERRUPTED', message: 'The run stopped before it finished.' } });
+		// Nobody closed the browser of that run, so its place is kept until the service has ended the idle session.
+		await finish({ status: 'failed', error: { code: 'RUN_INTERRUPTED', message: 'The run stopped before it finished.' } }, 'unconfirmed');
 		return true;
 	}
 
-	// A queued run starts its browser only with a place in the shared capacity.
+	// A queued run starts its browser only with a place in the shared capacity, and only inside its waiting time:
+	// the leases of its site and account were made for that time.
+	const waitedTooLong = deps.now() - job.createdAt > deps.settings.waitBudgetMs + deps.settings.waitRetryMs;
 	let place: { ok: true } | { ok: false; lost: boolean };
+	if (waitedTooLong) {
+		await finish({ status: 'failed', error: { code: 'CAPACITY_TIMEOUT', message: 'No browser was free in time. Try again in a moment.' } });
+		return true;
+	}
 	try {
 		place = (await (await deps.call(THUMBNAIL_CAPACITY_OBJECT, '/thumbnail-capacity/acquire', { method: 'POST', body: { jobId: job.jobId } })).json()) as typeof place;
 	} catch {
@@ -586,11 +733,28 @@ export async function runThumbnailObjectAlarm(storage: ThumbnailJobStorage, deps
 		return true;
 	}
 
+	// The job has its browser place. Its leases (site, account) now cover the run. A lease that this job no longer
+	// holds stops the run here, before a browser starts: another run of that site or account may be in progress.
+	const renewed = await Promise.all(
+		(job.limitHashes ?? [job.ownerHash]).map((hash) =>
+			deps
+				.call(limitObjectName(hash), '/thumbnail-limit/renew', { method: 'POST', body: { jobId: job.jobId } })
+				.then((response) => response.json() as Promise<{ ok: boolean }>)
+				.catch(() => ({ ok: false }))
+		)
+	);
+	if (renewed.some((lease) => !lease.ok)) {
+		await finish({ status: 'failed', error: { code: 'RUN_INTERRUPTED', message: 'The run stopped before it started. Try again.' } });
+		return true;
+	}
+
 	job.status = 'running';
 	job.startedAt = deps.now();
 	await storage.put({ [STATE_KEY]: job });
+	// Until the capture says that its browser session ended, the end is not confirmed.
+	const session: ThumbnailCaptureSession = { end: 'confirmed' };
 	try {
-		const captured = await deps.capture(normalizeThumbnailOptionsInput({ published_url: job.url }));
+		const captured = await deps.capture(normalizeThumbnailOptionsInput({ published_url: job.url }), session);
 		const files: ThumbnailJobFile[] = [];
 		let storedBytes = 0;
 		for (const file of captured.files.slice(0, deps.settings.maxFilesPerRun)) {
@@ -611,9 +775,9 @@ export async function runThumbnailObjectAlarm(storage: ThumbnailJobStorage, deps
 			status: 'done',
 			error: null,
 			result: { final_url: captured.final_url, page_title: captured.page_title, duration_ms: captured.capture.duration_ms, files }
-		});
+		}, session.end);
 	} catch (error) {
-		await finish({ status: 'failed', error: failureOf(error), result: null });
+		await finish({ status: 'failed', error: failureOf(error), result: null }, session.end);
 	}
 	return true;
 }
@@ -651,19 +815,29 @@ export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartIn
 	const post = (name: string, path: string, body: unknown) => deps.call(name, path, { method: 'POST', body });
 
 	// A repeat of one press of the button gives the run of the first press: no new count, no new browser.
-	const attemptName = input.attemptId && ATTEMPT_PATTERN.test(input.attemptId) ? idempotencyObjectName(await thumbnailOwnerHash(`${input.ownerKey}\n${input.attemptId}`, hashKey)) : null;
+	// One attempt id has one record with one job id. Only the start that holds the pending record makes the job or clears the record.
+	const attemptName = await attemptObjectName(input.ownerKey, input.attemptId, hashKey);
+	const token = crypto.randomUUID();
 	const forgetAttempt = async (): Promise<void> => {
-		if (attemptName) await post(attemptName, '/thumbnail-idem/clear', { jobId }).catch(() => undefined);
+		if (attemptName) await post(attemptName, '/thumbnail-idem/clear', { token }).catch(() => undefined);
 	};
 	if (attemptName) {
 		try {
-			const claim = (await (await post(attemptName, '/thumbnail-idem/claim', { jobId })).json()) as { jobId: string; fresh: boolean };
-			if (!claim.fresh) {
-				const earlier = await readOwnedJob({ jobId: claim.jobId, ownerKey: input.ownerKey }, deps);
-				if (earlier) return { ok: true, job: thumbnailJobView(earlier, deps.now(), deps.settings), replayed: true };
-				// The earlier run is gone (deleted, or it never started). This press starts a new one under the same record.
-				jobId = claim.jobId === jobId ? jobId : deps.newJobId();
+			const claim = (await (await post(attemptName, '/thumbnail-idem/claim', { jobId, token })).json()) as { jobId: string; fresh: boolean; takenOver?: boolean; state?: 'pending' | 'committed'; at: number };
+			const earlier = claim.fresh && !claim.takenOver ? null : await readOwnedJob({ jobId: claim.jobId, ownerKey: input.ownerKey }, deps);
+			if (earlier) {
+				// The job of this id exists (also when the start that made it did not say so).
+				if (claim.fresh) await post(attemptName, '/thumbnail-idem/commit', { token }).catch(() => undefined);
+				return { ok: true, job: thumbnailJobView(earlier, deps.now(), deps.settings), replayed: true };
 			}
+			if (!claim.fresh) {
+				// Another start holds this id and has not made the job yet: the answer is "pending", under the one job id.
+				if (claim.state === 'pending') return { ok: true, job: pendingJobView(claim.jobId, claim.at), replayed: true };
+				// The job of this id is gone (its result time passed). The id is used up; a new press has a new id.
+				return { ok: false, code: 'UNAVAILABLE', message: 'This start was used before. Press start again.' };
+			}
+			// This start holds the record. The job id is the one in the record.
+			jobId = claim.jobId;
 		} catch {
 			return { ok: false, code: 'UNAVAILABLE', message: 'The run could not start.' };
 		}
@@ -716,6 +890,7 @@ export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartIn
 			await giveBack();
 			return { ok: false, code: 'UNAVAILABLE', message: 'The run could not start.' };
 		}
+		if (attemptName) await post(attemptName, '/thumbnail-idem/commit', { token }).catch(() => undefined);
 		return { ok: true, job: thumbnailJobView(job, deps.now(), deps.settings) };
 	} catch {
 		await giveBack();
@@ -724,6 +899,37 @@ export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartIn
 }
 
 const JOB_ID_PATTERN = /^[0-9a-f-]{36}$/;
+
+/** The name of the record of one attempt id of one owner key, or null for no id or an id that is not one. */
+async function attemptObjectName(ownerKey: string, attemptId: string | undefined, hashKey: string): Promise<string | null> {
+	return attemptId && ATTEMPT_PATTERN.test(attemptId) ? idempotencyObjectName(await thumbnailOwnerHash(`${ownerKey}\n${attemptId}`, hashKey)) : null;
+}
+
+/** What a repeat gets while the first start has not made the job yet. */
+function pendingJobView(jobId: string, at: number): ThumbnailJobView {
+	return { jobId, status: 'queued', createdAt: at, finishedAt: null, expiresAt: null, error: null, result: null };
+}
+
+/**
+ * The run of an earlier start with this attempt id, if there is one: the job, or "pending" while the
+ * first start has not made it. It changes nothing and takes no count, so a caller can ask before
+ * its own gates. Null: no earlier start (or its job is gone).
+ */
+export async function findThumbnailJobByAttempt(
+	env: unknown,
+	input: { ownerKey: string; attemptId: string },
+	deps: Pick<ThumbnailJobDeps, 'now' | 'call' | 'settings' | 'hashKey'>
+): Promise<ThumbnailJobView | null> {
+	if (!thumbnailJobsEnabled(env) || !deps.hashKey || !input.ownerKey?.trim()) return null;
+	const attemptName = await attemptObjectName(input.ownerKey, input.attemptId, deps.hashKey);
+	if (!attemptName) return null;
+	const response = await deps.call(attemptName, '/thumbnail-idem/state');
+	if (!response.ok) return null;
+	const claim = (await response.json()) as { jobId: string; state: 'pending' | 'committed'; at: number };
+	const job = await readOwnedJob({ jobId: claim.jobId, ownerKey: input.ownerKey }, deps);
+	if (job) return thumbnailJobView(job, deps.now(), deps.settings);
+	return claim.state === 'pending' ? pendingJobView(claim.jobId, claim.at) : null;
+}
 
 async function readOwnedJob(input: { jobId: string; ownerKey: string }, deps: Pick<ThumbnailJobDeps, 'call' | 'hashKey' | 'now'>): Promise<StoredJob | null> {
 	if (!deps.hashKey || !JOB_ID_PATTERN.test(input.jobId ?? '') || !input.ownerKey?.trim()) return null;
