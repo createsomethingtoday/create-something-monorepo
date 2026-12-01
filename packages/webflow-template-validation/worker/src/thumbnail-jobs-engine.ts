@@ -302,13 +302,16 @@ export async function runThumbnailObjectAlarm(storage: ThumbnailJobStorage, deps
 	}
 
 	const finish = async (update: Partial<StoredJob>): Promise<void> => {
+		// The slots go back before the job reads as ended: a caller that sees "done" or "failed" can start the next run at once.
+		await Promise.all(
+			(job.limitHashes ?? [job.ownerHash]).map((hash) =>
+				deps.call(limitObjectName(hash), '/thumbnail-limit/release', { method: 'POST', body: { jobId: job.jobId } }).catch(() => undefined)
+			)
+		);
 		const finishedAt = deps.now();
 		const expiresAt = finishedAt + deps.settings.resultTtlMs;
 		await storage.put({ [STATE_KEY]: { ...job, ...update, finishedAt, expiresAt } });
 		await storage.setAlarm(expiresAt);
-		for (const hash of job.limitHashes ?? [job.ownerHash]) {
-			await deps.call(limitObjectName(hash), '/thumbnail-limit/release', { method: 'POST', body: { jobId: job.jobId } }).catch(() => undefined);
-		}
 	};
 
 	if (job.status === 'running') {

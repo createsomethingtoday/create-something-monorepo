@@ -284,6 +284,26 @@ describe('the limit for each creator', () => {
 		expect(w.captures.length).toBe(THUMBNAIL_JOB_SETTINGS.runsPerCreator);
 	});
 
+	it('gives the slots back before the job reads as ended, so a start right after "done" is not refused', async () => {
+		const w = world();
+		const started = await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: SITE }, w.deps);
+		if (!started.ok) throw new Error('not started');
+		const statusAtRelease: string[] = [];
+		const call = w.deps.call;
+		w.deps.call = async (name, path, init) => {
+			if (path === '/thumbnail-limit/release') {
+				const view = await readThumbnailJob({ jobId: started.job.jobId, ownerKey: 'creator@example.com' }, { ...w.deps, call });
+				statusAtRelease.push(view!.status);
+			}
+			return call(name, path, init);
+		};
+		await w.runAlarms();
+		// One release for the account and one for the site, both while the job still reads as running.
+		expect(statusAtRelease).toEqual(['running', 'running']);
+		expect((await readThumbnailJob({ jobId: started.job.jobId, ownerKey: 'creator@example.com' }, w.deps))!.status).toBe('done');
+		expect((await startThumbnailJob(ON, { source: 'form', ownerKey: FORM_KEY, publishedUrl: SITE }, w.deps)).ok).toBe(true);
+	});
+
 	it('holds one run at a time for a site over both places', async () => {
 		const w = world();
 		expect((await startThumbnailJob(ON, { source: 'form', ownerKey: FORM_KEY, publishedUrl: SITE }, w.deps)).ok).toBe(true);
