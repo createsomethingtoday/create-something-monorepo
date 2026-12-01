@@ -325,10 +325,10 @@ export async function validateContent(
 		// An expired preview link gives no Designer answer. The published
 		// pages are compared as before; the policy can also ask for a new link.
 		const auditFromDesignerOrPublishedPages = async (): Promise<ValidationIssue[]> => {
-			const designer = await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath, classUsage.scriptText, options?.unusedStylesPolicy);
+			const designer = await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath, { scripts: classUsage.scriptText, elementIds: classUsage.elementIds }, options?.unusedStylesPolicy);
 			if (designer.issues) return designer.issues;
 			const published = maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0
-				? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url))
+				? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url), options?.unusedStylesPolicy?.publishedLimit)
 				: [];
 			return (designer.expired || designer.notALink) && options?.unusedStylesPolicy?.expiredLink === 'block' ? [expiredPreviewLinkIssue(designer.notALink === true), ...published] : published;
 		};
@@ -483,10 +483,11 @@ const UNUSED_STYLES_ITEM_ROUNDS = 3;
  * link, or data in a shape this check does not know. The caller then
  * compares the published pages. `expired` is true only when the preview host
  * says that the link is dead.
- * @param publishedScripts Script text from the crawled pages. A script on a
- *   page can add a class that the Designer lists as unused.
+ * @param published Script text and element ids from the crawled pages. A
+ *   script on a page can add a class that the Designer lists as unused, and
+ *   it can select its element by id.
  */
-async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, publishedScripts: string[], policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean; notALink?: boolean }> {
+async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, published: { scripts: string[]; elementIds: Map<string, string[][]> }, policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean; notALink?: boolean }> {
 	const link = parsePreviewLink(previewUrl);
 	// A link was sent, and it is not a preview link (no token): nobody can
 	// open the site with it. No link at all is a run without the check.
@@ -494,7 +495,7 @@ async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unkn
 	if (!link || !siteDataPath) return { issues: null, expired: false };
 	try {
 		const answer = await loadPreviewSiteData(link, siteDataPath);
-		const result = answer.ok ? adjustUnusedStyles(answer.data, { publishedScripts, frameworkClasses: policy?.frameworkClasses }) : null;
+		const result = answer.ok ? adjustUnusedStyles(answer.data, { publishedScripts: published.scripts, publishedElementIds: published.elementIds, frameworkClasses: policy?.frameworkClasses }) : null;
 		if (!result) {
 			console.warn('Unused styles: no Designer site data for the preview link; the published pages are compared.');
 			return { issues: null, expired: !answer.ok && answer.cause === 'expired' };
@@ -506,7 +507,7 @@ async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unkn
 	}
 }
 
-async function auditUnusedStyles(siteUrl: string, classUsage: ClassUsage, excludedSlugs: Set<string>, crawledUrls: string[]): Promise<ValidationIssue[]> {
+async function auditUnusedStyles(siteUrl: string, classUsage: ClassUsage, excludedSlugs: Set<string>, crawledUrls: string[], limit?: number): Promise<ValidationIssue[]> {
 	// Without a Webflow site stylesheet there is nothing to compare, and no
 	// reason to read more pages.
 	if (classUsage.incomplete || classUsage.stylesheetUrls.size === 0) return [];
@@ -563,7 +564,7 @@ async function auditUnusedStyles(siteUrl: string, classUsage: ClassUsage, exclud
 			Promise.all([...classUsage.stylesheetUrls].map(load)),
 			Promise.all([...classUsage.scriptUrls].map(load))
 		]);
-		return generateUnusedStyleIssues(findUnusedStyles(stylesheets.join('\n'), classUsage, scripts), classUsage.pageCount);
+		return generateUnusedStyleIssues(findUnusedStyles(stylesheets.join('\n'), classUsage, scripts), classUsage.pageCount, 'published', limit);
 	} catch (error) {
 		console.warn('Unused styles check skipped:', error);
 		return [];

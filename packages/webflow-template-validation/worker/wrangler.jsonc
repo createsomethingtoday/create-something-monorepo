@@ -72,7 +72,10 @@
 	// "vars": { "MY_VARIABLE": "production_value" },
 	// "on": a color or font size Variable share below 50% blocks a submission (styles.variable-share).
 	// To stop the block with no code change: deploy with `--var VARIABLE_SHARE_BLOCK:off`.
-	"vars": { "VARIABLE_SHARE_BLOCK": "on" }
+	// "block": a preview link that is expired, or that is not a preview link, stops a submission
+	// (the form asks for a new link). To stop the block with no code change: deploy with
+	// `--var UNUSED_STYLES_EXPIRED_LINK_POLICY:note`.
+	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block" }
 	/**
 	 * Note: Use secrets to store sensitive data.
 	 * https://developers.cloudflare.com/workers/configuration/secrets/

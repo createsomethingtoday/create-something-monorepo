@@ -9,7 +9,10 @@
  * class that a script only reads or removes, stays on the list. For a combo
  * class, the same script must also name another class of the selector: a
  * script that adds `active` to one element says nothing about `.card.active`
- * (measured 2026-11-30: 1 of 21 removed styles was wrong without this).
+ * (measured 2026-11-30: 1 of 21 removed styles was wrong without this). A
+ * script that selects its element by id names no class: then the element
+ * with that id must have the other classes. Element ids come from the
+ * published pages of a full run and from the elements in the site data.
  *
  * `interaction-adds-class`: a Webflow interaction can add or toggle a class
  * on its target (`is-open` on `.lightbox`). The Designer counts the class
@@ -38,6 +41,8 @@ export interface RuntimeClassEvidence {
 	snippet: string;
 	/** True when the script that adds the class also has this other class name. */
 	names(otherClass: string): boolean;
+	/** The element ids that a script that adds the class selects: `#hero` in a string, or `getElementById('hero')`. */
+	ids(): string[];
 	/** Each script that adds the class. Two classes that one script adds can be on one element. */
 	scripts: string[];
 }
@@ -55,6 +60,25 @@ const CHANGES_CLASSES = /classList\s*\.\s*(?:add|toggle|replace)\b|\.(?:addClass
 
 function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** A string in script text: the quote, then the text to the same quote on the same line. */
+const STRING_LITERAL = /(["'`])((?:\\.|(?!\1)[^\\\n]){1,300})\1/g;
+
+/**
+ * The ids of the elements that a selector selects: an id in the last
+ * compound of each part of the selector list. `#hero` and `div#hero.on`
+ * select the element with the id. `a[href="#hero"]` selects a link, and
+ * `#hero .card` selects an element inside: neither selects `#hero`.
+ */
+export function idsThatSelectorTargets(selector: string): string[] {
+	const ids: string[] = [];
+	// An attribute value can hold a `#`, a space or a comma.
+	for (const part of selector.replace(/\[[^\]]*\]/g, '').split(',')) {
+		const last = part.trim().split(/[\s>+~]+/).pop() || '';
+		for (const match of last.matchAll(/#([A-Za-z][\w-]*)/g)) ids.push(match[1]);
+	}
+	return ids;
 }
 
 /** Script bodies in a piece of HTML. JSON blocks cannot change a class list. */
@@ -158,6 +182,17 @@ export function createRuntimeClassFinder(scripts: ScriptSource[]): (className: s
 						names: (otherClass) => {
 							const other = new RegExp(`(?<![\\w-])${escapeRegExp(otherClass)}(?![\\w-])`);
 							return adding.some((code) => other.test(code));
+						},
+						ids: () => {
+							const ids = new Set<string>();
+							for (const code of adding) {
+								for (const match of code.matchAll(/getElementById\(\s*["'`]([A-Za-z][\w-]*)["'`]/g)) ids.add(match[1]);
+								// `#hero` in a selector string. A hex color gives an id that no element has.
+								for (const match of code.matchAll(STRING_LITERAL)) {
+									if (match[2].includes('#')) for (const id of idsThatSelectorTargets(match[2])) ids.add(id);
+								}
+							}
+							return [...ids];
 						}
 					};
 				}
@@ -235,7 +270,8 @@ function classesOfLastCompound(selector: string): string[] {
 	// A class inside :not() is one the element must not have, and :nth-child()
 	// names a position. Another pseudo-class with an argument (:is, :where,
 	// :has) is not read: no answer.
-	const positive = selector.replace(/:(?:not|nth-[a-z-]+)\([^()]*\)/g, '');
+	// An attribute value can hold a dot (`[data-target=".x"]`): it is not a class.
+	const positive = selector.replace(/\[[^\]]*\]/g, '').replace(/:(?:not|nth-[a-z-]+)\([^()]*\)/g, '');
 	if (/[()]/.test(positive)) return [];
 	const last = positive.trim().split(/[\s>+~]+/).pop() || '';
 	return [...last.matchAll(/\.((?:\\.|[\w-])+)/g)].map((match) => match[1].replace(/\\(.)/g, '$1'));

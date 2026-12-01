@@ -108,6 +108,19 @@ describe('Unused styles', () => {
 		const severity = (count: number) => generateUnusedStyleIssues(findUnusedStyles(sheet(count), usage), usage.pageCount)[0].severity;
 		expect(severity(UNUSED_STYLES_BLOCK_THRESHOLD)).toBe('warning');
 		expect(severity(UNUSED_STYLES_BLOCK_THRESHOLD + 1)).toBe('error');
+		// With the limit setting at 0, one style is an error. The default limit is 10.
+		expect(generateUnusedStyleIssues(findUnusedStyles(sheet(1), usage), usage.pageCount, 'published', 0)[0].severity).toBe('error');
+		expect(severity(1)).toBe('warning');
+	});
+
+	it('keeps the class list of each element that has an id', () => {
+		const usage = createClassUsage();
+		collectClassUsage('<html><body><div id="shared" class="a"></div><div id="stage" class="reel section"></div></body></html>', usage);
+		collectClassUsage('<html><body><div id="shared" class="b"></div><div id="shared" class="a"></div><div id="bare"></div></body></html>', usage);
+		// Two pages use one id for two elements: the lists stay apart.
+		expect(usage.elementIds.get('shared')).toEqual([['a'], ['b']]);
+		expect(usage.elementIds.get('stage')).toEqual([['reel', 'section']]);
+		expect(usage.elementIds.has('bare')).toBe(false);
 	});
 
 	it('says when the limit leaves a collection out', () => {
