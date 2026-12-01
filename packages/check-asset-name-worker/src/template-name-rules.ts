@@ -293,14 +293,15 @@ export function isNearNameCandidate(name: string, candidate: string): boolean {
   return keep === 0 || b.slice(0, keep) === a.slice(0, keep) || b.slice(-keep) === a.slice(-keep);
 }
 
-function sharedLength(length: number): number {
+/** How many first or last letters a candidate must share with a name of this length. */
+export function sharedLength(length: number): number {
   return Math.max(0, Math.floor((length - 1) / 2));
 }
 
 const AIRTABLE_SEPARATORS = [' ', '-', '_', '.'] as const;
 
 /** The collapse an Airtable formula can do: lower case, with the separators removed. Accents stay. */
-function airtableCollapse(name: string): string {
+export function airtableCollapse(name: string): string {
   return AIRTABLE_SEPARATORS.reduce(
     (text, separator) => text.split(separator).join(''),
     name.trim().toLowerCase()
