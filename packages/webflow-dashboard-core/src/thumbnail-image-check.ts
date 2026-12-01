@@ -34,8 +34,8 @@ export interface ThumbnailCheckDeps {
 
 /** Kinds a creator can see. The service decides by policy; this list is a second guard. */
 const CREATOR_KINDS = new Set(['added_label', 'multi_page']);
-// The service's model budget (10 s) plus 2 s for the rest of the request.
-const DEFAULT_TIMEOUT_MS = 12000;
+// The service's model budget (12 s) plus 2 s for the rest of the request.
+const DEFAULT_TIMEOUT_MS = 14000;
 
 export function isThumbnailCheckConfigured(env: ThumbnailCheckEnv | null | undefined): boolean {
   return Boolean(env?.THUMBNAIL_CHECK_URL?.trim() && env?.THUMBNAIL_CHECK_SECRET?.trim());
