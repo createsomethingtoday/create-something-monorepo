@@ -33,12 +33,12 @@ describe('Review-note checks', () => {
 		expect(issues([home, licenses], { missingPaths: [], notFoundTargets: [] })).toEqual([]);
 	});
 
-	it('blocks on the eight checks that had no wrong hit in the review corpus, and warns on the other four', () => {
+	it('blocks on eleven checks, and warns on the checks that a published page cannot settle or that the team does not block on', () => {
 		const OTHER = 'd'.repeat(24);
 		const list = Array.from({ length: 8 }, (_, i) => `<div class="w-dyn-item"><a href="/blog/item-${i}">Item ${i}</a></div>`).join('');
 		const home = page(
 			'/',
-			`${NAV}<a href="#" class="button w-button">Get started</a><a href="${SITE}/about">About</a><a href="https://another-template.webflow.io/x">Other</a>` +
+			`${NAV}<a href="#" class="button w-button">Get started</a><a href="#" class="social-link" aria-label="Instagram"></a><a href="${SITE}/about">About</a><a href="https://another-template.webflow.io/x">Other</a>` +
 				`<a href="/services/gone">Gone</a><video autoplay muted></video><img src="https://cdn.prod.website-files.com/${OTHER}/a.webp" alt="A"/>${list}` +
 				`<footer class="footer"><a href="https://webflow.com/templates">Powered by Webflow</a></footer>` +
 				`<script src="https://cdn.prod.website-files.com/gsap/3.13.0/gsap.min.js"></script>`
@@ -52,14 +52,17 @@ describe('Review-note checks', () => {
 			'assets-other-project',
 			'changelog-future-date',
 			'gsap-interactions-instructions-page',
+			'licenses-ai-not-identified',
+			'licenses-asset-type-not-listed',
 			'licenses-flaticon-attribution',
 			'links-internal-not-found',
 			'links-other-webflow-site',
 			'links-own-domain-absolute',
+			'links-placeholder-href',
 			'powered-by-webflow-target'
 		]);
-		expect(ids('warning')).toEqual(['cms-collection-over-item-limit', 'licenses-ai-not-identified', 'licenses-asset-type-not-listed', 'links-placeholder-href']);
-		expect(result).toHaveLength(12);
+		expect(ids('warning')).toEqual(['cms-collection-over-item-limit', 'links-placeholder-social']);
+		expect(result).toHaveLength(13);
 		expect(result.every((issue) => issue.category === 'Content & Accessibility')).toBe(true);
 	});
 
@@ -74,8 +77,37 @@ describe('Review-note checks', () => {
 			expect(entry.detail).toContain('1 navigation link(s)');
 			expect(entry.detail).toContain('1 button link(s)');
 			expect(entry.detail).toContain('1 other link(s)');
-			expect(entry.detail).toContain('1 social link(s)');
 			expect(entry.detail).toContain('1 footer link(s)');
+			expect(entry.detail).not.toContain('social');
+			expect(detail('links-placeholder-social', [home])![0].detail).toBe('1 social link(s): "Instagram"');
+		});
+
+		it('blocks on a "#" link, and only warns when the "#" links are social icons', () => {
+			const social =
+				'<footer class="footer"><a href="#" class="footer-social-link" aria-label="Instagram"></a>' +
+				'<a href="#" class="icon-link w-inline-block"><img src="https://cdn.example.com/linkedin.svg" alt="" class="social-icon"/></a><a href="#">X (Twitter)</a></footer>';
+			const onlySocial = issues([page('/', NAV + social)]);
+			expect(onlySocial.map((issue) => [issue.id, issue.severity])).toEqual([['links-placeholder-social', 'warning']]);
+
+			const both = issues([page('/', `${NAV}<a href="#" class="button w-button">Get started</a>${social}`)]);
+			expect(both.map((issue) => [issue.id, issue.severity])).toEqual([
+				['links-placeholder-href', 'error'],
+				['links-placeholder-social', 'warning']
+			]);
+			expect(both[0].details?.pages).toEqual([{ url: `${SITE}/`, detail: '1 button link(s): "Get started"' }]);
+			expect(both[0].howToFix).toContain('role="button"');
+		});
+
+		it('reads the network X from a label or a file name, not from a class', () => {
+			const x = '<footer class="footer"><a href="#" class="icon-link w-inline-block"><img src="https://cdn.example.com/6ab0_x.svg" alt=""/></a><a href="#" class="icon-link" aria-label="X"></a></footer>';
+			expect(issues([page('/', NAV + x)]).map((issue) => issue.id)).toEqual(['links-placeholder-social']);
+			const axis = '<a href="#" class="overflow-x-hidden card-link w-inline-block">Case study</a>';
+			expect(issues([page('/', NAV + axis + FOOTER)]).map((issue) => issue.id)).toEqual(['links-placeholder-href']);
+		});
+
+		it('does not count a link that the creator marks as a control with role="button"', () => {
+			const home = page('/', '<a href="#" role="button" class="chat-launcher w-inline-block">Contact Support</a><a href="#" class="chat-launcher w-inline-block">Contact Support</a>');
+			expect(detail('links-placeholder-href', [home])).toEqual([{ url: `${SITE}/`, detail: '1 other link(s): "Contact Support"' }]);
 		});
 
 		it('does not count controls, hidden links or a link back to the top', () => {
@@ -96,6 +128,17 @@ describe('Review-note checks', () => {
 				'<a href="#" aria-hidden="true">Decoration</a>'
 			].join('');
 			expect(detail('links-placeholder-href', [page('/', NAV + controls + FOOTER)])).toBeUndefined();
+		});
+
+		it('does not count an icon link that names its action in its class or in the alt text of its icon', () => {
+			const controls = [
+				'<a href="#" class="back-to-top w-inline-block"><img src="https://cdn.example.com/a.svg" alt=""/></a>',
+				'<a href="#" class="scroll-top-link w-inline-block"><img src="https://cdn.example.com/a.svg" alt=""/></a>',
+				'<a href="#" class="video-thumb w-inline-block"><img src="https://cdn.example.com/p.svg" alt="Play"/></a>'
+			].join('');
+			expect(detail('links-placeholder-href', [page('/', NAV + controls + FOOTER)])).toBeUndefined();
+			// A class that only holds the word "top" is not a link to the top of the page.
+			expect(detail('links-placeholder-href', [page('/', '<a href="#" class="top-bar-link w-inline-block">Sale</a>')])).toBeDefined();
 		});
 
 		it('counts a link with text and an arrow icon, and a link with a Webflow variant attribute', () => {
@@ -292,6 +335,19 @@ describe('Review-note checks', () => {
 			expect(detail('licenses-asset-type-not-listed', [home, licenses])![0].detail).toContain('video, Lottie animation');
 		});
 
+		it('accepts the other words creators use for a video or an animation', () => {
+			const home = page('/', NAV + video + lottie + FOOTER);
+			for (const sentence of ['Background: stock mp4 from Pexels. Icons: animated by Icons8.', 'Hero loop: Pexels. Motion: LottieFiles.', 'Reel from Coverr. Animations: LottieFiles.']) {
+				expect(detail('licenses-asset-type-not-listed', [home, page('/licenses', `<p>${sentence}</p>`)]), sentence).toBeUndefined();
+			}
+		});
+
+		it('does not count a YouTube or Vimeo embed, which is not an asset of the template', () => {
+			const embed = '<div class="w-video w-embed"><iframe src="https://www.youtube.com/embed/abc" title="Video"></iframe></div>';
+			const licenses = page('/licenses', '<p>Photos: Unsplash license. Fonts: Open Font License.</p>');
+			expect(detail('licenses-asset-type-not-listed', [page('/', NAV + embed + FOOTER), licenses])).toBeUndefined();
+		});
+
 		it('accepts a Licenses page that names them', () => {
 			const home = page('/', NAV + video + lottie + FOOTER);
 			const licenses = page('/licenses', '<p>Hero footage: Pexels license. Animations: LottieFiles Simple License.</p>');
@@ -316,7 +372,45 @@ describe('Review-note checks', () => {
 
 		it('reports an AI image source that the page does not identify as AI', () => {
 			expect(detail('licenses-ai-not-identified', [page('/licenses', '<p>All images are sourced from Lummi and Unsplash.</p>')])![0].detail).toContain('"Lummi"');
-			expect(detail('licenses-ai-not-identified', [page('/licenses', '<p>Images: Unsplash and ChatGPT.</p>')])).toBeDefined();
+			expect(detail('licenses-ai-not-identified', [page('/licenses', '<p>Images: Lummi.ai - License | Pexels - License</p>')])).toBeDefined();
+		});
+
+		it('blocks on a missing asset type and on a source of AI images with no AI label', () => {
+			const home = page('/', NAV + video + FOOTER);
+			const licenses = page('/licenses', '<p>Photos: Lummi and Unsplash. Fonts: Open Font License.</p>');
+			expect(issues([home, licenses]).map((issue) => [issue.id, issue.severity])).toEqual([
+				['licenses-asset-type-not-listed', 'error'],
+				['licenses-ai-not-identified', 'error']
+			]);
+		});
+
+		it('only warns when the name of the source does not show that the template holds AI images', () => {
+			const unclear = (sentence: string) => issues([page('/licenses', `<p>${sentence}</p>`)]).map((issue) => [issue.id, issue.severity]);
+			for (const sentence of [
+				// Magnific holds stock assets and AI-generated images.
+				'Images: magnific.com and unsplash.com. Icons: Magnific Premium License.',
+				// A general tool can be named for the copy, and a video tool makes no images.
+				'Copy: written with ChatGPT. Photos: Unsplash.',
+				'Images: Unsplash and ChatGPT.',
+				'Videos: Kling.',
+				// Firefly is also the name of a font.
+				'Fonts: Firefly Sans. Photos: Unsplash.'
+			]) {
+				expect(unclear(sentence), sentence).toEqual([['licenses-ai-source-unclear', 'warning']]);
+			}
+			expect(detail('licenses-ai-source-unclear', [page('/licenses', '<p>Images: Magnific and Unsplash.</p>')])![0].detail).toContain('"Magnific"');
+		});
+
+		it('only warns when the page mentions AI in words the check does not know', () => {
+			for (const sentence of ['Images: Lummi (AI). Fonts: Google.', 'Illustrations: AI illustrations from Midjourney.', 'Download the images for free from Unsplash and Lummi AI.']) {
+				const result = issues([page('/licenses', `<p>${sentence}</p>`)]);
+				expect(result.map((issue) => [issue.id, issue.severity]), sentence).toEqual([['licenses-ai-source-unclear', 'warning']]);
+			}
+		});
+
+		it('reports a source of AI images one time, as the finding that blocks', () => {
+			expect(issues([page('/licenses', '<p>Images: Lummi, Magnific and ChatGPT by OpenAI.</p>')]).map((issue) => issue.id)).toEqual(['licenses-ai-not-identified']);
+			expect(issues([page('/licenses', '<p>Images: Magnific. The hero images are AI-generated with Magnific.</p>')])).toEqual([]);
 		});
 
 		it('accepts a page that says the images are AI-generated, in the words creators use', () => {
