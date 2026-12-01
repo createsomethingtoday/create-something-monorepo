@@ -74,7 +74,8 @@ const AIRTABLE_REQUEST_TIMEOUT_MS = 8_000;
 const REBUILD_PAGE_PAUSE_MS = 250;
 /** A full build that reads fewer rows than this part of the index is taken for a failed read: nothing is removed. */
 const REBUILD_MIN_SHARE_OF_INDEX = 0.8;
-const UPSERT_CHUNK = 50;
+/** One Airtable page. */
+const WRITE_CHUNK = 100;
 
 const NAME_FIELD = 'Name';
 const STATUS_FIELD = '🚀Marketplace Status';
@@ -352,8 +353,13 @@ async function* airtablePages(
 // Writes to the index
 // -----------------------------------------------------------------------------
 
+// One statement for a page of records: the rows travel as one JSON text, so a
+// full build makes one D1 query for each Airtable page.
 const UPSERT_QUERY = `INSERT INTO asset_names (asset_id, name, name_lower, name_key, status, asset_type, synced_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'),
+       json_extract(value, '$[3]'), json_extract(value, '$[4]'), json_extract(value, '$[5]'), ?
+FROM json_each(?)
+WHERE true
 ON CONFLICT(asset_id) DO UPDATE SET
   name = excluded.name,
   name_lower = excluded.name_lower,
@@ -362,6 +368,8 @@ ON CONFLICT(asset_id) DO UPDATE SET
   asset_type = excluded.asset_type,
   synced_at = excluded.synced_at`;
 
+const REMOVE_QUERY = 'DELETE FROM asset_names WHERE asset_id IN (SELECT value FROM json_each(?))';
+
 /** Writes the records. A record with no name is removed from the index. Returns the rows written. */
 async function writeRecords(
   db: NameIndexDatabase,
@@ -369,30 +377,34 @@ async function writeRecords(
   syncedAt: string
 ): Promise<number> {
   let written = 0;
-  for (let start = 0; start < records.length; start += UPSERT_CHUNK) {
-    const statements: NameIndexStatement[] = [];
-    for (const record of records.slice(start, start + UPSERT_CHUNK)) {
+  for (let start = 0; start < records.length; start += WRITE_CHUNK) {
+    const rows: string[][] = [];
+    const nameless: string[] = [];
+    for (const record of records.slice(start, start + WRITE_CHUNK)) {
       const name = textOf(record.fields[NAME_FIELD]).trim();
       if (!name) {
-        statements.push(db.prepare('DELETE FROM asset_names WHERE asset_id = ?').bind(record.id));
+        nameless.push(record.id);
         continue;
       }
-      statements.push(
-        db
-          .prepare(UPSERT_QUERY)
-          .bind(
-            record.id,
-            name,
-            name.toLowerCase(),
-            airtableCollapse(name),
-            textOf(record.fields[STATUS_FIELD]),
-            textOf(record.fields[TYPE_FIELD]),
-            syncedAt
-          )
-      );
-      written++;
+      rows.push([
+        record.id,
+        name,
+        name.toLowerCase(),
+        airtableCollapse(name),
+        textOf(record.fields[STATUS_FIELD]),
+        textOf(record.fields[TYPE_FIELD])
+      ]);
+    }
+
+    const statements: NameIndexStatement[] = [];
+    if (rows.length > 0) {
+      statements.push(db.prepare(UPSERT_QUERY).bind(syncedAt, JSON.stringify(rows)));
+    }
+    if (nameless.length > 0) {
+      statements.push(db.prepare(REMOVE_QUERY).bind(JSON.stringify(nameless)));
     }
     if (statements.length > 0) await db.batch(statements);
+    written += rows.length;
   }
   return written;
 }

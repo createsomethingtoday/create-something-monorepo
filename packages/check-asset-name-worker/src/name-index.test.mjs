@@ -250,13 +250,33 @@ test('fill: the hourly schedule makes a full build only when the last one is old
   assert.equal(calls.length, 0);
 });
 
-test('fill: a record with no name is not stored', async () => {
+test('fill: a record with no name is not stored, and a record that lost its name is removed', async () => {
+  const time = clock('2026-12-01T10:08:00.000Z');
   const env = createEnv();
   installAirtable([...ASSETS, { id: 'rec00000000000009', fields: {} }]);
 
+  await runNameIndexSync(env, NAME_INDEX_REBUILD_CRON, time);
+  assert.equal(names(env).length, 8);
+
+  time.advance(2 * 60 * 1000);
+  installAirtable([{ id: 'rec00000000000001', fields: { '🚀Marketplace Status': PUBLISHED } }]);
+  await runNameIndexSync(env, NAME_INDEX_CHANGES_CRON, time);
+  assert.equal(names(env).includes('Quorvane'), false);
+  assert.equal(names(env).length, 7);
+});
+
+test('fill: a name with a quote, an accent or an emoji is stored as it is', async () => {
+  const env = createEnv();
+  const odd = ["O'Brimley \"Two\"", 'Café Zeltrïm', 'Plix 🚀 Ora'];
+  installAirtable(odd.map((name, index) => asset(`rec0000000000010${index}`, name)));
+
   await runNameIndexSync(env, NAME_INDEX_REBUILD_CRON, clock('2026-12-01T10:08:00.000Z'));
 
-  assert.equal(names(env).length, 8);
+  assert.deepEqual(names(env), odd);
+  const row = env.NAME_INDEX.sqlite
+    .prepare('SELECT name_lower, name_key FROM asset_names WHERE asset_id = ?')
+    .get('rec00000000000101');
+  assert.deepEqual({ ...row }, { name_lower: 'café zeltrïm', name_key: 'cafézeltrïm' });
 });
 
 // -----------------------------------------------------------------------------
