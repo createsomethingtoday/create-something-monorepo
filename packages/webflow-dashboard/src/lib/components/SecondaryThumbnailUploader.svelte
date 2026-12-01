@@ -29,7 +29,7 @@
 		Secondary Thumbnail Image (Optional)
 	</p>
 	<p class="description">
-		{maxImages === 1 ? 'Add a promotional image' : `Add up to ${maxImages} promotional images`} with 150:199 aspect ratio (e.g., 750×995px)
+		{maxImages === 1 ? 'Add a promotional image' : `Add up to ${maxImages} promotional images`}. WebP only, exactly 750x995, under 300KB.
 	</p>
 
 	<div class="thumbnail-grid">
@@ -40,7 +40,7 @@
 					onchange={(url) => handleImageChange(index, url)}
 					uploadType="thumbnail"
 					label="Thumbnail {index + 1}"
-					description="150:199 aspect ratio (e.g., 750×995px)"
+					description="WebP only, exactly 750x995, under 300KB."
 					{disabled}
 				/>
 			</div>

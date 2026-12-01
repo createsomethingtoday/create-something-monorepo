@@ -78,6 +78,25 @@ describe('PUT /api/assets/[id] image URL validation', () => {
     expect(updateAssetWithImages).toHaveBeenCalled();
   });
 
+  it('saves other fields with no new upload and never re-checks the stored thumbnails', async () => {
+    // The thumbnail limits (WebP, 750x995, 300 KB) apply in /api/upload only.
+    // A stored image that is older and larger must not stop an edit: the save
+    // path sees a URL, and must not fetch or measure the image behind it.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const response = await callPut({
+      descriptionShort: 'New short description',
+      thumbnailUrl: AIRTABLE_IMAGE,
+      secondaryThumbnailUrl: AIRTABLE_IMAGE,
+      secondaryThumbnails: [AIRTABLE_IMAGE]
+    });
+
+    expect(response.status).toBe(200);
+    expect(updateAssetWithImages).toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
   it('accepts a freshly uploaded dashboard image', async () => {
     const response = await callPut({ thumbnailUrl: `${ORIGIN}/api/uploads/abc/thumb.webp` });
 

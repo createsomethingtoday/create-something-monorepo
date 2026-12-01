@@ -24,16 +24,12 @@ import {
   getLongDescriptionText,
   sanitizeLongDescriptionHtml
 } from '@create-something/webflow-dashboard-core/long-description';
+import { THUMBNAIL_UPLOAD_LIMITS } from '@create-something/webflow-dashboard-core/upload-validation';
 
 const IMAGE_CONSTRAINTS = {
   avatar: { width: 256, height: 256, maxSize: 100 * 1024, label: 'Profile image' },
-  thumbnail: { width: 750, height: 995, maxSize: 300 * 1024, label: 'Thumbnail' },
-  'secondary-thumbnail': {
-    width: 750,
-    height: 995,
-    maxSize: 300 * 1024,
-    label: 'Secondary thumbnail'
-  },
+  thumbnail: { ...THUMBNAIL_UPLOAD_LIMITS, label: 'Thumbnail' },
+  'secondary-thumbnail': { ...THUMBNAIL_UPLOAD_LIMITS, label: 'Secondary thumbnail' },
   gallery: { width: 1440, height: 900, maxSize: 250 * 1024, label: 'Gallery image' }
 } as const;
 const TEMPLATE_ANALYZER_API_BASE = (

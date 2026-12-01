@@ -233,6 +233,8 @@ export interface ValidationOptions {
 	 * replaced. Without it, `previewUrl` is not used.
 	 */
 	previewSiteDataPath?: string;
+	/** The Variable share block. Only the worker sets it, from its variable `VARIABLE_SHARE_BLOCK`. */
+	variableShareBlock?: boolean;
 	/**
 	 * The current page slug from the Designer (e.g., "/about").
 	 * Used when pageScope is 'current'.

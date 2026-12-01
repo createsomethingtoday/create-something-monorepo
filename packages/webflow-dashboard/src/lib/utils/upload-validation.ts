@@ -5,6 +5,13 @@
  * Includes WebP format validation and thumbnail aspect ratio checking.
  */
 
+import {
+	THUMBNAIL_UPLOAD_LIMITS,
+	getThumbnailFileError,
+	getThumbnailImageError,
+	getThumbnailUploadError
+} from '@create-something/webflow-dashboard-core/upload-validation';
+
 // WebP file signature: RIFF at bytes 0-3, WEBP at bytes 8-11
 // Full structure: RIFF + [4 bytes size] + WEBP + [content]
 const RIFF_SIGNATURE = 'RIFF';
@@ -161,6 +168,22 @@ export const THUMBNAIL_ASPECT_RATIO = {
 	ratio: 150 / 199, // ~0.7538
 	tolerance: 0.01 // 1% tolerance for rounding errors
 } as const;
+
+/**
+ * Template thumbnail limits (main and hover/secondary): WebP, exactly
+ * 750x995, max 300 KB. The numbers have one source, shared with the
+ * submission form.
+ */
+export { THUMBNAIL_UPLOAD_LIMITS };
+
+/**
+ * Creator-facing checks for a NEW thumbnail upload, with the form's wording.
+ * Shared with the Webflow Cloud port of this dashboard.
+ *
+ * Called at upload time only. A stored thumbnail is never re-checked, so an
+ * edit of other listing fields is not stopped by an older, larger image.
+ */
+export { getThumbnailFileError, getThumbnailImageError, getThumbnailUploadError };
 
 /**
  * Validate that an image has the correct thumbnail aspect ratio.
