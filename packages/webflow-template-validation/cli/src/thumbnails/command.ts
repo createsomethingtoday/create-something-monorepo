@@ -11,7 +11,7 @@
  * this file adds only the local browser, the folder and the text.
  */
 
-import { egressProxySwitches, startEgressProxy } from './egress-proxy';
+import { egressProxyConnection, egressProxySwitches, startEgressProxy, type EgressRefusal } from './egress-proxy';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PublishedSiteScreenshotError } from '../../../../webflow-template-review-mcp/src/published-site-screenshots.ts';
@@ -145,6 +145,17 @@ ${sections}
 `;
 }
 
+/** What the command says about connections that its own proxy refused. No path is known: a tunnel hides it. */
+export function refusedConnectionsText(refused: Array<{ host: string; reason: EgressRefusal }>): string {
+	const byHost = new Map<string, EgressRefusal>();
+	for (const entry of refused) if (entry.host && !byHost.has(entry.host)) byHost.set(entry.host, entry.reason);
+	if (byHost.size === 0) return '';
+	const reasonText = (reason: EgressRefusal): string =>
+		reason === 'special-use-address' ? 'the name leads to an address that is not public' : reason === 'address-literal' || reason === 'local-name' ? 'an address of this computer or of a private network' : reason === 'port' ? 'not the https port' : reason === 'no-address' ? 'the name has no address' : reason === 'connect-failed' ? 'no connection' : 'not allowed';
+	const lines = [...byHost].slice(0, 10).map(([host, reason]) => `  ${host}: ${reasonText(reason)}`);
+	return [`This command opens public https addresses only. It refused ${byHost.size === 1 ? 'a connection' : `connections to ${byHost.size} hosts`} that the page asked for:`, ...lines].join('\n');
+}
+
 /** Creator text for an error of the thumbnail core. */
 export function thumbnailErrorText(error: unknown): string {
 	if (error instanceof ChromeNotFoundError) {
@@ -187,6 +198,7 @@ export interface ThumbnailsCommandOptions {
 export async function runThumbnails(options: ThumbnailsCommandOptions): Promise<number> {
 	let outDir: string;
 	let chromePath: string;
+	let refused: Array<{ host: string; reason: EgressRefusal }> = [];
 	try {
 		outDir = thumbnailOutputDir(options.publishedUrl, options.out);
 		chromePath = findChrome({ explicit: options.chrome });
@@ -208,10 +220,11 @@ export async function runThumbnails(options: ThumbnailsCommandOptions): Promise<
 					try {
 						browser = await launchChrome(chromePath, { extraSwitches: egressProxySwitches(proxy.port), proxyAuth: { username: 'capture', password: proxy.password } });
 						const launched = browser;
-						return await withThumbnailRunLimit(() => captureThumbnailOptions(launched, request, 'enforce'));
+						return await withThumbnailRunLimit(() => captureThumbnailOptions(launched, request, 'enforce', egressProxyConnection(proxy)));
 					} finally {
 						await browser?.close().catch(() => undefined);
 						await proxy.close().catch(() => undefined);
+						refused = [...proxy.refused];
 					}
 				}
 			}
@@ -228,6 +241,7 @@ export async function runThumbnails(options: ThumbnailsCommandOptions): Promise<
 						final_url: summary.final_url,
 						checks: summary.checks,
 						files: summary.files.map((file) => ({ file: file.file_name, option: file.option, kind: file.kind, check: file.check, warnings: file.warnings })),
+						refused_connections: refused.filter((entry) => entry.host).map((entry) => ({ host: entry.host, reason: entry.reason })),
 						uploaded: false
 					},
 					null,
@@ -236,10 +250,13 @@ export async function runThumbnails(options: ThumbnailsCommandOptions): Promise<
 			);
 		} else {
 			options.print(formatThumbnailSummary(summary, outDir));
+			const note = refusedConnectionsText(refused);
+			if (note) options.print(`\n${note}\nThe pictures show the page without what those addresses give.`);
 		}
 		return thumbnailExitCode(summary);
 	} catch (error) {
-		options.printError(`Thumbnails failed: ${thumbnailErrorText(error)}`);
+		const note = refusedConnectionsText(refused);
+		options.printError(`Thumbnails failed: ${thumbnailErrorText(error)}${note ? `\n${note}` : ''}`);
 		return 2;
 	}
 }

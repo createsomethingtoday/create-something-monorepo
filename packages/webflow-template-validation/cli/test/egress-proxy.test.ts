@@ -1,7 +1,8 @@
 import { connect, createServer, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { decideEgress, egressProxySwitches, startEgressProxy, type EgressProxy } from '../src/thumbnails/egress-proxy';
+import { applyCapturePolicy, type CapturePolicyPage, type CapturePolicyResponse } from '../../../webflow-template-review-mcp/src/capture-network-policy';
+import { decideEgress, egressProxyConnection, egressProxySwitches, startEgressProxy, type EgressProxy } from '../src/thumbnails/egress-proxy';
 
 const PUBLIC = '93.184.216.34';
 const resolver = (table: Record<string, string[]>) => async (hostname: string) => {
@@ -142,5 +143,27 @@ describe('the proxy on this computer', () => {
 		expect(switches).toContain('--proxy-bypass-list=<-loopback>');
 		expect(switches).toContain('--disable-quic');
 		expect(switches.some((flag) => flag.includes('disable_non_proxied_udp'))).toBe(true);
+	});
+
+	it('tells the capture policy its exact address and port, and the policy then takes an answer from this proxy only', async () => {
+		proxy = await startEgressProxy({ resolve: resolver({}) });
+		const connection = egressProxyConnection(proxy);
+		expect(connection).toEqual({ kind: 'local-filter-proxy', address: '127.0.0.1', port: proxy.port });
+		// The address in the Chrome switch is the address that the policy is told.
+		expect(egressProxySwitches(proxy.port)).toContain(`--proxy-server=http://${connection.address}:${connection.port}`);
+		let onResponse: ((response: CapturePolicyResponse) => void) | undefined;
+		const page = {
+			setRequestInterception: async () => undefined,
+			on: (event: string, handler: never) => void (event === 'response' ? (onResponse = handler) : undefined),
+			mainFrame: () => ({})
+		} as unknown as CapturePolicyPage;
+		const report = await applyCapturePolicy(page, () => 'https://example-template.webflow.io', 'enforce', connection);
+		const answer = (ip: string, port: number) => onResponse!({ url: () => 'https://cdn.example.com/a.png', remoteAddress: () => ({ ip, port }) });
+		// What Chrome reports for each answer through the proxy: the proxy's own address and port.
+		answer('127.0.0.1', proxy.port);
+		expect(report.addressViolation).toBeNull();
+		// Another program on this computer, on another port.
+		answer('127.0.0.1', proxy.port === 65535 ? 65534 : proxy.port + 1);
+		expect(report.addressViolation).toEqual({ host: 'cdn.example.com' });
 	});
 });

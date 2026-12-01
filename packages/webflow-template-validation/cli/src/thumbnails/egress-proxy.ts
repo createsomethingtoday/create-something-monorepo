@@ -24,7 +24,7 @@ import { createServer, type Server } from 'node:http';
 import { connect as netConnect, type Socket } from 'node:net';
 import { randomBytes } from 'node:crypto';
 
-import { checkCaptureRequest, isSpecialUseAddress } from '../../../../webflow-template-review-mcp/src/capture-network-policy';
+import { checkCaptureRequest, isSpecialUseAddress, type LocalFilterProxyConnection } from '../../../../webflow-template-review-mcp/src/capture-network-policy';
 
 export type EgressRefusal = 'not-connect' | 'not-authorized' | 'bad-target' | 'port' | 'address-literal' | 'local-name' | 'no-address' | 'special-use-address' | 'connect-failed';
 
@@ -74,6 +74,18 @@ export async function decideEgress(target: string, resolve: (hostname: string) =
 	// Every answer must be public. One private answer among public ones is enough to refuse the name.
 	if (addresses.some((address) => isSpecialUseAddress(address))) return { ok: false, host, reason: 'special-use-address' };
 	return { ok: true, host, address: addresses[0] };
+}
+
+/** The one address that the proxy listens on. */
+export const EGRESS_PROXY_ADDRESS = '127.0.0.1';
+
+/**
+ * What the capture policy is told about this proxy: its exact address and
+ * port. The policy then takes an answer only from this proxy, and from no
+ * other address or port of this computer.
+ */
+export function egressProxyConnection(proxy: Pick<EgressProxy, 'port'>): LocalFilterProxyConnection {
+	return { kind: 'local-filter-proxy', address: EGRESS_PROXY_ADDRESS, port: proxy.port };
 }
 
 /** Starts the proxy on 127.0.0.1. */
@@ -131,7 +143,7 @@ export async function startEgressProxy(options: EgressProxyOptions = {}): Promis
 	});
 	await new Promise<void>((resolveListen, reject) => {
 		server.once('error', reject);
-		server.listen(0, '127.0.0.1', () => resolveListen());
+		server.listen(0, EGRESS_PROXY_ADDRESS, () => resolveListen());
 	});
 	const address = server.address();
 	const port = typeof address === 'object' && address ? address.port : 0;
@@ -158,5 +170,5 @@ export async function startEgressProxy(options: EgressProxyOptions = {}): Promis
  *   HTTP proxy does not carry.
  */
 export function egressProxySwitches(port: number): string[] {
-	return [`--proxy-server=http://127.0.0.1:${port}`, '--proxy-bypass-list=<-loopback>', '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp'];
+	return [`--proxy-server=http://${EGRESS_PROXY_ADDRESS}:${port}`, '--proxy-bypass-list=<-loopback>', '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp'];
 }

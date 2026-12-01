@@ -198,8 +198,8 @@ class Page implements ThumbnailBrowserPage {
 		// The address that answered each request, for the check of the network policy.
 		await this.send('Network.enable');
 		this.connection.on(this.sessionId, 'Network.responseReceived', (params) => {
-			const response = params.response as { url?: string; remoteIPAddress?: string } | undefined;
-			const seen: ThumbnailBrowserResponse = { url: () => String(response?.url ?? ''), remoteAddress: () => ({ ip: response?.remoteIPAddress }) };
+			const response = params.response as { url?: string; remoteIPAddress?: string; remotePort?: number } | undefined;
+			const seen: ThumbnailBrowserResponse = { url: () => String(response?.url ?? ''), remoteAddress: () => ({ ip: response?.remoteIPAddress, port: response?.remotePort }) };
 			for (const handler of this.responseHandlers) handler(seen);
 		});
 		if (this.proxyAuth) {

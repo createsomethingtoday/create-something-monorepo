@@ -268,7 +268,7 @@ export interface CapturePolicyRequest {
 
 export interface CapturePolicyResponse {
   url(): string;
-  remoteAddress?(): { ip?: string } | null | undefined;
+  remoteAddress?(): { ip?: string; port?: number } | null | undefined;
 }
 
 export interface CapturePolicyPage {
@@ -310,8 +310,32 @@ export type CapturePolicyMode = 'enforce' | 'report';
  * `hosted-proxy`: the browser is the hosted browser service, which sends everything through a proxy
  * of its own and reports the proxy's address for every answer. The address check is off there.
  * Only code that launches the hosted browser passes this.
+ * A local filtering proxy (`LocalFilterProxyConnection`): the caller started a proxy on this computer
+ * for this run, sent the browser through it, and states its exact address and port. The browser then
+ * reports that proxy for every answer. An answer passes only when its address and port are exactly
+ * the stated ones; any other address is a violation, as on a direct connection. The check of the
+ * destination is then the proxy's job, at the time of the connection. Only code that started such a
+ * proxy passes this.
  */
-export type CaptureConnection = 'direct' | 'hosted-proxy';
+export interface LocalFilterProxyConnection {
+  kind: 'local-filter-proxy';
+  /** The loopback address literal that the proxy listens on, as the browser reports it. */
+  address: string;
+  port: number;
+}
+
+export type CaptureConnection = 'direct' | 'hosted-proxy' | LocalFilterProxyConnection;
+
+/** The stated proxy, checked. It must be one loopback address literal and one port; anything else is an error of the caller. */
+function statedLocalProxy(connection: CaptureConnection): { address: string; port: number } | null {
+  if (typeof connection === 'string') return null;
+  const { kind, address, port } = (connection ?? {}) as Partial<LocalFilterProxyConnection>;
+  const loopback = typeof address === 'string' && (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(address) || address === '::1');
+  if (kind !== 'local-filter-proxy' || !loopback || !Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535) {
+    throw new Error('The capture connection is not valid: a local filtering proxy needs one loopback address and one port.');
+  }
+  return { address: address as string, port: port as number };
+}
 
 /** The mode from a setting. Only the exact words turn enforcement off; any other value, and no value, enforce. */
 export function capturePolicyModeFrom(setting: unknown): CapturePolicyMode | 'off' {
@@ -333,8 +357,10 @@ export interface CaptureNetworkReport {
    * `checked`: the browser connects directly and reports the address that answered.
    * `behind-proxy`: the hosted browser service. It reports its own proxy's address for every answer,
    * so the address says nothing about the destination and the check is off.
+   * `local-filter-proxy`: the caller's own proxy on this computer. Every answer must come from exactly
+   * that proxy; the proxy checks the destination.
    */
-  addressCheck: 'checked' | 'behind-proxy';
+  addressCheck: 'checked' | 'behind-proxy' | 'local-filter-proxy';
   reset(): void;
 }
 
@@ -360,7 +386,8 @@ export async function applyCapturePolicy(
   mode: CapturePolicyMode = 'enforce',
   connection: CaptureConnection = 'direct',
 ): Promise<CaptureNetworkReport> {
-  const addressCheck = connection === 'hosted-proxy' ? 'behind-proxy' : 'checked';
+  const localProxy = statedLocalProxy(connection);
+  const addressCheck = connection === 'hosted-proxy' ? 'behind-proxy' : localProxy ? 'local-filter-proxy' : 'checked';
   const report: CaptureNetworkReport = {
     requests: 0,
     refusedCount: 0,
@@ -407,14 +434,21 @@ export async function applyCapturePolicy(
   });
   page.on('response', (response) => {
     let address: string | undefined;
+    let port: number | undefined;
     try {
-      address = response.remoteAddress?.()?.ip;
+      const remote = response.remoteAddress?.();
+      address = remote?.ip;
+      port = remote?.port;
     } catch {
       address = undefined;
     }
     // In a browser that connects directly, every answer is checked, the top document's too: a public
     // name can resolve to a special-use address. An answer never turns the check off.
-    if (report.addressCheck !== 'checked' || checkRemoteAddress(address).allowed) return;
+    if (report.addressCheck === 'behind-proxy') return;
+    // Through the caller's own proxy, the only address an answer may have is that proxy, port included.
+    // An answer with no address made no connection (as on a direct connection).
+    const fromStatedProxy = localProxy !== null && (!address || (address.replace(/^\[|\]$/g, '') === localProxy.address && port === localProxy.port));
+    if (localProxy ? fromStatedProxy : checkRemoteAddress(address).allowed) return;
     if (mode === 'report') {
       report.refusedCount += 1;
       if (report.refused.length < CAPTURE_POLICY_LIMITS.maxRefusedKept) report.refused.push({ kind: 'answer', reason: 'special-use-address', host: hostOf(response.url()), top: false });
