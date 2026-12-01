@@ -688,6 +688,23 @@ describe('adjustUnusedStyles: a style that the creator states with a keep-style 
 		expect(stated(data)).toEqual({ counted: [], removed: ['.nav.is-open script-adds-class', '.old creator-stated'], limit: 2, accepted: ['.old'], notAccepted: [{ value: '.nav.is-open', reason: 'already-not-counted' }] });
 	});
 
+	it('does not use the limit for a framework utility style that the framework setting takes off the count', () => {
+		const data = site([style('.hero', { onPage: true }), style('.text-size-large'), style('.old-a'), style('.old-b')], code('<script>/* keep-style: .text-size-large */ /* keep-style: .old-a */ /* keep-style: .old-b */</script>'));
+		expect(stated(data, { frameworkClasses: 'remove' })).toMatchObject({ counted: [], accepted: ['.old-a', '.old-b'], notAccepted: [{ value: '.text-size-large', reason: 'already-not-counted' }] });
+		// The setting of today counts a framework style, so a comment for it uses a place.
+		expect(stated(data)).toMatchObject({ counted: ['.old-b'], accepted: ['.text-size-large', '.old-a'], notAccepted: [{ value: '.old-b', reason: 'over-limit' }] });
+	});
+
+	it('reads the full value of a long comment: only the text in the result is cut short', () => {
+		const short = `.${'a'.repeat(119)}`;
+		const long = `.${'a'.repeat(130)}`;
+		const styles = [style('.hero', { onPage: true }), style(short), style(long)];
+		// A name of more than 120 characters is the name of that style, not of the style with the first 120.
+		expect(stated(site(styles, code(`<script>/* keep-style: ${long} */</script>`)))).toMatchObject({ counted: [short], accepted: [long], notAccepted: [] });
+		// A wildcard after 120 characters is still a wildcard.
+		expect(stated(site(styles, code(`<script>/* keep-style: ${short}.* */</script>`)))).toMatchObject({ counted: [short, long], accepted: [], notAccepted: [{ value: short, reason: 'not-one-style' }] });
+	});
+
 	it('accepts a stated style that is in fact unused: the check does not verify the statement', () => {
 		// Known cost. The result names the style and the rule, so a reviewer sees it.
 		const data = site(reel(), code('<script>/* keep-style: .old */</script>'));

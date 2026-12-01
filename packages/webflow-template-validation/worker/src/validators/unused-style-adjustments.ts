@@ -162,10 +162,11 @@ export function keepStyleComments(sources: ScriptSource[]): KeepStyleComment[] {
 	for (const source of sources) {
 		if (typeof source.code !== 'string' || !/keep-style/i.test(source.code)) continue;
 		for (const match of source.code.matchAll(KEEP_STYLE_COMMENT)) {
-			const value = match[1].trim().slice(0, 120);
-			if (seen.has(value) || comments.length >= MAX_KEEP_STYLE_COMMENTS) continue;
-			seen.add(value);
-			comments.push({ value, style: ONE_STYLE.test(value) ? value : null, where: source.where });
+			// The full value names the style. Only the text for the result is cut short.
+			const full = match[1].trim();
+			if (seen.has(full) || comments.length >= MAX_KEEP_STYLE_COMMENTS) continue;
+			seen.add(full);
+			comments.push({ value: full.slice(0, 120), style: ONE_STYLE.test(full) ? full : null, where: source.where });
 		}
 	}
 	return comments;

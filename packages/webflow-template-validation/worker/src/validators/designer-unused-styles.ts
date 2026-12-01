@@ -505,6 +505,8 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 			// No element can have a `_w-` class, so no code adds this style.
 			if (style.classes.some(isDefaultClassName)) {
 				knownUnused.add(selectorOf(style));
+			} else if (removeFramework && frameworkOfUtilityClasses(style.classes)) {
+				// The framework rule takes this style off the count, so the comment uses no place of the limit.
 			} else {
 				statedStyles.set(selectorOf(style), [...(statedStyles.get(selectorOf(style)) || []), style]);
 				continue;
