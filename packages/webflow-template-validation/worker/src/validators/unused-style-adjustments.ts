@@ -116,24 +116,45 @@ export function createRuntimeClassFinder(scripts: ScriptSource[]): (className: s
 			const inString = `["'\`](?:[^"'\`\\n]*\\s)?${name}(?:\\s[^"'\`\\n]*)?["'\`]`;
 			const whole = `(?<![\\w-])${name}(?![\\w-])`;
 			const patterns = [
-				new RegExp(`classList\\s*\\.\\s*(?:add|toggle|replace)\\s*\\([^)]{0,200}?${inString}`),
-				new RegExp(`\\.(?:addClass|toggleClass)\\s*\\([^)]{0,200}?${inString}`),
-				new RegExp(`className\\s*\\+?=(?!=)[^;\\n]{0,200}?${inString}`),
-				new RegExp(`setAttribute\\(\\s*["']class["']\\s*,[^)]{0,200}?${inString}`),
+				new RegExp(`classList\\s*\\.\\s*(?:add|toggle)\\s*\\([^)]{0,200}?${inString}`, 'g'),
+				// replace(old, new) adds only its second class.
+				new RegExp(`classList\\s*\\.\\s*replace\\s*\\([^),]{0,200},[^)]{0,200}?${inString}`, 'g'),
+				new RegExp(`\\.(?:addClass|toggleClass)\\s*\\([^)]{0,200}?${inString}`, 'g'),
+				new RegExp(`className\\s*\\+?=(?!=)[^;\\n]{0,200}?${inString}`, 'g'),
+				new RegExp(`setAttribute\\(\\s*["']class["']\\s*,[^)]{0,200}?${inString}`, 'g'),
 				// GSAP: className: "+=is-open"
-				new RegExp(`className\\s*:\\s*["'\`][+-]?=?[^"'\`\\n]{0,200}?${whole}`),
+				new RegExp(`className\\s*:\\s*["'\`][+-]?=?[^"'\`\\n]{0,200}?${whole}`, 'g'),
 				// Markup that the script writes: class="card is-open"
-				new RegExp(`class=\\\\?["'][^"'<>\\n]{0,200}?${whole}`)
+				new RegExp(`class=\\\\?["'][^"'<>\\n]{0,200}?${whole}`, 'g')
 			];
-			search: for (const script of holders) {
+			// Each script that adds the class. A second script can add the same
+			// class to another element, so the caller asks all of them.
+			const adding: string[] = [];
+			for (const script of holders) {
+				let first: RegExpExecArray | null = null;
 				for (const pattern of patterns) {
-					const match = pattern.exec(script.code);
-					if (!match) continue;
-					const start = Math.max(0, match.index - SNIPPET_BEFORE);
-					const snippet = script.code.slice(start, match.index + match[0].length + SNIPPET_AFTER).replace(/\s+/g, ' ').trim();
-					const code = script.code;
-					found = { where: script.where, snippet, names: (otherClass) => new RegExp(`(?<![\\w-])${escapeRegExp(otherClass)}(?![\\w-])`).test(code) };
-					break search;
+					pattern.lastIndex = 0;
+					for (let match = pattern.exec(script.code); match; match = pattern.exec(script.code)) {
+						// toggle('is-open', false) only removes the class.
+						if (/^\s*,\s*(?:false|!1|0)\s*\)/.test(script.code.slice(match.index + match[0].length, match.index + match[0].length + 16))) continue;
+						first = match;
+						break;
+					}
+					if (first) break;
+				}
+				if (!first) continue;
+				adding.push(script.code);
+				if (!found) {
+					const start = Math.max(0, first.index - SNIPPET_BEFORE);
+					const snippet = script.code.slice(start, first.index + first[0].length + SNIPPET_AFTER).replace(/\s+/g, ' ').trim();
+					found = {
+						where: script.where,
+						snippet,
+						names: (otherClass) => {
+							const other = new RegExp(`(?<![\\w-])${escapeRegExp(otherClass)}(?![\\w-])`);
+							return adding.some((code) => other.test(code));
+						}
+					};
 				}
 			}
 		}

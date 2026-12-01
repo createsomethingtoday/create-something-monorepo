@@ -323,6 +323,26 @@ describe('adjustUnusedStyles', () => {
 		expect(removedBy(data)).toEqual([]);
 	});
 
+	it('keeps a style when the call only removes the class: replace(old, new) and toggle(name, false)', () => {
+		for (const call of ['el.classList.replace("is-open", "is-closed")', 'el.classList.toggle("is-open", false)', 'el.classList.toggle("is-open",!1)', '$(el).toggleClass("is-open", false)']) {
+			const data = site([...base(), style('.nav.is-open')], { customCodeSitePostBody: `<script>const el = document.querySelector(".nav"); ${call}</script>` });
+			expect(removedBy(data), call).toEqual([]);
+		}
+		// The second class of replace() is added, and a later call that adds the class counts.
+		const replaced = site([...base(), style('.nav.is-closed')], { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.replace("is-open", "is-closed")</script>' });
+		expect(removedBy(replaced)).toEqual(['.nav.is-closed script-adds-class']);
+		const both = site([...base(), style('.nav.is-open')], { customCodeSitePostBody: '<script>const el = document.querySelector(".nav"); el.classList.toggle("is-open", false); el.classList.toggle("is-open", true)</script>' });
+		expect(removedBy(both)).toEqual(['.nav.is-open script-adds-class']);
+	});
+
+	it('reads each script that adds the class, not only the first one', () => {
+		const data = site([...base(), style('.nav.is-open')], {
+			customCodeSiteHead: '<script>document.querySelector(".menu").classList.add("is-open")</script>',
+			customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>'
+		});
+		expect(removedBy(data)).toEqual(['.nav.is-open script-adds-class']);
+	});
+
 	it('keeps a combo class when its base class is not on an element', () => {
 		const data = site([...base(), style('.faq.is-open'), style('.is-open')], { customCodeSitePostBody: '<script>document.querySelector(".faq").classList.add("is-open")</script>' });
 		// `.is-open` alone needs no other class. `.faq` is on no element.
