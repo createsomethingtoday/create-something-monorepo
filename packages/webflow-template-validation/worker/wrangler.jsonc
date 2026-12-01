@@ -125,7 +125,7 @@
 			// THUMBNAIL_JOBS: the thumbnail job service for creators. On in dev only.
 			// THUMBNAIL_FORM_ROUTE: the keyed route for the submission form. It also needs the dev
 			// secret THUMBNAIL_FORM_ROUTE_KEY (a random dev value, never a production value).
-			"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" }
+			"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" }
 		}
 	}
 	/**
