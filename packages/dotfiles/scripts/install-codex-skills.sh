@@ -10,31 +10,65 @@ SOURCE_DIR="$DOTFILES_DIR/codex/skills"
 TARGET_ROOT="${CODEX_HOME:-$HOME/.codex}"
 TARGET_DIR="$TARGET_ROOT/skills"
 
-echo "Installing Codex skills..."
+# Node is already required by the pnpm entrypoint. Its exclusive symlink syscall
+# never follows an existing destination directory (unlike portable `ln -s`).
+node - "$SOURCE_DIR" "$TARGET_DIR" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const [sourceDir, targetDir] = process.argv.slice(2);
 
-mkdir -p "$TARGET_DIR"
+function isCorrectLink(target, source) {
+    try {
+        return fs.lstatSync(target).isSymbolicLink() &&
+            fs.realpathSync(target) === fs.realpathSync(source);
+    } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+    }
+}
 
-shopt -s nullglob
-skill_paths=("$SOURCE_DIR"/*)
+function exists(target) {
+    try {
+        fs.lstatSync(target); // Includes dangling links.
+        return true;
+    } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+    }
+}
 
-if [ "${#skill_paths[@]}" -eq 0 ]; then
-    echo "  No repo-owned Codex skills found in $SOURCE_DIR"
-    exit 0
-fi
+console.log('Installing Codex skills...');
+const skills = fs.readdirSync(sourceDir).filter((name) =>
+    !name.startsWith('.') && fs.statSync(path.join(sourceDir, name)).isDirectory()
+).map((name) => ({ name, source: path.join(sourceDir, name), target: path.join(targetDir, name) }));
 
-installed_count=0
+// Check the complete source set before creating any skill links. Preserve every
+// collision, including alternate and dangling symlinks, for operator resolution.
+const conflicts = skills.filter(({ source, target }) => exists(target) && !isCorrectLink(target, source));
+if (conflicts.length) {
+    for (const { target, source } of conflicts) {
+        const current = fs.lstatSync(target).isSymbolicLink() ? ' → ' + fs.readlinkSync(target) : '';
+        console.error(`  Preserved ${target}${current} (requested source: ${source})`);
+    }
+    process.exit(1);
+}
 
-for skill_path in "${skill_paths[@]}"; do
-    [ -d "$skill_path" ] || continue
-
-    skill_name="$(basename "$skill_path")"
-    target_path="$TARGET_DIR/$skill_name"
-
-    rm -rf "$target_path"
-    ln -s "$skill_path" "$target_path"
-
-    echo "  Linked $skill_name → $target_path"
-    installed_count=$((installed_count + 1))
-done
-
-echo "  Linked $installed_count repo-owned Codex skill(s)"
+if (!skills.length) {
+    console.log(`  No repo-owned Codex skills found in ${sourceDir}`);
+    process.exit(0);
+}
+fs.mkdirSync(targetDir, { recursive: true });
+for (const { name, source, target } of skills) {
+    if (!isCorrectLink(target, source)) {
+        try {
+            fs.symlinkSync(source, target);
+        } catch (error) {
+            // A concurrent installer may already have created the correct link.
+            // Any other concurrent entry remains untouched; never unlink it.
+            if (error.code !== 'EEXIST' || !isCorrectLink(target, source)) throw error;
+        }
+    }
+    console.log(`  Linked ${name} → ${target}`);
+}
+console.log(`  Linked ${skills.length} repo-owned Codex skill(s)`);
+NODE
