@@ -1,0 +1,369 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { PublishedSiteScreenshotError } from '../src/published-site-screenshots.js';
+import { captureThumbnailOptions, withThumbnailRunLimit, type ThumbnailBrowser, type ThumbnailBrowserPage, type ThumbnailBrowserRequest } from '../src/thumbnail-options-capture.js';
+import { buildThumbnailOptionsGalleryUrl, handleThumbnailOptionsGalleryRequest } from '../src/thumbnail-options-gallery.js';
+import {
+  buildThumbnailBackgrounds,
+  checkThumbnailFile,
+  hoverStartCandidates,
+  isAllowedNavigation,
+  normalizeThumbnailOptionsInput,
+  pickSiteColours,
+  pinnedWarningsForFile,
+  readWebpInfo,
+  runThumbnailOptions,
+  THUMBNAIL_HEIGHT,
+  THUMBNAIL_MAX_BYTES,
+  THUMBNAIL_OPTION_SETTINGS,
+  THUMBNAIL_WIDTH,
+  thumbnailLayout,
+  type CapturedThumbnailFile,
+  type MovedElement,
+  type ThumbnailGalleryManifest,
+  type ThumbnailOptionsResult,
+} from '../src/thumbnail-options.js';
+
+/** A WebP file header with a lossy (VP8) frame of the given size, padded to `totalBytes`. */
+function webpBytes(width: number, height: number, totalBytes = 64): Uint8Array {
+  const bytes = new Uint8Array(totalBytes);
+  bytes.set([...'RIFF'].map((c) => c.charCodeAt(0)), 0);
+  bytes.set([...'WEBP'].map((c) => c.charCodeAt(0)), 8);
+  bytes.set([...'VP8 '].map((c) => c.charCodeAt(0)), 12);
+  bytes.set([0x9d, 0x01, 0x2a], 23);
+  bytes[26] = width & 0xff;
+  bytes[27] = (width >> 8) & 0x3f;
+  bytes[28] = height & 0xff;
+  bytes[29] = (height >> 8) & 0x3f;
+  return bytes;
+}
+
+// ---------- the address rule ----------
+
+test('accepts a published webflow.io page and rejects every other address', () => {
+  const request = normalizeThumbnailOptionsInput({ published_url: 'https://example-template.webflow.io/' });
+  assert.equal(request.url, 'https://example-template.webflow.io/');
+  assert.equal(request.hostname, 'example-template.webflow.io');
+  assert.equal(request.inlineImages, false);
+
+  const rejected = [
+    'http://example-template.webflow.io/',
+    'https://webflow.io/',
+    'https://example.com/',
+    'https://example-template.webflow.io.evil.example/',
+    'https://evil.example/?x=.webflow.io',
+    'https://user:pass@example-template.webflow.io/',
+    'https://example-template.webflow.io:8443/',
+    'https://webflow.com/templates',
+    'file:///etc/passwd',
+    'not a url',
+  ];
+  for (const published_url of rejected) {
+    assert.throws(() => normalizeThumbnailOptionsInput({ published_url }), PublishedSiteScreenshotError, published_url);
+  }
+});
+
+test('a navigation stays on the requested host over https', () => {
+  const host = 'example-template.webflow.io';
+  assert.equal(isAllowedNavigation(host, 'https://example-template.webflow.io/about'), true);
+  assert.equal(isAllowedNavigation(host, 'https://EXAMPLE-template.webflow.io/'), true);
+  assert.equal(isAllowedNavigation(host, 'about:blank'), true);
+  assert.equal(isAllowedNavigation(host, 'http://example-template.webflow.io/'), false);
+  assert.equal(isAllowedNavigation(host, 'https://other-template.webflow.io/'), false);
+  assert.equal(isAllowedNavigation(host, 'https://example.com/'), false);
+  assert.equal(isAllowedNavigation(host, 'data:text/html,hi'), false);
+  assert.equal(isAllowedNavigation(host, 'nonsense'), false);
+});
+
+// ---------- layout measures and crop ----------
+
+test('layout measures are the settings: margins 30, 40, 50 and radius 2, 8, 11, shadow on the gradient option only', () => {
+  const frames = THUMBNAIL_OPTION_SETTINGS.frames;
+  assert.deepEqual(
+    Object.entries(frames).map(([name, f]) => [name, f.margin, f.radius, f.shadow]),
+    [
+      ['full-bleed', 0, 0, false],
+      ['framed-tone', 30, 2, false],
+      ['framed-accent', 40, 8, false],
+      ['framed-gradient', 50, 11, true],
+    ],
+  );
+  assert.equal(THUMBNAIL_OPTION_SETTINGS.captureWidth, 1440);
+});
+
+test('full bleed fills the canvas with the page top, one scale for both axes', () => {
+  const layout = thumbnailLayout('full-bleed');
+  assert.deepEqual([layout.cardLeft, layout.cardTop, layout.cardWidth, layout.cardHeight], [0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT]);
+  assert.equal(layout.scale, 750 / 1440);
+  // 995 canvas px need 995 / scale page px; the capture (2100) has more, so the rest is cropped.
+  assert.equal(layout.sourceHeight, Math.ceil(995 / (750 / 1440)));
+  assert.ok(layout.sourceHeight <= THUMBNAIL_OPTION_SETTINGS.regionHeight);
+});
+
+test('a framed card keeps side and top margin and runs off the bottom edge', () => {
+  for (const option of ['framed-tone', 'framed-accent', 'framed-gradient'] as const) {
+    const layout = thumbnailLayout(option);
+    assert.equal(layout.cardLeft, layout.margin);
+    assert.equal(layout.cardTop, layout.margin);
+    assert.equal(layout.cardWidth, THUMBNAIL_WIDTH - 2 * layout.margin);
+    assert.equal(layout.cardTop + layout.cardHeight, THUMBNAIL_HEIGHT, `${option} ends at the bottom edge`);
+    assert.equal(layout.scale, layout.cardWidth / 1440);
+    assert.ok(layout.sourceHeight <= THUMBNAIL_OPTION_SETTINGS.regionHeight, `${option} needs ${layout.sourceHeight} page px`);
+  }
+  assert.equal(thumbnailLayout('framed-tone').cardWidth, 690);
+});
+
+test('a short page gives a shorter card, not a stretched picture', () => {
+  const layout = thumbnailLayout('framed-tone', 1200);
+  assert.equal(layout.scale, 690 / 1440);
+  assert.equal(layout.cardHeight, Math.floor(1200 * (690 / 1440)));
+  assert.ok(layout.cardHeight < THUMBNAIL_HEIGHT - 30);
+});
+
+// ---------- colours ----------
+
+test('site colours: the largest area is the base, a saturated button colour is the accent', () => {
+  const colours = pickSiteColours([
+    { rgb: [247, 244, 238], area: 900_000, controls: 0 },
+    { rgb: [10, 10, 10], area: 400_000, controls: 0 },
+    { rgb: [42, 63, 255], area: 9_000, controls: 2 },
+  ]);
+  assert.deepEqual(colours.base, [247, 244, 238]);
+  assert.deepEqual(colours.accent, [42, 63, 255]);
+  assert.equal(pickSiteColours([{ rgb: [250, 250, 250], area: 10, controls: 0 }]).accent, null);
+});
+
+test('the accent option is left out when the site has no accent', () => {
+  const without = buildThumbnailBackgrounds([248, 248, 245], null);
+  assert.deepEqual(Object.keys(without), ['full-bleed', 'framed-tone', 'framed-gradient']);
+  const withAccent = buildThumbnailBackgrounds([248, 248, 245], [42, 63, 255]);
+  assert.deepEqual(Object.keys(withAccent), ['full-bleed', 'framed-tone', 'framed-accent', 'framed-gradient']);
+  assert.deepEqual(withAccent['framed-accent'], { kind: 'plain', colors: ['#2a3fff'] });
+  assert.equal(withAccent['framed-gradient']?.colors[0], '#2a3fff');
+  assert.notEqual(without['framed-tone']?.colors[0], '#f8f8f5', 'the tone differs from the page background');
+});
+
+// ---------- hover start ----------
+
+test('the hover image starts at the first section below the main image', () => {
+  assert.deepEqual(hoverStartCandidates([0, 900, 1800, 1976, 3100, 4000, 5200, 6100], 10_000), [1976, 3100, 4000, 5200]);
+  // No section start in range: one fixed offset, never past the last full region.
+  assert.deepEqual(hoverStartCandidates([0, 600], 9_000), [1910]);
+  assert.deepEqual(hoverStartCandidates([0, 600], 2_500), [400]);
+});
+
+// ---------- file checks ----------
+
+test('reads type and size from WebP bytes and applies the three form checks', () => {
+  assert.deepEqual(readWebpInfo(webpBytes(750, 995)), { format: 'webp', width: 750, height: 995 });
+  assert.equal(readWebpInfo(new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...new Array(40).fill(0)])), null);
+
+  const pass = checkThumbnailFile(webpBytes(750, 995, 40_000));
+  assert.equal(pass.ok, true);
+  assert.deepEqual([pass.format, pass.width, pass.height, pass.bytes], ['webp', 750, 995, 40_000]);
+
+  const wrongSize = checkThumbnailFile(webpBytes(1440, 900));
+  assert.equal(wrongSize.ok, false);
+  assert.match(wrongSize.problems[0], /size: 1440 x 900/);
+
+  const tooHeavy = checkThumbnailFile(webpBytes(750, 995, THUMBNAIL_MAX_BYTES + 1));
+  assert.equal(tooHeavy.ok, false);
+  assert.match(tooHeavy.problems[0], /weight/);
+  assert.equal(checkThumbnailFile(webpBytes(750, 995, THUMBNAIL_MAX_BYTES)).ok, true);
+
+  const notWebp = checkThumbnailFile(new Uint8Array(100));
+  assert.equal(notWebp.ok, false);
+  assert.match(notWebp.problems[0], /type/);
+});
+
+// ---------- pinned-element warning ----------
+
+const moved = (over: Partial<MovedElement>): MovedElement => ({
+  regionTop: 1100,
+  regionBottom: 1700,
+  width: 500,
+  height: 600,
+  tag: 'div',
+  difference: 2,
+  contrast: 40,
+  ...over,
+});
+
+test('pinned warning: the same picture twice is a repeat; a flat or cropped-away element gives no warning', () => {
+  const fullBleed = thumbnailLayout('full-bleed');
+  assert.deepEqual(pinnedWarningsForFile(fullBleed, []), []);
+  assert.equal(pinnedWarningsForFile(fullBleed, [moved({})])[0].code, 'PINNED_ELEMENT_REPEATS');
+  assert.equal(pinnedWarningsForFile(fullBleed, [moved({ difference: 120 })])[0].code, 'PINNED_ELEMENT_POSSIBLE');
+  // Flat colour: nothing to see twice.
+  assert.deepEqual(pinnedWarningsForFile(fullBleed, [moved({ contrast: 3 })]), []);
+  // Below the crop of full bleed (1910 page px) but inside the taller framed crop.
+  const low = moved({ regionTop: 1950, regionBottom: 2090 });
+  assert.deepEqual(pinnedWarningsForFile(fullBleed, [low]), []);
+  assert.equal(pinnedWarningsForFile(thumbnailLayout('framed-gradient'), [low]).length, 1);
+});
+
+// ---------- tool result, read-only ----------
+
+function fakeFile(option: CapturedThumbnailFile['option'], kind: CapturedThumbnailFile['kind']): CapturedThumbnailFile {
+  const bytes = webpBytes(750, 995, 2_000);
+  return {
+    option,
+    kind,
+    file_name: `example-template-${option}-${kind}.webp`,
+    mime_type: 'image/webp',
+    data: Buffer.from(bytes).toString('base64'),
+    quality: 88,
+    check: checkThumbnailFile(bytes),
+    warnings: kind === 'hover' ? [{ code: 'PINNED_ELEMENT_REPEATS', message: 'look' }] : [],
+  };
+}
+
+const fakeResult: ThumbnailOptionsResult = {
+  final_url: 'https://example-template.webflow.io/',
+  page_title: 'Example',
+  capture: { method: 'joined', window: '1440x1050', load_state: 'networkidle', page_height_px: 9000, hover_start_y: 2000, duration_ms: 1, segments: { count: 4, png_bytes_total: 4, png_bytes_largest: 1 } },
+  colours: { base: '#ffffff', accent: null },
+  backgrounds: {},
+  hidden_overlays: [],
+  moved_elements: { main: [], hover: [] },
+  files: [fakeFile('full-bleed', 'main'), fakeFile('full-bleed', 'hover')],
+};
+
+test('the tool result gives a gallery link, a link and checks for each file, and no image bytes in the summary', async () => {
+  let manifest: ThumbnailGalleryManifest | undefined;
+  const { summary, inline } = await runThumbnailOptions(
+    { published_url: 'https://example-template.webflow.io' },
+    {
+      executor: async (request) => {
+        assert.equal(request.hostname, 'example-template.webflow.io');
+        return fakeResult;
+      },
+      publishFile: async (file) => {
+        assert.equal(file.mime_type, 'image/webp');
+        return { id: `id-${file.data.length}`, view_url: 'https://worker.example/screenshot-view?id=x' };
+      },
+      publishGallery: async (value) => {
+        manifest = value;
+        return 'https://worker.example/thumbnail-options-gallery?id=g';
+      },
+    },
+  );
+  assert.equal(summary.gallery_url, 'https://worker.example/thumbnail-options-gallery?id=g');
+  assert.equal(summary.read_only, true);
+  assert.deepEqual(summary.checks, { files: 2, passed: 2, with_warning: 1 });
+  assert.equal(summary.files[0].view_url, 'https://worker.example/screenshot-view?id=x');
+  assert.equal(summary.files[1].warnings[0].code, 'PINNED_ELEMENT_REPEATS');
+  assert.equal(JSON.stringify(summary).includes(fakeResult.files[0].data), false);
+  assert.equal(inline.length, 0);
+  assert.equal(manifest?.files.length, 2);
+  assert.equal(summary.limits.navigationTimeoutMs, 30_000);
+});
+
+test('without a browser binding the tool fails closed, and a bad address never reaches the executor', async () => {
+  await assert.rejects(
+    runThumbnailOptions({ published_url: 'https://example-template.webflow.io' }, {}),
+    (error: unknown) => error instanceof PublishedSiteScreenshotError && error.code === 'THUMBNAIL_OPTIONS_NOT_CONFIGURED',
+  );
+  let called = false;
+  await assert.rejects(
+    runThumbnailOptions(
+      { published_url: 'https://example.com/' },
+      {
+        executor: async () => {
+          called = true;
+          return fakeResult;
+        },
+      },
+    ),
+    (error: unknown) => error instanceof PublishedSiteScreenshotError && error.code === 'HOST_NOT_ALLOWED',
+  );
+  assert.equal(called, false);
+});
+
+// ---------- redirect and time limit in the capture ----------
+
+test('a redirect to another host is aborted and reported, and no screenshot is taken', async () => {
+  let aborted = 0;
+  let screenshots = 0;
+  let handler: ((request: ThumbnailBrowserRequest) => void) | undefined;
+  const frame = {};
+  const makePage = (): ThumbnailBrowserPage => ({
+    setViewport: async () => undefined,
+    setRequestInterception: async () => undefined,
+    on: (_event, value) => {
+      handler = value;
+    },
+    mainFrame: () => frame,
+    goto: async () => {
+      handler?.({
+        isNavigationRequest: () => true,
+        frame: () => frame,
+        url: () => 'https://evil.example/landing',
+        abort: async () => {
+          aborted += 1;
+        },
+        continue: async () => undefined,
+      });
+      throw new Error('net::ERR_ABORTED');
+    },
+    setContent: async () => undefined,
+    evaluate: async () => undefined,
+    screenshot: async () => {
+      screenshots += 1;
+      return '';
+    },
+    bringToFront: async () => undefined,
+    url: () => 'about:blank',
+    title: async () => '',
+    close: async () => undefined,
+  });
+  const browser: ThumbnailBrowser = { newPage: async () => makePage() };
+  await assert.rejects(
+    captureThumbnailOptions(browser, { url: 'https://example-template.webflow.io/', hostname: 'example-template.webflow.io', inlineImages: false }),
+    (error: unknown) =>
+      error instanceof PublishedSiteScreenshotError &&
+      error.code === 'REDIRECT_NOT_ALLOWED' &&
+      (error.details as { redirect_host?: string }).redirect_host === 'evil.example',
+  );
+  assert.equal(aborted, 1);
+  assert.equal(screenshots, 0);
+});
+
+test('a run that passes the time limit stops with a timeout error', async () => {
+  await assert.rejects(
+    withThumbnailRunLimit(() => new Promise((resolve) => setTimeout(resolve, 200)), 20),
+    (error: unknown) => error instanceof PublishedSiteScreenshotError && error.code === 'THUMBNAIL_RUN_TIMEOUT',
+  );
+  assert.equal(await withThumbnailRunLimit(async () => 'done', 1_000), 'done');
+});
+
+// ---------- gallery link ----------
+
+test('the gallery page needs a valid signature and shows checks and warnings', async () => {
+  const secret = 'test-signing-value';
+  const origin = 'https://worker.example';
+  const manifest: ThumbnailGalleryManifest = {
+    final_url: 'https://example-template.webflow.io/',
+    page_title: 'Example <b>',
+    captured_at: '2026-11-30T00:00:00.000Z',
+    files: fakeResult.files.map((file, index) => ({ id: `shot-${index}`, option: file.option, kind: file.kind, file_name: file.file_name, check: file.check, warnings: file.warnings })),
+  };
+  const deps = { secret, origin, getManifest: async (id: string) => (id === 'g1' ? manifest : null) };
+  const good = new URL(await buildThumbnailOptionsGalleryUrl({ origin, secret, id: 'g1' }));
+  const page = await handleThumbnailOptionsGalleryRequest(good, deps);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /full-bleed, main/);
+  assert.match(html, /webp, 750 x 995, 2000 bytes: pass/);
+  assert.match(html, /Warning: look/);
+  assert.match(html, /\/screenshot-view\?id=shot-0/);
+  assert.equal(html.includes('Example <b>'), false, 'the title is escaped');
+
+  const tampered = new URL(good);
+  tampered.searchParams.set('id', 'g2');
+  assert.equal((await handleThumbnailOptionsGalleryRequest(tampered, deps)).status, 403);
+  const expired = new URL(await buildThumbnailOptionsGalleryUrl({ origin, secret, id: 'g1', ttlSeconds: -10 }));
+  assert.equal((await handleThumbnailOptionsGalleryRequest(expired, deps)).status, 410);
+  assert.equal((await handleThumbnailOptionsGalleryRequest(good, { ...deps, secret: undefined })).status, 503);
+});
