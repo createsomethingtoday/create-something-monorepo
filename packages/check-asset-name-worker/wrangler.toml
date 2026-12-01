@@ -23,14 +23,12 @@ custom_domain = true
 [triggers]
 crons = ["*/5 * * * *", "8 * * * *"]
 
-# The binding is added in the release, after the database exists:
-#   wrangler d1 create check-asset-name-index
-#   wrangler d1 migrations apply check-asset-name-index --remote
-# [[d1_databases]]
-# binding = "NAME_INDEX"
-# database_name = "check-asset-name-index"
-# database_id = "<the id that `wrangler d1 create` prints>"
-# migrations_dir = "migrations"
+# New migrations: wrangler d1 migrations apply check-asset-name-index --remote
+[[d1_databases]]
+binding = "NAME_INDEX"
+database_name = "check-asset-name-index"
+database_id = "fe6d482f-eff6-48ac-bd2a-61da5cb8babd"
+migrations_dir = "migrations"
 
 [vars]
 # "on": the name checks read the index while it is filled and not stale.
