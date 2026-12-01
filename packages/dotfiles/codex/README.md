@@ -65,6 +65,8 @@ That gate verifies skill files exist in the Codex and Pi/package surfaces,
 frontmatter is valid, discovery docs mention the skills, and the Codex installer
 can link them into a temporary `CODEX_HOME`.
 
+To test the advice a reviewer actually receives after a checklist item changes, run the [Webflow stale-checklist replay](../../../scripts/skill-evals/README.md). It captures a fresh answer and tool trace for the six-criterion rubric.
+
 For skills that shape important runtime behavior, add focused behavioral
 fixtures to `scripts/test/agent-skills-effectiveness.test.mjs`. Keep these
 fixtures deterministic: assert the skill encodes the required process, packet

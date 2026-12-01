@@ -1,0 +1,27 @@
+name: Webflow skills pack
+on:
+  pull_request:
+    paths:
+      - 'skills/**'
+      - '.github/workflows/skills-pack.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/**'
+      - '.github/workflows/skills-pack.yml'
+  schedule:
+    # Mondays 14:00 UTC: the pack check fails when a skill passes its review limit.
+    - cron: '0 14 * * 1'
+permissions:
+  contents: read
+jobs:
+  check-pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: node skills/evals/check-pack.mjs

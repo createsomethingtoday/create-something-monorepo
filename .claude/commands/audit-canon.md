@@ -56,7 +56,7 @@ Move design utilities to `<style>` block:
 
 ### Reference
 
-See `.claude/memory/css-canon.md` for full token reference.
+See `.claude/skills/css-canon/SKILL.md` for full token reference.
 ```
 
 ## Scope

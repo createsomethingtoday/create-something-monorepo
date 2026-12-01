@@ -114,13 +114,13 @@ Create Beads issues for each finding:
 
 ```bash
 # Concept extraction issue
-bd create "Refine concept extraction for [term]" --type task --label io --priority P2
+pnpm linear:create -- --title "Refine concept extraction for [term]" --label io
 
 # Missing connection
-bd create "Add explicit edge: [source] → [target]" --type task --label io --priority P2
+pnpm linear:create -- --title "Add explicit edge: [source] → [target]" --label io
 
 # Spurious connection
-bd create "Review concept edge: [source] ↔ [target]" --type task --label io --priority P3
+pnpm linear:create -- --title "Review concept edge: [source] ↔ [target]" --label io
 ```
 
 ### Step 5: Implement and Rebuild

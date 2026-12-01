@@ -73,7 +73,7 @@ export interface GenerationContext {
 	idea: Idea;
 	platform: Platform;
 	recentPosts?: string[]; // Last N posts for style consistency
-	voiceRules: string; // From .claude/skills/voice-validator.md
+	voiceRules: string; // From .claude/skills/voice-validator/SKILL.md
 	platformGuidelines: PlatformGuidelines;
 }
 
