@@ -2,7 +2,7 @@ import { connect, createServer, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { applyCapturePolicy, type CapturePolicyPage, type CapturePolicyResponse } from '../../../webflow-template-review-mcp/src/capture-network-policy';
-import { decideEgress, egressProxyConnection, egressProxySwitches, startEgressProxy, type EgressProxy } from '../src/thumbnails/egress-proxy';
+import { EGRESS_PROXY_LIMITS, decideEgress, egressProxyConnection, egressProxySwitches, startEgressProxy, type EgressProxy } from '../src/thumbnails/egress-proxy';
 
 const PUBLIC = '93.184.216.34';
 const resolver = (table: Record<string, string[]>) => async (hostname: string) => {
@@ -165,5 +165,91 @@ describe('the proxy on this computer', () => {
 		// Another program on this computer, on another port.
 		answer('127.0.0.1', proxy.port === 65535 ? 65534 : proxy.port + 1);
 		expect(report.addressViolation).toEqual({ host: 'cdn.example.com' });
+	});
+
+	it('opens nothing for a name lookup that answers after the close began, or after its client went away', async () => {
+		let opened = 0;
+		const answers: Array<() => void> = [];
+		// A resolver that answers only when the test says so.
+		const slow = (): Promise<string[]> => new Promise((done) => answers.push(() => done([PUBLIC])));
+		const count = () => {
+			opened += 1;
+			return connect({ host: '127.0.0.1', port: 1 });
+		};
+		proxy = await startEgressProxy({ resolve: slow, connect: count });
+		const auth = `Proxy-Authorization: Basic ${Buffer.from(`capture:${proxy.password}`).toString('base64')}`;
+		const open = (target: string): Socket => {
+			const socket = connect({ host: '127.0.0.1', port: proxy!.port });
+			socket.on('error', () => undefined);
+			socket.write(`CONNECT ${target}:443 HTTP/1.1\r\n${auth}\r\n\r\n`);
+			return socket;
+		};
+		const until = async (test: () => boolean) => {
+			for (let tries = 0; tries < 200 && !test(); tries += 1) await new Promise((done) => setTimeout(done, 5));
+		};
+		// 1. The client goes away while its name is looked up. The answer comes later: no connection is opened.
+		const gone = open('cdn.example.com');
+		await until(() => answers.length === 1);
+		expect(proxy.openTunnels).toBe(1);
+		gone.destroy();
+		await until(() => proxy!.openTunnels === 0);
+		answers.splice(0).forEach((answer) => answer());
+		await new Promise((done) => setTimeout(done, 30));
+		expect(opened).toBe(0);
+
+		// 2. The proxy closes while a name is looked up. The close comes back in its bound, and the late answer opens nothing.
+		open('other.example.com');
+		await until(() => answers.length === 1);
+		const startedAt = Date.now();
+		const closing = proxy.close();
+		await new Promise((done) => setTimeout(done, 20));
+		answers.splice(0).forEach((answer) => answer());
+		await closing;
+		expect(Date.now() - startedAt).toBeLessThan(EGRESS_PROXY_LIMITS.closeDrainMs + 1000);
+		await new Promise((done) => setTimeout(done, 30));
+		expect(opened).toBe(0);
+		expect(proxy.connections).toBe(0);
+		expect(proxy.openTunnels).toBe(0);
+	});
+
+	it('comes back from the close in its bound also when a name lookup never answers', async () => {
+		let opened = 0;
+		proxy = await startEgressProxy({ resolve: () => new Promise(() => undefined), connect: () => ((opened += 1), connect({ host: '127.0.0.1', port: 1 })) });
+		const socket = connect({ host: '127.0.0.1', port: proxy.port });
+		socket.on('error', () => undefined);
+		socket.write(`CONNECT cdn.example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic ${Buffer.from(`capture:${proxy.password}`).toString('base64')}\r\n\r\n`);
+		await new Promise((done) => setTimeout(done, 50));
+		const startedAt = Date.now();
+		await proxy.close();
+		expect(Date.now() - startedAt).toBeLessThan(EGRESS_PROXY_LIMITS.closeDrainMs + 1000);
+		expect(opened).toBe(0);
+	});
+
+	it('keeps a count of all refusals and a bounded sample of them, and has a limit for tunnels at one time', async () => {
+		proxy = await startEgressProxy({ resolve: () => new Promise(() => undefined) });
+		// Many requests with no password, as another program on this computer could send them.
+		const total = EGRESS_PROXY_LIMITS.maxRefusedKept * 3;
+		for (let index = 0; index < total; index += 1) expect(await ask(proxy.port, ['CONNECT cdn.example.com:443 HTTP/1.1'])).toContain(' 407 ');
+		expect(proxy.refusedCount).toBe(total);
+		expect(proxy.refused.length).toBe(EGRESS_PROXY_LIMITS.maxRefusedKept);
+
+		// Tunnels at one time: the lookups never answer here, so each one stays open. One more than the limit is refused.
+		const auth = `Proxy-Authorization: Basic ${Buffer.from(`capture:${proxy.password}`).toString('base64')}`;
+		const held: Socket[] = [];
+		for (let index = 0; index < EGRESS_PROXY_LIMITS.maxTunnels; index += 1) {
+			const socket = connect({ host: '127.0.0.1', port: proxy.port });
+			socket.on('error', () => undefined);
+			socket.write(`CONNECT host-${index}.example.com:443 HTTP/1.1\r\n${auth}\r\n\r\n`);
+			held.push(socket);
+		}
+		for (let tries = 0; tries < 200 && proxy.openTunnels < EGRESS_PROXY_LIMITS.maxTunnels; tries += 1) await new Promise((done) => setTimeout(done, 5));
+		expect(proxy.openTunnels).toBe(EGRESS_PROXY_LIMITS.maxTunnels);
+		expect(await ask(proxy.port, ['CONNECT one-more.example.com:443 HTTP/1.1', auth])).toContain(' 503 ');
+		expect(proxy.refusedCount).toBe(total + 1);
+		// A tunnel that ends gives its place back.
+		held[0].destroy();
+		for (let tries = 0; tries < 200 && proxy.openTunnels === EGRESS_PROXY_LIMITS.maxTunnels; tries += 1) await new Promise((done) => setTimeout(done, 5));
+		expect(proxy.openTunnels).toBe(EGRESS_PROXY_LIMITS.maxTunnels - 1);
+		held.forEach((socket) => socket.destroy());
 	});
 });

@@ -197,9 +197,20 @@ class Page implements ThumbnailBrowserPage {
 		});
 		// The address that answered each request, for the check of the network policy.
 		await this.send('Network.enable');
+		// Chrome names the answers that it took from its cache: the memory cache by this event, the disk and
+		// prefetch caches by a field of the answer. Such an answer made no connection and has no peer address.
+		const servedFromCache = new Set<string>();
+		this.connection.on(this.sessionId, 'Network.requestServedFromCache', (params) => {
+			if (servedFromCache.size < 5000) servedFromCache.add(String(params.requestId));
+		});
 		this.connection.on(this.sessionId, 'Network.responseReceived', (params) => {
-			const response = params.response as { url?: string; remoteIPAddress?: string; remotePort?: number } | undefined;
-			const seen: ThumbnailBrowserResponse = { url: () => String(response?.url ?? ''), remoteAddress: () => ({ ip: response?.remoteIPAddress, port: response?.remotePort }) };
+			const response = params.response as { url?: string; remoteIPAddress?: string; remotePort?: number; fromDiskCache?: boolean; fromPrefetchCache?: boolean } | undefined;
+			const cached = response?.fromDiskCache === true || response?.fromPrefetchCache === true || servedFromCache.has(String(params.requestId));
+			const seen: ThumbnailBrowserResponse = {
+				url: () => String(response?.url ?? ''),
+				remoteAddress: () => ({ ip: response?.remoteIPAddress, port: response?.remotePort }),
+				fromCache: () => cached
+			};
 			for (const handler of this.responseHandlers) handler(seen);
 		});
 		if (this.proxyAuth) {

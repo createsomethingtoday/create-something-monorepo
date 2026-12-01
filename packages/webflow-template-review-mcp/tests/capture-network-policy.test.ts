@@ -138,7 +138,15 @@ function fakePage() {
     });
     return outcome;
   };
-  const answer = (url: string, ip: string | undefined, port?: number) => onResponse!({ url: () => url, remoteAddress: () => ({ ip, port }) });
+  const answer = (url: string, ip: string | undefined, port?: number, more: { fromCache?: boolean; unreadable?: boolean } = {}) =>
+    onResponse!({
+      url: () => url,
+      remoteAddress: () => {
+        if (more.unreadable) throw new Error('no peer data');
+        return { ip, port };
+      },
+      ...(more.fromCache === undefined ? {} : { fromCache: () => more.fromCache as boolean }),
+    });
   return { page, main, child, send, answer, scripts, intercepting: () => intercepting };
 }
 
@@ -302,8 +310,10 @@ test('through the stated local filtering proxy, an answer from exactly that prox
   assert.equal(report.addressCheck, 'local-filter-proxy');
   fake.answer(`${ORIGIN}/`, '127.0.0.1', 51234);
   fake.answer('https://cdn.example.com/a.png', '127.0.0.1', 51234);
-  // An answer with no address made no connection, as on a direct connection.
+  // An answer with no address passes when it is known to have made no connection: a local scheme, or the browser's word that it came from the cache.
   fake.answer('data:image/png;base64,AAAA', undefined);
+  fake.answer('blob:https://example-template.webflow.io/1', undefined);
+  fake.answer('https://cdn.example.com/cached.png', undefined, undefined, { fromCache: true });
   assert.equal(report.addressViolation, null);
   report.reset();
   assert.equal(report.addressCheck, 'local-filter-proxy');
@@ -341,6 +351,11 @@ test('through the stated local filtering proxy, an answer from any other address
 
 test('a local filtering proxy must be stated as one loopback address and one port; anything else is an error and puts no policy on the page', async () => {
   const wrong: unknown[] = [
+    // The look of a loopback address is not enough: each of the four numbers must be a number of an address.
+    { kind: 'local-filter-proxy', address: '127.999.1.1', port: 51234 },
+    { kind: 'local-filter-proxy', address: '127.0.0.256', port: 51234 },
+    { kind: 'local-filter-proxy', address: '127.1', port: 51234 },
+    { kind: 'local-filter-proxy', address: '127.0.0.1.', port: 51234 },
     { kind: 'local-filter-proxy', address: '10.0.0.5', port: 51234 },
     { kind: 'local-filter-proxy', address: 'localhost', port: 51234 },
     { kind: 'local-filter-proxy', address: '0.0.0.0', port: 51234 },
@@ -376,4 +391,35 @@ test('a direct connection and a hosted connection are as before: the port of an 
   hosted.answer(`${ORIGIN}/`, '[::1]', 9999);
   hosted.answer('https://cdn.example.com/a.png', '10.0.0.5', 443);
   assert.deepEqual([report.addressCheck, report.addressViolation], ['behind-proxy', null]);
+});
+
+test('through the stated local filtering proxy, an answer from the network with no peer address is a violation: only a local scheme or a cached answer passes without one', async () => {
+  const cases: Array<[string, string, { fromCache?: boolean; unreadable?: boolean }]> = [
+    ['a network answer with no address and no word about the cache', 'https://cdn.example.com/a.png', {}],
+    ['a network answer that the browser says is not from the cache', 'https://cdn.example.com/a.png', { fromCache: false }],
+    ['an answer whose peer data cannot be read', 'https://cdn.example.com/a.png', { unreadable: true }],
+    ['an answer whose peer data cannot be read, although it is said to be cached', 'https://cdn.example.com/a.png', { unreadable: true, fromCache: true }],
+    ['an address that is not one', 'not a url', {}],
+  ];
+  for (const [label, url, more] of cases) {
+    const fake = fakePage();
+    const report = await applyCapturePolicy(fake.page, () => ORIGIN, 'enforce', LOCAL_PROXY);
+    fake.answer(`${ORIGIN}/`, '127.0.0.1', 51234);
+    assert.equal(report.addressViolation, null, label);
+    fake.answer(url, undefined, undefined, more);
+    assert.notEqual(report.addressViolation, null, label);
+  }
+  // The top document too: it must come from the proxy, or from the cache.
+  const top = fakePage();
+  const report = await applyCapturePolicy(top.page, () => ORIGIN, 'enforce', LOCAL_PROXY);
+  top.answer(`${ORIGIN}/`, undefined);
+  assert.deepEqual(report.addressViolation, { host: 'example-template.webflow.io' });
+  // A direct and a hosted connection are as before: an answer with no address is no violation there.
+  for (const connection of ['direct', 'hosted-proxy'] as const) {
+    const fake = fakePage();
+    const same = await applyCapturePolicy(fake.page, () => ORIGIN, 'enforce', connection);
+    fake.answer('https://cdn.example.com/a.png', undefined);
+    fake.answer('https://cdn.example.com/b.png', undefined, undefined, { unreadable: true });
+    assert.equal(same.addressViolation, null, connection);
+  }
 });

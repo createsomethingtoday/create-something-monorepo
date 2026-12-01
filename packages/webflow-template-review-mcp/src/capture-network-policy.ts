@@ -269,6 +269,8 @@ export interface CapturePolicyRequest {
 export interface CapturePolicyResponse {
   url(): string;
   remoteAddress?(): { ip?: string; port?: number } | null | undefined;
+  /** True when the browser says that this answer came from its cache and not from the network. Read only for a local filtering proxy. */
+  fromCache?(): boolean;
 }
 
 export interface CapturePolicyPage {
@@ -326,11 +328,27 @@ export interface LocalFilterProxyConnection {
 
 export type CaptureConnection = 'direct' | 'hosted-proxy' | LocalFilterProxyConnection;
 
+/** True for an answer that is known to have made no connection: a local scheme, or the browser's own word that it came from the cache. */
+function madeNoConnection(response: CapturePolicyResponse): boolean {
+  try {
+    if (LOCAL_SCHEMES.has(new URL(response.url()).protocol)) return true;
+  } catch {
+    return false;
+  }
+  try {
+    return response.fromCache?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 /** The stated proxy, checked. It must be one loopback address literal and one port; anything else is an error of the caller. */
 function statedLocalProxy(connection: CaptureConnection): { address: string; port: number } | null {
   if (typeof connection === 'string') return null;
   const { kind, address, port } = (connection ?? {}) as Partial<LocalFilterProxyConnection>;
-  const loopback = typeof address === 'string' && (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(address) || address === '::1');
+  // A real loopback address: four numbers of 0 to 255 with 127 first, or the IPv6 loopback address. Not only the look of one.
+  const octets = typeof address === 'string' ? parseIpv4(address) : null;
+  const loopback = (octets !== null && octets[0] === 127) || address === '::1';
   if (kind !== 'local-filter-proxy' || !loopback || !Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535) {
     throw new Error('The capture connection is not valid: a local filtering proxy needs one loopback address and one port.');
   }
@@ -435,19 +453,23 @@ export async function applyCapturePolicy(
   page.on('response', (response) => {
     let address: string | undefined;
     let port: number | undefined;
+    let unreadable = false;
     try {
       const remote = response.remoteAddress?.();
       address = remote?.ip;
       port = remote?.port;
     } catch {
       address = undefined;
+      unreadable = true;
     }
     // In a browser that connects directly, every answer is checked, the top document's too: a public
     // name can resolve to a special-use address. An answer never turns the check off.
     if (report.addressCheck === 'behind-proxy') return;
     // Through the caller's own proxy, the only address an answer may have is that proxy, port included.
-    // An answer with no address made no connection (as on a direct connection).
-    const fromStatedProxy = localProxy !== null && (!address || (address.replace(/^\[|\]$/g, '') === localProxy.address && port === localProxy.port));
+    // An answer with no address passes only when it is known to have made no connection: its address has a
+    // scheme that opens none, or the browser says that it came from its cache. An answer from the network
+    // with no address, or with an address that cannot be read, is a violation: the check promises the exact peer.
+    const fromStatedProxy = localProxy !== null && (address ? address.replace(/^\[|\]$/g, '') === localProxy.address && port === localProxy.port : !unreadable && madeNoConnection(response));
     if (localProxy ? fromStatedProxy : checkRemoteAddress(address).allowed) return;
     if (mode === 'report') {
       report.refusedCount += 1;

@@ -26,15 +26,19 @@ import { randomBytes } from 'node:crypto';
 
 import { checkCaptureRequest, isSpecialUseAddress, type LocalFilterProxyConnection } from '../../../../webflow-template-review-mcp/src/capture-network-policy';
 
-export type EgressRefusal = 'not-connect' | 'not-authorized' | 'bad-target' | 'port' | 'address-literal' | 'local-name' | 'no-address' | 'special-use-address' | 'connect-failed';
+export type EgressRefusal = 'not-connect' | 'not-authorized' | 'bad-target' | 'port' | 'address-literal' | 'local-name' | 'no-address' | 'special-use-address' | 'connect-failed' | 'too-many-tunnels';
 
 export interface EgressProxy {
 	port: number;
 	/** The password that Chrome must send. It is made for this run and is never written to a file. */
 	password: string;
-	/** Hosts and reasons of refused connections. No path: a tunnel hides it. */
+	/** Hosts and reasons of refused connections: a sample of at most EGRESS_PROXY_LIMITS.maxRefusedKept. No path: a tunnel hides it. */
 	refused: Array<{ host: string; reason: EgressRefusal }>;
+	/** All refusals, also the ones that are not in the sample. */
+	refusedCount: number;
 	connections: number;
+	/** Tunnels that are open or wait for their name lookup now. */
+	openTunnels: number;
 	close(): Promise<void>;
 }
 
@@ -88,6 +92,16 @@ export function egressProxyConnection(proxy: Pick<EgressProxy, 'port'>): LocalFi
 	return { kind: 'local-filter-proxy', address: EGRESS_PROXY_ADDRESS, port: proxy.port };
 }
 
+/** Limits of one proxy. */
+export const EGRESS_PROXY_LIMITS = {
+	/** Tunnels at one time, the ones that still wait for their name lookup included. Chrome opens at most 32 connections to one proxy. */
+	maxTunnels: 64,
+	/** Refusals that are kept for the report. All are counted. */
+	maxRefusedKept: 50,
+	/** The close waits this long for the name lookups that are under way. Their answers open nothing after the close has begun. */
+	closeDrainMs: 2_000
+} as const;
+
 /** Starts the proxy on 127.0.0.1. */
 export async function startEgressProxy(options: EgressProxyOptions = {}): Promise<EgressProxy> {
 	const resolve = options.resolve ?? systemResolve;
@@ -96,50 +110,103 @@ export async function startEgressProxy(options: EgressProxyOptions = {}): Promis
 	const expected = `Basic ${Buffer.from(`capture:${password}`).toString('base64')}`;
 	const refused: EgressProxy['refused'] = [];
 	const sockets = new Set<Socket>();
-	const state = { connections: 0 };
+	const pending = new Set<Promise<void>>();
+	const state = { connections: 0, refusedCount: 0, tunnels: 0, closing: false };
+	// Every refusal is counted. Only a bounded sample is kept, so a flood of refused requests cannot fill the memory.
+	const note = (host: string, reason: EgressRefusal): void => {
+		state.refusedCount += 1;
+		if (refused.length < EGRESS_PROXY_LIMITS.maxRefusedKept) refused.push({ host, reason });
+	};
 
 	// A plain HTTP request through the proxy (not a tunnel) is never served.
 	const server: Server = createServer((_request, response) => {
-		refused.push({ host: '', reason: 'not-connect' });
+		note('', 'not-connect');
 		response.writeHead(403, { Connection: 'close' });
 		response.end();
 	});
 	server.on('connect', (request, client: Socket) => {
-		sockets.add(client);
-		client.on('close', () => sockets.delete(client));
-		client.on('error', () => client.destroy());
-		const deny = (host: string, reason: EgressRefusal, status = '403 Forbidden', extra = ''): void => {
-			refused.push({ host, reason });
-			client.end(`HTTP/1.1 ${status}\r\n${extra}Connection: close\r\n\r\n`);
+		let clientGone = false;
+		let upstream: Socket | undefined;
+		let counted = false;
+		const leave = (): void => {
+			if (counted) state.tunnels -= 1;
+			counted = false;
 		};
+		sockets.add(client);
+		// The listener is here from the first moment: a client that closes while its name is looked up is seen.
+		client.on('close', () => {
+			clientGone = true;
+			sockets.delete(client);
+			leave();
+			upstream?.destroy();
+		});
+		client.on('error', () => client.destroy());
+		// The proxy reads from the client from the first moment. A connection that is not read does not show that its
+		// other side closed. A client sends nothing before the tunnel is open, so bytes that come now end the connection.
+		const early = (): void => void client.destroy();
+		client.on('data', early);
+		// The server keeps a connection half open when the other side ends it. Here the end of the client is the end of the tunnel.
+		client.on('end', () => client.destroy());
+		client.resume();
+		const deny = (host: string, reason: EgressRefusal, status = '403 Forbidden', extra = ''): void => {
+			note(host, reason);
+			if (!client.destroyed) client.end(`HTTP/1.1 ${status}\r\n${extra}Connection: close\r\n\r\n`);
+		};
+		if (state.closing) {
+			client.destroy();
+			return;
+		}
 		if (request.headers['proxy-authorization'] !== expected) {
 			// Another program on this computer cannot use the proxy as an open relay.
 			deny('', 'not-authorized', '407 Proxy Authentication Required', 'Proxy-Authenticate: Basic realm="capture"\r\n');
 			return;
 		}
-		void decideEgress(request.url ?? '', resolve).then((decision) => {
-			if (!decision.ok) {
-				deny(decision.host, decision.reason);
-				return;
-			}
-			const upstream = connect(decision.address, 443);
-			sockets.add(upstream);
-			upstream.on('close', () => sockets.delete(upstream));
-			const timer = setTimeout(() => upstream.destroy(new Error('connect timeout')), options.connectTimeoutMs ?? 15_000);
-			upstream.once('connect', () => {
-				clearTimeout(timer);
-				state.connections += 1;
-				client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-				upstream.pipe(client);
-				client.pipe(upstream);
-			});
-			upstream.on('error', () => {
-				clearTimeout(timer);
-				if (!client.destroyed && client.bytesWritten === 0) deny(decision.host, 'connect-failed', '502 Bad Gateway');
-				else client.destroy();
-			});
-			client.on('close', () => upstream.destroy());
-		});
+		if (state.tunnels >= EGRESS_PROXY_LIMITS.maxTunnels) {
+			deny('', 'too-many-tunnels', '503 Service Unavailable');
+			return;
+		}
+		state.tunnels += 1;
+		counted = true;
+		const work: Promise<void> = decideEgress(request.url ?? '', resolve)
+			.then((decision) => {
+				// The lookup took time. Nothing is opened for a client that is gone, or after the close has begun.
+				if (clientGone || state.closing || client.destroyed) {
+					client.destroy();
+					return;
+				}
+				if (!decision.ok) {
+					deny(decision.host, decision.reason);
+					return;
+				}
+				const outgoing = connect(decision.address, 443);
+				upstream = outgoing;
+				sockets.add(outgoing);
+				outgoing.on('close', () => sockets.delete(outgoing));
+				const timer = setTimeout(() => outgoing.destroy(new Error('connect timeout')), options.connectTimeoutMs ?? 15_000);
+				outgoing.once('connect', () => {
+					clearTimeout(timer);
+					if (clientGone || state.closing) {
+						outgoing.destroy();
+						return;
+					}
+					state.connections += 1;
+					client.off('data', early);
+					client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+					outgoing.pipe(client);
+					client.pipe(outgoing);
+				});
+				outgoing.on('error', () => {
+					clearTimeout(timer);
+					if (!client.destroyed && client.bytesWritten === 0) deny(decision.host, 'connect-failed', '502 Bad Gateway');
+					else client.destroy();
+				});
+				outgoing.on('close', () => clearTimeout(timer));
+			})
+			.catch(() => {
+				client.destroy();
+			})
+			.finally(() => pending.delete(work));
+		pending.add(work);
 	});
 	await new Promise<void>((resolveListen, reject) => {
 		server.once('error', reject);
@@ -151,12 +218,28 @@ export async function startEgressProxy(options: EgressProxyOptions = {}): Promis
 		port,
 		password,
 		refused,
+		get refusedCount() {
+			return state.refusedCount;
+		},
 		get connections() {
 			return state.connections;
 		},
+		get openTunnels() {
+			return state.tunnels;
+		},
 		async close() {
+			// From here nothing new is opened: a lookup that answers later finds the flag.
+			state.closing = true;
 			for (const socket of sockets) socket.destroy();
-			await new Promise<void>((done) => server.close(() => done()));
+			const closed = new Promise<void>((done) => server.close(() => done()));
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const bound = new Promise<void>((done) => {
+				timer = setTimeout(done, EGRESS_PROXY_LIMITS.closeDrainMs);
+			});
+			// The lookups that are under way get a bounded time. What they open after it is nothing: the flag holds.
+			await Promise.race([Promise.all([...pending]).then(() => closed), bound]);
+			if (timer) clearTimeout(timer);
+			for (const socket of sockets) socket.destroy();
 		}
 	};
 }

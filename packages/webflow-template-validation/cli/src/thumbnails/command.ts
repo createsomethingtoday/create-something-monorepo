@@ -199,6 +199,7 @@ export async function runThumbnails(options: ThumbnailsCommandOptions): Promise<
 	let outDir: string;
 	let chromePath: string;
 	let refused: Array<{ host: string; reason: EgressRefusal }> = [];
+	let refusedCount = 0;
 	try {
 		outDir = thumbnailOutputDir(options.publishedUrl, options.out);
 		chromePath = findChrome({ explicit: options.chrome });
@@ -225,6 +226,7 @@ export async function runThumbnails(options: ThumbnailsCommandOptions): Promise<
 						await browser?.close().catch(() => undefined);
 						await proxy.close().catch(() => undefined);
 						refused = [...proxy.refused];
+						refusedCount = proxy.refusedCount;
 					}
 				}
 			}
@@ -241,6 +243,7 @@ export async function runThumbnails(options: ThumbnailsCommandOptions): Promise<
 						final_url: summary.final_url,
 						checks: summary.checks,
 						files: summary.files.map((file) => ({ file: file.file_name, option: file.option, kind: file.kind, check: file.check, warnings: file.warnings })),
+						refused_connections_count: refusedCount,
 						refused_connections: refused.filter((entry) => entry.host).map((entry) => ({ host: entry.host, reason: entry.reason })),
 						uploaded: false
 					},

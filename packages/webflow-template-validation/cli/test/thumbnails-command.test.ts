@@ -11,7 +11,7 @@ vi.mock('../src/thumbnails/chrome', async (original) => ({
 }));
 vi.mock('../src/thumbnails/egress-proxy', async (original) => ({
 	...(await original<typeof import('../src/thumbnails/egress-proxy')>()),
-	startEgressProxy: async () => ({ port: 43210, password: 'p', refused: [{ host: 'intranet.example.com', reason: 'special-use-address' }, { host: 'intranet.example.com', reason: 'special-use-address' }, { host: '', reason: 'not-connect' }], connections: 0, close: async () => void (seen.closed += 1) })
+	startEgressProxy: async () => ({ port: 43210, password: 'p', refused: [{ host: 'intranet.example.com', reason: 'special-use-address' }, { host: 'intranet.example.com', reason: 'special-use-address' }, { host: '', reason: 'not-connect' }], refusedCount: 3, openTunnels: 0, connections: 0, close: async () => void (seen.closed += 1) })
 }));
 vi.mock('../../../webflow-template-review-mcp/src/thumbnail-options-capture', async (original) => ({
 	...(await original<typeof import('../../../webflow-template-review-mcp/src/thumbnail-options-capture')>()),
