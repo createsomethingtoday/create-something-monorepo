@@ -3,18 +3,25 @@
  * creator-facing review notes again and again (177 notes, November 2026) and
  * that no check reported.
  *
- * Eight of them block the submission gate (BLOCKING below). Each of those ran
- * on 118 reviewed sites, and two reviewers with no context judged every hit:
- * no wrong hit and no unsure hit. The others are warnings, because a published
- * page cannot settle them (a "#" link can be a control, a collection can be a
- * helper) or because review practice is not uniform.
+ * Eleven of them block the submission gate (BLOCKING below). Eight have blocked
+ * since the first release: each ran on 118 reviewed sites, and two reviewers
+ * with no context judged every hit, with no wrong hit and no unsure hit. Three
+ * more block since the team review of December 1, 2026, each
+ * for a rule that the guidelines state and that reviewers sent back each week:
+ * a link to "#" (layout-and-content-03), an asset type with no entry on the
+ * Licenses page (required-pages-10), and an AI image source with no AI label
+ * (images-and-assets-15).
+ *
+ * The others are warnings, because a published page cannot settle them (a
+ * collection can be a helper, a source can hold stock and AI images) or
+ * because the team does not block on them (a social icon that links to "#").
  *
  * The page data is read from the tree the reviewer standards already parsed,
  * so a page is parsed once.
  */
 
 import type { ReviewNoteCheckId, ReviewNotePageData, ReviewerPageAudit, ValidationIssue } from '../types';
-import { ancestors, attr, classes, isFooter, isNav, normalize, text, type MarkupNode } from '../utils/markup';
+import { ancestors, attr, classes, isFooter, isNav, normalize, rawText, renderedDescendants, text, type MarkupNode } from '../utils/markup';
 
 const CATEGORY = 'Content & Accessibility';
 const LICENSES_PATH = '/licenses';
@@ -39,13 +46,16 @@ const MAX_SAMPLES = 5;
 
 /** Checks that block the submission gate. Every other check in this file is a warning. */
 const BLOCKING = new Set<ReviewNoteCheckId>([
+	'links-placeholder-href',
 	'links-own-domain-absolute',
 	'links-other-webflow-site',
 	'links-internal-not-found',
 	'changelog-future-date',
 	'powered-by-webflow-target',
 	'gsap-interactions-instructions-page',
+	'licenses-asset-type-not-listed',
 	'licenses-flaticon-attribution',
+	'licenses-ai-not-identified',
 	'assets-other-project'
 ]);
 
@@ -63,6 +73,8 @@ const ICON_CONTROL_CLASS = /(?:^|[-_])(?:arrow|chevron|caret)s?(?:[-_]|$)/i;
 const HELPER_COLLECTION = /(?:^|-)(?:tags?|categor(?:y|ies)|authors?|topics?|types?|labels?)(?:-|$)/i;
 const HIDDEN_CLASS = /^(?:w-condition-invisible|w-dyn-hide)$/;
 const BACK_TO_TOP = /\b(?:to|at)\s+(?:the\s+)?top\b|^(?:top|up)$|^[↑⬆▲]+$/i;
+/** The same link with an icon and no text names itself in its class: "back-to-top", "scroll-top-link", "to-top". */
+const BACK_TO_TOP_CLASS = /(?:^|[-_])(?:(?:back|scroll|go|return|jump)[-_]?(?:to[-_]?)?(?:the[-_]?)?|to[-_]?)top(?:[-_]|$)/i;
 /**
  * A link that a script or an interaction uses as a control often has no role or
  * ARIA attribute. Its class or its label names the action, so those are read too.
@@ -77,14 +89,33 @@ const CONTROL_LABEL = /^(?:open|close|menu|toggle|submit|send|search|play|pause|
 const CREDIT_IN_LINK = /©|\(c\)|\bcopyright\b|\ball rights reserved\b|\b(?:design|develop|ma[dk]e|built|build|creat|craft|power|template|theme|site|website)\w*\b[^.]{0,30}\bby\b/i;
 /** The words right before the link, which the link completes: "… by", "©", "Copyright 2026". */
 const CREDIT_BEFORE_LINK = /(?:\bby|©|\(c\)|\bcopyright)\s*(?:\d{4}\s*)?[:\-–—]?\s*["'“‘«(\[]?\s*$/i;
-const SOCIAL = /facebook|instagram|twitter|linkedin|youtube|tiktok|dribbble|behance|pinterest|github|whatsapp|telegram|threads|social/i;
+/** Names of social networks and communities, read in classes, labels and file names. Names that are also common words ("medium", "line") are left out. */
+const SOCIAL = /facebook|instagram|twitter|linkedin|youtube|tiktok|dribbble|behance|pinterest|github|whatsapp|telegram|threads|discord|reddit|snapchat|twitch|mastodon|bluesky|spotify|vimeo|soundcloud|tumblr|substack|messenger|wechat|social/i;
+/** The network X has a one-letter name, so it counts only as a whole word of a label or a file name ("X", "x.svg"). A class such as "overflow-x-hidden" does not name it. */
+const SOCIAL_X = /(?:^|[\s_-])x(?:$|[\s_.-])/i;
 const BUTTON_CLASS = /(?:^|[-_])(?:button|btn|cta)(?:[-_]|$)/i;
 
 const ASSET_URL = /cdn\.prod\.website-files\.com\/([0-9a-f]{24})\//gi;
 const GSAP_SCRIPT = /(?:^|[/@._-])gsap(?:[/@._-][^?#]*)?\.js(?:[?#]|$)/i;
 
-/** Image tools and libraries whose output is AI-generated. Names that are also fonts or common words are left out. */
-const AI_SOURCE = /\blummi\b|\bmidjourney\b|\bchatgpt\b|\bdall[·\s-]?e\b|\bfirefly\b|\bnano banana\b|\bmagnific\b|\bkling\b|\bseedance\b|\bstable diffusion\b|\bideogram\b|\bleonardo\.?ai\b|\bgoogle gemini\b/i;
+/**
+ * Libraries and tools whose whole output is AI-generated images. Only these can block: the name alone shows that the
+ * template holds AI images. Names that are also fonts or common words are left out.
+ */
+const AI_IMAGE_SOURCE = /\blummi\b|\bmidjourney\b|\bdall[·\s-]?e\b|\bnano banana\b|\bstable diffusion\b|\bideogram\b|\bleonardo\.?ai\b/i;
+/**
+ * Sources that a reviewer must read, because the name does not show that the template holds AI images: a general tool
+ * can be named for the copy, a video tool makes no images, Firefly is also a font name, and Magnific holds stock assets
+ * and AI-generated images.
+ */
+const AI_OTHER_SOURCE = /\bchatgpt\b|\bgoogle gemini\b|\bfirefly\b|\bkling\b|\bseedance\b|\bmagnific\b/i;
+const AI_SOURCE = new RegExp(`${AI_IMAGE_SOURCE.source}|${AI_OTHER_SOURCE.source}`, 'i');
+/**
+ * Any mention of AI in the page content. With one, the page can identify its AI images in words that AI_IDENTIFIED does
+ * not know ("Lummi (AI)", "Lummi (ai)", "AI illustrations"), so the finding does not block. The word "AI" counts in
+ * any capitalization when it stands alone. The end of an address does not count: "lummi.ai" names a site.
+ */
+const AI_MENTIONED = /(?<![\w./@])ai(?!\w|\.\w)|\ba\.i\.|\bartificial intelligence\b|\bgenerat(?:ed|ion|ive)\b/i;
 const AI_IDENTIFIED = new RegExp(
 	`\\bgenerat(?:ed|ion|ive)\\b|\\bartificial intelligence\\b|\\bai[\\s-](?:images?|imagery|art|artwork|visuals?|photos?|photography|created|made)\\b` +
 		// "made by the author with <tool>" also says how the image was made.
@@ -94,8 +125,9 @@ const AI_IDENTIFIED = new RegExp(
 const FLATICON = /\bflaticon\b/i;
 /** Words that show the page deals with the Flaticon license: a paid plan, or a credit to the icon author. */
 const FLATICON_COVERED = /\bpremium\b|\bpaid\b|\bsubscription\b|\battribut|\bcredit|\b(?:made|designed|created)\s+by\b/i;
-const VIDEO_WORDS = /\bvideos?\b|\bfootage\b|\bclips?\b|\bshowreel\b/i;
-const LOTTIE_WORDS = /\blottie|\banimations?\b/i;
+/** Words that name a video on the Licenses page: the asset, its file type, or a host of videos. */
+const VIDEO_WORDS = /\bvideos?\b|\bfootage\b|\bclips?\b|\bshowreel\b|\breels?\b|\bloops?\b|\bfilms?\b|\bmovies?\b|\bmotion\b|\bmp4\b|\bwebm\b|\bmov\b|\byoutube\b|\bvimeo\b/i;
+const LOTTIE_WORDS = /\blottie|\banimat(?:ions?|ed)\b|\bmotion\b/i;
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const MONTH_NAME = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -114,8 +146,13 @@ interface Check {
 const CHECKS: Record<ReviewNoteCheckId, Check> = {
 	'links-placeholder-href': {
 		message: (n) => `Links go nowhere ("#") on ${n} page(s)`,
-		description: 'A button, navigation link, footer link or social icon with the link "#" does nothing for the buyer\'s visitors. Reviewers ask for a real target.',
-		howToFix: 'Give each link a page, a section or an external URL. A social icon can link to the home page of its network. A link that only opens a menu or a pop-up through custom code can keep "#": ignore this warning for it.'
+		description: 'A button, navigation link or footer link with the link "#" does nothing for the buyer\'s visitors. All links and buttons must link somewhere (guideline layout-and-content-03).',
+		howToFix: 'Give each link a page, a section or an external URL. A link that only opens a menu or a pop-up through an interaction or custom code is a control: add the custom attribute role="button" to it in the element settings, and this check does not count it.'
+	},
+	'links-placeholder-social': {
+		message: (n) => `Social icons link to "#" on ${n} page(s)`,
+		description: 'A social icon with the link "#" does not block a submission, because a template has no social accounts of its own. A real target is better for the buyer.',
+		howToFix: 'Link each social icon to the home page of its network, for example https://www.instagram.com.'
 	},
 	'links-own-domain-absolute': {
 		message: (n) => `Links use the full address of this template's own site on ${n} page(s)`,
@@ -167,6 +204,11 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 		description: 'AI-generated images must be identified as AI-generated on the Licenses page (guideline images-and-assets-15).',
 		howToFix: 'State on the Licenses page which images are AI-generated and which tool or library made them.'
 	},
+	'licenses-ai-source-unclear': {
+		message: () => 'The Licenses page names a source that can hold AI-generated images, and does not clearly say which images are AI-generated',
+		description: 'The name of this source does not show if the template holds AI-generated images. AI-generated images must be identified as AI-generated on the Licenses page (guideline images-and-assets-15). A reviewer checks this.',
+		howToFix: 'If any image is AI-generated, state on the Licenses page which images are AI-generated and which tool or library made them. If no image from this source is AI-generated, state that.'
+	},
 	'assets-other-project': {
 		message: (n) => `Images or videos load from ${n} other Webflow project(s)`,
 		description: 'An asset that is stored in another project is not part of this template: the buyer cannot manage it, and it disappears when the other project changes.',
@@ -200,7 +242,8 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 			data.isCmsItemPage = attr(el, 'data-wf-collection') !== '';
 		}
 		if (el.name === 'script' && GSAP_SCRIPT.test(attr(el, 'src'))) data.loadsGsap = true;
-		if (el.name === 'video' || classes(el).includes('w-background-video') || classes(el).includes('w-video')) data.usesVideo = true;
+		// A video file that ships with the template. A YouTube or Vimeo embed (w-video) plays from its host and is not an asset of the template.
+		if (el.name === 'video' || classes(el).includes('w-background-video')) data.usesVideo = true;
 		if (attr(el, 'data-animation-type') === 'lottie' || el.name === 'lottie-player' || el.name === 'dotlottie-player') data.usesLottie = true;
 		collectAssetPrefixes(el, data);
 		if (el.name !== 'a') continue;
@@ -277,7 +320,11 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 
 	for (const page of pages) {
 		const { notes } = page;
-		if (notes.placeholderLinks.length) add('links-placeholder-href', page.url, placeholderDetail(notes.placeholderLinks));
+		// A social icon that links to "#" does not block: a template has no social accounts of its own.
+		const social = notes.placeholderLinks.filter((link) => link.context === 'social');
+		const others = notes.placeholderLinks.filter((link) => link.context !== 'social');
+		if (others.length) add('links-placeholder-href', page.url, placeholderDetail(others));
+		if (social.length) add('links-placeholder-social', page.url, placeholderDetail(social));
 		if (notes.ownDomainLinks.length) add('links-own-domain-absolute', page.url, notes.ownDomainLinks.join(', '));
 		if (notes.otherWebflowSites.length) add('links-other-webflow-site', page.url, notes.otherWebflowSites.slice(0, MAX_SAMPLES).join(', '));
 	}
@@ -349,8 +396,12 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 		];
 		if (missing.length) add('licenses-asset-type-not-listed', licenses.url, `used in the template, not named on the page: ${missing.join(', ')}`);
 		if (FLATICON.test(licensesText) && !FLATICON_COVERED.test(licensesText)) add('licenses-flaticon-attribution', licenses.url, 'Flaticon is named; no attribution and no Premium license found');
-		const aiSource = AI_SOURCE.exec(licensesText);
-		if (aiSource && !AI_IDENTIFIED.test(licensesText)) add('licenses-ai-not-identified', licenses.url, `"${aiSource[0]}" is named; the page does not say which images are AI-generated`);
+		if (!AI_IDENTIFIED.test(licensesText)) {
+			const imageSource = AI_IMAGE_SOURCE.exec(licensesText);
+			const source = imageSource ?? AI_OTHER_SOURCE.exec(licensesText);
+			if (imageSource && !AI_MENTIONED.test(licensesText)) add('licenses-ai-not-identified', licenses.url, `"${imageSource[0]}" is named; the page does not say which images are AI-generated`);
+			else if (source) add('licenses-ai-source-unclear', licenses.url, `"${source[0]}" is named; the page does not clearly say which images are AI-generated`);
+		}
 	}
 
 	return (Object.keys(CHECKS) as ReviewNoteCheckId[]).flatMap((id) => {
@@ -380,12 +431,17 @@ function isControl(link: MarkupNode): boolean {
 	if (Object.keys(link.attribs ?? {}).some((name) => CUSTOM_DATA_ATTRIBUTE.test(name))) return true;
 	const label = linkLabel(link);
 	if (CONTROL_LABEL.test(label) || CONTROL_LABEL.test(attr(link, 'aria-label').trim())) return true;
+	// An icon with no text names its action in its alt text or in the title of an inline SVG ("Play", "Close", "Back to top").
+	if (!normalize(text(link))) {
+		const iconNames = renderedDescendants(link).map((el) => (el.name === 'title' ? rawText(el) : attr(el, 'alt')).trim());
+		if (iconNames.some((name) => CONTROL_LABEL.test(name) || BACK_TO_TOP.test(name))) return true;
+	}
 	const ownClasses = classes(link).filter((name) => !name.startsWith('w-'));
 	if (ownClasses.some((name) => CONTROL_CLASS_WORD.test(name))) return true;
 	// An arrow with no text is the control of a slider or a carousel. An arrow next to text is a link with an icon.
 	if (!normalize(text(link)) && !attr(link, 'aria-label').trim() && ownClasses.some((name) => ICON_CONTROL_CLASS.test(name))) return true;
 	// "#" is a valid target for a link that returns to the top of the page.
-	return BACK_TO_TOP.test(label);
+	return BACK_TO_TOP.test(label) || ownClasses.some((name) => BACK_TO_TOP_CLASS.test(name));
 }
 
 function isDesignCredit(link: MarkupNode): boolean {
@@ -412,12 +468,30 @@ function linkLabel(link: MarkupNode): string {
 
 function linkContext(link: MarkupNode): ReviewNotePageData['placeholderLinks'][number]['context'] {
 	const parents = ancestors(link);
-	const names = [link, ...parents.slice(0, 1)].map((el) => `${attr(el, 'class')} ${attr(el, 'aria-label')}`).join(' ');
-	if (SOCIAL.test(`${names} ${normalize(text(link))}`)) return 'social';
+	// A social icon often shows its network only in the icon inside the link: the class, the alt text or the file name of the image.
+	const elements = [link, ...parents.slice(0, 1), ...renderedDescendants(link)];
+	const classNames = elements.map((el) => attr(el, 'class')).join(' ');
+	const labels = [...elements.map(iconLabel), normalize(text(link))].join(' ');
+	if (SOCIAL.test(`${classNames} ${labels}`) || SOCIAL_X.test(labels)) return 'social';
 	if (parents.some(isNav)) return 'navigation';
 	if (parents.some(isFooter)) return 'footer';
 	if (classes(link).some((name) => name === 'w-button' || BUTTON_CLASS.test(name))) return 'button';
 	return 'other';
+}
+
+/**
+ * The words an element gives an icon: its label attributes, the file name of an image, the <title> of an inline SVG,
+ * and the symbol an SVG <use> points to. The page text leaves SVG content out, so the title is read here.
+ */
+function iconLabel(el: MarkupNode): string {
+	const title = el.name === 'title' ? rawText(el) : '';
+	const symbol = el.name === 'use' ? `${attr(el, 'href')} ${attr(el, 'xlink:href')}` : '';
+	return `${attr(el, 'aria-label')} ${attr(el, 'alt')} ${attr(el, 'title')} ${fileName(attr(el, 'src'))} ${title} ${symbol}`;
+}
+
+/** The file name of an asset address, without the folder and the query. */
+function fileName(src: string): string {
+	return src.split(/[?#]/)[0].split('/').pop() ?? '';
 }
 
 function placeholderDetail(links: ReviewNotePageData['placeholderLinks']): string {

@@ -53,7 +53,7 @@ describe('Review-note checks in the content crawl', () => {
 		const issue = result.issues.find((entry) => entry.id === 'links-internal-not-found')!;
 		expect(issue.severity).toBe('error');
 		expect(issue.details?.pages).toEqual([{ url: `${SITE}/services/retired`, detail: 'linked from /, /about' }]);
-		expect(result.issues.find((entry) => entry.id === 'links-placeholder-href')?.severity).toBe('warning');
+		expect(result.issues.find((entry) => entry.id === 'links-placeholder-href')?.severity).toBe('error');
 		// The working data of the checks is not part of the result.
 		expect(result.pages.every((entry) => entry.reviewerAudit && entry.reviewerAudit.notes === undefined)).toBe(true);
 	});

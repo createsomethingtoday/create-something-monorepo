@@ -554,6 +554,7 @@ export interface ReviewerPageAudit {
 
 export type ReviewNoteCheckId =
 	| 'links-placeholder-href'
+	| 'links-placeholder-social'
 	| 'links-own-domain-absolute'
 	| 'links-other-webflow-site'
 	| 'links-internal-not-found'
@@ -564,6 +565,7 @@ export type ReviewNoteCheckId =
 	| 'licenses-asset-type-not-listed'
 	| 'licenses-flaticon-attribution'
 	| 'licenses-ai-not-identified'
+	| 'licenses-ai-source-unclear'
 	| 'assets-other-project';
 
 export interface ReviewNotePageData {
