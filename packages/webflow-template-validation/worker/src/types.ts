@@ -239,7 +239,7 @@ export interface ValidationOptions {
 	 * Policy of the unused styles check. The worker sets it from its
 	 * settings; a value from the client is replaced.
 	 */
-	unusedStylesPolicy?: { expiredLink: 'note' | 'block'; frameworkClasses: 'count' | 'remove'; publishedLimit: number };
+	unusedStylesPolicy?: { expiredLink: 'note' | 'block'; frameworkClasses: 'count' | 'remove'; publishedLimit: number; keepStyleLimit: number };
 	/**
 	 * The current page slug from the Designer (e.g., "/about").
 	 * Used when pageScope is 'current'.
