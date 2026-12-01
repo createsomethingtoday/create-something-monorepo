@@ -9,6 +9,14 @@ import {
   type PublishedSiteScreenshotRequest,
   type PublishedSiteScreenshotResult,
 } from '../src/published-site-screenshots.js';
+import {
+  applyCapturePolicy,
+  checkTopNavigation,
+  type CaptureConnection,
+  type CapturePolicyMode,
+  type CapturePolicyPage,
+  type RefusedCaptureRequest,
+} from '../src/capture-network-policy.js';
 
 const JPEG_QUALITY = 80;
 /**
@@ -86,15 +94,41 @@ async function primeScrollRevealsAndLazyLoads(page: Page, stepPx: number): Promi
 
 interface ViewportCapture {
   screenshots: CapturedScreenshot[];
+  network?: { requests: number; refused: number; refused_requests: RefusedCaptureRequest[] };
   finalUrl: string;
   pageTitle: string | null;
 }
 
-async function captureViewport(
+/** Exported for a local run with another browser (a measurement); the Worker uses the executor below. */
+export async function captureViewport(
   page: Page,
   request: PublishedSiteScreenshotRequest,
   viewport: PublishedSiteScreenshotRequest['viewports'][number],
+  policyMode: CapturePolicyMode | 'off',
+  connection: CaptureConnection = 'direct',
 ): Promise<ViewportCapture> {
+  // The network policy (src/capture-network-policy.ts): the top document stays on the requested
+  // origin, and every request of every frame goes to a public https address or is refused.
+  const allowedOrigin = new URL(request.url).origin;
+  const network = policyMode === 'off' ? null : await applyCapturePolicy(page as unknown as CapturePolicyPage, () => allowedOrigin, policyMode, connection);
+  const failOnPolicy = (): void => {
+    if (network?.topNavigationRefused) {
+      throw new PublishedSiteScreenshotError(
+        'REDIRECT_NOT_ALLOWED',
+        'The page redirects to another address. Redirects away from the requested site are not followed.',
+        400,
+        { redirect_host: network.topNavigationRefused.host || 'another host' },
+      );
+    }
+    if (network?.addressViolation) {
+      throw new PublishedSiteScreenshotError(
+        'DESTINATION_NOT_ALLOWED',
+        'The page loaded content from an address that is not public. No screenshot was made.',
+        400,
+      );
+    }
+  };
+
   await page.setViewport({
     width: viewport.width,
     height: viewport.height,
@@ -109,11 +143,16 @@ async function captureViewport(
   } catch (error) {
     // Analytics beacons keep some sites from ever reaching network idle.
     // The partially loaded page is still evidence; capture it and say so.
+    failOnPolicy();
     if (error instanceof Error && error.name === 'TimeoutError') {
       loadState = 'timeout';
     } else {
       throw error;
     }
+  }
+  failOnPolicy();
+  if (policyMode === 'enforce' && !checkTopNavigation(allowedOrigin, page.url()).allowed) {
+    throw new PublishedSiteScreenshotError('REDIRECT_NOT_ALLOWED', 'The page left the requested site. Redirects away from the requested site are not followed.', 400);
   }
   await settlePage(page, request.settleMs);
 
@@ -154,8 +193,11 @@ async function captureViewport(
       duration_ms: Date.now() - started,
     });
   }
+  // Checked again at the end: a page can ask for more after it loaded.
+  failOnPolicy();
   return {
     screenshots,
+    network: network ? { requests: network.requests, refused: network.refusedCount, refused_requests: network.refused.slice(0, 20) } : undefined,
     finalUrl: page.url(),
     pageTitle: await page.title().catch(() => null),
   };
@@ -168,6 +210,7 @@ async function captureViewport(
  */
 export function createBrowserRenderingScreenshotExecutor(
   binding: BrowserWorker | undefined,
+  policyMode: CapturePolicyMode | 'off' = 'enforce',
 ): PublishedSiteScreenshotExecutor {
   return async (request): Promise<PublishedSiteScreenshotResult> => {
     if (!binding) {
@@ -188,7 +231,7 @@ export function createBrowserRenderingScreenshotExecutor(
         request.viewports.map(async (viewport) => {
           const page = await launched.newPage();
           try {
-            return await captureViewport(page, request, viewport);
+            return await captureViewport(page, request, viewport, policyMode, 'hosted-proxy');
           } finally {
             await page.close().catch(() => undefined);
           }

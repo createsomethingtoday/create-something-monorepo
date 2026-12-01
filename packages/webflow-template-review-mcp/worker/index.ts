@@ -52,6 +52,7 @@ import {
 } from '../src/thumbnail-options-gallery.js';
 import type { ThumbnailGalleryManifest } from '../src/thumbnail-options.js';
 import { createBrowserRenderingThumbnailExecutor } from './thumbnail-options-capture.js';
+import { capturePolicyModeFrom } from '../src/capture-network-policy.js';
 
 interface Env {
   MCP_OBJECT: DurableObjectNamespace;
@@ -79,6 +80,8 @@ interface Env {
   TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS?: string;
   E2B_API_KEY?: string;
   E2B_BROWSER_TEMPLATE?: string;
+  /** The network policy of the captures. Not set = enforce. "report" lets every request through and counts; "off" turns the policy off. */
+  CAPTURE_NETWORK_POLICY?: string;
   TEMPLATE_REVIEW_ENVIRONMENT?: string;
   TEMPLATE_REVIEW_FORCE_READ_ONLY?: string;
   WORKER_PUBLIC_ORIGIN?: string;
@@ -185,6 +188,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
               screenshotCapture: {
                 executor: createBrowserRenderingScreenshotExecutor(
                   this.env.BROWSER as unknown as Parameters<typeof createBrowserRenderingScreenshotExecutor>[0],
+                  capturePolicyModeFrom(this.env.CAPTURE_NETWORK_POLICY),
                 ),
                 publishScreenshot: createScreenshotPublisher(this.env),
                 publishGallery: createGalleryPublisher(this.env),
@@ -192,6 +196,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
               thumbnailOptions: {
                 executor: createBrowserRenderingThumbnailExecutor(
                   this.env.BROWSER as unknown as Parameters<typeof createBrowserRenderingThumbnailExecutor>[0],
+                  capturePolicyModeFrom(this.env.CAPTURE_NETWORK_POLICY),
                 ),
                 publishFile: createScreenshotPublisher(this.env),
                 publishGallery: createThumbnailGalleryPublisher(this.env),
