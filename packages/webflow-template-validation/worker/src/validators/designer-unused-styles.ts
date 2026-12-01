@@ -29,9 +29,13 @@ import type { ValidationIssue } from '../types';
 import type { UnusedStyle, UnusedStylesResult } from './unused-styles';
 import {
 	createRuntimeClassFinder,
+	customCodeInSiteData,
+	DEFAULT_KEEP_STYLE_LIMIT,
 	frameworkOfUtilityClasses,
 	interactionClassChanges,
+	keepStyleComments,
 	scriptsInSiteData,
+	withoutKeepStyleComments,
 	type FrameworkClassPolicy,
 	type ScriptSource,
 	type UnusedStyleRule
@@ -318,8 +322,20 @@ export interface RemovedUnusedStyle {
 	rule: UnusedStyleRule;
 	/** The class that the rule matched. */
 	className: string;
-	/** For `script-adds-class`: where the script is, and the call. For a framework class: the framework. */
+	/** For `script-adds-class`: where the script is, and the call. For a framework class: the framework. For `creator-stated`: where the comment is. */
 	evidence: string;
+}
+
+/** Why a keep-style comment did not take its style off the count. */
+export type KeepStyleRefusal = 'not-one-style' | 'not-on-clean-up-list' | 'already-not-counted' | 'known-unused' | 'over-limit';
+
+/** The keep-style comments of the creator, and what the check did with each. */
+export interface CreatorStatedStyles {
+	/** The largest number of stated styles. `0`: the comment is off. */
+	limit: number;
+	/** Stated styles that left the count. The check did not verify them. */
+	accepted: string[];
+	notAccepted: { value: string; reason: KeepStyleRefusal }[];
 }
 
 export interface AdjustedUnusedStyles {
@@ -332,6 +348,8 @@ export interface AdjustedUnusedStyles {
 	frameworkUtility: string[];
 	/** Styles on the adjusted list that have a `_w-` class. They are counted: the style does nothing. */
 	defaultClass: string[];
+	/** The keep-style comments in the custom code of the template. */
+	creatorStated: CreatorStatedStyles;
 	stylesChecked: number;
 }
 
@@ -350,6 +368,8 @@ export interface AdjustOptions {
 	publishedElementIds?: Map<string, string[][]>;
 	/** Default `count`: a framework utility class stays in the count. */
 	frameworkClasses?: FrameworkClassPolicy;
+	/** The largest number of styles that keep-style comments can state. Default 2; `0` turns the comment off. */
+	keepStyleLimit?: number;
 }
 
 const selectorOf = (style: UnusedStyle) => style.classes.map((name) => `.${name}`).join('');
@@ -364,6 +384,9 @@ const selectorOf = (style: UnusedStyle) => style.classes.map((name) => `.${name}
  * when a script that works on `.nav` calls `classList.add('is-open')` and
  * `.nav` is in use. A style whose base class is also unused stays.
  *
+ * A style that no rule removes can leave the count by a keep-style comment
+ * of the creator (rule `creator-stated`, see `unused-style-adjustments.ts`).
+ *
  * The adjusted list is a part of the Designer list: no rule adds a style.
  */
 export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {}): AdjustedUnusedStyles | null {
@@ -372,7 +395,7 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 	const scripts: ScriptSource[] = [
 		...scriptsInSiteData(site.record),
 		...(options.publishedScripts || []).map((code) => ({ where: 'script on a published page', code }))
-	];
+	].map((script) => ({ ...script, code: withoutKeepStyleComments(script.code) }));
 	const addedByScript = createRuntimeClassFinder(scripts);
 	const removeFramework = options.frameworkClasses === 'remove';
 
@@ -414,6 +437,24 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 	const adjusted: UnusedStyle[] = [];
 	const removed: RemovedUnusedStyle[] = [];
 	const frameworkUtility: string[] = [];
+	const keepLimit = options.keepStyleLimit ?? DEFAULT_KEEP_STYLE_LIMIT;
+	// The comment can be in the site data, or in a script of a published page (an embed on a page that is not loaded).
+	const keepComments = keepLimit > 0
+		? keepStyleComments([...customCodeInSiteData(site.record), ...(options.publishedScripts || []).map((code) => ({ where: 'script on a published page', code }))])
+		: [];
+	const statedNames = new Set(keepComments.flatMap((comment) => (comment.style ? [comment.style] : [])));
+	/** Stated styles that no rule removed, by name. Two styles can have one name. */
+	const statedStyles = new Map<string, UnusedStyle[]>();
+	const knownUnused = new Set<string>();
+	const count = (style: UnusedStyle) => {
+		const framework = frameworkOfUtilityClasses(style.classes);
+		if (framework && removeFramework) {
+			removed.push({ style: selectorOf(style), rule: 'framework-utility-class', className: style.classes[style.classes.length - 1], evidence: framework });
+			return;
+		}
+		if (framework) frameworkUtility.push(selectorOf(style));
+		adjusted.push(style);
+	};
 	for (const block of site.unused) {
 		const style = toUnusedStyle(block);
 		designer.push(style);
@@ -460,20 +501,43 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 			removed.push({ style: selectorOf(style), rule: 'component-default-uses-class', className: style.classes[style.classes.length - 1], evidence: 'the default text of a component property has this class' });
 			continue;
 		}
-		const framework = frameworkOfUtilityClasses(style.classes);
-		if (framework && removeFramework) {
-			removed.push({ style: selectorOf(style), rule: 'framework-utility-class', className: style.classes[style.classes.length - 1], evidence: framework });
+		if (statedNames.has(selectorOf(style))) {
+			// No element can have a `_w-` class, so no code adds this style.
+			if (style.classes.some(isDefaultClassName)) {
+				knownUnused.add(selectorOf(style));
+			} else if (removeFramework && frameworkOfUtilityClasses(style.classes)) {
+				// The framework rule takes this style off the count, so the comment uses no place of the limit.
+			} else {
+				statedStyles.set(selectorOf(style), [...(statedStyles.get(selectorOf(style)) || []), style]);
+				continue;
+			}
+		}
+		count(style);
+	}
+	// The comments in their order: the first ones up to the limit are accepted.
+	const creatorStated: CreatorStatedStyles = { limit: keepLimit, accepted: [], notAccepted: [] };
+	const notCountedByRule = new Set(removed.map((entry) => entry.style));
+	for (const comment of keepComments) {
+		const styles = comment.style ? statedStyles.get(comment.style) : undefined;
+		if (styles && creatorStated.accepted.length < keepLimit) {
+			creatorStated.accepted.push(comment.style!);
+			for (const style of styles) {
+				removed.push({ style: selectorOf(style), rule: 'creator-stated', className: style.classes[style.classes.length - 1], evidence: `the creator stated this style with a keep-style comment (${comment.where}); the check did not verify it` });
+			}
 			continue;
 		}
-		if (framework) frameworkUtility.push(selectorOf(style));
-		adjusted.push(style);
+		for (const style of styles || []) count(style);
+		creatorStated.notAccepted.push({
+			value: comment.value,
+			reason: styles ? 'over-limit' : comment.style === null ? 'not-one-style' : knownUnused.has(comment.style) ? 'known-unused' : notCountedByRule.has(comment.style) ? 'already-not-counted' : 'not-on-clean-up-list'
+		});
 	}
 	designer.sort(byName);
 	adjusted.sort(byName);
 	removed.sort((a, b) => a.style.localeCompare(b.style));
 	frameworkUtility.sort();
 	const defaultClass = adjusted.filter((style) => style.classes.some(isDefaultClassName)).map(selectorOf);
-	return { designer, adjusted, removed, frameworkUtility, defaultClass, stylesChecked: site.stylesChecked };
+	return { designer, adjusted, removed, frameworkUtility, defaultClass, creatorStated, stylesChecked: site.stylesChecked };
 }
 
 /** What a run does when the preview link is expired. `note` is the behavior before 2026-11-30. */
@@ -488,27 +552,36 @@ export interface UnusedStylesPolicy {
 	 * Designer list, so it has its own limit.
 	 */
 	publishedLimit: number;
+	/**
+	 * The largest number of styles that a creator can state with keep-style
+	 * comments. `0` turns the comment off.
+	 */
+	keepStyleLimit: number;
 }
 
 /** The limit of the published-page check when no setting gives one. */
 export const DEFAULT_PUBLISHED_UNUSED_STYLES_LIMIT = 10;
 
-export const DEFAULT_UNUSED_STYLES_POLICY: UnusedStylesPolicy = { expiredLink: 'note', frameworkClasses: 'count', publishedLimit: DEFAULT_PUBLISHED_UNUSED_STYLES_LIMIT };
+export const DEFAULT_UNUSED_STYLES_POLICY: UnusedStylesPolicy = { expiredLink: 'note', frameworkClasses: 'count', publishedLimit: DEFAULT_PUBLISHED_UNUSED_STYLES_LIMIT, keepStyleLimit: DEFAULT_KEEP_STYLE_LIMIT };
 
 /**
  * The policy from the worker settings `UNUSED_STYLES_EXPIRED_LINK_POLICY`
  * (`note` or `block`), `UNUSED_STYLES_FRAMEWORK_CLASSES` (`count` or
  * `remove`) and `UNUSED_STYLES_PUBLISHED_LIMIT` (a whole number from 0 to
- * 1000; `0` blocks on any style). Any other value, and no value, gives the
- * default.
+ * 1000; `0` blocks on any style) and `UNUSED_STYLES_KEEP_COMMENT_LIMIT` (a
+ * whole number from 0 to 50; `0` turns the keep-style comment off). Any other
+ * value, and no value, gives the default.
  */
 export function unusedStylesPolicyFromEnv(env: unknown): UnusedStylesPolicy {
-	const settings = (env || {}) as { UNUSED_STYLES_EXPIRED_LINK_POLICY?: unknown; UNUSED_STYLES_FRAMEWORK_CLASSES?: unknown; UNUSED_STYLES_PUBLISHED_LIMIT?: unknown };
-	const limit = typeof settings.UNUSED_STYLES_PUBLISHED_LIMIT === 'string' && /^\d{1,4}$/.test(settings.UNUSED_STYLES_PUBLISHED_LIMIT.trim()) ? Number(settings.UNUSED_STYLES_PUBLISHED_LIMIT.trim()) : NaN;
+	const settings = (env || {}) as { UNUSED_STYLES_EXPIRED_LINK_POLICY?: unknown; UNUSED_STYLES_FRAMEWORK_CLASSES?: unknown; UNUSED_STYLES_PUBLISHED_LIMIT?: unknown; UNUSED_STYLES_KEEP_COMMENT_LIMIT?: unknown };
+	const wholeNumber = (value: unknown) => (typeof value === 'string' && /^\d{1,4}$/.test(value.trim()) ? Number(value.trim()) : NaN);
+	const limit = wholeNumber(settings.UNUSED_STYLES_PUBLISHED_LIMIT);
+	const keepLimit = wholeNumber(settings.UNUSED_STYLES_KEEP_COMMENT_LIMIT);
 	return {
 		expiredLink: settings.UNUSED_STYLES_EXPIRED_LINK_POLICY === 'block' ? 'block' : 'note',
 		frameworkClasses: settings.UNUSED_STYLES_FRAMEWORK_CLASSES === 'remove' ? 'remove' : 'count',
-		publishedLimit: limit >= 0 && limit <= 1000 ? limit : DEFAULT_PUBLISHED_UNUSED_STYLES_LIMIT
+		publishedLimit: limit >= 0 && limit <= 1000 ? limit : DEFAULT_PUBLISHED_UNUSED_STYLES_LIMIT,
+		keepStyleLimit: keepLimit >= 0 && keepLimit <= 50 ? keepLimit : DEFAULT_KEEP_STYLE_LIMIT
 	};
 }
 
@@ -527,6 +600,8 @@ export type PreviewLinkUnusedStyles =
 		frameworkUtilityStyles: string[];
 		/** Counted styles with a `_w-` class: a combo class with the name of a Webflow element class. */
 		defaultClassStyles: string[];
+		/** The keep-style comments of the creator. `removedStyles` has each accepted style with the rule `creator-stated`. */
+		creatorStated: CreatorStatedStyles;
 		stylesChecked: number;
 		threshold: number;
 		blocking: boolean;
@@ -559,7 +634,7 @@ export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTe
 		if (answer.cause === 'not_configured') return { status: 'unavailable', reason: 'not_configured', blocking: false };
 		return { status: 'unavailable', reason: 'site_data_unavailable', cause: answer.cause, blocking: answer.cause === 'expired' && policy.expiredLink === 'block' };
 	}
-	const result = adjustUnusedStyles(answer.data, { frameworkClasses: policy.frameworkClasses });
+	const result = adjustUnusedStyles(answer.data, { frameworkClasses: policy.frameworkClasses, keepStyleLimit: policy.keepStyleLimit });
 	if (!result) return { status: 'unavailable', reason: 'site_data_unavailable', cause: 'unknown_shape', blocking: false };
 	const unusedStyles = result.adjusted.map(selectorOf);
 	return {
@@ -571,6 +646,7 @@ export async function checkUnusedStylesByPreviewLink(previewUrl: unknown, pathTe
 		removedStyles: result.removed,
 		frameworkUtilityStyles: result.frameworkUtility,
 		defaultClassStyles: result.defaultClass,
+		creatorStated: result.creatorStated,
 		stylesChecked: result.stylesChecked,
 		threshold: DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD,
 		blocking: unusedStyles.length > DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD
@@ -596,18 +672,33 @@ export function generateDesignerUnusedStyleIssues(result: AdjustedUnusedStyles):
 	const byCode = removedBy('script-adds-class', 'interaction-adds-class');
 	const byDefault = removedBy('component-default-uses-class');
 	const byFramework = removedBy('framework-utility-class');
+	const byCreator = removedBy('creator-stated');
+	const { limit: keepLimit, notAccepted } = result.creatorStated;
+	const refusal = {
+		'not-one-style': 'the value must be the full name of one style',
+		'not-on-clean-up-list': 'the Clean up list does not have this style',
+		'known-unused': 'no code can add this style',
+		'over-limit': `more than ${keepLimit} styles are stated`
+	} as const;
+	const refused = notAccepted.flatMap((entry) => (entry.reason === 'already-not-counted' ? [] : [`"${entry.value}" (${refusal[entry.reason]})`]));
 	const notCounted = [
 		byCode.length > 0 ? `${byCode.length} style(s) on the Clean up list are not counted, because a script or an interaction of the template adds the class in the browser: ${listed(byCode)}.` : '',
 		byDefault.length > 0 ? `${byDefault.length} style(s) on the Clean up list are not counted, because the default text of a component property uses the class: ${listed(byDefault)}.` : '',
-		byFramework.length > 0 ? `${byFramework.length} framework utility style(s) on the Clean up list are not counted: ${listed(byFramework)}.` : ''
+		byFramework.length > 0 ? `${byFramework.length} framework utility style(s) on the Clean up list are not counted: ${listed(byFramework)}.` : '',
+		byCreator.length > 0 ? `${byCreator.length} style(s) on the Clean up list are not counted, because a keep-style comment in the custom code states that code of the template uses the style: ${listed(byCreator)}. The check did not verify this. A reviewer checks each stated style.` : '',
+		refused.length > 0 ? `${refused.length} keep-style comment(s) were not accepted: ${listed(refused)}.` : ''
 	].filter(Boolean).join(' ');
-	const keep = byCode.length + byDefault.length > 0;
+	const keep = byCode.length + byDefault.length + byCreator.length > 0;
+	const howToState = keepLimit > 0
+		? ` If code of your template adds one of these styles in the browser, you can state it: write one comment for each style in the custom code of the site, inside a <script> or <style> tag, for example /* keep-style: .card.is-open */. Use the full name of the style from this list. You can state at most ${keepLimit} styles, and a reviewer checks each one.`
+		: '';
 	const details = {
 		unusedStyles: names,
 		designerUnusedStyles: result.designer.map(selectorOf),
 		removedStyles: result.removed,
 		frameworkUtilityStyles: result.frameworkUtility,
 		defaultClassStyles: result.defaultClass,
+		creatorStated: result.creatorStated,
 		stylesChecked: result.stylesChecked,
 		source: 'designer'
 	};
@@ -631,7 +722,7 @@ export function generateDesignerUnusedStyleIssues(result: AdjustedUnusedStyles):
 		severity: names.length > DESIGNER_UNUSED_STYLES_BLOCK_THRESHOLD ? 'error' : 'warning',
 		message: `${names.length} style(s) are not used on any element`,
 		description: `A template must have no unused styles. The Designer's "Clean up" list has these classes and combo classes, and no element on a page or in a component uses them: ${listed(names)}.${defaultClassNote}${notCounted ? ` ${notCounted}` : ''}`,
-		howToFix: `Open the Style selectors panel, select "Clean up", and delete the unused styles.${keep ? ' Clean up also lists the styles that are not counted. Keep those: clear their check boxes before you delete.' : ''} Then run the Validator again.`,
+		howToFix: `Open the Style selectors panel, select "Clean up", and delete the unused styles.${keep ? ' Clean up also lists the styles that are not counted. Keep those: clear their check boxes before you delete.' : ''} Then run the Validator again.${howToState}`,
 		details
 	}];
 }

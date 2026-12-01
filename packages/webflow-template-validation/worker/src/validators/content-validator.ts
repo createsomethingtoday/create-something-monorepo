@@ -495,7 +495,7 @@ async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unkn
 	if (!link || !siteDataPath) return { issues: null, expired: false };
 	try {
 		const answer = await loadPreviewSiteData(link, siteDataPath);
-		const result = answer.ok ? adjustUnusedStyles(answer.data, { publishedScripts: published.scripts, publishedElementIds: published.elementIds, frameworkClasses: policy?.frameworkClasses }) : null;
+		const result = answer.ok ? adjustUnusedStyles(answer.data, { publishedScripts: published.scripts, publishedElementIds: published.elementIds, frameworkClasses: policy?.frameworkClasses, keepStyleLimit: policy?.keepStyleLimit }) : null;
 		if (!result) {
 			console.warn('Unused styles: no Designer site data for the preview link; the published pages are compared.');
 			return { issues: null, expired: !answer.ok && answer.cause === 'expired' };

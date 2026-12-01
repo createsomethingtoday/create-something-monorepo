@@ -75,7 +75,10 @@
 	// "block": a preview link that is expired, or that is not a preview link, stops a submission
 	// (the form asks for a new link). To stop the block with no code change: deploy with
 	// `--var UNUSED_STYLES_EXPIRED_LINK_POLICY:note`.
-	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block" }
+	// UNUSED_STYLES_KEEP_COMMENT_LIMIT is the largest number of styles that a creator can state
+	// with keep-style comments (the default in the code is the same number).
+	// `--var UNUSED_STYLES_KEEP_COMMENT_LIMIT:0` turns the comment off with no code change.
+	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2" }
 	/**
 	 * Note: Use secrets to store sensitive data.
 	 * https://developers.cloudflare.com/workers/configuration/secrets/

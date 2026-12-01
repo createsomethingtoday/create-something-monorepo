@@ -27,9 +27,19 @@
  *
  * `framework-utility-class`: a named list of framework utility classes. These
  * styles are in fact unused, so the rule is off unless the policy turns it on.
+ *
+ * `creator-stated`: no rule can see every script pattern (a class in a
+ * variable, a helper function, an element that a script selects on a page
+ * that the site data does not hold). The creator can state that code uses a
+ * style with a marked comment in the custom code of the template:
+ * `/* keep-style: .reel.is-pin *\/`. The check does not verify the
+ * statement. So only a style on the Clean up list can be stated, the number
+ * of stated styles has a limit, the value must be the full name of one
+ * style (no wildcard), and the result names each stated style for the
+ * reviewer.
  */
 
-export type UnusedStyleRule = 'script-adds-class' | 'interaction-adds-class' | 'component-default-uses-class' | 'framework-utility-class';
+export type UnusedStyleRule = 'script-adds-class' | 'interaction-adds-class' | 'component-default-uses-class' | 'framework-utility-class' | 'creator-stated';
 
 /** What to do with a framework utility class that the Designer lists. */
 export type FrameworkClassPolicy = 'count' | 'remove';
@@ -120,6 +130,87 @@ export function scriptsInSiteData(siteData: Record<string, unknown>): ScriptSour
 }
 
 /**
+ * The largest number of styles that a creator can state with keep-style
+ * comments on one site. Measured 2026-11-30 on 286 sites: the rules missed a
+ * style that code adds on 4 sites, at most 2 styles on one site. The limit
+ * covers each measured case.
+ */
+export const DEFAULT_KEEP_STYLE_LIMIT = 2;
+
+/** One `keep-style` comment in the custom code. */
+export interface KeepStyleComment {
+	/** The text after `keep-style:`, cut short. */
+	value: string;
+	/** The style, `.reel.is-pin`, or `null` when the value is not the name of one style. */
+	style: string | null;
+	/** Where the comment is: site or page custom code, or an embed. */
+	where: string;
+}
+
+const KEEP_STYLE_COMMENT = /\/\*\s*keep-style\s*:([^\n]{0,300}?)\*\//gi;
+/** One class or one combo class, written in full: `.card` or `.card.is-open`. No wildcard, no list, no descendant. */
+const ONE_STYLE = /^(?:\.[^\s.*,>+~:()\[\]{}"'`<&;\\]+)+$/;
+const MAX_KEEP_STYLE_COMMENTS = 200;
+
+/**
+ * The `keep-style` comments in a list of code texts, in the order of the
+ * texts. One style is given once.
+ */
+export function keepStyleComments(sources: ScriptSource[]): KeepStyleComment[] {
+	const comments: KeepStyleComment[] = [];
+	const seen = new Set<string>();
+	for (const source of sources) {
+		if (typeof source.code !== 'string' || !/keep-style/i.test(source.code)) continue;
+		for (const match of source.code.matchAll(KEEP_STYLE_COMMENT)) {
+			// The full value names the style. Only the text for the result is cut short.
+			const full = match[1].trim();
+			if (seen.has(full) || comments.length >= MAX_KEEP_STYLE_COMMENTS) continue;
+			seen.add(full);
+			comments.push({ value: full.slice(0, 120), style: ONE_STYLE.test(full) ? full : null, where: source.where });
+		}
+	}
+	return comments;
+}
+
+/**
+ * Script text without the keep-style comments. A comment names the classes
+ * of its style, and a name in a comment is not a script that works on the
+ * element.
+ */
+export function withoutKeepStyleComments(code: string): string {
+	return /keep-style/i.test(code) ? code.replace(KEEP_STYLE_COMMENT, '') : code;
+}
+
+/**
+ * Every custom code text that the Designer's site data holds, whole: site
+ * head and footer code, page head and footer code, and the text of code
+ * embeds. A keep-style comment can be in a `<script>` or in a `<style>`.
+ */
+export function customCodeInSiteData(siteData: Record<string, unknown>): ScriptSource[] {
+	const texts: ScriptSource[] = [];
+	const add = (value: unknown, where: string) => {
+		if (typeof value === 'string' && /keep-style/i.test(value)) texts.push({ where, code: value });
+	};
+	add(siteData.customCodeSiteHead, 'site head code');
+	add(siteData.customCodeSitePostBody, 'site footer code');
+	for (const page of Array.isArray(siteData.pages) ? (siteData.pages as Record<string, unknown>[]) : []) {
+		if (!page || typeof page !== 'object') continue;
+		add(page.head, 'page head code');
+		add(page.postBody, 'page footer code');
+	}
+	const walk = (value: unknown, where: string, depth: number): void => {
+		if (typeof value === 'string') add(value, where);
+		else if (value && typeof value === 'object' && depth < 8) {
+			for (const child of Object.values(value)) walk(child, where, depth + 1);
+		}
+	};
+	for (const [key, where] of [['symbols', 'code embed in a component'], ['domNodes', 'code embed on a page']] as const) {
+		for (const node of Array.isArray(siteData[key]) ? (siteData[key] as { data?: unknown }[]) : []) walk(node?.data, where, 0);
+	}
+	return texts;
+}
+
+/**
  * Finds the classes that a script adds by name.
  * @param scripts Script text. Text that changes no class list is ignored.
  */
@@ -186,10 +277,16 @@ export function createRuntimeClassFinder(scripts: ScriptSource[]): (className: s
 						ids: () => {
 							const ids = new Set<string>();
 							for (const code of adding) {
-								for (const match of code.matchAll(/getElementById\(\s*["'`]([A-Za-z][\w-]*)["'`]/g)) ids.add(match[1]);
+								// The whole argument must be one string: `"hero" + suffix` is another id.
+								for (const match of code.matchAll(/getElementById\(\s*["'`]([A-Za-z][\w-]*)["'`]\s*\)/g)) ids.add(match[1]);
 								// `#hero` in a selector string. A hex color gives an id that no element has.
 								for (const match of code.matchAll(STRING_LITERAL)) {
-									if (match[2].includes('#')) for (const id of idsThatSelectorTargets(match[2])) ids.add(id);
+									if (!match[2].includes('#') || match[2].includes('${')) continue;
+									// A string that is joined to another one is a part of a selector.
+									const before = code.slice(Math.max(0, match.index - 20), match.index).trimEnd();
+									const after = code.slice(match.index + match[0].length, match.index + match[0].length + 20).trimStart();
+									if (before.endsWith('+') || after.startsWith('+')) continue;
+									for (const id of idsThatSelectorTargets(match[2])) ids.add(id);
 								}
 							}
 							return [...ids];
