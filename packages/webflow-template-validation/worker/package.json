@@ -5,6 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"deploy": "node ../../../scripts/run-wrangler.mjs deploy --config wrangler.jsonc",
+		"deploy:dev": "node ../../../scripts/run-wrangler.mjs deploy --config wrangler.jsonc --env dev",
 		"dev": "node ../../../scripts/run-wrangler.mjs dev --config wrangler.jsonc",
 		"start": "pnpm run dev",
 		"tail": "node ../../../scripts/run-wrangler.mjs tail --config wrangler.jsonc",
