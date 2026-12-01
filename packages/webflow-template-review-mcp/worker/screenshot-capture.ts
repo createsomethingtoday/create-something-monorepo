@@ -98,7 +98,8 @@ interface ViewportCapture {
   pageTitle: string | null;
 }
 
-async function captureViewport(
+/** Exported for a local run with another browser (a measurement); the Worker uses the executor below. */
+export async function captureViewport(
   page: Page,
   request: PublishedSiteScreenshotRequest,
   viewport: PublishedSiteScreenshotRequest['viewports'][number],
