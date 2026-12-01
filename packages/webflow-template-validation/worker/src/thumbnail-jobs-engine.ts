@@ -247,12 +247,13 @@ export async function cancelThumbnailRunSlot(storage: ThumbnailJobStorage, jobId
  * The keys that one run counts for. The site key is made here, from the
  * address that is captured, so the form and the dashboard cannot name it
  * differently: a run of one site counts once for that site in both places.
- * The form's owner key is the same site key; the dashboard's is the account.
+ * The form's owner key is the same site key, so a form run counts for the
+ * site and for nothing else. The dashboard's owner key is the signed-in
+ * account. No caller can name a further key.
  */
-export function limitKeysOf(ownerKey: string, capturedUrl: string, alsoCountFor: string[] = []): string[] {
+export function limitKeysOf(ownerKey: string, capturedUrl: string): string[] {
 	const site = `site:${new URL(capturedUrl).hostname.toLowerCase()}`;
-	const others = alsoCountFor.map((key) => key.trim().toLowerCase()).filter(Boolean);
-	return [...new Set([ownerKey.trim().toLowerCase(), site, ...others])];
+	return [...new Set([ownerKey.trim().toLowerCase(), site])];
 }
 
 export async function releaseThumbnailRunSlot(storage: ThumbnailJobStorage, jobId: string): Promise<void> {
@@ -621,16 +622,10 @@ export async function runThumbnailObjectAlarm(storage: ThumbnailJobStorage, deps
 
 export interface ThumbnailJobStartInput {
 	source: ThumbnailJobSource;
-	/** The creator, as the caller knows them (the account email). Stored only as a keyed hash. */
+	/** The dashboard: the signed-in account email. The form: `site:<host>` of the captured site, and nothing else. Stored only as a keyed hash. */
 	ownerKey: string;
 	/** The published address that the caller read from its own record and checked for ownership. */
 	publishedUrl: string;
-	/**
-	 * More keys that this run counts for. The form route gives the owner
-	 * accounts of the site's listing, so a form run and a dashboard run of one
-	 * creator share the account's count. A run is still read with ownerKey only.
-	 */
-	alsoCountFor?: string[];
 	/** The id of one press of the start button. The same id from the same owner gives the same run, with no new count. */
 	attemptId?: string;
 }
@@ -648,6 +643,9 @@ export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartIn
 	} catch {
 		return { ok: false, code: 'ADDRESS_NOT_ALLOWED', message: 'The address is not a published https://<site>.webflow.io site.' };
 	}
+	// A form run has no signed-in account. Its only key is the site that is captured: it can change no account's count.
+	const limitKeys = limitKeysOf(input.ownerKey, request.url);
+	if (input.source === 'form' && limitKeys.length !== 1) return { ok: false, code: 'UNAVAILABLE', message: 'A form run counts for its site only.' };
 	const ownerHash = await thumbnailOwnerHash(input.ownerKey, hashKey);
 	let jobId = deps.newJobId();
 	const post = (name: string, path: string, body: unknown) => deps.call(name, path, { method: 'POST', body });
@@ -672,7 +670,7 @@ export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartIn
 	}
 
 	// One slot in each counter (account and site), always in the same order. A refusal, or an error, gives back the slots already taken.
-	const limitHashes = (await Promise.all(limitKeysOf(input.ownerKey, request.url, input.alsoCountFor).map((key) => thumbnailOwnerHash(key, hashKey)))).sort();
+	const limitHashes = (await Promise.all(limitKeys.map((key) => thumbnailOwnerHash(key, hashKey)))).sort();
 	const taken: string[] = [];
 	let inCapacity = false;
 	const giveBack = async (): Promise<void> => {

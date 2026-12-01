@@ -141,7 +141,8 @@ function world(options: { capture?: ThumbnailJobDeps['capture'] } = {}) {
 }
 
 const start = (w: ReturnType<typeof world>, ownerKey = 'creator@example.com', publishedUrl = SITE, environment: unknown = ON) =>
-	startThumbnailJob(environment, { source: 'form', ownerKey, publishedUrl }, w.deps);
+	// An account key is a dashboard key. A form start with an account key is refused (a form run counts for its site only).
+	startThumbnailJob(environment, { source: 'dashboard', ownerKey, publishedUrl }, w.deps);
 
 describe('the setting', () => {
 	it('is off unless THUMBNAIL_JOBS is "on", and a start is then refused before any work', async () => {
@@ -301,6 +302,23 @@ describe('the limit for each creator', () => {
 		expect(await dashboard()).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
 		expect(await form()).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
 		expect(w.captures.length).toBe(THUMBNAIL_JOB_SETTINGS.runsPerCreator);
+	});
+
+	it('refuses a form start whose owner key is not the captured site: a form run can count for no account', async () => {
+		const w = world();
+		for (const ownerKey of ['creator@example.com', 'site:other-template.webflow.io']) {
+			expect(await startThumbnailJob(ON, { source: 'form', ownerKey, publishedUrl: SITE }, w.deps), ownerKey).toMatchObject({ ok: false, code: 'UNAVAILABLE' });
+		}
+		// A key that a caller adds by another name is not read.
+		expect((await startThumbnailJob(ON, { source: 'form', ownerKey: FORM_KEY, publishedUrl: SITE, alsoCountFor: ['creator@example.com'] } as never, w.deps)).ok).toBe(true);
+		await w.runAlarms();
+		expect(w.captures.length).toBe(1);
+		// The account has all its runs.
+		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator; run += 1) {
+			expect((await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: `https://template-${run}.webflow.io/` }, w.deps)).ok, `run ${run + 1}`).toBe(true);
+			await w.runAlarms();
+			w.advance(1_000);
+		}
 	});
 
 	it('gives the slots back before the job reads as ended, so a start right after "done" is not refused', async () => {
@@ -473,7 +491,7 @@ describe('the form route in the real Worker', () => {
 		const receipt = `${btoa(JSON.stringify(claims)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.form-signature`;
 		const keys = await thumbnailFormRouteKeys(SECRET_OF_ROUTE);
 		const attempt = '0f8fad5b-d9cb-469f-a165-70867728950e';
-		const tag = await thumbnailFormRouteTag(keys.receiptKey, { action: 'start', receipt, ownerAccounts: [], jobId: '', name: '', attempt, issuedAt: now, expiresAt: now + 60_000 });
+		const tag = await thumbnailFormRouteTag(keys.receiptKey, { action: 'start', receipt, jobId: '', name: '', attempt, issuedAt: now, expiresAt: now + 60_000 });
 		const answer = await send({ ...routeEnv, THUMBNAIL_JOBS: undefined }, THUMBNAIL_FORM_ROUTE_PATH, { [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: keys.authKey }, { action: 'start', url: 'https://route-template.webflow.io/', receipt, tag, attempt, issuedAt: now, expiresAt: now + 60_000 });
 		expect(answer.status).toBe(404);
 		expect(JSON.parse(answer.text)).toMatchObject({ ok: false, code: 'DISABLED' });
@@ -512,7 +530,7 @@ describe('the shared browser capacity', () => {
 		const starts = [];
 		for (let index = 0; index < total; index += 1) {
 			// Every run is another site and another account, half through each caller: only the capacity can hold them.
-			starts.push(await startThumbnailJob(ON, { source: index % 2 ? 'dashboard' : 'form', ownerKey: `owner-${index}@example.com`, publishedUrl: sites[index] }, w.deps));
+			starts.push(await startThumbnailJob(ON, { source: index % 2 ? 'dashboard' : 'form', ownerKey: index % 2 ? `owner-${index}@example.com` : `site:${new URL(sites[index]).hostname}`, publishedUrl: sites[index] }, w.deps));
 		}
 		expect(starts.every((started) => started.ok)).toBe(true);
 		const refused = await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'one-more@example.com', publishedUrl: sites[total] }, w.deps);
@@ -533,7 +551,7 @@ describe('the shared browser capacity', () => {
 		release.splice(0).forEach((done) => done());
 		await pause();
 		expect(most).toBe(THUMBNAIL_JOB_SETTINGS.maxConcurrentRuns);
-		const ended = await Promise.all(starts.map((started, index) => (started.ok ? readThumbnailJob({ jobId: started.job.jobId, ownerKey: `owner-${index}@example.com` }, w.deps) : null)));
+		const ended = await Promise.all(starts.map((started, index) => (started.ok ? readThumbnailJob({ jobId: started.job.jobId, ownerKey: index % 2 ? `owner-${index}@example.com` : `site:${new URL(sites[index]).hostname}` }, w.deps) : null)));
 		expect(ended.map((job) => job?.status)).toEqual(new Array(total).fill('done'));
 		expect((await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'one-more@example.com', publishedUrl: sites[total] }, w.deps)).ok).toBe(true);
 	});

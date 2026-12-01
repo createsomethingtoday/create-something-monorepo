@@ -18,13 +18,20 @@
  *   the site of the receipt.
  * - `tag`: the form's signature, made with a second key from the same secret
  *   (label "receipt"), over one envelope: the method, the path, the action, a
- *   digest of the receipt, the run and file that a read names, the owner
- *   accounts, the attempt id of a start, and a life of at most 60 seconds. So
+ *   digest of the receipt, the run and file that a read names, the attempt
+ *   id of a start, and a life of at most 60 seconds. So
  *   a tag for a read cannot start a run, a tag for one run cannot read
  *   another, and an old tag does nothing. The form makes a tag only after it
  *   checked its own signature on the receipt.
  * - A start carries an attempt id. The same id gives the same run: a repeat,
  *   or a copy of the whole request, starts no second run and takes no count.
+ *
+ * What a request must not carry: anything else. A form run counts for the
+ * site of the receipt only. The form has no sign-in, so it cannot say whose
+ * run it is, and this route takes no account from it: a request with a field
+ * that is not in the list above is refused, also with a right key and a right
+ * tag. A later change of the form cannot bring an account count back without
+ * a change here.
  *
  * What this code cannot check: the form's own signature on the receipt. That
  * needs the form's receipt secret, which stays in the form.
@@ -63,10 +70,11 @@ export const THUMBNAIL_FORM_ROUTE_SETTINGS = {
 	tagTtlMs: 60 * 1000,
 	tagSkewMs: 60 * 1000,
 	minSecretBytes: 32,
-	maxBodyBytes: 16 * 1024,
-	/** Owner accounts of one listing that a run also counts for. */
-	maxOwnerAccounts: 3
+	maxBodyBytes: 16 * 1024
 } as const;
+
+/** Every field that a request may carry. Any other field is refused: the route takes no account, and no other key to count for, from the form. */
+export const THUMBNAIL_FORM_ROUTE_FIELDS: ReadonlySet<string> = new Set(['action', 'url', 'receipt', 'tag', 'issuedAt', 'expiresAt', 'attempt', 'jobId', 'name']);
 
 const RECEIPT_VERSION = 1;
 const ROUTE_LIMIT_OBJECT = 'thumbnail-form-route-limit';
@@ -94,25 +102,9 @@ export async function thumbnailFormRouteKeys(secret: string): Promise<{ authKey:
 	};
 }
 
-/** The owner accounts as both sides write them into the tag. */
-export function normalizeOwnerAccounts(value: unknown): string[] | null {
-	if (value === undefined || value === null) return [];
-	if (!Array.isArray(value) || value.length > THUMBNAIL_FORM_ROUTE_SETTINGS.maxOwnerAccounts) return null;
-	const accounts: string[] = [];
-	for (const entry of value) {
-		if (typeof entry !== 'string') return null;
-		const email = entry.trim().toLowerCase();
-		// An account key is an email. "site:..." can never be one, so a caller cannot name another site's counter here.
-		if (email.length > 254 || !/^[^\s@:]+@[^\s@:]+\.[^\s@:]+$/.test(email)) return null;
-		accounts.push(email);
-	}
-	return [...new Set(accounts)].sort();
-}
-
 export interface ThumbnailFormRouteEnvelope {
 	action: 'start' | 'status' | 'file';
 	receipt: string;
-	ownerAccounts: string[];
 	jobId: string;
 	name: string;
 	attempt: string;
@@ -123,14 +115,13 @@ export interface ThumbnailFormRouteEnvelope {
 /** The exact text that the tag signs. Both sides build it from the request itself. */
 export async function thumbnailFormRouteEnvelopeText(envelope: ThumbnailFormRouteEnvelope): Promise<string> {
 	return JSON.stringify([
-		'thumbnail-form-route:v2',
+		'thumbnail-form-route:v3',
 		'POST',
 		THUMBNAIL_FORM_ROUTE_PATH,
 		envelope.action,
 		await sha256Hex(envelope.receipt),
 		envelope.jobId,
 		envelope.name,
-		envelope.ownerAccounts,
 		envelope.attempt,
 		envelope.issuedAt,
 		envelope.expiresAt
@@ -195,7 +186,7 @@ export interface ThumbnailFormRouteDeps {
 	log: (line: string) => void;
 	/** The keyed hash of a site, for the name of its refusal count. */
 	siteHash: (host: string) => Promise<string>;
-	start(input: { source: 'form'; ownerKey: string; publishedUrl: string; alsoCountFor: string[]; attemptId: string }): Promise<ThumbnailJobStartResult>;
+	start(input: { source: 'form'; ownerKey: string; publishedUrl: string; attemptId: string }): Promise<ThumbnailJobStartResult>;
 	status(input: { jobId: string; ownerKey: string }): Promise<ThumbnailJobView | null>;
 	file(input: { jobId: string; ownerKey: string; name: string }): Promise<ArrayBuffer | null>;
 }
@@ -269,6 +260,9 @@ export async function handleThumbnailFormRoute(request: Request, env: unknown, d
 	const action = body.action;
 	if (action !== 'start' && action !== 'status' && action !== 'file') return json({ ok: false, code: 'BAD_REQUEST', message: 'Unknown action.' }, 400);
 
+	// Only the fields of the route. A request that names accounts, or anything else, is refused before the proof is looked at.
+	if (Object.keys(body).some((field) => !THUMBNAIL_FORM_ROUTE_FIELDS.has(field))) return json({ ok: false, code: 'BAD_REQUEST', message: 'The request has a field that this route does not take.' }, 400);
+
 	const refusedProof = async (): Promise<Response> => {
 		// A bad proof with a right key has its own count. It takes nothing from the start allowance.
 		const counted = await count(BAD_PROOF_OBJECT, Number.MAX_SAFE_INTEGER, crypto.randomUUID()).catch(() => null);
@@ -278,20 +272,19 @@ export async function handleThumbnailFormRoute(request: Request, env: unknown, d
 
 	// The envelope: every field that the action uses is under the tag.
 	const receipt = typeof body.receipt === 'string' ? body.receipt : '';
-	const ownerAccounts = normalizeOwnerAccounts(body.ownerAccounts);
 	const jobId = typeof body.jobId === 'string' ? body.jobId : '';
 	const name = typeof body.name === 'string' ? body.name : '';
 	const attempt = typeof body.attempt === 'string' ? body.attempt : '';
 	const issuedAt = body.issuedAt;
 	const expiresAt = body.expiresAt;
-	if (!receipt || !ownerAccounts || !Number.isInteger(issuedAt) || !Number.isInteger(expiresAt)) return refusedProof();
-	const envelope: ThumbnailFormRouteEnvelope = { action, receipt, ownerAccounts, jobId, name, attempt, issuedAt: issuedAt as number, expiresAt: expiresAt as number };
+	if (!receipt || !Number.isInteger(issuedAt) || !Number.isInteger(expiresAt)) return refusedProof();
+	const envelope: ThumbnailFormRouteEnvelope = { action, receipt, jobId, name, attempt, issuedAt: issuedAt as number, expiresAt: expiresAt as number };
 	const tagIsRight = await constantTimeEqual(typeof body.tag === 'string' ? body.tag : '', await thumbnailFormRouteTag(keys.receiptKey, envelope));
 	if (!tagIsRight) return refusedProof();
 	const now = deps.now();
 	if (envelope.expiresAt <= now || envelope.issuedAt > now + settings.tagSkewMs || envelope.expiresAt <= envelope.issuedAt || envelope.expiresAt - envelope.issuedAt > settings.tagTtlMs) return refusedProof();
-	// Each action has its own fields. A read carries no owner accounts and no attempt; a start carries no run and no file.
-	if (action === 'start' ? !ATTEMPT_PATTERN.test(attempt) || jobId !== '' || name !== '' : ownerAccounts.length > 0 || attempt !== '' || !JOB_ID_PATTERN.test(jobId)) return refusedProof();
+	// Each action has its own fields. A read carries no attempt; a start carries no run and no file.
+	if (action === 'start' ? !ATTEMPT_PATTERN.test(attempt) || jobId !== '' || name !== '' : attempt !== '' || !JOB_ID_PATTERN.test(jobId)) return refusedProof();
 	if (action === 'file' ? !FILE_NAME_PATTERN.test(name) : name !== '') return refusedProof();
 
 	const host = siteOfReceipt(receipt, now);
@@ -329,7 +322,7 @@ export async function handleThumbnailFormRoute(request: Request, env: unknown, d
 	const giveBack = () => deps.call(ROUTE_LIMIT_OBJECT, '/thumbnail-route/cancel', { method: 'POST', body: { id: reservation } }).catch(() => undefined);
 	let started: ThumbnailJobStartResult;
 	try {
-		started = await deps.start({ source: 'form', ownerKey, publishedUrl: `https://${host}/`, alsoCountFor: ownerAccounts, attemptId: attempt });
+		started = await deps.start({ source: 'form', ownerKey, publishedUrl: `https://${host}/`, attemptId: attempt });
 	} catch {
 		await giveBack();
 		return json({ ok: false, code: 'UNAVAILABLE', message: 'The run could not start.' }, 503);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	THUMBNAIL_FORM_ROUTE_FIELDS,
 	THUMBNAIL_FORM_ROUTE_KEY_HEADER,
 	THUMBNAIL_FORM_ROUTE_PATH,
 	THUMBNAIL_FORM_ROUTE_SETTINGS,
@@ -13,7 +14,9 @@ import {
 	runThumbnailObjectAlarm,
 	siteOfReceipt,
 	startThumbnailJob,
+	thumbnailFormRouteEnvelopeText,
 	thumbnailFormRouteKeys,
+	thumbnailOwnerHash,
 	thumbnailFormRouteTag,
 	type ThumbnailFormRouteDeps,
 	type ThumbnailJobDeps,
@@ -78,7 +81,7 @@ function world() {
 		call: async (name, path, init) =>
 			(await handleThumbnailObjectRequest(new Request(`https://internal${path}`, { method: init?.method ?? 'GET', ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }) }), storageOf(name), jobDeps)) ?? new Response('{}', { status: 404 })
 	};
-	const starts: Array<{ ownerKey: string; publishedUrl: string; alsoCountFor: string[]; attemptId: string }> = [];
+	const starts: Array<{ ownerKey: string; publishedUrl: string; attemptId: string }> = [];
 	const deps = (env: unknown): ThumbnailFormRouteDeps => ({
 		now: jobDeps.now,
 		call: jobDeps.call,
@@ -115,11 +118,10 @@ function world() {
 		) => {
 			const env = over.env ?? ON;
 			const keys = await thumbnailFormRouteKeys(over.secretOfCaller ?? SECRET);
-			const owners = Array.isArray(body.ownerAccounts) ? [...(body.ownerAccounts as string[])].map((e) => String(e).trim().toLowerCase()).sort() : [];
 			const issuedAt = over.issuedAt ?? now;
 			const expiresAt = issuedAt + (over.ttlMs ?? 60_000);
 			const action = body.action as 'start' | 'status' | 'file';
-			const envelope = { action, receipt: String(body.receipt ?? ''), ownerAccounts: owners, jobId: String(body.jobId ?? ''), name: String(body.name ?? ''), attempt: String(body.attempt ?? ''), issuedAt, expiresAt };
+			const envelope = { action, receipt: String(body.receipt ?? ''), jobId: String(body.jobId ?? ''), name: String(body.name ?? ''), attempt: String(body.attempt ?? ''), issuedAt, expiresAt };
 			const tag = over.tag ?? (await thumbnailFormRouteTag(keys.receiptKey, envelope));
 			const headers: Record<string, string> = {};
 			if (over.contentType !== null) headers['Content-Type'] = over.contentType ?? 'application/json';
@@ -236,7 +238,7 @@ describe('what a caller with the key can start', () => {
 		const site = 'https://example-template.webflow.io/pricing';
 		const response = await w.call({ action: 'start', url: site, receipt: receiptFor(site, w.now()), attempt: ATTEMPT });
 		expect(response!.status).toBe(202);
-		expect(w.starts).toEqual([{ source: 'form', ownerKey: 'site:example-template.webflow.io', publishedUrl: 'https://example-template.webflow.io/', alsoCountFor: [], attemptId: ATTEMPT }]);
+		expect(w.starts).toEqual([{ source: 'form', ownerKey: 'site:example-template.webflow.io', publishedUrl: 'https://example-template.webflow.io/', attemptId: ATTEMPT }]);
 	});
 
 	it('refuses a receipt for another site, an old receipt, a failed Validator check, a longer life, another host, and a wrong or missing tag', async () => {
@@ -256,8 +258,6 @@ describe('what a caller with the key can start', () => {
 			['wrong tag', good(), { tag: '00' }],
 			['no tag', good(), { tag: '' }],
 			['tag made with another secret', good(), { change: {}, tag: 'f'.repeat(64) }],
-			['an owner account that is a site key', { ...good(), ownerAccounts: ['site:other-template.webflow.io'] }],
-			['too many owner accounts', { ...good(), ownerAccounts: ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'] }],
 			['a start with no attempt id', { ...good(), attempt: undefined }],
 			['a start with an attempt id that is not an id', { ...good(), attempt: '../x' }]
 		];
@@ -288,7 +288,7 @@ describe('what a caller with the key can start', () => {
 });
 
 describe('one signed request is good for one thing', () => {
-	it('refuses a request that was changed after it was signed: the action, the run, the file, the owner accounts, the attempt, the times', async () => {
+	it('refuses a request that was changed after it was signed: the action, the run, the file, the attempt, the times', async () => {
 		const w = world();
 		const started = (await (await w.call(startBody(w)))!.json()) as { job: { jobId: string } };
 		await w.runAlarms();
@@ -301,8 +301,6 @@ describe('one signed request is good for one thing', () => {
 			['a read of one run used for another run', read, { jobId: otherJob }],
 			['a read of the state used for a file', read, { action: 'file', name: 'example-template-full-bleed-main.webp' }],
 			['a file read used for another file', { ...read, action: 'file', name: 'example-template-full-bleed-main.webp' }, { name: 'example-template-full-bleed-hover.webp' }],
-			['a start with owner accounts added', startBody(w, OTHER), { ownerAccounts: ['victim@example.com'] }],
-			['a start with owner accounts taken out', startBody(w, OTHER, { ownerAccounts: ['owner@example.com'] }), { ownerAccounts: undefined }],
 			['a start with another attempt id', startBody(w, OTHER), { attempt: '33333333-3333-4333-8333-333333333333' }],
 			['a start used as a read', startBody(w, OTHER), { action: 'status', jobId: started.job.jobId, attempt: undefined }],
 			['a longer life than was signed', read, { expiresAt: w.now() + 3_600_000 }],
@@ -323,7 +321,7 @@ describe('one signed request is good for one thing', () => {
 
 	it('gives the same run for a copy of a whole start request: no second run, no second count, no second place', async () => {
 		const w = world();
-		const body = startBody(w, SITE, { ownerAccounts: ['owner@example.com'] });
+		const body = startBody(w);
 		const first = (await (await w.call(body))!.json()) as { job: { jobId: string } };
 		const copy = await w.call(body);
 		expect(copy!.status).toBe(202);
@@ -332,10 +330,10 @@ describe('one signed request is good for one thing', () => {
 		const later = (await (await w.call(body))!.json()) as { job: { jobId: string; status: string } };
 		expect([later.job.jobId, later.job.status]).toEqual([first.job.jobId, 'done']);
 		expect(allowance(w)).toBe(1);
-		// The site still has 4 of its 5 runs, and so has the owner account.
+		// The site still has 4 of its 5 runs.
 		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator - 1; run += 1) {
 			w.advance(1_000);
-			expect((await w.call(startBody(w, SITE, { ownerAccounts: ['owner@example.com'] })))!.status, `run ${run + 2}`).toBe(202);
+			expect((await w.call(startBody(w)))!.status, `run ${run + 2}`).toBe(202);
 			await w.runAlarms();
 		}
 	});
@@ -395,30 +393,83 @@ describe('the counts of the route', () => {
 	});
 });
 
-describe('the owner count', () => {
-	const dashboard = (w: ReturnType<typeof world>, site: string) => startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'Creator@Example.com', publishedUrl: site }, w.jobDeps);
+describe('a form run counts for the site only', () => {
+	const ACCOUNT = 'creator@example.com';
+	const dashboard = (w: ReturnType<typeof world>, site: string) => startThumbnailJob(ON, { source: 'dashboard', ownerKey: ACCOUNT, publishedUrl: site }, w.jobDeps);
 	const site = (index: number) => `https://template-${index}.webflow.io/`;
+	/** The names of the run counters that hold a start now. */
+	const countersWithARun = (w: ReturnType<typeof world>) =>
+		[...w.stores.entries()].filter(([name, store]) => name.startsWith('thumbnail-limit:') && ((store.get('tj:limit') as { starts?: unknown[] } | undefined)?.starts ?? []).length > 0).map(([name]) => name).sort();
+	const counterOf = async (key: string) => `thumbnail-limit:${await thumbnailOwnerHash(key, HASH_KEY)}`;
 
-	it('counts a form run for the owner account of the listing, in the counter that the dashboard uses', async () => {
+	it('changes no account count: 5 form runs on 5 sites leave the dashboard account with all its runs', async () => {
 		const w = world();
-		// 3 form runs and 2 dashboard runs of one creator, each on another site: 5 in total.
-		for (let run = 0; run < 5; run += 1) {
-			if (run % 2 === 0) expect((await w.call(startBody(w, site(run), { ownerAccounts: ['creator@example.com'] })))!.status, `run ${run + 1}`).toBe(202);
-			else expect((await dashboard(w, site(run))).ok, `run ${run + 1}`).toBe(true);
+		// A start as an earlier form sent it, with the account of the listing: whatever the answer, the account's counter holds nothing.
+		await w.call(startBody(w, site(30), { ownerAccounts: [ACCOUNT] }));
+		await w.runAlarms();
+		expect(countersWithARun(w)).not.toContain(await counterOf(ACCOUNT));
+		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator; run += 1) {
+			expect((await w.call(startBody(w, site(run))))!.status, `form run ${run + 1}`).toBe(202);
 			await w.runAlarms();
 			w.advance(60_000);
 		}
-		expect(await dashboard(w, site(7))).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
-		expect(await codeOf(await w.call(startBody(w, site(8), { ownerAccounts: [' Creator@Example.com '] })))).toEqual([429, 'LIMIT_REACHED']);
+		// Each form run is in the counter of its own site and in no other counter.
+		expect(countersWithARun(w)).toEqual((await Promise.all([0, 1, 2, 3, 4].map((index) => counterOf(`site:template-${index}.webflow.io`)))).sort());
+		expect(countersWithARun(w)).not.toContain(await counterOf(ACCOUNT));
+		// The account still has its 5 runs, on sites that the form did not use.
+		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator; run += 1) {
+			expect((await dashboard(w, site(10 + run))).ok, `dashboard run ${run + 1}`).toBe(true);
+			await w.runAlarms();
+			w.advance(1_000);
+		}
+		expect(await dashboard(w, site(20))).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
 	});
 
-	it('counts for the site only when the site has no listing: the account of another run is not touched', async () => {
+	it('refuses a start that names accounts, with a right key and a right tag, and starts and counts nothing', async () => {
 		const w = world();
-		for (let run = 0; run < 5; run += 1) {
-			expect((await w.call(startBody(w, site(run))))!.status).toBe(202);
+		const lists: Array<[string, Record<string, unknown>]> = [
+			['an account list', { ownerAccounts: ['creator@example.com'] }],
+			['an empty account list', { ownerAccounts: [] }],
+			['a null account list', { ownerAccounts: null }],
+			['the engine\'s own name for more keys', { alsoCountFor: ['creator@example.com'] }],
+			['an owner key', { ownerKey: 'creator@example.com' }],
+			['a source', { source: 'dashboard' }]
+		];
+		// The tag is right for the request in each case: the list is added by the signer, not after the signing.
+		for (const [label, more] of lists) expect(await codeOf(await w.call(startBody(w, SITE, more))), label).toEqual([400, 'BAD_REQUEST']);
+		// The same for a read, and for a list that is added after the signing.
+		expect(await codeOf(await w.call({ action: 'status', url: SITE, receipt: receiptFor(SITE, w.now()), jobId: '22222222-2222-4222-8222-222222222222', ownerAccounts: ['creator@example.com'] }))).toEqual([400, 'BAD_REQUEST']);
+		expect(await codeOf(await w.call(startBody(w), { change: { ownerAccounts: ['creator@example.com'] } }))).toEqual([400, 'BAD_REQUEST']);
+		expect(w.starts.length).toBe(0);
+		expect(allowance(w)).toBe(0);
+		expect(countersWithARun(w)).toEqual([]);
+		// The same request with no list starts.
+		expect((await w.call(startBody(w)))!.status).toBe(202);
+	});
+
+	it('takes only the fields of the route, and the signed text has no account in it', async () => {
+		expect([...THUMBNAIL_FORM_ROUTE_FIELDS].sort()).toEqual(['action', 'attempt', 'expiresAt', 'issuedAt', 'jobId', 'name', 'receipt', 'tag', 'url']);
+		const text = await thumbnailFormRouteEnvelopeText({ action: 'start', receipt: 'r', jobId: '', name: '', attempt: ATTEMPT, issuedAt: 1, expiresAt: 2 });
+		expect(JSON.parse(text)).toEqual(['thumbnail-form-route:v3', 'POST', '/thumbnail-jobs/form', 'start', expect.stringMatching(/^[0-9a-f]{64}$/), '', '', ATTEMPT, 1, 2]);
+	});
+
+	it('shares the count of one site with the dashboard: 5 runs in total over both places, then both are refused', async () => {
+		const w = world();
+		// 3 form runs and 2 dashboard runs of one site.
+		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator; run += 1) {
+			if (run % 2 === 0) expect((await w.call(startBody(w)))!.status, `run ${run + 1}`).toBe(202);
+			else expect((await dashboard(w, SITE)).ok, `run ${run + 1}`).toBe(true);
 			await w.runAlarms();
 			w.advance(60_000);
 		}
-		expect((await dashboard(w, site(9))).ok).toBe(true);
+		expect(await dashboard(w, SITE)).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
+		expect(await codeOf(await w.call(startBody(w)))).toEqual([429, 'LIMIT_REACHED']);
+		// The account was counted for its 2 dashboard runs only: it can still start 3 runs on other sites.
+		for (let run = 0; run < 3; run += 1) {
+			expect((await dashboard(w, site(run))).ok, `other site ${run + 1}`).toBe(true);
+			await w.runAlarms();
+			w.advance(1_000);
+		}
+		expect(await dashboard(w, site(9))).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
 	});
 });
