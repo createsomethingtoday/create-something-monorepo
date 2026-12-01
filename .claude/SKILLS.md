@@ -1,6 +1,8 @@
 # CREATE SOMETHING Skills Registry
 
-This index catalogs all available agent skills for the CREATE SOMETHING system. Skills are modular instruction sets that agents can load dynamically based on task context.
+Choose a job in the [shared skill library](../docs/SKILL_LIBRARY.md). The quick reference below covers Claude specialists with documented triggers, priorities and combinations.
+
+The [Claude skill directory](./skills/) also includes `css-canon`, `rlm-patterns`, `create-something-strategy`, `open-prose` and `ui-preview`. Shared aliases such as `atlas-substrate`, `cs-build` and `window-take` point to their [maintained repository sources](../.agents/skills/). Edit a shared skill there so both hosts use the change.
 
 ## Quick Reference
 
@@ -182,7 +184,7 @@ Domain-specific skills for particular workflows.
 
 ## Skill Metadata Schema
 
-All skills use YAML frontmatter with this schema:
+The legacy Claude specialist entries documented here use YAML frontmatter with this schema. Directory skills and shared aliases follow their own maintained source contracts:
 
 ```yaml
 ---
@@ -250,7 +252,7 @@ paper-auditor + voice-validator + canon-maintenance
 
 1. Create `skills/your-skill.md` with YAML frontmatter
 2. Follow the schema above
-3. Add entry to this registry
+3. Add job-based discovery to the [skill library](../docs/SKILL_LIBRARY.md); add specialist metadata here when it belongs in this curated subset
 4. Document triggers and composability
 5. Test with related skills
 

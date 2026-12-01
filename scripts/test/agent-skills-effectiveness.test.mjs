@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  readlinkSync,
+  symlinkSync,
+  statSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -382,8 +386,29 @@ test('Canon design skills prioritize Mobbin research with supporting TASTE witho
   }
 });
 
-test('skills remain wired into Codex installation and Pi discovery docs', () => {
+test('host guides route to the shared skill library and Pi discovery docs', () => {
   const codexReadme = read('packages/dotfiles/codex/README.md');
+  const library = read('docs/SKILL_LIBRARY.md');
+  const claudeRegistry = read('.claude/SKILLS.md');
+  assert.match(codexReadme, /\(\.\.\/\.\.\/\.\.\/docs\/SKILL_LIBRARY\.md(?:#[^)]*)?\)/);
+  assert.match(claudeRegistry, /\(\.\.\/docs\/SKILL_LIBRARY\.md(?:#[^)]*)?\)/);
+
+  const skillRoot = 'packages/dotfiles/codex/skills';
+  const linked = new Set(
+    Array.from(
+      library.matchAll(/\(\.\.\/packages\/dotfiles\/codex\/skills\/([^/)]+)\/SKILL\.md\)/g),
+      (match) => match[1]
+    )
+  );
+  const installed = readdirSync(path.join(REPO_ROOT, skillRoot)).filter((name) =>
+    existsSync(path.join(REPO_ROOT, skillRoot, name, 'SKILL.md'))
+  );
+  assert.deepEqual(
+    [...linked].sort(),
+    installed.sort(),
+    'Catalog links must match the Codex skill sources'
+  );
+
   const piSystem = read('.pi/APPEND_SYSTEM.md');
   const piPolicyReadme = read('packages/pi-policy-os/README.md');
   const piFrameworkReadme = read('packages/pi-three-tier-framework/README.md');
@@ -394,12 +419,7 @@ test('skills remain wired into Codex installation and Pi discovery docs', () => 
   assert.match(piSkillPaths, /packages\/pi-three-tier-framework\/skills/);
 
   for (const skill of skills) {
-    assert.match(codexReadme, new RegExp(`\\b${skill.name}\\b`));
     assert.match(piSystem, new RegExp(`/skill:${skill.name}\\b`));
-  }
-
-  for (const skill of codexOnlySkills) {
-    assert.match(codexReadme, new RegExp(`\\b${skill.name}\\b`));
   }
 
   assert.match(piPolicyReadme, /\/skill:debug-feedback-loop/);
@@ -519,7 +539,7 @@ test('repo-owned Codex skill installer links the adapted skills', (t) => {
 
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 
-  for (const skill of [...skills, ...codexOnlySkills]) {
+  for (const skill of installerSkills()) {
     const linkedPath = path.join(codexHome, 'skills', skill.name);
     assert(lstatSync(linkedPath).isSymbolicLink(), `${linkedPath} is not a symlink`);
     assert.match(result.stdout, new RegExp(`Linked ${skill.name}\\b`));
@@ -530,4 +550,126 @@ test('repo-owned Codex skill installer links the adapted skills', (t) => {
     '# Preserve me\n',
     'installer modified an unrelated skill'
   );
+});
+
+const installer = path.join(REPO_ROOT, 'packages/dotfiles/scripts/install-codex-skills.sh');
+const installerSource = path.join(REPO_ROOT, 'packages/dotfiles/codex/skills');
+function installerSkills() {
+  return readdirSync(installerSource)
+    .filter(
+      (name) => !name.startsWith('.') && statSync(path.join(installerSource, name)).isDirectory()
+    )
+    .map((name) => ({ name }));
+}
+function runInstaller(codexHome) {
+  return spawnSync('bash', [installer], {
+    encoding: 'utf8',
+    env: { ...process.env, CODEX_HOME: codexHome }
+  });
+}
+
+test('installer preflights every actual skill and preserves every collision type', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'codex-collisions-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const actualSkills = installerSkills();
+  assert(actualSkills.length > 1);
+  for (const { name } of actualSkills) {
+    for (const kind of ['directory', 'file', 'alternate-link', 'dangling-link']) {
+      const home = path.join(root, name, kind);
+      const targetDir = path.join(home, 'skills');
+      mkdirSync(targetDir, { recursive: true });
+      const target = path.join(targetDir, name);
+      const other = path.join(home, 'other');
+      if (kind === 'directory') {
+        mkdirSync(target);
+        writeFileSync(path.join(target, 'keep'), 'personal content');
+      } else if (kind === 'file') {
+        writeFileSync(target, 'personal content');
+      } else {
+        if (kind === 'alternate-link') mkdirSync(other);
+        symlinkSync(other, target);
+      }
+      const existing = actualSkills.find((skill) => skill.name !== name).name;
+      const existingPath = path.join(targetDir, existing);
+      symlinkSync(path.join(installerSource, existing), existingPath);
+      const before = lstatSync(target);
+      const existingBefore = lstatSync(existingPath);
+      const result = runInstaller(home);
+      assert.notEqual(result.status, 0, `${name} ${kind} unexpectedly accepted`);
+      assert.equal(lstatSync(target).ino, before.ino, `${name} ${kind} replaced`);
+      assert.equal(lstatSync(existingPath).ino, existingBefore.ino, 'correct link replaced');
+      assert.deepEqual(
+        readdirSync(targetDir).sort(),
+        [name, existing].sort(),
+        'partial installation'
+      );
+      if (kind === 'directory')
+        assert.equal(readFileSync(path.join(target, 'keep'), 'utf8'), 'personal content');
+      else if (kind === 'file') assert.equal(readFileSync(target, 'utf8'), 'personal content');
+      else assert.equal(readlinkSync(target), other);
+    }
+  }
+});
+
+test('installer preserves correct links and supports concurrent clean installs', async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'codex-concurrent-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const results = await Promise.all(
+    Array.from(
+      { length: 4 },
+      () =>
+        new Promise((resolve, reject) => {
+          const child = spawn('bash', [installer], { env: { ...process.env, CODEX_HOME: home } });
+          child.on('error', reject);
+          child.on('close', resolve);
+        })
+    )
+  );
+  assert.deepEqual(results, [0, 0, 0, 0]);
+  const before = new Map(
+    installerSkills().map(({ name }) => {
+      const target = path.join(home, 'skills', name);
+      assert.equal(readlinkSync(target), path.join(installerSource, name));
+      return [name, lstatSync(target).ino];
+    })
+  );
+  const repeated = runInstaller(home);
+  assert.equal(repeated.status, 0, repeated.stderr);
+  for (const [name, ino] of before)
+    assert.equal(lstatSync(path.join(home, 'skills', name)).ino, ino);
+});
+
+test('installer never follows a destination directory created after preflight', (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'codex-race-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const hook = path.join(home, 'race.cjs');
+  // Inject a competing writer at the syscall boundary, after the full preflight.
+  writeFileSync(
+    hook,
+    `
+    const fs = require('node:fs');
+    const original = fs.symlinkSync;
+    fs.symlinkSync = (source, target) => {
+      fs.mkdirSync(target);
+      fs.writeFileSync(require('node:path').join(target, 'keep'), 'concurrent content');
+      return original(source, target);
+    };
+  `
+  );
+  const result = spawnSync('bash', [installer], {
+    encoding: 'utf8',
+    env: { ...process.env, CODEX_HOME: home, NODE_OPTIONS: `--require=${hook}` }
+  });
+  assert.notEqual(result.status, 0);
+  const targetDir = path.join(home, 'skills');
+  const entries = readdirSync(targetDir);
+  assert.equal(entries.length, 1);
+  const target = path.join(targetDir, entries[0]);
+  assert(lstatSync(target).isDirectory());
+  assert.deepEqual(
+    readdirSync(target),
+    ['keep'],
+    'installer nested a link inside competing directory'
+  );
+  assert.equal(readFileSync(path.join(target, 'keep'), 'utf8'), 'concurrent content');
 });

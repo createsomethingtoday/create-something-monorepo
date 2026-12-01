@@ -1,6 +1,59 @@
 # CREATE SOMETHING skill library
 
-Choose a skill by the work in front of you. Each entry points to the instructions its maintainer edits. The example requests show what to bring and what you should get back.
+Choose a repository skill by the work in front of you. Each entry points to the instructions its maintainer edits. The example requests show what to bring and what you should get back.
+
+## Choose the source and host
+
+Use the host guide to install or invoke the skill you choose.
+
+| Surface | Ownership and use |
+| --- | --- |
+| [Dotfiles Codex skills](../packages/dotfiles/codex/skills/) | The [Codex host guide](../packages/dotfiles/codex/README.md) owns installation, invocation, MCP setup and validation. The installer links this checkout’s sources into the selected Codex home. |
+| [Shared repository skills](../.agents/skills/) | Shared workflows such as `cs-build`, `cs-design`, `cs-release`, `cs-context`, `cs-retro` and Atlas orientation. Claude aliases for shared skills point back to this directory. |
+| [Claude specialist registry](../.claude/SKILLS.md) | Claude-specific triggers, priorities, composability and legacy flat-file skills. The registry identifies its curated subset and links the full source listing, including aliases. |
+| [Pi packages](../.pi/settings.json) | Package-owned skills and prompts loaded by Pi. Use the package guides below for installation and invocation. For a job shared with Codex, follow the Pi package loaded by the active host. |
+| [Webflow submission pack](../skills/README.md) | Creator-facing plugins and portable skill folders, with their own installation and evaluation instructions. |
+
+For a repository UI build, start with shared `cs-design`. It routes design research to `canon-design-review`. For a Claude prose review, `voice-validator` applies the voice guide maintained by `writing-for-humans`.
+
+## Plan, implement and verify a change
+
+| Job | Maintained dotfiles skill | Input and outcome |
+| --- | --- | --- |
+| Prepare a fresh workspace | [bootstrap-gitpod-ona](../packages/dotfiles/codex/skills/bootstrap-gitpod-ona/SKILL.md) | A Gitpod/Ona or fresh checkout. Verify the installed skills before coding. |
+| Bound an ambiguous request | [intent-mapping](../packages/dotfiles/codex/skills/intent-mapping/SKILL.md) | The request, decisions and constraints. Inspect the Intent Packet and acceptance criteria. |
+| Reproduce a failure before patching | [debug-feedback-loop](../packages/dotfiles/codex/skills/debug-feedback-loop/SKILL.md) | A failing behavior. Inspect the reproduction and before/after evidence. |
+| Add behavior through its caller | [tdd-vertical-slice](../packages/dotfiles/codex/skills/tdd-vertical-slice/SKILL.md) | One behavior and public interface. Inspect the failing then passing check. |
+| Design a module boundary | [deep-module-design](../packages/dotfiles/codex/skills/deep-module-design/SKILL.md) | Existing callers and ownership. Inspect the proposed interface and tests. |
+| Rank an ambiguous shortlist | [jev-coding-assist](../packages/dotfiles/codex/skills/jev-coding-assist/SKILL.md) | Candidate code, docs or skills. Inspect advisory ranking, then verify source. See [Jev MCP setup](../packages/dotfiles/codex/jev/README.md). |
+| Route work to Claude-owned tools | [claude-agent-cli-handoff](../packages/dotfiles/codex/skills/claude-agent-cli-handoff/SKILL.md) | A bounded request and access needs. Inspect the handoff packet and execution receipt. |
+
+## Design, explain and write
+
+| Job | Maintained dotfiles skill | Input and outcome |
+| --- | --- | --- |
+| Research and review an interface | [canon-design-review](../packages/dotfiles/codex/skills/canon-design-review/SKILL.md) | The task and working UI. Inspect Mobbin evidence and Canon/rendered checks. |
+| Polish a public page | [canon-public-surface](../packages/dotfiles/codex/skills/canon-public-surface/SKILL.md) | The page and intended reader action. Inspect messaging, design and rendered behavior. |
+| Explain system internals visually | [anatomy-xray](../packages/dotfiles/codex/skills/anatomy-xray/SKILL.md) | Source facts and system relationships. Inspect original SVG views and accessible controls. |
+| Make an exact educational diagram | [svg-education-precision](../packages/dotfiles/codex/skills/svg-education-precision/SKILL.md) | A structured diagram spec. Inspect fit, collision and rendered evidence. |
+| Turn a recording into a walkthrough | [create-something-demo-director](../packages/dotfiles/codex/skills/create-something-demo-director/SKILL.md) | A recording and viewer outcome. Inspect synchronized wayfinding, video and interactive player. |
+| Draft or revise clear prose | [writing-for-humans](../packages/dotfiles/codex/skills/writing-for-humans/SKILL.md) | Reader, job and source facts. Inspect usable prose against the shared voice guide. |
+| Check whether a reader can act | [target-reader-review](../packages/dotfiles/codex/skills/target-reader-review/SKILL.md) | A draft and least-tenured credible reader. Inspect pass, revise or hold with evidence. |
+
+## Operate a Webflow template review
+
+These four skills serve the internal review workflow, distinct from the creator submission pack below. Provide the intended reviewer identity, review context and available evidence; tool access and write approval remain explicit requirements.
+
+| Job | Maintained dotfiles skill | Result to inspect |
+| --- | --- | --- |
+| Pick up and resume a review | [webflow-template-review-reviewer](../packages/dotfiles/codex/skills/webflow-template-review-reviewer/SKILL.md) | Queue, self-assignment, context and safe resume/release guidance. |
+| Calibrate findings | [webflow-template-review-analysis-calibration](../packages/dotfiles/codex/skills/webflow-template-review-analysis-calibration/SKILL.md) | Findings that distinguish Auto, Partial and Manual evidence. |
+| Guard a review write | [webflow-template-review-write-guardrails](../packages/dotfiles/codex/skills/webflow-template-review-write-guardrails/SKILL.md) | Ownership, trace and approval checks or a manual fallback. |
+| Triage a pilot exception | [webflow-template-review-pilot-triage](../packages/dotfiles/codex/skills/webflow-template-review-pilot-triage/SKILL.md) | A bounded diagnosis and recovery path for missing identity, evidence or access. |
+
+## Find and verify public savings
+
+Use [offer-resolution](../packages/dotfiles/codex/skills/offer-resolution/SKILL.md) with a merchant or supported category, need, budget, ZIP code, channel and deadline. Inspect public LTK-first evidence, deterministic scoring and direct offer terms. A requested bounded watch records a baseline and receipts; it does not itself search again, provide scheduling, send notifications or purchase.
 
 ## Prepare a Webflow Marketplace submission
 
@@ -25,7 +78,7 @@ These packages load in the Pi coding agent. The package guides include install c
 
 ## Decide whether to create an Orca bot
 
-Ask the coordinator, “Who should own this work as it recurs?” The [Orca bot design skill](../packages/dotfiles/codex/skills/orca-bot-design/SKILL.md) compares the job with the current roster and recommends an owner, a skill, a temporary worker or a new standing bot. A new bot proposal goes through Orca’s native creation card. To install it for an Orca coordinator, copy the entire `orca-bot-design` folder into that bot’s `.agents/skills/` directory. In its SOUL, direct requests for new or overlapping roles and on-demand assignment retrospectives to this skill. For example, “Review the last 30 days of our internal bot-design sessions. Which recurring requests justify a skill or a bot?” The evaluator uses Node.js and the local Orca CLI. The retrospective also uses the local CTX index.
+Ask the coordinator, “Who should own this work as it recurs?” The [orca-bot-design](../packages/dotfiles/codex/skills/orca-bot-design/SKILL.md) compares the job with the current roster and recommends an owner, a skill, a temporary worker or a new standing bot. A new bot proposal goes through Orca’s native creation card. To install it for an Orca coordinator, copy the entire `orca-bot-design` folder into that bot’s `.agents/skills/` directory. In its SOUL, direct requests for new or overlapping roles and on-demand assignment retrospectives to this skill. For example, “Review the last 30 days of our internal bot-design sessions. Which recurring requests justify a skill or a bot?” The evaluator uses Node.js and the local Orca CLI. The retrospective also uses the local CTX index.
 
 ## Work inside the CREATE SOMETHING repository
 
