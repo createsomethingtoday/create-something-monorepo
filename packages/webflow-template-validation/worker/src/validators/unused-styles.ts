@@ -40,6 +40,8 @@ export interface ClassUsage {
 	stylesheetUrls: Set<string>;
 	/** The site's own Webflow JavaScript, which holds the interaction data. */
 	scriptUrls: Set<string>;
+	/** Class list of each element that has an `id`, by that id. A script can select an element by its id. */
+	elementIds: Map<string, string[]>;
 	/** Raw `href` values of every link, so the caller can reach CMS item pages. */
 	linkHrefs: Set<string>;
 	/** Set by the caller when a page it meant to read did not load. */
@@ -71,7 +73,7 @@ const SITE_SCRIPT = /^https:\/\/(?:cdn\.prod\.website-files\.com|assets\.website
 const SITE_STYLESHEET = /^https:\/\/(?:cdn\.prod\.website-files\.com|assets\.website-files\.com|assets-global\.website-files\.com|uploads-ssl\.webflow\.com)\/[^?#]+\.css(?:[?#].*)?$/i;
 
 export function createClassUsage(): ClassUsage {
-	return { classLists: new Map(), classes: new Set(), scriptText: [], stylesheetUrls: new Set(), scriptUrls: new Set(), linkHrefs: new Set(), incomplete: false, pageCount: 0 };
+	return { classLists: new Map(), classes: new Set(), scriptText: [], stylesheetUrls: new Set(), scriptUrls: new Set(), elementIds: new Map(), linkHrefs: new Set(), incomplete: false, pageCount: 0 };
 }
 
 /** Add one page's elements, scripts and stylesheet links to the usage record. */
@@ -97,6 +99,11 @@ export function collectClassUsage(html: string, usage: ClassUsage): void {
 				const list = classValue.split(/\s+/).filter(Boolean);
 				usage.classLists.set(classValue, list);
 				for (const name of list) usage.classes.add(name);
+			}
+			if (attribs.id && classValue) {
+				// Two pages can use one id for different elements: keep each class once.
+				const known = usage.elementIds.get(attribs.id) || [];
+				usage.elementIds.set(attribs.id, [...new Set([...known, ...classValue.split(/\s+/).filter(Boolean)])]);
 			}
 			if (node.name === 'a' && attribs.href) usage.linkHrefs.add(attribs.href);
 			if (node.name === 'link' && /\bstylesheet\b/i.test(attribs.rel || '') && SITE_STYLESHEET.test(attribs.href || '')) {
@@ -172,12 +179,14 @@ export function findUnusedStyles(css: string, usage: ClassUsage, siteScripts: st
 }
 
 /**
+ * @param limit More styles than this is an error. The worker setting
+ *   `UNUSED_STYLES_PUBLISHED_LIMIT` gives it for the published source.
  * @param source `published` (default): the list comes from the published
  *   pages, and `pageCount` is the number of pages read. `designer`: the list
  *   comes from the Designer's site data (`designer-unused-styles.ts`), which
  *   is the list that the Clean up panel shows.
  */
-export function generateUnusedStyleIssues(result: UnusedStylesResult, pageCount: number, source: 'published' | 'designer' = 'published'): ValidationIssue[] {
+export function generateUnusedStyleIssues(result: UnusedStylesResult, pageCount: number, source: 'published' | 'designer' = 'published', limit: number = UNUSED_STYLES_BLOCK_THRESHOLD): ValidationIssue[] {
 	if (result.unused.length === 0) return [];
 	const names = result.unused.map((style) => style.classes.map((name) => `.${name}`).join(''));
 	const listed = names.slice(0, MAX_LISTED);
@@ -186,7 +195,7 @@ export function generateUnusedStyleIssues(result: UnusedStylesResult, pageCount:
 	const base = {
 		id: 'unused-styles',
 		category: 'Content & Accessibility',
-		severity: names.length > UNUSED_STYLES_BLOCK_THRESHOLD ? 'error' : 'warning'
+		severity: names.length > limit ? 'error' : 'warning'
 	} as const;
 	if (source === 'designer') {
 		return [{

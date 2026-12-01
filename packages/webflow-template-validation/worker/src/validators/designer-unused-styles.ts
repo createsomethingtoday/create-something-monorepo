@@ -342,6 +342,12 @@ export interface AdjustOptions {
 	 * on the published page.
 	 */
 	publishedScripts?: string[];
+	/**
+	 * Class list of each published element that has an `id`, by that id. A
+	 * script can select its element by id (`#reel`) and name no class. Only a
+	 * full run has the published pages.
+	 */
+	publishedElementIds?: Map<string, string[]>;
 	/** Default `count`: a framework utility class stays in the count. */
 	frameworkClasses?: FrameworkClassPolicy;
 }
@@ -372,13 +378,23 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 
 	const classesById = new Map(site.styles.map((style) => [style._id, selectorClasses(style.data.sel).map(unescapeClass)]));
 	const elements = new Map<string, string[]>();
+	// Elements by their HTML id: the published pages, and the elements that the site data holds.
+	const elementsByHtmlId = new Map<string, string[]>(options.publishedElementIds || []);
 	for (const key of ['symbols', 'domNodes'] as const) {
-		for (const node of Array.isArray(site.record[key]) ? (site.record[key] as { _id?: unknown; classes?: unknown }[]) : []) {
+		for (const node of Array.isArray(site.record[key]) ? (site.record[key] as { _id?: unknown; classes?: unknown; data?: { attr?: { id?: unknown } } }[]) : []) {
 			if (node && typeof node._id === 'string' && Array.isArray(node.classes)) {
-				elements.set(node._id, node.classes.flatMap((id) => (typeof id === 'string' ? classesById.get(id) || [] : [])));
+				const classes = node.classes.flatMap((id) => (typeof id === 'string' ? classesById.get(id) || [] : []));
+				elements.set(node._id, classes);
+				const htmlId = node.data?.attr?.id;
+				if (typeof htmlId === 'string' && htmlId && classes.length > 0) elementsByHtmlId.set(htmlId, [...new Set([...(elementsByHtmlId.get(htmlId) || []), ...classes])]);
 			}
 		}
 	}
+	/** The id of an element that the script selects and that has all these classes. */
+	const selectedById = (ids: string[], classes: string[]) => ids.find((id) => {
+		const onElement = elementsByHtmlId.get(id);
+		return onElement !== undefined && classes.every((name) => onElement.includes(name));
+	});
 	const addedByInteraction = interactionClassChanges(site.record, {
 		classesOf: (id) => [...(classesById.get(id) || [])],
 		classesOnElement: (id) => elements.get(id) || null
@@ -414,11 +430,24 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 		// them all: two scripts that each add one class to another element
 		// do not make the combination.
 		const oneScriptAddsAll = fixedNames.length === 0 && added[0] !== null && added[0].scripts.some((code) => added.every((evidence) => evidence !== null && evidence.scripts.includes(code)));
-		const hit = added.findIndex((evidence) => evidence !== null && (fixedNames.length === 0 ? oneScriptAddsAll : fixedNames.some((name) => evidence.names(name))));
+		let byId: string | undefined;
+		const hit = added.findIndex((evidence) => {
+			if (evidence === null) return false;
+			if (fixedNames.length === 0) return oneScriptAddsAll;
+			if (fixedNames.some((name) => evidence.names(name))) return true;
+			// The script names no class of the element: it can select it by id.
+			byId = selectedById(evidence.ids(), fixedNames);
+			return byId !== undefined;
+		});
 		if (hit >= 0) {
 			if (fixed.length === 0 || site.usedClassSets.some((used) => fixed.every((name) => used.has(name)))) {
 				const evidence = added[hit]!;
-				removed.push({ style: selectorOf(style), rule: 'script-adds-class', className: style.classes[hit], evidence: `${evidence.where}: ${evidence.snippet}` });
+				removed.push({
+					style: selectorOf(style),
+					rule: 'script-adds-class',
+					className: style.classes[hit],
+					evidence: `${evidence.where}: ${evidence.snippet}${byId ? ` (the script selects #${byId}, an element with the other classes)` : ''}`
+				});
 				continue;
 			}
 		}
@@ -456,20 +485,33 @@ export type ExpiredLinkPolicy = 'note' | 'block';
 export interface UnusedStylesPolicy {
 	expiredLink: ExpiredLinkPolicy;
 	frameworkClasses: FrameworkClassPolicy;
+	/**
+	 * The limit of the check of the published pages (a run with no preview
+	 * link): more styles than this is an error. That list is not the
+	 * Designer list, so it has its own limit.
+	 */
+	publishedLimit: number;
 }
 
-export const DEFAULT_UNUSED_STYLES_POLICY: UnusedStylesPolicy = { expiredLink: 'note', frameworkClasses: 'count' };
+/** The limit of the published-page check when no setting gives one. */
+export const DEFAULT_PUBLISHED_UNUSED_STYLES_LIMIT = 10;
+
+export const DEFAULT_UNUSED_STYLES_POLICY: UnusedStylesPolicy = { expiredLink: 'note', frameworkClasses: 'count', publishedLimit: DEFAULT_PUBLISHED_UNUSED_STYLES_LIMIT };
 
 /**
  * The policy from the worker settings `UNUSED_STYLES_EXPIRED_LINK_POLICY`
- * (`note` or `block`) and `UNUSED_STYLES_FRAMEWORK_CLASSES` (`count` or
- * `remove`). Any other value, and no value, gives the default.
+ * (`note` or `block`), `UNUSED_STYLES_FRAMEWORK_CLASSES` (`count` or
+ * `remove`) and `UNUSED_STYLES_PUBLISHED_LIMIT` (a whole number from 0 to
+ * 1000; `0` blocks on any style). Any other value, and no value, gives the
+ * default.
  */
 export function unusedStylesPolicyFromEnv(env: unknown): UnusedStylesPolicy {
-	const settings = (env || {}) as { UNUSED_STYLES_EXPIRED_LINK_POLICY?: unknown; UNUSED_STYLES_FRAMEWORK_CLASSES?: unknown };
+	const settings = (env || {}) as { UNUSED_STYLES_EXPIRED_LINK_POLICY?: unknown; UNUSED_STYLES_FRAMEWORK_CLASSES?: unknown; UNUSED_STYLES_PUBLISHED_LIMIT?: unknown };
+	const limit = typeof settings.UNUSED_STYLES_PUBLISHED_LIMIT === 'string' && /^\d{1,4}$/.test(settings.UNUSED_STYLES_PUBLISHED_LIMIT.trim()) ? Number(settings.UNUSED_STYLES_PUBLISHED_LIMIT.trim()) : NaN;
 	return {
 		expiredLink: settings.UNUSED_STYLES_EXPIRED_LINK_POLICY === 'block' ? 'block' : 'note',
-		frameworkClasses: settings.UNUSED_STYLES_FRAMEWORK_CLASSES === 'remove' ? 'remove' : 'count'
+		frameworkClasses: settings.UNUSED_STYLES_FRAMEWORK_CLASSES === 'remove' ? 'remove' : 'count',
+		publishedLimit: limit >= 0 && limit <= 1000 ? limit : DEFAULT_PUBLISHED_UNUSED_STYLES_LIMIT
 	};
 }
 

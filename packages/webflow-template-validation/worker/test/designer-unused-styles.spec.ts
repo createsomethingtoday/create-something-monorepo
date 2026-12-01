@@ -237,7 +237,7 @@ describe('checkUnusedStylesByPreviewLink', () => {
 	});
 
 	it('blocks on an expired link only when the policy asks for it, and never on a rate limit', async () => {
-		const block = { expiredLink: 'block', frameworkClasses: 'count' } as const;
+		const block = { expiredLink: 'block', frameworkClasses: 'count', publishedLimit: 10 } as const;
 		vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
 		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'expired', blocking: true });
 		vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429 })));
@@ -343,6 +343,35 @@ describe('adjustUnusedStyles', () => {
 			customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>'
 		});
 		expect(removedBy(data)).toEqual(['.nav.is-open script-adds-class']);
+	});
+
+	it('removes a combo class when the script selects its element by id and that element has the other classes', () => {
+		const reel = style('.reel', { onPage: true });
+		const code = 'var el = document.querySelector("#stage"); el.classList.add("is-pin")';
+		const data = site([...base(), reel, style('.reel.is-pin')], { customCodeSitePostBody: `<script>${code}</script>` });
+		// Without the published pages, nothing says which element has the id.
+		expect(removedBy(data)).toEqual([]);
+		// A full run has the element ids of the published pages.
+		const full = adjustUnusedStyles(data, { publishedElementIds: new Map([['stage', ['reel', 'section']]]) })!;
+		expect(full.removed).toMatchObject([{ style: '.reel.is-pin', rule: 'script-adds-class', className: 'is-pin' }]);
+		expect(full.removed[0].evidence).toContain('the script selects #stage');
+		// getElementById is read too.
+		const byGet = site([...base(), reel, style('.reel.is-pin')], { customCodeSitePostBody: '<script>document.getElementById("stage").classList.add("is-pin")</script>' });
+		expect(removedBy(byGet, { publishedElementIds: new Map([['stage', ['reel']]]) })).toEqual(['.reel.is-pin script-adds-class']);
+		// The element with the id has other classes: the style stays.
+		expect(removedBy(data, { publishedElementIds: new Map([['stage', ['other']]]) })).toEqual([]);
+		// No element has the id (a hex color in a string looks like an id).
+		const color = site([...base(), reel, style('.reel.is-pin')], { customCodeSitePostBody: '<script>el.style.color = "#stage"; el.classList.add("is-pin")</script>' });
+		expect(removedBy(color, { publishedElementIds: new Map([['hero', ['reel']]]) })).toEqual([]);
+	});
+
+	it('reads the id of an element that the site data holds', () => {
+		const reel = style('.reel');
+		const data = site([...base(), reel, style('.reel.is-pin')], {
+			domNodes: [{ _id: id(), classes: [reel._id], data: { attr: { id: 'stage' } } }],
+			customCodeSitePostBody: '<script>document.getElementById("stage").classList.add("is-pin")</script>'
+		});
+		expect(removedBy(data)).toEqual(['.reel.is-pin script-adds-class']);
 	});
 
 	it('keeps a combo class when two scripts each add one of its classes to another element', () => {
@@ -451,7 +480,9 @@ describe('adjustUnusedStyles: classes that an interaction or a component default
 		const data = site([style('.hero', { onPage: true }), dark, style('.pane', { onPage: true }), style('.pane.disabled.is-dark'), style('.pane.is-dark'), style('.tab.is-dark'), style('.tab', { onPage: true })], {
 			ix3Timelines: [
 				{ id: 't-1', deleted: false, actions: [{ targets: [['wf:selector', '.pane:not(.disabled)', {}]], properties: classChange('addClass', [dark._id]) }] },
-				{ id: 't-2', deleted: false, actions: [{ targets: [['wf:selector', '.list:has(.tab)', {}]], properties: classChange('addClass', [dark._id]) }] }
+				{ id: 't-2', deleted: false, actions: [{ targets: [['wf:selector', '.list:has(.tab)', {}]], properties: classChange('addClass', [dark._id]) }] },
+				// An attribute value with a dot is not a class of the target.
+				{ id: 't-3', deleted: false, actions: [{ targets: [['wf:selector', '.pane[data-target=".disabled"]', {}]], properties: classChange('addClass', [dark._id]) }] }
 			]
 		});
 		const result = adjustUnusedStyles(data)!;
@@ -516,9 +547,11 @@ describe('generateDesignerUnusedStyleIssues', () => {
 
 describe('unusedStylesPolicyFromEnv', () => {
 	it('keeps the behavior of today unless a setting asks for a change', () => {
-		expect(unusedStylesPolicyFromEnv(undefined)).toEqual({ expiredLink: 'note', frameworkClasses: 'count' });
-		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'yes', UNUSED_STYLES_FRAMEWORK_CLASSES: 1 })).toEqual({ expiredLink: 'note', frameworkClasses: 'count' });
-		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'block', UNUSED_STYLES_FRAMEWORK_CLASSES: 'remove' })).toEqual({ expiredLink: 'block', frameworkClasses: 'remove' });
+		expect(unusedStylesPolicyFromEnv(undefined)).toEqual({ expiredLink: 'note', frameworkClasses: 'count', publishedLimit: 10 });
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'yes', UNUSED_STYLES_FRAMEWORK_CLASSES: 1, UNUSED_STYLES_PUBLISHED_LIMIT: 'any' })).toEqual({ expiredLink: 'note', frameworkClasses: 'count', publishedLimit: 10 });
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'block', UNUSED_STYLES_FRAMEWORK_CLASSES: 'remove', UNUSED_STYLES_PUBLISHED_LIMIT: '0' })).toEqual({ expiredLink: 'block', frameworkClasses: 'remove', publishedLimit: 0 });
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_PUBLISHED_LIMIT: '-1' }).publishedLimit).toBe(10);
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_PUBLISHED_LIMIT: 3 }).publishedLimit).toBe(10);
 		expect(expiredPreviewLinkIssue()).toMatchObject({ id: 'unused-styles-preview-link-expired', severity: 'error' });
 	});
 });
