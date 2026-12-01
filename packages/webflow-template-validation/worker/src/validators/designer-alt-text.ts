@@ -187,7 +187,7 @@ export function generateDesignerAltTextIssues(result: DesignerAltTextResult, blo
 			message: `${result.missing.length} image(s) have no alt text and are not set as decorative`,
 			description:
 				`In the Designer, these images have no alt text, and their setting is not "Decorative". A published page does not show the difference, because both publish an empty alt attribute. ` +
-				`This check read the page "${result.pageTitle}" and the ${result.componentsRead} component(s) on it (${result.imagesChecked} images). The Audit panel in the Designer shows the same finding for each other page.`,
+				`This check read the page "${result.pageTitle}" and the ${result.componentsRead} component(s) on it (${result.imagesChecked} images). Use the Audit panel in the Designer to check the other pages.`,
 			howToFix:
 				'Select the image and open its settings. Write alt text that describes the image, or set the alt text to "Decorative" for an image that adds no information. ' +
 				'An image that uses the alt text of its asset needs alt text on the asset in the Assets panel. Then publish the site.',
