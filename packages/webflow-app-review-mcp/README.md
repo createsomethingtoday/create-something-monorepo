@@ -97,6 +97,9 @@ Optional:
 - `app_review_set_marketplace_status`
 - `app_review_get_live_listing`
 - `app_review_set_live_listing`
+- `app_review_prepare_admin_listing_verify`
+- `app_review_prepare_admin_listing_update_execute`
+- `app_review_prepare_admin_listing_fill`
 - `app_review_search_developer_docs`
 
 Developer docs search:
@@ -108,6 +111,26 @@ Developer docs search:
   With no mode, the tool falls back to the answer when the index is not bound or fails, and
   says so in `fallback_reason`. Deploy the index Worker before this one: the binding in
   `worker/wrangler.toml` makes the deploy fail when that service does not exist.
+
+Admin listing scripts (the Admin step of a Meta Update):
+
+- `app_review_prepare_admin_listing_verify`, `app_review_prepare_admin_listing_update_execute` and
+  `app_review_prepare_admin_listing_fill` make a console script for the Admin app edit page
+  (`https://webflow.com/apps/detail/<slug>/edit`). The values come from the Airtable asset. The
+  MCP makes no Webflow write: the reviewer runs the script in their own Admin session.
+- The verify script reads the listing and prints a comparison. The fill script puts values in the
+  form inputs and sends nothing; the reviewer clicks Save. The update script writes after the
+  reviewer accepts each field and the final confirmation.
+- The update script reads the listing first and sends both legal URLs, the full
+  `integrationMetadata` and the full `support` pair on each write. The Admin route sets the legal
+  URLs from every body and replaces the other two as whole objects, so a partial body clears data.
+- The update script reads the listing again before it sends, and stops when the listing changed
+  while the dialogs were open. It also stops when the listing holds a promo video URL that the
+  route refuses, because the route then refuses each `integrationMetadata` write.
+- No script clears a field or changes an image, the name, the slug, the status or the visibility.
+  Alt text is written onto the images the listing has now. Pass `fields` to limit the fields.
+- The tools read the listing through the key route to get the slug and to prove that the listing
+  belongs to the asset, so they are off until `MARKETPLACE_ADMIN_API_KEY` is set.
 
 Write posture:
 
