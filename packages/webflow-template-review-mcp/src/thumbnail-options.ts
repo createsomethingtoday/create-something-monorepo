@@ -425,6 +425,8 @@ export interface ThumbnailOptionsResult {
     page_height_px: number;
     hover_start_y: number;
     duration_ms: number;
+    /** The window captures (PNG) that went from the browser to the server and back to the compose page. */
+    segments: { count: number; png_bytes_total: number; png_bytes_largest: number };
   };
   colours: { base: string; accent: string | null };
   backgrounds: Partial<Record<ThumbnailOptionName, ThumbnailBackground>>;

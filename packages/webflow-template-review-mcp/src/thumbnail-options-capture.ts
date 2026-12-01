@@ -421,6 +421,7 @@ export async function captureThumbnailOptions(
     }
 
     let token = 0;
+    const segments = { count: 0, png_bytes_total: 0, png_bytes_largest: 0 };
     const shootRegion = async (kind: ThumbnailKind, y: number): Promise<RegionCapture> => {
       const regionHeight = Math.min(settings.regionHeight, info.pageHeight - y);
       await compose.evaluate(`window.__reset(${JSON.stringify(kind)})`);
@@ -443,6 +444,10 @@ export async function captureThumbnailOptions(
           if (index === 1) rawMoved = tracked;
         }
         const data = (await site.screenshot({ type: 'png', encoding: 'base64' })) as string;
+        const pngBytes = Math.floor((data.length * 3) / 4);
+        segments.count += 1;
+        segments.png_bytes_total += pngBytes;
+        segments.png_bytes_largest = Math.max(segments.png_bytes_largest, pngBytes);
         await compose.evaluate(`window.__addSegment(${JSON.stringify({ kind, data, top, width: viewW, height: viewH })})`);
       }
       let moved: MovedElement[] = [];
@@ -569,6 +574,7 @@ export async function captureThumbnailOptions(
         page_height_px: info.pageHeight,
         hover_start_y: hoverY,
         duration_ms: Date.now() - started,
+        segments,
       },
       colours: { base: rgbToHex(colours.base), accent: colours.accent ? rgbToHex(colours.accent) : null },
       backgrounds,

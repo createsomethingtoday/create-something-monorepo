@@ -2281,7 +2281,7 @@ test('template_review_make_thumbnail_options is a read-only tool, also in a read
           return {
             final_url: request.url,
             page_title: 'Example',
-            capture: { method: 'joined', window: '1440x1050', load_state: 'networkidle', page_height_px: 9000, hover_start_y: 2000, duration_ms: 1 },
+            capture: { method: 'joined', window: '1440x1050', load_state: 'networkidle', page_height_px: 9000, hover_start_y: 2000, duration_ms: 1, segments: { count: 4, png_bytes_total: 4, png_bytes_largest: 1 } },
             colours: { base: '#ffffff', accent: null },
             backgrounds: {},
             hidden_overlays: [],
