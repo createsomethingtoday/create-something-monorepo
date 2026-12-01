@@ -522,12 +522,15 @@ test('route: the indexed check answers with no Airtable read', async () => {
 
 test('route: the indexed check keeps the exceptions of the name route ("relay", the fixed names)', async () => {
   const env = createEnv();
-  installAirtable([...ASSETS, asset('rec00000000000011', 'Relay Dunes'), asset('rec00000000000012', 'Noda')]);
+  installAirtable([...ASSETS, asset('rec00000000000011', 'Relay Dunes'), asset('rec00000000000012', 'Sanavolde')]);
   await runNameIndexSync(env, NAME_INDEX_REBUILD_CRON, clock(new Date().toISOString()));
   installNoAirtable();
 
   const oneRelay = await post('/api/checkTemplateNameIndexed', { templatename: 'Relay Dunes' }, env);
-  const exception = await post('/api/checkTemplateNameIndexed', { templatename: 'Noda' }, env);
+  // "sana" is one of the fixed names of the name route: it is not "taken" by a
+  // name that contains it. Another part of the same name is.
+  const exception = await post('/api/checkTemplateNameIndexed', { templatename: 'Sana' }, env);
+  const noException = await post('/api/checkTemplateNameIndexed', { templatename: 'Sanav' }, env);
 
   // One "relay" name exists: a second one is permitted by the name route. The
   // form's own rule still reserves the exact name.
@@ -536,6 +539,7 @@ test('route: the indexed check keeps the exceptions of the name route ("relay", 
     { reserved: true, taken: false }
   );
   assert.equal(exception.payload.taken, false);
+  assert.equal(noException.payload.taken, true);
 });
 
 test('route: a stale, empty or off index says "not indexed" with the reason and no verdict', async () => {
