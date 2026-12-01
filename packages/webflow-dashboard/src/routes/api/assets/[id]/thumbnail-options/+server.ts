@@ -1,7 +1,7 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getAirtableClient } from '$lib/server/airtable';
-import { getThumbnailJobs, readThumbnailOptions, startThumbnailOptions } from '$lib/server/thumbnail-maker';
+import { getThumbnailJobs, readThumbnailOptions, readThumbnailStartAttempt, startThumbnailOptions } from '$lib/server/thumbnail-maker';
 
 /**
  * Thumbnail options for one listing ("make options from my published site").
@@ -25,20 +25,20 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 export const POST: RequestHandler = async ({ params, locals, platform, request }) => {
 	if (!locals.user?.email) throw error(401, 'Unauthorized');
 	if (!platform?.env) throw error(500, 'Platform environment not available');
-	// The body is optional and small: { attempt }. A body that is too large or not JSON is read as no body.
-	const text = Number(request.headers.get('Content-Length') ?? '0') <= 256 ? (await request.text().catch(() => '')).slice(0, 256) : '';
-	let attempt: unknown;
-	try {
-		attempt = text ? (JSON.parse(text) as { attempt?: unknown } | null)?.attempt : undefined;
-	} catch {
-		attempt = undefined;
-	}
+	// The setting first: with the maker off, no byte of the body is read.
+	const jobs = getThumbnailJobs(platform.env);
+	if (!jobs) return json({ ok: false, code: 'DISABLED', message: 'Thumbnail options are turned off.' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+	// The body is optional and small: { attempt }. It is read with a byte limit while it streams. A body over the
+	// limit is refused and no run starts; no body (an older page) starts a run with no id.
+	const body = await readThumbnailStartAttempt(request);
+	if (body.tooLarge) return json({ ok: false, code: 'BAD_REQUEST', message: 'The request is too large.' }, { status: 413, headers: { 'Cache-Control': 'no-store' } });
+	const attempt = body.attempt;
 	const result = await startThumbnailOptions({
 		attempt,
 		assetId: params.id,
 		email: locals.user.email,
 		airtable: getAirtableClient(platform.env),
-		jobs: getThumbnailJobs(platform.env)
+		jobs
 	});
 	return json(result.body, { status: result.status, headers: { 'Cache-Control': 'no-store' } });
 };

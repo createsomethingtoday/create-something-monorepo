@@ -90,6 +90,50 @@ export interface AssetLookup {
 
 const ATTEMPT_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** The largest body of a start: `{ "attempt": "<uuid>" }` is 50 bytes. */
+export const THUMBNAIL_START_MAX_BODY_BYTES = 256;
+
+/**
+ * The `attempt` of a start request, read with a byte limit while the body
+ * streams: no more than the limit is ever held. No body (an older page) gives
+ * no attempt. A body over the limit gives `tooLarge`, and the caller starts
+ * nothing. A small body that is not JSON gives no attempt.
+ */
+export async function readThumbnailStartAttempt(request: Request, maxBytes: number = THUMBNAIL_START_MAX_BODY_BYTES): Promise<{ tooLarge: false; attempt: unknown } | { tooLarge: true }> {
+	if (Number(request.headers.get('Content-Length') ?? '0') > maxBytes) {
+		await request.body?.cancel().catch(() => undefined);
+		return { tooLarge: true };
+	}
+	const reader = request.body?.getReader();
+	if (!reader) return { tooLarge: false, attempt: undefined };
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		total += value.byteLength;
+		if (total > maxBytes) {
+			// The read stops here. The rest of the body is not taken.
+			await reader.cancel().catch(() => undefined);
+			return { tooLarge: true };
+		}
+		chunks.push(value);
+	}
+	if (total === 0) return { tooLarge: false, attempt: undefined };
+	const bytes = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	try {
+		const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { attempt?: unknown } | null;
+		return { tooLarge: false, attempt: parsed && typeof parsed === 'object' ? parsed.attempt : undefined };
+	} catch {
+		return { tooLarge: false, attempt: undefined };
+	}
+}
+
 /** Starts a run for a listing of the signed-in creator. */
 export async function startThumbnailOptions(input: {
 	assetId: string;
