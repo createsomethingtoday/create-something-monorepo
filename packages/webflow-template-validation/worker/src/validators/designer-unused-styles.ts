@@ -384,6 +384,18 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 		classesOnElement: (id) => elements.get(id) || null
 	});
 	const inPropertyDefault = propertyDefaultStyleIds(site.record.symbols);
+	// The text also needs the parent styles of a combo class that it has.
+	const parentOfStyle = new Map<string, string>();
+	for (const style of site.styles) {
+		for (const child of Array.isArray(style.data.children) ? style.data.children : []) parentOfStyle.set(child, style._id);
+	}
+	for (const id of [...inPropertyDefault]) {
+		let parent = parentOfStyle.get(id);
+		for (let depth = 0; parent !== undefined && depth < 20 && !inPropertyDefault.has(parent); depth++) {
+			inPropertyDefault.add(parent);
+			parent = parentOfStyle.get(parent);
+		}
+	}
 
 	const designer: UnusedStyle[] = [];
 	const adjusted: UnusedStyle[] = [];
@@ -398,7 +410,11 @@ export function adjustUnusedStyles(siteData: unknown, options: AdjustOptions = {
 		// the script must name one of them: it then works on that element.
 		const fixed = rawClasses.filter((_, index) => !added[index]);
 		const fixedNames = style.classes.filter((_, index) => !added[index]);
-		const hit = added.findIndex((evidence) => evidence !== null && (fixedNames.length === 0 || fixedNames.some((name) => evidence.names(name))));
+		// When scripts add every class of the selector, one script must add
+		// them all: two scripts that each add one class to another element
+		// do not make the combination.
+		const oneScriptAddsAll = fixedNames.length === 0 && added[0] !== null && added[0].scripts.some((code) => added.every((evidence) => evidence !== null && evidence.scripts.includes(code)));
+		const hit = added.findIndex((evidence) => evidence !== null && (fixedNames.length === 0 ? oneScriptAddsAll : fixedNames.some((name) => evidence.names(name))));
 		if (hit >= 0) {
 			if (fixed.length === 0 || site.usedClassSets.some((used) => fixed.every((name) => used.has(name)))) {
 				const evidence = added[hit]!;

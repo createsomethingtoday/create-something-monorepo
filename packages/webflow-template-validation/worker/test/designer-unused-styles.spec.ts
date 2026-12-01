@@ -343,6 +343,17 @@ describe('adjustUnusedStyles', () => {
 		expect(removedBy(data)).toEqual(['.nav.is-open script-adds-class']);
 	});
 
+	it('keeps a combo class when two scripts each add one of its classes to another element', () => {
+		const data = site([style('.hero', { onPage: true }), style('.nav.is-open')], {
+			customCodeSiteHead: '<script>document.querySelector("#nav").classList.add("nav")</script>',
+			customCodeSitePostBody: '<script>document.querySelector("#menu").classList.add("is-open")</script>'
+		});
+		expect(removedBy(data)).toEqual([]);
+		// One script that adds both classes makes the combination.
+		const one = site([style('.hero', { onPage: true }), style('.nav.is-open')], { customCodeSitePostBody: '<script>el.classList.add("nav"); el.classList.add("is-open")</script>' });
+		expect(removedBy(one)).toEqual(['.nav.is-open script-adds-class']);
+	});
+
 	it('keeps a combo class when its base class is not on an element', () => {
 		const data = site([...base(), style('.faq.is-open'), style('.is-open')], { customCodeSitePostBody: '<script>document.querySelector(".faq").classList.add("is-open")</script>' });
 		// `.is-open` alone needs no other class. `.faq` is on no element.
@@ -421,6 +432,31 @@ describe('adjustUnusedStyles: classes that an interaction or a component default
 		const result = adjustUnusedStyles(data)!;
 		expect(result.removed.map((entry) => `${entry.style} ${entry.rule}`)).toEqual(['.pane.is-dark interaction-adds-class', '.row.is-dark interaction-adds-class', '.tab.is-dark interaction-adds-class']);
 		expect(result.adjusted.map((entry) => entry.name)).toEqual(['gone is-dark', 'hero is-dark']);
+	});
+
+	it('does not read a class inside :not() as a class of the interaction target', () => {
+		const dark = style('.is-dark', { onPage: true });
+		const data = site([style('.hero', { onPage: true }), dark, style('.pane', { onPage: true }), style('.pane.disabled.is-dark'), style('.pane.is-dark'), style('.tab.is-dark'), style('.tab', { onPage: true })], {
+			ix3Timelines: [
+				{ id: 't-1', deleted: false, actions: [{ targets: [['wf:selector', '.pane:not(.disabled)', {}]], properties: classChange('addClass', [dark._id]) }] },
+				{ id: 't-2', deleted: false, actions: [{ targets: [['wf:selector', '.list:has(.tab)', {}]], properties: classChange('addClass', [dark._id]) }] }
+			]
+		});
+		const result = adjustUnusedStyles(data)!;
+		expect(result.removed.map((entry) => entry.style)).toEqual(['.pane.is-dark']);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['pane disabled is-dark', 'tab is-dark']);
+	});
+
+	it('removes the parent of a combo class that the default text of a component property has', () => {
+		const combo = style('.footer-sub.is-small');
+		const parent = style('.footer-sub', { children: [combo._id] });
+		const used = style('.footer');
+		const data = site([style('.hero', { onPage: true }), parent, combo, used, style('.old')], {
+			symbols: [{ _id: id(), classes: [used._id], data: { sym: { root: true, defaultData: JSON.stringify({ styleBlockIds: [combo._id] }) } } }]
+		});
+		const result = adjustUnusedStyles(data)!;
+		expect(result.removed.map((entry) => `${entry.style} ${entry.rule}`)).toEqual(['.footer-sub component-default-uses-class', '.footer-sub.is-small component-default-uses-class']);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['old']);
 	});
 
 	it('removes a class that the default text of a component property has', () => {

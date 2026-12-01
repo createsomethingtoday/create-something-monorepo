@@ -38,6 +38,8 @@ export interface RuntimeClassEvidence {
 	snippet: string;
 	/** True when the script that adds the class also has this other class name. */
 	names(otherClass: string): boolean;
+	/** Each script that adds the class. Two classes that one script adds can be on one element. */
+	scripts: string[];
 }
 
 export interface ScriptSource {
@@ -150,6 +152,7 @@ export function createRuntimeClassFinder(scripts: ScriptSource[]): (className: s
 					found = {
 						where: script.where,
 						snippet,
+						scripts: adding,
 						names: (otherClass) => {
 							const other = new RegExp(`(?<![\\w-])${escapeRegExp(otherClass)}(?![\\w-])`);
 							return adding.some((code) => other.test(code));
@@ -227,7 +230,12 @@ type TargetEntry = [kind?: unknown, value?: unknown, ...rest: unknown[]];
 
 /** Class names in the last part of a CSS selector: `.list .pane.is-big:hover` gives `pane` and `is-big`. */
 function classesOfLastCompound(selector: string): string[] {
-	const last = selector.trim().split(/[\s>+~]+/).pop() || '';
+	// A class inside :not() is one the element must not have, and :nth-child()
+	// names a position. Another pseudo-class with an argument (:is, :where,
+	// :has) is not read: no answer.
+	const positive = selector.replace(/:(?:not|nth-[a-z-]+)\([^()]*\)/g, '');
+	if (/[()]/.test(positive)) return [];
+	const last = positive.trim().split(/[\s>+~]+/).pop() || '';
 	return [...last.matchAll(/\.((?:\\.|[\w-])+)/g)].map((match) => match[1].replace(/\\(.)/g, '$1'));
 }
 
