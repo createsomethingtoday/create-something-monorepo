@@ -53,8 +53,10 @@ export async function callOpenAiDirect(input: ModelCallInput): Promise<ModelCall
   return {
     text,
     costUsd: openAiCost(input.model, promptTokens, completionTokens),
+    byok: null,
     promptTokens,
     completionTokens,
+    reasoningTokens: null,
     provider: 'openai-direct'
   };
 }

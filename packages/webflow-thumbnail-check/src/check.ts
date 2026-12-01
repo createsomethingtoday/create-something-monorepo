@@ -1,4 +1,4 @@
-import { callModel, ModelCallError } from './openrouter';
+import { callModel, DEFAULT_BASE_URL, ModelCallError } from './openrouter';
 import { parseModelAnswer, type Finding } from './parse';
 import {
   creatorWarnings,
@@ -17,6 +17,9 @@ export interface CheckStore {
 
 export interface CheckEnv {
   THUMBNAIL_CHECK_POLICY?: string;
+  /** API base URL of the model call. Default: OpenRouter. Only https is accepted. */
+  THUMBNAIL_CHECK_BASE_URL?: string;
+  /** The model id as the API at the base URL names it (OpenRouter: "openai/gpt-5-mini"). */
   THUMBNAIL_CHECK_MODEL?: string;
   /** "low" by default. "none" sends no reasoning field (for a model that does not reason). */
   THUMBNAIL_CHECK_REASONING_EFFORT?: string;
@@ -34,14 +37,18 @@ export const DEFAULTS = {
    * reasoning, through OpenRouter. The two smaller OpenAI models gave too many
    * false notes.
    */
+  baseUrl: DEFAULT_BASE_URL,
   model: 'openai/gpt-5-mini',
   reasoningEffort: 'low',
   /**
    * Time budget of the model call. After it the check stops with no finding and
-   * the upload continues. Measured with this model on 897 public thumbnails
-   * (OpenAI API, direct, 2026-11-30): median 4.4 s, 95% within 6.4 s, 99% within
-   * 7.7 s, slowest 9.4 s. At 8 s, 892 of 897 calls finish (99.4%); at 6 s, 92.5%;
-   * at 10 s, all. Not measured through OpenRouter.
+   * the upload continues. Measured with this model on the same 897 public thumbnails:
+   * - OpenAI API, direct, 2026-11-30: median 4.4 s, 95% within 6.4 s, 99% within
+   *   7.7 s. At 8 s, 892 of 897 calls finish (99.4%).
+   * - Through OpenRouter (the service path), 2026-12-01: median 6.0 s, 95% within
+   *   8.6 s, 99% within 10.4 s. At 8 s, 818 of 897 calls finish (91.2%); at 10 s,
+   *   887 (98.9%). The two runs were on different days, so part of the difference
+   *   can be the provider's load. The owner decides if this value changes.
    */
   timeoutMs: 8000,
   /** A thumbnail is at most 300 KB by the upload rule. A larger image is not sent. */
@@ -212,6 +219,7 @@ export async function checkThumbnail(
     try {
       answer = await callModel({
         apiKey,
+        baseUrl: env.THUMBNAIL_CHECK_BASE_URL?.trim() || DEFAULTS.baseUrl,
         model,
         imageBase64: toBase64(input.bytes),
         mimeType: 'image/webp',

@@ -10,6 +10,7 @@
   "vars": {
     // The one policy setting: "off" | "reviewer" | "creator". Off = no model call.
     "THUMBNAIL_CHECK_POLICY": "off",
+    "THUMBNAIL_CHECK_BASE_URL": "https://openrouter.ai/api/v1",
     "THUMBNAIL_CHECK_MODEL": "openai/gpt-5-mini",
     "THUMBNAIL_CHECK_REASONING_EFFORT": "low",
     "THUMBNAIL_CHECK_TIMEOUT_MS": "8000",

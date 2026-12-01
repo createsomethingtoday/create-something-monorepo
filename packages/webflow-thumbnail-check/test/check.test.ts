@@ -5,7 +5,7 @@ import worker from '../src/index';
 import { parseModelAnswer } from '../src/parse';
 import { creatorWarnings, readPolicy } from '../src/policy';
 import { buildUserText } from '../src/prompt';
-import { buildRequestBody } from '../src/openrouter';
+import { buildRequestBody, callModel, chatCompletionsUrl } from '../src/openrouter';
 
 function webp(size = 64): ArrayBuffer {
   const bytes = new Uint8Array(size);
@@ -188,6 +188,45 @@ test('reasoning effort: "none" sends no reasoning field', async () => {
   await checkThumbnail({ ...env('creator'), THUMBNAIL_CHECK_REASONING_EFFORT: 'none', THUMBNAIL_CHECK_MODEL: 'openai/gpt-4.1' }, { bytes: webp(), role: 'main' }, { ...quiet, fetchImpl: model.fetchImpl });
   assert.equal('reasoning' in model.calls[0].body, false);
   assert.equal(model.calls[0].body.model, 'openai/gpt-4.1');
+});
+
+test('base URL and model id are settings; the default is OpenRouter; only https is accepted', async () => {
+  const byDefault = mockModel(answer({}));
+  await checkThumbnail(env('reviewer'), { bytes: webp(), role: 'main' }, { ...quiet, fetchImpl: byDefault.fetchImpl });
+  assert.equal(byDefault.calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(byDefault.calls[0].body.model, 'openai/gpt-5-mini');
+  assert.equal(byDefault.calls[0].auth, 'Bearer test-key');
+
+  const set = mockModel(answer({}));
+  await checkThumbnail(
+    { ...env('reviewer'), THUMBNAIL_CHECK_BASE_URL: 'https://gateway.example/api/v1/', THUMBNAIL_CHECK_MODEL: 'vendor/model-x' },
+    { bytes: webp(), role: 'main' },
+    { ...quiet, fetchImpl: set.fetchImpl }
+  );
+  assert.equal(set.calls[0].url, 'https://gateway.example/api/v1/chat/completions');
+  assert.equal(set.calls[0].body.model, 'vendor/model-x');
+
+  assert.equal(chatCompletionsUrl('http://gateway.example/v1'), 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(chatCompletionsUrl('not a url'), 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(chatCompletionsUrl(''), 'https://openrouter.ai/api/v1/chat/completions');
+});
+
+test('cost: usage.cost plus the upstream cost when the organization key serves the call', async () => {
+  const body = (usage: unknown) => async () =>
+    new Response(JSON.stringify({ provider: 'OpenAI', choices: [{ message: { content: answer({}) } }], usage }), { status: 200 });
+  const call = async (usage: unknown) =>
+    callModel({ apiKey: 'k', model: 'm', imageBase64: '', mimeType: 'image/webp', role: 'main', fetchImpl: mockModel(body(usage)).fetchImpl });
+
+  const own = await call({ cost: 0, is_byok: true, cost_details: { upstream_inference_cost: 0.0015 }, prompt_tokens: 1752, completion_tokens: 529, completion_tokens_details: { reasoning_tokens: 256 } });
+  assert.equal(own.costUsd, 0.0015);
+  assert.equal(own.byok, true);
+  assert.equal(own.reasoningTokens, 256);
+
+  const credits = await call({ cost: 0.0012, is_byok: false, cost_details: { upstream_inference_cost: null } });
+  assert.equal(credits.costUsd, 0.0012);
+  assert.equal(credits.byok, false);
+
+  assert.equal((await call({})).costUsd, null);
 });
 
 test('a failed call is not cached: the next upload of the image is checked again', async () => {

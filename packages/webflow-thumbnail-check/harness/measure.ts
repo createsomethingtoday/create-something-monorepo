@@ -3,6 +3,8 @@
  *
  *   run      one command: read every image of a set with each model through OpenRouter,
  *            judge each hit with a second, independent model, write the report.
+ *            --second <dir> uses a second read that is on disk and makes no judge call.
+ *            --base-url sets the API base (default: OpenRouter).
  *            The key comes from the environment variable OPENROUTER_API_KEY only.
  *            --provider openai calls the OpenAI API directly (measurement only); the key
  *            then comes from OPENAI_API_KEY, or from the variable named by --key-env.
@@ -50,6 +52,11 @@ interface AnswerLine {
   cost_usd?: number | null;
   prompt_tokens?: number | null;
   completion_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  /** True when the organization's own provider key served the call (OpenRouter usage.is_byok). */
+  byok?: boolean | null;
+  /** The endpoint that served the call, as OpenRouter names it. */
+  provider?: string | null;
   error?: string;
 }
 
@@ -66,9 +73,9 @@ export const DEFAULT_JUDGE_MODEL = 'openai/gpt-4.1';
 /** The same list for --provider openai (the OpenAI API uses ids with no prefix). */
 const DIRECT = (id: string) => id.replace(/^openai\//, '');
 
-/** Spend guard of one run. The cost is computed from token counts, so it is a close estimate. */
+/** Spend guard of one run. OpenRouter: the cost of its usage data. OpenAI API: computed from token counts. */
 const budget = { limit: Number.POSITIVE_INFINITY, spent: 0, stopped: false };
-const runOptions: { reasoningEffort: string; maxTokens?: number } = { reasoningEffort: DEFAULT_REASONING_EFFORT };
+const runOptions: { reasoningEffort: string; maxTokens?: number; baseUrl?: string } = { reasoningEffort: DEFAULT_REASONING_EFFORT };
 /** Other providers. Off: added to a run only with --other-providers true. */
 export const OTHER_PROVIDER_MODELS = ['google/gemini-2.5-flash-lite', 'anthropic/claude-haiku-5.5'];
 
@@ -197,6 +204,7 @@ async function readWithModel(setDir: string, rows: Row[], model: string, outDir:
         try {
           const result = await (direct ? callOpenAiDirect : callModel)({
             apiKey,
+            baseUrl: runOptions.baseUrl,
             model,
             imageBase64: bytes.toString('base64'),
             mimeType: MIME[path.extname(row.image).toLowerCase()] || 'image/webp',
@@ -207,7 +215,7 @@ async function readWithModel(setDir: string, rows: Row[], model: string, outDir:
             maxTokens: runOptions.maxTokens,
             signal: controller.signal
           });
-          line = { id: row.id, raw: result.text, ms: Date.now() - started, cost_usd: result.costUsd, prompt_tokens: result.promptTokens, completion_tokens: result.completionTokens };
+          line = { id: row.id, raw: result.text, ms: Date.now() - started, cost_usd: result.costUsd, prompt_tokens: result.promptTokens, completion_tokens: result.completionTokens, reasoning_tokens: result.reasoningTokens, byok: result.byok, provider: result.provider };
           budget.spent += result.costUsd ?? 0;
         } finally {
           clearTimeout(timer);
@@ -234,6 +242,7 @@ async function run(a: Record<string, string>) {
   if (a['max-usd']) budget.limit = Number(a['max-usd']);
   if (a['reasoning-effort']) runOptions.reasoningEffort = a['reasoning-effort'];
   if (a['max-tokens']) runOptions.maxTokens = Number(a['max-tokens']);
+  if (a['base-url']) runOptions.baseUrl = a['base-url'];
   const setDir = path.resolve(a.set);
   const out = path.resolve(a.out);
   const models = (a.models || DEFAULT_MODELS.map((m) => (direct ? DIRECT(m) : m)).join(',')).split(',').map((m) => m.trim()).filter(Boolean);
@@ -251,27 +260,30 @@ async function run(a: Record<string, string>) {
     reads.push([model, dir]);
   }
 
-  // Second, independent read: every image that any model flagged, plus random images with no flag.
-  const flagged = new Set<string>();
-  for (const [, dir] of reads) {
-    const answers = await loadAnswers(dir);
-    for (const row of rows) {
-      const f = findingsOf(answers.get(row.id));
-      if (f && f.some((x) => x.confidence >= DEFAULT_THRESHOLDS.store && isRuleForRole(x.kind, row.role))) flagged.add(row.id);
+  // --second <dir>: use a second read that is on disk (the same labels as an earlier run) and make no judge call.
+  const judgeDir = a.second ? path.resolve(a.second) : path.join(out, 'second-read');
+  if (!a.second) {
+    // Second, independent read: every image that any model flagged, plus random images with no flag.
+    const flagged = new Set<string>();
+    for (const [, dir] of reads) {
+      const answers = await loadAnswers(dir);
+      for (const row of rows) {
+        const f = findingsOf(answers.get(row.id));
+        if (f && f.some((x) => x.confidence >= DEFAULT_THRESHOLDS.store && isRuleForRole(x.kind, row.role))) flagged.add(row.id);
+      }
     }
+    const clean = shuffle(rows.filter((r) => !flagged.has(r.id)), 7).slice(0, Number(a['judge-clean'] || 50));
+    const judgeRows = shuffle([...rows.filter((r) => flagged.has(r.id)), ...clean], 11);
+    console.log(`second read: ${judge} (${judgeRows.length} images)`);
+    await readWithModel(setDir, judgeRows, judge, judgeDir, apiKey, concurrency, direct);
   }
-  const clean = shuffle(rows.filter((r) => !flagged.has(r.id)), 7).slice(0, Number(a['judge-clean'] || 50));
-  const judgeRows = shuffle([...rows.filter((r) => flagged.has(r.id)), ...clean], 11);
-  const judgeDir = path.join(out, 'second-read');
-  console.log(`second read: ${judge} (${judgeRows.length} images)`);
-  await readWithModel(setDir, judgeRows, judge, judgeDir, apiKey, concurrency, direct);
   console.log(`computed cost of this run: $${budget.spent.toFixed(4)}${budget.stopped ? ' (STOPPED at the --max-usd limit; the reads are not complete)' : ''}`);
 
   await report({
     set: setDir,
     read: reads.map(([label, dir]) => `${label}=${dir}`).join(','),
     second: judgeDir,
-    'second-label': judge,
+    'second-label': a.second ? a['second-label'] || 'read on disk' : judge,
     out: path.join(out, 'REPORT.md')
   });
 }
@@ -301,6 +313,13 @@ async function report(a: Record<string, string>) {
     let failed = 0;
     let ms = 0;
     let msCount = 0;
+    const times: number[] = [];
+    const errors = new Map<string, number>();
+    const providers = new Map<string, number>();
+    let unparsed = 0;
+    let byok = 0;
+    let reasoningTokens = 0;
+    let reasoningCount = 0;
     let cost = 0;
     let costCount = 0;
     let tokensIn = 0;
@@ -311,7 +330,12 @@ async function report(a: Record<string, string>) {
       const line = answers.get(row.id);
       if (!line) continue;
       const findings = findingsOf(line);
-      if (typeof line.ms === 'number') { ms += line.ms; msCount += 1; }
+      if (typeof line.ms === 'number') { ms += line.ms; msCount += 1; if (!line.error) times.push(line.ms); }
+      if (line.error) errors.set(line.error, (errors.get(line.error) ?? 0) + 1);
+      else if (!findings) unparsed += 1;
+      if (line.byok) byok += 1;
+      if (typeof line.reasoning_tokens === 'number') { reasoningTokens += line.reasoning_tokens; reasoningCount += 1; }
+      if (line.provider) providers.set(line.provider, (providers.get(line.provider) ?? 0) + 1);
       if (typeof line.cost_usd === 'number') { cost += line.cost_usd; costCount += 1; }
       if (typeof line.prompt_tokens === 'number' && typeof line.completion_tokens === 'number') { tokensIn += line.prompt_tokens; tokensOut += line.completion_tokens; tokenCount += 1; }
       if (!findings) { failed += 1; continue; }
@@ -343,6 +367,14 @@ async function report(a: Record<string, string>) {
     lines.push('');
     lines.push(`Images read: ${read}. Answers that failed or could not be parsed: ${failed}. No answer: ${rows.length - read - failed}.`);
     lines.push(`Time for each image: ${msCount ? `${Math.round(ms / msCount)} ms (mean of ${msCount})` : a[`time-${label}`] || 'not recorded'}. Cost for each image: ${costCount ? `$${(cost / costCount).toFixed(6)} (mean of ${costCount}; total $${cost.toFixed(4)})` : a[`cost-${label}`] || 'not recorded'}.${tokenCount ? ` Tokens for each image: ${Math.round(tokensIn / tokenCount)} in, ${Math.round(tokensOut / tokenCount)} out.` : ''}`);
+    if (times.length) {
+      const sorted = [...times].sort((x, y) => x - y);
+      const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
+      const over = (limit: number) => sorted.filter((t) => t > limit).length;
+      lines.push(`Time of the answered calls (${sorted.length}): median ${at(0.5)} ms, 95th percentile ${at(0.95)} ms, 99th percentile ${at(0.99)} ms, slowest ${sorted[sorted.length - 1]} ms. Over 6 s: ${over(6000)}; over 8 s: ${over(8000)}; over 10 s: ${over(10000)}.`);
+    }
+    const count = (m: Map<string, number>) => [...m.entries()].sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
+    lines.push(`Errors: ${count(errors)}. Empty answers: ${errors.get('empty_answer') ?? 0}. Answers that could not be parsed: ${unparsed}.${providers.size ? ` Served by: ${count(providers)}.` : ''}${byok ? ` Calls served with the organization's own provider key: ${byok}.` : ''}${reasoningCount ? ` Reasoning tokens for each image: ${Math.round(reasoningTokens / reasoningCount)} (part of the output tokens).` : ''}`);
     lines.push('');
     lines.push('| Kind | Hits | At creator level | Confirmed by second read | False hits (second read) | Not judged | Truth rows (true) | Misses vs truth | False hits vs truth |');
     lines.push('|---|---|---|---|---|---|---|---|---|');
@@ -380,6 +412,6 @@ if (command === 'prepare') await prepare(a);
 else if (command === 'run') await run(a);
 else if (command === 'report') await report(a);
 else {
-  console.error('Usage: measure.ts run|prepare|report --set <dir> --out <dir or file> [--provider openai] [--key-env NAME] [--max-usd N] [--reasoning-effort low] [--max-tokens N] [--models a,b] [--other-providers true] [--judge-model m] [--read label=dir,...] [--second dir]');
+  console.error('Usage: measure.ts run|prepare|report --set <dir> --out <dir or file> [--provider openai] [--key-env NAME] [--max-usd N] [--reasoning-effort low] [--max-tokens N] [--models a,b] [--other-providers true] [--judge-model m] [--base-url https://...] [--read label=dir,...] [--second dir] [--second-label m]');
   process.exit(2);
 }

@@ -1,9 +1,28 @@
 import { SYSTEM_PROMPT, buildUserText, type ThumbnailRole } from './prompt';
 
-export const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+/** OpenRouter's API base. The service calls `<base>/chat/completions`. */
+export const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
+
+/**
+ * The chat completions URL for a base URL setting. Only an https URL is accepted;
+ * anything else gives the default, so a bad setting cannot send the key over http
+ * or to a path that is not an API base.
+ */
+export function chatCompletionsUrl(baseUrl?: string | null): string {
+  const value = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  let base = DEFAULT_BASE_URL;
+  try {
+    if (value && new URL(value).protocol === 'https:') base = value;
+  } catch {
+    // Not a URL: the default stays.
+  }
+  return `${base}/chat/completions`;
+}
 
 export interface ModelCallInput {
   apiKey: string;
+  /** API base URL. Empty: OpenRouter (DEFAULT_BASE_URL). */
+  baseUrl?: string | null;
   model: string;
   /** Base64 of the image bytes, no data: prefix. */
   imageBase64: string;
@@ -25,10 +44,19 @@ export interface ModelCallInput {
 
 export interface ModelCallResult {
   text: string;
-  /** USD, as OpenRouter reports it in usage.cost. Null when it is not in the answer. */
+  /**
+   * USD from OpenRouter's usage data: usage.cost plus, when the organization's own
+   * provider key serves the call (usage.is_byok), usage.cost_details.upstream_inference_cost.
+   * With such a key usage.cost is OpenRouter's fee only (0 in the measurement of
+   * 2026-12-01) and the provider bills the upstream cost. Null when no cost is in the answer.
+   */
   costUsd: number | null;
+  /** True when the organization's own provider key served the call. */
+  byok: boolean | null;
   promptTokens: number | null;
   completionTokens: number | null;
+  /** Part of completionTokens that the model spent on reasoning. */
+  reasoningTokens: number | null;
   provider: string | null;
 }
 
@@ -78,7 +106,7 @@ export function buildRequestBody(input: ModelCallInput): Record<string, unknown>
 /** One request, no retry: one model call for each upload. The error never holds the key or the body. */
 export async function callModel(input: ModelCallInput): Promise<ModelCallResult> {
   const doFetch = input.fetchImpl ?? fetch;
-  const response = await doFetch(OPENROUTER_URL, {
+  const response = await doFetch(chatCompletionsUrl(input.baseUrl), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${input.apiKey}`,
@@ -96,7 +124,14 @@ export async function callModel(input: ModelCallInput): Promise<ModelCallResult>
   const data = (await response.json().catch(() => null)) as {
     provider?: string;
     choices?: { message?: { content?: unknown } }[];
-    usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number };
+    usage?: {
+      cost?: number;
+      is_byok?: boolean;
+      cost_details?: { upstream_inference_cost?: number | null };
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      completion_tokens_details?: { reasoning_tokens?: number };
+    };
   } | null;
   if (!data || !Array.isArray(data.choices)) {
     throw new ModelCallError('bad_response');
@@ -120,11 +155,18 @@ export async function callModel(input: ModelCallInput): Promise<ModelCallResult>
   }
 
   const usage = data.usage ?? {};
+  const upstream = usage.cost_details?.upstream_inference_cost;
+  const reasoning = usage.completion_tokens_details?.reasoning_tokens;
   return {
     text,
-    costUsd: typeof usage.cost === 'number' ? usage.cost : null,
+    costUsd:
+      typeof usage.cost === 'number' || typeof upstream === 'number'
+        ? (typeof usage.cost === 'number' ? usage.cost : 0) + (typeof upstream === 'number' ? upstream : 0)
+        : null,
+    byok: typeof usage.is_byok === 'boolean' ? usage.is_byok : null,
     promptTokens: typeof usage.prompt_tokens === 'number' ? usage.prompt_tokens : null,
     completionTokens: typeof usage.completion_tokens === 'number' ? usage.completion_tokens : null,
+    reasoningTokens: typeof reasoning === 'number' ? reasoning : null,
     provider: typeof data.provider === 'string' ? data.provider : null
   };
 }
