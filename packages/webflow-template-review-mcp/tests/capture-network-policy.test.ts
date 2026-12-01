@@ -191,16 +191,19 @@ test('an answer from a special-use address is a violation; the origin can change
   const fake = fakePage();
   let origin = ORIGIN;
   const report = await applyCapturePolicy(fake.page, () => origin);
-  // Before the top document answered, nothing is known about how the browser connects.
-  fake.answer('https://cdn.example.com/early.png', '203.0.113.9');
-  assert.equal(report.addressViolation, null);
-  fake.answer(`${ORIGIN}/`, '1.1.1.1');
+  // A browser that connects directly: every answer is checked from the first one on.
   assert.equal(report.addressCheck, 'checked');
+  fake.answer(`${ORIGIN}/`, '1.1.1.1');
+  assert.equal(report.addressViolation, null);
   fake.answer('https://cdn.example.com/a.png', '203.0.113.9');
   assert.deepEqual(report.addressViolation, { host: 'cdn.example.com' });
   report.reset();
   assert.equal(report.addressViolation, null);
-  assert.equal(report.addressCheck, 'unknown');
+  assert.equal(report.addressCheck, 'checked');
+  // An answer before the top document's answer is checked too.
+  fake.answer('https://cdn.example.com/early.png', '203.0.113.9');
+  assert.deepEqual(report.addressViolation, { host: 'cdn.example.com' });
+  report.reset();
   fake.answer(`${ORIGIN}/`, '1.1.1.1');
   fake.answer('https://cdn.example.com/a.png', '1.1.1.1');
   fake.answer('https://cdn.example.com/b.png', undefined);
@@ -210,15 +213,33 @@ test('an answer from a special-use address is a violation; the origin can change
   assert.equal(fake.send(`${ORIGIN}/`, { navigation: true }), 'aborted');
 });
 
-test('a browser that answers through its own proxy (the hosted service) gets no address check, and the report says so', async () => {
+test('in a browser that connects directly, a top document that answers from a special-use address is a violation and does not turn the check off', async () => {
+  for (const address of ['10.0.0.5', '127.0.0.1', '[::1]', '169.254.169.254']) {
+    const fake = fakePage();
+    const report = await applyCapturePolicy(fake.page, () => ORIGIN);
+    fake.answer(`${ORIGIN}/`, address);
+    assert.deepEqual(report.addressViolation, { host: 'example-template.webflow.io' }, address);
+    assert.equal(report.addressCheck, 'checked', address);
+    // Report mode counts it and gives no violation.
+    const counted = fakePage();
+    const reportOnly = await applyCapturePolicy(counted.page, () => ORIGIN, 'report');
+    counted.answer(`${ORIGIN}/`, address);
+    assert.equal(reportOnly.refusedCount, 1, address);
+    assert.equal(reportOnly.addressViolation, null, address);
+  }
+});
+
+test('the hosted browser, which answers through its own proxy, gets no address check only when the caller says so, and the report says so', async () => {
   const fake = fakePage();
-  const report = await applyCapturePolicy(fake.page, () => ORIGIN);
-  // The top document, a public page, answers from the browser's own loopback proxy.
-  fake.answer(`${ORIGIN}/`, '[::1]');
+  const report = await applyCapturePolicy(fake.page, () => ORIGIN, 'enforce', 'hosted-proxy');
   assert.equal(report.addressCheck, 'behind-proxy');
+  // Every answer, the top document's too, comes from the browser's own loopback proxy.
+  fake.answer(`${ORIGIN}/`, '[::1]');
   fake.answer('https://cdn.example.com/a.png', '[::1]');
   fake.answer('https://cdn.example.com/b.png', '127.0.0.1');
   assert.equal(report.addressViolation, null);
+  report.reset();
+  assert.equal(report.addressCheck, 'behind-proxy');
   // The rules for the address as text still hold in that browser.
   assert.equal(fake.send('https://192.0.2.7/pixel.gif'), 'aborted');
   assert.equal(fake.send('https://localhost/', { navigation: true, frame: fake.child }), 'aborted');

@@ -26,7 +26,7 @@ export function createBrowserRenderingThumbnailExecutor(
     try {
       browser = await puppeteer.launch(binding);
       const launched = browser as unknown as ThumbnailBrowser;
-      return await withThumbnailRunLimit(() => captureThumbnailOptions(launched, request, policyMode));
+      return await withThumbnailRunLimit(() => captureThumbnailOptions(launched, request, policyMode, 'hosted-proxy'));
     } catch (error) {
       if (error instanceof PublishedSiteScreenshotError) throw error;
       throw new PublishedSiteScreenshotError(

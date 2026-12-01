@@ -12,6 +12,7 @@ import {
 import {
   applyCapturePolicy,
   checkTopNavigation,
+  type CaptureConnection,
   type CapturePolicyMode,
   type CapturePolicyPage,
   type RefusedCaptureRequest,
@@ -104,11 +105,12 @@ export async function captureViewport(
   request: PublishedSiteScreenshotRequest,
   viewport: PublishedSiteScreenshotRequest['viewports'][number],
   policyMode: CapturePolicyMode | 'off',
+  connection: CaptureConnection = 'direct',
 ): Promise<ViewportCapture> {
   // The network policy (src/capture-network-policy.ts): the top document stays on the requested
   // origin, and every request of every frame goes to a public https address or is refused.
   const allowedOrigin = new URL(request.url).origin;
-  const network = policyMode === 'off' ? null : await applyCapturePolicy(page as unknown as CapturePolicyPage, () => allowedOrigin, policyMode);
+  const network = policyMode === 'off' ? null : await applyCapturePolicy(page as unknown as CapturePolicyPage, () => allowedOrigin, policyMode, connection);
   const failOnPolicy = (): void => {
     if (network?.topNavigationRefused) {
       throw new PublishedSiteScreenshotError(
@@ -229,7 +231,7 @@ export function createBrowserRenderingScreenshotExecutor(
         request.viewports.map(async (viewport) => {
           const page = await launched.newPage();
           try {
-            return await captureViewport(page, request, viewport, policyMode);
+            return await captureViewport(page, request, viewport, policyMode, 'hosted-proxy');
           } finally {
             await page.close().catch(() => undefined);
           }

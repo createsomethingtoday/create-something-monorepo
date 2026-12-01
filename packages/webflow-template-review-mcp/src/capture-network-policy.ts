@@ -21,9 +21,11 @@
  * only after the answer, and only in a browser that connects directly. The
  * hosted browser service sends everything through a proxy of its own and
  * reports that proxy's address for every answer, so there the last rule is
- * off (the report says so) and the service's own egress is the boundary. A
- * capture on a creator's computer adds a filtering proxy that checks the
- * address at the time of the connection (CLI).
+ * off (the report says so) and the service's own egress is the boundary. The
+ * caller states which of the two browsers it has (`CaptureConnection`); the
+ * policy does not work it out from an answer. A capture on a creator's
+ * computer adds a filtering proxy that checks the address at the time of the
+ * connection (CLI).
  */
 
 export type NetworkVerdict = { allowed: true } | { allowed: false; reason: NetworkRefusal };
@@ -301,6 +303,16 @@ export const CAPTURE_POLICY_LIMITS = {
  */
 export type CapturePolicyMode = 'enforce' | 'report';
 
+/**
+ * How the caller's browser connects. The caller knows this; an answer of a page cannot prove it.
+ * `direct`: the browser connects to each address itself and reports the address that answered, so
+ * every answer is checked, the top document's too. This is the default.
+ * `hosted-proxy`: the browser is the hosted browser service, which sends everything through a proxy
+ * of its own and reports the proxy's address for every answer. The address check is off there.
+ * Only code that launches the hosted browser passes this.
+ */
+export type CaptureConnection = 'direct' | 'hosted-proxy';
+
 /** The mode from a setting. Only the exact words turn enforcement off; any other value, and no value, enforce. */
 export function capturePolicyModeFrom(setting: unknown): CapturePolicyMode | 'off' {
   return setting === 'off' || setting === 'report' ? setting : 'enforce';
@@ -316,14 +328,13 @@ export interface CaptureNetworkReport {
   /** Set when an answer came from a special-use address. The capture must then give no result. */
   addressViolation: { host: string } | null;
   /**
-   * Whether the address of an answer can be checked in this browser.
+   * Whether the address of an answer is checked in this browser. It comes from the caller's
+   * `CaptureConnection`, never from an answer.
    * `checked`: the browser connects directly and reports the address that answered.
-   * `behind-proxy`: the top document itself answered from a special-use address, which means the
-   * browser sends everything through a proxy of its own (the hosted browser service does) and reports
-   * the proxy's address for every answer. The address then says nothing about the destination, and
-   * the check is off for this page load. `unknown`: no answer of the top document was seen yet.
+   * `behind-proxy`: the hosted browser service. It reports its own proxy's address for every answer,
+   * so the address says nothing about the destination and the check is off.
    */
-  addressCheck: 'unknown' | 'checked' | 'behind-proxy';
+  addressCheck: 'checked' | 'behind-proxy';
   reset(): void;
 }
 
@@ -338,29 +349,31 @@ function hostOf(rawUrl: string): string {
 /**
  * Puts the policy on a page: every request of every frame is checked before it
  * is sent, the top document must stay on `allowedOrigin()`, and the address of
- * every answer is checked. Call it once for a page, before the first load.
- * `allowedOrigin` is read at each navigation, so one tab can load page after
- * page; null means "no top document may load".
+ * every answer is checked (in a browser that connects directly). Call it once
+ * for a page, before the first load. `allowedOrigin` is read at each
+ * navigation, so one tab can load page after page; null means "no top
+ * document may load".
  */
 export async function applyCapturePolicy(
   page: CapturePolicyPage,
   allowedOrigin: () => string | null,
   mode: CapturePolicyMode = 'enforce',
+  connection: CaptureConnection = 'direct',
 ): Promise<CaptureNetworkReport> {
+  const addressCheck = connection === 'hosted-proxy' ? 'behind-proxy' : 'checked';
   const report: CaptureNetworkReport = {
     requests: 0,
     refusedCount: 0,
     refused: [],
     topNavigationRefused: null,
     addressViolation: null,
-    addressCheck: 'unknown',
+    addressCheck,
     reset() {
       report.requests = 0;
       report.refusedCount = 0;
       report.refused = [];
       report.topNavigationRefused = null;
       report.addressViolation = null;
-      report.addressCheck = 'unknown';
     },
   };
   if (page.evaluateOnNewDocument && mode === 'enforce') await page.evaluateOnNewDocument(CAPTURE_PAGE_GUARD);
@@ -399,17 +412,8 @@ export async function applyCapturePolicy(
     } catch {
       address = undefined;
     }
-    // The first answer of the top document tells how this browser connects. The top document is the
-    // requested public page, so a special-use address for it is the browser's own proxy.
-    if (report.addressCheck === 'unknown' && address) {
-      let fromTop = false;
-      try {
-        fromTop = new URL(response.url()).origin === allowedOrigin();
-      } catch {
-        fromTop = false;
-      }
-      if (fromTop) report.addressCheck = checkRemoteAddress(address).allowed ? 'checked' : 'behind-proxy';
-    }
+    // In a browser that connects directly, every answer is checked, the top document's too: a public
+    // name can resolve to a special-use address. An answer never turns the check off.
     if (report.addressCheck !== 'checked' || checkRemoteAddress(address).allowed) return;
     if (mode === 'report') {
       report.refusedCount += 1;

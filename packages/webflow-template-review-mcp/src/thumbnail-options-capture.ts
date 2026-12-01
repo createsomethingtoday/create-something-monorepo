@@ -38,6 +38,7 @@ import {
   applyCapturePolicy,
   captureOrigin,
   checkTopNavigation,
+  type CaptureConnection,
   type CapturePolicyMode,
   type CapturePolicyRequest,
   type CapturePolicyResponse,
@@ -364,6 +365,7 @@ export async function captureThumbnailOptions(
   browser: ThumbnailBrowser,
   request: ThumbnailOptionsRequest,
   policyMode: CapturePolicyMode | 'off' = 'enforce',
+  connection: CaptureConnection = 'direct',
 ): Promise<ThumbnailOptionsResult> {
   const settings = THUMBNAIL_OPTION_SETTINGS;
   const limits = THUMBNAIL_OPTION_LIMITS;
@@ -374,7 +376,7 @@ export async function captureThumbnailOptions(
   try {
     await compose.setViewport({ width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT, deviceScaleFactor: 1 });
     // The compose page holds our own markup and pictures as data. It needs no network at all.
-    if (policyMode !== 'off') await applyCapturePolicy(compose, () => null, policyMode);
+    if (policyMode !== 'off') await applyCapturePolicy(compose, () => null, policyMode, connection);
     await compose.setContent(COMPOSE_HTML);
     await site.bringToFront();
     const viewW = settings.captureWidth;
@@ -384,7 +386,7 @@ export async function captureThumbnailOptions(
     // The network policy (capture-network-policy.ts): the top document stays on the requested origin,
     // and every request of every frame goes to a public https address or is refused.
     const allowedOrigin = captureOrigin(request.hostname);
-    const network = policyMode === 'off' ? null : await applyCapturePolicy(site, () => allowedOrigin, policyMode);
+    const network = policyMode === 'off' ? null : await applyCapturePolicy(site, () => allowedOrigin, policyMode, connection);
     const failOnAddress = (): void => {
       if (network?.addressViolation) {
         fail('DESTINATION_NOT_ALLOWED', 'The page loaded content from an address that is not public. No picture was made.', 400);

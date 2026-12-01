@@ -95,7 +95,8 @@ async function openTabs(browser: Browser, userAgent: string, policyMode: Capture
 			// The network policy (capture-network-policy.ts): the top document stays on the origin of the
 			// page being rendered, and every request of every frame goes to a public https address.
 			if (policyMode !== 'off') {
-				tab.network = await applyCapturePolicy(page as unknown as CapturePolicyPage, () => tab.allowedOrigin, policyMode);
+				// This browser is always the hosted browser service (the BROWSER binding).
+				tab.network = await applyCapturePolicy(page as unknown as CapturePolicyPage, () => tab.allowedOrigin, policyMode, 'hosted-proxy');
 			}
 			page.on('pageerror', (error: Error) => {
 				if (!tab.errors) return;
