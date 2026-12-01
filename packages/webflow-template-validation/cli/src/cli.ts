@@ -39,6 +39,7 @@ import {
 	WorkerError,
 	buildSubmitPayload,
 	discoverPageSlugs,
+	normalizePreviewLink,
 	normalizePublishedUrl,
 	recordValidationResult,
 	runValidation,
@@ -76,6 +77,9 @@ Validate options:
                                the Validator app (default: the home page).
   --designer-source mcp        Explicit form of the default above. Needs --site and a stored token.
   --no-record                  Collect Designer data and run the checks, but do not record the result.
+  --preview-link <url>         The template's Webflow preview link (Designer: Share). With it, the unused styles
+                               check reads the Designer's "Clean up" list. Without it, that check compares the
+                               published pages. The link holds a token: a custom --worker needs --trust-worker.
   --checks <list>              Published-site checks to run: ${PUBLISHED_SITE_CHECKS.join(',')} (default: all).
   --worker <base-url>          Validation worker (default ${DEFAULT_WORKER_BASE}).
   --trust-worker               Allow recording (which sends your Webflow access token as evidence) to a
@@ -102,6 +106,7 @@ const OPTIONS = {
 	site: { type: 'string' },
 	page: { type: 'string' },
 	'no-record': { type: 'boolean', default: false },
+	'preview-link': { type: 'string' },
 	version: { type: 'boolean', short: 'v', default: false },
 	help: { type: 'boolean', short: 'h', default: false }
 } as const;
@@ -227,8 +232,10 @@ async function runValidate(values: Values, rawUrl: string): Promise<number> {
 	let checks: string[];
 	const timeoutSeconds = Number(values.timeout);
 	let designerSource = values['designer-source'];
+	let previewUrl: string | undefined;
 	try {
 		siteUrl = normalizePublishedUrl(rawUrl);
+		if (values['preview-link'] !== undefined) previewUrl = normalizePreviewLink(values['preview-link']);
 		checks = parseChecks(values.checks);
 		if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0 || timeoutSeconds > 3600) {
 			throw new Error('--timeout must be a number of seconds from 1 to 3600.');
@@ -256,6 +263,12 @@ async function runValidate(values: Values, rawUrl: string): Promise<number> {
 		if (worker.protocol !== 'https:' && !(local && worker.protocol === 'http:')) throw new Error('not https');
 	} catch {
 		printError('Error: --worker must be an https:// URL (http:// is allowed for localhost only).');
+		return 2;
+	}
+	// The preview link holds a token that opens the site in the Designer, so
+	// it goes to another worker only on the same terms as the access token.
+	if (previewUrl && workerBase !== DEFAULT_WORKER_BASE && !values['trust-worker']) {
+		printError('Error: --preview-link goes to a custom --worker only with --trust-worker.');
 		return 2;
 	}
 	const timeoutMs = timeoutSeconds * 1000;
@@ -297,6 +310,7 @@ async function runValidate(values: Values, rawUrl: string): Promise<number> {
 			timeoutMs,
 			designerData: collected?.designerData,
 			canvasResult: collected?.canvas?.result,
+			previewUrl,
 			onProgress: log
 		});
 	} catch (error) {

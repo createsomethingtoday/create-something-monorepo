@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildSubmitPayload, normalizePublishedUrl, recordValidationResult } from '../src/worker-client.ts';
+import { buildSubmitPayload, normalizePreviewLink, normalizePublishedUrl, recordValidationResult, runValidation } from '../src/worker-client.ts';
 
 describe('normalizePublishedUrl (mirrors the submission form)', () => {
 	it('keeps an https *.webflow.io URL and drops the hash', () => {
@@ -114,5 +114,58 @@ describe('recordValidationResult', () => {
 			throw new TypeError('fetch failed');
 		}));
 		expect(await recordValidationResult(params)).toMatchObject({ ok: false, evidenceVerified: false, error: 'fetch failed' });
+	});
+});
+
+describe('normalizePreviewLink', () => {
+	const TOKEN = '0123456789abcdef0123456789abcdef';
+
+	it('keeps a Webflow preview link', () => {
+		const link = `https://preview.webflow.com/preview/my-template?utm_medium=preview_link&preview=${TOKEN}&workflow=preview`;
+		expect(normalizePreviewLink(`  ${link} `)).toBe(link);
+	});
+
+	it('rejects every other host and shape, and does not repeat the link', () => {
+		for (const value of [
+			`https://example.com/preview/my-template?preview=${TOKEN}`,
+			`http://preview.webflow.com/preview/my-template?preview=${TOKEN}`,
+			`https://user@preview.webflow.com/preview/my-template?preview=${TOKEN}`,
+			`https://preview.webflow.com/preview/my-template/other?preview=${TOKEN}`,
+			'https://preview.webflow.com/preview/my-template?preview=short',
+			'https://my-template.webflow.io/',
+			''
+		]) {
+			let message = '';
+			try { normalizePreviewLink(value); } catch (error) { message = (error as Error).message; }
+			expect(message, value).toContain('--preview-link must be a Webflow preview link');
+			expect(message).not.toContain(TOKEN);
+		}
+	});
+});
+
+describe('runValidation with a preview link', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	const run = async (previewUrl?: string) => {
+		const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+			new Response(JSON.stringify(url.endsWith('/review/start')
+				? { jobId: 'job-1', statusUrl: '', eventsUrl: '' }
+				: { jobId: 'job-1', status: 'completed', progress: 100, message: 'done', result: { categories: [] } }), { status: 200 }));
+		vi.stubGlobal('fetch', fetchMock);
+		const progress: string[] = [];
+		await runValidation({ siteUrl: 'https://my-template.webflow.io/', pageSlugs: ['/about'], checks: ['content'], workerBase: 'https://worker.example', timeoutMs: 10000, previewUrl, onProgress: (line) => progress.push(line) });
+		const start = fetchMock.mock.calls.find(([url]) => url.endsWith('/review/start'))!;
+		return { options: JSON.parse(String(start[1]!.body)).options, progress };
+	};
+
+	it('sends the link in the options, where the worker reads it, and never logs it', async () => {
+		const link = 'https://preview.webflow.com/preview/my-template?preview=0123456789abcdef0123456789abcdef';
+		const { options, progress } = await run(link);
+		expect(options.previewUrl).toBe(link);
+		expect(progress.join(' ')).not.toContain('0123456789abcdef');
+	});
+
+	it('sends no link when none is given', async () => {
+		expect('previewUrl' in (await run()).options).toBe(false);
 	});
 });

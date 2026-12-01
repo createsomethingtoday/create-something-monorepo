@@ -29,7 +29,7 @@ import {
 	uncrawledItemPages,
 	type ClassUsage
 } from './unused-styles';
-import { fetchPreviewSiteData, findUnusedStylesInSiteData, parsePreviewLink } from './designer-unused-styles';
+import { adjustUnusedStyles, expiredPreviewLinkIssue, generateDesignerUnusedStyleIssues, loadPreviewSiteData, parsePreviewLink, type UnusedStylesPolicy } from './designer-unused-styles';
 import { fetchHTML, isPlatformManagedHeading, parseHTML } from '../utils/fetch-utils';
 import { analyzeHeadingSequence, extractDocumentOutline, visibleOutlineHeadings } from '../utils/document-outline';
 import { isWebflowGeneratedVideoPosterSource } from '../utils/asset-utils';
@@ -322,6 +322,16 @@ export async function validateContent(
 		const reviewerAudits = [...allPages.flatMap(page => (page.reviewerAudit ? [page.reviewerAudit] : [])), ...utility.audits];
 		// A page limit cuts the run short, so a limited run asks for no link targets.
 		const notFoundTargets = maxPages === undefined ? await findMissingInternalTargets(siteUrl, reviewerAudits, excludedSlugs) : [];
+		// An expired preview link gives no Designer answer. The published
+		// pages are compared as before; the policy can also ask for a new link.
+		const auditFromDesignerOrPublishedPages = async (): Promise<ValidationIssue[]> => {
+			const designer = await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath, classUsage.scriptText, options?.unusedStylesPolicy);
+			if (designer.issues) return designer.issues;
+			const published = maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0
+				? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url))
+				: [];
+			return (designer.expired || designer.notALink) && options?.unusedStylesPolicy?.expiredLink === 'block' ? [expiredPreviewLinkIssue(designer.notALink === true), ...published] : published;
+		};
 		const issues = [
 			...generateContentIssues(allPages, resolvedChecks),
 			...generateReviewerStandardIssues(reviewerAudits, { missingPaths: utility.missingPaths }),
@@ -339,8 +349,7 @@ export async function validateContent(
 				auditFontLicenses(siteUrl, classUsage.stylesheetUrls),
 				auditVariableShare(classUsage.stylesheetUrls, options?.variableShareBlock === true)
 			])).flat(),
-			...(await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath)
-				?? (maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0 ? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url)) : []))
+			...(await auditFromDesignerOrPublishedPages())
 		];
 
 		dropReviewNoteData(reviewerAudits);
@@ -469,24 +478,31 @@ const UNUSED_STYLES_ITEM_ROUNDS = 3;
 
 /**
  * Unused styles from the Designer's site data, read with the preview link.
- * `null` means "no answer": no link, a link that is not a Webflow preview
- * link, no `PREVIEW_SITE_DATA_PATH` secret on the worker, an expired link,
- * or data in a shape this check does not know. The
- * caller then compares the published pages.
+ * `issues: null` means "no answer": no link, a link that is not a Webflow
+ * preview link, no `PREVIEW_SITE_DATA_PATH` secret on the worker, an expired
+ * link, or data in a shape this check does not know. The caller then
+ * compares the published pages. `expired` is true only when the preview host
+ * says that the link is dead.
+ * @param publishedScripts Script text from the crawled pages. A script on a
+ *   page can add a class that the Designer lists as unused.
  */
-async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown): Promise<ValidationIssue[] | null> {
+async function auditDesignerUnusedStyles(previewUrl: unknown, siteDataPath: unknown, publishedScripts: string[], policy?: UnusedStylesPolicy): Promise<{ issues: ValidationIssue[] | null; expired: boolean; notALink?: boolean }> {
 	const link = parsePreviewLink(previewUrl);
-	if (!link || !siteDataPath) return null;
+	// A link was sent, and it is not a preview link (no token): nobody can
+	// open the site with it. No link at all is a run without the check.
+	if (!link && typeof previewUrl === 'string' && previewUrl.trim() !== '') return { issues: null, expired: false, notALink: true };
+	if (!link || !siteDataPath) return { issues: null, expired: false };
 	try {
-		const result = findUnusedStylesInSiteData(await fetchPreviewSiteData(link, siteDataPath));
+		const answer = await loadPreviewSiteData(link, siteDataPath);
+		const result = answer.ok ? adjustUnusedStyles(answer.data, { publishedScripts, frameworkClasses: policy?.frameworkClasses }) : null;
 		if (!result) {
 			console.warn('Unused styles: no Designer site data for the preview link; the published pages are compared.');
-			return null;
+			return { issues: null, expired: !answer.ok && answer.cause === 'expired' };
 		}
-		return generateUnusedStyleIssues(result, 0, 'designer');
+		return { issues: generateDesignerUnusedStyleIssues(result), expired: false };
 	} catch (error) {
 		console.warn('Unused styles: Designer site data check failed:', error);
-		return null;
+		return { issues: null, expired: false };
 	}
 }
 

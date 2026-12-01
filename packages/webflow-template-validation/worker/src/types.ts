@@ -236,6 +236,11 @@ export interface ValidationOptions {
 	/** The Variable share block. Only the worker sets it, from its variable `VARIABLE_SHARE_BLOCK`. */
 	variableShareBlock?: boolean;
 	/**
+	 * Policy of the unused styles check. The worker sets it from its
+	 * settings; a value from the client is replaced.
+	 */
+	unusedStylesPolicy?: { expiredLink: 'note' | 'block'; frameworkClasses: 'count' | 'remove' };
+	/**
 	 * The current page slug from the Designer (e.g., "/about").
 	 * Used when pageScope is 'current'.
 	 */

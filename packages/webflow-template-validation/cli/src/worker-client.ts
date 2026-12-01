@@ -66,6 +66,26 @@ export class WorkerError extends Error {}
 export const CLI_VERSION_HEADERS = { 'X-Template-Cli-Version': pkg.version };
 class TerminalJobError extends Error {}
 
+/**
+ * A Webflow preview link (`https://preview.webflow.com/preview/<site>?preview=<token>`),
+ * or an error that does not repeat the link: the link holds a token. Same
+ * rule as normalizePreviewLink in the extension. With the link, the worker
+ * reads the Designer's "Clean up" list for the unused styles check.
+ */
+export function normalizePreviewLink(rawValue: string): string {
+	const invalid = new Error('--preview-link must be a Webflow preview link: https://preview.webflow.com/preview/<site>?preview=<token>. In the Designer, select Share and copy the link.');
+	let url: URL;
+	try {
+		url = new URL((rawValue || '').trim());
+	} catch {
+		throw invalid;
+	}
+	if (url.protocol !== 'https:' || url.hostname !== 'preview.webflow.com' || url.port || url.username || url.password) throw invalid;
+	if (!/^\/preview\/[a-z0-9][a-z0-9-]*\/?$/.test(url.pathname)) throw invalid;
+	if (!/^[0-9a-f]{32}$/.test(url.searchParams.get('preview') || '')) throw invalid;
+	return url.href;
+}
+
 /** Mirrors normalizePublishedUrl in webflow-template-submission-form/lib/intake/published-url.ts. */
 export function normalizePublishedUrl(rawValue: string): string {
 	if (typeof rawValue !== 'string' || rawValue.trim() === '') {
@@ -223,9 +243,11 @@ function finish(source: PageDiscovery['source'], slugs: Set<string>): PageDiscov
 }
 
 /** Same defaults as the extension's getWorkerOptions with every option at its default. */
-function buildOptions(checks: string[]) {
+function buildOptions(checks: string[], previewUrl?: string) {
 	const has = (name: string) => checks.includes(name);
 	return {
+		// The unused styles check reads the Designer's Clean up list with it.
+		...(previewUrl ? { previewUrl } : {}),
 		skipAssets: !has('assets'),
 		skipContent: !has('content'),
 		skipAccessibility: !has('accessibility'),
@@ -272,6 +294,8 @@ export async function runValidation(params: {
 	designerData?: unknown;
 	/** Canvas check data for the run. The worker needs it to build the result it records. */
 	canvasResult?: unknown;
+	/** A preview link from normalizePreviewLink. It holds a token: never log it. */
+	previewUrl?: string;
 	onProgress?: (message: string) => void;
 }): Promise<RunOutcome> {
 	const { siteUrl, pageSlugs, checks, workerBase, timeoutMs, onProgress } = params;
@@ -279,7 +303,7 @@ export async function runValidation(params: {
 	// One time budget for the async job and the fallback, so --timeout stays close to the real limit.
 	const deadline = Date.now() + timeoutMs;
 	const designerData = params.designerData ?? buildDesignerStub(pageSlugs);
-	const options = buildOptions(checks);
+	const options = buildOptions(checks, params.previewUrl);
 	const headers = { 'Content-Type': 'application/json', 'X-Correlation-Id': correlationId, ...CLI_VERSION_HEADERS };
 
 	let jobId: string | null = null;

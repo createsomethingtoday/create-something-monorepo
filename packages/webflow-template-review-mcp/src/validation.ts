@@ -423,7 +423,7 @@ export async function runPublishedSiteValidation(input: PublishedSiteValidationI
     submissionGate,
     caveats: [
       input.preview_url
-        ? 'The unused styles finding (id unused-styles) comes from the Designer site data behind the preview link on the asset record. It is the Designer "Clean up" list, and it can be shorter than that list. No other check uses Designer or Preview data. No unused styles finding is not proof of a clean site.'
+        ? 'The unused styles finding (id unused-styles) comes from the Designer site data behind the preview link on the asset record. Any counted style is an error. The count leaves out the styles that a script or an interaction of the template adds in the browser (is-open, is-active) and a class that the default text of a component property uses: details.designerUnusedStyles is the Designer "Clean up" list, details.unusedStyles is the counted list, and details.removedStyles names each style that is not counted, with the rule and the script call. A finding with id unused-styles-not-counted is a note, not a defect. The Designer list here can be shorter than the list in the Designer. No other check uses Designer or Preview data. No unused styles finding is not proof of a clean site.'
         : 'No Designer API data, Preview URL, or Designer-only checks are used. Unused styles are not checked: pass asset_id so the server can read the preview link on the asset record.',
       'No Airtable writes or review status changes are performed.',
       'Accessibility coverage is limited to validator-detectable published-site signals; visual contrast and manual keyboard review still need reviewer judgment.',

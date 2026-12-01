@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkUnusedStylesByPreviewLink, fetchPreviewSiteData, findUnusedStylesInSiteData, parsePreviewLink, previewSiteDataUrl } from '../src/validators/designer-unused-styles';
+import {
+	adjustUnusedStyles,
+	checkUnusedStylesByPreviewLink,
+	expiredPreviewLinkIssue,
+	fetchPreviewSiteData,
+	findUnusedStylesInSiteData,
+	generateDesignerUnusedStyleIssues,
+	loadPreviewSiteData,
+	parsePreviewLink,
+	previewSiteDataUrl,
+	unusedStylesPolicyFromEnv
+} from '../src/validators/designer-unused-styles';
 import { generateUnusedStyleIssues } from '../src/validators/unused-styles';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
@@ -59,6 +70,46 @@ describe('findUnusedStylesInSiteData', () => {
 	it('counts a class that only an interaction target names as used', () => {
 		const open = style('.is-open');
 		expect(names(site([style('.hero', { onPage: true }), open], { interactions: { targets: [['wf:class', [open._id]]] } }))).toEqual([]);
+	});
+
+	it('lists a class that only a deleted interaction names', () => {
+		const price = style('.pricing-price');
+		const live = style('.is-shown');
+		const data = site([style('.hero', { onPage: true }), price, live], {
+			ix3Timelines: [
+				{ id: 't-1', deleted: true, actions: [{ targets: [['wf:class', [price._id]]] }] },
+				{ id: 't-2', deleted: false, actions: [{ targets: [['wf:class', [live._id]]] }] }
+			],
+			ix3Interactions: [{ id: 'i-1', deleted: true, triggers: [['wf:click', {}, ['wf:class', [price._id]]]] }]
+		});
+		expect(names(data)).toEqual(['pricing-price']);
+	});
+
+	it('lists a second style with the selector of a style that only an interaction names', () => {
+		const target = style('.social-row');
+		const data = site([style('.hero', { onPage: true }), target, style('.social-row')], { ix3Timelines: [{ id: 't-1', deleted: false, actions: [{ targets: [['wf:class', [target._id]]] }] }] });
+		// The interaction keeps its own target in use. No element has the class.
+		expect(names(data)).toEqual(['social-row']);
+	});
+
+	it('counts the parent of a combo class that only an interaction names as used', () => {
+		const combo = style('.plus.is-open');
+		const data = site([style('.hero', { onPage: true }), style('.plus', { children: [combo._id] }), combo], { interactions: { targets: [['wf:class', [combo._id]]] } });
+		expect(names(data)).toEqual([]);
+	});
+
+	it('lists a class that only the default rich text of a component property has', () => {
+		const sub = style('.footer-sub');
+		const used = style('.footer');
+		const data = site([style('.hero', { onPage: true }), sub, used], {
+			symbols: [{
+				_id: id(),
+				classes: [used._id],
+				dataType: JSON.stringify({ styleBlockIds: [sub._id] }),
+				data: { sym: { root: true, defaultData: JSON.stringify({ styleBlockIds: [sub._id] }) } }
+			}]
+		});
+		expect(names(data)).toEqual(['footer-sub']);
 	});
 
 	it('counts the parent of a used combo class as used', () => {
@@ -155,26 +206,319 @@ describe('checkUnusedStylesByPreviewLink', () => {
 	const PREVIEW = `https://preview.webflow.com/preview/my-template?preview=${TOKEN}`;
 	const serve = (data: unknown, status = 200) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(data), { status })));
 
-	it('gives the list and blocks above the threshold', async () => {
+	it('gives the list and blocks on any counted style', async () => {
 		serve(site([style('.hero', { onPage: true }), ...Array.from({ length: 11 }, (_, index) => style(`.old-${index}`))]));
 		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
-		expect(result).toMatchObject({ status: 'checked', count: 11, threshold: 10, blocking: true });
+		expect(result).toMatchObject({ status: 'checked', count: 11, threshold: 0, blocking: true });
 		expect(result.status === 'checked' && result.unusedStyles[0]).toBe('.old-0');
+		serve(site([style('.hero', { onPage: true }), style('.old')]));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 1, threshold: 0, blocking: true });
 	});
 
-	it('does not block at the threshold or on a clean site', async () => {
-		serve(site([style('.hero', { onPage: true }), ...Array.from({ length: 10 }, (_, index) => style(`.old-${index}`))]));
-		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 10, blocking: false });
+	it('does not block on a clean site, or when every listed style is added by code', async () => {
 		serve(site([style('.hero', { onPage: true })]));
 		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 0, blocking: false });
+		serve(site([style('.nav', { onPage: true }), style('.nav.is-open')], { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>' }));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', designerCount: 1, count: 0, blocking: false });
+	});
+
+	it('names the counted styles that have a Webflow element class name', async () => {
+		serve(site([style('.field', { onPage: true }), style('.field._w-input'), style('.old')]));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 2, defaultClassStyles: ['.field._w-input'], blocking: true });
 	});
 
 	it('gives no answer for a bad link, a worker with no path, and an expired link', async () => {
 		const fetchMock = vi.fn(async () => new Response('', { status: 404 }));
 		vi.stubGlobal('fetch', fetchMock);
-		expect(await checkUnusedStylesByPreviewLink('https://example.com/preview/x?preview=' + TOKEN, PATH)).toEqual({ status: 'unavailable', reason: 'invalid_preview_link' });
-		expect(await checkUnusedStylesByPreviewLink(PREVIEW, undefined)).toEqual({ status: 'unavailable', reason: 'not_configured' });
+		expect(await checkUnusedStylesByPreviewLink('https://example.com/preview/x?preview=' + TOKEN, PATH)).toEqual({ status: 'unavailable', reason: 'invalid_preview_link', blocking: false });
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, undefined)).toEqual({ status: 'unavailable', reason: 'not_configured', blocking: false });
 		expect(fetchMock).not.toHaveBeenCalled();
-		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable' });
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'expired', blocking: false });
+	});
+
+	it('blocks on an expired link only when the policy asks for it, and never on a rate limit', async () => {
+		const block = { expiredLink: 'block', frameworkClasses: 'count' } as const;
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'expired', blocking: true });
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429 })));
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'rate_limited', blocking: false });
+		serve({ styles: {} });
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'unknown_shape', blocking: false });
+		// A link with no token is not a preview link: the policy covers it.
+		expect(await checkUnusedStylesByPreviewLink('https://preview.webflow.com/preview/my-template', PATH, block)).toEqual({ status: 'unavailable', reason: 'invalid_preview_link', blocking: true });
+		expect(await checkUnusedStylesByPreviewLink(PREVIEW, undefined, block)).toEqual({ status: 'unavailable', reason: 'not_configured', blocking: false });
+	});
+
+	it('keeps the Designer list and counts the adjusted list', async () => {
+		const olds = Array.from({ length: 10 }, (_, index) => style(`.old-${index}`));
+		serve(site([style('.nav', { onPage: true }), style('.nav.is-open'), style('.faq.is-open'), ...olds], {
+			customCodeSitePostBody: '<script>document.querySelector(".nav").classList.toggle("is-open")</script>'
+		}));
+		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
+		// The script adds `is-open` to `.nav`, so 11 of the 12 listed styles
+		// are counted; `.faq.is-open` stays, because `.faq` is unused.
+		expect(result).toMatchObject({ status: 'checked', designerCount: 12, count: 11, blocking: true });
+		expect(result.status === 'checked' && result.removedStyles).toEqual([
+			{ style: '.nav.is-open', rule: 'script-adds-class', className: 'is-open', evidence: expect.stringMatching(/^site footer code: .*classList\.toggle\("is-open"\)$/) }
+		]);
+		expect(result.status === 'checked' && result.designerUnusedStyles).toContain('.nav.is-open');
+		expect(result.status === 'checked' && result.unusedStyles).not.toContain('.nav.is-open');
+	});
+});
+
+describe('loadPreviewSiteData', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('names the cause when the site data does not load', async () => {
+		for (const [status, cause] of [[404, 'expired'], [429, 'rate_limited'], [500, 'request_failed'], [302, 'request_failed']] as const) {
+			vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
+			expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause });
+		}
+		vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network'); }));
+		expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause: 'request_failed' });
+		expect(await loadPreviewSiteData(LINK, undefined)).toEqual({ ok: false, cause: 'not_configured' });
+	});
+});
+
+describe('adjustUnusedStyles', () => {
+	const base = () => [style('.hero', { onPage: true }), style('.nav', { onPage: true })];
+	const removedBy = (data: unknown, options?: Parameters<typeof adjustUnusedStyles>[1]) => adjustUnusedStyles(data, options)!.removed.map((entry) => `${entry.style} ${entry.rule}`);
+
+	it('removes a style when a script of the template adds its class by name', () => {
+		for (const call of [
+			'el.classList.add("is-open")',
+			"el.classList.toggle('is-open', open)",
+			'$(el).addClass("nav is-open")',
+			'el.className += " is-open"',
+			'el.setAttribute("class", "nav is-open")',
+			'gsap.to(el, { className: "+=is-open" })',
+			'box.innerHTML = \'<div class="nav is-open"></div>\''
+		]) {
+			const code = `const el = document.querySelector(".nav"); ${call}`;
+			const data = site([...base(), style('.nav.is-open')], { customCodeSitePostBody: `<script>${code}</script>` });
+			expect(removedBy(data), code).toEqual(['.nav.is-open script-adds-class']);
+			expect(adjustUnusedStyles(data)!.adjusted).toEqual([]);
+		}
+	});
+
+	it('keeps a style when the script only reads, removes or compares the class', () => {
+		for (const call of [
+			'el.classList.remove("is-open")',
+			'if (el.classList.contains("is-open")) run()',
+			'document.querySelector(".nav.is-open")',
+			'if (el.className === "is-open") run()',
+			'const OPEN = "is-open"; el.classList.add(OPEN)',
+			'const prefix = (name) => "js-" + name; el.classList.add(prefix("is-open"))',
+			'$(el).addClass(prefix("is-open"))',
+			'el.classList.add("is-open-wide")'
+		]) {
+			const code = `const el = document.querySelector(".nav"); ${call}`;
+			const data = site([...base(), style('.nav.is-open')], { customCodeSitePostBody: `<script>${code}</script>` });
+			expect(removedBy(data), code).toEqual([]);
+		}
+	});
+
+	it('keeps a combo class when the script that adds the class does not name its base class', () => {
+		// The script adds `active` to the list wrapper, not to the card.
+		const code = 'document.querySelector(".list").classList.toggle("active"); document.querySelector(".nav-card_body")';
+		const data = site([...base(), style('.nav.active'), style('.nav-card.active')], { customCodeSitePostBody: `<script>${code}</script>` });
+		expect(removedBy(data)).toEqual([]);
+	});
+
+	it('keeps a style when the call only removes the class: replace(old, new) and toggle(name, false)', () => {
+		for (const call of ['el.classList.replace("is-open", "is-closed")', 'el.classList.toggle("is-open", false)', 'el.classList.toggle("is-open",!1)', '$(el).toggleClass("is-open", false)']) {
+			const data = site([...base(), style('.nav.is-open')], { customCodeSitePostBody: `<script>const el = document.querySelector(".nav"); ${call}</script>` });
+			expect(removedBy(data), call).toEqual([]);
+		}
+		// The second class of replace() is added, and a later call that adds the class counts.
+		const replaced = site([...base(), style('.nav.is-closed')], { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.replace("is-open", "is-closed")</script>' });
+		expect(removedBy(replaced)).toEqual(['.nav.is-closed script-adds-class']);
+		const both = site([...base(), style('.nav.is-open')], { customCodeSitePostBody: '<script>const el = document.querySelector(".nav"); el.classList.toggle("is-open", false); el.classList.toggle("is-open", true)</script>' });
+		expect(removedBy(both)).toEqual(['.nav.is-open script-adds-class']);
+	});
+
+	it('reads each script that adds the class, not only the first one', () => {
+		const data = site([...base(), style('.nav.is-open')], {
+			customCodeSiteHead: '<script>document.querySelector(".menu").classList.add("is-open")</script>',
+			customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>'
+		});
+		expect(removedBy(data)).toEqual(['.nav.is-open script-adds-class']);
+	});
+
+	it('keeps a combo class when two scripts each add one of its classes to another element', () => {
+		const data = site([style('.hero', { onPage: true }), style('.nav.is-open')], {
+			customCodeSiteHead: '<script>document.querySelector("#nav").classList.add("nav")</script>',
+			customCodeSitePostBody: '<script>document.querySelector("#menu").classList.add("is-open")</script>'
+		});
+		expect(removedBy(data)).toEqual([]);
+		// One script that adds both classes makes the combination.
+		const one = site([style('.hero', { onPage: true }), style('.nav.is-open')], { customCodeSitePostBody: '<script>el.classList.add("nav"); el.classList.add("is-open")</script>' });
+		expect(removedBy(one)).toEqual(['.nav.is-open script-adds-class']);
+	});
+
+	it('keeps a combo class when its base class is not on an element', () => {
+		const data = site([...base(), style('.faq.is-open'), style('.is-open')], { customCodeSitePostBody: '<script>document.querySelector(".faq").classList.add("is-open")</script>' });
+		// `.is-open` alone needs no other class. `.faq` is on no element.
+		expect(removedBy(data)).toEqual(['.is-open script-adds-class']);
+		expect(adjustUnusedStyles(data)!.adjusted.map((entry) => entry.name)).toEqual(['faq is-open']);
+	});
+
+	it('reads page code, component embeds and published scripts, and not JSON blocks', () => {
+		const open = () => style('.nav.is-open');
+		const call = '<script>document.querySelector(".nav").classList.add("is-open")</script>';
+		expect(removedBy(site([...base(), open()], { pages: [{ _id: PAGE, postBody: call }] }))).toHaveLength(1);
+		expect(removedBy(site([...base(), open()], { symbols: [{ _id: id(), classes: [], data: { embed: { meta: { html: call } } } }] }))).toHaveLength(1);
+		expect(removedBy(site([...base(), open()]), { publishedScripts: ['document.querySelector(".nav").classList.add("is-open")'] })).toHaveLength(1);
+		expect(removedBy(site([...base(), open()], { customCodeSiteHead: '<script type="application/json">{"x":"classList.add(\\"is-open\\")"}</script>' }))).toEqual([]);
+		expect(removedBy(site([...base(), open()]))).toEqual([]);
+	});
+
+	it('tags a framework utility style and removes it only when the policy says so', () => {
+		const data = site([...base(), style('.margin-bottom.margin-small'), style('.text-size-large'), style('.old')]);
+		const counted = adjustUnusedStyles(data)!;
+		expect(counted.removed).toEqual([]);
+		expect(counted.frameworkUtility).toEqual(['.margin-bottom.margin-small', '.text-size-large']);
+		expect(counted.adjusted).toHaveLength(3);
+		const removed = adjustUnusedStyles(data, { frameworkClasses: 'remove' })!;
+		expect(removed.removed.map((entry) => `${entry.style} ${entry.rule} ${entry.evidence}`)).toEqual([
+			'.margin-bottom.margin-small framework-utility-class client-first',
+			'.text-size-large framework-utility-class client-first'
+		]);
+		expect(removed.adjusted.map((entry) => entry.name)).toEqual(['old']);
+	});
+
+	it('never adds a style: the adjusted list is a part of the Designer list', () => {
+		const data = site([...base(), style('.nav.is-open'), style('.old'), style('.margin-small')], { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>' });
+		const result = adjustUnusedStyles(data, { frameworkClasses: 'remove' })!;
+		const designer = result.designer.map((entry) => entry.name);
+		expect(designer).toEqual(findUnusedStylesInSiteData(data)!.unused.map((entry) => entry.name));
+		for (const entry of result.adjusted) expect(designer).toContain(entry.name);
+		expect(result.adjusted.length + result.removed.length).toBe(designer.length);
+	});
+});
+
+describe('adjustUnusedStyles: classes that an interaction or a component default uses', () => {
+	const classChange = (operation: string, selectors: string[]) => ({ 'wf:class': { class: { operation, selectors } } });
+
+	it('removes a combo class when an interaction adds its class to an element with the other classes', () => {
+		const lightbox = style('.lightbox', { onPage: true });
+		const open = style('.accordion.is-open', { onPage: true });
+		const data = site([lightbox, style('.accordion', { onPage: true }), open, style('.lightbox.is-open'), style('.card.is-open')], {
+			ix3Timelines: [{ id: 't-1', deleted: false, actions: [{ targets: [['wf:class', [lightbox._id], {}]], properties: classChange('addClass', [open._id]) }] }]
+		});
+		const result = adjustUnusedStyles(data)!;
+		// The interaction adds `is-open`, the own class of `.accordion.is-open`, to `.lightbox`.
+		expect(result.removed).toEqual([{ style: '.lightbox.is-open', rule: 'interaction-adds-class', className: 'is-open', evidence: 'an interaction adds is-open to .lightbox' }]);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['card is-open']);
+	});
+
+	it('reads a selector target, an element target and the trigger element, and no deleted or remove-only interaction', () => {
+		const dark = style('.is-dark', { onPage: true });
+		const pane = style('.pane', { onPage: true });
+		const row = style('.row', { onPage: true });
+		const tab = style('.tab', { onPage: true });
+		const gone = style('.gone', { onPage: true });
+		const blocks = [dark, pane, row, tab, gone, style('.pane.is-dark'), style('.row.is-dark'), style('.tab.is-dark'), style('.gone.is-dark'), style('.hero.is-dark'), style('.hero', { onPage: true })];
+		const element = id();
+		const data = site(blocks, {
+			domNodes: [{ _id: element, classes: [row._id] }],
+			ix3Interactions: [{ id: 'i-1', deleted: false, timelineIds: ['t-3'], triggers: [['wf:click', {}, ['wf:class', [tab._id], {}]]] }],
+			ix3Timelines: [
+				{ id: 't-1', deleted: false, actions: [{ targets: [['wf:selector', '.list .pane:nth-child(2)', {}]], properties: classChange('toggleClass', [dark._id]) }] },
+				{ id: 't-2', deleted: false, actions: [{ targets: [['wf:inst', ['page-1', element], {}]], properties: classChange('addClass', [dark._id]) }] },
+				{ id: 't-3', deleted: false, actions: [{ targets: [['wf:trigger-only', '', {}]], properties: classChange('addClass', [dark._id]) }] },
+				{ id: 't-4', deleted: true, actions: [{ targets: [['wf:class', [gone._id], {}]], properties: classChange('addClass', [dark._id]) }] },
+				{ id: 't-5', deleted: false, actions: [{ targets: [['wf:class', [gone._id], {}]], properties: classChange('removeClass', [dark._id]) }, { targets: [['wf:attribute', '[data-x]', {}]], properties: classChange('addClass', [dark._id]) }] }
+			]
+		});
+		const result = adjustUnusedStyles(data)!;
+		expect(result.removed.map((entry) => `${entry.style} ${entry.rule}`)).toEqual(['.pane.is-dark interaction-adds-class', '.row.is-dark interaction-adds-class', '.tab.is-dark interaction-adds-class']);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['gone is-dark', 'hero is-dark']);
+	});
+
+	it('reads each part of a selector list as its own interaction target', () => {
+		const dark = style('.is-dark', { onPage: true });
+		const data = site([style('.hero', { onPage: true }), dark, style('.pane', { onPage: true }), style('.tab', { onPage: true }), style('.pane.tab.is-dark'), style('.pane.is-dark'), style('.tab.is-dark')], {
+			ix3Timelines: [{ id: 't-1', deleted: false, actions: [{ targets: [['wf:selector', '.pane, .list .tab', {}]], properties: classChange('addClass', [dark._id]) }] }]
+		});
+		const result = adjustUnusedStyles(data)!;
+		expect(result.removed.map((entry) => entry.style)).toEqual(['.pane.is-dark', '.tab.is-dark']);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['pane tab is-dark']);
+	});
+
+	it('does not read a class inside :not() as a class of the interaction target', () => {
+		const dark = style('.is-dark', { onPage: true });
+		const data = site([style('.hero', { onPage: true }), dark, style('.pane', { onPage: true }), style('.pane.disabled.is-dark'), style('.pane.is-dark'), style('.tab.is-dark'), style('.tab', { onPage: true })], {
+			ix3Timelines: [
+				{ id: 't-1', deleted: false, actions: [{ targets: [['wf:selector', '.pane:not(.disabled)', {}]], properties: classChange('addClass', [dark._id]) }] },
+				{ id: 't-2', deleted: false, actions: [{ targets: [['wf:selector', '.list:has(.tab)', {}]], properties: classChange('addClass', [dark._id]) }] }
+			]
+		});
+		const result = adjustUnusedStyles(data)!;
+		expect(result.removed.map((entry) => entry.style)).toEqual(['.pane.is-dark']);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['pane disabled is-dark', 'tab is-dark']);
+	});
+
+	it('removes the parent of a combo class that the default text of a component property has', () => {
+		const combo = style('.footer-sub.is-small');
+		const parent = style('.footer-sub', { children: [combo._id] });
+		const used = style('.footer');
+		const data = site([style('.hero', { onPage: true }), parent, combo, used, style('.old')], {
+			symbols: [{ _id: id(), classes: [used._id], data: { sym: { root: true, defaultData: JSON.stringify({ styleBlockIds: [combo._id] }) } } }]
+		});
+		const result = adjustUnusedStyles(data)!;
+		expect(result.removed.map((entry) => `${entry.style} ${entry.rule}`)).toEqual(['.footer-sub component-default-uses-class', '.footer-sub.is-small component-default-uses-class']);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['old']);
+	});
+
+	it('removes a class that the default text of a component property has', () => {
+		const sub = style('.footer-sub');
+		const used = style('.footer');
+		const data = site([style('.hero', { onPage: true }), sub, used, style('.old')], {
+			symbols: [{ _id: id(), classes: [used._id], data: { sym: { root: true, defaultData: JSON.stringify({ styleBlockIds: [sub._id] }) } } }]
+		});
+		const result = adjustUnusedStyles(data)!;
+		// The Designer lists it, and the count leaves it out.
+		expect(result.designer.map((entry) => entry.name)).toEqual(['footer-sub', 'old']);
+		expect(result.removed).toMatchObject([{ style: '.footer-sub', rule: 'component-default-uses-class' }]);
+		expect(result.adjusted.map((entry) => entry.name)).toEqual(['old']);
+	});
+});
+
+describe('generateDesignerUnusedStyleIssues', () => {
+	it('explains a counted style that has a Webflow element class name', () => {
+		const [issue] = generateDesignerUnusedStyleIssues(adjustUnusedStyles(site([style('.field', { onPage: true }), style('.field._w-input')]))!);
+		expect(issue).toMatchObject({ id: 'unused-styles', severity: 'error', details: { defaultClassStyles: ['.field._w-input'] } });
+		expect(issue.description).toContain('starts with "_w-"');
+		expect(issue.description).toContain('safe to delete');
+	});
+
+	const script = { customCodeSitePostBody: '<script>document.querySelector(".nav").classList.add("is-open")</script>' };
+
+	it('counts the adjusted list and keeps both lists in the details', () => {
+		const data = site([style('.nav', { onPage: true }), style('.nav.is-open'), ...Array.from({ length: 10 }, (_, index) => style(`.old-${index}`))], script);
+		const [issue] = generateDesignerUnusedStyleIssues(adjustUnusedStyles(data)!);
+		// 11 on the Designer list, 10 counted. Any counted style is an error.
+		expect(issue).toMatchObject({ id: 'unused-styles', severity: 'error', message: '10 style(s) are not used on any element' });
+		expect(issue.howToFix).toContain('Keep those');
+		expect(issue.details!.designerUnusedStyles).toHaveLength(11);
+		expect(issue.details!.unusedStyles).toHaveLength(10);
+		expect(issue.details!.removedStyles).toMatchObject([{ style: '.nav.is-open', rule: 'script-adds-class' }]);
+		expect(issue.description).toContain('.nav.is-open');
+	});
+
+	it('gives a note and no finding when a script adds every listed style', () => {
+		const issues = generateDesignerUnusedStyleIssues(adjustUnusedStyles(site([style('.nav', { onPage: true }), style('.nav.is-open')], script))!);
+		expect(issues).toMatchObject([{ id: 'unused-styles-not-counted', severity: 'info', details: { unusedStyles: [], designerUnusedStyles: ['.nav.is-open'] } }]);
+		expect(generateDesignerUnusedStyleIssues(adjustUnusedStyles(site([style('.nav', { onPage: true })]))!)).toEqual([]);
+	});
+});
+
+describe('unusedStylesPolicyFromEnv', () => {
+	it('keeps the behavior of today unless a setting asks for a change', () => {
+		expect(unusedStylesPolicyFromEnv(undefined)).toEqual({ expiredLink: 'note', frameworkClasses: 'count' });
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'yes', UNUSED_STYLES_FRAMEWORK_CLASSES: 1 })).toEqual({ expiredLink: 'note', frameworkClasses: 'count' });
+		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_EXPIRED_LINK_POLICY: 'block', UNUSED_STYLES_FRAMEWORK_CLASSES: 'remove' })).toEqual({ expiredLink: 'block', frameworkClasses: 'remove' });
+		expect(expiredPreviewLinkIssue()).toMatchObject({ id: 'unused-styles-preview-link-expired', severity: 'error' });
 	});
 });
