@@ -7,6 +7,7 @@ import {
 	constantTimeEqual,
 	handleThumbnailFormRoute,
 	handleThumbnailObjectRequest,
+	isThumbnailFormRouteRequest,
 	readThumbnailJob,
 	readThumbnailJobFile,
 	runThumbnailObjectAlarm,
@@ -22,7 +23,13 @@ import type { ThumbnailOptionsResult } from '../../../webflow-template-review-mc
 
 const SECRET = 'route-secret-for-tests-with-32-bytes-or-more';
 const ON = { THUMBNAIL_JOBS: 'on', THUMBNAIL_FORM_ROUTE: 'on', THUMBNAIL_FORM_ROUTE_KEY: SECRET };
+const HASH_KEY = 'test-hash-key';
+const ATTEMPT = '0f8fad5b-d9cb-469f-a165-70867728950e';
+let attempts = 0;
+/** A new attempt id: a new press of the start button. */
+const press = (): string => `0f8fad5b-d9cb-469f-a165-${String(++attempts).padStart(12, '0')}`;
 const SITE = 'https://example-template.webflow.io/';
+const OTHER = 'https://other-template.webflow.io/';
 const URL_OF_ROUTE = `https://worker.example${THUMBNAIL_FORM_ROUTE_PATH}`;
 
 /** A receipt as the form makes it: base64url claims, a dot, the form's own signature (not read by the Worker). */
@@ -66,15 +73,17 @@ function world() {
 		now: () => now,
 		newJobId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
 		settings: THUMBNAIL_JOB_SETTINGS,
+		hashKey: HASH_KEY,
 		capture: async () => captured(),
 		call: async (name, path, init) =>
 			(await handleThumbnailObjectRequest(new Request(`https://internal${path}`, { method: init?.method ?? 'GET', ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }) }), storageOf(name), jobDeps)) ?? new Response('{}', { status: 404 })
 	};
-	const starts: Array<{ ownerKey: string; publishedUrl: string; alsoCountFor: string[] }> = [];
+	const starts: Array<{ ownerKey: string; publishedUrl: string; alsoCountFor: string[]; attemptId: string }> = [];
 	const deps = (env: unknown): ThumbnailFormRouteDeps => ({
 		now: jobDeps.now,
 		call: jobDeps.call,
 		log: (line) => void logs.push(line),
+		siteHash: async (host) => `hash-of-${host}`,
 		start: (input) => {
 			starts.push(input);
 			return startThumbnailJob(env, input, jobDeps);
@@ -95,21 +104,31 @@ function world() {
 				await runThumbnailObjectAlarm(storageOf(name), jobDeps);
 			}
 		},
-		/** A call as the form's server makes it. `over` replaces parts to make a wrong call. */
+		stores,
+		/**
+		 * A call as the form's server makes it: the envelope is signed over the request. `over` replaces
+		 * parts after the signing (a changed request), or the key, to make a wrong call.
+		 */
 		call: async (
 			body: Record<string, unknown>,
-			over: { env?: unknown; key?: string | null; method?: string; path?: string; tag?: string; secretOfCaller?: string } = {}
+			over: { env?: unknown; key?: string | null; method?: string; path?: string; tag?: string; secretOfCaller?: string; contentType?: string | null; change?: Record<string, unknown>; raw?: string; issuedAt?: number; ttlMs?: number } = {}
 		) => {
 			const env = over.env ?? ON;
 			const keys = await thumbnailFormRouteKeys(over.secretOfCaller ?? SECRET);
-			const owners = Array.isArray(body.ownerAccounts) ? [...(body.ownerAccounts as string[])].map((e) => e.trim().toLowerCase()).sort() : [];
-			const tag = over.tag ?? (typeof body.receipt === 'string' ? await thumbnailFormRouteTag(keys.receiptKey, body.receipt, owners) : '');
-			const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+			const owners = Array.isArray(body.ownerAccounts) ? [...(body.ownerAccounts as string[])].map((e) => String(e).trim().toLowerCase()).sort() : [];
+			const issuedAt = over.issuedAt ?? now;
+			const expiresAt = issuedAt + (over.ttlMs ?? 60_000);
+			const action = body.action as 'start' | 'status' | 'file';
+			const envelope = { action, receipt: String(body.receipt ?? ''), ownerAccounts: owners, jobId: String(body.jobId ?? ''), name: String(body.name ?? ''), attempt: String(body.attempt ?? ''), issuedAt, expiresAt };
+			const tag = over.tag ?? (await thumbnailFormRouteTag(keys.receiptKey, envelope));
+			const headers: Record<string, string> = {};
+			if (over.contentType !== null) headers['Content-Type'] = over.contentType ?? 'application/json';
 			const key = over.key === undefined ? keys.authKey : over.key;
 			if (key !== null) headers[THUMBNAIL_FORM_ROUTE_KEY_HEADER] = key;
 			const method = over.method ?? 'POST';
+			const sent = over.raw ?? JSON.stringify({ ...body, tag, issuedAt, expiresAt, ...(over.change ?? {}) });
 			return handleThumbnailFormRoute(
-				new Request(over.path ? `https://worker.example${over.path}` : URL_OF_ROUTE, { method, headers, ...(method === 'POST' ? { body: JSON.stringify({ ...body, tag }) } : {}) }),
+				new Request(over.path ? `https://worker.example${over.path}` : URL_OF_ROUTE, { method, headers, ...(method === 'POST' ? { body: sent } : {}) }),
 				env,
 				deps(env)
 			);
@@ -117,7 +136,9 @@ function world() {
 	};
 }
 
-const startBody = (w: ReturnType<typeof world>, site = SITE, more: Record<string, unknown> = {}) => ({ action: 'start', url: site, receipt: receiptFor(site, w.now()), ...more });
+const startBody = (w: ReturnType<typeof world>, site = SITE, more: Record<string, unknown> = {}) => ({ action: 'start', url: site, receipt: receiptFor(site, w.now()), attempt: press(), ...more });
+const codeOf = async (response: Response | null) => [response?.status, ((await response?.json()) as { code?: string })?.code];
+const allowance = (w: ReturnType<typeof world>) => ((w.stores.get('thumbnail-form-route-limit')?.get('tj:route') as unknown[]) ?? []).length;
 
 describe('who gets an answer from the form route', () => {
 	it('answers a right key, and returns null (the Worker then answers as for an unknown path) for a wrong key, no key, another method and another path', async () => {
@@ -142,12 +163,11 @@ describe('who gets an answer from the form route', () => {
 			{ ...ON, THUMBNAIL_FORM_ROUTE_KEY: 'short' }
 		]) {
 			expect(await w.call(startBody(w), { env }), JSON.stringify(Object.keys(env))).toBeNull();
+			expect(isThumbnailFormRouteRequest(new Request(URL_OF_ROUTE, { method: 'POST' }), env)).toBe(false);
 		}
 		expect(w.starts.length).toBe(0);
 		// The route on and the job service off: the key holder is told, and nothing starts.
-		const off = await w.call(startBody(w), { env: { ...ON, THUMBNAIL_JOBS: undefined } });
-		expect(off!.status).toBe(404);
-		expect(await off!.json()).toMatchObject({ ok: false, code: 'DISABLED' });
+		expect(await codeOf(await w.call(startBody(w), { env: { ...ON, THUMBNAIL_JOBS: undefined } }))).toEqual([404, 'DISABLED']);
 	});
 
 	it('logs only that the key was right or wrong, and never a key, a receipt or a tag', async () => {
@@ -169,49 +189,83 @@ describe('who gets an answer from the form route', () => {
 	});
 });
 
+describe('the body of a request', () => {
+	it('is not read at all for a wrong key, and is read with a byte limit for a right one', async () => {
+		const w = world();
+		let pulled = 0;
+		const endless = () =>
+			new ReadableStream<Uint8Array>({
+				pull(controller) {
+					pulled += 1;
+					controller.enqueue(new Uint8Array(4096).fill(120));
+				}
+			});
+		const keys = await thumbnailFormRouteKeys(SECRET);
+		const send = (key: string) =>
+			handleThumbnailFormRoute(
+				new Request(URL_OF_ROUTE, { method: 'POST', headers: { 'Content-Type': 'application/json', [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: key }, body: endless(), duplex: 'half' } as RequestInit),
+				ON,
+				{ now: w.now, call: w.jobDeps.call, log: () => undefined, siteHash: async (host) => host, start: async () => ({ ok: false, code: 'UNAVAILABLE', message: '' }), status: async () => null, file: async () => null }
+			);
+		expect(await send('wrong')).toBeNull();
+		expect(pulled).toBeLessThanOrEqual(1);
+		pulled = 0;
+		const tooLarge = await send(keys.authKey);
+		expect(tooLarge!.status).toBe(413);
+		// 16 KiB in pieces of 4 KiB: the read stops right after the limit, the stream is not read to its end.
+		expect(pulled).toBeLessThanOrEqual(THUMBNAIL_FORM_ROUTE_SETTINGS.maxBodyBytes / 4096 + 3);
+		// A declared length over the limit is refused with no read.
+		expect((await w.call(startBody(w), { raw: '{}'.padEnd(20_000, ' ') }))!.status).toBe(413);
+	});
+
+	it('must be JSON by its media type, and a JSON object by its value', async () => {
+		const w = world();
+		expect((await w.call(startBody(w), { contentType: 'text/plain' }))!.status).toBe(415);
+		expect((await w.call(startBody(w), { contentType: null }))!.status).toBe(415);
+		for (const raw of ['null', '[]', '[{"action":"start"}]', '7', '"start"', 'true']) expect(await codeOf(await w.call(startBody(w), { raw })), raw).toEqual([400, 'BAD_REQUEST']);
+		expect((await w.call(startBody(w), { raw: '{not json' }))!.status).toBe(400);
+		expect((await w.call({ ...startBody(w), action: 'delete' }))!.status).toBe(400);
+		expect(w.starts.length).toBe(0);
+		expect(allowance(w)).toBe(0);
+	});
+});
+
 describe('what a caller with the key can start', () => {
 	it('starts only the site of the receipt: the home page, with the site as owner key', async () => {
 		const w = world();
 		const site = 'https://example-template.webflow.io/pricing';
-		const response = await w.call({ action: 'start', url: site, receipt: receiptFor(site, w.now()) });
+		const response = await w.call({ action: 'start', url: site, receipt: receiptFor(site, w.now()), attempt: ATTEMPT });
 		expect(response!.status).toBe(202);
-		expect(w.starts).toEqual([{ source: 'form', ownerKey: 'site:example-template.webflow.io', publishedUrl: 'https://example-template.webflow.io/', alsoCountFor: [] }]);
+		expect(w.starts).toEqual([{ source: 'form', ownerKey: 'site:example-template.webflow.io', publishedUrl: 'https://example-template.webflow.io/', alsoCountFor: [], attemptId: ATTEMPT }]);
 	});
 
 	it('refuses a receipt for another site, an old receipt, a failed Validator check, a longer life, another host, and a wrong or missing tag', async () => {
 		const w = world();
-		const cases: Array<[string, Record<string, unknown>, { tag?: string; secretOfCaller?: string }?]> = [
-			['the request names another site than the receipt', { action: 'start', url: 'https://other-template.webflow.io/', receipt: receiptFor(SITE, w.now()) }],
-			['no site named', { action: 'start', receipt: receiptFor(SITE, w.now()) }],
-			['receipt out of date', { action: 'start', url: SITE, receipt: receiptFor(SITE, w.now() - 61 * 60_000) }],
-			['receipt from the future', { action: 'start', url: SITE, receipt: receiptFor(SITE, w.now() + 10 * 60_000) }],
-			['Validator check not passed', { action: 'start', url: SITE, receipt: receiptFor(SITE, w.now(), { validatorPassed: false }) }],
-			['life longer than the form gives', { action: 'start', url: SITE, receipt: receiptFor(SITE, w.now(), { expiresAt: w.now() + 24 * 60 * 60_000 }) }],
-			['not a webflow.io site', { action: 'start', url: 'https://example.com/', receipt: receiptFor('https://example.com/', w.now()) }],
-			['http', { action: 'start', url: 'http://example-template.webflow.io/', receipt: receiptFor('http://example-template.webflow.io/', w.now()) }],
-			['no receipt', { action: 'start', url: SITE }],
-			['not a receipt', { action: 'start', url: SITE, receipt: 'abc' }],
-			['wrong tag', startBody(w), { tag: '00' }],
-			['no tag', startBody(w), { tag: '' }],
-			['tag made with another secret', startBody(w), { key: undefined, secretOfCaller: undefined, tag: await thumbnailFormRouteTag((await thumbnailFormRouteKeys('another-secret-with-32-bytes-or-more-xx')).receiptKey, receiptFor(SITE, w.now()), []) }],
-			['owner accounts that the tag does not cover', { ...startBody(w), ownerAccounts: ['creator@example.com'] }, { tag: await thumbnailFormRouteTag((await thumbnailFormRouteKeys(SECRET)).receiptKey, receiptFor(SITE, w.now()), []) }],
-			['an owner account that is a site key', { ...startBody(w), ownerAccounts: ['site:other-template.webflow.io'] }],
-			['too many owner accounts', { ...startBody(w), ownerAccounts: ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'] }]
+		const good = () => startBody(w);
+		const cases: Array<[string, Record<string, unknown>, Parameters<ReturnType<typeof world>['call']>[1]?]> = [
+			['the request names another site than the receipt', { ...good(), url: 'https://other-template.webflow.io/' }],
+			['no site named', { ...good(), url: undefined }],
+			['receipt out of date', { ...good(), receipt: receiptFor(SITE, w.now() - 61 * 60_000) }],
+			['receipt from the future', { ...good(), receipt: receiptFor(SITE, w.now() + 10 * 60_000) }],
+			['Validator check not passed', { ...good(), receipt: receiptFor(SITE, w.now(), { validatorPassed: false }) }],
+			['life longer than the form gives', { ...good(), receipt: receiptFor(SITE, w.now(), { expiresAt: w.now() + 24 * 60 * 60_000 }) }],
+			['not a webflow.io site', { ...good(), url: 'https://example.com/', receipt: receiptFor('https://example.com/', w.now()) }],
+			['http', { ...good(), url: 'http://example-template.webflow.io/', receipt: receiptFor('http://example-template.webflow.io/', w.now()) }],
+			['no receipt', { ...good(), receipt: undefined }],
+			['not a receipt', { ...good(), receipt: 'abc' }],
+			['wrong tag', good(), { tag: '00' }],
+			['no tag', good(), { tag: '' }],
+			['tag made with another secret', good(), { change: {}, tag: 'f'.repeat(64) }],
+			['an owner account that is a site key', { ...good(), ownerAccounts: ['site:other-template.webflow.io'] }],
+			['too many owner accounts', { ...good(), ownerAccounts: ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'] }],
+			['a start with no attempt id', { ...good(), attempt: undefined }],
+			['a start with an attempt id that is not an id', { ...good(), attempt: '../x' }]
 		];
-		for (const [label, body, over] of cases) {
-			const response = await w.call(body, over ?? {});
-			expect(response!.status, label).toBe(409);
-			expect(await response!.json(), label).toMatchObject({ ok: false, code: 'VALIDATION_STALE' });
-		}
+		for (const [label, body, over] of cases) expect(await codeOf(await w.call(body, over ?? {})), label).toEqual([409, 'VALIDATION_STALE']);
 		expect(w.starts.length).toBe(0);
+		// None of these took a place of the start allowance.
+		expect(allowance(w)).toBe(0);
 		expect(siteOfReceipt(receiptFor(SITE, 5_000), 5_000)).toBe('example-template.webflow.io');
-	});
-
-	it('takes only start, status and file, and a small JSON body', async () => {
-		const w = world();
-		expect((await w.call({ ...startBody(w), action: 'delete' }))!.status).toBe(400);
-		expect((await w.call({ ...startBody(w), padding: 'x'.repeat(THUMBNAIL_FORM_ROUTE_SETTINGS.maxBodyBytes) }))!.status).toBe(400);
-		expect(w.starts.length).toBe(0);
 	});
 
 	it('runs a job to the end and reads its state and files with a receipt for that site only', async () => {
@@ -229,27 +283,115 @@ describe('what a caller with the key can start', () => {
 		const otherReceipt = receiptFor(other, w.now());
 		expect((await w.call({ action: 'status', url: other, receipt: otherReceipt, jobId: started.job.jobId }))!.status).toBe(404);
 		expect((await w.call({ action: 'file', url: other, receipt: otherReceipt, jobId: started.job.jobId, name: 'example-template-full-bleed-main.webp' }))!.status).toBe(404);
-		expect((await w.call({ action: 'file', url: SITE, receipt, jobId: started.job.jobId, name: '../tj:state' }))!.status).toBe(404);
+		expect((await w.call({ action: 'file', url: SITE, receipt, jobId: started.job.jobId, name: '../tj:state' }))!.status).toBe(409);
 	});
 });
 
-describe('the start limit of the route', () => {
-	it(`stops start ${THUMBNAIL_FORM_ROUTE_SETTINGS.startsPerWindow + 1} in one window for all sites together, counts bad receipts, leaves status alone, and opens again after the window`, async () => {
+describe('one signed request is good for one thing', () => {
+	it('refuses a request that was changed after it was signed: the action, the run, the file, the owner accounts, the attempt, the times', async () => {
+		const w = world();
+		const started = (await (await w.call(startBody(w)))!.json()) as { job: { jobId: string } };
+		await w.runAlarms();
+		const receipt = receiptFor(SITE, w.now());
+		const read = { action: 'status', url: SITE, receipt, jobId: started.job.jobId };
+		const otherJob = '22222222-2222-4222-8222-222222222222';
+		const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+			['a read used as a start', read, { action: 'start', jobId: undefined, attempt: ATTEMPT }],
+			['a read used as a start, with the run left in', read, { action: 'start' }],
+			['a read of one run used for another run', read, { jobId: otherJob }],
+			['a read of the state used for a file', read, { action: 'file', name: 'example-template-full-bleed-main.webp' }],
+			['a file read used for another file', { ...read, action: 'file', name: 'example-template-full-bleed-main.webp' }, { name: 'example-template-full-bleed-hover.webp' }],
+			['a start with owner accounts added', startBody(w, OTHER), { ownerAccounts: ['victim@example.com'] }],
+			['a start with owner accounts taken out', startBody(w, OTHER, { ownerAccounts: ['owner@example.com'] }), { ownerAccounts: undefined }],
+			['a start with another attempt id', startBody(w, OTHER), { attempt: '33333333-3333-4333-8333-333333333333' }],
+			['a start used as a read', startBody(w, OTHER), { action: 'status', jobId: started.job.jobId, attempt: undefined }],
+			['a longer life than was signed', read, { expiresAt: w.now() + 3_600_000 }],
+			['another receipt than was signed', read, { receipt: receiptFor(SITE, w.now() - 1_000) }]
+		];
+		for (const [label, body, change] of cases) expect(await codeOf(await w.call(body, { change })), label).toEqual([409, 'VALIDATION_STALE']);
+		expect(w.starts.length).toBe(1);
+	});
+
+	it('refuses a tag after its 60 seconds, a tag with a longer life, and a tag from the future', async () => {
+		const w = world();
+		const body = startBody(w);
+		expect(await codeOf(await w.call(body, { issuedAt: w.now() - 61_000 }))).toEqual([409, 'VALIDATION_STALE']);
+		expect(await codeOf(await w.call(body, { ttlMs: THUMBNAIL_FORM_ROUTE_SETTINGS.tagTtlMs + 1 }))).toEqual([409, 'VALIDATION_STALE']);
+		expect(await codeOf(await w.call(body, { issuedAt: w.now() + THUMBNAIL_FORM_ROUTE_SETTINGS.tagSkewMs + 1_000 }))).toEqual([409, 'VALIDATION_STALE']);
+		expect((await w.call(body, { issuedAt: w.now() - 30_000 }))!.status).toBe(202);
+	});
+
+	it('gives the same run for a copy of a whole start request: no second run, no second count, no second place', async () => {
+		const w = world();
+		const body = startBody(w, SITE, { ownerAccounts: ['owner@example.com'] });
+		const first = (await (await w.call(body))!.json()) as { job: { jobId: string } };
+		const copy = await w.call(body);
+		expect(copy!.status).toBe(202);
+		expect(((await copy!.json()) as { job: { jobId: string } }).job.jobId).toBe(first.job.jobId);
+		await w.runAlarms();
+		const later = (await (await w.call(body))!.json()) as { job: { jobId: string; status: string } };
+		expect([later.job.jobId, later.job.status]).toEqual([first.job.jobId, 'done']);
+		expect(allowance(w)).toBe(1);
+		// The site still has 4 of its 5 runs, and so has the owner account.
+		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator - 1; run += 1) {
+			w.advance(1_000);
+			expect((await w.call(startBody(w, SITE, { ownerAccounts: ['owner@example.com'] })))!.status, `run ${run + 2}`).toBe(202);
+			await w.runAlarms();
+		}
+	});
+});
+
+describe('the counts of the route', () => {
+	it('takes a place of the shared allowance only for a start that is admitted', async () => {
+		const w = world();
+		// One site that is refused again and again: a run in progress, then its limit. No place is used up.
+		expect((await w.call(startBody(w)))!.status).toBe(202);
+		expect(allowance(w)).toBe(1);
+		for (let index = 0; index < 5; index += 1) expect(await codeOf(await w.call(startBody(w)))).toEqual([429, 'RUN_IN_PROGRESS']);
+		expect(allowance(w)).toBe(1);
+		// Another site starts as usual while the first one is being refused.
+		expect((await w.call(startBody(w, OTHER)))!.status).toBe(202);
+		expect(allowance(w)).toBe(2);
+	});
+
+	it(`answers a site at once after ${THUMBNAIL_FORM_ROUTE_SETTINGS.refusedPerSite} refused starts, with no further work, and does not hold other sites back`, async () => {
+		const w = world();
+		expect((await w.call(startBody(w)))!.status).toBe(202);
+		for (let index = 0; index < THUMBNAIL_FORM_ROUTE_SETTINGS.refusedPerSite; index += 1) await w.call(startBody(w));
+		const before = w.starts.length;
+		const held = await w.call(startBody(w));
+		expect(await codeOf(held)).toEqual([429, 'RUN_IN_PROGRESS']);
+		// The service was not asked again for that site.
+		expect(w.starts.length).toBe(before);
+		expect((await w.call(startBody(w, OTHER)))!.status).toBe(202);
+		// The count has a window: after it, the site can start again.
+		await w.runAlarms();
+		w.advance(THUMBNAIL_FORM_ROUTE_SETTINGS.windowMs + 1);
+		expect((await w.call(startBody(w)))!.status).toBe(202);
+	});
+
+	it(`stops admitted start ${THUMBNAIL_FORM_ROUTE_SETTINGS.startsPerWindow + 1} in one window for all sites together, leaves reads alone, and opens again after the window`, async () => {
 		const w = world();
 		for (let index = 0; index < THUMBNAIL_FORM_ROUTE_SETTINGS.startsPerWindow; index += 1) {
-			// Most starts carry a bad receipt: they count for the route and start nothing.
-			const response = await w.call(index === 0 ? startBody(w) : { action: 'start', url: SITE, receipt: 'bad' });
-			expect(response!.status, `start ${index + 1}`).toBe(index === 0 ? 202 : 409);
+			expect((await w.call(startBody(w, `https://site-${index}.webflow.io/`)))!.status, `start ${index + 1}`).toBe(202);
+			await w.runAlarms();
+			w.advance(1_000);
 		}
-		const refused = await w.call(startBody(w, 'https://other-template.webflow.io/'));
-		expect(refused!.status).toBe(429);
-		expect(await refused!.json()).toMatchObject({ ok: false, code: 'ROUTE_LIMIT_REACHED' });
-		expect(w.starts.length).toBe(1);
-		// A wrong key takes nothing from the count and still looks like no route.
+		// Bad proofs and refused starts in between took nothing: exactly 60 places are held.
+		for (let index = 0; index < 30; index += 1) await w.call(startBody(w), { tag: '00' });
+		expect(allowance(w)).toBe(THUMBNAIL_FORM_ROUTE_SETTINGS.startsPerWindow);
+		expect(await codeOf(await w.call(startBody(w, 'https://one-more.webflow.io/')))).toEqual([429, 'ROUTE_LIMIT_REACHED']);
 		expect(await w.call(startBody(w), { key: 'wrong' })).toBeNull();
-		expect((await w.call({ action: 'status', url: SITE, receipt: receiptFor(SITE, w.now()), jobId: '00000000-0000-4000-8000-000000000001' }))!.status).toBe(200);
+		expect((await w.call({ action: 'status', url: SITE, receipt: receiptFor(SITE, w.now()), jobId: '00000000-0000-4000-8000-000000000001' }))!.status).toBe(404);
 		w.advance(THUMBNAIL_FORM_ROUTE_SETTINGS.windowMs);
-		expect((await w.call(startBody(w, 'https://other-template.webflow.io/')))!.status).toBe(202);
+		expect((await w.call(startBody(w, 'https://one-more.webflow.io/')))!.status).toBe(202);
+	});
+
+	it('counts requests with a bad proof apart, and writes one log line when there are many', async () => {
+		const w = world();
+		for (let index = 0; index < THUMBNAIL_FORM_ROUTE_SETTINGS.badProofAlarm + 5; index += 1) await w.call(startBody(w), { tag: '00' });
+		expect(w.logs.filter((line) => line.includes('bad proof')).length).toBe(1);
+		expect(allowance(w)).toBe(0);
 	});
 });
 
@@ -267,9 +409,7 @@ describe('the owner count', () => {
 			w.advance(60_000);
 		}
 		expect(await dashboard(w, site(7))).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
-		const refused = await w.call(startBody(w, site(8), { ownerAccounts: [' Creator@Example.com '] }));
-		expect(refused!.status).toBe(429);
-		expect(await refused!.json()).toMatchObject({ ok: false, code: 'LIMIT_REACHED' });
+		expect(await codeOf(await w.call(startBody(w, site(8), { ownerAccounts: [' Creator@Example.com '] })))).toEqual([429, 'LIMIT_REACHED']);
 	});
 
 	it('counts for the site only when the site has no listing: the account of another run is not touched', async () => {

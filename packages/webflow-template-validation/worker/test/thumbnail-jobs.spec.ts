@@ -3,6 +3,7 @@ import worker from '../src/index';
 import { THUMBNAIL_FORM_ROUTE_KEY_HEADER, THUMBNAIL_FORM_ROUTE_PATH, thumbnailFormRouteKeys, thumbnailFormRouteTag } from '../src/thumbnail-form-route';
 import { describe, expect, it } from 'vitest';
 import {
+	THUMBNAIL_CAPACITY_OBJECT,
 	THUMBNAIL_JOB_SETTINGS,
 	handleThumbnailObjectRequest,
 	readThumbnailJob,
@@ -10,6 +11,7 @@ import {
 	runThumbnailObjectAlarm,
 	startThumbnailJob,
 	takeThumbnailRunSlot,
+	thumbnailHashKey,
 	thumbnailJobsEnabled,
 	thumbnailOwnerHash,
 	type ThumbnailJobDeps,
@@ -24,7 +26,10 @@ const SITE = 'https://example-template.webflow.io/';
 const OTHER_SITE = 'https://other-template.webflow.io/';
 /** The owner key that the form sends: the validated site. */
 const FORM_KEY = 'site:example-template.webflow.io';
-const ON = { THUMBNAIL_JOBS: 'on' };
+const HASH_SECRET = 'hash-secret-for-tests-with-32-bytes-or-more';
+const ON = { THUMBNAIL_JOBS: 'on', THUMBNAIL_HASH_KEY: HASH_SECRET };
+/** The hash key that the Worker makes from the secret; the tests use a fixed one. */
+const HASH_KEY = 'test-hash-key';
 
 /** WebP header of a lossy 750 x 995 frame, padded: enough for the file check. */
 function webp(totalBytes: number): Uint8Array {
@@ -91,6 +96,7 @@ function world(options: { capture?: ThumbnailJobDeps['capture'] } = {}) {
 		now: () => now,
 		newJobId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
 		settings: THUMBNAIL_JOB_SETTINGS,
+		hashKey: HASH_KEY,
 		capture:
 			options.capture ??
 			(async (request) => {
@@ -113,6 +119,16 @@ function world(options: { capture?: ThumbnailJobDeps['capture'] } = {}) {
 		advance: (ms: number) => {
 			now += ms;
 		},
+		/** Starts every alarm that is due at the same time, as the platform does for different objects. */
+		startAlarms: (): Promise<unknown> =>
+			Promise.all(
+				[...alarms]
+					.filter(([, time]) => time <= now)
+					.map(([name]) => {
+						alarms.delete(name);
+						return runThumbnailObjectAlarm(storageOf(name), deps);
+					})
+			),
 		/** Runs every alarm that is due, as the platform does. */
 		runAlarms: async () => {
 			for (const [name, time] of [...alarms]) {
@@ -218,7 +234,8 @@ describe('job states', () => {
 		if (!started.ok) throw new Error('start failed');
 		const key = { jobId: started.job.jobId, ownerKey: 'creator@example.com' };
 		expect((await readThumbnailJob(key, w.deps))?.status).toBe('queued');
-		w.advance(THUMBNAIL_JOB_SETTINGS.staleRunMs + 1);
+		// A run that waits for a browser has its waiting time, then the time of a run.
+		w.advance(THUMBNAIL_JOB_SETTINGS.waitBudgetMs + THUMBNAIL_JOB_SETTINGS.staleRunMs + 1);
 		expect(await readThumbnailJob(key, w.deps)).toMatchObject({ status: 'failed', error: { code: 'RUN_INTERRUPTED' } });
 	});
 });
@@ -384,10 +401,12 @@ describe('a whole job in the real Durable Object', () => {
 		const ownerKey = 'real-do@example.com';
 		let now = Date.now();
 		// The capture is stood in: the test runtime starts no browser. Storage, routes and alarms are the real ones.
-		const deps: ThumbnailJobDeps = { ...workerThumbnailDeps(env), now: () => now, capture: async () => captured() };
+		const deps: ThumbnailJobDeps = { ...workerThumbnailDeps(env, HASH_KEY), now: () => now, capture: async () => captured() };
 		const stub = namespace().get(namespace().idFromName(`thumbnail-job:${jobId}`));
+		// The run holds a place in the shared capacity, as a started run does.
+		await deps.call(THUMBNAIL_CAPACITY_OBJECT, '/thumbnail-capacity/enter', { method: 'POST', body: { jobId } });
 		await runInDurableObject(stub, async (_instance, state) => {
-			await state.storage.put('tj:state', queuedJob(jobId, await thumbnailOwnerHash(ownerKey)));
+			await state.storage.put('tj:state', queuedJob(jobId, await thumbnailOwnerHash(ownerKey, HASH_KEY)));
 			expect(await runThumbnailObjectAlarm(state.storage as unknown as ThumbnailJobStorage, deps)).toBe(true);
 		});
 
@@ -453,8 +472,202 @@ describe('the form route in the real Worker', () => {
 		const claims = { version: 1, normalizedUrl: 'https://route-template.webflow.io/', issuedAt: now, expiresAt: now + 60 * 60_000, validatorPassed: true };
 		const receipt = `${btoa(JSON.stringify(claims)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.form-signature`;
 		const keys = await thumbnailFormRouteKeys(SECRET_OF_ROUTE);
-		const answer = await send({ ...routeEnv, THUMBNAIL_JOBS: undefined }, THUMBNAIL_FORM_ROUTE_PATH, { [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: keys.authKey }, { action: 'start', url: 'https://route-template.webflow.io/', receipt, tag: await thumbnailFormRouteTag(keys.receiptKey, receipt, []) });
+		const attempt = '0f8fad5b-d9cb-469f-a165-70867728950e';
+		const tag = await thumbnailFormRouteTag(keys.receiptKey, { action: 'start', receipt, ownerAccounts: [], jobId: '', name: '', attempt, issuedAt: now, expiresAt: now + 60_000 });
+		const answer = await send({ ...routeEnv, THUMBNAIL_JOBS: undefined }, THUMBNAIL_FORM_ROUTE_PATH, { [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: keys.authKey }, { action: 'start', url: 'https://route-template.webflow.io/', receipt, tag, attempt, issuedAt: now, expiresAt: now + 60_000 });
 		expect(answer.status).toBe(404);
 		expect(JSON.parse(answer.text)).toMatchObject({ ok: false, code: 'DISABLED' });
+	});
+
+	it('answers a body that is JSON null, a list or too large with a refusal, not with a server error', async () => {
+		const { authKey } = await thumbnailFormRouteKeys(SECRET_OF_ROUTE);
+		const headers = { [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: authKey };
+		expect((await send(routeEnv, THUMBNAIL_FORM_ROUTE_PATH, headers, null)).status).toBe(400);
+		expect((await send(routeEnv, THUMBNAIL_FORM_ROUTE_PATH, headers, [{ action: 'start' }])).status).toBe(400);
+		expect((await send(routeEnv, THUMBNAIL_FORM_ROUTE_PATH, headers, { action: 'start', padding: 'x'.repeat(20_000) })).status).toBe(413);
+	});
+	});
+
+describe('the shared browser capacity', () => {
+	const many = (count: number) => Array.from({ length: count }, (_, index) => `https://capacity-${index}.webflow.io/`);
+
+	it(`runs at most ${THUMBNAIL_JOB_SETTINGS.maxConcurrentRuns} captures at one time over the form and the dashboard, lets ${THUMBNAIL_JOB_SETTINGS.maxWaitingRuns} wait, and refuses the next one with no count`, async () => {
+		let running = 0;
+		let most = 0;
+		let begun = 0;
+		const release: Array<() => void> = [];
+		const base = world({
+			capture: async () => {
+				begun += 1;
+				running += 1;
+				most = Math.max(most, running);
+				await new Promise<void>((resolve) => release.push(resolve));
+				running -= 1;
+				return captured();
+			}
+		});
+		const w = { ...base, captureCount: () => begun };
+		const total = THUMBNAIL_JOB_SETTINGS.maxConcurrentRuns + THUMBNAIL_JOB_SETTINGS.maxWaitingRuns;
+		const sites = many(total + 1);
+		const starts = [];
+		for (let index = 0; index < total; index += 1) {
+			// Every run is another site and another account, half through each caller: only the capacity can hold them.
+			starts.push(await startThumbnailJob(ON, { source: index % 2 ? 'dashboard' : 'form', ownerKey: `owner-${index}@example.com`, publishedUrl: sites[index] }, w.deps));
+		}
+		expect(starts.every((started) => started.ok)).toBe(true);
+		const refused = await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'one-more@example.com', publishedUrl: sites[total] }, w.deps);
+		expect(refused).toMatchObject({ ok: false, code: 'UNAVAILABLE' });
+		// The refused start took no run from its account or its site (it starts at the end of this test).
+		const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+		void w.startAlarms();
+		await pause();
+		expect(running).toBe(THUMBNAIL_JOB_SETTINGS.maxConcurrentRuns);
+		// Each run that ends lets the next one in the line start. Never more than the limit at one time.
+		for (let round = 0; round < 40 && w.captureCount() < total; round += 1) {
+			release.splice(0).forEach((done) => done());
+			await pause();
+			w.advance(THUMBNAIL_JOB_SETTINGS.waitRetryMs);
+			void w.startAlarms();
+			await pause();
+		}
+		release.splice(0).forEach((done) => done());
+		await pause();
+		expect(most).toBe(THUMBNAIL_JOB_SETTINGS.maxConcurrentRuns);
+		const ended = await Promise.all(starts.map((started, index) => (started.ok ? readThumbnailJob({ jobId: started.job.jobId, ownerKey: `owner-${index}@example.com` }, w.deps) : null)));
+		expect(ended.map((job) => job?.status)).toEqual(new Array(total).fill('done'));
+		expect((await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'one-more@example.com', publishedUrl: sites[total] }, w.deps)).ok).toBe(true);
+	});
+
+	it('fails a run that waited longer than the waiting time, and gives its place and its slots back', async () => {
+		const w = world({ capture: () => new Promise(() => undefined) });
+		const sites = many(THUMBNAIL_JOB_SETTINGS.maxConcurrentRuns + 1);
+		const starts = [];
+		for (let index = 0; index < sites.length; index += 1) starts.push(await startThumbnailJob(ON, { source: 'form', ownerKey: `site:capacity-${index}.webflow.io`, publishedUrl: sites[index] }, w.deps));
+		void w.startAlarms();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		const last = starts[sites.length - 1];
+		if (!last.ok) throw new Error('not started');
+		const key = { jobId: last.job.jobId, ownerKey: `site:capacity-${sites.length - 1}.webflow.io` };
+		expect((await readThumbnailJob(key, w.deps))?.status).toBe('queued');
+		w.advance(THUMBNAIL_JOB_SETTINGS.waitBudgetMs + 1);
+		void w.startAlarms();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(await readThumbnailJob(key, w.deps)).toMatchObject({ status: 'failed', error: { code: 'CAPACITY_TIMEOUT' } });
+	});
+});
+
+describe('the same press of the button', () => {
+	it('gives the same run for the same attempt id: no second run, no second count', async () => {
+		const w = world();
+		const input = { source: 'dashboard' as const, ownerKey: 'creator@example.com', publishedUrl: SITE, attemptId: '0f8fad5b-d9cb-469f-a165-70867728950e' };
+		const first = await startThumbnailJob(ON, input, w.deps);
+		const again = await startThumbnailJob(ON, input, w.deps);
+		if (!first.ok || !again.ok) throw new Error('not started');
+		expect(again.job.jobId).toBe(first.job.jobId);
+		expect(again.replayed).toBe(true);
+		await w.runAlarms();
+		// After the run ended, the same id still gives that run and takes no new count.
+		const later = await startThumbnailJob(ON, input, w.deps);
+		expect(later).toMatchObject({ ok: true, replayed: true, job: { jobId: first.job.jobId, status: 'done' } });
+		expect(w.captures.length).toBe(1);
+		// Four more presses (new ids) still fit in the limit of 5: the repeats counted for nothing.
+		for (let run = 0; run < THUMBNAIL_JOB_SETTINGS.runsPerCreator - 1; run += 1) {
+			w.advance(1_000);
+			expect((await startThumbnailJob(ON, { ...input, attemptId: `0f8fad5b-d9cb-469f-a165-7086772895${String(run).padStart(2, '0')}` }, w.deps)).ok, `press ${run + 2}`).toBe(true);
+			await w.runAlarms();
+		}
+		// The same id from another owner is another press: it is not given the first owner's run.
+		const other = await startThumbnailJob(ON, { ...input, ownerKey: 'other@example.com', publishedUrl: OTHER_SITE }, w.deps);
+		expect(other).toMatchObject({ ok: true });
+		expect(other.ok && other.job.jobId).not.toBe(first.job.jobId);
+	});
+
+	it('forgets the id of a start that was refused, so the same press can start later', async () => {
+		const w = world();
+		const input = { source: 'dashboard' as const, ownerKey: 'creator@example.com', publishedUrl: SITE };
+		expect((await startThumbnailJob(ON, input, w.deps)).ok).toBe(true);
+		const press = { ...input, attemptId: '11111111-1111-4111-8111-111111111111' };
+		expect(await startThumbnailJob(ON, press, w.deps)).toMatchObject({ ok: false, code: 'RUN_IN_PROGRESS' });
+		await w.runAlarms();
+		expect(await startThumbnailJob(ON, press, w.deps)).toMatchObject({ ok: true });
+	});
+});
+
+describe('how long things stay', () => {
+	it('does not read a job or a file after its time, also when the delete alarm has not run', async () => {
+		const w = world();
+		const started = await start(w);
+		if (!started.ok) throw new Error('not started');
+		await w.runAlarms();
+		const key = { jobId: started.job.jobId, ownerKey: 'creator@example.com' };
+		expect((await readThumbnailJob(key, w.deps))?.status).toBe('done');
+		w.advance(THUMBNAIL_JOB_SETTINGS.resultTtlMs - 1);
+		expect(await readThumbnailJobFile({ ...key, name: 'example-template-full-bleed-main.webp' }, w.deps)).not.toBeNull();
+		// One millisecond later the time has passed. No alarm ran: the data is still in storage and is not served.
+		w.advance(1);
+		expect(w.stores.get(`thumbnail-job:${started.job.jobId}`)?.size).toBeGreaterThan(0);
+		expect(await readThumbnailJob(key, w.deps)).toBeNull();
+		expect(await readThumbnailJobFile({ ...key, name: 'example-template-full-bleed-main.webp' }, w.deps)).toBeNull();
+	});
+
+	it('deletes a run counter, the capacity table and an attempt record when they hold nothing in their window', async () => {
+		const w = world();
+		expect((await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: SITE, attemptId: '0f8fad5b-d9cb-469f-a165-70867728950e' }, w.deps)).ok).toBe(true);
+		await w.runAlarms();
+		const kept = () => [...w.stores.entries()].filter(([, map]) => map.size > 0).map(([name]) => name.replace(/:.*/, '')).sort();
+		expect(kept()).toEqual(['thumbnail-capacity', 'thumbnail-idem', 'thumbnail-job', 'thumbnail-limit', 'thumbnail-limit']);
+		// Past every window: each object's own alarm deletes its storage. Nothing waits for new traffic.
+		w.advance(THUMBNAIL_JOB_SETTINGS.limitWindowMs + THUMBNAIL_JOB_SETTINGS.busySlotMs + THUMBNAIL_JOB_SETTINGS.waitBudgetMs + 5_000);
+		await w.runAlarms();
+		await w.runAlarms();
+		expect(kept()).toEqual([]);
+	});
+
+	it('hashes an owner key with the key of the Worker: the same email gives another hash under another key, and no plain hash is stored', async () => {
+		const plain = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('creator@example.com'))), (byte) => byte.toString(16).padStart(2, '0')).join('');
+		const keyed = await thumbnailOwnerHash('Creator@Example.com ', HASH_KEY);
+		expect(keyed).toBe(await thumbnailOwnerHash('creator@example.com', HASH_KEY));
+		expect(keyed).not.toBe(plain);
+		expect(keyed).not.toBe(await thumbnailOwnerHash('creator@example.com', 'another-key'));
+		const w = world();
+		await start(w);
+		expect([...w.stores.keys()].join(' ')).not.toContain(plain);
+		expect(JSON.stringify([...w.stores.values()].map((map) => [...map.values()]))).not.toContain(plain);
+		// Without a secret for the hash key the jobs are off.
+		expect(await thumbnailHashKey({})).toBeNull();
+		expect(await thumbnailHashKey({ THUMBNAIL_HASH_KEY: 'short' })).toBeNull();
+		expect(await thumbnailHashKey({ THUMBNAIL_HASH_KEY: HASH_SECRET })).toMatch(/^[0-9a-f]{64}$/);
+		expect(await thumbnailHashKey({ THUMBNAIL_FORM_ROUTE_KEY: HASH_SECRET })).toBe(await thumbnailHashKey({ THUMBNAIL_HASH_KEY: HASH_SECRET }));
+		expect(await startThumbnailJob(ON, { source: 'dashboard', ownerKey: 'creator@example.com', publishedUrl: SITE }, { ...w.deps, hashKey: null })).toMatchObject({ ok: false, code: 'DISABLED' });
+	});
+});
+
+describe('byte limits of stored files', () => {
+	it('does not store or serve a file that failed its check or is over the limit, and keeps what the check said', async () => {
+		const result = captured();
+		const tooLarge = webp(THUMBNAIL_JOB_SETTINGS.maxFileBytes + 5_000);
+		let binary = '';
+		for (const byte of tooLarge) binary += String.fromCharCode(byte);
+		result.files.push({ ...result.files[0], file_name: 'example-template-framed-tone-main.webp', option: 'framed-tone', data: btoa(binary), check: checkThumbnailFile(tooLarge) });
+		// A file whose data is larger than its own check says: the bytes decide, not the label.
+		result.files.push({ ...result.files[0], file_name: 'example-template-framed-accent-main.webp', option: 'framed-accent', data: btoa(binary) });
+		const w = world({ capture: async () => result });
+		const started = await start(w);
+		if (!started.ok) throw new Error('not started');
+		await w.runAlarms();
+		const key = { jobId: started.job.jobId, ownerKey: 'creator@example.com' };
+		const done = await readThumbnailJob(key, w.deps);
+		expect(done?.result?.files.map((file) => [file.name, file.stored, file.check.ok])).toEqual([
+			['example-template-full-bleed-main.webp', true, true],
+			['example-template-full-bleed-hover.webp', true, true],
+			['example-template-framed-tone-main.webp', false, false],
+			['example-template-framed-accent-main.webp', false, true]
+		]);
+		expect(await readThumbnailJobFile({ ...key, name: 'example-template-full-bleed-main.webp' }, w.deps)).not.toBeNull();
+		expect(await readThumbnailJobFile({ ...key, name: 'example-template-framed-tone-main.webp' }, w.deps)).toBeNull();
+		expect(await readThumbnailJobFile({ ...key, name: 'example-template-framed-accent-main.webp' }, w.deps)).toBeNull();
+		const stored = [...(w.stores.get(`thumbnail-job:${started.job.jobId}`)?.keys() ?? [])].filter((name) => name.startsWith('tj:file:')).join(' ');
+		expect(stored).not.toContain('framed-tone');
+		expect(stored).not.toContain('framed-accent');
 	});
 });

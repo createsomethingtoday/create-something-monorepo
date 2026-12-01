@@ -11,6 +11,8 @@ import { PublishedSiteScreenshotError } from '../../../webflow-template-review-m
 import { captureThumbnailOptions, withThumbnailRunLimit, type ThumbnailBrowser } from '../../../webflow-template-review-mcp/src/thumbnail-options-capture';
 import {
 	THUMBNAIL_JOB_SETTINGS,
+	thumbnailHashKey,
+	thumbnailOwnerHash,
 	readThumbnailJob,
 	readThumbnailJobFile,
 	startThumbnailJob,
@@ -21,7 +23,8 @@ import {
 	type ThumbnailObjectCall
 } from './thumbnail-jobs-engine';
 
-import { handleThumbnailFormRoute } from './thumbnail-form-route';
+import { handleThumbnailFormRoute, isThumbnailFormRouteRequest } from './thumbnail-form-route';
+import { capturePolicyModeFrom } from '../../../webflow-template-review-mcp/src/capture-network-policy';
 
 export * from './thumbnail-jobs-engine';
 export * from './thumbnail-form-route';
@@ -43,27 +46,38 @@ export function thumbnailObjectCall(env: unknown): ThumbnailObjectCall {
 	};
 }
 
-/** Capture on the Worker's Browser Rendering binding: one browser session for one run. */
+/**
+ * Capture on the Worker's Browser Rendering binding: one browser session for
+ * one run. One time budget covers the whole session: the start of the browser,
+ * the capture and the close. A browser that starts after the budget is closed
+ * at once.
+ */
 export function browserRenderingThumbnailCapture(env: unknown): ThumbnailJobDeps['capture'] {
 	return async (request) => {
 		const binding = (env as { BROWSER?: BrowserWorker } | undefined)?.BROWSER;
 		if (!binding) throw new PublishedSiteScreenshotError('BROWSER_BINDING_MISSING', 'The browser service is not configured.', 503);
-		const browser = await puppeteer.launch(binding);
+		const policyMode = capturePolicyModeFrom((env as { CAPTURE_NETWORK_POLICY?: unknown } | undefined)?.CAPTURE_NETWORK_POLICY);
+		let abandoned = false;
+		const launching = puppeteer.launch(binding);
+		// When the budget ends first, the browser is closed as soon as it exists.
+		void launching.then((late) => (abandoned ? late.close().catch(() => undefined) : undefined)).catch(() => undefined);
 		try {
-			return await withThumbnailRunLimit(() => captureThumbnailOptions(browser as unknown as ThumbnailBrowser, request));
+			return await withThumbnailRunLimit(async () => captureThumbnailOptions((await launching) as unknown as ThumbnailBrowser, request, policyMode));
 		} finally {
-			await browser.close().catch(() => undefined);
+			abandoned = true;
+			await launching.then((browser) => browser.close()).catch(() => undefined);
 		}
 	};
 }
 
-export function workerThumbnailDeps(env: unknown): ThumbnailJobDeps {
+export function workerThumbnailDeps(env: unknown, hashKey: string | null = null): ThumbnailJobDeps {
 	return {
 		now: () => Date.now(),
 		call: thumbnailObjectCall(env),
 		capture: browserRenderingThumbnailCapture(env),
 		newJobId: () => crypto.randomUUID(),
-		settings: THUMBNAIL_JOB_SETTINGS
+		settings: THUMBNAIL_JOB_SETTINGS,
+		hashKey
 	};
 }
 
@@ -73,16 +87,23 @@ export function workerThumbnailDeps(env: unknown): ThumbnailJobDeps {
  * no URL, so nothing on the public internet can call it.
  */
 export class ThumbnailJobsApi extends WorkerEntrypoint<unknown> {
-	start(input: ThumbnailJobStartInput): Promise<ThumbnailJobStartResult> {
-		return startThumbnailJob(this.env, input, workerThumbnailDeps(this.env));
+	private async deps(): Promise<ThumbnailJobDeps> {
+		return workerThumbnailDeps(this.env, await thumbnailHashKey(this.env));
 	}
 
-	status(input: { jobId: string; ownerKey: string }): Promise<ThumbnailJobView | null> {
-		return readThumbnailJob(input, workerThumbnailDeps(this.env));
+	async start(input: ThumbnailJobStartInput): Promise<ThumbnailJobStartResult> {
+		// The entrypoint takes what the dashboard's flow needs and nothing more: no extra count keys.
+		const clean: ThumbnailJobStartInput = { source: input?.source, ownerKey: input?.ownerKey, publishedUrl: input?.publishedUrl, attemptId: input?.attemptId };
+		const started = await startThumbnailJob(this.env, clean, await this.deps());
+		return started.ok ? { ok: true, job: started.job } : started;
 	}
 
-	file(input: { jobId: string; ownerKey: string; name: string }): Promise<ArrayBuffer | null> {
-		return readThumbnailJobFile(input, workerThumbnailDeps(this.env));
+	async status(input: { jobId: string; ownerKey: string }): Promise<ThumbnailJobView | null> {
+		return readThumbnailJob(input, await this.deps());
+	}
+
+	async file(input: { jobId: string; ownerKey: string; name: string }): Promise<ArrayBuffer | null> {
+		return readThumbnailJobFile(input, await this.deps());
 	}
 }
 
@@ -91,12 +112,15 @@ export class ThumbnailJobsApi extends WorkerEntrypoint<unknown> {
  * null for every request that is not a right call of that route; the Worker
  * then answers as it does for a path it does not know.
  */
-export function workerThumbnailFormRoute(request: Request, env: unknown): Promise<Response | null> {
-	const deps = workerThumbnailDeps(env);
+export async function workerThumbnailFormRoute(request: Request, env: unknown): Promise<Response | null> {
+	// The cheap checks first: a request for another path costs no hash and no object call.
+	if (!isThumbnailFormRouteRequest(request, env)) return null;
+	const deps = workerThumbnailDeps(env, await thumbnailHashKey(env));
 	return handleThumbnailFormRoute(request, env, {
 		now: deps.now,
 		call: deps.call,
 		log: (line) => console.log(line),
+		siteHash: (host) => (deps.hashKey ? thumbnailOwnerHash(`site:${host}`, deps.hashKey) : Promise.resolve(host)),
 		start: (input) => startThumbnailJob(env, input, deps),
 		status: (input) => readThumbnailJob(input, deps),
 		file: (input) => readThumbnailJobFile(input, deps)
