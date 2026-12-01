@@ -4,6 +4,9 @@
  *   run      one command: read every image of a set with each model through OpenRouter,
  *            judge each hit with a second, independent model, write the report.
  *            The key comes from the environment variable OPENROUTER_API_KEY only.
+ *            --provider openai calls the OpenAI API directly (measurement only); the key
+ *            then comes from OPENAI_API_KEY, or from the variable named by --key-env.
+ *            --max-usd N stops the run when the computed cost reaches N.
  *   prepare  stand-in path (no key): write batch files and reader instructions from the
  *            service prompt, for readers that write answers-*.jsonl.
  *   report   build the report from answers on disk (stand-in or OpenRouter).
@@ -15,6 +18,7 @@ import { mkdir, readFile, readdir, writeFile, appendFile } from 'node:fs/promise
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { callModel } from '../src/openrouter';
+import { callOpenAiDirect, directOptions } from './openai-direct';
 import { parseModelAnswer, type Finding } from '../src/parse';
 import { DEFAULT_THRESHOLDS, isRuleForRole } from '../src/policy';
 import {
@@ -44,6 +48,8 @@ interface AnswerLine {
   answer?: unknown;
   ms?: number;
   cost_usd?: number | null;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
   error?: string;
 }
 
@@ -53,6 +59,11 @@ interface AnswerLine {
  */
 export const DEFAULT_MODELS = ['openai/gpt-5-nano', 'openai/gpt-4.1-nano', 'openai/gpt-4o-mini'];
 export const DEFAULT_JUDGE_MODEL = 'openai/gpt-4.1';
+/** The same list for --provider openai (the OpenAI API uses ids with no prefix). */
+const DIRECT = (id: string) => id.replace(/^openai\//, '');
+
+/** Spend guard of one run. The cost is computed from token counts, so it is a close estimate. */
+const budget = { limit: Number.POSITIVE_INFINITY, spent: 0, stopped: false };
 /** Other providers. Off: added to a run only with --other-providers true. */
 export const OTHER_PROVIDER_MODELS = ['google/gemini-2.5-flash-lite', 'anthropic/claude-haiku-5.5'];
 
@@ -159,7 +170,7 @@ ${SYSTEM_PROMPT}
 
 const MIME: Record<string, string> = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
 
-async function readWithModel(setDir: string, rows: Row[], model: string, outDir: string, apiKey: string, concurrency: number) {
+async function readWithModel(setDir: string, rows: Row[], model: string, outDir: string, apiKey: string, concurrency: number, direct = false) {
   await mkdir(outDir, { recursive: true });
   const file = path.join(outDir, 'answers.jsonl');
   const have = await loadAnswers(outDir);
@@ -167,6 +178,10 @@ async function readWithModel(setDir: string, rows: Row[], model: string, outDir:
   let next = 0;
   const worker = async () => {
     while (next < todo.length) {
+      if (budget.spent >= budget.limit) {
+        budget.stopped = true;
+        return;
+      }
       const row = todo[(next += 1) - 1];
       const started = Date.now();
       let line: AnswerLine;
@@ -175,7 +190,7 @@ async function readWithModel(setDir: string, rows: Row[], model: string, outDir:
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 60000);
         try {
-          const result = await callModel({
+          const result = await (direct ? callOpenAiDirect : callModel)({
             apiKey,
             model,
             imageBase64: bytes.toString('base64'),
@@ -185,7 +200,8 @@ async function readWithModel(setDir: string, rows: Row[], model: string, outDir:
             category: row.category,
             signal: controller.signal
           });
-          line = { id: row.id, raw: result.text, ms: Date.now() - started, cost_usd: result.costUsd };
+          line = { id: row.id, raw: result.text, ms: Date.now() - started, cost_usd: result.costUsd, prompt_tokens: result.promptTokens, completion_tokens: result.completionTokens };
+          budget.spent += result.costUsd ?? 0;
         } finally {
           clearTimeout(timer);
         }
@@ -200,16 +216,22 @@ async function readWithModel(setDir: string, rows: Row[], model: string, outDir:
 }
 
 async function run(a: Record<string, string>) {
-  const apiKey = process.env.OPENROUTER_API_KEY;
+  const direct = a.provider === 'openai';
+  // The value of --key-env is the NAME of an environment variable, never a key.
+  const keyName = a['key-env'] || (direct ? 'OPENAI_API_KEY' : 'OPENROUTER_API_KEY');
+  const apiKey = process.env[keyName];
   if (!apiKey) {
-    console.error('OPENROUTER_API_KEY is not set. Use the stand-in path (prepare, report) or set the key in the environment.');
+    console.error(`${keyName} is not set. Use the stand-in path (prepare, report) or set the key in the environment.`);
     process.exit(2);
   }
+  if (a['max-usd']) budget.limit = Number(a['max-usd']);
+  if (a['reasoning-effort']) directOptions.reasoningEffort = a['reasoning-effort'];
+  if (a['max-tokens']) directOptions.maxTokens = Number(a['max-tokens']);
   const setDir = path.resolve(a.set);
   const out = path.resolve(a.out);
-  const models = (a.models || DEFAULT_MODELS.join(',')).split(',').map((m) => m.trim()).filter(Boolean);
+  const models = (a.models || DEFAULT_MODELS.map((m) => (direct ? DIRECT(m) : m)).join(',')).split(',').map((m) => m.trim()).filter(Boolean);
   if (a['other-providers'] === 'true') models.push(...OTHER_PROVIDER_MODELS);
-  const judge = a['judge-model'] || DEFAULT_JUDGE_MODEL;
+  const judge = a['judge-model'] || (direct ? DIRECT(DEFAULT_JUDGE_MODEL) : DEFAULT_JUDGE_MODEL);
   const concurrency = Number(a.concurrency || 4);
   let rows = await loadSet(setDir);
   if (a.limit) rows = rows.slice(0, Number(a.limit));
@@ -218,7 +240,7 @@ async function run(a: Record<string, string>) {
   for (const model of models) {
     const dir = path.join(out, `read-${model.replace(/[^a-z0-9.-]+/gi, '_')}`);
     console.log(`read: ${model} (${rows.length} images)`);
-    await readWithModel(setDir, rows, model, dir, apiKey, concurrency);
+    await readWithModel(setDir, rows, model, dir, apiKey, concurrency, direct);
     reads.push([model, dir]);
   }
 
@@ -235,7 +257,8 @@ async function run(a: Record<string, string>) {
   const judgeRows = shuffle([...rows.filter((r) => flagged.has(r.id)), ...clean], 11);
   const judgeDir = path.join(out, 'second-read');
   console.log(`second read: ${judge} (${judgeRows.length} images)`);
-  await readWithModel(setDir, judgeRows, judge, judgeDir, apiKey, concurrency);
+  await readWithModel(setDir, judgeRows, judge, judgeDir, apiKey, concurrency, direct);
+  console.log(`computed cost of this run: $${budget.spent.toFixed(4)}${budget.stopped ? ' (STOPPED at the --max-usd limit; the reads are not complete)' : ''}`);
 
   await report({
     set: setDir,
@@ -273,6 +296,9 @@ async function report(a: Record<string, string>) {
     let msCount = 0;
     let cost = 0;
     let costCount = 0;
+    let tokensIn = 0;
+    let tokensOut = 0;
+    let tokenCount = 0;
     const perKind = FINDING_KINDS.map((kind) => ({ kind, hits: 0, creator: 0, confirmed: 0, falseHits: 0, notJudged: 0, truthRows: 0, truthTrue: 0, misses: 0, falseVsTruth: 0, ids: [] as string[] }));
     for (const row of rows) {
       const line = answers.get(row.id);
@@ -280,6 +306,7 @@ async function report(a: Record<string, string>) {
       const findings = findingsOf(line);
       if (typeof line.ms === 'number') { ms += line.ms; msCount += 1; }
       if (typeof line.cost_usd === 'number') { cost += line.cost_usd; costCount += 1; }
+      if (typeof line.prompt_tokens === 'number' && typeof line.completion_tokens === 'number') { tokensIn += line.prompt_tokens; tokensOut += line.completion_tokens; tokenCount += 1; }
       if (!findings) { failed += 1; continue; }
       read += 1;
       const secondFindings = findingsOf(second.get(row.id));
@@ -308,7 +335,7 @@ async function report(a: Record<string, string>) {
     lines.push(`## ${label}`);
     lines.push('');
     lines.push(`Images read: ${read}. Answers that failed or could not be parsed: ${failed}. No answer: ${rows.length - read - failed}.`);
-    lines.push(`Time for each image: ${msCount ? `${Math.round(ms / msCount)} ms (mean of ${msCount})` : a[`time-${label}`] || 'not recorded'}. Cost for each image: ${costCount ? `$${(cost / costCount).toFixed(6)} (mean of ${costCount})` : a[`cost-${label}`] || 'not recorded'}.`);
+    lines.push(`Time for each image: ${msCount ? `${Math.round(ms / msCount)} ms (mean of ${msCount})` : a[`time-${label}`] || 'not recorded'}. Cost for each image: ${costCount ? `$${(cost / costCount).toFixed(6)} (mean of ${costCount}; total $${cost.toFixed(4)})` : a[`cost-${label}`] || 'not recorded'}.${tokenCount ? ` Tokens for each image: ${Math.round(tokensIn / tokenCount)} in, ${Math.round(tokensOut / tokenCount)} out.` : ''}`);
     lines.push('');
     lines.push('| Kind | Hits | At creator level | Confirmed by second read | False hits (second read) | Not judged | Truth rows (true) | Misses vs truth | False hits vs truth |');
     lines.push('|---|---|---|---|---|---|---|---|---|');
@@ -346,6 +373,6 @@ if (command === 'prepare') await prepare(a);
 else if (command === 'run') await run(a);
 else if (command === 'report') await report(a);
 else {
-  console.error('Usage: measure.ts run|prepare|report --set <dir> --out <dir or file> [--models a,b] [--other-providers true] [--judge-model m] [--read label=dir,...] [--second dir]');
+  console.error('Usage: measure.ts run|prepare|report --set <dir> --out <dir or file> [--provider openai] [--key-env NAME] [--max-usd N] [--reasoning-effort minimal] [--max-tokens N] [--models a,b] [--other-providers true] [--judge-model m] [--read label=dir,...] [--second dir]');
   process.exit(2);
 }
