@@ -1,6 +1,6 @@
 ---
 name: ui-preview
-description: Start, check, and stop the UI Preview System for live animated feedback while editing UI components (ui_preview_* MCP tools or pnpm ui:* commands).
+description: Start, check, and stop the UI Preview System for live animated feedback while editing UI components (ui_preview_* MCP tools or pnpm ui:* commands). Use before a round of UI component edits, and stop it when the edits are done.
 ---
 
 # UI Preview System

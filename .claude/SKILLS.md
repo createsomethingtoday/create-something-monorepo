@@ -4,6 +4,8 @@ Choose a job in the [shared skill library](../docs/SKILL_LIBRARY.md). The quick 
 
 The [Claude skill directory](./skills/) also includes `css-canon`, `rlm-patterns`, `create-something-strategy`, `open-prose` and `ui-preview`. Shared aliases such as `atlas-substrate`, `cs-build` and `window-take` point to their [maintained repository sources](../.agents/skills/). Edit a shared skill there so both hosts use the change.
 
+Claude Code loads a skill only from a folder with a `SKILL.md` file. `css-canon` and `voice-validator` have that form. The other flat files in the directory are reference documents until they move to a folder. The retired `prd-to-ralph` and `orchestration-worker` entries are in [docs/archive/claude-skills](../docs/archive/claude-skills/).
+
 ## Quick Reference
 
 | Skill | Category | Priority | Composable |
@@ -16,10 +18,8 @@ The [Claude skill directory](./skills/) also includes `css-canon`, `rlm-patterns
 | [experiment-auditor](#experiment-auditor) | quality-assurance | P1 | Yes |
 | [paper-auditor](#paper-auditor) | quality-assurance | P1 | Yes |
 | [experiment-scaffold](#experiment-scaffold) | content-generation | P1 | Yes |
-| [orchestration-worker](#orchestration-worker) | orchestration | P1 | No |
 | [voice-audit-worker](#voice-audit-worker) | orchestration | P1 | No |
 | [doc-generator](#doc-generator) | content-generation | P2 | No |
-| [prd-to-ralph](#prd-to-ralph) | content-generation | P2 | No |
 | [photo-cleanup](#photo-cleanup) | specialized | P2 | No |
 | [graph-relationship-audit](#graph-relationship-audit) | knowledge-management | P2 | No |
 | [understanding-graphs](#understanding-graphs) | knowledge-management | P2 | No |
@@ -50,7 +50,7 @@ Skills for validating code, content, and design against CREATE SOMETHING standar
 - **Tools**: resolve-library-id, query-docs
 
 #### voice-validator
-- **File**: `skills/voice-validator.md`
+- **File**: `skills/voice-validator/SKILL.md`
 - **Priority**: P0
 - **Description**: Review reader use, evidence, and the approved CREATE SOMETHING voice
 - **Triggers**: `*.md publish`, content review, before deployment
@@ -110,27 +110,9 @@ Skills for creating structured content following CREATE SOMETHING methodology.
 - **Related**: voice-validator
 - **Composable**: No
 
-#### prd-to-ralph
-- **File**: `skills/prd-to-ralph.md`
-- **Priority**: P2
-- **Description**: Convert a feature description into a Ralph-compatible PRD JSON file for autonomous development
-- **Triggers**: `/prd-to-ralph`, create prd, ralph feature
-- **Related**: orchestration-worker
-- **Composable**: No
-
 ### Orchestration
 
 Skills for autonomous agent coordination and convoy work.
-
-#### orchestration-worker
-- **File**: `skills/orchestration-worker.md`
-- **Priority**: P1
-- **Context**: fork
-- **Agent**: worker
-- **Description**: Execute orchestration convoy work in isolated context
-- **Triggers**: convoy assignment, worker task
-- **Related**: voice-audit-worker
-- **Composable**: No — runs in isolation
 
 #### voice-audit-worker
 - **File**: `skills/voice-audit-worker.md`
@@ -139,7 +121,7 @@ Skills for autonomous agent coordination and convoy work.
 - **Agent**: voice-auditor
 - **Description**: Execute voice canon compliance audit for CREATE SOMETHING content
 - **Triggers**: voice audit convoy, content compliance check
-- **Related**: voice-validator, orchestration-worker
+- **Related**: voice-validator
 - **Composable**: No — runs in isolation
 
 ### Knowledge Management

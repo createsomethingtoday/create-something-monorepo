@@ -73,4 +73,4 @@ Capture these details for pilot tuning:
 - evidence or trace link
 - whether the issue was false positive, false negative, policy mismatch, or availability failure
 
-Use [runbook.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/specs/webflow-marketplace/delivery/template-review-hub/runbook.md) and [golden-task-checks.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/specs/webflow-marketplace/delivery/template-review-hub/golden-task-checks.md) as the escalation source of truth.
+Use `specs/webflow-marketplace/delivery/template-review-hub/runbook.md` and `specs/webflow-marketplace/delivery/template-review-hub/golden-task-checks.md` as the escalation source of truth.
