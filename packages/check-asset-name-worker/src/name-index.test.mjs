@@ -542,6 +542,24 @@ test('route: the indexed check keeps the exceptions of the name route ("relay", 
   assert.equal(noException.payload.taken, true);
 });
 
+test('route: the indexed check refuses "agent" and "AI" names with the answer of the name route', async () => {
+  const env = await filledEnv(clock(new Date().toISOString()));
+  const calls = installNoAirtable();
+
+  for (const templatename of ['Agent Studio', 'AI Studio', 'Ag3nt Hub', 'Quorvane AI']) {
+    const indexed = await post('/api/checkTemplateNameIndexed', { templatename }, env);
+    const legacy = await post('/api/checkTemplatename', { templatename }, env);
+    assert.equal(indexed.response.status, 400, templatename);
+    assert.deepEqual(indexed.payload, legacy.payload, templatename);
+    assert.equal('taken' in indexed.payload, false);
+  }
+  // "Air" is not "AI": the name goes to the index.
+  const air = await post('/api/checkTemplateNameIndexed', { templatename: 'Air Quorvane' }, env);
+  assert.equal(air.response.status, 200);
+  assert.equal(air.payload.indexed, true);
+  assert.equal(calls.length, 0);
+});
+
 test('route: a stale, empty or off index says "not indexed" with the reason and no verdict', async () => {
   // The routes use the real clock: a sync of long ago is stale.
   const stale = await filledEnv(clock('2026-01-01T10:08:00.000Z'));

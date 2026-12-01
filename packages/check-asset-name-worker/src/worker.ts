@@ -612,6 +612,32 @@ function containsBlockedAgentTerm(value: string): boolean {
   return AGENT_OBFUSCATION_PATTERN.test(normalized) || CAMEL_CASE_AGENT_PATTERN.test(value);
 }
 
+/**
+ * The names that the name routes refuse before any lookup: "agent" and its
+ * lookalike spellings, and the standalone term "AI". Null for any other name.
+ * /api/checkTemplatename and /api/checkTemplateNameIndexed share it.
+ */
+function blockedTemplateNameMessage(templatename: string): string | null {
+  if (containsBlockedAgentTerm(templatename)) {
+    return 'Template names containing "agent" or lookalike spellings are not allowed. Use a name that describes the template itself.';
+  }
+
+  // AI restriction (allow "Air" but block "AI")
+  const aiPattern = /\bAI\b|\bai\b/i;
+  const airPattern = /\bAir\b|\bair\b/i;
+  if (aiPattern.test(templatename)) {
+    const isAirOnly =
+      airPattern.test(templatename) &&
+      !templatename.toLowerCase().includes('ai ') &&
+      !templatename.toLowerCase().includes(' ai');
+    if (!isAirOnly) {
+      return 'Template names cannot include the standalone term "AI". Use a name that describes the template itself.';
+    }
+  }
+
+  return null;
+}
+
 // =============================================================================
 // Route Handlers
 // =============================================================================
@@ -627,35 +653,9 @@ async function handleCheckTemplatename(
     return json({ message: 'Template name is required.' }, 400, corsHeaders);
   }
 
-  if (containsBlockedAgentTerm(templatename)) {
-    return json(
-      {
-        message:
-          'Template names containing "agent" or lookalike spellings are not allowed. Use a name that describes the template itself.'
-      },
-      400,
-      corsHeaders
-    );
-  }
-
-  // AI restriction (allow "Air" but block "AI")
-  const aiPattern = /\bAI\b|\bai\b/i;
-  const airPattern = /\bAir\b|\bair\b/i;
-  if (aiPattern.test(templatename)) {
-    const isAirOnly =
-      airPattern.test(templatename) &&
-      !templatename.toLowerCase().includes('ai ') &&
-      !templatename.toLowerCase().includes(' ai');
-    if (!isAirOnly) {
-      return json(
-        {
-          message:
-            'Template names cannot include the standalone term "AI". Use a name that describes the template itself.'
-        },
-        400,
-        corsHeaders
-      );
-    }
+  const blocked = blockedTemplateNameMessage(templatename);
+  if (blocked) {
+    return json({ message: blocked }, 400, corsHeaders);
   }
 
   // Hardcoded exceptions
@@ -802,6 +802,12 @@ async function handleCheckTemplateNameIndexed(
   const name = typeof body.templatename === 'string' ? body.templatename.trim() : '';
   if (!name || name.length > NAME_RULES_MAX_NAME_LENGTH) {
     return json({ message: 'Template name is required.' }, 400, corsHeaders);
+  }
+
+  // The same refusal as /api/checkTemplatename, before any lookup.
+  const blocked = blockedTemplateNameMessage(name);
+  if (blocked) {
+    return json({ message: blocked }, 400, corsHeaders);
   }
 
   const { state, lookup } = await lookupNameInIndex(env, name);
