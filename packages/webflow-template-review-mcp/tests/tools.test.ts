@@ -2266,6 +2266,50 @@ test('handoff source errors do not leak raw upstream messages or record identifi
   assert.equal(JSON.stringify(result).includes('recAAAAAAAAAAAAAA'), false);
 });
 
+test('template_review_make_thumbnail_options is a read-only tool, also in a read-only session', async () => {
+  const { server, names, handlers, annotations } = createServerHarness();
+  const client = {} as unknown as AirtableClient;
+  const requested: string[] = [];
+  registerTools(
+    server,
+    () => client,
+    () => reviewer,
+    {
+      thumbnailOptions: {
+        executor: async (request) => {
+          requested.push(request.url);
+          return {
+            final_url: request.url,
+            page_title: 'Example',
+            capture: { method: 'joined', window: '1440x1050', load_state: 'networkidle', page_height_px: 9000, hover_start_y: 2000, duration_ms: 1, segments: { count: 4, png_bytes_total: 4, png_bytes_largest: 1 } },
+            colours: { base: '#ffffff', accent: null },
+            backgrounds: {},
+            hidden_overlays: [],
+            moved_elements: { main: [], hover: [] },
+            files: [],
+          };
+        },
+      },
+    },
+    { allowWrites: false },
+  );
+
+  assert.ok(names.includes('template_review_make_thumbnail_options'), 'read-only sessions must see the thumbnail tool');
+  assert.equal(WRITE_TOOL_NAMES.has('template_review_make_thumbnail_options'), false);
+  assert.equal(annotations.get('template_review_make_thumbnail_options')?.readOnlyHint, true);
+  assert.equal(annotations.get('template_review_make_thumbnail_options')?.destructiveHint, false);
+
+  const ok = await handlers.get('template_review_make_thumbnail_options')?.({ published_url: 'https://example-template.webflow.io' });
+  assert.notEqual(ok.isError, true);
+  assert.deepEqual(requested, ['https://example-template.webflow.io/']);
+  assert.equal(JSON.parse(ok.content[0].text).data.read_only, true);
+
+  const rejected = await handlers.get('template_review_make_thumbnail_options')?.({ published_url: 'https://example.com/' });
+  assert.equal(rejected.isError, true);
+  assert.equal(JSON.parse(rejected.content[0].text).error.code, 'HOST_NOT_ALLOWED');
+  assert.equal(requested.length, 1, 'a refused address never reaches the browser');
+});
+
 test('template_review_fetch_published_site_stylesheet returns compiled CSS through the runtime fetcher and stays read-only', async () => {
   const { server, names, handlers, annotations } = createServerHarness();
   const client = {} as unknown as AirtableClient;
