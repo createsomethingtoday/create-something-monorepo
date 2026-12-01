@@ -68,6 +68,7 @@ const F = {
   categoryName: 'fldWQDQuXlqwWxORG',
   categoryGroups: 'fldDSMRYPV8KBIeX7',
   assetMrpId: 'fldFeWROxzwzCo84b',
+  assetName: 'fldUzJBor3Gnkykjc',
   assetCreatorEmail: 'fldHhxmfSNMp117SP',
   assetCategories: 'fldBv3YTf6Bd5HDXN',
   assetType: 'fldmfcD7pebc82EuN',
@@ -235,6 +236,7 @@ export async function buildSnapshotFromAirtable(rest, { sellers, snapshotAt, sel
   const categoryRecords = await rest.listAll(CATEGORIES_TABLE, [F.categoryName, F.categoryGroups]);
   const assetRecords = await rest.listAll(ASSETS_TABLE, [
     F.assetMrpId,
+    F.assetName,
     F.assetCreatorEmail,
     F.assetCategories,
     F.assetType,
@@ -308,20 +310,51 @@ export async function buildSnapshotFromAirtable(rest, { sellers, snapshotAt, sel
   const assetEmails = new Map();
   for (const r of publishedAssets) assetEmails.set(r.id, await creatorEmailFor(r));
 
+  const assets = publishedAssets.flatMap((r) =>
+    values(r.fields[F.assetMrpId]).flatMap((value) =>
+      value.split(',').map((templateId) => ({
+        templateId: templateId.trim(),
+        creatorEmail: assetEmails.get(r.id),
+        categories: values(r.fields[F.assetCategories]),
+        ...(hasStatus && { listed: isListed(r) })
+      }))
+    )
+  );
+  // A template can get a new template ID (its asset then carries only the new
+  // one) while orders in the window still carry the old ID. Such a sale is
+  // real, so it must not stop the weekly snapshot: when exactly one template
+  // asset has the seller's name, the sale takes that asset's creator and
+  // categories. The old ID is not marked as listed (the asset is, under its
+  // current ID), but supply counts each sold template ID, so that template
+  // counts twice in supply while old-ID sales are in the window. No name
+  // match, or more than one, still fails.
+  const assetNotes = [];
+  const key = (value) => String(value ?? '').trim().toLowerCase();
+  const assetIds = new Set(assets.map((a) => key(a.templateId)));
+  const assetsByName = new Map();
+  for (const r of publishedAssets) {
+    const name = key(r.fields[F.assetName]);
+    if (name) assetsByName.set(name, [...(assetsByName.get(name) ?? []), r]);
+  }
+  for (const seller of sellers) {
+    if (assetIds.has(key(seller.templateId))) continue;
+    const matches = assetsByName.get(key(seller.name)) ?? [];
+    if (matches.length !== 1) continue;
+    const [r] = matches;
+    assets.push({
+      templateId: seller.templateId,
+      creatorEmail: assetEmails.get(r.id),
+      categories: values(r.fields[F.assetCategories]),
+      ...(hasStatus && { listed: false })
+    });
+    assetNotes.push({ kind: 'asset-matched-by-name', templateId: seller.templateId, asset: r.id });
+  }
+
   const input = {
     snapshotAt,
     sellers,
     categories: [...taxonomy].map(([name, group]) => ({ name, group })),
-    assets: publishedAssets.flatMap((r) =>
-      values(r.fields[F.assetMrpId]).flatMap((value) =>
-        value.split(',').map((templateId) => ({
-          templateId: templateId.trim(),
-          creatorEmail: assetEmails.get(r.id),
-          categories: values(r.fields[F.assetCategories]),
-          ...(hasStatus && { listed: isListed(r) })
-        }))
-      )
-    )
+    assets
   };
   // A 90-day source that fails the snapshot's own checks (for example, it does
   // not contain every 30-day seller) is left out in the same way.
@@ -335,7 +368,7 @@ export async function buildSnapshotFromAirtable(rest, { sellers, snapshotAt, sel
     }
   }
   snapshot ??= buildMarketplaceSnapshot(input);
-  return { snapshot, taxonomyNotes, creatorEmailNotes, windowNotes };
+  return { snapshot, taxonomyNotes, creatorEmailNotes, assetNotes, windowNotes };
 }
 
 /** Upserts one snapshot record (KEY = window end) and verifies the readback. */
@@ -363,7 +396,7 @@ export async function publishSnapshot(rest, snapshotTable, snapshot) {
 export async function publishMarketplaceInsights(rest, { snapshotTable, asOf = latestMondayBoundary(), execute = true }) {
   const sellers = await readSellersFromAirtable(rest, asOf);
   const ninety = await readSellers90OrNote(rest, asOf);
-  const { snapshot, taxonomyNotes, creatorEmailNotes, windowNotes } = await buildSnapshotFromAirtable(rest, {
+  const { snapshot, taxonomyNotes, creatorEmailNotes, assetNotes, windowNotes } = await buildSnapshotFromAirtable(rest, {
     sellers,
     snapshotAt: asOf.toISOString(),
     sellers90: ninety.sellers90
@@ -380,6 +413,7 @@ export async function publishMarketplaceInsights(rest, { snapshotTable, asOf = l
     legacyTablesModified: false,
     taxonomyNotes,
     creatorEmailNotes,
+    assetNotes,
     windowNotes: [...ninety.windowNotes, ...windowNotes],
     ranAt: new Date().toISOString()
   };

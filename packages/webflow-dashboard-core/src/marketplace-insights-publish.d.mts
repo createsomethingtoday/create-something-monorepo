@@ -41,6 +41,8 @@ export interface InsightsReceipt {
   legacyTablesModified: false;
   taxonomyNotes: unknown[];
   creatorEmailNotes: unknown[];
+  /** Sold templates whose ID is on no asset, matched to one asset by name. */
+  assetNotes: unknown[];
   windowNotes: WindowNote[];
   ranAt: string;
 }
@@ -75,6 +77,7 @@ export function buildSnapshotFromAirtable(
   snapshot: MarketplaceSnapshot;
   taxonomyNotes: unknown[];
   creatorEmailNotes: unknown[];
+  assetNotes: unknown[];
   windowNotes: WindowNote[];
 }>;
 export function publishSnapshot(rest: AirtableRest, snapshotTable: string | undefined, snapshot: MarketplaceSnapshot): Promise<string>;

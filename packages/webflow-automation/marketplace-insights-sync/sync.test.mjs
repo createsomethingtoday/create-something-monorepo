@@ -218,6 +218,31 @@ test('unmapped sellers fail before publication', () => {
   assert.equal(result.status, 1);
   assert.equal(result.writes.length, 0);
 });
+test('a sold template whose ID left its asset takes the one asset with its name, and is noted', () => {
+  const data = fixture();
+  data.sellers[0].TEMPLATE_ID = 'f'.repeat(24);
+  data.records[tables.assets][0].fields.fldUzJBor3Gnkykjc = ' template ';
+  data.records[tables.assets][0].fields.fld51CeQNGDgW9b0D = 'Published';
+  const result = run(data);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.snapshot.leaderboard[0].templateId, 'f'.repeat(24));
+  assert.equal(result.snapshot.leaderboard[0].creatorEmail, 'fixture@example.test');
+  // Supply counts each sold template ID, so the old ID adds one to the asset's own ID.
+  assert.equal(result.snapshot.summary.listedTemplates, 2);
+  assert.match(result.stdout, /"kind":"asset-matched-by-name"/);
+});
+test('a sold template with no asset ID still fails when two assets have its name', () => {
+  const data = fixture();
+  data.sellers[0].TEMPLATE_ID = 'f'.repeat(24);
+  data.records[tables.assets][0].fields.fldUzJBor3Gnkykjc = 'Template';
+  data.records[tables.assets].push({
+    id: 'recAssetTwo',
+    fields: { ...data.records[tables.assets][0].fields, fldFeWROxzwzCo84b: 'c'.repeat(24) }
+  });
+  const result = run(data);
+  assert.equal(result.status, 1);
+  assert.equal(result.writes.length, 0);
+});
 test('failed publication readback never reports completion', () => {
   const data = fixture();
   data.badReadback = true;
