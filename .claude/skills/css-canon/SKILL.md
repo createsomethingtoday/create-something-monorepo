@@ -1,8 +1,6 @@
 ---
 name: css-canon
 description: Canon design tokens, Glass Design System, animation patterns, and typography reference for UI/design work
-context: Available
-tools: Read, Grep, Glob
 ---
 
 # CSS Canon

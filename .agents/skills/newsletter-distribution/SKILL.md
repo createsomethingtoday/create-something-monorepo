@@ -1,6 +1,6 @@
 ---
 name: newsletter-distribution
-description: Plan, draft, publish, or review CREATE SOMETHING field-note distribution across the first-party newsletter, agency Dispatch, LinkedIn, and Substack.
+description: Plan, draft, publish, or review CREATE SOMETHING field-note distribution across the first-party newsletter, agency Dispatch, LinkedIn, and Substack. Use when a field note or newsletter issue needs a distribution plan, channel drafts, a publication receipt, or an outcome review.
 ---
 
 # Newsletter distribution

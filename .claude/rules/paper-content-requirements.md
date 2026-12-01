@@ -487,5 +487,5 @@ The following examples illustrate specificity. Use a number, outcome, or citatio
 ## Related Documentation
 
 - [Voice Canon](./voice-canon.md) - Writing style guidelines
-- [CSS Canon](./css-canon.md) - Design token reference
+- [CSS Canon](../skills/css-canon/SKILL.md) - Design token reference
 - [SvelteKit Conventions](./sveltekit-conventions.md) - Component patterns

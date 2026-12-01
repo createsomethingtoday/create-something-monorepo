@@ -90,4 +90,4 @@ Stop and route to manual fallback when:
 - policy state is unclear
 - a blocked action unexpectedly executes
 
-Use [reviewer-hub-runtime-posture.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/specs/webflow-marketplace/delivery/template-review-hub/reviewer-hub-runtime-posture.md), [reviewer-hub-rollout-spec.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/specs/webflow-marketplace/delivery/template-review-hub/reviewer-hub-rollout-spec.md), and [reviewer-hub-implementation-checklist.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/specs/webflow-marketplace/delivery/template-review-hub/reviewer-hub-implementation-checklist.md) as the control documents.
+Use `specs/webflow-marketplace/delivery/template-review-hub/reviewer-hub-runtime-posture.md`, `specs/webflow-marketplace/delivery/template-review-hub/reviewer-hub-rollout-spec.md`, and `specs/webflow-marketplace/delivery/template-review-hub/reviewer-hub-implementation-checklist.md` as the control documents.

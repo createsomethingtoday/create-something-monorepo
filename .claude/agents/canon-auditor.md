@@ -41,7 +41,7 @@ When auditing, report:
 1. **File path** being audited
 2. **Violations found** with line numbers
 3. **Suggested fix** for each violation
-4. **Canon token reference** from memory/css-canon.md
+4. **Canon token reference** from `.claude/skills/css-canon/SKILL.md`
 
 ## Example Output
 

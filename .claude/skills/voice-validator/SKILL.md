@@ -1,6 +1,6 @@
 ---
 name: voice-validator
-description: Validate prose for reader use, evidence, clarity, and CREATE SOMETHING property voice
+description: Validate prose for reader use, evidence, clarity, and CREATE SOMETHING property voice. Use for a content review, or before a page, paper, or document is published.
 category: quality-assurance
 triggers:
   - '*.md publish'

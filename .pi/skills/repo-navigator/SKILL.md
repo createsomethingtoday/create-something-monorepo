@@ -19,9 +19,9 @@ For full details, read the relevant rule file under `.claude/rules/`:
 | SDK auth (OAuth, tokens, API keys) | `.claude/rules/sdk-auth-patterns.md` | Auth integration |
 | Context7 external docs | `.claude/rules/context7-patterns.md` | Pulling library docs |
 | Voice canon (writing style) | `.claude/rules/voice-canon.md` | Content writing |
-| CSS Canon / Taste reference | `.claude/rules/taste-reference.md` | Design decisions |
+| CSS Canon / Taste reference | `.claude/rules/css-architecture.md` | Design decisions |
 | Project name mapping | `.claude/rules/PROJECT_NAME_REFERENCE.md` | Deployments |
-| Beads (agent persistence) | `.claude/rules/beads-patterns.md` | Agent state |
+| Beads (archived; Linear is the task system) | `docs/archive/claude-rules/beads-patterns.md` | Historical reference |
 | Social posting automation | `.claude/rules/social-patterns.md` | LinkedIn posts |
 | Paper content requirements | `.claude/rules/paper-content-requirements.md` | Papers |
 
@@ -67,7 +67,7 @@ export const load: PageServerLoad = async ({ platform }) => {
 
 - **Tailwind**: `flex`, `grid`, `gap-*`, `p-*`, `m-*`, `w-*`, `h-*`, `items-*`, `justify-*`
 - **Canon tokens**: colors (`--color-*`), radius (`--radius-*`), shadows (`--shadow-*`), typography (`--text-*`)
-- Token source: `packages/components/src/lib/styles/tokens.css`
+- Token source: `packages/canon/src/lib/styles/tokens.css`
 
 ### Error Handling
 

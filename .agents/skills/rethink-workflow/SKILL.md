@@ -1,6 +1,6 @@
 ---
 name: rethink-workflow
-description: Inspect a component, report, or other repo artifact and its available sources to test whether the underlying job could be done a better way.
+description: Inspect a component, report, or other repo artifact and its available sources to test whether the underlying job could be done a better way. Use when asked to rethink, question, or replay how a workflow, agent, report, or component does its job.
 ---
 
 # Rethink a workflow
