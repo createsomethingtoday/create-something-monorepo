@@ -32,6 +32,7 @@ const receipt = {
   recordId: 'recFixture0000000',
   taxonomyNotes: [{ kind: 'unmapped', name: 'x', used: 'Other' }],
   creatorEmailNotes: [],
+  assetNotes: [{ kind: 'asset-matched-by-name', templateId: 'x', asset: 'recX' }],
   windowNotes: []
 };
 
@@ -67,6 +68,7 @@ describe('POST /api/cron/insights', () => {
       recordId: 'recFixture0000000',
       taxonomyNotes: 1,
       creatorEmailNotes: 0,
+      assetNotes: 1,
       windowNotes: []
     });
   });
