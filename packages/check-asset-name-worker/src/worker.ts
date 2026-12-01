@@ -10,6 +10,8 @@
  * Routes:
  *   POST /api/checkTemplatename  — Check if a template name is taken
  *   POST /api/checkTemplateNameRules — Category words in a name and live names one edit away
+ *   POST /api/checkTemplateNameIndexed — Both name answers from the name index, with no Airtable read
+ *   POST /api/refreshTemplateNameIndex — Copy one asset record from Airtable to the name index
  *   POST /api/checkTemplateuser  — Get creator submission stats
  *   POST /api/checkTemplateemail — Email-based creator lookup
  *   POST /api/checkLibraryname   — Check if a library name is taken
@@ -39,6 +41,12 @@ interface Env {
   AIRTABLE_LIBRARY_ASSET_TYPE?: string;
   WHITELISTED_CREATORS?: string;
   ALLOWED_ORIGINS: string;
+  /** The name index (D1). With no binding the checks read Airtable as before. */
+  NAME_INDEX?: NameIndexDatabase;
+  NAME_INDEX_READS?: string;
+  NAME_INDEX_SYNC?: string;
+  NAME_INDEX_MAX_AGE_SECONDS?: string;
+  NAME_INDEX_MIN_ROWS?: string;
 }
 
 type AirtableRecord = { id: string; fields: Record<string, unknown> };
@@ -184,6 +192,15 @@ import {
   findNearNames,
   type TemplateNameRuleFinding
 } from './template-name-rules';
+import {
+  lookupNameInIndex,
+  nearNameCandidatesFromIndex,
+  readNameIndexState,
+  refreshNameIndexRecord,
+  runNameIndexSync,
+  type NameIndexDatabase,
+  type NameIndexState
+} from './name-index';
 
 // =============================================================================
 // Airtable Client
@@ -707,6 +724,21 @@ async function handleCheckTemplateNameRules(
   let nearNameChecked = false;
   const formula = buildNearNameCandidateFormula(name);
 
+  // The index first: no Airtable read. An index that is off, empty or stale
+  // leaves the read to the Airtable formula below, as before.
+  if (formula && env.NAME_INDEX && (await readNameIndexState(env)).usable) {
+    try {
+      findings.push(...findNearNames(name, await nearNameCandidatesFromIndex(env.NAME_INDEX, name)));
+      return json(
+        { findings, checked: { categoryWord: labels.length > 0, nearName: true }, source: 'index' },
+        200,
+        corsHeaders
+      );
+    } catch (error) {
+      console.error('[/api/checkTemplateNameRules] index read failed', getErrorMessage(error));
+    }
+  }
+
   if (formula) {
     try {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -734,6 +766,114 @@ async function handleCheckTemplateNameRules(
     200,
     corsHeaders
   );
+}
+
+/** What a caller may know about the index: its age and size, never a name. */
+function publicNameIndexState(state: NameIndexState) {
+  return {
+    usable: state.usable,
+    reason: state.reason ?? null,
+    reads: state.reads,
+    rows: state.rows,
+    lastSyncAt: state.lastSyncAt,
+    ageSeconds: state.ageSeconds,
+    maxAgeSeconds: state.maxAgeSeconds,
+    lastFullBuildAt: state.lastFullBuildAt,
+    lastErrorAt: state.lastErrorAt
+  };
+}
+
+/**
+ * Both name answers from the index, with no Airtable read in the request:
+ * - `reserved`: an asset that is not rejected has the same name (the rule of
+ *   the form's own Airtable read);
+ * - `taken`: the answer of /api/checkTemplatename (a name of the form's view
+ *   contains the name), with the same exceptions;
+ * - `findings`: the answer of /api/checkTemplateNameRules.
+ *
+ * `indexed: false` with a `reason` means the index is off, empty or stale: the
+ * answer says nothing about the name, and the caller reads Airtable as before.
+ */
+async function handleCheckTemplateNameIndexed(
+  body: { templatename?: unknown; labels?: unknown },
+  env: Env,
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  const name = typeof body.templatename === 'string' ? body.templatename.trim() : '';
+  if (!name || name.length > NAME_RULES_MAX_NAME_LENGTH) {
+    return json({ message: 'Template name is required.' }, 400, corsHeaders);
+  }
+
+  const { state, lookup } = await lookupNameInIndex(env, name);
+  if (!lookup || !env.NAME_INDEX) {
+    return json(
+      { indexed: false, reason: state.reason ?? 'error', index: publicNameIndexState(state) },
+      200,
+      corsHeaders
+    );
+  }
+
+  const lower = name.toLowerCase();
+  const taken = NAME_EXCEPTIONS.has(lower)
+    ? false
+    : lower.includes('relay') && lookup.relayCount < 2
+      ? false
+      : lookup.containsCount > 0;
+
+  const labels = Array.isArray(body.labels)
+    ? body.labels
+        .filter(
+          (label): label is string =>
+            typeof label === 'string' && label.length <= NAME_RULES_MAX_LABEL_LENGTH
+        )
+        .slice(0, NAME_RULES_MAX_LABELS)
+    : [];
+
+  let liveNames: string[];
+  try {
+    liveNames = await nearNameCandidatesFromIndex(env.NAME_INDEX, name);
+  } catch (error) {
+    console.error('[/api/checkTemplateNameIndexed] candidate read failed', getErrorMessage(error));
+    return json(
+      { indexed: false, reason: 'error', index: publicNameIndexState(state) },
+      200,
+      corsHeaders
+    );
+  }
+
+  return json(
+    {
+      indexed: true,
+      reserved: lookup.sameNameReserved,
+      taken,
+      findings: [...findCategoryWords(name, labels), ...findNearNames(name, liveNames)],
+      checked: { categoryWord: labels.length > 0, nearName: true },
+      index: publicNameIndexState(state)
+    },
+    200,
+    corsHeaders
+  );
+}
+
+/**
+ * The form calls this after an accepted submission, so the new name is in the
+ * index at once. The body has only the record id: the name and the status are
+ * read from Airtable, so this route cannot be used to reserve a name.
+ */
+async function handleRefreshTemplateNameIndex(
+  body: { assetId?: unknown },
+  env: Env,
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  const assetId = typeof body.assetId === 'string' ? body.assetId.trim() : '';
+  let result: { ok: boolean; found: boolean; detail?: string };
+  try {
+    result = await refreshNameIndexRecord(env, assetId);
+  } catch (error) {
+    console.error('[/api/refreshTemplateNameIndex]', getErrorMessage(error));
+    result = { ok: false, found: false, detail: 'read-failed' };
+  }
+  return json(result, result.detail === 'invalid-id' ? 400 : 200, corsHeaders);
 }
 
 async function handleCheckLibraryname(
@@ -1010,6 +1150,18 @@ async function handleCheckLibraryuser(
 // =============================================================================
 
 export default {
+  async scheduled(
+    event: { cron: string },
+    env: Env,
+    ctx: { waitUntil(promise: Promise<unknown>): void }
+  ): Promise<void> {
+    ctx.waitUntil(
+      runNameIndexSync(env, event.cron).then((result) => {
+        console.log('[name-index] sync', JSON.stringify(result));
+      })
+    );
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const corsHeaders = getCorsHeaders(request, env);
 
@@ -1030,12 +1182,15 @@ export default {
           endpoints: [
             { path: '/api/checkTemplatename', method: 'POST' },
             { path: '/api/checkTemplateNameRules', method: 'POST' },
+            { path: '/api/checkTemplateNameIndexed', method: 'POST' },
+            { path: '/api/refreshTemplateNameIndex', method: 'POST' },
             { path: '/api/checkTemplateuser', method: 'POST' },
             { path: '/api/checkTemplateemail', method: 'POST' },
             { path: '/api/checkLibraryname', method: 'POST' },
             { path: '/api/checkLibraryuser', method: 'POST' },
             { path: '/api/checkLibraryemail', method: 'POST' }
-          ]
+          ],
+          nameIndex: publicNameIndexState(await readNameIndexState(env))
         },
         200,
         corsHeaders
@@ -1061,6 +1216,18 @@ export default {
         case '/api/checkTemplateNameRules':
           return await handleCheckTemplateNameRules(
             body as { templatename?: unknown; labels?: unknown },
+            env,
+            corsHeaders
+          );
+        case '/api/checkTemplateNameIndexed':
+          return await handleCheckTemplateNameIndexed(
+            body as { templatename?: unknown; labels?: unknown },
+            env,
+            corsHeaders
+          );
+        case '/api/refreshTemplateNameIndex':
+          return await handleRefreshTemplateNameIndex(
+            body as { assetId?: unknown },
             env,
             corsHeaders
           );

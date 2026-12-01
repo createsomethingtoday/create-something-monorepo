@@ -16,7 +16,26 @@ enabled = true
 pattern = "check-asset-name.mcp.createsomething.agency"
 custom_domain = true
 
+# Name index (src/name-index.ts): a copy of the asset names in D1, filled from
+# Airtable. Every 5 minutes: the records changed since the last run. Minute 8 of
+# each hour: a full build when the last one is older than 23 hours. With no
+# NAME_INDEX binding the schedule does nothing.
+[triggers]
+crons = ["*/5 * * * *", "8 * * * *"]
+
+# The binding is added in the release, after the database exists:
+#   wrangler d1 create check-asset-name-index
+#   wrangler d1 migrations apply check-asset-name-index --remote
+# [[d1_databases]]
+# binding = "NAME_INDEX"
+# database_name = "check-asset-name-index"
+# database_id = "<the id that `wrangler d1 create` prints>"
+# migrations_dir = "migrations"
+
 [vars]
+# "on": the name checks read the index while it is filled and not stale.
+# Any other value: the checks read Airtable as before the index.
+NAME_INDEX_READS = "on"
 # Legacy asset defaults kept for backward compatibility.
 AIRTABLE_BASE_ID = "appMoIgXMTTTNIc3p"
 AIRTABLE_TABLE_ID = "tblRwzpWoLgE9MrUm"

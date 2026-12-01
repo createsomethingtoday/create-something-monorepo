@@ -6,6 +6,8 @@ Cloudflare Worker replacement for the legacy `check-asset-name.vercel.app` valid
 
 - `POST /api/checkTemplatename`
 - `POST /api/checkTemplateNameRules`
+- `POST /api/checkTemplateNameIndexed`
+- `POST /api/refreshTemplateNameIndex`
 - `POST /api/checkTemplateuser`
 - `POST /api/checkTemplateemail`
 - `POST /api/checkLibraryname`
@@ -17,6 +19,38 @@ Template endpoints preserve the existing template submission contract. Library e
 ## Template name rules
 
 `POST /api/checkTemplateNameRules` with `{ "templatename": "...", "labels": ["Agency", "Clinic & Pharmacy"] }` returns `{ findings, checked }`. A finding is a category or tag word in the name (`rule: "category-word"`) or a live template name one edit away (`rule: "near-name"`), each with a `kind`. The caller sends the labels and decides which kinds count and what a finding does; the endpoint never refuses a name. `checked.nearName` is `false` when the live-name read failed or took more than 8 seconds. The logic is in `src/template-name-rules.ts`. A word of the name that is a different real word (`src/real-words-near-label-words.ts`) is not reported as a misspelled category word.
+
+## Name index
+
+A copy of the asset names in D1 (`src/name-index.ts`, `migrations/0001_name_index.sql`), so that a name check does not wait for Airtable. Airtable is the record of truth; the worker only reads it.
+
+- `POST /api/checkTemplateNameIndexed` with `{ "templatename": "...", "labels": [...] }` answers from the index and makes no Airtable request: `{ indexed: true, reserved, taken, findings, checked, index }`. `reserved`: an asset that is not rejected has the same name (case, spaces, hyphens, underscores and full stops do not count). `taken`: the answer of `/api/checkTemplatename`. `findings`: the answer of `/api/checkTemplateNameRules`.
+- `{ indexed: false, reason, index }` means the answer says nothing about the name, and the caller reads Airtable as before. Reasons: `off` (the setting), `no-database` (no binding), `empty` (never filled, or fewer rows than the minimum), `stale` (the last good sync is older than 20 minutes), `error` (D1 failed).
+- `POST /api/checkTemplateNameRules` takes its near-name candidates from the index while it is usable (`source: "index"` in the answer), and from the Airtable formula when it is not.
+- `POST /api/refreshTemplateNameIndex` with `{ "assetId": "rec..." }` copies one record from Airtable to the index. The form calls it after an accepted submission. The caller gives only the id; the name comes from Airtable.
+- `GET /health` has `nameIndex`: `usable`, `reason`, `rows`, `lastSyncAt`, `ageSeconds`, `maxAgeSeconds`, `lastFullBuildAt`, `lastErrorAt`. It has no name.
+
+How the index stays current (cron triggers in `wrangler.toml`):
+
+| When | What | Airtable requests |
+|---|---|---|
+| Every 5 minutes | Records created since the last run, or whose name, status or type changed (a rename, a delist, a new submission) | 1 in the usual case |
+| Minute 8 of each hour, when the last full build is older than 23 hours | All records, then the rows that Airtable no longer has are removed (a deleted record) | About 180, at 2 a second or less |
+| First run with an empty index | The full build | As above |
+
+A request to Airtable that takes more than 8 seconds ends the run. The run does not try again; the next scheduled run does. A full build that fails part-way, or reads less than 80% of the rows the index holds, removes nothing.
+
+Settings (`[vars]`):
+
+- `NAME_INDEX_READS`: `on` lets the checks read the index. Any other value: the checks read Airtable as before the index. This is the one setting that turns the index off.
+- `NAME_INDEX_SYNC`: `off` stops the scheduled reads and the refresh route. The index then goes stale by itself.
+- `NAME_INDEX_MAX_AGE_SECONDS` (default 1200) and `NAME_INDEX_MIN_ROWS` (default 1000): the stale and the empty limits.
+
+The rows: the record id, the name, two normal forms of the name, the Marketplace status, the asset type and the time of the copy. Names of assets that are not live are internal. No route returns a row; only people with access to the Cloudflare account can read the database.
+
+The index applies the filter of the Airtable view that `/api/checkTemplatename` reads (the status is not Delisted) from the stored status. If the filter of that view changes, change `NOT_IN_FORM_VIEW` in `src/name-index.ts`.
+
+The tests use `node:sqlite` with the real migration, so they need Node 22.5 or later.
 
 ## Library Configuration
 
