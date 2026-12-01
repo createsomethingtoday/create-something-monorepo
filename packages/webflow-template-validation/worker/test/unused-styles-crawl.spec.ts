@@ -123,13 +123,17 @@ describe('Unused styles in the content crawl', () => {
 			};
 			const preview = vi.fn(() => Response.json(withImages));
 			serveWithPreview(preview);
-			const options = { excludePageSlugs: ['/style-guide', '/styleguide'], previewUrl: PREVIEW, previewSiteDataPath: SITE_DATA_PATH, pageListComplete: false };
+			const options = { excludePageSlugs: ['/style-guide', '/styleguide'], previewUrl: PREVIEW, previewSiteDataPath: SITE_DATA_PATH, pageListComplete: false, designerAltTextBlock: true };
 			const result = await validateContent(SITE, undefined, options);
 			const issue = result.issues.find((entry) => entry.id === 'missing-alt-text-designer');
 			expect(issue?.severity).toBe('error');
 			expect(issue?.details?.locations).toEqual(['Page "Home" — image (hero.avif) uses the alt text of its asset, and the asset has none']);
 			expect(result.issues.find((entry) => entry.id === 'unused-styles')?.details).toMatchObject({ unusedStyles: ['.leftover'] });
 			expect(preview).toHaveBeenCalledTimes(1);
+
+			// Without the worker's block setting the finding is a warning.
+			const warned = await validateContent(SITE, undefined, { ...options, designerAltTextBlock: false });
+			expect(warned.issues.find((entry) => entry.id === 'missing-alt-text-designer')?.severity).toBe('warning');
 
 			// The alt text option of the run turns the finding off.
 			const off = await validateContent(SITE, undefined, { ...options, contentChecks: { altText: false } });

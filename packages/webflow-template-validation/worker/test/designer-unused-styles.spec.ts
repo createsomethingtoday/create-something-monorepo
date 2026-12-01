@@ -233,7 +233,7 @@ describe('checkUnusedStylesByPreviewLink', () => {
 			]
 		};
 		serve(site([style('.hero', { onPage: true })], images));
-		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
+		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH, undefined, true);
 		// The unused styles do not block; the alt text does.
 		expect(result).toMatchObject({ status: 'checked', count: 0, blocking: false });
 		expect(result.status === 'checked' && result.altText).toEqual({
@@ -245,8 +245,13 @@ describe('checkUnusedStylesByPreviewLink', () => {
 		});
 
 		serve(site([style('.hero', { onPage: true })], { ...images, domNodes: [images.domNodes[1]] }));
-		const clean = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
+		const clean = await checkUnusedStylesByPreviewLink(PREVIEW, PATH, undefined, true);
 		expect(clean.status === 'checked' && clean.altText).toMatchObject({ imagesWithoutAlt: 0, locations: [], blocking: false });
+
+		// Without the worker's block setting the answer lists the images and does not block.
+		serve(site([style('.hero', { onPage: true })], images));
+		const listed = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
+		expect(listed.status === 'checked' && listed.altText).toMatchObject({ imagesWithoutAlt: 1, blocking: false });
 	});
 
 	it('names the counted styles that have a Webflow element class name', async () => {

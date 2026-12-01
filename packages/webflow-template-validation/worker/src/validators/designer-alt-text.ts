@@ -168,14 +168,22 @@ export function describeImagesWithoutAlt(missing: ImageWithoutAlt[]): string[] {
 	return more > 0 ? [...listed, `and ${more} more`] : listed;
 }
 
-/** One error that lists the images, or nothing when every image that was read has alt text or is decorative. */
-export function generateDesignerAltTextIssues(result: DesignerAltTextResult): ValidationIssue[] {
+/** The finding blocks only when the worker variable `ALT_TEXT_DESIGNER_BLOCK` is "on". With each other value, or no value, it is a warning. */
+export function designerAltTextBlockFromEnv(env: unknown): boolean {
+	return (env as { ALT_TEXT_DESIGNER_BLOCK?: unknown } | null | undefined)?.ALT_TEXT_DESIGNER_BLOCK === 'on';
+}
+
+/**
+ * One finding that lists the images, or nothing when every image that was read has alt text or is decorative.
+ * @param block The finding is an error. Only the worker sets it, from its variable.
+ */
+export function generateDesignerAltTextIssues(result: DesignerAltTextResult, block = false): ValidationIssue[] {
 	if (result.missing.length === 0) return [];
 	return [
 		{
 			id: 'missing-alt-text-designer',
 			category: 'Content & Accessibility',
-			severity: 'error',
+			severity: block ? 'error' : 'warning',
 			message: `${result.missing.length} image(s) have no alt text and are not set as decorative`,
 			description:
 				`In the Designer, these images have no alt text, and their setting is not "Decorative". A published page does not show the difference, because both publish an empty alt attribute. ` +

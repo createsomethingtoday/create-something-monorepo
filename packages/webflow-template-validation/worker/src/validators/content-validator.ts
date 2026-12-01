@@ -329,7 +329,7 @@ export async function validateContent(
 			const designer = await auditDesignerUnusedStyles(options?.previewUrl, options?.previewSiteDataPath, { scripts: classUsage.scriptText, elementIds: classUsage.elementIds }, options?.unusedStylesPolicy);
 			// The same site data shows which images have no alt text and are not decorative.
 			// A published page shows an empty alt attribute for both, so only this source can tell.
-			const altText = resolvedChecks?.altText !== false ? designerAltTextIssues(designer.siteData) : [];
+			const altText = resolvedChecks?.altText !== false ? designerAltTextIssues(designer.siteData, options?.designerAltTextBlock === true) : [];
 			if (designer.issues) return [...designer.issues, ...altText];
 			const published = maxPages === undefined && options?.pageListComplete === true && Array.isArray(pageSlugs) && pageSlugs.length > 0
 				? await auditUnusedStyles(siteUrl, classUsage, excludedSlugs, allPages.map(page => page.url), options?.unusedStylesPolicy?.publishedLimit)
@@ -482,10 +482,10 @@ const UNUSED_STYLES_ITEM_PAGE_LIMIT = 30;
 const UNUSED_STYLES_ITEM_ROUNDS = 3;
 
 /** The alt text finding from the Designer's site data, or nothing when the data did not load or has a shape the check does not know. */
-function designerAltTextIssues(siteData: unknown): ValidationIssue[] {
+function designerAltTextIssues(siteData: unknown, block: boolean): ValidationIssue[] {
 	try {
 		const result = auditDesignerAltText(siteData);
-		return result ? generateDesignerAltTextIssues(result) : [];
+		return result ? generateDesignerAltTextIssues(result, block) : [];
 	} catch (error) {
 		console.warn('Alt text: Designer site data check failed:', error);
 		return [];

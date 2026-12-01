@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { auditDesignerAltText, generateDesignerAltTextIssues } from '../src/validators/designer-alt-text';
+import { auditDesignerAltText, designerAltTextBlockFromEnv, generateDesignerAltTextIssues } from '../src/validators/designer-alt-text';
 
 const HOME = 'p'.repeat(24);
 const INHERIT = '__wf_reserved_inherit';
@@ -109,9 +109,13 @@ describe('Designer alt text', () => {
 
 	it('writes one blocking finding that names where each image is', () => {
 		const many = Array.from({ length: 27 }, () => image(INHERIT, 'no-alt'));
-		const [issue] = generateDesignerAltTextIssues(auditDesignerAltText(siteData([image('', 'with-alt'), ...many]))!);
+		const result = auditDesignerAltText(siteData([image('', 'with-alt'), ...many]))!;
+		const [issue] = generateDesignerAltTextIssues(result, true);
 		expect(issue.id).toBe('missing-alt-text-designer');
 		expect(issue.severity).toBe('error');
+		// The worker variable turns the block on. Without it the finding is a warning.
+		expect(generateDesignerAltTextIssues(result)[0].severity).toBe('warning');
+		expect([designerAltTextBlockFromEnv({ ALT_TEXT_DESIGNER_BLOCK: 'on' }), designerAltTextBlockFromEnv({ ALT_TEXT_DESIGNER_BLOCK: 'off' }), designerAltTextBlockFromEnv({}), designerAltTextBlockFromEnv(undefined)]).toEqual([true, false, false, false]);
 		expect(issue.message).toBe('28 image(s) have no alt text and are not set as decorative');
 		expect(issue.description).toContain('the page "Home"');
 		const locations = issue.details?.locations as string[];
