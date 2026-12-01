@@ -191,16 +191,37 @@ test('an answer from a special-use address is a violation; the origin can change
   const fake = fakePage();
   let origin = ORIGIN;
   const report = await applyCapturePolicy(fake.page, () => origin);
+  // Before the top document answered, nothing is known about how the browser connects.
+  fake.answer('https://cdn.example.com/early.png', '203.0.113.9');
+  assert.equal(report.addressViolation, null);
+  fake.answer(`${ORIGIN}/`, '1.1.1.1');
+  assert.equal(report.addressCheck, 'checked');
   fake.answer('https://cdn.example.com/a.png', '203.0.113.9');
   assert.deepEqual(report.addressViolation, { host: 'cdn.example.com' });
   report.reset();
   assert.equal(report.addressViolation, null);
+  assert.equal(report.addressCheck, 'unknown');
+  fake.answer(`${ORIGIN}/`, '1.1.1.1');
   fake.answer('https://cdn.example.com/a.png', '1.1.1.1');
   fake.answer('https://cdn.example.com/b.png', undefined);
   assert.equal(report.addressViolation, null);
   origin = 'https://other-template.webflow.io';
   assert.equal(fake.send('https://other-template.webflow.io/', { navigation: true }), 'continued');
   assert.equal(fake.send(`${ORIGIN}/`, { navigation: true }), 'aborted');
+});
+
+test('a browser that answers through its own proxy (the hosted service) gets no address check, and the report says so', async () => {
+  const fake = fakePage();
+  const report = await applyCapturePolicy(fake.page, () => ORIGIN);
+  // The top document, a public page, answers from the browser's own loopback proxy.
+  fake.answer(`${ORIGIN}/`, '[::1]');
+  assert.equal(report.addressCheck, 'behind-proxy');
+  fake.answer('https://cdn.example.com/a.png', '[::1]');
+  fake.answer('https://cdn.example.com/b.png', '127.0.0.1');
+  assert.equal(report.addressViolation, null);
+  // The rules for the address as text still hold in that browser.
+  assert.equal(fake.send('https://192.0.2.7/pixel.gif'), 'aborted');
+  assert.equal(fake.send('https://localhost/', { navigation: true, frame: fake.child }), 'aborted');
 });
 
 test('a page that asks for more requests than the budget gets no more answers', async () => {
@@ -219,6 +240,7 @@ test('report mode records the same refusals and lets every request through, with
   assert.deepEqual(fake.scripts, []);
   assert.equal(fake.send('https://192.0.2.7/pixel.gif'), 'continued');
   assert.equal(fake.send('https://other-template.webflow.io/', { navigation: true }), 'continued');
+  fake.answer(`${ORIGIN}/`, '1.1.1.1');
   fake.answer('https://cdn.example.com/a.png', '10.0.0.1');
   assert.equal(report.refusedCount, 3);
   assert.equal(report.topNavigationRefused, null);

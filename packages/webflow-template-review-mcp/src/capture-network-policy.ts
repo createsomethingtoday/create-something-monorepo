@@ -18,8 +18,12 @@
  *
  * What these rules cannot do alone: stop a connection to a public name that
  * resolves to a special-use address before it is made. The last rule sees it
- * only after the answer. A capture on a creator's computer adds a filtering
- * proxy for that (CLI); the hosted browser has no such hook.
+ * only after the answer, and only in a browser that connects directly. The
+ * hosted browser service sends everything through a proxy of its own and
+ * reports that proxy's address for every answer, so there the last rule is
+ * off (the report says so) and the service's own egress is the boundary. A
+ * capture on a creator's computer adds a filtering proxy that checks the
+ * address at the time of the connection (CLI).
  */
 
 export type NetworkVerdict = { allowed: true } | { allowed: false; reason: NetworkRefusal };
@@ -311,6 +315,15 @@ export interface CaptureNetworkReport {
   topNavigationRefused: RefusedCaptureRequest | null;
   /** Set when an answer came from a special-use address. The capture must then give no result. */
   addressViolation: { host: string } | null;
+  /**
+   * Whether the address of an answer can be checked in this browser.
+   * `checked`: the browser connects directly and reports the address that answered.
+   * `behind-proxy`: the top document itself answered from a special-use address, which means the
+   * browser sends everything through a proxy of its own (the hosted browser service does) and reports
+   * the proxy's address for every answer. The address then says nothing about the destination, and
+   * the check is off for this page load. `unknown`: no answer of the top document was seen yet.
+   */
+  addressCheck: 'unknown' | 'checked' | 'behind-proxy';
   reset(): void;
 }
 
@@ -340,12 +353,14 @@ export async function applyCapturePolicy(
     refused: [],
     topNavigationRefused: null,
     addressViolation: null,
+    addressCheck: 'unknown',
     reset() {
       report.requests = 0;
       report.refusedCount = 0;
       report.refused = [];
       report.topNavigationRefused = null;
       report.addressViolation = null;
+      report.addressCheck = 'unknown';
     },
   };
   if (page.evaluateOnNewDocument && mode === 'enforce') await page.evaluateOnNewDocument(CAPTURE_PAGE_GUARD);
@@ -384,7 +399,18 @@ export async function applyCapturePolicy(
     } catch {
       address = undefined;
     }
-    if (checkRemoteAddress(address).allowed) return;
+    // The first answer of the top document tells how this browser connects. The top document is the
+    // requested public page, so a special-use address for it is the browser's own proxy.
+    if (report.addressCheck === 'unknown' && address) {
+      let fromTop = false;
+      try {
+        fromTop = new URL(response.url()).origin === allowedOrigin();
+      } catch {
+        fromTop = false;
+      }
+      if (fromTop) report.addressCheck = checkRemoteAddress(address).allowed ? 'checked' : 'behind-proxy';
+    }
+    if (report.addressCheck !== 'checked' || checkRemoteAddress(address).allowed) return;
     if (mode === 'report') {
       report.refusedCount += 1;
       if (report.refused.length < CAPTURE_POLICY_LIMITS.maxRefusedKept) report.refused.push({ kind: 'answer', reason: 'special-use-address', host: hostOf(response.url()), top: false });
