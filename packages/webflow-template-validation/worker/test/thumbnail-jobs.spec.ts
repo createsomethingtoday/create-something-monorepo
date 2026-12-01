@@ -1,4 +1,6 @@
-import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
+import { createExecutionContext, env, runDurableObjectAlarm, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test';
+import worker from '../src/index';
+import { THUMBNAIL_FORM_ROUTE_KEY_HEADER, THUMBNAIL_FORM_ROUTE_PATH, thumbnailFormRouteKeys, thumbnailFormRouteTag } from '../src/thumbnail-form-route';
 import { describe, expect, it } from 'vitest';
 import {
 	THUMBNAIL_JOB_SETTINGS,
@@ -419,5 +421,40 @@ describe('a whole job in the real Durable Object', () => {
 	it('refuses a start through the real namespace when the Worker setting is off', async () => {
 		const result = await startThumbnailJob(env, { source: 'form', ownerKey: 'site:off.webflow.io', publishedUrl: 'https://off.webflow.io/' }, { ...workerThumbnailDeps(env), call: thumbnailObjectCall(env) });
 		expect(result).toMatchObject({ ok: false, code: 'DISABLED' });
+	});
+});
+
+describe('the form route in the real Worker', () => {
+	const SECRET_OF_ROUTE = 'route-secret-for-tests-with-32-bytes-or-more';
+	const routeEnv = { ...env, THUMBNAIL_JOBS: 'on', THUMBNAIL_FORM_ROUTE: 'on', THUMBNAIL_FORM_ROUTE_KEY: SECRET_OF_ROUTE };
+	const send = async (environment: unknown, path: string, headers: Record<string, string>, body: unknown) => {
+		const ctx = createExecutionContext();
+		const response = await (worker as unknown as { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> }).fetch(
+			new Request(`https://worker.example${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }),
+			environment,
+			ctx
+		);
+		await waitOnExecutionContext(ctx);
+		return { status: response.status, type: response.headers.get('Content-Type'), text: (await response.text()).replace(/"correlationId":"[^"]*"/, '"correlationId":"x"') };
+	};
+
+	it('answers a wrong key, no key and the route off exactly as a path that does not exist', async () => {
+		const body = { action: 'start', url: SITE, receipt: 'a.b', tag: 'c' };
+		const unknown = await send(routeEnv, '/thumbnail-jobs/no-such-route', {}, body);
+		expect(await send(routeEnv, THUMBNAIL_FORM_ROUTE_PATH, { [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: 'wrong' }, body)).toEqual(unknown);
+		expect(await send(routeEnv, THUMBNAIL_FORM_ROUTE_PATH, {}, body)).toEqual(unknown);
+		const { authKey } = await thumbnailFormRouteKeys(SECRET_OF_ROUTE);
+		expect(await send({ ...routeEnv, THUMBNAIL_FORM_ROUTE: undefined }, THUMBNAIL_FORM_ROUTE_PATH, { [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: authKey }, body)).toEqual(unknown);
+		expect(await send({ ...routeEnv, THUMBNAIL_FORM_ROUTE_KEY: undefined }, THUMBNAIL_FORM_ROUTE_PATH, { [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: authKey }, body)).toEqual(unknown);
+	});
+
+	it('answers a right key and a right receipt from the real Worker (job service off here, so nothing starts)', async () => {
+		const now = Date.now();
+		const claims = { version: 1, normalizedUrl: 'https://route-template.webflow.io/', issuedAt: now, expiresAt: now + 60 * 60_000, validatorPassed: true };
+		const receipt = `${btoa(JSON.stringify(claims)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.form-signature`;
+		const keys = await thumbnailFormRouteKeys(SECRET_OF_ROUTE);
+		const answer = await send({ ...routeEnv, THUMBNAIL_JOBS: undefined }, THUMBNAIL_FORM_ROUTE_PATH, { [THUMBNAIL_FORM_ROUTE_KEY_HEADER]: keys.authKey }, { action: 'start', url: 'https://route-template.webflow.io/', receipt, tag: await thumbnailFormRouteTag(keys.receiptKey, receipt, []) });
+		expect(answer.status).toBe(404);
+		expect(JSON.parse(answer.text)).toMatchObject({ ok: false, code: 'DISABLED' });
 	});
 });

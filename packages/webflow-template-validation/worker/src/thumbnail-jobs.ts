@@ -21,7 +21,10 @@ import {
 	type ThumbnailObjectCall
 } from './thumbnail-jobs-engine';
 
+import { handleThumbnailFormRoute } from './thumbnail-form-route';
+
 export * from './thumbnail-jobs-engine';
+export * from './thumbnail-form-route';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const json = (value: unknown, status = 200): Response => new Response(JSON.stringify(value), { status, headers: JSON_HEADERS });
@@ -81,4 +84,21 @@ export class ThumbnailJobsApi extends WorkerEntrypoint<unknown> {
 	file(input: { jobId: string; ownerKey: string; name: string }): Promise<ArrayBuffer | null> {
 		return readThumbnailJobFile(input, workerThumbnailDeps(this.env));
 	}
+}
+
+/**
+ * The route for the submission form (src/thumbnail-form-route.ts). Returns
+ * null for every request that is not a right call of that route; the Worker
+ * then answers as it does for a path it does not know.
+ */
+export function workerThumbnailFormRoute(request: Request, env: unknown): Promise<Response | null> {
+	const deps = workerThumbnailDeps(env);
+	return handleThumbnailFormRoute(request, env, {
+		now: deps.now,
+		call: deps.call,
+		log: (line) => console.log(line),
+		start: (input) => startThumbnailJob(env, input, deps),
+		status: (input) => readThumbnailJob(input, deps),
+		file: (input) => readThumbnailJobFile(input, deps)
+	});
 }

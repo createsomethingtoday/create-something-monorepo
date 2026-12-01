@@ -122,6 +122,7 @@ const json = (value: unknown, status = 200): Response => new Response(JSON.strin
 
 const STATE_KEY = 'tj:state';
 const LIMIT_KEY = 'tj:limit';
+const ROUTE_KEY = 'tj:route';
 const fileCountKey = (name: string): string => `tj:file:${name}:chunks`;
 const fileChunkKey = (name: string, index: number): string => `tj:file:${name}:${index}`;
 
@@ -194,9 +195,10 @@ export async function cancelThumbnailRunSlot(storage: ThumbnailJobStorage, jobId
  * differently: a run of one site counts once for that site in both places.
  * The form's owner key is the same site key; the dashboard's is the account.
  */
-export function limitKeysOf(ownerKey: string, capturedUrl: string): string[] {
+export function limitKeysOf(ownerKey: string, capturedUrl: string, alsoCountFor: string[] = []): string[] {
 	const site = `site:${new URL(capturedUrl).hostname.toLowerCase()}`;
-	return [...new Set([ownerKey.trim().toLowerCase(), site])];
+	const others = alsoCountFor.map((key) => key.trim().toLowerCase()).filter(Boolean);
+	return [...new Set([ownerKey.trim().toLowerCase(), site, ...others])];
 }
 
 export async function releaseThumbnailRunSlot(storage: ThumbnailJobStorage, jobId: string): Promise<void> {
@@ -247,6 +249,19 @@ export async function handleThumbnailObjectRequest(request: Request, storage: Th
 	if (url.pathname === '/thumbnail-limit/take' && request.method === 'POST') {
 		const { jobId } = (await request.json()) as { jobId: string };
 		return json(await takeThumbnailRunSlot(storage, jobId, deps.now(), deps.settings));
+	}
+	if (url.pathname === '/thumbnail-route/take' && request.method === 'POST') {
+		// The start count of the form route: one object, one storage step, so two starts at one moment cannot both pass.
+		const { limit, windowMs } = (await request.json()) as { limit: number; windowMs: number };
+		const now = deps.now();
+		const starts = ((await storage.get<number[]>(ROUTE_KEY)) ?? []).filter((at) => now - at < windowMs);
+		if (starts.length >= limit) {
+			await storage.put({ [ROUTE_KEY]: starts });
+			return json({ ok: false, retryAfterSeconds: Math.ceil((windowMs - (now - starts[0])) / 1000) });
+		}
+		starts.push(now);
+		await storage.put({ [ROUTE_KEY]: starts });
+		return json({ ok: true });
 	}
 	if (url.pathname === '/thumbnail-limit/cancel' && request.method === 'POST') {
 		const { jobId } = (await request.json()) as { jobId: string };
@@ -350,6 +365,12 @@ export interface ThumbnailJobStartInput {
 	ownerKey: string;
 	/** The published address that the caller read from its own record and checked for ownership. */
 	publishedUrl: string;
+	/**
+	 * More keys that this run counts for. The form route gives the owner
+	 * accounts of the site's listing, so a form run and a dashboard run of one
+	 * creator share the account's count. A run is still read with ownerKey only.
+	 */
+	alsoCountFor?: string[];
 }
 
 export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartInput, deps: Pick<ThumbnailJobDeps, 'now' | 'call' | 'newJobId' | 'settings'>): Promise<ThumbnailJobStartResult> {
@@ -365,7 +386,7 @@ export async function startThumbnailJob(env: unknown, input: ThumbnailJobStartIn
 	const ownerHash = await thumbnailOwnerHash(input.ownerKey);
 	const jobId = deps.newJobId();
 	// One slot in each counter (account and site), always in the same order. A refusal gives back the slots already taken.
-	const limitHashes = (await Promise.all(limitKeysOf(input.ownerKey, request.url).map(thumbnailOwnerHash))).sort();
+	const limitHashes = (await Promise.all(limitKeysOf(input.ownerKey, request.url, input.alsoCountFor).map(thumbnailOwnerHash))).sort();
 	const giveBack = async (hashes: string[]): Promise<void> => {
 		for (const hash of hashes) await deps.call(limitObjectName(hash), '/thumbnail-limit/cancel', { method: 'POST', body: { jobId } }).catch(() => undefined);
 	};
