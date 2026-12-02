@@ -4,6 +4,8 @@ import {
   type JWTVerifyGetKey,
 } from 'jose';
 
+import { profileFromAccessPath } from './profiles.js';
+
 type ReviewerProfile = {
   accountId: string;
   email: string;
@@ -91,18 +93,14 @@ export function parseReviewerDirectory(raw?: string | null, rawAliases?: string 
 }
 
 export function isCloudflareAccessMcpPath(pathname: string): boolean {
-  return (
-    pathname === '/access/mcp'
-    || pathname.startsWith('/access/mcp/')
-    || pathname === '/access/sse'
-    || pathname.startsWith('/access/sse/')
-  );
+  return profileFromAccessPath(pathname) !== null;
 }
 
-export function cloudflareAccessServePath(pathname: string): '/access/mcp' | '/access/sse' {
-  return pathname === '/access/sse' || pathname.startsWith('/access/sse/')
-    ? '/access/sse'
-    : '/access/mcp';
+/** Base path to serve: `/access/{mcp|sse}`, or `/access/{bot profile}/{mcp|sse}` for a bot profile. */
+export function cloudflareAccessServePath(pathname: string): string {
+  const profile = profileFromAccessPath(pathname);
+  const prefix = profile && profile !== 'reviewer' ? `/access/${profile}` : '/access';
+  return pathname === `${prefix}/sse` || pathname.startsWith(`${prefix}/sse/`) ? `${prefix}/sse` : `${prefix}/mcp`;
 }
 
 function normalizeTeamDomain(raw: string): string | null {

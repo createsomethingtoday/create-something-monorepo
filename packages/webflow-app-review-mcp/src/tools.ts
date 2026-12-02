@@ -1,5 +1,5 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { z } from 'zod';
+import type { McpServer, ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z, type ZodRawShape } from 'zod';
 import { createHash } from 'node:crypto';
 
 import type { AdminListingAction, AdminListingField } from './admin-listing.js';
@@ -10,6 +10,8 @@ import type { DeveloperDocsConfig } from './developer-docs.js';
 import { DOCS_SEARCH_MODES, searchDeveloperDocs } from './developer-docs.js';
 import type { LiveListing, LiveListingConfig } from './live-listing.js';
 import { LIVE_LISTING_STATUSES, LIVE_LISTING_VISIBILITIES, readLiveListing, writeLiveListing } from './live-listing.js';
+import { maskToolResult, type TextResult } from './credentials-mask.js';
+import { isBotProfile, isToolAllowed, type AccessProfile } from './profiles.js';
 import type { ZendeskClient } from './zendesk.js';
 import { ZENDESK_WRITABLE_STATUSES, ZendeskClientError, renderCreatorFacingHtml } from './zendesk.js';
 import {
@@ -580,11 +582,26 @@ export function registerTools(
   getReviewComments: ReviewCommentsFactory = () => null,
   getLiveListing: LiveListingFactory = () => ({}),
   getDeveloperDocs: DeveloperDocsFactory = () => ({}),
+  options: { profile?: AccessProfile; maskCredentialsForReviewers?: boolean } = {},
 ): void {
+  const profile = options.profile ?? 'reviewer';
+  const maskResults = isBotProfile(profile) || options.maskCredentialsForReviewers === true;
+  // Kept for a later round that calls handlers directly; nothing reads it yet.
+  const handlers = new Map<string, ToolCallback<ZodRawShape>>();
+
+  /** Registers a tool only when the profile allows it; bot results pass the credentials mask. */
+  function tool<S extends ZodRawShape>(name: string, description: string, schema: S, handler: ToolCallback<S>): void {
+    const call = handler as (...args: unknown[]) => Promise<TextResult>;
+    const run = (maskResults ? async (...args: unknown[]) => maskToolResult(await call(...args)) : handler) as ToolCallback<S>;
+    handlers.set(name, run as unknown as ToolCallback<ZodRawShape>);
+    if (!isToolAllowed(profile, name)) return;
+    server.tool(name, description, schema, run);
+  }
+
   // Null until the comments Worker URL and key are set; every comment behaviour below is then off.
   const reviewComments = getReviewComments();
 
-  server.tool(
+  tool(
     'app_review_health',
     'Runtime health check for Webflow App Review MCP and Airtable connectivity.',
     {},
@@ -601,7 +618,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_list_queue',
     'List apps-only review queue with neutral status, assignment, and sorting filters.',
     {
@@ -631,7 +648,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_queue_stats',
     'Aggregate app submission counts server-side over the full dataset — no 500-record cap, no raw record dumps. Groups by status, review_type, capability, month, or reviewer (up to two dimensions) within an optional submission-date window. Counts every submission (version) by default; count="assets" keeps only the latest version per app. Prefer this over app_review_list_queue for totals, trends, and reporting. When the user asks for a chart, graph, or visualization, render these counts as an interactive chart artifact (bar/line/pie) or a markdown table — do not re-pull raw records.',
     {
@@ -681,7 +698,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_get_asset',
     'Get one app review payload by asset_id or app_id, including version history.',
     {
@@ -715,7 +732,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_list_versions',
     'List all submission versions for an app asset, including separate reviewFeedback and rejectionFeedback. Empty reviewFeedback does not mean rejection findings are absent.',
     {
@@ -734,7 +751,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_get_version',
     'Get one version record by version_id (apps-only scoped), including separate reviewFeedback and rejectionFeedback. Check both fields for findings.',
     {
@@ -750,14 +767,14 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_get_field_map',
     'Return canonical Airtable field mappings, writability, and allowed status options.',
     {},
     async () => asSuccess(APP_REVIEW_FIELD_MAP),
   );
 
-  server.tool(
+  tool(
     'governance_database_health',
     'Runtime health check for the Airtable-backed Webflow app governance database.',
     {},
@@ -776,7 +793,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_list_governance_findings',
     'List Airtable governance/transparency findings captured from app-review threads.',
     governanceFindingQuerySchema,
@@ -796,7 +813,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'governance_database_list_findings',
     'List records from the Airtable Governance & Transparency findings database. This tool is not scoped to a reviewer identity.',
     governanceFindingQuerySchema,
@@ -816,7 +833,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_get_governance_finding',
     'Get one governance/transparency finding by Airtable record ID.',
     {
@@ -831,7 +848,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'governance_database_get_finding',
     'Get one Airtable Governance & Transparency finding by record ID. This tool is not scoped to a reviewer identity.',
     {
@@ -846,7 +863,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_create_governance_finding',
     'Create an Airtable governance/transparency finding from a Slack thread, Zendesk ticket, app review, or docs gap.',
     governanceFindingCreateSchema,
@@ -864,7 +881,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'governance_database_create_finding',
     'Create a record in the Airtable Governance & Transparency findings database. This tool is not scoped to a reviewer identity.',
     governanceFindingCreateSchema,
@@ -882,7 +899,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_update_governance_finding',
     'Update allowed fields on an Airtable governance/transparency finding.',
     governanceFindingUpdateSchema,
@@ -896,7 +913,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'governance_database_update_finding',
     'Update allowed fields on an Airtable Governance & Transparency finding. This tool is not scoped to a reviewer identity.',
     governanceFindingUpdateSchema,
@@ -910,7 +927,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_get_review_context',
     'Read-only starting point to prepare, start, or kick off a new MCP review cycle, including asset updates. Reads the existing reviewer and status without changing either. Wait for the bundle if it has not been uploaded. Never assign a reviewer or set In Review merely to prepare a review. Returns separate reviewFeedback and rejectionFeedback at both context and context.version. Check both fields for findings; reviewFeedback may be absent or empty even when rejectionFeedback contains rejection findings. context.assetExceptions lists the app\'s ⚖️Exceptions rows from every version with their decision notes. Read them before the review: a ✅Approved row can set conditions that apply to every later version, so check this version against each one and report any condition it does not meet. When context.assetExceptionNotesOmitted is true, the notes were too long to include: call app_review_list_asset_exceptions with the same version_id for them before the review.',
     {
@@ -927,7 +944,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_save_draft_feedback',
     'Save draft review feedback for an app version without changing the official decision state.',
     {
@@ -940,14 +957,14 @@ export function registerTools(
         const updated = await getClient().updateVersionReview(version_id, {
           review_feedback,
         });
-        return asSuccess({ updated_version: updated });
+        return asSuccess({ updated_version: updated, ...(isBotProfile(profile) ? { via: profile } : {}) });
       } catch (error) {
         return asError(error);
       }
     },
   );
 
-  server.tool(
+  tool(
     'app_review_set_review_status',
     'Change Airtable review status only on explicit operator request, with status_change confirmation and a fresh expected status. Preparing or kicking off an MCP review cycle does not authorize this write. Preserves reviewer assignment.',
     {
@@ -969,7 +986,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_request_changes',
     'Set an app version to changes-requested and attach feedback without reviewer-session scoping.',
     {
@@ -1056,7 +1073,7 @@ export function registerTools(
   if (reviewComments) {
     const commentIdSchema = z.string().min(1).max(64);
 
-    server.tool(
+    tool(
       'app_review_list_comments',
       'Read-only: every review comment on an app version (drafts, internal notes, released feedback, and developer replies), oldest first. Needs a signed-in reviewer.',
       { version_id: z.string().min(1) },
@@ -1075,7 +1092,7 @@ export function registerTools(
       },
     );
 
-    server.tool(
+    tool(
       'app_review_add_comment',
       'Reviewer write: add a review comment to an app version. "draft" (default) is feedback for the developer; it stays hidden until app_review_release_feedback, request_changes, approve, or reject releases it. "internal" is a reviewer-only note; it is never shown to the developer. The asset comes from the version record, not from input.',
       {
@@ -1105,7 +1122,7 @@ export function registerTools(
       },
     );
 
-    server.tool(
+    tool(
       'app_review_edit_comment',
       'Reviewer write: replace the text of your own draft or internal comment. Released comments cannot be edited.',
       { comment_id: commentIdSchema, body: z.string().min(1).max(20_000) },
@@ -1118,7 +1135,7 @@ export function registerTools(
       },
     );
 
-    server.tool(
+    tool(
       'app_review_delete_comment',
       'Reviewer write: delete your own draft or internal comment. Released comments and comments with replies cannot be deleted.',
       { comment_id: commentIdSchema },
@@ -1131,7 +1148,7 @@ export function registerTools(
       },
     );
 
-    server.tool(
+    tool(
       'app_review_release_feedback',
       'Reviewer write (developer-facing): release every draft comment on an app version to the developer, and email the developer when the release makes new feedback visible and the email is configured. request_changes, approve, and reject already do this, except with a "(No Notification)" status, which stays silent. Use this tool only when the operator explicitly asks to send feedback without a status change, or to retry a failed release or a failed email. Does not change the review status. An agent calls this only when the reviewer asked for this exact send in this conversation, after it showed the reviewer the text of every draft that app_review_list_comments returned. A save of a draft or of an internal note is not an approval to send.',
       {
@@ -1164,7 +1181,7 @@ export function registerTools(
       },
     );
 
-    server.tool(
+    tool(
       'app_review_resolve_comment',
       'Reviewer write: mark a review comment open, resolved, or carried_forward (still open on the next version).',
       { comment_id: commentIdSchema, resolution: z.enum(['open', 'resolved', 'carried_forward']) },
@@ -1178,7 +1195,7 @@ export function registerTools(
     );
   }
 
-  server.tool(
+  tool(
     'app_review_get_ticket_thread',
     'Read the conversation on an app version: the linked Zendesk ticket (subject, status, requester, developer replies and review-team messages, oldest to newest) and, when review comments are enabled on this deployment, the version\'s review comments in review_comments. Read-only; resolves the ticket from the version record, never from an arbitrary ticket ID. Public and released comments only by default — set include_internal_notes=true to also return private agent notes, drafts and internal review comments. Use this to answer "what did the developer say / were they notified / what did we send" before drafting any follow-up.',
     {
@@ -1225,7 +1242,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_search_tickets',
     'Search Zendesk tickets. Read-only. Scoped by default to the Marketplace Review Team group (app and template submission tickets); pass scope="all" only when the reviewer explicitly asks to look outside review tickets. Combine free text with status, tags, requester email, assignee, and created-date filters. Returns ticket IDs to feed app_review_get_ticket_thread (via the version) or app_review_update_ticket_status.',
     {
@@ -1267,7 +1284,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_create_ticket',
     'Open a NEW Zendesk ticket to an app developer (outreach not tied to an existing submission thread — policy notices, clarifications, hold follow-ups). CREATOR-FACING: the message is emailed to the developer, so use only when the reviewer explicitly asks to send it and pass confirm_send=true. The requester is resolved from the asset\'s creator email (Override, else rollup); requester_email may override it. The ticket lands in the Marketplace Review Team group with a private provenance note first, then the public message as an agent update (that is what fires the email); the response reports whether Zendesk recorded the developer notification. Idempotent per asset+requester+subject+message (ZENDESK_OUTBOUND_TICKET_EXISTS on repeat). Does NOT touch the submission ticket linked on the version — use app_review_send_ticket_followup for that.',
     {
@@ -1337,7 +1354,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_link_version_ticket',
     'Make a Zendesk ticket the linked review ticket (🧘ZD ID) of an app version — typically after app_review_create_ticket, when the reviewer wants the new ticket to replace the submission ticket. Decision emails for the version are sent to the linked ticket, so this changes where the developer hears from us. The ticket is read from Zendesk first and must be in the Marketplace Review group and either carry this asset\'s outbound key or have the asset\'s creator as requester. Requires a fresh-read precondition (expected_current_ticket_id from app_review_get_version; null when empty) and confirm_replace=true after the reviewer has explicitly agreed.',
     {
@@ -1380,7 +1397,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_update_ticket_status',
     'Change a Zendesk ticket status and tags, optionally with a PRIVATE internal note. Only on explicit reviewer request. Confined to tickets in the Marketplace Review Team group. Requires status_change: { confirmed: true, expected_status: "<status from a fresh read>" }; a changed status fails with ZENDESK_STATUS_CONFLICT. Never posts a public reply — use app_review_send_ticket_followup for creator-facing messages. Setting "solved" triggers Zendesk\'s solved-notification email to the developer.',
     {
@@ -1426,7 +1443,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_send_ticket_followup',
     'Send a follow-up comment on the Zendesk ticket linked to an app version. CREATOR-FACING when visibility is "public" — use only when the reviewer explicitly asks to send it (e.g. correcting a truncated review email, answering a creator question). The message is delivered verbatim, rendered from Markdown with HTML escaping; the Airtable composer wrapper does NOT apply on this path, so include a greeting and sign-off. Standard closing line for resubmission asks (neutral tone, no "please"): "Once you\'ve addressed the required feedback necessary for approval, [submit a new bundle](https://developers.webflow.com/submit) for review."',
     {
@@ -1472,7 +1489,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_approve_version',
     'Approve an app version without reviewer-session scoping. Undecided ⚖️exceptions no longer block approval (gate retired 11/4/2026); the Airtable automation posts a soft warning in #app-review-exceptions instead.',
     {
@@ -1504,7 +1521,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_reject_version',
     'Reject an app version with reason and feedback without reviewer-session scoping. The feedback is written to 🚩Rejection Feedback, the field the developer-facing rejection email reads; 📝Review Feedback is left unchanged.',
     {
@@ -1538,7 +1555,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_update_version_review',
     'Update review fields on an Asset Version record, including exception and hold fields, and backend_observed_in_review (what the reviewer saw of a backend during bundle, injected-script, or install checks that the developer declaration does not cover; it never substitutes for the declaration, which the developer completes on the next Update). Reviewer assignment is read-only; never send reviewer, even null. review_status requires explicit operator status_change confirmation and a fresh expected status. Preparing a review cycle is read-only via app_review_get_review_context. Exception sequencing rule: fill exception_type + exception_rationale first, then flip exception_status to 🆕Requested in a separate call — the status flip triggers the #app-review-exceptions Slack post. Refuses an approved review_status while any ⚖️exception on the app is undecided, and refuses exception_status ❌Denied while ⚖️Exceptions items are undecided.',
     {
@@ -1600,7 +1617,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_list_exceptions',
     'List the complete global ⚖️Exceptions table across every app, version, and status. Omit status to return the full Airtable list; optionally filter the returned rows to one status. This tool is read-only.',
     {
@@ -1671,7 +1688,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_list_exception_queue',
     'List the current global exception decision queue without an asset or version ID. Returns app versions whose exception status is 🆕Requested or 👀Under Review, or that still carry undecided per-item ⚖️Exceptions rows (the aggregate status can lag the items), grouped with those rows. Start here when asked what exceptions are currently in queue. This tool is read-only.',
     {},
@@ -1728,7 +1745,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_list_exception_items',
     'List per-item exception rows (⚖️Exceptions table) linked to one Asset Version. The version cannot be approved while any item is undecided. For global pending work use app_review_list_exception_queue; for the full cross-version history of one app use app_review_list_asset_exceptions.',
     {
@@ -1746,7 +1763,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_list_asset_exceptions',
     'List ALL per-item exception rows (⚖️Exceptions table) across every version of an app in one call — the asset-level exception history. Pass status "✅Approved" to grab the complete set of approved flags at once (e.g. to compare a new bundle against previously approved exemptions). Accepts asset_id or version_id (resolved to its asset). Returns structured rows plus copy_block, a paste-ready plain-text summary.',
     {
@@ -1837,7 +1854,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_create_exception_item',
     'Create a per-item exception row linked to an Asset Version — one row per guideline item, because an exemption for one item must not imply approval of the rest. Deliberately does NOT set ⚖️Status: fill item/type/rationale here first, then flip the status with app_review_update_exception_item (the status flip is the automation trigger).',
     {
@@ -1864,7 +1881,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_update_exception_item',
     'Update a per-item exception row (⚖️Exceptions table). Setting exception_status triggers the #app-review-exceptions automation and auto-stamps the request/decision datetime — fill text fields before or together with the status flip. The app review team decides exceptions (✅Approved / ❌Denied); include notes with any decision. decision_notes REPLACES the whole field, so new text alone deletes the earlier decision and its conditions. To add to a row (a check against a condition, a build hash, a follow-up), use append_decision_note: it adds a dated line and keeps the earlier notes.',
     {
@@ -1896,7 +1913,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_resolve_exception_item',
     'Close a per-item exception row as RESOLVED IN RESUBMISSION: the reviewer verified in the newer bundle that the item is fixed, so it must stop counting toward the app\'s undecided exceptions without waiting on the decision-maker. Sets ⚖️Status = 🔙Withdrawn plus ✔️Resolved in Version, ✔️Resolution Notes, and a dated history line in decision notes, in one write. Refuses rows already ✅Approved/❌Denied and versions from a different app. Use for objective fixes only (code changed, evidence cited); policy questions still go to the decision-maker.',
     {
@@ -1920,7 +1937,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_update_asset_metadata',
     'Update writable app metadata fields on Assets, including the self-attested backend declaration (backend_hosting_model, backend_runtime, backend_runtime_version, backend_hosting_provider, backend_frameworks, backend_web_servers, backend_declared_at) when a reviewer corrects a plausibility error. Read-only/computed fields are rejected or routed. latest_review_status requires explicit status_change confirmation and a fresh expected status; never change status merely to prepare a review cycle.',
     {
@@ -2095,7 +2112,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_set_marketplace_status',
     'Set the Marketplace Status on an app asset. This updates the Airtable record only. 6️⃣Suspended⏸️ records a suspension that was set in Webflow Admin; it does not suspend the app.',
     {
@@ -2114,7 +2131,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_get_live_listing',
     'Read-only: return the live Webflow Marketplace listing profile (MRP) for an app asset: status, visibility, and whether it shows in the Marketplace (APPROVED and PUBLIC). This is the Webflow record, not the Airtable Marketplace Status. The listing profile ID comes from the asset (the Airtable App ID field, filled by the daily listing sync). Pass mrp_id only when that fails: the asset has no ID, more than one, or a listing the sync has not linked yet. The result says whether the listing belongs to the asset.',
     {
@@ -2136,7 +2153,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_set_live_listing',
     'PRODUCTION WRITE to Webflow: set the status, visibility, or both on the live Marketplace listing profile (MRP) of an app. APPROVED + PUBLIC makes the app show in the Marketplace; any other pair removes it. Use only when the reviewer explicitly asks for this exact change. Read first with app_review_get_live_listing and pass the values you read as expected. Does not change Airtable: update Marketplace Status there separately. Needs a signed-in reviewer.',
     {
@@ -2226,7 +2243,7 @@ export function registerTools(
     .optional()
     .describe('Listing fields the script may change. Pass the fields that this update changed. All fields when omitted.');
 
-  server.tool(
+  tool(
     'app_review_prepare_admin_listing_verify',
     'Read-only: make a console script that reads the live app listing in the reviewer\'s Webflow Admin session and compares it, field by field, with the Airtable asset (description, short description, features, support, website, install, promo video, privacy and terms URLs, image alt text). It prints a comparison table and writes nothing. Run it on the Admin edit page in admin_url. This MCP makes no Webflow write.',
     {
@@ -2242,7 +2259,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_prepare_admin_listing_update_execute',
     'Execute mode: make a console script that UPDATES the live app listing with the Airtable asset values, for the Admin step of an approved Meta Update. The script writes only when the reviewer runs it in their own Webflow Admin session on the edit page in admin_url, accepts each field and accepts the final confirmation. It reads the listing first and sends both legal URLs, the full integrationMetadata and the full support pair, because the Admin route replaces them. It never clears a field and never changes an image, the name, the slug, the status or the visibility. This MCP makes no Webflow write. Use it only when the reviewer asks to apply the update.',
     {
@@ -2259,7 +2276,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_prepare_admin_listing_fill',
     'Read-only: make a fill-only console script that puts the Airtable asset values in the inputs of the Webflow Admin app edit form (admin_url). It sends nothing: the reviewer checks the form and clicks Save, and the form sends the full listing. It never clears a field and never changes an image. This MCP makes no Webflow write.',
     {
@@ -2276,7 +2293,7 @@ export function registerTools(
     },
   );
 
-  server.tool(
+  tool(
     'app_review_search_developer_docs',
     'Read-only: find what the Webflow developer docs (developers.webflow.com) state about a rule, API method, scope, or limit. Use it to check an app against the docs and before you cite a rule in feedback. Mode "passages" (the default) returns exact text from the current docs with the section URL: quote that text and link that URL. Mode "answer" returns a summary that the docs site search generated, with source URLs: use it to find your way, and do not quote it as the rule. Ask one question per call and include the exact identifier when you know it (custom_code:write, setExtensionSize). The docs are public and the question leaves this MCP, so do not put secrets or developer personal data in it. The docs do not hold exception decisions: for those use the review context.',
     {

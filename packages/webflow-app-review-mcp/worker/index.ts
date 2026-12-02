@@ -29,8 +29,10 @@ import { DEFAULT_AIRTABLE_BASE_ID, DEFAULT_GOVERNANCE_FINDINGS_TABLE_ID } from '
 import { registerPrompts } from '../src/prompts.js';
 import { attachRequestProps } from '../src/request-context.js';
 import { registerResources } from '../src/resources.js';
+import { isBotProfile, profileFromAccessPath, type AccessProfile } from '../src/profiles.js';
 import { registerTools } from '../src/tools.js';
 import type { DocsIndexBinding } from '../src/developer-docs.js';
+import { maskToolResult } from '../src/credentials-mask.js';
 import { reviewerSession } from '../src/session-identity.js';
 import { buildReviewCommentsClient } from '../src/review-comments.js';
 import { parseZendeskGroupId, ZendeskClient } from '../src/zendesk.js';
@@ -78,6 +80,8 @@ interface Env {
   MARKETPLACE_ADMIN_API_KEY?: string;
   /** Service binding to the webflow-docs-index Worker. Unset = the docs search uses the docs site answer only. */
   DOCS_INDEX?: DocsIndexBinding;
+  /** "1" also masks credential fields in answers to the reviewer profile. Unset = reviewers see them as before. */
+  MASK_CREDENTIALS_FOR_REVIEWERS?: string;
 }
 
 type RequestProps = {
@@ -85,6 +89,7 @@ type RequestProps = {
   email?: string;
   name?: string | null;
   authMode?: 'legacy' | 'cloudflare-access';
+  profile?: AccessProfile;
 };
 
 export function validateApiKey(request: Request, env: Env): Response | null {
@@ -101,15 +106,24 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
   });
 
   async init() {
-    this.server.tool('app_review_session', 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.', {}, async () => ({
-      content: [{ type: 'text' as const, text: JSON.stringify(reviewerSession(this.props)) }],
-    }));
+    // Fixed when the session starts, like the tool set, so a later request cannot change the mark.
+    const profile = this.props?.profile ?? 'reviewer';
+    this.server.tool('app_review_session', 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.', {}, async () => {
+      const result = {
+        content: [{ type: 'text' as const, text: JSON.stringify({ ...reviewerSession(this.props), profile }) }],
+      };
+      return isBotProfile(profile) ? maskToolResult(result) : result;
+    });
     if (this.env.TELEMETRY_DB) {
       enableTelemetry(
         this.server,
         this.env.TELEMETRY_DB as unknown as Parameters<typeof enableTelemetry>[1],
         'webflow-app-review-mcp',
-        () => this.props?.accountId ?? this.env.MCP_ACCOUNT_ID?.trim() ?? 'operator',
+        () => {
+          const actor = this.props?.accountId ?? this.env.MCP_ACCOUNT_ID?.trim() ?? 'operator';
+          // A bot call is told apart from a person's call in the call record.
+          return isBotProfile(profile) ? `${actor}#${profile}` : actor;
+        },
       );
     }
 
@@ -141,6 +155,7 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
       () => reviewComments,
       () => ({ apiKey: this.env.MARKETPLACE_ADMIN_API_KEY }),
       () => ({ index: this.env.DOCS_INDEX ?? null }),
+      { profile, maskCredentialsForReviewers: this.env.MASK_CREDENTIALS_FOR_REVIEWERS?.trim() === '1' },
     );
     registerPrompts(this.server);
   }
@@ -186,6 +201,7 @@ function accessError(status: 401 | 403, code: 'UNAUTHORIZED' | 'FORBIDDEN', mess
 async function authenticateWithCloudflareAccess(
   request: Request,
   env: Env,
+  profile: AccessProfile,
 ): Promise<{ props: RequestProps } | Response> {
   let directory;
   try {
@@ -217,6 +233,7 @@ async function authenticateWithCloudflareAccess(
       accountId: result.accountId,
       email: result.email,
       name: result.name,
+      profile,
     },
   };
 }
@@ -411,10 +428,11 @@ export default {
 
     if (isCloudflareAccessMcpPath(url.pathname)) {
       const basePath = cloudflareAccessServePath(url.pathname);
-      const serve = basePath === '/access/sse'
-        ? WebflowAppReviewMCP.serveSSE('/access/sse')
-        : WebflowAppReviewMCP.serve('/access/mcp');
-      const result = await authenticateWithCloudflareAccess(request, env);
+      // McpAgent serves one base path per call, so each profile path gets its own handler.
+      const serve = basePath.endsWith('/sse')
+        ? WebflowAppReviewMCP.serveSSE(basePath)
+        : WebflowAppReviewMCP.serve(basePath);
+      const result = await authenticateWithCloudflareAccess(request, env, profileFromAccessPath(url.pathname) ?? 'reviewer');
       if (result instanceof Response) return result;
       return serve.fetch(request, env, attachRequestProps(ctx, result.props));
     }
@@ -430,6 +448,7 @@ export default {
         env,
         attachRequestProps(ctx, {
           authMode: 'legacy' as const,
+          profile: 'reviewer' as const,
           ...(env.MCP_ACCOUNT_ID?.trim() ? { accountId: env.MCP_ACCOUNT_ID.trim() } : {}),
         }),
       );
@@ -441,6 +460,7 @@ export default {
         env,
         attachRequestProps(ctx, {
           authMode: 'legacy' as const,
+          profile: 'reviewer' as const,
           ...(env.MCP_ACCOUNT_ID?.trim() ? { accountId: env.MCP_ACCOUNT_ID.trim() } : {}),
         }),
       );
@@ -473,6 +493,9 @@ export default {
               mcp: '/mcp',
               sse: '/sse',
               managedOAuthMcp: '/access/mcp',
+              botReadMcp: '/access/bot-read/mcp',
+              botDraftMcp: '/access/bot-draft/mcp',
+              botDecideMcp: '/access/bot-decide/mcp',
               airtableWebhooks: '/webhooks/airtable',
             },
             exceptionWebhookLeg: (() => {

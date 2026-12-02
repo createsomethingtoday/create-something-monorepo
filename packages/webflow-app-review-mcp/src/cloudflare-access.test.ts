@@ -77,6 +77,26 @@ describe('Cloudflare Access boundary', () => {
     expect(cloudflareAccessServePath('/access/sse/messages')).toBe('/access/sse');
   });
 
+  it('puts the bot profile paths behind the same Access check and serves each under its own base path', async () => {
+    for (const profile of ['bot-read', 'bot-draft', 'bot-decide']) {
+      expect(isCloudflareAccessMcpPath(`/access/${profile}/mcp`)).toBe(true);
+      expect(isCloudflareAccessMcpPath(`/access/${profile}/sse/message`)).toBe(true);
+      expect(cloudflareAccessServePath(`/access/${profile}/mcp/messages`)).toBe(`/access/${profile}/mcp`);
+      expect(cloudflareAccessServePath(`/access/${profile}/sse/message`)).toBe(`/access/${profile}/sse`);
+    }
+    expect(isCloudflareAccessMcpPath('/access/bot-admin/mcp')).toBe(false);
+
+    const result = await resolveCloudflareAccessRequest({
+      request: new Request('https://app-review.example.test/access/bot-read/mcp'),
+      teamDomain: TEAM_DOMAIN,
+      audience: POLICY_AUD,
+      allowedDomain: 'webflow.com',
+      allowedEmails: new Set(),
+      directory: new Map(),
+    });
+    expect(result).toMatchObject({ ok: false, status: 401, code: 'unauthorized' });
+  });
+
   it('fails closed when Access configuration or the signed assertion is missing', async () => {
     const base = {
       request: new Request('https://app-review.example.test/access/mcp'),
