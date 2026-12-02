@@ -1338,6 +1338,35 @@ describe('shapes found by the fourth safety pass', () => {
     expect(maskCredentials({ note: text }).note).not.toContain(VALUE);
   });
 
+  // A second made-up value: one digit and one symbol, the shape of a password that a person types.
+  const TYPED = 'Welcome1!';
+  it.each([
+    `The password for rev@example.test is ${TYPED}`, `the pw for rev@example.test is ${TYPED}`, `Reviewer password (temp) ${TYPED}`,
+    `The demo user's password has been set to ${TYPED}`, `API key for testing: ${TYPED}`, `License key: ${TYPED}`, `Invite code: ${TYPED}`,
+    `https://a.test/login?e=a@b.test&p=${TYPED}`, `https://a.test/x?s=${TYPED}`, `https://a.test/x?ott=${TYPED}`, `email rev@example.test, secret ${TYPED}`,
+    `Cred: ${TYPED}`, `password hint: ${TYPED}`, `Password (case-sensitive): ${TYPED}`,
+  ])('hides a typed password in %j', (text) => {
+    expect(maskCredentialText(text)).not.toContain('Welcome1');
+  });
+
+  it.each([{ auth: TYPED }, { auth_code: TYPED }, { totp: TYPED }, { bearer: TYPED }, { licenseKey: TYPED }, { inviteCode: TYPED }, { magicLink: TYPED }, { recovery: TYPED }])(
+    'hides the value under the key of %j',
+    (record) => {
+      expect(JSON.stringify(maskCredentials(record))).not.toContain('Welcome1');
+    },
+  );
+
+  it.each([
+    'Open https://a.test/list?p=2&s=shoes to see page 2.', 'The API key for testing is stored in the vault.', 'The license key is sent by email.',
+    'Use the invite code from the email.',
+  ])('leaves %j as it is', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+
+  it.each([{ author: 'Sam Reviewer' }, { authorized: true }, { recovery_email_sent: true }, { tokens_used: 42 }])('keeps the plain value under the key of %j', (record) => {
+    expect(maskCredentials(record)).toEqual(record);
+  });
+
   it('hides a plain word after an address and a comma only with an intro word', () => {
     expect(maskCredentialText('Login: demo@example.test, correcthorse')).toBe('Login: demo@example.test, [masked]');
     expect(maskCredentialText('Write to help@example.test, weekdays only')).toBe('Write to help@example.test, weekdays only');
