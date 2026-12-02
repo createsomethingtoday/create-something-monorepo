@@ -10,6 +10,8 @@
  *             the worker's Designer checks, and records the result with the worker
  *             (POST /app-validator/submit, oauth_site_access evidence) unless
  *             --no-record is set. Without Designer data nothing is recorded.
+ *   thumbnails  Makes thumbnail options from the published site with a local Chrome and
+ *             writes them to a folder. Uploads nothing. See src/thumbnails/.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -48,6 +50,7 @@ import {
 	type RecordOutcome,
 	type ValidationIssue
 } from './worker-client.ts';
+import { THUMBNAILS_OPTIONS_USAGE, THUMBNAILS_USAGE, runThumbnails } from './thumbnails/command.ts';
 
 const GATE_NOTE =
 	'This run was not recorded, so the Marketplace submission form cannot use it. Run `wf-template-validate login`, then validate with --site <siteId> to record the result, or run the Template Validator app in the Designer.';
@@ -70,6 +73,7 @@ Commands:
   validate <https://<site>.webflow.io> [options]
                                Run the published-site checks and the GSAP crawl. With --site and a stored
                                token, also run the Designer checks through MCP and record the result.
+${THUMBNAILS_USAGE}
 
 Validate options:
   --site <siteId>              Site to read Designer data from. Turns on --designer-source mcp when a token exists.
@@ -87,6 +91,8 @@ Validate options:
   --timeout <seconds>          Worker job timeout (default 480).
   --json                       Print machine-readable JSON.
 
+${THUMBNAILS_OPTIONS_USAGE}
+
 Other options:
   --version, -v                Print the CLI version.
   --help, -h                   Print this help.
@@ -98,6 +104,8 @@ type Row = { category: string; issue: ValidationIssue; bucket: Bucket };
 
 const OPTIONS = {
 	json: { type: 'boolean', default: false },
+	out: { type: 'string' },
+	chrome: { type: 'string' },
 	checks: { type: 'string' },
 	worker: { type: 'string', default: DEFAULT_WORKER_BASE },
 	'trust-worker': { type: 'boolean', default: false },
@@ -156,6 +164,12 @@ async function main(argv: string[]): Promise<number> {
 				return 2;
 			}
 			return runValidate(values, rest[0]);
+		case 'thumbnails':
+			if (!rest[0]) {
+				printError(`thumbnails needs a published URL.\n\n${USAGE}`);
+				return 2;
+			}
+			return runThumbnails({ publishedUrl: rest[0], out: values.out, chrome: values.chrome, json: values.json, print, printError });
 		default:
 			printError(`Unknown command '${command}'.\n\n${USAGE}`);
 			return 2;
