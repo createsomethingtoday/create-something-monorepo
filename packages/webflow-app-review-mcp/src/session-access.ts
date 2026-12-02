@@ -8,7 +8,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { BotServiceTokenMap, CloudflareAccessRequestResult } from './cloudflare-access.js';
 import { maskToolResult } from './credentials-mask.js';
-import { botProfileRank, isBotProfile, profileFromAccessPath, withoutHiddenResources, type AccessProfile } from './profiles.js';
+import { accountIdForProfile, botProfileRank, isBotProfile, profileFromAccessPath, transportFromAccessPath, withoutHiddenResources, type AccessProfile } from './profiles.js';
 import type { AuditStore } from './audit.js';
 import type { ProposalStore } from './proposals.js';
 import { registerPrompts } from './prompts.js';
@@ -148,11 +148,18 @@ export function registerSession(server: McpServer, props: SessionProps | undefin
   const bot = isBotProfile(profile);
 
   server.tool('app_review_session', 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.', {}, async () => {
-    const result = { content: [{ type: 'text' as const, text: JSON.stringify({ ...reviewerSession(props), profile }) }] };
+    const session = reviewerSession(props);
+    // A bot is never shown an account id that holds an email.
+    if (bot && session.ok && session.data) {
+      session.data.accountId = accountIdForProfile(profile, session.data.accountId);
+      if (session.data.onBehalfOf) session.data.onBehalfOf = accountIdForProfile(profile, session.data.onBehalfOf);
+    }
+    const result = { content: [{ type: 'text' as const, text: JSON.stringify({ ...session, profile }) }] };
     return bot ? maskToolResult(result) : result;
   });
-  deps.telemetry?.(withoutHiddenResources(server, profile), () => options.actor);
-  registerResources(withoutHiddenResources(server, profile), deps.getClient);
+  const resourceRecord = { audit: deps.audit, actor: options.actor };
+  deps.telemetry?.(withoutHiddenResources(server, profile, resourceRecord), () => options.actor);
+  registerResources(withoutHiddenResources(server, profile, resourceRecord), deps.getClient);
   registerTools(
     server,
     deps.getClient,
@@ -191,36 +198,45 @@ export function sessionBindingMatches(stored: SessionProps | undefined | null, i
 }
 
 /**
- * The Durable Object name of the session a request addresses, or null when it starts a new one.
- * It follows the names the `agents` package gives: `streamable-http:<id>` for the `Mcp-Session-Id`
- * header and `sse:<id>` for the `sessionId` query parameter.
+ * The Durable Object names of the sessions a request addresses: one for each session id it carries,
+ * in the header (`Mcp-Session-Id`) and in the query (`sessionId`), prefixed with the transport of the
+ * path (`streamable-http:<id>` or `sse:<id>`, the names the `agents` package gives). An empty list means
+ * the request starts a new session. Null means the request names a session id and no name can be derived
+ * (the path names no transport): the caller must refuse.
  */
-export function sessionObjectName(pathname: string, sessionHeader: string | null, sessionQuery: string | null): string | null {
-  if (/\/sse(\/|$)/.test(pathname)) return sessionQuery ? `sse:${sessionQuery}` : null;
-  return sessionHeader ? `streamable-http:${sessionHeader}` : null;
+export function sessionObjectNames(pathname: string, sessionHeader: string | null, sessionQuery: string | null): string[] | null {
+  const ids = [sessionHeader, sessionQuery].filter((id): id is string => typeof id === 'string' && id !== '');
+  if (ids.length === 0) return [];
+  const transport = transportFromAccessPath(pathname);
+  if (!transport) return null;
+  return [...new Set(ids.map((id) => `${transport}:${id}`))];
 }
 
 /**
  * Refuses a request whose resolved props differ from the props the session started with. It holds for
- * both transports because it runs before the request reaches the session. `readStored` reads the props
- * the Durable Object keeps for a session name.
+ * both transports and every path form because it runs before the request reaches the session. Every
+ * session id the request carries is checked. `readStored` reads the props the Durable Object keeps for a session name.
  */
 export async function checkSessionBinding(
   request: { pathname: string; sessionHeader: string | null; sessionQuery: string | null },
   incoming: SessionProps,
   readStored: (objectName: string) => Promise<SessionProps | undefined | null>,
 ): Promise<SessionRefusal | null> {
-  const name = sessionObjectName(request.pathname, request.sessionHeader, request.sessionQuery);
-  if (!name) return null;
-  let stored: SessionProps | undefined | null;
-  try {
-    stored = await readStored(name);
-  } catch {
-    // A read that fails is a binding nobody can show: refuse, never allow.
-    stored = null;
+  const names = sessionObjectNames(request.pathname, request.sessionHeader, request.sessionQuery);
+  const refusal = refuse(403, 'SESSION_PROFILE_MISMATCH', 'This session was started with a different profile or identity, or its profile cannot be read. Start a new session.');
+  // A session id with no name to look up is a binding nobody can show: refuse.
+  if (names === null) return refusal;
+  for (const name of names) {
+    let stored: SessionProps | undefined | null;
+    try {
+      stored = await readStored(name);
+    } catch {
+      // A read that fails is a binding nobody can show: refuse, never allow.
+      stored = null;
+    }
+    if (!sessionBindingMatches(stored, incoming)) return refusal;
   }
-  if (sessionBindingMatches(stored, incoming)) return null;
-  return refuse(403, 'SESSION_PROFILE_MISMATCH', 'This session was started with a different profile or identity, or its profile cannot be read. Start a new session.');
+  return null;
 }
 
 /** The shared-token paths. `LEGACY_TOKEN_PATHS=off` turns them off; unset keeps them. */

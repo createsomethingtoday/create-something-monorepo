@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { collectIds, createD1AuditStore, createMemoryAuditStore, hashArgs, type AuditRow } from './audit.js';
+import { RATE_LIMIT_CALLS, collectIds, createD1AuditStore, createMemoryAuditStore, hashArgs, hashDraftText, isRateLimited, rateWindowStart, type AuditRow } from './audit.js';
 import type { ProposalD1Like } from './proposals.js';
 
 const row = (over: Partial<AuditRow> = {}): AuditRow => ({
@@ -34,6 +34,49 @@ describe('collectIds', () => {
     expect(collectIds({ version_id: 5, asset_id: '' })).toEqual([]);
     expect(collectIds(undefined)).toEqual([]);
     expect(collectIds('version_id')).toEqual([]);
+  });
+});
+
+describe('collectIds limits', () => {
+  it('cuts each id at 64 characters and the list at 50 ids', () => {
+    expect(collectIds({ version_id: 'r'.repeat(200) })).toEqual(['r'.repeat(64)]);
+    const many = collectIds({ items: Array.from({ length: 80 }, (_, i) => ({ version_id: `rec${i}` })) });
+    expect(many).toHaveLength(50);
+    expect(many[0]).toBe('rec0');
+    expect(many[49]).toBe('rec49');
+  });
+});
+
+describe('the rate limit rule', () => {
+  it('refuses at 120 calls in the window and not before', () => {
+    expect(RATE_LIMIT_CALLS).toBe(120);
+    expect(isRateLimited(119)).toBe(false);
+    expect(isRateLimited(120)).toBe(true);
+    expect(rateWindowStart(Date.parse('2026-03-02T09:01:00Z'))).toBe('2026-03-02T09:00:00.000Z');
+  });
+});
+
+describe('draft hashes and call counts', () => {
+  it('hashes the trimmed text', () => {
+    expect(hashDraftText('  a draft \n')).toBe(hashDraftText('a draft'));
+    expect(hashDraftText('a draft')).not.toBe(hashDraftText('a draft.'));
+  });
+
+  it.each(['memory', 'd1'] as const)('%s: counts the rows of one bot account since a time, over every profile, and stores a draft hash per version', async (kind) => {
+    const store = kind === 'memory' ? createMemoryAuditStore() : createD1AuditStore(await sqliteD1());
+    await store.insert(row({ id: 'a1', at: '2026-03-02T09:00:30.000Z' }));
+    await store.insert(row({ id: 'a2', at: '2026-03-02T09:00:40.000Z', actor: 'bot:paragon#bot-decide' }));
+    await store.insert(row({ id: 'a3', at: '2026-03-02T08:00:00.000Z' }));
+    await store.insert(row({ id: 'a4', at: '2026-03-02T09:00:40.000Z', actor: 'bot:paragon_two#bot-read' }));
+    await store.insert(row({ id: 'a5', at: '2026-03-02T09:00:40.000Z', actor: 'acct_example' }));
+    expect(await store.countSince('bot:paragon', '2026-03-02T09:00:00.000Z')).toBe(2);
+    expect(await store.countSince('bot:paragon', '2026-03-02T09:00:35.000Z')).toBe(1);
+    expect(await store.countSince('acct_example', '2026-03-02T09:00:00.000Z')).toBe(1);
+    expect(await store.lastDraftHash('recV1')).toBeNull();
+    await store.saveDraftHash('recV1', 'h1', '2026-03-02T09:00:00.000Z');
+    await store.saveDraftHash('recV1', 'h2', '2026-03-02T09:01:00.000Z');
+    expect(await store.lastDraftHash('recV1')).toBe('h2');
+    expect(await store.lastDraftHash('recV2')).toBeNull();
   });
 });
 

@@ -350,5 +350,20 @@ describe('bot identity by Access service token', () => {
     expect(parseBotServiceTokens('[]').size).toBe(0);
     expect(parseBotServiceTokens('')).toEqual(new Map());
   });
+
+  it('rejects a bot name with #, : or whitespace, or longer than 40 characters', () => {
+    const entry = (bot: string) => ({ bot, profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' });
+    const tokens = parseBotServiceTokens(JSON.stringify({
+      hash: entry('bot#decide'),
+      colon: entry('bot:one'),
+      space: entry('bot one'),
+      tab: entry('bot\tone'),
+      long: entry('b'.repeat(41)),
+      limit: entry('b'.repeat(40)),
+      padded: entry(' paragon '),
+    }));
+    expect([...tokens.keys()].sort()).toEqual(['limit', 'padded']);
+    expect(tokens.get('padded')?.bot).toBe('paragon');
+  });
 });
 

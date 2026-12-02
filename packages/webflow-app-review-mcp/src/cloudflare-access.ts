@@ -106,6 +106,8 @@ export function parseReviewerDirectory(raw?: string | null, rawAliases?: string 
   return directory;
 }
 
+const BOT_NAME = /^[^#:\s]{1,40}$/;
+
 /**
  * BOT_SERVICE_TOKENS: `{ "<common_name>": { "bot", "profile", "onBehalfOf" } }`. An entry that is
  * malformed is dropped, and so is a map that is not valid JSON: no map means no bot identity.
@@ -123,7 +125,8 @@ export function parseBotServiceTokens(raw?: string | null): BotServiceTokenMap {
   for (const [commonName, value] of Object.entries(parsed)) {
     if (!commonName.trim() || !isObject(value)) continue;
     const { bot, profile, onBehalfOf } = value;
-    if (typeof bot !== 'string' || !bot.trim() || typeof onBehalfOf !== 'string' || !onBehalfOf.trim()) continue;
+    // The bot name is part of the actor string `bot:<name>#<profile>`: it holds none of its separators.
+    if (typeof bot !== 'string' || !BOT_NAME.test(bot.trim()) || typeof onBehalfOf !== 'string' || !onBehalfOf.trim()) continue;
     if (typeof profile !== 'string' || botProfileRank(profile as AccessProfile) < 0) continue;
     tokens.set(commonName, { bot: bot.trim(), profile: profile as BotServiceToken['profile'], onBehalfOf: onBehalfOf.trim() });
   }

@@ -1,12 +1,14 @@
+import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createMemoryAuditStore } from './audit.js';
+import { RATE_LIMIT_CALLS, createMemoryAuditStore, hashDraftText } from './audit.js';
 import type { AirtableClient } from './airtable.js';
 import type { AuditRow, AuditStore } from './audit.js';
 import type { AccessProfile } from './profiles.js';
 import {
   APPROVAL_WINDOW_MS,
+  PROPOSAL_ACTIONS,
   EXECUTION_WINDOW_MS,
   createD1ProposalStore,
   createMemoryProposalStore,
@@ -291,7 +293,7 @@ describe('running a proposal', () => {
         releases.push(actorEmail);
         return { released: 0, notification: undefined };
       }),
-      add: vi.fn(),
+      add: vi.fn(async () => ({ id: 'cmtNew', visibility: 'draft', editedAt: null })),
     } as unknown as ReviewCommentsClient;
     const store = createMemoryProposalStore();
     const clock = { t: START };
@@ -670,6 +672,13 @@ function flakyAudit(failWhen: (row: AuditRow, count: number) => boolean) {
   const store: AuditStore & { rows: AuditRow[]; outcomeFails: boolean } = {
     rows,
     outcomeFails: false,
+    async countSince() {
+      return 0;
+    },
+    async lastDraftHash() {
+      return null;
+    },
+    async saveDraftHash() {},
     async insert(row) {
       count += 1;
       if (failWhen(row, count)) throw new Error('db down');
@@ -898,5 +907,164 @@ describe('two approvals of one proposal in the D1 store', () => {
     const [x, y] = await Promise.all([call(a), call(b)]);
     expect([x.ok, y.ok].sort()).toEqual([false, true]);
     expect([x, y].find((answer) => !answer.ok)?.error?.code).toBe('PROPOSAL_ALREADY_APPROVED');
+  });
+});
+
+// --- Feedback drafts a decision would release are part of what a person approves ---------------
+
+type FakeDraft = { id: string; body: string; editedAt: string | null; visibility: 'draft' };
+function draftComments(initial: FakeDraft[]) {
+  const drafts = [...initial];
+  const released: string[][] = [];
+  const client = {
+    listVersion: vi.fn(async () => drafts.map((draft) => ({ ...draft }))),
+    add: vi.fn(async () => ({ id: 'cmtNew', visibility: 'draft', editedAt: null })),
+    release: vi.fn(async (_versionId: string, _email: string, _notice: unknown, expected: Array<{ id: string }>) => {
+      released.push(expected.map((draft) => draft.id));
+      return { released: expected.length, notification: undefined };
+    }),
+  } as unknown as ReviewCommentsClient;
+  return { drafts, released, client };
+}
+const draft = (id: string, body = `Draft ${id}`, editedAt: string | null = null): FakeDraft => ({ id, body, editedAt, visibility: 'draft' });
+/** An approve line with no feedback of its own and no expected_drafts: the bot does not need to pass it. */
+const bareApprove = (line = 1, version = 'recV1') => ({ line, action: 'app_review_approve_version', args: { version_id: version }, expected_review_status: IN_REVIEW });
+
+async function proposedWithDrafts(initial: FakeDraft[]) {
+  const fake = draftComments(initial);
+  const store = createMemoryProposalStore();
+  const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, comments: fake.client });
+  const person = setup({ store, comments: fake.client });
+  const proposed = await bot.call('app_review_propose_decisions', { items: [bareApprove()] });
+  expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+  return { fake, store, bot, person, proposed, id: proposed.data.id as string };
+}
+
+describe('drafts under a proposal line', () => {
+  it('stores the drafts the server reads, covers them in the hash, and shows them as untrusted text', async () => {
+    const { store, proposed, id } = await proposedWithDrafts([draft('cmt1', 'Please fix the scopes.'), draft('cmt2')]);
+    const item = store.records.get(id)!.items[0]!;
+    expect(item.drafts).toEqual([
+      { id: 'cmt1', edited_at: null, text: 'Please fix the scopes.', text_hash: hashDraftText('Please fix the scopes.') },
+      { id: 'cmt2', edited_at: null, text: 'Draft cmt2', text_hash: hashDraftText('Draft cmt2') },
+    ]);
+    expect(item.args.expected_drafts).toEqual([{ id: 'cmt1', edited_at: null }, { id: 'cmt2', edited_at: null }]);
+    expect(proposed.data.items[0].untrusted_text.drafts).toEqual([
+      { id: 'cmt1', edited_at: null, text: 'Please fix the scopes.' },
+      { id: 'cmt2', edited_at: null, text: 'Draft cmt2' },
+    ]);
+    // The hash a person approves changes when the stored draft text changes.
+    const before = proposed.data.items_hash;
+    expect(hashItems([{ ...item, drafts: [{ ...item.drafts![0]!, text: 'Other text', text_hash: hashDraftText('Other text') }, item.drafts![1]!] }])).not.toBe(before);
+  });
+
+  it('refuses an expected_drafts that differs from what the server reads: PROPOSAL_DRAFTS_MISMATCH', async () => {
+    const fake = draftComments([draft('cmt1')]);
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', comments: fake.client });
+    const line = (expected: unknown) => ({ ...bareApprove(), args: { version_id: 'recV1', expected_drafts: expected } });
+    expect(await bot.call('app_review_propose_decisions', { items: [line([])] })).toMatchObject({ ok: false, error: { code: 'PROPOSAL_DRAFTS_MISMATCH' } });
+    expect(await bot.call('app_review_propose_decisions', { items: [line([{ id: 'cmt1', edited_at: 'later' }])] })).toMatchObject({ ok: false, error: { code: 'PROPOSAL_DRAFTS_MISMATCH' } });
+    expect((await bot.call('app_review_propose_decisions', { items: [line([{ id: 'cmt1', edited_at: null }])] })).ok).toBe(true);
+  });
+
+  it('runs the unchanged line and releases exactly the stored drafts', async () => {
+    const { fake, bot, person, id } = await proposedWithDrafts([draft('cmt2'), draft('cmt1')]);
+    expect((await person.approve(id)).ok).toBe(true);
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0].outcome).toBe('ok');
+    expect(fake.released).toEqual([['cmt1', 'cmt2']]);
+  });
+
+  it.each([
+    ['added after the proposal', (drafts: FakeDraft[]) => void drafts.push(draft('cmt9', 'Sneaked in.'))],
+    ['edited after the proposal', (drafts: FakeDraft[]) => void (drafts[0]!.body = 'Edited text.')],
+    ['removed after the proposal', (drafts: FakeDraft[]) => void drafts.shift()],
+  ])('skips the line and releases nothing when a draft is %s', async (_name, change) => {
+    const { fake, bot, person, id } = await proposedWithDrafts([draft('cmt1'), draft('cmt2')]);
+    expect((await person.approve(id)).ok).toBe(true);
+    change(fake.drafts);
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0]).toMatchObject({ outcome: 'skipped_drafts_changed', error: { code: 'REVIEW_DRAFTS_CHANGED' } });
+    expect(fake.released).toEqual([]);
+    expect(bot.updateVersionReview).not.toHaveBeenCalled();
+  });
+
+  it('skips a line whose draft text changed even when the id and edited_at did not', async () => {
+    const { fake, bot, person, id } = await proposedWithDrafts([draft('cmt1', 'Original.', '2026-03-01T00:00:00Z')]);
+    expect((await person.approve(id)).ok).toBe(true);
+    fake.drafts[0]!.body = 'Same id, same edited_at, other words.';
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0].outcome).toBe('skipped_drafts_changed');
+    expect(fake.released).toEqual([]);
+  });
+});
+
+describe('the proposal actions', () => {
+  it('are exactly the three decision tools', () => {
+    expect([...PROPOSAL_ACTIONS]).toEqual(['app_review_approve_version', 'app_review_request_changes', 'app_review_reject_version']);
+  });
+});
+
+describe('the rate limit of a bot account', () => {
+  const fill = (audit: ReturnType<typeof createMemoryAuditStore>, actor: string, at: number, count: number) => {
+    for (let i = 0; i < count; i += 1) {
+      audit.rows.push({ id: `aud_${actor}_${at}_${i}`, at: new Date(at).toISOString(), actor, profile: 'bot-read', tool: 'app_review_get_version', toolClass: 'read', versionIds: [], argsHash: 'h', outcome: 'ok', errorCode: null, approver: null });
+    }
+  };
+
+  it('answers RATE_LIMITED after 120 calls in 60 seconds, runs nothing, and lets calls through when the window has passed', async () => {
+    const bot = setup({ profile: 'bot-read', identity: 'service-token' });
+    fill(bot.audit, 'bot:paragon#bot-read', START - 1000, RATE_LIMIT_CALLS - 1);
+    expect((await bot.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
+    const calls = bot.client.getVersionById as unknown as { mock: { calls: unknown[] } };
+    const before = calls.mock.calls.length;
+    expect(await bot.call('app_review_get_version', { version_id: 'recV1' })).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } });
+    expect(calls.mock.calls.length).toBe(before);
+    // 61 seconds on, the earlier calls are outside the window.
+    bot.clock.t += 61_000;
+    expect((await bot.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
+  });
+
+  it('counts every profile of the same bot account, and no other account', async () => {
+    const bot = setup({ profile: 'bot-read', identity: 'service-token' });
+    fill(bot.audit, 'bot:other#bot-read', START, RATE_LIMIT_CALLS + 5);
+    expect((await bot.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
+    fill(bot.audit, 'bot:paragon#bot-decide', START, RATE_LIMIT_CALLS);
+    expect(await bot.call('app_review_get_version', { version_id: 'recV1' })).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } });
+  });
+
+  it('does not limit a reviewer, and answers AUDIT_WRITE_FAILED when the count cannot be read', async () => {
+    const reviewer = setup({});
+    fill(reviewer.audit, 'acct_example', START, RATE_LIMIT_CALLS + 5);
+    expect((await reviewer.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
+    const audit = createMemoryAuditStore();
+    audit.countSince = async () => { throw new Error('db down'); };
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bot = setup({ profile: 'bot-read', identity: 'service-token', audit });
+    expect(await bot.call('app_review_get_version', { version_id: 'recV1' })).toMatchObject({ ok: false, error: { code: 'AUDIT_WRITE_FAILED' } });
+    log.mockRestore();
+  });
+});
+
+describe('an account id that holds an email', () => {
+  it('is shown to a bot as acct_ plus 12 hex, and to a reviewer as it is; the stored value stays', async () => {
+    const email = 'oauth:person@example.test';
+    const hash = `acct_${createHash('sha256').update(email).digest('hex').slice(0, 12)}`;
+    const store = createMemoryProposalStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, actor: `${email}#bot-decide` });
+    const person = setup({ store, actor: email });
+    const proposed = await bot.call('app_review_propose_decisions', { items: [bareApprove()] });
+    expect(proposed.data.created_by).toBe(`${hash}#bot-decide`);
+    const id = proposed.data.id as string;
+    expect((await person.approve(id)).ok).toBe(true);
+    const read = await bot.call('app_review_get_proposal', { proposal_id: id });
+    expect(read.data.approved_by_account).toBe(hash);
+    expect(JSON.stringify(read)).not.toContain('person@example.test');
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.approved_by_account).toBe(hash);
+    expect(JSON.stringify(run)).not.toContain('person@example.test');
+    expect(store.records.get(id)!.approvedByAccount).toBe(email);
+    expect(store.records.get(id)!.createdBy).toBe(`${email}#bot-decide`);
+    expect((await person.call('app_review_get_proposal', { proposal_id: id })).data.approved_by_account).toBe(email);
   });
 });

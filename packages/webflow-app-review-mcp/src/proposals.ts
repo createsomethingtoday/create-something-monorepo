@@ -19,6 +19,15 @@ export const APPROVAL_WINDOW_MS = 72 * HOUR_MS;
 /** An approval can be executed for this long after it was given. */
 export const EXECUTION_WINDOW_MS = 24 * HOUR_MS;
 
+/** A feedback draft on the version when the bot proposed the line. The text is what the person approving reads. */
+export interface ProposalDraft {
+  id: string;
+  edited_at: string | null;
+  text: string;
+  /** SHA-256 of the trimmed text; the line is skipped when a draft's text no longer has this hash. */
+  text_hash: string;
+}
+
 export interface ProposalItem {
   /** 1-based and unique within the proposal. */
   line: number;
@@ -27,11 +36,16 @@ export interface ProposalItem {
   args: Record<string, unknown>;
   /** The review status of the version when the bot prepared the line; the line is skipped if it moved. */
   expected_review_status: string;
+  /**
+   * Every draft comment on the version when the line was stored, read by the server. They are part of the
+   * items hash, so an approval covers exactly the drafts the decision would release. Absent = none were stored.
+   */
+  drafts?: ProposalDraft[];
 }
 
 export type ProposalStatus = 'proposed' | 'approved' | 'executed' | 'rejected' | 'expired';
 
-export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'skipped_audit_failed' | 'not_approved';
+export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'skipped_drafts_changed' | 'skipped_audit_failed' | 'not_approved';
 
 export interface LineResult {
   line: number;

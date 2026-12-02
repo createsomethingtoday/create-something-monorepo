@@ -177,8 +177,23 @@ describe('maskCredentialText', () => {
   it.each(['password', 'passwd', 'pwd', 'passcode', 'pass', 'pin', 'Password', 'PIN'])('hides the value after %s and keeps the label', (label) => {
     expect(maskCredentialText(`${label}: hunter2`)).toBe(`${label}: [masked]`);
     expect(maskCredentialText(`${label}=hunter2`)).toBe(`${label}=[masked]`);
-    expect(maskCredentialText(`${label} : hunter2 then more text`)).toBe(`${label} : [masked] then more text`);
     expect(maskCredentialText(`${label}= 1234`)).toBe(`${label}= [masked]`);
+  });
+
+  // A password label hides a password of several words: the rest of a short line (60 characters or less) goes with it.
+  it.each(['password', 'passwd', 'pwd', 'passcode', 'Password'])('%s: hides a short rest of the line, as a password can be several words', (label) => {
+    expect(maskCredentialText(`${label} : hunter2 then more text`)).toBe(`${label} : [masked]`);
+    expect(maskCredentialText(`${label}: correct horse battery staple\nnext line`)).toBe(`${label}: [masked]\nnext line`);
+    expect(maskCredentialText(`${label}: "my pass phrase" next`)).toBe(`${label}: [masked]`);
+  });
+
+  it('keeps everything after the first word when the rest of the line is longer than 60 characters', () => {
+    const rest = 'then a long explanation that goes on and on for well over sixty characters';
+    expect(maskCredentialText(`password: hunter2 ${rest}`)).toBe(`password: [masked] ${rest}`);
+  });
+
+  it.each(['pass', 'pin', 'PIN'])('%s: hides only the first word', (label) => {
+    expect(maskCredentialText(`${label} : hunter2 then more text`)).toBe(`${label} : [masked] then more text`);
   });
 
   it.each(['api key', 'api-key', 'apikey', 'secret', 'client secret', 'token', 'access token', 'otp', '2fa code', 'API_KEY', 'Access Token'])('hides a value of 6 or more characters after %s', (label) => {
@@ -193,7 +208,7 @@ describe('maskCredentialText', () => {
   });
 
   it('handles a quoted value and a JSON-like fragment', () => {
-    expect(maskCredentialText('password: "my pass phrase" next')).toBe('password: [masked] next');
+    expect(maskCredentialText('password: "my pass phrase" next')).toBe('password: [masked]');
     expect(maskCredentialText('{"password": "hunter2"}')).toBe('{"password": [masked]}');
   });
 
@@ -287,7 +302,12 @@ describe('credential keys beyond the field id', () => {
     expect(maskCredentials({ data: [{ [key]: { user: MARKER } }] })).toEqual({ data: [{ [key]: MASKED_VALUE }] });
   });
 
-  it.each(['credentialsX', 'noncredentials', 'credits', 'test', 'testcredentialsnotes', 'my credentials', 'credentials list'])('leaves the key %j alone', (key) => {
+  // A key that holds the word "credential" is a credentials key, whatever is around it.
+  it.each(['credentialsX', 'noncredentials', 'testcredentialsnotes', 'my credentials', 'credentials list'])('masks a value under the key %j (it holds the word credential)', (key) => {
+    expect(maskCredentials({ [key]: 'plain' })).toEqual({ [key]: MASKED_VALUE });
+  });
+
+  it.each(['credits', 'test'])('leaves the key %j alone', (key) => {
     expect(maskCredentials({ [key]: 'plain' })).toEqual({ [key]: 'plain' });
   });
 });
@@ -306,8 +326,8 @@ describe('keys that are secret labels', () => {
   });
 
   it('leaves a flag, a number, an empty string and a similar key alone', () => {
-    expect(maskCredentials({ pin: true, token: 3, password: '', passwords: 'x', pass: 'yes', login_url: 'https://example.test' })).toEqual({
-      pin: true, token: 3, password: '', passwords: 'x', pass: 'yes', login_url: 'https://example.test',
+    expect(maskCredentials({ pin: true, token: 3, password: '', pass: 'yes', login_url: 'https://example.test' })).toEqual({
+      pin: true, token: 3, password: '', pass: 'yes', login_url: 'https://example.test',
     });
   });
 });
@@ -346,7 +366,9 @@ describe('strings that are JSON', () => {
 describe('more labels and separators in free text', () => {
   it.each(['pw', 'passwort', 'creds', 'credentials', 'Passwort', 'PW'])('hides the value after %s and keeps the label', (label) => {
     expect(maskCredentialText(`${label}: hunter2`)).toBe(`${label}: [masked]`);
-    expect(maskCredentialText(`${label}=hunter2 and more`)).toBe(`${label}=[masked] and more`);
+    // passwort is a password label: a short rest of the line goes too. The others keep the rest.
+    const keeps = ['passwort', 'Passwort'].includes(label) ? `${label}=[masked]` : `${label}=[masked] and more`;
+    expect(maskCredentialText(`${label}=hunter2 and more`)).toBe(keeps);
   });
 
   it('hides both parts of a user / secret pair after credentials, creds and password', () => {
@@ -368,7 +390,7 @@ describe('more labels and separators in free text', () => {
   });
 
   it.each(['password', 'passwort', 'passwd', 'pwd', 'passcode', 'Password'])('hides the value after "%s is" and "%s -"', (label) => {
-    expect(maskCredentialText(`${label} is hunter2 for the test site`)).toBe(`${label} is [masked] for the test site`);
+    expect(maskCredentialText(`${label} is hunter2 for the test site`)).toBe(`${label} is [masked]`);
     expect(maskCredentialText(`${label} - hunter2`)).toBe(`${label} - [masked]`);
   });
 
@@ -526,6 +548,98 @@ describe('free-text shapes found by the second review', () => {
   });
 });
 
+describe('shapes found by the third review', () => {
+  const S = 'Zq7' + '-fake-' + 'value9';
+  const gone = (text: string) => {
+    const masked = maskCredentialText(text);
+    expect(masked, text).toContain('[masked]');
+    expect(masked, text).not.toContain(S);
+    return masked;
+  };
+
+  it.each(['adminPassword', 'testPassword', 'userPass', 'apiToken', 'admin_password', 'db-password', 'clientSecret', 'privateKey', 'userPin', 'stripe_secret_key'])('masks the value after the identifier %s', (label) => {
+    gone(`${label}: ${S}`);
+    gone(`${label}=${S}`);
+    gone(`see ${label} : "${S}" for the site`);
+  });
+
+  it('keeps the identifier and the structure', () => {
+    expect(maskCredentialText(`adminPassword: ${S}`)).toBe('adminPassword: [masked]');
+    expect(maskCredentialText(`a testPassword=${S}\nb: 1`)).toBe('a testPassword=[masked]\nb: 1');
+  });
+
+  it.each([
+    ['a table header and the next row', `| User | Password |\n| --- | --- |\n| demo | ${S} |`],
+    ['a table header and the next row with no rule', `| User | Password |\n| demo | ${S} |`],
+    ['a header cell with markup', `| **User** | **Token** |\n|:--|:--|\n| demo | ${S} |`],
+    ['a table with no outer pipes', `User | Password\n--- | ---\ndemo | ${S}`],
+    ['a label with words in parentheses', `Password (admin): ${S}`],
+    ['a label with a dash', `Password \u2014 ${S}`],
+    ['a label with an en dash', `Password \u2013 ${S}`],
+    ['password was X', `password was ${S}`],
+    ['passphrase', `passphrase: ${S}`],
+    ['client secret with no separator', `client secret ${S}`],
+    ['French', `Mot de passe: ${S}`],
+    ['Spanish', `Contrase\u00f1a: ${S}`],
+    ['German', `Passwort: ${S}`],
+    ['Portuguese', `senha: ${S}`],
+    ['a query: auth', `https://example.test/a?auth=${S}`],
+    ['a query: token', `https://example.test/a?x=1&token=${S}`],
+    ['a query: key', `https://example.test/a?x=1&key=${S}`],
+    ['a query: secret', `https://example.test/a?x=1&secret=${S}`],
+    ['a query: password', `https://example.test/a?x=1&password=${S}`],
+    ['a query: access_token', `https://example.test/a?x=1&access_token=${S}`],
+    ['a query: api_key', `https://example.test/a?x=1&api_key=${S}`],
+    ['a whsec_ value', `signing ${'whsec' + '_'}${'x'.repeat(24)} here`],
+    ['a shpat_ value', `admin ${'shp' + 'at_'}${'x'.repeat(32)} here`],
+    ['a Slack webhook address', `post to ${'https://hooks.slack' + '.com/services/'}T00000000/B00000000/${'x'.repeat(24)} now`],
+  ])('masks %s', (_label, text) => {
+    const masked = maskCredentialText(text);
+    expect(masked).toContain('[masked]');
+    for (const secret of [S, 'x'.repeat(24), 'xxxxxxxxxxxxxxxx']) expect(masked).not.toContain(secret);
+  });
+
+  it('keeps the header row and the other cells of a horizontal table', () => {
+    expect(maskCredentialText(`| User | Password |\n| --- | --- |\n| demo | ${S} |`)).toBe('| User | Password |\n| --- | --- |\n| demo | [masked] |');
+  });
+
+  it('hides a password of several words to the end of a short line, and keeps the next line', () => {
+    expect(maskCredentialText('Password (admin): correct horse battery staple\nNext line stays')).toBe('Password (admin): [masked]\nNext line stays');
+    expect(maskCredentialText('Mot de passe: un deux trois')).toBe('Mot de passe: [masked]');
+  });
+
+  it('masks a camel-case JSON key by substring, and keeps the descriptors', () => {
+    const masked = maskCredentials({ testPassword: S, adminPassword: S, apiToken: S, passphrase: S, authToken: S, 'x-api-key': S, clientSecret: { a: S } });
+    expect(JSON.stringify(masked)).not.toContain(S);
+    expect(masked).toMatchObject({ testPassword: MASKED_VALUE, passphrase: MASKED_VALUE, clientSecret: { a: MASKED_VALUE } });
+    const kept = { tokenType: 'Bearer', tokenEndpoint: 'https://example.test/oauth', passwordPolicy: 'strict', secretRequired: 'yes', tokenExpiresIn: '3600' };
+    expect(maskCredentials(kept)).toEqual(kept);
+  });
+
+  it('keeps a fetch option in a console script', () => {
+    const script = "fetch(path, { headers: {}, credentials: 'same-origin', cache: 'no-store' })";
+    expect(maskCredentialText(script)).toBe(script);
+  });
+
+  it.each([
+    'The test password policy needs 12 characters',
+    'Token type: Bearer, as in the OAuth section',
+    'passwordPolicy: strict',
+    'The api key was rotated last week',
+    'See ?page=2&sort=name&limit=50 for the list',
+    'Hash the password on the server and never log it',
+    'The Contrase\u00f1a field label is translated',
+    'https://hooks.example.test/services/abc is a webhook of ours',
+    'Table | Name | Description |\n| --- | --- | --- |\n| a | b | c |',
+    'The secret santa channel posted a link to client_id=abc12345',
+    'userId: abc123456 and sortKey: createdAt',
+    'Boarding bypass: yes, compass: north',
+    'A password manager is supported',
+  ])('does not change prose: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+});
+
 describe('credential keys that hold objects and arrays', () => {
   it('masks every string inside, and keeps numbers, flags and the shape', () => {
     expect(maskCredentials({ password: { value: X, hint: 'a', n: 2, ok: true } })).toEqual({ password: { value: MASKED_VALUE, hint: MASKED_VALUE, n: 2, ok: true } });
@@ -574,6 +688,17 @@ describe('cost of the mask', () => {
     ['private key headers with no end', repeat('-----BEGIN PRIVATE KEY-----')],
     ['password for with many words', repeat('password for a b c d e f g ')],
     ['pw with short tokens', repeat('pw abc pwd 12 ')],
+    ['camel-case identifiers and separators', repeat('adminPassword: ab_cd testToken= ')],
+    ['one long identifier', `${'a'.repeat(MEGABYTE)}:x`],
+    ['identifiers with no separator', repeat('adminPassword ')],
+    ['table headers with no rows', repeat('| User | Password |\n')],
+    ['a table header and a long row', `| User | Password |\n| a | ${'b'.repeat(MEGABYTE)} |`],
+    ['password labels with short lines', repeat('password: a b c d e f g h i j k l m n o p q r s t u v w x y z\n')],
+    ['password labels with long lines', repeat('password: a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e f g h i j k l m n o p q r s t u v w x y z\n')],
+    ['query strings with no value', repeat('?token=&key=')],
+    ['foreign labels', repeat('senha: mot de passe: contraseña ')],
+    ['client secret with no digit', repeat('client secret abcdefghijkl ')],
+    ['slack webhook prefixes that never end', repeat('hooks.slack.com/services/')],
   ])('masks 1 MB of %s in under 200 ms', (_label, text) => {
     const start = performance.now();
     maskCredentialText(text);

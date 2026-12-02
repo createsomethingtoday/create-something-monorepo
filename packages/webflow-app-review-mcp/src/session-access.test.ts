@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -21,7 +22,7 @@ import {
   registrationOptions,
   resolveSessionAccess,
   sessionBindingMatches,
-  sessionObjectName,
+  sessionObjectNames,
   sessionProfile,
   telemetryActor,
   type SessionDeps,
@@ -290,6 +291,18 @@ describe('the session the Worker builds for a bot path with a service token', ()
     expect(reviewer).toContain(MARKER);
   });
 
+  it('shows a bot an account id with no email in it: acct_ and 12 hex of the SHA-256', async () => {
+    const email = 'oauth:person@example.test';
+    const hash = `acct_${createHash('sha256').update(email).digest('hex').slice(0, 12)}`;
+    const ask = async (props: SessionProps) => JSON.parse(((await (await connect(props)).client.callTool({ name: 'app_review_session', arguments: {} })).content as Array<{ text: string }>)[0]!.text);
+    const bot = await ask({ ...botProps('bot-read'), accountId: email, onBehalfOf: email });
+    expect(bot.data.accountId).toBe(hash);
+    expect(bot.data.onBehalfOf).toBe(hash);
+    expect(JSON.stringify(bot.data.accountId)).not.toContain('@');
+    const reviewer = await ask({ authMode: 'cloudflare-access', accountId: email, email: 'person@example.test', profile: 'reviewer', identity: 'person' });
+    expect(reviewer.data.accountId).toBe(email);
+  });
+
   it('leaves the proposal tools without a store off, never in memory', async () => {
     const session = await connect(botProps('bot-decide'), { proposals: null, telemetry: null });
     const answer = await session.client.callTool({ name: 'app_review_list_proposals', arguments: {} });
@@ -351,13 +364,26 @@ describe('session binding', () => {
   const reviewerProps = (): SessionProps => ({ authMode: 'cloudflare-access', accountId: 'acct_example', email: 'reviewer@example.test', profile: 'reviewer', identity: 'person' });
   const botOne = (): SessionProps => ({ authMode: 'cloudflare-access', accountId: 'bot:paragon', email: 'reviewer@example.test', profile: 'bot-read', identity: 'service-token', botName: 'paragon', onBehalfOf: 'acct_example' });
 
-  it('names the session object as the agents package does', () => {
-    expect(sessionObjectName('/access/mcp', 'abc', null)).toBe('streamable-http:abc');
-    expect(sessionObjectName('/access/bot-read/mcp', 'abc', 'ignored')).toBe('streamable-http:abc');
-    expect(sessionObjectName('/access/sse/message', null, 'xyz')).toBe('sse:xyz');
-    expect(sessionObjectName('/access/bot-draft/sse', 'ignored', 'xyz')).toBe('sse:xyz');
-    expect(sessionObjectName('/access/mcp', null, null)).toBeNull();
-    expect(sessionObjectName('/access/bot-read/sse', null, null)).toBeNull();
+  it('names the session object as the agents package does, for every path form', () => {
+    expect(sessionObjectNames('/access/mcp', 'abc', null)).toEqual(['streamable-http:abc']);
+    expect(sessionObjectNames('/access/bot-read/mcp', 'abc', null)).toEqual(['streamable-http:abc']);
+    expect(sessionObjectNames('/access/sse/message', null, 'xyz')).toEqual(['sse:xyz']);
+    expect(sessionObjectNames('/access/bot-draft/sse', null, 'xyz')).toEqual(['sse:xyz']);
+    // A session id in the other carrier is checked too, with the transport of the path.
+    expect(sessionObjectNames('/access/bot-draft/sse', 'hdr', 'xyz')).toEqual(['sse:hdr', 'sse:xyz']);
+    expect(sessionObjectNames('/access/bot-read/mcp', 'abc', 'q')).toEqual(['streamable-http:abc', 'streamable-http:q']);
+    expect(sessionObjectNames('/access/bot-read/mcp/', null, 'q')).toEqual(['streamable-http:q']);
+    // A path with the sse segment after mcp still reads as SSE, and a header id on it is bound.
+    expect(sessionObjectNames('/access/bot-read/mcp/sse', 'abc', null)).toEqual(['sse:abc']);
+    expect(sessionObjectNames('/access/bot-read/sse/message', 'abc', null)).toEqual(['sse:abc']);
+    expect(sessionObjectNames('/access/mcp', null, null)).toEqual([]);
+    expect(sessionObjectNames('/access/bot-read/sse', null, null)).toEqual([]);
+    expect(sessionObjectNames('/access/mcp', '', '')).toEqual([]);
+  });
+
+  it('cannot derive a name for a path with no transport, and says so with null', () => {
+    expect(sessionObjectNames('/access/bot-read', 'abc', null)).toBeNull();
+    expect(sessionObjectNames('/elsewhere', null, 'xyz')).toBeNull();
   });
 
   it('matches a session with the same profile, identity and account, and a new one', () => {
@@ -408,6 +434,28 @@ describe('session binding', () => {
     expect(await checkSessionBinding(named, reviewerProps(), async () => ({}))).toMatchObject(mismatch);
     expect(await checkSessionBinding(named, reviewerProps(), async () => { throw new Error('storage down'); })).toMatchObject(mismatch);
     expect(await checkSessionBinding({ pathname: '/access/sse', sessionHeader: null, sessionQuery: 'xyz' }, reviewerProps(), async () => undefined)).toMatchObject(mismatch);
+  });
+
+  it('checks the session id of the header and of the query on every path form', async () => {
+    const readStored = vi.fn(async () => reviewerProps());
+    const mismatch = { ok: false, status: 403, code: 'SESSION_PROFILE_MISMATCH' };
+    expect(await checkSessionBinding({ pathname: '/access/bot-read/mcp/sse', sessionHeader: 'abc', sessionQuery: null }, botOne(), readStored)).toMatchObject(mismatch);
+    expect(readStored).toHaveBeenCalledWith('sse:abc');
+    expect(await checkSessionBinding({ pathname: '/access/bot-read/mcp', sessionHeader: null, sessionQuery: 'q1' }, botOne(), readStored)).toMatchObject(mismatch);
+    expect(readStored).toHaveBeenCalledWith('streamable-http:q1');
+    expect(await checkSessionBinding({ pathname: '/access/bot-read/sse/message', sessionHeader: 'h1', sessionQuery: null }, botOne(), readStored)).toMatchObject(mismatch);
+    // Both carriers: one matching id does not excuse the other.
+    const mixed = vi.fn(async (name: string) => (name === 'streamable-http:good' ? botOne() : reviewerProps()));
+    expect(await checkSessionBinding({ pathname: '/access/bot-read/mcp', sessionHeader: 'good', sessionQuery: 'other' }, botOne(), mixed)).toMatchObject(mismatch);
+    expect(await checkSessionBinding({ pathname: '/access/bot-read/mcp', sessionHeader: 'good', sessionQuery: null }, botOne(), mixed)).toBeNull();
+  });
+
+  it('fails closed when a request names a session id and no name can be derived', async () => {
+    const readStored = vi.fn(async () => botOne());
+    const mismatch = { ok: false, status: 403, code: 'SESSION_PROFILE_MISMATCH' };
+    expect(await checkSessionBinding({ pathname: '/access/bot-read', sessionHeader: 'abc', sessionQuery: null }, botOne(), readStored)).toMatchObject(mismatch);
+    expect(await checkSessionBinding({ pathname: '/access/bot-read', sessionHeader: null, sessionQuery: 'abc' }, botOne(), readStored)).toMatchObject(mismatch);
+    expect(readStored).not.toHaveBeenCalled();
   });
 
   it('does not read the stored props for a request with no session id', async () => {

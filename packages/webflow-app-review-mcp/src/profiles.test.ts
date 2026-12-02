@@ -1,12 +1,15 @@
+import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AirtableClient } from './airtable.js';
-import { createMemoryAuditStore } from './audit.js';
+import { createMemoryAuditStore, type AuditStore } from './audit.js';
 import {
+  accountIdForProfile,
   isBotProfile,
   isToolAllowed,
   profileFromAccessPath,
+  transportFromAccessPath,
   TOOL_CLASS,
   withoutHiddenResources,
   type AccessProfile,
@@ -157,6 +160,40 @@ describe('profileFromAccessPath', () => {
   );
 });
 
+describe('transportFromAccessPath', () => {
+  it.each([
+    ['/access/mcp', 'streamable-http'],
+    ['/access/bot-read/mcp', 'streamable-http'],
+    ['/access/bot-read/mcp/messages', 'streamable-http'],
+    ['/access/sse', 'sse'],
+    ['/access/bot-draft/sse/message', 'sse'],
+    ['/access/bot-read/mcp/sse', 'sse'],
+  ])('reads %s as %s', (path, transport) => {
+    expect(transportFromAccessPath(path)).toBe(transport);
+  });
+  it.each(['/mcp', '/sse', '/access', '/access/bot-read', '/x'])('reads %s as no transport', (path) => {
+    expect(transportFromAccessPath(path)).toBeNull();
+  });
+});
+
+describe('accountIdForProfile', () => {
+  it('replaces an account id that holds an @ with acct_ and 12 hex of its SHA-256, for a bot only', () => {
+    const id = 'oauth:person@example.test';
+    const hash = `acct_${createHash('sha256').update(id).digest('hex').slice(0, 12)}`;
+    expect(accountIdForProfile('bot-read', id)).toBe(hash);
+    expect(accountIdForProfile('bot-decide', id)).toBe(hash);
+    expect(accountIdForProfile('bot-decide', `${id}#bot-decide`)).toBe(`${hash}#bot-decide`);
+    expect(accountIdForProfile('bot-read', id)).toMatch(/^acct_[0-9a-f]{12}$/);
+    expect(accountIdForProfile('reviewer', id)).toBe(id);
+  });
+  it('leaves an id with no @, null and undefined as they are', () => {
+    expect(accountIdForProfile('bot-read', 'acct_example')).toBe('acct_example');
+    expect(accountIdForProfile('bot-read', 'bot:paragon#bot-read')).toBe('bot:paragon#bot-read');
+    expect(accountIdForProfile('bot-read', null)).toBeNull();
+    expect(accountIdForProfile('bot-read', undefined)).toBeUndefined();
+  });
+});
+
 describe('withoutHiddenResources', () => {
   function fakeServer() {
     const names: string[] = [];
@@ -167,7 +204,7 @@ describe('withoutHiddenResources', () => {
   it('drops the activity resource for a bot profile and keeps the others', () => {
     for (const profile of BOT_PROFILES) {
       const { server, names } = fakeServer();
-      const wrapped = withoutHiddenResources(server, profile);
+      const wrapped = withoutHiddenResources(server, profile, { audit: createMemoryAuditStore(), actor: 'bot:x#' + profile });
       for (const name of ['telemetry-usage', 'telemetry-health', 'telemetry-activity']) wrapped.resource(name);
       expect(names).toEqual(['telemetry-usage', 'telemetry-health']);
       expect(wrapped.tool()).toBe('tool');
@@ -179,7 +216,7 @@ describe('withoutHiddenResources', () => {
     for (const profile of BOT_PROFILES) {
       const callbacks: Array<(...args: unknown[]) => Promise<unknown>> = [];
       const server = { resource: (_name: string, ...rest: unknown[]) => void callbacks.push(rest[rest.length - 1] as never) };
-      const wrapped = withoutHiddenResources(server, profile);
+      const wrapped = withoutHiddenResources(server, profile, { audit: createMemoryAuditStore(), actor: 'bot:x#' + profile });
       wrapped.resource('plain', 'a://b', async () => ({ contents: [{ uri: 'a://b', text: `password: ${MARKER}` }] }));
       wrapped.resource('with-metadata', 'a://c', { mimeType: 'application/json' }, async () => ({ contents: [{ uri: 'a://c', text: JSON.stringify({ credentials: MARKER }) }] }));
       expect(callbacks).toHaveLength(2);
@@ -188,6 +225,40 @@ describe('withoutHiddenResources', () => {
     const reviewer: Array<(...args: unknown[]) => Promise<unknown>> = [];
     withoutHiddenResources({ resource: (_n: string, ...rest: unknown[]) => void reviewer.push(rest[rest.length - 1] as never) }, 'reviewer').resource('plain', 'a://b', async () => ({ contents: [{ text: MARKER }] }));
     expect(JSON.stringify(await reviewer[0]!())).toContain(MARKER);
+  });
+
+  it('writes a call row (resource:<uri>, class read) before the callback runs, for a bot', async () => {
+    const audit = createMemoryAuditStore();
+    let rowsWhenRead = -1;
+    const callbacks: Array<(...args: unknown[]) => Promise<unknown>> = [];
+    const server = { resource: (_n: string, ...rest: unknown[]) => void callbacks.push(rest[rest.length - 1] as never) };
+    withoutHiddenResources(server, 'bot-draft', { audit, actor: 'bot:x#bot-draft' }).resource('field-map', 'app-review://field-map', async () => {
+      rowsWhenRead = audit.rows.length;
+      return { contents: [{ text: 'ok' }] };
+    });
+    await callbacks[0]!(new URL('app-review://field-map'));
+    expect(rowsWhenRead).toBe(1);
+    expect(audit.rows[0]).toMatchObject({ tool: 'resource:app-review://field-map', toolClass: 'read', actor: 'bot:x#bot-draft', profile: 'bot-draft', outcome: 'ok' });
+  });
+
+  it('refuses a bot read, and never runs the callback, when the row cannot be stored or there is no call record', async () => {
+    const failing: AuditStore = { insert: async () => { throw new Error('db down'); }, setOutcome: async () => undefined, countSince: async () => 0, lastDraftHash: async () => null, saveDraftHash: async () => undefined };
+    for (const record of [{ audit: failing, actor: 'bot:x#bot-read' }, { audit: null, actor: 'bot:x#bot-read' }, undefined]) {
+      const read = vi.fn(async () => ({ contents: [{ text: 'data' }] }));
+      const callbacks: Array<(...args: unknown[]) => Promise<unknown>> = [];
+      const server = { resource: (_n: string, ...rest: unknown[]) => void callbacks.push(rest[rest.length - 1] as never) };
+      withoutHiddenResources(server, 'bot-read', record).resource('plain', 'a://b', read);
+      await expect(callbacks[0]!(new URL('a://b'))).rejects.toThrow('AUDIT_WRITE_FAILED');
+      expect(read).not.toHaveBeenCalled();
+    }
+  });
+
+  it('writes no row for the reviewer profile', async () => {
+    const audit = createMemoryAuditStore();
+    const callbacks: Array<(...args: unknown[]) => Promise<unknown>> = [];
+    withoutHiddenResources({ resource: (_n: string, ...rest: unknown[]) => void callbacks.push(rest[rest.length - 1] as never) }, 'reviewer', { audit, actor: 'a' }).resource('plain', 'a://b', async () => ({ contents: [] }));
+    await callbacks[0]!(new URL('a://b'));
+    expect(audit.rows).toHaveLength(0);
   });
 
   it('leaves the reviewer profile untouched', () => {

@@ -30,14 +30,33 @@ export interface AuditStore {
   /** Rejects when the row was not stored: the caller must not run the tool then. */
   insert(row: AuditRow): Promise<void>;
   setOutcome(id: string, outcome: AuditOutcome, errorCode?: string | null): Promise<void>;
+  /** The number of rows at or after `sinceIso` whose actor is the bot account `account` (the actor is `<account>#<profile>`). */
+  countSince(account: string, sinceIso: string): Promise<number>;
+  /** The SHA-256 of the text of the bot's last saved draft for a version; null when the bot saved none. */
+  lastDraftHash(versionId: string): Promise<string | null>;
+  saveDraftHash(versionId: string, textHash: string, at: string): Promise<void>;
 }
+
+/** At most this many tool calls in any window for one bot account. */
+export const RATE_LIMIT_CALLS = 120;
+export const RATE_LIMIT_WINDOW_MS = 60_000;
+
+/** Pure: true when the calls counted in the window already reach the limit, so the next one is refused. */
+export const isRateLimited = (callsInWindow: number, limit = RATE_LIMIT_CALLS) => callsInWindow >= limit;
+
+/** The ISO time a rate-limit window that ends at `nowMs` starts. */
+export const rateWindowStart = (nowMs: number, windowMs = RATE_LIMIT_WINDOW_MS) => new Date(nowMs - windowMs).toISOString();
+
+/** The text hash a draft is compared by: SHA-256 of the trimmed text, since the field may trim on save. */
+export const hashDraftText = (text: string) => createHash('sha256').update(text.trim()).digest('hex');
 
 export const newAuditId = () => `aud_${randomBytes(12).toString('hex')}`;
 
 export const hashArgs = (args: unknown) => createHash('sha256').update(canonicalJson(args ?? null)).digest('hex');
 
 const ID_KEYS = new Set(['version_id', 'asset_id', 'proposal_id']);
-const MAX_IDS = 100;
+const MAX_IDS = 50;
+const MAX_ID_LENGTH = 64;
 
 /** Every `version_id`, `asset_id` and `proposal_id` string anywhere in the arguments, in order, once each. */
 export function collectIds(args: unknown): string[] {
@@ -49,7 +68,7 @@ export function collectIds(args: unknown): string[] {
       return;
     }
     for (const [key, child] of Object.entries(value)) {
-      if (ID_KEYS.has(key) && typeof child === 'string' && child) found.add(child);
+      if (ID_KEYS.has(key) && typeof child === 'string' && child) found.add(child.slice(0, MAX_ID_LENGTH));
       else walk(child, depth + 1);
     }
   };
@@ -57,10 +76,23 @@ export function collectIds(args: unknown): string[] {
   return [...found].slice(0, MAX_IDS);
 }
 
-export function createMemoryAuditStore(): AuditStore & { rows: AuditRow[] } {
+const sameAccount = (actor: string, account: string) => actor === account || actor.startsWith(`${account}#`);
+
+export function createMemoryAuditStore(): AuditStore & { rows: AuditRow[]; draftHashes: Map<string, string> } {
   const rows: AuditRow[] = [];
+  const draftHashes = new Map<string, string>();
   return {
     rows,
+    draftHashes,
+    async countSince(account, sinceIso) {
+      return rows.filter((row) => row.at >= sinceIso && sameAccount(row.actor, account)).length;
+    },
+    async lastDraftHash(versionId) {
+      return draftHashes.get(versionId) ?? null;
+    },
+    async saveDraftHash(versionId, textHash) {
+      draftHashes.set(versionId, textHash);
+    },
     async insert(row) {
       rows.push({ ...row, versionIds: [...row.versionIds] });
     },
@@ -72,6 +104,7 @@ export function createMemoryAuditStore(): AuditStore & { rows: AuditRow[] } {
 }
 
 const TABLE = 'app_review_bot_audit';
+const DRAFT_TABLE = 'app_review_bot_drafts';
 
 /** The call record lives in the Worker's D1 (the TELEMETRY_DB binding), one row each. */
 export function createD1AuditStore(db: ProposalD1Like): AuditStore {
@@ -83,9 +116,27 @@ export function createD1AuditStore(db: ProposalD1Like): AuditStore {
         `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, profile TEXT NOT NULL, tool TEXT NOT NULL, tool_class TEXT NOT NULL, version_ids_json TEXT NOT NULL, args_hash TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT, approver TEXT)`,
       )
       .run();
+    await db.prepare(`CREATE TABLE IF NOT EXISTS ${DRAFT_TABLE} (version_id TEXT PRIMARY KEY, text_hash TEXT NOT NULL, at TEXT NOT NULL)`).run();
     ensured = true;
   };
   return {
+    async countSince(account, sinceIso) {
+      await ensureTable();
+      const row = await db
+        .prepare(`SELECT COUNT(*) AS n FROM ${TABLE} WHERE at >= ? AND (actor = ? OR substr(actor, 1, ?) = ?)`)
+        .bind(sinceIso, account, account.length + 1, `${account}#`)
+        .first<{ n: number }>();
+      return Number(row?.n ?? 0);
+    },
+    async lastDraftHash(versionId) {
+      await ensureTable();
+      const row = await db.prepare(`SELECT text_hash FROM ${DRAFT_TABLE} WHERE version_id = ?`).bind(versionId).first<{ text_hash: string }>();
+      return row?.text_hash ?? null;
+    },
+    async saveDraftHash(versionId, textHash, at) {
+      await ensureTable();
+      await db.prepare(`INSERT INTO ${DRAFT_TABLE} (version_id, text_hash, at) VALUES (?, ?, ?) ON CONFLICT(version_id) DO UPDATE SET text_hash = excluded.text_hash, at = excluded.at`).bind(versionId, textHash, at).run();
+    },
     async insert(row) {
       await ensureTable();
       await db

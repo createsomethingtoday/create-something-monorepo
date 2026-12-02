@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createMemoryAuditStore } from './audit.js';
+import { createMemoryAuditStore, hashDraftText } from './audit.js';
 import type { AirtableClient } from './airtable.js';
 import type { AccessProfile } from './profiles.js';
 import { registerTools } from './tools.js';
@@ -11,7 +11,9 @@ const BOT_PROFILES: AccessProfile[] = ['bot-draft', 'bot-decide'];
 
 type Answer = { ok: boolean; data?: any; error?: { code: string } };
 
-function setup(profile: AccessProfile, version: { reviewStatus?: string; reviewFeedback?: string | null } = {}) {
+function setup(profile: AccessProfile, version: { reviewStatus?: string; reviewFeedback?: string | null } = {}, lastSaved?: string) {
+  const audit = createMemoryAuditStore();
+  if (lastSaved !== undefined) audit.draftHashes.set('recV1', hashDraftText(lastSaved));
   let handler: ((args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>) | undefined;
   const server = {
     tool(name: string, _d: string, _s: unknown, h: typeof handler) {
@@ -24,9 +26,9 @@ function setup(profile: AccessProfile, version: { reviewStatus?: string; reviewF
     getVersionById: vi.fn().mockResolvedValue({ versionId: 'recV1', assetId: 'recAsset', reviewStatus: '🏃🏾In Review', reviewFeedback: null, ...version }),
     updateVersionReview,
   } as unknown as AirtableClient;
-  registerTools(server, () => client, () => null, () => null, () => null, () => ({}), () => ({}), { profile, audit: createMemoryAuditStore() });
+  registerTools(server, () => client, () => null, () => null, () => null, () => ({}), () => ({}), { profile, audit });
   const save = async (review_feedback: string): Promise<Answer> => JSON.parse((await handler!({ version_id: 'recV1', review_feedback })).content[0]!.text) as Answer;
-  return { save, updateVersionReview };
+  return { save, updateVersionReview, audit };
 }
 
 describe('the draft tool under a bot profile', () => {
@@ -51,13 +53,28 @@ describe('the draft tool under a bot profile', () => {
   });
 
   it('replaces its own earlier draft, and writes into an empty or blank field', async () => {
-    const own = setup('bot-draft', { reviewFeedback: `${BANNER}\nOld draft` });
+    const own = setup('bot-draft', { reviewFeedback: `${BANNER}\nOld draft` }, `${BANNER}\nOld draft`);
     expect((await own.save('New draft')).ok).toBe(true);
     expect(own.updateVersionReview).toHaveBeenCalledWith('recV1', { review_feedback: `${BANNER}\nNew draft` });
     for (const blank of ['', '   \n', null]) {
       const empty = setup('bot-draft', { reviewFeedback: blank });
       expect((await empty.save('New draft')).ok).toBe(true);
     }
+  });
+
+  it('stores the hash of what it saved, so the next save may replace it', async () => {
+    const first = setup('bot-draft');
+    await first.save('First draft.');
+    expect(first.audit.draftHashes.get('recV1')).toBe(hashDraftText(`${BANNER}\nFirst draft.`));
+  });
+
+  it('refuses to replace a draft that a reviewer edited and left under the banner', async () => {
+    const edited = setup('bot-draft', { reviewFeedback: `${BANNER}\nOld draft, with my fix.` }, `${BANNER}\nOld draft`);
+    expect(await edited.save('New draft')).toMatchObject({ ok: false, error: { code: 'DRAFT_WOULD_OVERWRITE' } });
+    expect(edited.updateVersionReview).not.toHaveBeenCalled();
+    // Banner text with no stored hash is not provably the bot's own either.
+    const unknown = setup('bot-draft', { reviewFeedback: `${BANNER}\nOld draft` });
+    expect(await unknown.save('New draft')).toMatchObject({ ok: false, error: { code: 'DRAFT_WOULD_OVERWRITE' } });
   });
 
   it.each(['✅Approved', '✅Approved (No Notification)', '❌Rejected', '📤Changes Requested', '⏸️On Hold', '👀Admin Approval Review', '☠️Archived', '🚨Error: Reason Missing', ''])(

@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+
+import { hashArgs, newAuditId, type AuditStore } from './audit.js';
 import { maskResourceResult } from './credentials-mask.js';
 
 /**
@@ -133,11 +136,19 @@ export function botProfileRank(profile: AccessProfile): number {
 /** Resources that list other callers' accounts and error text. A bot profile gets none of them. */
 const BOT_HIDDEN_RESOURCES = new Set(['telemetry-activity']);
 
+/** Where a bot's resource reads are recorded, and under which actor. */
+export interface ResourceRecord {
+  audit: AuditStore | null;
+  actor: string;
+}
+
 /**
- * Wraps a server so that, for a bot profile, the hidden resources are never registered and the text
- * of every other resource answer passes the credentials mask.
+ * Wraps a server so that, for a bot profile, the hidden resources are never registered and every other
+ * resource read is recorded first and then answered with its text passed through the credentials mask.
+ * The row (`resource:<uri or name>`, class `read`) is written and awaited BEFORE the callback runs, like a
+ * tool call; when the insert fails, or there is no call record, the read is refused and the callback never runs.
  */
-export function withoutHiddenResources<T extends object>(server: T, profile: AccessProfile): T {
+export function withoutHiddenResources<T extends object>(server: T, profile: AccessProfile, record: ResourceRecord = { audit: null, actor: 'operator' }): T {
   if (!isBotProfile(profile)) return server;
   return new Proxy(server, {
     get(target, prop, receiver) {
@@ -148,7 +159,38 @@ export function withoutHiddenResources<T extends object>(server: T, profile: Acc
         const last = rest.length - 1;
         const read = rest[last];
         if (typeof read === 'function') {
-          rest[last] = async (...args: unknown[]) => maskResourceResult(await (read as (...a: unknown[]) => Promise<never>)(...args));
+          rest[last] = async (...args: unknown[]) => {
+            const first = args[0];
+            const where = first instanceof URL ? first.href : String(name);
+            const row = {
+              id: newAuditId(),
+              at: new Date().toISOString(),
+              actor: record.actor,
+              profile,
+              tool: `resource:${where}`,
+              toolClass: 'read',
+              versionIds: [],
+              argsHash: hashArgs({ resource: where }),
+              outcome: 'started' as const,
+              errorCode: null,
+              approver: null,
+            };
+            try {
+              if (!record.audit) throw new Error('no call record');
+              await record.audit.insert(row);
+            } catch (error) {
+              console.error(`app-review call record: insert failed for ${row.tool}: ${error instanceof Error ? error.message : String(error)}`);
+              throw new Error('AUDIT_WRITE_FAILED: The call record could not be written, so the resource was not read.');
+            }
+            try {
+              const answer = maskResourceResult(await (read as (...a: unknown[]) => Promise<never>)(...args));
+              await record.audit.setOutcome(row.id, 'ok', null).catch(() => undefined);
+              return answer;
+            } catch (error) {
+              await record.audit.setOutcome(row.id, 'error', 'UNEXPECTED_ERROR').catch(() => undefined);
+              throw error;
+            }
+          };
         }
         return (value as (...a: unknown[]) => unknown).call(target, name, ...rest);
       };
@@ -164,4 +206,30 @@ export function profileFromAccessPath(pathname: string): AccessProfile | null {
     if (under(`/access/${profile}/mcp`) || under(`/access/${profile}/sse`)) return profile;
   }
   return null;
+}
+
+/**
+ * An account id as a bot may see it. The fallback id `oauth:<email>` holds an email, so a bot gets a
+ * stable short hash instead (`acct_` + 12 hex of the SHA-256 of the account part). A `#<profile>` suffix
+ * stays. The stored value is not changed. A reviewer sees the id as it is.
+ */
+export function accountIdForProfile(profile: AccessProfile, accountId: string): string;
+export function accountIdForProfile(profile: AccessProfile, accountId: string | null | undefined): string | null | undefined;
+export function accountIdForProfile(profile: AccessProfile, accountId: string | null | undefined): string | null | undefined {
+  if (!accountId || !isBotProfile(profile) || !accountId.includes('@')) return accountId;
+  const suffix = /#(?:reviewer|bot-read|bot-draft|bot-decide)$/.exec(accountId)?.[0] ?? '';
+  const account = accountId.slice(0, accountId.length - suffix.length);
+  return `acct_${createHash('sha256').update(account).digest('hex').slice(0, 12)}${suffix}`;
+}
+
+/**
+ * The transport an Access path serves, read from its path segments (`mcp` = streamable HTTP, `sse` = SSE),
+ * whatever the order or depth (`/access/<profile>/sse/message`, `/access/<profile>/mcp/sse`). Null when the
+ * path is not an Access path or names no transport. A path with both segments counts as SSE.
+ */
+export function transportFromAccessPath(pathname: string): 'streamable-http' | 'sse' | null {
+  const segments = pathname.split('/').filter(Boolean);
+  if (segments[0] !== 'access') return null;
+  if (segments.includes('sse')) return 'sse';
+  return segments.includes('mcp') ? 'streamable-http' : null;
 }

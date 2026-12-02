@@ -29,6 +29,17 @@ const SECRET_KEY_NAME = /^(password|passwd|pwd|passcode|passwort|pw|pin|secret|c
 /** `pass` alone is a word too ("pass: yes"), so it is a secret key only when an object or an array sits under it. */
 const CONTAINER_KEY_NAME = /^pass$/i;
 const LOGIN_KEY_NAME = /^login$/i;
+/**
+ * A key whose name, lower-cased with separators removed, holds one of these words is a secret key:
+ * `testPassword`, `adminPassword`, `passphrase`, `apiToken`, `x-api-key`. Keys that end in a word that
+ * describes a secret and is not one (`tokenType`, `tokenEndpoint`, `passwordPolicy`, `secretRequired`) stay.
+ */
+const SECRET_KEY_WORD = /(?:password|passwd|passphrase|secret|token|apikey|privatekey|credential)/;
+const SECRET_KEY_DESCRIPTOR = /(?:type|endpoint|url|uri|expiry|expires|expiresat|expiresin|count|limit|policy|required|protected|configured|present|ttl|length)$/;
+const isSecretKeyBySubstring = (name: string) => {
+  const flat = name.toLowerCase().replace(/[\s_.-]/g, '');
+  return SECRET_KEY_WORD.test(flat) && !SECRET_KEY_DESCRIPTOR.test(flat);
+};
 const ENV_SECRET_WORD = /(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY)/;
 /** An environment-style name such as `STRIPE_SECRET_KEY`. Two linear tests, not one pattern with two open runs. */
 const isEnvSecretName = (name: string) => /^[A-Z0-9_]+$/.test(name) && ENV_SECRET_WORD.test(name);
@@ -56,17 +67,26 @@ const LABEL_START = '(?<![A-Za-z0-9])';
 const TAG = '<\\/?(?:b|i|u|em|strong|code|pre|tt|kbd|span|p|br|div|mark|small|font|td|th|li)\\s?\\/?>';
 const MARK = `(?:[*_\`]|${TAG})`;
 const SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*)`;
-// "password is X" and "password - X" only for the labels that are rarely prose on their own.
-const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+is\\s+|\\s+-\\s+)`;
+// "password is X", "password was X" and "password - X" (also with a long dash) only for the labels that are rarely prose on their own.
+const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+|\\s+[-–—]\\s+)`;
 // A value that is already masked stays as it is, so masking twice does not break JSON.
 // The value never starts with a character the gap before it could take, so a shorter gap finds no other value.
 const VALUE = `(?![*_\`]|${TAG})(?!["']?\\[masked)("[^"]*"|'[^']*'|\\S+)`;
 const PAIR_TAIL = '(?:\\s+/\\s+\\S+)?';
-const PASSWORD_TEXT = new RegExp(
-  `${LABEL_START}(password|passwort|passwd|pwd|passcode)${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}`,
-  'gi',
-);
-const SHORT_PASSWORD_TEXT = new RegExp(`${LABEL_START}(pass|pin|pw|credentials|creds)${SEPARATOR}${VALUE}${PAIR_TAIL}`, 'gi');
+// A password can be several words. When the rest of the line is short (60 characters or less, not counting closing
+// quotes or brackets and the end of the line), it all goes. A longer line keeps everything after the first word.
+// The extension is bounded and lazy, so each label costs at most 60 steps.
+const LINE_REST = `(?:[ \\t]+[^\\r\\n]{0,60}?(?=["')\\]}>,;]*[ \\t]*(?:\\r?\\n|$)))?`;
+const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase';
+const PASSWORD_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS})${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
+// "Password (admin): X", "Password (test account) - X"
+const PASSWORD_PAREN_TEXT = new RegExp(`${LABEL_START}((?:${PASSWORD_LABELS})\\s*\\([^)\\n]{1,40}\\))${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
+// The same word in other languages: "Mot de passe: X", "Contraseña: X", "senha: X". A colon or equals sign only.
+const FOREIGN_PASSWORD_LABELS = 'mot[ _-]de[ _-]passe|motdepasse|contrase[nñ]a|contrasena|senha|kennwort|wachtwoord|passord|l[oö]senord|parola|пароль';
+const FOREIGN_PASSWORD_TEXT = new RegExp(`${LABEL_START}(${FOREIGN_PASSWORD_LABELS})${SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
+// `credentials: 'same-origin'` is a fetch option in the console scripts this server makes, not a secret.
+const FETCH_CREDENTIALS_MODE = `(?!["'](?:same-origin|include|omit)["'])`;
+const SHORT_PASSWORD_TEXT = new RegExp(`${LABEL_START}(pass|pin|pw|credentials|creds)${SEPARATOR}${FETCH_CREDENTIALS_MODE}${VALUE}${PAIR_TAIL}`, 'gi');
 const SECRET_TEXT = new RegExp(
   `${LABEL_START}(api[ _-]?key|apikey|client[ _-]?secret|secret[ _-]?key|secret|access[ _-]?token|token|otp|2fa[ _-]?code)${SEPARATOR}(?!\\[masked)[A-Za-z0-9_\\-.~+/=]{6,}`,
   'gi',
@@ -75,12 +95,53 @@ const SECRET_TEXT = new RegExp(
 const LOGIN_TEXT = new RegExp(`${LABEL_START}(login)${SEPARATOR}([^\\s/:]+\\s*(?:/|:(?!//))\\s*)(?!\\[masked)\\S+`, 'gi');
 // "password for demo is X", "password for the test account: X": up to 5 words after "for".
 const PASSWORD_FOR_TEXT = new RegExp(
-  `${LABEL_START}(password|passwort|passwd|pwd|passcode)(\\s+for(?:\\s+[A-Za-z0-9_.'-]{1,30}){1,5}(?:\\s*[:=：]\\s*|\\s+is\\s+))${VALUE}${PAIR_TAIL}`,
+  `${LABEL_START}(${PASSWORD_LABELS})(\\s+for(?:\\s+[A-Za-z0-9_.'-]{1,30}){1,5}(?:\\s*[:=：]\\s*|\\s+(?:is|was)\\s+))${VALUE}${PAIR_TAIL}${LINE_REST}`,
   'gi',
 );
 // "pass is X", and "pw X" only for a token of 6 or more characters that holds a digit or a symbol.
 const PASS_IS_TEXT = new RegExp(`${LABEL_START}(pass)(\\s+is\\s+)(?!\\[masked)(\\S{4,})`, 'gi');
 const PW_SPACE_TEXT = new RegExp(`${LABEL_START}(pwd|pw)( )(?!\\[masked)(?=\\S*[^\\sA-Za-z])(\\S{6,})`, 'gi');
+// "client secret X": a label and a token of 8 or more characters that holds a digit, with no separator.
+const SECRET_SPACE_TEXT = new RegExp(`${LABEL_START}(client[ _-]?secret|secret[ _-]?key|api[ _-]?key|access[ _-]?token)( )(?!\\[masked)(?=[A-Za-z0-9_\\-.~+/=]*\\d)([A-Za-z0-9_\\-.~+/=]{8,})`, 'gi');
+// A label that ends an identifier: adminPassword: X, test_password=X, userPass: X, apiToken: X. The identifier is
+// read as one bounded run and judged by a second test in the masker, so a word such as "bypass" or "Note" stays.
+const IDENT_SEPARATOR_TEXT = new RegExp(`(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]{1,60})${SEPARATOR}`, 'g');
+const IDENT_VALUE = new RegExp(VALUE, 'y');
+const IDENT_TOKEN_VALUE = /(?![*_`]|["']?\[masked)(?:"[A-Za-z0-9_\-.~+/=]{6,}"|'[A-Za-z0-9_\-.~+/=]{6,}'|[A-Za-z0-9_\-.~+/=]{6,})/y;
+const PASSWORD_WORDS = new Set(['password', 'passwd', 'pwd', 'pass', 'passcode', 'passphrase', 'pin']);
+const TOKEN_WORDS = new Set(['secret', 'token', 'otp', 'apikey']);
+const KEY_PREFIX_WORDS = new Set(['api', 'secret', 'private', 'access', 'client']);
+/** Splits camel case and snake case: `adminPassword` and `admin_password` both read as ["admin", "password"]. */
+const identWords = (ident: string) => ident.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[\s_-]+/).filter(Boolean);
+function identLabelKind(ident: string): 'password' | 'token' | null {
+  const words = identWords(ident);
+  const last = words[words.length - 1] ?? '';
+  if (PASSWORD_WORDS.has(last)) return 'password';
+  if (TOKEN_WORDS.has(last)) return 'token';
+  if (last === 'key' && KEY_PREFIX_WORDS.has(words[words.length - 2] ?? '')) return 'token';
+  return null;
+}
+function maskIdentifierLabels(text: string): string {
+  let out = '';
+  let cursor = 0;
+  for (const found of text.matchAll(IDENT_SEPARATOR_TEXT)) {
+    const start = found.index! + found[0].length;
+    if (found.index! < cursor) continue;
+    const kind = identLabelKind(found[1]!);
+    if (!kind) continue;
+    const pattern = kind === 'password' ? IDENT_VALUE : IDENT_TOKEN_VALUE;
+    pattern.lastIndex = start;
+    const value = pattern.exec(text);
+    if (!value) continue;
+    out += `${text.slice(cursor, start)}${MASK}`;
+    cursor = start + value[0].length;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+// Query strings: ?auth=X, &token=X, &api_key=X (a value of 8 or more characters).
+const QUERY_TEXT = /([?&](?:auth|token|key|secret|password|passwd|pwd|access_token|refresh_token|id_token|api_key|apikey|api-key|client_secret)=)(?!\[masked)[^\s&#"'<>]{8,}/gi;
+// A Slack incoming webhook address carries its secret in the path.
+const SLACK_WEBHOOK_TEXT = /(?:https?:\/\/)?hooks\.slack\.com\/services\/[A-Za-z0-9\/_-]{8,}/g;
 // STRIPE_SECRET_KEY=X, API_TOKEN: X. The name is read as one run and judged by a second test in the replacer.
 const ENV_TEXT = new RegExp(`(?<![A-Za-z0-9_])([A-Z0-9_]{4,})${SEPARATOR}${VALUE}`, 'g');
 // https://user:X@host
@@ -94,12 +155,48 @@ const BEARER_TEXT = /(?<![A-Za-z0-9])(Bearer\s+)(?!\[masked)[A-Za-z0-9._~+/=-]{1
 // Values with no label: a JSON Web Token, and tokens that begin with a known prefix.
 const JWT_TEXT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const PREFIX_TOKEN_TEXT =
-  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35})/g;
+  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35})/g;
 // A private key block: the body is bounded, so a header with no end costs a bounded read.
 const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
 // | Password | X |  (a table row; the value is the cell after the label cell)
-const TABLE_LABEL = '(?:password|passwort|passwd|pwd|passcode|pass|pw|pin|otp|secret|token|api[ _-]?key|apikey|client[ _-]?secret|secret[ _-]?key|access[ _-]?token|credentials?|creds)';
+const TABLE_LABEL = `(?:${PASSWORD_LABELS}|${FOREIGN_PASSWORD_LABELS}|pass|pw|pin|otp|secret|token|api[ _-]?key|apikey|client[ _-]?secret|secret[ _-]?key|access[ _-]?token|credentials?|creds)`;
 const TABLE_TEXT = new RegExp(`(\\|(?:[ \\t]|${MARK})*${TABLE_LABEL}(?:[ \\t]|${MARK})*\\|(?:[ \\t]|${MARK})*)(?!\\[masked)([^|\\n \\t][^|\\n]{0,500})`, 'gi');
+
+const TABLE_CELL_LABEL = new RegExp(`^(?:[ \\t]|${MARK})*${TABLE_LABEL}(?:[ \\t]|${MARK})*$`, 'i');
+const TABLE_RULE = /^[ \t|:+-]+$/;
+const MAX_TABLE_LINE = 2000;
+
+/**
+ * A horizontal table: a header row with a cell that holds a label (`| User | Password |`) hides the cell in the same
+ * column of the next row (after an optional `|---|---|` rule). A row that already holds a mask is a vertical row and is not a header.
+ * One pass over the lines; a line longer than MAX_TABLE_LINE is skipped.
+ */
+function maskTables(text: string): string {
+  if (!text.includes('|') || !text.includes('\n')) return text;
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length - 1; i += 1) {
+    const head = lines[i]!;
+    if (head.length > MAX_TABLE_LINE || !head.includes('|') || head.includes(MASK)) continue;
+    const cells = head.split('|');
+    const columns = cells.flatMap((cell, index) => (TABLE_CELL_LABEL.test(cell) ? [index] : []));
+    if (columns.length === 0) continue;
+    let next = i + 1;
+    const rule = lines[next]!.replace(/\r$/, '');
+    if (rule.length <= MAX_TABLE_LINE && rule.includes('-') && TABLE_RULE.test(rule)) next += 1;
+    const row = lines[next];
+    if (row === undefined || row.length > MAX_TABLE_LINE || !row.includes('|')) continue;
+    const values = row.split('|');
+    for (const column of columns) {
+      const value = values[column];
+      if (value === undefined || value.trim() === '' || value.includes(MASK)) continue;
+      const lead = value.length - value.trimStart().length;
+      const trail = value.length - value.trimEnd().length;
+      values[column] = `${value.slice(0, lead)}${MASK}${value.slice(value.length - trail)}`;
+    }
+    lines[next] = values.join('|');
+  }
+  return lines.join('\n');
+}
 
 const MASK = '[masked]';
 const LINE_LABEL = /^[ \t*_`#>|-]*(?:password|passwort|passwd|pwd|passcode|pw|pin|secret|token|api[ _-]?key)[ \t*_`:]*$/i;
@@ -135,7 +232,7 @@ function maskLines(text: string): string {
 export function maskCredentialText(text: string): string {
   const clean = text.replace(ZERO_WIDTH, '');
   const keepLabel = (_match: string, label: string, separator: string) => `${label}${separator}${MASK}`;
-  const masked = maskLines(
+  const masked = maskLines(maskTables(maskIdentifierLabels(
     clean
       .replace(PRIVATE_KEY_TEXT, MASK)
       .replace(JWT_TEXT, MASK)
@@ -144,18 +241,23 @@ export function maskCredentialText(text: string): string {
       .replace(AUTHORIZATION_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(BEARER_TEXT, (_match, label: string) => `${label}${MASK}`)
       .replace(PASSWORD_FOR_TEXT, keepLabel)
+      .replace(PASSWORD_PAREN_TEXT, keepLabel)
       .replace(PASSWORD_TEXT, keepLabel)
+      .replace(FOREIGN_PASSWORD_TEXT, keepLabel)
       .replace(SHORT_PASSWORD_TEXT, keepLabel)
       .replace(SECRET_TEXT, keepLabel)
       .replace(PASS_IS_TEXT, keepLabel)
       .replace(PW_SPACE_TEXT, keepLabel)
+      .replace(SECRET_SPACE_TEXT, keepLabel)
+      .replace(QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
+      .replace(SLACK_WEBHOOK_TEXT, MASK)
       .replace(ENV_TEXT, (match: string, name: string, separator: string, value: string) =>
         // Like the label lists above: a short value after a secret-type name stays, "SECRET_KEY: abc12".
         isEnvSecretName(name) && (value.length >= 6 || /PASS(WOR)?D/.test(name)) ? `${name}${separator}${MASK}` : match,
       )
       .replace(TABLE_TEXT, (_match, head: string, cell: string) => `${head}${MASK}${cell.slice(cell.trimEnd().length)}`)
       .replace(LOGIN_TEXT, (_match, label: string, separator: string, user: string) => `${label}${separator}${user}${MASK}`),
-  );
+  )));
   return masked === clean ? text : masked;
 }
 
@@ -199,7 +301,7 @@ function walk(value: unknown, depth: number): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
     const name = key.replace(KEY_DECORATION, '').trim();
-    const secretKey = SECRET_KEY_NAME.test(name) || isEnvSecretName(name);
+    const secretKey = SECRET_KEY_NAME.test(name) || isEnvSecretName(name) || isSecretKeyBySubstring(name);
     const container = child !== null && typeof child === 'object';
     if (isCredentialKey(key)) out[key] = isEmpty(child) ? null : MASKED_VALUE;
     else if (container && (secretKey || CONTAINER_KEY_NAME.test(name) || LOGIN_KEY_NAME.test(name))) out[key] = maskAllStrings(child, depth + 1);
