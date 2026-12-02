@@ -184,3 +184,40 @@ describe('holes that a first review of the rule found', () => {
     expect(withholdPrivateText({ title: 'Docs page', body: 'How to register an app.' })).toEqual({ title: 'Docs page', body: 'How to register an app.' });
   });
 });
+
+describe('answer shapes that an outside safety pass found', () => {
+  const FLAG = /^\[withheld from a bot profile: text is present, \d+ characters, sign-in words (yes|no)\]$/;
+
+  it('withholds text inside a record under a private key', () => {
+    const out = withholdPrivateText({ notes: { text: 'Log in: demo / Zxcvbn9961', more: ['pw Zxcvbn9962'], count: 2 } });
+    expect(JSON.stringify(out)).not.toMatch(/Zxcvbn99/);
+    expect((out.notes as { text: string }).text).toMatch(FLAG);
+    expect((out.notes as { count: number }).count).toBe(2);
+  });
+
+  it('keeps the records of an Admin listing check under the key notes', () => {
+    const notes = [{ field: 'website', message: '"example" is not an http or https URL.' }];
+    expect(withholdPrivateText({ notes })).toEqual({ notes });
+  });
+
+  it('withholds the text of a comment under a key that is not body', () => {
+    const out = withholdPrivateText({
+      comments: [{
+        id: 7, createdAt: '2026-01-05T10:00:00Z', isPublic: true, author: { role: 'end-user' },
+        body: { text: 'pw Zxcvbn9963' }, html_body: '<p>pw Zxcvbn9964</p>', plain_body: 'pw Zxcvbn9965', content: 'pw Zxcvbn9966', metadata: { note: 'pw Zxcvbn9967' },
+      }],
+    }) as { comments: Array<Record<string, unknown>> };
+    expect(JSON.stringify(out)).not.toMatch(/Zxcvbn99/);
+    expect(out.comments[0]).toMatchObject({ id: 7, createdAt: '2026-01-05T10:00:00Z', isPublic: true, author: { role: 'end-user' } });
+  });
+
+  it('keeps every key of a public message of the review team', () => {
+    const comment = { id: 8, isPublic: true, author: { role: 'agent' }, body: 'Please fix the icon.', html_body: '<p>Please fix the icon.</p>' };
+    expect(withholdPrivateText({ comments: [comment] })).toEqual({ comments: [comment] });
+  });
+
+  it('reads a JSON text item that starts with a byte order mark', () => {
+    const out = withholdToolResult({ content: [{ type: 'text', text: '\uFEFF' + JSON.stringify({ notes: 'pw Zxcvbn9968' }) }] });
+    expect(out.content![0]!.text).not.toContain('Zxcvbn9968');
+  });
+});

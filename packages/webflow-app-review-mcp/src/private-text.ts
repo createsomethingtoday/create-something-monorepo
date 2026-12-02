@@ -51,11 +51,12 @@ function hasText(value: unknown): value is string {
 
 /**
  * True when the record is a comment that a bot must not read: one that the review team did not write, or an
- * internal note. A record is a comment when it has a `body` and an `authorRole` or `author` key. A comment with
- * no readable role counts. A record with a `body` and neither key is not a comment (a request echo, a docs page).
+ * internal note. A record is a comment when it has a text key (`body`, `html_body`, `content`, ...) and an `authorRole`
+ * or `author` key. A comment with no readable role counts. A record with a text key and neither author key is not a
+ * comment (a request echo, a docs page).
  */
 function isOutsideComment(record: Record<string, unknown>): boolean {
-  if (typeof record.body !== 'string') return false;
+  if (!Object.keys(record).some((key) => COMMENT_TEXT_KEYS.has(plainKey(key)))) return false;
   if ('authorRole' in record) return !(typeof record.authorRole === 'string' && record.authorRole.trim().toLowerCase() === 'reviewer');
   if (!('author' in record)) return false;
   if (record.isPublic === false) return true;
@@ -63,6 +64,35 @@ function isOutsideComment(record: Record<string, unknown>): boolean {
   if (author === null || typeof author !== 'object' || Array.isArray(author)) return true;
   const role = (author as Record<string, unknown>).role;
   return !(typeof role === 'string' && STAFF_ROLE.test(role.trim()));
+}
+
+/** A key name with no case and no separator: `html_body`, `htmlBody` and `HTML Body` are one name. */
+const plainKey = (key: string): string => key.replace(/[_\s-]/g, '').toLowerCase();
+
+/** The keys under which a comment holds its text. A record with an author and one of them is a comment. */
+const COMMENT_TEXT_KEYS = new Set(['body', 'htmlbody', 'plainbody', 'content', 'text', 'comment', 'message']);
+
+/** The keys of a comment that hold no text of its author. Every other key of a withheld comment becomes a flag. */
+const COMMENT_KEPT_KEYS = new Set([
+  'id', 'createdat', 'editedat', 'releasedat', 'ispublic', 'visibility', 'resolution', 'author', 'authorrole', 'authoremail',
+  'parentid', 'assetref', 'versionref', 'rubricref', 'attachments',
+]);
+
+/** One record of the Admin listing check (`{ field, message }`). The server writes it, so it is not private text. */
+function isCheckNote(record: Record<string, unknown>): boolean {
+  const keys = Object.keys(record);
+  return keys.length === 2 && typeof record.field === 'string' && typeof record.message === 'string';
+}
+
+/** Every text inside a private value becomes a flag: a string, a list, or a record with the text under any key. */
+function withholdDeep(value: unknown, depth: number): unknown {
+  if (hasText(value)) return withheldFlag(value);
+  if (depth > MAX_DEPTH) return value === null || typeof value !== 'object' ? value : withheldFlag(JSON.stringify(value));
+  if (Array.isArray(value)) return value.map((item) => withholdDeep(item, depth + 1));
+  if (value === null || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  if (isCheckNote(record)) return walk(record, depth + 1);
+  return Object.fromEntries(Object.entries(record).map(([key, child]) => [key, withholdDeep(child, depth + 1)]));
 }
 
 function walk(value: unknown, depth: number): unknown {
@@ -87,15 +117,18 @@ function walk(value: unknown, depth: number): unknown {
   const outside = isOutsideComment(record);
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(record)) {
-    if (isPrivateKey(key) && hasText(child)) out[key] = withheldFlag(child);
-    // A lookup field gives a list of texts. A list of records (the notes of an Admin listing check) is walked as usual.
-    else if (isPrivateKey(key) && Array.isArray(child)) out[key] = child.map((item) => (hasText(item) ? withheldFlag(item) : walk(item, depth + 1)));
-    else if (outside && key === 'body' && hasText(child)) out[key] = withheldFlag(child);
+    // A private key: a text, a list of texts (a lookup field) or a record that holds the text. The records of an Admin
+    // listing check stay.
+    if (isPrivateKey(key)) out[key] = withholdDeep(child, depth + 1);
     else if (outside && key === 'attachments' && Array.isArray(child)) {
       out[key] = child.map((item) =>
         item !== null && typeof item === 'object' ? { ...(item as Record<string, unknown>), fileName: null, url: null } : null,
       );
-    } else out[key] = walk(child, depth + 1);
+    }
+    // A withheld comment keeps only the keys that hold no text of its author. The text can be under `body`, `html_body`,
+    // `plain_body` or a key that this file does not know.
+    else if (outside && !COMMENT_KEPT_KEYS.has(plainKey(key))) out[key] = withholdDeep(child, depth + 1);
+    else out[key] = walk(child, depth + 1);
   }
   return out;
 }
@@ -107,7 +140,8 @@ export function withholdPrivateText<T>(value: T): T {
 
 function withholdTextItem(text: string): string {
   try {
-    const parsed: unknown = JSON.parse(text);
+    // A byte order mark before the JSON does not stop the read.
+    const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
     const changed = withholdPrivateText(parsed);
     return JSON.stringify(changed) === JSON.stringify(parsed) ? text : JSON.stringify(changed, null, text.includes('\n') ? 2 : undefined);
   } catch {
