@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createMemoryAuditStore } from './audit.js';
 import type { AirtableClient } from './airtable.js';
-import { CREDENTIAL_KEYS, MASKED_VALUE, maskCredentialText, maskCredentials, maskResourceResult, maskToolResult } from './credentials-mask.js';
+import { CREDENTIAL_KEYS, MASKED_VALUE, maskCredentialText, maskCredentials, maskResourceResult, maskTextItem, maskToolResult } from './credentials-mask.js';
 import { FIELD_IDS } from './schema.js';
 import type { AccessProfile } from './profiles.js';
 import type { ReviewCommentsClient } from './review-comments.js';
@@ -640,6 +640,152 @@ describe('shapes found by the third review', () => {
   });
 });
 
+describe('shapes found by the fourth review', () => {
+  const S = 'Qx4' + '-fake-' + 'secret8';
+  const T = 'x'.repeat(24);
+  const gone = (text: string, secret = S) => {
+    const masked = maskCredentialText(text);
+    expect(masked, text).toContain('[masked]');
+    expect(masked, text).not.toContain(secret);
+    return masked;
+  };
+
+  it.each([
+    ['password X', `password ${S}`],
+    ['Passcode 482913', 'Passcode ' + '4829' + '13'],
+    ['pwd with two spaces', `pwd  ${S}`],
+  ])('masks a password label and a token with no separator: %s', (_label, text) => {
+    const masked = gone(text, text.split(/ +/)[1]);
+    expect(masked).toMatch(/^(?:password|Passcode|pwd) +\[masked\]$/);
+  });
+
+  it.each([
+    ['password -> X', `password -> ${S}`],
+    ['password → X', `password → ${S}`],
+    ['password | X', `password | ${S}`],
+    ['Password | X on a line of its own', `Login\nPassword | ${S}\nNext line`],
+  ])('masks an arrow or a pipe after a password label: %s', (_label, text) => {
+    gone(text);
+  });
+
+  it('keeps the label, the arrow and the pipe', () => {
+    expect(maskCredentialText(`password -> ${S}`)).toBe('password -> [masked]');
+    expect(maskCredentialText(`password | ${S}`)).toBe('password | [masked]');
+  });
+
+  it.each([
+    ['a pair in parentheses after a label', `Demo account (demo@example.test / ${S})`],
+    ['a pair in parentheses with no spaces', `Test login (demo@example.test/${S})`],
+    ['a pipe pair after a label', `Credentials: demo@example.test | ${S}`],
+    ['a pair in parentheses after a line', `Use this account:\n(demo@example.test / ${S})`],
+    ['a pipe pair after a line', `Test login\ndemo@example.test | ${S}`],
+  ])('masks %s', (_label, text) => {
+    gone(text);
+  });
+
+  it('keeps the user and the brackets of a pair', () => {
+    expect(maskCredentialText(`Demo account (demo@example.test / ${S})`)).toBe('Demo account (demo@example.test / [masked])');
+    expect(maskCredentialText(`Test login\ndemo@example.test | ${S}`)).toBe('Test login\ndemo@example.test | [masked]');
+  });
+
+  it.each([
+    ['curl -u', `curl -u demo:${S} https://example.test/api`],
+    ['--user', `curl --user demo:${S} https://example.test/api`],
+    ['--user= with quotes', `curl --user="demo:${S}" https://example.test/api`],
+  ])('masks the part after the colon: %s', (_label, text) => {
+    expect(gone(text)).toContain('demo:[masked]');
+  });
+
+  it('masks URL user information with an empty user', () => {
+    expect(maskCredentialText(`redis://:${S}@cache.example.test:6379`)).toBe('redis://:[masked]@cache.example.test:6379');
+  });
+
+  it.each([
+    ['Cookie:', `Cookie: session=${S}; theme=dark`],
+    ['Set-Cookie:', `Set-Cookie: sid=${S}; Path=/; HttpOnly`],
+    ['a header in a curl line', `curl -H "Cookie: sid=${S}" https://example.test`],
+  ])('masks the value of a %s header', (_label, text) => {
+    gone(text);
+  });
+
+  it('keeps the header name and the closing quote', () => {
+    expect(maskCredentialText(`Set-Cookie: sid=${S}; Path=/`)).toBe('Set-Cookie: [masked]');
+    expect(maskCredentialText(`curl -H "Cookie: sid=${S}" https://example.test`)).toBe('curl -H "Cookie: [masked]" https://example.test');
+  });
+
+  it.each([
+    ['ya29.', 'ya' + '29.' + T],
+    ['SG.', 'S' + 'G.' + T + '.' + T],
+    ['npm_', 'np' + 'm_' + T],
+  ])('masks a token with the prefix %s', (_label, token) => {
+    expect(maskCredentialText(`use ${token} here`)).toBe('use [masked] here');
+  });
+
+  it.each([
+    ['Polish', `Hasło: ${S}`],
+    ['Turkish', `Şifre: ${S}`],
+    ['Italian', `parola: ${S}`],
+    ['Dutch', `wachtwoord: ${S}`],
+    ['Swedish', `lösenord: ${S}`],
+    ['Japanese', `パスワード：${S}`],
+    ['Chinese (simplified)', `密码: ${S}`],
+    ['Chinese (traditional)', `密碼: ${S}`],
+    ['Korean', `비밀번호: ${S}`],
+    ['Spanish clave', `Clave: ${S}`],
+    ['Spanish with words', `Contraseña de prueba: ${S}`],
+    ['French with words', `Mot de passe de test: ${S}`],
+    ['Portuguese with words', `Senha de teste: ${S}`],
+    ['German', `Kennwort: ${S}`],
+    ['Russian', `пароль: ${S}`],
+    ['three words', `Clave de la cuenta: ${S}`],
+  ])('masks a password label in %s', (_label, text) => {
+    gone(text);
+  });
+
+  it('keeps the words between the label and the separator', () => {
+    expect(maskCredentialText(`Contraseña de prueba: ${S}`)).toBe('Contraseña de prueba: [masked]');
+  });
+
+  it('masks the JSON keys pass, authorization, cookie, set-cookie and _authToken', () => {
+    const masked = maskCredentials({ pass: S, authorization: `Basic ${S}`, cookie: `sid=${S}`, 'set-cookie': [`sid=${S}`], _authToken: S });
+    expect(JSON.stringify(masked)).not.toContain(S);
+    expect(masked).toEqual({ pass: MASKED_VALUE, authorization: MASKED_VALUE, cookie: MASKED_VALUE, 'set-cookie': [MASKED_VALUE], _authToken: MASKED_VALUE });
+    expect(maskTextItem(JSON.stringify({ Authorization: 'Bearer abc', Cookie: 'a=1' }))).not.toMatch(/abc|a=1/);
+  });
+
+  it('masks _authToken in an npm config line', () => {
+    expect(maskCredentialText(`//registry.example.test/:_authToken=${S}`)).toBe('//registry.example.test/:_authToken=[masked]');
+  });
+
+  it('leaves a flag or a result under pass', () => {
+    expect(maskCredentials({ pass: 'yes', other: { pass: 'failed' }, list: [{ pass: 'N/A' }] })).toEqual({ pass: 'yes', other: { pass: 'failed' }, list: [{ pass: 'N/A' }] });
+  });
+
+  it('leaves tables and URLs that look like the new shapes', () => {
+    // A header cell with a pipe: the table mask reads the column, the pipe pattern leaves the header.
+    expect(maskCredentialText('Password | Hint\n--- | ---\nabc | def')).toBe('Password | Hint\n--- | ---\n[masked] | def');
+    for (const text of [
+      '| User | Password |\n| --- | --- |',
+      'Test the page at https://demo@example.test/app',
+      'Owner: admin@example.test | Role: owner',
+      'Password (8 characters or more) must hold a digit',
+      'docker run -u 1000 image',
+    ]) {
+      expect(maskCredentialText(text), text).toBe(text);
+    }
+  });
+
+  it.each([
+    'Passcode screens are not supported',
+    'password reset works',
+    'pass the test before review',
+    'cookie banner is missing',
+    'authorization flow fails',
+  ])('does not change prose: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+});
+
 describe('credential keys that hold objects and arrays', () => {
   it('masks every string inside, and keeps numbers, flags and the shape', () => {
     expect(maskCredentials({ password: { value: X, hint: 'a', n: 2, ok: true } })).toEqual({ password: { value: MASKED_VALUE, hint: MASKED_VALUE, n: 2, ok: true } });
@@ -699,6 +845,20 @@ describe('cost of the mask', () => {
     ['foreign labels', repeat('senha: mot de passe: contraseña ')],
     ['client secret with no digit', repeat('client secret abcdefghijkl ')],
     ['slack webhook prefixes that never end', repeat('hooks.slack.com/services/')],
+    ['password labels with short tokens', repeat('password a1 Passcode 12 pw  ')],
+    ['arrows and pipes with no value', repeat('password -> password | ')],
+    ['pipe labels on lines over a rule', repeat('password | a\n--- | ---\n')],
+    ['pairs with no intro', repeat('a@b | c (a@b / c) ')],
+    ['pairs on short lines after an intro', repeat('Demo login (a@b / c)\na@b | c\n')],
+    ['user names with no at sign', repeat('Test login ' + 'a'.repeat(250) + '\n')],
+    ['curl users with no colon', repeat('curl -u a --user b ')],
+    ['url user information with an empty user and no at sign', repeat('redis://:')],
+    ['cookie headers with no value', repeat('Cookie: Set-Cookie:')],
+    ['cookie headers on short lines', repeat('Set-Cookie: a=1\n')],
+    ['token prefixes that are too short', repeat('ya29.SG.npm_')],
+    ['foreign labels with words', repeat('hasło şifre clave de la cuenta パスワード 密码 ')],
+    ['foreign labels and white space', `clave${' '.repeat(MEGABYTE)}x`],
+    ['identifiers that start with an underscore', repeat('_authToken _a: ')],
   ])('masks 1 MB of %s in under 200 ms', (_label, text) => {
     const start = performance.now();
     maskCredentialText(text);

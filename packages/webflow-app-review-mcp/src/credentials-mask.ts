@@ -25,9 +25,13 @@ function isCredentialKey(key: string): boolean {
 }
 
 /** A key that is itself a secret label: a string under it is a secret, as in `{ "password": "..." }`. */
-const SECRET_KEY_NAME = /^(password|passwd|pwd|passcode|passwort|pw|pin|secret|client[ _-]?secret|secret[ _-]?key|api[ _-]?key|apikey|(?:access|refresh)[ _-]?token|token|otp|2fa[ _-]?code|private[ _-]?key|test[ _-]?login)$/i;
-/** `pass` alone is a word too ("pass: yes"), so it is a secret key only when an object or an array sits under it. */
+const SECRET_KEY_NAME = /^(password|passwd|pwd|passcode|passwort|pw|pin|secret|client[ _-]?secret|secret[ _-]?key|api[ _-]?key|apikey|(?:access|refresh)[ _-]?token|token|otp|2fa[ _-]?code|private[ _-]?key|test[ _-]?login|authorization|cookie|set[ _-]?cookie)$/i;
+/**
+ * `pass` alone is a word too ("pass: yes"): an object or an array under it is masked whole, and a string
+ * under it is masked unless it reads as a flag or a result.
+ */
 const CONTAINER_KEY_NAME = /^pass$/i;
+const PASS_FLAG = /^(?:yes|no|y|n|true|false|ok|none|n\/a|-|pass(?:ed)?|fail(?:ed)?|skip(?:ped)?)$/i;
 const LOGIN_KEY_NAME = /^login$/i;
 /**
  * A key whose name, lower-cased with separators removed, holds one of these words is a secret key:
@@ -67,12 +71,13 @@ const LABEL_START = '(?<![A-Za-z0-9])';
 const TAG = '<\\/?(?:b|i|u|em|strong|code|pre|tt|kbd|span|p|br|div|mark|small|font|td|th|li)\\s?\\/?>';
 const MARK = `(?:[*_\`]|${TAG})`;
 const SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*)`;
-// "password is X", "password was X" and "password - X" (also with a long dash) only for the labels that are rarely prose on their own.
-const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+|\\s+[-–—]\\s+)`;
+// "password is X", "password was X", "password - X" (also with a long dash) and "password -> X" only for the labels that are rarely prose on their own.
+const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+|\\s+[-–—]\\s+|[ \\t]*(?:->|→)[ \\t]*)`;
 // A value that is already masked stays as it is, so masking twice does not break JSON.
 // The value never starts with a character the gap before it could take, so a shorter gap finds no other value.
 const VALUE = `(?![*_\`]|${TAG})(?!["']?\\[masked)("[^"]*"|'[^']*'|\\S+)`;
-const PAIR_TAIL = '(?:\\s+/\\s+\\S+)?';
+// "user / X" and "user | X" after a label: both parts go.
+const PAIR_TAIL = '(?:\\s+/\\s+\\S+|[ \\t]+\\|[ \\t]+[^\\s|]+)?';
 // A password can be several words. When the rest of the line is short (60 characters or less, not counting closing
 // quotes or brackets and the end of the line), it all goes. A longer line keeps everything after the first word.
 // The extension is bounded and lazy, so each label costs at most 60 steps.
@@ -81,9 +86,11 @@ const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase';
 const PASSWORD_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS})${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
 // "Password (admin): X", "Password (test account) - X"
 const PASSWORD_PAREN_TEXT = new RegExp(`${LABEL_START}((?:${PASSWORD_LABELS})\\s*\\([^)\\n]{1,40}\\))${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
-// The same word in other languages: "Mot de passe: X", "Contraseña: X", "senha: X". A colon or equals sign only.
-const FOREIGN_PASSWORD_LABELS = 'mot[ _-]de[ _-]passe|motdepasse|contrase[nñ]a|contrasena|senha|kennwort|wachtwoord|passord|l[oö]senord|parola|пароль';
-const FOREIGN_PASSWORD_TEXT = new RegExp(`${LABEL_START}(${FOREIGN_PASSWORD_LABELS})${SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
+// The same word in other languages: "Mot de passe: X", "Contraseña de prueba: X", "senha de teste: X", "パスワード：X".
+// A colon or equals sign only. Up to three words may stand between the label and the separator; a word holds no separator.
+const FOREIGN_PASSWORD_LABELS = 'mot[ _-]de[ _-]passe|motdepasse|contrase[nñ]a|contrasena|senha|kennwort|wachtwoord|passord|l[oö]senord|parola|пароль|has[lł]o|[sş]ifre|clave|パスワード|密码|密碼|비밀번호';
+const FOREIGN_LABEL_WORDS = '(?:[ \\t]+[^\\s:=：|]{1,30}){0,3}';
+const FOREIGN_PASSWORD_TEXT = new RegExp(`${LABEL_START}((?:${FOREIGN_PASSWORD_LABELS})${FOREIGN_LABEL_WORDS})${SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
 // `credentials: 'same-origin'` is a fetch option in the console scripts this server makes, not a secret.
 const FETCH_CREDENTIALS_MODE = `(?!["'](?:same-origin|include|omit)["'])`;
 const SHORT_PASSWORD_TEXT = new RegExp(`${LABEL_START}(pass|pin|pw|credentials|creds)${SEPARATOR}${FETCH_CREDENTIALS_MODE}${VALUE}${PAIR_TAIL}`, 'gi');
@@ -98,14 +105,24 @@ const PASSWORD_FOR_TEXT = new RegExp(
   `${LABEL_START}(${PASSWORD_LABELS})(\\s+for(?:\\s+[A-Za-z0-9_.'-]{1,30}){1,5}(?:\\s*[:=：]\\s*|\\s+(?:is|was)\\s+))${VALUE}${PAIR_TAIL}${LINE_REST}`,
   'gi',
 );
-// "pass is X", and "pw X" only for a token of 6 or more characters that holds a digit or a symbol.
+// "pass is X", and "pw X", "password X", "Passcode 482913" only for a token of 6 or more characters that holds a digit
+// or a symbol. A token that opens a bracket ("Password (admin): X") is left to the patterns above.
 const PASS_IS_TEXT = new RegExp(`${LABEL_START}(pass)(\\s+is\\s+)(?!\\[masked)(\\S{4,})`, 'gi');
-const PW_SPACE_TEXT = new RegExp(`${LABEL_START}(pwd|pw)( )(?!\\[masked)(?=\\S*[^\\sA-Za-z])(\\S{6,})`, 'gi');
+const PASSWORD_SPACE_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS}|pw)( +)(?![(\\[])(?=\\S*[^\\sA-Za-z])(\\S{6,})`, 'gi');
+// "password | X" where X ends the line. A line under it that is a table rule makes it a table header, which maskTables reads.
+const PASSWORD_PIPE_TEXT = new RegExp(
+  `${LABEL_START}(${PASSWORD_LABELS})([ \\t]+\\|[ \\t]+)(?!\\[masked)([^\\s|]+)(?=[ \\t]*(?:\\r?\\n|$))(?![ \\t]*\\r?\\n[ \\t]*\\|?[ \\t]*:?-)`,
+  'gi',
+);
+// curl -u user:X and --user user:X: the user name stays.
+const CURL_USER_TEXT = /(?<![A-Za-z0-9-])((?:-u|--user)(?:[ \t]+|=)["']?[^\s:"']{1,100}:)(?!\[masked)[^\s"']{1,200}/g;
+// Cookie: X and Set-Cookie: X header lines: the value goes to the end of the line or the closing quote.
+const COOKIE_TEXT = new RegExp(`(?<![A-Za-z0-9-])((?:Set-)?Cookie${SEPARATOR})(?!["']?\\[masked)("[^"\\r\\n]*"|'[^'\\r\\n]*'|[^\\r\\n"']+)`, 'gi');
 // "client secret X": a label and a token of 8 or more characters that holds a digit, with no separator.
 const SECRET_SPACE_TEXT = new RegExp(`${LABEL_START}(client[ _-]?secret|secret[ _-]?key|api[ _-]?key|access[ _-]?token)( )(?!\\[masked)(?=[A-Za-z0-9_\\-.~+/=]*\\d)([A-Za-z0-9_\\-.~+/=]{8,})`, 'gi');
-// A label that ends an identifier: adminPassword: X, test_password=X, userPass: X, apiToken: X. The identifier is
-// read as one bounded run and judged by a second test in the masker, so a word such as "bypass" or "Note" stays.
-const IDENT_SEPARATOR_TEXT = new RegExp(`(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]{1,60})${SEPARATOR}`, 'g');
+// A label that ends an identifier: adminPassword: X, test_password=X, userPass: X, apiToken: X, _authToken=X. The
+// identifier is read as one bounded run and judged by a second test in the masker, so a word such as "bypass" or "Note" stays.
+const IDENT_SEPARATOR_TEXT = new RegExp(`(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]{1,60})${SEPARATOR}`, 'g');
 const IDENT_VALUE = new RegExp(VALUE, 'y');
 const IDENT_TOKEN_VALUE = /(?![*_`]|["']?\[masked)(?:"[A-Za-z0-9_\-.~+/=]{6,}"|'[A-Za-z0-9_\-.~+/=]{6,}'|[A-Za-z0-9_\-.~+/=]{6,})/y;
 const PASSWORD_WORDS = new Set(['password', 'passwd', 'pwd', 'pass', 'passcode', 'passphrase', 'pin']);
@@ -144,8 +161,8 @@ const QUERY_TEXT = /([?&](?:auth|token|key|secret|password|passwd|pwd|access_tok
 const SLACK_WEBHOOK_TEXT = /(?:https?:\/\/)?hooks\.slack\.com\/services\/[A-Za-z0-9\/_-]{8,}/g;
 // STRIPE_SECRET_KEY=X, API_TOKEN: X. The name is read as one run and judged by a second test in the replacer.
 const ENV_TEXT = new RegExp(`(?<![A-Za-z0-9_])([A-Z0-9_]{4,})${SEPARATOR}${VALUE}`, 'g');
-// https://user:X@host
-const URL_USERINFO_TEXT = /(\b[A-Za-z][A-Za-z0-9+.-]{1,15}:\/\/[^\s:@/]{1,100}:)(?!\[masked)[^\s@/]{1,200}(?=@)/g;
+// https://user:X@host, and redis://:X@host with an empty user
+const URL_USERINFO_TEXT = /(\b[A-Za-z][A-Za-z0-9+.-]{1,15}:\/\/[^\s:@/]{0,100}:)(?!\[masked)[^\s@/]{1,200}(?=@)/g;
 // Authorization: Bearer X, Authorization: Basic X. The scheme stays. A scheme followed by a mask is left alone.
 const AUTHORIZATION_TEXT = new RegExp(
   `${LABEL_START}(Authorization${SEPARATOR}(?:(?:Basic|Bearer|Digest|Token)\\s+)?)(?!\\[masked)(?!(?:Basic|Bearer|Digest|Token)\\s+["']?\\[masked)\\S+`,
@@ -155,7 +172,7 @@ const BEARER_TEXT = /(?<![A-Za-z0-9])(Bearer\s+)(?!\[masked)[A-Za-z0-9._~+/=-]{1
 // Values with no label: a JSON Web Token, and tokens that begin with a known prefix.
 const JWT_TEXT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const PREFIX_TOKEN_TEXT =
-  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35})/g;
+  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,})/g;
 // A private key block: the body is bounded, so a header with no end costs a bounded read.
 const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
 // | Password | X |  (a table row; the value is the cell after the label cell)
@@ -229,10 +246,41 @@ function maskLines(text: string): string {
   return lines.join('\n');
 }
 
+// "(demo@example.test / X)", "(demo@example.test | X)" and "demo@example.test | X": a user with an at sign and the part after it.
+// The second form needs white space around the separator, so a URL such as https://demo@host/path stays.
+const PAIR_USER = '[^\\s()/@|]{1,64}@[^\\s()/@|]{1,255}';
+const PAIR_TEXT = new RegExp(`(\\([ \\t]*${PAIR_USER}[ \\t]*[/|][ \\t]*|(?<![^\\s|:;,])${PAIR_USER}[ \\t]+[/|][ \\t]+)(?!\\[masked)([^\\s()|]{1,200})`, 'g');
+// The word must stand alone: "test" in a host name (example.test) or "demo" in demo@ is not an intro.
+const PAIR_INTRO = /(?<![.@\w-])(?:credentials?|demo|login|account|test)(?![\w@-])/i;
+
+/**
+ * A user and secret pair after a line or a label (on the same line, before the pair) that holds credentials,
+ * demo, login, account or test. The pattern runs over the whole text; each match reads at most MAX_LINE
+ * characters around it to find its line and the line before, and a line longer than MAX_LINE is skipped.
+ */
+function maskPairs(text: string): string {
+  if (!text.includes('@')) return text;
+  return text.replace(PAIR_TEXT, (match: string, head: string, _value: string, offset: number) => {
+    const before = text.slice(Math.max(0, offset - MAX_LINE - 1), offset);
+    const cut = before.lastIndexOf('\n');
+    const after = text.slice(offset, offset + MAX_LINE + 1);
+    const end = after.indexOf('\n');
+    if ((cut < 0 && offset > MAX_LINE) || (end < 0 ? after.length : end) + before.length - cut - 1 > MAX_LINE) return match;
+    const prefix = before.slice(cut + 1);
+    if (PAIR_INTRO.test(prefix)) return `${head}${MASK}`;
+    if (cut < 0) return match;
+    const lineStart = offset - prefix.length;
+    const prevText = text.slice(Math.max(0, lineStart - MAX_LINE - 2), lineStart - 1);
+    const prevCut = prevText.lastIndexOf('\n');
+    if (prevCut < 0 && lineStart - 1 > MAX_LINE) return match;
+    return PAIR_INTRO.test(prevText.slice(prevCut + 1)) ? `${head}${MASK}` : match;
+  });
+}
+
 export function maskCredentialText(text: string): string {
   const clean = text.replace(ZERO_WIDTH, '');
   const keepLabel = (_match: string, label: string, separator: string) => `${label}${separator}${MASK}`;
-  const masked = maskLines(maskTables(maskIdentifierLabels(
+  const masked = maskPairs(maskLines(maskTables(maskIdentifierLabels(
     clean
       .replace(PRIVATE_KEY_TEXT, MASK)
       .replace(JWT_TEXT, MASK)
@@ -240,6 +288,8 @@ export function maskCredentialText(text: string): string {
       .replace(URL_USERINFO_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(AUTHORIZATION_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(BEARER_TEXT, (_match, label: string) => `${label}${MASK}`)
+      .replace(COOKIE_TEXT, (_match, head: string) => `${head}${MASK}`)
+      .replace(CURL_USER_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(PASSWORD_FOR_TEXT, keepLabel)
       .replace(PASSWORD_PAREN_TEXT, keepLabel)
       .replace(PASSWORD_TEXT, keepLabel)
@@ -247,7 +297,7 @@ export function maskCredentialText(text: string): string {
       .replace(SHORT_PASSWORD_TEXT, keepLabel)
       .replace(SECRET_TEXT, keepLabel)
       .replace(PASS_IS_TEXT, keepLabel)
-      .replace(PW_SPACE_TEXT, keepLabel)
+      .replace(PASSWORD_SPACE_TEXT, keepLabel)
       .replace(SECRET_SPACE_TEXT, keepLabel)
       .replace(QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(SLACK_WEBHOOK_TEXT, MASK)
@@ -256,8 +306,9 @@ export function maskCredentialText(text: string): string {
         isEnvSecretName(name) && (value.length >= 6 || /PASS(WOR)?D/.test(name)) ? `${name}${separator}${MASK}` : match,
       )
       .replace(TABLE_TEXT, (_match, head: string, cell: string) => `${head}${MASK}${cell.slice(cell.trimEnd().length)}`)
+      .replace(PASSWORD_PIPE_TEXT, keepLabel)
       .replace(LOGIN_TEXT, (_match, label: string, separator: string, user: string) => `${label}${separator}${user}${MASK}`),
-  )));
+  ))));
   return masked === clean ? text : masked;
 }
 
@@ -306,6 +357,7 @@ function walk(value: unknown, depth: number): unknown {
     if (isCredentialKey(key)) out[key] = isEmpty(child) ? null : MASKED_VALUE;
     else if (container && (secretKey || CONTAINER_KEY_NAME.test(name) || LOGIN_KEY_NAME.test(name))) out[key] = maskAllStrings(child, depth + 1);
     else if (typeof child === 'string' && child !== '' && secretKey) out[key] = MASKED_VALUE;
+    else if (typeof child === 'string' && child.trim() !== '' && CONTAINER_KEY_NAME.test(name) && !PASS_FLAG.test(child.trim())) out[key] = MASKED_VALUE;
     else if (typeof child === 'string' && LOGIN_KEY_NAME.test(name)) out[key] = walk(maskCredentialText(`login: ${child}`).slice('login: '.length), depth + 1);
     else out[key] = walk(child, depth + 1);
   }

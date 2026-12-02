@@ -1105,6 +1105,19 @@ describe('the review feedback field under a proposal line', () => {
     expect(hashItems([{ ...item, current_review_feedback: { text: 'Other', text_hash: hashDraftText('Other') } }])).not.toBe(proposed.data.items_hash);
   });
 
+  it('refuses a proposal when the stored field holds a credential: PROPOSAL_HOLDS_CREDENTIAL, and stores nothing', async () => {
+    const { bot, person, field, store } = shared();
+    // Written by another route (a person in Airtable), not by the bot.
+    field.text = `Log in with pin: ${MARKER}`;
+    const answer = await bot.call('app_review_propose_decisions', { items: [bareApprove()] });
+    expect(answer).toMatchObject({ ok: false, error: { code: 'PROPOSAL_HOLDS_CREDENTIAL' } });
+    expect(answer.error!.message).toContain('review feedback field');
+    expect(JSON.stringify(answer)).not.toContain(MARKER);
+    expect(store.records.size).toBe(0);
+    // The reviewer profile is not checked.
+    expect((await person.call('app_review_propose_decisions', { items: [bareApprove()] })).ok).toBe(true);
+  });
+
   it('refuses a bot draft save while a proposal for the version is open: PROPOSAL_PENDING', async () => {
     const { bot, person, writes } = shared();
     expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Fix the scopes.' })).ok).toBe(true);
