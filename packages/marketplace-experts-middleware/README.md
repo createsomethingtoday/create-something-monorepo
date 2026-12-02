@@ -1,0 +1,76 @@
+# marketplace-experts-middleware
+
+Worker between the Webflow Certified Partners site (`experts.webflow.com`), Jotform and the Experts Airtable base. It replaces the Pipedream workflows. Pipedream Workflows ends on 2027-03-31.
+
+## Routes
+
+| Route | Pipedream workflow it replaces | Response |
+| --- | --- | --- |
+| `GET /expert?expertId=` | Get Single Expert from Airtable | `{ id, createdTime, fields }` |
+| `GET /project?uid=` | Get Project Data | `{ records }` |
+| `GET /matches?uid=` | Experts Recommended Matches | `{ records }` |
+| `POST /intake/<key>` | Jotform Project Submission | `{ status }` |
+| `GET /health` | none | `{ ready, intakeMode, problems }` |
+
+The read responses have the same shape as on Pipedream: `fields` uses field ids and holds the allowed fields only. The "keep warm" timer has no replacement, because a Worker does not need one.
+
+## Differences from Pipedream
+
+- A read route answers only a page on an origin in `ALLOWED_ORIGINS`. This stops other sites. It does not stop a script, so the `uid` stays the access control, as before.
+- `uid` and `expertId` are checked before they go into an Airtable request.
+- Each IP address gets 30 read requests in 60 seconds for each route.
+- The request URL is not logged. It holds the `uid` and the webhook key.
+- The intake needs the key in the URL. It looks for the Jotform submission id before it creates a record, so one submission makes one record. It tries a failed write 3 times.
+- The spam check ignores case.
+- No Airtable id, field name or blocklist entry is in this repo. They come from secrets, and a missing or partial secret stops the request before any Airtable call.
+
+## Configuration
+
+Secrets (`wrangler secret put <NAME>`, each one smaller than 5 KB):
+
+| Name | Content |
+| --- | --- |
+| `AIRTABLE_TOKEN` | Personal access token for the Experts base only, with `data.records:read` and `data.records:write`. |
+| `EXPERTS_SCHEMA` | JSON, see below. |
+| `EXPERTS_INTAKE` | JSON, see below. |
+| `JOTFORM_WEBHOOK_KEY` | Random string, 24 characters or more. It is the last part of the webhook URL. |
+| `ALERT_WEBHOOK_URL` | Optional. Gets `{ "text": "..." }` when an intake write fails. |
+
+```jsonc
+// EXPERTS_SCHEMA
+{
+  "baseId": "app…",
+  "expert":  { "tableId": "tbl…", "fields": ["fld…"] },
+  "project": { "tableId": "tbl…", "uidField": "<field name>", "fields": ["fld…"] },
+  "matches": { "tableId": "tbl…", "viewId": "viw…", "uidField": "<field name>", "fields": ["fld…"] }
+}
+
+// EXPERTS_INTAKE. Records go to the project table.
+{
+  "formId": "<Jotform form id, optional>",
+  "submissionIdField": "<Airtable field name>",
+  "fieldMap": { "<Airtable field name>": "<Jotform answer key>" },
+  "emptyToNull": ["<Jotform answer key>"],
+  "spam": [{ "key": "<Jotform answer key>", "contains": ["<text>"] }],
+  "typecast": false
+}
+```
+
+Variables in `wrangler.jsonc`: `ALLOWED_ORIGINS` (comma-separated) and `INTAKE_MODE`. With `dry-run`, the intake reads, checks and logs each submission and writes nothing. Only `live` writes to Airtable.
+
+## Cutover
+
+1. Deploy with `INTAKE_MODE` set to `dry-run` and set the secrets. `GET /health` must return `"ready": true`.
+2. Add `https://<worker host>/intake/<key>` as a second webhook on the Jotform form. Compare the `intake_dry_run` and `intake_spam` log lines with the Pipedream runs. Put the logged `formId` into `EXPERTS_INTAKE`.
+3. Change the page code on the site to call the read routes.
+4. Set `INTAKE_MODE` to `live` and deploy. Then remove the Pipedream webhook from the form. A submission in the short overlap can make two records with the same Jotform id. Delete one of them.
+5. Look for traffic that still arrives at Pipedream. It shows a caller that is not known. Then turn the workflows off and revoke the old Airtable token.
+
+If a write fails 3 times, the Worker answers 502, writes an `intake_failed` log line with the submission id and sends the alert. The submission stays in the Jotform inbox.
+
+## Commands
+
+```bash
+pnpm --filter marketplace-experts-middleware check    # type check and tests
+pnpm --filter marketplace-experts-middleware deploy   # Webflow Hosting account; needs approval first
+```
