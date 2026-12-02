@@ -1024,6 +1024,62 @@ describe('shapes added after the second security review', () => {
   });
 });
 
+describe('shapes added after the third security review', () => {
+  // Fake values, built from parts so that no scanner reads a real secret in the source.
+  const body = (length: number) => 'aB3'.repeat(Math.ceil(length / 3)).slice(0, length);
+
+  it.each([
+    ['a PyPI token', 'pypi' + '-' + body(50), 'pypi-'],
+    ['a Docker personal access token', 'dckr' + '_pat_' + body(20), 'dckr_pat_'],
+    ['an AWS temporary key id', 'ASI' + 'A' + 'ABCDEFGH12345678', 'ASIA'],
+  ])('masks %s with no label', (_label, token, prefix) => {
+    expect(maskCredentialText(`Use ${token} in the script.`)).toBe('Use [masked] in the script.');
+    expect(maskCredentialText(`Use ${token} in the script.`)).not.toContain(prefix);
+  });
+
+  it.each([
+    'pypi-' + 'a'.repeat(49),
+    'dckr_pat_' + 'a'.repeat(19),
+    'ASIA' + 'ABCDEFGH1234567',
+  ])('keeps a prefix that is too short: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+
+  it('masks the value of X-Goog-Signature of 16 characters and keeps the key and a short value', () => {
+    expect(maskCredentialText('https://files.example.test/a.png?X-Goog-Signature=a1b2c3d4e5f6a7b8&y=2')).toBe('https://files.example.test/a.png?X-Goog-Signature=[masked]&y=2');
+    const short = 'https://files.example.test/a.png?X-Goog-Signature=ok';
+    expect(maskCredentialText(short)).toBe(short);
+  });
+
+  it.each([
+    ['pass code: ' + 'hunter' + '2xyz', 'pass code: [masked]'],
+    ['Passkey = ' + 'blue' + '-fake-77', 'Passkey = [masked]'],
+    ['passkey is ' + 'hunter' + '2x', 'passkey is [masked]'],
+  ])('masks the labels pass code and passkey: %s', (text, expected) => {
+    expect(maskCredentialText(text)).toBe(expected);
+  });
+
+  it('masks "password is X" and keeps a plain word after "is" or "was"', () => {
+    expect(maskCredentialText('The password is ' + 'hunter' + '2x for the demo.')).toContain('password is [masked]');
+    expect(maskCredentialText('password was ' + 'hunter' + '2x')).toBe('password was [masked]');
+    expect(maskCredentialText('password is stored123')).toBe('password is [masked]');
+    for (const word of ['stored', 'saved', 'kept', 'shown', 'visible', 'hidden', 'shared', 'used', 'checked', 'logged', 'exposed', 'sent', 'known', 'given', 'entered']) {
+      const text = `The password is ${word} in the app, and the pass is ${word} too.`;
+      expect(maskCredentialText(text)).toBe(text);
+    }
+  });
+
+  it.each([
+    'We state that no password is stored.',
+    'The password was shown to the reviewer once.',
+    'Sign in with a passkey or a pass code sent by email.',
+    'The X-Goog-Signature header is checked by the server, and ASIA is a region name.',
+    'A pypi package and a dckr tool are named here.',
+  ])('does not change prose: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+});
+
 describe('cost of the mask', () => {
   const MEGABYTE = 1024 * 1024;
   const repeat = (unit: string) => unit.repeat(Math.ceil(MEGABYTE / unit.length)).slice(0, MEGABYTE);
@@ -1091,6 +1147,8 @@ describe('cost of the mask', () => {
     ['signed URL keys with no value', repeat('?sig=&signature=&X-Amz-Signature=')],
     ['one long signed URL value', `?sig=${'a'.repeat(MEGABYTE)}`],
     ['one long run of prefix characters', `figd_${'a'.repeat(MEGABYTE)}`],
+    ['one long PyPI prefix run', `pypi-${'a'.repeat(MEGABYTE)}`],
+    ['short new prefixes and labels', repeat('pypi- dckr_pat_ ASIA pass code passkey is stored X-Goog-Signature= ')],
   ])('masks 1 MB of %s in linear time', (_label, text) => {
     // A pattern that backtracks takes many seconds on 1 MB. The best of three runs keeps a busy
     // machine from failing the test; the limit still catches any cost that is not linear.

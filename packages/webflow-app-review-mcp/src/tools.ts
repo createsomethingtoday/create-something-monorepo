@@ -11,7 +11,7 @@ import type { DeveloperDocsConfig } from './developer-docs.js';
 import { DOCS_SEARCH_MODES, searchDeveloperDocs } from './developer-docs.js';
 import type { LiveListing, LiveListingConfig } from './live-listing.js';
 import { LIVE_LISTING_STATUSES, LIVE_LISTING_VISIBILITIES, readLiveListing, writeLiveListing } from './live-listing.js';
-import { maskCredentials, maskToolResult, type TextResult } from './credentials-mask.js';
+import { maskCredentials, maskCredentialText, maskToolResult, type TextResult } from './credentials-mask.js';
 import { collectIds, hashArgs, hashDraftText, isRateLimited, newAuditId, rateWindowStart, type AuditOutcome, type AuditRow, type AuditStore } from './audit.js';
 import { buildHostedExtensionUrl } from './hosted-extension.js';
 import { accountIdForProfile, isBotProfile, isToolAllowed, toolClassOf, type AccessProfile } from './profiles.js';
@@ -690,13 +690,30 @@ export function registerTools(
     }
   }
 
+  /** A copy of a thrown error with a masked message, stack and details. The prototype and the own fields (such as `code`) stay. */
+  function maskedError(error: unknown): Error {
+    if (!(error instanceof Error)) return new Error(maskCredentialText(String(error)));
+    const copy = Object.create(Object.getPrototypeOf(error)) as Error & { details?: unknown };
+    Object.defineProperties(copy, Object.getOwnPropertyDescriptors(error));
+    copy.message = maskCredentialText(error.message);
+    if (error.stack) copy.stack = maskCredentialText(error.stack);
+    if (copy.details !== undefined) copy.details = maskCredentials(copy.details);
+    return copy;
+  }
+
   /** Registers a tool only when the profile allows it; bot results pass the credentials mask and the call is recorded first. */
   function tool<S extends ZodRawShape>(name: string, description: string, schema: S, handler: ToolCallback<S>): void {
     const call = handler as (...args: unknown[]) => Promise<TextResult>;
     const isScript = isBotProfile(profile) && toolClassOf(name) === 'script';
     const masked = maskResults
       ? async (...args: unknown[]) => {
-          const result = await call(...args);
+          let result: TextResult;
+          try {
+            result = await call(...args);
+          } catch (error) {
+            // A handler that throws may hold a credential in the message: a bot sees the masked copy, with the same type and code.
+            throw isBotProfile(profile) ? maskedError(error) : error;
+          }
           const clean = maskToolResult(result);
           // A console script that the mask would change holds a credential: no script is returned at all.
           if (isScript && JSON.stringify(clean) !== JSON.stringify(result)) {
@@ -2718,6 +2735,8 @@ export function registerTools(
         let auditFailed = false;
         // The bot draft lock ends RUNNING_LOCK_MS after the start; a line never runs after that.
         let tooLong = false;
+        const isTooLong = () => (tooLong ||= now() - startedAt >= RUNNING_LOCK_MS);
+        const tooLongResult = (base: Omit<LineResult, 'outcome' | 'error'>): LineResult => ({ ...base, outcome: 'skipped_run_too_long', error: { code: 'RUN_TOO_LONG', message: 'The run started 30 minutes or more ago and the draft lock has ended, so this line and the later lines did not run. Propose again.' } });
         for (const item of record.items) {
           const base = { line: item.line, action: item.action, version_id: String(item.args.version_id) };
           if (!approvedLines.includes(item.line)) {
@@ -2728,9 +2747,8 @@ export function registerTools(
             results.push({ ...base, outcome: 'skipped_audit_failed', error: { code: 'AUDIT_WRITE_FAILED', message: 'An earlier call record could not be written, so this line did not run.' } });
             continue;
           }
-          if (tooLong || now() - startedAt >= RUNNING_LOCK_MS) {
-            tooLong = true;
-            results.push({ ...base, outcome: 'skipped_run_too_long', error: { code: 'RUN_TOO_LONG', message: 'The run started 30 minutes or more ago and the draft lock has ended, so this line and the later lines did not run. Propose again.' } });
+          if (isTooLong()) {
+            results.push(tooLongResult(base));
             continue;
           }
           let lineRow: AuditRow | null = null;
@@ -2770,6 +2788,12 @@ export function registerTools(
                 results.push({ ...base, outcome: 'skipped_audit_failed', error: { code: 'AUDIT_WRITE_FAILED', message: 'The call record could not be written, so this line and the later lines did not run.' } });
                 continue;
               }
+            }
+            // The reads and the call record above are awaited: the limit can pass during them, so check once more.
+            if (isTooLong()) {
+              if (lineRow) await recordOutcome(lineRow, 'error', 'RUN_TOO_LONG');
+              results.push(tooLongResult(base));
+              continue;
             }
             const answer = JSON.parse((await runAs.run({ email: approver }, () => handler(args.data as Record<string, unknown>, {})))?.content?.[0]?.text ?? 'null') as
               | { ok?: boolean; error?: { code?: string; message?: string }; data?: { review_comments?: { ok?: boolean } } }

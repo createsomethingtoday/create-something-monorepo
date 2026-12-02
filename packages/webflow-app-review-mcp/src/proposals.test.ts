@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RATE_LIMIT_CALLS, createMemoryAuditStore, hashDraftText } from './audit.js';
-import type { AirtableClient } from './airtable.js';
+import { AirtableClientError, type AirtableClient } from './airtable.js';
 import type { AuditRow, AuditStore } from './audit.js';
 import type { AccessProfile } from './profiles.js';
 import {
@@ -707,6 +707,33 @@ function flakyAudit(failWhen: (row: AuditRow, count: number) => boolean) {
   return store;
 }
 
+describe('a handler that throws', () => {
+  // The handler of this tool throws out of its own catch: the error details cannot be turned into text.
+  const throwing = () => ({
+    getVersionById: vi.fn(async () => {
+      throw new AirtableClientError('UPSTREAM_FAILED', `login failed, password: ${MARKER}`, 502, {
+        toJSON() { throw new AirtableClientError('DETAILS_FAILED', `login failed, password: ${MARKER}`, 502, { password: MARKER }); },
+      });
+    }),
+  });
+
+  it('is masked for a bot profile, with the same type and code', async () => {
+    const bot = setup({ profile: 'bot-read', identity: 'service-token', client: throwing() });
+    const error = await bot.handlers.get('app_review_get_version')!({ version_id: 'recV1' }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AirtableClientError);
+    expect((error as AirtableClientError).code).toBe('DETAILS_FAILED');
+    expect(String((error as Error).message)).toContain('[masked]');
+    expect(JSON.stringify([(error as Error).message, (error as Error).stack, (error as AirtableClientError).details])).not.toContain(MARKER);
+    expect(bot.audit.rows[0]).toMatchObject({ outcome: 'error', errorCode: 'UNEXPECTED_ERROR' });
+  });
+
+  it('is left as it is for the reviewer profile', async () => {
+    const reviewer = setup({ client: throwing() });
+    const error = await reviewer.handlers.get('app_review_get_version')!({ version_id: 'recV1' }).catch((caught: unknown) => caught);
+    expect((error as Error).message).toContain(MARKER);
+  });
+});
+
 describe('the call record of a bot fails closed', () => {
   it('blocks a read tool and a draft tool when the insert fails, and runs neither handler', async () => {
     const audit = flakyAudit(() => true);
@@ -1264,6 +1291,44 @@ describe('the lock of a run with no stored results ends by itself', () => {
     const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
     expect(run.data.results.map((r: { outcome: string }) => r.outcome)).toEqual(['ok', 'skipped_run_too_long', 'skipped_run_too_long']);
     expect(run.data.results[1].error.code).toBe('RUN_TOO_LONG');
+    expect(bot.updateVersionReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not run a line when the clock passes the lock limit during the version read of that line', async () => {
+    const clock = { t: START };
+    const { bot, person, id } = await proposeThree(createMemoryProposalStore(), clock);
+    await person.approve(id);
+    const read = bot.client.getVersionById as unknown as ReturnType<typeof vi.fn>;
+    const inner = read.getMockImplementation()!;
+    read.mockImplementation(async (versionId: string) => {
+      const version = await inner(versionId);
+      if (versionId === 'recV2') clock.t = START + RUNNING_LOCK_MS;
+      return version;
+    });
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results.map((r: { outcome: string }) => r.outcome)).toEqual(['ok', 'skipped_run_too_long', 'skipped_run_too_long']);
+    expect(run.data.results[1].error.code).toBe('RUN_TOO_LONG');
+    expect(bot.updateVersionReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not run a line when the clock passes the lock limit during the drafts read of that line', async () => {
+    const clock = { t: START };
+    let armed = false;
+    const comments = {
+      listVersion: vi.fn(async (versionId: string) => {
+        if (armed && versionId === 'recV2') clock.t = START + RUNNING_LOCK_MS;
+        return [];
+      }),
+    } as unknown as ReviewCommentsClient;
+    const store = createMemoryProposalStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, clock, comments });
+    const person = setup({ store, clock, comments });
+    const proposed = await bot.call('app_review_propose_decisions', { items: [approveLine(1), changesLine(2)] });
+    expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+    await person.approve(proposed.data.id);
+    armed = true;
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+    expect(run.data.results.map((r: { outcome: string }) => r.outcome)).toEqual(['ok', 'skipped_run_too_long']);
     expect(bot.updateVersionReview).toHaveBeenCalledTimes(1);
   });
 

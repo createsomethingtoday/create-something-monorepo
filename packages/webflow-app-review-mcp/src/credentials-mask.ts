@@ -71,8 +71,10 @@ const LABEL_START = '(?<![A-Za-z0-9])';
 const TAG = '<\\/?(?:b|i|u|em|strong|code|pre|tt|kbd|span|p|br|div|mark|small|font|td|th|li)\\s?\\/?>';
 const MARK = `(?:[*_\`]|${TAG})`;
 const SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*)`;
+// After "is" or "was", a plain English word that describes a password is not a value: "no password is stored".
+const PLAIN_AFTER_IS = '(?!(?:stored|saved|kept|shown|visible|hidden|shared|used|checked|logged|exposed|sent|known|given|entered)\\b)';
 // "password is X", "password was X", "password - X" (also with a long dash) and "password -> X" only for the labels that are rarely prose on their own.
-const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+|\\s+[-–—]\\s+|[ \\t]*(?:->|→)[ \\t]*)`;
+const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+${PLAIN_AFTER_IS}|\\s+[-–—]\\s+|[ \\t]*(?:->|→)[ \\t]*)`;
 // A value that is already masked stays as it is, so masking twice does not break JSON.
 // The value never starts with a character the gap before it could take, so a shorter gap finds no other value.
 const VALUE = `(?![*_\`]|${TAG})(?!["']?\\[masked)("[^"]*"|'[^']*'|\\S+)`;
@@ -82,7 +84,7 @@ const PAIR_TAIL = '(?:\\s+/\\s+\\S+|[ \\t]+\\|[ \\t]+[^\\s|]+)?';
 // quotes or brackets and the end of the line), it all goes. A longer line keeps everything after the first word.
 // The extension is bounded and lazy, so each label costs at most 60 steps.
 const LINE_REST = `(?:[ \\t]+[^\\r\\n]{0,60}?(?=["')\\]}>,;]*[ \\t]*(?:\\r?\\n|$)))?`;
-const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|pass phrase|security answer|recovery[ _-]?codes?|backup[ _-]?codes?|p/w';
+const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|pass phrase|pass code|passkey|security answer|recovery[ _-]?codes?|backup[ _-]?codes?|p/w';
 const PASSWORD_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS})${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
 // "Password (admin): X", "Password (test account) - X"
 const PASSWORD_PAREN_TEXT = new RegExp(`${LABEL_START}((?:${PASSWORD_LABELS})\\s*\\([^)\\n]{1,40}\\))${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
@@ -107,14 +109,14 @@ const CREDENTIALS_COMMA_TEXT = new RegExp(`${LABEL_START}(credentials?|creds)${S
 const LOGIN_TEXT = new RegExp(`${LABEL_START}(login)${SEPARATOR}([^\\s/:]+\\s*(?:/|:(?!//))\\s*)(?!\\[masked)\\S+`, 'gi');
 // "password for demo is X", "password for the test account: X": up to 5 words after "for".
 const PASSWORD_FOR_TEXT = new RegExp(
-  `${LABEL_START}(${PASSWORD_LABELS})(\\s+for(?:\\s+[A-Za-z0-9_.'-]{1,30}){1,5}(?:\\s*[:=：]\\s*|\\s+(?:is|was)\\s+))${VALUE}${PAIR_TAIL}${LINE_REST}`,
+  `${LABEL_START}(${PASSWORD_LABELS})(\\s+for(?:\\s+[A-Za-z0-9_.'-]{1,30}){1,5}(?:\\s*[:=：]\\s*|\\s+(?:is|was)\\s+${PLAIN_AFTER_IS}))${VALUE}${PAIR_TAIL}${LINE_REST}`,
   'gi',
 );
 // "password<TAB>X": a tab separates a label and its value, as in a row copied from a sheet. One word goes.
 const PASSWORD_TAB_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS}|pw|pin)( *\\t[ \\t]*)${VALUE}`, 'gi');
 // "pass is X", and "pw X", "password X", "Passcode 482913" only for a token of 6 or more characters that holds a digit
 // or a symbol. A token that opens a bracket ("Password (admin): X") is left to the patterns above.
-const PASS_IS_TEXT = new RegExp(`${LABEL_START}(pass)(\\s+is\\s+)(?!\\[masked)(\\S{4,})`, 'gi');
+const PASS_IS_TEXT = new RegExp(`${LABEL_START}(pass)(\\s+is\\s+)${PLAIN_AFTER_IS}(?!\\[masked)(\\S{4,})`, 'gi');
 const PASSWORD_SPACE_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS}|pw)( +)(?![(\\[])(?=\\S*[^\\sA-Za-z])(\\S{6,})`, 'gi');
 // "password | X" where X ends the line. A line under it that is a table rule makes it a table header, which maskTables reads.
 const PASSWORD_PIPE_TEXT = new RegExp(
@@ -140,7 +142,7 @@ const maskInputTag = (tag: string) =>
 const IDENT_SEPARATOR_TEXT = new RegExp(`(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]{1,60})${SEPARATOR}`, 'g');
 const IDENT_VALUE = new RegExp(VALUE, 'y');
 const IDENT_TOKEN_VALUE = /(?![*_`]|["']?\[masked)(?:"[A-Za-z0-9_\-.~+/=]{6,}"|'[A-Za-z0-9_\-.~+/=]{6,}'|[A-Za-z0-9_\-.~+/=]{6,})/y;
-const PASSWORD_WORDS = new Set(['password', 'passwd', 'pwd', 'pass', 'passcode', 'passphrase', 'pin']);
+const PASSWORD_WORDS = new Set(['password', 'passwd', 'pwd', 'pass', 'passcode', 'passkey', 'passphrase', 'pin']);
 const TOKEN_WORDS = new Set(['secret', 'token', 'otp', 'apikey']);
 const KEY_PREFIX_WORDS = new Set(['api', 'secret', 'private', 'access', 'client', 'account']);
 /** Splits camel case and snake case: `adminPassword` and `admin_password` both read as ["admin", "password"]. */
@@ -173,7 +175,7 @@ function maskIdentifierLabels(text: string): string {
 // Query strings: ?auth=X, &token=X, &api_key=X (a value of 8 or more characters).
 const QUERY_TEXT = /([?&](?:auth|token|key|secret|password|passwd|pwd|access_token|refresh_token|id_token|api_key|apikey|api-key|client_secret)=)(?!\[masked)[^\s&#"'<>]{8,}/gi;
 // Signed-URL keys: a value of 16 or more characters, so `?sig=ok` stays.
-const SIGNED_QUERY_TEXT = /([?&](?:sig|signature|x-amz-signature)=)(?!\[masked)[^\s&#"'<>]{16,}/gi;
+const SIGNED_QUERY_TEXT = /([?&](?:sig|signature|x-amz-signature|x-goog-signature)=)(?!\[masked)[^\s&#"'<>]{16,}/gi;
 // A Slack incoming webhook address carries its secret in the path.
 const SLACK_WEBHOOK_TEXT = /(?:https?:\/\/)?hooks\.slack\.com\/services\/[A-Za-z0-9\/_-]{8,}/g;
 // STRIPE_SECRET_KEY=X, API_TOKEN: X. The name is read as one run and judged by a second test in the replacer.
@@ -189,7 +191,7 @@ const BEARER_TEXT = /(?<![A-Za-z0-9])(Bearer\s+)(?!\[masked)[A-Za-z0-9._~+/=-]{1
 // Values with no label: a JSON Web Token, and tokens that begin with a known prefix.
 const JWT_TEXT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const PREFIX_TOKEN_TEXT =
-  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,}|pat[A-Za-z0-9]{14}\.[0-9a-f]{64}|secret_[A-Za-z0-9]{40,}|ntn_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|SK[0-9a-f]{32}|key-[0-9a-f]{32}|figd_[A-Za-z0-9_-]{40,}|ATATT[A-Za-z0-9_-]{50,}|glrt-[A-Za-z0-9_-]{20,}|[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})/g;
+  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|pypi-[A-Za-z0-9_-]{50,}|dckr_pat_[A-Za-z0-9_-]{20,}|ASIA[A-Z0-9]{16}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,}|pat[A-Za-z0-9]{14}\.[0-9a-f]{64}|secret_[A-Za-z0-9]{40,}|ntn_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|SK[0-9a-f]{32}|key-[0-9a-f]{32}|figd_[A-Za-z0-9_-]{40,}|ATATT[A-Za-z0-9_-]{50,}|glrt-[A-Za-z0-9_-]{20,}|[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})/g;
 // A private key block: the body is bounded, so a header with no end costs a bounded read.
 const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
 // | Password | X |  (a table row; the value is the cell after the label cell)
