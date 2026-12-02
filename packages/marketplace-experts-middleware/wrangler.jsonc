@@ -11,8 +11,10 @@
     // The request URL holds the project uid and the webhook key, so invocation logs stay off.
     "logs": { "enabled": true, "invocation_logs": false }
   },
+  // The matches page polls one time each second, up to 17 times. A 10 second window lets one page pass
+  // and lets a limited client continue after 10 seconds.
   "ratelimits": [
-    { "name": "RATE_LIMITER", "namespace_id": "4202001", "simple": { "limit": 30, "period": 60 } }
+    { "name": "RATE_LIMITER", "namespace_id": "4202001", "simple": { "limit": 15, "period": 10 } }
   ],
   "vars": {
     // Airtable ids, field names and the spam blocklist come from secrets (the repo is public).

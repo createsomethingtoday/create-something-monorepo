@@ -18,7 +18,7 @@ The read responses have the same shape as on Pipedream: `fields` uses field ids 
 
 - A read route answers only a page on an origin in `ALLOWED_ORIGINS`. This stops other sites. It does not stop a script, so the `uid` stays the access control, as before.
 - `uid` and `expertId` are checked before they go into an Airtable request.
-- Each IP address gets 30 read requests in 60 seconds for each route.
+- Each IP address gets 15 read requests in 10 seconds for each route. The matches page polls one time each second, up to 17 times, and stays below this limit.
 - The request URL is not logged. It holds the `uid` and the webhook key.
 - The intake needs the key in the URL. It looks for the Jotform submission id before it writes, and a later delivery does not change a record that is there. The write is an Airtable upsert on that id, so one submission makes one record, also when two deliveries arrive at the same time. Airtable does the match in one request, but its documentation does not call the match atomic.
 - The intake tries a write 3 times after a server error. After a 429 it waits 30 seconds one time, because Airtable refuses each request during that time. The write continues if Jotform closes the connection during the wait.

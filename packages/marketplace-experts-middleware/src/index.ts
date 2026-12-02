@@ -166,7 +166,7 @@ async function readRoute(request: Request, env: Env, url: URL): Promise<Response
 	if (env.RATE_LIMITER) {
 		const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
 		const { success } = await env.RATE_LIMITER.limit({ key: `${url.pathname}:${ip}` });
-		if (!success) return json(429, { error: 'rate_limited' }, { 'retry-after': '60' });
+		if (!success) return json(429, { error: 'rate_limited' }, { 'retry-after': '10' });
 	}
 
 	const schema = loadSchema(env);
