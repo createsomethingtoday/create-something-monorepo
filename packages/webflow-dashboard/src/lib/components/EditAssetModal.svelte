@@ -4,6 +4,7 @@
   import ImageUploader from './ImageUploader.svelte';
   import LongDescriptionEditor from './LongDescriptionEditor.svelte';
   import SecondaryThumbnailUploader from './SecondaryThumbnailUploader.svelte';
+  import ThumbnailOptionsPicker from './ThumbnailOptionsPicker.svelte';
   import type { Asset, AssetUpdateData } from '$lib/server/airtable';
   import { toast } from '$lib/stores/toast';
   import { trackEvent } from '$lib/utils/analytics';
@@ -379,6 +380,13 @@
 
   function handleSecondaryThumbnailsChange(urls: string[]) {
     secondaryThumbnails = urls;
+  }
+
+  // Thumbnail maker: the creator chose one main and one hover option. Both files are
+  // uploaded already; the listing changes only when the creator saves this form.
+  function handleThumbnailOptionsUse(images: { mainUrl: string; hoverUrl: string }) {
+    thumbnailUrl = images.mainUrl;
+    secondaryThumbnails = [images.hoverUrl];
   }
 
   function handleCarouselImagesChange(urls: string[]) {
@@ -1191,6 +1199,12 @@
           disabled={isLoading}
         />
       </div>
+
+      {#if !isAppAsset && asset.type === 'Template'}
+        <div class="image-field">
+          <ThumbnailOptionsPicker assetId={asset.id} disabled={isLoading} onuse={handleThumbnailOptionsUse} />
+        </div>
+      {/if}
 
       {#if isAppAsset && thumbnailUrl}
         <div class="form-field">
