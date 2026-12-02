@@ -1,0 +1,16 @@
+{
+  "name": "@create-something/webflow-thumbnail-check",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./policy": "./src/policy.ts",
+    "./prompt": "./src/prompt.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit -p .",
+    "test": "node --import tsx --test test/*.test.ts",
+    "measure": "node --import tsx harness/measure.ts"
+  }
+}

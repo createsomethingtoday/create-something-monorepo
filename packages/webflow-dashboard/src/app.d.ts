@@ -36,6 +36,9 @@ declare global {
 				REVIEW_COMMENTS_API_KEY?: string;
 				/** Asset types whose reviews use comments, comma-separated ("App"). Unset = every type. */
 				REVIEW_COMMENTS_ASSET_TYPES?: string;
+				/** Thumbnail image check (packages/webflow-thumbnail-check). URL or secret unset = no request. */
+				THUMBNAIL_CHECK_URL?: string;
+				THUMBNAIL_CHECK_SECRET?: string;
 			};
 			context: {
 				waitUntil(promise: Promise<unknown>): void;

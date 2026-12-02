@@ -36,6 +36,7 @@
 		{#each Array(maxImages) as _, index}
 			<div class="thumbnail-slot">
 				<ImageUploader
+					thumbnailRole="hover"
 					value={value[index] || null}
 					onchange={(url) => handleImageChange(index, url)}
 					uploadType="thumbnail"
