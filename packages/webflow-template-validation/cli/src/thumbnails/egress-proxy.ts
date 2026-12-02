@@ -12,8 +12,11 @@
  * - refuses an address literal and a name for local use;
  * - resolves the name itself, refuses when any answer is an address for
  *   private, loopback, link-local or other special use, and then connects to
- *   the address it checked, not to the name. So a name cannot give a public
- *   address for the check and another one for the connection.
+ *   an address it checked, not to the name. So a name cannot give a public
+ *   address for the check and another one for the connection. When the first
+ *   checked address cannot be reached (an IPv6 answer on a network with no
+ *   IPv6, for example), it tries the next checked address: the browser cannot
+ *   do that itself, because it sees only the proxy.
  *
  * It listens on 127.0.0.1 on a port chosen by the system, for the time of one
  * run, and it serves only a client that knows the run's own password.
@@ -59,8 +62,11 @@ function systemResolve(hostname: string): Promise<string[]> {
 	});
 }
 
-/** The decision for one CONNECT target, and the address to connect to when it is allowed. */
-export async function decideEgress(target: string, resolve: (hostname: string) => Promise<string[]>): Promise<{ ok: true; host: string; address: string } | { ok: false; host: string; reason: EgressRefusal }> {
+/**
+ * The decision for one CONNECT target, and the addresses to connect to when it is allowed: every answer of the
+ * name, each one checked, in the order of the resolver. The proxy connects to these literals only.
+ */
+export async function decideEgress(target: string, resolve: (hostname: string) => Promise<string[]>): Promise<{ ok: true; host: string; addresses: string[] } | { ok: false; host: string; reason: EgressRefusal }> {
 	const match = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(target);
 	if (!match) return { ok: false, host: '', reason: 'bad-target' };
 	const host = match[1].toLowerCase();
@@ -77,7 +83,7 @@ export async function decideEgress(target: string, resolve: (hostname: string) =
 	if (addresses.length === 0) return { ok: false, host, reason: 'no-address' };
 	// Every answer must be public. One private answer among public ones is enough to refuse the name.
 	if (addresses.some((address) => isSpecialUseAddress(address))) return { ok: false, host, reason: 'special-use-address' };
-	return { ok: true, host, address: addresses[0] };
+	return { ok: true, host, addresses: [...new Set(addresses)].slice(0, EGRESS_PROXY_LIMITS.maxAddressesTried) };
 }
 
 /** The one address that the proxy listens on. */
@@ -98,6 +104,10 @@ export const EGRESS_PROXY_LIMITS = {
 	maxTunnels: 64,
 	/** Refusals that are kept for the report. All are counted. */
 	maxRefusedKept: 50,
+	/** Checked addresses of one name that are tried in turn. More answers than this are not tried. */
+	maxAddressesTried: 6,
+	/** The time for one address when another checked address is left to try. The last address gets the full connect time. */
+	connectAttemptMs: 5_000,
 	/** The close waits this long for the name lookups that are under way. Their answers open nothing after the close has begun. */
 	closeDrainMs: 2_000
 } as const;
@@ -178,29 +188,48 @@ export async function startEgressProxy(options: EgressProxyOptions = {}): Promis
 					deny(decision.host, decision.reason);
 					return;
 				}
-				const outgoing = connect(decision.address, 443);
-				upstream = outgoing;
-				sockets.add(outgoing);
-				outgoing.on('close', () => sockets.delete(outgoing));
-				const timer = setTimeout(() => outgoing.destroy(new Error('connect timeout')), options.connectTimeoutMs ?? 15_000);
-				outgoing.once('connect', () => {
-					clearTimeout(timer);
-					if (clientGone || state.closing) {
+				// One checked address after the other, until one connects. Each is a literal that passed the check above;
+				// the name is not resolved again, so no address that was not checked is ever used.
+				const tryAddress = (index: number): void => {
+					const last = index === decision.addresses.length - 1;
+					const outgoing = connect(decision.addresses[index], 443);
+					let settled = false;
+					upstream = outgoing;
+					sockets.add(outgoing);
+					outgoing.on('close', () => sockets.delete(outgoing));
+					const timer = setTimeout(() => outgoing.destroy(new Error('connect timeout')), last ? (options.connectTimeoutMs ?? 15_000) : Math.min(options.connectTimeoutMs ?? 15_000, EGRESS_PROXY_LIMITS.connectAttemptMs));
+					outgoing.once('connect', () => {
+						settled = true;
+						clearTimeout(timer);
+						if (clientGone || state.closing) {
+							outgoing.destroy();
+							return;
+						}
+						state.connections += 1;
+						client.off('data', early);
+						client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+						outgoing.pipe(client);
+						client.pipe(outgoing);
+					});
+					outgoing.on('error', () => {
+						clearTimeout(timer);
+						if (settled) {
+							client.destroy();
+							return;
+						}
+						settled = true;
 						outgoing.destroy();
-						return;
-					}
-					state.connections += 1;
-					client.off('data', early);
-					client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-					outgoing.pipe(client);
-					client.pipe(outgoing);
-				});
-				outgoing.on('error', () => {
-					clearTimeout(timer);
-					if (!client.destroyed && client.bytesWritten === 0) deny(decision.host, 'connect-failed', '502 Bad Gateway');
-					else client.destroy();
-				});
-				outgoing.on('close', () => clearTimeout(timer));
+						// This address did not connect. The next checked one is tried, but not for a client that is gone or after the close has begun.
+						if (clientGone || state.closing || client.destroyed) {
+							client.destroy();
+							return;
+						}
+						if (!last) tryAddress(index + 1);
+						else deny(decision.host, 'connect-failed', '502 Bad Gateway');
+					});
+					outgoing.on('close', () => clearTimeout(timer));
+				};
+				tryAddress(0);
 			})
 			.catch(() => {
 				client.destroy();

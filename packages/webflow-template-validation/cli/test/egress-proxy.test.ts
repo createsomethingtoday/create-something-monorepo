@@ -24,13 +24,14 @@ describe('the decision for one connection', () => {
 	});
 	const reason = async (target: string) => {
 		const decision = await decideEgress(target, resolve);
-		return decision.ok ? `ok ${decision.address}` : decision.reason;
+		return decision.ok ? `ok ${decision.addresses.join(',')}` : decision.reason;
 	};
 
 	it('allows https on the default port to a name whose every address is public, and connects to the address it checked', async () => {
 		expect(await reason('cdn.example.com:443')).toBe(`ok ${PUBLIC}`);
 		expect(await reason('CDN.Example.com:443')).toBe(`ok ${PUBLIC}`);
-		expect(await reason('two.example.com:443')).toBe(`ok ${PUBLIC}`);
+		// Every checked answer is kept, in the order of the resolver, so that the proxy can try the next one.
+		expect(await reason('two.example.com:443')).toBe(`ok ${PUBLIC},2606:4700:4700::1111`);
 	});
 
 	it('refuses a name that resolves to a private, loopback, link-local or mapped address, also when a public address is among the answers', async () => {
@@ -107,6 +108,62 @@ describe('the proxy on this computer', () => {
 		expect(connected).toEqual([`${PUBLIC}:443`]);
 		expect(proxy.connections).toBe(1);
 		expect(proxy.refused).toEqual([]);
+	});
+
+	it('tries the next checked address when the first one cannot be reached, and connects to checked literals only', async () => {
+		const echo = await echoServer();
+		const SECOND = '93.184.216.35';
+		const connected: string[] = [];
+		proxy = await startEgressProxy({
+			resolve: resolver({ 'two.example.com': ['2606:4700:4700::1111', SECOND] }),
+			connect: (address, port) => {
+				connected.push(`${address}:${port}`);
+				// The first answer stands for an address that this network cannot reach: nothing listens on port 1.
+				return connect({ host: '127.0.0.1', port: address === SECOND ? echo : 1 });
+			}
+		});
+		const auth = `Proxy-Authorization: Basic ${Buffer.from(`capture:${proxy.password}`).toString('base64')}`;
+		const answer = await ask(proxy.port, ['CONNECT two.example.com:443 HTTP/1.1', 'Host: two.example.com:443', auth], 'hello through the second address');
+		expect(answer).toContain('200 Connection Established');
+		expect(answer).toContain('hello through the second address');
+		expect(connected).toEqual(['2606:4700:4700::1111:443', `${SECOND}:443`]);
+		expect(proxy.connections).toBe(1);
+		expect(proxy.refused).toEqual([]);
+	});
+
+	it('answers 502 one time when no checked address can be reached, after one try for each', async () => {
+		const connected: string[] = [];
+		proxy = await startEgressProxy({
+			resolve: resolver({ 'down.example.com': [PUBLIC, '93.184.216.35', PUBLIC] }),
+			connect: (address) => {
+				connected.push(address);
+				return connect({ host: '127.0.0.1', port: 1 });
+			}
+		});
+		const auth = `Proxy-Authorization: Basic ${Buffer.from(`capture:${proxy.password}`).toString('base64')}`;
+		const answer = await ask(proxy.port, ['CONNECT down.example.com:443 HTTP/1.1', auth]);
+		expect(answer).toContain(' 502 ');
+		expect(answer.match(/HTTP\/1\.1/g)).toHaveLength(1);
+		// An answer that comes two times is tried one time.
+		expect(connected).toEqual([PUBLIC, '93.184.216.35']);
+		expect(proxy.connections).toBe(0);
+		expect(proxy.refused).toEqual([{ host: 'down.example.com', reason: 'connect-failed' }]);
+	});
+
+	it('refuses the whole name when one answer of several is private, and tries none of its addresses', async () => {
+		let opened = 0;
+		proxy = await startEgressProxy({
+			resolve: resolver({ 'mixed.example.com': [PUBLIC, '192.168.1.10', '93.184.216.35'], 'mixed-last.example.com': [PUBLIC, '93.184.216.35', '10.0.0.5'] }),
+			connect: () => {
+				opened += 1;
+				return connect({ host: '127.0.0.1', port: 1 });
+			}
+		});
+		const auth = `Proxy-Authorization: Basic ${Buffer.from(`capture:${proxy.password}`).toString('base64')}`;
+		expect(await ask(proxy.port, ['CONNECT mixed.example.com:443 HTTP/1.1', auth])).toContain(' 403 ');
+		expect(await ask(proxy.port, ['CONNECT mixed-last.example.com:443 HTTP/1.1', auth])).toContain(' 403 ');
+		expect(opened).toBe(0);
+		expect(proxy.refused.map((entry) => entry.reason)).toEqual(['special-use-address', 'special-use-address']);
 	});
 
 	it('refuses private destinations, other ports, plain requests and a client without the password, and opens no connection for them', async () => {
