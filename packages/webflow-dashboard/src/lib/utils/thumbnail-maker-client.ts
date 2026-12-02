@@ -60,6 +60,13 @@ export async function startThumbnailRun(assetId: string, fetcher: Fetch = fetch,
 }
 
 /**
+ * How long the page asks for the state of one run. It covers the longest run that the job service allows:
+ * 90 s of waiting for a browser, two more tries (6 s), 110 s for the launch and the capture, 15 s for the
+ * cleanup (221 s), and a margin for the last answers.
+ */
+export const THUMBNAIL_RUN_WAIT_MS = 240_000;
+
+/**
  * Asks for the state until the run is done or failed. A run that does not end
  * in `timeoutMs` reads as failed, so the page is never left waiting.
  */
@@ -71,7 +78,7 @@ export async function waitForThumbnailRun(
 	const fetcher = options.fetcher ?? fetch;
 	const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 	const now = options.now ?? Date.now;
-	const deadline = now() + (options.timeoutMs ?? 180_000);
+	const deadline = now() + (options.timeoutMs ?? THUMBNAIL_RUN_WAIT_MS);
 	while (now() < deadline) {
 		await sleep(options.intervalMs ?? 2_500);
 		let result: { job: ThumbnailJobView } | ThumbnailMakerFailure;

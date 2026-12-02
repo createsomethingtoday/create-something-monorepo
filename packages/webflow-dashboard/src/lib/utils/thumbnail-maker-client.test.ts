@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { startThumbnailRun, thumbnailMakerEnabled, thumbnailOptionFileUrl, uploadThumbnailOption, waitForThumbnailRun } from './thumbnail-maker-client';
+import { THUMBNAIL_RUN_WAIT_MS, startThumbnailRun, thumbnailMakerEnabled, thumbnailOptionFileUrl, uploadThumbnailOption, waitForThumbnailRun } from './thumbnail-maker-client';
 import { THUMBNAIL_MAKER_TEXT, thumbnailErrorText, thumbnailLimitText, thumbnailWarningText } from './thumbnail-maker-text';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -76,6 +76,16 @@ describe('a run', () => {
 		expect(result).toEqual({ code: 'CAPTURE_FAILED' });
 		const gone = (async () => json({ ok: false, code: 'EXPIRED' }, 404)) as typeof fetch;
 		expect(await waitForThumbnailRun('rec1', 'j1', { fetcher: gone, sleep: async () => undefined })).toMatchObject({ code: 'EXPIRED' });
+	});
+});
+
+describe('the time limit of the wait', () => {
+	it('still returns a run that ends after the longest wait and capture of the job service (221 s)', async () => {
+		let now = 0;
+		const late = (async () => json({ ok: true, job: job(now >= 221_000 ? 'done' : 'running') })) as typeof fetch;
+		const result = await waitForThumbnailRun('rec1', 'j1', { fetcher: late, sleep: async (ms) => void (now += ms), now: () => now });
+		expect(result).toMatchObject({ job: { status: 'done' } });
+		expect(THUMBNAIL_RUN_WAIT_MS).toBeGreaterThanOrEqual(221_000 + 2 * 2_500);
 	});
 });
 
