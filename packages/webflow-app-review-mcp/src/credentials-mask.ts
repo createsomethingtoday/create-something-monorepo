@@ -25,7 +25,12 @@ function isCredentialKey(key: string): boolean {
 }
 
 /** A key that is itself a secret label: a string under it is a secret, as in `{ "password": "..." }`. */
-const SECRET_KEY_NAME = /^(password|passwd|pwd|passcode|passwort|pw|pin|secret|client[ _-]?secret|secret[ _-]?key|api[ _-]?key|apikey|(?:access|refresh)[ _-]?token|token|otp|2fa[ _-]?code|private[ _-]?key|test[ _-]?login|authorization|cookie|set[ _-]?cookie)$/i;
+const SECRET_KEY_NAME = /^(password|passwd|pwd|passcode|passwort|pw|pin|secret|client[ _-]?secret|secret[ _-]?key|api[ _-]?key|apikey|(?:access|refresh)[ _-]?token|token|otp|2fa[ _-]?code|private[ _-]?key|test[ _-]?login|authorization|cookie|cookies|set[ _-]?cookie|pass[ _-]?code|session|jwt|creds)$/i;
+/** The bare key `key` is a word too: its string is masked only when it has the shape of a token (16 or more characters, a letter and a digit, no spaces). */
+const BARE_KEY_NAME = /^key$/i;
+const TOKEN_SHAPE = /^(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[A-Za-z0-9_\-.~+/=]{16,}$/;
+/** A pair such as `{"name":"password","value":"..."}`: one of these keys names the label, `value` holds the secret. */
+const PAIR_LABEL_KEYS = ['name', 'key', 'label', 'field'];
 /**
  * `pass` alone is a word too ("pass: yes"): an object or an array under it is masked whole, and a string
  * under it is masked unless it reads as a flag or a result.
@@ -47,6 +52,10 @@ const isSecretKeyBySubstring = (name: string) => {
 const ENV_SECRET_WORD = /(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY)/;
 /** An environment-style name such as `STRIPE_SECRET_KEY`. Two linear tests, not one pattern with two open runs. */
 const isEnvSecretName = (name: string) => /^[A-Z0-9_]+$/.test(name) && ENV_SECRET_WORD.test(name);
+function isSecretLabel(label: string): boolean {
+  const name = label.replace(KEY_DECORATION, '').trim();
+  return SECRET_KEY_NAME.test(name) || CONTAINER_KEY_NAME.test(name) || isEnvSecretName(name) || isSecretKeyBySubstring(name);
+}
 
 export const MASKED_VALUE = '[masked: a value is present]';
 
@@ -85,7 +94,7 @@ const PAIR_TAIL = '(?:\\s+/\\s+\\S+|[ \\t]+\\|[ \\t]+[^\\s|]+)?';
 // quotes or brackets and the end of the line), it all goes. A longer line keeps everything after the first word.
 // The extension is bounded and lazy, so each label costs at most 60 steps.
 const LINE_REST = `(?:[ \\t]+[^\\r\\n]{0,60}?(?=["')\\]}>,;]*[ \\t]*(?:\\r?\\n|$)))?`;
-const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|pass phrase|pass code|passkey|security answer|recovery[ _-]?codes?|backup[ _-]?codes?|p/w';
+const PASSWORD_LABELS = 'passwords?|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|pass phrase|pass code|passkey|security answer|recovery[ _-]?codes?|backup[ _-]?codes?|p/w';
 const PASSWORD_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS})${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
 // "Password (admin): X", "Password (test account) - X"
 const PASSWORD_PAREN_TEXT = new RegExp(`${LABEL_START}((?:${PASSWORD_LABELS})\\s*\\([^)\\n]{1,40}\\))${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
@@ -355,8 +364,27 @@ function maskLeadValues(text: string): string {
   return cursor === 0 ? text : out + text.slice(cursor);
 }
 
+// No-break and other Unicode spaces read as a plain space; a Cyrillic look-alike letter in a word that also holds
+// Latin letters reads as the Latin letter. Both are linear: one pass, and a word chunk holds at most 40 letters.
+const UNICODE_SPACES = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
+const MIXED_WORD = /\p{L}{2,40}/gu;
+const LOOKALIKES: Record<string, string> = {
+  а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', х: 'x', у: 'y', і: 'i', ѕ: 's', ј: 'j', ԁ: 'd', ԛ: 'q', ԝ: 'w',
+  А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', І: 'I', Ѕ: 'S', Ј: 'J',
+};
+const demixWord = (word: string) =>
+  /[A-Za-z]/.test(word) && /[\u0400-\u04FF\u0500-\u052F]/.test(word) ? word.replace(/[\u0400-\u052F]/g, (ch) => LOOKALIKES[ch] ?? ch) : word;
+// "Basic X" with no label: base64 text of 8 or more characters that holds a digit or an equals sign. "Basic plan" stays.
+const BASIC_TEXT = /(?<![A-Za-z0-9])(Basic[ \t]+)(?!\[masked)(?=[A-Za-z0-9+/]*[0-9=])[A-Za-z0-9+/]{8,}={0,2}/gi;
+// ?code=X, &session=X, sid, jwt, bearer: a value of 12 or more characters that holds a letter and a digit. ?code=abc stays.
+const SHAPED_QUERY_TEXT = /([?&](?:code|session|sid|jwt|bearer)=)(?!\[masked)(?=[^\s&#"'<>]{12})(?=[^\s&#"'<>]*[A-Za-z])(?=[^\s&#"'<>]*\d)[^\s&#"'<>]+/gi;
+// "pass X": the word and a token of 8 or more characters that holds a letter and a digit. "pass the review" and "pass 2024" stay.
+const PASS_SPACE_TEXT = new RegExp(`${LABEL_START}(pass)( +)(?!\\[masked)(?=[A-Za-z0-9_\\-.~+/=]*\\d)(?=[A-Za-z0-9_\\-.~+/=]*[A-Za-z])([A-Za-z0-9_\\-.~+/=]{8,})`, 'gi');
+// {"name":"password","value":"X"} in text that is not valid JSON as a whole.
+const JSON_PAIR_TEXT = /("(?:name|key|label|field)"\s*:\s*"([^"\\]{1,60})"\s*,\s*"value"\s*:\s*)"[^"\\]*"/gi;
+
 export function maskCredentialText(text: string): string {
-  const clean = text.replace(ZERO_WIDTH, '');
+  const clean = text.replace(ZERO_WIDTH, '').replace(UNICODE_SPACES, ' ').replace(MIXED_WORD, demixWord);
   const keepLabel = (_match: string, label: string, separator: string) => `${label}${separator}${MASK}`;
   const masked = maskPairs(maskLines(maskTables(maskIdentifierLabels(
     maskLeadValues(maskPrivateKeys(clean))
@@ -376,12 +404,16 @@ export function maskCredentialText(text: string): string {
       .replace(SECRET_TEXT, keepLabel)
       .replace(CODE_TEXT, keepLabel)
       .replace(PASS_IS_TEXT, keepLabel)
+      .replace(PASS_SPACE_TEXT, keepLabel)
+      .replace(BASIC_TEXT, (_match, head: string) => `${head}${MASK}`)
+      .replace(JSON_PAIR_TEXT, (match: string, head: string, label: string) => (isSecretLabel(label) ? `${head}"${MASK}"` : match))
       .replace(PASSWORD_TAB_TEXT, keepLabel)
       .replace(PASSWORD_SPACE_TEXT, keepLabel)
       .replace(SECRET_SPACE_TEXT, keepLabel)
       .replace(TOKEN_SPACE_TEXT, keepLabel)
       .replace(INPUT_TAG_TEXT, maskInputTag)
       .replace(QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
+      .replace(SHAPED_QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(SIGNED_QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(SLACK_WEBHOOK_TEXT, MASK)
       .replace(ENV_TEXT, (match: string, name: string, separator: string, value: string) =>
@@ -461,11 +493,15 @@ function walk(value: unknown, depth: number): unknown {
   if (typeof value === 'string') return maskString(value, depth);
   if (value === null || typeof value !== 'object') return value;
   const out: Record<string, unknown> = {};
+  const record = value as Record<string, unknown>;
+  const pairLabel = PAIR_LABEL_KEYS.some((labelKey) => typeof record[labelKey] === 'string' && isSecretLabel(record[labelKey] as string));
   for (const [key, child] of Object.entries(value)) {
     const name = key.replace(KEY_DECORATION, '').trim();
     const secretKey = SECRET_KEY_NAME.test(name) || isEnvSecretName(name) || isSecretKeyBySubstring(name);
     const container = child !== null && typeof child === 'object';
     if (isCredentialKey(key)) out[key] = isEmpty(child) ? null : MASKED_VALUE;
+    else if (pairLabel && key === 'value' && (container || (typeof child === 'string' && child !== ''))) out[key] = maskAllStrings(child, depth + 1);
+    else if (typeof child === 'string' && BARE_KEY_NAME.test(name) && TOKEN_SHAPE.test(child)) out[key] = MASKED_VALUE;
     else if (container && (secretKey || CONTAINER_KEY_NAME.test(name) || LOGIN_KEY_NAME.test(name))) out[key] = maskAllStrings(child, depth + 1);
     else if (typeof child === 'string' && child !== '' && secretKey) out[key] = MASKED_VALUE;
     else if (typeof child === 'string' && child.trim() !== '' && CONTAINER_KEY_NAME.test(name) && !PASS_FLAG.test(child.trim())) out[key] = MASKED_VALUE;
@@ -504,7 +540,18 @@ export function maskToolResult<T extends TextResult>(result: T): T {
       if (item.type === 'resource' && embedded && typeof embedded.text === 'string') {
         return { ...item, resource: { ...embedded, text: maskTextItem(embedded.text) } };
       }
-      return item;
+      if (item.type === 'text' || item.type === 'resource') return item;
+      // resource_link and every other non-text item: each string field gets the text mask, except binary data.
+      const binary = item.type === 'image' || item.type === 'audio';
+      const masked: Record<string, unknown> = {};
+      for (const [key, field] of Object.entries(item)) {
+        if (key === 'type' || (binary && key === 'data')) masked[key] = field;
+        else if (typeof field === 'string') masked[key] = maskCredentialText(field);
+        else if (field !== null && typeof field === 'object') masked[key] = maskCredentials(field);
+        else masked[key] = field;
+      }
+      // An item with nothing to hide comes back as the same object.
+      return JSON.stringify(masked) === JSON.stringify(item) ? item : (masked as typeof item);
     });
   }
   return out as T;

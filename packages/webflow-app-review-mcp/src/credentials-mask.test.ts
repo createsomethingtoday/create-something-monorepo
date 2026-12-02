@@ -1222,6 +1222,86 @@ describe('maskedError', () => {
   });
 });
 
+describe('gaps of the third safety pass', () => {
+  const V = 'Zq7mK2vXw9Lp';
+
+  it('gap 1: masks a plural label, and keeps prose about passwords', () => {
+    expect(maskCredentialText(`Passwords: ${V}`)).not.toContain(V);
+    expect(maskCredentialText('Passwords are stored hashed')).toBe('Passwords are stored hashed');
+  });
+
+  it('gap 2: masks a value after a no-break space, and keeps prose around it', () => {
+    expect(maskCredentialText(`Password ${V}`)).not.toContain(V);
+    expect(maskCredentialText(`Password: ${V}`)).not.toContain(V);
+    expect(maskCredentialText('Password policy applies')).toBe('Password policy applies');
+  });
+
+  it('gap 3: masks a label that holds a Cyrillic look-alike letter, and keeps Cyrillic prose', () => {
+    expect(maskCredentialText(`pаssword: ${V}`)).not.toContain(V);
+    expect(maskCredentialText('Привет, это обычный текст')).toBe('Привет, это обычный текст');
+  });
+
+  it('gap 4: masks Basic and base64 text with no label, and keeps prose', () => {
+    expect(maskCredentialText(`Basic ${V}`)).not.toContain(V);
+    expect(maskCredentialText(`Basic ${V}==`)).not.toContain(V);
+    expect(maskCredentialText('Basic plan')).toBe('Basic plan');
+    expect(maskCredentialText('Basic authentication is supported')).toBe('Basic authentication is supported');
+  });
+
+  it.each(['name', 'key', 'label', 'field'])('gap 5: masks the value of a pair whose %s is a secret label', (nameKey) => {
+    for (const label of ['password', 'Password', 'api_key']) {
+      const pair = { [nameKey]: label, value: V };
+      expect(JSON.stringify(maskCredentials(pair))).not.toContain(V);
+      expect(maskCredentialText(JSON.stringify(pair))).not.toContain(V);
+    }
+    const other = { [nameKey]: 'title', value: V };
+    expect(maskCredentials(other)).toEqual(other);
+    expect(maskCredentials({ [nameKey]: 'Password policy', value: 'strong' })).toEqual({ [nameKey]: 'Password policy', value: 'strong' });
+  });
+
+  it.each(['pass_code', 'session', 'jwt', 'cookies', 'creds'])('gap 6: masks a value under the key %s', (key) => {
+    expect(maskCredentials({ [key]: V })).toEqual({ [key]: MASKED_VALUE });
+    expect(maskCredentials({ [key]: [{ a: V }] })).toEqual({ [key]: [{ a: MASKED_VALUE }] });
+  });
+
+  it('gap 6: masks the bare key "key" only when the value has the shape of a token', () => {
+    expect(maskCredentials({ key: `${V}${V}` })).toEqual({ key: MASKED_VALUE });
+    expect(maskCredentials({ key: 'primary' })).toEqual({ key: 'primary' });
+    expect(maskCredentials({ key: 'session notes' })).toEqual({ key: 'session notes' });
+    expect(maskCredentials({ notes: 'session notes' })).toEqual({ notes: 'session notes' });
+  });
+
+  it.each(['code', 'session', 'sid', 'jwt', 'bearer'])('gap 7: masks the query value under %s', (key) => {
+    expect(maskCredentialText(`https://app.example.test/cb?x=1&${key}=${V}&y=2`)).not.toContain(V);
+    expect(maskCredentialText(`https://app.example.test/cb?${key}=${V}`)).toContain(`?${key}=[masked]`);
+    expect(maskCredentialText(`https://app.example.test/cb?${key}=short1`)).toBe(`https://app.example.test/cb?${key}=short1`);
+    expect(maskCredentialText(`https://app.example.test/cb?${key}=onlyletterswords`)).toBe(`https://app.example.test/cb?${key}=onlyletterswords`);
+  });
+
+  it('gap 7: keeps prose near the same words', () => {
+    expect(maskCredentialText('the code of conduct and session notes')).toBe('the code of conduct and session notes');
+  });
+
+  it('gap 8: masks the text fields of a resource_link, and the strings of other non-text items', () => {
+    const link = { type: 'resource_link', uri: `https://a.example.test/x?token=${V}`, name: `password: ${V}`, title: `pwd: ${V}`, description: `Password: ${V}`, mimeType: 'text/plain' };
+    const out = maskToolResult({ content: [link] }).content?.[0] as Record<string, string>;
+    expect(JSON.stringify(out)).not.toContain(V);
+    expect(out.mimeType).toBe('text/plain');
+    const image = { type: 'image', data: `password: ${V}`, mimeType: 'image/png', note: `password: ${V}` };
+    const kept = maskToolResult({ content: [image] }).content?.[0] as Record<string, string>;
+    expect(kept.data).toBe(image.data);
+    expect(kept.note).not.toContain(V);
+    const plain = { type: 'resource_link', uri: 'https://a.example.test/docs', name: 'Docs', description: 'Basic plan' };
+    expect(maskToolResult({ content: [plain] }).content?.[0]).toEqual(plain);
+  });
+
+  it('gap 9: masks "pass" and a value in the text of a value that is not an Error', () => {
+    expect(maskedError({ toString: () => `obj pass ${V}` }).message).not.toContain(V);
+    expect(maskedError({ toString: () => 'obj pass the review' }).message).toBe('obj pass the review');
+    expect(maskedError({ toString: () => 'did not pass 2024' }).message).toBe('did not pass 2024');
+  });
+});
+
 describe('cost of the mask', () => {
   const MEGABYTE = 1024 * 1024;
   const repeat = (unit: string) => unit.repeat(Math.ceil(MEGABYTE / unit.length)).slice(0, MEGABYTE);
@@ -1294,6 +1374,11 @@ describe('cost of the mask', () => {
     ['lead words and blank lines', repeat('password is given:\n \n')],
     ['private key headers and ends', repeat('-----BEGIN PRIVATE KEY----- -----END PRIVATE KEY-----')],
     ['short new prefixes and labels', repeat('pypi- dckr_pat_ ASIA pass code passkey is stored X-Goog-Signature= ')],
+    ['third-pass gap patterns', repeat('Passwords Basic ?code= &sid=ab pass \u00A0 "name":"password","value": ')],
+    ['one long Basic value', `Basic ${'a'.repeat(MEGABYTE)}`],
+    ['one long query value under code', `?code=${'a'.repeat(MEGABYTE)}`],
+    ['mixed Latin and Cyrillic letters', repeat('a\u0430')],
+    ['pass and a long run', `pass ${'a'.repeat(MEGABYTE)}`],
   ])('masks 1 MB of %s in linear time', (_label, text) => {
     // A pattern that backtracks takes many seconds on 1 MB. The slowest case here takes about
     // 150 ms on an idle machine and grows in step with the input (measured at 0.5, 1 and 2 MB).
