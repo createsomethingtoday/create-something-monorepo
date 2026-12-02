@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 
-import { hashArgs, newAuditId, type AuditStore } from './audit.js';
-import { maskResourceResult } from './credentials-mask.js';
+import { hashArgs, isRateLimited, newAuditId, rateWindowStart, type AuditStore } from './audit.js';
+import { maskCredentialText, maskResourceResult } from './credentials-mask.js';
+import { accountOf } from './proposals.js';
 
 /**
  * Access profiles: which tools a caller gets, chosen by the URL path the caller connected to.
@@ -142,6 +143,8 @@ const BOT_HIDDEN_RESOURCES = new Set(['telemetry-activity']);
 export interface ResourceRecord {
   audit: AuditStore | null;
   actor: string;
+  /** The clock of the rate limit; the system clock when absent. */
+  now?: () => number;
 }
 
 /**
@@ -149,6 +152,8 @@ export interface ResourceRecord {
  * resource read is recorded first and then answered with its text passed through the credentials mask.
  * The row (`resource:<uri or name>`, class `read`) is written and awaited BEFORE the callback runs, like a
  * tool call; when the insert fails, or there is no call record, the read is refused and the callback never runs.
+ * A read counts toward the per-bot rate limit like a tool call (`RATE_LIMITED`), and an error the read throws
+ * goes to the bot with its message passed through the same mask (same error type and code).
  */
 export function withoutHiddenResources<T extends object>(server: T, profile: AccessProfile, record: ResourceRecord = { audit: null, actor: 'operator' }): T {
   if (!isBotProfile(profile)) return server;
@@ -177,19 +182,24 @@ export function withoutHiddenResources<T extends object>(server: T, profile: Acc
               errorCode: null,
               approver: null,
             };
+            let limited = false;
             try {
               if (!record.audit) throw new Error('no call record');
-              await record.audit.insert(row);
+              limited = isRateLimited(await record.audit.countSince(accountOf(record.actor), rateWindowStart((record.now ?? Date.now)())));
+              if (!limited) await record.audit.insert(row);
             } catch (error) {
               console.error(`app-review call record: insert failed for ${row.tool}: ${error instanceof Error ? error.message : String(error)}`);
               throw new Error('AUDIT_WRITE_FAILED: The call record could not be written, so the resource was not read.');
             }
+            if (limited) throw new Error('RATE_LIMITED: This bot account made too many calls in the last minute. Wait and try again.');
             try {
               const answer = maskResourceResult(await (read as (...a: unknown[]) => Promise<never>)(...args));
               await record.audit.setOutcome(row.id, 'ok', null).catch(() => undefined);
               return answer;
             } catch (error) {
               await record.audit.setOutcome(row.id, 'error', 'UNEXPECTED_ERROR').catch(() => undefined);
+              if (error instanceof Error) error.message = maskCredentialText(error.message);
+              else if (typeof error === 'string') throw maskCredentialText(error);
               throw error;
             }
           };

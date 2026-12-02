@@ -10,6 +10,7 @@ import {
   APPROVAL_WINDOW_MS,
   PROPOSAL_ACTIONS,
   EXECUTION_WINDOW_MS,
+  RUNNING_LOCK_MS,
   createD1ProposalStore,
   createMemoryProposalStore,
   effectiveStatus,
@@ -1238,6 +1239,32 @@ describe('the lock of a run with no stored results ends by itself', () => {
     await store.startExecution('prop_run', new Date(START).toISOString());
     expect((await store.listOpen(START + 29 * MIN)).map((record) => record.id)).toEqual(['prop_run']);
     expect(await store.listOpen(START + 31 * MIN)).toEqual([]);
+  });
+
+  it.each([
+    ['memory', async () => createMemoryProposalStore()],
+    ['D1', async () => createD1ProposalStore(await sqliteD1())],
+  ])('does not list the run at exactly 30 minutes, and does at 1 ms before, in the %s store', async (_name, make) => {
+    const store = await make();
+    await store.insert(recordOf('prop_edge', []));
+    await store.approve('prop_edge', approval);
+    await store.startExecution('prop_edge', new Date(START).toISOString());
+    expect((await store.listOpen(START + RUNNING_LOCK_MS - 1)).map((record) => record.id)).toEqual(['prop_edge']);
+    expect(await store.listOpen(START + RUNNING_LOCK_MS)).toEqual([]);
+  });
+
+  it('runs the first line and skips the rest when the clock passes the lock limit between two lines', async () => {
+    const clock = { t: START };
+    const { bot, person, id } = await proposeThree(createMemoryProposalStore(), clock);
+    await person.approve(id);
+    bot.updateVersionReview.mockImplementationOnce(async () => {
+      clock.t = START + RUNNING_LOCK_MS;
+      return { versionId: 'updated' };
+    });
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results.map((r: { outcome: string }) => r.outcome)).toEqual(['ok', 'skipped_run_too_long', 'skipped_run_too_long']);
+    expect(run.data.results[1].error.code).toBe('RUN_TOO_LONG');
+    expect(bot.updateVersionReview).toHaveBeenCalledTimes(1);
   });
 
   it.each([

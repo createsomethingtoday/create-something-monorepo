@@ -82,7 +82,7 @@ const PAIR_TAIL = '(?:\\s+/\\s+\\S+|[ \\t]+\\|[ \\t]+[^\\s|]+)?';
 // quotes or brackets and the end of the line), it all goes. A longer line keeps everything after the first word.
 // The extension is bounded and lazy, so each label costs at most 60 steps.
 const LINE_REST = `(?:[ \\t]+[^\\r\\n]{0,60}?(?=["')\\]}>,;]*[ \\t]*(?:\\r?\\n|$)))?`;
-const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|recovery[ _-]?codes?|backup[ _-]?codes?|p/w';
+const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|pass phrase|security answer|recovery[ _-]?codes?|backup[ _-]?codes?|p/w';
 const PASSWORD_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS})${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
 // "Password (admin): X", "Password (test account) - X"
 const PASSWORD_PAREN_TEXT = new RegExp(`${LABEL_START}((?:${PASSWORD_LABELS})\\s*\\([^)\\n]{1,40}\\))${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
@@ -172,6 +172,8 @@ function maskIdentifierLabels(text: string): string {
 }
 // Query strings: ?auth=X, &token=X, &api_key=X (a value of 8 or more characters).
 const QUERY_TEXT = /([?&](?:auth|token|key|secret|password|passwd|pwd|access_token|refresh_token|id_token|api_key|apikey|api-key|client_secret)=)(?!\[masked)[^\s&#"'<>]{8,}/gi;
+// Signed-URL keys: a value of 16 or more characters, so `?sig=ok` stays.
+const SIGNED_QUERY_TEXT = /([?&](?:sig|signature|x-amz-signature)=)(?!\[masked)[^\s&#"'<>]{16,}/gi;
 // A Slack incoming webhook address carries its secret in the path.
 const SLACK_WEBHOOK_TEXT = /(?:https?:\/\/)?hooks\.slack\.com\/services\/[A-Za-z0-9\/_-]{8,}/g;
 // STRIPE_SECRET_KEY=X, API_TOKEN: X. The name is read as one run and judged by a second test in the replacer.
@@ -187,7 +189,7 @@ const BEARER_TEXT = /(?<![A-Za-z0-9])(Bearer\s+)(?!\[masked)[A-Za-z0-9._~+/=-]{1
 // Values with no label: a JSON Web Token, and tokens that begin with a known prefix.
 const JWT_TEXT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const PREFIX_TOKEN_TEXT =
-  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,}|pat[A-Za-z0-9]{14}\.[0-9a-f]{64}|secret_[A-Za-z0-9]{40,}|ntn_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|SK[0-9a-f]{32}|key-[0-9a-f]{32}|[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})/g;
+  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,}|pat[A-Za-z0-9]{14}\.[0-9a-f]{64}|secret_[A-Za-z0-9]{40,}|ntn_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|SK[0-9a-f]{32}|key-[0-9a-f]{32}|figd_[A-Za-z0-9_-]{40,}|ATATT[A-Za-z0-9_-]{50,}|glrt-[A-Za-z0-9_-]{20,}|[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})/g;
 // A private key block: the body is bounded, so a header with no end costs a bounded read.
 const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
 // | Password | X |  (a table row; the value is the cell after the label cell)
@@ -320,6 +322,7 @@ export function maskCredentialText(text: string): string {
       .replace(TOKEN_SPACE_TEXT, keepLabel)
       .replace(INPUT_TAG_TEXT, maskInputTag)
       .replace(QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
+      .replace(SIGNED_QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(SLACK_WEBHOOK_TEXT, MASK)
       .replace(ENV_TEXT, (match: string, name: string, separator: string, value: string) =>
         // Like the label lists above: a short value after a secret-type name stays, "SECRET_KEY: abc12".

@@ -953,6 +953,77 @@ describe('shapes found by the security review of the bot profiles', () => {
   });
 });
 
+describe('shapes added after the second security review', () => {
+  const b64 = (n: number) => 'Ab1-Cd2_Ef3Gh4'.repeat(Math.ceil(n / 14)).slice(0, n);
+  const gone = (text: string, secret: string) => {
+    const masked = maskCredentialText(text);
+    expect(masked, text).toContain('[masked]');
+    expect(masked, text).not.toContain(secret);
+    return masked;
+  };
+
+  it.each([
+    ['Figma', 'figd' + '_' + b64(40)],
+    ['Atlassian', 'ATA' + 'TT' + b64(50)],
+    ['GitLab runner', 'glrt' + '-' + b64(20)],
+  ])('masks a %s token with no label', (_label, token) => {
+    gone(`Use ${token} for the test run`, token);
+    gone(token, token);
+  });
+
+  it.each([
+    ['Figma, 39 characters', 'figd' + '_' + b64(39)],
+    ['Atlassian, 49 characters', 'ATA' + 'TT' + b64(49)],
+    ['GitLab runner, 19 characters', 'glrt' + '-' + b64(19)],
+  ])('keeps a %s token that is too short', (_label, token) => {
+    expect(maskCredentialText(`Use ${token} here`)).toBe(`Use ${token} here`);
+  });
+
+  it.each([
+    ['pass phrase', 'Pass phrase: hunter-two-fake'],
+    ['security answer', 'Security answer: blue-fake-dog'],
+    ['security answer with is', 'security answer is blue-fake-dog'],
+  ])('masks the label %s', (_label, text) => {
+    const masked = maskCredentialText(text);
+    expect(masked).toContain('[masked]');
+    expect(masked).not.toMatch(/hunter|blue-fake/);
+  });
+
+  it.each(['sig', 'signature', 'X-Amz-Signature'])('masks the value of a signed URL key %s of 16 characters and keeps the key', (key) => {
+    const value = 'a1b2c3d4e5f6a7b8';
+    const masked = maskCredentialText(`https://files.example.test/a.png?x=1&${key}=${value}&y=2`);
+    expect(masked).toContain(`${key}=[masked]`);
+    expect(masked).not.toContain(value);
+    expect(masked).toContain('&y=2');
+  });
+
+  it('masks a token, api_key and key value of 16 characters in a URL and keeps the key', () => {
+    for (const key of ['token', 'access_token', 'api_key', 'apikey', 'key']) {
+      const masked = maskCredentialText(`https://api.example.test/v1?${key}=a1b2c3d4e5f6a7b8`);
+      expect(masked).toBe(`https://api.example.test/v1?${key}=[masked]`);
+    }
+  });
+
+  it.each([
+    'https://site.example.test/page?key=home',
+    'https://site.example.test/page?token=1&tab=2',
+    'https://site.example.test/page?sig=ok',
+    'https://site.example.test/page?signature=short#top',
+  ])('does not change the URL %s', (url) => {
+    expect(maskCredentialText(url)).toBe(url);
+  });
+
+  it.each([
+    'The figd prefix and the ATATT prefix are named in the guide.',
+    'A runner token starts with glrt in the docs, with nothing after it.',
+    'The pass phrase field is a text box on the sign-up form.',
+    'Please add a security answer field to the form mockup.',
+    'The signature in the PDF was drawn by the creator and the sig line is blank.',
+  ])('does not change prose: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+});
+
 describe('cost of the mask', () => {
   const MEGABYTE = 1024 * 1024;
   const repeat = (unit: string) => unit.repeat(Math.ceil(MEGABYTE / unit.length)).slice(0, MEGABYTE);
@@ -1016,6 +1087,10 @@ describe('cost of the mask', () => {
     ['new token prefixes that are too short', repeat('pat. secret_ ntn_ lin_api_ SK key- ')],
     ['dotted runs of base64 characters', repeat(`${'a'.repeat(24)}.${'b'.repeat(6)}.`)],
     ['one long run of base64 characters', 'a'.repeat(MEGABYTE)],
+    ['new prefixes and labels that are too short', repeat('figd_ ATATT glrt- pass phrase security answer ')],
+    ['signed URL keys with no value', repeat('?sig=&signature=&X-Amz-Signature=')],
+    ['one long signed URL value', `?sig=${'a'.repeat(MEGABYTE)}`],
+    ['one long run of prefix characters', `figd_${'a'.repeat(MEGABYTE)}`],
   ])('masks 1 MB of %s in linear time', (_label, text) => {
     // A pattern that backtracks takes many seconds on 1 MB. The best of three runs keeps a busy
     // machine from failing the test; the limit still catches any cost that is not linear.

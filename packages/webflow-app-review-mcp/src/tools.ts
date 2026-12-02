@@ -21,6 +21,7 @@ import {
   accountOf,
   approvalDeadline,
   effectiveStatus,
+  RUNNING_LOCK_MS,
   isRunning,
   executionDeadline,
   hashItems,
@@ -2692,7 +2693,7 @@ export function registerTools(
 
   tool(
     'app_review_execute_proposal',
-    'Run the lines of a proposal that a person approved, in order, once. Refuses unless the status is approved, the approval is under 24 hours old and the stored lines are unchanged. A line whose version changed review status since the proposal is skipped. Decisions are recorded under the approver\'s name.',
+    'Run the lines of a proposal that a person approved, in order, once. Refuses unless the status is approved, the approval is under 24 hours old and the stored lines are unchanged. A line whose version changed review status since the proposal is skipped. A run that lasts 30 minutes or more skips the line it reaches and every later line (skipped_run_too_long). Decisions are recorded under the approver\'s name.',
     { proposal_id: proposalIdSchema },
     async ({ proposal_id }) => {
       try {
@@ -2707,13 +2708,16 @@ export function registerTools(
         const approvedLines = record.approvedLines;
         if (!approver || !approvedLines) throw proposalError('PROPOSAL_NOT_APPROVED', 'A person has not approved this proposal yet.', 409);
         // The status flips before the first handler runs, so a second call can never run the lines again.
-        if (!(await store.startExecution(record.id, new Date(now()).toISOString()))) {
+        const startedAt = now();
+        if (!(await store.startExecution(record.id, new Date(startedAt).toISOString()))) {
           throw proposalError('PROPOSAL_ALREADY_EXECUTED', 'This proposal was already run. Propose again for a new run.', 409, { proposal_id });
         }
 
         const results: LineResult[] = [];
         // After one call record fails to write, no later line runs.
         let auditFailed = false;
+        // The bot draft lock ends RUNNING_LOCK_MS after the start; a line never runs after that.
+        let tooLong = false;
         for (const item of record.items) {
           const base = { line: item.line, action: item.action, version_id: String(item.args.version_id) };
           if (!approvedLines.includes(item.line)) {
@@ -2722,6 +2726,11 @@ export function registerTools(
           }
           if (auditFailed) {
             results.push({ ...base, outcome: 'skipped_audit_failed', error: { code: 'AUDIT_WRITE_FAILED', message: 'An earlier call record could not be written, so this line did not run.' } });
+            continue;
+          }
+          if (tooLong || now() - startedAt >= RUNNING_LOCK_MS) {
+            tooLong = true;
+            results.push({ ...base, outcome: 'skipped_run_too_long', error: { code: 'RUN_TOO_LONG', message: 'The run started 30 minutes or more ago and the draft lock has ended, so this line and the later lines did not run. Propose again.' } });
             continue;
           }
           let lineRow: AuditRow | null = null;

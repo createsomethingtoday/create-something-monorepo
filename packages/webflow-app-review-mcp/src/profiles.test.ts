@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AirtableClient } from './airtable.js';
-import { createMemoryAuditStore, type AuditStore } from './audit.js';
+import { RATE_LIMIT_CALLS, createMemoryAuditStore, newAuditId, type AuditStore } from './audit.js';
 import {
   accountIdForProfile,
   isBotProfile,
@@ -248,6 +248,46 @@ describe('withoutHiddenResources', () => {
     await callbacks[0]!(new URL('app-review://field-map'));
     expect(rowsWhenRead).toBe(1);
     expect(audit.rows[0]).toMatchObject({ tool: 'resource:app-review://field-map', toolClass: 'read', actor: 'bot:x#bot-draft', profile: 'bot-draft', outcome: 'ok' });
+  });
+
+  it('masks the message of an error a bot read throws, and keeps the error type and code', async () => {
+    const MARKER = 'S3CRET-MARK-9431';
+    class CodedError extends Error {
+      code = 'E_CODED';
+    }
+    for (const profile of BOT_PROFILES) {
+      const callbacks: Array<(...args: unknown[]) => Promise<unknown>> = [];
+      const server = { resource: (_n: string, ...rest: unknown[]) => void callbacks.push(rest[rest.length - 1] as never) };
+      withoutHiddenResources(server, profile, { audit: createMemoryAuditStore(), actor: 'bot:x#' + profile }).resource('plain', 'a://b', async () => {
+        throw new CodedError(`upstream said password: ${MARKER}`);
+      });
+      const error = await callbacks[0]!(new URL('a://b')).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(CodedError);
+      expect((error as CodedError).code).toBe('E_CODED');
+      expect((error as CodedError).message).not.toContain(MARKER);
+      expect((error as CodedError).message).toContain('password: [masked]');
+    }
+  });
+
+  it('counts a bot read toward the per-bot rate limit, and refuses it at the limit without reading', async () => {
+    const audit = createMemoryAuditStore();
+    const read = vi.fn(async () => ({ contents: [{ text: 'data' }] }));
+    const callbacks: Array<(...args: unknown[]) => Promise<unknown>> = [];
+    const server = { resource: (_n: string, ...rest: unknown[]) => void callbacks.push(rest[rest.length - 1] as never) };
+    withoutHiddenResources(server, 'bot-read', { audit, actor: 'bot:x#bot-read' }).resource('plain', 'a://b', read);
+    // Another profile of the same bot counts too; the limit is per account.
+    for (let i = 0; i < RATE_LIMIT_CALLS; i += 1) {
+      await audit.insert({ id: newAuditId(), at: new Date().toISOString(), actor: 'bot:x#bot-draft', profile: 'bot-draft', tool: 'app_review_health', toolClass: 'read', versionIds: [], argsHash: 'h', outcome: 'ok', errorCode: null, approver: null });
+    }
+    await expect(callbacks[0]!(new URL('a://b'))).rejects.toThrow('RATE_LIMITED');
+    expect(read).not.toHaveBeenCalled();
+    expect(audit.rows).toHaveLength(RATE_LIMIT_CALLS);
+    // A read under the limit is recorded and answered.
+    const fresh = createMemoryAuditStore();
+    const ok: Array<(...args: unknown[]) => Promise<unknown>> = [];
+    withoutHiddenResources({ resource: (_n: string, ...rest: unknown[]) => void ok.push(rest[rest.length - 1] as never) }, 'bot-read', { audit: fresh, actor: 'bot:y#bot-read' }).resource('plain', 'a://b', read);
+    await ok[0]!(new URL('a://b'));
+    expect(fresh.rows).toHaveLength(1);
   });
 
   it('refuses a bot read, and never runs the callback, when the row cannot be stored or there is no call record', async () => {

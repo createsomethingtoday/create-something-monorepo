@@ -52,7 +52,7 @@ export interface ProposalItem {
 
 export type ProposalStatus = 'proposed' | 'approved' | 'executed' | 'rejected' | 'expired';
 
-export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'skipped_drafts_changed' | 'skipped_feedback_changed' | 'skipped_audit_failed' | 'not_approved';
+export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'skipped_drafts_changed' | 'skipped_feedback_changed' | 'skipped_audit_failed' | 'skipped_run_too_long' | 'not_approved';
 
 export interface LineResult {
   line: number;
