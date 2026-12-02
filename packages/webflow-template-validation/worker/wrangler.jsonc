@@ -81,7 +81,9 @@
 	// "on": an image with no alt text that is not set as decorative blocks a submission (missing-alt-text-designer,
 	// and the `altText` part of the /unused-styles answer). With each other value it is a warning.
 	// To stop the block with no code change: deploy with `--var ALT_TEXT_DESIGNER_BLOCK:off`.
-	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on" },
+	// THUMBNAIL_JOBS "on": the thumbnail job service answers its service binding. With each other value it
+	// answers "off". To turn it off with no code change: deploy with `--var THUMBNAIL_JOBS:off`.
+	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on" },
 
 	/**
 	 * Dev environment: `wrangler deploy --env dev` (pnpm run deploy:dev).
@@ -122,7 +124,7 @@
 					"bucket_name": "validator-result-artifacts-dev"
 				}
 			],
-			// THUMBNAIL_JOBS: the thumbnail job service for creators. On in dev only.
+			// THUMBNAIL_JOBS: the thumbnail job service for creators. On here and in production.
 			// THUMBNAIL_FORM_ROUTE: the keyed route for the submission form. It also needs the dev
 			// secret THUMBNAIL_FORM_ROUTE_KEY (a random dev value, never a production value).
 			"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" }
