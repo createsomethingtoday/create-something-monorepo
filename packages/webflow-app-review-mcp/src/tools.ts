@@ -698,6 +698,8 @@ export function registerTools(
     copy.message = maskCredentialText(error.message);
     if (error.stack) copy.stack = maskCredentialText(error.stack);
     if (copy.details !== undefined) copy.details = maskCredentials(copy.details);
+    const withCause = copy as Error & { cause?: unknown };
+    if (withCause.cause !== undefined) withCause.cause = maskedError(withCause.cause);
     return copy;
   }
 

@@ -72,7 +72,8 @@ const TAG = '<\\/?(?:b|i|u|em|strong|code|pre|tt|kbd|span|p|br|div|mark|small|fo
 const MARK = `(?:[*_\`]|${TAG})`;
 const SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*)`;
 // After "is" or "was", a plain English word that describes a password is not a value: "no password is stored".
-const PLAIN_AFTER_IS = '(?!(?:stored|saved|kept|shown|visible|hidden|shared|used|checked|logged|exposed|sent|known|given|entered)\\b)';
+// When a separator follows the plain word ("password is given: X"), a value follows, so the label still matches.
+const PLAIN_AFTER_IS = '(?!(?:stored|saved|kept|shown|visible|hidden|shared|used|checked|logged|exposed|sent|known|given|entered)\\b(?!\\s*[:=：]))';
 // "password is X", "password was X", "password - X" (also with a long dash) and "password -> X" only for the labels that are rarely prose on their own.
 const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+${PLAIN_AFTER_IS}|\\s+[-–—]\\s+|[ \\t]*(?:->|→)[ \\t]*)`;
 // A value that is already masked stays as it is, so masking twice does not break JSON.
@@ -193,7 +194,8 @@ const JWT_TEXT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-
 const PREFIX_TOKEN_TEXT =
   /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|pypi-[A-Za-z0-9_-]{50,}|dckr_pat_[A-Za-z0-9_-]{20,}|ASIA[A-Z0-9]{16}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,}|pat[A-Za-z0-9]{14}\.[0-9a-f]{64}|secret_[A-Za-z0-9]{40,}|ntn_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|SK[0-9a-f]{32}|key-[0-9a-f]{32}|figd_[A-Za-z0-9_-]{40,}|ATATT[A-Za-z0-9_-]{50,}|glrt-[A-Za-z0-9_-]{20,}|[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})/g;
 // A private key block: the body is bounded, so a header with no end costs a bounded read.
-const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
+// The body also takes a backslash: a key inside a JSON string has its line ends written as the two characters `\\n`.
+const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s\\]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
 // | Password | X |  (a table row; the value is the cell after the label cell)
 const TABLE_LABEL = `(?:${PASSWORD_LABELS}|${FOREIGN_PASSWORD_LABELS}|pass|pw|pin|otp|secret|token|api[ _-]?key|apikey|client[ _-]?secret|secret[ _-]?key|access[ _-]?token|credentials?|creds)`;
 const TABLE_TEXT = new RegExp(`(\\|(?:[ \\t]|${MARK})*${TABLE_LABEL}(?:[ \\t]|${MARK})*\\|(?:[ \\t]|${MARK})*)(?!\\[masked)([^|\\n \\t][^|\\n]{0,500})`, 'gi');

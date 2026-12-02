@@ -1069,6 +1069,20 @@ describe('shapes added after the third security review', () => {
     }
   });
 
+  it('still masks a value when a separator follows the plain word', () => {
+    const secret = 'Zx9' + 'q'.repeat(9) + '!7';
+    for (const text of [`The password is given: ${secret}`, `password is stored = ${secret}`, `Password was sent: ${secret}`]) {
+      expect(maskCredentialText(text)).not.toContain(secret);
+    }
+    expect(maskCredentialText('We state that no password is stored.')).toBe('We state that no password is stored.');
+  });
+
+  it('masks the body of a private key whose line ends are written as text', () => {
+    const body = 'MIIEvQ' + 'A1b2C3d4'.repeat(12);
+    const text = `{"note": "-----BEGIN PRIVATE KEY-----\\n${body}\\n${body}\\n-----END PRIVATE KEY-----\\n"}`;
+    expect(maskCredentialText(text)).not.toContain(body);
+  });
+
   it.each([
     'We state that no password is stored.',
     'The password was shown to the reviewer once.',

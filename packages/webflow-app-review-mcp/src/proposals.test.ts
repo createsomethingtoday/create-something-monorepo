@@ -727,6 +727,26 @@ describe('a handler that throws', () => {
     expect(bot.audit.rows[0]).toMatchObject({ outcome: 'error', errorCode: 'UNEXPECTED_ERROR' });
   });
 
+  it('masks the cause of the error too', async () => {
+    const client = {
+      getVersionById: vi.fn(async () => {
+        throw new AirtableClientError('UPSTREAM_FAILED', 'upstream failed', 502, {
+          toJSON() {
+            throw Object.assign(new AirtableClientError('DETAILS_FAILED', 'details failed', 502, {}), {
+              cause: new Error(`login failed, password: ${MARKER}`),
+            });
+          },
+        });
+      }),
+    };
+    const bot = setup({ profile: 'bot-read', identity: 'service-token', client });
+    const error = await bot.handlers.get('app_review_get_version')!({ version_id: 'recV1' }).catch((caught: unknown) => caught);
+    const cause = (error as Error & { cause?: Error }).cause;
+    expect(cause).toBeInstanceOf(Error);
+    expect(String(cause?.message)).toContain('[masked]');
+    expect(String(cause?.message)).not.toContain(MARKER);
+  });
+
   it('is left as it is for the reviewer profile', async () => {
     const reviewer = setup({ client: throwing() });
     const error = await reviewer.handlers.get('app_review_get_version')!({ version_id: 'recV1' }).catch((caught: unknown) => caught);
