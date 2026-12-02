@@ -891,6 +891,68 @@ describe('credential keys that hold objects and arrays', () => {
   });
 });
 
+describe('shapes found by the security review of the bot profiles', () => {
+  const S = 'Rv6' + '-fake-' + 'secret3';
+  const hex = (n: number) => 'ab12'.repeat(Math.ceil(n / 4)).slice(0, n);
+  const alnum = (n: number) => 'Ab1Cd2Ef3Gh4'.repeat(Math.ceil(n / 12)).slice(0, n);
+  const gone = (text: string, secret = S) => {
+    const masked = maskCredentialText(text);
+    expect(masked, text).toContain('[masked]');
+    expect(masked, text).not.toContain(secret);
+    return masked;
+  };
+
+  it.each([
+    ['PIN code', `PIN code: ${S}`],
+    ['PIN', `PIN: ${S}`],
+    ['PIN with digits', 'PIN = 48' + '2913'],
+    ['TOTP secret', `TOTP secret: ${S}`],
+    ['TOTP seed', `TOTP seed = ${S}`],
+    ['2FA secret', `2FA secret: ${S}`],
+    ['2FA seed', `2FA seed: ${S}`],
+    ['2FA code', `2FA code: ${S}`],
+    ['OTP', `OTP: ${S}`],
+    ['MFA code', `MFA code = ${S}`],
+    ['backup code', `Backup code: ${S}`],
+  ])('masks the label %s', (_label, text) => {
+    gone(text, text.replace(/^[^:=]*[:=]\s*/, ''));
+  });
+
+  it('masks the secret after a comma pair and keeps the label', () => {
+    const masked = gone(`Credentials: demo@example.test, ${S}`);
+    expect(masked.startsWith('Credentials:')).toBe(true);
+    gone(`creds = demo@example.test,  ${S} and more`);
+  });
+
+  it.each([
+    ['Airtable personal access token', 'pat' + alnum(14) + '.' + hex(64)],
+    ['Notion secret_', 'secret_' + alnum(43)],
+    ['Notion ntn_', 'ntn_' + alnum(46)],
+    ['Linear', 'lin_api_' + alnum(36)],
+    ['Twilio', 'SK' + hex(32)],
+    ['Mailgun', 'key-' + hex(32)],
+    ['Discord bot', 'M' + alnum(23) + '.' + alnum(6) + '.' + alnum(30)],
+  ])('masks a %s token with no label', (_label, token) => {
+    gone(`Use ${token} for the test run`, token);
+    gone(token, token);
+  });
+
+  it.each([
+    'enter the PIN on the device',
+    'the OTP flow is broken',
+    '2FA is required for admins',
+    'use the pattern for a key-value store',
+    'a secret_ prefix is a naming convention',
+    'the TOTP seed is shown once at setup',
+    'MFA code entry fails on the second screen',
+    'the credentials, as noted, are in the ticket',
+    'the backup code list is on the account page',
+    'a token such as pat or lin_api_ is described in the docs',
+  ])('does not change prose: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+});
+
 describe('cost of the mask', () => {
   const MEGABYTE = 1024 * 1024;
   const repeat = (unit: string) => unit.repeat(Math.ceil(MEGABYTE / unit.length)).slice(0, MEGABYTE);
@@ -948,6 +1010,12 @@ describe('cost of the mask', () => {
     ['password input tags', repeat('<input type="password" value="a">')],
     ['new token prefixes that are too short', repeat('glpat-hf_dop_v1_')],
     ['new labels with no value', repeat('access code backup codes p/w ')],
+    ['code labels with no value', repeat('PIN code TOTP secret 2FA seed MFA code OTP backup code ')],
+    ['credentials with an at sign and commas', repeat('credentials: a@b, ')],
+    ['one credentials label and a long user', `credentials: a${'b'.repeat(MEGABYTE)}`],
+    ['new token prefixes that are too short', repeat('pat. secret_ ntn_ lin_api_ SK key- ')],
+    ['dotted runs of base64 characters', repeat(`${'a'.repeat(24)}.${'b'.repeat(6)}.`)],
+    ['one long run of base64 characters', 'a'.repeat(MEGABYTE)],
   ])('masks 1 MB of %s in linear time', (_label, text) => {
     // A pattern that backtracks takes many seconds on 1 MB. The best of three runs keeps a busy
     // machine from failing the test; the limit still catches any cost that is not linear.

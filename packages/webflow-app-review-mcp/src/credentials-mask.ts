@@ -98,6 +98,11 @@ const SECRET_TEXT = new RegExp(
   `${LABEL_START}(api[ _-]?key|apikey|client[ _-]?secret|secret[ _-]?key|secret|access[ _-]?token|token|otp|2fa[ _-]?code)${SEPARATOR}(?!\\[masked)[A-Za-z0-9_\\-.~+/=]{6,}`,
   'gi',
 );
+// "PIN code: X", and the one-time code and seed labels: a colon or equals sign is required, so "enter the PIN" and "the OTP flow" stay. The value has 4 or more characters.
+const CODE_LABELS = 'pin[ _-]?code|totp[ _-]?(?:secret|seed)|2fa[ _-]?(?:secret|seed|code)|mfa[ _-]?code|otp|backup[ _-]?code';
+const CODE_TEXT = new RegExp(`${LABEL_START}(${CODE_LABELS})${SEPARATOR}(?=\\S{4})${VALUE}`, 'gi');
+// "Credentials: user@host, X": the user and the secret are split by a comma. The user holds an at sign, so "credentials: see below, thanks" stays.
+const CREDENTIALS_COMMA_TEXT = new RegExp(`${LABEL_START}(credentials?|creds)${SEPARATOR}[^\\s,@]{1,100}@[^\\s,]{1,100},[ \\t]+(?!\\[masked)[^\\s,]+`, 'gi');
 // "login: user / secret" and "login: user:secret": the user name stays, the part after the separator goes.
 const LOGIN_TEXT = new RegExp(`${LABEL_START}(login)${SEPARATOR}([^\\s/:]+\\s*(?:/|:(?!//))\\s*)(?!\\[masked)\\S+`, 'gi');
 // "password for demo is X", "password for the test account: X": up to 5 words after "for".
@@ -182,7 +187,7 @@ const BEARER_TEXT = /(?<![A-Za-z0-9])(Bearer\s+)(?!\[masked)[A-Za-z0-9._~+/=-]{1
 // Values with no label: a JSON Web Token, and tokens that begin with a known prefix.
 const JWT_TEXT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const PREFIX_TOKEN_TEXT =
-  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,})/g;
+  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,}|pat[A-Za-z0-9]{14}\.[0-9a-f]{64}|secret_[A-Za-z0-9]{40,}|ntn_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|SK[0-9a-f]{32}|key-[0-9a-f]{32}|[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})/g;
 // A private key block: the body is bounded, so a header with no end costs a bounded read.
 const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
 // | Password | X |  (a table row; the value is the cell after the label cell)
@@ -300,12 +305,14 @@ export function maskCredentialText(text: string): string {
       .replace(BEARER_TEXT, (_match, label: string) => `${label}${MASK}`)
       .replace(COOKIE_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(CURL_USER_TEXT, (_match, head: string) => `${head}${MASK}`)
+      .replace(CREDENTIALS_COMMA_TEXT, keepLabel)
       .replace(PASSWORD_FOR_TEXT, keepLabel)
       .replace(PASSWORD_PAREN_TEXT, keepLabel)
       .replace(PASSWORD_TEXT, keepLabel)
       .replace(FOREIGN_PASSWORD_TEXT, keepLabel)
       .replace(SHORT_PASSWORD_TEXT, keepLabel)
       .replace(SECRET_TEXT, keepLabel)
+      .replace(CODE_TEXT, keepLabel)
       .replace(PASS_IS_TEXT, keepLabel)
       .replace(PASSWORD_TAB_TEXT, keepLabel)
       .replace(PASSWORD_SPACE_TEXT, keepLabel)

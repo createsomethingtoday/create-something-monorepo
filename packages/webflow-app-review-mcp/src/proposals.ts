@@ -18,6 +18,8 @@ const HOUR_MS = 60 * 60 * 1000;
 export const APPROVAL_WINDOW_MS = 72 * HOUR_MS;
 /** An approval can be executed for this long after it was given. */
 export const EXECUTION_WINDOW_MS = 24 * HOUR_MS;
+/** A run with no stored results holds the draft lock for a bot for this long after the run started. */
+export const RUNNING_LOCK_MS = 30 * 60 * 1000;
 
 /** A feedback draft on the version when the bot proposed the line. The text is what the person approving reads. */
 export interface ProposalDraft {
@@ -105,9 +107,9 @@ export interface ProposalStore {
   list(limit: number, createdByAccount?: string): Promise<ProposalRecord[]>;
   /**
    * Every proposal whose stored status is proposed or approved (expired ones included; filter with effectiveStatus),
-   * and every executed proposal whose results are not stored yet: its run is still going.
+   * and every executed proposal whose results are not stored yet and whose run started less than RUNNING_LOCK_MS before `now`.
    */
-  listOpen(): Promise<ProposalRecord[]>;
+  listOpen(now: number): Promise<ProposalRecord[]>;
   approve(
     id: string,
     approval: { approvedBy: string; approvedByAccount: string; approvedAt: string; lines: number[]; selfApproved: boolean; approverIsOnBehalfOf: boolean },
@@ -146,9 +148,9 @@ export function executionDeadline(record: ProposalRecord): string | null {
   return record.approvedAt ? new Date(Date.parse(record.approvedAt) + EXECUTION_WINDOW_MS).toISOString() : null;
 }
 
-/** The run started (the status is executed) and its results are not stored yet. */
-export function isRunning(record: ProposalRecord): boolean {
-  return record.status === 'executed' && record.results === null;
+/** The run started (the status is executed), its results are not stored yet, and it started less than RUNNING_LOCK_MS ago. */
+export function isRunning(record: ProposalRecord, now: number): boolean {
+  return record.status === 'executed' && record.results === null && record.executedAt !== null && now < Date.parse(record.executedAt) + RUNNING_LOCK_MS;
 }
 
 /** After a deadline, a proposal that was not approved or an approval that was not run reads as expired. */
@@ -177,8 +179,8 @@ export function createMemoryProposalStore(): ProposalStore & { records: Map<stri
         .slice(0, limit)
         .map(copy);
     },
-    async listOpen() {
-      return [...records.values()].filter((record) => record.status === 'proposed' || record.status === 'approved' || isRunning(record)).map(copy);
+    async listOpen(now) {
+      return [...records.values()].filter((record) => record.status === 'proposed' || record.status === 'approved' || isRunning(record, now)).map(copy);
     },
     async approve(id, approval) {
       const record = records.get(id);
@@ -314,9 +316,13 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
               .all<ProposalRow>();
       return results.map(fromRow);
     },
-    async listOpen() {
+    async listOpen(now) {
       await ensureTable();
-      const { results } = await db.prepare(`SELECT * FROM ${TABLE} WHERE status IN ('proposed', 'approved') OR (status = 'executed' AND results_json IS NULL)`).all<ProposalRow>();
+      // executed_at is an ISO string, so the text order is the time order.
+      const { results } = await db
+        .prepare(`SELECT * FROM ${TABLE} WHERE status IN ('proposed', 'approved') OR (status = 'executed' AND results_json IS NULL AND executed_at > ?)`)
+        .bind(new Date(now - RUNNING_LOCK_MS).toISOString())
+        .all<ProposalRow>();
       return results.map(fromRow);
     },
     async approve(id, approval) {

@@ -528,10 +528,10 @@ describe('the D1 store', () => {
     for (const store of [createMemoryProposalStore(), createD1ProposalStore(await sqliteD1())]) {
       await store.insert(recordOf('prop_a', []));
       expect(await store.approve('prop_a', { approvedBy: 'p', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: false, approvedByAccount: 'acct_p', approverIsOnBehalfOf: false })).toBe(true);
-      expect(await store.startExecution('prop_a', 'now')).toBe(true);
-      expect((await store.listOpen()).map((record) => record.id)).toEqual(['prop_a']);
+      expect(await store.startExecution('prop_a', new Date(START).toISOString())).toBe(true);
+      expect((await store.listOpen(START)).map((record) => record.id)).toEqual(['prop_a']);
       await store.saveResults('prop_a', []);
-      expect(await store.listOpen()).toEqual([]);
+      expect(await store.listOpen(START)).toEqual([]);
       // Run once is intact.
       expect(await store.startExecution('prop_a', 'now')).toBe(false);
     }
@@ -1221,5 +1221,75 @@ describe('the memory store approve', () => {
     expect(await store.approve('prop_b', approval('late@example.test'))).toBe(false);
     expect((await store.get('prop_b'))!).toMatchObject({ status: 'rejected', approvedBy: null });
     expect(await store.approve('prop_missing', approval('x@example.test'))).toBe(false);
+  });
+});
+
+describe('the lock of a run with no stored results ends by itself', () => {
+  const MIN = 60 * 1000;
+  const approval = { approvedBy: 'p', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: false, approvedByAccount: 'acct_p', approverIsOnBehalfOf: false };
+
+  it.each([
+    ['memory', async () => createMemoryProposalStore()],
+    ['D1', async () => createD1ProposalStore(await sqliteD1())],
+  ])('lists the run for 29 minutes and not for 31, in the %s store', async (_name, make) => {
+    const store = await make();
+    await store.insert(recordOf('prop_run', []));
+    await store.approve('prop_run', approval);
+    await store.startExecution('prop_run', new Date(START).toISOString());
+    expect((await store.listOpen(START + 29 * MIN)).map((record) => record.id)).toEqual(['prop_run']);
+    expect(await store.listOpen(START + 31 * MIN)).toEqual([]);
+  });
+
+  it.each([
+    ['memory', async () => createMemoryProposalStore()],
+    ['D1', async () => createD1ProposalStore(await sqliteD1())],
+  ])('has no 30 minute limit for a proposed or approved proposal, in the %s store', async (_name, make) => {
+    const store = await make();
+    await store.insert(recordOf('prop_new', []));
+    await store.insert(recordOf('prop_ok', []));
+    await store.approve('prop_ok', approval);
+    expect((await store.listOpen(START + 20 * 60 * MIN)).map((record) => record.id).sort()).toEqual(['prop_new', 'prop_ok']);
+  });
+
+  /** A run whose results cannot be stored. */
+  async function failedRun() {
+    const clock = { t: START };
+    const inner = createMemoryProposalStore();
+    const store = { ...inner, saveResults: async () => { throw new Error('d1 down for line text SECRET-LINE'); } };
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, clock });
+    const person = setup({ store, clock });
+    const id = (await bot.call('app_review_propose_decisions', { items: [bareApprove()] })).data.id as string;
+    expect((await person.approve(id)).ok).toBe(true);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    return { clock, bot, person, id, run, error };
+  }
+  const save = (who: { call: (name: string, args: Record<string, unknown>) => Promise<Answer> }, text = 'Other words.') => who.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: text });
+
+  it('holds the bot at 29 minutes, frees it at 31, and never blocks a person', async () => {
+    const { clock, bot, person } = await failedRun();
+    clock.t = START + 29 * MIN;
+    expect(await save(bot)).toMatchObject({ ok: false, error: { code: 'PROPOSAL_PENDING' } });
+    expect((await save(person)).ok).toBe(true);
+    clock.t = START + 31 * MIN;
+    expect((await save(bot)).ok).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it('says the results were not stored, and logs the proposal id only', async () => {
+    const { run, id, error } = await failedRun();
+    expect(run.ok).toBe(true);
+    expect(run.data.results_not_stored).toBe(true);
+    expect(run.data.results[0].outcome).toBe('ok');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]![0])).toContain(id);
+    expect(JSON.stringify(error.mock.calls)).not.toContain('SECRET-LINE');
+    vi.restoreAllMocks();
+  });
+
+  it('leaves the field out when the results are stored', async () => {
+    const { bot, person, id } = await proposeThree();
+    expect((await person.approve(id, [1])).ok).toBe(true);
+    expect((await bot.call('app_review_execute_proposal', { proposal_id: id })).data.results_not_stored).toBeUndefined();
   });
 });

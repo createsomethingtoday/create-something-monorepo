@@ -1108,9 +1108,9 @@ export function registerTools(
           // An open proposal covers the text in the field: a bot does not change it under that proposal.
           // A running one too, until its results are stored: a line reads the field, then writes.
           if (options.proposals) {
-            const open = (await options.proposals.listOpen()).filter((record) => {
+            const open = (await options.proposals.listOpen(now())).filter((record) => {
               const status = effectiveStatus(record, now());
-              return (status === 'proposed' || status === 'approved' || isRunning(record)) && record.items.some((item) => String(item.args.version_id) === version_id);
+              return (status === 'proposed' || status === 'approved' || isRunning(record, now())) && record.items.some((item) => String(item.args.version_id) === version_id);
             });
             if (open.length > 0) {
               throw new AirtableClientError('PROPOSAL_PENDING', 'A proposal that is waiting for approval, waiting for its run or running holds a line for this version. A bot does not change the review feedback while it is open.', 409, { versionId: version_id, proposal_ids: open.map((record) => record.id) });
@@ -2777,12 +2777,15 @@ export function registerTools(
             results.push({ ...base, outcome: 'error', error: { code: known ? error.code : 'UNEXPECTED_ERROR', message: error instanceof Error ? error.message : String(error) } });
           }
         }
+        let resultsStored = true;
         try {
           await store.saveResults(record.id, results);
         } catch {
           // The run is over and its status is saved; the answer below still carries the results.
+          resultsStored = false;
+          console.error(`app-review proposal: results not stored for ${record.id}`);
         }
-        return asSuccess({ proposal_id: record.id, status: 'executed', ...(isBotProfile(profile) ? { approved_by_account: accountIdForProfile(profile, record.approvedByAccount) } : { approved_by: approver }), results });
+        return asSuccess({ proposal_id: record.id, status: 'executed', ...(resultsStored ? {} : { results_not_stored: true }), ...(isBotProfile(profile) ? { approved_by_account: accountIdForProfile(profile, record.approvedByAccount) } : { approved_by: approver }), results });
       } catch (error) {
         return asError(error);
       }
