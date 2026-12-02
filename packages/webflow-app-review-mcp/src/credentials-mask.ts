@@ -17,8 +17,10 @@ const CREDENTIAL_KEY_SET = new Set(CREDENTIAL_KEYS.map((key) => key.toLowerCase(
  * suffix, is a credentials key (`testCredentials`, `test_credentials`, `credentialsNote`).
  */
 const CREDENTIAL_KEY_NAME = /^(test[ _-]?)?credentials?([ _-]?note)?$/i;
-const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/g;
-const KEY_DECORATION = /[\p{Extended_Pictographic}\uFE0E\uFE0F\u200B-\u200D\u2060\uFEFF]/gu;
+// Characters that show nothing and split a label: format characters (soft hyphen, zero-width and direction marks, invisible
+// operators), the combining grapheme joiner, filler letters and variation selectors.
+const INVISIBLE = /[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0]/gu;
+const KEY_DECORATION = /[\p{Extended_Pictographic}\p{Cf}\u034F\uFE00-\uFE0F]/gu;
 
 function isCredentialKey(key: string): boolean {
   return CREDENTIAL_KEY_SET.has(key.toLowerCase()) || CREDENTIAL_KEY_NAME.test(key.replace(KEY_DECORATION, '').trim());
@@ -43,7 +45,7 @@ const LOGIN_KEY_NAME = /^login$/i;
  * `testPassword`, `adminPassword`, `passphrase`, `apiToken`, `x-api-key`. Keys that end in a word that
  * describes a secret and is not one (`tokenType`, `tokenEndpoint`, `passwordPolicy`, `secretRequired`) stay.
  */
-const SECRET_KEY_WORD = /(?:password|passwd|passphrase|secret|token|apikey|privatekey|credential)/;
+const SECRET_KEY_WORD = /(?:password|passwd|passphrase|passcode|secret|token|apikey|privatekey|credential|kennwort|passwort|motdepasse|contrasena|contraseña|wachtwoord|salasana|katasandi)/;
 const SECRET_KEY_DESCRIPTOR = /(?:type|endpoint|url|uri|expiry|expires|expiresat|expiresin|count|limit|policy|required|protected|configured|present|ttl|length)$/;
 const isSecretKeyBySubstring = (name: string) => {
   const flat = name.toLowerCase().replace(/[\s_.-]/g, '');
@@ -52,9 +54,42 @@ const isSecretKeyBySubstring = (name: string) => {
 const ENV_SECRET_WORD = /(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY)/;
 /** An environment-style name such as `STRIPE_SECRET_KEY`. Two linear tests, not one pattern with two open runs. */
 const isEnvSecretName = (name: string) => /^[A-Z0-9_]+$/.test(name) && ENV_SECRET_WORD.test(name);
+/**
+ * A key that holds one of these as a whole word is a secret key: `demo_pass`, `userPass`, `pwd_txt`, `psw`, `heslo`.
+ * A whole word, not a part of one: `hasLocation` and `compass` stay. A key that ends in a word for a result or a
+ * setting (`passRate`, `pass_fail`, `pinCount`) stays, and so does a value that reads as a flag ("yes", "passed").
+ */
+const SECRET_KEY_PARTS = new Set([
+  'pass', 'pwd', 'psw', 'pswd', 'pw', 'passw', 'pword', 'mdp', 'pin', 'otp', 'senha', 'heslo', 'haslo', 'hasło', 'jelszo', 'jelszó', 'lozinka',
+  'kodeord', 'adgangskode', 'losenord', 'lösenord', 'passord', 'sifre', 'şifre', 'parola', 'clave', 'geslo', 'zaporka',
+]);
+const RESULT_KEY_TAIL = new Set([
+  'rate', 'fail', 'failed', 'status', 'result', 'results', 'count', 'total', 'percent', 'score', 'mark', 'through', 'flag', 'type', 'policy', 'required',
+  'enabled', 'url', 'length',
+]);
+function isSecretKeyByWord(name: string): boolean {
+  const words = identWords(name);
+  return !RESULT_KEY_TAIL.has(words[words.length - 1] ?? '') && words.some((word) => SECRET_KEY_PARTS.has(word));
+}
+/**
+ * A key about the way in (`access`, `loginInfo`, `zugang`) often holds a user and a secret in one string. Under it a word of
+ * 8 or more characters that holds a letter and a digit goes. A key that ends in a word for a plain fact (`accessMode`, `loginUrl`) stays.
+ * The word `account` is not in the list: `approved_by_account` holds an id that a bot must read.
+ */
+const ACCESS_KEY_WORDS = new Set(['login', 'logon', 'signin', 'access', 'zugang', 'acceso', 'creds']);
+const PLAIN_KEY_TAIL = new Set([
+  'id', 'ids', 'name', 'email', 'type', 'status', 'url', 'uri', 'level', 'plan', 'tier', 'date', 'at', 'count', 'mode', 'role', 'scope', 'scopes', 'method',
+  'policy', 'required', 'enabled', 'link', 'page', 'path', 'host', 'domain', 'provider',
+]);
+function isAccessKey(name: string): boolean {
+  const words = identWords(name);
+  return !PLAIN_KEY_TAIL.has(words[words.length - 1] ?? '') && words.some((word) => ACCESS_KEY_WORDS.has(word));
+}
+const LOOSE_TOKEN = /(?<![^\s"'(\[{<=:,;|])(?!\[masked)(?!\S{0,200}@)(?!https?:)(?=[^\s"')\]}>,;|]{0,200}\d)(?=[^\s"')\]}>,;|]{0,200}[A-Za-z])[^\s"')\]}>,;|]{8,200}/g;
+const maskLooseTokens = (text: string) => text.replace(LOOSE_TOKEN, MASK);
 function isSecretLabel(label: string): boolean {
   const name = label.replace(KEY_DECORATION, '').trim();
-  return SECRET_KEY_NAME.test(name) || CONTAINER_KEY_NAME.test(name) || isEnvSecretName(name) || isSecretKeyBySubstring(name);
+  return SECRET_KEY_NAME.test(name) || CONTAINER_KEY_NAME.test(name) || isEnvSecretName(name) || isSecretKeyBySubstring(name) || isSecretKeyByWord(name);
 }
 
 export const MASKED_VALUE = '[masked: a value is present]';
@@ -84,7 +119,7 @@ const SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*)`;
 // "password is given: X" is not read here: the lead-word rule below masks the value and keeps the words.
 const PLAIN_AFTER_IS = '(?!(?:stored|saved|kept|shown|visible|hidden|shared|used|checked|logged|exposed|sent|known|given|entered|provided|supplied|as|below|here|follows|not|never|always|only|also|hashed|encrypted|rotated|required|must|should|optional|mandatory)\\b)';
 // "password is X", "password was X", "password - X" (also with a long dash) and "password -> X" only for the labels that are rarely prose on their own.
-const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+${PLAIN_AFTER_IS}|\\s+[-–—]\\s+|[ \\t]*(?:->|→)[ \\t]*)`;
+const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+${PLAIN_AFTER_IS}|\\s+[-–—]\\s+|[ \\t]*(?:->|=>|[→➜➔➝➞⇒»›])[ \\t]*|[ \\t]+(?:\\.{2,}|…)[ \\t]+)`;
 // A value that is already masked stays as it is, so masking twice does not break JSON.
 // The value never starts with a character the gap before it could take, so a shorter gap finds no other value.
 const VALUE = `(?![*_\`]|${TAG})(?!["']?\\[masked)("[^"]*"|'[^']*'|\\S+)`;
@@ -94,13 +129,20 @@ const PAIR_TAIL = '(?:\\s+/\\s+\\S+|[ \\t]+\\|[ \\t]+[^\\s|]+)?';
 // quotes or brackets and the end of the line), it all goes. A longer line keeps everything after the first word.
 // The extension is bounded and lazy, so each label costs at most 60 steps.
 const LINE_REST = `(?:[ \\t]+[^\\r\\n]{0,60}?(?=["')\\]}>,;]*[ \\t]*(?:\\r?\\n|$)))?`;
-const PASSWORD_LABELS = 'passwords?|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|pass phrase|pass code|passkey|security answer|recovery[ _-]?codes?|backup[ _-]?codes?|p/w';
+const PASSWORD_LABELS = 'passwords?|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|pass phrase|pass code|passkey|security answer|recovery[ _-]?codes?|backup[ _-]?codes?|p/w|pswd?|passw|pword|passwrd|pass[ _-]word|p[a@4][s$5]{2}w[o0]rds?';
 const PASSWORD_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS})${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
 // "Password (admin): X", "Password (test account) - X"
 const PASSWORD_PAREN_TEXT = new RegExp(`${LABEL_START}((?:${PASSWORD_LABELS})\\s*\\([^)\\n]{1,40}\\))${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
+// The value first: "X is the password", "X (password)". X is one word of 6 to 80 characters that holds a digit or a symbol, so "This is the password" stays.
+const VALUE_FIRST_TEXT = new RegExp(
+  `(?<![^\\s"'(\`*_>])(?!\\[masked)(?=[^\\s"'()\`*<>]{0,80}[\\d!@#$%^&+=?~])([^\\s"'()\`*<>]{6,80})` +
+    `(["'\`*_]{0,4}(?:[ \\t]+(?:is|was)[ \\t]+(?:(?:the|my|our|your|a|its)[ \\t]+)?(?:(?:test|demo|admin|account|user|login|temporary|temp|default|sandbox)[ \\t]+){0,2}(?:${PASSWORD_LABELS}|pass|pw)(?![A-Za-z0-9_])` +
+    `|[ \\t]*\\((?:the[ \\t]+)?(?:${PASSWORD_LABELS}|pass|pw)\\)))`,
+  'gi',
+);
 // The same word in other languages: "Mot de passe: X", "Contraseña de prueba: X", "senha de teste: X", "パスワード：X".
 // A colon or equals sign only. Up to three words may stand between the label and the separator; a word holds no separator.
-const FOREIGN_PASSWORD_LABELS = 'mot[ _-]de[ _-]passe|motdepasse|contrase[nñ]a|contrasena|senha|kennwort|wachtwoord|passord|l[oö]senord|parola|пароль|has[lł]o|[sş]ifre|clave|パスワード|密码|密碼|비밀번호';
+const FOREIGN_PASSWORD_LABELS = 'mot[ _-]de[ _-]passe|motdepasse|contrase[nñ]a|contrasena|senha|kennwort|wachtwoord|passord|l[oö]senord|parola|пароль|has[lł]o|[sş]ifre|clave|パスワード|密码|密碼|비밀번호|heslo|jelsz[oó]|salasana|mdp|adgangskode|kodeord|lozinka|zaporka|geslo|kata[ _-]sandi|kata[ _-]laluan|m[aậ]t[ _-]kh[aẩ]u|contrasenya|palavra[ -]passe|pasahitza|slapta[zž]odis|парола|лозинка|гасло|κωδικ[οό]ς|كلمة[ _]المرور|كلمة[ _]السر|סיסמה|סיסמא|รหัสผ่าน|पासवर्ड|暗証番号|口令|암호';
 const FOREIGN_LABEL_WORDS = '(?:[ \\t]+[^\\s:=：|]{1,30}){0,3}';
 const FOREIGN_PASSWORD_TEXT = new RegExp(`${LABEL_START}((?:${FOREIGN_PASSWORD_LABELS})${FOREIGN_LABEL_WORDS})${SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
 // `credentials: 'same-origin'` is a fetch option in the console scripts this server makes, not a secret.
@@ -183,7 +225,12 @@ function maskIdentifierLabels(text: string): string {
   return cursor === 0 ? text : out + text.slice(cursor);
 }
 // Query strings: ?auth=X, &token=X, &api_key=X (a value of 8 or more characters).
-const QUERY_TEXT = /([?&](?:auth|token|key|secret|password|passwd|pwd|access_token|refresh_token|id_token|api_key|apikey|api-key|client_secret)=)(?!\[masked)[^\s&#"'<>]{8,}/gi;
+// A percent-coded or entity-coded separator counts: %26token%3DX, &amp;token=X, and a fragment: #token=X.
+const QUERY_LEAD = '(?:[?&#]|&amp;|%26|%3F)';
+const QUERY_TEXT = new RegExp(
+  `(${QUERY_LEAD}(?:auth|token|key|secret|password|passwd|passw|pass|pwd|pw|pswd?|passphrase|passcode|access|access[_-]?key|access_token|refresh_token|id_token|auth[_-]?token|session[_-]?token|private[_-]?key|api_key|apikey|api-key|client_secret|otp|creds|credentials?)(?:=|%3D))(?!\\[masked)[^\\s&#"'<>]{8,}`,
+  'gi',
+);
 // Signed-URL keys: a value of 16 or more characters, so `?sig=ok` stays.
 const SIGNED_QUERY_TEXT = /([?&](?:sig|signature|x-amz-signature|x-goog-signature)=)(?!\[masked)[^\s&#"'<>]{16,}/gi;
 // A Slack incoming webhook address carries its secret in the path.
@@ -222,6 +269,50 @@ function maskPrivateKeys(text: string): string {
 // | Password | X |  (a table row; the value is the cell after the label cell)
 const TABLE_LABEL = `(?:${PASSWORD_LABELS}|${FOREIGN_PASSWORD_LABELS}|pass|pw|pin|otp|secret|token|api[ _-]?key|apikey|client[ _-]?secret|secret[ _-]?key|access[ _-]?token|credentials?|creds)`;
 const TABLE_TEXT = new RegExp(`(\\|(?:[ \\t]|${MARK})*${TABLE_LABEL}(?:[ \\t]|${MARK})*\\|(?:[ \\t]|${MARK})*)(?!\\[masked)([^|\\n \\t][^|\\n]{0,500})`, 'gi');
+
+// A label in one HTML cell or block and the value in the next: <td>Password</td><td>X</td>, <dt>Password</dt><dd>X</dd>, <p>Password</p><p>X</p>,
+// <b>Password</b><br>X. A block tag must stand between them, so "<b>Password</b> is required" stays. The bare word "pass" is not a label here.
+const ANY_TAG = '<\\/?[A-Za-z][A-Za-z0-9]{0,15}(?:\\s[^<>]{0,200})?\\/?>';
+const BLOCK_TAG = '<\\/?(?:td|th|tr|dt|dd|li|p|br|div|h[1-6]|label)(?:\\s[^<>]{0,200})?\\/?>';
+const HTML_LABEL = `(?:${PASSWORD_LABELS}|${FOREIGN_PASSWORD_LABELS}|pw|pin|otp|secret|token|api[ _-]?key|apikey|client[ _-]?secret|secret[ _-]?key|access[ _-]?token|credentials?|creds)`;
+const HTML_CELL_TEXT = new RegExp(
+  `${LABEL_START}(${HTML_LABEL})((?:[ \\t]|[*_\`:：])*(?:${ANY_TAG}\\s*){0,4}${BLOCK_TAG}\\s*(?:${ANY_TAG}\\s*){0,4})(?!\\[masked)([^<\\s][^<\\r\\n]{0,200})`,
+  'gi',
+);
+// An HTML table with a header row: a label cell in the header hides the cell in the same column of each row under it.
+// The scan of a row stops at the next row, and the scan of a cell at the next cell, so many opening tags with no closing tag cost one pass.
+const HTML_ROW = /<tr\b[^<>]{0,200}>(?:(?!<tr\b)[\s\S]){0,4000}?<\/tr>/gi;
+const HTML_CELL = /(<t[hd]\b[^<>]{0,200}>)((?:(?!<t[hd]\b)[\s\S]){0,1000}?)(<\/t[hd]>)/gi;
+const HTML_TAGS = new RegExp(ANY_TAG, 'g');
+const HTML_CELL_LABEL = new RegExp(`^(?:\\s|[*_\`:：])*${HTML_LABEL}(?:\\s|[*_\`:：])*$`, 'i');
+function maskHtmlTables(text: string): string {
+  if (!text.includes('<tr') && !text.includes('<TR')) return text;
+  let columns: number[] = [];
+  let width = 0;
+  return text.replace(HTML_ROW, (row: string) => {
+    const cells = [...row.matchAll(HTML_CELL)];
+    // A header: a label in a <th> with no <td> after it, or a label in a <td>.
+    const labels = cells.flatMap((cell, index) => {
+      if (!HTML_CELL_LABEL.test(cell[2]!.replace(HTML_TAGS, ' '))) return [];
+      const next = cells[index + 1];
+      return /^<th/i.test(cell[1]!) && next && /^<td/i.test(next[1]!) ? [] : [index];
+    });
+    if (labels.length > 0) {
+      columns = labels;
+      width = cells.length;
+      return row;
+    }
+    if (columns.length === 0 || cells.length !== width) {
+      columns = [];
+      return row;
+    }
+    let index = -1;
+    return row.replace(HTML_CELL, (cell: string, open: string, inner: string, close: string) => {
+      index += 1;
+      return !columns.includes(index) || inner.trim() === '' || inner.includes(MASK) ? cell : `${open}${MASK}${close}`;
+    });
+  });
+}
 
 const TABLE_CELL_LABEL = new RegExp(`^(?:[ \\t]|${MARK})*${TABLE_LABEL}(?:[ \\t]|${MARK})*$`, 'i');
 const TABLE_RULE = /^[ \t|:+-]+$/;
@@ -302,22 +393,45 @@ const PAIR_INTRO = /(?<![.@\w-])(?:credentials?|demo|login|account|test)(?![\w@-
  * demo, login, account or test. The pattern runs over the whole text; each match reads at most MAX_LINE
  * characters around it to find its line and the line before, and a line longer than MAX_LINE is skipped.
  */
+function pairIntro(text: string, offset: number): boolean {
+  const before = text.slice(Math.max(0, offset - MAX_LINE - 1), offset);
+  const cut = before.lastIndexOf('\n');
+  const after = text.slice(offset, offset + MAX_LINE + 1);
+  const end = after.indexOf('\n');
+  if ((cut < 0 && offset > MAX_LINE) || (end < 0 ? after.length : end) + before.length - cut - 1 > MAX_LINE) return false;
+  const prefix = before.slice(cut + 1);
+  if (PAIR_INTRO.test(prefix)) return true;
+  if (cut < 0) return false;
+  const lineStart = offset - prefix.length;
+  const prevText = text.slice(Math.max(0, lineStart - MAX_LINE - 2), lineStart - 1);
+  const prevCut = prevText.lastIndexOf('\n');
+  if (prevCut < 0 && lineStart - 1 > MAX_LINE) return false;
+  return PAIR_INTRO.test(prevText.slice(prevCut + 1));
+}
 function maskPairs(text: string): string {
   if (!text.includes('@')) return text;
-  return text.replace(PAIR_TEXT, (match: string, head: string, _value: string, offset: number) => {
-    const before = text.slice(Math.max(0, offset - MAX_LINE - 1), offset);
-    const cut = before.lastIndexOf('\n');
-    const after = text.slice(offset, offset + MAX_LINE + 1);
-    const end = after.indexOf('\n');
-    if ((cut < 0 && offset > MAX_LINE) || (end < 0 ? after.length : end) + before.length - cut - 1 > MAX_LINE) return match;
-    const prefix = before.slice(cut + 1);
-    if (PAIR_INTRO.test(prefix)) return `${head}${MASK}`;
-    if (cut < 0) return match;
-    const lineStart = offset - prefix.length;
-    const prevText = text.slice(Math.max(0, lineStart - MAX_LINE - 2), lineStart - 1);
-    const prevCut = prevText.lastIndexOf('\n');
-    if (prevCut < 0 && lineStart - 1 > MAX_LINE) return match;
-    return PAIR_INTRO.test(prevText.slice(prevCut + 1)) ? `${head}${MASK}` : match;
+  return text.replace(PAIR_TEXT, (match: string, head: string, _value: string, offset: number) => (pairIntro(text, offset) ? `${head}${MASK}` : match));
+}
+
+// An address and a value after it on the same line: "demo@example.test, X", "demo@example.test:X", "demo@example.test - X",
+// "demo@example.test and X", "demo@example.test (code X)", "Login demo@example.test X". A value of 6 or more characters that holds a digit
+// or a symbol goes. After a comma, a colon, a dash, an arrow or a slash, and with an intro word (login, credentials, account, demo, test)
+// on the line or the line before, a plain word of 4 or more characters goes too. An address inside a URL is not read.
+const ADDRESS = '[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,8}';
+const ADDRESS_MARK = '(?:[ \\t]*[,;:][ \\t]*|[ \\t]+(?:-{1,2}>?|=>|\\/{1,2}|[|–—→➜»])[ \\t]+)';
+const ADDRESS_WORD = '[ \\t]+(?:and|with|then|plus|&)[ \\t]+';
+const ADDRESS_LABEL = `(?:\\(?(?:(?:the|a|its)[ \\t]+)?(?:${PASSWORD_LABELS}|pass|pw|code|pin)[ \\t]*[:=]?[ \\t]*|\\()?`;
+const ADDRESS_VALUE_TEXT = new RegExp(
+  `(?<![A-Za-z0-9._%+-]|\\/\\/)(${ADDRESS}\\)?(?:(${ADDRESS_MARK})|${ADDRESS_WORD}|[ \\t]+)${ADDRESS_LABEL})(?!\\[masked)(?!https?:|www\\.)([^\\s()|,;<>"'@]{4,200})(?=[\\s()|,;<>"']|$)`,
+  'gi',
+);
+const TOKEN_LIKE = /^(?=.*[\d!#$%^&*+=?~_]).{6,}$/;
+const PLAIN_AFTER_ADDRESS = /^(?:then|and|please|click|sign|select|open|enter|with|the|see|use|uses|password|pass|login|from|into|your|this|that|will|must|should|have|when)$/i;
+function maskAddressValues(text: string): string {
+  if (!text.includes('@')) return text;
+  return text.replace(ADDRESS_VALUE_TEXT, (match: string, head: string, mark: string | undefined, value: string, offset: number) => {
+    if (TOKEN_LIKE.test(value)) return `${head}${MASK}`;
+    return mark !== undefined && !PLAIN_AFTER_ADDRESS.test(value) && pairIntro(text, offset) ? `${head}${MASK}` : match;
   });
 }
 
@@ -364,29 +478,70 @@ function maskLeadValues(text: string): string {
   return cursor === 0 ? text : out + text.slice(cursor);
 }
 
-// No-break and other Unicode spaces read as a plain space; a Cyrillic look-alike letter in a word that also holds
+// No-break and other Unicode spaces read as a plain space; a Cyrillic or Greek look-alike letter in a word that also holds
 // Latin letters reads as the Latin letter. Both are linear: one pass, and a word chunk holds at most 40 letters.
 const UNICODE_SPACES = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
 const MIXED_WORD = /\p{L}{2,40}/gu;
 const LOOKALIKES: Record<string, string> = {
   а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', х: 'x', у: 'y', і: 'i', ѕ: 's', ј: 'j', ԁ: 'd', ԛ: 'q', ԝ: 'w',
   А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', І: 'I', Ѕ: 'S', Ј: 'J',
+  ο: 'o', α: 'a', ε: 'e', ρ: 'p', ν: 'v', ι: 'i', κ: 'k', χ: 'x', υ: 'u', ω: 'w', τ: 't',
+  Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X',
 };
 const demixWord = (word: string) =>
-  /[A-Za-z]/.test(word) && /[\u0400-\u04FF\u0500-\u052F]/.test(word) ? word.replace(/[\u0400-\u052F]/g, (ch) => LOOKALIKES[ch] ?? ch) : word;
+  /[A-Za-z]/.test(word) && /[\u0370-\u03FF\u0400-\u052F]/.test(word) ? word.replace(/[\u0370-\u03FF\u0400-\u052F]/g, (ch) => LOOKALIKES[ch] ?? ch) : word;
 // "Basic X" with no label: base64 text of 8 or more characters that holds a digit or an equals sign. "Basic plan" stays.
 const BASIC_TEXT = /(?<![A-Za-z0-9])(Basic[ \t]+)(?!\[masked)(?=[A-Za-z0-9+/]*[0-9=])[A-Za-z0-9+/]{8,}={0,2}/gi;
 // ?code=X, &session=X, sid, jwt, bearer: a value of 12 or more characters that holds a letter and a digit. ?code=abc stays.
-const SHAPED_QUERY_TEXT = /([?&](?:code|session|sid|jwt|bearer)=)(?!\[masked)(?=[^\s&#"'<>]{12})(?=[^\s&#"'<>]*[A-Za-z])(?=[^\s&#"'<>]*\d)[^\s&#"'<>]+/gi;
+const SHAPED_QUERY_TEXT = new RegExp(
+  `(${QUERY_LEAD}(?:code|session|sid|jwt|bearer|p|k|t|tok|ticket|magic|invite)(?:=|%3D))(?!\\[masked)(?=[^\\s&#"'<>]{12})(?=[^\\s&#"'<>]{0,400}[A-Za-z])(?=[^\\s&#"'<>]{0,400}\\d)[^\\s&#"'<>]+`,
+  'gi',
+);
+// A secret in a path: /login/X, /reset/X, /invite/X. X is 12 or more characters with a letter and two digits, so /auth/oauth2callback stays.
+const PATH_SECRET_TEXT =
+  /(\/(?:login|signin|sign-in|auth|token|secret|password|reset|magic|invite|verify|session|access)\/)(?!\[masked)(?=[^\s\/?#"'<>]{0,400}[A-Za-z])(?=[^\s\/?#"'<>]{0,400}\d[^\s\/?#"'<>]{0,400}\d)[^\s\/?#"'<>]{12,}/gi;
 // "pass X": the word and a token of 8 or more characters that holds a letter and a digit. "pass the review" and "pass 2024" stay.
 const PASS_SPACE_TEXT = new RegExp(`${LABEL_START}(pass)( +)(?!\\[masked)(?=[A-Za-z0-9_\\-.~+/=]*\\d)(?=[A-Za-z0-9_\\-.~+/=]*[A-Za-z])([A-Za-z0-9_\\-.~+/=]{8,})`, 'gi');
 // {"name":"password","value":"X"} in text that is not valid JSON as a whole.
 const JSON_PAIR_TEXT = /("(?:name|key|label|field)"\s*:\s*"([^"\\]{1,60})"\s*,\s*"value"\s*:\s*)"[^"\\]*"/gi;
 
-export function maskCredentialText(text: string): string {
-  const clean = text.replace(ZERO_WIDTH, '').replace(UNICODE_SPACES, ' ').replace(MIXED_WORD, demixWord);
+// Full-width forms, mathematical letters, circled and squared letters and small raised letters read as the plain character. The full-width
+// quote mark and backslash stay (as a plain character they could break JSON text around them), and so does the full-width colon, which the patterns read as it is.
+const COMPAT_FORMS = /[\uFF01-\uFF5E\u2460-\u24FF\u2070-\u209F\u{1D400}-\u{1D7FF}\u{1F100}-\u{1F189}]/gu;
+const foldCompat = (ch: string) => (ch === '\uFF02' || ch === '\uFF3C' || ch === '\uFF1A' ? ch : ch.normalize('NFKC'));
+// HTML character references: &#119; &#x77; &colon; &nbsp;. A reference to a quote mark, a backslash or a control character stays coded:
+// decoded, it could break JSON text around it. A name that is not in the list stays.
+const ENTITY = /&(?:#(\d{1,7})|#[xX]([0-9A-Fa-f]{1,6})|([A-Za-z]{2,8}));/g;
+const NAMED_ENTITIES = new Map<string, string>([
+  ['amp', '&'], ['lt', '<'], ['gt', '>'], ['nbsp', ' '], ['ensp', ' '], ['emsp', ' '], ['thinsp', ' '], ['colon', ':'], ['equals', '='], ['sol', '/'],
+  ['commat', '@'], ['period', '.'], ['comma', ','], ['semi', ';'], ['lpar', '('], ['rpar', ')'], ['hyphen', '-'], ['dash', '-'], ['ndash', '\u2013'],
+  ['mdash', '\u2014'], ['rarr', '\u2192'], ['vert', '|'], ['verbar', '|'], ['num', '#'], ['quest', '?'], ['excl', '!'], ['percnt', '%'], ['dollar', '$'],
+  ['plus', '+'], ['ast', '*'], ['lowbar', '_'], ['apos', "'"], ['shy', '\u00AD'], ['zwnj', '\u200C'], ['zwj', '\u200D'], ['lrm', '\u200E'], ['rlm', '\u200F'],
+]);
+function decodeEntities(text: string): string {
+  if (!text.includes('&')) return text;
+  return text.replace(ENTITY, (match: string, dec: string | undefined, hex: string | undefined, name: string | undefined) => {
+    if (name !== undefined) return NAMED_ENTITIES.get(name) ?? NAMED_ENTITIES.get(name.toLowerCase()) ?? match;
+    const code = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
+    if (code < 0x20 || code > 0x10ffff || code === 0x22 || code === 0x5c || (code >= 0x7f && code <= 0x9f) || (code >= 0xd800 && code <= 0xdfff)) return match;
+    return String.fromCodePoint(code);
+  });
+}
+// A label word with an accent that the lists lack ("Pas\u015Bword", "s\u00E9cret"): the word reads without the accent. Any other word keeps its accents.
+// A label that the lists hold with its accent ("Contrase\u00F1a", "Jelsz\u00F3") is not in this list, so it keeps the accent.
+const ACCENT_WORD = /[\p{L}\p{Mn}]{2,60}/gu;
+const COMBINING = /\p{Mn}/gu;
+const LABEL_WORD =
+  /^(?:passwords?|passwort|passwd|pwd|passcode|passphrase|passkey|pswd?|passw|pword|passwrd|pass|pw|pin|secret|token|credentials?|creds|login|otp|apikey|senha|kennwort|wachtwoord|passord|parola|clave|heslo|salasana|adgangskode|kodeord|lozinka|zaporka|geslo|contrasenya|pasahitza)$/i;
+function plainLabelWord(word: string): string {
+  if (!/[^\x00-\x7F]/.test(word)) return word;
+  const bare = word.normalize('NFD').replace(COMBINING, '');
+  return bare !== word && LABEL_WORD.test(bare) ? bare : word;
+}
+
+function runMasks(clean: string): string {
   const keepLabel = (_match: string, label: string, separator: string) => `${label}${separator}${MASK}`;
-  const masked = maskPairs(maskLines(maskTables(maskIdentifierLabels(
+  return maskAddressValues(maskPairs(maskLines(maskHtmlTables(maskTables(maskIdentifierLabels(
     maskLeadValues(maskPrivateKeys(clean))
       .replace(JWT_TEXT, MASK)
       .replace(PREFIX_TOKEN_TEXT, MASK)
@@ -398,6 +553,8 @@ export function maskCredentialText(text: string): string {
       .replace(CREDENTIALS_COMMA_TEXT, keepLabel)
       .replace(PASSWORD_FOR_TEXT, keepLabel)
       .replace(PASSWORD_PAREN_TEXT, keepLabel)
+      .replace(HTML_CELL_TEXT, keepLabel)
+      .replace(VALUE_FIRST_TEXT, (_match, _value: string, tail: string) => `${MASK}${tail}`)
       .replace(PASSWORD_TEXT, keepLabel)
       .replace(FOREIGN_PASSWORD_TEXT, keepLabel)
       .replace(SHORT_PASSWORD_TEXT, keepLabel)
@@ -415,6 +572,7 @@ export function maskCredentialText(text: string): string {
       .replace(QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(SHAPED_QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(SIGNED_QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
+      .replace(PATH_SECRET_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(SLACK_WEBHOOK_TEXT, MASK)
       .replace(ENV_TEXT, (match: string, name: string, separator: string, value: string) =>
         // Like the label lists above: a short value after a secret-type name stays, "SECRET_KEY: abc12".
@@ -423,7 +581,17 @@ export function maskCredentialText(text: string): string {
       .replace(TABLE_TEXT, (_match, head: string, cell: string) => `${head}${MASK}${cell.slice(cell.trimEnd().length)}`)
       .replace(PASSWORD_PIPE_TEXT, keepLabel)
       .replace(LOGIN_TEXT, (_match, label: string, separator: string, user: string) => `${label}${separator}${user}${MASK}`),
-  ))));
+  ))))));
+}
+
+export function maskCredentialText(text: string): string {
+  const clean = decodeEntities(text)
+    .replace(COMPAT_FORMS, foldCompat)
+    .replace(INVISIBLE, '')
+    .replace(UNICODE_SPACES, ' ')
+    .replace(MIXED_WORD, demixWord)
+    .replace(ACCENT_WORD, plainLabelWord);
+  const masked = runMasks(clean);
   return masked === clean ? text : masked;
 }
 
@@ -498,14 +666,20 @@ function walk(value: unknown, depth: number): unknown {
   for (const [key, child] of Object.entries(value)) {
     const name = key.replace(KEY_DECORATION, '').trim();
     const secretKey = SECRET_KEY_NAME.test(name) || isEnvSecretName(name) || isSecretKeyBySubstring(name);
+    const wordKey = !secretKey && isSecretKeyByWord(name);
     const container = child !== null && typeof child === 'object';
     if (isCredentialKey(key)) out[key] = isEmpty(child) ? null : MASKED_VALUE;
     else if (pairLabel && key === 'value' && (container || (typeof child === 'string' && child !== ''))) out[key] = maskAllStrings(child, depth + 1);
     else if (typeof child === 'string' && BARE_KEY_NAME.test(name) && TOKEN_SHAPE.test(child)) out[key] = MASKED_VALUE;
-    else if (container && (secretKey || CONTAINER_KEY_NAME.test(name) || LOGIN_KEY_NAME.test(name))) out[key] = maskAllStrings(child, depth + 1);
+    else if (container && (secretKey || wordKey || CONTAINER_KEY_NAME.test(name) || LOGIN_KEY_NAME.test(name))) out[key] = maskAllStrings(child, depth + 1);
     else if (typeof child === 'string' && child !== '' && secretKey) out[key] = MASKED_VALUE;
     else if (typeof child === 'string' && child.trim() !== '' && CONTAINER_KEY_NAME.test(name) && !PASS_FLAG.test(child.trim())) out[key] = MASKED_VALUE;
-    else if (typeof child === 'string' && LOGIN_KEY_NAME.test(name)) out[key] = walk(maskCredentialText(`login: ${child}`).slice('login: '.length), depth + 1);
+    else if (typeof child === 'string' && child.trim() !== '' && wordKey && !PASS_FLAG.test(child.trim())) out[key] = MASKED_VALUE;
+    else if (typeof child === 'string' && LOGIN_KEY_NAME.test(name)) {
+      // The user name alone stays; in a value of more than one word, a word that looks like a secret goes too.
+      const masked = walk(maskCredentialText(`login: ${child}`).slice('login: '.length), depth + 1) as string;
+      out[key] = /\s/.test(child.trim()) ? maskLooseTokens(masked) : masked;
+    } else if (typeof child === 'string' && isAccessKey(name)) out[key] = maskLooseTokens(walk(child, depth + 1) as string);
     else out[key] = walk(child, depth + 1);
   }
   return out;

@@ -1302,6 +1302,89 @@ describe('gaps of the third safety pass', () => {
   });
 });
 
+describe('shapes found by the fourth safety pass', () => {
+  // A made-up value: 12 characters, letters and digits, no known prefix.
+  const VALUE = 'Zq9xK2mP7vL4';
+
+  it.each([
+    // labels in other languages and short forms
+    `Heslo: ${VALUE}`, `Jelszó: ${VALUE}`, `Salasana: ${VALUE}`, `Mdp: ${VALUE}`, `Psw: ${VALUE}`, `Pswd: ${VALUE}`, `Passw: ${VALUE}`,
+    `Adgangskode: ${VALUE}`, `Kodeord: ${VALUE}`, `Lozinka: ${VALUE}`, `Kata sandi: ${VALUE}`, `Mật khẩu: ${VALUE}`,
+    `كلمة المرور: ${VALUE}`, `סיסמה: ${VALUE}`, `รหัสผ่าน: ${VALUE}`, `Парола: ${VALUE}`,
+    // characters that show nothing, inside the label
+    `Pass­word: ${VALUE}`, `Pass‎word: ${VALUE}`, `Pass⁡word: ${VALUE}`, `Pass͏word: ${VALUE}`, `Pass᠎word: ${VALUE}`, `Pass⁢word: ${VALUE}`,
+    // look-alike letters, other forms of a letter, an accent, a digit for a letter
+    `Ｐａｓｓｗｏｒｄ: ${VALUE}`, `\u{1D40F}\u{1D41A}\u{1D42C}\u{1D42C}\u{1D430}\u{1D428}\u{1D42B}\u{1D41D}: ${VALUE}`, `Passwοrd: ${VALUE}`, `Passw0rd: ${VALUE}`, `Pasśword: ${VALUE}`,
+    `Pasśword: ${VALUE}`, `P@ssword: ${VALUE}`,
+    // HTML character references
+    `Pass&#119;ord: ${VALUE}`, `Pass&#x77;ord: ${VALUE}`, `Password&#58; ${VALUE}`, `Password&colon; ${VALUE}`, `Password&nbsp;: ${VALUE}`, `Pass&shy;word: ${VALUE}`,
+    // HTML cells and blocks
+    `<td>Password</td><td>${VALUE}</td>`, `<tr><th>Password</th><td>${VALUE}</td></tr>`, `<dt>Password</dt><dd>${VALUE}</dd>`,
+    `<strong>Password</strong><br>${VALUE}`, `<li>Password<br>${VALUE}</li>`, `<p>Password</p><p>${VALUE}</p>`, `<td class="k">Password</td><td class="v">${VALUE}</td>`,
+    `<table><tr><th>User</th><th>Password</th></tr><tr><td>demo</td><td>${VALUE}</td></tr></table>`,
+    `<table><tr><td>User</td><td>Password</td></tr><tr><td>demo</td><td>${VALUE}</td></tr><tr><td>admin</td><td>${VALUE}9</td></tr></table>`,
+    // more separators, and the value first
+    `Password ➜ ${VALUE}`, `Password » ${VALUE}`, `Password ... ${VALUE}`, `Password => ${VALUE}`, `${VALUE} is the password`, `${VALUE} is the test password`, `${VALUE} (password)`,
+    // an address and a value
+    `Login: demo@example.test, ${VALUE}`, `Test account: demo@example.test, ${VALUE}`, `demo@example.test - ${VALUE}`, `demo@example.test : ${VALUE}`,
+    `demo@example.test:${VALUE}`, `(demo@example.test, ${VALUE})`, `demo@example.test → ${VALUE}`, `Login demo@example.test ${VALUE}`,
+    `Access: demo@example.test // ${VALUE}`, `Credentials are demo@example.test and ${VALUE}`, `Test user demo@example.test (code ${VALUE})`,
+    `demo@example.test with password ${VALUE}`,
+    // query strings and paths
+    `https://a.test/x?passw=${VALUE}`, `https://a.test/x?pass=${VALUE}`, `https://a.test/x?pw=${VALUE}`, `https://a.test/x?p=${VALUE}`, `https://a.test/x?access=${VALUE}`,
+    `https://a.test/x?auth%3D${VALUE}`, `https://a.test/x?a=1%26token%3d${VALUE}`, `https://a.test/x?a=1&amp;token=${VALUE}`, `https://a.test/login/${VALUE}`, `https://a.test/reset/${VALUE}`,
+  ])('hides the value in %j', (text) => {
+    expect(maskCredentialText(text)).not.toContain(VALUE);
+    expect(maskCredentials({ note: text }).note).not.toContain(VALUE);
+  });
+
+  it('hides a plain word after an address and a comma only with an intro word', () => {
+    expect(maskCredentialText('Login: demo@example.test, correcthorse')).toBe('Login: demo@example.test, [masked]');
+    expect(maskCredentialText('Write to help@example.test, weekdays only')).toBe('Write to help@example.test, weekdays only');
+  });
+
+  it.each([
+    { kennwort: VALUE }, { mot_de_passe: VALUE }, { psw: VALUE }, { heslo: VALUE }, { contrasena: VALUE }, { demo_pass: VALUE }, { user_pass: VALUE },
+    { userPass: VALUE }, { pwd_txt: VALUE }, { access: VALUE }, { loginInfo: `demo ${VALUE}` }, { login: `demo ${VALUE}` }, { zugang: `demo@example.test / ${VALUE}` },
+    { 'pass­word': VALUE }, { test_pin: VALUE },
+  ])('hides the value under the key of %j', (record) => {
+    expect(JSON.stringify(maskCredentials(record))).not.toContain(VALUE);
+  });
+
+  it.each([
+    'This is the password policy for the test account.',
+    '<b>Password</b> is required to open the app.',
+    'Open https://a.test/auth/oauth2callback after the install.',
+    `https://a.test/authorize?client_id=${'0123456789abcdef'.repeat(4)}&scope=sites%3Aread&state=ab12cd34ef56`,
+    'The app shows a pass or fail mark for each page.',
+    'Write to help@example.test and ask for the weekday team.',
+    'Naïve café text with a résumé keeps its accents.',
+    'Tom &amp; Jerry &lt;3 &quot;quoted&quot;',
+    'https://user@host.example.test:8080/path',
+  ])('leaves %j as it is', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+
+  it.each([
+    { approved_by_account: 'acct_33d2ea1495e4' }, { accessMode: 'readonly1' }, { loginUrl: 'https://a.test/login1234' }, { passRate: '95%' }, { pass_fail: 'pass' },
+    { pass: 'yes' }, { hasLocation: 'yes123456' }, { compass: 'north1234' }, { login: 'tester2024' }, { findPassages: 'chapter12345' },
+  ])('leaves the value under the key of %j as it is', (record) => {
+    expect(maskCredentials(record)).toEqual(record);
+  });
+
+  it('keeps JSON text valid when a reference or a full-width form could close a string', () => {
+    const inner = JSON.stringify({ note: `a &quot;b&quot; &#34;c&#34; &#92; ＂d＂ ＼ Password&colon; ${VALUE}` });
+    const masked = maskCredentials({ raw: inner }).raw;
+    expect(masked).not.toContain(VALUE);
+    expect(() => JSON.parse(masked)).not.toThrow();
+    expect(maskCredentialText(`&quot; &#34; &#10; \uFF02 \uFF3C Password: ${VALUE}`)).toBe('&quot; &#34; &#10; \uFF02 \uFF3C Password: [masked]');
+  });
+
+  it('keeps the accents of the other words when it folds the accent of a label', () => {
+    expect(maskCredentialText(`Café login. Pasśword: ${VALUE}`)).toBe('Café login. Password: [masked]');
+  });
+});
+
 describe('cost of the mask', () => {
   const MEGABYTE = 1024 * 1024;
   const repeat = (unit: string) => unit.repeat(Math.ceil(MEGABYTE / unit.length)).slice(0, MEGABYTE);
@@ -1379,7 +1462,15 @@ describe('cost of the mask', () => {
     ['one long query value under code', `?code=${'a'.repeat(MEGABYTE)}`],
     ['mixed Latin and Cyrillic letters', repeat('a\u0430')],
     ['pass and a long run', `pass ${'a'.repeat(MEGABYTE)}`],
-  ])('masks 1 MB of %s in linear time', (_label, text) => {
+    ['addresses and marks', repeat('demo@example.test, a@b.cc - x@y.zz and (code ')],
+    ['HTML rows with no end', repeat('<tr><td>Password</td>')],
+    ['character references', repeat('&amp;&#119;&colon;&bogus; ')],
+    ['a value before a label word', repeat('abc123def is the abc123def (pass ')],
+    ['accents in words', repeat('pas\u015Bwor caf\u00E9 ')],
+  ])('masks 1 MB of %s in linear time', async (_label, text) => {
+    // Each case blocks the thread. One turn of the event loop between cases lets the test runner get its messages through;
+    // with no pause, the whole block can pass the runner's 60 second message limit on a busy machine.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     // A pattern that backtracks takes many seconds on 1 MB. The slowest case here takes about
     // 150 ms on an idle machine and grows in step with the input (measured at 0.5, 1 and 2 MB).
     // The suite runs its files in parallel, so the limit leaves about ten times that. The best of
