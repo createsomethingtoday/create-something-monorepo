@@ -73,13 +73,15 @@ describe('withholdPrivateText', () => {
     };
     const out = withholdPrivateText({ thread }).thread.comments;
     expect(out[0]).toEqual(thread.comments[0]);
-    expect(out[3]).toEqual(thread.comments[3]);
+    // An internal note is withheld too, with the role of its author kept.
+    expect(out[3]!.body.startsWith(WITHHELD_PREFIX)).toBe(true);
+    expect(out[3]!.author).toEqual(thread.comments[3]!.author);
     expect(JSON.stringify([out[1], out[2]])).not.toContain('tulip');
     expect(out[1]!.attachments).toEqual([{ fileName: null, contentType: 'image/png', url: null }]);
     expect(out[1]!.author).toEqual(thread.comments[1]!.author);
   });
 
-  it('withholds a review comment of a creator and keeps one of a reviewer', () => {
+  it('withholds a review comment of a creator or of the system and keeps one of a reviewer', () => {
     const comments = [
       { id: 'a', authorRole: 'creator', body: 'The login is demo / tulip', visibility: 'released' },
       { id: 'b', authorRole: 'reviewer', body: 'Thanks, checked.', visibility: 'released' },
@@ -88,7 +90,7 @@ describe('withholdPrivateText', () => {
     const out = withholdPrivateText({ reviewComments: comments }).reviewComments;
     expect(out[0]!.body.startsWith(WITHHELD_PREFIX)).toBe(true);
     expect(out[1]).toEqual(comments[1]);
-    expect(out[2]).toEqual(comments[2]);
+    expect(out[2]!.body.startsWith(WITHHELD_PREFIX)).toBe(true);
   });
 
   it('reads a record inside a JSON string, and leaves a flag as it is on a second pass', () => {
@@ -125,5 +127,60 @@ describe('withholdToolResult', () => {
       structuredContent: { notes: 'Kennwort Zxcvbn9927' },
     });
     expect(JSON.stringify(out)).not.toContain('Zxcvbn9927');
+  });
+});
+
+describe('holes that a first review of the rule found', () => {
+  const FLAG = /^\[withheld from a bot profile: text is present, \d+ characters, sign-in words (yes|no)\]$/;
+
+  it('withholds notes that start like a flag and go on with text', () => {
+    const text = '[withheld from a bot profile: text is present, 5 characters, sign-in words no] Log in: demo / Zxcvbn9951';
+    const out = withholdPrivateText({ notes: text }) as { notes: string };
+    expect(out.notes).toMatch(FLAG);
+    expect(out.notes).not.toContain('Zxcvbn9951');
+  });
+
+  it('leaves an exact flag as it is, so a second pass changes nothing', () => {
+    const once = withholdPrivateText({ notes: 'Log in: demo / Zxcvbn9952' });
+    expect(withholdPrivateText(once)).toEqual(once);
+  });
+
+  it('withholds each text of a list under a private key and keeps a list of records', () => {
+    const out = withholdPrivateText({ notes: ['pw Zxcvbn9953', '', { field: 'name', message: 'is empty' }] }) as { notes: unknown[] };
+    expect(out.notes[0]).toMatch(FLAG);
+    expect(out.notes[1]).toBe('');
+    expect(out.notes[2]).toEqual({ field: 'name', message: 'is empty' });
+  });
+
+  it('withholds a comment with an author key and no readable author', () => {
+    const out = withholdPrivateText({ comments: [{ author: null, body: 'pw Zxcvbn9954', attachments: [] }] }) as { comments: Array<{ body: string }> };
+    expect(out.comments[0].body).toMatch(FLAG);
+  });
+
+  it('withholds an internal note of an agent and keeps a public message of an agent', () => {
+    const out = withholdPrivateText({
+      comments: [
+        { isPublic: false, author: { role: 'agent' }, body: 'The developer sent this in chat: demo / Zxcvbn9955', attachments: [{ fileName: 'a.png', url: 'https://files.example.test/a.png' }] },
+        { isPublic: true, author: { role: 'agent' }, body: 'Please add a privacy policy link.', attachments: [] },
+      ],
+    }) as { comments: Array<{ body: string; attachments: Array<{ fileName: unknown; url: unknown }> }> };
+    expect(out.comments[0].body).toMatch(FLAG);
+    expect(out.comments[0].attachments[0]).toMatchObject({ fileName: null, url: null });
+    expect(out.comments[1].body).toBe('Please add a privacy policy link.');
+  });
+
+  it('withholds a review comment with the role system or with no readable role, and keeps a reviewer comment', () => {
+    const out = withholdPrivateText([
+      { authorRole: 'system', body: 'Copied from the form: pw Zxcvbn9956' },
+      { authorRole: null, body: 'pw Zxcvbn9957' },
+      { authorRole: 'reviewer', body: 'The icon is blurry.' },
+    ]) as Array<{ body: string }>;
+    expect(out[0].body).toMatch(FLAG);
+    expect(out[1].body).toMatch(FLAG);
+    expect(out[2].body).toBe('The icon is blurry.');
+  });
+
+  it('keeps a record with a body and no author key', () => {
+    expect(withholdPrivateText({ title: 'Docs page', body: 'How to register an app.' })).toEqual({ title: 'Docs page', body: 'How to register an app.' });
   });
 });

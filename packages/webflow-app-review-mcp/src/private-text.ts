@@ -9,8 +9,10 @@ import type { TextResult } from './credentials-mask.js';
  * Two places hold such text:
  * - the notes field of the asset (the mapped key `notes` and the Airtable field id of that field);
  * - a comment whose author is not on the review team: a Zendesk comment whose author role is not
- *   `agent` or `admin`, and a review comment with the author role `creator`. The file names and the
- *   addresses of its attachments go too.
+ *   `agent` or `admin`, and a review comment whose author role is not `reviewer`. The file names and
+ *   the addresses of its attachments go too. A comment with no readable author counts.
+ * - an internal note on a ticket (a Zendesk comment that is not public). A person on the review team
+ *   can paste there what a developer sent on another channel.
  *
  * What stays: published listing text (descriptions, the feature list, alt text), text that the review
  * team writes, and URLs. The credentials mask reads all of them. The credentials field is masked
@@ -40,16 +42,25 @@ function isPrivateKey(key: string): boolean {
   return PRIVATE_KEY_SET.has(key.toLowerCase()) || PRIVATE_KEY_NAME.test(key.replace(KEY_DECORATION, '').trim());
 }
 
+// The exact flag, and nothing more. Text that only starts like a flag is text: it is withheld.
+const WITHHELD_FLAG = /^\[withheld from a bot profile: text is present, \d{1,12} characters, sign-in words (?:yes|no)\]$/;
+
 function hasText(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== '' && !value.startsWith(WITHHELD_PREFIX);
+  return typeof value === 'string' && value.trim() !== '' && !WITHHELD_FLAG.test(value);
 }
 
-/** True when the record is a comment that the review team did not write. A comment with no readable role counts. */
+/**
+ * True when the record is a comment that a bot must not read: one that the review team did not write, or an
+ * internal note. A record is a comment when it has a `body` and an `authorRole` or `author` key. A comment with
+ * no readable role counts. A record with a `body` and neither key is not a comment (a request echo, a docs page).
+ */
 function isOutsideComment(record: Record<string, unknown>): boolean {
   if (typeof record.body !== 'string') return false;
-  if (typeof record.authorRole === 'string') return record.authorRole.toLowerCase() === 'creator';
+  if ('authorRole' in record) return !(typeof record.authorRole === 'string' && record.authorRole.trim().toLowerCase() === 'reviewer');
+  if (!('author' in record)) return false;
+  if (record.isPublic === false) return true;
   const author = record.author;
-  if (author === null || typeof author !== 'object' || Array.isArray(author)) return false;
+  if (author === null || typeof author !== 'object' || Array.isArray(author)) return true;
   const role = (author as Record<string, unknown>).role;
   return !(typeof role === 'string' && STAFF_ROLE.test(role.trim()));
 }
@@ -77,6 +88,8 @@ function walk(value: unknown, depth: number): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(record)) {
     if (isPrivateKey(key) && hasText(child)) out[key] = withheldFlag(child);
+    // A lookup field gives a list of texts. A list of records (the notes of an Admin listing check) is walked as usual.
+    else if (isPrivateKey(key) && Array.isArray(child)) out[key] = child.map((item) => (hasText(item) ? withheldFlag(item) : walk(item, depth + 1)));
     else if (outside && key === 'body' && hasText(child)) out[key] = withheldFlag(child);
     else if (outside && key === 'attachments' && Array.isArray(child)) {
       out[key] = child.map((item) =>

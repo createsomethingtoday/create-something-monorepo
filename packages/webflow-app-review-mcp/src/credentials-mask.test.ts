@@ -270,7 +270,9 @@ describe('free text in answers under a bot profile', () => {
       expect(text, name).not.toContain(MARKER);
     }
     const thread = (await handlers.get('app_review_get_ticket_thread')!({ version_id: 'recVersion', include_internal_notes: true })).content[0]!.text;
-    expect(thread).toContain('password: [masked]');
+    // The comment of the developer is withheld whole (private-text.ts). The comment of a reviewer goes through the mask.
+    expect(thread).toContain('[withheld from a bot profile: text is present, ');
+    expect(thread).not.toContain('Our login is');
     expect(thread).toContain('pin: [masked]');
   });
 
