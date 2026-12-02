@@ -148,7 +148,7 @@ describe('read routes', () => {
 	it.each([
 		['/project?uid=1" , TRUE(), "', 'invalid_uid'],
 		['/project', 'invalid_uid'],
-		['/matches?uid=abc', 'invalid_uid'],
+		['/matches?uid=' + 'a'.repeat(65), 'invalid_uid'],
 		['/expert?expertId=not-a-record', 'invalid_expert_id']
 	])('refuses %s before any Airtable call', async (path, error) => {
 		const response = await get(path);

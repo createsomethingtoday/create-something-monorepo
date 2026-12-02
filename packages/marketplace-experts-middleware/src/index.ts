@@ -30,7 +30,7 @@ const READ_PATHS = new Set(['/expert', '/project', '/matches']);
 const INTAKE_PREFIX = '/intake/';
 const RECORD_ID = /^rec[A-Za-z0-9]{14}$/;
 /** A uid goes into an Airtable formula. This set has no quote and no backslash. */
-const UID = /^[A-Za-z0-9_-]{6,64}$/;
+const UID = /^[A-Za-z0-9_-]{1,64}$/;
 const SUBMISSION_ID = /^\d{6,32}$/;
 const MAX_INTAKE_BYTES = 1_000_000;
 const MIN_KEY_LENGTH = 24;
