@@ -55,8 +55,18 @@ export interface ProposalRecord {
   approvedBy: string | null;
   approvedAt: string | null;
   approvedLines: number[] | null;
+  /** True when the approver's account is the account that created the proposal. Null until approved. */
+  selfApproved: boolean | null;
+  /** The reason given when a person rejected the proposal. */
+  rejectReason: string | null;
   executedAt: string | null;
   results: LineResult[] | null;
+}
+
+/** The account behind an actor string: a bot call is recorded as `<account>#<profile>`. */
+export function accountOf(actor: string): string {
+  const mark = actor.indexOf('#');
+  return mark < 0 ? actor : actor.slice(0, mark);
 }
 
 /**
@@ -68,9 +78,9 @@ export interface ProposalStore {
   get(id: string): Promise<ProposalRecord | null>;
   /** Newest first. */
   list(limit: number): Promise<ProposalRecord[]>;
-  approve(id: string, approval: { approvedBy: string; approvedAt: string; lines: number[] }): Promise<boolean>;
+  approve(id: string, approval: { approvedBy: string; approvedAt: string; lines: number[]; selfApproved: boolean }): Promise<boolean>;
   /** From proposed or approved only. */
-  reject(id: string): Promise<boolean>;
+  reject(id: string, reason?: string | null): Promise<boolean>;
   /** approved -> executed. The only way to start a run, and it works once. */
   startExecution(id: string, executedAt: string): Promise<boolean>;
   saveResults(id: string, results: LineResult[]): Promise<void>;
@@ -131,13 +141,13 @@ export function createMemoryProposalStore(): ProposalStore & { records: Map<stri
     async approve(id, approval) {
       const record = records.get(id);
       if (!record || record.status !== 'proposed') return false;
-      Object.assign(record, { status: 'approved', approvedBy: approval.approvedBy, approvedAt: approval.approvedAt, approvedLines: [...approval.lines] });
+      Object.assign(record, { status: 'approved', approvedBy: approval.approvedBy, approvedAt: approval.approvedAt, approvedLines: [...approval.lines], selfApproved: approval.selfApproved });
       return true;
     },
-    async reject(id) {
+    async reject(id, reason) {
       const record = records.get(id);
       if (!record || (record.status !== 'proposed' && record.status !== 'approved')) return false;
-      record.status = 'rejected';
+      Object.assign(record, { status: 'rejected', rejectReason: reason ?? null });
       return true;
     },
     async startExecution(id, executedAt) {
@@ -178,6 +188,8 @@ interface ProposalRow {
   approved_by: string | null;
   approved_at: string | null;
   approved_lines_json: string | null;
+  self_approved: number | null;
+  reject_reason: string | null;
   executed_at: string | null;
   results_json: string | null;
 }
@@ -194,6 +206,8 @@ function fromRow(row: ProposalRow): ProposalRecord {
     approvedBy: row.approved_by,
     approvedAt: row.approved_at,
     approvedLines: row.approved_lines_json ? (JSON.parse(row.approved_lines_json) as number[]) : null,
+    selfApproved: row.self_approved === null || row.self_approved === undefined ? null : row.self_approved === 1,
+    rejectReason: row.reject_reason ?? null,
     executedAt: row.executed_at,
     results: row.results_json ? (JSON.parse(row.results_json) as LineResult[]) : null,
   };
@@ -206,9 +220,19 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
     if (ensured) return;
     await db
       .prepare(
-        `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, created_by TEXT NOT NULL, status TEXT NOT NULL, note TEXT, items_json TEXT NOT NULL, items_hash TEXT NOT NULL, approved_by TEXT, approved_at TEXT, approved_lines_json TEXT, executed_at TEXT, results_json TEXT)`,
+        `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, created_by TEXT NOT NULL, status TEXT NOT NULL, note TEXT, items_json TEXT NOT NULL, items_hash TEXT NOT NULL, approved_by TEXT, approved_at TEXT, approved_lines_json TEXT, self_approved INTEGER, reject_reason TEXT, executed_at TEXT, results_json TEXT)`,
       )
       .run();
+    // A table made before these two columns existed keeps working: add what it lacks.
+    const { results: columns } = await db.prepare(`PRAGMA table_info(${TABLE})`).all<{ name: string }>();
+    for (const [name, type] of [['self_approved', 'INTEGER'], ['reject_reason', 'TEXT']] as const) {
+      if (columns.some((column) => column.name === name)) continue;
+      try {
+        await db.prepare(`ALTER TABLE ${TABLE} ADD COLUMN ${name} ${type}`).run();
+      } catch {
+        // Another call added it first.
+      }
+    }
     ensured = true;
   };
   const changed = (result: { meta?: { changes?: number } }) => (result.meta?.changes ?? 0) > 0;
@@ -238,16 +262,16 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
       return changed(
         await db
           .prepare(
-            `UPDATE ${TABLE} SET status = 'approved', approved_by = ?, approved_at = ?, approved_lines_json = ? WHERE id = ? AND status = 'proposed'`,
+            `UPDATE ${TABLE} SET status = 'approved', approved_by = ?, approved_at = ?, approved_lines_json = ?, self_approved = ? WHERE id = ? AND status = 'proposed'`,
           )
-          .bind(approval.approvedBy, approval.approvedAt, JSON.stringify(approval.lines), id)
+          .bind(approval.approvedBy, approval.approvedAt, JSON.stringify(approval.lines), approval.selfApproved ? 1 : 0, id)
           .run(),
       );
     },
-    async reject(id) {
+    async reject(id, reason) {
       await ensureTable();
       return changed(
-        await db.prepare(`UPDATE ${TABLE} SET status = 'rejected' WHERE id = ? AND status IN ('proposed', 'approved')`).bind(id).run(),
+        await db.prepare(`UPDATE ${TABLE} SET status = 'rejected', reject_reason = ? WHERE id = ? AND status IN ('proposed', 'approved')`).bind(reason ?? null, id).run(),
       );
     },
     async startExecution(id, executedAt) {

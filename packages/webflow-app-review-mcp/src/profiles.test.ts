@@ -12,6 +12,7 @@ import {
   type ToolClass,
 } from './profiles.js';
 import type { ReviewCommentsClient } from './review-comments.js';
+import { registerPrompts } from './prompts.js';
 import { registerTools } from './tools.js';
 import { reviewerSession } from './session-identity.js';
 
@@ -87,9 +88,13 @@ describe('registration by profile', () => {
     expect(names).not.toContain('app_review_reject_proposal');
   });
 
-  it('keeps propose and execute off bot-read and bot-draft (get and list are plain reads), and gives the reviewer all of them', () => {
+  it('keeps every proposal tool off bot-read and bot-draft (get and list are class proposal, not read), and gives the reviewer all of them', () => {
+    expect(classOf('app_review_get_proposal')).toBe('proposal');
+    expect(classOf('app_review_list_proposals')).toBe('proposal');
     for (const profile of ['bot-read', 'bot-draft'] as const) {
       const names = registeredNames(profile);
+      expect(names).not.toContain('app_review_get_proposal');
+      expect(names).not.toContain('app_review_list_proposals');
       expect(names).not.toContain('app_review_propose_decisions');
       expect(names).not.toContain('app_review_execute_proposal');
       expect(names).not.toContain('app_review_approve_proposal');
@@ -168,6 +173,22 @@ describe('withoutHiddenResources', () => {
     }
   });
 
+  it('masks the text of every resource answer for a bot profile and leaves the reviewer profile alone', async () => {
+    const MARKER = 'S3CRET-MARK-9431';
+    for (const profile of BOT_PROFILES) {
+      const callbacks: Array<(...args: unknown[]) => Promise<unknown>> = [];
+      const server = { resource: (_name: string, ...rest: unknown[]) => void callbacks.push(rest[rest.length - 1] as never) };
+      const wrapped = withoutHiddenResources(server, profile);
+      wrapped.resource('plain', 'a://b', async () => ({ contents: [{ uri: 'a://b', text: `password: ${MARKER}` }] }));
+      wrapped.resource('with-metadata', 'a://c', { mimeType: 'application/json' }, async () => ({ contents: [{ uri: 'a://c', text: JSON.stringify({ credentials: MARKER }) }] }));
+      expect(callbacks).toHaveLength(2);
+      for (const callback of callbacks) expect(JSON.stringify(await callback())).not.toContain(MARKER);
+    }
+    const reviewer: Array<(...args: unknown[]) => Promise<unknown>> = [];
+    withoutHiddenResources({ resource: (_n: string, ...rest: unknown[]) => void reviewer.push(rest[rest.length - 1] as never) }, 'reviewer').resource('plain', 'a://b', async () => ({ contents: [{ text: MARKER }] }));
+    expect(JSON.stringify(await reviewer[0]!())).toContain(MARKER);
+  });
+
   it('leaves the reviewer profile untouched', () => {
     const { server, names } = fakeServer();
     expect(withoutHiddenResources(server, 'reviewer')).toBe(server);
@@ -184,5 +205,21 @@ describe('app_review_session', () => {
     expect(person.data.identity).toBe('person');
     expect(person.data).not.toHaveProperty('botName');
     expect(person.data).not.toHaveProperty('onBehalfOf');
+  });
+});
+
+describe('prompts', () => {
+  const names = (profile: AccessProfile) => {
+    const prompts: string[] = [];
+    registerPrompts({ prompt: (name: string) => void prompts.push(name) } as unknown as McpServer, profile);
+    return prompts;
+  };
+
+  it('registers none for a bot profile, because they tell the reader to call tools outside it', () => {
+    for (const profile of BOT_PROFILES) expect(names(profile)).toEqual([]);
+  });
+
+  it('registers them for the reviewer profile', () => {
+    expect(names('reviewer')).toContain('app_review_decision_support');
   });
 });

@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AirtableClient } from './airtable.js';
-import { CREDENTIAL_KEYS, MASKED_VALUE, maskCredentialText, maskCredentials, maskToolResult } from './credentials-mask.js';
+import { CREDENTIAL_KEYS, MASKED_VALUE, maskCredentialText, maskCredentials, maskResourceResult, maskToolResult } from './credentials-mask.js';
 import { FIELD_IDS } from './schema.js';
 import type { AccessProfile } from './profiles.js';
 import type { ReviewCommentsClient } from './review-comments.js';
@@ -172,15 +172,6 @@ describe('credentials never leave under a bot profile', () => {
   });
 });
 
-describe('call mark for the draft tool', () => {
-  it('adds via for a bot profile and nothing for the reviewer', async () => {
-    const bot = await register({ profile: 'bot-draft' }).get('app_review_save_draft_feedback')!({ version_id: 'recVersion', review_feedback: 'Draft text' });
-    expect(JSON.parse(bot.content[0]!.text).data.via).toBe('bot-draft');
-    const person = await register({}).get('app_review_save_draft_feedback')!({ version_id: 'recVersion', review_feedback: 'Draft text' });
-    expect(JSON.parse(person.content[0]!.text).data).not.toHaveProperty('via');
-  });
-});
-
 describe('maskCredentialText', () => {
   it.each(['password', 'passwd', 'pwd', 'passcode', 'pass', 'pin', 'Password', 'PIN'])('hides the value after %s and keeps the label', (label) => {
     expect(maskCredentialText(`${label}: hunter2`)).toBe(`${label}: [masked]`);
@@ -267,9 +258,199 @@ describe('free text in answers under a bot profile', () => {
     expect(thread).toContain('pin: [masked]');
   });
 
+  it.each(['bot-read', 'bot-draft', 'bot-decide'] as const)('%s: ticket and comment answers hold no marker in a credentials-like key or in password text', async (profile) => {
+    const keyed = { testCredentials: MARKER, '🔑Credentials': MARKER, credentials_note: MARKER, text: `password: ${MARKER}`, login: `admin / ${MARKER}` };
+    zendesk.getTicketThread.mockResolvedValueOnce({ comments: [{ author: 'developer', body: `Our login is password: ${MARKER}`, ...keyed }], ...keyed });
+    (reviewComments.listVersion as ReturnType<typeof vi.fn>).mockResolvedValueOnce([{ id: 'c1', visibility: 'internal', authorEmail: 'reviewer@example.test', body: `credentials: ${MARKER}`, editedAt: null, ...keyed }]);
+    const handlers = registerWithThread(profile);
+    for (const name of ['app_review_get_ticket_thread', 'app_review_list_comments']) {
+      const text = (await handlers.get(name)!({ version_id: 'recVersion', asset_id: 'recAsset', include_internal_notes: true })).content[0]!.text;
+      expect(JSON.parse(text).ok, `${name}: ${text}`).toBe(true);
+      expect(text, name).not.toContain(MARKER);
+    }
+  });
+
   it('the reviewer without the flag still reads the text as before', async () => {
     const handlers = registerWithThread('reviewer');
     const text = (await handlers.get('app_review_get_ticket_thread')!({ version_id: 'recVersion', include_internal_notes: true })).content[0]!.text;
     expect(text).toContain(MARKER);
+  });
+});
+
+describe('credential keys beyond the field id', () => {
+  it.each([
+    'credential', 'Credentials', 'testCredentials', 'test_credentials', 'Test Credentials', 'test-credentials', 'credentialsNote', 'credentials_note',
+    'credentials note', '🔑Credentials', '🔐 Credentials Note', '🔑 Test Credentials', 'credentials\u200B',
+  ])('masks a value under the key %j', (key) => {
+    expect(maskCredentials({ [key]: MARKER })).toEqual({ [key]: MASKED_VALUE });
+    expect(maskCredentials({ data: [{ [key]: { user: MARKER } }] })).toEqual({ data: [{ [key]: MASKED_VALUE }] });
+  });
+
+  it.each(['credentialsX', 'noncredentials', 'credits', 'test', 'testcredentialsnotes', 'my credentials', 'credentials list'])('leaves the key %j alone', (key) => {
+    expect(maskCredentials({ [key]: 'plain' })).toEqual({ [key]: 'plain' });
+  });
+});
+
+describe('keys that are secret labels', () => {
+  it.each(['password', 'Passwd', 'pwd', 'passcode', 'passwort', 'pw', 'pin', 'secret', 'client_secret', 'secretKey', 'secret key', 'api_key', 'apiKey', 'access_token', 'token', 'otp', '2fa_code', '🔑 Password'])(
+    'masks a string under the key %j',
+    (key) => {
+      expect(maskCredentials({ [key]: MARKER })).toEqual({ [key]: MASKED_VALUE });
+    },
+  );
+
+  it('masks the part after the slash of a value under login, and leaves a value with no pair', () => {
+    expect(maskCredentials({ login: `admin / ${MARKER}` })).toEqual({ login: 'admin / [masked]' });
+    expect(maskCredentials({ login: 'admin' })).toEqual({ login: 'admin' });
+  });
+
+  it('leaves a flag, a number, an empty string and a similar key alone', () => {
+    expect(maskCredentials({ pin: true, token: 3, password: '', passwords: 'x', pass: 'yes', login_url: 'https://example.test' })).toEqual({
+      pin: true, token: 3, password: '', passwords: 'x', pass: 'yes', login_url: 'https://example.test',
+    });
+  });
+});
+
+describe('strings that are JSON', () => {
+  it('parses, masks by key and writes again', () => {
+    const masked = maskCredentials({ blob: JSON.stringify({ a: 1, testCredentials: MARKER, list: [{ credentials: MARKER }] }) });
+    expect(masked.blob).not.toContain(MARKER);
+    expect(JSON.parse(masked.blob)).toEqual({ a: 1, testCredentials: MASKED_VALUE, list: [{ credentials: MASKED_VALUE }] });
+  });
+
+  it('masks labels inside JSON strings, and JSON inside JSON', () => {
+    const inner = JSON.stringify({ note: `password: ${MARKER}`, deeper: JSON.stringify({ credentials: MARKER }) });
+    const masked = maskCredentials({ blob: ` ${inner}` });
+    expect(masked.blob).not.toContain(MARKER);
+  });
+
+  it('keeps JSON that holds nothing to hide as it was written', () => {
+    expect(maskCredentials({ a: '[1, 2,  3]', b: '{"x": 1}' })).toEqual({ a: '[1, 2,  3]', b: '{"x": 1}' });
+  });
+
+  it('treats text that only starts like JSON as text', () => {
+    expect(maskCredentials({ a: `{ not json, password: ${MARKER}` }).a).not.toContain(MARKER);
+    expect(maskCredentials({ a: '[draft] fix the scopes' }).a).toBe('[draft] fix the scopes');
+  });
+
+  it('hides a structure deeper than any real answer instead of failing open', () => {
+    let deep: unknown = { credentials: MARKER, text: `password: ${MARKER}` };
+    for (let i = 0; i < 200; i += 1) deep = { next: deep };
+    expect(JSON.stringify(maskCredentials(deep))).not.toContain(MARKER);
+    const asText = '['.repeat(100_000) + `"password: ${MARKER}"` + ']'.repeat(100_000);
+    expect(maskToolResult({ content: [{ type: 'text', text: asText }] }).content?.[0]?.text).not.toContain(MARKER);
+  });
+});
+
+describe('more labels and separators in free text', () => {
+  it.each(['pw', 'passwort', 'creds', 'credentials', 'Passwort', 'PW'])('hides the value after %s and keeps the label', (label) => {
+    expect(maskCredentialText(`${label}: hunter2`)).toBe(`${label}: [masked]`);
+    expect(maskCredentialText(`${label}=hunter2 and more`)).toBe(`${label}=[masked] and more`);
+  });
+
+  it('hides both parts of a user / secret pair after credentials, creds and password', () => {
+    expect(maskCredentialText('credentials: admin / hunter2 then text')).toBe('credentials: [masked] then text');
+    expect(maskCredentialText('creds: admin/hunter2')).toBe('creds: [masked]');
+    expect(maskCredentialText('password: admin / hunter2')).toBe('password: [masked]');
+  });
+
+  it('hides the part after the slash of a login pair and keeps the user name', () => {
+    expect(maskCredentialText('login: admin / hunter2 on the test site')).toBe('login: admin / [masked] on the test site');
+    expect(maskCredentialText('Login=admin/hunter2')).toBe('Login=admin/[masked]');
+    expect(maskCredentialText('login: required before checkout')).toBe('login: required before checkout');
+    expect(maskCredentialText('login: admin only')).toBe('login: admin only');
+  });
+
+  it.each(['secret_key', 'secret key', 'secret-key', 'SECRET_KEY'])('hides a value of 6 or more characters after %s', (label) => {
+    expect(maskCredentialText(`${label}: Ab3_-.~+/=xyz`)).toBe(`${label}: [masked]`);
+    expect(maskCredentialText(`${label}: abc12`)).toBe(`${label}: abc12`);
+  });
+
+  it.each(['password', 'passwort', 'passwd', 'pwd', 'passcode', 'Password'])('hides the value after "%s is" and "%s -"', (label) => {
+    expect(maskCredentialText(`${label} is hunter2 for the test site`)).toBe(`${label} is [masked] for the test site`);
+    expect(maskCredentialText(`${label} - hunter2`)).toBe(`${label} - [masked]`);
+  });
+
+  it('does not take " is " or " - " for the other labels', () => {
+    expect(maskCredentialText('pin is stored in the Keychain')).toBe('pin is stored in the Keychain');
+    expect(maskCredentialText('token - rotated weekly')).toBe('token - rotated weekly');
+    expect(maskCredentialText('secret is rotated')).toBe('secret is rotated');
+  });
+
+  it('takes the full-width colon as a separator', () => {
+    expect(maskCredentialText(`password\uFF1A${MARKER}`)).toBe('password\uFF1A[masked]');
+    expect(maskCredentialText(`token\uFF1A ${MARKER}`)).toBe('token\uFF1A [masked]');
+    expect(maskCredentialText(`login\uFF1A admin / ${MARKER}`)).toBe('login\uFF1A admin / [masked]');
+  });
+
+  it('sees through zero-width characters inside a label or between label and value', () => {
+    expect(maskCredentialText(`pass\u200Bword: ${MARKER}`)).not.toContain(MARKER);
+    expect(maskCredentialText(`pass\u200Dword:\u2060 ${MARKER}`)).not.toContain(MARKER);
+    expect(maskCredentialText(`api\uFEFFkey=${MARKER}`)).not.toContain(MARKER);
+  });
+
+  it('returns text with a zero-width character unchanged when nothing matched', () => {
+    expect(maskCredentialText('a family 👩\u200D💻 reviewed it')).toBe('a family 👩\u200D💻 reviewed it');
+  });
+
+  it.each([
+    'The login page redirects to the dashboard',
+    'Use creds from the test account in the notes',
+    'The credentials field is empty for this app',
+    'Rotating the secret key is documented in the guide',
+    'pw manager support is missing on the sign-in screen',
+    'Login: required before checkout',
+  ])('does not change prose: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+});
+
+describe('the rest of a tool result', () => {
+  it('masks structuredContent like content', () => {
+    const masked = maskToolResult({
+      content: [{ type: 'text', text: '{}' }],
+      structuredContent: { data: { testCredentials: MARKER, note: `password: ${MARKER}` } },
+    });
+    expect(JSON.stringify(masked)).not.toContain(MARKER);
+    expect(masked.structuredContent).toEqual({ data: { testCredentials: MASKED_VALUE, note: 'password: [masked]' } });
+  });
+
+  it('runs the text mask over a text item that is not JSON', () => {
+    const masked = maskToolResult({ content: [{ type: 'text', text: `Log in: password: ${MARKER}\nthen go on` }] });
+    expect(masked.content?.[0]?.text).toBe('Log in: password: [masked]\nthen go on');
+  });
+
+  it('masks the text of an embedded resource and leaves other items', () => {
+    const image = { type: 'image', data: 'x' };
+    const masked = maskToolResult({ content: [image, { type: 'resource', resource: { uri: 'a://b', text: `pin: ${MARKER}` } }] });
+    expect(masked.content?.[0]).toBe(image);
+    expect(JSON.stringify(masked)).not.toContain(MARKER);
+  });
+
+  it('masks the text of every part of a resource answer', () => {
+    const masked = maskResourceResult({ contents: [{ uri: 'a://b', text: JSON.stringify({ credentials: MARKER }) }, { uri: 'a://c', text: `password: ${MARKER}` }, { uri: 'a://d', blob: 'AAAA' }] });
+    expect(JSON.stringify(masked)).not.toContain(MARKER);
+    expect(masked.contents?.[2]).toEqual({ uri: 'a://d', blob: 'AAAA' });
+  });
+});
+
+describe('cost of the mask', () => {
+  const MEGABYTE = 1024 * 1024;
+  const repeat = (unit: string) => unit.repeat(Math.ceil(MEGABYTE / unit.length)).slice(0, MEGABYTE);
+  it.each([
+    ['labels with no value', repeat('password ')],
+    ['labels, separators and open quotes', repeat('password:"')],
+    ['one label and a long value', `password: ${'a'.repeat(MEGABYTE)}`],
+    ['one label and long white space', `password${' '.repeat(MEGABYTE)}x`],
+    ['logins with slashes', repeat('login: a / ')],
+    ['a long token with no slash', `login:${'a'.repeat(MEGABYTE)}`],
+    ['near-matches of every label', repeat('secret key api-key token otp 2fa code pin pw creds is - ')],
+    ['zero-width characters', repeat('pass\u200Bword\u200B')],
+    ['an opening brace and no end', `{${repeat('"a": [')}`],
+  ])('masks 1 MB of %s in under 200 ms', (_label, text) => {
+    const start = performance.now();
+    maskCredentialText(text);
+    maskToolResult({ content: [{ type: 'text', text }] });
+    expect(performance.now() - start).toBeLessThan(200);
   });
 });

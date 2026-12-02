@@ -1,3 +1,5 @@
+import { maskResourceResult } from './credentials-mask.js';
+
 /**
  * Access profiles: which tools a caller gets, chosen by the URL path the caller connected to.
  * `reviewer` is every tool (the behavior before profiles). The bot profiles are an allow list by
@@ -48,8 +50,6 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   app_review_list_asset_exceptions: 'read',
   app_review_get_live_listing: 'read',
   app_review_search_developer_docs: 'read',
-  app_review_get_proposal: 'read',
-  app_review_list_proposals: 'read',
 
   app_review_prepare_admin_listing_verify: 'script',
   app_review_prepare_admin_listing_update_execute: 'script',
@@ -63,7 +63,9 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   app_review_release_feedback: 'decision',
   app_review_set_review_status: 'decision',
 
-  // A bot can store and run a proposal; only a person (reviewer profile) can approve lines of it.
+  // A bot can store, read and run its own proposals; only a person (reviewer profile) can approve lines of one.
+  app_review_get_proposal: 'proposal',
+  app_review_list_proposals: 'proposal',
   app_review_propose_decisions: 'proposal',
   app_review_execute_proposal: 'proposal',
   app_review_approve_proposal: 'approval',
@@ -126,15 +128,25 @@ export function botProfileRank(profile: AccessProfile): number {
 /** Resources that list other callers' accounts and error text. A bot profile gets none of them. */
 const BOT_HIDDEN_RESOURCES = new Set(['telemetry-activity']);
 
-/** Wraps a server so that, for a bot profile, the hidden resources are never registered. */
+/**
+ * Wraps a server so that, for a bot profile, the hidden resources are never registered and the text
+ * of every other resource answer passes the credentials mask.
+ */
 export function withoutHiddenResources<T extends object>(server: T, profile: AccessProfile): T {
   if (!isBotProfile(profile)) return server;
   return new Proxy(server, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
       if (prop !== 'resource' || typeof value !== 'function') return value;
-      return (name: unknown, ...rest: unknown[]) =>
-        BOT_HIDDEN_RESOURCES.has(String(name)) ? undefined : (value as (...a: unknown[]) => unknown).call(target, name, ...rest);
+      return (name: unknown, ...rest: unknown[]) => {
+        if (BOT_HIDDEN_RESOURCES.has(String(name))) return undefined;
+        const last = rest.length - 1;
+        const read = rest[last];
+        if (typeof read === 'function') {
+          rest[last] = async (...args: unknown[]) => maskResourceResult(await (read as (...a: unknown[]) => Promise<never>)(...args));
+        }
+        return (value as (...a: unknown[]) => unknown).call(target, name, ...rest);
+      };
     },
   });
 }

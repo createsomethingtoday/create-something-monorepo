@@ -48,13 +48,25 @@ The Cloudflare Access paths choose which tools a caller gets.
 | `/access/bot-draft/mcp` | `bot-draft` | read, console scripts, draft feedback |
 | `/access/bot-decide/mcp` | `bot-decide` | as `bot-draft`, plus propose, run, read proposals |
 
-The legacy `/mcp` and `/sse` paths are the `reviewer` profile. A tool with no class in `src/profiles.ts` is refused for every bot profile.
+**The legacy `/mcp` and `/sse` paths with the shared token give the full `reviewer` profile: every tool, no mask and no bot mark in the call record. A bot must never hold that token.** A tool with no class in `src/profiles.ts` is refused for every bot profile. Access props that hold no profile run as `bot-read`, never as `reviewer`.
 
-**Mask.** Answers to a bot profile (and to the reviewer when `MASK_CREDENTIALS_FOR_REVIEWERS=1`) never hold the credentials field. Free-text values are also scanned for `label: value` and `label=value` forms (`password`, `pin`, `api key`, `token`, `secret`, `otp`, and similar) and the value is replaced by `[masked]`. This is a pattern mask: a credential with no label, or with a label not in the list, passes.
+**Before a bot can connect, a person must set up:**
+
+1. A Cloudflare Access policy with Service Auth for the app, so a service token can pass.
+2. One service token for each bot, never shared between bots.
+3. `BOT_SERVICE_TOKENS`: a map from each token's client id to the bot name, the highest profile it may use, and the reviewer account it acts for.
+4. The entry of that reviewer in `REVIEWER_DIRECTORY_JSON` (the `onBehalfOf` account), because the bot's decisions run under that reviewer's name.
+5. The `TELEMETRY_DB` binding. Without it every bot path answers 503 `AUDIT_UNAVAILABLE`: a bot never runs without a call record.
+
+A session keeps the profile, identity and account it started with. A request that resolves to another one answers 403 `SESSION_PROFILE_MISMATCH`.
+
+**Mask.** Answers to a bot profile (and to the reviewer when `MASK_CREDENTIALS_FOR_REVIEWERS=1`) never hold the credentials field. Free-text values are also scanned for `label: value` and `label=value` forms (`password`, `pin`, `api key`, `token`, `secret`, `otp`, and similar) and the value is replaced by `[masked]`. The mask also covers keys such as `credential`, `testCredentials` and `credentialsNote`, strings that are JSON, `structuredContent`, resource text, and free text that is not JSON. This is a pattern mask: a credential with no label, or with a label not in the list, passes. A bot profile gets no prompts.
 
 **Bot identity.** A bot signs in with an Access service token. Set `BOT_SERVICE_TOKENS` to JSON of the form `{ "<token client id>": { "bot": "name", "profile": "bot-read|bot-draft|bot-decide", "onBehalfOf": "<reviewer account id>" } }`. The token may use its own bot path or a lower one, never the reviewer path. A service token that is not in the map is refused; unset means no bot identity exists. `app_review_session` shows `identity`, `botName` and `onBehalfOf`, and the call record names the actor `bot:<name>#<profile>`.
 
-**Proposals.** Under `bot-decide` a bot cannot call a decision tool. It calls `app_review_propose_decisions` with lines of approve, request-changes or reject (each with the exact tool arguments and the review status it saw). A person on the `reviewer` profile reads the lines and calls `app_review_approve_proposal` for chosen lines (within 72 hours; a bot identity is refused). The bot then calls `app_review_execute_proposal` (within 24 hours of the approval). The server runs only the approved lines, in order, under the approver's name, and skips a line whose version changed status. A proposal runs once. Proposals need the `TELEMETRY_DB` binding; without it the tools answer `PROPOSALS_UNAVAILABLE`.
+**Proposals.** Under `bot-decide` a bot cannot call a decision tool. It calls `app_review_propose_decisions` with lines of approve, request-changes or reject (each with the exact tool arguments and the review status it saw). The server stores a line only for a version that is waiting for review or in review, with the status it reads itself, and refuses a note or argument that holds a credential. A bot sees and runs only the proposals its own account made. A person on the `reviewer` profile reads the proposal with `app_review_get_proposal` (every line in full, with `items_hash`) and calls `app_review_approve_proposal` with that hash for chosen lines (within 72 hours; a bot identity is refused). The record keeps `self_approved` when the approver's account made the proposal. The bot then calls `app_review_execute_proposal` (within 24 hours of the approval). The server runs only the approved lines, in order, under the approver's name, and skips a line whose version changed status. A proposal runs once. Proposals need the `TELEMETRY_DB` binding; without it the tools answer `PROPOSALS_UNAVAILABLE`.
+
+**Drafts.** Under a bot profile `app_review_save_draft_feedback` writes only while the version waits for review or is in review, never over text a reviewer wrote (`DRAFT_WOULD_OVERWRITE`), and always starts the text with `Draft by the review bot. Not read by a person yet. Not sent.`
 
 ## Secrets / Vars
 

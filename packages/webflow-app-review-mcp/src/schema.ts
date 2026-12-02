@@ -213,6 +213,14 @@ export const REVIEW_STATUS_OPTIONS = [
   '☠️Archived (Auto)',
 ] as const;
 
+/**
+ * Statuses in which a reviewer still has the version to work on: waiting for review, in review, or
+ * a developer's response waiting for review. A bot may draft feedback for a version in one of them,
+ * and a proposed decision may start from one. Every other status is a decision already made, a hold,
+ * an automation step or an error, so the bot does not write to it.
+ */
+export const REVIEW_OPEN_STATUSES: readonly string[] = ['🆕Ready for Review', '🏃🏾In Review', '🔁Response to Review'];
+
 export const EXCEPTION_STATUS_OPTIONS = [
   '🆕Requested',
   '👀Under Review',

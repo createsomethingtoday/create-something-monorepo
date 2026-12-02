@@ -1,0 +1,207 @@
+/**
+ * Who a session is and what it may do, decided here and only here. The Worker passes what it was
+ * given (the path, the Access result, the environment) to these functions and acts on the answer;
+ * it holds no profile or identity rule of its own, so vitest can test every rule without a Workers
+ * runtime.
+ */
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+
+import type { BotServiceTokenMap, CloudflareAccessRequestResult } from './cloudflare-access.js';
+import { maskToolResult } from './credentials-mask.js';
+import { botProfileRank, isBotProfile, profileFromAccessPath, withoutHiddenResources, type AccessProfile } from './profiles.js';
+import type { ProposalStore } from './proposals.js';
+import { registerPrompts } from './prompts.js';
+import { registerResources } from './resources.js';
+import { reviewerSession } from './session-identity.js';
+import { registerTools } from './tools.js';
+
+export type SessionProps = {
+  accountId?: string;
+  email?: string;
+  name?: string | null;
+  authMode?: 'legacy' | 'cloudflare-access';
+  profile?: AccessProfile;
+  identity?: 'person' | 'service-token';
+  botName?: string;
+  onBehalfOf?: string;
+};
+
+export type SessionRefusal = {
+  ok: false;
+  status: 401 | 403 | 500 | 503;
+  code: 'UNAUTHORIZED' | 'FORBIDDEN' | 'MISCONFIGURED' | 'AUDIT_UNAVAILABLE' | 'SESSION_PROFILE_MISMATCH';
+  message: string;
+};
+
+const ACCESS_REFUSAL_CODES = { unauthorized: 'UNAUTHORIZED', forbidden: 'FORBIDDEN', misconfigured: 'MISCONFIGURED' } as const;
+
+const refuse = (status: SessionRefusal['status'], code: SessionRefusal['code'], message: string): SessionRefusal => ({ ok: false, status, code, message });
+
+/**
+ * The props of a session on a Cloudflare Access path, or the reason to refuse it. The profile is the
+ * path's. A service token never gets the reviewer profile and never a profile above its map entry;
+ * a bot profile never starts without a call record (`auditAvailable` = the telemetry database is bound).
+ */
+export function resolveSessionAccess(
+  pathname: string,
+  access: CloudflareAccessRequestResult,
+  botMap: BotServiceTokenMap,
+  env: { auditAvailable: boolean },
+): { ok: true; props: SessionProps } | SessionRefusal {
+  if (access.ok === false) return refuse(access.status, ACCESS_REFUSAL_CODES[access.code], access.message);
+  const profile = profileFromAccessPath(pathname);
+  if (!profile) return refuse(403, 'FORBIDDEN', 'This path is not a Cloudflare Access endpoint.');
+
+  const identity = access.identity ?? 'person';
+  if (identity === 'service-token') {
+    const entry = botMap.get(access.subject);
+    if (!entry || entry.bot !== access.botName || !isBotProfile(profile) || botProfileRank(profile) > botProfileRank(entry.profile)) {
+      return refuse(403, 'FORBIDDEN', 'This service token may use its own bot endpoint or a lower one only.');
+    }
+  }
+  if (isBotProfile(profile) && !env.auditAvailable) {
+    return refuse(503, 'AUDIT_UNAVAILABLE', 'A bot cannot connect while the call record is unavailable.');
+  }
+
+  return {
+    ok: true,
+    props: {
+      authMode: 'cloudflare-access',
+      accountId: access.accountId,
+      email: access.email,
+      name: access.name,
+      profile,
+      identity,
+      ...(access.botName ? { botName: access.botName, onBehalfOf: access.onBehalfOf } : {}),
+    },
+  };
+}
+
+/** The profile the Access request for a path is resolved against. A path that is not an Access path gets the lowest bot profile. */
+export function pathProfile(pathname: string): AccessProfile {
+  return profileFromAccessPath(pathname) ?? 'bot-read';
+}
+
+/** The props of a legacy shared-token session: the full reviewer profile, no identity, no mask, no mark. */
+export function legacyProps(accountId?: string | null): SessionProps {
+  return { authMode: 'legacy', profile: 'reviewer', ...(accountId?.trim() ? { accountId: accountId.trim() } : {}) };
+}
+
+/**
+ * The profile a session runs with. Fail closed: props that hold no profile give `bot-read` unless
+ * the session is a legacy shared-token one, and a service token never runs as `reviewer`.
+ */
+export function sessionProfile(props: SessionProps | undefined): AccessProfile {
+  if (props?.identity === 'service-token') return props.profile && isBotProfile(props.profile) ? props.profile : 'bot-read';
+  return props?.profile ?? (props?.authMode === 'legacy' ? 'reviewer' : 'bot-read');
+}
+
+/** The name in the call record. A bot call carries the profile, so it is told apart from a person's call. */
+export function telemetryActor(props: SessionProps | undefined, fallback: string): string {
+  const actor = props?.accountId ?? fallback;
+  const profile = sessionProfile(props);
+  return isBotProfile(profile) ? `${actor}#${profile}` : actor;
+}
+
+/** The options `registerTools` gets for a session. */
+export function registrationOptions(
+  props: SessionProps | undefined,
+  env: { maskCredentialsForReviewers?: string; telemetryBound: boolean; fallbackActor?: string },
+) {
+  return {
+    profile: sessionProfile(props),
+    maskCredentialsForReviewers: env.maskCredentialsForReviewers?.trim() === '1',
+    identity: props?.identity,
+    actor: telemetryActor(props, env.fallbackActor?.trim() || 'operator'),
+    // No database means no proposals: they never fall back to memory in the Worker.
+    proposalsEnabled: env.telemetryBound,
+  };
+}
+
+type ToolRegistration = Parameters<typeof registerTools>;
+
+export interface SessionDeps {
+  env: { maskCredentialsForReviewers?: string; fallbackActor?: string };
+  getClient: ToolRegistration[1];
+  getZendesk: ToolRegistration[3];
+  getReviewComments: ToolRegistration[4];
+  getLiveListing: ToolRegistration[5];
+  getDeveloperDocs: ToolRegistration[6];
+  /** Null when the telemetry database is not bound. Registers the telemetry tools and resources. */
+  telemetry: ((server: McpServer, actor: () => string) => void) | null;
+  /** Null when the telemetry database is not bound. */
+  proposals: ProposalStore | null;
+}
+
+/**
+ * Everything a session registers, in the order the Worker always did: the session tool, telemetry
+ * (the activity resource stays hidden from a bot), resources (masked for a bot), tools, prompts.
+ * The profile is fixed here for the life of the session, like the tool set.
+ */
+export function registerSession(server: McpServer, props: SessionProps | undefined, deps: SessionDeps): void {
+  const options = registrationOptions(props, { ...deps.env, telemetryBound: deps.telemetry !== null });
+  const { profile } = options;
+  const bot = isBotProfile(profile);
+
+  server.tool('app_review_session', 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.', {}, async () => {
+    const result = { content: [{ type: 'text' as const, text: JSON.stringify({ ...reviewerSession(props), profile }) }] };
+    return bot ? maskToolResult(result) : result;
+  });
+  deps.telemetry?.(withoutHiddenResources(server, profile), () => options.actor);
+  registerResources(withoutHiddenResources(server, profile), deps.getClient);
+  registerTools(
+    server,
+    deps.getClient,
+    // Read per call: props belong to the session, and only Cloudflare Access sets an email.
+    () => (props?.email ? { email: props.email } : null),
+    deps.getZendesk,
+    deps.getReviewComments,
+    deps.getLiveListing,
+    deps.getDeveloperDocs,
+    {
+      profile,
+      maskCredentialsForReviewers: options.maskCredentialsForReviewers,
+      identity: options.identity,
+      actor: options.actor,
+      proposals: options.proposalsEnabled ? deps.proposals : null,
+    },
+  );
+  registerPrompts(server, profile);
+}
+
+/** What makes a session "the same": the profile, the identity and the account it started with. */
+function bindingOf(props: SessionProps | undefined) {
+  return { profile: props ? sessionProfile(props) : null, identity: props?.identity ?? null, accountId: props?.accountId ?? null, botName: props?.botName ?? null };
+}
+
+/** True when a request may use a session that started with `stored` props. A session with no stored props is new. */
+export function sessionBindingMatches(stored: SessionProps | undefined | null, incoming: SessionProps): boolean {
+  if (!stored || Object.keys(stored).length === 0) return true;
+  return JSON.stringify(bindingOf(stored)) === JSON.stringify(bindingOf(incoming));
+}
+
+/**
+ * The Durable Object name of the session a request addresses, or null when it starts a new one.
+ * It follows the names the `agents` package gives: `streamable-http:<id>` for the `Mcp-Session-Id`
+ * header and `sse:<id>` for the `sessionId` query parameter.
+ */
+export function sessionObjectName(pathname: string, sessionHeader: string | null, sessionQuery: string | null): string | null {
+  if (/\/sse(\/|$)/.test(pathname)) return sessionQuery ? `sse:${sessionQuery}` : null;
+  return sessionHeader ? `streamable-http:${sessionHeader}` : null;
+}
+
+/**
+ * Refuses a request whose resolved props differ from the props the session started with. It holds for
+ * both transports because it runs before the request reaches the session. `readStored` reads the props
+ * the Durable Object keeps for a session name.
+ */
+export async function checkSessionBinding(
+  request: { pathname: string; sessionHeader: string | null; sessionQuery: string | null },
+  incoming: SessionProps,
+  readStored: (objectName: string) => Promise<SessionProps | undefined | null>,
+): Promise<SessionRefusal | null> {
+  const name = sessionObjectName(request.pathname, request.sessionHeader, request.sessionQuery);
+  if (!name) return null;
+  if (sessionBindingMatches(await readStored(name), incoming)) return null;
+  return refuse(403, 'SESSION_PROFILE_MISMATCH', 'This session was started with a different profile or identity. Start a new session.');
+}
