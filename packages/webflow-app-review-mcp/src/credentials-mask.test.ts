@@ -1150,8 +1150,11 @@ describe('cost of the mask', () => {
     ['one long PyPI prefix run', `pypi-${'a'.repeat(MEGABYTE)}`],
     ['short new prefixes and labels', repeat('pypi- dckr_pat_ ASIA pass code passkey is stored X-Goog-Signature= ')],
   ])('masks 1 MB of %s in linear time', (_label, text) => {
-    // A pattern that backtracks takes many seconds on 1 MB. The best of three runs keeps a busy
-    // machine from failing the test; the limit still catches any cost that is not linear.
+    // A pattern that backtracks takes many seconds on 1 MB. The slowest case here takes about
+    // 150 ms on an idle machine and grows in step with the input (measured at 0.5, 1 and 2 MB).
+    // The suite runs its files in parallel, so the limit leaves about ten times that. The best of
+    // three runs and that margin keep a busy machine from failing the test; the limit still
+    // catches any cost that is not linear.
     let best = Infinity;
     for (let run = 0; run < 3; run += 1) {
       const start = performance.now();
@@ -1159,6 +1162,6 @@ describe('cost of the mask', () => {
       maskToolResult({ content: [{ type: 'text', text }] });
       best = Math.min(best, performance.now() - start);
     }
-    expect(best).toBeLessThan(400);
+    expect(best).toBeLessThan(1500);
   });
 });
