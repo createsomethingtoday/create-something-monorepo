@@ -10,6 +10,8 @@ import {
 	failNationwideRun,
 	finalizeNationwideRun,
 	listAppliedNationwideSources,
+	maintainNationwideSnapshots,
+	seedNationwideBasePage,
 	queryNationwideCoverage
 } from '../src/lib/server/abundance-healthcare-nationwide.ts';
 import { POST as mutateNationwideCoverage } from '../src/routes/api/abundance/healthcare-providers/nationwide/+server.ts';
@@ -103,6 +105,7 @@ test('weekly increments copy the last successful snapshot then add and remove NP
 			id: 'abnationalrun_weekly', sourceKind: 'weekly_incremental', sourceFile: 'weekly.zip',
 			sourceUrl: 'https://download.cms.gov/weekly.zip', startedAt: '2026-09-08T00:00:00Z'
 		});
+		assert.equal(await seedNationwideBasePage(fixture.db, 'abnationalrun_weekly'), true);
 		await applyNationwideChunk(fixture.db, {
 			runId: 'abnationalrun_weekly', providers: [provider('1000000002', 'TX', 'Arlington')],
 			removeNpis: ['1000000001', '1999999999'], processedRowCount: 2, rejectedCount: 0
@@ -120,6 +123,7 @@ test('weekly increments copy the last successful snapshot then add and remove NP
 			id: 'abnationalrun_weekly2', sourceKind: 'weekly_incremental', sourceFile: 'weekly2.zip',
 			sourceUrl: 'https://download.cms.gov/weekly2.zip', startedAt: '2026-09-15T00:00:00Z'
 		});
+		assert.equal(await seedNationwideBasePage(fixture.db, 'abnationalrun_weekly2'), true);
 		await applyNationwideChunk(fixture.db, {
 			runId: 'abnationalrun_weekly2', providers: [provider('1000000003', 'CA', 'Oakland')],
 			removeNpis: [], processedRowCount: 1, rejectedCount: 0
@@ -127,6 +131,8 @@ test('weekly increments copy the last successful snapshot then add and remove NP
 		await finalizeNationwideRun(fixture.db, {
 			runId: 'abnationalrun_weekly2', finishedAt: '2026-09-15T01:00:00Z', sourceSha256: 'e'.repeat(64), expectedProcessedRowCount: 1
 		});
+		assert.equal((await maintainNationwideSnapshots(fixture.db)).has_more, true);
+		assert.equal((await maintainNationwideSnapshots(fixture.db)).has_more, false);
 		const retained = fixture.database.prepare("SELECT count(*) AS count FROM abundance_healthcare_nationwide_runs WHERE status = 'succeeded'").get() as { count: number };
 		assert.equal(retained.count, 2);
 		const oldMemberships = fixture.database.prepare("SELECT count(*) AS count FROM abundance_healthcare_nationwide_memberships WHERE run_id = 'abnationalrun_base'").get() as { count: number };
@@ -134,6 +140,66 @@ test('weekly increments copy the last successful snapshot then add and remove NP
 		const receipts = await listAppliedNationwideSources(fixture.db);
 		assert.deepEqual(receipts.map((receipt) => receipt.source_file).sort(), ['base.zip', 'weekly.zip', 'weekly2.zip']);
 		assert.ok(receipts.every((receipt) => Boolean(receipt.source_published_at)));
+	} finally { fixture.database.close(); }
+});
+
+test('the authenticated seed endpoint copies bounded pages; failure cleanup never touches the published base', async () => {
+	const fixture = await createDatabase();
+	try {
+		const now = new Date().toISOString();
+		const base = 'abnationalrun_largebase';
+		const weekly = 'abnationalrun_largeweekly';
+		await beginNationwideRun(fixture.db, {
+			id: base, sourceKind: 'monthly_full', sourceFile: 'base.zip',
+			sourceUrl: 'https://download.cms.gov/base.zip', startedAt: now
+		});
+		for (let offset = 0; offset < 1_200; offset += 50) {
+			await applyNationwideChunk(fixture.db, {
+				runId: base, providers: Array.from({ length: 50 }, (_, i) => provider(String(3_000_000_000 + offset + i), 'TX', 'Austin')),
+				removeNpis: [], processedRowCount: 50, rejectedCount: 0
+			});
+		}
+		await finalizeNationwideRun(fixture.db, {
+			runId: base, finishedAt: now, sourceSha256: 'b'.repeat(64), expectedProcessedRowCount: 1_200
+		});
+		await beginNationwideRun(fixture.db, {
+			id: weekly, sourceKind: 'weekly_incremental', sourceFile: 'weekly.zip',
+			sourceUrl: 'https://download.cms.gov/weekly.zip', startedAt: now
+		});
+		const count = (id: string) => (fixture.database.prepare(
+			'SELECT count(*) AS n FROM abundance_healthcare_nationwide_memberships WHERE run_id = ?'
+		).get(id) as { n: number }).n;
+		await assert.rejects(applyNationwideChunk(fixture.db, {
+			runId: weekly, providers: [], removeNpis: [], processedRowCount: 0, rejectedCount: 0
+		}), /copy the weekly base/i);
+		await assert.rejects(finalizeNationwideRun(fixture.db, {
+			runId: weekly, finishedAt: now, sourceSha256: 'c'.repeat(64), expectedProcessedRowCount: 0
+		}), /copy the weekly base/i);
+		const seed = async () => {
+			const response = await mutateNationwideCoverage({
+				request: new Request('https://createsomething.agency/api/abundance/healthcare-providers/nationwide', {
+					method: 'POST', headers: { Authorization: 'Bearer service-secret', 'content-type': 'application/json' },
+					body: JSON.stringify({ action: 'seed_base', run_id: weekly })
+				}),
+				platform: { env: { DB: fixture.db, AGENCY_INTERNAL_API_KEY: 'service-secret' } }
+			} as never);
+			assert.equal(response.status, 200);
+			return (await response.json()).data.complete;
+		};
+		for (const [size, complete] of [[500, false], [1000, false], [1200, true], [1200, true]]) {
+			assert.equal(await seed(), complete);
+			assert.equal(count(weekly), size);
+		}
+		await failNationwideRun(fixture.db, weekly, 'fixture failure');
+		assert.equal(count(weekly), 1200);
+		assert.equal((await queryNationwideCoverage(fixture.db, { limit: 1 })).run.id, base);
+		for (const size of [700, 200, 0]) {
+			assert.equal((await maintainNationwideSnapshots(fixture.db)).has_more, true);
+			assert.equal(count(weekly), size);
+			assert.equal(count(base), 1200);
+		}
+		assert.equal((await maintainNationwideSnapshots(fixture.db)).has_more, false);
+		assert.equal((await listAppliedNationwideSources(fixture.db)).length, 1);
 	} finally { fixture.database.close(); }
 });
 
@@ -306,8 +372,15 @@ async function createDatabase(): Promise<{ database: DatabaseSync; db: D1Databas
 	const db = {
 		prepare(sql: string) { return new BoundStatement(sql); },
 		async batch(statements: BoundStatement[]) {
-			for (const statement of statements) database.prepare(statement.sql).run(...statement.args as SQLInputValue[]);
-			return statements.map(() => ({ success: true }));
+			database.exec('BEGIN');
+			try {
+				for (const statement of statements) database.prepare(statement.sql).run(...statement.args as SQLInputValue[]);
+				database.exec('COMMIT');
+				return statements.map(() => ({ success: true }));
+			} catch (error) {
+				database.exec('ROLLBACK');
+				throw error;
+			}
 		}
 	} as unknown as D1Database;
 	return { database, db };
