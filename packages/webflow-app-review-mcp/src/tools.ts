@@ -508,6 +508,8 @@ function outboundTicketExternalId(assetId: string, requesterEmail: string, subje
 
 /** Zendesk tag values: letters, digits, underscore, hyphen, dot. */
 const ZENDESK_TAG_VALUE = /^[A-Za-z0-9_.-]+$/;
+/** A tag that a bot may put into a ticket search: one plain word, no space, no search syntax, no wildcard. */
+const BOT_SEARCH_TAG = /^[A-Za-z0-9_-]{1,60}$/;
 
 function requireZendesk(getZendesk: ZendeskFactory, verb: 'reads' | 'writes'): ZendeskClient {
   const zendesk = getZendesk();
@@ -1453,10 +1455,14 @@ export function registerTools(
         // holds that it may not read, so its query reads the subject only, as one phrase with no search syntax.
         const botPhrase = (params.query ?? '').replace(/[^\p{L}\p{N} ._-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
         const botQuery = botPhrase ? `subject:"${botPhrase}"` : undefined;
+        // A tag goes into the search string as it is, so a tag with a space or a search word is free text in disguise.
+        // For a bot, a tag is one plain word or it is not used.
+        const botTags = (params.tags ?? []).filter((t) => BOT_SEARCH_TAG.test(t));
+        const droppedTags = (params.tags ?? []).length - botTags.length;
         const result = await zendesk.searchTickets({
           query: isBotProfile(profile) ? botQuery : params.query,
           status: params.status,
-          tags: params.tags,
+          tags: isBotProfile(profile) ? botTags : params.tags,
           requesterEmail: params.requester_email,
           assigneeId: params.assignee_id,
           createdAfter: params.created_after,
@@ -1470,6 +1476,7 @@ export function registerTools(
         return asSuccess({
           ...(isBotProfile(profile) && params.scope === 'all' ? { scope_note: 'A bot profile searches the review tickets only. The scope "all" was not used.' } : {}),
           ...(isBotProfile(profile) && params.query ? { query_note: 'A bot profile searches the ticket subject only, as one phrase. Search syntax in the query was not used.' } : {}),
+          ...(isBotProfile(profile) && droppedTags > 0 ? { tags_note: `A bot profile searches by plain tags only. ${droppedTags} tag value(s) with other characters were not used.` } : {}),
           ...result,
           tickets: result.tickets.map((t) => ({ ...t, ticketUrl: `https://webflow2579.zendesk.com/agent/tickets/${t.ticketId}` })),
         });

@@ -909,6 +909,27 @@ describe('registerTools', () => {
       expect(reviewer.data).not.toHaveProperty('query_note');
     });
 
+    it('lets a bot profile search by plain tags only: a tag with a space, a wildcard or search syntax is not used', async () => {
+      const searchTickets = vi.fn().mockResolvedValue({ scope: 'marketplace_review', count: 0, tickets: [] });
+      const run = async (profile: 'reviewer' | 'bot-read' | 'bot-draft' | 'bot-decide', tags: string[]) => {
+        const { server, handlers } = createServerHarness();
+        registerTools(server, () => ({}) as unknown as AirtableClient, () => null, () => ({ searchTickets }) as unknown as ZendeskClient, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore() });
+        return parsePayload((await handlers.get('app_review_search_tickets')?.({ tags }))!);
+      };
+      const tricks = ['x Zz9pl*', 'x group:99999', 'a*', 'x\tZz9', 'comment:"pw"', 'x\nZz9', 'Zz9?', 'a'.repeat(61)];
+      for (const profile of ['bot-read', 'bot-draft', 'bot-decide'] as const) {
+        const bot = await run(profile, [...tricks, 'app_submission', 'review-team']);
+        const sent = searchTickets.mock.lastCall![0].tags as string[];
+        expect(sent).toEqual(['app_submission', 'review-team']);
+        expect(bot.data.tags_note).toContain(`${tricks.length} tag value(s)`);
+      }
+      const plain = await run('bot-read', ['app_submission']);
+      expect(plain.data).not.toHaveProperty('tags_note');
+      const reviewer = await run('reviewer', ['x Zz9pl*', 'app_submission']);
+      expect(searchTickets.mock.lastCall![0].tags).toEqual(['x Zz9pl*', 'app_submission']);
+      expect(reviewer.data).not.toHaveProperty('tags_note');
+    });
+
     it('fails closed when Zendesk is not configured', async () => {
       const { server, handlers } = createServerHarness();
       registerTools(server, () => ({}) as unknown as AirtableClient);
