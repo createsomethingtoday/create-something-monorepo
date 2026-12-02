@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createMemoryAuditStore } from './audit.js';
 import type { AirtableClient } from './airtable.js';
 import { CREDENTIAL_KEYS, MASKED_VALUE, maskCredentialText, maskCredentials, maskResourceResult, maskToolResult } from './credentials-mask.js';
 import { FIELD_IDS } from './schema.js';
@@ -109,7 +110,7 @@ function register(options: { profile?: AccessProfile; maskCredentialsForReviewer
     },
   } as unknown as McpServer;
   const client = createClient();
-  registerTools(server, () => client, () => ({ email: 'reviewer@example.test' }), () => null, () => ({}) as ReviewCommentsClient, () => ({}), () => ({}), options);
+  registerTools(server, () => client, () => ({ email: 'reviewer@example.test' }), () => null, () => ({}) as ReviewCommentsClient, () => ({}), () => ({}), { ...options, audit: createMemoryAuditStore() });
   return handlers;
 }
 
@@ -236,7 +237,7 @@ describe('free text in answers under a bot profile', () => {
     const server = { tool: (name: string, _d: string, _s: unknown, handler: Handler) => void handlers.set(name, handler) } as unknown as McpServer;
     const client = createClient();
     (client as unknown as { getVersionById: unknown }).getVersionById = vi.fn().mockResolvedValue({ ...version, zendeskTicketId: '42' });
-    registerTools(server, () => client, () => ({ email: 'reviewer@example.test' }), () => zendesk as never, () => reviewComments, () => ({}), () => ({}), { profile });
+    registerTools(server, () => client, () => ({ email: 'reviewer@example.test' }), () => zendesk as never, () => reviewComments, () => ({}), () => ({}), { profile, audit: createMemoryAuditStore() });
     return handlers;
   }
 
@@ -434,6 +435,121 @@ describe('the rest of a tool result', () => {
   });
 });
 
+// Fake values, built from parts so that no scanner reads them as a live key.
+const X = 'Zq7' + '-fake-' + 'value9';
+const FAKE = {
+  sk: 'sk-' + 'x'.repeat(24),
+  skLive: 'sk_' + 'live_' + 'x'.repeat(24),
+  skTest: 'sk_' + 'test_' + 'x'.repeat(24),
+  rkLive: 'rk_' + 'live_' + 'x'.repeat(24),
+  ghp: 'gh' + 'p_' + 'x'.repeat(30),
+  gho: 'gh' + 'o_' + 'x'.repeat(30),
+  pat: 'github_' + 'pat_' + 'x'.repeat(30),
+  xoxb: 'xox' + 'b-' + '1234567890-' + 'x'.repeat(12),
+  xoxp: 'xox' + 'p-' + '1234567890-' + 'x'.repeat(12),
+  xoxa: 'xox' + 'a-' + '1234567890-' + 'x'.repeat(12),
+  akia: 'AK' + 'IA' + 'X'.repeat(16),
+  aiza: 'AI' + 'za' + 'x'.repeat(35),
+  jwt: ['ey' + 'J' + 'x'.repeat(12), 'ey' + 'J' + 'y'.repeat(12), 'z'.repeat(14)].join('.'),
+};
+
+describe('free-text shapes found by the second review', () => {
+  const MASKED = '[masked]';
+  it.each([
+    ['**Password:** X', `**Password:** ${X}`],
+    ['__password__: X', `__password__: ${X}`],
+    ['<b>password:</b> X', `<b>password:</b> ${X}`],
+    ['<strong>Password</strong>: X', `<strong>Password</strong>: ${X}`],
+    ['`password`: X', `\`password\`: ${X}`],
+    ['a table row', `| Password | ${X} |`],
+    ['a table row with markup', `| **Password** | ${X} |`],
+    ['label and value on two lines', `Password\n${X}`],
+    ['pass is X', `pass is ${X}`],
+    ['pw X', `pw ${X}`],
+    ['password for demo is X', `password for demo is ${X}`],
+    ['password for the test account: X', `password for the test account: ${X}`],
+    ['CLIENT_SECRET=X', `CLIENT_SECRET=${X}`],
+    ['STRIPE_SECRET_KEY=X', `STRIPE_SECRET_KEY=${X}`],
+    ['API_TOKEN: X', `API_TOKEN: ${X}`],
+    ['DB_PASSWD=X', `DB_PASSWD=${X}`],
+    ['AWS_SECRET_ACCESS_KEY=X', `AWS_SECRET_ACCESS_KEY=${X}`],
+    ['SERVICE_TOKEN_PROD: X', `SERVICE_TOKEN_PROD: ${X}`],
+    ['DB_PASSWORD_ADMIN=X', `DB_PASSWORD_ADMIN=${X}`],
+    ['URL user information', `https://demo:${X}@host.example.test/path`],
+    ['Authorization: Bearer X', `Authorization: Bearer ${X}${X}`],
+    ['Bearer X', `send Bearer ${X}${X} in the header`],
+    ['Authorization: Basic', `Authorization: Basic ${'dGVzdDp0ZXN0'.repeat(2)}`],
+    ['login line pair with a slash', `Test login:\ndemo@example.test / ${X}`],
+    ['credentials line pair with a colon', `Credentials\ndemo:${X}`],
+    ['account line pair', `Test account\n- demo / ${X}`],
+    ['test user line pair', `test user\ndemo: ${X}`],
+    ...Object.entries(FAKE).map(([name, value]) => [`the token shape ${name}`, `see ${value} here`] as [string, string]),
+    ['a private key block', `-----BEGIN ${'RSA '}PRIVATE KEY-----\nQUJDREVGRw==\nSElKS0w=\n-----END ${'RSA '}PRIVATE KEY-----`],
+  ])('masks %s', (_label, text) => {
+    const masked = maskCredentialText(text);
+    expect(masked).toContain(MASKED);
+    for (const secret of [X, ...Object.values(FAKE), 'QUJDREVGRw', 'dGVzdDp0ZXN0']) expect(masked).not.toContain(secret);
+  });
+
+  it('keeps the label and the structure around the value', () => {
+    expect(maskCredentialText(`**Password:** ${X}`)).toBe('**Password:** [masked]');
+    expect(maskCredentialText(`| Password | ${X} |`)).toBe('| Password | [masked] |');
+    expect(maskCredentialText(`Password\n${X}`)).toBe('Password\n[masked]');
+    expect(maskCredentialText(`https://demo:${X}@host.example.test`)).toBe('https://demo:[masked]@host.example.test');
+    expect(maskCredentialText(`Authorization: Bearer ${X}${X}`)).toBe('Authorization: Bearer [masked]');
+    expect(maskCredentialText(`Test login:\ndemo@example.test / ${X}`)).toBe('Test login:\ndemo@example.test / [masked]');
+  });
+
+  it('masks the same text the same way a second time', () => {
+    for (const text of [`**Password:** ${X}`, `Authorization: Bearer ${X}${X}`, `Password\n${X}`, `STRIPE_SECRET_KEY=${X}`]) {
+      const once = maskCredentialText(text);
+      expect(maskCredentialText(once)).toBe(once);
+    }
+  });
+
+  it.each([
+    'the password field is not masked',
+    'token in the URL',
+    'we use Bearer authentication',
+    'the secret is never sent to the client',
+    'pass the id as a query parameter',
+    'pw reset flow is broken',
+    'The PASSWORD column is hidden in the export',
+    'Authorization header is missing from the request',
+    'See https://example.test/login for the sign-in page',
+    'The test account list is in the sheet\nSee the notes below for more',
+    'Password\n\nThe sign-in flow is described below',
+    'pwd of the project is documented',
+    'a table | Setting | Value |\n| Mode | dark |',
+  ])('does not change prose: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+});
+
+describe('credential keys that hold objects and arrays', () => {
+  it('masks every string inside, and keeps numbers, flags and the shape', () => {
+    expect(maskCredentials({ password: { value: X, hint: 'a', n: 2, ok: true } })).toEqual({ password: { value: MASKED_VALUE, hint: MASKED_VALUE, n: 2, ok: true } });
+    expect(maskCredentials({ pass: [X, [X]] })).toEqual({ pass: [MASKED_VALUE, [MASKED_VALUE]] });
+    expect(maskCredentials({ login: { user: 'demo', password: X } })).toEqual({ login: { user: MASKED_VALUE, password: MASKED_VALUE } });
+  });
+
+  it.each(['refreshToken', 'refresh_token', 'accessToken', 'access_token', 'clientSecret', 'client_secret', 'privateKey', 'private_key', 'test login', 'testLogin', 'STRIPE_SECRET_KEY'])('masks a string under the key %s', (key) => {
+    expect(maskCredentials({ [key]: X })).toEqual({ [key]: MASKED_VALUE });
+    expect(maskCredentials({ [key]: { inner: [X] } })).toEqual({ [key]: { inner: [MASKED_VALUE] } });
+  });
+
+  it('masks a login that holds a slash pair or a colon pair, and leaves a plain login and a URL', () => {
+    expect(maskCredentials({ login: `demo:${X}` })).toEqual({ login: 'demo:[masked]' });
+    expect(maskCredentials({ login: `demo / ${X}` })).toEqual({ login: 'demo / [masked]' });
+    expect(maskCredentials({ login: 'demo' })).toEqual({ login: 'demo' });
+    expect(maskCredentials({ login: 'https://example.test/login' })).toEqual({ login: 'https://example.test/login' });
+  });
+
+  it('still leaves pass with a string, a flag and a number', () => {
+    expect(maskCredentials({ pass: 'yes', token: 3 })).toEqual({ pass: 'yes', token: 3 });
+  });
+});
+
 describe('cost of the mask', () => {
   const MEGABYTE = 1024 * 1024;
   const repeat = (unit: string) => unit.repeat(Math.ceil(MEGABYTE / unit.length)).slice(0, MEGABYTE);
@@ -447,6 +563,17 @@ describe('cost of the mask', () => {
     ['near-matches of every label', repeat('secret key api-key token otp 2fa code pin pw creds is - ')],
     ['zero-width characters', repeat('pass\u200Bword\u200B')],
     ['an opening brace and no end', `{${repeat('"a": [')}`],
+    ['markup around labels', repeat('**password**__ <b>pw</b> ')],
+    ['table pipes', repeat('| password | ')],
+    ['a label alone on many lines', repeat('Password\n')],
+    ['login intros with pair lines', repeat('Test login:\na / ')],
+    ['upper-case names with no separator', repeat('SECRET_TOKEN_')],
+    ['url user information with no at sign', repeat('https://user:pass')],
+    ['bearer and authorization with no value', repeat('Bearer Authorization: ')],
+    ['token prefixes that never end', repeat('sk-sk_live_ghp_eyJ_eyJ.')],
+    ['private key headers with no end', repeat('-----BEGIN PRIVATE KEY-----')],
+    ['password for with many words', repeat('password for a b c d e f g ')],
+    ['pw with short tokens', repeat('pw abc pwd 12 ')],
   ])('masks 1 MB of %s in under 200 ms', (_label, text) => {
     const start = performance.now();
     maskCredentialText(text);

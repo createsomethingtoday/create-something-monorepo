@@ -9,6 +9,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { BotServiceTokenMap, CloudflareAccessRequestResult } from './cloudflare-access.js';
 import { maskToolResult } from './credentials-mask.js';
 import { botProfileRank, isBotProfile, profileFromAccessPath, withoutHiddenResources, type AccessProfile } from './profiles.js';
+import type { AuditStore } from './audit.js';
 import type { ProposalStore } from './proposals.js';
 import { registerPrompts } from './prompts.js';
 import { registerResources } from './resources.js';
@@ -112,6 +113,7 @@ export function registrationOptions(
     profile: sessionProfile(props),
     maskCredentialsForReviewers: env.maskCredentialsForReviewers?.trim() === '1',
     identity: props?.identity,
+    onBehalfOf: props?.onBehalfOf,
     actor: telemetryActor(props, env.fallbackActor?.trim() || 'operator'),
     // No database means no proposals: they never fall back to memory in the Worker.
     proposalsEnabled: env.telemetryBound,
@@ -131,6 +133,8 @@ export interface SessionDeps {
   telemetry: ((server: McpServer, actor: () => string) => void) | null;
   /** Null when the telemetry database is not bound. */
   proposals: ProposalStore | null;
+  /** The call record of a bot. Null when the telemetry database is not bound; a bot tool then answers AUDIT_WRITE_FAILED. */
+  audit: AuditStore | null;
 }
 
 /**
@@ -163,6 +167,8 @@ export function registerSession(server: McpServer, props: SessionProps | undefin
       maskCredentialsForReviewers: options.maskCredentialsForReviewers,
       identity: options.identity,
       actor: options.actor,
+      onBehalfOf: options.onBehalfOf,
+      audit: deps.audit,
       proposals: options.proposalsEnabled ? deps.proposals : null,
     },
   );
@@ -174,9 +180,13 @@ function bindingOf(props: SessionProps | undefined) {
   return { profile: props ? sessionProfile(props) : null, identity: props?.identity ?? null, accountId: props?.accountId ?? null, botName: props?.botName ?? null };
 }
 
-/** True when a request may use a session that started with `stored` props. A session with no stored props is new. */
+/**
+ * True when a request that names an existing session may use it. Fail closed: props that cannot be
+ * read (undefined, null, or no profile in them) never match, so a session whose binding is unknown is refused.
+ * A request with no session id starts a new session and never reaches this function.
+ */
 export function sessionBindingMatches(stored: SessionProps | undefined | null, incoming: SessionProps): boolean {
-  if (!stored || Object.keys(stored).length === 0) return true;
+  if (!stored || !stored.profile) return false;
   return JSON.stringify(bindingOf(stored)) === JSON.stringify(bindingOf(incoming));
 }
 
@@ -202,6 +212,24 @@ export async function checkSessionBinding(
 ): Promise<SessionRefusal | null> {
   const name = sessionObjectName(request.pathname, request.sessionHeader, request.sessionQuery);
   if (!name) return null;
-  if (sessionBindingMatches(await readStored(name), incoming)) return null;
-  return refuse(403, 'SESSION_PROFILE_MISMATCH', 'This session was started with a different profile or identity. Start a new session.');
+  let stored: SessionProps | undefined | null;
+  try {
+    stored = await readStored(name);
+  } catch {
+    // A read that fails is a binding nobody can show: refuse, never allow.
+    stored = null;
+  }
+  if (sessionBindingMatches(stored, incoming)) return null;
+  return refuse(403, 'SESSION_PROFILE_MISMATCH', 'This session was started with a different profile or identity, or its profile cannot be read. Start a new session.');
+}
+
+/** The shared-token paths. `LEGACY_TOKEN_PATHS=off` turns them off; unset keeps them. */
+export function isLegacyTokenPath(pathname: string): boolean {
+  const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
+  return under('/mcp') || under('/sse');
+}
+
+/** True when the Worker must answer 404 for this path because the legacy shared-token paths are off. */
+export function legacyPathIsOff(pathname: string, setting: string | undefined): boolean {
+  return setting?.trim().toLowerCase() === 'off' && isLegacyTokenPath(pathname);
 }

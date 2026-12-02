@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it } from 'vitest';
 
 import type { AirtableClient } from './airtable.js';
+import { createMemoryAuditStore } from './audit.js';
 import {
   isBotProfile,
   isToolAllowed,
@@ -32,7 +33,7 @@ function registeredNames(profile: AccessProfile): string[] {
     () => ({}) as ReviewCommentsClient,
     () => ({}),
     () => ({}),
-    { profile },
+    { profile, audit: createMemoryAuditStore() },
   );
   return names;
 }

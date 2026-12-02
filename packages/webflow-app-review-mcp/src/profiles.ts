@@ -108,6 +108,11 @@ const BOT_CLASSES: Record<Exclude<AccessProfile, 'reviewer'>, readonly ToolClass
   'bot-decide': BOT_DECIDE,
 };
 
+/** The class of a tool for the call record; a tool with no class reads as `unclassified`. */
+export function toolClassOf(toolName: string): ToolClass | 'unclassified' {
+  return Object.hasOwn(TOOL_CLASS, toolName) ? TOOL_CLASS[toolName]! : 'unclassified';
+}
+
 export function isBotProfile(profile: AccessProfile): boolean {
   return profile !== 'reviewer';
 }

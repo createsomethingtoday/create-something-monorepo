@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createMemoryAuditStore } from './audit.js';
 import type { AirtableClient } from './airtable.js';
 import type { AccessProfile } from './profiles.js';
 import { registerTools } from './tools.js';
@@ -23,7 +24,7 @@ function setup(profile: AccessProfile, version: { reviewStatus?: string; reviewF
     getVersionById: vi.fn().mockResolvedValue({ versionId: 'recV1', assetId: 'recAsset', reviewStatus: '🏃🏾In Review', reviewFeedback: null, ...version }),
     updateVersionReview,
   } as unknown as AirtableClient;
-  registerTools(server, () => client, () => null, () => null, () => null, () => ({}), () => ({}), { profile });
+  registerTools(server, () => client, () => null, () => null, () => null, () => ({}), () => ({}), { profile, audit: createMemoryAuditStore() });
   const save = async (review_feedback: string): Promise<Answer> => JSON.parse((await handler!({ version_id: 'recV1', review_feedback })).content[0]!.text) as Answer;
   return { save, updateVersionReview };
 }
@@ -70,6 +71,29 @@ describe('the draft tool under a bot profile', () => {
 
   it.each(['🆕Ready for Review', '🏃🏾In Review', '🔁Response to Review'])('accepts a version in the status "%s"', async (reviewStatus) => {
     expect((await setup('bot-draft', { reviewStatus }).save('Draft')).ok).toBe(true);
+  });
+});
+
+describe('the draft tool holds no credential under a bot profile', () => {
+  const shapes: Array<[string, string]> = [
+    ['a label and a value', 'The test login is password: Zq7-fake-value9 on the demo site.'],
+    ['a markdown table row', 'Credentials found in the notes:\n| Password | Zq7-fake-value9 |'],
+    ['a token with no label', `Found in the bundle: ${'sk_' + 'live_' + 'x'.repeat(24)}`],
+    ['markup around the label', '**Password:** Zq7-fake-value9'],
+  ];
+  it.each(shapes)('refuses %s with DRAFT_HOLDS_CREDENTIAL and stores nothing', async (_label, text) => {
+    for (const profile of BOT_PROFILES) {
+      const { save, updateVersionReview } = setup(profile);
+      expect(await save(text)).toMatchObject({ ok: false, error: { code: 'DRAFT_HOLDS_CREDENTIAL' } });
+      expect(updateVersionReview).not.toHaveBeenCalled();
+    }
+  });
+
+  it('saves a plain draft, and leaves the reviewer profile unchecked', async () => {
+    expect((await setup('bot-draft').save('The password field is not masked in the form.')).ok).toBe(true);
+    const reviewer = setup('reviewer');
+    expect((await reviewer.save('| Password | Zq7-fake-value9 |')).ok).toBe(true);
+    expect(reviewer.updateVersionReview).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -113,6 +113,9 @@ export const FIELD_IDS = {
     partnershipApp: 'fldczL9zgq44MjxQE',
     zendeskTicketId: 'fldHKvyh55jJ0VK1u',
     zendeskSubject: 'fldit9ZTSm7non29Z',
+    // Read-only: the two ids behind the public address of the built Designer Extension (hosted_extension_url).
+    adminAppId: 'fldypmytG4DpK8a8h',
+    extensionVersionId: 'fld7OTRT3A9ado4MF',
     /** Reverse of ⚖️Exceptions.✔️Resolved in Version — rows THIS resubmission fixed (9/16/2026). */
     resolvedExceptionItems: 'fldNi85OKGFEg8vQg',
     // Preflight evidence, written 1:1 by the Marketplace submission form webhook. Read-only here.
@@ -717,6 +720,8 @@ export const APP_REVIEW_FIELD_MAP = {
       asset_exception_history: FIELD_IDS.versions.assetExceptionHistory,
       resolved_exception_items: FIELD_IDS.versions.resolvedExceptionItems,
       is_partnership_app: FIELD_IDS.versions.partnershipApp,
+      admin_app_id: FIELD_IDS.versions.adminAppId,
+      extension_version_id: FIELD_IDS.versions.extensionVersionId,
       ...preflightReadOnlyFields('versions'),
       ...backendDeclarationReadOnlyFields('versions'),
     },

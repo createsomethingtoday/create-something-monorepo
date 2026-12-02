@@ -28,10 +28,12 @@ import {
 } from '../src/cloudflare-access.js';
 import { DEFAULT_AIRTABLE_BASE_ID, DEFAULT_GOVERNANCE_FINDINGS_TABLE_ID } from '../src/schema.js';
 import { attachRequestProps } from '../src/request-context.js';
+import { createD1AuditStore } from '../src/audit.js';
 import { createD1ProposalStore } from '../src/proposals.js';
 import type { DocsIndexBinding } from '../src/developer-docs.js';
 import {
   checkSessionBinding,
+  legacyPathIsOff,
   legacyProps,
   pathProfile,
   registerSession,
@@ -89,6 +91,8 @@ interface Env {
   MASK_CREDENTIALS_FOR_REVIEWERS?: string;
   /** JSON map of Access service token client ids to a bot identity. Unset = no bot identity exists and every service token is refused. */
   BOT_SERVICE_TOKENS?: string;
+  /** "off" answers 404 on the shared-token paths /mcp and /sse. Unset keeps them. A bot never uses them. */
+  LEGACY_TOKEN_PATHS?: string;
 }
 
 type RequestProps = SessionProps;
@@ -130,6 +134,7 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
       getDeveloperDocs: () => ({ index: this.env.DOCS_INDEX ?? null }),
       telemetry: db ? (server, actor) => enableTelemetry(server, db, 'webflow-app-review-mcp', actor) : null,
       proposals: db ? createD1ProposalStore(db as unknown as Parameters<typeof createD1ProposalStore>[0]) : null,
+      audit: db ? createD1AuditStore(db as unknown as Parameters<typeof createD1AuditStore>[0]) : null,
     });
   }
 
@@ -418,6 +423,10 @@ export default {
       const result = await authenticateWithCloudflareAccess(request, env, url.pathname);
       if (result instanceof Response) return result;
       return serve.fetch(request, env, attachRequestProps(ctx, result.props));
+    }
+
+    if (legacyPathIsOff(url.pathname, env.LEGACY_TOKEN_PATHS)) {
+      return new Response('Not found', { status: 404, headers: CORS_HEADERS });
     }
 
     if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/') || url.pathname === '/sse' || url.pathname.startsWith('/sse/')) {

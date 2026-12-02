@@ -4,6 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AirtableClient } from './airtable.js';
+import { createMemoryAuditStore } from './audit.js';
 import { parseBotServiceTokens, type CloudflareAccessRequestResult } from './cloudflare-access.js';
 import type { AccessProfile } from './profiles.js';
 import { FIELD_IDS } from './schema.js';
@@ -12,6 +13,8 @@ import { createMemoryProposalStore } from './proposals.js';
 import type { ReviewCommentsClient } from './review-comments.js';
 import {
   checkSessionBinding,
+  isLegacyTokenPath,
+  legacyPathIsOff,
   legacyProps,
   pathProfile,
   registerSession,
@@ -208,6 +211,7 @@ function deps(extra: Partial<SessionDeps> = {}) {
       }
     },
     proposals: createMemoryProposalStore(),
+    audit: createMemoryAuditStore(),
     ...extra,
   };
   return { value, actors };
@@ -270,6 +274,20 @@ describe('the session the Worker builds for a bot path with a service token', ()
     const read = async (props: SessionProps) => JSON.stringify(await (await connect(props)).client.readResource({ uri: 'app-review://field-map' }));
     expect(await read(botProps('bot-read'))).not.toContain(FIELD_IDS.assets.credentials);
     expect(await read(legacyProps('acct_example'))).toContain(FIELD_IDS.assets.credentials);
+  });
+
+  it('masks the answer of app_review_session for a bot profile, and not for the reviewer', async () => {
+    const ask = async (props: SessionProps) => {
+      const session = await connect(props);
+      const answer = await session.client.callTool({ name: 'app_review_session', arguments: {} });
+      return (answer.content as Array<{ text: string }>)[0]!.text;
+    };
+    const name = `password: ${MARKER}`;
+    const bot = await ask({ ...botProps('bot-read'), name });
+    expect(bot).not.toContain(MARKER);
+    expect(JSON.parse(bot).data.name).toBe('password: [masked]');
+    const reviewer = await ask({ authMode: 'cloudflare-access', accountId: 'acct_example', email: 'reviewer@example.test', name, profile: 'reviewer', identity: 'person' });
+    expect(reviewer).toContain(MARKER);
   });
 
   it('leaves the proposal tools without a store off, never in memory', async () => {
@@ -344,8 +362,13 @@ describe('session binding', () => {
 
   it('matches a session with the same profile, identity and account, and a new one', () => {
     expect(sessionBindingMatches(reviewerProps(), { ...reviewerProps() })).toBe(true);
-    expect(sessionBindingMatches(undefined, reviewerProps())).toBe(true);
-    expect(sessionBindingMatches({}, reviewerProps())).toBe(true);
+  });
+
+  it('fails closed: props that cannot be read, or hold no profile, never match', () => {
+    expect(sessionBindingMatches(undefined, reviewerProps())).toBe(false);
+    expect(sessionBindingMatches(null, reviewerProps())).toBe(false);
+    expect(sessionBindingMatches({}, reviewerProps())).toBe(false);
+    expect(sessionBindingMatches({ accountId: 'acct_example', identity: 'person' }, reviewerProps())).toBe(false);
   });
 
   it.each([
@@ -370,11 +393,49 @@ describe('session binding', () => {
     expect(readStored).toHaveBeenCalledWith('sse:xyz');
   });
 
-  it('lets a request through that matches, that starts a session, or that addresses a session with nothing stored', async () => {
+  it('lets a request through that matches, or that starts a session (no session id)', async () => {
     const readStored = vi.fn(async () => botOne());
     expect(await checkSessionBinding({ pathname: '/access/bot-read/mcp', sessionHeader: 'abc', sessionQuery: null }, botOne(), readStored)).toBeNull();
     expect(await checkSessionBinding({ pathname: '/access/bot-read/mcp', sessionHeader: null, sessionQuery: null }, botOne(), readStored)).toBeNull();
     expect(readStored).toHaveBeenCalledTimes(1);
-    expect(await checkSessionBinding({ pathname: '/access/mcp', sessionHeader: 'new', sessionQuery: null }, reviewerProps(), async () => undefined)).toBeNull();
+  });
+
+  it('refuses a request that names a session whose props cannot be read: nothing stored, a read that fails, or no profile', async () => {
+    const mismatch = { ok: false, status: 403, code: 'SESSION_PROFILE_MISMATCH' };
+    const named = { pathname: '/access/mcp', sessionHeader: 'abc', sessionQuery: null };
+    expect(await checkSessionBinding(named, reviewerProps(), async () => undefined)).toMatchObject(mismatch);
+    expect(await checkSessionBinding(named, reviewerProps(), async () => null)).toMatchObject(mismatch);
+    expect(await checkSessionBinding(named, reviewerProps(), async () => ({}))).toMatchObject(mismatch);
+    expect(await checkSessionBinding(named, reviewerProps(), async () => { throw new Error('storage down'); })).toMatchObject(mismatch);
+    expect(await checkSessionBinding({ pathname: '/access/sse', sessionHeader: null, sessionQuery: 'xyz' }, reviewerProps(), async () => undefined)).toMatchObject(mismatch);
+  });
+
+  it('does not read the stored props for a request with no session id', async () => {
+    const readStored = vi.fn(async () => undefined);
+    expect(await checkSessionBinding({ pathname: '/access/mcp', sessionHeader: null, sessionQuery: null }, reviewerProps(), readStored)).toBeNull();
+    expect(readStored).not.toHaveBeenCalled();
+  });
+});
+
+describe('the switch for the legacy shared-token paths', () => {
+  it('knows the paths that use the shared token, and no other', () => {
+    for (const path of ['/mcp', '/mcp/', '/mcp/x', '/sse', '/sse/message']) expect(isLegacyTokenPath(path)).toBe(true);
+    for (const path of ['/access/mcp', '/access/bot-read/mcp', '/access/sse', '/mcpx', '/ssee', '/', '/health', '/webhooks/airtable/process']) expect(isLegacyTokenPath(path)).toBe(false);
+  });
+
+  it('answers 404 on those paths only when the value is off', () => {
+    for (const setting of ['off', 'OFF', ' off ']) {
+      expect(legacyPathIsOff('/mcp', setting)).toBe(true);
+      expect(legacyPathIsOff('/sse', setting)).toBe(true);
+      expect(legacyPathIsOff('/access/mcp', setting)).toBe(false);
+      expect(legacyPathIsOff('/health', setting)).toBe(false);
+    }
+  });
+
+  it('keeps today\'s behaviour when the value is unset or anything else', () => {
+    for (const setting of [undefined, '', 'on', '0', 'false']) {
+      expect(legacyPathIsOff('/mcp', setting)).toBe(false);
+      expect(legacyPathIsOff('/sse', setting)).toBe(false);
+    }
   });
 });

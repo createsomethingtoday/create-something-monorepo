@@ -31,7 +31,7 @@ export interface ProposalItem {
 
 export type ProposalStatus = 'proposed' | 'approved' | 'executed' | 'rejected' | 'expired';
 
-export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'not_approved';
+export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'skipped_audit_failed' | 'not_approved';
 
 export interface LineResult {
   line: number;
@@ -57,6 +57,12 @@ export interface ProposalRecord {
   approvedLines: number[] | null;
   /** True when the approver's account is the account that created the proposal. Null until approved. */
   selfApproved: boolean | null;
+  /** The reviewer account a bot acts for (its `onBehalfOf`) when it created the proposal. Null for a person's proposal. */
+  createdOnBehalfOf: string | null;
+  /** The approver's account id. A bot is shown this and never the approver's email. */
+  approvedByAccount: string | null;
+  /** True when the approver's account is the `onBehalfOf` account of the bot that created the proposal. Null until approved. */
+  approverIsOnBehalfOf: boolean | null;
   /** The reason given when a person rejected the proposal. */
   rejectReason: string | null;
   executedAt: string | null;
@@ -76,9 +82,12 @@ export function accountOf(actor: string): string {
 export interface ProposalStore {
   insert(record: ProposalRecord): Promise<void>;
   get(id: string): Promise<ProposalRecord | null>;
-  /** Newest first. */
-  list(limit: number): Promise<ProposalRecord[]>;
-  approve(id: string, approval: { approvedBy: string; approvedAt: string; lines: number[]; selfApproved: boolean }): Promise<boolean>;
+  /** Newest first. `createdByAccount` filters in the query, so the limit counts only that account's proposals. */
+  list(limit: number, createdByAccount?: string): Promise<ProposalRecord[]>;
+  approve(
+    id: string,
+    approval: { approvedBy: string; approvedByAccount: string; approvedAt: string; lines: number[]; selfApproved: boolean; approverIsOnBehalfOf: boolean },
+  ): Promise<boolean>;
   /** From proposed or approved only. */
   reject(id: string, reason?: string | null): Promise<boolean>;
   /** approved -> executed. The only way to start a run, and it works once. */
@@ -86,7 +95,7 @@ export interface ProposalStore {
   saveResults(id: string, results: LineResult[]): Promise<void>;
 }
 
-function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)
@@ -132,8 +141,9 @@ export function createMemoryProposalStore(): ProposalStore & { records: Map<stri
       const record = records.get(id);
       return record ? copy(record) : null;
     },
-    async list(limit) {
+    async list(limit, createdByAccount) {
       return [...records.values()]
+        .filter((record) => createdByAccount === undefined || accountOf(record.createdBy) === createdByAccount)
         .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
         .slice(0, limit)
         .map(copy);
@@ -141,7 +151,7 @@ export function createMemoryProposalStore(): ProposalStore & { records: Map<stri
     async approve(id, approval) {
       const record = records.get(id);
       if (!record || record.status !== 'proposed') return false;
-      Object.assign(record, { status: 'approved', approvedBy: approval.approvedBy, approvedAt: approval.approvedAt, approvedLines: [...approval.lines], selfApproved: approval.selfApproved });
+      Object.assign(record, { status: 'approved', approvedBy: approval.approvedBy, approvedAt: approval.approvedAt, approvedLines: [...approval.lines], selfApproved: approval.selfApproved, approvedByAccount: approval.approvedByAccount, approverIsOnBehalfOf: approval.approverIsOnBehalfOf });
       return true;
     },
     async reject(id, reason) {
@@ -169,6 +179,7 @@ export interface ProposalD1Like {
     bind(...values: unknown[]): {
       first<T = Record<string, unknown>>(): Promise<T | null>;
       run(): Promise<{ meta?: { changes?: number } }>;
+      all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
     };
     all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
     run(): Promise<unknown>;
@@ -189,6 +200,9 @@ interface ProposalRow {
   approved_at: string | null;
   approved_lines_json: string | null;
   self_approved: number | null;
+  created_on_behalf_of: string | null;
+  approved_by_account: string | null;
+  approver_is_on_behalf_of: number | null;
   reject_reason: string | null;
   executed_at: string | null;
   results_json: string | null;
@@ -207,6 +221,9 @@ function fromRow(row: ProposalRow): ProposalRecord {
     approvedAt: row.approved_at,
     approvedLines: row.approved_lines_json ? (JSON.parse(row.approved_lines_json) as number[]) : null,
     selfApproved: row.self_approved === null || row.self_approved === undefined ? null : row.self_approved === 1,
+    createdOnBehalfOf: row.created_on_behalf_of ?? null,
+    approvedByAccount: row.approved_by_account ?? null,
+    approverIsOnBehalfOf: row.approver_is_on_behalf_of === null || row.approver_is_on_behalf_of === undefined ? null : row.approver_is_on_behalf_of === 1,
     rejectReason: row.reject_reason ?? null,
     executedAt: row.executed_at,
     results: row.results_json ? (JSON.parse(row.results_json) as LineResult[]) : null,
@@ -220,12 +237,12 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
     if (ensured) return;
     await db
       .prepare(
-        `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, created_by TEXT NOT NULL, status TEXT NOT NULL, note TEXT, items_json TEXT NOT NULL, items_hash TEXT NOT NULL, approved_by TEXT, approved_at TEXT, approved_lines_json TEXT, self_approved INTEGER, reject_reason TEXT, executed_at TEXT, results_json TEXT)`,
+        `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, created_by TEXT NOT NULL, status TEXT NOT NULL, note TEXT, items_json TEXT NOT NULL, items_hash TEXT NOT NULL, approved_by TEXT, approved_at TEXT, approved_lines_json TEXT, self_approved INTEGER, created_on_behalf_of TEXT, approved_by_account TEXT, approver_is_on_behalf_of INTEGER, reject_reason TEXT, executed_at TEXT, results_json TEXT)`,
       )
       .run();
-    // A table made before these two columns existed keeps working: add what it lacks.
+    // A table made before these columns existed keeps working: add what it lacks.
     const { results: columns } = await db.prepare(`PRAGMA table_info(${TABLE})`).all<{ name: string }>();
-    for (const [name, type] of [['self_approved', 'INTEGER'], ['reject_reason', 'TEXT']] as const) {
+    for (const [name, type] of [['self_approved', 'INTEGER'], ['reject_reason', 'TEXT'], ['created_on_behalf_of', 'TEXT'], ['approved_by_account', 'TEXT'], ['approver_is_on_behalf_of', 'INTEGER']] as const) {
       if (columns.some((column) => column.name === name)) continue;
       try {
         await db.prepare(`ALTER TABLE ${TABLE} ADD COLUMN ${name} ${type}`).run();
@@ -242,9 +259,9 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
       await ensureTable();
       await db
         .prepare(
-          `INSERT INTO ${TABLE} (id, created_at, created_by, status, note, items_json, items_hash) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO ${TABLE} (id, created_at, created_by, status, note, items_json, items_hash, created_on_behalf_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(record.id, record.createdAt, record.createdBy, record.status, record.note, JSON.stringify(record.items), record.itemsHash)
+        .bind(record.id, record.createdAt, record.createdBy, record.status, record.note, JSON.stringify(record.items), record.itemsHash, record.createdOnBehalfOf)
         .run();
     },
     async get(id) {
@@ -252,9 +269,17 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
       const row = await db.prepare(`SELECT * FROM ${TABLE} WHERE id = ?`).bind(id).first<ProposalRow>();
       return row ? fromRow(row) : null;
     },
-    async list(limit) {
+    async list(limit, createdByAccount) {
       await ensureTable();
-      const { results } = await db.prepare(`SELECT * FROM ${TABLE} ORDER BY created_at DESC LIMIT ${Math.max(1, Math.floor(limit))}`).all<ProposalRow>();
+      const cap = Math.max(1, Math.floor(limit));
+      // The creator is `<account>` or `<account>#<profile>`; compared with substr, so no LIKE escape is needed.
+      const { results } =
+        createdByAccount === undefined
+          ? await db.prepare(`SELECT * FROM ${TABLE} ORDER BY created_at DESC LIMIT ${cap}`).all<ProposalRow>()
+          : await db
+              .prepare(`SELECT * FROM ${TABLE} WHERE (created_by = ? OR substr(created_by, 1, ?) = ?) ORDER BY created_at DESC LIMIT ${cap}`)
+              .bind(createdByAccount, createdByAccount.length + 1, `${createdByAccount}#`)
+              .all<ProposalRow>();
       return results.map(fromRow);
     },
     async approve(id, approval) {
@@ -262,9 +287,9 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
       return changed(
         await db
           .prepare(
-            `UPDATE ${TABLE} SET status = 'approved', approved_by = ?, approved_at = ?, approved_lines_json = ?, self_approved = ? WHERE id = ? AND status = 'proposed'`,
+            `UPDATE ${TABLE} SET status = 'approved', approved_by = ?, approved_at = ?, approved_lines_json = ?, self_approved = ?, approved_by_account = ?, approver_is_on_behalf_of = ? WHERE id = ? AND status = 'proposed'`,
           )
-          .bind(approval.approvedBy, approval.approvedAt, JSON.stringify(approval.lines), approval.selfApproved ? 1 : 0, id)
+          .bind(approval.approvedBy, approval.approvedAt, JSON.stringify(approval.lines), approval.selfApproved ? 1 : 0, approval.approvedByAccount, approval.approverIsOnBehalfOf ? 1 : 0, id)
           .run(),
       );
     },

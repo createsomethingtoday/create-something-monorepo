@@ -1,7 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createMemoryAuditStore } from './audit.js';
 import type { AirtableClient } from './airtable.js';
+import type { AuditRow, AuditStore } from './audit.js';
 import type { AccessProfile } from './profiles.js';
 import {
   APPROVAL_WINDOW_MS,
@@ -33,6 +35,8 @@ function setup(
     actor?: string;
     email?: string | null;
     store?: ProposalStore | null;
+    audit?: AuditStore | null;
+    onBehalfOf?: string;
     clock?: { t: number };
     statuses?: Record<string, string>;
     comments?: ReviewCommentsClient | null;
@@ -40,12 +44,15 @@ function setup(
   } = {},
 ) {
   const handlers = new Map<string, Handler>();
+  const descriptions = new Map<string, string>();
   const server = {
-    tool(name: string, _description: string, _schema: unknown, handler: Handler) {
+    tool(name: string, description: string, _schema: unknown, handler: Handler) {
       handlers.set(name, handler);
+      descriptions.set(name, description);
     },
   } as unknown as McpServer;
   const clock = options.clock ?? { t: START };
+  const audit = createMemoryAuditStore();
   const updateVersionReview = vi.fn().mockResolvedValue({ versionId: 'updated' });
   const client = {
     getAssetById: vi.fn().mockResolvedValue({ assetId: 'recAsset', appName: 'Example App' }),
@@ -67,6 +74,8 @@ function setup(
       identity: options.identity ?? 'person',
       actor: options.actor ?? (options.profile && options.profile !== 'reviewer' ? `bot:paragon#${options.profile}` : 'acct_example'),
       proposals: options.store === undefined ? createMemoryProposalStore() : options.store,
+      audit: options.audit === undefined ? audit : options.audit,
+      onBehalfOf: options.onBehalfOf,
       now: () => clock.t,
     },
   );
@@ -78,9 +87,10 @@ function setup(
   /** What a person does: read the proposal for its hash, then approve with it. */
   const approve = async (id: string, lines?: number[]): Promise<Answer> => {
     const read = await call('app_review_get_proposal', { proposal_id: id });
-    return call('app_review_approve_proposal', { proposal_id: id, ...(lines ? { lines } : {}), items_hash: read.data?.items_hash ?? 'unread' });
+    const wanted = lines ?? ((read.data?.items ?? []) as Array<{ line: number }>).map((item) => item.line);
+    return call('app_review_approve_proposal', { proposal_id: id, lines: wanted, confirm_line_count: wanted.length, items_hash: read.data?.items_hash ?? 'unread' });
   };
-  return { handlers, call, approve, updateVersionReview, client, clock };
+  return { handlers, descriptions, call, approve, updateVersionReview, client, clock, audit };
 }
 
 const approveLine = (line: number, version = `recV${line}`) => ({
@@ -115,7 +125,7 @@ async function proposeThree(store = createMemoryProposalStore(), clock = { t: ST
 function recordOf(id: string, items: unknown[]): ProposalRecord {
   return {
     id, createdAt: new Date(START).toISOString(), createdBy: 'x', status: 'proposed', note: null, items: items as ProposalRecord['items'], itemsHash: hashItems(items as never),
-    approvedBy: null, approvedAt: null, approvedLines: null, selfApproved: null, rejectReason: null, executedAt: null, results: null,
+    approvedBy: null, approvedAt: null, approvedLines: null, selfApproved: null, createdOnBehalfOf: null, approvedByAccount: null, approverIsOnBehalfOf: null, rejectReason: null, executedAt: null, results: null,
   };
 }
 
@@ -182,7 +192,10 @@ describe('running a proposal', () => {
       ['recV3', { review_status: '❌Rejected', review_type: undefined, rejection_reason: REJECTION_REASON_OPTIONS[0], rejection_feedback: 'The app breaks the rules.' }],
     ]);
     expect(run.data.results.map((r: { line: number; outcome: string }) => [r.line, r.outcome])).toEqual([[1, 'ok'], [2, 'not_approved'], [3, 'ok']]);
-    expect(run.data.approved_by).toBe('reviewer@example.test');
+    // A bot is shown the approver's account id and never the approver's email.
+    expect(run.data.approved_by).toBeUndefined();
+    expect(run.data.approved_by_account).toBe('acct_example');
+    expect(JSON.stringify(run.data)).not.toContain('reviewer@example.test');
     const after = await bot.call('app_review_get_proposal', { proposal_id: id });
     expect(after.data.status).toBe('executed');
     expect(after.data.results).toHaveLength(3);
@@ -325,14 +338,14 @@ describe('approving and rejecting', () => {
 
   it.each([[undefined], [''], ['0'.repeat(64)], [true]])('needs the items_hash of the stored lines (got %s)', async (value) => {
     const { person, id, store } = await proposeThree();
-    const answer = await person.call('app_review_approve_proposal', { proposal_id: id, items_hash: value });
+    const answer = await person.call('app_review_approve_proposal', { proposal_id: id, lines: [1, 2, 3], confirm_line_count: 3, items_hash: value });
     expect(answer).toMatchObject({ ok: false, error: { code: 'PROPOSAL_HASH_MISMATCH' } });
     expect(store.records.get(id)!.status).toBe('proposed');
   });
 
   it('no longer takes confirm_read_feedback in place of the hash', async () => {
     const { person, id, store } = await proposeThree();
-    const answer = await person.call('app_review_approve_proposal', { proposal_id: id, confirm_read_feedback: true });
+    const answer = await person.call('app_review_approve_proposal', { proposal_id: id, lines: [1, 2, 3], confirm_line_count: 3, confirm_read_feedback: true });
     expect(answer).toMatchObject({ ok: false, error: { code: 'PROPOSAL_HASH_MISMATCH' } });
     expect(store.records.get(id)!.status).toBe('proposed');
   });
@@ -341,7 +354,7 @@ describe('approving and rejecting', () => {
     const { person, id, store } = await proposeThree();
     const read = await person.call('app_review_get_proposal', { proposal_id: id });
     expect(read.data.items_hash).toBe(store.records.get(id)!.itemsHash);
-    const answer = await person.call('app_review_approve_proposal', { proposal_id: id, items_hash: read.data.items_hash });
+    const answer = await person.call('app_review_approve_proposal', { proposal_id: id, lines: [1, 2, 3], confirm_line_count: 3, items_hash: read.data.items_hash });
     expect(answer.ok, JSON.stringify(answer)).toBe(true);
     expect(answer.data.self_approved).toBe(false);
     expect(store.records.get(id)!.selfApproved).toBe(false);
@@ -402,7 +415,7 @@ describe('without a proposal store', () => {
     ['app_review_execute_proposal', { proposal_id: 'prop_x' }],
     ['app_review_get_proposal', { proposal_id: 'prop_x' }],
     ['app_review_list_proposals', {}],
-    ['app_review_approve_proposal', { proposal_id: 'prop_x', items_hash: 'x' }],
+    ['app_review_approve_proposal', { proposal_id: 'prop_x', lines: [1], confirm_line_count: 1, items_hash: 'x' }],
     ['app_review_reject_proposal', { proposal_id: 'prop_x' }],
   ])('%s answers PROPOSALS_UNAVAILABLE', async (name, args) => {
     const answer = await setup({ store: null }).call(name, args);
@@ -480,6 +493,7 @@ async function sqliteD1(): Promise<ProposalD1Like> {
         bind: (...values: unknown[]) => ({
           first: async <T>() => (db.prepare(query).get(...(values as never[])) as T | undefined) ?? null,
           run: async () => ({ meta: { changes: Number(db.prepare(query).run(...(values as never[])).changes) } }),
+          all: async <T>() => ({ results: db.prepare(query).all(...(values as never[])) as T[] }),
         }),
         all: async <T>() => ({ results: db.prepare(query).all() as T[] }),
         run: async () => db.exec(query),
@@ -502,7 +516,8 @@ describe('the D1 store', () => {
     expect([a.ok, b.ok].sort()).toEqual([false, true]);
     expect(bot.updateVersionReview).toHaveBeenCalledTimes(1);
     const read = await bot.call('app_review_get_proposal', { proposal_id: id });
-    expect(read.data).toMatchObject({ status: 'executed', approved_lines: [2], approved_by: 'reviewer@example.test' });
+    expect(read.data).toMatchObject({ status: 'executed', approved_lines: [2], approved_by_account: 'acct_example' });
+    expect(read.data.approved_by).toBeUndefined();
     expect(read.data.results.map((r: { outcome: string }) => r.outcome)).toEqual(['not_approved', 'ok']);
     expect((await bot.call('app_review_list_proposals', {})).data.count).toBe(1);
   });
@@ -511,8 +526,8 @@ describe('the D1 store', () => {
     const store = createD1ProposalStore(await sqliteD1());
     await store.insert(recordOf('prop_a', []));
     expect(await store.startExecution('prop_a', 'now')).toBe(false);
-    expect(await store.approve('prop_a', { approvedBy: 'p', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: false })).toBe(true);
-    expect(await store.approve('prop_a', { approvedBy: 'q', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: false })).toBe(false);
+    expect(await store.approve('prop_a', { approvedBy: 'p', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: false, approvedByAccount: 'acct_p', approverIsOnBehalfOf: false })).toBe(true);
+    expect(await store.approve('prop_a', { approvedBy: 'q', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: false, approvedByAccount: 'acct_p', approverIsOnBehalfOf: false })).toBe(false);
     expect(await store.startExecution('prop_a', 'now')).toBe(true);
     expect(await store.startExecution('prop_a', 'now')).toBe(false);
     expect(await store.reject('prop_a')).toBe(false);
@@ -643,7 +658,245 @@ describe('the reason of a rejection', () => {
     expect(await store.reject('prop_old', 'duplicate')).toBe(true);
     expect((await store.get('prop_old'))?.rejectReason).toBe('duplicate');
     await store.insert(recordOf('prop_two', []));
-    expect(await store.approve('prop_two', { approvedBy: 'p', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: true })).toBe(true);
+    expect(await store.approve('prop_two', { approvedBy: 'p', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: true, approvedByAccount: 'acct_p', approverIsOnBehalfOf: false })).toBe(true);
     expect((await store.get('prop_two'))?.selfApproved).toBe(true);
+  });
+});
+
+/** A call record that fails on demand. */
+function flakyAudit(failWhen: (row: AuditRow, count: number) => boolean) {
+  const rows: AuditRow[] = [];
+  let count = 0;
+  const store: AuditStore & { rows: AuditRow[]; outcomeFails: boolean } = {
+    rows,
+    outcomeFails: false,
+    async insert(row) {
+      count += 1;
+      if (failWhen(row, count)) throw new Error('db down');
+      rows.push({ ...row });
+    },
+    async setOutcome(id, outcome, errorCode) {
+      if (store.outcomeFails) throw new Error('db down');
+      const row = rows.find((candidate) => candidate.id === id);
+      if (row) Object.assign(row, { outcome, errorCode: errorCode ?? null });
+    },
+  };
+  return store;
+}
+
+describe('the call record of a bot fails closed', () => {
+  it('blocks a read tool and a draft tool when the insert fails, and runs neither handler', async () => {
+    const audit = flakyAudit(() => true);
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', audit });
+    const read = await bot.call('app_review_get_version', { version_id: 'recV1' });
+    expect(read).toMatchObject({ ok: false, error: { code: 'AUDIT_WRITE_FAILED' } });
+    expect(bot.client.getVersionById).not.toHaveBeenCalled();
+    const draft = await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'A plain draft.' });
+    expect(draft).toMatchObject({ ok: false, error: { code: 'AUDIT_WRITE_FAILED' } });
+    expect(bot.updateVersionReview).not.toHaveBeenCalled();
+  });
+
+  it('refuses every tool of a bot profile that has no call record store at all', async () => {
+    const bot = setup({ profile: 'bot-read', identity: 'service-token', audit: null });
+    expect(await bot.call('app_review_get_version', { version_id: 'recV1' })).toMatchObject({ ok: false, error: { code: 'AUDIT_WRITE_FAILED' } });
+    expect(bot.client.getVersionById).not.toHaveBeenCalled();
+  });
+
+  it('leaves the reviewer profile unchanged: no row, and a failing store changes nothing', async () => {
+    const audit = flakyAudit(() => true);
+    const reviewer = setup({ audit });
+    expect((await reviewer.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
+    expect(audit.rows).toHaveLength(0);
+    const noStore = setup({ audit: null });
+    expect((await noStore.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
+  });
+
+  it('writes the row, with the ids and a hash and not the arguments, before the handler runs', async () => {
+    const audit = flakyAudit(() => false);
+    let rowsWhenHandlerRan = -1;
+    const bot = setup({
+      profile: 'bot-decide', identity: 'service-token', audit,
+      client: { getVersionById: vi.fn(async (id: string) => { rowsWhenHandlerRan = audit.rows.length; return { versionId: id, assetId: 'recAsset', reviewStatus: IN_REVIEW }; }) },
+    });
+    await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Two scopes are unused.' });
+    expect(rowsWhenHandlerRan).toBe(1);
+    const [row] = audit.rows;
+    expect(row).toMatchObject({ actor: 'bot:paragon#bot-decide', profile: 'bot-decide', tool: 'app_review_save_draft_feedback', toolClass: 'draft', versionIds: ['recV1'], outcome: 'ok', errorCode: null, approver: null });
+    expect(row!.argsHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(row)).not.toContain('Two scopes');
+    // The same arguments in another key order give the same hash.
+    await bot.call('app_review_save_draft_feedback', { review_feedback: 'Two scopes are unused.', version_id: 'recV1' });
+    expect(audit.rows[1]!.argsHash).toBe(row!.argsHash);
+  });
+
+  it('records error and refused outcomes with the error code', async () => {
+    const audit = flakyAudit(() => false);
+    const bot = setup({ profile: 'bot-draft', identity: 'service-token', audit, statuses: { recDone: '✅Approved' } });
+    await bot.call('app_review_save_draft_feedback', { version_id: 'recDone', review_feedback: 'A plain draft.' });
+    await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: `password: ${MARKER}` });
+    expect(audit.rows.map((row) => [row.outcome, row.errorCode])).toEqual([['error', expect.any(String)], ['refused', 'DRAFT_HOLDS_CREDENTIAL']]);
+  });
+
+  it('does not hide the result of a tool when the outcome update fails', async () => {
+    const audit = flakyAudit(() => false);
+    audit.outcomeFails = true;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bot = setup({ profile: 'bot-read', identity: 'service-token', audit });
+    expect((await bot.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
+    expect(audit.rows[0]!.outcome).toBe('started');
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
+describe('the call record of an approved proposal run', () => {
+  it('writes one row for each line that runs, with the action, version, approver and proposal id, before the line runs', async () => {
+    const store = createMemoryProposalStore();
+    const audit = flakyAudit(() => false);
+    const updatesAtInsert: number[] = [];
+    const watched: AuditStore = { ...audit, insert: async (row) => { if (row.tool.startsWith('app_review_') && row.tool !== 'app_review_execute_proposal' && row.tool !== 'app_review_propose_decisions') updatesAtInsert.push(person.updateVersionReview.mock.calls.length); await audit.insert(row); } };
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, audit: watched });
+    const person = bot;
+    const id = (await bot.call('app_review_propose_decisions', { items: [approveLine(1), changesLine(2), rejectLine(3)] })).data.id;
+    const approver = setup({ store });
+    expect((await approver.approve(id, [1, 3])).ok).toBe(true);
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results.map((r: { outcome: string }) => r.outcome)).toEqual(['ok', 'not_approved', 'ok']);
+    const lines = audit.rows.filter((row) => ['app_review_approve_version', 'app_review_reject_version', 'app_review_request_changes'].includes(row.tool));
+    expect(lines.map((row) => row.tool)).toEqual(['app_review_approve_version', 'app_review_reject_version']);
+    for (const row of lines) {
+      expect(row).toMatchObject({ actor: 'bot:paragon#bot-decide', approver: 'acct_example', outcome: 'ok', toolClass: 'decision' });
+      expect(row.versionIds).toContain(id);
+    }
+    expect(lines[0]!.versionIds).toEqual(['recV1', id]);
+    expect(lines[1]!.versionIds).toEqual(['recV3', id]);
+    // The row of line 1 was written before any write, the row of line 3 after exactly one.
+    expect(updatesAtInsert).toEqual([0, 1]);
+    expect(audit.rows.filter((row) => row.tool === 'app_review_execute_proposal')).toHaveLength(1);
+  });
+
+  it('stops the later lines when a row cannot be written, and the line itself does not run', async () => {
+    const store = createMemoryProposalStore();
+    const audit = flakyAudit((row) => row.tool === 'app_review_request_changes');
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, audit });
+    const id = (await bot.call('app_review_propose_decisions', { items: [approveLine(1), changesLine(2), rejectLine(3)] })).data.id;
+    expect((await setup({ store }).approve(id)).ok).toBe(true);
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.ok, JSON.stringify(run)).toBe(true);
+    expect(run.data.results.map((r: { line: number; outcome: string }) => [r.line, r.outcome])).toEqual([[1, 'ok'], [2, 'skipped_audit_failed'], [3, 'skipped_audit_failed']]);
+    expect(bot.updateVersionReview).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('approving needs an explicit list', () => {
+  it('has no default of all lines: lines is required, and confirm_line_count must equal its length', async () => {
+    const { person, id, store } = await proposeThree();
+    const read = await person.call('app_review_get_proposal', { proposal_id: id });
+    const base = { proposal_id: id, items_hash: read.data.items_hash };
+    expect(await person.call('app_review_approve_proposal', base)).toMatchObject({ ok: false, error: { code: 'APPROVAL_COUNT_MISMATCH' } });
+    expect(await person.call('app_review_approve_proposal', { ...base, lines: [1, 2], confirm_line_count: 3 })).toMatchObject({ ok: false, error: { code: 'APPROVAL_COUNT_MISMATCH' } });
+    expect(await person.call('app_review_approve_proposal', { ...base, lines: [1, 2], confirm_line_count: 1 })).toMatchObject({ ok: false, error: { code: 'APPROVAL_COUNT_MISMATCH' } });
+    expect(await person.call('app_review_approve_proposal', { ...base, lines: [1, 2, 3], confirm_line_count: undefined })).toMatchObject({ ok: false, error: { code: 'APPROVAL_COUNT_MISMATCH' } });
+    expect(store.records.get(id)!.status).toBe('proposed');
+    expect((await person.call('app_review_approve_proposal', { ...base, lines: [1, 3], confirm_line_count: 2 })).ok).toBe(true);
+    expect(store.records.get(id)!.approvedLines).toEqual([1, 3]);
+  });
+
+  it('says in its description that a person in the session must have given the instruction', () => {
+    const person = setup();
+    expect(person.descriptions.get('app_review_approve_proposal')).toContain(
+      'Call this tool only when the person in this session gave an explicit instruction to approve these exact lines, after you showed them the full text of each line.',
+    );
+  });
+
+  it('records approver_is_on_behalf_of when the approver is the account the bot acts for', async () => {
+    const store = createMemoryProposalStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, onBehalfOf: 'acct_example' });
+    const id = (await bot.call('app_review_propose_decisions', { items: [approveLine(1)] })).data.id;
+    expect(store.records.get(id)!.createdOnBehalfOf).toBe('acct_example');
+    const same = await setup({ store, actor: 'acct_example' }).approve(id);
+    expect(same.data).toMatchObject({ approver_is_on_behalf_of: true, self_approved: false });
+    expect(store.records.get(id)!.approverIsOnBehalfOf).toBe(true);
+    expect((await bot.call('app_review_get_proposal', { proposal_id: id })).data.approver_is_on_behalf_of).toBe(true);
+
+    const id2 = (await bot.call('app_review_propose_decisions', { items: [approveLine(1, 'recV9')] })).data.id;
+    const other = await setup({ store, actor: 'acct_other' }).approve(id2);
+    expect(other.data.approver_is_on_behalf_of).toBe(false);
+  });
+
+  it('shows a bot the approver account id and never the email; a reviewer sees both', async () => {
+    const { person, bot, id } = await proposeThree();
+    await person.approve(id);
+    const forBot = await bot.call('app_review_get_proposal', { proposal_id: id });
+    expect(forBot.data.approved_by).toBeUndefined();
+    expect(forBot.data.approved_by_account).toBe('acct_example');
+    expect(JSON.stringify(forBot)).not.toContain('reviewer@example.test');
+    const forPerson = await person.call('app_review_get_proposal', { proposal_id: id });
+    expect(forPerson.data).toMatchObject({ approved_by: 'reviewer@example.test', approved_by_account: 'acct_example' });
+  });
+});
+
+describe('listing filters by creator in the query', () => {
+  const many = (createdBy: string, from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...recordOf(`prop_${createdBy.replace(/\W/g, '')}_${from + i}`, []), createdBy, createdAt: new Date(START + (from + i) * 1000).toISOString() }));
+
+  it.each([
+    ['memory', async () => createMemoryProposalStore()],
+    ['D1', async () => createD1ProposalStore(await sqliteD1())],
+  ])('%s: a bot sees its own old proposal even when 100 newer ones belong to others', async (_name, make) => {
+    const store = await make();
+    await store.insert(many('bot:paragon#bot-decide', 0, 1)[0]!);
+    for (const record of many('bot:scout#bot-decide', 10, 105)) await store.insert(record);
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store });
+    const answer = await bot.call('app_review_list_proposals', {});
+    expect(answer.data.count).toBe(1);
+    expect(answer.data.proposals[0].created_by).toBe('bot:paragon#bot-decide');
+    expect((await setup({ store }).call('app_review_list_proposals', {})).data.count).toBe(100);
+  });
+
+  it('does not take an account that only starts with the same letters', async () => {
+    const store = createD1ProposalStore(await sqliteD1());
+    await store.insert(many('bot:paragon2#bot-decide', 0, 1)[0]!);
+    expect(await store.list(10, 'bot:paragon')).toHaveLength(0);
+    expect(await store.list(10, 'bot:paragon2')).toHaveLength(1);
+  });
+});
+
+describe('what the execute step may run', () => {
+  const approvedRecord = (id: string, items: unknown[]): ProposalRecord => ({
+    ...recordOf(id, items), createdBy: 'bot:paragon#bot-decide', status: 'approved', approvedBy: 'reviewer@example.test', approvedByAccount: 'acct_example',
+    approvedAt: new Date(START).toISOString(), approvedLines: (items as Array<{ line: number }>).map((item) => item.line),
+  });
+
+  it('does not run a stored line whose action is outside the allow list', async () => {
+    const store = createMemoryProposalStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store });
+    const items = [{ line: 1, action: 'app_review_save_draft_feedback', args: { version_id: 'recV1', review_feedback: 'A plain draft.' }, expected_review_status: IN_REVIEW }];
+    store.records.set('prop_odd', approvedRecord('prop_odd', items));
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: 'prop_odd' });
+    expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'PROPOSAL_INVALID' } });
+    expect(bot.updateVersionReview).not.toHaveBeenCalled();
+  });
+});
+
+describe('two approvals of one proposal in the D1 store', () => {
+  it('lets exactly one win, at the store and at the tool', async () => {
+    const store = createD1ProposalStore(await sqliteD1());
+    await store.insert(recordOf('prop_race', []));
+    const approval = (who: string) => ({ approvedBy: who, approvedByAccount: who, approvedAt: new Date(START).toISOString(), lines: [1], selfApproved: false, approverIsOnBehalfOf: false });
+    const results = await Promise.all([store.approve('prop_race', approval('p')), store.approve('prop_race', approval('q'))]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const stored = await store.get('prop_race');
+    expect(['p', 'q']).toContain(stored?.approvedBy);
+
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store });
+    const id = (await bot.call('app_review_propose_decisions', { items: [approveLine(1)] })).data.id;
+    const a = setup({ store, actor: 'acct_a', email: 'a@example.test' });
+    const b = setup({ store, actor: 'acct_b', email: 'b@example.test' });
+    const hash = (await a.call('app_review_get_proposal', { proposal_id: id })).data.items_hash;
+    const call = (who: typeof a) => who.call('app_review_approve_proposal', { proposal_id: id, lines: [1], confirm_line_count: 1, items_hash: hash });
+    const [x, y] = await Promise.all([call(a), call(b)]);
+    expect([x.ok, y.ok].sort()).toEqual([false, true]);
+    expect([x, y].find((answer) => !answer.ok)?.error?.code).toBe('PROPOSAL_ALREADY_APPROVED');
   });
 });
