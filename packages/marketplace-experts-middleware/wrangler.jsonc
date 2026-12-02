@@ -1,0 +1,25 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "marketplace-experts-middleware",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-30",
+  // Webflow Hosting account. This Worker carries Certified Partner and client lead data.
+  "account_id": "ac24bc906aca8307bdba8c2a85ff08c9",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    // The request URL holds the project uid and the webhook key, so invocation logs stay off.
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "namespace_id": "4202001", "simple": { "limit": 30, "period": 60 } }
+  ],
+  "vars": {
+    // Airtable ids, field names and the spam blocklist come from secrets (the repo is public).
+    // The webflow.io origin is the staging site, for a page check before a publish to production.
+    "ALLOWED_ORIGINS": "https://experts.webflow.com,https://webflow.com,https://www.webflow.com,https://experts-2022.webflow.io",
+    // "live" writes to Airtable. "dry-run" reads, checks and logs each submission and writes nothing.
+    // Keep "live" after the cutover: a deploy with "dry-run" drops each submission without an error.
+    "INTAKE_MODE": "live"
+  }
+}
