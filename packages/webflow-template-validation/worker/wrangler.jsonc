@@ -83,7 +83,10 @@
 	// To stop the block with no code change: deploy with `--var ALT_TEXT_DESIGNER_BLOCK:off`.
 	// THUMBNAIL_JOBS "on": the thumbnail job service answers its service binding. With each other value it
 	// answers "off". To turn it off with no code change: deploy with `--var THUMBNAIL_JOBS:off`.
-	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on" },
+	// THUMBNAIL_FORM_ROUTE "on": the route for the submission form answers a caller that has the key
+	// (the secret THUMBNAIL_FORM_ROUTE_KEY). With each other value the route answers as an unknown path.
+	// To turn it off with no code change: deploy with `--var THUMBNAIL_FORM_ROUTE:off`.
+	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" },
 
 	/**
 	 * Dev environment: `wrangler deploy --env dev` (pnpm run deploy:dev).
