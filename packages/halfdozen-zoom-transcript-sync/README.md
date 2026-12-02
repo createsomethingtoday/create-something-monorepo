@@ -44,6 +44,31 @@ If you intentionally switch to a per-user discovery path via `ZOOM_USER_ID`, the
 - `GET /recordings/:meetingId?from=YYYY-MM-DD&to=YYYY-MM-DD` — read-only inspection of the same Zoom recording-list GET used by discovery; returns sanitized recording metadata without download URLs or tokens, requires `SYNC_API_KEY`
 - `POST /scan` — manual discovery trigger, requires `SYNC_API_KEY`
 - `POST /replay/:dedupKey` — replay a failed or stale transcript job, requires `SYNC_API_KEY`
+- `POST /manual` — accept an operator-supplied transcript for a meeting outside the Zoom account; see [Manual ingest](#manual-ingest), requires `SYNC_API_KEY`
+
+## Manual ingest
+
+Use this for a meeting the Zoom account cannot discover, such as one hosted on another Zoom account. The transcript takes the same path as a discovered one: ledger, queue, Notion writer and read-back verification. Only the source differs. The Worker stores the posted text in the `manual_transcripts` D1 table and the queue consumer reads it from there instead of a Zoom download.
+
+```sh
+SYNC_API_KEY=... node scripts/manual-ingest.mjs \
+  --url https://<worker host> \
+  --file meeting.vtt \
+  --title "Meeting title" \
+  --start 2026-01-31T15:00:00Z \
+  --source-url https://example.zoom.us/j/1234567890 \
+  --wait
+```
+
+- `--start` is the actual meeting start as an instant with a zone. It must be at or after the rollout cutoff and not in the future.
+- `--source-url` is an https link that identifies the meeting. The link is written to the page's `Source URL`, so a link with credentials or a `pwd` passcode is refused.
+- The link plus the start instant is the item's identity. Post again with the same two values to correct a transcript. The page then gets a new verified version, not a duplicate. Every accepted post is delivered, also a repeat.
+- The file is WebVTT of at most 1 MiB. Plain text is accepted only when it fits one 6,000-character block, as for discovered files.
+- `--dry-run` prints the request without sending it. `--wait` polls `/status` until the item is synced or failed.
+
+Input the consumer would refuse is rejected at the door: unparseable cues, an oversized block, or a start before the cutoff (HTTP 400, or 409 for the cutoff). Nothing is stored or queued for a rejected item. If a queued delivery is lost, replay the item with the `replayPath` from the response. `POST /replay/:dedupKey` works for a manual item and reads the stored transcript.
+
+A manual item never merges with a page from Zoom discovery. If the hourly sync also finds the same meeting, the database gets two pages. Hourly discovery does not recheck or withdraw manual items. The `Source` property keeps its configured default.
 
 ## Notion write shape
 

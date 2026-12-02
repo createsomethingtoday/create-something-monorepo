@@ -19,6 +19,7 @@ import {
   markLedgerSynced,
   releaseLock,
 } from './db';
+import { ManualInputError, isManualKey, manualCandidate, readManualTranscript, storeManualTranscript } from './manual';
 import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness } from './notion';
 import type { Env, SyncRunSummary, TranscriptQueueMessage, TranscriptCandidate } from './types';
 import { downloadTranscript, inspectMeetingRecordings, listTranscriptCandidates, parseTranscript, selectCanonicalRendition } from './zoom';
@@ -91,6 +92,31 @@ export default {
       const runPromise = executeDiscoveryRun(env, trigger);
       ctx.waitUntil(runPromise);
       return json({ ok: true, accepted: true, trigger });
+    }
+
+    if (url.pathname === '/manual' && request.method === 'POST') {
+      const authError = requireApiKey(request, env);
+      if (authError) return authError;
+
+      const cutoff = rolloutCutoff(env);
+      let accepted: Awaited<ReturnType<typeof manualCandidate>>;
+      try {
+        accepted = await manualCandidate(await request.json().catch(() => null), cutoff);
+      } catch (error) {
+        if (error instanceof ManualInputError) return json({ ok: false, error: error.message }, error.status);
+        throw error;
+      }
+      const { candidate, transcript } = accepted;
+      await initSchema(env.DB);
+      // Body first: a queued delivery must never find its ledger row without a source.
+      await storeManualTranscript(env.DB, candidate.dedupKey, transcript);
+      await selectRendition(env.DB, meetingKey(candidate), candidate.dedupKey);
+      await discoverTranscript(env.DB, candidate);
+      // Always deliver: a delivery already in flight may have read the previous body.
+      await env.SYNC_QUEUE.send({ ...candidate, runId: null, rolloutCutoff: cutoff, replay: false });
+      await markLedgerEnqueued(env.DB, candidate.dedupKey);
+      return json({ ok: true, accepted: true, dedupKey: candidate.dedupKey,
+        replayPath: `/replay/${encodeURIComponent(candidate.dedupKey)}` }, 202);
     }
 
     if (url.pathname.startsWith('/replay/') && request.method === 'POST') {
@@ -205,6 +231,8 @@ async function executeDiscoveryRun(env: Env, trigger: string): Promise<SyncRunSu
     const invalidated = new Set<string>();
     for (const row of tracked.results ?? []) {
       if (!ledgerAdmitted(row, cutoff)) continue;
+      // Zoom cannot observe a manual item; its absence from a scan is not a withdrawal.
+      if (isManualKey(row.canonical_meeting_key)) continue;
       const key = meetingKey({ canonicalMeetingKey: row.canonical_meeting_key, meetingDate: row.meeting_date });
       if (invalidated.has(key)) continue;
       invalidated.add(key);
@@ -316,10 +344,13 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
     .bind(key).first<{ selected_key: string }>();
   if (!selected || selected.selected_key !== payload.dedupKey) return 'excluded';
   const lease = await claimIngestion(env.DB, key, payload.dedupKey);
+  // The ledger decides the source, never the queue envelope.
+  const loadTranscript = () => isManualKey(ledger.canonical_meeting_key)
+    ? readManualTranscript(env.DB, ledger.dedup_key) : downloadTranscript(env, current);
   let gatePage = priorPage;
   try {
     // Claim clears readiness before download, parse, or writes can fail.
-    const rawTranscript = await downloadTranscript(env, current);
+    const rawTranscript = await loadTranscript();
     const parsedTranscript = parseTranscript(rawTranscript, current.transcriptFileExtension);
     const priorProjection = priorPage ? await env.DB.prepare('SELECT version, phase FROM transcript_inline_projection WHERE page_id = ?')
       .bind(priorPage).first<{ version: string; phase: string }>() : null;
@@ -330,7 +361,7 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
     gatePage = notionWrite.pageId;
     if (!notionWrite.indexBlockId) throw new Error('Missing verified index receipt');
     // Detect edits made while the write was running before publishing readiness.
-    const latest = await downloadTranscript(env, current);
+    const latest = await loadTranscript();
     if (latest !== rawTranscript) throw new Error('Transcript changed during ingestion; readiness withheld');
     await lease.ready(plan.version, notionWrite.pageId, notionWrite.indexBlockId);
     await publishNotionReadiness(env, notionWrite, lease);
