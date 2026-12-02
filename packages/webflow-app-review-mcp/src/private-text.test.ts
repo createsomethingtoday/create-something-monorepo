@@ -221,3 +221,12 @@ describe('answer shapes that an outside safety pass found', () => {
     expect(out.content![0]!.text).not.toContain('Zxcvbn9968');
   });
 });
+
+describe('a comment whose text key is not in a fixed list', () => {
+  it('withholds the text under bodyHtml and keeps a metrics record with an author key', () => {
+    const out = withholdPrivateText({ comments: [{ id: 9, author: { role: 'end-user' }, bodyHtml: '<p>pw Zxcvbn9972</p>' }] });
+    expect(JSON.stringify(out)).not.toContain('Zxcvbn9972');
+    const metrics = { from: '2026-01-01', to: '2026-01-31', author: null, totals: { written: 3 }, creatorReplies: 2 };
+    expect(withholdPrivateText(metrics)).toEqual(metrics);
+  });
+});

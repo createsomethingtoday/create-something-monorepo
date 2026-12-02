@@ -1449,8 +1449,12 @@ export function registerTools(
     async (params) => {
       try {
         const zendesk = requireZendesk(getZendesk, 'reads');
+        // Zendesk reads the text of every comment for a free query. A bot must not learn by a search what a comment
+        // holds that it may not read, so its query reads the subject only, as one phrase with no search syntax.
+        const botPhrase = (params.query ?? '').replace(/[^\p{L}\p{N} ._-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+        const botQuery = botPhrase ? `subject:"${botPhrase}"` : undefined;
         const result = await zendesk.searchTickets({
-          query: params.query,
+          query: isBotProfile(profile) ? botQuery : params.query,
           status: params.status,
           tags: params.tags,
           requesterEmail: params.requester_email,
@@ -1465,6 +1469,7 @@ export function registerTools(
         });
         return asSuccess({
           ...(isBotProfile(profile) && params.scope === 'all' ? { scope_note: 'A bot profile searches the review tickets only. The scope "all" was not used.' } : {}),
+          ...(isBotProfile(profile) && params.query ? { query_note: 'A bot profile searches the ticket subject only, as one phrase. Search syntax in the query was not used.' } : {}),
           ...result,
           tickets: result.tickets.map((t) => ({ ...t, ticketUrl: `https://webflow2579.zendesk.com/agent/tickets/${t.ticketId}` })),
         });

@@ -886,6 +886,29 @@ describe('registerTools', () => {
       expect(reviewer.data).not.toHaveProperty('scope_note');
     });
 
+    it('lets a bot profile search the subject only: no free text over comments, no search syntax', async () => {
+      const searchTickets = vi.fn().mockResolvedValue({ scope: 'marketplace_review', count: 0, tickets: [] });
+      const run = async (profile: 'reviewer' | 'bot-read' | 'bot-draft' | 'bot-decide', query: string | undefined) => {
+        const { server, handlers } = createServerHarness();
+        registerTools(server, () => ({}) as unknown as AirtableClient, () => null, () => ({ searchTickets }) as unknown as ZendeskClient, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore() });
+        return parsePayload((await handlers.get('app_review_search_tickets')?.(query === undefined ? {} : { query }))!);
+      };
+      for (const profile of ['bot-read', 'bot-draft', 'bot-decide'] as const) {
+        const bot = await run(profile, 'Zxcv* OR comment:"pw Zxcvbn9971" description:tulip');
+        const sent = searchTickets.mock.lastCall![0].query as string;
+        expect(sent).toMatch(/^subject:"[^"*:]*"$/);
+        expect(sent).toContain('Zxcv');
+        expect(bot.data.query_note).toContain('subject only');
+      }
+      await run('bot-read', '"*:');
+      expect(searchTickets.mock.lastCall![0].query).toBeUndefined();
+      await run('bot-read', undefined);
+      expect(searchTickets.mock.lastCall![0].query).toBeUndefined();
+      const reviewer = await run('reviewer', 'comment:"x" OR y*');
+      expect(searchTickets.mock.lastCall![0].query).toBe('comment:"x" OR y*');
+      expect(reviewer.data).not.toHaveProperty('query_note');
+    });
+
     it('fails closed when Zendesk is not configured', async () => {
       const { server, handlers } = createServerHarness();
       registerTools(server, () => ({}) as unknown as AirtableClient);

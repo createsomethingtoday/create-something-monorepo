@@ -56,7 +56,7 @@ function hasText(value: unknown): value is string {
  * comment (a request echo, a docs page).
  */
 function isOutsideComment(record: Record<string, unknown>): boolean {
-  if (!Object.keys(record).some((key) => COMMENT_TEXT_KEYS.has(plainKey(key)))) return false;
+  if (!Object.keys(record).some((key) => COMMENT_TEXT_KEY.test(plainKey(key)))) return false;
   if ('authorRole' in record) return !(typeof record.authorRole === 'string' && record.authorRole.trim().toLowerCase() === 'reviewer');
   if (!('author' in record)) return false;
   if (record.isPublic === false) return true;
@@ -69,8 +69,8 @@ function isOutsideComment(record: Record<string, unknown>): boolean {
 /** A key name with no case and no separator: `html_body`, `htmlBody` and `HTML Body` are one name. */
 const plainKey = (key: string): string => key.replace(/[_\s-]/g, '').toLowerCase();
 
-/** The keys under which a comment holds its text. A record with an author and one of them is a comment. */
-const COMMENT_TEXT_KEYS = new Set(['body', 'htmlbody', 'plainbody', 'content', 'text', 'comment', 'message']);
+/** A key under which a comment holds its text: `body`, `bodyHtml`, `html_body`, `plain_body`, `content`, `text`, ... */
+const COMMENT_TEXT_KEY = /body|html|plain|content|text|comment|message|description|note/;
 
 /** The keys of a comment that hold no text of its author. Every other key of a withheld comment becomes a flag. */
 const COMMENT_KEPT_KEYS = new Set([
