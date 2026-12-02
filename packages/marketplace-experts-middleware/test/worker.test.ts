@@ -221,26 +221,39 @@ describe('read routes', () => {
 describe('intake', () => {
 	const answers = { q1_email: 'client@example.com', q2_industry: '', q3_details: 'A new site' };
 	const noRecord = () => reply(200, { records: [] });
+	const written = (created = true) =>
+		reply(200, {
+			records: [{ id: RECORD }],
+			createdRecords: created ? [RECORD] : [],
+			updatedRecords: created ? [] : [RECORD]
+		});
 
 	it('creates one record from the mapped answers', async () => {
-		fetchMock.mockResolvedValueOnce(noRecord()).mockResolvedValueOnce(reply(200, { id: RECORD }));
+		fetchMock.mockResolvedValueOnce(noRecord()).mockResolvedValueOnce(written());
 
 		const response = await submit(answers);
 
 		expect(await response.json()).toEqual({ status: 'created' });
-		const [lookup, create] = requests();
+		const [lookup, write] = requests();
 		expect(lookup.url.searchParams.get('filterByFormula')).toBe(`{Jotform ID}="${SUBMISSION}"`);
-		expect(create.method).toBe('POST');
-		expect(create.url.pathname).toBe(`/v0/${BASE}/${PROJECT_TABLE}`);
-		expect(create.body).toEqual({
+		expect(write.method).toBe('PATCH');
+		expect(write.url.pathname).toBe(`/v0/${BASE}/${PROJECT_TABLE}`);
+		expect(write.body).toEqual({
+			performUpsert: { fieldsToMergeOn: ['Jotform ID'] },
 			typecast: false,
-			fields: {
-				Email: 'client@example.com',
-				Industry: null,
-				Details: 'A new site',
-				'Jotform ID': SUBMISSION
-			}
+			records: [
+				{
+					fields: {
+						Email: 'client@example.com',
+						Industry: null,
+						Details: 'A new site',
+						'Jotform ID': SUBMISSION
+					}
+				}
+			]
 		});
+		// The write stays alive if Jotform closes the connection.
+		expect(waitUntil).toHaveBeenCalledTimes(1);
 	});
 
 	it('does not create a second record for the same submission', async () => {
@@ -248,6 +261,14 @@ describe('intake', () => {
 
 		expect(await (await submit(answers)).json()).toEqual({ status: 'duplicate' });
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('makes no second record when another delivery wrote first', async () => {
+		// The two deliveries found no record. Airtable matched this write to the record of the other one.
+		fetchMock.mockResolvedValueOnce(noRecord()).mockResolvedValueOnce(written(false));
+
+		expect(await (await submit(answers)).json()).toEqual({ status: 'duplicate' });
+		expect(requests().filter((request) => request.method === 'POST')).toHaveLength(0);
 	});
 
 	it.each([
@@ -271,10 +292,35 @@ describe('intake', () => {
 			.mockResolvedValueOnce(noRecord())
 			.mockRejectedValueOnce(new Error('network'))
 			.mockResolvedValueOnce(noRecord())
-			.mockResolvedValueOnce(reply(200, { id: RECORD }));
+			.mockResolvedValueOnce(written());
 
 		expect(await (await submit(answers)).json()).toEqual({ status: 'created' });
-		expect(waitUntil).not.toHaveBeenCalled();
+		expect(fetchMock).toHaveBeenCalledTimes(4);
+	});
+
+	it('waits for the Airtable cooldown after a 429', async () => {
+		const timers = skipDelays();
+		fetchMock
+			.mockResolvedValueOnce(reply(429, { errors: 'Rate limit exceeded' }))
+			.mockResolvedValueOnce(noRecord())
+			.mockResolvedValueOnce(written());
+
+		expect(await (await submit(answers)).json()).toEqual({ status: 'created' });
+		const waits = timers.mock.calls.map(([, ms]) => ms);
+		expect(waits).toContain(30_000);
+		expect(waits).not.toContain(1000);
+	});
+
+	it('stops after a second 429', async () => {
+		const timers = skipDelays();
+		fetchMock
+			.mockResolvedValueOnce(noRecord())
+			.mockResolvedValueOnce(reply(429, {}))
+			.mockResolvedValueOnce(reply(429, {}));
+
+		expect((await submit(answers)).status).toBe(502);
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+		expect(timers.mock.calls.filter(([, ms]) => ms === 30_000)).toHaveLength(1);
 	});
 
 	it('does not create again when the first create got through behind a timeout', async () => {
@@ -285,7 +331,7 @@ describe('intake', () => {
 			.mockResolvedValueOnce(reply(200, { records: [{ id: RECORD }] }));
 
 		expect(await (await submit(answers)).json()).toEqual({ status: 'created' });
-		expect(requests().filter((request) => request.method === 'POST')).toHaveLength(1);
+		expect(requests().filter((request) => request.method === 'PATCH')).toHaveLength(1);
 	});
 
 	it('reports a refused record and sends one alert without client data', async () => {

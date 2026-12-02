@@ -35,6 +35,8 @@ const SUBMISSION_ID = /^\d{6,32}$/;
 const MAX_INTAKE_BYTES = 1_000_000;
 const MIN_KEY_LENGTH = 24;
 const CREATE_ATTEMPTS = 3;
+/** After a 429, Airtable refuses each request for 30 seconds. */
+const AIRTABLE_COOLDOWN_MS = 30_000;
 
 interface AirtableRecord {
 	id: string;
@@ -242,9 +244,12 @@ async function failure(response: Response): Promise<Failure> {
 }
 
 /**
- * Creates the project record one time for a Jotform submission id.
- * Each attempt first looks for the record, so a create that succeeded behind
- * a timeout, or a second delivery of the webhook, does not make a duplicate.
+ * Writes the project record one time for a Jotform submission id.
+ * Each attempt first looks for the record, so a later delivery of the webhook
+ * does not change a record that is there. The write is an upsert on the
+ * submission id: when a create got through behind a timeout, or a second
+ * delivery arrives at the same time, Airtable matches the record and makes
+ * no duplicate.
  */
 async function createOnce(
 	env: Env,
@@ -259,28 +264,41 @@ async function createOnce(
 		maxRecords: '1'
 	});
 	lookup.append('fields[]', intake.submissionIdField);
+	const upsert = JSON.stringify({
+		performUpsert: { fieldsToMergeOn: [intake.submissionIdField] },
+		records: [{ fields }],
+		typecast: intake.typecast ?? false
+	});
 
 	let last: Failure = { status: 0, type: 'NOT_ATTEMPTED', message: '' };
+	let cooledDown = false;
+	let wait = 0;
 	for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt += 1) {
-		if (attempt) await sleep(1000 * 3 ** (attempt - 1));
+		if (wait) await sleep(wait);
 
-		const existing = await airtable(env, `${table}?${lookup}`);
-		if (!existing.ok) {
-			last = await failure(existing);
-			if (!transient(existing.status)) return last;
-			continue;
+		let response = await airtable(env, `${table}?${lookup}`);
+		if (response.ok) {
+			const { records = [] } = (await response.json()) as { records?: unknown[] };
+			// Found on a later attempt: the earlier write got through.
+			if (records.length) return { created: attempt > 0 };
+
+			response = await airtable(env, table, { method: 'PATCH', body: upsert });
+			if (response.ok) {
+				const { createdRecords = [] } = (await response.json()) as { createdRecords?: string[] };
+				return { created: createdRecords.length > 0 };
+			}
 		}
-		const { records = [] } = (await existing.json()) as { records?: unknown[] };
-		// Found on a later attempt: the earlier create got through.
-		if (records.length) return { created: attempt > 0 };
 
-		const created = await airtable(env, table, {
-			method: 'POST',
-			body: JSON.stringify({ fields, typecast: intake.typecast ?? false })
-		});
-		if (created.ok) return { created: true };
-		last = await failure(created);
-		if (!transient(created.status)) return last;
+		last = await failure(response);
+		if (!transient(last.status)) return last;
+		if (last.status === 429) {
+			// A request during the cooldown fails. Wait one time; a second 429 stops the write.
+			if (cooledDown) return last;
+			cooledDown = true;
+			wait = AIRTABLE_COOLDOWN_MS;
+		} else {
+			wait = 1000 * 3 ** attempt;
+		}
 	}
 	return last;
 }
@@ -297,6 +315,30 @@ async function alert(env: Env, text: string): Promise<void> {
 	} catch {
 		logError('alert_failed');
 	}
+}
+
+/** Writes the submission, then logs the result and sends the alert for a failure. */
+async function deliver(
+	env: Env,
+	schema: Schema,
+	intake: Intake,
+	context: { submissionId: string; formId: string | null },
+	fields: Record<string, unknown>
+): Promise<Response> {
+	const result = await createOnce(env, schema, intake, context.submissionId, fields);
+	if ('created' in result) {
+		const status = result.created ? 'created' : 'duplicate';
+		log(`intake_${status}`, context);
+		return json(200, { status });
+	}
+
+	logError('intake_failed', { ...context, ...result });
+	await alert(
+		env,
+		`Experts intake failed for Jotform submission ${context.submissionId}: Airtable ${result.status} ${result.type}. ` +
+			'The lead is in the Jotform inbox and not in Airtable.'
+	);
+	return json(502, { error: 'upstream_error' });
 }
 
 async function handleIntake(
@@ -353,22 +395,11 @@ async function handleIntake(
 		return json(200, { status: 'dry_run' });
 	}
 
-	const result = await createOnce(env, schema, intake, submissionId, fields);
-	if ('created' in result) {
-		const status = result.created ? 'created' : 'duplicate';
-		log(`intake_${status}`, context);
-		return json(200, { status });
-	}
-
-	logError('intake_failed', { ...context, ...result });
-	ctx.waitUntil(
-		alert(
-			env,
-			`Experts intake failed for Jotform submission ${submissionId}: Airtable ${result.status} ${result.type}. ` +
-				'The lead is in the Jotform inbox and not in Airtable.'
-		)
-	);
-	return json(502, { error: 'upstream_error' });
+	// A rate limit makes the write wait 30 seconds. With waitUntil, the write, the log line
+	// and the alert finish also when Jotform closes the connection first.
+	const delivery = deliver(env, schema, intake, context, fields);
+	ctx.waitUntil(delivery.catch(() => undefined));
+	return delivery;
 }
 
 function health(env: Env): Response {

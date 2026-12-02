@@ -20,7 +20,8 @@ The read responses have the same shape as on Pipedream: `fields` uses field ids 
 - `uid` and `expertId` are checked before they go into an Airtable request.
 - Each IP address gets 30 read requests in 60 seconds for each route.
 - The request URL is not logged. It holds the `uid` and the webhook key.
-- The intake needs the key in the URL. It looks for the Jotform submission id before it creates a record, so one submission makes one record. It tries a failed write 3 times.
+- The intake needs the key in the URL. It looks for the Jotform submission id before it writes, and a later delivery does not change a record that is there. The write is an Airtable upsert on that id, so one submission makes one record, also when two deliveries arrive at the same time. Airtable does the match in one request, but its documentation does not call the match atomic.
+- The intake tries a write 3 times after a server error. After a 429 it waits 30 seconds one time, because Airtable refuses each request during that time. The write continues if Jotform closes the connection during the wait.
 - The spam check ignores case.
 - No Airtable id, field name or blocklist entry is in this repo. They come from secrets, and a missing or partial secret stops the request before any Airtable call.
 
@@ -68,7 +69,7 @@ Variables in `wrangler.jsonc`: `ALLOWED_ORIGINS` (comma-separated) and `INTAKE_M
 
 Keep `INTAKE_MODE` set to `live` in `wrangler.jsonc` after the cutover. A deploy with `dry-run` drops each submission without an error.
 
-If a write fails 3 times, the Worker answers 502, writes an `intake_failed` log line with the submission id and sends the alert. The submission stays in the Jotform inbox.
+If the write fails, the Worker answers 502, writes an `intake_failed` log line with the submission id and sends the alert. The submission stays in the Jotform inbox.
 
 ## Commands
 
