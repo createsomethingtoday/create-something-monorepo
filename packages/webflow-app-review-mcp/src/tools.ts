@@ -21,6 +21,7 @@ import {
   accountOf,
   approvalDeadline,
   effectiveStatus,
+  isRunning,
   executionDeadline,
   hashItems,
   newProposalId,
@@ -1105,13 +1106,14 @@ export function registerTools(
         if (isBotProfile(profile)) {
           requireOpenReview(version.reviewStatus, 'A bot saves a draft only while the version waits for review or is in review.');
           // An open proposal covers the text in the field: a bot does not change it under that proposal.
+          // A running one too, until its results are stored: a line reads the field, then writes.
           if (options.proposals) {
             const open = (await options.proposals.listOpen()).filter((record) => {
               const status = effectiveStatus(record, now());
-              return (status === 'proposed' || status === 'approved') && record.items.some((item) => String(item.args.version_id) === version_id);
+              return (status === 'proposed' || status === 'approved' || isRunning(record)) && record.items.some((item) => String(item.args.version_id) === version_id);
             });
             if (open.length > 0) {
-              throw new AirtableClientError('PROPOSAL_PENDING', 'A proposal that is waiting for approval or for its run holds a line for this version. A bot does not change the review feedback while it is open.', 409, { versionId: version_id, proposal_ids: open.map((record) => record.id) });
+              throw new AirtableClientError('PROPOSAL_PENDING', 'A proposal that is waiting for approval, waiting for its run or running holds a line for this version. A bot does not change the review feedback while it is open.', 409, { versionId: version_id, proposal_ids: open.map((record) => record.id) });
             }
           }
           // A reviewer's text is never replaced; only the bot's own earlier draft is.

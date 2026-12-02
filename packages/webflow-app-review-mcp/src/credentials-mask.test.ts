@@ -786,6 +786,87 @@ describe('shapes found by the fourth review', () => {
   });
 });
 
+describe('shapes found by the fifth review', () => {
+  const S = 'Rv5' + '-fake-' + 'secret2';
+  const LONG = 'abcd' + '1234' + 'efgh' + '5678' + 'ij';
+  const T = 'x'.repeat(24);
+  const gone = (text: string, secret = S) => {
+    const masked = maskCredentialText(text);
+    expect(masked, text).toContain('[masked]');
+    expect(masked, text).not.toContain(secret);
+    return masked;
+  };
+
+  it('masks a value after a tab', () => {
+    expect(maskCredentialText(`Password\t${S}`)).toBe('Password\t[masked]');
+    gone(`user\treviewbot\npassword \t${S}`);
+  });
+
+  it.each([
+    ['type first', `<input type="password" value="${S}">`, '<input type="password" value="[masked]">'],
+    ['value first', `<input value="${S}" type="password" name="pw">`, '<input value="[masked]" type="password" name="pw">'],
+    ['single quotes', `<input type='password' value='${S}' />`, `<input type='password' value="[masked]" />`],
+  ])('masks the value of a password input: %s', (_label, text, expected) => {
+    expect(maskCredentialText(text)).toBe(expected);
+  });
+
+  it('leaves the value of an input that is not a password', () => {
+    const text = `<input type="text" value="reviewbot"> <input type="passwordless" value="abc">`;
+    expect(maskCredentialText(text)).toBe(text);
+  });
+
+  it.each([
+    ['token', `token ${LONG}`],
+    ['secret', `Secret ${LONG}`],
+    ['api key', `api key ${LONG}`],
+  ])('masks %s and a long token with a digit, with no separator', (_label, text) => {
+    gone(text, LONG);
+  });
+
+  it('leaves a label and a short token, or a long token with no digit', () => {
+    for (const text of ['token abc123', `secret ${'abcdefgh'.repeat(3)}`]) expect(maskCredentialText(text), text).toBe(text);
+  });
+
+  it('masks AccountKey in a connection string', () => {
+    const key = 'Zm9v' + 'YmFy'.repeat(6) + '==';
+    expect(maskCredentialText(`DefaultEndpointsProtocol=https;AccountName=reviewbot;AccountKey=${key};EndpointSuffix=core.example.test`)).toBe(
+      'DefaultEndpointsProtocol=https;AccountName=reviewbot;AccountKey=[masked];EndpointSuffix=core.example.test',
+    );
+  });
+
+  it.each([
+    ['glpat-', 'glp' + 'at-' + T],
+    ['hf_', 'h' + 'f_' + T],
+    ['dop_v1_', 'dop' + '_v1_' + T],
+  ])('masks a token with the prefix %s', (_label, token) => {
+    expect(maskCredentialText(`use ${token} here`)).toBe('use [masked] here');
+  });
+
+  it('leaves a prefix with a short token', () => {
+    const text = 'hf_model and glpat-short';
+    expect(maskCredentialText(text)).toBe(text);
+  });
+
+  it.each([
+    ['access code', `Access code: ${S}`],
+    ['recovery code', `recovery code: ${S}`],
+    ['backup code', `Backup code = ${S}`],
+    ['backup codes', `backup codes: ${S}`],
+    ['p/w', `p/w: ${S}`],
+  ])('masks the label %s', (_label, text) => {
+    gone(text);
+  });
+
+  it.each([
+    'token based sign-in is supported',
+    'the secret santa feature',
+    'api key rotation is planned',
+    'access code field is missing',
+  ])('does not change prose: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+});
+
 describe('credential keys that hold objects and arrays', () => {
   it('masks every string inside, and keeps numbers, flags and the shape', () => {
     expect(maskCredentials({ password: { value: X, hint: 'a', n: 2, ok: true } })).toEqual({ password: { value: MASKED_VALUE, hint: MASKED_VALUE, n: 2, ok: true } });
@@ -859,6 +940,14 @@ describe('cost of the mask', () => {
     ['foreign labels with words', repeat('hasło şifre clave de la cuenta パスワード 密码 ')],
     ['foreign labels and white space', `clave${' '.repeat(MEGABYTE)}x`],
     ['identifiers that start with an underscore', repeat('_authToken _a: ')],
+    ['password labels and tabs with no value', repeat('password\t\t')],
+    ['one label and long tabs', `password${'\t'.repeat(MEGABYTE)}x`],
+    ['token labels and long tokens with no digit', repeat(`token ${'a'.repeat(40)} `)],
+    ['one token label and a long run with no digit', `token ${'a'.repeat(MEGABYTE)}`],
+    ['input tags with no end', repeat('<input type="password" value="a" ')],
+    ['password input tags', repeat('<input type="password" value="a">')],
+    ['new token prefixes that are too short', repeat('glpat-hf_dop_v1_')],
+    ['new labels with no value', repeat('access code backup codes p/w ')],
   ])('masks 1 MB of %s in under 200 ms', (_label, text) => {
     const start = performance.now();
     maskCredentialText(text);

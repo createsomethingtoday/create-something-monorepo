@@ -82,7 +82,7 @@ const PAIR_TAIL = '(?:\\s+/\\s+\\S+|[ \\t]+\\|[ \\t]+[^\\s|]+)?';
 // quotes or brackets and the end of the line), it all goes. A longer line keeps everything after the first word.
 // The extension is bounded and lazy, so each label costs at most 60 steps.
 const LINE_REST = `(?:[ \\t]+[^\\r\\n]{0,60}?(?=["')\\]}>,;]*[ \\t]*(?:\\r?\\n|$)))?`;
-const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase';
+const PASSWORD_LABELS = 'password|passwort|passwd|pwd|passcode|passphrase|access[ _-]?code|recovery[ _-]?codes?|backup[ _-]?codes?|p/w';
 const PASSWORD_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS})${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
 // "Password (admin): X", "Password (test account) - X"
 const PASSWORD_PAREN_TEXT = new RegExp(`${LABEL_START}((?:${PASSWORD_LABELS})\\s*\\([^)\\n]{1,40}\\))${WORD_SEPARATOR}${VALUE}${PAIR_TAIL}${LINE_REST}`, 'gi');
@@ -105,6 +105,8 @@ const PASSWORD_FOR_TEXT = new RegExp(
   `${LABEL_START}(${PASSWORD_LABELS})(\\s+for(?:\\s+[A-Za-z0-9_.'-]{1,30}){1,5}(?:\\s*[:=：]\\s*|\\s+(?:is|was)\\s+))${VALUE}${PAIR_TAIL}${LINE_REST}`,
   'gi',
 );
+// "password<TAB>X": a tab separates a label and its value, as in a row copied from a sheet. One word goes.
+const PASSWORD_TAB_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS}|pw|pin)( *\\t[ \\t]*)${VALUE}`, 'gi');
 // "pass is X", and "pw X", "password X", "Passcode 482913" only for a token of 6 or more characters that holds a digit
 // or a symbol. A token that opens a bracket ("Password (admin): X") is left to the patterns above.
 const PASS_IS_TEXT = new RegExp(`${LABEL_START}(pass)(\\s+is\\s+)(?!\\[masked)(\\S{4,})`, 'gi');
@@ -120,6 +122,14 @@ const CURL_USER_TEXT = /(?<![A-Za-z0-9-])((?:-u|--user)(?:[ \t]+|=)["']?[^\s:"']
 const COOKIE_TEXT = new RegExp(`(?<![A-Za-z0-9-])((?:Set-)?Cookie${SEPARATOR})(?!["']?\\[masked)("[^"\\r\\n]*"|'[^'\\r\\n]*'|[^\\r\\n"']+)`, 'gi');
 // "client secret X": a label and a token of 8 or more characters that holds a digit, with no separator.
 const SECRET_SPACE_TEXT = new RegExp(`${LABEL_START}(client[ _-]?secret|secret[ _-]?key|api[ _-]?key|access[ _-]?token)( )(?!\\[masked)(?=[A-Za-z0-9_\\-.~+/=]*\\d)([A-Za-z0-9_\\-.~+/=]{8,})`, 'gi');
+// "token X", "secret X", "api key X": a token of 16 or more characters that holds a digit, with no separator.
+const TOKEN_SPACE_TEXT = new RegExp(`${LABEL_START}(token|secret|api[ _-]?key)( )(?!\\[masked)(?=[A-Za-z0-9_\\-.~+/=]*\\d)([A-Za-z0-9_\\-.~+/=]{16,})`, 'gi');
+// <input type="password" value="X">, in either order of the attributes: the value goes.
+const INPUT_TAG_TEXT = /<input\b[^<>]{0,1000}>/gi;
+const INPUT_TYPE_PASSWORD = /\stype\s*=\s*["']?password(?![\w-])/i;
+const INPUT_VALUE = /(\svalue\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/i;
+const maskInputTag = (tag: string) =>
+  INPUT_TYPE_PASSWORD.test(tag) ? tag.replace(INPUT_VALUE, (match, head: string, value: string) => (value.includes('[masked') ? match : `${head}"${MASK}"`)) : tag;
 // A label that ends an identifier: adminPassword: X, test_password=X, userPass: X, apiToken: X, _authToken=X. The
 // identifier is read as one bounded run and judged by a second test in the masker, so a word such as "bypass" or "Note" stays.
 const IDENT_SEPARATOR_TEXT = new RegExp(`(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]{1,60})${SEPARATOR}`, 'g');
@@ -127,7 +137,7 @@ const IDENT_VALUE = new RegExp(VALUE, 'y');
 const IDENT_TOKEN_VALUE = /(?![*_`]|["']?\[masked)(?:"[A-Za-z0-9_\-.~+/=]{6,}"|'[A-Za-z0-9_\-.~+/=]{6,}'|[A-Za-z0-9_\-.~+/=]{6,})/y;
 const PASSWORD_WORDS = new Set(['password', 'passwd', 'pwd', 'pass', 'passcode', 'passphrase', 'pin']);
 const TOKEN_WORDS = new Set(['secret', 'token', 'otp', 'apikey']);
-const KEY_PREFIX_WORDS = new Set(['api', 'secret', 'private', 'access', 'client']);
+const KEY_PREFIX_WORDS = new Set(['api', 'secret', 'private', 'access', 'client', 'account']);
 /** Splits camel case and snake case: `adminPassword` and `admin_password` both read as ["admin", "password"]. */
 const identWords = (ident: string) => ident.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[\s_-]+/).filter(Boolean);
 function identLabelKind(ident: string): 'password' | 'token' | null {
@@ -172,7 +182,7 @@ const BEARER_TEXT = /(?<![A-Za-z0-9])(Bearer\s+)(?!\[masked)[A-Za-z0-9._~+/=-]{1
 // Values with no label: a JSON Web Token, and tokens that begin with a known prefix.
 const JWT_TEXT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const PREFIX_TOKEN_TEXT =
-  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,})/g;
+  /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,})/g;
 // A private key block: the body is bounded, so a header with no end costs a bounded read.
 const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
 // | Password | X |  (a table row; the value is the cell after the label cell)
@@ -297,8 +307,11 @@ export function maskCredentialText(text: string): string {
       .replace(SHORT_PASSWORD_TEXT, keepLabel)
       .replace(SECRET_TEXT, keepLabel)
       .replace(PASS_IS_TEXT, keepLabel)
+      .replace(PASSWORD_TAB_TEXT, keepLabel)
       .replace(PASSWORD_SPACE_TEXT, keepLabel)
       .replace(SECRET_SPACE_TEXT, keepLabel)
+      .replace(TOKEN_SPACE_TEXT, keepLabel)
+      .replace(INPUT_TAG_TEXT, maskInputTag)
       .replace(QUERY_TEXT, (_match, head: string) => `${head}${MASK}`)
       .replace(SLACK_WEBHOOK_TEXT, MASK)
       .replace(ENV_TEXT, (match: string, name: string, separator: string, value: string) =>

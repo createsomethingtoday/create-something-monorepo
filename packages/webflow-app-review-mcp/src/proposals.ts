@@ -103,7 +103,10 @@ export interface ProposalStore {
   get(id: string): Promise<ProposalRecord | null>;
   /** Newest first. `createdByAccount` filters in the query, so the limit counts only that account's proposals. */
   list(limit: number, createdByAccount?: string): Promise<ProposalRecord[]>;
-  /** Every proposal whose stored status is proposed or approved (expired ones included; filter with effectiveStatus). */
+  /**
+   * Every proposal whose stored status is proposed or approved (expired ones included; filter with effectiveStatus),
+   * and every executed proposal whose results are not stored yet: its run is still going.
+   */
   listOpen(): Promise<ProposalRecord[]>;
   approve(
     id: string,
@@ -143,6 +146,11 @@ export function executionDeadline(record: ProposalRecord): string | null {
   return record.approvedAt ? new Date(Date.parse(record.approvedAt) + EXECUTION_WINDOW_MS).toISOString() : null;
 }
 
+/** The run started (the status is executed) and its results are not stored yet. */
+export function isRunning(record: ProposalRecord): boolean {
+  return record.status === 'executed' && record.results === null;
+}
+
 /** After a deadline, a proposal that was not approved or an approval that was not run reads as expired. */
 export function effectiveStatus(record: ProposalRecord, now: number): ProposalStatus {
   if (record.status === 'proposed' && now > Date.parse(record.createdAt) + APPROVAL_WINDOW_MS) return 'expired';
@@ -170,7 +178,7 @@ export function createMemoryProposalStore(): ProposalStore & { records: Map<stri
         .map(copy);
     },
     async listOpen() {
-      return [...records.values()].filter((record) => record.status === 'proposed' || record.status === 'approved').map(copy);
+      return [...records.values()].filter((record) => record.status === 'proposed' || record.status === 'approved' || isRunning(record)).map(copy);
     },
     async approve(id, approval) {
       const record = records.get(id);
@@ -308,7 +316,7 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
     },
     async listOpen() {
       await ensureTable();
-      const { results } = await db.prepare(`SELECT * FROM ${TABLE} WHERE status IN ('proposed', 'approved')`).all<ProposalRow>();
+      const { results } = await db.prepare(`SELECT * FROM ${TABLE} WHERE status IN ('proposed', 'approved') OR (status = 'executed' AND results_json IS NULL)`).all<ProposalRow>();
       return results.map(fromRow);
     },
     async approve(id, approval) {

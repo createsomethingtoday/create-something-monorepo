@@ -524,6 +524,19 @@ describe('the D1 store', () => {
     expect((await bot.call('app_review_list_proposals', {})).data.count).toBe(1);
   });
 
+  it('lists a run as open until its results are stored, in both stores', async () => {
+    for (const store of [createMemoryProposalStore(), createD1ProposalStore(await sqliteD1())]) {
+      await store.insert(recordOf('prop_a', []));
+      expect(await store.approve('prop_a', { approvedBy: 'p', approvedAt: new Date(START).toISOString(), lines: [], selfApproved: false, approvedByAccount: 'acct_p', approverIsOnBehalfOf: false })).toBe(true);
+      expect(await store.startExecution('prop_a', 'now')).toBe(true);
+      expect((await store.listOpen()).map((record) => record.id)).toEqual(['prop_a']);
+      await store.saveResults('prop_a', []);
+      expect(await store.listOpen()).toEqual([]);
+      // Run once is intact.
+      expect(await store.startExecution('prop_a', 'now')).toBe(false);
+    }
+  });
+
   it('refuses to reject after the run started', async () => {
     const store = createD1ProposalStore(await sqliteD1());
     await store.insert(recordOf('prop_a', []));
@@ -1090,7 +1103,7 @@ describe('the review feedback field under a proposal line', () => {
     const audit = createMemoryAuditStore();
     const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, audit, client });
     const person = setup({ store, client });
-    return { field, writes, store, bot, person };
+    return { field, writes, store, bot, person, client };
   }
 
   it('stores the field text and its hash in the line, covers it in the hash, and shows it as untrusted text', async () => {
@@ -1130,6 +1143,25 @@ describe('the review feedback field under a proposal line', () => {
     // Another version, and a person on the reviewer profile, are not held.
     expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV2', review_feedback: 'Fix the icon.' })).ok).toBe(true);
     expect((await person.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'A person edits.' })).ok).toBe(true);
+  });
+
+  it('holds the lock while the run is going, and frees it once the results are stored', async () => {
+    const { bot, person, store, client } = shared();
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Fix the scopes.' })).ok).toBe(true);
+    const id = (await bot.call('app_review_propose_decisions', { items: [bareApprove()] })).data.id as string;
+    expect((await person.approve(id)).ok).toBe(true);
+    // The bot tries to save while the line writes: after the feedback check of the line, before its results are stored.
+    let duringRun: Answer | null = null;
+    client.updateVersionReview.mockImplementationOnce(async () => {
+      duringRun = await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Text the approver never saw.' });
+      return { versionId: 'updated' };
+    });
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0].outcome).toBe('ok');
+    expect(duringRun).toMatchObject({ ok: false, error: { code: 'PROPOSAL_PENDING' } });
+    expect(store.records.get(id)!.results).not.toBeNull();
+    // The results are stored and the version is still in review: the bot may save again.
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Other words.' })).ok).toBe(true);
   });
 
   it('lets a bot save again once the proposal ran or expired', async () => {
