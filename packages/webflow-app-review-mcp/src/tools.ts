@@ -11,7 +11,7 @@ import type { DeveloperDocsConfig } from './developer-docs.js';
 import { DOCS_SEARCH_MODES, searchDeveloperDocs } from './developer-docs.js';
 import type { LiveListing, LiveListingConfig } from './live-listing.js';
 import { LIVE_LISTING_STATUSES, LIVE_LISTING_VISIBILITIES, readLiveListing, writeLiveListing } from './live-listing.js';
-import { maskCredentials, maskCredentialText, maskToolResult, type TextResult } from './credentials-mask.js';
+import { maskCredentials, maskedError, maskToolResult, type TextResult } from './credentials-mask.js';
 import { collectIds, hashArgs, hashDraftText, isRateLimited, newAuditId, rateWindowStart, type AuditOutcome, type AuditRow, type AuditStore } from './audit.js';
 import { buildHostedExtensionUrl } from './hosted-extension.js';
 import { accountIdForProfile, isBotProfile, isToolAllowed, toolClassOf, type AccessProfile } from './profiles.js';
@@ -688,19 +688,6 @@ export function registerTools(
     } catch {
       return { outcome: 'ok', errorCode: null };
     }
-  }
-
-  /** A copy of a thrown error with a masked message, stack and details. The prototype and the own fields (such as `code`) stay. */
-  function maskedError(error: unknown): Error {
-    if (!(error instanceof Error)) return new Error(maskCredentialText(String(error)));
-    const copy = Object.create(Object.getPrototypeOf(error)) as Error & { details?: unknown };
-    Object.defineProperties(copy, Object.getOwnPropertyDescriptors(error));
-    copy.message = maskCredentialText(error.message);
-    if (error.stack) copy.stack = maskCredentialText(error.stack);
-    if (copy.details !== undefined) copy.details = maskCredentials(copy.details);
-    const withCause = copy as Error & { cause?: unknown };
-    if (withCause.cause !== undefined) withCause.cause = maskedError(withCause.cause);
-    return copy;
   }
 
   /** Registers a tool only when the profile allows it; bot results pass the credentials mask and the call is recorded first. */

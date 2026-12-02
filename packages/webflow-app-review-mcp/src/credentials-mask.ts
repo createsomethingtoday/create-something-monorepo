@@ -72,8 +72,8 @@ const TAG = '<\\/?(?:b|i|u|em|strong|code|pre|tt|kbd|span|p|br|div|mark|small|fo
 const MARK = `(?:[*_\`]|${TAG})`;
 const SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*)`;
 // After "is" or "was", a plain English word that describes a password is not a value: "no password is stored".
-// When a separator follows the plain word ("password is given: X"), a value follows, so the label still matches.
-const PLAIN_AFTER_IS = '(?!(?:stored|saved|kept|shown|visible|hidden|shared|used|checked|logged|exposed|sent|known|given|entered)\\b(?!\\s*[:=：]))';
+// "password is given: X" is not read here: the lead-word rule below masks the value and keeps the words.
+const PLAIN_AFTER_IS = '(?!(?:stored|saved|kept|shown|visible|hidden|shared|used|checked|logged|exposed|sent|known|given|entered|provided|supplied|as|below|here|follows|not|never|always|only|also|hashed|encrypted|rotated|required|must|should|optional|mandatory)\\b)';
 // "password is X", "password was X", "password - X" (also with a long dash) and "password -> X" only for the labels that are rarely prose on their own.
 const WORD_SEPARATOR = `((?:${MARK}|["']|\\s)*[:=：](?:${MARK}|\\s)*|\\s+(?:is|was)\\s+${PLAIN_AFTER_IS}|\\s+[-–—]\\s+|[ \\t]*(?:->|→)[ \\t]*)`;
 // A value that is already masked stays as it is, so masking twice does not break JSON.
@@ -118,7 +118,7 @@ const PASSWORD_TAB_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS}|pw|pin)(
 // "pass is X", and "pw X", "password X", "Passcode 482913" only for a token of 6 or more characters that holds a digit
 // or a symbol. A token that opens a bracket ("Password (admin): X") is left to the patterns above.
 const PASS_IS_TEXT = new RegExp(`${LABEL_START}(pass)(\\s+is\\s+)${PLAIN_AFTER_IS}(?!\\[masked)(\\S{4,})`, 'gi');
-const PASSWORD_SPACE_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS}|pw)( +)(?![(\\[])(?=\\S*[^\\sA-Za-z])(\\S{6,})`, 'gi');
+const PASSWORD_SPACE_TEXT = new RegExp(`${LABEL_START}(${PASSWORD_LABELS}|pw)( +)${PLAIN_AFTER_IS}(?![(\\[])(?=\\S*[^\\sA-Za-z])(\\S{6,})`, 'gi');
 // "password | X" where X ends the line. A line under it that is a table rule makes it a table header, which maskTables reads.
 const PASSWORD_PIPE_TEXT = new RegExp(
   `${LABEL_START}(${PASSWORD_LABELS})([ \\t]+\\|[ \\t]+)(?!\\[masked)([^\\s|]+)(?=[ \\t]*(?:\\r?\\n|$))(?![ \\t]*\\r?\\n[ \\t]*\\|?[ \\t]*:?-)`,
@@ -193,9 +193,23 @@ const BEARER_TEXT = /(?<![A-Za-z0-9])(Bearer\s+)(?!\[masked)[A-Za-z0-9._~+/=-]{1
 const JWT_TEXT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const PREFIX_TOKEN_TEXT =
   /(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|pypi-[A-Za-z0-9_-]{50,}|dckr_pat_[A-Za-z0-9_-]{20,}|ASIA[A-Z0-9]{16}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bpar]-[A-Za-z0-9-]{10,}|whsec_[A-Za-z0-9]{8,}|shp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_.-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9_-]{20,}|dop_v1_[A-Za-z0-9_-]{20,}|pat[A-Za-z0-9]{14}\.[0-9a-f]{64}|secret_[A-Za-z0-9]{40,}|ntn_[A-Za-z0-9]{40,}|lin_api_[A-Za-z0-9]{30,}|SK[0-9a-f]{32}|key-[0-9a-f]{32}|figd_[A-Za-z0-9_-]{40,}|ATATT[A-Za-z0-9_-]{50,}|glrt-[A-Za-z0-9_-]{20,}|[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})/g;
-// A private key block: the body is bounded, so a header with no end costs a bounded read.
-// The body also takes a backslash: a key inside a JSON string has its line ends written as the two characters `\\n`.
-const PRIVATE_KEY_TEXT = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\s\\]{0,10000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?/g;
+// A private key block: from the BEGIN line to the matching END line, whatever is between them (<br>, quote marks, header lines, dashes, `\n`).
+// With no END line the block runs to the end of the text. Each search runs forward once, so the cost is linear.
+const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/g;
+const PRIVATE_KEY_END = /-----END [A-Z ]{0,30}PRIVATE KEY-----/g;
+function maskPrivateKeys(text: string): string {
+  let out = '';
+  let cursor = 0;
+  PRIVATE_KEY_BEGIN.lastIndex = 0;
+  for (let begin = PRIVATE_KEY_BEGIN.exec(text); begin; begin = PRIVATE_KEY_BEGIN.exec(text)) {
+    PRIVATE_KEY_END.lastIndex = begin.index + begin[0].length;
+    const end = PRIVATE_KEY_END.exec(text);
+    out += text.slice(cursor, begin.index) + MASK;
+    cursor = end ? end.index + end[0].length : text.length;
+    PRIVATE_KEY_BEGIN.lastIndex = cursor;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
 // | Password | X |  (a table row; the value is the cell after the label cell)
 const TABLE_LABEL = `(?:${PASSWORD_LABELS}|${FOREIGN_PASSWORD_LABELS}|pass|pw|pin|otp|secret|token|api[ _-]?key|apikey|client[ _-]?secret|secret[ _-]?key|access[ _-]?token|credentials?|creds)`;
 const TABLE_TEXT = new RegExp(`(\\|(?:[ \\t]|${MARK})*${TABLE_LABEL}(?:[ \\t]|${MARK})*\\|(?:[ \\t]|${MARK})*)(?!\\[masked)([^|\\n \\t][^|\\n]{0,500})`, 'gi');
@@ -298,12 +312,54 @@ function maskPairs(text: string): string {
   });
 }
 
+// A lead word, a short linking phrase (up to 4 words) and a separator, or a phrase that ends in is/are/was: "password is given: X", "pass given - X",
+// "password sent -> X", "the password is as follows: X". The value is the rest of the line, or the next non-empty line when nothing follows the separator.
+const LEAD_LINK = 'is|are|was|were|be|given|provided|sent|set|to|as|follows|following|below|here|shared|supplied|stored|saved|kept|attached|included|listed|noted|the';
+const LEAD_VALUE_TEXT = new RegExp(
+  `${LABEL_START}(?:${PASSWORD_LABELS}|pass|pw)(?![A-Za-z0-9_])(?:${MARK})*(?:[ \\t]+(?:${LEAD_LINK})(?![A-Za-z0-9_])){1,4}` +
+    `(?:(?:${MARK}|[ \\t])*(?:->|=>|[:=：→–—-])(?:${MARK}|[ \\t])*|(?<=\\b(?:is|are|was|were))[ \\t]+${PLAIN_AFTER_IS})`,
+  'gi',
+);
+const CLOSERS = new Set(['"', "'", ')', ']', '}', ',', ';', '>', ' ', '\t', '\r']);
+function maskLeadValues(text: string): string {
+  let out = '';
+  let cursor = 0;
+  for (const found of text.matchAll(LEAD_VALUE_TEXT)) {
+    const start = found.index! + found[0].length;
+    if (start < cursor) continue;
+    let from = start;
+    let eol = text.indexOf('\n', from);
+    if (eol < 0) eol = text.length;
+    if (text.slice(from, eol).trim() === '') {
+      from = -1;
+      for (let lineStart = eol + 1; lineStart <= text.length && lineStart > 0; lineStart = eol + 1) {
+        eol = text.indexOf('\n', lineStart);
+        if (eol < 0) eol = text.length;
+        if (text.slice(lineStart, eol).trim() !== '') {
+          from = lineStart;
+          break;
+        }
+        if (eol >= text.length) break;
+      }
+      if (from < 0) continue;
+    }
+    const line = text.slice(from, eol);
+    let stop = line.length;
+    while (stop > 0 && CLOSERS.has(line[stop - 1]!)) stop -= 1;
+    const value = line.slice(0, stop);
+    const lead = value.length - value.trimStart().length;
+    if (value.trim() === '' || value.trimStart().startsWith('[masked')) continue;
+    out += `${text.slice(cursor, from)}${value.slice(0, lead)}${MASK}`;
+    cursor = from + value.length;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+
 export function maskCredentialText(text: string): string {
   const clean = text.replace(ZERO_WIDTH, '');
   const keepLabel = (_match: string, label: string, separator: string) => `${label}${separator}${MASK}`;
   const masked = maskPairs(maskLines(maskTables(maskIdentifierLabels(
-    clean
-      .replace(PRIVATE_KEY_TEXT, MASK)
+    maskLeadValues(maskPrivateKeys(clean))
       .replace(JWT_TEXT, MASK)
       .replace(PREFIX_TOKEN_TEXT, MASK)
       .replace(URL_USERINFO_TEXT, (_match, head: string) => `${head}${MASK}`)
@@ -341,6 +397,34 @@ export function maskCredentialText(text: string): string {
 
 /** Deeper than any real answer: the part below is hidden as one value. */
 const MAX_DEPTH = 64;
+
+/**
+ * A copy of a thrown error with every own string field masked (`message`, `stack`, `body`, ...), its `cause`, and each entry of `errors`
+ * (an AggregateError). The prototype and the other own fields (such as `code`) stay. A cycle or a chain deeper than MAX_DEPTH ends in a masked stand-in.
+ */
+export function maskedError(error: unknown, seen: WeakMap<object, Error> = new WeakMap(), depth = 0): Error {
+  if (!(error instanceof Error)) return new Error(maskCredentialText(String(error)));
+  const known = seen.get(error);
+  if (known) return known;
+  if (depth > MAX_DEPTH) return new Error(MASKED_VALUE);
+  const copy = Object.create(Object.getPrototypeOf(error)) as Error;
+  seen.set(error, copy);
+  const maskField = (key: string, field: unknown): unknown => {
+    if (field instanceof Error) return maskedError(field, seen, depth + 1);
+    return maskCredentials({ [key]: field })[key];
+  };
+  for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(error))) {
+    let field: unknown;
+    try {
+      field = 'value' in descriptor ? descriptor.value : Reflect.get(error, key);
+    } catch {
+      field = MASKED_VALUE;
+    }
+    const masked = key === 'errors' && Array.isArray(field) ? field.map((entry, index) => maskField(String(index), entry)) : maskField(key, field);
+    Object.defineProperty(copy, key, { value: masked, writable: true, enumerable: descriptor.enumerable, configurable: true });
+  }
+  return copy;
+}
 
 export function maskCredentials<T>(value: T): T {
   return walk(value, 0) as T;

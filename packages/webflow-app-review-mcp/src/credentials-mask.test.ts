@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createMemoryAuditStore } from './audit.js';
 import type { AirtableClient } from './airtable.js';
-import { CREDENTIAL_KEYS, MASKED_VALUE, maskCredentialText, maskCredentials, maskResourceResult, maskTextItem, maskToolResult } from './credentials-mask.js';
+import { CREDENTIAL_KEYS, MASKED_VALUE, maskCredentialText, maskCredentials, maskedError, maskResourceResult, maskTextItem, maskToolResult } from './credentials-mask.js';
 import { FIELD_IDS } from './schema.js';
 import type { AccessProfile } from './profiles.js';
 import type { ReviewCommentsClient } from './review-comments.js';
@@ -1094,6 +1094,134 @@ describe('shapes added after the third security review', () => {
   });
 });
 
+describe('a value after a lead word and a linking phrase', () => {
+  const V = 'Zq7pLm2xV9';
+  const long = ' and then a long explanation that goes on for well over sixty characters in total';
+  it.each([
+    `password is given: ${V}`,
+    `password is given: ${V}${long}`,
+    `password is given:\n${V}`,
+    `password is given:\n\n  ${V}\nnext line`,
+    `password given - ${V}`,
+    `password sent -> ${V}`,
+    `password provided: ${V}`,
+    `the password is as follows: ${V}`,
+    `pass is given: ${V}`,
+    `pass is given: ${V}${long}`,
+    `password given => ${V}`,
+    `password set to: ${V}`,
+    `password is given \u2014 ${V}`,
+    `**Password is given:** ${V}`,
+    `pwd given is ${V}`,
+    `passphrase provided below: ${V}`,
+    `The password is stored: ${V}`,
+    `{"note": "password is given: ${V}"}`,
+  ])('hides the value in %j', (text) => {
+    const masked = maskCredentialText(text);
+    expect(masked).not.toContain(V);
+    expect(masked).toContain('[masked]');
+    expect(maskCredentialText(masked)).toBe(masked);
+  });
+
+  it('keeps the lead word and the linking phrase', () => {
+    expect(maskCredentialText(`password is given: ${V}`)).toBe('password is given: [masked]');
+    expect(maskCredentialText(`password given - ${V}`)).toBe('password given - [masked]');
+    expect(maskCredentialText(`password sent -> ${V}`)).toBe('password sent -> [masked]');
+    expect(maskCredentialText(`password provided: ${V}`)).toBe('password provided: [masked]');
+    expect(maskCredentialText(`the password is as follows: ${V}`)).toBe('the password is as follows: [masked]');
+    expect(maskCredentialText(`pass is given: ${V}`)).toBe('pass is given: [masked]');
+    expect(maskCredentialText(`password is given:\n${V}\nnext`)).toBe('password is given:\n[masked]\nnext');
+  });
+
+  it('masks the value of a note inside JSON text and keeps the JSON valid', () => {
+    const masked = maskTextItem(JSON.stringify({ note: `password is given: ${V}`, other: 'x' }));
+    expect(masked).not.toContain(V);
+    expect(JSON.parse(masked)).toEqual({ note: 'password is given: [masked]', other: 'x' });
+  });
+
+  it.each([
+    'The password field is required.',
+    'The password is not shown to the reviewer.',
+    'The password reset email arrives within a minute.',
+    'A password manager is supported, and the password policy is documented.',
+  ])('keeps the meaning of the sentence: %s', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+
+  it('may hide more than the value when the line is prose with a separator', () => {
+    expect(maskCredentialText('password is stored: hashed with bcrypt')).not.toContain('bcrypt');
+  });
+});
+
+describe('a private key block', () => {
+  const B = 'MIIEvQ' + 'A1b2C3d4'.repeat(6);
+  const BEGIN = '-----BEGIN ' + 'PRIVATE KEY-----';
+  const END = '-----END ' + 'PRIVATE KEY-----';
+  it.each([
+    ['real newlines', `${BEGIN}\n${B}\n${B}\n${END}`],
+    ['literal \\n', `${BEGIN}\\n${B}\\n${B}\\n${END}`],
+    ['<br>', `${BEGIN}<br>${B}<br>${B}<br>${END}`],
+    ['<br/>', `${BEGIN}<br/>${B}<br/>${B}<br/>${END}`],
+    ['quoted mail', `> ${BEGIN}\n> ${B}\n> ${B}\n> ${END}`],
+    ['header lines', `${BEGIN}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\n${B}\n${END}`],
+    ['a dash in the body', `${BEGIN}\n${B}-${B}\n${B}\n${END}`],
+    ['\\r\\n', `${BEGIN}\\r\\n${B}\\r\\n${END}`],
+    ['no END line', `${BEGIN}\n${B}\n> ${B}-${B}`],
+  ])('is hidden with %s', (_label, text) => {
+    const masked = maskCredentialText(`before ${text}`);
+    expect(masked).not.toContain(B);
+    expect(masked).not.toContain('Proc-Type');
+    expect(masked).not.toContain('DEK-Info');
+    expect(masked).toMatch(/^before (> )?\[masked\]/);
+  });
+
+  it('keeps the text after the END line and masks a second block', () => {
+    expect(maskCredentialText(`${BEGIN}<br>${B}<br>${END} after ${BEGIN}\n${B}\n${END}!`)).toBe('[masked] after [masked]!');
+  });
+});
+
+describe('maskedError', () => {
+  const V = 'Zq7pLm2xV9';
+  it('masks message, stack, body, details and the other own strings, and keeps the type and code', () => {
+    class ApiError extends Error {
+      code = 'E_API';
+      body = `password: ${V}`;
+      details = { note: `pin: ${V}` };
+    }
+    const error = new ApiError(`password: ${V}`);
+    const copy = maskedError(error) as ApiError;
+    expect(copy).toBeInstanceOf(ApiError);
+    expect(copy.code).toBe('E_API');
+    expect(JSON.stringify([copy.message, copy.stack, copy.body, copy.details])).not.toContain(V);
+    expect(error.body).toContain(V);
+  });
+
+  it('survives a cycle in cause and in errors', () => {
+    const a = new Error(`password: ${V}`);
+    const b = new Error(`token: ${V}${V}`, { cause: a });
+    (a as Error & { cause?: unknown }).cause = b;
+    const copy = maskedError(a);
+    expect(copy.message).not.toContain(V);
+    expect((copy.cause as Error).message).not.toContain(V);
+    const agg = new AggregateError([a, `secret=${V}${V}`], `pin: ${V}`);
+    (agg.errors as unknown[]).push(agg);
+    const copyAgg = maskedError(agg) as AggregateError;
+    expect(copyAgg.message).not.toContain(V);
+    expect((copyAgg.errors[0] as Error).message).not.toContain(V);
+    expect(String(copyAgg.errors[1])).not.toContain(V);
+  });
+
+  it('stops a very long cause chain', () => {
+    let error = new Error(`password: ${V}`);
+    for (let i = 0; i < 500; i += 1) error = new Error(`e${i}`, { cause: error });
+    expect(() => maskedError(error)).not.toThrow();
+  });
+
+  it('turns a value that is not an error into a masked error', () => {
+    expect(maskedError(`password: ${V}`).message).toBe('password: [masked]');
+  });
+});
+
 describe('cost of the mask', () => {
   const MEGABYTE = 1024 * 1024;
   const repeat = (unit: string) => unit.repeat(Math.ceil(MEGABYTE / unit.length)).slice(0, MEGABYTE);
@@ -1162,6 +1290,9 @@ describe('cost of the mask', () => {
     ['one long signed URL value', `?sig=${'a'.repeat(MEGABYTE)}`],
     ['one long run of prefix characters', `figd_${'a'.repeat(MEGABYTE)}`],
     ['one long PyPI prefix run', `pypi-${'a'.repeat(MEGABYTE)}`],
+    ['lead words with linking phrases', repeat('password is given - pass set to: pw as follows ')],
+    ['lead words and blank lines', repeat('password is given:\n \n')],
+    ['private key headers and ends', repeat('-----BEGIN PRIVATE KEY----- -----END PRIVATE KEY-----')],
     ['short new prefixes and labels', repeat('pypi- dckr_pat_ ASIA pass code passkey is stored X-Goog-Signature= ')],
   ])('masks 1 MB of %s in linear time', (_label, text) => {
     // A pattern that backtracks takes many seconds on 1 MB. The slowest case here takes about
