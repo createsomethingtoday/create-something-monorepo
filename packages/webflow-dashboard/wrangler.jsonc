@@ -44,7 +44,10 @@
 	"vars": {
 		"ENVIRONMENT": "production",
 		// First-party template view beacon (packages/webflow-template-views, Webflow Hosting account).
-		"TEMPLATE_VIEWS_STATS_URL": "https://webflow-template-views.webflow-inc.workers.dev"
+		"TEMPLATE_VIEWS_STATS_URL": "https://webflow-template-views.webflow-inc.workers.dev",
+		// "on": the edit form of a listing shows "Make options from my published site" and the
+		// thumbnail-options routes answer. With each other value nothing shows and the routes refuse.
+		"THUMBNAIL_MAKER": "on"
 	}
 
 	// Cron triggers: NOT available here. This is a Pages project, and scheduled
