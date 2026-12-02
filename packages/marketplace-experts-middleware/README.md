@@ -60,11 +60,13 @@ Variables in `wrangler.jsonc`: `ALLOWED_ORIGINS` (comma-separated) and `INTAKE_M
 
 ## Cutover
 
-1. Deploy with `INTAKE_MODE` set to `dry-run` and set the secrets. `GET /health` must return `"ready": true`.
-2. Add `https://<worker host>/intake/<key>` as a second webhook on the Jotform form. Compare the `intake_dry_run` and `intake_spam` log lines with the Pipedream runs. Put the logged `formId` into `EXPERTS_INTAKE`.
-3. Change the page code on the site to call the read routes.
-4. Set `INTAKE_MODE` to `live` and deploy. Then remove the Pipedream webhook from the form. A submission in the short overlap can make two records with the same Jotform id. Delete one of them.
+1. Set the secrets and deploy. `GET /health` must return `"ready": true`.
+2. Compare before a caller changes. Call each read route and the Pipedream endpoint with the same id; the bodies must be the same. Compare the intake mapping with the values that Pipedream sent for past submissions. With `INTAKE_MODE` set to `dry-run`, a test submission writes nothing.
+3. Change the page code on the site to call the read routes. Publish to the staging site first and check the pages there.
+4. With `INTAKE_MODE` set to `live`, replace the Pipedream webhook URL on the Jotform form with `https://<worker host>/intake/<key>`. Do not keep the two webhooks: Pipedream does not look for a record that is there, so one submission can make two records.
 5. Look for traffic that still arrives at Pipedream. It shows a caller that is not known. Then turn the workflows off and revoke the old Airtable token.
+
+Keep `INTAKE_MODE` set to `live` in `wrangler.jsonc` after the cutover. A deploy with `dry-run` drops each submission without an error.
 
 If a write fails 3 times, the Worker answers 502, writes an `intake_failed` log line with the submission id and sends the alert. The submission stays in the Jotform inbox.
 

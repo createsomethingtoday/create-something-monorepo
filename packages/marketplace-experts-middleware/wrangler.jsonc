@@ -16,8 +16,10 @@
   ],
   "vars": {
     // Airtable ids, field names and the spam blocklist come from secrets (the repo is public).
-    "ALLOWED_ORIGINS": "https://experts.webflow.com,https://webflow.com,https://www.webflow.com",
-    // "dry-run" parses and logs each submission and writes nothing. Set "live" at cutover.
-    "INTAKE_MODE": "dry-run"
+    // The webflow.io origin is the staging site, for a page check before a publish to production.
+    "ALLOWED_ORIGINS": "https://experts.webflow.com,https://webflow.com,https://www.webflow.com,https://experts-2022.webflow.io",
+    // "live" writes to Airtable. "dry-run" reads, checks and logs each submission and writes nothing.
+    // Keep "live" after the cutover: a deploy with "dry-run" drops each submission without an error.
+    "INTAKE_MODE": "live"
   }
 }
