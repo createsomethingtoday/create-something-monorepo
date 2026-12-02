@@ -1367,6 +1367,24 @@ describe('shapes found by the fourth safety pass', () => {
     expect(maskCredentials(record)).toEqual(record);
   });
 
+  // A third made-up value: a plain word with no digit and no symbol.
+  const WORD = 'sunshinecat';
+  it.each([
+    `Sign in with demo/${WORD}`, `Log in as rev with ${WORD}`, `Log in as rev with the password ${WORD}`, `The sign in code is ${WORD}`,
+    `We reset the password to ${WORD}`, `Credentials\n\nrev@example.test\n\n${WORD}`, `Test credentials: rev@example.test and ${WORD}`,
+    `Test credentials: rev@example.test; ${WORD}`, `Test credentials: rev@example.test // ${WORD}`, `Test credentials: rev@example.test + ${WORD}`,
+  ])('hides a plain-word password in %j', (text) => {
+    expect(maskCredentialText(text)).not.toContain(WORD);
+  });
+
+  it.each([
+    'Sign in to the dashboard and open the Apps panel.', 'The login page loads in two seconds.', 'Sign in with your Webflow account.',
+    'The password is [masked] and the next step is the Apps panel.', 'Reset the panel to its first state.',
+    'Write to rev@example.test and include the name of the app.',
+  ])('leaves the sentence %j as it is', (text) => {
+    expect(maskCredentialText(text)).toBe(text);
+  });
+
   it('hides a plain word after an address and a comma only with an intro word', () => {
     expect(maskCredentialText('Login: demo@example.test, correcthorse')).toBe('Login: demo@example.test, [masked]');
     expect(maskCredentialText('Write to help@example.test, weekdays only')).toBe('Write to help@example.test, weekdays only');
@@ -1495,6 +1513,7 @@ describe('cost of the mask', () => {
     ['HTML rows with no end', repeat('<tr><td>Password</td>')],
     ['character references', repeat('&amp;&#119;&colon;&bogus; ')],
     ['a value before a label word', repeat('abc123def is the abc123def (pass ')],
+    ['sign-in words with no value', 'log in as sign in with login account demo test credentials [masked] and '.repeat(12000)],
     ['accents in words', repeat('pas\u015Bwor caf\u00E9 ')],
   ])('masks 1 MB of %s in linear time', async (_label, text) => {
     // Each case blocks the thread. One turn of the event loop between cases lets the test runner get its messages through;

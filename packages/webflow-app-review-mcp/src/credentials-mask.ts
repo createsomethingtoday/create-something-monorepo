@@ -426,7 +426,7 @@ function maskPairs(text: string): string {
 // or a symbol goes. After a comma, a colon, a dash, an arrow or a slash, and with an intro word (login, credentials, account, demo, test)
 // on the line or the line before, a plain word of 4 or more characters goes too. An address inside a URL is not read.
 const ADDRESS = '[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,8}';
-const ADDRESS_MARK = '(?:[ \\t]*[,;:][ \\t]*|[ \\t]+(?:-{1,2}>?|=>|\\/{1,2}|[|–—→➜»])[ \\t]+)';
+const ADDRESS_MARK = '(?:[ \\t]*[,;:][ \\t]*|[ \\t]+(?:-{1,2}>?|=>|\\/{1,2}|[|+–—→➜»])[ \\t]+)';
 const ADDRESS_WORD = '[ \\t]+(?:and|with|then|plus|&)[ \\t]+';
 const ADDRESS_LABEL = `(?:\\(?(?:(?:the|a|its)[ \\t]+)?(?:${PASSWORD_LABELS}|pass|pw|code|pin|secret|token|key)[ \\t]*[:=]?[ \\t]*|\\()?`;
 const ADDRESS_VALUE_TEXT = new RegExp(
@@ -435,12 +435,42 @@ const ADDRESS_VALUE_TEXT = new RegExp(
 );
 const TOKEN_LIKE = /^(?=.*[\d!#$%^&*+=?~_]).{6,}$/;
 const PLAIN_AFTER_ADDRESS = /^(?:then|and|please|click|sign|select|open|enter|with|the|see|use|uses|password|pass|login|from|into|your|this|that|will|must|should|have|when)$/i;
-function maskAddressValues(text: string): string {
+// With `words`, a joining word (and, with, then, plus) or a space counts as a mark: the first pass, before a label rule can hide the address.
+function maskAddressValues(text: string, words = false): string {
   if (!text.includes('@')) return text;
   return text.replace(ADDRESS_VALUE_TEXT, (match: string, head: string, mark: string | undefined, value: string, offset: number) => {
     if (TOKEN_LIKE.test(value)) return `${head}${MASK}`;
-    return mark !== undefined && !PLAIN_AFTER_ADDRESS.test(value) && pairIntro(text, offset) ? `${head}${MASK}` : match;
+    return (mark !== undefined || words) && !PLAIN_AFTER_ADDRESS.test(value.replace(/\.$/, '')) && pairIntro(text, offset) ? `${head}${MASK}` : match;
   });
+}
+
+// A sign-in phrase with a plain word as the password. The value has no digit and no symbol, so the words around it are the only sign.
+// "Sign in with demo/X", "Log in as rev with X", "sign in code is X", "We reset the password to X".
+const SIGN_IN = '(?<![A-Za-z])(?:log|sign)[ -]?(?:in|on)';
+const PLAIN_VALUE = `(?!\\[masked)([^\\s()|,;<>"']{4,200})`;
+const SIGN_IN_PAIR_TEXT = new RegExp(`(${SIGN_IN}[ \\t]+(?:with|using|as)[ \\t]+[\\w.@+-]{2,64}[ \\t]*[/|:][ \\t]*)${PLAIN_VALUE}`, 'gi');
+const SIGN_IN_AS_TEXT = new RegExp(
+  `(${SIGN_IN}[ \\t]+as[ \\t]+[\\w.@+-]{2,64}[ \\t]+(?:with|using)[ \\t]+(?:(?:the[ \\t]+)?(?:password|pass|pw|code)[ \\t]+)?)${PLAIN_VALUE}`,
+  'gi',
+);
+const SIGN_IN_CODE_TEXT = new RegExp(`(${SIGN_IN}[ \\t]+(?:code|pin|key)[ \\t]*(?:is[ \\t]|[:=])[ \\t]*)${PLAIN_VALUE}`, 'gi');
+const RESET_TO_TEXT = new RegExp(
+  `((?<![A-Za-z])(?:set|reset|changed|updated)[ \\t]+(?:(?:the|your|its|a|their|my|our)[ \\t]+)?(?:${PASSWORD_LABELS}|pw|pass)[ \\t]+to[ \\t]+)${PLAIN_VALUE}`,
+  'gi',
+);
+// A heading that is only an intro word, then a line that is only an address, then a line that is only one word.
+const HEADING_PAIR_TEXT = new RegExp(
+  `(^[ \\t]*(?:test[ \\t]+)?(?:credentials?|login|account|demo)[ \\t]*:?[ \\t]*\\r?\\n(?:[ \\t]*\\r?\\n){0,2}[ \\t]*(?:${ADDRESS}|\\[masked\\])[ \\t]*\\r?\\n(?:[ \\t]*\\r?\\n){0,2}[ \\t]*)(?!\\[masked)(\\S{4,200})(?=[ \\t]*\\r?$)`,
+  'gim',
+);
+const headOnly = (_match: string, head: string) => `${head}${MASK}`;
+function maskSignInPhrases(text: string): string {
+  return text
+    .replace(SIGN_IN_PAIR_TEXT, headOnly)
+    .replace(SIGN_IN_AS_TEXT, headOnly)
+    .replace(SIGN_IN_CODE_TEXT, headOnly)
+    .replace(RESET_TO_TEXT, headOnly)
+    .replace(HEADING_PAIR_TEXT, headOnly);
 }
 
 // A lead word, a short linking phrase (up to 4 words) and a separator, or a phrase that ends in is/are/was: "password is given: X", "pass given - X",
@@ -559,8 +589,8 @@ function plainLabelWord(word: string): string {
 
 function runMasks(clean: string): string {
   const keepLabel = (_match: string, label: string, separator: string) => `${label}${separator}${MASK}`;
-  return maskAddressValues(maskPairs(maskLines(maskHtmlTables(maskTables(maskIdentifierLabels(
-    maskLeadValues(maskPrivateKeys(clean))
+  return maskSignInPhrases(maskAddressValues(maskPairs(maskLines(maskHtmlTables(maskTables(maskIdentifierLabels(
+    maskLeadValues(maskPrivateKeys(maskAddressValues(clean, true)))
       .replace(JWT_TEXT, MASK)
       .replace(PREFIX_TOKEN_TEXT, MASK)
       .replace(URL_USERINFO_TEXT, (_match, head: string) => `${head}${MASK}`)
@@ -604,7 +634,7 @@ function runMasks(clean: string): string {
       .replace(TABLE_TEXT, (_match, head: string, cell: string) => `${head}${MASK}${cell.slice(cell.trimEnd().length)}`)
       .replace(PASSWORD_PIPE_TEXT, keepLabel)
       .replace(LOGIN_TEXT, (_match, label: string, separator: string, user: string) => `${label}${separator}${user}${MASK}`),
-  ))))));
+  )))))));
 }
 
 export function maskCredentialText(text: string): string {
