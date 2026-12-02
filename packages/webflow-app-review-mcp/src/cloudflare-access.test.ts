@@ -8,10 +8,13 @@ import {
 } from 'jose';
 import { describe, expect, it } from 'vitest';
 
+import type { AccessProfile } from './profiles.js';
+
 import {
   cloudflareAccessServePath,
   isCloudflareAccessMcpPath,
   parseAllowedEmails,
+  parseBotServiceTokens,
   parseReviewerDirectory,
   resolveCloudflareAccessRequest,
 } from './cloudflare-access.js';
@@ -36,6 +39,19 @@ async function signer() {
 
   return {
     jwks: createLocalJWKSet({ keys: [publicJwk] }),
+    /** An Access service token assertion: no email, an empty `sub`, the client id in `common_name`. */
+    signService: (commonName: string, extra: Record<string, unknown> = {}) => new SignJWT({
+      type: 'app',
+      sub: '',
+      common_name: commonName,
+      ...extra,
+    })
+      .setProtectedHeader({ alg: 'RS256', kid: KEY_ID })
+      .setIssuer(TEAM_DOMAIN)
+      .setAudience(POLICY_AUD)
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey),
     sign: (input: {
       email?: string;
       issuer?: string;
@@ -209,3 +225,130 @@ describe('Cloudflare Access boundary', () => {
     });
   });
 });
+
+describe('bot identity by Access service token', () => {
+  const botTokens = parseBotServiceTokens(JSON.stringify({
+    'read-client.access': { bot: 'paragon', profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
+    'draft-client.access': { bot: 'paragon', profile: 'bot-draft', onBehalfOf: 'acct_wf_pablo' },
+    'decide-client.access': { bot: 'paragon', profile: 'bot-decide', onBehalfOf: 'acct_wf_pablo' },
+    'orphan-client.access': { bot: 'paragon', profile: 'bot-read', onBehalfOf: 'acct_not_in_directory' },
+  }));
+
+  async function resolve(assertion: string, profile: AccessProfile, tokens = botTokens) {
+    const { jwks } = await keys;
+    return resolveCloudflareAccessRequest({
+      request: new Request('https://app-review.example.test/access/mcp', { headers: { 'Cf-Access-Jwt-Assertion': assertion } }),
+      teamDomain: TEAM_DOMAIN,
+      audience: POLICY_AUD,
+      allowedDomain: 'webflow.com',
+      allowedEmails: parseAllowedEmails('pablo.miranda@webflow.com'),
+      directory,
+      botTokens: tokens,
+      profile,
+      jwks,
+    });
+  }
+  const keys = signer();
+
+  it('quotes the claims of a service token: type app, empty sub, no email, client id in common_name', async () => {
+    const { signService } = await keys;
+    const result = await resolve(await signService('draft-client.access'), 'bot-draft');
+    expect(result).toEqual({
+      ok: true,
+      subject: 'draft-client.access',
+      accountId: 'bot:paragon',
+      email: 'pablo.miranda@webflow.com',
+      name: 'Pablo Miranda',
+      identity: 'service-token',
+      botName: 'paragon',
+      onBehalfOf: 'acct_wf_pablo',
+    });
+  });
+
+  it('accepts a token on its own bot path and on a lower one', async () => {
+    const { signService } = await keys;
+    for (const [client, paths] of [
+      ['read-client.access', ['bot-read']],
+      ['draft-client.access', ['bot-read', 'bot-draft']],
+      ['decide-client.access', ['bot-read', 'bot-draft', 'bot-decide']],
+    ] as const) {
+      for (const path of paths) {
+        expect(await resolve(await signService(client), path), `${client} on ${path}`).toMatchObject({ ok: true, accountId: 'bot:paragon' });
+      }
+    }
+  });
+
+  it('refuses a token on a higher bot path', async () => {
+    const { signService } = await keys;
+    expect(await resolve(await signService('read-client.access'), 'bot-draft')).toMatchObject({ ok: false, status: 403, code: 'forbidden' });
+    expect(await resolve(await signService('read-client.access'), 'bot-decide')).toMatchObject({ ok: false, status: 403 });
+    expect(await resolve(await signService('draft-client.access'), 'bot-decide')).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it('refuses a token on the reviewer path, whatever its profile', async () => {
+    const { signService } = await keys;
+    for (const client of ['read-client.access', 'draft-client.access', 'decide-client.access']) {
+      expect(await resolve(await signService(client), 'reviewer')).toMatchObject({ ok: false, status: 403, code: 'forbidden' });
+    }
+    // A call that names no path profile is the reviewer path too.
+    const { jwks } = await keys;
+    expect(await resolveCloudflareAccessRequest({
+      request: new Request('https://app-review.example.test/access/mcp', { headers: { 'Cf-Access-Jwt-Assertion': await signService('decide-client.access') } }),
+      teamDomain: TEAM_DOMAIN, audience: POLICY_AUD, allowedDomain: 'webflow.com', allowedEmails: new Set(), directory, botTokens, jwks,
+    })).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it('refuses a service token that is not in the map, or when no map is set', async () => {
+    const { signService } = await keys;
+    expect(await resolve(await signService('unknown-client.access'), 'bot-read')).toMatchObject({ ok: false, status: 401, code: 'unauthorized' });
+    expect(await resolve(await signService('read-client.access'), 'bot-read', new Map())).toMatchObject({ ok: false, status: 401 });
+    expect(await resolve(await signService('read-client.access'), 'bot-read', parseBotServiceTokens(undefined))).toMatchObject({ ok: false, status: 401 });
+    expect(await resolve(await signService('read-client.access'), 'bot-read', parseBotServiceTokens('not json'))).toMatchObject({ ok: false, status: 401 });
+    expect(await resolve(await signService('constructor'), 'bot-read')).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it('refuses a token whose reviewer is not in the directory', async () => {
+    const { signService } = await keys;
+    expect(await resolve(await signService('orphan-client.access'), 'bot-read')).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it('does not treat a token as a bot when it carries an email or a subject', async () => {
+    const { signService } = await keys;
+    // An email with an empty subject is neither a bot nor a person.
+    expect(await resolve(await signService('read-client.access', { email: 'pablo.miranda@webflow.com' }), 'bot-read')).toMatchObject({ ok: false, status: 401 });
+    // A person whose token also names a mapped client id stays a person, with no bot fields.
+    const person = await resolve(await signService('decide-client.access', { email: 'pablo.miranda@webflow.com', sub: 'access-user-pablo' }), 'bot-decide');
+    expect(person).toEqual({ ok: true, subject: 'access-user-pablo', accountId: 'acct_wf_pablo', email: 'pablo.miranda@webflow.com', name: 'Pablo Miranda' });
+    expect(await resolve(await signService('decide-client.access', { email: 'someone.else@webflow.com', sub: 'x' }), 'bot-decide')).toMatchObject({ ok: false, status: 403 });
+    // A subject without an email is not a service token.
+    expect(await resolve(await signService('read-client.access', { sub: 'some-user' }), 'bot-read')).toMatchObject({ ok: false, status: 401 });
+    // Only an app token counts.
+    expect(await resolve(await signService('read-client.access', { type: 'service' }), 'bot-read')).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it('keeps a person working on every path, with no bot fields', async () => {
+    const { sign } = await keys;
+    for (const profile of ['reviewer', 'bot-read', 'bot-draft', 'bot-decide'] as const) {
+      const result = await resolve(await sign(), profile);
+      expect(result).toEqual({ ok: true, subject: 'access-user-pablo', accountId: 'acct_wf_pablo', email: 'pablo.miranda@webflow.com', name: 'Pablo Miranda' });
+    }
+  });
+
+  it('ignores a malformed entry and keeps the good ones', () => {
+    const tokens = parseBotServiceTokens(JSON.stringify({
+      good: { bot: 'paragon', profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
+      reviewerProfile: { bot: 'paragon', profile: 'reviewer', onBehalfOf: 'acct_wf_pablo' },
+      unknownProfile: { bot: 'paragon', profile: 'bot-admin', onBehalfOf: 'acct_wf_pablo' },
+      noBot: { profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
+      emptyBot: { bot: ' ', profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
+      noReviewer: { bot: 'paragon', profile: 'bot-read' },
+      notAnObject: 'bot-read',
+      nothing: null,
+      list: [],
+    }));
+    expect([...tokens.keys()]).toEqual(['good']);
+    expect(parseBotServiceTokens('[]').size).toBe(0);
+    expect(parseBotServiceTokens('')).toEqual(new Map());
+  });
+});
+

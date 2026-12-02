@@ -22,6 +22,7 @@ import {
   cloudflareAccessServePath,
   isCloudflareAccessMcpPath,
   parseAllowedEmails,
+  parseBotServiceTokens,
   parseReviewerDirectory,
   resolveCloudflareAccessRequest,
 } from '../src/cloudflare-access.js';
@@ -29,7 +30,8 @@ import { DEFAULT_AIRTABLE_BASE_ID, DEFAULT_GOVERNANCE_FINDINGS_TABLE_ID } from '
 import { registerPrompts } from '../src/prompts.js';
 import { attachRequestProps } from '../src/request-context.js';
 import { registerResources } from '../src/resources.js';
-import { isBotProfile, profileFromAccessPath, type AccessProfile } from '../src/profiles.js';
+import { isBotProfile, profileFromAccessPath, withoutHiddenResources, type AccessProfile } from '../src/profiles.js';
+import { createD1ProposalStore } from '../src/proposals.js';
 import { registerTools } from '../src/tools.js';
 import type { DocsIndexBinding } from '../src/developer-docs.js';
 import { maskToolResult } from '../src/credentials-mask.js';
@@ -82,6 +84,8 @@ interface Env {
   DOCS_INDEX?: DocsIndexBinding;
   /** "1" also masks credential fields in answers to the reviewer profile. Unset = reviewers see them as before. */
   MASK_CREDENTIALS_FOR_REVIEWERS?: string;
+  /** JSON map of Access service token client ids to a bot identity. Unset = no bot identity exists and every service token is refused. */
+  BOT_SERVICE_TOKENS?: string;
 }
 
 type RequestProps = {
@@ -90,6 +94,9 @@ type RequestProps = {
   name?: string | null;
   authMode?: 'legacy' | 'cloudflare-access';
   profile?: AccessProfile;
+  identity?: 'person' | 'service-token';
+  botName?: string;
+  onBehalfOf?: string;
 };
 
 export function validateApiKey(request: Request, env: Env): Response | null {
@@ -116,7 +123,8 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
     });
     if (this.env.TELEMETRY_DB) {
       enableTelemetry(
-        this.server,
+        // The activity resource lists other callers' accounts and error text, so a bot profile gets none.
+        withoutHiddenResources(this.server, profile),
         this.env.TELEMETRY_DB as unknown as Parameters<typeof enableTelemetry>[1],
         'webflow-app-review-mcp',
         () => {
@@ -155,7 +163,14 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
       () => reviewComments,
       () => ({ apiKey: this.env.MARKETPLACE_ADMIN_API_KEY }),
       () => ({ index: this.env.DOCS_INDEX ?? null }),
-      { profile, maskCredentialsForReviewers: this.env.MASK_CREDENTIALS_FOR_REVIEWERS?.trim() === '1' },
+      {
+        profile,
+        maskCredentialsForReviewers: this.env.MASK_CREDENTIALS_FOR_REVIEWERS?.trim() === '1',
+        identity: this.props?.identity,
+        actor: isBotProfile(profile) ? `${this.props?.accountId ?? 'operator'}#${profile}` : (this.props?.accountId ?? 'operator'),
+        // No D1 means no proposals: they never fall back to memory in the Worker.
+        proposals: this.env.TELEMETRY_DB ? createD1ProposalStore(this.env.TELEMETRY_DB as unknown as Parameters<typeof createD1ProposalStore>[0]) : null,
+      },
     );
     registerPrompts(this.server);
   }
@@ -220,6 +235,8 @@ async function authenticateWithCloudflareAccess(
     allowedDomain: allowedDomain(env),
     allowedEmails: parseAllowedEmails(env.OAUTH_ALLOWED_EMAILS),
     directory,
+    botTokens: parseBotServiceTokens(env.BOT_SERVICE_TOKENS),
+    profile,
   });
   if (result.ok === false) {
     if (result.status === 401) return accessError(401, 'UNAUTHORIZED', result.message);
@@ -234,6 +251,8 @@ async function authenticateWithCloudflareAccess(
       email: result.email,
       name: result.name,
       profile,
+      identity: result.identity ?? 'person',
+      ...(result.botName ? { botName: result.botName, onBehalfOf: result.onBehalfOf } : {}),
     },
   };
 }

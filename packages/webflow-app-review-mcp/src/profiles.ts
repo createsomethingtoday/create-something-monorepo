@@ -10,6 +10,8 @@ export type ToolClass =
   | 'script'
   | 'draft'
   | 'decision'
+  | 'proposal'
+  | 'approval'
   | 'record-write'
   | 'ticket-write'
   | 'exception-write'
@@ -46,6 +48,8 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   app_review_list_asset_exceptions: 'read',
   app_review_get_live_listing: 'read',
   app_review_search_developer_docs: 'read',
+  app_review_get_proposal: 'read',
+  app_review_list_proposals: 'read',
 
   app_review_prepare_admin_listing_verify: 'script',
   app_review_prepare_admin_listing_update_execute: 'script',
@@ -58,6 +62,12 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   app_review_request_changes: 'decision',
   app_review_release_feedback: 'decision',
   app_review_set_review_status: 'decision',
+
+  // A bot can store and run a proposal; only a person (reviewer profile) can approve lines of it.
+  app_review_propose_decisions: 'proposal',
+  app_review_execute_proposal: 'proposal',
+  app_review_approve_proposal: 'approval',
+  app_review_reject_proposal: 'approval',
 
   app_review_update_version_review: 'record-write',
   app_review_update_asset_metadata: 'record-write',
@@ -86,13 +96,14 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
 };
 
 const BOT_READ: readonly ToolClass[] = ['read'];
-// Round 1: bot-decide equals bot-draft. Decision tools are never allowed directly.
 const BOT_DRAFT: readonly ToolClass[] = ['read', 'script', 'draft'];
+// Decision tools are never allowed directly; bot-decide may only propose and run approved proposals.
+const BOT_DECIDE: readonly ToolClass[] = [...BOT_DRAFT, 'proposal'];
 
 const BOT_CLASSES: Record<Exclude<AccessProfile, 'reviewer'>, readonly ToolClass[]> = {
   'bot-read': BOT_READ,
   'bot-draft': BOT_DRAFT,
-  'bot-decide': BOT_DRAFT,
+  'bot-decide': BOT_DECIDE,
 };
 
 export function isBotProfile(profile: AccessProfile): boolean {
@@ -106,6 +117,27 @@ export function isToolAllowed(profile: AccessProfile, toolName: string): boolean
 }
 
 const BOT_PROFILES = ['bot-read', 'bot-draft', 'bot-decide'] as const;
+
+/** Rank of a bot profile: a bot identity may connect to its mapped profile or a lower one. */
+export function botProfileRank(profile: AccessProfile): number {
+  return (BOT_PROFILES as readonly string[]).indexOf(profile);
+}
+
+/** Resources that list other callers' accounts and error text. A bot profile gets none of them. */
+const BOT_HIDDEN_RESOURCES = new Set(['telemetry-activity']);
+
+/** Wraps a server so that, for a bot profile, the hidden resources are never registered. */
+export function withoutHiddenResources<T extends object>(server: T, profile: AccessProfile): T {
+  if (!isBotProfile(profile)) return server;
+  return new Proxy(server, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (prop !== 'resource' || typeof value !== 'function') return value;
+      return (name: unknown, ...rest: unknown[]) =>
+        BOT_HIDDEN_RESOURCES.has(String(name)) ? undefined : (value as (...a: unknown[]) => unknown).call(target, name, ...rest);
+    },
+  });
+}
 
 /** Maps a Cloudflare Access path to its profile; null when the path is not an Access MCP path. */
 export function profileFromAccessPath(pathname: string): AccessProfile | null {

@@ -1,5 +1,6 @@
 import type { McpServer, ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z, type ZodRawShape } from 'zod';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 
 import type { AdminListingAction, AdminListingField } from './admin-listing.js';
@@ -12,6 +13,20 @@ import type { LiveListing, LiveListingConfig } from './live-listing.js';
 import { LIVE_LISTING_STATUSES, LIVE_LISTING_VISIBILITIES, readLiveListing, writeLiveListing } from './live-listing.js';
 import { maskToolResult, type TextResult } from './credentials-mask.js';
 import { isBotProfile, isToolAllowed, type AccessProfile } from './profiles.js';
+import {
+  MAX_PROPOSAL_ITEMS,
+  PROPOSAL_ACTIONS,
+  approvalDeadline,
+  effectiveStatus,
+  executionDeadline,
+  hashItems,
+  newProposalId,
+  type LineResult,
+  type ProposalItem,
+  type ProposalRecord,
+  type ProposalStatus,
+  type ProposalStore,
+} from './proposals.js';
 import type { ZendeskClient } from './zendesk.js';
 import { ZENDESK_WRITABLE_STATUSES, ZendeskClientError, renderCreatorFacingHtml } from './zendesk.js';
 import {
@@ -577,23 +592,39 @@ function assertListingBelongsToAsset(listing: LiveListing, asset: ListingAsset):
 export function registerTools(
   server: McpServer,
   getClient: ClientFactory,
-  getReviewer: ReviewerFactory = () => null,
+  getSessionReviewer: ReviewerFactory = () => null,
   getZendesk: ZendeskFactory = () => null,
   getReviewComments: ReviewCommentsFactory = () => null,
   getLiveListing: LiveListingFactory = () => ({}),
   getDeveloperDocs: DeveloperDocsFactory = () => ({}),
-  options: { profile?: AccessProfile; maskCredentialsForReviewers?: boolean } = {},
+  options: {
+    profile?: AccessProfile;
+    maskCredentialsForReviewers?: boolean;
+    /** How the caller signed in. A service token can never approve a proposal. */
+    identity?: 'person' | 'service-token';
+    /** Who is recorded as the author of a proposal (the telemetry actor). */
+    actor?: string;
+    /** Where proposals live. Unset or null = the proposal tools answer PROPOSALS_UNAVAILABLE. */
+    proposals?: ProposalStore | null;
+    now?: () => number;
+  } = {},
 ): void {
   const profile = options.profile ?? 'reviewer';
   const maskResults = isBotProfile(profile) || options.maskCredentialsForReviewers === true;
-  // Kept for a later round that calls handlers directly; nothing reads it yet.
+  const now = options.now ?? Date.now;
+  // Handlers and schemas as registered, before the mask: an approved proposal line runs the kept handler.
   const handlers = new Map<string, ToolCallback<ZodRawShape>>();
+  const schemas = new Map<string, ZodRawShape>();
+  // A kept handler runs "as" a given reviewer through this per-call context, never through shared state.
+  const runAs = new AsyncLocalStorage<{ email: string }>();
+  const getReviewer: ReviewerFactory = () => runAs.getStore() ?? getSessionReviewer();
 
   /** Registers a tool only when the profile allows it; bot results pass the credentials mask. */
   function tool<S extends ZodRawShape>(name: string, description: string, schema: S, handler: ToolCallback<S>): void {
     const call = handler as (...args: unknown[]) => Promise<TextResult>;
     const run = (maskResults ? async (...args: unknown[]) => maskToolResult(await call(...args)) : handler) as ToolCallback<S>;
-    handlers.set(name, run as unknown as ToolCallback<ZodRawShape>);
+    handlers.set(name, handler as unknown as ToolCallback<ZodRawShape>);
+    schemas.set(name, schema);
     if (!isToolAllowed(profile, name)) return;
     server.tool(name, description, schema, run);
   }
@@ -2312,6 +2343,283 @@ export function registerTools(
             includeBeta: params.include_beta,
           }),
         );
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+  // --- Decisions behind a person's approval -------------------------------------------------
+  const proposalItemSchema = z.object({
+    line: z.number().int().min(1).describe('1-based, unique in the proposal.'),
+    action: z.enum(PROPOSAL_ACTIONS),
+    args: z.record(z.unknown()).describe('The exact arguments of that action\'s tool.'),
+    expected_review_status: z.string().max(200).describe('The version\'s review status when you prepared this line; the line is skipped if it changed.'),
+  });
+  const proposalInputSchema = z.object({
+    items: z.array(proposalItemSchema).min(1).max(MAX_PROPOSAL_ITEMS),
+    note: z.string().max(1000).optional(),
+  });
+  const proposalIdSchema = z.string().min(1).max(100);
+
+  const proposalError = (code: string, message: string, status: number, details?: Record<string, unknown>) =>
+    new AirtableClientError(code, message, status, details);
+
+  function requireProposalStore(): ProposalStore {
+    if (!options.proposals) {
+      throw proposalError('PROPOSALS_UNAVAILABLE', 'Decision proposals need the Worker database (TELEMETRY_DB). They are off on this deployment.', 503);
+    }
+    return options.proposals;
+  }
+
+  async function requireProposal(store: ProposalStore, id: string): Promise<ProposalRecord> {
+    const record = await store.get(id);
+    if (!record) throw proposalError('PROPOSAL_NOT_FOUND', 'No proposal with this id.', 404, { proposal_id: id });
+    return record;
+  }
+
+  /** Refuses every state except the one the action needs. */
+  function requireStatus(record: ProposalRecord, wanted: ProposalStatus): void {
+    const status = effectiveStatus(record, now());
+    if (status === wanted) return;
+    const codes: Record<ProposalStatus, [string, string]> = {
+      proposed: ['PROPOSAL_NOT_APPROVED', 'A person has not approved this proposal yet.'],
+      approved: ['PROPOSAL_ALREADY_APPROVED', 'This proposal is already approved.'],
+      executed: ['PROPOSAL_ALREADY_EXECUTED', 'This proposal was already run. Propose again for a new run.'],
+      rejected: ['PROPOSAL_REJECTED', 'This proposal was rejected.'],
+      expired: ['PROPOSAL_EXPIRED', 'This proposal or its approval ran past its deadline. Propose again.'],
+    };
+    throw proposalError(codes[status][0], codes[status][1], 409, { proposal_id: record.id, status });
+  }
+
+  function requireIntactItems(record: ProposalRecord): void {
+    if (hashItems(record.items) !== record.itemsHash) {
+      throw proposalError('PROPOSAL_ITEMS_CHANGED', 'The stored lines no longer match the hash taken when the proposal was made. Nothing ran.', 409, { proposal_id: record.id });
+    }
+  }
+
+  /** Approving or rejecting is a person's act: a service token never does it, on any path. */
+  function requirePersonApprover(): string {
+    if (options.identity === 'service-token') {
+      throw proposalError('APPROVAL_REQUIRES_PERSON', 'A bot identity cannot approve or reject a proposal.', 403);
+    }
+    return requireReviewerEmail(getSessionReviewer);
+  }
+
+  const proposalView = (record: ProposalRecord) => ({
+    id: record.id,
+    status: effectiveStatus(record, now()),
+    created_at: record.createdAt,
+    created_by: record.createdBy,
+    note: record.note,
+    items: record.items,
+    items_hash: record.itemsHash,
+    approve_before: approvalDeadline(record),
+    approved_by: record.approvedBy,
+    approved_at: record.approvedAt,
+    approved_lines: record.approvedLines,
+    execute_before: executionDeadline(record),
+    executed_at: record.executedAt,
+    results: record.results,
+  });
+
+  tool(
+    'app_review_propose_decisions',
+    'Store a list of decisions (approve, request changes, reject) for a person to approve line by line. Writes nothing to Airtable or Zendesk. Each item is {line, action, args, expected_review_status}; args are the exact arguments of that action\'s tool. A person approves lines with app_review_approve_proposal (72 hours); then app_review_execute_proposal runs exactly the approved lines once (24 hours).',
+    proposalInputSchema.shape,
+    async ({ items, note }) => {
+      try {
+        const store = requireProposalStore();
+        const input = proposalInputSchema.safeParse({ items, note });
+        if (!input.success) {
+          throw proposalError('PROPOSAL_INVALID', `Invalid proposal: ${input.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, 400);
+        }
+        const lines = new Set<number>();
+        const versions = new Set<string>();
+        const checked: ProposalItem[] = [];
+        for (const item of input.data.items) {
+          const shape = schemas.get(item.action);
+          if (!shape) throw proposalError('PROPOSAL_INVALID', `Action ${item.action} is not available.`, 400);
+          const args = z.object(shape).strict().safeParse(item.args);
+          if (!args.success) {
+            throw proposalError('PROPOSAL_INVALID', `Line ${item.line}: ${args.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, 400);
+          }
+          const versionId = String((args.data as Record<string, unknown>).version_id);
+          if (lines.has(item.line)) throw proposalError('PROPOSAL_INVALID', `Line ${item.line} appears twice.`, 400);
+          if (versions.has(versionId)) throw proposalError('PROPOSAL_DUPLICATE_VERSION', `Version ${versionId} appears on more than one line.`, 400);
+          lines.add(item.line);
+          versions.add(versionId);
+          checked.push({ line: item.line, action: item.action, args: args.data as Record<string, unknown>, expected_review_status: item.expected_review_status });
+        }
+        checked.sort((a, b) => a.line - b.line);
+        const record: ProposalRecord = {
+          id: newProposalId(),
+          createdAt: new Date(now()).toISOString(),
+          createdBy: options.actor ?? 'operator',
+          status: 'proposed',
+          note: input.data.note ?? null,
+          items: checked,
+          itemsHash: hashItems(checked),
+          approvedBy: null,
+          approvedAt: null,
+          approvedLines: null,
+          executedAt: null,
+          results: null,
+        };
+        await store.insert(record);
+        return asSuccess(proposalView(record));
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  tool(
+    'app_review_execute_proposal',
+    'Run the lines of a proposal that a person approved, in order, once. Refuses unless the status is approved, the approval is under 24 hours old and the stored lines are unchanged. A line whose version changed review status since the proposal is skipped. Decisions are recorded under the approver\'s name.',
+    { proposal_id: proposalIdSchema },
+    async ({ proposal_id }) => {
+      try {
+        const store = requireProposalStore();
+        const record = await requireProposal(store, proposal_id);
+        requireStatus(record, 'approved');
+        requireIntactItems(record);
+        const approver = record.approvedBy;
+        const approvedLines = record.approvedLines;
+        if (!approver || !approvedLines) throw proposalError('PROPOSAL_NOT_APPROVED', 'A person has not approved this proposal yet.', 409);
+        // The status flips before the first handler runs, so a second call can never run the lines again.
+        if (!(await store.startExecution(record.id, new Date(now()).toISOString()))) {
+          throw proposalError('PROPOSAL_ALREADY_EXECUTED', 'This proposal was already run. Propose again for a new run.', 409, { proposal_id });
+        }
+
+        const results: LineResult[] = [];
+        for (const item of record.items) {
+          const base = { line: item.line, action: item.action, version_id: String(item.args.version_id) };
+          if (!approvedLines.includes(item.line)) {
+            results.push({ ...base, outcome: 'not_approved' });
+            continue;
+          }
+          try {
+            const shape = schemas.get(item.action);
+            const handler = handlers.get(item.action) as unknown as ((args: Record<string, unknown>, extra: unknown) => Promise<TextResult>) | undefined;
+            const args = shape && (PROPOSAL_ACTIONS as readonly string[]).includes(item.action) ? z.object(shape).strict().safeParse(item.args) : null;
+            if (!handler || !args?.success) throw proposalError('PROPOSAL_INVALID', `Line ${item.line} cannot run.`, 400);
+            const version = await requireAppVersion(getClient(), base.version_id);
+            const currentStatus = version.reviewStatus ?? '';
+            if (currentStatus !== item.expected_review_status) {
+              results.push({ ...base, outcome: 'skipped_stale', error: { code: 'REVIEW_STATUS_CHANGED', message: `The review status is now "${currentStatus}", not "${item.expected_review_status}". The line did not run.` } });
+              continue;
+            }
+            const answer = JSON.parse((await runAs.run({ email: approver }, () => handler(args.data as Record<string, unknown>, {})))?.content?.[0]?.text ?? 'null') as
+              | { ok?: boolean; error?: { code?: string; message?: string }; data?: { review_comments?: { ok?: boolean } } }
+              | null;
+            if (answer?.ok === true) {
+              results.push({ ...base, outcome: 'ok', ...(answer.data?.review_comments?.ok === false ? { note: 'The decision is saved but the feedback step failed. Check the version before repeating anything.' } : {}) });
+            } else {
+              results.push({ ...base, outcome: 'error', error: { code: answer?.error?.code ?? 'UNEXPECTED_ERROR', message: answer?.error?.message ?? 'The tool gave no answer.' } });
+            }
+          } catch (error) {
+            const known = error instanceof AirtableClientError;
+            results.push({ ...base, outcome: 'error', error: { code: known ? error.code : 'UNEXPECTED_ERROR', message: error instanceof Error ? error.message : String(error) } });
+          }
+        }
+        try {
+          await store.saveResults(record.id, results);
+        } catch {
+          // The run is over and its status is saved; the answer below still carries the results.
+        }
+        return asSuccess({ proposal_id: record.id, status: 'executed', approved_by: approver, results });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  tool(
+    'app_review_get_proposal',
+    'Read one decision proposal: lines, status, approval and results.',
+    { proposal_id: proposalIdSchema },
+    async ({ proposal_id }) => {
+      try {
+        return asSuccess(proposalView(await requireProposal(requireProposalStore(), proposal_id)));
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  tool(
+    'app_review_list_proposals',
+    'List recent decision proposals, newest first, optionally by status.',
+    { status: z.enum(['proposed', 'approved', 'executed', 'rejected', 'expired']).optional() },
+    async ({ status }) => {
+      try {
+        const views = (await requireProposalStore().list(100)).map(proposalView).filter((view) => !status || view.status === status);
+        return asSuccess({ count: views.length, proposals: views });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  tool(
+    'app_review_approve_proposal',
+    'A person approves lines of a decision proposal after reading the feedback in them. Needs a signed-in reviewer (never a bot identity) and confirm_read_feedback=true. lines absent = every line. Returns the full approved lines.',
+    {
+      proposal_id: proposalIdSchema,
+      lines: z.array(z.number().int().min(1)).min(1).max(MAX_PROPOSAL_ITEMS).optional(),
+      confirm_read_feedback: z.boolean().describe('True only after you read the feedback text of every line you approve.'),
+    },
+    async ({ proposal_id, lines, confirm_read_feedback }) => {
+      try {
+        const approver = requirePersonApprover();
+        const store = requireProposalStore();
+        if (confirm_read_feedback !== true) {
+          throw proposalError('CONFIRMATION_REQUIRED', 'Read the feedback in the lines you approve, then set confirm_read_feedback to true.', 400);
+        }
+        const record = await requireProposal(store, proposal_id);
+        requireStatus(record, 'proposed');
+        requireIntactItems(record);
+        const wanted = lines ?? record.items.map((item) => item.line);
+        const known = new Set(record.items.map((item) => item.line));
+        const unknown = wanted.filter((line) => !known.has(line));
+        if (unknown.length > 0 || wanted.length === 0) {
+          throw proposalError('PROPOSAL_UNKNOWN_LINE', `The proposal has no line ${unknown.join(', ') || '(none given)'}.`, 400);
+        }
+        const approvedLines = [...new Set(wanted)].sort((a, b) => a - b);
+        const approvedAt = new Date(now()).toISOString();
+        if (!(await store.approve(record.id, { approvedBy: approver, approvedAt, lines: approvedLines }))) {
+          throw proposalError('PROPOSAL_ALREADY_APPROVED', 'The proposal changed state while you approved it. Read it again.', 409);
+        }
+        return asSuccess({
+          id: record.id,
+          status: 'approved',
+          approved_by: approver,
+          approved_at: approvedAt,
+          approved_lines: approvedLines,
+          execute_before: new Date(Date.parse(approvedAt) + 24 * 60 * 60 * 1000).toISOString(),
+          items: record.items.filter((item) => approvedLines.includes(item.line)),
+        });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  tool(
+    'app_review_reject_proposal',
+    'A person rejects a decision proposal that is not yet run. It can never be approved or run after that.',
+    { proposal_id: proposalIdSchema, reason: z.string().max(500).optional() },
+    async ({ proposal_id, reason }) => {
+      try {
+        requirePersonApprover();
+        const store = requireProposalStore();
+        const record = await requireProposal(store, proposal_id);
+        const status = effectiveStatus(record, now());
+        if (status !== 'proposed' && status !== 'approved') requireStatus(record, 'proposed');
+        if (!(await store.reject(record.id))) {
+          throw proposalError('PROPOSAL_ALREADY_EXECUTED', 'The proposal changed state while you rejected it. Read it again.', 409);
+        }
+        return asSuccess({ id: record.id, status: 'rejected', ...(reason ? { reason } : {}) });
       } catch (error) {
         return asError(error);
       }

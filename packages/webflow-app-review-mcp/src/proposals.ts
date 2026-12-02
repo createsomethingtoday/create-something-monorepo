@@ -1,0 +1,264 @@
+/**
+ * Decision proposals: a bot stores a list of decisions, a person approves chosen lines of it, and
+ * the bot may then run exactly those lines, once. This file holds the record, the stores and the
+ * rules; the tools in tools.ts call it. Nothing here writes to Airtable or Zendesk.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+
+export const PROPOSAL_ACTIONS = [
+  'app_review_approve_version',
+  'app_review_request_changes',
+  'app_review_reject_version',
+] as const;
+export type ProposalAction = (typeof PROPOSAL_ACTIONS)[number];
+
+export const MAX_PROPOSAL_ITEMS = 25;
+const HOUR_MS = 60 * 60 * 1000;
+/** A proposal can be approved for this long after it was created. */
+export const APPROVAL_WINDOW_MS = 72 * HOUR_MS;
+/** An approval can be executed for this long after it was given. */
+export const EXECUTION_WINDOW_MS = 24 * HOUR_MS;
+
+export interface ProposalItem {
+  /** 1-based and unique within the proposal. */
+  line: number;
+  action: ProposalAction;
+  /** The exact arguments of the action's tool, as that tool's schema parsed them. */
+  args: Record<string, unknown>;
+  /** The review status of the version when the bot prepared the line; the line is skipped if it moved. */
+  expected_review_status: string;
+}
+
+export type ProposalStatus = 'proposed' | 'approved' | 'executed' | 'rejected' | 'expired';
+
+export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'not_approved';
+
+export interface LineResult {
+  line: number;
+  action: ProposalAction;
+  version_id: string;
+  outcome: LineOutcome;
+  error?: { code: string; message: string };
+  /** A decision that went through but whose feedback step failed says so here. */
+  note?: string;
+}
+
+/** The row as stored. `status` is the stored value; use effectiveStatus for the one to show. */
+export interface ProposalRecord {
+  id: string;
+  createdAt: string;
+  createdBy: string;
+  status: Exclude<ProposalStatus, 'expired'>;
+  note: string | null;
+  items: ProposalItem[];
+  itemsHash: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  approvedLines: number[] | null;
+  executedAt: string | null;
+  results: LineResult[] | null;
+}
+
+/**
+ * Every change of state is a compare-and-set on the stored status, so two callers racing for the
+ * same proposal cannot both win. A method that returns false changed nothing.
+ */
+export interface ProposalStore {
+  insert(record: ProposalRecord): Promise<void>;
+  get(id: string): Promise<ProposalRecord | null>;
+  /** Newest first. */
+  list(limit: number): Promise<ProposalRecord[]>;
+  approve(id: string, approval: { approvedBy: string; approvedAt: string; lines: number[] }): Promise<boolean>;
+  /** From proposed or approved only. */
+  reject(id: string): Promise<boolean>;
+  /** approved -> executed. The only way to start a run, and it works once. */
+  startExecution(id: string, executedAt: string): Promise<boolean>;
+  saveResults(id: string, results: LineResult[]): Promise<void>;
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, child]) => child !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, child]) => `${JSON.stringify(key)}:${canonicalJson(child)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+export function hashItems(items: ProposalItem[]): string {
+  return createHash('sha256').update(canonicalJson(items)).digest('hex');
+}
+
+export function newProposalId(): string {
+  return `prop_${randomBytes(16).toString('hex')}`;
+}
+
+export function approvalDeadline(record: ProposalRecord): string {
+  return new Date(Date.parse(record.createdAt) + APPROVAL_WINDOW_MS).toISOString();
+}
+
+export function executionDeadline(record: ProposalRecord): string | null {
+  return record.approvedAt ? new Date(Date.parse(record.approvedAt) + EXECUTION_WINDOW_MS).toISOString() : null;
+}
+
+/** After a deadline, a proposal that was not approved or an approval that was not run reads as expired. */
+export function effectiveStatus(record: ProposalRecord, now: number): ProposalStatus {
+  if (record.status === 'proposed' && now > Date.parse(record.createdAt) + APPROVAL_WINDOW_MS) return 'expired';
+  if (record.status === 'approved' && (!record.approvedAt || now > Date.parse(record.approvedAt) + EXECUTION_WINDOW_MS)) return 'expired';
+  return record.status;
+}
+
+export function createMemoryProposalStore(): ProposalStore & { records: Map<string, ProposalRecord> } {
+  const records = new Map<string, ProposalRecord>();
+  const copy = (record: ProposalRecord): ProposalRecord => structuredClone(record);
+  return {
+    records,
+    async insert(record) {
+      records.set(record.id, copy(record));
+    },
+    async get(id) {
+      const record = records.get(id);
+      return record ? copy(record) : null;
+    },
+    async list(limit) {
+      return [...records.values()]
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
+        .slice(0, limit)
+        .map(copy);
+    },
+    async approve(id, approval) {
+      const record = records.get(id);
+      if (!record || record.status !== 'proposed') return false;
+      Object.assign(record, { status: 'approved', approvedBy: approval.approvedBy, approvedAt: approval.approvedAt, approvedLines: [...approval.lines] });
+      return true;
+    },
+    async reject(id) {
+      const record = records.get(id);
+      if (!record || (record.status !== 'proposed' && record.status !== 'approved')) return false;
+      record.status = 'rejected';
+      return true;
+    },
+    async startExecution(id, executedAt) {
+      const record = records.get(id);
+      if (!record || record.status !== 'approved') return false;
+      Object.assign(record, { status: 'executed', executedAt });
+      return true;
+    },
+    async saveResults(id, results) {
+      const record = records.get(id);
+      if (record) record.results = structuredClone(results);
+    },
+  };
+}
+
+/** Structural subset of D1Database so src/ stays free of workers-types. */
+export interface ProposalD1Like {
+  prepare(query: string): {
+    bind(...values: unknown[]): {
+      first<T = Record<string, unknown>>(): Promise<T | null>;
+      run(): Promise<{ meta?: { changes?: number } }>;
+    };
+    all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+    run(): Promise<unknown>;
+  };
+}
+
+const TABLE = 'app_review_decision_proposals';
+
+interface ProposalRow {
+  id: string;
+  created_at: string;
+  created_by: string;
+  status: ProposalRecord['status'];
+  note: string | null;
+  items_json: string;
+  items_hash: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  approved_lines_json: string | null;
+  executed_at: string | null;
+  results_json: string | null;
+}
+
+function fromRow(row: ProposalRow): ProposalRecord {
+  return {
+    id: row.id,
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+    status: row.status,
+    note: row.note,
+    items: JSON.parse(row.items_json) as ProposalItem[],
+    itemsHash: row.items_hash,
+    approvedBy: row.approved_by,
+    approvedAt: row.approved_at,
+    approvedLines: row.approved_lines_json ? (JSON.parse(row.approved_lines_json) as number[]) : null,
+    executedAt: row.executed_at,
+    results: row.results_json ? (JSON.parse(row.results_json) as LineResult[]) : null,
+  };
+}
+
+/** Proposals live in the Worker's D1 (the TELEMETRY_DB binding), one row each, JSON columns as text. */
+export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
+  let ensured = false;
+  const ensureTable = async () => {
+    if (ensured) return;
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, created_by TEXT NOT NULL, status TEXT NOT NULL, note TEXT, items_json TEXT NOT NULL, items_hash TEXT NOT NULL, approved_by TEXT, approved_at TEXT, approved_lines_json TEXT, executed_at TEXT, results_json TEXT)`,
+      )
+      .run();
+    ensured = true;
+  };
+  const changed = (result: { meta?: { changes?: number } }) => (result.meta?.changes ?? 0) > 0;
+
+  return {
+    async insert(record) {
+      await ensureTable();
+      await db
+        .prepare(
+          `INSERT INTO ${TABLE} (id, created_at, created_by, status, note, items_json, items_hash) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(record.id, record.createdAt, record.createdBy, record.status, record.note, JSON.stringify(record.items), record.itemsHash)
+        .run();
+    },
+    async get(id) {
+      await ensureTable();
+      const row = await db.prepare(`SELECT * FROM ${TABLE} WHERE id = ?`).bind(id).first<ProposalRow>();
+      return row ? fromRow(row) : null;
+    },
+    async list(limit) {
+      await ensureTable();
+      const { results } = await db.prepare(`SELECT * FROM ${TABLE} ORDER BY created_at DESC LIMIT ${Math.max(1, Math.floor(limit))}`).all<ProposalRow>();
+      return results.map(fromRow);
+    },
+    async approve(id, approval) {
+      await ensureTable();
+      return changed(
+        await db
+          .prepare(
+            `UPDATE ${TABLE} SET status = 'approved', approved_by = ?, approved_at = ?, approved_lines_json = ? WHERE id = ? AND status = 'proposed'`,
+          )
+          .bind(approval.approvedBy, approval.approvedAt, JSON.stringify(approval.lines), id)
+          .run(),
+      );
+    },
+    async reject(id) {
+      await ensureTable();
+      return changed(
+        await db.prepare(`UPDATE ${TABLE} SET status = 'rejected' WHERE id = ? AND status IN ('proposed', 'approved')`).bind(id).run(),
+      );
+    },
+    async startExecution(id, executedAt) {
+      await ensureTable();
+      return changed(
+        await db.prepare(`UPDATE ${TABLE} SET status = 'executed', executed_at = ? WHERE id = ? AND status = 'approved'`).bind(executedAt, id).run(),
+      );
+    },
+    async saveResults(id, results) {
+      await ensureTable();
+      await db.prepare(`UPDATE ${TABLE} SET results_json = ? WHERE id = ?`).bind(JSON.stringify(results), id).run();
+    },
+  };
+}

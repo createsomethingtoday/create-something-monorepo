@@ -7,6 +7,7 @@ import { AirtableClient } from './airtable.js';
 import { DEFAULT_AIRTABLE_BASE_ID } from './schema.js';
 import { registerPrompts } from './prompts.js';
 import { registerResources } from './resources.js';
+import { createMemoryProposalStore } from './proposals.js';
 import { registerTools } from './tools.js';
 import { ZendeskClient } from './zendesk.js';
 
@@ -45,7 +46,7 @@ async function main() {
       : null;
 
   registerResources(server, () => client);
-  registerTools(server, () => client, () => null, () => zendesk);
+  registerTools(server, () => client, () => null, () => zendesk, undefined, undefined, undefined, { proposals: createMemoryProposalStore() });
   registerPrompts(server);
 
   const transport = new StdioServerTransport();

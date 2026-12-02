@@ -7,11 +7,13 @@ import {
   isToolAllowed,
   profileFromAccessPath,
   TOOL_CLASS,
+  withoutHiddenResources,
   type AccessProfile,
   type ToolClass,
 } from './profiles.js';
 import type { ReviewCommentsClient } from './review-comments.js';
 import { registerTools } from './tools.js';
+import { reviewerSession } from './session-identity.js';
 
 /** Names that registerTools registers for a profile, with every optional part switched on. */
 function registeredNames(profile: AccessProfile): string[] {
@@ -66,17 +68,47 @@ describe('registration by profile', () => {
     expect(names.sort()).toEqual(reviewerNames.filter((name) => classOf(name) === 'read').sort());
   });
 
-  it.each(['bot-draft', 'bot-decide'] as const)('adds exactly script and draft tools for %s', (profile) => {
-    const names = registeredNames(profile);
+  it('adds exactly script and draft tools for bot-draft', () => {
+    const names = registeredNames('bot-draft');
     const expected = reviewerNames.filter((name) => ['read', 'script', 'draft'].includes(classOf(name) as string));
     expect(names.sort()).toEqual(expected.sort());
     expect(names).toContain('app_review_save_draft_feedback');
     expect(names).toContain('app_review_prepare_admin_listing_fill');
   });
 
-  it.each(BOT_PROFILES)('registers no decision or write tool for %s', (profile) => {
-    for (const name of registeredNames(profile)) {
-      expect(['read', 'script', 'draft']).toContain(classOf(name));
+  it('adds only the proposal tools to bot-decide, and not approve or reject', () => {
+    const names = registeredNames('bot-decide');
+    const expected = reviewerNames.filter((name) => ['read', 'script', 'draft', 'proposal'].includes(classOf(name) as string));
+    expect(names.sort()).toEqual(expected.sort());
+    for (const name of ['app_review_propose_decisions', 'app_review_execute_proposal', 'app_review_get_proposal', 'app_review_list_proposals']) {
+      expect(names).toContain(name);
+    }
+    expect(names).not.toContain('app_review_approve_proposal');
+    expect(names).not.toContain('app_review_reject_proposal');
+  });
+
+  it('keeps propose and execute off bot-read and bot-draft (get and list are plain reads), and gives the reviewer all of them', () => {
+    for (const profile of ['bot-read', 'bot-draft'] as const) {
+      const names = registeredNames(profile);
+      expect(names).not.toContain('app_review_propose_decisions');
+      expect(names).not.toContain('app_review_execute_proposal');
+      expect(names).not.toContain('app_review_approve_proposal');
+      expect(names).not.toContain('app_review_reject_proposal');
+    }
+    expect(reviewerNames).toEqual(expect.arrayContaining([
+      'app_review_propose_decisions', 'app_review_execute_proposal', 'app_review_get_proposal',
+      'app_review_list_proposals', 'app_review_approve_proposal', 'app_review_reject_proposal',
+    ]));
+  });
+
+  it.each(BOT_PROFILES)('registers no decision tool for %s, even though bot-decide can propose', (profile) => {
+    const names = registeredNames(profile);
+    for (const name of Object.keys(TOOL_CLASS).filter((n) => classOf(n) === 'decision')) {
+      expect(names).not.toContain(name);
+      expect(isToolAllowed(profile, name)).toBe(false);
+    }
+    for (const name of ['app_review_approve_proposal', 'app_review_reject_proposal']) {
+      expect(isToolAllowed(profile, name)).toBe(false);
     }
   });
 
@@ -117,4 +149,40 @@ describe('profileFromAccessPath', () => {
       expect(profileFromAccessPath(path)).toBeNull();
     },
   );
+});
+
+describe('withoutHiddenResources', () => {
+  function fakeServer() {
+    const names: string[] = [];
+    const server = { resource: (name: string) => void names.push(name), tool: () => 'tool' };
+    return { server, names };
+  }
+
+  it('drops the activity resource for a bot profile and keeps the others', () => {
+    for (const profile of BOT_PROFILES) {
+      const { server, names } = fakeServer();
+      const wrapped = withoutHiddenResources(server, profile);
+      for (const name of ['telemetry-usage', 'telemetry-health', 'telemetry-activity']) wrapped.resource(name);
+      expect(names).toEqual(['telemetry-usage', 'telemetry-health']);
+      expect(wrapped.tool()).toBe('tool');
+    }
+  });
+
+  it('leaves the reviewer profile untouched', () => {
+    const { server, names } = fakeServer();
+    expect(withoutHiddenResources(server, 'reviewer')).toBe(server);
+    server.resource('telemetry-activity');
+    expect(names).toEqual(['telemetry-activity']);
+  });
+});
+
+describe('app_review_session', () => {
+  it('returns identity, bot name and the reviewer a bot acts for, only when set', () => {
+    const bot = reviewerSession({ authMode: 'cloudflare-access', accountId: 'bot:paragon', email: 'reviewer@example.test', name: null, identity: 'service-token', botName: 'paragon', onBehalfOf: 'acct_example' });
+    expect(bot).toMatchObject({ ok: true, data: { accountId: 'bot:paragon', identity: 'service-token', botName: 'paragon', onBehalfOf: 'acct_example' } });
+    const person = reviewerSession({ authMode: 'cloudflare-access', accountId: 'acct_example', email: 'reviewer@example.test', identity: 'person' }) as { data: Record<string, unknown> };
+    expect(person.data.identity).toBe('person');
+    expect(person.data).not.toHaveProperty('botName');
+    expect(person.data).not.toHaveProperty('onBehalfOf');
+  });
 });

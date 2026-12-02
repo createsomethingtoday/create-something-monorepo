@@ -37,6 +37,25 @@ and Okta-backed Access application are provisioned. Until then,
 `/access/mcp` fails closed with `503 MISCONFIGURED`; the existing `/mcp` route
 continues to provide the rollback path.
 
+## Access profiles
+
+The Cloudflare Access paths choose which tools a caller gets.
+
+| Path | Profile | Tools |
+| --- | --- | --- |
+| `/access/mcp`, `/access/sse` | `reviewer` | all |
+| `/access/bot-read/mcp` | `bot-read` | read |
+| `/access/bot-draft/mcp` | `bot-draft` | read, console scripts, draft feedback |
+| `/access/bot-decide/mcp` | `bot-decide` | as `bot-draft`, plus propose, run, read proposals |
+
+The legacy `/mcp` and `/sse` paths are the `reviewer` profile. A tool with no class in `src/profiles.ts` is refused for every bot profile.
+
+**Mask.** Answers to a bot profile (and to the reviewer when `MASK_CREDENTIALS_FOR_REVIEWERS=1`) never hold the credentials field. Free-text values are also scanned for `label: value` and `label=value` forms (`password`, `pin`, `api key`, `token`, `secret`, `otp`, and similar) and the value is replaced by `[masked]`. This is a pattern mask: a credential with no label, or with a label not in the list, passes.
+
+**Bot identity.** A bot signs in with an Access service token. Set `BOT_SERVICE_TOKENS` to JSON of the form `{ "<token client id>": { "bot": "name", "profile": "bot-read|bot-draft|bot-decide", "onBehalfOf": "<reviewer account id>" } }`. The token may use its own bot path or a lower one, never the reviewer path. A service token that is not in the map is refused; unset means no bot identity exists. `app_review_session` shows `identity`, `botName` and `onBehalfOf`, and the call record names the actor `bot:<name>#<profile>`.
+
+**Proposals.** Under `bot-decide` a bot cannot call a decision tool. It calls `app_review_propose_decisions` with lines of approve, request-changes or reject (each with the exact tool arguments and the review status it saw). A person on the `reviewer` profile reads the lines and calls `app_review_approve_proposal` for chosen lines (within 72 hours; a bot identity is refused). The bot then calls `app_review_execute_proposal` (within 24 hours of the approval). The server runs only the approved lines, in order, under the approver's name, and skips a line whose version changed status. A proposal runs once. Proposals need the `TELEMETRY_DB` binding; without it the tools answer `PROPOSALS_UNAVAILABLE`.
+
 ## Secrets / Vars
 
 Required:

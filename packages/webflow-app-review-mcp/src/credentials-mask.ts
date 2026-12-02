@@ -17,12 +17,36 @@ function isEmpty(value: unknown): boolean {
   return value === undefined || value === null || value === '';
 }
 
+/**
+ * A pattern mask for free text: it keeps the label and hides the value after it. It cannot find
+ * every credential in free text (a password with no label, or a label this list lacks, passes).
+ * Prose such as "tokens in URLs" has no separator and never matches. For the second group of
+ * labels the value must be 6 or more characters from the set below, so "token: see section 3"
+ * stays; "token: refreshing" is masked. We kept the rule simple and chose to over-mask.
+ */
+const LABEL_START = '(?<![A-Za-z0-9])';
+const SEPARATOR = '(["\']?\\s*[:=]\\s*)';
+const PASSWORD_TEXT = new RegExp(
+  `${LABEL_START}(password|passwd|pwd|passcode|pass|pin)${SEPARATOR}("[^"]*"|'[^']*'|\\S+)`,
+  'gi',
+);
+const SECRET_TEXT = new RegExp(
+  `${LABEL_START}(api[ _-]?key|apikey|client[ _-]?secret|secret|access[ _-]?token|token|otp|2fa[ _-]?code)${SEPARATOR}[A-Za-z0-9_\\-.~+/=]{6,}`,
+  'gi',
+);
+
+export function maskCredentialText(text: string): string {
+  const keepLabel = (_match: string, label: string, separator: string) => `${label}${separator}[masked]`;
+  return text.replace(PASSWORD_TEXT, keepLabel).replace(SECRET_TEXT, keepLabel);
+}
+
 export function maskCredentials<T>(value: T): T {
   return walk(value) as T;
 }
 
 function walk(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(walk);
+  if (typeof value === 'string') return maskCredentialText(value);
   if (value === null || typeof value !== 'object') return value;
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
