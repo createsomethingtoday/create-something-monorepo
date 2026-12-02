@@ -1104,6 +1104,16 @@ export function registerTools(
         let text = review_feedback;
         if (isBotProfile(profile)) {
           requireOpenReview(version.reviewStatus, 'A bot saves a draft only while the version waits for review or is in review.');
+          // An open proposal covers the text in the field: a bot does not change it under that proposal.
+          if (options.proposals) {
+            const open = (await options.proposals.listOpen()).filter((record) => {
+              const status = effectiveStatus(record, now());
+              return (status === 'proposed' || status === 'approved') && record.items.some((item) => String(item.args.version_id) === version_id);
+            });
+            if (open.length > 0) {
+              throw new AirtableClientError('PROPOSAL_PENDING', 'A proposal that is waiting for approval or for its run holds a line for this version. A bot does not change the review feedback while it is open.', 409, { versionId: version_id, proposal_ids: open.map((record) => record.id) });
+            }
+          }
           // A reviewer's text is never replaced; only the bot's own earlier draft is.
           // Only text that is still exactly what the bot last saved is replaced: a reviewer who edits the draft and keeps the banner owns it.
           const existing = (version.reviewFeedback ?? '').trim();
@@ -1438,9 +1448,11 @@ export function registerTools(
           sortBy: params.sort_by,
           sortOrder: params.sort_order,
           limit: params.limit ?? 25,
-          scope: params.scope ?? 'marketplace_review',
+          // A bot searches the review tickets only, whatever scope it asks for.
+          scope: isBotProfile(profile) ? 'marketplace_review' : (params.scope ?? 'marketplace_review'),
         });
         return asSuccess({
+          ...(isBotProfile(profile) && params.scope === 'all' ? { scope_note: 'A bot profile searches the review tickets only. The scope "all" was not used.' } : {}),
           ...result,
           tickets: result.tickets.map((t) => ({ ...t, ticketUrl: `https://webflow2579.zendesk.com/agent/tickets/${t.ticketId}` })),
         });
@@ -2554,7 +2566,7 @@ export function registerTools(
       expected_review_status: item.expected_review_status,
       args,
       // The drafts the decision releases to the developer: a person approving a line reads them too.
-      untrusted_text: { review_feedback: review_feedback ?? null, drafts: (item.drafts ?? []).map((draft) => ({ id: draft.id, edited_at: draft.edited_at, text: draft.text })) },
+      untrusted_text: { review_feedback: review_feedback ?? null, current_review_feedback: item.current_review_feedback?.text ?? null, drafts: (item.drafts ?? []).map((draft) => ({ id: draft.id, edited_at: draft.edited_at, text: draft.text })) },
     };
   };
 
@@ -2625,6 +2637,10 @@ export function registerTools(
           if (item.expected_review_status !== (version.reviewStatus ?? '')) {
             throw proposalError('PROPOSAL_STATUS_MISMATCH', `Line ${item.line}: the review status is "${version.reviewStatus ?? ''}", not "${item.expected_review_status}".`, 409);
           }
+          // The text in the review feedback field passes the same credential check as the arguments.
+          if (isBotProfile(profile) && holdsCredential({ review_feedback: version.reviewFeedback ?? '' })) {
+            throw proposalError('PROPOSAL_HOLDS_CREDENTIAL', `Line ${item.line}: the review feedback field of the version holds text that looks like a credential. Nothing was stored.`, 400);
+          }
           // The server reads the drafts the decision would release. They are stored in the line, so the hash the person approves covers them.
           const drafts = reviewComments ? await readDrafts(versionId, requireReviewerEmail(getReviewer)) : [];
           const given = (args.data as { expected_drafts?: Array<{ id: string; edited_at: string | null }> }).expected_drafts;
@@ -2640,6 +2656,8 @@ export function registerTools(
             args: reviewComments ? { ...(args.data as Record<string, unknown>), expected_drafts: stored } : (args.data as Record<string, unknown>),
             expected_review_status: item.expected_review_status,
             drafts,
+            // The text in the review feedback field now; the hash the person approves covers it.
+            current_review_feedback: { text: version.reviewFeedback ?? '', text_hash: hashDraftText(version.reviewFeedback ?? '') },
           });
         }
         checked.sort((a, b) => a.line - b.line);
@@ -2718,6 +2736,11 @@ export function registerTools(
             }
             if (currentStatus !== item.expected_review_status) {
               results.push({ ...base, outcome: 'skipped_stale', error: { code: 'REVIEW_STATUS_CHANGED', message: `The review status is now "${currentStatus}", not "${item.expected_review_status}". The line did not run.` } });
+              continue;
+            }
+            // The review feedback field must still hold the text the person approved. A line stored without it never runs.
+            if (!item.current_review_feedback || hashDraftText(version.reviewFeedback ?? '') !== item.current_review_feedback.text_hash) {
+              results.push({ ...base, outcome: 'skipped_feedback_changed', error: { code: 'REVIEW_FEEDBACK_CHANGED', message: 'The review feedback field of the version changed since the proposal was made. The line did not run and nothing was written.' } });
               continue;
             }
             // The drafts the decision releases must be the drafts that were stored, and approved, with the line.

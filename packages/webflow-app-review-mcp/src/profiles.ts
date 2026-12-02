@@ -13,6 +13,7 @@ export type AccessProfile = 'reviewer' | 'bot-read' | 'bot-draft' | 'bot-decide'
 export type ToolClass =
   | 'read'
   | 'script'
+  | 'listing-script'
   | 'draft'
   | 'decision'
   | 'proposal'
@@ -27,6 +28,7 @@ export type ToolClass =
 /**
  * Classified from what each handler does. A tool that reads and writes is a write class.
  * `script` tools read the live listing and return a console script; they write nothing.
+ * `listing-script` tools return a console script that changes a listing when a person runs it; no bot profile has them.
  * set_review_status is `decision` (it can set Approved or Rejected), the stricter class.
  */
 export const TOOL_CLASS: Record<string, ToolClass> = {
@@ -55,8 +57,8 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   app_review_search_developer_docs: 'read',
 
   app_review_prepare_admin_listing_verify: 'script',
-  app_review_prepare_admin_listing_update_execute: 'script',
-  app_review_prepare_admin_listing_fill: 'script',
+  app_review_prepare_admin_listing_update_execute: 'listing-script',
+  app_review_prepare_admin_listing_fill: 'listing-script',
 
   app_review_save_draft_feedback: 'draft',
 
@@ -196,6 +198,63 @@ export function withoutHiddenResources<T extends object>(server: T, profile: Acc
       };
     },
   });
+}
+
+const MAX_RECORDED_TOOL_NAME = 64;
+
+/** The `tools/call` error text of the SDK that means the call never reached a tool handler; null for any other answer. */
+function missedCallCode(name: string, result: unknown): 'TOOL_NOT_IN_PROFILE' | 'INVALID_ARGUMENTS' | null {
+  const answer = result as { isError?: boolean; content?: Array<{ text?: unknown }> } | null;
+  if (!answer?.isError) return null;
+  // McpError text starts with "MCP error <code>: ".
+  const text = String(answer.content?.[0]?.text ?? '').replace(/^MCP error -?\d+: /, '');
+  if (text === `Tool ${name} not found` || text === `Tool ${name} disabled`) return 'TOOL_NOT_IN_PROFILE';
+  if (text.startsWith(`Input validation error: Invalid arguments for tool ${name}:`) || text.startsWith(`Invalid arguments for tool ${name}:`)) return 'INVALID_ARGUMENTS';
+  return null;
+}
+
+/**
+ * For a bot profile, records the tool calls that never reach the tool wrapper: a tool the profile does not
+ * register (TOOL_NOT_IN_PROFILE) and arguments that fail the schema (INVALID_ARGUMENTS). The SDK answers
+ * both inside its own `tools/call` handler, so this wraps that handler where the SDK installs it. Call it
+ * before the first tool is registered. The row (outcome `refused`) also counts toward the rate limit.
+ * The answer to the caller is the SDK's answer, unchanged.
+ */
+export function recordCallsOutsideTools(server: { server: { setRequestHandler: (...args: never[]) => unknown } }, profile: AccessProfile, record: ResourceRecord): void {
+  if (!isBotProfile(profile)) return;
+  const inner = server.server as unknown as { setRequestHandler: (schema: unknown, handler: (request: unknown, extra: unknown) => unknown) => unknown };
+  const original = inner.setRequestHandler.bind(inner);
+  inner.setRequestHandler = (schema, handler) => {
+    // The method literal of the request schema; the schema object itself can be another copy of the SDK module.
+    if ((schema as { shape?: { method?: { value?: unknown } } } | null)?.shape?.method?.value !== 'tools/call') return original(schema, handler);
+    return original(schema, async (request: unknown, extra: unknown) => {
+      const result = await handler(request, extra);
+      const params = (request as { params?: { name?: unknown; arguments?: unknown } }).params;
+      const name = String(params?.name ?? '');
+      const code = missedCallCode(name, result);
+      if (code) {
+        try {
+          if (!record.audit) throw new Error('no call record');
+          await record.audit.insert({
+            id: newAuditId(),
+            at: new Date().toISOString(),
+            actor: record.actor,
+            profile,
+            tool: name.slice(0, MAX_RECORDED_TOOL_NAME),
+            toolClass: toolClassOf(name),
+            versionIds: [],
+            argsHash: hashArgs(params?.arguments ?? null),
+            outcome: 'refused',
+            errorCode: code,
+            approver: null,
+          });
+        } catch (error) {
+          console.error(`app-review call record: insert failed for a refused call: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      return result;
+    });
+  };
 }
 
 /** Maps a Cloudflare Access path to its profile; null when the path is not an Access MCP path. */

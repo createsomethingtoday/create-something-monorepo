@@ -719,12 +719,17 @@ describe('Admin listing tools under a bot profile', () => {
 
   it('returns no script, and SCRIPT_HOLDS_CREDENTIAL, when the mask would change the script text', async () => {
     const secret = ['hunter', '2xyz9'].join('');
-    for (const tool of ['app_review_prepare_admin_listing_verify', 'app_review_prepare_admin_listing_fill', 'app_review_prepare_admin_listing_update_execute']) {
-      const { call } = setupTools({ bot: true, asset: { descriptionShort: `Demo login password: ${secret}` } });
-      const result = await call(tool, { asset_id: 'recAsset' });
-      expect(result).toMatchObject({ ok: false, error: { code: 'SCRIPT_HOLDS_CREDENTIAL' } });
-      expect(JSON.stringify(result)).not.toContain(secret);
-    }
+    const { call } = setupTools({ bot: true, asset: { descriptionShort: `Demo login password: ${secret}` } });
+    const result = await call('app_review_prepare_admin_listing_verify', { asset_id: 'recAsset' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'SCRIPT_HOLDS_CREDENTIAL' } });
+    expect(JSON.stringify(result)).not.toContain(secret);
+  });
+
+  it('does not register the scripts that change a listing for a bot profile', () => {
+    const { handlers } = setupTools({ bot: true });
+    expect(handlers.has('app_review_prepare_admin_listing_verify')).toBe(true);
+    expect(handlers.has('app_review_prepare_admin_listing_fill')).toBe(false);
+    expect(handlers.has('app_review_prepare_admin_listing_update_execute')).toBe(false);
   });
 
   it('gives the reviewer profile the same script as before, unmasked', async () => {

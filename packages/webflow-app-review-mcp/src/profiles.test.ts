@@ -78,7 +78,16 @@ describe('registration by profile', () => {
     const expected = reviewerNames.filter((name) => ['read', 'script', 'draft'].includes(classOf(name) as string));
     expect(names.sort()).toEqual(expected.sort());
     expect(names).toContain('app_review_save_draft_feedback');
-    expect(names).toContain('app_review_prepare_admin_listing_fill');
+    expect(names).toContain('app_review_prepare_admin_listing_verify');
+  });
+
+  it('gives no bot profile a script that changes a listing', () => {
+    for (const name of ['app_review_prepare_admin_listing_fill', 'app_review_prepare_admin_listing_update_execute']) {
+      expect(classOf(name)).toBe('listing-script');
+      for (const profile of ['bot-read', 'bot-draft', 'bot-decide'] as const) expect(registeredNames(profile)).not.toContain(name);
+      expect(reviewerNames).toContain(name);
+    }
+    expect(classOf('app_review_prepare_admin_listing_verify')).toBe('script');
   });
 
   it('adds only the proposal tools to bot-decide, and not approve or reject', () => {

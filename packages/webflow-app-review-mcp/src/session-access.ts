@@ -8,7 +8,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { BotServiceTokenMap, CloudflareAccessRequestResult } from './cloudflare-access.js';
 import { maskToolResult } from './credentials-mask.js';
-import { accountIdForProfile, botProfileRank, isBotProfile, profileFromAccessPath, transportFromAccessPath, withoutHiddenResources, type AccessProfile } from './profiles.js';
+import { accountIdForProfile, botProfileRank, isBotProfile, profileFromAccessPath, recordCallsOutsideTools, transportFromAccessPath, withoutHiddenResources, type AccessProfile } from './profiles.js';
 import type { AuditStore } from './audit.js';
 import type { ProposalStore } from './proposals.js';
 import { registerPrompts } from './prompts.js';
@@ -146,18 +146,23 @@ export function registerSession(server: McpServer, props: SessionProps | undefin
   const options = registrationOptions(props, { ...deps.env, telemetryBound: deps.telemetry !== null });
   const { profile } = options;
   const bot = isBotProfile(profile);
+  const resourceRecord = { audit: deps.audit, actor: options.actor };
+  // Before the first tool: the SDK installs its tools/call handler then, and this hook wraps it.
+  recordCallsOutsideTools(server, profile, resourceRecord);
 
   server.tool('app_review_session', 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.', {}, async () => {
     const session = reviewerSession(props);
-    // A bot is never shown an account id that holds an email.
+    // A bot is never shown the email or name of the reviewer it acts for, nor an account id that holds an email.
     if (bot && session.ok && session.data) {
+      const data = session.data as Partial<typeof session.data>;
+      delete data.email;
+      delete data.name;
       session.data.accountId = accountIdForProfile(profile, session.data.accountId);
       if (session.data.onBehalfOf) session.data.onBehalfOf = accountIdForProfile(profile, session.data.onBehalfOf);
     }
     const result = { content: [{ type: 'text' as const, text: JSON.stringify({ ...session, profile }) }] };
     return bot ? maskToolResult(result) : result;
   });
-  const resourceRecord = { audit: deps.audit, actor: options.actor };
   deps.telemetry?.(withoutHiddenResources(server, profile, resourceRecord), () => options.actor);
   registerResources(withoutHiddenResources(server, profile, resourceRecord), deps.getClient);
   registerTools(
@@ -182,9 +187,15 @@ export function registerSession(server: McpServer, props: SessionProps | undefin
   registerPrompts(server, profile);
 }
 
-/** What makes a session "the same": the profile, the identity and the account it started with. */
+/** What makes a session "the same": the profile, the identity, the account, the bot name and the reviewer the bot acts for. */
 function bindingOf(props: SessionProps | undefined) {
-  return { profile: props ? sessionProfile(props) : null, identity: props?.identity ?? null, accountId: props?.accountId ?? null, botName: props?.botName ?? null };
+  return {
+    profile: props ? sessionProfile(props) : null,
+    identity: props?.identity ?? null,
+    accountId: props?.accountId ?? null,
+    botName: props?.botName ?? null,
+    onBehalfOf: props?.onBehalfOf ?? null,
+  };
 }
 
 /**

@@ -1068,3 +1068,113 @@ describe('an account id that holds an email', () => {
     expect((await person.call('app_review_get_proposal', { proposal_id: id })).data.approved_by_account).toBe(email);
   });
 });
+
+describe('the review feedback field under a proposal line', () => {
+  /** One version whose review feedback field the bot, a person or anyone else can change. */
+  function shared() {
+    // The field of recV1; every other version keeps its own.
+    const field = { text: '' };
+    const others = new Map<string, string>();
+    const writes: unknown[] = [];
+    const client = {
+      getVersionById: vi.fn(async (id: string) => ({ versionId: id, assetId: 'recAsset', versionNumber: 1, reviewStatus: IN_REVIEW, reviewFeedback: id === 'recV1' ? field.text : (others.get(id) ?? '') })),
+      updateVersionReview: vi.fn(async (id: string, update: { review_feedback?: string }) => {
+        writes.push(update);
+        if (update.review_feedback === undefined) return { versionId: 'updated' };
+        if (id === 'recV1') field.text = update.review_feedback;
+        else others.set(id, update.review_feedback);
+        return { versionId: 'updated' };
+      }),
+    };
+    const store = createMemoryProposalStore();
+    const audit = createMemoryAuditStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, audit, client });
+    const person = setup({ store, client });
+    return { field, writes, store, bot, person };
+  }
+
+  it('stores the field text and its hash in the line, covers it in the hash, and shows it as untrusted text', async () => {
+    const { bot, store } = shared();
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Fix the scopes.' })).ok).toBe(true);
+    const proposed = await bot.call('app_review_propose_decisions', { items: [bareApprove()] });
+    expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+    const item = store.records.get(proposed.data.id)!.items[0]!;
+    expect(item.current_review_feedback?.text).toContain('Fix the scopes.');
+    expect(item.current_review_feedback?.text_hash).toBe(hashDraftText(item.current_review_feedback!.text));
+    expect(proposed.data.items[0].untrusted_text.current_review_feedback).toContain('Fix the scopes.');
+    expect(hashItems([{ ...item, current_review_feedback: { text: 'Other', text_hash: hashDraftText('Other') } }])).not.toBe(proposed.data.items_hash);
+  });
+
+  it('refuses a bot draft save while a proposal for the version is open: PROPOSAL_PENDING', async () => {
+    const { bot, person, writes } = shared();
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Fix the scopes.' })).ok).toBe(true);
+    const id = (await bot.call('app_review_propose_decisions', { items: [bareApprove()] })).data.id as string;
+    const before = writes.length;
+    expect(await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Other words.' })).toMatchObject({ ok: false, error: { code: 'PROPOSAL_PENDING' } });
+    expect((await person.approve(id)).ok).toBe(true);
+    expect(await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Other words.' })).toMatchObject({ ok: false, error: { code: 'PROPOSAL_PENDING' } });
+    expect(writes.length).toBe(before);
+    // Another version, and a person on the reviewer profile, are not held.
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV2', review_feedback: 'Fix the icon.' })).ok).toBe(true);
+    expect((await person.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'A person edits.' })).ok).toBe(true);
+  });
+
+  it('lets a bot save again once the proposal ran or expired', async () => {
+    const { bot, person } = shared();
+    const id = (await bot.call('app_review_propose_decisions', { items: [bareApprove()] })).data.id as string;
+    expect((await person.call('app_review_reject_proposal', { proposal_id: id, reason: 'no' })).ok).toBe(true);
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Fix the scopes.' })).ok).toBe(true);
+  });
+
+  it('ends the attack with the line skipped and nothing written: save, propose with no review_feedback, approve, change the text, execute', async () => {
+    const { bot, person, field, writes } = shared();
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Fix the scopes.' })).ok).toBe(true);
+    const id = (await bot.call('app_review_propose_decisions', { items: [bareApprove()] })).data.id as string;
+    expect((await person.approve(id)).ok).toBe(true);
+    // The bot cannot save other text now; text that reaches the field by any other way skips the line.
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Text the approver never saw.' })).ok).toBe(false);
+    field.text = 'Text the approver never saw.';
+    const before = writes.length;
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0]).toMatchObject({ outcome: 'skipped_feedback_changed', error: { code: 'REVIEW_FEEDBACK_CHANGED' } });
+    expect(writes.length).toBe(before);
+  });
+
+  it('runs the line when the field is unchanged', async () => {
+    const { bot, person, writes } = shared();
+    expect((await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Fix the scopes.' })).ok).toBe(true);
+    const id = (await bot.call('app_review_propose_decisions', { items: [bareApprove()] })).data.id as string;
+    expect((await person.approve(id)).ok).toBe(true);
+    const before = writes.length;
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0].outcome).toBe('ok');
+    expect(writes.length).toBeGreaterThan(before);
+  });
+
+  it('does not run a stored line that holds no field text', async () => {
+    const { bot, person, store } = shared();
+    const id = (await bot.call('app_review_propose_decisions', { items: [bareApprove()] })).data.id as string;
+    const record = store.records.get(id)!;
+    delete record.items[0]!.current_review_feedback;
+    record.itemsHash = hashItems(record.items);
+    expect((await person.approve(id)).ok).toBe(true);
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0].outcome).toBe('skipped_feedback_changed');
+  });
+});
+
+describe('the memory store approve', () => {
+  it('is a compare-and-set on proposed: a second approval, and an approval after a reject, change nothing', async () => {
+    const store = createMemoryProposalStore();
+    await store.insert(recordOf('prop_a', [approveLine(1)]));
+    const approval = (by: string) => ({ approvedBy: by, approvedByAccount: by, approvedAt: new Date(START).toISOString(), lines: [1], selfApproved: false, approverIsOnBehalfOf: false });
+    const [first, second] = await Promise.all([store.approve('prop_a', approval('first@example.test')), store.approve('prop_a', approval('second@example.test'))]);
+    expect([first, second]).toEqual([true, false]);
+    expect((await store.get('prop_a'))!.approvedBy).toBe('first@example.test');
+    await store.insert(recordOf('prop_b', [approveLine(1)]));
+    expect(await store.reject('prop_b', 'no')).toBe(true);
+    expect(await store.approve('prop_b', approval('late@example.test'))).toBe(false);
+    expect((await store.get('prop_b'))!).toMatchObject({ status: 'rejected', approvedBy: null });
+    expect(await store.approve('prop_missing', approval('x@example.test'))).toBe(false);
+  });
+});

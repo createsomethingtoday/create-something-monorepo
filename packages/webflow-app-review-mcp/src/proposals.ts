@@ -41,11 +41,16 @@ export interface ProposalItem {
    * items hash, so an approval covers exactly the drafts the decision would release. Absent = none were stored.
    */
   drafts?: ProposalDraft[];
+  /**
+   * The review feedback field of the version when the line was stored, read by the server. It is part of the
+   * items hash, so an approval covers the text the decision would send. The line is skipped when it changed.
+   */
+  current_review_feedback?: { text: string; text_hash: string };
 }
 
 export type ProposalStatus = 'proposed' | 'approved' | 'executed' | 'rejected' | 'expired';
 
-export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'skipped_drafts_changed' | 'skipped_audit_failed' | 'not_approved';
+export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'skipped_drafts_changed' | 'skipped_feedback_changed' | 'skipped_audit_failed' | 'not_approved';
 
 export interface LineResult {
   line: number;
@@ -98,6 +103,8 @@ export interface ProposalStore {
   get(id: string): Promise<ProposalRecord | null>;
   /** Newest first. `createdByAccount` filters in the query, so the limit counts only that account's proposals. */
   list(limit: number, createdByAccount?: string): Promise<ProposalRecord[]>;
+  /** Every proposal whose stored status is proposed or approved (expired ones included; filter with effectiveStatus). */
+  listOpen(): Promise<ProposalRecord[]>;
   approve(
     id: string,
     approval: { approvedBy: string; approvedByAccount: string; approvedAt: string; lines: number[]; selfApproved: boolean; approverIsOnBehalfOf: boolean },
@@ -161,6 +168,9 @@ export function createMemoryProposalStore(): ProposalStore & { records: Map<stri
         .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
         .slice(0, limit)
         .map(copy);
+    },
+    async listOpen() {
+      return [...records.values()].filter((record) => record.status === 'proposed' || record.status === 'approved').map(copy);
     },
     async approve(id, approval) {
       const record = records.get(id);
@@ -294,6 +304,11 @@ export function createD1ProposalStore(db: ProposalD1Like): ProposalStore {
               .prepare(`SELECT * FROM ${TABLE} WHERE (created_by = ? OR substr(created_by, 1, ?) = ?) ORDER BY created_at DESC LIMIT ${cap}`)
               .bind(createdByAccount, createdByAccount.length + 1, `${createdByAccount}#`)
               .all<ProposalRow>();
+      return results.map(fromRow);
+    },
+    async listOpen() {
+      await ensureTable();
+      const { results } = await db.prepare(`SELECT * FROM ${TABLE} WHERE status IN ('proposed', 'approved')`).all<ProposalRow>();
       return results.map(fromRow);
     },
     async approve(id, approval) {

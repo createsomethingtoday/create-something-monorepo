@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AirtableClient, AirtableClientError } from './airtable.js';
 import { FIELD_IDS, TABLE_IDS } from './schema.js';
+import { createMemoryAuditStore } from './audit.js';
 import { registerTools } from './tools.js';
 import type { ZendeskClient } from './zendesk.js';
 
@@ -830,6 +831,21 @@ describe('registerTools', () => {
       expect(searchTickets).toHaveBeenCalledWith(
         expect.objectContaining({ query: 'CMS Smart Sync', status: 'pending', requesterEmail: 'dev@example.com', limit: 10, scope: 'marketplace_review' }),
       );
+    });
+
+    it('searches only the review tickets for a bot profile, whatever scope it asks for, and says so', async () => {
+      const searchTickets = vi.fn().mockResolvedValue({ scope: 'marketplace_review', count: 0, tickets: [] });
+      const run = async (profile: 'reviewer' | 'bot-read') => {
+        const { server, handlers } = createServerHarness();
+        registerTools(server, () => ({}) as unknown as AirtableClient, () => null, () => ({ searchTickets }) as unknown as ZendeskClient, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore(), actor: 'bot:reviewbot#bot-read' });
+        return parsePayload((await handlers.get('app_review_search_tickets')?.({ query: 'x', scope: 'all' }))!);
+      };
+      const bot = await run('bot-read');
+      expect(searchTickets).toHaveBeenLastCalledWith(expect.objectContaining({ scope: 'marketplace_review' }));
+      expect(bot.data.scope_note).toContain('review tickets only');
+      const reviewer = await run('reviewer');
+      expect(searchTickets).toHaveBeenLastCalledWith(expect.objectContaining({ scope: 'all' }));
+      expect(reviewer.data).not.toHaveProperty('scope_note');
     });
 
     it('fails closed when Zendesk is not configured', async () => {

@@ -277,16 +277,20 @@ describe('the session the Worker builds for a bot path with a service token', ()
     expect(await read(legacyProps('acct_example'))).toContain(FIELD_IDS.assets.credentials);
   });
 
-  it('masks the answer of app_review_session for a bot profile, and not for the reviewer', async () => {
+  it('never shows a bot the email or name of the reviewer it acts for; the reviewer sees both', async () => {
     const ask = async (props: SessionProps) => {
       const session = await connect(props);
       const answer = await session.client.callTool({ name: 'app_review_session', arguments: {} });
       return (answer.content as Array<{ text: string }>)[0]!.text;
     };
     const name = `password: ${MARKER}`;
-    const bot = await ask({ ...botProps('bot-read'), name });
-    expect(bot).not.toContain(MARKER);
-    expect(JSON.parse(bot).data.name).toBe('password: [masked]');
+    for (const profile of ['bot-read', 'bot-draft', 'bot-decide'] as const) {
+      const bot = await ask({ ...botProps(profile), name });
+      expect(bot).not.toContain(MARKER);
+      expect(bot).not.toContain('reviewer@example.test');
+      expect(JSON.parse(bot).data).not.toHaveProperty('email');
+      expect(JSON.parse(bot).data).not.toHaveProperty('name');
+    }
     const reviewer = await ask({ authMode: 'cloudflare-access', accountId: 'acct_example', email: 'reviewer@example.test', name, profile: 'reviewer', identity: 'person' });
     expect(reviewer).toContain(MARKER);
   });
@@ -301,6 +305,34 @@ describe('the session the Worker builds for a bot path with a service token', ()
     expect(JSON.stringify(bot.data.accountId)).not.toContain('@');
     const reviewer = await ask({ authMode: 'cloudflare-access', accountId: email, email: 'person@example.test', profile: 'reviewer', identity: 'person' });
     expect(reviewer.data.accountId).toBe(email);
+  });
+
+  it('records a call to a tool outside the profile, and a call whose arguments fail the schema, as refused', async () => {
+    const audit = createMemoryAuditStore();
+    const session = await connect(botProps('bot-read'), { audit });
+    const longName = `app_review_${'x'.repeat(100)}`;
+    for (const name of ['app_review_approve_version', longName]) {
+      const answer = await session.client.callTool({ name, arguments: { version_id: 'recV1' } });
+      expect(answer.isError).toBe(true);
+    }
+    const invalid = await session.client.callTool({ name: 'app_review_get_asset', arguments: { asset_id: 42 } });
+    expect(invalid.isError).toBe(true);
+    const refused = audit.rows.filter((row) => row.outcome === 'refused');
+    expect(refused.map((row) => [row.tool, row.errorCode])).toEqual([
+      ['app_review_approve_version', 'TOOL_NOT_IN_PROFILE'],
+      [longName.slice(0, 64), 'TOOL_NOT_IN_PROFILE'],
+      ['app_review_get_asset', 'INVALID_ARGUMENTS'],
+    ]);
+    expect(refused.every((row) => row.actor === 'bot:reviewbot#bot-read' && row.profile === 'bot-read')).toBe(true);
+    // The rows count toward the rate limit of the bot account.
+    expect(await audit.countSince('bot:reviewbot', new Date(0).toISOString())).toBe(3);
+  });
+
+  it('writes no such row for the reviewer profile', async () => {
+    const audit = createMemoryAuditStore();
+    const session = await connect({ authMode: 'cloudflare-access', accountId: 'acct_example', email: 'reviewer@example.test', profile: 'reviewer', identity: 'person' }, { audit });
+    await session.client.callTool({ name: 'app_review_not_a_tool', arguments: {} });
+    expect(audit.rows).toEqual([]);
   });
 
   it('leaves the proposal tools without a store off, never in memory', async () => {
@@ -403,6 +435,15 @@ describe('session binding', () => {
     ['another account', { ...reviewerProps(), accountId: 'acct_other' }],
   ])('does not match %s', (_label, incoming) => {
     expect(sessionBindingMatches(reviewerProps(), incoming)).toBe(false);
+  });
+
+  it('does not match a binding that differs only in the identity, or only in the reviewer the bot acts for', () => {
+    const person = { ...botOne(), identity: 'person' as const };
+    expect(sessionProfile(person)).toBe(sessionProfile(botOne()));
+    expect(sessionBindingMatches(botOne(), person)).toBe(false);
+    expect(sessionBindingMatches(person, botOne())).toBe(false);
+    expect(sessionBindingMatches(botOne(), { ...botOne(), onBehalfOf: 'acct_other' })).toBe(false);
+    expect(sessionBindingMatches(botOne(), { ...botOne() })).toBe(true);
   });
 
   it('does not match a bot session used under another bot name or a higher profile', () => {
