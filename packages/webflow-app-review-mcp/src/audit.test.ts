@@ -4,7 +4,7 @@ import { RATE_LIMIT_CALLS, collectIds, createD1AuditStore, createMemoryAuditStor
 import type { ProposalD1Like } from './proposals.js';
 
 const row = (over: Partial<AuditRow> = {}): AuditRow => ({
-  id: 'aud_1', at: '2026-03-02T09:00:00.000Z', actor: 'bot:paragon#bot-read', profile: 'bot-read', tool: 'app_review_get_version', toolClass: 'read',
+  id: 'aud_1', at: '2026-03-02T09:00:00.000Z', actor: 'bot:reviewbot#bot-read', profile: 'bot-read', tool: 'app_review_get_version', toolClass: 'read',
   versionIds: ['recV1'], argsHash: hashArgs({ version_id: 'recV1' }), outcome: 'started', errorCode: null, approver: null, ...over,
 });
 
@@ -65,12 +65,12 @@ describe('draft hashes and call counts', () => {
   it.each(['memory', 'd1'] as const)('%s: counts the rows of one bot account since a time, over every profile, and stores a draft hash per version', async (kind) => {
     const store = kind === 'memory' ? createMemoryAuditStore() : createD1AuditStore(await sqliteD1());
     await store.insert(row({ id: 'a1', at: '2026-03-02T09:00:30.000Z' }));
-    await store.insert(row({ id: 'a2', at: '2026-03-02T09:00:40.000Z', actor: 'bot:paragon#bot-decide' }));
+    await store.insert(row({ id: 'a2', at: '2026-03-02T09:00:40.000Z', actor: 'bot:reviewbot#bot-decide' }));
     await store.insert(row({ id: 'a3', at: '2026-03-02T08:00:00.000Z' }));
-    await store.insert(row({ id: 'a4', at: '2026-03-02T09:00:40.000Z', actor: 'bot:paragon_two#bot-read' }));
+    await store.insert(row({ id: 'a4', at: '2026-03-02T09:00:40.000Z', actor: 'bot:reviewbot_two#bot-read' }));
     await store.insert(row({ id: 'a5', at: '2026-03-02T09:00:40.000Z', actor: 'acct_example' }));
-    expect(await store.countSince('bot:paragon', '2026-03-02T09:00:00.000Z')).toBe(2);
-    expect(await store.countSince('bot:paragon', '2026-03-02T09:00:35.000Z')).toBe(1);
+    expect(await store.countSince('bot:reviewbot', '2026-03-02T09:00:00.000Z')).toBe(2);
+    expect(await store.countSince('bot:reviewbot', '2026-03-02T09:00:35.000Z')).toBe(1);
     expect(await store.countSince('acct_example', '2026-03-02T09:00:00.000Z')).toBe(1);
     expect(await store.lastDraftHash('recV1')).toBeNull();
     await store.saveDraftHash('recV1', 'h1', '2026-03-02T09:00:00.000Z');
@@ -95,7 +95,7 @@ describe('the D1 call record', () => {
     await store.insert(row());
     await store.setOutcome('aud_1', 'error', 'SOME_CODE');
     const stored = (await d1.prepare('SELECT * FROM app_review_bot_audit WHERE id = ?').bind('aud_1').first()) as Record<string, unknown>;
-    expect(stored).toMatchObject({ id: 'aud_1', actor: 'bot:paragon#bot-read', profile: 'bot-read', tool: 'app_review_get_version', tool_class: 'read', version_ids_json: '["recV1"]', outcome: 'error', error_code: 'SOME_CODE' });
+    expect(stored).toMatchObject({ id: 'aud_1', actor: 'bot:reviewbot#bot-read', profile: 'bot-read', tool: 'app_review_get_version', tool_class: 'read', version_ids_json: '["recV1"]', outcome: 'error', error_code: 'SOME_CODE' });
     expect(Object.keys(stored)).toEqual(['id', 'at', 'actor', 'profile', 'tool', 'tool_class', 'version_ids_json', 'args_hash', 'outcome', 'error_code', 'approver']);
   });
 

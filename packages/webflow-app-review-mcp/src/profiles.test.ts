@@ -188,7 +188,7 @@ describe('accountIdForProfile', () => {
   });
   it('leaves an id with no @, null and undefined as they are', () => {
     expect(accountIdForProfile('bot-read', 'acct_example')).toBe('acct_example');
-    expect(accountIdForProfile('bot-read', 'bot:paragon#bot-read')).toBe('bot:paragon#bot-read');
+    expect(accountIdForProfile('bot-read', 'bot:reviewbot#bot-read')).toBe('bot:reviewbot#bot-read');
     expect(accountIdForProfile('bot-read', null)).toBeNull();
     expect(accountIdForProfile('bot-read', undefined)).toBeUndefined();
   });
@@ -271,8 +271,8 @@ describe('withoutHiddenResources', () => {
 
 describe('app_review_session', () => {
   it('returns identity, bot name and the reviewer a bot acts for, only when set', () => {
-    const bot = reviewerSession({ authMode: 'cloudflare-access', accountId: 'bot:paragon', email: 'reviewer@example.test', name: null, identity: 'service-token', botName: 'paragon', onBehalfOf: 'acct_example' });
-    expect(bot).toMatchObject({ ok: true, data: { accountId: 'bot:paragon', identity: 'service-token', botName: 'paragon', onBehalfOf: 'acct_example' } });
+    const bot = reviewerSession({ authMode: 'cloudflare-access', accountId: 'bot:reviewbot', email: 'reviewer@example.test', name: null, identity: 'service-token', botName: 'reviewbot', onBehalfOf: 'acct_example' });
+    expect(bot).toMatchObject({ ok: true, data: { accountId: 'bot:reviewbot', identity: 'service-token', botName: 'reviewbot', onBehalfOf: 'acct_example' } });
     const person = reviewerSession({ authMode: 'cloudflare-access', accountId: 'acct_example', email: 'reviewer@example.test', identity: 'person' }) as { data: Record<string, unknown> };
     expect(person.data.identity).toBe('person');
     expect(person.data).not.toHaveProperty('botName');

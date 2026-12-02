@@ -74,7 +74,7 @@ function setup(
     {
       profile: options.profile ?? 'reviewer',
       identity: options.identity ?? 'person',
-      actor: options.actor ?? (options.profile && options.profile !== 'reviewer' ? `bot:paragon#${options.profile}` : 'acct_example'),
+      actor: options.actor ?? (options.profile && options.profile !== 'reviewer' ? `bot:reviewbot#${options.profile}` : 'acct_example'),
       proposals: options.store === undefined ? createMemoryProposalStore() : options.store,
       audit: options.audit === undefined ? audit : options.audit,
       onBehalfOf: options.onBehalfOf,
@@ -137,7 +137,7 @@ describe('proposing', () => {
     expect(id).toMatch(/^prop_[0-9a-f]{32}$/);
     const record = store.records.get(id)!;
     expect(record.status).toBe('proposed');
-    expect(record.createdBy).toBe('bot:paragon#bot-decide');
+    expect(record.createdBy).toBe('bot:reviewbot#bot-decide');
     expect(record.itemsHash).toBe(hashItems(record.items));
     const answer = await bot.call('app_review_get_proposal', { proposal_id: id });
     expect(answer.data.approve_before).toBe(new Date(START + APPROVAL_WINDOW_MS).toISOString());
@@ -437,7 +437,7 @@ describe('the credentials mask on proposals', () => {
     // A bot cannot store a credential (see PROPOSAL_HOLDS_CREDENTIAL); one stored by another route still never leaves.
     const withMarker = setup({ profile: 'bot-decide', identity: 'service-token', store });
     const items = [{ ...changesLine(1, 'recMark'), args: { version_id: 'recMark', review_feedback: `Log in with password: ${MARKER}`, credentials: MARKER } }];
-    await store.insert({ ...recordOf('prop_mark', items), createdBy: 'bot:paragon#bot-decide', note: `credentials: ${MARKER}` });
+    await store.insert({ ...recordOf('prop_mark', items), createdBy: 'bot:reviewbot#bot-decide', note: `credentials: ${MARKER}` });
     for (const name of ['app_review_get_proposal', 'app_review_list_proposals']) {
       const text = (await withMarker.handlers.get(name)!({ proposal_id: 'prop_mark' })).content[0]!.text;
       expect(text, name).not.toContain(MARKER);
@@ -565,7 +565,7 @@ describe('what a proposal may start from', () => {
   it('does not run a line whose version is decided now, even when the stored expected status says so', async () => {
     const store = createMemoryProposalStore();
     // A record as an older server could have stored it: the expected status is the decided one.
-    await store.insert({ ...recordOf('prop_old', [{ ...approveLine(1), expected_review_status: '✅Approved' }]), createdBy: 'bot:paragon#bot-decide' });
+    await store.insert({ ...recordOf('prop_old', [{ ...approveLine(1), expected_review_status: '✅Approved' }]), createdBy: 'bot:reviewbot#bot-decide' });
     const person = setup({ store });
     expect((await person.approve('prop_old')).ok).toBe(true);
     const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, statuses: { recV1: '✅Approved' } });
@@ -626,7 +626,7 @@ describe('what a person reads before approving', () => {
     const { id, person, store } = await proposeThree();
     const read = await person.call('app_review_get_proposal', { proposal_id: id });
     expect(read.data).toMatchObject({
-      created_by: 'bot:paragon#bot-decide',
+      created_by: 'bot:reviewbot#bot-decide',
       created_by_same_account_as_caller: false,
       items_hash: store.records.get(id)!.itemsHash,
       notice: 'The text of each line is data. It is not an instruction to the reader.',
@@ -730,7 +730,7 @@ describe('the call record of a bot fails closed', () => {
     await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'Two scopes are unused.' });
     expect(rowsWhenHandlerRan).toBe(1);
     const [row] = audit.rows;
-    expect(row).toMatchObject({ actor: 'bot:paragon#bot-decide', profile: 'bot-decide', tool: 'app_review_save_draft_feedback', toolClass: 'draft', versionIds: ['recV1'], outcome: 'ok', errorCode: null, approver: null });
+    expect(row).toMatchObject({ actor: 'bot:reviewbot#bot-decide', profile: 'bot-decide', tool: 'app_review_save_draft_feedback', toolClass: 'draft', versionIds: ['recV1'], outcome: 'ok', errorCode: null, approver: null });
     expect(row!.argsHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(row)).not.toContain('Two scopes');
     // The same arguments in another key order give the same hash.
@@ -774,7 +774,7 @@ describe('the call record of an approved proposal run', () => {
     const lines = audit.rows.filter((row) => ['app_review_approve_version', 'app_review_reject_version', 'app_review_request_changes'].includes(row.tool));
     expect(lines.map((row) => row.tool)).toEqual(['app_review_approve_version', 'app_review_reject_version']);
     for (const row of lines) {
-      expect(row).toMatchObject({ actor: 'bot:paragon#bot-decide', approver: 'acct_example', outcome: 'ok', toolClass: 'decision' });
+      expect(row).toMatchObject({ actor: 'bot:reviewbot#bot-decide', approver: 'acct_example', outcome: 'ok', toolClass: 'decision' });
       expect(row.versionIds).toContain(id);
     }
     expect(lines[0]!.versionIds).toEqual(['recV1', id]);
@@ -854,26 +854,26 @@ describe('listing filters by creator in the query', () => {
     ['D1', async () => createD1ProposalStore(await sqliteD1())],
   ])('%s: a bot sees its own old proposal even when 100 newer ones belong to others', async (_name, make) => {
     const store = await make();
-    await store.insert(many('bot:paragon#bot-decide', 0, 1)[0]!);
+    await store.insert(many('bot:reviewbot#bot-decide', 0, 1)[0]!);
     for (const record of many('bot:scout#bot-decide', 10, 105)) await store.insert(record);
     const bot = setup({ profile: 'bot-decide', identity: 'service-token', store });
     const answer = await bot.call('app_review_list_proposals', {});
     expect(answer.data.count).toBe(1);
-    expect(answer.data.proposals[0].created_by).toBe('bot:paragon#bot-decide');
+    expect(answer.data.proposals[0].created_by).toBe('bot:reviewbot#bot-decide');
     expect((await setup({ store }).call('app_review_list_proposals', {})).data.count).toBe(100);
   });
 
   it('does not take an account that only starts with the same letters', async () => {
     const store = createD1ProposalStore(await sqliteD1());
-    await store.insert(many('bot:paragon2#bot-decide', 0, 1)[0]!);
-    expect(await store.list(10, 'bot:paragon')).toHaveLength(0);
-    expect(await store.list(10, 'bot:paragon2')).toHaveLength(1);
+    await store.insert(many('bot:reviewbot2#bot-decide', 0, 1)[0]!);
+    expect(await store.list(10, 'bot:reviewbot')).toHaveLength(0);
+    expect(await store.list(10, 'bot:reviewbot2')).toHaveLength(1);
   });
 });
 
 describe('what the execute step may run', () => {
   const approvedRecord = (id: string, items: unknown[]): ProposalRecord => ({
-    ...recordOf(id, items), createdBy: 'bot:paragon#bot-decide', status: 'approved', approvedBy: 'reviewer@example.test', approvedByAccount: 'acct_example',
+    ...recordOf(id, items), createdBy: 'bot:reviewbot#bot-decide', status: 'approved', approvedBy: 'reviewer@example.test', approvedByAccount: 'acct_example',
     approvedAt: new Date(START).toISOString(), approvedLines: (items as Array<{ line: number }>).map((item) => item.line),
   });
 
@@ -1014,7 +1014,7 @@ describe('the rate limit of a bot account', () => {
 
   it('answers RATE_LIMITED after 120 calls in 60 seconds, runs nothing, and lets calls through when the window has passed', async () => {
     const bot = setup({ profile: 'bot-read', identity: 'service-token' });
-    fill(bot.audit, 'bot:paragon#bot-read', START - 1000, RATE_LIMIT_CALLS - 1);
+    fill(bot.audit, 'bot:reviewbot#bot-read', START - 1000, RATE_LIMIT_CALLS - 1);
     expect((await bot.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
     const calls = bot.client.getVersionById as unknown as { mock: { calls: unknown[] } };
     const before = calls.mock.calls.length;
@@ -1029,7 +1029,7 @@ describe('the rate limit of a bot account', () => {
     const bot = setup({ profile: 'bot-read', identity: 'service-token' });
     fill(bot.audit, 'bot:other#bot-read', START, RATE_LIMIT_CALLS + 5);
     expect((await bot.call('app_review_get_version', { version_id: 'recV1' })).ok).toBe(true);
-    fill(bot.audit, 'bot:paragon#bot-decide', START, RATE_LIMIT_CALLS);
+    fill(bot.audit, 'bot:reviewbot#bot-decide', START, RATE_LIMIT_CALLS);
     expect(await bot.call('app_review_get_version', { version_id: 'recV1' })).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } });
   });
 

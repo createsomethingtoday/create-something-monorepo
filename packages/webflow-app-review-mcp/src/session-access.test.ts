@@ -30,11 +30,11 @@ import {
 } from './session-access.js';
 
 const MARKER = 'S3CRET-MARK-9431';
-const botMap = parseBotServiceTokens(JSON.stringify({ 'client-id-one': { bot: 'paragon', profile: 'bot-decide', onBehalfOf: 'acct_example' }, 'client-id-low': { bot: 'scout', profile: 'bot-read', onBehalfOf: 'acct_example' } }));
+const botMap = parseBotServiceTokens(JSON.stringify({ 'client-id-one': { bot: 'reviewbot', profile: 'bot-decide', onBehalfOf: 'acct_example' }, 'client-id-low': { bot: 'scout', profile: 'bot-read', onBehalfOf: 'acct_example' } }));
 const AUDIT = { auditAvailable: true };
 
 const person: CloudflareAccessRequestResult = { ok: true, subject: 'sub-1', accountId: 'acct_example', email: 'reviewer@example.test', name: 'A Reviewer' };
-const service = (commonName = 'client-id-one', bot = 'paragon'): CloudflareAccessRequestResult => ({
+const service = (commonName = 'client-id-one', bot = 'reviewbot'): CloudflareAccessRequestResult => ({
   ok: true, subject: commonName, accountId: `bot:${bot}`, email: 'reviewer@example.test', name: 'A Reviewer', identity: 'service-token', botName: bot, onBehalfOf: 'acct_example',
 });
 
@@ -55,7 +55,7 @@ describe('resolveSessionAccess', () => {
   ])('gives a bot on %s the profile %s, the service-token identity and the reviewer it acts for', (path, profile) => {
     expect(resolveSessionAccess(path, service(), botMap, AUDIT)).toEqual({
       ok: true,
-      props: { authMode: 'cloudflare-access', accountId: 'bot:paragon', email: 'reviewer@example.test', name: 'A Reviewer', profile, identity: 'service-token', botName: 'paragon', onBehalfOf: 'acct_example' },
+      props: { authMode: 'cloudflare-access', accountId: 'bot:reviewbot', email: 'reviewer@example.test', name: 'A Reviewer', profile, identity: 'service-token', botName: 'reviewbot', onBehalfOf: 'acct_example' },
     });
   });
 
@@ -68,7 +68,7 @@ describe('resolveSessionAccess', () => {
   it('refuses a service token above its mapped profile, one that is not in the map and one under another bot name', () => {
     expect(resolveSessionAccess('/access/bot-draft/mcp', service('client-id-low', 'scout'), botMap, AUDIT)).toMatchObject({ ok: false, status: 403 });
     expect(resolveSessionAccess('/access/bot-read/mcp', service('client-id-low', 'scout'), botMap, AUDIT)).toMatchObject({ ok: true });
-    expect(resolveSessionAccess('/access/bot-read/mcp', service('client-id-unknown', 'paragon'), botMap, AUDIT)).toMatchObject({ ok: false, status: 403 });
+    expect(resolveSessionAccess('/access/bot-read/mcp', service('client-id-unknown', 'reviewbot'), botMap, AUDIT)).toMatchObject({ ok: false, status: 403 });
     expect(resolveSessionAccess('/access/bot-read/mcp', service('client-id-one', 'someone-else'), botMap, AUDIT)).toMatchObject({ ok: false, status: 403 });
     expect(resolveSessionAccess('/access/bot-read/mcp', service(), new Map(), AUDIT)).toMatchObject({ ok: false, status: 403 });
   });
@@ -148,7 +148,7 @@ describe('legacy props', () => {
 
 describe('telemetryActor', () => {
   it('marks a bot call with the profile and leaves a person alone', () => {
-    expect(telemetryActor({ authMode: 'cloudflare-access', profile: 'bot-draft', identity: 'service-token', accountId: 'bot:paragon' }, 'operator')).toBe('bot:paragon#bot-draft');
+    expect(telemetryActor({ authMode: 'cloudflare-access', profile: 'bot-draft', identity: 'service-token', accountId: 'bot:reviewbot' }, 'operator')).toBe('bot:reviewbot#bot-draft');
     expect(telemetryActor({ authMode: 'cloudflare-access', profile: 'reviewer', identity: 'person', accountId: 'acct_example' }, 'operator')).toBe('acct_example');
   });
 
@@ -165,8 +165,8 @@ describe('telemetryActor', () => {
 
 describe('registrationOptions', () => {
   it('hands registerTools the profile, the identity, the actor and the mask flag', () => {
-    expect(registrationOptions({ authMode: 'cloudflare-access', profile: 'bot-decide', identity: 'service-token', accountId: 'bot:paragon' }, { telemetryBound: true, maskCredentialsForReviewers: '1' })).toEqual({
-      profile: 'bot-decide', maskCredentialsForReviewers: true, identity: 'service-token', actor: 'bot:paragon#bot-decide', proposalsEnabled: true,
+    expect(registrationOptions({ authMode: 'cloudflare-access', profile: 'bot-decide', identity: 'service-token', accountId: 'bot:reviewbot' }, { telemetryBound: true, maskCredentialsForReviewers: '1' })).toEqual({
+      profile: 'bot-decide', maskCredentialsForReviewers: true, identity: 'service-token', actor: 'bot:reviewbot#bot-decide', proposalsEnabled: true,
     });
     expect(registrationOptions({ authMode: 'cloudflare-access', profile: 'reviewer', identity: 'person', accountId: 'acct_example' }, { telemetryBound: false })).toEqual({
       profile: 'reviewer', maskCredentialsForReviewers: false, identity: 'person', actor: 'acct_example', proposalsEnabled: false,
@@ -248,12 +248,12 @@ describe('the session the Worker builds for a bot path with a service token', ()
 
     const answer = await session.client.callTool({ name: 'app_review_session', arguments: {} });
     const body = JSON.parse((answer.content as Array<{ text: string }>)[0]!.text);
-    expect(body).toMatchObject({ ok: true, profile: 'bot-read', data: { accountId: 'bot:paragon', identity: 'service-token', botName: 'paragon', onBehalfOf: 'acct_example', authMode: 'cloudflare-access' } });
+    expect(body).toMatchObject({ ok: true, profile: 'bot-read', data: { accountId: 'bot:reviewbot', identity: 'service-token', botName: 'reviewbot', onBehalfOf: 'acct_example', authMode: 'cloudflare-access' } });
   });
 
   it('marks the call record actor with the profile', async () => {
     const session = await connect(botProps('bot-draft'));
-    expect(session.actors).toEqual(['bot:paragon#bot-draft']);
+    expect(session.actors).toEqual(['bot:reviewbot#bot-draft']);
   });
 
   it('gives bot-decide the proposal tools and no decision or approval tool', async () => {
@@ -346,9 +346,9 @@ describe('the session the Worker builds when the props hold no profile', () => {
   });
 
   it('runs a service token with the reviewer profile in its props as bot-read', async () => {
-    const session = await connect({ authMode: 'cloudflare-access', profile: 'reviewer', identity: 'service-token', accountId: 'bot:paragon' });
+    const session = await connect({ authMode: 'cloudflare-access', profile: 'reviewer', identity: 'service-token', accountId: 'bot:reviewbot' });
     expect(session.tools).not.toContain('app_review_approve_version');
-    expect(session.actors).toEqual(['bot:paragon#bot-read']);
+    expect(session.actors).toEqual(['bot:reviewbot#bot-read']);
   });
 
   it('runs a legacy session as the full reviewer profile', async () => {
@@ -362,7 +362,7 @@ describe('the session the Worker builds when the props hold no profile', () => {
 
 describe('session binding', () => {
   const reviewerProps = (): SessionProps => ({ authMode: 'cloudflare-access', accountId: 'acct_example', email: 'reviewer@example.test', profile: 'reviewer', identity: 'person' });
-  const botOne = (): SessionProps => ({ authMode: 'cloudflare-access', accountId: 'bot:paragon', email: 'reviewer@example.test', profile: 'bot-read', identity: 'service-token', botName: 'paragon', onBehalfOf: 'acct_example' });
+  const botOne = (): SessionProps => ({ authMode: 'cloudflare-access', accountId: 'bot:reviewbot', email: 'reviewer@example.test', profile: 'bot-read', identity: 'service-token', botName: 'reviewbot', onBehalfOf: 'acct_example' });
 
   it('names the session object as the agents package does, for every path form', () => {
     expect(sessionObjectNames('/access/mcp', 'abc', null)).toEqual(['streamable-http:abc']);

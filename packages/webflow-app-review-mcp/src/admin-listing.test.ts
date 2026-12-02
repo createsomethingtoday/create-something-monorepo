@@ -699,7 +699,7 @@ function setupTools(options: { asset?: Record<string, unknown>; document?: Recor
     () => null,
     () => ({ apiKey: options.apiKey === null ? undefined : 'k', fetchFn }),
     () => ({}),
-    options.bot ? { profile: 'bot-draft', identity: 'service-token', actor: 'bot:paragon#bot-draft', audit: createMemoryAuditStore() } : {},
+    options.bot ? { profile: 'bot-draft', identity: 'service-token', actor: 'bot:reviewbot#bot-draft', audit: createMemoryAuditStore() } : {},
   );
   const call = async (name: string, args: Record<string, unknown>) =>
     JSON.parse((await handlers.get(name)!(args)).content[0]!.text) as {

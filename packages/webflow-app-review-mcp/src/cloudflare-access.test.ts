@@ -228,10 +228,10 @@ describe('Cloudflare Access boundary', () => {
 
 describe('bot identity by Access service token', () => {
   const botTokens = parseBotServiceTokens(JSON.stringify({
-    'read-client.access': { bot: 'paragon', profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
-    'draft-client.access': { bot: 'paragon', profile: 'bot-draft', onBehalfOf: 'acct_wf_pablo' },
-    'decide-client.access': { bot: 'paragon', profile: 'bot-decide', onBehalfOf: 'acct_wf_pablo' },
-    'orphan-client.access': { bot: 'paragon', profile: 'bot-read', onBehalfOf: 'acct_not_in_directory' },
+    'read-client.access': { bot: 'reviewbot', profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
+    'draft-client.access': { bot: 'reviewbot', profile: 'bot-draft', onBehalfOf: 'acct_wf_pablo' },
+    'decide-client.access': { bot: 'reviewbot', profile: 'bot-decide', onBehalfOf: 'acct_wf_pablo' },
+    'orphan-client.access': { bot: 'reviewbot', profile: 'bot-read', onBehalfOf: 'acct_not_in_directory' },
   }));
 
   async function resolve(assertion: string, profile: AccessProfile, tokens = botTokens) {
@@ -256,11 +256,11 @@ describe('bot identity by Access service token', () => {
     expect(result).toEqual({
       ok: true,
       subject: 'draft-client.access',
-      accountId: 'bot:paragon',
+      accountId: 'bot:reviewbot',
       email: 'pablo.miranda@webflow.com',
       name: 'Pablo Miranda',
       identity: 'service-token',
-      botName: 'paragon',
+      botName: 'reviewbot',
       onBehalfOf: 'acct_wf_pablo',
     });
   });
@@ -273,7 +273,7 @@ describe('bot identity by Access service token', () => {
       ['decide-client.access', ['bot-read', 'bot-draft', 'bot-decide']],
     ] as const) {
       for (const path of paths) {
-        expect(await resolve(await signService(client), path), `${client} on ${path}`).toMatchObject({ ok: true, accountId: 'bot:paragon' });
+        expect(await resolve(await signService(client), path), `${client} on ${path}`).toMatchObject({ ok: true, accountId: 'bot:reviewbot' });
       }
     }
   });
@@ -336,12 +336,12 @@ describe('bot identity by Access service token', () => {
 
   it('ignores a malformed entry and keeps the good ones', () => {
     const tokens = parseBotServiceTokens(JSON.stringify({
-      good: { bot: 'paragon', profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
-      reviewerProfile: { bot: 'paragon', profile: 'reviewer', onBehalfOf: 'acct_wf_pablo' },
-      unknownProfile: { bot: 'paragon', profile: 'bot-admin', onBehalfOf: 'acct_wf_pablo' },
+      good: { bot: 'reviewbot', profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
+      reviewerProfile: { bot: 'reviewbot', profile: 'reviewer', onBehalfOf: 'acct_wf_pablo' },
+      unknownProfile: { bot: 'reviewbot', profile: 'bot-admin', onBehalfOf: 'acct_wf_pablo' },
       noBot: { profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
       emptyBot: { bot: ' ', profile: 'bot-read', onBehalfOf: 'acct_wf_pablo' },
-      noReviewer: { bot: 'paragon', profile: 'bot-read' },
+      noReviewer: { bot: 'reviewbot', profile: 'bot-read' },
       notAnObject: 'bot-read',
       nothing: null,
       list: [],
@@ -360,10 +360,10 @@ describe('bot identity by Access service token', () => {
       tab: entry('bot\tone'),
       long: entry('b'.repeat(41)),
       limit: entry('b'.repeat(40)),
-      padded: entry(' paragon '),
+      padded: entry(' reviewbot '),
     }));
     expect([...tokens.keys()].sort()).toEqual(['limit', 'padded']);
-    expect(tokens.get('padded')?.bot).toBe('paragon');
+    expect(tokens.get('padded')?.bot).toBe('reviewbot');
   });
 });
 
