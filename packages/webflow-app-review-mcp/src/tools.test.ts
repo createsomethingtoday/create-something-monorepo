@@ -814,6 +814,44 @@ describe('registerTools', () => {
     expect(parsePayload(unconfigured!)).toMatchObject({ ok: false });
   });
 
+  describe('private text of a developer under a bot profile', () => {
+    const asset = { assetId: 'recTESTASSET000001', name: 'Sample App', notes: 'Log in: demo / tulip', credentials: 'demo / tulip', descriptionShort: 'Sync your CMS.' };
+    const thread = {
+      ticketId: '1',
+      comments: [
+        { id: 1, isPublic: true, author: { id: 5, name: 'Reviewer', role: 'agent', email: null }, body: 'Please send test steps.', attachments: [] },
+        { id: 2, isPublic: true, author: { id: 9, name: 'Dev', role: 'end-user', email: null }, body: 'Sure: demo / tulip', attachments: [] },
+      ],
+    };
+    const run = async (profile: 'reviewer' | 'bot-read', name: string, args: Record<string, unknown>) => {
+      const { server, handlers } = createServerHarness();
+      const client = {
+        getAssetById: vi.fn().mockResolvedValue(asset),
+        listVersionsForAsset: vi.fn().mockResolvedValue([]),
+        getVersionById: vi.fn().mockResolvedValue({ versionId: 'recTESTVERSION0001', assetId: asset.assetId, versionNumber: '1', zendeskTicketId: '1' }),
+      } as unknown as AirtableClient;
+      const zendesk = { getTicketThread: vi.fn().mockResolvedValue(thread) } as unknown as ZendeskClient;
+      registerTools(server, () => client, () => null, () => zendesk, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore(), actor: 'bot:reviewbot#bot-read' });
+      return (await handlers.get(name)?.(args))!.content[0]!.text;
+    };
+
+    it('gives a bot a flag for the notes and the full text to a reviewer', async () => {
+      const bot = await run('bot-read', 'app_review_get_asset', { asset_id: asset.assetId });
+      expect(bot).not.toContain('tulip');
+      expect(bot).toContain('[withheld from a bot profile: text is present, 20 characters, sign-in words yes]');
+      expect(bot).toContain('Sync your CMS.');
+      const reviewer = await run('reviewer', 'app_review_get_asset', { asset_id: asset.assetId });
+      expect(reviewer).toContain('Log in: demo / tulip');
+    });
+
+    it('gives a bot a flag for a reply of the developer and keeps the message of the review team', async () => {
+      const bot = await run('bot-read', 'app_review_get_ticket_thread', { version_id: 'recTESTVERSION0001', include_internal_notes: false, limit: 20 });
+      expect(bot).not.toContain('tulip');
+      expect(bot).toContain('Please send test steps.');
+      expect(bot).toContain('[withheld from a bot profile:');
+    });
+  });
+
   describe('app_review_search_tickets', () => {
     it('searches Marketplace Review tickets by default and passes filters through', async () => {
       const { server, handlers } = createServerHarness();

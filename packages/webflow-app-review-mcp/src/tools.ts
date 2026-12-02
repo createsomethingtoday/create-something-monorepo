@@ -14,6 +14,7 @@ import { LIVE_LISTING_STATUSES, LIVE_LISTING_VISIBILITIES, readLiveListing, writ
 import { maskCredentials, maskedError, maskToolResult, type TextResult } from './credentials-mask.js';
 import { collectIds, hashArgs, hashDraftText, isRateLimited, newAuditId, rateWindowStart, type AuditOutcome, type AuditRow, type AuditStore } from './audit.js';
 import { buildHostedExtensionUrl } from './hosted-extension.js';
+import { withholdToolResult } from './private-text.js';
 import { accountIdForProfile, isBotProfile, isToolAllowed, toolClassOf, type AccessProfile } from './profiles.js';
 import {
   MAX_PROPOSAL_ITEMS,
@@ -703,9 +704,11 @@ export function registerTools(
             // A handler that throws may hold a credential in the message: a bot sees the masked copy, with the same type and code.
             throw isBotProfile(profile) ? maskedError(error) : error;
           }
-          const clean = maskToolResult(result);
+          // A bot never gets text that a developer wrote only for the review team: it gets a flag (private-text.ts). The mask reads the rest.
+          const visible = isBotProfile(profile) ? withholdToolResult(result) : result;
+          const clean = maskToolResult(visible);
           // A console script that the mask would change holds a credential: no script is returned at all.
-          if (isScript && JSON.stringify(clean) !== JSON.stringify(result)) {
+          if (isScript && JSON.stringify(clean) !== JSON.stringify(visible)) {
             return maskToolResult(asError(new AirtableClientError('SCRIPT_HOLDS_CREDENTIAL', 'The console script holds text that looks like a credential, so no script is returned. A person prepares this script from the reviewer endpoint.', 400)));
           }
           return clean;

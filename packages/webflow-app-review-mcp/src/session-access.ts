@@ -8,6 +8,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { BotServiceTokenMap, CloudflareAccessRequestResult } from './cloudflare-access.js';
 import { maskToolResult } from './credentials-mask.js';
+import { withholdToolResult } from './private-text.js';
 import { accountIdForProfile, botProfileRank, isBotProfile, profileFromAccessPath, recordCallsOutsideTools, transportFromAccessPath, withoutHiddenResources, type AccessProfile } from './profiles.js';
 import type { AuditStore } from './audit.js';
 import type { ProposalStore } from './proposals.js';
@@ -161,7 +162,7 @@ export function registerSession(server: McpServer, props: SessionProps | undefin
       if (session.data.onBehalfOf) session.data.onBehalfOf = accountIdForProfile(profile, session.data.onBehalfOf);
     }
     const result = { content: [{ type: 'text' as const, text: JSON.stringify({ ...session, profile }) }] };
-    return bot ? maskToolResult(result) : result;
+    return bot ? maskToolResult(withholdToolResult(result)) : result;
   });
   deps.telemetry?.(withoutHiddenResources(server, profile, resourceRecord), () => options.actor);
   registerResources(withoutHiddenResources(server, profile, resourceRecord), deps.getClient);

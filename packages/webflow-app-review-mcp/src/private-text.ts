@@ -1,0 +1,121 @@
+import { FIELD_IDS } from './schema.js';
+import type { TextResult } from './credentials-mask.js';
+
+/**
+ * Text that a developer writes only for the review team. A bot profile never gets this text. It gets
+ * a flag that says text is present. A pattern mask cannot find every way to type a login, so these
+ * fields do not go through a mask at all.
+ *
+ * Two places hold such text:
+ * - the notes field of the asset (the mapped key `notes` and the Airtable field id of that field);
+ * - a comment whose author is not on the review team: a Zendesk comment whose author role is not
+ *   `agent` or `admin`, and a review comment with the author role `creator`. The file names and the
+ *   addresses of its attachments go too.
+ *
+ * What stays: published listing text (descriptions, the feature list, alt text), text that the review
+ * team writes, and URLs. The credentials mask reads all of them. The credentials field is masked
+ * whole by key in the credentials mask.
+ */
+export const PRIVATE_TEXT_KEYS: readonly string[] = ['notes', FIELD_IDS.assets.notes];
+
+const PRIVATE_KEY_SET = new Set(PRIVATE_TEXT_KEYS.map((key) => key.toLowerCase()));
+// Airtable field names can carry an emoji prefix and characters that show nothing.
+const KEY_DECORATION = /[\p{Extended_Pictographic}\p{Cf}͏︀-️]/gu;
+// `notes`, `creatorNotes`, `developer_notes`, `notesToReviewer`, `notes for the review team`. Not `hold_notes`,
+// `decision_notes` or `note`: the review team writes those.
+const PRIVATE_KEY_NAME = /^(?:(?:creator|developer|submission|testing|test)[ _-]?)?notes(?:[ _-]?(?:to|for)[ _-]?(?:the[ _-]?)?review(?:er|ers)?(?:[ _-]?team)?)?$/i;
+const STAFF_ROLE = /^(?:agent|admin)$/i;
+// A hint for the reader of the flag, not a control: the text is withheld with or without these words.
+const SIGN_IN_WORDS = /(?<![a-z])(?:log[ -]?[io]n|sign[ -]?[io]n|pass(?:word|code|phrase)?s?|pwd?|credentials?|creds|user ?name|account|otp|2fa|token|api[ _-]?key|secret)(?![a-z])/i;
+const MAX_DEPTH = 40;
+
+export const WITHHELD_PREFIX = '[withheld from a bot profile:';
+
+/** The flag that takes the place of the text: its length, and whether it holds a sign-in word. */
+export function withheldFlag(text: string): string {
+  return `${WITHHELD_PREFIX} text is present, ${text.length} characters, sign-in words ${SIGN_IN_WORDS.test(text) ? 'yes' : 'no'}]`;
+}
+
+function isPrivateKey(key: string): boolean {
+  return PRIVATE_KEY_SET.has(key.toLowerCase()) || PRIVATE_KEY_NAME.test(key.replace(KEY_DECORATION, '').trim());
+}
+
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && !value.startsWith(WITHHELD_PREFIX);
+}
+
+/** True when the record is a comment that the review team did not write. A comment with no readable role counts. */
+function isOutsideComment(record: Record<string, unknown>): boolean {
+  if (typeof record.body !== 'string') return false;
+  if (typeof record.authorRole === 'string') return record.authorRole.toLowerCase() === 'creator';
+  const author = record.author;
+  if (author === null || typeof author !== 'object' || Array.isArray(author)) return false;
+  const role = (author as Record<string, unknown>).role;
+  return !(typeof role === 'string' && STAFF_ROLE.test(role.trim()));
+}
+
+function walk(value: unknown, depth: number): unknown {
+  if (depth > MAX_DEPTH) return value;
+  if (Array.isArray(value)) return value.map((child) => walk(child, depth + 1));
+  if (typeof value === 'string') {
+    // A string that is itself JSON is read as JSON, so a record inside a string is treated like any other record.
+    const trimmed = value.trimStart();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const parsed: unknown = JSON.parse(value);
+        const changed = walk(parsed, depth + 1);
+        return JSON.stringify(changed) === JSON.stringify(parsed) ? value : JSON.stringify(changed);
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  }
+  if (value === null || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  const outside = isOutsideComment(record);
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(record)) {
+    if (isPrivateKey(key) && hasText(child)) out[key] = withheldFlag(child);
+    else if (outside && key === 'body' && hasText(child)) out[key] = withheldFlag(child);
+    else if (outside && key === 'attachments' && Array.isArray(child)) {
+      out[key] = child.map((item) =>
+        item !== null && typeof item === 'object' ? { ...(item as Record<string, unknown>), fileName: null, url: null } : null,
+      );
+    } else out[key] = walk(child, depth + 1);
+  }
+  return out;
+}
+
+/** The value with each private text replaced by its flag. A value with no private text comes back with equal content. */
+export function withholdPrivateText<T>(value: T): T {
+  return walk(value, 0) as T;
+}
+
+function withholdTextItem(text: string): string {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const changed = withholdPrivateText(parsed);
+    return JSON.stringify(changed) === JSON.stringify(parsed) ? text : JSON.stringify(changed, null, text.includes('\n') ? 2 : undefined);
+  } catch {
+    // Text that is not JSON has no keys to read. The credentials mask reads it next.
+    return text;
+  }
+}
+
+/** A tool result for a bot profile: private text is replaced in each text item, in an embedded resource and in `structuredContent`. */
+export function withholdToolResult<T extends TextResult>(result: T): T {
+  const out: TextResult = { ...result };
+  if (result.structuredContent !== undefined) out.structuredContent = withholdPrivateText(result.structuredContent);
+  if (Array.isArray(result.content)) {
+    out.content = result.content.map((item) => {
+      if (item.type === 'text' && typeof item.text === 'string') return { ...item, text: withholdTextItem(item.text) };
+      const embedded = item.resource as { text?: unknown } | undefined;
+      if (item.type === 'resource' && embedded && typeof embedded.text === 'string') {
+        return { ...item, resource: { ...embedded, text: withholdTextItem(embedded.text) } };
+      }
+      return item;
+    });
+  }
+  return out as T;
+}
