@@ -930,6 +930,22 @@ describe('registerTools', () => {
       expect(reviewer.data).not.toHaveProperty('tags_note');
     });
 
+    it('checks every other search filter again for a bot profile, so that no filter carries free text', async () => {
+      const searchTickets = vi.fn().mockResolvedValue({ scope: 'marketplace_review', count: 0, tickets: [] });
+      const run = async (profile: 'reviewer' | 'bot-read', params: Record<string, unknown>) => {
+        const { server, handlers } = createServerHarness();
+        registerTools(server, () => ({}) as unknown as AirtableClient, () => null, () => ({ searchTickets }) as unknown as ZendeskClient, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore() });
+        return parsePayload((await handlers.get('app_review_search_tickets')?.(params))!);
+      };
+      // The harness calls the handler with no schema check, as a caller on another path would.
+      await run('bot-read', { status: 'open Zz9*', requester_email: 'dev@example.com Zz9*', assignee_id: '7 Zz9*', created_after: '2026-01-01 Zz9*', created_before: 'Zz9*' });
+      const bad = searchTickets.mock.lastCall![0];
+      expect(bad).toMatchObject({ status: undefined, requesterEmail: undefined, assigneeId: undefined, createdAfter: undefined, createdBefore: undefined });
+      expect(JSON.stringify(bad)).not.toContain('Zz9');
+      await run('bot-read', { status: 'pending', requester_email: 'dev.name+tag@mail.example.com', assignee_id: 42, created_after: '2026-01-01', created_before: '2026-12-01' });
+      expect(searchTickets.mock.lastCall![0]).toMatchObject({ status: 'pending', requesterEmail: 'dev.name+tag@mail.example.com', assigneeId: 42, createdAfter: '2026-01-01', createdBefore: '2026-12-01' });
+    });
+
     it('fails closed when Zendesk is not configured', async () => {
       const { server, handlers } = createServerHarness();
       registerTools(server, () => ({}) as unknown as AirtableClient);

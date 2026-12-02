@@ -510,6 +510,8 @@ function outboundTicketExternalId(assetId: string, requesterEmail: string, subje
 const ZENDESK_TAG_VALUE = /^[A-Za-z0-9_.-]+$/;
 /** A tag that a bot may put into a ticket search: one plain word, no space, no search syntax, no wildcard. */
 const BOT_SEARCH_TAG = /^[A-Za-z0-9_-]{1,60}$/;
+const BOT_SEARCH_STATUS = new Set(['new', 'open', 'pending', 'hold', 'solved', 'closed']);
+const BOT_SEARCH_EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}$/;
 
 function requireZendesk(getZendesk: ZendeskFactory, verb: 'reads' | 'writes'): ZendeskClient {
   const zendesk = getZendesk();
@@ -1459,14 +1461,21 @@ export function registerTools(
         // For a bot, a tag is one plain word or it is not used.
         const botTags = (params.tags ?? []).filter((t) => BOT_SEARCH_TAG.test(t));
         const droppedTags = (params.tags ?? []).length - botTags.length;
+        // The input schema checks the other filters. The handler checks them again for a bot, so that no filter can carry
+        // free text into the search string when a caller reaches the handler by another path.
+        const bot = isBotProfile(profile);
+        const botDate = (value?: string) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined);
+        const botStatus = BOT_SEARCH_STATUS.has(String(params.status)) ? params.status : undefined;
+        const botEmail = typeof params.requester_email === 'string' && BOT_SEARCH_EMAIL.test(params.requester_email) ? params.requester_email : undefined;
+        const botAssignee = Number.isSafeInteger(params.assignee_id) && (params.assignee_id as number) > 0 ? params.assignee_id : undefined;
         const result = await zendesk.searchTickets({
-          query: isBotProfile(profile) ? botQuery : params.query,
-          status: params.status,
-          tags: isBotProfile(profile) ? botTags : params.tags,
-          requesterEmail: params.requester_email,
-          assigneeId: params.assignee_id,
-          createdAfter: params.created_after,
-          createdBefore: params.created_before,
+          query: bot ? botQuery : params.query,
+          status: bot ? botStatus : params.status,
+          tags: bot ? botTags : params.tags,
+          requesterEmail: bot ? botEmail : params.requester_email,
+          assigneeId: bot ? botAssignee : params.assignee_id,
+          createdAfter: bot ? botDate(params.created_after) : params.created_after,
+          createdBefore: bot ? botDate(params.created_before) : params.created_before,
           sortBy: params.sort_by,
           sortOrder: params.sort_order,
           limit: params.limit ?? 25,
