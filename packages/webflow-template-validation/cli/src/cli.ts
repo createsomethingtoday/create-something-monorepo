@@ -460,7 +460,7 @@ async function runValidate(values: Values, rawUrl: string): Promise<number> {
 		scopeNote: SCOPE_NOTE
 	};
 
-	// Thumbnails after a passed run: off unless --thumbnails or the setting is on (thumbnails/after-validate.ts).
+	// Thumbnails after a passed run: on unless --no-thumbnails or the setting is off (thumbnails/after-validate.ts).
 	const thumbnailOptions = { publishedUrl: siteUrl, out: values.out, chrome: values.chrome, json: Boolean(values.json), print, printError };
 	const makeThumbnails = thumbnailsAfterValidate({ exitCode, thumbnails: values.thumbnails, noThumbnails: values['no-thumbnails'] }).make;
 

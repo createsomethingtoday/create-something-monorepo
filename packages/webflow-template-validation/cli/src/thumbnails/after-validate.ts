@@ -7,12 +7,12 @@
  * nothing uploaded. It starts no run on the thumbnail service, so it takes no
  * run from the limit of the form and the dashboard.
  *
- * Off by default. Three switches, the strongest first:
- *   --no-thumbnails                      never, for this run
- *   --thumbnails                         yes, for this run
- *   WF_TEMPLATE_VALIDATE_THUMBNAILS=on   yes, for each run on this computer
+ * On by default from version 0.3.7. The switches, the strongest first:
+ *   --no-thumbnails                       never, for this run
+ *   --thumbnails                          yes, for this run
+ *   WF_TEMPLATE_VALIDATE_THUMBNAILS=on    yes, for each run on this computer
+ *   WF_TEMPLATE_VALIDATE_THUMBNAILS=off   never, for each run on this computer
  * THUMBNAILS_AFTER_VALIDATE_DEFAULT is the answer when none of them is set.
- * It is `false` until the release owner turns it on in a new version.
  *
  * The thumbnails never change the exit code of `validate`: a validation that
  * passed stays passed when the capture fails or no Chrome is found.
@@ -20,13 +20,14 @@
 
 import { runThumbnails } from './command.ts';
 
-export const THUMBNAILS_AFTER_VALIDATE_DEFAULT = false;
+export const THUMBNAILS_AFTER_VALIDATE_DEFAULT = true;
 export const THUMBNAILS_AFTER_VALIDATE_ENV = 'WF_TEMPLATE_VALIDATE_THUMBNAILS';
 
 export const THUMBNAILS_AFTER_VALIDATE_USAGE = `  --thumbnails                 After a run with exit code 0, make the thumbnail options (same as the thumbnails command:
-                               a Chrome on this computer, files in a local folder, nothing uploaded). Also on with
-                               ${THUMBNAILS_AFTER_VALIDATE_ENV}=on. Uses --out and --chrome. It does not change the exit code.
-  --no-thumbnails              Do not make thumbnail options after this run.`;
+                               a Chrome on this computer, files in a local folder, nothing uploaded). On by default.
+                               Uses --out and --chrome. It does not change the exit code.
+  --no-thumbnails              Do not make thumbnail options after this run. ${THUMBNAILS_AFTER_VALIDATE_ENV}=off
+                               turns them off for each run on this computer.`;
 
 export type ThumbnailsAfterValidateDecision = { make: boolean; reason: 'flag-off' | 'flag-on' | 'env-on' | 'env-off' | 'default' | 'not-passed' };
 

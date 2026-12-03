@@ -5,15 +5,24 @@ import { makeThumbnailsAfterValidate, thumbnailsAfterValidate, THUMBNAILS_AFTER_
 const SITE = 'https://example-template.webflow.io/';
 
 describe('thumbnails after validate: the decision', () => {
-	it('ships off: with no flag and no setting, a passed run makes no thumbnails', () => {
-		expect(THUMBNAILS_AFTER_VALIDATE_DEFAULT).toBe(false);
-		expect(thumbnailsAfterValidate({ exitCode: 0, env: {} })).toEqual({ make: false, reason: 'default' });
+	it('ships on: with no flag and no setting, a passed run makes the thumbnails, and a run that did not pass makes none', () => {
+		expect(THUMBNAILS_AFTER_VALIDATE_DEFAULT).toBe(true);
+		expect(thumbnailsAfterValidate({ exitCode: 0, env: {} })).toEqual({ make: true, reason: 'default' });
+		for (const exitCode of [1, 2]) {
+			expect(thumbnailsAfterValidate({ exitCode, env: {} })).toEqual({ make: false, reason: 'not-passed' });
+		}
+	});
+
+	it('--no-thumbnails and the setting "off" turn the shipped default off', () => {
+		expect(thumbnailsAfterValidate({ exitCode: 0, noThumbnails: true, env: {} })).toEqual({ make: false, reason: 'flag-off' });
+		expect(thumbnailsAfterValidate({ exitCode: 0, env: { WF_TEMPLATE_VALIDATE_THUMBNAILS: 'off' } })).toEqual({ make: false, reason: 'env-off' });
+		expect(thumbnailsAfterValidate({ exitCode: 0, env: { WF_TEMPLATE_VALIDATE_THUMBNAILS: ' OFF ' } })).toEqual({ make: false, reason: 'env-off' });
 	});
 
 	it('is on with --thumbnails or the setting "on", only for a run with exit code 0', () => {
 		expect(thumbnailsAfterValidate({ exitCode: 0, thumbnails: true, env: {} }).make).toBe(true);
 		expect(thumbnailsAfterValidate({ exitCode: 0, env: { WF_TEMPLATE_VALIDATE_THUMBNAILS: 'on' } })).toEqual({ make: true, reason: 'env-on' });
-		expect(thumbnailsAfterValidate({ exitCode: 0, env: { WF_TEMPLATE_VALIDATE_THUMBNAILS: 'true' } }).make).toBe(false);
+		expect(thumbnailsAfterValidate({ exitCode: 0, env: { WF_TEMPLATE_VALIDATE_THUMBNAILS: 'true' }, defaultOn: false }).make).toBe(false);
 		for (const exitCode of [1, 2]) {
 			expect(thumbnailsAfterValidate({ exitCode, thumbnails: true, env: { WF_TEMPLATE_VALIDATE_THUMBNAILS: 'on' }, defaultOn: true })).toEqual({ make: false, reason: 'not-passed' });
 		}
