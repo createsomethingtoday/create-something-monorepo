@@ -2,6 +2,8 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
+import { requireModelEndpoint } from './model-endpoint.js';
+
 type Provider = 'dry-run' | 'openai';
 type RouteSignal = 'exceptional_human_review_candidate' | 'not_exceptional_enough' | 'insufficient_exceptional_evidence';
 
@@ -707,7 +709,7 @@ async function callOpenAi(args: {
   promptText: string;
   screenshotPaths: string[];
 }): Promise<{ output: ExceptionalLaneOutput; raw: OpenAiResponse; latency_ms: number }> {
-  if (!process.env.OPENAI_API_KEY?.trim()) throw new Error('OPENAI_API_KEY is required for --provider openai.');
+  const endpoint = requireModelEndpoint(args.options.model);
   const startedAt = Date.now();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), args.options.timeoutMs);
@@ -724,15 +726,15 @@ async function callOpenAi(args: {
     let lastError: Error | undefined;
     for (let attempt = 1; attempt <= OPENAI_MAX_ATTEMPTS; attempt += 1) {
       try {
-        const response = await fetch('https://api.openai.com/v1/responses', {
+        const response = await fetch(endpoint.url, {
           method: 'POST',
           signal: controller.signal,
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+            Authorization: `Bearer ${endpoint.key}`,
           },
           body: JSON.stringify({
-            model: args.options.model,
+            model: endpoint.model,
             store: false,
             instructions: args.system,
             input: [{ role: 'user', content }],

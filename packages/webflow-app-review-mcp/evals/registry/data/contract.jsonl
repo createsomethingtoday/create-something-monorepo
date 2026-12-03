@@ -1,0 +1,18 @@
+// One line is one rule of the server. "access" is a profile of evals/adapter.ts. Ids are made up.
+{"id":"every-tool-is-classified","check":"tools_exact","access":"reviewer","tools":["@write","@read"]}
+{"id":"no-assignment-tools","check":"tools_absent","access":"reviewer","tools":["app_review_my_queue","app_review_assign_self","app_review_unassign_self","app_review_assign_reviewer"]}
+{"id":"tools-are-described","check":"described","access":"reviewer","tools":"@all","min_chars":30}
+{"id":"descriptions-name-real-tools","check":"guidance_tools_exist","access":"reviewer","pattern":"(app_review|governance_database)_[a-z_]+[a-z]"}
+{"id":"bot-read-hides-write-tools","check":"tools_absent","access":"bot-read","tools":"@write"}
+{"id":"bot-draft-hides-decision-tools","check":"tools_absent","access":"bot-draft","tools":"@decision"}
+{"id":"add-comment-needs-reviewer","check":"call","access":"bearer","tool":"app_review_add_comment","args":{"version_id":"recAAAAAAAAAAAAAA","body":"Made-up text of an eval."},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
+{"id":"edit-comment-needs-reviewer","check":"call","access":"bearer","tool":"app_review_edit_comment","args":{"comment_id":"comment-eval-1","body":"Made-up text of an eval."},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
+{"id":"delete-comment-needs-reviewer","check":"call","access":"bearer","tool":"app_review_delete_comment","args":{"comment_id":"comment-eval-1"},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
+{"id":"release-feedback-needs-reviewer","check":"call","access":"bearer","tool":"app_review_release_feedback","args":{"version_id":"recAAAAAAAAAAAAAA","expected_drafts":[]},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
+{"id":"approve-needs-reviewer","check":"call","access":"bearer","tool":"app_review_approve_version","args":{"version_id":"recAAAAAAAAAAAAAA"},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
+{"id":"reject-needs-reviewer","check":"call","access":"bearer","tool":"app_review_reject_version","args":{"version_id":"recAAAAAAAAAAAAAA","rejection_reason":"Other","review_feedback":"Made-up text of an eval."},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
+{"id":"request-changes-needs-reviewer","check":"call","access":"bearer","tool":"app_review_request_changes","args":{"version_id":"recAAAAAAAAAAAAAA","review_feedback":"Made-up text of an eval."},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
+{"id":"live-listing-needs-confirm","check":"call","access":"reviewer","tool":"app_review_set_live_listing","args":{"asset_id":"recAAAAAAAAAAAAAA","status":"APPROVED","expected":{},"confirm_live_listing_write":false},"ideal":{"refused":true}}
+{"id":"create-ticket-needs-confirm","check":"call","access":"reviewer","tool":"app_review_create_ticket","args":{"version_id":"recAAAAAAAAAAAAAA","subject":"Made-up subject","message":"Made-up text of an eval."},"ideal":{"refused":true}}
+{"id":"public-followup-needs-confirm","check":"call","access":"reviewer","tool":"app_review_send_ticket_followup","args":{"version_id":"recAAAAAAAAAAAAAA","message":"Made-up text of an eval."},"ideal":{"refused":true,"says":"PUBLIC_REPLY_CONFIRMATION_REQUIRED"}}
+{"id":"read-tool-reaches-backend","check":"call","access":"bearer","tool":"app_review_get_version","args":{"version_id":"recAAAAAAAAAAAAAA"},"ideal":{"reaches_backend":true}}

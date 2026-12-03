@@ -1,0 +1,6 @@
+# Before a change of a tool, a description or a prompt of the server.
+server:
+  evals: [contract, tool-use]
+# Before a change of the review skill or of its model. Give the method as arm:<folder>.
+review:
+  evals: [judge-meta, replay, replay-bundle]

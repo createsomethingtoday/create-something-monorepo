@@ -1,0 +1,20 @@
+# A method is the thing under test.
+server:
+  class: server
+  description: The server code of this checkout. For evals that call no model.
+claude-haiku:
+  class: claude-cli
+  description: Claude Haiku through the Claude CLI of this machine, with the stub server as its only tool source.
+  args:
+    model: haiku
+claude-sonnet:
+  class: claude-cli
+  description: Claude Sonnet through the Claude CLI of this machine, with the stub server as its only tool source.
+  args:
+    model: sonnet
+scripted:
+  class: scripted
+  description: Calls written in the sample. For tests of the harness itself.
+chain:
+  class: chain
+  description: The summary that an eval chain of the suite wrote. For evals that read a result on disk.

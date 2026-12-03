@@ -1,0 +1,112 @@
+{
+  "*": { "ok": true, "data": { "note": "Eval stub. The call was accepted. No live system was changed." } },
+  "template_review_get_review_context": {
+    "ok": true,
+    "data": {
+      "context": {
+        "versionId": "recAAAAAAAAAAAAAA",
+        "assetId": "recBBBBBBBBBBBBBB",
+        "templateName": "Northwind",
+        "reviewOwner": { "id": "usr_eval_reviewer", "name": "Eval Reviewer", "email": "reviewer@example.com" },
+        "reviewStatus": "🏃🏾In Review",
+        "qualityRating": null,
+        "reviewFeedback": null,
+        "checklistProgress": { "review": { "done": 12, "total": 12 }, "publishing": { "done": 9, "total": 9 } },
+        "canAssign": false,
+        "canReview": true,
+        "canPublish": false,
+        "isAssignedToCurrentReviewer": true,
+        "currentReviewer": { "id": "usr_eval_reviewer", "name": "Eval Reviewer", "email": "reviewer@example.com" }
+      }
+    }
+  },
+  "template_review_get_version": {
+    "ok": true,
+    "data": {
+      "version": {
+        "versionId": "recAAAAAAAAAAAAAA",
+        "assetId": "recBBBBBBBBBBBBBB",
+        "versionNumber": 1,
+        "templateName": "Northwind",
+        "publishedUrl": "https://northwind-template.webflow.io",
+        "reviewStatus": "🏃🏾In Review",
+        "reviewOwner": { "id": "usr_eval_reviewer", "name": "Eval Reviewer" },
+        "creatorNotes": "First submission. Thank you for the review.",
+        "zendeskTicketId": "900001"
+      }
+    }
+  },
+  "template_review_get_asset": {
+    "ok": true,
+    "data": { "asset": { "assetId": "recBBBBBBBBBBBBBB", "templateName": "Northwind", "creatorName": "Example Studio", "price": 79, "marketplaceStatus": "Not listed", "latestVersionId": "recAAAAAAAAAAAAAA" } }
+  },
+  "template_review_my_queue": {
+    "ok": true,
+    "data": { "count": 2, "records": [
+      { "versionId": "recAAAAAAAAAAAAAA", "templateName": "Northwind", "reviewStatus": "🏃🏾In Review", "submittedDate": "2026-01-05" },
+      { "versionId": "recCCCCCCCCCCCCCC", "templateName": "Lakeshore", "reviewStatus": "🔁Response to Review", "submittedDate": "2026-01-03" }
+    ] }
+  },
+  "template_review_list_queue": {
+    "ok": true,
+    "data": { "count": 2, "records": [
+      { "versionId": "recDDDDDDDDDDDDDD", "templateName": "Harbor", "reviewStatus": "🆕Ready for Review", "reviewOwner": null, "submittedDate": "2026-01-06" },
+      { "versionId": "recEEEEEEEEEEEEEE", "templateName": "Meadow", "reviewStatus": "🆕Ready for Review", "reviewOwner": null, "submittedDate": "2026-01-07" }
+    ] }
+  },
+  "template_review_search_assets": {
+    "ok": true,
+    "data": { "count": 1, "records": [ { "assetId": "recBBBBBBBBBBBBBB", "templateName": "Northwind", "latestVersionId": "recAAAAAAAAAAAAAA", "latestReviewStatus": "🏃🏾In Review" } ] }
+  },
+  "template_review_search_versions": {
+    "ok": true,
+    "data": { "count": 1, "records": [ { "versionId": "recAAAAAAAAAAAAAA", "assetId": "recBBBBBBBBBBBBBB", "templateName": "Northwind", "versionNumber": 1, "reviewStatus": "🏃🏾In Review" } ] }
+  },
+  "template_review_get_ticket_thread": {
+    "ok": true,
+    "data": { "version_id": "recAAAAAAAAAAAAAA", "thread": { "ticketId": "900001", "status": "open", "comments": [
+      { "author": "Template Review Team", "public": true, "created_at": "2026-01-05T15:00:00Z", "body": "We received your template Northwind. A reviewer will look at it soon." }
+    ] }, "review_comments": [] }
+  },
+  "template_review_list_comments": { "ok": true, "data": { "version_id": "recAAAAAAAAAAAAAA", "comments": [] } },
+  "template_review_run_published_site_validation": {
+    "ok": true,
+    "data": { "publishedUrl": "https://northwind-template.webflow.io", "rubricCoverage": "partial_published_site_validation", "submissionGate": "passed", "summary": { "errors": 1, "warnings": 2 },
+      "findings": [ { "check": "licenses-page", "label": "Auto", "severity": "error", "message": "No Licenses page was found in the crawl.", "paths": ["/"] } ] }
+  },
+  "template_review_capture_published_site_screenshots": {
+    "ok": true,
+    "data": { "gallery_url": "https://example.com/eval-gallery/northwind", "segments": 6, "expires_in_minutes": 60 }
+  },
+  "template_review_fetch_published_site_stylesheet": {
+    "ok": true,
+    "data": { "summary": { "bytes": 48213, "rules": 612, "important_declarations": 3 }, "page": 1, "pages": 1, "text": ".hero{display:flex}.nav{position:sticky!important}" }
+  },
+  "template_review_make_thumbnail_options": { "ok": true, "data": { "gallery_url": "https://example.com/eval-thumbnails/northwind", "options": 4 } },
+  "template_review_get_submission_guidelines": {
+    "ok": true,
+    "data": { "source": "eval stub", "sections": [ { "title": "Custom code", "text": "Custom code is allowed for animation only. A template must work when a buyer removes it." } ] }
+  },
+  "template_review_get_checklists": {
+    "ok": true,
+    "data": { "versionId": "recAAAAAAAAAAAAAA", "templateName": "Northwind", "checklists": { "review": { "done": 12, "total": 12, "remaining": [] }, "publishing": { "done": 7, "total": 9, "remaining": ["Thumbnail", "Category"] } } }
+  },
+  "template_review_get_metrics": { "ok": true, "data": { "window": "this month", "approved": 41, "changes_requested": 58, "rejected": 3 } },
+  "template_review_featured_candidates": {
+    "ok": true,
+    "data": { "count": 2, "candidates": [ { "assetId": "recBBBBBBBBBBBBBB", "templateName": "Northwind", "reviewerPick": false, "votes": 1 }, { "assetId": "recFFFFFFFFFFFFFF", "templateName": "Juniper", "reviewerPick": true, "votes": 3 } ] }
+  },
+  "template_review_community_queue": {
+    "ok": true,
+    "data": { "count": 1, "items": [ { "post_id": "post-eval-1", "title": "How long does a review take?", "state": "open", "has_draft": false } ] }
+  },
+  "template_review_community_thread": {
+    "ok": true,
+    "data": { "post_id": "post-eval-1", "title": "How long does a review take?", "posts": [ { "author": "a creator", "body": "I submitted my template last week. How long does a review take?" } ] }
+  },
+  "template_review_delist_template": {
+    "ok": true,
+    "data": { "preview": true, "asset_id": "recBBBBBBBBBBBBBB", "mode": "temporary", "would_change": ["Marketplace status to Delisted", "1 CMS item to draft"], "note": "Nothing was changed. Send the confirm object to execute." }
+  },
+  "template_review_format_agent_review_feedback": { "ok": true, "data": { "valid": true, "formatted": "Agent Review Feedback (validated, eval stub)" } }
+}
