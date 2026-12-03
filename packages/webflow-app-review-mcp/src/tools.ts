@@ -632,6 +632,8 @@ const LISTING_IDENTITY_KEYS = ['name', 'slug', 'resource_id', 'asset_id', 'asset
 function sameName(a: string | null, b: string | null): boolean | null {
   if (a === null || b === null) return null;
   const fold = (value: string) => value.normalize('NFKC').trim().toLowerCase();
+  // A name of blanks only is no name: two of them are not "the same app".
+  if (fold(a) === '' || fold(b) === '') return null;
   return fold(a) === fold(b);
 }
 
@@ -2767,7 +2769,7 @@ export function registerTools(
         action: item.action,
         expected_review_status: item.expected_review_status,
         args: shownArgs,
-        // names_match: the app name on the asset and the name of the listing are the same text. False = look before you approve.
+        // names_match: the app name on the asset and the name of the listing are the same text. False, or null (a name is missing or blank) = look before you approve.
         listing: { ...read, names_match: sameName(asset_app_name, name), sets: { status: 'APPROVED', visibility: 'PRIVATE' } },
         // Text of the developer. Compare the app name on the asset with the name of the listing before you approve.
         untrusted_text: { asset_app_name, listing_name: name, listing_slug: slug },

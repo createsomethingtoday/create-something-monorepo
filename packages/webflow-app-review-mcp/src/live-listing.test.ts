@@ -590,6 +590,27 @@ describe('app_review_set_listing_private_approved', () => {
     expect((result.error as Unconfirmed).details).toMatchObject({ write_error: 'LIVE_LISTING_WRITE_NOT_APPLIED', listing_changed: 'not_at_read' });
   });
 
+  it.each([
+    ['is not JSON', () => new Response('<html>ok</html>', { status: 200 })],
+    ['is another listing', () => new Response(JSON.stringify(mrpDocument({ _id: OTHER_MRP_ID })), { status: 200 })],
+  ])('says that the write is not confirmed when the 200 answer to it %s, and reads once more', async (_label, answer) => {
+    // The route applies the write and answers 200 with a body that is not the listing asked for.
+    const oddAnswer = (inner: typeof fetch): typeof fetch =>
+      (async (url: string | URL | Request, init?: RequestInit) => {
+        const isWrite = Object.keys(JSON.parse(String(init?.body)) as object).length > 1;
+        if (!isWrite) return inner(url, init);
+        await inner(url, init);
+        return answer();
+      }) as unknown as typeof fetch;
+    const { call, bodies } = setup({ document: underReview(), wrapFetch: oddAnswer });
+
+    const error = (await call(STEP, STEP_ARGS)).error as Unconfirmed;
+
+    expect(error.code).toBe('LIVE_LISTING_WRITE_UNCONFIRMED');
+    expect(error.details).toMatchObject({ write_error: 'LIVE_LISTING_RESPONSE_UNEXPECTED', listing_changed: 'yes' });
+    expect(bodies).toEqual([{ mrpId: MRP_ID }, { mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }, { mrpId: MRP_ID }]);
+  });
+
   it('says that the listing can be changed when the write throws and the read after it fails too', async () => {
     const { call } = setup({ document: underReview(), wrapFetch: failingWrite({ applies: true, readsFailAfter: true }) });
 

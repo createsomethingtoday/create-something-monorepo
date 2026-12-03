@@ -1495,6 +1495,8 @@ describe('the listing step in a proposal', () => {
     ['\uFF25\uFF38\uFF21\uFF2D\uFF30\uFF2C\uFF25 app ', true],
     ['Example\u200B App', false],
     ['Exampl\u0435 App', false],
+    // Blanks only: no name to compare, so the flag is null and not false or true.
+    ['   ', null],
   ])('tells the person if the name of the listing is the app name on the asset (%j: %s)', async (displayName, same) => {
     const route = namedRoute();
     route.state.displayName = displayName;
