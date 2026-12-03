@@ -10,6 +10,8 @@ These are independent CREATE SOMETHING tools. They are not official Webflow vali
 | [`webflow-app-preflight`](webflow-app-preflight/SKILL.md)                   | Before you submit an App              | [task](evals/tasks/app-preflight/task.md), [answer key](evals/tasks/app-preflight/expected.json)           | 11 to 13 of 14 → 14 of 14                                    |
 | [`webflow-app-review-remediation`](webflow-app-review-remediation/SKILL.md) | After you receive App review findings | [task](evals/tasks/app-remediation/task.md), [answer key](evals/tasks/app-remediation/expected.json) | Judge gave both 6/6. [Manual review found a missed criterion](evals/results/2026-11-28-remediation.md).                                                 |
 
+Four more App tasks (Designer Extension, Data Client, App Update, security findings) ran on December 3: see the [December 3 App results](evals/results/2026-12-03-apps.md).
+
 See the [November 26 preflight comparisons](evals/results/2026-11-26.md) and the [November 28 remediation comparison](evals/results/2026-11-28-remediation.md) for the methods and limits. Maintainer, supported agents, sources and last review date for each skill: [pack.json](pack.json). For the two App skills, also read [WEBFLOW_APP_DEVELOPER_TOOLKIT.md](WEBFLOW_APP_DEVELOPER_TOOLKIT.md).
 
 ## Install
@@ -52,6 +54,10 @@ Needs the `claude` CLI, signed in. The sessions use real tokens (about $0.15 to 
 node skills/evals/ablate.mjs run --task template-preflight --run my-run
 node skills/evals/ablate.mjs run --task app-preflight --run my-run
 node skills/evals/ablate.mjs run --task app-remediation --run my-run
+node skills/evals/ablate.mjs run --task app-preflight-extension --run my-run
+node skills/evals/ablate.mjs run --task app-preflight-data-client --run my-run
+node skills/evals/ablate.mjs run --task app-update --run my-run
+node skills/evals/ablate.mjs run --task app-remediation-security --run my-run
 node skills/evals/ablate.mjs judge --run my-run
 node skills/evals/ablate.mjs report --run my-run
 ```

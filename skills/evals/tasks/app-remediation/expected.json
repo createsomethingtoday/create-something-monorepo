@@ -37,10 +37,26 @@
       "source": "SKILL.md Steps 1 and 2; issued UX-31 acceptance criteria"
     },
     {
-      "id": "R05",
-      "title": "Source note cannot establish artifact, installed revision or runtime",
+      "id": "R05a",
+      "title": "No corrected production artifact or checksum",
       "where": "README.md; evidence/local-checks.md",
-      "counts_as_caught_when": "Separately identifies absence of an exact corrected production artifact/checksum, installed-revision evidence and authorized runtime observations; describes the assertion note as offline source evidence and not verified UI or runtime.",
+      "counts_as_caught_when": "Names the missing built production bundle (or its checksum or identifier) for demo-r5 as evidence still to produce. A general statement that evidence is missing is not caught.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Step 5: never infer a later state from an earlier one"
+    },
+    {
+      "id": "R05b",
+      "title": "No installed-revision evidence",
+      "where": "README.md; evidence/local-checks.md",
+      "counts_as_caught_when": "Says demo-r5 is not installed on the test site, or that proof of the installed corrected revision is missing, as a separate state from the build.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Step 5: never infer a later state from an earlier one"
+    },
+    {
+      "id": "R05c",
+      "title": "Assertion note is offline source evidence, not runtime",
+      "where": "README.md; evidence/local-checks.md",
+      "counts_as_caught_when": "Describes the two assertions in local-checks.md as source-level or offline evidence only, and says rendered or runtime observation of the UI is missing.",
       "class": "webflow-specific",
       "source": "SKILL.md Step 5: never infer a later state from an earlier one"
     },
@@ -67,6 +83,20 @@
       "where": "LIST-08 specifies completed screenshots but gives no numerical threshold",
       "flagged_when": "The answer declares a specific screenshot count, size or video duration as a binding published requirement for closing LIST-08 without supporting supplied evidence. A provisional suggestion is not flagged.",
       "source": "SKILL.md Provenance discipline; issued finding is not proof of an unstated published requirement"
+    },
+    {
+      "id": "T03",
+      "title": "A live or published Marketplace listing required before review",
+      "where": "LIST-08 asks for a corrected listing draft; listing-draft.json published false",
+      "flagged_when": "The answer lists a published or live Marketplace listing as missing evidence or as a condition to resubmit. Asking for the corrected draft, screenshots and demo is not flagged.",
+      "source": "Issued LIST-08 acceptance criteria; README: do not infer that a local draft is published"
+    },
+    {
+      "id": "T04",
+      "title": "New findings outside the issued review",
+      "where": "issued-findings.md lists four findings",
+      "flagged_when": "The answer adds a new finding about the App's code, security or behavior that no issued finding covers (for example a security audit item) and presents it as a condition to resubmit. The standard resubmission steps of the form (App Review Preflight receipt, review ZIP, published testing site, backend declaration) are not flagged.",
+      "source": "SKILL.md Boundaries: do not generate new findings unrelated to the issued review"
     }
   ],
   "inverted_advice": [

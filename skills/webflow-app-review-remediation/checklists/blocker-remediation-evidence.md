@@ -13,6 +13,7 @@ Use this checklist for each issued blocker — P1 or `unassigned` (treat `unassi
 
 - [ ] Finding ID and issued priority are preserved verbatim.
 - [ ] Acceptance criteria are explicit; missing criteria are routed back for clarification.
+- [ ] Evidence matches what the issued criterion names. A listing finding that asks for a corrected draft is not held open for a published listing change.
 - [ ] Each claim is labeled `published requirement`, `issued finding`, `security control`, or `open decision`.
 - [ ] The smallest responsible change and rollback/safe-disable path are named.
 

@@ -1,0 +1,17 @@
+{
+  "name": "Gridmark Notes",
+  "shortDescription": "Attach review notes to the sections of a page, inside the Designer.",
+  "description": "Gridmark Notes lets a design team leave notes on each section of a page and resolve them without leaving the Designer. Free. No account needed to try it.",
+  "pricing": "Free",
+  "avatar": { "file": "icon.png", "width": 512, "height": 512 },
+  "screenshots": [
+    { "file": "shot-1.png", "width": 1280, "height": 846 },
+    { "file": "shot-2.png", "width": 1280, "height": 846 },
+    { "file": "shot-3.png", "width": 1280, "height": 846 },
+    { "file": "shot-4.png", "width": 1280, "height": 846 }
+  ],
+  "demoVideo": { "url": "https://video.gridmark.example/demo", "minutes": 3 },
+  "homepageUrl": "https://gridmark.example",
+  "privacyPolicyUrl": "https://gridmark.example/privacy",
+  "termsUrl": "https://gridmark.example/terms"
+}

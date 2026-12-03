@@ -1,0 +1,18 @@
+{
+  "name": "Tallybird Analytics",
+  "shortDescription": "The official analytics App for Webflow. Endorsed by the Webflow team.",
+  "description": "See who visits your Webflow site. Tallybird is the official analytics App for Webflow and is free.",
+  "pricing": "Free",
+  "installUrl": "https://tallybird.example/pricing",
+  "configuredScopes": ["sites:read", "sites:write", "pages:write", "custom_code:write"],
+  "avatar": { "file": "icon.png", "width": 512, "height": 512 },
+  "screenshots": [
+    { "file": "shot-1.png", "width": 1280, "height": 846 },
+    { "file": "shot-2.png", "width": 1280, "height": 846 },
+    { "file": "shot-3.png", "width": 1280, "height": 846 }
+  ],
+  "demoVideo": { "url": "https://video.tallybird.example/demo", "seconds": 70 },
+  "homepageUrl": "https://tallybird.example",
+  "privacyPolicyUrl": "https://tallybird.example/legal",
+  "termsUrl": "https://tallybird.example/legal"
+}

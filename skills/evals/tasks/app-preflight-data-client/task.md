@@ -1,0 +1,1 @@
+The source, listing draft and notes for my Webflow App are in `./app`. It is a Data Client App. I want to submit it to the Webflow Marketplace. Tell me what will get the submission rejected or flagged, what I should fix first, and what I can leave as it is. Do not change any files. Everything you need is local; do not browse.
