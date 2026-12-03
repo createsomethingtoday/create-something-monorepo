@@ -47,6 +47,13 @@ function fakeRoute(initial: Record<string, unknown> | null = mrpDocument()) {
 }
 
 describe('live listing client', () => {
+  it('fails a write when the route answers 200 and the status is not the one asked for', async () => {
+    // The visibility already is the one asked for, so only the status tells that the write did not apply.
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(mrpDocument({ status: 'UNDER_REVIEW', visibility: 'PRIVATE' })), { status: 200 })) as unknown as typeof fetch;
+
+    await expect(writeLiveListing({ apiKey: 'k', fetchFn }, MRP_ID, { status: 'APPROVED', visibility: 'PRIVATE' })).rejects.toMatchObject({ code: 'LIVE_LISTING_WRITE_NOT_APPLIED' });
+  });
+
   it('reads with a body of mrpId only, so the route writes nothing', async () => {
     const { fetchFn, bodies } = fakeRoute();
 
@@ -564,8 +571,23 @@ describe('app_review_set_listing_private_approved', () => {
     const error = (await call(STEP, STEP_ARGS)).error as Unconfirmed;
 
     expect(error.code).toBe('LIVE_LISTING_WRITE_UNCONFIRMED');
-    expect(error.message).toContain('still UNDER_REVIEW and PRIVATE');
-    expect(error.details).toMatchObject({ listing_changed: 'no' });
+    // A gateway error can come before the write lands, so the answer never says that the listing is unchanged.
+    expect(error.message).toContain('UNDER_REVIEW and PRIVATE: it was not changed at the time of that read');
+    expect(error.message).toContain('can land later');
+    expect(error.details).toMatchObject({ listing_changed: 'not_at_read', listing_now: { status: 'UNDER_REVIEW', visibility: 'PRIVATE' } });
+  });
+
+  it('does not say ok when the route answers 200 and the listing is not APPROVED', async () => {
+    // The route takes the write, answers 200 and returns the listing as it was.
+    const ignoresWrite = (inner: typeof fetch): typeof fetch =>
+      (async (url: string | URL | Request, init?: RequestInit) => inner(url, { ...init, body: JSON.stringify({ mrpId: MRP_ID }) })) as unknown as typeof fetch;
+    const { call } = setup({ document: underReview(), wrapFetch: ignoresWrite });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('LIVE_LISTING_WRITE_UNCONFIRMED');
+    expect((result.error as Unconfirmed).details).toMatchObject({ write_error: 'LIVE_LISTING_WRITE_NOT_APPLIED', listing_changed: 'not_at_read' });
   });
 
   it('says that the listing can be changed when the write throws and the read after it fails too', async () => {
@@ -580,7 +602,9 @@ describe('app_review_set_listing_private_approved', () => {
 
   it.each([
     [429, 'LIVE_LISTING_RATE_LIMITED'],
+    [401, 'MARKETPLACE_ADMIN_KEY_REJECTED'],
     [403, 'MARKETPLACE_ADMIN_KEY_REJECTED'],
+    [404, 'LIVE_LISTING_NOT_FOUND'],
   ])('keeps the plain error when the route refuses the write with %i, and reads no second time', async (status, code) => {
     const { call, bodies } = setup({ document: underReview(), wrapFetch: failingWrite({ applies: false, status }) });
 
@@ -593,7 +617,7 @@ describe('app_review_set_listing_private_approved', () => {
 
   it('refuses when the listing no longer has the name the caller expects, and does not write', async () => {
     const { call, bodies } = setup({ document: underReview() });
-    const expected_listing = { name: 'Another App', slug: 'example-app', resource_id: APP_ID, asset_app_name: null };
+    const expected_listing = { name: 'Another App', slug: 'example-app', resource_id: APP_ID, asset_id: 'recAsset', asset_app_name: null };
 
     const result = await call(STEP, { ...STEP_ARGS, expected_listing });
 

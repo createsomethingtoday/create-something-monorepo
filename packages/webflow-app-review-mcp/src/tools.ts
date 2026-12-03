@@ -625,16 +625,23 @@ function cutListingText(value: string | null | undefined): { text: string | null
   return value.length <= LISTING_TEXT_MAX ? { text: value, cut: false } : { text: value.slice(0, LISTING_TEXT_MAX), cut: true };
 }
 
-type ListingIdentity = { name: string | null; slug: string | null; resource_id: string | null; asset_app_name: string | null };
-const LISTING_IDENTITY_KEYS = ['name', 'slug', 'resource_id', 'asset_app_name'] as const;
+type ListingIdentity = { name: string | null; slug: string | null; resource_id: string | null; asset_id: string | null; asset_app_name: string | null };
+const LISTING_IDENTITY_KEYS = ['name', 'slug', 'resource_id', 'asset_id', 'asset_app_name'] as const;
+
+/** True when two names are the same text after Unicode folding, case and outer spaces. Null when one is missing. */
+function sameName(a: string | null, b: string | null): boolean | null {
+  if (a === null || b === null) return null;
+  const fold = (value: string) => value.normalize('NFKC').trim().toLowerCase();
+  return fold(a) === fold(b);
+}
 
 /** What tells a person which app a listing line is about, as a listing line stores it. */
-function listingIdentity(listing: LiveListing, asset: { appName?: string | null }): ListingIdentity & { text_cut: string[] } {
+function listingIdentity(listing: LiveListing, asset: { assetId?: string; appName?: string | null }): ListingIdentity & { text_cut: string[] } {
   const name = cutListingText(listing.displayName ?? listing.name);
   const slug = cutListingText(listing.slug);
   const appName = cutListingText(asset.appName);
   const text_cut = [name.cut ? 'listing_name' : '', slug.cut ? 'listing_slug' : '', appName.cut ? 'asset_app_name' : ''].filter(Boolean);
-  return { name: name.text, slug: slug.text, resource_id: listing.resourceId, asset_app_name: appName.text, text_cut };
+  return { name: name.text, slug: slug.text, resource_id: listing.resourceId, asset_id: asset.assetId ?? null, asset_app_name: appName.text, text_cut };
 }
 
 /** Answers of the listing client that prove the route changed nothing: the call was not sent, or the route refused it. */
@@ -661,13 +668,14 @@ async function afterFailedListingWrite(config: LiveListingConfig, before: LiveLi
     now = null;
   }
   const state = now ? `${now.status ?? 'without a status'} and ${now.visibility ?? 'without a visibility'}` : '';
-  const changed = now === null ? 'unknown' : now.status !== before.status || now.visibility !== before.visibility ? 'yes' : 'no';
+  // 'not_at_read': a write that the route still holds can land after the read, so this never says "unchanged".
+  const changed = now === null ? 'unknown' : now.status !== before.status || now.visibility !== before.visibility ? 'yes' : 'not_at_read';
   const message =
     changed === 'unknown'
       ? 'The listing route did not confirm the write, and the read after it failed. The listing can be changed. Check it in Admin before any other step.'
       : changed === 'yes'
         ? `The listing route did not confirm the write. A read after it shows that the listing is now ${state}, so the listing is changed. Check it in Admin before any other step.`
-        : `The listing route did not confirm the write. A read after it shows that the listing is still ${state}. Check it in Admin before you repeat the step.`;
+        : `The listing route did not confirm the write. A read after it shows that the listing is ${state}: it was not changed at the time of that read. A write that the route still holds can land later. Read the listing again before you repeat the step.`;
   return new AirtableClientError('LIVE_LISTING_WRITE_UNCONFIRMED', message, 502, {
     mrpId: before.mrpId,
     write_error: error instanceof AirtableClientError ? error.code : 'UNEXPECTED_ERROR',
@@ -2493,6 +2501,7 @@ export function registerTools(
         name: z.string().nullable(),
         slug: z.string().nullable(),
         resource_id: z.string().nullable(),
+        asset_id: z.string().nullable(),
         asset_app_name: z.string().nullable(),
       })
       .strict()
@@ -2534,7 +2543,7 @@ export function registerTools(
       if (changed.length > 0) {
         throw new AirtableClientError(
           'LIVE_LISTING_CONFLICT',
-          'The listing, or the app name on the asset, is no longer what the caller expects. Read the listing again before you write or propose.',
+          'The listing, or the asset of the version, is no longer what the caller expects. Read the listing again before you write or propose.',
           409,
           { changed },
         );
@@ -2758,7 +2767,8 @@ export function registerTools(
         action: item.action,
         expected_review_status: item.expected_review_status,
         args: shownArgs,
-        listing: { ...read, sets: { status: 'APPROVED', visibility: 'PRIVATE' } },
+        // names_match: the app name on the asset and the name of the listing are the same text. False = look before you approve.
+        listing: { ...read, names_match: sameName(asset_app_name, name), sets: { status: 'APPROVED', visibility: 'PRIVATE' } },
         // Text of the developer. Compare the app name on the asset with the name of the listing before you approve.
         untrusted_text: { asset_app_name, listing_name: name, listing_slug: slug },
         ...(text_cut && text_cut.length > 0 ? { text_cut } : {}),
@@ -2856,6 +2866,10 @@ export function registerTools(
             } catch (error) {
               if (error instanceof AirtableClientError) throw proposalError(error.code, `Line ${item.line}: ${error.message}`, error.status ?? 409, error.details as Record<string, unknown> | undefined);
               throw error;
+            }
+            // The line stores text of the developer. For a bot it passes the same credential check as the other stored text.
+            if (isBotProfile(profile) && holdsCredential({ listing: [listed.identity.name, listed.identity.slug, listed.identity.asset_app_name] })) {
+              throw proposalError('PROPOSAL_HOLDS_CREDENTIAL', `Line ${item.line}: the name or the slug of the listing, or the app name on the asset, holds text that looks like a credential. Nothing was stored.`, 400);
             }
             lines.add(item.line);
             versions.add(versionId);
@@ -2970,7 +2984,8 @@ export function registerTools(
             results.push({ ...base, outcome: 'not_approved' });
             continue;
           }
-          if (auditFailed) {
+          // For a reviewer session only a line of the listing step needs a call record, so only such a line stops here.
+          if (auditFailed && (isBotProfile(profile) || item.action === LISTING_STEP_ACTION)) {
             results.push({ ...base, outcome: 'skipped_audit_failed', error: { code: 'AUDIT_WRITE_FAILED', message: 'An earlier call record could not be written, so this line did not run.' } });
             continue;
           }

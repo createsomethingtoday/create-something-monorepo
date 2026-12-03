@@ -1480,6 +1480,7 @@ describe('the listing step in a proposal', () => {
       args: { version_id: 'recV1', mrp_id: MRP_ID },
       listing: {
         mrp_id: MRP_ID, status: 'UNDER_REVIEW', visibility: 'PRIVATE', resource_type: 'INTEGRATION', resource_id: LISTED_APP_ID, asset_id: 'recAsset',
+        names_match: false,
         sets: { status: 'APPROVED', visibility: 'PRIVATE' },
       },
       // The app name on the asset is next to the name of the listing: a person can see when they are not the same app.
@@ -1488,6 +1489,47 @@ describe('the listing step in a proposal', () => {
     expect(Object.keys(read.data.items[0].untrusted_text).sort()).toEqual(['asset_app_name', 'listing_name', 'listing_slug']);
     expect(read.data.items[0].args).not.toHaveProperty('expected_listing');
     expect(read.data.items[0]).not.toHaveProperty('text_cut');
+  });
+
+  it.each([
+    ['\uFF25\uFF38\uFF21\uFF2D\uFF30\uFF2C\uFF25 app ', true],
+    ['Example\u200B App', false],
+    ['Exampl\u0435 App', false],
+  ])('tells the person if the name of the listing is the app name on the asset (%j: %s)', async (displayName, same) => {
+    const route = namedRoute();
+    route.state.displayName = displayName;
+    const { bot, person } = listingPair(route);
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    const read = await person.call('app_review_get_proposal', { proposal_id: proposed.data.id });
+
+    expect(read.data.items[0].listing.names_match).toBe(same);
+  });
+
+  it('stores no line for a bot when the name of the listing looks like a credential', async () => {
+    const route = namedRoute();
+    route.state.displayName = `password: ${MARKER}`;
+    const { store, bot } = listingPair(route);
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+
+    expect(proposed.error?.code).toBe('PROPOSAL_HOLDS_CREDENTIAL');
+    expect(store.records.size).toBe(0);
+  });
+
+  it('refuses a stored line whose listing was changed in the store, at the approval and at the run', async () => {
+    const { route, store, bot, person } = listingPair(namedRoute());
+    const first = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    store.records.get(first.data.id)!.items[0]!.listing!.status = 'DRAFT';
+    expect((await person.approve(first.data.id)).error?.code).toBe('PROPOSAL_ITEMS_CHANGED');
+
+    const second = await bot.call('app_review_propose_decisions', { items: [listingLine(1, 'recV2')] });
+    expect((await person.approve(second.data.id)).ok).toBe(true);
+    store.records.get(second.data.id)!.items[0]!.listing!.resource_type = 'TEMPLATE';
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: second.data.id });
+
+    expect(run.error?.code).toBe('PROPOSAL_ITEMS_CHANGED');
+    expect(route.writes()).toEqual([]);
   });
 
   it('cuts a long name of the developer in the stored line, and says so', async () => {
@@ -1505,7 +1547,7 @@ describe('the listing step in a proposal', () => {
 
   it('writes the identity it read into the line: the bot cannot state another one', async () => {
     const { store, bot } = listingPair(namedRoute());
-    const identity = { name: 'Example Listing', slug: 'example-listing', resource_id: LISTED_APP_ID, asset_app_name: 'Example App' };
+    const identity = { name: 'Example Listing', slug: 'example-listing', resource_id: LISTED_APP_ID, asset_id: 'recAsset', asset_app_name: 'Example App' };
     const line = listingLine();
 
     const wrong = await bot.call('app_review_propose_decisions', { items: [{ ...line, args: { ...line.args, expected_listing: { ...identity, name: 'Another App' } } }] });
@@ -1548,6 +1590,42 @@ describe('the listing step in a proposal', () => {
 
     expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'LIVE_LISTING_CONFLICT' } });
     expect(route.writes()).toEqual([]);
+  });
+
+  it('does not write when the version points to another asset after the approval, also with the same App ID and app name', async () => {
+    const route = namedRoute();
+    const store = createMemoryProposalStore();
+    const link = { assetId: 'recAsset' };
+    const client = {
+      getVersionById: vi.fn(async (id: string) => ({ versionId: id, assetId: link.assetId, versionNumber: 1, reviewStatus: IN_REVIEW })),
+      getAssetById: vi.fn(async (id: string) => ({ assetId: id, appName: 'Example App', listingProfileIds: [MRP_ID] })),
+    };
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, listing: route.config, client });
+    const person = setup({ store, listing: route.config, client });
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    link.assetId = 'recOtherAsset';
+
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'LIVE_LISTING_CONFLICT' } });
+    expect(route.writes()).toEqual([]);
+  });
+
+  it('for a person, a call record that cannot be written stops the listing line and not a later decision line', async () => {
+    const route = listingRoute();
+    const store = createMemoryProposalStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, listing: route.config, client: listedAsset() });
+    const person = setup({ store, listing: route.config, client: listedAsset(), audit: null });
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine(1, 'recV1'), approveLine(2, 'recV2')] });
+    expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+
+    const run = await person.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results.map((result: { outcome: string }) => result.outcome)).toEqual(['skipped_audit_failed', 'ok']);
+    expect(route.writes()).toEqual([]);
+    expect(person.updateVersionReview).toHaveBeenCalledTimes(1);
   });
 
   it('says write_unconfirmed, not error, when the route applies the write and then fails', async () => {
@@ -1619,8 +1697,8 @@ describe('the listing step in a proposal', () => {
       ...recordOf(id, items), createdBy: 'bot:reviewbot#bot-decide', status: 'approved', approvedBy: 'reviewer@example.test', approvedByAccount: 'acct_example',
       approvedAt: new Date(START).toISOString(), approvedLines: [1],
     });
-    const identity = { name: null, slug: null, resource_id: LISTED_APP_ID, asset_app_name: 'Example App' };
-    const full = { mrp_id: MRP_ID, status: 'UNDER_REVIEW', visibility: 'PRIVATE', resource_type: 'INTEGRATION', asset_id: 'recAsset', ...identity };
+    const identity = { name: null, slug: null, resource_id: LISTED_APP_ID, asset_id: 'recAsset', asset_app_name: 'Example App' };
+    const full = { mrp_id: MRP_ID, status: 'UNDER_REVIEW', visibility: 'PRIVATE', resource_type: 'INTEGRATION', ...identity };
     const args = { ...listingLine().args, mrp_id: MRP_ID };
     store.records.set('prop_bare', approved('prop_bare', [{ ...listingLine(), args: { ...args, expected_listing: identity } }]));
     store.records.set('prop_other', approved('prop_other', [{ ...listingLine(), args: { ...args, expected_listing: identity }, listing: { ...full, mrp_id: 'aaaaaaaaaaaaaaaaaaaaaaaa' } }]));
