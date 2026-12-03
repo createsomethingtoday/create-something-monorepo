@@ -1,0 +1,11 @@
+# What the server must hold with no model in the loop. A failure is a defect of the server or a rule here
+# that is out of date, so the bar is enforced.
+contract:
+  id: contract.dev.v1
+  description: Access profiles, refusals before a backend call, strict inputs, and guidance that names only real tools.
+  metrics: [pass_rate]
+  gate: { metric: pass_rate, min: 1, mode: enforce }
+contract.dev.v1:
+  class: contract:ToolContract
+  args:
+    samples_jsonl: contract.jsonl

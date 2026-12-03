@@ -1,0 +1,19 @@
+{
+  "name": "@create-something/review-evals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Internal eval harness for the Template Review and App Review MCP servers: a registry in YAML, samples in JSONL, eval classes, one JSONL log for each run. The pattern is the one of openai/evals; no code of that project is used.",
+  "type": "module",
+  "scripts": {
+    "evals": "node --import tsx cli.mjs",
+    "test": "node --import tsx --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "yaml": "^2.8.2"
+  }
+}

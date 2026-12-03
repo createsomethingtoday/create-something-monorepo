@@ -1,0 +1,6 @@
+# Before a change of a tool, a description or a prompt of the server.
+server:
+  evals: [contract, tool-use]
+# The eval chains of the quality-band work (scripts/). Give the method as "chain".
+quality-band:
+  evals: [rubric-reviewer, exceptional-lane, subjective-panel]
