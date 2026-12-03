@@ -9,6 +9,10 @@
   import { toast } from '$lib/stores/toast';
   import { trackEvent } from '$lib/utils/analytics';
   import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
+  import {
+    CAROUSEL_IMAGES_CHANGE_KEY,
+    assetTypeUsesCarouselImages
+  } from '$lib/utils/carousel-images';
   import { sanitizeLongDescriptionHtml } from '@create-something/webflow-dashboard-core/long-description';
 
   const APP_CAPABILITY_OPTIONS = ['Data Client v2', 'Designer Extension', 'Hybrid'] as const;
@@ -240,6 +244,8 @@
   const originalName = $derived(asset.name);
   const canArchive = $derived(!asset.status.includes('Delisted'));
   const isAppAsset = $derived(asset.type === 'App');
+  // Template detail pages do not show carousel images: no control, no write.
+  const usesCarouselImages = $derived(assetTypeUsesCarouselImages(asset.type));
   const canEditName = $derived(asset.type !== 'App');
   const requiresInstallUrl = $derived(
     formData.appCapabilities === 'Data Client v2' || formData.appCapabilities === 'Hybrid'
@@ -688,12 +694,15 @@
         };
       }
 
-      if (!arraysEqual(asset.carouselImages || [], carouselImages)) {
+      const carouselChanged =
+        usesCarouselImages && !arraysEqual(asset.carouselImages || [], carouselImages);
+
+      if (carouselChanged) {
         changedFields.push(isAppAsset ? 'app screenshots' : 'carousel images');
         const oldUrls = (asset.carouselImages || []).map((url) => ({ url }));
         const newUrls = carouselImages.map((url) => ({ url }));
         const addedImages = newUrls.filter((image) => isNewUploadUrl(image.url));
-        structuredChanges['fldneaPyoRXBAVtS1'] = {
+        structuredChanges[CAROUSEL_IMAGES_CHANGE_KEY] = {
           added: addedImages,
           removed: Math.max(0, oldUrls.length - newUrls.length)
         };
@@ -707,16 +716,18 @@
         fields_changed: changedFields,
         has_thumbnail_change: thumbnailChanged,
         has_secondary_change: !arraysEqual(asset.secondaryThumbnails || [], secondaryThumbnails),
-        has_carousel_change: !arraysEqual(asset.carouselImages || [], carouselImages)
+        has_carousel_change: carouselChanged
       });
 
       const payload: AssetUpdateData = {
         descriptionShort: formData.descriptionShort,
         descriptionLongHtml: sanitizeLongDescriptionHtml(formData.descriptionLongHtml),
         websiteUrl: formData.websiteUrl,
-        thumbnailUrl,
-        carouselImages
+        thumbnailUrl
       };
+      if (usesCarouselImages) {
+        payload.carouselImages = carouselImages;
+      }
       if (shouldCreateAssetVersionForChanges(structuredChanges)) {
         payload.assetVersionChanges = structuredChanges;
       }
@@ -1218,21 +1229,23 @@
         </div>
       {/if}
 
-      <div class="carousel-field">
-        <CarouselUploader
-          value={carouselImages}
-          onchange={handleCarouselImagesChange}
-          minImages={isAppAsset ? 0 : 3}
-          maxImages={isAppAsset ? 5 : 8}
-          aspectRatio={isAppAsset ? APP_SCREENSHOT_RATIO : { width: 16, height: 10 }}
-          disabled={isLoading}
-        />
-        {#if isAppAsset}
-          <span class="field-hint">
-            App screenshots should follow the external submission form shape: up to 5 images.
-          </span>
-        {/if}
-      </div>
+      {#if usesCarouselImages}
+        <div class="carousel-field">
+          <CarouselUploader
+            value={carouselImages}
+            onchange={handleCarouselImagesChange}
+            minImages={isAppAsset ? 0 : 3}
+            maxImages={isAppAsset ? 5 : 8}
+            aspectRatio={isAppAsset ? APP_SCREENSHOT_RATIO : { width: 16, height: 10 }}
+            disabled={isLoading}
+          />
+          {#if isAppAsset}
+            <span class="field-hint">
+              App screenshots should follow the external submission form shape: up to 5 images.
+            </span>
+          {/if}
+        </div>
+      {/if}
 
       {#if isAppAsset}
         {#if visibleScreenshotAltCount > 0}
