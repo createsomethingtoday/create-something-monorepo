@@ -184,7 +184,7 @@ test('the authenticated seed endpoint copies bounded pages; failure cleanup neve
 				platform: { env: { DB: fixture.db, AGENCY_INTERNAL_API_KEY: 'service-secret' } }
 			} as never);
 			assert.equal(response.status, 200);
-			return (await response.json()).data.complete;
+			return ((await response.json()) as { data: { complete: boolean } }).data.complete;
 		};
 		for (const [size, complete] of [[500, false], [1000, false], [1200, true], [1200, true]]) {
 			assert.equal(await seed(), complete);

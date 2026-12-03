@@ -4,6 +4,10 @@ import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { getAirtableClient, type AssetUpdateData } from '$lib/server/airtable';
 import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
+import {
+  assetTypeUsesCarouselImages,
+  withoutCarouselImagesChange
+} from '$lib/utils/carousel-images';
 import { sanitizeLongDescriptionHtml } from '@create-something/webflow-dashboard-core/long-description';
 import { isAllowedAssetImageUrl } from '@create-something/webflow-dashboard-core/uploads-url';
 
@@ -241,7 +245,16 @@ export const PUT: RequestHandler = async ({ params, request, locals, platform, u
   const body = normalizeAssetUpdateBody((await request.json()) as AssetUpdateData);
   validateAssetUpdateBody(body);
   assertAssetImageUrls(body, url.origin, platform.env.CSRF_TRUSTED_ORIGINS);
-  const { assetVersionChanges, ...updateBody } = body;
+  const { assetVersionChanges: sentVersionChanges, ...updateBody } = body;
+
+  // Template detail pages do not show carousel images. A template save does
+  // not write the field and makes no asset version from it, also when an older
+  // copy of the dashboard still sends it. The stored images stay as they are.
+  let assetVersionChanges = sentVersionChanges;
+  if (!assetTypeUsesCarouselImages(originalAsset.type)) {
+    delete updateBody.carouselImages;
+    assetVersionChanges = withoutCarouselImagesChange(sentVersionChanges);
+  }
 
   // Check name uniqueness if name is being changed
   if (updateBody.name) {

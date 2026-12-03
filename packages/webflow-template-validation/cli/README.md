@@ -74,6 +74,39 @@ What runs:
 - Without `--site`: the worker's published-site checks (assets, content, accessibility, interactions and IX2 policy, custom code) on the homepage plus up to 50 discovered pages, and the GSAP crawl worker. Nothing is recorded.
 - With `--site`: the published-site checks run on the home page and every published page in the Designer page list (no drafts, no CMS template pages), the same list the Validator app sends. Page discovery is not used, because it finds only pages that the home page links to. The worker also reads a sample of CMS item pages (up to 3 for each collection, 15 in one run) that the checked pages link to, and gives them the same checks: only an item page shows the images, the SEO fields and the Open Graph image of a CMS template page. The output line `Pages:` gives the number, and `CMS item pages read:` names them. The sample is the same on each run while the site's links do not change. A finding on an item page usually comes from the CMS template page, so correct every item of that collection. A defect in one item's own content can be outside the sample. The run also includes the worker's Designer checks (variables, modes, components, styles, required pages, page structure, SEO metadata) on data collected through MCP, and the Validator app's canvas checks on one page (`--page`, default the home page). The canvas checks read that page's element tree with `data_element_tool` (saved Designer state, including unpublished changes; no Designer needed) and apply the app's rules: the first heading is H1, no heading level is skipped, every image has alt text. Like the app, they do not look inside component instances. If the tree cannot be read in full, the run is incomplete (exit 2) and is not recorded. After a completed async run, the CLI posts the result to `POST /app-validator/submit` with `oauth_site_access` evidence (the access token) unless `--no-record` is set. The worker verifies the token can read `--site` and stores a SHA-256 of the token, not the token.
 
+### Thumbnails after `validate` (on by default from 0.3.7)
+
+`validate` makes the thumbnail options when the run ends with exit code 0. It is the `thumbnails` command below: a Chrome on this computer, files in a local folder, nothing uploaded, and no run on the thumbnail service (it takes no run from the limit of the form and the dashboard). `--no-thumbnails` turns it off for one run. `WF_TEMPLATE_VALIDATE_THUMBNAILS=off` turns it off for each run on this computer. `--thumbnails` and `WF_TEMPLATE_VALIDATE_THUMBNAILS=on` turn it on when the setting or the default is off. The thumbnails never change the exit code of `validate`. With `--json`, the result is the `thumbnails` key of the one JSON document.
+
+The default with no flag and no setting is `THUMBNAILS_AFTER_VALIDATE_DEFAULT` in `src/thumbnails/after-validate.ts`. It is `true`.
+
+### `thumbnails <https://<site>.webflow.io> [--out <folder>] [--chrome <path>] [--json]`
+
+Makes thumbnail options for your listing from your published template site and writes them to a folder on your computer.
+
+```bash
+wf-template-validate thumbnails https://your-template.webflow.io
+```
+
+- You get up to 8 files: a main image and a hover image in up to 4 styles. Full bleed: the screenshot fills the image. Framed: the screenshot is a card on a tone of your page background, on your accent colour (only if your site has one), or on a gradient of your colours.
+- Each file is WebP, exactly 750 x 995 and at most 300 KB. These are the limits of the submission form.
+- Nothing is added to the screenshot: no name, label, badge, logo or text. The hover image shows a later section of the same page.
+- The folder also has an `index.html` page. Open it in a browser to see the options next to each other.
+- The command uploads nothing and changes nothing on your listing. To use a file, upload it yourself in the submission form or in the creator dashboard.
+- The command needs Google Chrome, Microsoft Edge, Chromium or Brave on your computer. It does not download a browser. If it cannot find one, give the program with `--chrome <path>` or the `CHROME_PATH` variable.
+- A warning on a file means that your page holds an element in place while the page scrolls (for example a sticky image), and the element can show twice in that file. Look at each file with a warning before you use it.
+- The files are suggestions. A reviewer still checks the thumbnail of your listing.
+
+| Option | Meaning |
+| --- | --- |
+| `--out <folder>` | Folder for the files. Default: `./thumbnails-<site>`. Files with the same name are replaced. |
+| `--chrome <path>` | The browser program to use. Default: found by its install path, or the `CHROME_PATH` variable. |
+| `--json` | Machine-readable summary. |
+
+Exit codes: `0` the files are written and each file passes the checks, `1` a file fails a check, `2` the run did not finish (no browser found, an address that is not `https://<site>.webflow.io`, a redirect to another address, or the time limit of 110 seconds).
+
+The address must be the published `webflow.io` site. The command does not open a custom domain or a preview link, and it does not follow a redirect to another address. It needs no login.
+
 ## What `validate` proves, and what it does not
 
 It proves:
@@ -103,6 +136,7 @@ It does not prove:
 - `src/cli.ts`: command dispatch, report formatting, record step.
 - `src/decisions.ts`: issue buckets, `--checks` parsing, when a result may be recorded, and exit codes.
 - `src/worker-client.ts`, `src/gsap-client.ts`: validation worker and GSAP crawl worker clients.
+- `src/thumbnails/command.ts`: the `thumbnails` command (folder, local page, printed summary). `src/thumbnails/chrome.ts`: finds an installed Chromium browser and talks to it over the DevTools pipe; the CLI has no browser library and downloads no browser. The capture, layout, checks and warnings are the core of the reviewer tool, imported by relative path from `packages/webflow-template-review-mcp/src/thumbnail-options.ts` and `thumbnail-options-capture.ts` (one implementation for both). A change to those two files changes this command; this package's CI does not run for a change there.
 - `test/`: offline Vitest suites (`pnpm --filter @create-something/webflow-template-validation-cli test`). No network calls; the login tests use a temporary home directory. CI runs them, with the extension's tests, in `.github/workflows/webflow-template-validation.yml`.
 - `src/mcp/login.ts`: PKCE login, token storage, refresh, logout.
 - `src/mcp/client.ts`: minimal MCP Streamable HTTP client. `spike/mcp-client/client.ts` re-exports it for the headless collector.

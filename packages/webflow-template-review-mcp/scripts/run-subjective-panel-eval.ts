@@ -2,6 +2,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
+import { requireModelEndpoint } from './model-endpoint.js';
+
 type CliOptions = {
   inputDir: string;
   outDir: string;
@@ -167,7 +169,7 @@ function parseArgs(argv: string[]): CliOptions {
     options.mode = 'live';
     options.model = options.model ?? process.env.OPENAI_MODEL?.trim();
     if (!options.model) throw new Error('OpenAI provider requires --model <model> or OPENAI_MODEL.');
-    if (!process.env.OPENAI_API_KEY?.trim()) throw new Error('OpenAI provider requires OPENAI_API_KEY.');
+    requireModelEndpoint(options.model);
   }
 
   return {
@@ -209,7 +211,8 @@ Behavior:
   Does not write Airtable, D1, or reviewer feedback.
 
 Environment:
-  OPENAI_API_KEY            Required when --provider openai.
+  OPENROUTER_API_KEY        The approved key for --provider openai: a Webflow key through OpenRouter.
+  OPENAI_API_KEY            A direct OpenAI key. Used only when OPENROUTER_API_KEY is not set.
   OPENAI_MODEL              Optional model default when --provider openai.
 `);
 }
@@ -460,17 +463,18 @@ async function callOpenAiJudge(prompt: PanelPrompt, options: CliOptions): Promis
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs);
   const model = options.model;
   if (!model) throw new Error('Missing OpenAI model.');
+  const endpoint = requireModelEndpoint(model);
 
   try {
-    const response = await fetch('https://api.openai.com/v1/responses', {
+    const response = await fetch(endpoint.url, {
       method: 'POST',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+        Authorization: `Bearer ${endpoint.key}`,
       },
       body: JSON.stringify({
-        model,
+        model: endpoint.model,
         store: false,
         instructions: prompt.messages.find((message) => message.role === 'system')?.content,
         input: prompt.messages.find((message) => message.role === 'user')?.content,

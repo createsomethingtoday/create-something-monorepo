@@ -157,7 +157,7 @@ Optional:
 - `app_review_get_ticket_thread`
 - `app_review_search_tickets`
 - `app_review_update_ticket_status`
-- `app_review_send_ticket_followup`
+- `app_review_send_ticket_followup` (developer-facing when public; requires `confirm_public_reply: true`)
 - `app_review_create_ticket` (opens a NEW outbound ticket to an app developer and emails them; `confirm_send: true`)
 - `app_review_link_version_ticket` (make a ticket the version's 🧘ZD ID; verified against Zendesk; `confirm_replace: true`)
 - `app_review_approve_version`
@@ -293,7 +293,9 @@ Write posture:
   email. It bypasses the Airtable composer wrapper, so messages carry their
   own greeting/sign-off. Requires `ZENDESK_API_TOKEN` (secret) +
   `ZENDESK_API_EMAIL`; the tool fails closed when unconfigured. Use only on
-  explicit reviewer request.
+  explicit reviewer request. A public reply (the default visibility) is refused
+  with `PUBLIC_REPLY_CONFIRMATION_REQUIRED` unless `confirm_public_reply` is
+  true; an internal note needs no flag.
 - `app_review_create_ticket` opens a NEW ticket to the app's creator email
   (`👀🎨📧 Creator Email (Override)`, else the `🎨📧 Creator Email` rollup;
   `requester_email` may override). It follows the sequence Zendesk needs before

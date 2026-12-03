@@ -67,7 +67,7 @@ These load only when relevant. Read them before work in their area.
 | `.agency` product spine (Map → Build → Control, altitude discipline) | `packages/agency/CLAUDE.md` |
 | CSS, Glass Design System, WORKWAY alignment | `.claude/rules/css-architecture.md` |
 | UI preview workflow | `ui-preview` skill |
-| Cloudflare Pages project names (deploys) | `.claude/rules/PROJECT_NAME_REFERENCE.md` |
+| Cloudflare Pages project names: look up the exact name before every deploy; never rename a project | `.claude/rules/PROJECT_NAME_REFERENCE.md` |
 | Cloudflare D1, KV, Workers, deploys, MCP domains | `.claude/rules/cloudflare-patterns.md` |
 
 **Public copy**: internal names (Atlas, Workflow Pilot, Policy OS) and architecture names (Database · Automation · Judgment) never reach `.agency` public copy. Enforced by `packages/agency/scripts/check-public-copy.mjs`.
@@ -89,17 +89,9 @@ delivery follows the product spine (Map → Build → Control). See
 
 ## Languages
 
-The Language Triad maps to the Subtractive Triad:
-
-| Language | Domain | When to Use |
-|----------|--------|-------------|
-| **TypeScript** | Frontend, APIs, Workers | UI components, server routes, edge functions |
-| **Python** | LLM orchestration | Agent workflows, provider integration, rapid iteration |
-| **Rust** | Infrastructure tooling | Code analysis, verification, performance-critical computation |
-
 **Quick Decision**: If the bottleneck is *network latency* (LLM calls), use Python. If the bottleneck is *correctness* or *computation*, use Rust. Everything else is TypeScript.
 
-See `STANDARDS.md` §3.4 for full language philosophy, including WebAssembly bridging for edge computation.
+See `STANDARDS.md` §3.4 for the Language Triad table and full language philosophy, including WebAssembly bridging for edge computation.
 
 ## Complementarity Principle
 
@@ -148,33 +140,6 @@ For parallel independent work, use Claude Code subagents (Agent tool) or a Workf
 
 ## Code Mode: Tools Should Recede
 
-**Principle**: Prefer code-based operations over direct tool calls when composing multiple operations.
+**Principle**: Prefer code-based operations (via Bash) over direct tool calls when composing multiple operations or filtering results. Use direct tools (Read, Write, Edit, Grep, Glob) for single operations, surgical edits, and when the user needs to see the call. The decision is domain-driven, not framework-driven.
 
-This follows Heidegger's distinction between Zuhandenheit (ready-to-hand) and Vorhandenheit (present-at-hand). Tools should recede into transparent use—the hammer disappears when hammering.
-
-**Gestell Warning**: Automation that fills every gap is not efficiency but invasion. The question is not whether to use technology but whether our systems enable dwelling or merely accelerate consumption.
-
-**Gelassenheit**: Neither rejection nor submission—full engagement without capture. The craftsman uses the hammer; the hammer does not use him.
-
-**Zero Framework Cognition applies here**: Prefer code-based operations not because "that's how we do it" but because composed operations belong in code. The decision is domain-driven, not framework-driven.
-
-### When to Use Code Mode (via Bash)
-
-Use code-based operations when:
-- **Composing multiple operations**: Reading, transforming, and writing data
-- **Filtering or processing results**: Data transforms happen in code, not model context
-- **Familiar patterns exist**: `fs.readFile()` is more natural than `<invoke name="Read">`
-
-```typescript
-// Zuhandenheit: Tool recedes into use
-const content = await fs.readFile('src/config.ts', 'utf-8');
-const exports = content.match(/export \w+/g);
-console.log(`Found ${exports?.length ?? 0} exports`);
-```
-
-### When to Use Direct Tools
-
-Use direct tool calls (Read, Write, Edit, Grep, Glob) when:
-- **Single operations**: One read, one write
-- **Claude Code's specialized tools are better**: Edit tool's surgical replacement
-- **Visibility is needed**: User sees tool invocations in the UI
+Rationale and examples: `packages/ltd/src/lib/content/patterns/code-mode.md`.

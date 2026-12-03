@@ -1555,7 +1555,7 @@ export function registerTools(
 
   server.tool(
     'template_review_get_template_thumbnail',
-    'Read-only: return fresh download links for the asset\'s 🖼️Thumbnail Image, secondary thumbnails, and carousel images. Use after creating the template in Webflow Admin to upload the thumbnail there. Airtable attachment URLs are time-limited — re-run this tool if a link has expired.',
+    'Read-only: return fresh download links for the asset\'s 🖼️Thumbnail Image and secondary thumbnails. Use after creating the template in Webflow Admin to upload the thumbnail there. Airtable attachment URLs are time-limited — re-run this tool if a link has expired.',
     {
       asset_id: z.string().min(1).optional(),
       version_id: z.string().min(1).optional(),
@@ -1592,7 +1592,6 @@ export function registerTools(
           },
           thumbnail: thumbnails.thumbnail,
           secondary_thumbnails: thumbnails.secondaryThumbnails,
-          carousel_images: thumbnails.carouselImages,
           url_expiry_note: 'Airtable attachment URLs are time-limited (roughly 2 hours). Re-run this tool for fresh links instead of reusing saved URLs.',
           next_steps: [
             'Download the primary thumbnail and upload it on the template\'s Admin edit page after the initial create at https://webflow.com/admin/templates.',
@@ -1764,7 +1763,7 @@ export function registerTools(
       asset_id: z.string().min(1).optional(),
       version_id: z.string().min(1).optional(),
       image: z.enum(THUMBNAIL_PROXY_KINDS).optional().describe('Which Airtable image to upload (default: thumbnail).'),
-      image_index: z.number().int().min(0).optional().describe('Index within secondary/carousel images (default: 0).'),
+      image_index: z.number().int().min(0).optional().describe('Index within secondary images (default: 0).'),
       include_bookmarklet: z.boolean().optional(),
     },
     async ({ template_id, asset_id, version_id, image, image_index, include_bookmarklet }) => {
@@ -2326,7 +2325,7 @@ export function registerTools(
 
   server.tool(
     'template_review_save_agent_feedback',
-    'Write only supplemental internal agent notes to 📝Agent Review Feedback for a template Asset Version.',
+    'Write only supplemental internal agent notes to 📝Agent Review Feedback for a template Asset Version. Call template_review_get_review_context for this version first. For a comprehensive review, format and validate the text with template_review_format_agent_review_feedback, then save the formatted text.',
     {
       version_id: z.string().min(1),
       agent_review_feedback: z.string().min(1),

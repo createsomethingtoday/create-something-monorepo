@@ -32,7 +32,6 @@ export interface AdminTemplateFillFormData {
   preview_site_url?: string;
   thumbnail_image_url?: string;
   secondary_thumbnail_urls?: string[];
-  carousel_image_urls?: string[];
   admin_form: AdminTemplateCreateFormFields;
   admin_form_warnings?: string[];
 }
@@ -55,7 +54,6 @@ export interface AdminTemplateFillBundle {
   manual_uploads: {
     thumbnail_image_url?: string;
     secondary_thumbnail_urls: string[];
-    carousel_image_urls: string[];
   };
   safety_boundary: string[];
   console_script?: string;
@@ -232,7 +230,6 @@ function buildFormData(context: TemplateReviewContext): AdminTemplateFillFormDat
     preview_site_url: asset?.previewSiteUrl,
     thumbnail_image_url: asset?.thumbnailImageUrl,
     secondary_thumbnail_urls: asset?.secondaryThumbnailUrls ?? [],
-    carousel_image_urls: asset?.carouselImageUrls ?? [],
     admin_form: {
       name: asset?.templateName || context.templateName,
       shortName: asset?.uid,
@@ -359,7 +356,6 @@ export function prepareAdminTemplateFill(context: TemplateReviewContext, options
     manual_uploads: {
       thumbnail_image_url: formData.thumbnail_image_url,
       secondary_thumbnail_urls: formData.secondary_thumbnail_urls ?? [],
-      carousel_image_urls: formData.carousel_image_urls ?? [],
     },
     safety_boundary: [
       'Read-only MCP tool: does not write Airtable.',

@@ -253,6 +253,25 @@ test('a confirmed action is sent once; its exact receipt is returned on retry', 
     /different content/
   );
 });
+test('a confirmed message is a public reply that carries confirm_public_reply', async () => {
+  const { DB } = database();
+  let sent: any;
+  const rpc = async (method: string, params?: any) => {
+    if (method === 'tools/list')
+      return { tools: [{ name: 'app_review_get_version' }, { name: 'app_review_send_ticket_followup' }] };
+    const read = params.name === 'app_review_get_version';
+    if (!read) sent = params.arguments;
+    const data = read ? { version: { reviewStatus: 'Pending', zendeskTicketId: '123' } } : {};
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, data }) }] };
+  };
+  assert.equal((await performAction(DB, 'alice', { ...action, action: 'message' }, rpc)).status, 'completed');
+  assert.deepEqual(sent, {
+    version_id: action.versionId,
+    message: action.text,
+    visibility: 'public',
+    confirm_public_reply: true
+  });
+});
 test('unknown write outcomes block new confirmations for the same target', async () => {
   const { DB, sqlite } = database(),
     mock = reviewerRpc({ fail: true });

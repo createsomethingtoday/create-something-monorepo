@@ -229,10 +229,12 @@ export const register: Register = on => {
     const refusal = await confirm($, call, summary)
     if (refusal !== null) return { deny: refusal }
 
-    // The dialog answer is the reviewer's approval the MCP asks for on create_ticket.
-    if (call.name === 'create_ticket') {
-      if (!call.isProxy) input = { ...input, ...({ confirm_send: true } as Record<string, unknown>) } as typeof e
-      else if (call.argsKey !== undefined) input = { ...input, ...({ [call.argsKey]: { ...call.args, confirm_send: true } } as Record<string, unknown>) } as typeof e
+    // The dialog answer is the reviewer's approval the MCP asks for on create_ticket (confirm_send) and on a
+    // public follow-up (confirm_public_reply).
+    const flag = call.name === 'create_ticket' ? 'confirm_send' : call.name === 'send_ticket_followup' && call.args.visibility !== 'internal' ? 'confirm_public_reply' : null
+    if (flag !== null) {
+      if (!call.isProxy) input = { ...input, ...({ [flag]: true } as Record<string, unknown>) } as typeof e
+      else if (call.argsKey !== undefined) input = { ...input, ...({ [call.argsKey]: { ...call.args, [flag]: true } } as Record<string, unknown>) } as typeof e
     }
 
     const ran = await next(input)

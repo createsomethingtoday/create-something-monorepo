@@ -81,7 +81,58 @@
 	// "on": an image with no alt text that is not set as decorative blocks a submission (missing-alt-text-designer,
 	// and the `altText` part of the /unused-styles answer). With each other value it is a warning.
 	// To stop the block with no code change: deploy with `--var ALT_TEXT_DESIGNER_BLOCK:off`.
-	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on" }
+	// THUMBNAIL_JOBS "on": the thumbnail job service answers its service binding. With each other value it
+	// answers "off". To turn it off with no code change: deploy with `--var THUMBNAIL_JOBS:off`.
+	// THUMBNAIL_FORM_ROUTE "on": the route for the submission form answers a caller that has the key
+	// (the secret THUMBNAIL_FORM_ROUTE_KEY). With each other value the route answers as an unknown path.
+	// To turn it off with no code change: deploy with `--var THUMBNAIL_FORM_ROUTE:off`.
+	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" },
+
+	/**
+	 * Dev environment: `wrangler deploy --env dev` (pnpm run deploy:dev).
+	 *
+	 * A second Worker, `validation-worker-dev`, for proofs that need Cloudflare
+	 * itself (service bindings, Durable Object alarms, the browser). It shares
+	 * nothing with production:
+	 * - its own Durable Object namespace and storage (a namespace belongs to the
+	 *   Worker that defines the class);
+	 * - its own R2 bucket;
+	 * - no production secrets, so it cannot read or write Airtable and sends no
+	 *   traces (its one secret is a dev key for the form route);
+	 * - no public address (`workers_dev` and `preview_urls` are off): a caller
+	 *   reaches it through a service binding only.
+	 *
+	 * Settings that are off in production can be on here. Bindings and vars are
+	 * not inherited by an environment, so each one is named again.
+	 */
+	"env": {
+		"dev": {
+			"name": "validation-worker-dev",
+			"workers_dev": false,
+			"preview_urls": false,
+			"durable_objects": {
+				"bindings": [
+					{
+						"name": "REVIEW_JOBS_DO",
+						"class_name": "ReviewJobsDurableObject"
+					}
+				]
+			},
+			"browser": {
+				"binding": "BROWSER"
+			},
+			"r2_buckets": [
+				{
+					"binding": "VALIDATOR_RESULT_ARTIFACTS",
+					"bucket_name": "validator-result-artifacts-dev"
+				}
+			],
+			// THUMBNAIL_JOBS: the thumbnail job service for creators. On here and in production.
+			// THUMBNAIL_FORM_ROUTE: the keyed route for the submission form. It also needs the dev
+			// secret THUMBNAIL_FORM_ROUTE_KEY (a random dev value, never a production value).
+			"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" }
+		}
+	}
 	/**
 	 * Note: Use secrets to store sensitive data.
 	 * https://developers.cloudflare.com/workers/configuration/secrets/

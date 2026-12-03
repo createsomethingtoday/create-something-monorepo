@@ -30,11 +30,27 @@
 		}
 	],
 
+	// The thumbnail job service of the validation worker (entrypoint ThumbnailJobsApi). No address on the internet.
+	// The binding alone shows nothing: the maker also needs THUMBNAIL_MAKER = "on" here and THUMBNAIL_JOBS = "on" there.
+	"services": [
+		{
+			"binding": "THUMBNAIL_JOBS",
+			"service": "validation-worker",
+			"entrypoint": "ThumbnailJobsApi"
+		}
+	],
+
 	// Environment variables (secrets set via wrangler secret put)
 	"vars": {
 		"ENVIRONMENT": "production",
 		// First-party template view beacon (packages/webflow-template-views, Webflow Hosting account).
-		"TEMPLATE_VIEWS_STATS_URL": "https://webflow-template-views.webflow-inc.workers.dev"
+		"TEMPLATE_VIEWS_STATS_URL": "https://webflow-template-views.webflow-inc.workers.dev",
+		// "on": the edit form of a listing shows "Make options from my published site" and the
+		// thumbnail-options routes answer. With each other value nothing shows and the routes refuse.
+		"THUMBNAIL_MAKER": "on",
+		// "on": the edit form of a template listing starts a thumbnail run when it opens. The run counts
+		// against the limit. With each other value the creator starts the run with the button.
+		"THUMBNAIL_AUTO_START": "on"
 	}
 
 	// Cron triggers: NOT available here. This is a Pages project, and scheduled
@@ -57,5 +73,9 @@
 	// - KNOCK_LOGIN_ENABLED ("true" to send login codes via Knock instead of the Airtable Gmail automation)
 	// - KNOCK_LOGIN_WORKFLOW_KEY (defaults to asset-dashboard-login-validation)
 	// - REVIEW_COMMENTS_URL + REVIEW_COMMENTS_API_KEY (repo webflow/marketplace-review-comments, creator-role key; either unset = review progress and comments hidden)
+	// - THUMBNAIL_MAKER ("on" shows "Make options from my published site" on the listing edit form; unset = off, nothing shows)
+	//   It also needs the service binding THUMBNAIL_JOBS above, and the worker needs THUMBNAIL_JOBS = "on".
+	// - THUMBNAIL_AUTO_START ("on": the edit form of a template listing starts a thumbnail run when it opens, so the options are
+	//   there when the creator reaches the thumbnail fields; the run counts against the limit; unset = off). Needs THUMBNAIL_MAKER = "on".
 	// - REVIEW_COMMENTS_ASSET_TYPES (comma-separated asset types that use review comments, for example "App"; unset = every type)
 }

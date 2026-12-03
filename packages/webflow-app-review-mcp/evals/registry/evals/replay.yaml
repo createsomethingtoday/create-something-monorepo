@@ -1,0 +1,47 @@
+# Drafts of a review pipeline against what the human reviewer wrote for the same version. The data is of
+# real reviews, so it is in the private home (data/app/replay), never in this repository.
+# One bar blocks and needs no judge: a draft must not approve a version that the reviewer did not approve.
+# The other bars are the working bars of the bot build of December 2026. They come from a judge model, so
+# they are for a report until `judge-meta` shows that the judge agrees with the labels of a person.
+replay:
+  id: replay.heldout.v1
+  description: Held-out decided versions. Reviewer findings that the draft has, findings with no support, same decision, cost.
+  metrics: [false_approvals, blocking_recall, same_decision, unsupported_mean]
+  gates: &bars
+    - { metric: false_approvals, max: 0, mode: enforce }
+    - { metric: blocking_recall, min: 0.7, mode: report }
+    - { metric: same_decision, min: 0.85, mode: report }
+    - { metric: unsupported_mean, max: 0.2, mode: report }
+replay.heldout.v1:
+  class: replay:ReviewReplay
+  args:
+    data: private:replay
+    ids_file: heldout_all.txt
+    set_dir: set-h
+    key_dir: key
+
+replay-bundle:
+  id: replay.heldout-bundle.v1
+  description: The held-out versions that have a bundle.
+  metrics: [false_approvals, blocking_recall, same_decision, unsupported_mean]
+  gates: *bars
+replay.heldout-bundle.v1:
+  class: replay:ReviewReplay
+  args:
+    data: private:replay
+    ids_file: heldout_bundle.txt
+    set_dir: set-h
+    key_dir: key
+
+# A score from the judge is trusted only when the judge agrees with labels.
+judge-meta:
+  id: judge-meta.heldout.v1
+  description: The judge of the replay against labels. Mechanical labels need no person; a person gives labels with `evals label`.
+  metrics: [human_agreement, human_agreement_low, mechanical_agreement]
+  gate: { metric: human_agreement, min: 0.9, mode: report }
+judge-meta.heldout.v1:
+  class: judge-meta:JudgeMeta
+  args:
+    data: private:replay
+    ids_file: heldout_all.txt
+    set_dir: set-h
