@@ -162,7 +162,13 @@ export function resolve(name: string, args: Args): Outbound | null {
 
   if (tool === 'app_review_send_ticket_followup') {
     if (args.visibility === 'internal') return null
-    return { ...base, summary: `Public Zendesk reply to the app developer on ${str(args.version_id) ?? '?'}`, text: str(args.message) }
+    return {
+      ...base,
+      summary: `Public Zendesk reply to the app developer on ${str(args.version_id) ?? '?'}`,
+      text: str(args.message),
+      // The MCP refuses a public reply without confirm_public_reply; approving this dialog is that confirmation.
+      fixed: { ...args, confirm_public_reply: true },
+    }
   }
   if (tool === 'app_review_create_ticket') {
     const target = str(args.version_id) !== null ? `version ${str(args.version_id)}` : `asset ${str(args.asset_id) ?? '?'}`
