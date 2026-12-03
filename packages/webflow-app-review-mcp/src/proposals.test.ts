@@ -1424,6 +1424,13 @@ function listingRoute(status = 'UNDER_REVIEW', visibility = 'PRIVATE') {
   const writes = () => bodies.filter((body) => Object.keys(body).length > 1);
   return { state, bodies, writes, config: { apiKey: 'k', fetchFn } as LiveListingConfig };
 }
+const LISTED_APP_ID = 'fedcba9876543210fedcba98';
+/** The same route, with the name and the slug that a developer gave the listing. */
+function namedRoute() {
+  const route = listingRoute();
+  Object.assign(route.state, { displayName: 'Example Listing', slug: 'example-listing' });
+  return route;
+}
 const listedAsset = () => ({ getAssetById: vi.fn().mockResolvedValue({ assetId: 'recAsset', appName: 'Example App', listingProfileIds: [MRP_ID] }) });
 const listingLine = (line = 1, version = `recV${line}`, expected = { status: 'UNDER_REVIEW', visibility: 'PRIVATE' }) => ({
   line,
@@ -1464,16 +1471,133 @@ describe('the listing step in a proposal', () => {
   });
 
   it('stores the listing that the server read in the line, and shows it to the person who approves', async () => {
-    const { bot, person } = listingPair();
+    const { bot, person } = listingPair(namedRoute());
 
     const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
     const read = await person.call('app_review_get_proposal', { proposal_id: proposed.data.id });
 
     expect(read.data.items[0]).toMatchObject({
       args: { version_id: 'recV1', mrp_id: MRP_ID },
-      listing: { mrp_id: MRP_ID, status: 'UNDER_REVIEW', visibility: 'PRIVATE', sets: { status: 'APPROVED', visibility: 'PRIVATE' } },
+      listing: {
+        mrp_id: MRP_ID, status: 'UNDER_REVIEW', visibility: 'PRIVATE', resource_type: 'INTEGRATION', resource_id: LISTED_APP_ID, asset_id: 'recAsset',
+        sets: { status: 'APPROVED', visibility: 'PRIVATE' },
+      },
+      // The app name on the asset is next to the name of the listing: a person can see when they are not the same app.
+      untrusted_text: { asset_app_name: 'Example App', listing_name: 'Example Listing', listing_slug: 'example-listing' },
     });
-    expect(Object.keys(read.data.items[0].untrusted_text).sort()).toEqual(['listing_name', 'listing_slug']);
+    expect(Object.keys(read.data.items[0].untrusted_text).sort()).toEqual(['asset_app_name', 'listing_name', 'listing_slug']);
+    expect(read.data.items[0].args).not.toHaveProperty('expected_listing');
+    expect(read.data.items[0]).not.toHaveProperty('text_cut');
+  });
+
+  it('cuts a long name of the developer in the stored line, and says so', async () => {
+    const route = namedRoute();
+    route.state.displayName = 'N'.repeat(200_000);
+    const { store, bot, person } = listingPair(route);
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    const read = await person.call('app_review_get_proposal', { proposal_id: proposed.data.id });
+
+    expect(read.data.items[0].untrusted_text.listing_name).toHaveLength(120);
+    expect(read.data.items[0].text_cut).toEqual(['listing_name']);
+    expect(JSON.stringify([...store.records.values()]).length).toBeLessThan(5000);
+  });
+
+  it('writes the identity it read into the line: the bot cannot state another one', async () => {
+    const { store, bot } = listingPair(namedRoute());
+    const identity = { name: 'Example Listing', slug: 'example-listing', resource_id: LISTED_APP_ID, asset_app_name: 'Example App' };
+    const line = listingLine();
+
+    const wrong = await bot.call('app_review_propose_decisions', { items: [{ ...line, args: { ...line.args, expected_listing: { ...identity, name: 'Another App' } } }] });
+    expect(wrong.error?.code).toBe('LIVE_LISTING_CONFLICT');
+    expect(store.records.size).toBe(0);
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [line] });
+    expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+    expect([...store.records.values()][0]!.items[0]!.args.expected_listing).toEqual(identity);
+  });
+
+  it.each([
+    ['the name', (route: ReturnType<typeof listingRoute>) => void (route.state.displayName = 'Another App')],
+    ['the slug', (route: ReturnType<typeof listingRoute>) => void (route.state.slug = 'another-app')],
+    ['the app', (route: ReturnType<typeof listingRoute>) => void (route.state.resource = { type: 'INTEGRATION', id: 'bbbbbbbbbbbbbbbbbbbbbbbb' })],
+  ])('does not write when %s of the listing changed after the approval', async (_what, change) => {
+    const { route, bot, person } = listingPair(namedRoute());
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    change(route);
+
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'LIVE_LISTING_CONFLICT' } });
+    expect(route.writes()).toEqual([]);
+  });
+
+  it('does not write when the app name on the asset changed after the approval', async () => {
+    const route = namedRoute();
+    const store = createMemoryProposalStore();
+    const asset = { assetId: 'recAsset', appName: 'Example App', listingProfileIds: [MRP_ID] };
+    const client = { getAssetById: vi.fn(async () => ({ ...asset })) };
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, listing: route.config, client });
+    const person = setup({ store, listing: route.config, client });
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    asset.appName = 'Another App';
+
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'LIVE_LISTING_CONFLICT' } });
+    expect(route.writes()).toEqual([]);
+  });
+
+  it('says write_unconfirmed, not error, when the route applies the write and then fails', async () => {
+    const route = namedRoute();
+    const inner = route.config.fetchFn!;
+    route.config.fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
+      const isWrite = Object.keys(JSON.parse(String(init?.body)) as object).length > 1;
+      const answer = await inner(url, init);
+      return isWrite ? new Response('upstream error', { status: 500 }) : answer;
+    }) as unknown as typeof fetch;
+    const { bot, person } = listingPair(route);
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'write_unconfirmed', error: { code: 'LIVE_LISTING_WRITE_UNCONFIRMED' } });
+    expect(run.data.results[0].error.message).toContain('the listing is changed');
+    expect(route.state).toMatchObject({ status: 'APPROVED', visibility: 'PRIVATE' });
+    expect(route.writes()).toHaveLength(1);
+    expect(bot.audit.rows.find((entry) => entry.tool === LISTING_STEP_ACTION)).toMatchObject({ outcome: 'error', errorCode: 'LIVE_LISTING_WRITE_UNCONFIRMED' });
+  });
+
+  it('leaves a call record when a person runs the line: the account that ran it and the account that approved', async () => {
+    const { route, bot, person } = listingPair();
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+
+    const run = await person.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'ok' });
+    expect(route.writes()).toHaveLength(1);
+    expect(person.audit.rows.find((entry) => entry.tool === LISTING_STEP_ACTION)).toMatchObject({
+      profile: 'reviewer', actor: 'acct_example', toolClass: 'listing-write', outcome: 'ok', approver: 'acct_example',
+    });
+  });
+
+  it('does not run the line for a person when the call record cannot be written', async () => {
+    const route = listingRoute();
+    const store = createMemoryProposalStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, listing: route.config, client: listedAsset() });
+    const person = setup({ store, listing: route.config, client: listedAsset(), audit: null });
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+
+    const run = await person.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'skipped_audit_failed' });
+    expect(route.bodies.length).toBe(1);
+    expect(route.writes()).toEqual([]);
   });
 
   it('runs only against the stored listing: an asset that no longer holds it gets no write', async () => {
@@ -1495,15 +1619,24 @@ describe('the listing step in a proposal', () => {
       ...recordOf(id, items), createdBy: 'bot:reviewbot#bot-decide', status: 'approved', approvedBy: 'reviewer@example.test', approvedByAccount: 'acct_example',
       approvedAt: new Date(START).toISOString(), approvedLines: [1],
     });
-    const stored = { mrp_id: 'aaaaaaaaaaaaaaaaaaaaaaaa', status: 'UNDER_REVIEW', visibility: 'PRIVATE', name: null, slug: null };
-    store.records.set('prop_bare', approved('prop_bare', [{ ...listingLine(), args: { ...listingLine().args, mrp_id: MRP_ID } }]));
-    store.records.set('prop_other', approved('prop_other', [{ ...listingLine(), args: { ...listingLine().args, mrp_id: MRP_ID }, listing: stored }]));
+    const identity = { name: null, slug: null, resource_id: LISTED_APP_ID, asset_app_name: 'Example App' };
+    const full = { mrp_id: MRP_ID, status: 'UNDER_REVIEW', visibility: 'PRIVATE', resource_type: 'INTEGRATION', asset_id: 'recAsset', ...identity };
+    const args = { ...listingLine().args, mrp_id: MRP_ID };
+    store.records.set('prop_bare', approved('prop_bare', [{ ...listingLine(), args: { ...args, expected_listing: identity } }]));
+    store.records.set('prop_other', approved('prop_other', [{ ...listingLine(), args: { ...args, expected_listing: identity }, listing: { ...full, mrp_id: 'aaaaaaaaaaaaaaaaaaaaaaaa' } }]));
+    store.records.set('prop_no_identity', approved('prop_no_identity', [{ ...listingLine(), args, listing: full }]));
+    store.records.set('prop_other_name', approved('prop_other_name', [{ ...listingLine(), args: { ...args, expected_listing: { ...identity, name: 'Another App' } }, listing: full }]));
 
-    for (const id of ['prop_bare', 'prop_other']) {
+    for (const id of ['prop_bare', 'prop_other', 'prop_no_identity', 'prop_other_name']) {
       const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
-      expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'PROPOSAL_INVALID' } });
+      expect(run.data.results[0], id).toMatchObject({ outcome: 'error', error: { code: 'PROPOSAL_INVALID' } });
     }
     expect(route.bodies).toEqual([]);
+
+    // The same stored line with the listing and the identity it names does run: the four refusals above are not a side effect.
+    store.records.set('prop_whole', approved('prop_whole', [{ ...listingLine(), args: { ...args, expected_listing: identity }, listing: full }]));
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: 'prop_whole' });
+    expect(run.data.results[0], JSON.stringify(run.data.results[0])).toMatchObject({ outcome: 'ok' });
   });
 
   it('stores no line for a listing profile id that is not the listing of the asset', async () => {

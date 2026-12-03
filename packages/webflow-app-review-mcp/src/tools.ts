@@ -18,6 +18,7 @@ import { withholdToolResult } from './private-text.js';
 import { accountIdForProfile, isBotProfile, isToolAllowed, toolClassOf, type AccessProfile } from './profiles.js';
 import {
   LISTING_STEP_ACTION,
+  LISTING_TEXT_MAX,
   MAX_LISTING_STEP_ITEMS,
   MAX_PROPOSAL_ITEMS,
   PROPOSAL_ACTIONS,
@@ -616,6 +617,63 @@ function assertListingBelongsToAsset(listing: LiveListing, asset: ListingAsset):
       },
     );
   }
+}
+
+/** Text of a developer that a listing line stores and shows: cut, so one long name cannot fill the proposal. */
+function cutListingText(value: string | null | undefined): { text: string | null; cut: boolean } {
+  if (value === null || value === undefined || value === '') return { text: null, cut: false };
+  return value.length <= LISTING_TEXT_MAX ? { text: value, cut: false } : { text: value.slice(0, LISTING_TEXT_MAX), cut: true };
+}
+
+type ListingIdentity = { name: string | null; slug: string | null; resource_id: string | null; asset_app_name: string | null };
+const LISTING_IDENTITY_KEYS = ['name', 'slug', 'resource_id', 'asset_app_name'] as const;
+
+/** What tells a person which app a listing line is about, as a listing line stores it. */
+function listingIdentity(listing: LiveListing, asset: { appName?: string | null }): ListingIdentity & { text_cut: string[] } {
+  const name = cutListingText(listing.displayName ?? listing.name);
+  const slug = cutListingText(listing.slug);
+  const appName = cutListingText(asset.appName);
+  const text_cut = [name.cut ? 'listing_name' : '', slug.cut ? 'listing_slug' : '', appName.cut ? 'asset_app_name' : ''].filter(Boolean);
+  return { name: name.text, slug: slug.text, resource_id: listing.resourceId, asset_app_name: appName.text, text_cut };
+}
+
+/** Answers of the listing client that prove the route changed nothing: the call was not sent, or the route refused it. */
+const LISTING_WRITE_NOT_DONE_CODES: readonly string[] = [
+  'MARKETPLACE_ADMIN_KEY_UNAVAILABLE',
+  'INVALID_MRP_ID',
+  'NO_MUTATION_FIELDS',
+  'MARKETPLACE_ADMIN_KEY_REJECTED',
+  'LIVE_LISTING_NOT_FOUND',
+  'LIVE_LISTING_RATE_LIMITED',
+];
+
+/**
+ * The error to give after a listing write failed. When the write was sent and the route did not confirm it, the
+ * listing can be changed: one read tells what it holds now, and the error says so in place of a plain failure.
+ */
+async function afterFailedListingWrite(config: LiveListingConfig, before: LiveListing, error: unknown): Promise<unknown> {
+  if (error instanceof AirtableClientError && LISTING_WRITE_NOT_DONE_CODES.includes(error.code)) return error;
+  let now: { status: string | null; visibility: string | null } | null = null;
+  try {
+    const read = await readLiveListing(config, before.mrpId);
+    now = { status: read.status, visibility: read.visibility };
+  } catch {
+    now = null;
+  }
+  const state = now ? `${now.status ?? 'without a status'} and ${now.visibility ?? 'without a visibility'}` : '';
+  const changed = now === null ? 'unknown' : now.status !== before.status || now.visibility !== before.visibility ? 'yes' : 'no';
+  const message =
+    changed === 'unknown'
+      ? 'The listing route did not confirm the write, and the read after it failed. The listing can be changed. Check it in Admin before any other step.'
+      : changed === 'yes'
+        ? `The listing route did not confirm the write. A read after it shows that the listing is now ${state}, so the listing is changed. Check it in Admin before any other step.`
+        : `The listing route did not confirm the write. A read after it shows that the listing is still ${state}. Check it in Admin before you repeat the step.`;
+  return new AirtableClientError('LIVE_LISTING_WRITE_UNCONFIRMED', message, 502, {
+    mrpId: before.mrpId,
+    write_error: error instanceof AirtableClientError ? error.code : 'UNEXPECTED_ERROR',
+    listing_now: now,
+    listing_changed: changed,
+  });
 }
 
 export function registerTools(
@@ -2429,6 +2487,16 @@ export function registerTools(
       status: z.string().nullable(),
       visibility: z.string().nullable(),
     }),
+    /** What tells which app the listing is for. A proposal line always holds it: the server writes what it read. */
+    expected_listing: z
+      .object({
+        name: z.string().nullable(),
+        slug: z.string().nullable(),
+        resource_id: z.string().nullable(),
+        asset_app_name: z.string().nullable(),
+      })
+      .strict()
+      .optional(),
     confirm_live_listing_write: z.literal(true),
   };
 
@@ -2436,7 +2504,7 @@ export function registerTools(
    * The checks of the listing step, with no write. The tool runs them before it writes, and a proposal runs
    * them before it stores a line, so a line holds only a start state that the server read and the step allows.
    */
-  async function requireListingStep(params: { version_id: string; mrp_id?: string; expected: { status: string | null; visibility: string | null } }) {
+  async function requireListingStep(params: { version_id: string; mrp_id?: string; expected: { status: string | null; visibility: string | null }; expected_listing?: ListingIdentity }) {
     const { version, asset } = await requireAppVersionWithAsset(getClient(), params.version_id);
     requireOpenReview(version.reviewStatus, 'The listing step runs only while the version waits for review or is in review.');
     const config = getLiveListing();
@@ -2459,12 +2527,25 @@ export function registerTools(
         { expected: params.expected, current },
       );
     }
-    return { config, before };
+    const identity = listingIdentity(before, asset);
+    if (params.expected_listing) {
+      const wanted = params.expected_listing;
+      const changed = LISTING_IDENTITY_KEYS.filter((key) => identity[key] !== wanted[key]);
+      if (changed.length > 0) {
+        throw new AirtableClientError(
+          'LIVE_LISTING_CONFLICT',
+          'The listing, or the app name on the asset, is no longer what the caller expects. Read the listing again before you write or propose.',
+          409,
+          { changed },
+        );
+      }
+    }
+    return { config, before, asset, identity };
   }
 
   tool(
     LISTING_STEP_ACTION,
-    'PRODUCTION WRITE to Webflow: set the live Marketplace listing profile (MRP) of the app of one version in review to APPROVED and PRIVATE. This is the one listing change that a proposal line can hold. A PRIVATE listing does not show in the Marketplace. The tool refuses unless the version waits for review or is in review, the listing is the app listing of the asset of that version, and the listing is now DRAFT or UNDER_REVIEW. It never sets PUBLIC, and it never changes a listing that is APPROVED, REJECTED, SUSPENDED or ARCHIVED. Read first with app_review_get_live_listing and pass the values you read as expected. Does not change Airtable. Needs a signed-in reviewer.',
+    'PRODUCTION WRITE to Webflow: set the live Marketplace listing profile (MRP) of the app of one version in review to APPROVED and PRIVATE. This is the one listing change that a proposal line can hold. A PRIVATE listing does not show in the Marketplace. The tool refuses unless the version waits for review or is in review, the listing is the app listing of the asset of that version, and the listing is now DRAFT or UNDER_REVIEW. It never sets PUBLIC, and it never changes a listing that is APPROVED, REJECTED, SUSPENDED or ARCHIVED. Read first with app_review_get_live_listing and pass the values you read as expected. If the route does not confirm the write, the answer is LIVE_LISTING_WRITE_UNCONFIRMED and says what a read after the write shows: the listing can be changed, so check it in Admin. Does not change Airtable. Needs a signed-in reviewer.',
     listingStepSchema,
     async (params) => {
       try {
@@ -2477,7 +2558,12 @@ export function registerTools(
           );
         }
         const { config, before } = await requireListingStep(params);
-        const after = await writeLiveListing(config, before.mrpId, { status: 'APPROVED', visibility: 'PRIVATE' });
+        let after: LiveListing;
+        try {
+          after = await writeLiveListing(config, before.mrpId, { status: 'APPROVED', visibility: 'PRIVATE' });
+        } catch (error) {
+          throw await afterFailedListingWrite(config, before, error);
+        }
         return asSuccess({ before, after, changed_by: actor, airtable_updated: false });
       } catch (error) {
         return asError(error);
@@ -2664,14 +2750,18 @@ export function registerTools(
     const { review_feedback, ...args } = item.args;
     if (item.listing) {
       // A line of the listing step: the listing the server read, and the one state the run sets.
-      const { name, slug, ...read } = item.listing;
+      const { name, slug, asset_app_name, text_cut, ...read } = item.listing;
+      // The line arguments repeat the text below for the check of the run; the view shows it once, as untrusted text.
+      const { expected_listing: _expectedListing, ...shownArgs } = args;
       return {
         line: item.line,
         action: item.action,
         expected_review_status: item.expected_review_status,
-        args,
+        args: shownArgs,
         listing: { ...read, sets: { status: 'APPROVED', visibility: 'PRIVATE' } },
-        untrusted_text: { listing_name: name, listing_slug: slug },
+        // Text of the developer. Compare the app name on the asset with the name of the listing before you approve.
+        untrusted_text: { asset_app_name, listing_name: name, listing_slug: slug },
+        ...(text_cut && text_cut.length > 0 ? { text_cut } : {}),
       };
     }
     return {
@@ -2759,8 +2849,10 @@ export function registerTools(
               throw proposalError('PROPOSAL_INVALID', `A proposal holds at most ${MAX_LISTING_STEP_ITEMS} lines of the listing step.`, 400);
             }
             let listing: LiveListing;
+            let listed: Awaited<ReturnType<typeof requireListingStep>>;
             try {
-              listing = (await requireListingStep(args.data as Parameters<typeof requireListingStep>[0])).before;
+              listed = await requireListingStep(args.data as Parameters<typeof requireListingStep>[0]);
+              listing = listed.before;
             } catch (error) {
               if (error instanceof AirtableClientError) throw proposalError(error.code, `Line ${item.line}: ${error.message}`, error.status ?? 409, error.details as Record<string, unknown> | undefined);
               throw error;
@@ -2770,9 +2862,25 @@ export function registerTools(
             checked.push({
               line: item.line,
               action: item.action,
-              args: { ...(args.data as Record<string, unknown>), mrp_id: listing.mrpId },
+              // The server writes the listing and its identity into the arguments: the run checks both against a new read.
+              args: {
+                ...(args.data as Record<string, unknown>),
+                mrp_id: listing.mrpId,
+                expected_listing: Object.fromEntries(LISTING_IDENTITY_KEYS.map((key) => [key, listed.identity[key]])),
+              },
               expected_review_status: item.expected_review_status,
-              listing: { mrp_id: listing.mrpId, status: listing.status, visibility: listing.visibility, name: listing.displayName ?? listing.name, slug: listing.slug },
+              listing: {
+                mrp_id: listing.mrpId,
+                status: listing.status,
+                visibility: listing.visibility,
+                resource_type: listing.resourceType,
+                resource_id: listing.resourceId,
+                name: listed.identity.name,
+                slug: listed.identity.slug,
+                asset_id: listed.asset.assetId ?? null,
+                asset_app_name: listed.identity.asset_app_name,
+                ...(listed.identity.text_cut.length > 0 ? { text_cut: listed.identity.text_cut } : {}),
+              },
             });
             continue;
           }
@@ -2829,7 +2937,7 @@ export function registerTools(
 
   tool(
     'app_review_execute_proposal',
-    'Run the lines of a proposal that a person approved, in order, once. Refuses unless the status is approved, the approval is under 24 hours old and the stored lines are unchanged. A line whose version changed review status since the proposal is skipped. A run that lasts 30 minutes or more skips the line it reaches and every later line (skipped_run_too_long). Decisions are recorded under the approver\'s name.',
+    'Run the lines of a proposal that a person approved, in order, once. Refuses unless the status is approved, the approval is under 24 hours old and the stored lines are unchanged. A line whose version changed review status since the proposal is skipped. A run that lasts 30 minutes or more skips the line it reaches and every later line (skipped_run_too_long). A line of the listing step runs only when its call record can be written, and it is skipped when the listing, its name, its slug, its app or the app name on the asset changed. The outcome write_unconfirmed means the listing write was sent and the route did not confirm it: the listing can be changed, so check it in Admin. Decisions are recorded under the approver\'s name.',
     { proposal_id: proposalIdSchema },
     async ({ proposal_id }) => {
       try {
@@ -2878,7 +2986,13 @@ export function registerTools(
             if (!handler || !args?.success) throw proposalError('PROPOSAL_INVALID', `Line ${item.line} cannot run.`, 400);
             // A line of the listing step runs only against the listing that was stored, and approved, with it.
             const isListingLine = item.action === LISTING_STEP_ACTION;
-            if (isListingLine && (!item.listing || item.args.mrp_id !== item.listing.mrp_id)) throw proposalError('PROPOSAL_INVALID', `Line ${item.line} cannot run.`, 400);
+            if (isListingLine) {
+              const stored = item.listing;
+              const wanted = item.args.expected_listing as Partial<ListingIdentity> | undefined;
+              if (!stored || !wanted || item.args.mrp_id !== stored.mrp_id || LISTING_IDENTITY_KEYS.some((key) => wanted[key] !== stored[key])) {
+                throw proposalError('PROPOSAL_INVALID', `Line ${item.line} cannot run.`, 400);
+              }
+            }
             const version = await requireAppVersion(getClient(), base.version_id);
             const currentStatus = version.reviewStatus ?? '';
             if (!REVIEW_OPEN_STATUSES.includes(currentStatus)) {
@@ -2903,8 +3017,9 @@ export function registerTools(
                 continue;
               }
             }
-            // A bot's line is recorded, and the record awaited, before the line runs.
-            if (isBotProfile(profile)) {
+            // A bot's line is recorded, and the record awaited, before the line runs. A line of the listing step is
+            // recorded for every profile: the write leaves no other trace in the review records.
+            if (isBotProfile(profile) || isListingLine) {
               lineRow = auditRowFor(item.action, item.args, { versionIds: [base.version_id, record.id], approver: record.approvedByAccount ?? approver });
               if (!(await recordStart(lineRow))) {
                 auditFailed = true;
@@ -2925,7 +3040,9 @@ export function registerTools(
             if (answer?.ok === true) {
               results.push({ ...base, outcome: 'ok', ...(answer.data?.review_comments?.ok === false ? { note: 'The decision is saved but the feedback step failed. Check the version before repeating anything.' } : {}) });
             } else {
-              results.push({ ...base, outcome: 'error', error: { code: answer?.error?.code ?? 'UNEXPECTED_ERROR', message: answer?.error?.message ?? 'The tool gave no answer.' } });
+              // A listing write that was sent but not confirmed is not a plain failure: the listing can be changed.
+              const outcome = answer?.error?.code === 'LIVE_LISTING_WRITE_UNCONFIRMED' ? 'write_unconfirmed' : 'error';
+              results.push({ ...base, outcome, error: { code: answer?.error?.code ?? 'UNEXPECTED_ERROR', message: answer?.error?.message ?? 'The tool gave no answer.' } });
             }
           } catch (error) {
             if (lineRow) await recordOutcome(lineRow, 'error', error instanceof AirtableClientError ? error.code : 'UNEXPECTED_ERROR');

@@ -18,8 +18,13 @@ export const PROPOSAL_ACTIONS = [
 export type ProposalAction = (typeof PROPOSAL_ACTIONS)[number];
 
 export const MAX_PROPOSAL_ITEMS = 25;
-/** A listing line costs one call of the listing route when it is stored and two when it runs; the route allows 30 calls a minute. */
+/**
+ * A listing line costs one call of the listing route when it is stored and two when it runs (three when the route
+ * does not confirm the write); the route allows 30 calls a minute.
+ */
 export const MAX_LISTING_STEP_ITEMS = 5;
+/** The name, the slug and the app name that a listing line stores and shows are cut to this length. */
+export const LISTING_TEXT_MAX = 120;
 const HOUR_MS = 60 * 60 * 1000;
 /** A proposal can be approved for this long after it was created. */
 export const APPROVAL_WINDOW_MS = 72 * HOUR_MS;
@@ -58,14 +63,28 @@ export interface ProposalItem {
   /**
    * Only on a line of the listing step: the listing the server read when the line was stored. It is part of the
    * items hash, so an approval covers this one listing, and the run writes to no other. Such a line sends no text,
-   * so it holds no drafts and no review feedback.
+   * so it holds no drafts and no review feedback. The name, the slug and the app name are text of the developer,
+   * cut to LISTING_TEXT_MAX; `text_cut` names the ones that were cut. The run refuses when one of them, or the app
+   * the listing is for, is no longer what was stored.
    */
-  listing?: { mrp_id: string; status: string | null; visibility: string | null; name: string | null; slug: string | null };
+  listing?: {
+    mrp_id: string;
+    status: string | null;
+    visibility: string | null;
+    resource_type: string | null;
+    resource_id: string | null;
+    name: string | null;
+    slug: string | null;
+    asset_id: string | null;
+    asset_app_name: string | null;
+    text_cut?: string[];
+  };
 }
 
 export type ProposalStatus = 'proposed' | 'approved' | 'executed' | 'rejected' | 'expired';
 
-export type LineOutcome = 'ok' | 'error' | 'skipped_stale' | 'skipped_drafts_changed' | 'skipped_feedback_changed' | 'skipped_audit_failed' | 'skipped_run_too_long' | 'not_approved';
+/** `write_unconfirmed`: the write of a listing line was sent and the route did not confirm it. The listing can be changed. */
+export type LineOutcome = 'ok' | 'error' | 'write_unconfirmed' | 'skipped_stale' | 'skipped_drafts_changed' | 'skipped_feedback_changed' | 'skipped_audit_failed' | 'skipped_run_too_long' | 'not_approved';
 
 export interface LineResult {
   line: number;
