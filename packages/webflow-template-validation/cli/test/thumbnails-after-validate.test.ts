@@ -71,7 +71,8 @@ describe('thumbnails after validate: the run', () => {
 });
 
 describe('thumbnails after validate: the validate command', () => {
-	const cli = readFileSync(new URL('../src/cli.ts', import.meta.url), 'utf8');
+	// A Windows checkout can have CRLF line ends.
+	const cli = readFileSync(new URL('../src/cli.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 	it('decides with the exit code of the run, and returns that exit code after the thumbnails', () => {
 		expect(cli).toContain("thumbnailsAfterValidate({ exitCode, thumbnails: values.thumbnails, noThumbnails: values['no-thumbnails'] })");
