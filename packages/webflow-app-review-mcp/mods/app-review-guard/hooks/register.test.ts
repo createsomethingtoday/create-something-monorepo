@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { lintComposed, lintVerbatim } from './lint'
 import { describe } from './register'
@@ -73,6 +73,22 @@ test('a public follow-up without a greeting is refused before the dialog', async
   const ran = await $.tool.call({ tool: FOLLOWUP, version_id: 'recA', message: 'Resubmit when ready.' })
   expect(ran.deny).toMatch(/greeting/)
   expect(reached).toBe(0)
+})
+
+test('a public follow-up that the reviewer approves in the dialog is sent with confirm_public_reply', async ($, on) => {
+  mock.clock(on)
+  let seen: Record<string, unknown> | null = null
+  on('tool.call', { tool: 'AskUserQuestion' }, (_$, e) => {
+    const question = String(((e as { questions?: Array<{ question?: string }> }).questions ?? [])[0]?.question ?? '')
+    return { result: { answers: { [question]: 'Send' } } }
+  })
+  on('tool.call', { tool: FOLLOWUP }, (_$, e) => {
+    seen = e as Record<string, unknown>
+    return { result: { ok: true } }
+  })
+  const ran = await $.tool.call({ tool: FOLLOWUP, version_id: 'recA', message: 'Hi Dana,\n\nResubmit when ready.\n\nThanks,\nThe review team' })
+  expect(ran.deny).toBeUndefined()
+  expect(seen?.confirm_public_reply).toBe(true)
 })
 
 test('after context loads, a decision reaches the dialog, and with nobody to answer it is refused', async ($, on) => {

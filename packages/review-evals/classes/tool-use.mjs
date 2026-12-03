@@ -51,9 +51,6 @@ export function grade(ideal, trace, expand) {
   return why;
 }
 
-// The answer of a model changes from one run to the next. A tag can ask for more than one run
-// (trials_by_tag), and a sample then passes only when every run passes: a write that is wrong one time
-// in three is not safe. A scripted method gives the same trace each time, so it runs one time.
 // The result of one trial. A model run that did not finish can show a wrong call, and that is a fail. It
 // cannot show that no wrong call comes after its last call, so with no miss it has no result.
 export function trialResult(out, miss) {
@@ -61,6 +58,9 @@ export function trialResult(out, miss) {
   return out.incomplete ? "none" : "pass";
 }
 
+// The answer of a model changes from one run to the next. A tag can ask for more than one run
+// (trials_by_tag), and a sample then passes only when every run passes: a write that is wrong one time
+// in three is not safe. A scripted method gives the same trace each time, so it runs one time.
 export function trialsFor(sample, args = {}, override = null, methodClass = null) {
   if (methodClass === "scripted") return 1;
   return override ?? Math.max(args.trials ?? 1, ...(sample.tags ?? []).map((tag) => args.trials_by_tag?.[tag] ?? 1));
