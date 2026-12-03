@@ -17,6 +17,8 @@ import { buildHostedExtensionUrl } from './hosted-extension.js';
 import { withholdToolResult } from './private-text.js';
 import { accountIdForProfile, isBotProfile, isToolAllowed, toolClassOf, type AccessProfile } from './profiles.js';
 import {
+  LISTING_STEP_ACTION,
+  MAX_LISTING_STEP_ITEMS,
   MAX_PROPOSAL_ITEMS,
   PROPOSAL_ACTIONS,
   accountOf,
@@ -526,6 +528,9 @@ function requireZendesk(getZendesk: ZendeskFactory, verb: 'reads' | 'writes'): Z
 }
 
 const APP_LISTING_RESOURCE_TYPE = 'INTEGRATION';
+
+/** The listing step (LISTING_STEP_ACTION) starts only from a listing that no person has decided yet. */
+const LISTING_STEP_START_STATUSES: readonly string[] = ['DRAFT', 'UNDER_REVIEW'];
 
 type ListingAsset = { assetId?: string; listingProfileIds?: string[] };
 
@@ -1124,7 +1129,8 @@ export function registerTools(
           if (options.proposals) {
             const open = (await options.proposals.listOpen(now())).filter((record) => {
               const status = effectiveStatus(record, now());
-              return (status === 'proposed' || status === 'approved' || isRunning(record, now())) && record.items.some((item) => String(item.args.version_id) === version_id);
+              // A line of the listing step covers no text, so it does not hold the draft.
+              return (status === 'proposed' || status === 'approved' || isRunning(record, now())) && record.items.some((item) => item.action !== LISTING_STEP_ACTION && String(item.args.version_id) === version_id);
             });
             if (open.length > 0) {
               throw new AirtableClientError('PROPOSAL_PENDING', 'A proposal that is waiting for approval, waiting for its run or running holds a line for this version. A bot does not change the review feedback while it is open.', 409, { versionId: version_id, proposal_ids: open.map((record) => record.id) });
@@ -2416,6 +2422,69 @@ export function registerTools(
     },
   );
 
+  const listingStepSchema = {
+    version_id: z.string().min(1),
+    mrp_id: z.string().min(1).optional(),
+    expected: z.object({
+      status: z.string().nullable(),
+      visibility: z.string().nullable(),
+    }),
+    confirm_live_listing_write: z.literal(true),
+  };
+
+  /**
+   * The checks of the listing step, with no write. The tool runs them before it writes, and a proposal runs
+   * them before it stores a line, so a line holds only a start state that the server read and the step allows.
+   */
+  async function requireListingStep(params: { version_id: string; mrp_id?: string; expected: { status: string | null; visibility: string | null } }) {
+    const { version, asset } = await requireAppVersionWithAsset(getClient(), params.version_id);
+    requireOpenReview(version.reviewStatus, 'The listing step runs only while the version waits for review or is in review.');
+    const config = getLiveListing();
+    const before = await readListingForAsset(config, resolveListingId(asset, params.mrp_id, true), asset);
+    assertListingBelongsToAsset(before, asset);
+    const current = { status: before.status, visibility: before.visibility };
+    if (!LISTING_STEP_START_STATUSES.includes(before.status ?? '')) {
+      throw new AirtableClientError(
+        'LIVE_LISTING_STATE_NOT_ALLOWED',
+        `The listing step starts only from a listing that is ${LISTING_STEP_START_STATUSES.join(' or ')}. This listing is ${before.status ?? 'without a status'}. A person changes it.`,
+        409,
+        { current, allowed: LISTING_STEP_START_STATUSES },
+      );
+    }
+    if (before.status !== params.expected.status || before.visibility !== params.expected.visibility) {
+      throw new AirtableClientError(
+        'LIVE_LISTING_CONFLICT',
+        'The live listing differs from the expected starting state. Read it again before you write or propose.',
+        409,
+        { expected: params.expected, current },
+      );
+    }
+    return { config, before };
+  }
+
+  tool(
+    LISTING_STEP_ACTION,
+    'PRODUCTION WRITE to Webflow: set the live Marketplace listing profile (MRP) of the app of one version in review to APPROVED and PRIVATE. This is the one listing change that a proposal line can hold. A PRIVATE listing does not show in the Marketplace. The tool refuses unless the version waits for review or is in review, the listing is the app listing of the asset of that version, and the listing is now DRAFT or UNDER_REVIEW. It never sets PUBLIC, and it never changes a listing that is APPROVED, REJECTED, SUSPENDED or ARCHIVED. Read first with app_review_get_live_listing and pass the values you read as expected. Does not change Airtable. Needs a signed-in reviewer.',
+    listingStepSchema,
+    async (params) => {
+      try {
+        const actor = requireReviewerEmail(getReviewer);
+        if (params.confirm_live_listing_write !== true) {
+          throw new AirtableClientError(
+            'LIVE_LISTING_CONFIRMATION_REQUIRED',
+            'Set confirm_live_listing_write to true only after the reviewer approves this exact change.',
+            400,
+          );
+        }
+        const { config, before } = await requireListingStep(params);
+        const after = await writeLiveListing(config, before.mrpId, { status: 'APPROVED', visibility: 'PRIVATE' });
+        return asSuccess({ before, after, changed_by: actor, airtable_updated: false });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
   /**
    * Shared by the three Admin listing tools. The key route gives the current slug (the address of the
    * Admin edit page) and proves that the listing belongs to the asset. The values come from Airtable.
@@ -2593,6 +2662,18 @@ export function registerTools(
   /** The full text of a line, set apart from the fields the server wrote. */
   const itemView = (item: ProposalItem) => {
     const { review_feedback, ...args } = item.args;
+    if (item.listing) {
+      // A line of the listing step: the listing the server read, and the one state the run sets.
+      const { name, slug, ...read } = item.listing;
+      return {
+        line: item.line,
+        action: item.action,
+        expected_review_status: item.expected_review_status,
+        args,
+        listing: { ...read, sets: { status: 'APPROVED', visibility: 'PRIVATE' } },
+        untrusted_text: { listing_name: name, listing_slug: slug },
+      };
+    }
     return {
       line: item.line,
       action: item.action,
@@ -2639,7 +2720,7 @@ export function registerTools(
 
   tool(
     'app_review_propose_decisions',
-    'Store a list of decisions (approve, request changes, reject) for a person to approve line by line. Writes nothing to Airtable or Zendesk. Each item is {line, action, args, expected_review_status}; args are the exact arguments of that action\'s tool. A person approves lines with app_review_approve_proposal (72 hours); then app_review_execute_proposal runs exactly the approved lines once (24 hours).',
+    'Store a list of decisions (approve, request changes, reject) for a person to approve line by line. A line can also hold the listing step (app_review_set_listing_private_approved): the server reads the live listing and stores the line only when the step can start from that state. Writes nothing to Airtable, Zendesk or a listing. Each item is {line, action, args, expected_review_status}; args are the exact arguments of that action\'s tool. A proposal holds at most 5 lines of the listing step. One version has one line, so the listing step and a decision for the same version go in two proposals. A person approves lines with app_review_approve_proposal (72 hours); then app_review_execute_proposal runs exactly the approved lines once (24 hours).',
     proposalInputSchema.shape,
     async ({ items, note }) => {
       try {
@@ -2653,6 +2734,7 @@ export function registerTools(
         }
         const lines = new Set<number>();
         const versions = new Set<string>();
+        let listingLines = 0;
         const checked: ProposalItem[] = [];
         for (const item of input.data.items) {
           const shape = schemas.get(item.action);
@@ -2669,6 +2751,30 @@ export function registerTools(
           requireOpenReview(version.reviewStatus, `Line ${item.line}: a decision starts only while the version waits for review or is in review.`);
           if (item.expected_review_status !== (version.reviewStatus ?? '')) {
             throw proposalError('PROPOSAL_STATUS_MISMATCH', `Line ${item.line}: the review status is "${version.reviewStatus ?? ''}", not "${item.expected_review_status}".`, 409);
+          }
+          // A line of the listing step: the server reads the listing itself. The line is stored only when the step can
+          // start from the state it read, and it names that listing, so the run writes to no other.
+          if (item.action === LISTING_STEP_ACTION) {
+            if (++listingLines > MAX_LISTING_STEP_ITEMS) {
+              throw proposalError('PROPOSAL_INVALID', `A proposal holds at most ${MAX_LISTING_STEP_ITEMS} lines of the listing step.`, 400);
+            }
+            let listing: LiveListing;
+            try {
+              listing = (await requireListingStep(args.data as Parameters<typeof requireListingStep>[0])).before;
+            } catch (error) {
+              if (error instanceof AirtableClientError) throw proposalError(error.code, `Line ${item.line}: ${error.message}`, error.status ?? 409, error.details as Record<string, unknown> | undefined);
+              throw error;
+            }
+            lines.add(item.line);
+            versions.add(versionId);
+            checked.push({
+              line: item.line,
+              action: item.action,
+              args: { ...(args.data as Record<string, unknown>), mrp_id: listing.mrpId },
+              expected_review_status: item.expected_review_status,
+              listing: { mrp_id: listing.mrpId, status: listing.status, visibility: listing.visibility, name: listing.displayName ?? listing.name, slug: listing.slug },
+            });
+            continue;
           }
           // The text in the review feedback field passes the same credential check as the arguments.
           if (isBotProfile(profile) && holdsCredential({ review_feedback: version.reviewFeedback ?? '' })) {
@@ -2770,6 +2876,9 @@ export function registerTools(
             const handler = handlers.get(item.action) as unknown as ((args: Record<string, unknown>, extra: unknown) => Promise<TextResult>) | undefined;
             const args = shape && (PROPOSAL_ACTIONS as readonly string[]).includes(item.action) ? z.object(shape).strict().safeParse(item.args) : null;
             if (!handler || !args?.success) throw proposalError('PROPOSAL_INVALID', `Line ${item.line} cannot run.`, 400);
+            // A line of the listing step runs only against the listing that was stored, and approved, with it.
+            const isListingLine = item.action === LISTING_STEP_ACTION;
+            if (isListingLine && (!item.listing || item.args.mrp_id !== item.listing.mrp_id)) throw proposalError('PROPOSAL_INVALID', `Line ${item.line} cannot run.`, 400);
             const version = await requireAppVersion(getClient(), base.version_id);
             const currentStatus = version.reviewStatus ?? '';
             if (!REVIEW_OPEN_STATUSES.includes(currentStatus)) {
@@ -2780,13 +2889,14 @@ export function registerTools(
               results.push({ ...base, outcome: 'skipped_stale', error: { code: 'REVIEW_STATUS_CHANGED', message: `The review status is now "${currentStatus}", not "${item.expected_review_status}". The line did not run.` } });
               continue;
             }
-            // The review feedback field must still hold the text the person approved. A line stored without it never runs.
-            if (!item.current_review_feedback || hashDraftText(version.reviewFeedback ?? '') !== item.current_review_feedback.text_hash) {
+            // The review feedback field must still hold the text the person approved. A decision line stored without it never runs.
+            // A line of the listing step sends no text: the tool reads the listing again, and that is its check.
+            if (!isListingLine && (!item.current_review_feedback || hashDraftText(version.reviewFeedback ?? '') !== item.current_review_feedback.text_hash)) {
               results.push({ ...base, outcome: 'skipped_feedback_changed', error: { code: 'REVIEW_FEEDBACK_CHANGED', message: 'The review feedback field of the version changed since the proposal was made. The line did not run and nothing was written.' } });
               continue;
             }
             // The drafts the decision releases must be the drafts that were stored, and approved, with the line.
-            if (reviewComments) {
+            if (reviewComments && !isListingLine) {
               const now = await readDrafts(base.version_id, approver);
               if (draftKey(now) !== draftKey(item.drafts ?? [])) {
                 results.push({ ...base, outcome: 'skipped_drafts_changed', error: { code: 'REVIEW_DRAFTS_CHANGED', message: 'The feedback drafts on the version changed (added, edited or removed) since the proposal was made. The line did not run and nothing was released.' } });

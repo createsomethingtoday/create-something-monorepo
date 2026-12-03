@@ -101,6 +101,8 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   app_review_resolve_comment: 'comment-write',
 
   app_review_set_live_listing: 'listing-write',
+  // No bot profile calls a listing write. bot-decide can put this one step in a proposal line (PROPOSAL_ACTIONS).
+  app_review_set_listing_private_approved: 'listing-write',
 };
 
 const BOT_READ: readonly ToolClass[] = ['read'];

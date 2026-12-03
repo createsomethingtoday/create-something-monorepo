@@ -1,18 +1,25 @@
 /**
  * Decision proposals: a bot stores a list of decisions, a person approves chosen lines of it, and
- * the bot may then run exactly those lines, once. This file holds the record, the stores and the
- * rules; the tools in tools.ts call it. Nothing here writes to Airtable or Zendesk.
+ * the bot may then run exactly those lines, once. A line is a decision on a version or the one listing
+ * step in LISTING_STEP_ACTION. This file holds the record, the stores and the rules; the tools in
+ * tools.ts call it. Nothing here writes to Airtable, Zendesk or a listing.
  */
 import { createHash, randomBytes } from 'node:crypto';
+
+/** The one listing change a proposal line can hold: the live listing of a version in review goes to APPROVED and PRIVATE. */
+export const LISTING_STEP_ACTION = 'app_review_set_listing_private_approved';
 
 export const PROPOSAL_ACTIONS = [
   'app_review_approve_version',
   'app_review_request_changes',
   'app_review_reject_version',
+  LISTING_STEP_ACTION,
 ] as const;
 export type ProposalAction = (typeof PROPOSAL_ACTIONS)[number];
 
 export const MAX_PROPOSAL_ITEMS = 25;
+/** A listing line costs one call of the listing route when it is stored and two when it runs; the route allows 30 calls a minute. */
+export const MAX_LISTING_STEP_ITEMS = 5;
 const HOUR_MS = 60 * 60 * 1000;
 /** A proposal can be approved for this long after it was created. */
 export const APPROVAL_WINDOW_MS = 72 * HOUR_MS;
@@ -48,6 +55,12 @@ export interface ProposalItem {
    * items hash, so an approval covers the text the decision would send. The line is skipped when it changed.
    */
   current_review_feedback?: { text: string; text_hash: string };
+  /**
+   * Only on a line of the listing step: the listing the server read when the line was stored. It is part of the
+   * items hash, so an approval covers this one listing, and the run writes to no other. Such a line sends no text,
+   * so it holds no drafts and no review feedback.
+   */
+  listing?: { mrp_id: string; status: string | null; visibility: string | null; name: string | null; slug: string | null };
 }
 
 export type ProposalStatus = 'proposed' | 'approved' | 'executed' | 'rejected' | 'expired';

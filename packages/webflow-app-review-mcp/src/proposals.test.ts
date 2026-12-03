@@ -6,8 +6,10 @@ import { RATE_LIMIT_CALLS, createMemoryAuditStore, hashDraftText } from './audit
 import { AirtableClientError, type AirtableClient } from './airtable.js';
 import type { AuditRow, AuditStore } from './audit.js';
 import type { AccessProfile } from './profiles.js';
+import type { LiveListingConfig } from './live-listing.js';
 import {
   APPROVAL_WINDOW_MS,
+  LISTING_STEP_ACTION,
   PROPOSAL_ACTIONS,
   EXECUTION_WINDOW_MS,
   RUNNING_LOCK_MS,
@@ -44,6 +46,7 @@ function setup(
     statuses?: Record<string, string>;
     comments?: ReviewCommentsClient | null;
     client?: Partial<Record<string, unknown>>;
+    listing?: LiveListingConfig;
   } = {},
 ) {
   const handlers = new Map<string, Handler>();
@@ -70,7 +73,7 @@ function setup(
     () => (email ? { email } : null),
     () => null,
     () => options.comments ?? null,
-    () => ({}),
+    () => options.listing ?? {},
     () => ({}),
     {
       profile: options.profile ?? 'reviewer',
@@ -1061,8 +1064,8 @@ describe('drafts under a proposal line', () => {
 });
 
 describe('the proposal actions', () => {
-  it('are exactly the three decision tools', () => {
-    expect([...PROPOSAL_ACTIONS]).toEqual(['app_review_approve_version', 'app_review_request_changes', 'app_review_reject_version']);
+  it('are exactly the three decision tools and the one listing step', () => {
+    expect([...PROPOSAL_ACTIONS]).toEqual(['app_review_approve_version', 'app_review_request_changes', 'app_review_reject_version', 'app_review_set_listing_private_approved']);
   });
 });
 
@@ -1403,5 +1406,278 @@ describe('the lock of a run with no stored results ends by itself', () => {
     const { bot, person, id } = await proposeThree();
     expect((await person.approve(id, [1])).ok).toBe(true);
     expect((await bot.call('app_review_execute_proposal', { proposal_id: id })).data.results_not_stored).toBeUndefined();
+  });
+});
+
+const MRP_ID = '0123456789abcdef01234567';
+/** A fake listing route: a body of mrpId alone is a read; any other field is written to the state. */
+function listingRoute(status = 'UNDER_REVIEW', visibility = 'PRIVATE') {
+  const state: Record<string, unknown> = { _id: MRP_ID, status, visibility, resource: { type: 'INTEGRATION', id: 'fedcba9876543210fedcba98' } };
+  const bodies: Array<Record<string, unknown>> = [];
+  const fetchFn = (async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    bodies.push(body);
+    const { mrpId: _mrpId, ...change } = body;
+    Object.assign(state, change);
+    return new Response(JSON.stringify(state), { status: 200 });
+  }) as unknown as typeof fetch;
+  const writes = () => bodies.filter((body) => Object.keys(body).length > 1);
+  return { state, bodies, writes, config: { apiKey: 'k', fetchFn } as LiveListingConfig };
+}
+const listedAsset = () => ({ getAssetById: vi.fn().mockResolvedValue({ assetId: 'recAsset', appName: 'Example App', listingProfileIds: [MRP_ID] }) });
+const listingLine = (line = 1, version = `recV${line}`, expected = { status: 'UNDER_REVIEW', visibility: 'PRIVATE' }) => ({
+  line,
+  action: LISTING_STEP_ACTION,
+  args: { version_id: version, expected, confirm_live_listing_write: true },
+  expected_review_status: IN_REVIEW,
+});
+
+/** A bot and a person on one store and one listing route. */
+function listingPair(route = listingRoute(), extra: { comments?: ReviewCommentsClient | null; listing?: LiveListingConfig } = {}) {
+  const store = createMemoryProposalStore();
+  const shared = { store, listing: extra.listing ?? route.config, comments: extra.comments };
+  const bot = setup({ profile: 'bot-decide', identity: 'service-token', client: listedAsset(), ...shared });
+  const person = setup({ client: listedAsset(), ...shared });
+  return { route, store, bot, person };
+}
+
+describe('the listing step in a proposal', () => {
+  it('a bot stores the line with a read only, a person approves it, and the run writes APPROVED and PRIVATE', async () => {
+    const { route, bot, person } = listingPair();
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+    expect(route.writes()).toEqual([]);
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    expect(route.writes()).toEqual([]);
+
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results).toEqual([{ line: 1, action: LISTING_STEP_ACTION, version_id: 'recV1', outcome: 'ok' }]);
+    expect(route.writes()).toEqual([{ mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }]);
+    expect(bot.updateVersionReview).not.toHaveBeenCalled();
+    expect(person.updateVersionReview).not.toHaveBeenCalled();
+    // The call record of the line: the class of the tool and the account that approved it.
+    const row = bot.audit.rows.find((entry) => entry.tool === LISTING_STEP_ACTION);
+    expect(row).toMatchObject({ toolClass: 'listing-write', outcome: 'ok', approver: 'acct_example' });
+    expect(row?.versionIds).toContain('recV1');
+  });
+
+  it('stores the listing that the server read in the line, and shows it to the person who approves', async () => {
+    const { bot, person } = listingPair();
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    const read = await person.call('app_review_get_proposal', { proposal_id: proposed.data.id });
+
+    expect(read.data.items[0]).toMatchObject({
+      args: { version_id: 'recV1', mrp_id: MRP_ID },
+      listing: { mrp_id: MRP_ID, status: 'UNDER_REVIEW', visibility: 'PRIVATE', sets: { status: 'APPROVED', visibility: 'PRIVATE' } },
+    });
+    expect(Object.keys(read.data.items[0].untrusted_text).sort()).toEqual(['listing_name', 'listing_slug']);
+  });
+
+  it('runs only against the stored listing: an asset that no longer holds it gets no write', async () => {
+    const { route, store, bot, person } = listingPair();
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    const moved = { getAssetById: vi.fn().mockResolvedValue({ assetId: 'recAsset', appName: 'Example App', listingProfileIds: ['aaaaaaaaaaaaaaaaaaaaaaaa'] }) };
+    const later = setup({ profile: 'bot-decide', identity: 'service-token', store, listing: route.config, client: moved });
+
+    const run = await later.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'LIVE_LISTING_ASSET_MISMATCH' } });
+    expect(route.writes()).toEqual([]);
+  });
+
+  it('does not run a stored listing line that names no listing, or another listing than its arguments', async () => {
+    const { route, store, bot } = listingPair();
+    const approved = (id: string, items: unknown[]): ProposalRecord => ({
+      ...recordOf(id, items), createdBy: 'bot:reviewbot#bot-decide', status: 'approved', approvedBy: 'reviewer@example.test', approvedByAccount: 'acct_example',
+      approvedAt: new Date(START).toISOString(), approvedLines: [1],
+    });
+    const stored = { mrp_id: 'aaaaaaaaaaaaaaaaaaaaaaaa', status: 'UNDER_REVIEW', visibility: 'PRIVATE', name: null, slug: null };
+    store.records.set('prop_bare', approved('prop_bare', [{ ...listingLine(), args: { ...listingLine().args, mrp_id: MRP_ID } }]));
+    store.records.set('prop_other', approved('prop_other', [{ ...listingLine(), args: { ...listingLine().args, mrp_id: MRP_ID }, listing: stored }]));
+
+    for (const id of ['prop_bare', 'prop_other']) {
+      const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+      expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'PROPOSAL_INVALID' } });
+    }
+    expect(route.bodies).toEqual([]);
+  });
+
+  it('stores no line for a listing profile id that is not the listing of the asset', async () => {
+    const route = listingRoute();
+    const store = createMemoryProposalStore();
+    const other = { getAssetById: vi.fn().mockResolvedValue({ assetId: 'recAsset', appName: 'Example App', listingProfileIds: ['aaaaaaaaaaaaaaaaaaaaaaaa'] }) };
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, listing: route.config, client: other });
+    const line = listingLine();
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [{ ...line, args: { ...line.args, mrp_id: MRP_ID } }] });
+
+    expect(proposed.error?.code).toBe('LIVE_LISTING_ASSET_MISMATCH');
+    expect(store.records.size).toBe(0);
+    expect(route.writes()).toEqual([]);
+  });
+
+  it.each([{ visibility: 'PUBLIC' }, { status: 'APPROVED' }, { asset_id: 'recOther' }])('refuses a line whose arguments hold a key the step does not take (%o)', async (extra) => {
+    const { route, store, bot } = listingPair();
+    const line = listingLine();
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [{ ...line, args: { ...line.args, ...extra } }] });
+
+    expect(proposed.error?.code).toBe('PROPOSAL_INVALID');
+    expect(store.records.size).toBe(0);
+    expect(route.bodies).toEqual([]);
+  });
+
+  it('holds at most five lines of the listing step', async () => {
+    const { route, store, bot } = listingPair();
+
+    const five = await bot.call('app_review_propose_decisions', { items: [1, 2, 3, 4, 5].map((n) => listingLine(n)) });
+    expect(five.ok, JSON.stringify(five)).toBe(true);
+    const before = route.bodies.length;
+    const six = await bot.call('app_review_propose_decisions', { items: [11, 12, 13, 14, 15, 16].map((n) => listingLine(n)) });
+
+    expect(six.error?.code).toBe('PROPOSAL_INVALID');
+    expect(store.records.size).toBe(1);
+    expect(route.bodies.length - before).toBe(5);
+  });
+
+  it('does not lock the draft of the bot: a listing line covers no text', async () => {
+    const { bot } = listingPair();
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+
+    const saved = await bot.call('app_review_save_draft_feedback', { version_id: 'recV1', review_feedback: 'A plain draft.' });
+
+    expect(saved.ok, JSON.stringify(saved)).toBe(true);
+  });
+
+  it('gives a bot no tool that writes a listing: the step is reached through a line only', () => {
+    const { bot, person } = listingPair();
+    expect(bot.handlers.has(LISTING_STEP_ACTION)).toBe(false);
+    expect(bot.handlers.has('app_review_set_live_listing')).toBe(false);
+    expect(person.handlers.has(LISTING_STEP_ACTION)).toBe(true);
+  });
+
+  it('does not write before a person approves: a run of an unapproved proposal is refused', async () => {
+    const { route, bot } = listingPair();
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.error?.code).toBe('PROPOSAL_NOT_APPROVED');
+    expect(route.writes()).toEqual([]);
+  });
+
+  it('accepts a listing profile id in the line: the credential check does not read it as a credential', async () => {
+    const { bot } = listingPair();
+    const line = listingLine();
+    const proposed = await bot.call('app_review_propose_decisions', { items: [{ ...line, args: { ...line.args, mrp_id: MRP_ID } }] });
+    expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+  });
+
+  it.each([
+    ['APPROVED', 'PUBLIC'],
+    ['APPROVED', 'PRIVATE'],
+    ['SUSPENDED', 'PRIVATE'],
+    ['REJECTED', 'PRIVATE'],
+    ['ARCHIVED', 'PRIVATE'],
+  ])('stores no line for a listing that is %s and %s', async (status, visibility) => {
+    const { route, store, bot } = listingPair(listingRoute(status, visibility));
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine(1, 'recV1', { status, visibility })] });
+
+    expect(proposed.error?.code).toBe('LIVE_LISTING_STATE_NOT_ALLOWED');
+    expect(proposed.error?.message).toContain('Line 1');
+    expect(store.records.size).toBe(0);
+    expect(route.writes()).toEqual([]);
+  });
+
+  it('stores no line when the bot states a start state that the server does not read', async () => {
+    const { store, bot } = listingPair();
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine(1, 'recV1', { status: 'DRAFT', visibility: 'PRIVATE' })] });
+
+    expect(proposed.error?.code).toBe('LIVE_LISTING_CONFLICT');
+    expect(store.records.size).toBe(0);
+  });
+
+  it('stores no line while the listing key is not set', async () => {
+    const route = listingRoute();
+    const { store, bot } = listingPair(route, { listing: { fetchFn: route.config.fetchFn } });
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+
+    expect(proposed.error?.code).toBe('MARKETPLACE_ADMIN_KEY_UNAVAILABLE');
+    expect(store.records.size).toBe(0);
+    expect(route.bodies).toEqual([]);
+  });
+
+  it('refuses the listing step and a decision for the same version in one proposal', async () => {
+    const { store, bot } = listingPair();
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine(1, 'recV1'), approveLine(2, 'recV1')] });
+
+    expect(proposed.error?.code).toBe('PROPOSAL_DUPLICATE_VERSION');
+    expect(store.records.size).toBe(0);
+  });
+
+  it('does not write when the listing moved after the approval', async () => {
+    const { route, bot, person } = listingPair();
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    route.state.status = 'DRAFT';
+
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'LIVE_LISTING_CONFLICT' } });
+    expect(route.writes()).toEqual([]);
+  });
+
+  it('does not write when a person made the listing public after the approval', async () => {
+    const { route, bot, person } = listingPair();
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    Object.assign(route.state, { status: 'APPROVED', visibility: 'PUBLIC' });
+
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'LIVE_LISTING_STATE_NOT_ALLOWED' } });
+    expect(route.writes()).toEqual([]);
+    expect(route.state).toMatchObject({ status: 'APPROVED', visibility: 'PUBLIC' });
+  });
+
+  it('does not write when the version left review after the approval', async () => {
+    const route = listingRoute();
+    const store = createMemoryProposalStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, listing: route.config, client: listedAsset() });
+    const person = setup({ store, listing: route.config, client: listedAsset() });
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    const later = setup({ profile: 'bot-decide', identity: 'service-token', store, listing: route.config, client: listedAsset(), statuses: { recV1: '✅Approved' } });
+
+    const run = await later.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'skipped_stale', error: { code: 'VERSION_NOT_IN_REVIEW' } });
+    expect(route.writes()).toEqual([]);
+  });
+
+  it('with review comments on, holds no drafts, and a draft that changes after the approval does not stop the line', async () => {
+    const fake = draftComments([draft('cmt1')]);
+    const { route, bot, person } = listingPair(listingRoute(), { comments: fake.client });
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+    expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+    expect(proposed.data.items[0].args).not.toHaveProperty('expected_drafts');
+    expect(fake.client.listVersion).not.toHaveBeenCalled();
+    expect((await person.approve(proposed.data.id)).ok).toBe(true);
+    fake.drafts.push(draft('cmt2'));
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: proposed.data.id });
+
+    expect(run.data.results[0]).toMatchObject({ outcome: 'ok' });
+    expect(route.writes()).toEqual([{ mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }]);
+    expect(fake.released).toEqual([]);
   });
 });

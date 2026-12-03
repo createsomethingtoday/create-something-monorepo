@@ -119,6 +119,14 @@ describe('registration by profile', () => {
     ]));
   });
 
+  it('gives no bot profile a tool that writes a listing; the reviewer has both', () => {
+    for (const name of ['app_review_set_live_listing', 'app_review_set_listing_private_approved']) {
+      expect(classOf(name)).toBe('listing-write');
+      for (const profile of BOT_PROFILES) expect(registeredNames(profile)).not.toContain(name);
+      expect(reviewerNames).toContain(name);
+    }
+  });
+
   it.each(BOT_PROFILES)('registers no decision tool for %s, even though bot-decide can propose', (profile) => {
     const names = registeredNames(profile);
     for (const name of Object.keys(TOOL_CLASS).filter((n) => classOf(n) === 'decision')) {

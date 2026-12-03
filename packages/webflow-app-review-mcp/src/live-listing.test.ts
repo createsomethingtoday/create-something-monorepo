@@ -160,7 +160,7 @@ describe('live listing client', () => {
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>;
 
-function setup(options: { reviewerEmail?: string | null; listingIds?: string[]; document?: Record<string, unknown> | null; apiKey?: string | null } = {}) {
+function setup(options: { reviewerEmail?: string | null; listingIds?: string[]; document?: Record<string, unknown> | null; apiKey?: string | null; reviewStatus?: string } = {}) {
   const handlers = new Map<string, ToolHandler>();
   const server = {
     tool(name: string, _description: string, _schema: unknown, handler: ToolHandler) {
@@ -169,6 +169,7 @@ function setup(options: { reviewerEmail?: string | null; listingIds?: string[]; 
   } as unknown as McpServer;
   const client = {
     getAssetById: vi.fn().mockResolvedValue({ assetId: 'recAsset', listingProfileIds: options.listingIds ?? [MRP_ID], marketplaceStatus: 'Approved' }),
+    getVersionById: vi.fn(async (id: string) => ({ versionId: id, assetId: 'recAsset', reviewStatus: options.reviewStatus ?? '🏃🏾In Review' })),
   } as unknown as AirtableClient;
   const route = fakeRoute(options.document === undefined ? mrpDocument() : options.document);
   const reviewerEmail = options.reviewerEmail === undefined ? 'reviewer@webflow.com' : options.reviewerEmail;
@@ -396,6 +397,94 @@ describe('app_review_set_live_listing', () => {
     const { call, fetchFn } = setup({ apiKey: null });
 
     const result = await call('app_review_set_live_listing', WRITE_ARGS);
+
+    expect(result.error?.code).toBe('MARKETPLACE_ADMIN_KEY_UNAVAILABLE');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+const STEP = 'app_review_set_listing_private_approved';
+const STEP_ARGS = {
+  version_id: 'recV1',
+  expected: { status: 'UNDER_REVIEW', visibility: 'PRIVATE' },
+  confirm_live_listing_write: true,
+};
+const underReview = () => mrpDocument({ status: 'UNDER_REVIEW' });
+
+describe('app_review_set_listing_private_approved', () => {
+  it('reads, then writes APPROVED and PRIVATE and no other field, and names the reviewer', async () => {
+    const { call, bodies } = setup({ document: underReview() });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.ok).toBe(true);
+    expect(bodies).toEqual([{ mrpId: MRP_ID }, { mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }]);
+    expect(result.data).toMatchObject({
+      before: { status: 'UNDER_REVIEW', visibility: 'PRIVATE' },
+      after: { status: 'APPROVED', visibility: 'PRIVATE', isLive: false },
+      changed_by: 'reviewer@webflow.com',
+      airtable_updated: false,
+    });
+  });
+
+  it('takes no target from the caller: a status or visibility in the arguments changes nothing', async () => {
+    const { call, bodies } = setup({ document: mrpDocument({ status: 'DRAFT' }) });
+
+    const result = await call(STEP, { ...STEP_ARGS, expected: { status: 'DRAFT', visibility: 'PRIVATE' }, status: 'SUSPENDED', visibility: 'PUBLIC' });
+
+    expect(result.ok).toBe(true);
+    expect(bodies[1]).toEqual({ mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' });
+  });
+
+  it.each(['APPROVED', 'REJECTED', 'SUSPENDED', 'ARCHIVED'])('refuses a listing that is %s, and does not write', async (status) => {
+    const { call, bodies } = setup({ document: mrpDocument({ status, visibility: 'PUBLIC' }) });
+
+    const result = await call(STEP, { ...STEP_ARGS, expected: { status, visibility: 'PUBLIC' } });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_STATE_NOT_ALLOWED');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('refuses a version that is not in review, and makes no request', async () => {
+    const { call, fetchFn } = setup({ document: underReview(), reviewStatus: '✅Approved' });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe('VERSION_NOT_IN_REVIEW');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the listing differs from the expected start state, and does not write', async () => {
+    const { call, bodies } = setup({ document: underReview() });
+
+    const result = await call(STEP, { ...STEP_ARGS, expected: { status: 'DRAFT', visibility: 'PRIVATE' } });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_CONFLICT');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('refuses a listing that does not belong to the asset of the version, and does not write', async () => {
+    const { call, bodies } = setup({ listingIds: [OTHER_MRP_ID], document: underReview() });
+
+    const result = await call(STEP, { ...STEP_ARGS, mrp_id: MRP_ID });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_ASSET_MISMATCH');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('needs a signed-in reviewer, and makes no request without one', async () => {
+    const { call, fetchFn } = setup({ document: underReview(), reviewerEmail: null });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe('REVIEWER_EMAIL_UNAVAILABLE');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('is off without the key', async () => {
+    const { call, fetchFn } = setup({ document: underReview(), apiKey: null });
+
+    const result = await call(STEP, STEP_ARGS);
 
     expect(result.error?.code).toBe('MARKETPLACE_ADMIN_KEY_UNAVAILABLE');
     expect(fetchFn).not.toHaveBeenCalled();
