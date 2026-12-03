@@ -53,7 +53,8 @@ async function runOne(registry, methodName, evalName) {
   const Class = await classOf(spec.class);
   console.log(`run ${runId}: ${method.name} on ${registry.suite}/${spec.id}`);
   const report = await new Class({ spec, method, recorder, options, registry }).run();
-  report.gates = spec.gates.map((gate) => gateOf(gate, report));
+  const errors = recorder.events("error").length;
+  report.gates = spec.gates.map((gate) => gateOf(gate, report, errors));
   report.gate = report.gates[0] ?? null;
   recorder.final(report);
   for (const event of recorder.events("skip")) console.log(`  not measured ${event.sample_id}: ${event.data.reason}`);

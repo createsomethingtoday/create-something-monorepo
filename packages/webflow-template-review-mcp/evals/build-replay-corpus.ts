@@ -12,10 +12,16 @@
 //
 //   pnpm evals:replay-corpus -- [--limit 40] [--scan 300] [--statuses "Changes Requested,Rejected"]
 //
+// A version that is in the set is not read again. Its judgment (runs/<arm>/<id>/judgment.json), the list of
+// reviewer issues (labels/<id>.json) and the labels of a person belong to the text that was read the first
+// time, so new text under old judgments gives wrong numbers. `--limit` is the size of the set: a second
+// run with the same limit adds nothing. For new text of the same versions, start from an empty data
+// folder (move the old one away) and give the eval a new version.
+//
 // Limits of the data. The record holds the last text of the reviewer, and the notes of the agent are from
 // the first review, so a version with more than one round compares two different rounds. The record does
 // not say when the notes were written: notes that an agent saved after the decision are not blind.
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -44,6 +50,13 @@ async function main() {
   const home = resolve(process.env.REVIEW_EVALS_HOME ?? join(homedir(), '.config', 'webflow-automation', 'review-evals'));
   const root = join(home, 'data', 'template', 'replay');
   const armDir = join(root, 'runs', 'agent-feedback');
+  const inSet = () =>
+    existsSync(armDir) ? readdirSync(armDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort() : [];
+  const kept = new Set(inSet());
+  if (kept.size >= limit) {
+    console.log(`the eval has ${kept.size} versions and the limit is ${limit}: nothing read, nothing written (${root})`);
+    return;
+  }
 
   const client = new AirtableClient({ apiKey, baseId: process.env.AIRTABLE_BASE_ID?.trim() || DEFAULT_AIRTABLE_BASE_ID });
   const versions = await client.listVersionsForAgentFeedback({
@@ -53,9 +66,10 @@ async function main() {
     sortDirection: 'desc',
   });
 
-  const count = { scanned: versions.length, noNotes: 0, noReviewerText: 0, notTemplate: 0, written: 0 };
+  const count = { scanned: versions.length, kept: kept.size, noNotes: 0, noReviewerText: 0, notTemplate: 0, written: 0 };
   for (const version of versions) {
-    if (count.written >= limit) break;
+    if (kept.size + count.written >= limit) break;
+    if (kept.has(version.versionId)) continue;
     const notes = version.agentReviewFeedback?.trim();
     if (!notes) { count.noNotes++; continue; }
     const reviewerText = [version.reviewFeedback, version.rejectionFeedback, version.rejectReason].some((text) => text?.trim());
@@ -92,10 +106,10 @@ async function main() {
     count.written++;
   }
 
-  const ids = readdirSync(armDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  const ids = inSet();
   writeFileSync(join(root, 'ids.txt'), `${ids.join('\n')}\n`);
   console.log(`statuses: ${wanted.join(', ')}`);
-  console.log(`scanned ${count.scanned} versions (newest first): ${count.written} written, ${count.noNotes} with no agent notes, ${count.noReviewerText} with no reviewer text, ${count.notTemplate} not a template`);
+  console.log(`scanned ${count.scanned} versions (newest first): ${count.written} written, ${count.kept} kept from an earlier run, ${count.noNotes} with no agent notes, ${count.noReviewerText} with no reviewer text, ${count.notTemplate} not a template`);
   console.log(`the eval has ${ids.length} versions: ${root}`);
   console.log('next: pnpm evals judge agent-feedback, then pnpm evals run arm:agent-feedback replay');
 }

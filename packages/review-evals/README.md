@@ -50,7 +50,9 @@ Options: `--sample a,b`, `--limit n`, `--jobs n`, `--trials n`, `--enforce`, `--
 The Template suite has one more script. `pnpm evals:replay-corpus` reads decided versions from the review
 base (read only) and writes the replay data to the private home. The draft is the Agent Review Feedback
 field of the version: one text, with no decision and no list of findings. Thus the Template replay gives
-one number, the part of the blocking issues of the reviewer that the notes have.
+one number, the part of the blocking issues of the reviewer that the notes have. A version that is in the set
+is not read again, because its judgment and labels belong to the text of the first read; `--limit` is the
+size of the set.
 
 ## Which bars block
 
@@ -87,6 +89,8 @@ rate and the low end of its 95% interval. Label again when the judge prompt or t
   `<eval>.<split>.v2` and point the short name at it. Results of two versions are not compared.
 - **Not measured is not zero.** Data that is not on the machine, an access profile that the checkout
   does not have, a model call that fails: each is recorded as a skip or an error, never as a pass.
+  A run with an error is not complete: none of its bars is met, and an `enforce` bar makes the command
+  exit with 1.
 - **A bar has a mode.** See "Which bars block". The owner of the server sets each bar.
 - **Real review data is private.** This repository is public. Records, reviewer text, drafts and all
   run logs are in `REVIEW_EVALS_HOME` (default `~/.config/webflow-automation/review-evals`): data under

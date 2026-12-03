@@ -89,6 +89,14 @@ put("replay/runs/demo/v2/judgment.json", { human_issues: [], draft_findings: [] 
 const replayArgs = { data: "private:replay", ids_file: "ids.txt" };
 const arm = (name) => ({ class: "arm", args: { arm: name } });
 
+test("a sample with an error makes each bar not met", () => {
+  const bar = gateOf({ metric: "pass_rate", min: 1, mode: "enforce" }, { pass_rate: 1 }, 1);
+  assert.equal(bar.pass, false);
+  assert.equal(bar.measured, true);
+  assert.match(bar.text, /1 sample gave an error/);
+  assert.equal(gateOf({ metric: "pass_rate", min: 1, mode: "enforce" }, { pass_rate: 1 }, 0).pass, true);
+});
+
 test("replay: counts against the reviewer", async () => {
   const report = await run(ReviewReplay, replayArgs, arm("demo"));
   assert.deepEqual(report.blocking_found, { num: 1, den: 2, value: 0.5 }); // the process issue and the note are not counted
