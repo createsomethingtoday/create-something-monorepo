@@ -4,11 +4,11 @@
   "atlasCanvasId": "create-something-internal-operating-topology",
   "rootNodeId": "substrate:create-something:root",
   "coverage": {
-    "generatedAt": "2026-12-01T16:46:07.712Z",
+    "generatedAt": "2026-12-03T16:09:25.296Z",
     "rootPath": ".",
-    "packageCount": 262,
+    "packageCount": 263,
     "appCount": 16,
-    "workerCount": 129,
+    "workerCount": 130,
     "clientOverlayCount": 8,
     "policyCount": 64,
     "guideCount": 90,
@@ -2819,6 +2819,23 @@
         "worker"
       ],
       "packageName": "@create-something/mapping-canvas",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "atlasNodeId": "atlas_create-something_package_marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "title": "marketplace-experts-middleware",
+      "path": "packages/marketplace-experts-middleware",
+      "tier": "Mixed",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Read and intake middleware between the Webflow Certified Partners site, Jotform and Airtable. Replaces the Pipedream workflows.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "marketplace-experts-middleware",
       "runtime": "cloudflare, node"
     },
     {
@@ -6240,6 +6257,23 @@
       "owner": "CREATE SOMETHING",
       "status": "mapped",
       "summary": "Cloudflare runtime configuration at packages/mapping-canvas/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-marketplace-experts-middleware-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-marketplace-experts-middleware-wrangler-jsonc",
+      "title": "packages/marketplace-experts-middleware/wrangler.jsonc",
+      "path": "packages/marketplace-experts-middleware/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/marketplace-experts-middleware/wrangler.jsonc.",
       "tags": [
         "worker",
         "cloudflare",
@@ -11288,6 +11322,13 @@
       "evidence": "packages/mapping-canvas is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "relation": "contains",
+      "evidence": "packages/marketplace-experts-middleware is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
@@ -12595,6 +12636,13 @@
       "target": "substrate:create-something:worker:packages-mapping-canvas-wrangler-jsonc",
       "relation": "contains",
       "evidence": "packages/mapping-canvas/wrangler.jsonc is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-marketplace-experts-middleware-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-marketplace-experts-middleware-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/marketplace-experts-middleware/wrangler.jsonc is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
@@ -15801,6 +15849,13 @@
       "target": "substrate:create-something:worker:packages-mapping-canvas-wrangler-jsonc",
       "relation": "runs",
       "evidence": "wrangler.jsonc configures runtime for packages/mapping-canvas."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-marketplace-experts-middleware-packages-marketplace-experts-middleware-runs-substrate-create-something-worker-packages-marketplace-experts-middleware-wrangler-jsonc",
+      "source": "substrate:create-something:package:marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "target": "substrate:create-something:worker:packages-marketplace-experts-middleware-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/marketplace-experts-middleware."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier-runs-substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
