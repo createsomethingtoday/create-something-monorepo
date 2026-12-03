@@ -72,5 +72,7 @@
 	// - REVIEW_COMMENTS_URL + REVIEW_COMMENTS_API_KEY (repo webflow/marketplace-review-comments, creator-role key; either unset = review progress and comments hidden)
 	// - THUMBNAIL_MAKER ("on" shows "Make options from my published site" on the listing edit form; unset = off, nothing shows)
 	//   It also needs the service binding THUMBNAIL_JOBS above, and the worker needs THUMBNAIL_JOBS = "on".
+	// - THUMBNAIL_AUTO_START ("on": the edit form of a template listing starts a thumbnail run when it opens, so the options are
+	//   there when the creator reaches the thumbnail fields; the run counts against the limit; unset = off). Needs THUMBNAIL_MAKER = "on".
 	// - REVIEW_COMMENTS_ASSET_TYPES (comma-separated asset types that use review comments, for example "App"; unset = every type)
 }
