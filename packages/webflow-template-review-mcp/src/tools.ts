@@ -2325,7 +2325,7 @@ export function registerTools(
 
   server.tool(
     'template_review_save_agent_feedback',
-    'Write only supplemental internal agent notes to 📝Agent Review Feedback for a template Asset Version.',
+    'Write only supplemental internal agent notes to 📝Agent Review Feedback for a template Asset Version. Call template_review_get_review_context for this version first. For a comprehensive review, format and validate the text with template_review_format_agent_review_feedback, then save the formatted text.',
     {
       version_id: z.string().min(1),
       agent_review_feedback: z.string().min(1),

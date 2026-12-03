@@ -4242,6 +4242,15 @@ importers:
         specifier: ^5.0.0
         version: 5.9.3
 
+  packages/review-evals:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.0
+        version: 1.32.0(patch_hash=eqmfpdz7mb5ppaupnqa3b426ga)(@cfworker/json-schema@4.1.1)(zod@4.6.7)
+      yaml:
+        specifier: ^2.8.2
+        version: 2.9.0
+
   packages/scanner-worker:
     devDependencies:
       '@cloudflare/workers-types':

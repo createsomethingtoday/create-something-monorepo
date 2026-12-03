@@ -17,6 +17,7 @@ test('rules: what is outbound and what is not', () => {
   expect(resolve('mcp__claude_ai_Template_Review_MCP__template_review_request_changes', { version_id: 'x' })).toBeNull()
   expect(resolve('mcp__claude_ai_App_Review_MCP__app_review_send_ticket_followup', { version_id: 'x', message: 'hi', visibility: 'internal' })).toBeNull()
   expect(resolve('mcp__claude_ai_App_Review_MCP__app_review_send_ticket_followup', { version_id: 'x', message: 'hi' })?.summary).toMatch(/Public Zendesk reply/)
+  expect(resolve('mcp__claude_ai_App_Review_MCP__app_review_send_ticket_followup', { version_id: 'x', message: 'hi' })?.fixed?.confirm_public_reply).toBe(true)
   expect(resolve(GMAIL, { to: ['a@example.com'], subject: 'Hello', body: 'plain' })?.summary).toBe('Gmail: new email (to: a@example.com), subject "Hello"')
   expect(resolve('Bash', { command: 'ls' })).toBeNull()
 })

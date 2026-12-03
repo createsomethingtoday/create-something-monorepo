@@ -1,0 +1,36 @@
+# The eval chains of this package (scripts/run-*.ts and scripts/score-*.ts) keep their own runners and
+# scorers. Each scorer writes one summary. Copy or link that summary into the private home
+# (data/template/quality-band/) and the result is in the scorecard with the other evals.
+# The bar is the gate of the scorer itself: "candidate_for_human_review" or "blocked".
+rubric-reviewer:
+  id: rubric-reviewer.shadow.v1
+  description: The rubric reviewer against decided versions. False approvals, false rejections, missed Exceptional candidates.
+  metrics: [false_approval_risk_rate, false_rejection_risk_rate, missed_exceptional_candidate_rate]
+  gate: { metric: promotion_ready, min: 1, mode: report }
+rubric-reviewer.shadow.v1:
+  class: summary-gate:SummaryGate
+  args:
+    summary: private:quality-band/rubric-reviewer-score-summary.json
+    made_by: scripts/score-rubric-reviewer-batch.ts
+
+exceptional-lane:
+  id: exceptional-lane.shadow.v1
+  description: The Exceptional candidate lane. False Exceptional, Good versions promoted too far, missed candidates.
+  metrics: [false_exceptional_rate, approved_good_overpromotion_rate, missed_exceptional_candidate_rate]
+  gate: { metric: promotion_ready, min: 1, mode: report }
+exceptional-lane.shadow.v1:
+  class: summary-gate:SummaryGate
+  args:
+    summary: private:quality-band/exceptional-candidate-score-summary.json
+    made_by: scripts/score-exceptional-candidate-lane.ts
+
+subjective-panel:
+  id: subjective-panel.shadow.v1
+  description: The subjective panel against decided versions. False approvals, false rejections, escalations.
+  metrics: [false_approval_risk_rate, false_rejection_risk_rate, escalation_rate]
+  gate: { metric: promotion_ready, min: 1, mode: report }
+subjective-panel.shadow.v1:
+  class: summary-gate:SummaryGate
+  args:
+    summary: private:quality-band/subjective-panel-eval-score-summary.json
+    made_by: scripts/score-subjective-panel-eval.ts

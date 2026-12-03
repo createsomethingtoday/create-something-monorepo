@@ -19,6 +19,7 @@ const preMutationRefusals = new Set([
   'NO_ZENDESK_TICKET',
   'INVALID_TICKET_ID',
   'REVIEW_STATUS_CONFIRMATION_REQUIRED',
+  'PUBLIC_REPLY_CONFIRMATION_REQUIRED',
   'REVIEW_STATUS_CONFLICT',
   'REVIEW_DRAFTS_CHANGED',
   'INVALID_REQUEST_CHANGES_STATUS'
@@ -179,7 +180,14 @@ export async function performAction(
     );
   const args =
     data.action === 'message'
-      ? { version_id: data.versionId, message: data.text, visibility: 'public' }
+      ? // The MCP refuses a public reply without confirm_public_reply. The action schema accepts only
+        // confirmed: true for this exact text, and that is the confirmation of the reviewer.
+        {
+          version_id: data.versionId,
+          message: data.text,
+          visibility: 'public',
+          confirm_public_reply: true
+        }
       : {
           version_id: data.versionId,
           review_feedback: data.text,
