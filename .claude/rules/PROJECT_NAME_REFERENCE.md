@@ -1,3 +1,10 @@
+---
+paths:
+  - "**/wrangler.toml"
+  - "**/wrangler.*.toml"
+  - "**/wrangler.jsonc"
+---
+
 # Cloudflare Pages Project Name Reference
 
 ## The Problem
