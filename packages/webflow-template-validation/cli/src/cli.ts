@@ -51,6 +51,7 @@ import {
 	type ValidationIssue
 } from './worker-client.ts';
 import { THUMBNAILS_OPTIONS_USAGE, THUMBNAILS_USAGE, runThumbnails } from './thumbnails/command.ts';
+import { makeThumbnailsAfterValidate, thumbnailsAfterValidate, THUMBNAILS_AFTER_VALIDATE_USAGE } from './thumbnails/after-validate.ts';
 
 const GATE_NOTE =
 	'This run was not recorded, so the Marketplace submission form cannot use it. Run `wf-template-validate login`, then validate with --site <siteId> to record the result, or run the Template Validator app in the Designer.';
@@ -90,6 +91,7 @@ Validate options:
                                non-default --worker. Without it, custom workers validate but never record.
   --timeout <seconds>          Worker job timeout (default 480).
   --json                       Print machine-readable JSON.
+${THUMBNAILS_AFTER_VALIDATE_USAGE}
 
 ${THUMBNAILS_OPTIONS_USAGE}
 
@@ -115,6 +117,8 @@ const OPTIONS = {
 	page: { type: 'string' },
 	'no-record': { type: 'boolean', default: false },
 	'preview-link': { type: 'string' },
+	thumbnails: { type: 'boolean', default: false },
+	'no-thumbnails': { type: 'boolean', default: false },
 	version: { type: 'boolean', short: 'v', default: false },
 	help: { type: 'boolean', short: 'h', default: false }
 } as const;
@@ -456,8 +460,13 @@ async function runValidate(values: Values, rawUrl: string): Promise<number> {
 		scopeNote: SCOPE_NOTE
 	};
 
+	// Thumbnails after a passed run: off unless --thumbnails or the setting is on (thumbnails/after-validate.ts).
+	const thumbnailOptions = { publishedUrl: siteUrl, out: values.out, chrome: values.chrome, json: Boolean(values.json), print, printError };
+	const makeThumbnails = thumbnailsAfterValidate({ exitCode, thumbnails: values.thumbnails, noThumbnails: values['no-thumbnails'] }).make;
+
 	if (values.json) {
-		print(JSON.stringify({ result: outcome.raw, gsapCrawl: gsap.status === 'complete' ? gsap.raw : null, summary: fullSummary }, null, 2));
+		const thumbnails = makeThumbnails ? await makeThumbnailsAfterValidate(thumbnailOptions) : undefined;
+		print(JSON.stringify({ result: outcome.raw, gsapCrawl: gsap.status === 'complete' ? gsap.raw : null, summary: fullSummary, ...(thumbnails ? { thumbnails } : {}) }, null, 2));
 		return exitCode;
 	}
 
@@ -467,6 +476,7 @@ async function runValidate(values: Values, rawUrl: string): Promise<number> {
 	}
 	if (record) print(formatRecordLine(record));
 	if (fullSummary.incomplete.length > 0) print(`Incomplete (exit 2): ${fullSummary.incomplete.join('; ')}`);
+	if (makeThumbnails) await makeThumbnailsAfterValidate(thumbnailOptions);
 	return exitCode;
 }
 

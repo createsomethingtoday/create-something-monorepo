@@ -129,3 +129,43 @@ describe('creator text', () => {
 		expect(thumbnailErrorText('NO_PUBLISHED_ADDRESS')).toBe(THUMBNAIL_MAKER_TEXT.noAddress);
 	});
 });
+
+describe('the automatic start in the browser', () => {
+	const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+	it('reads the two settings; the automatic start is off when the maker is off or the answer fails', async () => {
+		const { thumbnailMakerSettings } = await import('./thumbnail-maker-client');
+		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: true, autoStart: true }))).toEqual({ enabled: true, autoStart: true });
+		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: true }))).toEqual({ enabled: true, autoStart: false });
+		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: false, autoStart: true }))).toEqual({ enabled: false, autoStart: false });
+		expect(await thumbnailMakerSettings('recOwn', async () => answer({}, 500))).toEqual({ enabled: false, autoStart: false });
+		expect(await thumbnailMakerSettings('recOwn', async () => { throw new Error('offline'); })).toEqual({ enabled: false, autoStart: false });
+	});
+
+	it('asks one time, with no body and no address, and gives the run or the refusal', async () => {
+		const { autoStartThumbnailRun } = await import('./thumbnail-maker-client');
+		const calls: Array<[string, RequestInit | undefined]> = [];
+		const started = await autoStartThumbnailRun('recOwn', async (input, init) => {
+			calls.push([String(input), init]);
+			return answer({ ok: true, job: { jobId: 'j1', status: 'running' } });
+		});
+		expect(started).toMatchObject({ job: { jobId: 'j1' } });
+		expect(calls).toEqual([['/api/assets/recOwn/thumbnail-options/auto', { method: 'POST' }]]);
+		expect(await autoStartThumbnailRun('recOwn', async () => answer({ ok: false, code: 'LIMIT_REACHED', retryAfterSeconds: 60 }, 429))).toMatchObject({ code: 'LIMIT_REACHED', retryAfterSeconds: 60 });
+		let tries = 0;
+		expect(await autoStartThumbnailRun('recOwn', async () => { tries += 1; throw new Error('offline'); })).toEqual({ code: 'UNAVAILABLE' });
+		expect(tries).toBe(1);
+	});
+
+	it('asks for a run that may be done already at once (firstAt: 0)', async () => {
+		const { waitForThumbnailRun } = await import('./thumbnail-maker-client');
+		const waits: number[] = [];
+		const finished = await waitForThumbnailRun('recOwn', 'j1', {
+			fetcher: async () => answer({ ok: true, job: { jobId: 'j1', status: 'done', result: { options: [] } } }),
+			sleep: async (ms) => void waits.push(ms),
+			firstAt: 0
+		});
+		expect(finished).toMatchObject({ job: { status: 'done' } });
+		expect(waits).toEqual([0]);
+	});
+});

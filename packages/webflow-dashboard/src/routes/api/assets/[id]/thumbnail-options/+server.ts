@@ -1,12 +1,13 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getAirtableClient } from '$lib/server/airtable';
+import { thumbnailAutoStartOn } from '$lib/server/thumbnail-auto-start';
 import { getThumbnailJobs, readThumbnailOptions, readThumbnailStartAttempt, startThumbnailOptions } from '$lib/server/thumbnail-maker';
 
 /**
  * Thumbnail options for one listing ("make options from my published site").
  *
- * GET  /api/assets/:id/thumbnail-options           -> { enabled } (the setting)
+ * GET  /api/assets/:id/thumbnail-options           -> { enabled, autoStart } (the two settings)
  * GET  /api/assets/:id/thumbnail-options?job=<id>  -> the state of a run
  * POST /api/assets/:id/thumbnail-options           -> start a run; body { attempt } (the id of this press)
  *
@@ -17,7 +18,7 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 	if (!locals.user?.email) throw error(401, 'Unauthorized');
 	const jobs = getThumbnailJobs(platform?.env);
 	const jobId = url.searchParams.get('job');
-	if (!jobId) return json({ enabled: Boolean(jobs) });
+	if (!jobId) return json({ enabled: Boolean(jobs), autoStart: thumbnailAutoStartOn(platform?.env) });
 	const result = await readThumbnailOptions({ jobId, email: locals.user.email, jobs });
 	return json(result.body, { status: result.status, headers: { 'Cache-Control': 'no-store' } });
 };

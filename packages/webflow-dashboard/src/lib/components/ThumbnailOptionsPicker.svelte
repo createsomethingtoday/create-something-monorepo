@@ -17,8 +17,10 @@
 		thumbnailWarningText
 	} from '$lib/utils/thumbnail-maker-text';
 	import {
+		THUMBNAIL_AUTO_QUIET_CODES,
+		autoStartThumbnailRun,
 		startThumbnailRun,
-		thumbnailMakerEnabled,
+		thumbnailMakerSettings,
 		thumbnailOptionFileUrl,
 		uploadThumbnailOption,
 		waitForThumbnailRun,
@@ -46,7 +48,11 @@
 	const hovers = $derived(files.filter((file) => file.kind === 'hover' && file.check.ok));
 
 	onMount(() => {
-		void thumbnailMakerEnabled(assetId).then((value) => (enabled = value));
+		void thumbnailMakerSettings(assetId).then((settings) => {
+			enabled = settings.enabled;
+			// The edit form opened: the server gives the run of this listing, or starts one.
+			if (settings.autoStart) void make(true);
+		});
 		return () => {
 			if (blockTimer) clearTimeout(blockTimer);
 		};
@@ -67,18 +73,22 @@
 		}
 	}
 
-	async function make() {
+	/** A press of the button starts a new run. `auto` asks the server for the automatic run of this listing. */
+	async function make(auto = false) {
 		message = null;
 		job = null;
 		mainName = null;
 		hoverName = null;
 		phase = 'working';
-		const started = await startThumbnailRun(assetId);
+		const started = auto ? await autoStartThumbnailRun(assetId) : await startThumbnailRun(assetId);
 		if (!('job' in started)) {
-			refuse(started.code, started.retryAfterSeconds);
+			// A listing with no published site, or the service away: the automatic start says nothing. The button stays.
+			if (auto && THUMBNAIL_AUTO_QUIET_CODES.includes(started.code)) phase = 'idle';
+			else refuse(started.code, started.retryAfterSeconds);
 			return;
 		}
-		const finished = await waitForThumbnailRun(assetId, started.job.jobId);
+		// The automatic run may be done already: the first question goes at once.
+		const finished = await waitForThumbnailRun(assetId, started.job.jobId, auto ? { firstAt: 0 } : {});
 		if (!('job' in finished)) {
 			refuse(finished.code, finished.retryAfterSeconds);
 			return;
@@ -148,7 +158,7 @@
 	<Button
 		type="button"
 		variant="outline"
-		onclick={make}
+		onclick={() => void make()}
 		disabled={disabled || blocked || phase === 'working' || phase === 'adding'}
 	>
 		{#if phase === 'working'}

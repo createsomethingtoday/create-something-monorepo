@@ -31,6 +31,34 @@ export async function thumbnailMakerEnabled(assetId: string, fetcher: Fetch = fe
 	}
 }
 
+/** The two settings. Any failure reads as off. */
+export async function thumbnailMakerSettings(assetId: string, fetcher: Fetch = fetch): Promise<{ enabled: boolean; autoStart: boolean }> {
+	try {
+		const response = await fetcher(base(assetId));
+		if (!response.ok) return { enabled: false, autoStart: false };
+		const body = (await response.json()) as { enabled?: boolean; autoStart?: boolean };
+		return { enabled: body.enabled === true, autoStart: body.enabled === true && body.autoStart === true };
+	} catch {
+		return { enabled: false, autoStart: false };
+	}
+}
+
+/** Refusals of the automatic start that a creator does not need to see: the page stays as it is, with the button. */
+export const THUMBNAIL_AUTO_QUIET_CODES = ['DISABLED', 'NO_PUBLISHED_ADDRESS', 'NOT_FOUND', 'FORBIDDEN', 'UNAVAILABLE'];
+
+/**
+ * The automatic run of this listing: the run that is going or ready, or a new
+ * one when there is none. The request has no body; the server decides. One
+ * request, no repeat: a lost answer leaves the button.
+ */
+export async function autoStartThumbnailRun(assetId: string, fetcher: Fetch = fetch): Promise<{ job: ThumbnailJobView } | ThumbnailMakerFailure> {
+	try {
+		return await readJob(await fetcher(`${base(assetId)}/auto`, { method: 'POST' }));
+	} catch {
+		return { code: 'UNAVAILABLE' };
+	}
+}
+
 async function readJob(response: Response): Promise<{ job: ThumbnailJobView } | ThumbnailMakerFailure> {
 	const body = (await response.json().catch(() => null)) as { ok?: boolean; job?: ThumbnailJobView; code?: string; retryAfterSeconds?: number } | null;
 	if (response.ok && body?.ok && body.job) return { job: body.job };
@@ -73,14 +101,17 @@ export const THUMBNAIL_RUN_WAIT_MS = 240_000;
 export async function waitForThumbnailRun(
 	assetId: string,
 	jobId: string,
-	options: { fetcher?: Fetch; intervalMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}
+	options: { fetcher?: Fetch; intervalMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number; firstAt?: number } = {}
 ): Promise<{ job: ThumbnailJobView } | ThumbnailMakerFailure> {
 	const fetcher = options.fetcher ?? fetch;
 	const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 	const now = options.now ?? Date.now;
 	const deadline = now() + (options.timeoutMs ?? THUMBNAIL_RUN_WAIT_MS);
+	let first = true;
 	while (now() < deadline) {
-		await sleep(options.intervalMs ?? 2_500);
+		// `firstAt` is the wait before the first question (a run that may be done already is asked at once).
+		await sleep(first && options.firstAt !== undefined ? options.firstAt : (options.intervalMs ?? 2_500));
+		first = false;
 		let result: { job: ThumbnailJobView } | ThumbnailMakerFailure;
 		try {
 			result = await readJob(await fetcher(`${base(assetId)}?job=${encodeURIComponent(jobId)}`));
