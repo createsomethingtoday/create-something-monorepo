@@ -2,12 +2,12 @@
   "id": "substrate:create-something:topology-diagnostics:internal",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
-  "generatedAt": "2026-12-01T16:46:07.712Z",
+  "generatedAt": "2026-12-03T16:09:25.296Z",
   "summary": {
     "valueState": "connected_map_with_review_signals",
-    "nodes": 592,
-    "edges": 1232,
-    "mapped": 592,
+    "nodes": 594,
+    "edges": 1235,
+    "mapped": 594,
     "hardGapCount": 0,
     "reviewSignalCount": 6,
     "exactDuplicatePathCount": 0,
@@ -17,7 +17,7 @@
       "agent": 37,
       "package": 73,
       "app": 16,
-      "worker": 196,
+      "worker": 198,
       "mcp": 77,
       "client": 8,
       "doc": 6,
@@ -26,8 +26,8 @@
       "config": 24
     },
     "tierCounts": {
-      "Mixed": 149,
-      "Automation": 303,
+      "Mixed": 150,
+      "Automation": 304,
       "Judgment": 110,
       "Database": 30
     }
@@ -60,11 +60,11 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "Automation and Database balance",
-      "summary": "Automation has 303 record(s); Database has 30 record(s). This is a business-shape review signal, not a hard gap.",
+      "summary": "Automation has 304 record(s); Database has 30 record(s). This is a business-shape review signal, not a hard gap.",
       "evidence": [
-        "Automation=303",
+        "Automation=304",
         "Database=30",
-        "Total nodes=592"
+        "Total nodes=594"
       ],
       "nodeIds": [],
       "paths": [],
@@ -75,7 +75,7 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "Worker surface concentration",
-      "summary": "196 worker record(s) carry runtime delivery context. This is where Substrate receipts and Cloudflare proof matter most.",
+      "summary": "198 worker record(s) carry runtime delivery context. This is where Substrate receipts and Cloudflare proof matter most.",
       "evidence": [
         "worker: packages/a2a",
         "worker: packages/agency",
@@ -145,7 +145,7 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "worker surface review",
-      "summary": "196 record(s) are classified as worker.",
+      "summary": "198 record(s) are classified as worker.",
       "evidence": [
         "@create-something/a2a: packages/a2a",
         "@create-something/agency: packages/agency",
