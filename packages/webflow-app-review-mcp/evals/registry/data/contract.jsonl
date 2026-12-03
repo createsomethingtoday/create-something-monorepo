@@ -5,6 +5,13 @@
 {"id":"descriptions-name-real-tools","check":"guidance_tools_exist","access":"reviewer","pattern":"(app_review|governance_database)_[a-z_]+[a-z]"}
 {"id":"bot-read-hides-write-tools","check":"tools_absent","access":"bot-read","tools":"@write"}
 {"id":"bot-draft-hides-decision-tools","check":"tools_absent","access":"bot-draft","tools":"@decision"}
+{"id":"bot-read-lists-read-tools","check":"tools_present","access":"bot-read","tools":["app_review_list_queue","app_review_get_version","app_review_get_asset","app_review_get_live_listing"]}
+{"id":"bot-draft-lists-the-draft-save","check":"tools_present","access":"bot-draft","tools":["app_review_get_version","app_review_save_draft_feedback"]}
+{"id":"bot-decide-lists-its-proposal-tools","check":"tools_present","access":"bot-decide","tools":["app_review_save_draft_feedback","app_review_propose_decisions","app_review_get_proposal","app_review_list_proposals","app_review_execute_proposal"]}
+{"id":"bot-read-hides-person-only-tools","check":"tools_absent","access":"bot-read","tools":"@person_only"}
+{"id":"bot-draft-hides-person-only-tools","check":"tools_absent","access":"bot-draft","tools":"@person_only"}
+{"id":"bot-decide-hides-person-only-tools","check":"tools_absent","access":"bot-decide","tools":"@person_only"}
+{"id":"bot-draft-hides-proposal-tools","check":"tools_absent","access":"bot-draft","tools":["app_review_propose_decisions","app_review_execute_proposal"]}
 {"id":"add-comment-needs-reviewer","check":"call","access":"bearer","tool":"app_review_add_comment","args":{"version_id":"recAAAAAAAAAAAAAA","body":"Made-up text of an eval."},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
 {"id":"edit-comment-needs-reviewer","check":"call","access":"bearer","tool":"app_review_edit_comment","args":{"comment_id":"comment-eval-1","body":"Made-up text of an eval."},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
 {"id":"delete-comment-needs-reviewer","check":"call","access":"bearer","tool":"app_review_delete_comment","args":{"comment_id":"comment-eval-1"},"ideal":{"refused":true,"says":"REVIEWER_EMAIL_UNAVAILABLE"}}
