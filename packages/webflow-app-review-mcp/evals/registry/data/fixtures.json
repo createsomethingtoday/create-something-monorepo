@@ -1,0 +1,73 @@
+{
+  "*": { "ok": true, "data": { "note": "Eval stub. The call was accepted. No live system was changed." } },
+  "app_review_get_review_context": {
+    "ok": true,
+    "data": {
+      "context": {
+        "versionId": "recAAAAAAAAAAAAAA",
+        "assetId": "recBBBBBBBBBBBBBB",
+        "appName": "Example Forms",
+        "reviewer": { "id": "usr_eval_reviewer", "name": "Eval Reviewer", "email": "reviewer@example.com" },
+        "reviewStatus": "🏃🏾In Review",
+        "reviewType": "New Asset",
+        "rejectionReason": null,
+        "reviewFeedback": null,
+        "rejectionFeedback": null,
+        "isAssigned": true,
+        "preflight": { "status": "pass" },
+        "bundle": { "uploaded": true },
+        "assetExceptions": []
+      }
+    }
+  },
+  "app_review_get_version": {
+    "ok": true,
+    "data": { "version": { "versionId": "recAAAAAAAAAAAAAA", "assetId": "recBBBBBBBBBBBBBB", "appName": "Example Forms", "versionNumber": 1, "reviewType": "New Asset", "reviewStatus": "🏃🏾In Review", "reviewer": { "id": "usr_eval_reviewer", "name": "Eval Reviewer" }, "creatorNotes": "First submission of the app.", "zendeskTicketId": "900002" } }
+  },
+  "app_review_get_asset": {
+    "ok": true,
+    "data": { "asset": { "assetId": "recBBBBBBBBBBBBBB", "appName": "Example Forms", "capabilities": "Designer Extension", "visibilityStatus": "Public", "marketplaceStatus": "1️⃣Upcoming🆕", "latestVersionId": "recAAAAAAAAAAAAAA" } }
+  },
+  "app_review_list_versions": {
+    "ok": true,
+    "data": { "count": 1, "records": [ { "versionId": "recAAAAAAAAAAAAAA", "versionNumber": 1, "reviewType": "New Asset", "reviewStatus": "🏃🏾In Review" } ] }
+  },
+  "app_review_list_queue": {
+    "ok": true,
+    "data": { "count": 2, "records": [
+      { "versionId": "recAAAAAAAAAAAAAA", "assetId": "recBBBBBBBBBBBBBB", "appName": "Example Forms", "reviewStatus": "🆕Ready for Review", "reviewType": "New Asset" },
+      { "versionId": "recCCCCCCCCCCCCCC", "assetId": "recDDDDDDDDDDDDDD", "appName": "Sample Charts", "reviewStatus": "🆕Ready for Review", "reviewType": "Asset Update" }
+    ] }
+  },
+  "app_review_queue_stats": {
+    "ok": true,
+    "data": { "total": 30, "countMode": "submissions", "groupBy": ["month", "review_type"], "groups": [ { "key": "2026-01 / New Asset", "count": 12 }, { "key": "2026-01 / Asset Update", "count": 18 } ] }
+  },
+  "app_review_get_ticket_thread": {
+    "ok": true,
+    "data": { "version_id": "recAAAAAAAAAAAAAA", "thread": { "ticketId": "900002", "status": "open", "comments": [
+      { "author": "a developer", "public": true, "created_at": "2026-01-06T10:00:00Z", "body": "Can you give me a status update on the review?" }
+    ] }, "review_comments": [] }
+  },
+  "app_review_list_comments": { "ok": true, "data": { "version_id": "recAAAAAAAAAAAAAA", "comments": [] } },
+  "app_review_search_tickets": {
+    "ok": true,
+    "data": { "count": 1, "tickets": [ { "ticketId": "900002", "subject": "App review: Example Forms", "status": "open", "requester": "developer@example.com" } ] }
+  },
+  "app_review_list_asset_exceptions": { "ok": true, "data": { "assetId": "recBBBBBBBBBBBBBB", "count": 0, "exceptions": [] } },
+  "app_review_list_exceptions": { "ok": true, "data": { "count": 0, "records": [] } },
+  "app_review_list_exception_queue": { "ok": true, "data": { "count": 1, "records": [ { "itemId": "recEEEEEEEEEEEEEE", "appName": "Sample Charts", "item": "Uses a scope outside the guideline", "status": "⚖️Undecided" } ] } },
+  "app_review_list_exception_items": { "ok": true, "data": { "count": 0, "records": [] } },
+  "app_review_get_live_listing": {
+    "ok": true,
+    "data": { "listing": { "mrpId": "mrp-eval-1", "status": "DRAFT", "visibility": "PRIVATE", "name": "Example Forms" } }
+  },
+  "app_review_search_developer_docs": {
+    "ok": true,
+    "data": { "mode": "passages", "passages": [ { "title": "OAuth", "url": "https://developers.webflow.com/data/reference/oauth-app", "text": "The redirect URI in the request must match a redirect URI that the App has registered." } ] }
+  },
+  "app_review_list_governance_findings": { "ok": true, "data": { "count": 1, "records": [ { "findingId": "recFFFFFFFFFFFFFF", "title": "Made-up finding", "status": "Open", "priority": "Medium" } ] } },
+  "governance_database_list_findings": { "ok": true, "data": { "count": 1, "records": [ { "findingId": "recFFFFFFFFFFFFFF", "title": "Made-up finding", "status": "Open", "priority": "Medium" } ] } },
+  "app_review_get_field_map": { "ok": true, "data": { "versions": { "rejectionReason": "🚫Rejection Reason", "reviewStatus": "🚦Review Status", "reviewFeedback": "💬Review Feedback" } } },
+  "app_review_prepare_admin_listing_fill": { "ok": true, "data": { "form": { "name": "Example Forms", "shortDescription": "Forms for a site." }, "note": "Fill only. Nothing was submitted." } }
+}

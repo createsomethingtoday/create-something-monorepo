@@ -1,0 +1,43 @@
+# The notes of the agent (the Agent Review Feedback field of a version) against what the human reviewer
+# wrote for the same version. Same class and same folder layout as the App suite (see
+# packages/review-evals/classes/replay.mjs). `pnpm evals:replay-corpus` reads decided versions from the
+# review base and writes the data to the private home (data/template/replay), never to this repository.
+# The notes are one text with no decision and no list of findings. Thus this eval gives one number: the
+# part of the blocking issues of the reviewer that the notes have. It cannot show notes that flag too much.
+replay:
+  id: replay.decided.v1
+  description: Decided versions. Blocking issues of the reviewer that the notes of the agent have.
+  metrics: [blocking_recall]
+  gate: { metric: blocking_recall, min: 0.7, mode: report }
+replay.decided.v1:
+  class: replay:ReviewReplay
+  args:
+    data: private:replay
+    ids_file: ids.txt
+    judge:
+      subject: template review
+      blocking_when: the template cannot pass or the creator must fix it
+      key_fields: [reviewFeedback, rejectionFeedback, rejectReason]
+      classes:
+        listing: listing text, thumbnail, price or category
+        required_pages: a required page is absent or incomplete
+        design: visual quality, layout, typography, spacing
+        responsive: behavior on tablet or mobile widths
+        content: text, images, links, placeholder content
+        build: classes, variables, components, the style guide, CMS structure
+        interactions: animations, interactions, custom code
+        seo_accessibility: titles, meta descriptions, alt text, contrast, headings
+        licensing: fonts, images, icons, trademarks, originality
+        policy: a Marketplace policy or precedent
+        process: how to resubmit, holds, timing
+
+judge-meta:
+  id: judge-meta.decided.v1
+  description: The judge of the replay against labels. A person gives labels with `evals label`.
+  metrics: [human_agreement, human_agreement_low]
+  gate: { metric: human_agreement, min: 0.9, mode: report }
+judge-meta.decided.v1:
+  class: judge-meta:JudgeMeta
+  args:
+    data: private:replay
+    ids_file: ids.txt

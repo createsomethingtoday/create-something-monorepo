@@ -3,6 +3,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { deflateSync } from 'node:zlib';
 
+import { MODEL_KEY_HELP, modelEndpoint } from './model-endpoint.js';
+
 type CliOptions = {
   outDir: string;
   model: string;
@@ -117,7 +119,8 @@ Options:
   --help                     Show this help.
 
 Environment:
-  OPENAI_API_KEY             Required.
+  OPENROUTER_API_KEY         The approved key: a Webflow key through OpenRouter.
+  OPENAI_API_KEY             A direct OpenAI key. Used only when OPENROUTER_API_KEY is not set.
 
 Behavior:
   Sends one tiny Responses API request with text plus a generated PNG image data URL.
@@ -244,7 +247,8 @@ async function writeSummary(options: CliOptions, summary: Omit<ReadinessSummary,
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  if (!process.env.OPENAI_API_KEY?.trim()) {
+  const endpoint = modelEndpoint(options.model);
+  if (!endpoint) {
     const summary = await writeSummary(options, {
       schema_version: 'openai_multimodal_readiness.v0.1',
       generated_at: new Date().toISOString(),
@@ -255,7 +259,7 @@ async function main() {
       image_input_attached: false,
       image_detail: options.imageDetail,
       failure_kind: 'missing_key',
-      error_excerpt: 'OPENAI_API_KEY is not set.',
+      error_excerpt: `No model key is set. ${MODEL_KEY_HELP}`,
       notes: ['No provider call was made.'],
     });
     console.log(JSON.stringify(summary, null, 2));
@@ -266,15 +270,15 @@ async function main() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs);
   try {
-    const response = await fetch('https://api.openai.com/v1/responses', {
+    const response = await fetch(endpoint.url, {
       method: 'POST',
       signal: controller.signal,
       headers: {
         'content-type': 'application/json',
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+        Authorization: `Bearer ${endpoint.key}`,
       },
       body: JSON.stringify({
-        model: options.model,
+        model: endpoint.model,
         input: [
           {
             role: 'user',

@@ -971,7 +971,7 @@ export function registerTools(
 
   server.tool(
     'app_review_request_changes',
-    'Set an app version to changes-requested and attach feedback without reviewer-session scoping.',
+    'Set an app version to changes-requested and attach feedback without reviewer-session scoping. Call app_review_get_review_context for this version first: it returns the current status, the reviewer and the earlier feedback, and this write does not check them.',
     {
       version_id: z.string().min(1),
       expected_drafts: expectedDecisionDraftsSchema.optional(),
@@ -1428,14 +1428,27 @@ export function registerTools(
 
   server.tool(
     'app_review_send_ticket_followup',
-    'Send a follow-up comment on the Zendesk ticket linked to an app version. CREATOR-FACING when visibility is "public" — use only when the reviewer explicitly asks to send it (e.g. correcting a truncated review email, answering a creator question). The message is delivered verbatim, rendered from Markdown with HTML escaping; the Airtable composer wrapper does NOT apply on this path, so include a greeting and sign-off. Standard closing line for resubmission asks (neutral tone, no "please"): "Once you\'ve addressed the required feedback necessary for approval, [submit a new bundle](https://developers.webflow.com/submit) for review."',
+    'Send a follow-up comment on the Zendesk ticket linked to an app version. CREATOR-FACING when visibility is "public" — use only when the reviewer explicitly asks to send it (e.g. correcting a truncated review email, answering a creator question), and pass confirm_public_reply=true to acknowledge that. The message is delivered verbatim, rendered from Markdown with HTML escaping; the Airtable composer wrapper does NOT apply on this path, so include a greeting and sign-off. Standard closing line for resubmission asks (neutral tone, no "please"): "Once you\'ve addressed the required feedback necessary for approval, [submit a new bundle](https://developers.webflow.com/submit) for review."',
     {
       version_id: z.string().min(1),
       message: z.string().min(1),
       visibility: z.enum(['public', 'internal']).default('public'),
+      confirm_public_reply: z
+        .boolean()
+        .default(false)
+        .describe('Must be true for visibility="public". Set it only after the reviewer has explicitly approved sending this exact message to the developer.'),
     },
-    async ({ version_id, message, visibility }) => {
+    async ({ version_id, message, visibility, confirm_public_reply }) => {
       try {
+        // "public" is the default, so a call with no visibility is a public reply.
+        if (visibility !== 'internal' && confirm_public_reply !== true) {
+          throw new ZendeskClientError(
+            'PUBLIC_REPLY_CONFIRMATION_REQUIRED',
+            'A public follow-up reaches the developer. Pass confirm_public_reply=true only after the reviewer has explicitly approved sending this exact message, or use visibility="internal" for a private note.',
+            400,
+            { version_id, visibility: visibility ?? 'public' },
+          );
+        }
         const zendesk = getZendesk();
         if (!zendesk) {
           throw new ZendeskClientError(
@@ -1474,7 +1487,7 @@ export function registerTools(
 
   server.tool(
     'app_review_approve_version',
-    'Approve an app version without reviewer-session scoping. Undecided ⚖️exceptions no longer block approval (gate retired 11/4/2026); the Airtable automation posts a soft warning in #app-review-exceptions instead.',
+    'Approve an app version without reviewer-session scoping. Undecided ⚖️exceptions no longer block approval (gate retired 11/4/2026); the Airtable automation posts a soft warning in #app-review-exceptions instead. Call app_review_get_review_context for this version first: it returns the current status, the reviewer and the earlier feedback, and this write does not check them.',
     {
       version_id: z.string().min(1),
       expected_drafts: expectedDecisionDraftsSchema.optional(),
@@ -1506,7 +1519,7 @@ export function registerTools(
 
   server.tool(
     'app_review_reject_version',
-    'Reject an app version with reason and feedback without reviewer-session scoping. The feedback is written to 🚩Rejection Feedback, the field the developer-facing rejection email reads; 📝Review Feedback is left unchanged.',
+    'Reject an app version with reason and feedback without reviewer-session scoping. The feedback is written to 🚩Rejection Feedback, the field the developer-facing rejection email reads; 📝Review Feedback is left unchanged. Call app_review_get_review_context for this version first: it returns the current status, the reviewer and the earlier feedback, and this write does not check them.',
     {
       version_id: z.string().min(1),
       expected_drafts: expectedDecisionDraftsSchema.optional(),
