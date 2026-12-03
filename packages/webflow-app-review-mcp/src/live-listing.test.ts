@@ -472,6 +472,52 @@ describe('app_review_set_listing_private_approved', () => {
     expect(bodies).toEqual([{ mrpId: MRP_ID }]);
   });
 
+  it('refuses a listing with no status, also when the caller expects none, and does not write', async () => {
+    const { status: _status, visibility: _visibility, ...bare } = mrpDocument();
+    const { call, bodies } = setup({ document: bare });
+
+    const result = await call(STEP, { ...STEP_ARGS, expected: { status: null, visibility: null } });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_STATE_NOT_ALLOWED');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('refuses a listing that is not an app listing, and does not write', async () => {
+    const { call, bodies } = setup({ document: mrpDocument({ status: 'UNDER_REVIEW', resource: { type: 'TEMPLATE', id: APP_ID } }) });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe('LIVE_LISTING_ASSET_MISMATCH');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('accepts the listing of the app when the asset still holds the Webflow app ID, and writes to that listing only', async () => {
+    const { call, bodies } = setup({ listingIds: [APP_ID], document: underReview() });
+
+    const result = await call(STEP, { ...STEP_ARGS, mrp_id: MRP_ID });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(bodies).toEqual([{ mrpId: MRP_ID }, { mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }]);
+  });
+
+  it('refuses a listing profile ID when the asset holds no App ID, and makes no request', async () => {
+    const { call, fetchFn } = setup({ listingIds: [], document: underReview() });
+
+    const result = await call(STEP, { ...STEP_ARGS, mrp_id: MRP_ID });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_ASSET_MISMATCH');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('does not write when the route answers with another listing than the one asked for', async () => {
+    const { call, bodies } = setup({ document: mrpDocument({ _id: OTHER_MRP_ID, status: 'UNDER_REVIEW' }) });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe('LIVE_LISTING_RESPONSE_UNEXPECTED');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
   it('needs a signed-in reviewer, and makes no request without one', async () => {
     const { call, fetchFn } = setup({ document: underReview(), reviewerEmail: null });
 

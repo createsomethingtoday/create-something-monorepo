@@ -1531,6 +1531,31 @@ describe('the listing step in a proposal', () => {
     expect(route.bodies).toEqual([]);
   });
 
+  it('refuses a line that does not confirm the listing write', async () => {
+    const { route, store, bot } = listingPair();
+    const { confirm_live_listing_write: _confirm, ...args } = listingLine().args;
+
+    for (const lineArgs of [args, { ...args, confirm_live_listing_write: false }]) {
+      const proposed = await bot.call('app_review_propose_decisions', { items: [{ ...listingLine(), args: lineArgs }] });
+      expect(proposed.error?.code).toBe('PROPOSAL_INVALID');
+    }
+
+    expect(store.records.size).toBe(0);
+    expect(route.bodies).toEqual([]);
+  });
+
+  it('stores no line for a listing that is not an app listing', async () => {
+    const route = listingRoute();
+    route.state.resource = { type: 'TEMPLATE', id: 'fedcba9876543210fedcba98' };
+    const { store, bot } = listingPair(route);
+
+    const proposed = await bot.call('app_review_propose_decisions', { items: [listingLine()] });
+
+    expect(proposed.error?.code).toBe('LIVE_LISTING_ASSET_MISMATCH');
+    expect(store.records.size).toBe(0);
+    expect(route.writes()).toEqual([]);
+  });
+
   it('holds at most five lines of the listing step', async () => {
     const { route, store, bot } = listingPair();
 
