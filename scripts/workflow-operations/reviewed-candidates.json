@@ -5,17 +5,17 @@
       "candidateId": "discovered.contract-reconciliation.02415a6b0fde887ef8ed",
       "sourceSha256": "sha256:98b1359d42c7adb6fb31a0ae06062a7ceabe9b66005d4e112c748663db665b2b",
       "definitionSha256": "sha256:3c7a742c72ac962b922a9d7c7404eeff48041ce402c25e75fa5c7228a78f925f",
-      "policySha256": "sha256:75f376c36ea865548bf2457ae6d5ad01ba4dafd2ed332c60109b158e4ff53f2b",
+      "policySha256": "sha256:2419b3b8c8016a594b9c8d5b2621fe338a033f4aa07c9425db0e40ddb08d60fb",
       "decision": "approved",
       "reviewedBy": "create-something-engineering",
-      "reviewedAt": "2026-12-01T16:46:39.959Z"
+      "reviewedAt": "2026-12-03T16:09:41.282Z"
     }
   ],
   "registration": {
     "candidateId": "discovered.contract-reconciliation.02415a6b0fde887ef8ed",
     "sourceSha256": "sha256:98b1359d42c7adb6fb31a0ae06062a7ceabe9b66005d4e112c748663db665b2b",
     "definitionSha256": "sha256:3c7a742c72ac962b922a9d7c7404eeff48041ce402c25e75fa5c7228a78f925f",
-    "policySha256": "sha256:75f376c36ea865548bf2457ae6d5ad01ba4dafd2ed332c60109b158e4ff53f2b",
+    "policySha256": "sha256:2419b3b8c8016a594b9c8d5b2621fe338a033f4aa07c9425db0e40ddb08d60fb",
     "registrationId": "internal.database-layer.contract-validation@1"
   }
 }
