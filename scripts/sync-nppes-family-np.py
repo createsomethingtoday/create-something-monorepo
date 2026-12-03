@@ -36,7 +36,8 @@ def request_json(url: str, token: str, payload: dict | None = None) -> dict:
             result = json.load(response)
     except urllib.error.HTTPError as error:
         detail = error.read(1000).decode("utf-8", "replace")
-        raise RuntimeError(f"Agency API returned HTTP {error.code}: {detail}") from error
+        action = payload.get("action", "GET") if payload else "GET"
+        raise RuntimeError(f"Agency API {action} returned HTTP {error.code}: {detail}") from error
     if not result.get("success"):
         raise RuntimeError(f"Agency API rejected the request: {result.get('error', 'unknown error')}")
     return result["data"]
@@ -197,6 +198,23 @@ def flush(api_url: str, token: str, run_id: str, providers: list[dict], removals
     })
 
 
+def maintain_snapshots(api_url: str, token: str) -> None:
+    # Allow large backlogs without an unbounded request or starving a new import.
+    for _ in range(2_500):
+        status = request_json(api_url, token, {"action": "maintenance"})
+        if not status.get("has_more"):
+            return
+    print("Snapshot cleanup will continue on a later pass.", file=sys.stderr)
+
+
+def seed_weekly_base(api_url: str, token: str, run_id: str) -> None:
+    for _ in range(10_000):
+        progress = request_json(api_url, token, {"action": "seed_base", "run_id": run_id})
+        if progress.get("complete") is True:
+            return
+    raise RuntimeError("Weekly base copy exceeded its page limit.")
+
+
 def import_zip(api_url: str, token: str, source_url: str, kind: str, taxonomy_scope: str = "primary_family_np") -> dict:
     fetched_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     run_id = "abnationalrun_" + hashlib.sha256((source_url + fetched_at).encode()).hexdigest()[:24]
@@ -225,6 +243,8 @@ def import_zip(api_url: str, token: str, source_url: str, kind: str, taxonomy_sc
                     "started_at": fetched_at, "taxonomy_scope": taxonomy_scope,
                 })
                 run_started = True
+                if kind == "weekly_incremental":
+                    seed_weekly_base(api_url, token, run_id)
                 with bundle.open(names[0]) as binary:
                     import io
                     reader = csv.DictReader(io.TextIOWrapper(binary, encoding="utf-8-sig", newline=""))
@@ -253,8 +273,8 @@ def import_zip(api_url: str, token: str, source_url: str, kind: str, taxonomy_sc
         if run_started:
             try:
                 request_json(api_url, token, {"action": "fail", "run_id": run_id, "error": str(error)[:500]})
-            finally:
-                raise
+            except Exception as fail_error:
+                print(f"Could not mark failed run: {fail_error}", file=sys.stderr)
         raise
 
 
@@ -269,7 +289,7 @@ def main() -> int:
     if not token:
         raise RuntimeError("AGENCY_INTERNAL_API_KEY is required")
     api_url = args.agency_base_url.rstrip("/") + API_PATH
-    request_json(api_url, token, {"action": "maintenance"})
+    maintain_snapshots(api_url, token)
     receipts = request_json(api_url + "?runs=true", token)["runs"]
     receipts = [run for run in receipts if run.get("taxonomy_scope", "primary_family_np") == args.taxonomy_scope]
     applied = {run["source_file"] for run in receipts}
@@ -282,7 +302,16 @@ def main() -> int:
     if not pending:
         print(json.dumps({"status": "current", "source_kind": args.kind}))
         return 0
-    receipts = [import_zip(api_url, token, url, args.kind, args.taxonomy_scope) for url in pending]
+    receipts = []
+    for url in pending:
+        receipt = import_zip(api_url, token, url, args.kind, args.taxonomy_scope)
+        receipts.append(receipt)
+        print(json.dumps({"status": "published", "run": receipt}, separators=(",", ":")), flush=True)
+        # A failed cleanup must not be mistaken for a failed publication.
+        try:
+            maintain_snapshots(api_url, token)
+        except Exception as cleanup_error:
+            print(f"Snapshot published; deferred cleanup: {cleanup_error}", file=sys.stderr)
     print(json.dumps({"status": "succeeded", "runs": receipts}, separators=(",", ":")))
     return 0
 

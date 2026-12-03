@@ -147,7 +147,7 @@ async function main() {
   // builds a 30-day snapshot.
   const ninety =
     source === 'airtable' ? await readSellers90OrNote(rest, asOf) : { sellers90: undefined, windowNotes: [] };
-  const { snapshot, taxonomyNotes, creatorEmailNotes, windowNotes } = await buildSnapshotFromAirtable(rest, {
+  const { snapshot, taxonomyNotes, creatorEmailNotes, assetNotes, windowNotes } = await buildSnapshotFromAirtable(rest, {
     sellers,
     snapshotAt: asOf.toISOString(),
     sellers90: ninety.sellers90
@@ -171,6 +171,7 @@ async function main() {
     legacyTablesModified: false,
     taxonomyNotes,
     creatorEmailNotes,
+    assetNotes,
     windowNotes: [...ninety.windowNotes, ...windowNotes],
     ranAt: new Date().toISOString()
   };

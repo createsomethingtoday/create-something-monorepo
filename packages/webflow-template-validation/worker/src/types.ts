@@ -235,6 +235,8 @@ export interface ValidationOptions {
 	previewSiteDataPath?: string;
 	/** The Variable share block. Only the worker sets it, from its variable `VARIABLE_SHARE_BLOCK`. */
 	variableShareBlock?: boolean;
+	/** The block of the alt text finding from the Designer's site data. Only the worker sets it, from its variable `ALT_TEXT_DESIGNER_BLOCK`. */
+	designerAltTextBlock?: boolean;
 	/**
 	 * Policy of the unused styles check. The worker sets it from its
 	 * settings; a value from the client is replaced.
@@ -554,6 +556,7 @@ export interface ReviewerPageAudit {
 
 export type ReviewNoteCheckId =
 	| 'links-placeholder-href'
+	| 'links-placeholder-social'
 	| 'links-own-domain-absolute'
 	| 'links-other-webflow-site'
 	| 'links-internal-not-found'
@@ -564,6 +567,7 @@ export type ReviewNoteCheckId =
 	| 'licenses-asset-type-not-listed'
 	| 'licenses-flaticon-attribution'
 	| 'licenses-ai-not-identified'
+	| 'licenses-ai-source-unclear'
 	| 'assets-other-project';
 
 export interface ReviewNotePageData {

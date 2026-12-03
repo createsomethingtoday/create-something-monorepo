@@ -36,6 +36,12 @@ declare global {
 				REVIEW_COMMENTS_API_KEY?: string;
 				/** Asset types whose reviews use comments, comma-separated ("App"). Unset = every type. */
 				REVIEW_COMMENTS_ASSET_TYPES?: string;
+				/** Thumbnail maker on the listing edit page. "on" shows it; anything else (and no binding) = off. */
+				THUMBNAIL_MAKER?: string;
+				/** "on": the edit form of a listing starts a thumbnail run when it opens. Unset = off. */
+				THUMBNAIL_AUTO_START?: string;
+				/** Service binding to the validation worker's ThumbnailJobsApi entrypoint. */
+				THUMBNAIL_JOBS?: import('$lib/server/thumbnail-maker').ThumbnailJobsBinding;
 			};
 			context: {
 				waitUntil(promise: Promise<unknown>): void;

@@ -74,7 +74,7 @@ Escalate when:
 - a tool suggests a write action outside current reviewer scope
 - the Hub seems to assume fields that are not present in `data.context`
 
-Use [reviewer-playbook.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/specs/webflow-marketplace/delivery/template-review-hub/reviewer-playbook.md) and [runbook.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/specs/webflow-marketplace/delivery/template-review-hub/runbook.md) as the operating source of truth.
+Use `specs/webflow-marketplace/delivery/template-review-hub/reviewer-playbook.md` and `specs/webflow-marketplace/delivery/template-review-hub/runbook.md` as the operating source of truth.
 
 ## Phase Awareness
 

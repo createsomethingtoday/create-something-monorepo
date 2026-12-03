@@ -1,6 +1,6 @@
 ---
 name: paperclip-instance-operations
-description: Route CREATE SOMETHING monorepo and client-pilot work to the correct local Paperclip instance, verify its health, and preserve issue and migration provenance.
+description: Route CREATE SOMETHING monorepo and client-pilot work to the correct local Paperclip instance, verify its health, and preserve issue and migration provenance. Use when creating, reading, running, or reconciling Paperclip issues, runs, or agent handoffs.
 ---
 
 # Paperclip instance operations

@@ -4,14 +4,14 @@
   "atlasCanvasId": "create-something-internal-operating-topology",
   "rootNodeId": "substrate:create-something:root",
   "coverage": {
-    "generatedAt": "2026-11-22T16:47:41.405Z",
+    "generatedAt": "2026-12-03T16:09:25.296Z",
     "rootPath": ".",
-    "packageCount": 258,
+    "packageCount": 263,
     "appCount": 16,
-    "workerCount": 125,
+    "workerCount": 130,
     "clientOverlayCount": 8,
     "policyCount": 64,
-    "guideCount": 88,
+    "guideCount": 90,
     "configCount": 40
   },
   "nodes": [
@@ -300,7 +300,7 @@
       "atlasNodeId": "atlas_create-something_app_princess-pet-palace-apps-princess-pet-palace",
       "title": "princess-pet-palace",
       "path": "apps/princess-pet-palace",
-      "tier": "Mixed",
+      "tier": "Automation",
       "surface": "app",
       "owner": "CREATE SOMETHING",
       "status": "mapped",
@@ -1926,6 +1926,57 @@
       "runtime": "cloudflare, node"
     },
     {
+      "id": "substrate:create-something:package:goldin-coordination-test-packages-goldin-coordinator-isolated-app",
+      "atlasNodeId": "atlas_create-something_package_goldin-coordination-test-packages-goldin-coordinator-isolated-app",
+      "title": "goldin-coordination-test",
+      "path": "packages/goldin-coordinator/isolated-app",
+      "tier": "Mixed",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/goldin-coordinator/isolated-app.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "goldin-coordination-test",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-goldin-coordinator-packages-goldin-coordinator",
+      "atlasNodeId": "atlas_create-something_package_create-something-goldin-coordinator-packages-goldin-coordinator",
+      "title": "@create-something/goldin-coordinator",
+      "path": "packages/goldin-coordinator",
+      "tier": "Judgment",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/goldin-coordinator.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/goldin-coordinator",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:goldin-operations-packages-goldin-coordinator-production-app",
+      "atlasNodeId": "atlas_create-something_package_goldin-operations-packages-goldin-coordinator-production-app",
+      "title": "goldin-operations",
+      "path": "packages/goldin-coordinator/production-app",
+      "tier": "Mixed",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Workspace package at packages/goldin-coordinator/production-app.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "goldin-operations",
+      "runtime": "cloudflare, node"
+    },
+    {
       "id": "substrate:create-something:package:createsomething-ground-mcp-packages-ground-npm",
       "atlasNodeId": "atlas_create-something_package_createsomething-ground-mcp-packages-ground-npm",
       "title": "@createsomething/ground-mcp",
@@ -2768,6 +2819,23 @@
         "worker"
       ],
       "packageName": "@create-something/mapping-canvas",
+      "runtime": "cloudflare, node"
+    },
+    {
+      "id": "substrate:create-something:package:marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "atlasNodeId": "atlas_create-something_package_marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "title": "marketplace-experts-middleware",
+      "path": "packages/marketplace-experts-middleware",
+      "tier": "Mixed",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Read and intake middleware between the Webflow Certified Partners site, Jotform and Airtable. Replaces the Pipedream workflows.",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "marketplace-experts-middleware",
       "runtime": "cloudflare, node"
     },
     {
@@ -4258,6 +4326,23 @@
       "runtime": "cloudflare, node"
     },
     {
+      "id": "substrate:create-something:package:create-something-webflow-docs-index-packages-webflow-docs-index",
+      "atlasNodeId": "atlas_create-something_package_create-something-webflow-docs-index-packages-webflow-docs-index",
+      "title": "@create-something/webflow-docs-index",
+      "path": "packages/webflow-docs-index",
+      "tier": "Database",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare Worker that indexes developers.webflow.com and returns exact doc passages (keyword + vector search)",
+      "tags": [
+        "package",
+        "worker"
+      ],
+      "packageName": "@create-something/webflow-docs-index",
+      "runtime": "cloudflare, node"
+    },
+    {
       "id": "substrate:create-something:package:create-something-webflow-guidelines-registry-packages-webflow-guidelines-registry",
       "atlasNodeId": "atlas_create-something_package_create-something-webflow-guidelines-registry-packages-webflow-guidelines-registry",
       "title": "@create-something/webflow-guidelines-registry",
@@ -5687,6 +5772,57 @@
       "runtime": "cloudflare"
     },
     {
+      "id": "substrate:create-something:worker:packages-goldin-coordinator-isolated-app-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-goldin-coordinator-isolated-app-wrangler-jsonc",
+      "title": "packages/goldin-coordinator/isolated-app/wrangler.jsonc",
+      "path": "packages/goldin-coordinator/isolated-app/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/goldin-coordinator/isolated-app/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-goldin-coordinator-production-app-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-goldin-coordinator-production-app-wrangler-jsonc",
+      "title": "packages/goldin-coordinator/production-app/wrangler.jsonc",
+      "path": "packages/goldin-coordinator/production-app/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/goldin-coordinator/production-app/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-goldin-coordinator-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-goldin-coordinator-wrangler-jsonc",
+      "title": "packages/goldin-coordinator/wrangler.jsonc",
+      "path": "packages/goldin-coordinator/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/goldin-coordinator/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
       "id": "substrate:create-something:worker:packages-gsap-validation-worker-wrangler-toml",
       "atlasNodeId": "atlas_create-something_worker_packages-gsap-validation-worker-wrangler-toml",
       "title": "packages/gsap-validation-worker/wrangler.toml",
@@ -6121,6 +6257,23 @@
       "owner": "CREATE SOMETHING",
       "status": "mapped",
       "summary": "Cloudflare runtime configuration at packages/mapping-canvas/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-marketplace-experts-middleware-wrangler-jsonc",
+      "atlasNodeId": "atlas_create-something_worker_packages-marketplace-experts-middleware-wrangler-jsonc",
+      "title": "packages/marketplace-experts-middleware/wrangler.jsonc",
+      "path": "packages/marketplace-experts-middleware/wrangler.jsonc",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/marketplace-experts-middleware/wrangler.jsonc.",
       "tags": [
         "worker",
         "cloudflare",
@@ -6784,6 +6937,23 @@
       "owner": "CREATE SOMETHING",
       "status": "mapped",
       "summary": "Cloudflare runtime configuration at packages/webflow-dashboard/wrangler.jsonc.",
+      "tags": [
+        "worker",
+        "cloudflare",
+        "runtime"
+      ],
+      "runtime": "cloudflare"
+    },
+    {
+      "id": "substrate:create-something:worker:packages-webflow-docs-index-wrangler-toml",
+      "atlasNodeId": "atlas_create-something_worker_packages-webflow-docs-index-wrangler-toml",
+      "title": "packages/webflow-docs-index/wrangler.toml",
+      "path": "packages/webflow-docs-index/wrangler.toml",
+      "tier": "Automation",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Cloudflare runtime configuration at packages/webflow-docs-index/wrangler.toml.",
       "tags": [
         "worker",
         "cloudflare",
@@ -8431,6 +8601,21 @@
       ]
     },
     {
+      "id": "substrate:create-something:guide:docs-guides-codex-deepagents-runtime-comparison-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-codex-deepagents-runtime-comparison-md",
+      "title": "CODEX_DEEPAGENTS_RUNTIME_COMPARISON.md",
+      "path": "docs/guides/CODEX_DEEPAGENTS_RUNTIME_COMPARISON.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
       "id": "substrate:create-something:guide:docs-guides-codex-presence-even-g2-md",
       "atlasNodeId": "atlas_create-something_guide_docs-guides-codex-presence-even-g2-md",
       "title": "CODEX_PRESENCE_EVEN_G2.md",
@@ -8795,6 +8980,21 @@
       "atlasNodeId": "atlas_create-something_guide_docs-guides-judgment-layer-dogfood-playbook-md",
       "title": "JUDGMENT_LAYER_DOGFOOD_PLAYBOOK.md",
       "path": "docs/guides/JUDGMENT_LAYER_DOGFOOD_PLAYBOOK.md",
+      "tier": "Mixed",
+      "surface": "guide",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "guide artifact in the CREATE SOMETHING operating topology.",
+      "tags": [
+        "guide",
+        "documentation"
+      ]
+    },
+    {
+      "id": "substrate:create-something:guide:docs-guides-learning-from-shipped-work-md",
+      "atlasNodeId": "atlas_create-something_guide_docs-guides-learning-from-shipped-work-md",
+      "title": "LEARNING_FROM_SHIPPED_WORK.md",
+      "path": "docs/guides/LEARNING_FROM_SHIPPED_WORK.md",
       "tier": "Mixed",
       "surface": "guide",
       "owner": "CREATE SOMETHING",
@@ -10807,6 +11007,27 @@
       "evidence": "packages/gmail-notion-mcp/worker is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-goldin-coordination-test-packages-goldin-coordinator-isolated-app",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:goldin-coordination-test-packages-goldin-coordinator-isolated-app",
+      "relation": "contains",
+      "evidence": "packages/goldin-coordinator/isolated-app is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-goldin-coordinator-packages-goldin-coordinator",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-goldin-coordinator-packages-goldin-coordinator",
+      "relation": "contains",
+      "evidence": "packages/goldin-coordinator is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-goldin-operations-packages-goldin-coordinator-production-app",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:goldin-operations-packages-goldin-coordinator-production-app",
+      "relation": "contains",
+      "evidence": "packages/goldin-coordinator/production-app is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-createsomething-ground-mcp-packages-ground-npm",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:package:createsomething-ground-mcp-packages-ground-npm",
@@ -11099,6 +11320,13 @@
       "target": "substrate:create-something:package:create-something-mapping-canvas-packages-mapping-canvas",
       "relation": "contains",
       "evidence": "packages/mapping-canvas is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "relation": "contains",
+      "evidence": "packages/marketplace-experts-middleware is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
@@ -11631,6 +11859,13 @@
       "target": "substrate:create-something:package:create-something-webflow-sla-notifications-packages-webflow-dashboard-workers-sla-notifications",
       "relation": "contains",
       "evidence": "packages/webflow-dashboard/workers/sla-notifications is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-docs-index-packages-webflow-docs-index",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-webflow-docs-index-packages-webflow-docs-index",
+      "relation": "contains",
+      "evidence": "packages/webflow-docs-index is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-webflow-guidelines-registry-packages-webflow-guidelines-registry",
@@ -12200,6 +12435,27 @@
       "evidence": "packages/gmail-notion-mcp/worker/wrangler.toml is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-goldin-coordinator-isolated-app-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-goldin-coordinator-isolated-app-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/goldin-coordinator/isolated-app/wrangler.jsonc is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-goldin-coordinator-production-app-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-goldin-coordinator-production-app-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/goldin-coordinator/production-app/wrangler.jsonc is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-goldin-coordinator-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-goldin-coordinator-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/goldin-coordinator/wrangler.jsonc is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-gsap-validation-worker-wrangler-toml",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:worker:packages-gsap-validation-worker-wrangler-toml",
@@ -12380,6 +12636,13 @@
       "target": "substrate:create-something:worker:packages-mapping-canvas-wrangler-jsonc",
       "relation": "contains",
       "evidence": "packages/mapping-canvas/wrangler.jsonc is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-marketplace-experts-middleware-wrangler-jsonc",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-marketplace-experts-middleware-wrangler-jsonc",
+      "relation": "contains",
+      "evidence": "packages/marketplace-experts-middleware/wrangler.jsonc is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
@@ -12653,6 +12916,13 @@
       "target": "substrate:create-something:worker:packages-webflow-dashboard-wrangler-jsonc",
       "relation": "contains",
       "evidence": "packages/webflow-dashboard/wrangler.jsonc is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-webflow-docs-index-wrangler-toml",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:worker:packages-webflow-docs-index-wrangler-toml",
+      "relation": "contains",
+      "evidence": "packages/webflow-docs-index/wrangler.toml is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-worker-packages-webflow-marketplace-sync-wrangler-toml",
@@ -13404,6 +13674,13 @@
       "evidence": "docs/guides/CLOUDFLARE_BOT_ACCESS_HARDENING.md is present in the repo scan."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-codex-deepagents-runtime-comparison-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-codex-deepagents-runtime-comparison-md",
+      "relation": "contains",
+      "evidence": "docs/guides/CODEX_DEEPAGENTS_RUNTIME_COMPARISON.md is present in the repo scan."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-codex-presence-even-g2-md",
       "source": "substrate:create-something:root",
       "target": "substrate:create-something:guide:docs-guides-codex-presence-even-g2-md",
@@ -13577,6 +13854,13 @@
       "target": "substrate:create-something:guide:docs-guides-judgment-layer-dogfood-playbook-md",
       "relation": "contains",
       "evidence": "docs/guides/JUDGMENT_LAYER_DOGFOOD_PLAYBOOK.md is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-learning-from-shipped-work-md",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:guide:docs-guides-learning-from-shipped-work-md",
+      "relation": "contains",
+      "evidence": "docs/guides/LEARNING_FROM_SHIPPED_WORK.md is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-guide-docs-guides-loops-above-agents-md",
@@ -14930,6 +15214,41 @@
       "evidence": "wrangler.toml configures runtime for packages/gmail-notion-mcp/worker."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-goldin-coordination-test-packages-goldin-coordinator-isolated-app-runs-substrate-create-something-worker-packages-goldin-coordinator-isolated-app-wrangler-jsonc",
+      "source": "substrate:create-something:package:goldin-coordination-test-packages-goldin-coordinator-isolated-app",
+      "target": "substrate:create-something:worker:packages-goldin-coordinator-isolated-app-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/goldin-coordinator/isolated-app."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-goldin-coordinator-packages-goldin-coordinator-depends-on-substrate-create-something-package-create-something-auth-platform-packages-auth-platform",
+      "source": "substrate:create-something:package:create-something-goldin-coordinator-packages-goldin-coordinator",
+      "target": "substrate:create-something:package:create-something-auth-platform-packages-auth-platform",
+      "relation": "depends_on",
+      "evidence": "@create-something/goldin-coordinator declares @create-something/auth-platform."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-goldin-coordinator-packages-goldin-coordinator-depends-on-substrate-create-something-package-create-something-canon-packages-canon",
+      "source": "substrate:create-something:package:create-something-goldin-coordinator-packages-goldin-coordinator",
+      "target": "substrate:create-something:package:create-something-canon-packages-canon",
+      "relation": "depends_on",
+      "evidence": "@create-something/goldin-coordinator declares @create-something/canon."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-goldin-coordinator-packages-goldin-coordinator-runs-substrate-create-something-worker-packages-goldin-coordinator-wrangler-jsonc",
+      "source": "substrate:create-something:package:create-something-goldin-coordinator-packages-goldin-coordinator",
+      "target": "substrate:create-something:worker:packages-goldin-coordinator-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/goldin-coordinator."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-goldin-operations-packages-goldin-coordinator-production-app-runs-substrate-create-something-worker-packages-goldin-coordinator-production-app-wrangler-jsonc",
+      "source": "substrate:create-something:package:goldin-operations-packages-goldin-coordinator-production-app",
+      "target": "substrate:create-something:worker:packages-goldin-coordinator-production-app-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/goldin-coordinator/production-app."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-gsap-validation-worker-packages-gsap-validation-worker-runs-substrate-create-something-worker-packages-gsap-validation-worker-wrangler-toml",
       "source": "substrate:create-something:package:create-something-gsap-validation-worker-packages-gsap-validation-worker",
       "target": "substrate:create-something:worker:packages-gsap-validation-worker-wrangler-toml",
@@ -15532,6 +15851,13 @@
       "evidence": "wrangler.jsonc configures runtime for packages/mapping-canvas."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-package-marketplace-experts-middleware-packages-marketplace-experts-middleware-runs-substrate-create-something-worker-packages-marketplace-experts-middleware-wrangler-jsonc",
+      "source": "substrate:create-something:package:marketplace-experts-middleware-packages-marketplace-experts-middleware",
+      "target": "substrate:create-something:worker:packages-marketplace-experts-middleware-wrangler-jsonc",
+      "relation": "runs",
+      "evidence": "wrangler.jsonc configures runtime for packages/marketplace-experts-middleware."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier-runs-substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
       "source": "substrate:create-something:package:create-something-marketplace-featured-notifier-packages-marketplace-featured-notifier",
       "target": "substrate:create-something:worker:packages-marketplace-featured-notifier-wrangler-jsonc",
@@ -15691,6 +16017,13 @@
       "target": "substrate:create-something:package:create-something-canon-packages-canon",
       "relation": "depends_on",
       "evidence": "@create-something/ona-agents declares @create-something/canon."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-ona-agents-packages-ona-agents-depends-on-substrate-create-something-package-create-something-goldin-coordinator-packages-goldin-coordinator",
+      "source": "substrate:create-something:package:create-something-ona-agents-packages-ona-agents",
+      "target": "substrate:create-something:package:create-something-goldin-coordinator-packages-goldin-coordinator",
+      "relation": "depends_on",
+      "evidence": "@create-something/ona-agents declares @create-something/goldin-coordinator."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-ona-agents-packages-ona-agents-runs-substrate-create-something-worker-packages-ona-agents-wrangler-toml",
@@ -16160,6 +16493,13 @@
       "target": "substrate:create-something:worker:packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
       "relation": "runs",
       "evidence": "wrangler.toml configures runtime for packages/webflow-dashboard/workers/sla-notifications."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-docs-index-packages-webflow-docs-index-runs-substrate-create-something-worker-packages-webflow-docs-index-wrangler-toml",
+      "source": "substrate:create-something:package:create-something-webflow-docs-index-packages-webflow-docs-index",
+      "target": "substrate:create-something:worker:packages-webflow-docs-index-wrangler-toml",
+      "relation": "runs",
+      "evidence": "wrangler.toml configures runtime for packages/webflow-docs-index."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-package-create-something-webflow-marketplace-sync-packages-webflow-marketplace-sync-runs-substrate-create-something-worker-packages-webflow-marketplace-sync-wrangler-toml",
@@ -17037,6 +17377,13 @@
       "evidence": "docs/guides/CLOUDFLARE_BOT_ACCESS_HARDENING.md is an operating guide."
     },
     {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-codex-deepagents-runtime-comparison-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-codex-deepagents-runtime-comparison-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/CODEX_DEEPAGENTS_RUNTIME_COMPARISON.md is an operating guide."
+    },
+    {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-codex-presence-even-g2-md-documents-substrate-create-something-root",
       "source": "substrate:create-something:guide:docs-guides-codex-presence-even-g2-md",
       "target": "substrate:create-something:root",
@@ -17210,6 +17557,13 @@
       "target": "substrate:create-something:root",
       "relation": "documents",
       "evidence": "docs/guides/JUDGMENT_LAYER_DOGFOOD_PLAYBOOK.md is an operating guide."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-learning-from-shipped-work-md-documents-substrate-create-something-root",
+      "source": "substrate:create-something:guide:docs-guides-learning-from-shipped-work-md",
+      "target": "substrate:create-something:root",
+      "relation": "documents",
+      "evidence": "docs/guides/LEARNING_FROM_SHIPPED_WORK.md is an operating guide."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-loops-above-agents-md-documents-substrate-create-something-root",
@@ -18288,6 +18642,13 @@
       "target": "substrate:create-something:package:create-something-arc-packages-arc",
       "relation": "documents",
       "evidence": "docs/guides/JUDGMENT_LAYER_DOGFOOD_PLAYBOOK.md documents packages/arc through matching topology terms."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-learning-from-shipped-work-md-documents-substrate-create-something-package-create-something-webflow-template-validation-packages-webflow-template-validation",
+      "source": "substrate:create-something:guide:docs-guides-learning-from-shipped-work-md",
+      "target": "substrate:create-something:package:create-something-webflow-template-validation-packages-webflow-template-validation",
+      "relation": "documents",
+      "evidence": "docs/guides/LEARNING_FROM_SHIPPED_WORK.md documents packages/webflow-template-validation through an explicit repository link."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-guide-docs-guides-loops-above-agents-md-documents-substrate-create-something-agent-config-config-dify-agents-aaron-hub-json",

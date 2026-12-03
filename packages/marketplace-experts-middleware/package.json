@@ -1,0 +1,20 @@
+{
+  "name": "marketplace-experts-middleware",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Read and intake middleware between the Webflow Certified Partners site, Jotform and Airtable. Replaces the Pipedream workflows.",
+  "scripts": {
+    "check": "pnpm run typecheck && pnpm run test",
+    "deploy": "node ../../scripts/run-wrangler.mjs deploy --config wrangler.jsonc",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260621.1",
+    "@types/node": "^24.10.9",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18",
+    "wrangler": "^4.103.0"
+  }
+}

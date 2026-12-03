@@ -2,12 +2,12 @@
   "id": "substrate:create-something:topology-diagnostics:internal",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
-  "generatedAt": "2026-11-22T16:47:41.405Z",
+  "generatedAt": "2026-12-03T16:09:25.296Z",
   "summary": {
     "valueState": "connected_map_with_review_signals",
-    "nodes": 582,
-    "edges": 1212,
-    "mapped": 582,
+    "nodes": 594,
+    "edges": 1235,
+    "mapped": 594,
     "hardGapCount": 0,
     "reviewSignalCount": 6,
     "exactDuplicatePathCount": 0,
@@ -17,19 +17,19 @@
       "agent": 37,
       "package": 73,
       "app": 16,
-      "worker": 188,
+      "worker": 198,
       "mcp": 77,
       "client": 8,
       "doc": 6,
       "policy": 64,
-      "guide": 88,
+      "guide": 90,
       "config": 24
     },
     "tierCounts": {
-      "Mixed": 146,
-      "Automation": 298,
-      "Judgment": 109,
-      "Database": 29
+      "Mixed": 150,
+      "Automation": 304,
+      "Judgment": 110,
+      "Database": 30
     }
   },
   "signals": [
@@ -60,11 +60,11 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "Automation and Database balance",
-      "summary": "Automation has 298 record(s); Database has 29 record(s). This is a business-shape review signal, not a hard gap.",
+      "summary": "Automation has 304 record(s); Database has 30 record(s). This is a business-shape review signal, not a hard gap.",
       "evidence": [
-        "Automation=298",
-        "Database=29",
-        "Total nodes=582"
+        "Automation=304",
+        "Database=30",
+        "Total nodes=594"
       ],
       "nodeIds": [],
       "paths": [],
@@ -75,7 +75,7 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "Worker surface concentration",
-      "summary": "188 worker record(s) carry runtime delivery context. This is where Substrate receipts and Cloudflare proof matter most.",
+      "summary": "198 worker record(s) carry runtime delivery context. This is where Substrate receipts and Cloudflare proof matter most.",
       "evidence": [
         "worker: packages/a2a",
         "worker: packages/agency",
@@ -104,13 +104,13 @@
         "substrate:create-something:package:create-something-creator-storefront-packages-creator-storefront",
         "substrate:create-something:package:create-something-database-layer-worker-packages-database-layer-worker",
         "substrate:create-something:package:create-something-github-actions-runner-broker-packages-github-actions-runner-broker",
+        "substrate:create-something:package:goldin-coordination-test-packages-goldin-coordinator-isolated-app",
+        "substrate:create-something:package:create-something-goldin-coordinator-packages-goldin-coordinator",
+        "substrate:create-something:package:goldin-operations-packages-goldin-coordinator-production-app",
         "substrate:create-something:package:create-something-gsap-validation-worker-packages-gsap-validation-worker",
         "substrate:create-something:package:halfdozen-youtube-sync-worker-packages-half-dozen-youtube-sync-worker",
         "substrate:create-something:package:halfdozen-gmail-sync-worker-packages-halfdozen-gmail-sync-worker",
-        "substrate:create-something:package:create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor",
-        "substrate:create-something:package:halfdozen-zoom-sync-worker-packages-halfdozen-zoom-sync-worker",
-        "substrate:create-something:package:create-something-halfdozen-zoom-transcript-sync-packages-halfdozen-zoom-transcript-sync",
-        "substrate:create-something:package:create-something-identity-worker-packages-identity-worker"
+        "substrate:create-something:package:create-something-halfdozen-transcript-monitor-packages-halfdozen-transcript-monitor"
       ],
       "paths": [
         "packages/a2a",
@@ -130,13 +130,13 @@
         "packages/creator-storefront",
         "packages/database-layer/worker",
         "packages/github-actions-runner-broker",
+        "packages/goldin-coordinator/isolated-app",
+        "packages/goldin-coordinator",
+        "packages/goldin-coordinator/production-app",
         "packages/gsap-validation-worker",
         "packages/half-dozen-youtube-sync/worker",
         "packages/halfdozen-gmail-sync/worker",
-        "packages/halfdozen-transcript-monitor",
-        "packages/halfdozen-zoom-sync/worker",
-        "packages/halfdozen-zoom-transcript-sync",
-        "packages/identity-worker"
+        "packages/halfdozen-transcript-monitor"
       ],
       "nextAction": "Review worker records through runtime binding coverage before promoting execution claims."
     },
@@ -145,7 +145,7 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "worker surface review",
-      "summary": "188 record(s) are classified as worker.",
+      "summary": "198 record(s) are classified as worker.",
       "evidence": [
         "@create-something/a2a: packages/a2a",
         "@create-something/agency: packages/agency",
@@ -188,7 +188,7 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "guide surface review",
-      "summary": "88 record(s) are classified as guide.",
+      "summary": "90 record(s) are classified as guide.",
       "evidence": [
         "AGENCY_ARTICLE_IMAGE_WORKFLOW.md: docs/guides/AGENCY_ARTICLE_IMAGE_WORKFLOW.md",
         "AGENCY_GOVERNANCE_PRODUCTS_OPERATIONS_RUNBOOK.md: docs/guides/AGENCY_GOVERNANCE_PRODUCTS_OPERATIONS_RUNBOOK.md",

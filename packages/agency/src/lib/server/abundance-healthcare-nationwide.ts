@@ -18,6 +18,8 @@ export type NationwideTaxonomyScope = 'primary_family_np' | 'all_np_taxonomies';
 
 export type NationwideRunKind = 'monthly_full' | 'weekly_incremental';
 
+const SNAPSHOT_PAGE_SIZE = 500;
+
 export interface NationwideRun {
 	id: string;
 	source_kind: NationwideRunKind;
@@ -33,7 +35,7 @@ export interface NationwideRun {
 	included_count: number;
 	removed_count: number;
 	rejected_count: number;
-	provider_count?: number;
+	provider_count?: number | null;
 }
 
 export async function beginNationwideRun(db: D1Database, input: {
@@ -45,7 +47,6 @@ export async function beginNationwideRun(db: D1Database, input: {
 	sourcePublishedAt?: string;
 	startedAt: string;
 }): Promise<NationwideRun> {
-	await reapStaleNationwideRuns(db);
 	if (!/^abnationalrun_[a-zA-Z0-9_-]+$/.test(input.id)) throw new TypeError('Invalid nationwide run id.');
 	if (!input.sourceFile.trim()) throw new TypeError('source_file is required.');
 	const scope = input.taxonomyScope ?? 'primary_family_np';
@@ -70,23 +71,58 @@ export async function beginNationwideRun(db: D1Database, input: {
 		input.startedAt,
 		scope
 	);
-	const statements = [insert];
-	if (input.sourceKind === 'weekly_incremental' && latest) {
-		statements.push(db.prepare(`
-			INSERT INTO abundance_healthcare_nationwide_memberships (
-				run_id, provider_npi, provider_snapshot_json, practice_state,
-				practice_city, last_updated_date, provider_status, primary_taxonomy_code,
-				practice_has_location, practice_has_phone, license_has_fields, endpoint_count, name_search
-			)
-			SELECT ?, provider_npi, provider_snapshot_json, practice_state,
-				practice_city, last_updated_date, provider_status, primary_taxonomy_code,
-				practice_has_location, practice_has_phone, license_has_fields, endpoint_count, name_search
-			FROM abundance_healthcare_nationwide_memberships
-			WHERE run_id = ?
-		`).bind(input.id, latest.id));
-	}
-	await db.batch(statements);
+	await insert.run();
 	return (await readNationwideRun(db, input.id))!;
+}
+
+/** Copy at most one page. The target's last NPI is a durable, retry-safe cursor.
+ * Running weekly runs use null provider_count until the base has been copied.
+ */
+export async function seedNationwideBasePage(db: D1Database, runId: string): Promise<boolean> {
+	const run = await requireRunningRun(db, runId);
+	if (run.source_kind !== 'weekly_incremental' || !run.base_run_id) throw new Error('No weekly base snapshot to copy.');
+	if (run.provider_count != null) return true;
+	const base = await readNationwideRun(db, run.base_run_id);
+	if (base?.status !== 'succeeded' || !base.provider_count) throw new Error('Weekly base snapshot has no published providers.');
+	await db.prepare(`
+		INSERT INTO abundance_healthcare_nationwide_memberships (
+			run_id, provider_npi, provider_snapshot_json, practice_state,
+			practice_city, last_updated_date, provider_status, primary_taxonomy_code,
+			practice_has_location, practice_has_phone, license_has_fields, endpoint_count, name_search
+		)
+		SELECT ?, source.provider_npi, source.provider_snapshot_json, source.practice_state,
+			source.practice_city, source.last_updated_date, source.provider_status, source.primary_taxonomy_code,
+			source.practice_has_location, source.practice_has_phone, source.license_has_fields,
+			source.endpoint_count, source.name_search
+		FROM abundance_healthcare_nationwide_memberships AS source
+		WHERE source.run_id = (
+			SELECT base_run_id FROM abundance_healthcare_nationwide_runs
+			WHERE id = ? AND status = 'running' AND provider_count IS NULL
+		)
+		  AND source.provider_npi > coalesce((
+			SELECT max(provider_npi) FROM abundance_healthcare_nationwide_memberships WHERE run_id = ?
+		  ), '')
+		ORDER BY source.provider_npi
+		LIMIT ?
+	`).bind(runId, runId, runId, SNAPSHOT_PAGE_SIZE).run();
+	await db.prepare(`
+		UPDATE abundance_healthcare_nationwide_runs AS target SET provider_count = 0
+		WHERE target.id = ? AND target.status = 'running' AND target.provider_count IS NULL
+		  AND NOT EXISTS (
+			SELECT 1 FROM abundance_healthcare_nationwide_memberships AS source
+			WHERE source.run_id = target.base_run_id AND source.provider_npi > coalesce((
+				SELECT max(provider_npi) FROM abundance_healthcare_nationwide_memberships WHERE run_id = target.id
+			), '')
+		  )
+		  AND EXISTS (SELECT 1 FROM abundance_healthcare_nationwide_memberships WHERE run_id = target.id)
+	`).bind(runId).run();
+	return (await requireRunningRun(db, runId)).provider_count != null;
+}
+
+function requireSeededBase(run: NationwideRun): void {
+	if (run.source_kind === 'weekly_incremental' && run.provider_count == null) {
+		throw new Error('Copy the weekly base snapshot before applying changes or finalizing.');
+	}
 }
 
 export async function applyNationwideChunk(db: D1Database, input: {
@@ -97,6 +133,7 @@ export async function applyNationwideChunk(db: D1Database, input: {
 	rejectedCount: number;
 }): Promise<void> {
 	const run = await requireRunningRun(db, input.runId);
+	requireSeededBase(run);
 	if (!Number.isInteger(input.processedRowCount) || input.processedRowCount < 0) {
 		throw new TypeError('processed_row_count must be a non-negative integer.');
 	}
@@ -194,6 +231,7 @@ export async function finalizeNationwideRun(db: D1Database, input: {
 	expectedProcessedRowCount: number;
 }): Promise<NationwideRun> {
 	const run = await requireRunningRun(db, input.runId);
+	requireSeededBase(run);
 	assertSourceIsCurrent(run.source_published_at, await latestSuccessfulNationwideRun(db, run.taxonomy_scope));
 	if (run.rejected_count > 0) throw new Error('Nationwide run contains rejected source rows; repair normalization before finalizing.');
 	if (!/^[a-f0-9]{64}$/.test(input.sourceSha256)) throw new TypeError('source_sha256 must be a lowercase SHA-256 digest.');
@@ -224,7 +262,6 @@ export async function finalizeNationwideRun(db: D1Database, input: {
 	]);
 	const finalized = await readNationwideRun(db, input.runId);
 	if (finalized?.status !== 'succeeded') throw new Error(`Nationwide run ${input.runId} did not finalize.`);
-	await pruneNationwideSnapshots(db, 2);
 	return finalized;
 }
 
@@ -241,49 +278,79 @@ function assertSourceIsCurrent(
 }
 
 export async function failNationwideRun(db: D1Database, runId: string, error: string): Promise<void> {
-	await db.batch([
-		db.prepare(`
-			DELETE FROM abundance_healthcare_nationwide_memberships
-			WHERE run_id = ? AND EXISTS (
-				SELECT 1 FROM abundance_healthcare_nationwide_runs
-				WHERE id = ? AND status = 'running'
-			)
-		`).bind(runId, runId),
-		db.prepare(`
-			UPDATE abundance_healthcare_nationwide_runs
-			SET status = 'failed', finished_at = datetime('now'), error = ?
-			WHERE id = ? AND status = 'running'
-		`).bind(error.slice(0, 500), runId)
-	]);
+	// Mark failed atomically before deferred cleanup. A late failure cannot erase a published run.
+	await db.prepare(`
+		UPDATE abundance_healthcare_nationwide_runs
+		SET status = 'failed', finished_at = datetime('now'), error = ?
+		WHERE id = ? AND status = 'running'
+	`).bind(error.slice(0, 500), runId).run();
 }
 
-export async function reapStaleNationwideRuns(db: D1Database, olderThanHours = 8): Promise<string[]> {
+/** One bounded unit of housekeeping, independent of publication. */
+export async function maintainNationwideSnapshots(db: D1Database): Promise<{
+	reaped_run_ids: string[]; pruned_run_ids: string[]; has_more: boolean;
+}> {
 	const stale = await db.prepare(`
 		SELECT id FROM abundance_healthcare_nationwide_runs
-		WHERE status = 'running' AND datetime(started_at) < datetime('now', ?)
-	`).bind(`-${Math.max(1, olderThanHours)} hours`).all<{ id: string }>();
-	const ids = (stale.results ?? []).map((row) => row.id);
-	for (const id of ids) await failNationwideRun(db, id, 'Stale running import reaped before the next nationwide sync.');
-	return ids;
-}
+		WHERE status = 'running' AND datetime(started_at) < datetime('now', '-8 hours')
+		ORDER BY started_at LIMIT 20
+	`).all<{ id: string }>();
+	const reaped = (stale.results ?? []).map(row => row.id);
+	for (const id of reaped) await failNationwideRun(db, id, 'Stale running import reaped before the next nationwide sync.');
 
-export async function pruneNationwideSnapshots(db: D1Database, retain = 2): Promise<string[]> {
-	const old = await db.prepare(`
-		SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY taxonomy_scope ORDER BY finished_at DESC) AS rank
-		FROM abundance_healthcare_nationwide_runs WHERE status='succeeded') WHERE rank > ?
-	`).bind(Math.max(1, retain)).all<{ id: string }>();
-	const ids = (old.results ?? []).map((row) => row.id);
-	if (ids.length === 0) return [];
-	for (const id of ids) {
-		await db.batch([
-			db.prepare('UPDATE abundance_healthcare_nationwide_runs SET base_run_id = NULL WHERE base_run_id = ?').bind(id),
-			db.prepare('DELETE FROM abundance_healthcare_nationwide_memberships WHERE run_id = ?').bind(id),
-			db.prepare('DELETE FROM abundance_healthcare_nationwide_runs WHERE id = ?').bind(id)
-		]);
+	const candidate = await db.prepare(`
+		WITH ranked AS (
+			SELECT id, row_number() OVER (
+				PARTITION BY taxonomy_scope ORDER BY coalesce(source_published_at, finished_at) DESC, finished_at DESC, id DESC
+			) AS rank
+			FROM abundance_healthcare_nationwide_runs WHERE status = 'succeeded'
+		)
+		SELECT r.id, r.status FROM abundance_healthcare_nationwide_runs AS r
+		WHERE (
+			(r.status = 'failed' AND EXISTS (
+				SELECT 1 FROM abundance_healthcare_nationwide_memberships WHERE run_id = r.id
+			)) OR r.id IN (SELECT id FROM ranked WHERE rank > 2)
+		)
+		AND NOT EXISTS (
+			SELECT 1 FROM abundance_healthcare_nationwide_runs WHERE base_run_id = r.id AND status = 'running'
+		)
+		ORDER BY r.status, r.finished_at, r.id LIMIT 1
+	`).first<{ id: string; status: 'failed' | 'succeeded' }>();
+	if (!candidate) return { reaped_run_ids: reaped, pruned_run_ids: [], has_more: reaped.length === 20 };
+
+	await db.prepare(`
+		DELETE FROM abundance_healthcare_nationwide_memberships
+		WHERE run_id = ? AND provider_npi IN (
+			SELECT provider_npi FROM abundance_healthcare_nationwide_memberships
+			WHERE run_id = ? ORDER BY provider_npi LIMIT ?
+		)
+		AND NOT EXISTS (
+			SELECT 1 FROM abundance_healthcare_nationwide_runs WHERE base_run_id = ? AND status = 'running'
+		)
+	`).bind(candidate.id, candidate.id, SNAPSHOT_PAGE_SIZE, candidate.id).run();
+	const pruned: string[] = [];
+	if (candidate.status === 'succeeded') {
+		const remaining = await db.prepare(`
+			SELECT 1 FROM abundance_healthcare_nationwide_memberships WHERE run_id = ? LIMIT 1
+		`).bind(candidate.id).first();
+		if (!remaining) {
+			await db.batch([
+				db.prepare(`
+					UPDATE abundance_healthcare_nationwide_runs SET base_run_id = NULL
+					WHERE base_run_id = ? AND status != 'running'
+				`).bind(candidate.id),
+				db.prepare(`
+					DELETE FROM abundance_healthcare_nationwide_runs
+					WHERE id = ? AND NOT EXISTS (
+						SELECT 1 FROM abundance_healthcare_nationwide_runs WHERE base_run_id = ?
+					)
+				`).bind(candidate.id, candidate.id)
+			]);
+			if (!await readNationwideRun(db, candidate.id)) pruned.push(candidate.id);
+		}
 	}
-	return ids;
+	return { reaped_run_ids: reaped, pruned_run_ids: pruned, has_more: true };
 }
-
 export async function queryNationwideCoverage(db: D1Database, input: {
 	state?: string;
 	city?: string;
@@ -467,7 +534,7 @@ export async function latestSuccessfulNationwideRun(db: D1Database, scope?: Nati
 			included_count, removed_count, rejected_count, provider_count
 		FROM abundance_healthcare_nationwide_runs
 		WHERE status = 'succeeded' ${scope ? 'AND taxonomy_scope=?' : ''}
-		ORDER BY coalesce(source_published_at, finished_at) DESC, finished_at DESC
+		ORDER BY coalesce(source_published_at, finished_at) DESC, finished_at DESC, id DESC
 		LIMIT 1
 	`).bind(...(scope ? [scope] : [])).first<NationwideRun>();
 }

@@ -222,6 +222,38 @@ describe('checkUnusedStylesByPreviewLink', () => {
 		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', designerCount: 1, count: 0, blocking: false });
 	});
 
+	it('adds the images with no alt text, with a block of its own', async () => {
+		const images = {
+			pageId: 'home',
+			pages: [{ _id: 'home', title: 'Home' }],
+			files: [{ _id: 'asset-1', origFileName: 'hero.avif' }],
+			domNodes: [
+				{ _id: 'n1', type: 'Image', classes: [], children: [], data: { attr: { alt: '__wf_reserved_inherit' }, img: { id: 'asset-1' } } },
+				{ _id: 'n2', type: 'Image', classes: [], children: [], data: { attr: { alt: '__wf_reserved_decorative' }, img: { id: 'asset-1' } } }
+			]
+		};
+		serve(site([style('.hero', { onPage: true })], images));
+		const result = await checkUnusedStylesByPreviewLink(PREVIEW, PATH, undefined, true);
+		// The unused styles do not block; the alt text does.
+		expect(result).toMatchObject({ status: 'checked', count: 0, blocking: false });
+		expect(result.status === 'checked' && result.altText).toEqual({
+			pageTitle: 'Home',
+			imagesChecked: 2,
+			imagesWithoutAlt: 1,
+			locations: ['Page "Home" — image (hero.avif) uses the alt text of its asset, and the asset has none'],
+			blocking: true
+		});
+
+		serve(site([style('.hero', { onPage: true })], { ...images, domNodes: [images.domNodes[1]] }));
+		const clean = await checkUnusedStylesByPreviewLink(PREVIEW, PATH, undefined, true);
+		expect(clean.status === 'checked' && clean.altText).toMatchObject({ imagesWithoutAlt: 0, locations: [], blocking: false });
+
+		// Without the worker's block setting the answer lists the images and does not block.
+		serve(site([style('.hero', { onPage: true })], images));
+		const listed = await checkUnusedStylesByPreviewLink(PREVIEW, PATH);
+		expect(listed.status === 'checked' && listed.altText).toMatchObject({ imagesWithoutAlt: 1, blocking: false });
+	});
+
 	it('names the counted styles that have a Webflow element class name', async () => {
 		serve(site([style('.field', { onPage: true }), style('.field._w-input'), style('.old')]));
 		expect(await checkUnusedStylesByPreviewLink(PREVIEW, PATH)).toMatchObject({ status: 'checked', count: 2, defaultClassStyles: ['.field._w-input'], blocking: true });

@@ -8,9 +8,9 @@ import {
 	failNationwideRun,
 	finalizeNationwideRun,
 	listAppliedNationwideSources,
-	pruneNationwideSnapshots,
+	maintainNationwideSnapshots,
 	queryNationwideCoverage,
-	reapStaleNationwideRuns
+	seedNationwideBasePage
 } from '$lib/server/abundance-healthcare-nationwide';
 
 export const GET: RequestHandler = async ({ url, platform }) => {
@@ -63,6 +63,10 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			});
 			return json({ success: true, data: { run } }, { status: 201 });
 		}
+		if (action === 'seed_base') {
+			const complete = await seedNationwideBasePage(platform.env.DB, requiredString(body.run_id, 'run_id'));
+			return json({ success: true, data: { complete } });
+		}
 		if (action === 'chunk') {
 			await applyNationwideChunk(platform.env.DB, {
 				runId: requiredString(body.run_id, 'run_id'),
@@ -87,11 +91,9 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			return json({ success: true, data: { failed: true } });
 		}
 		if (action === 'maintenance') {
-			const reaped_run_ids = await reapStaleNationwideRuns(platform.env.DB);
-			const pruned_run_ids = await pruneNationwideSnapshots(platform.env.DB, 2);
-			return json({ success: true, data: { reaped_run_ids, pruned_run_ids } });
+			return json({ success: true, data: await maintainNationwideSnapshots(platform.env.DB) });
 		}
-		throw new TypeError('action must be begin, chunk, finalize, fail, or maintenance.');
+		throw new TypeError('action must be begin, seed_base, chunk, finalize, fail, or maintenance.');
 	} catch (cause) {
 		return json({ success: false, error: message(cause) }, { status: cause instanceof TypeError ? 400 : 409 });
 	}

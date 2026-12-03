@@ -55,6 +55,7 @@ export const POST: RequestHandler = async ({ request, url, platform }) => {
       recordId: receipt.recordId,
       taxonomyNotes: receipt.taxonomyNotes.length,
       creatorEmailNotes: receipt.creatorEmailNotes.length,
+      assetNotes: receipt.assetNotes.length,
       windowNotes: (receipt.windowNotes ?? []).map((note) => note.reason)
     });
   } catch (err) {

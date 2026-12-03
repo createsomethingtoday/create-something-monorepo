@@ -22,6 +22,7 @@ import { checkUnusedStylesByPreviewLink, unusedStylesPolicyFromEnv } from './val
 import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
 import { variableShareBlockFromEnv } from './validators/variable-share';
+import { designerAltTextBlockFromEnv } from './validators/designer-alt-text';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
 import { validateCustomCode } from './validators/custom-code-validator';
 import { RENDERING_CATEGORY, summarizeRendering, type RenderingAnalysisResult } from './validators/rendering-validator';
@@ -55,7 +56,7 @@ import {
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.25.0';
+const WORKER_VERSION = '2.28.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -390,6 +391,10 @@ async function deleteStoredState(storage: DurableObjectStorage): Promise<void> {
 	await storage.delete(['state', STATE_CHUNK_COUNT_KEY, ...Array.from({ length: count }, (_, index) => `state:${index}`)]);
 }
 
+// Thumbnail option jobs for creators: reached only through this entrypoint (service binding), never by URL.
+export { ThumbnailJobsApi } from './thumbnail-jobs';
+import { handleThumbnailObjectRequest, runThumbnailObjectAlarm, workerThumbnailDeps, workerThumbnailFormRoute } from './thumbnail-jobs';
+
 export class ReviewJobsDurableObject {
 	private readonly state: DurableObjectState;
 	private readonly env: unknown;
@@ -405,6 +410,8 @@ export class ReviewJobsDurableObject {
 	 * start request returns; an alarm may run for 15 minutes.
 	 */
 	async alarm(): Promise<void> {
+		// A thumbnail job object (keys `tj:`) has its own alarm work. See src/thumbnail-jobs.ts.
+		if (await runThumbnailObjectAlarm(this.state.storage, workerThumbnailDeps(this.env))) return;
 		const stored = (await readStoredState(this.state.storage)) as ReviewJobState | undefined;
 		if (!stored || !stored.pendingRendering) return;
 		const finished = await completeRenderingStage(reviveReviewJobState(stored), this.env);
@@ -416,6 +423,9 @@ export class ReviewJobsDurableObject {
 
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
+
+		const thumbnailResponse = await handleThumbnailObjectRequest(request, this.state.storage, workerThumbnailDeps(this.env));
+		if (thumbnailResponse) return thumbnailResponse;
 
 		if (url.pathname === '/render' && request.method === 'POST') {
 			await this.state.storage.setAlarm(Date.now());
@@ -523,6 +533,10 @@ export default {
 		cleanupOldJobs();
 
 		try {
+			// The submission form's route to the thumbnail jobs. Null unless the route is on and the key is right.
+			const thumbnailFormRoute = await workerThumbnailFormRoute(request, env);
+			if (thumbnailFormRoute) return thumbnailFormRoute;
+
 			const reviewStatusMatch = url.pathname.match(/^\/app-validator\/review\/([^/]+)\/status$/);
 			const reviewCancelMatch = url.pathname.match(/^\/app-validator\/review\/([^/]+)\/cancel$/);
 			const reviewEventsMatch = url.pathname.match(/^\/app-validator\/review\/([^/]+)\/events$/);
@@ -1907,7 +1921,7 @@ async function handleUnusedStylesByPreviewLink(request: Request, env?: unknown):
 	} catch {
 		// An unreadable body is the same as no link.
 	}
-	const result = await checkUnusedStylesByPreviewLink(body?.previewUrl, previewSiteDataPathFromEnv(env), unusedStylesPolicyFromEnv(env));
+	const result = await checkUnusedStylesByPreviewLink(body?.previewUrl, previewSiteDataPathFromEnv(env), unusedStylesPolicyFromEnv(env), designerAltTextBlockFromEnv(env));
 	return jsonResponse(result, result.status === 'unavailable' && result.reason === 'invalid_preview_link' ? 400 : 200, request);
 }
 
@@ -1934,7 +1948,8 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 			previewSiteDataPath: previewSiteDataPathFromEnv(env),
 			unusedStylesPolicy: unusedStylesPolicyFromEnv(env),
 			// Only the worker's own variable turns the block on. A request cannot set it.
-			variableShareBlock: variableShareBlockFromEnv(env)
+			variableShareBlock: variableShareBlockFromEnv(env),
+			designerAltTextBlock: designerAltTextBlockFromEnv(env)
 		});
 
 	const accessibilityPromise = options.skipAccessibility

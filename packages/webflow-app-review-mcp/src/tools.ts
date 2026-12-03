@@ -2,6 +2,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 
+import type { AdminListingAction, AdminListingField } from './admin-listing.js';
+import { ADMIN_LISTING_FIELDS, AdminListingError, buildAdminListingBundle } from './admin-listing.js';
 import type { AirtableClient, AppReviewVersion, CollaboratorRef } from './airtable.js';
 import { AirtableClientError, assertReviewerAssignmentReadOnly, compareExceptionItems } from './airtable.js';
 import type { DeveloperDocsConfig } from './developer-docs.js';
@@ -2180,6 +2182,94 @@ export function registerTools(
           visibility: params.visibility,
         });
         return asSuccess({ before, after, changed_by: actor, airtable_updated: false });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  /**
+   * Shared by the three Admin listing tools. The key route gives the current slug (the address of the
+   * Admin edit page) and proves that the listing belongs to the asset. The values come from Airtable.
+   */
+  const prepareAdminListing = async (
+    action: AdminListingAction,
+    params: { asset_id: string; mrp_id?: string; fields?: AdminListingField[] },
+  ) => {
+    const asset = await requireAppAsset(getClient(), params.asset_id);
+    const listing = await readListingForAsset(getLiveListing(), resolveListingId(asset, params.mrp_id, true), asset);
+    assertListingBelongsToAsset(listing, asset);
+    if (!listing.slug) {
+      throw new AirtableClientError(
+        'LIVE_LISTING_SLUG_UNAVAILABLE',
+        'The listing has no slug, so the address of its Admin edit page is unknown.',
+        502,
+        { mrpId: listing.mrpId },
+      );
+    }
+    try {
+      return buildAdminListingBundle({
+        action,
+        listing: { mrpId: listing.mrpId, slug: listing.slug, status: listing.status, visibility: listing.visibility, isLive: listing.isLive },
+        asset,
+        requestedFields: params.fields,
+      });
+    } catch (error) {
+      if (error instanceof AdminListingError) throw new AirtableClientError(error.code, error.message, 422, error.details);
+      throw error;
+    }
+  };
+
+  const adminListingFieldsSchema = z
+    .array(z.enum(ADMIN_LISTING_FIELDS))
+    .min(1)
+    .optional()
+    .describe('Listing fields the script may change. Pass the fields that this update changed. All fields when omitted.');
+
+  server.tool(
+    'app_review_prepare_admin_listing_verify',
+    'Read-only: make a console script that reads the live app listing in the reviewer\'s Webflow Admin session and compares it, field by field, with the Airtable asset (description, short description, features, support, website, install, promo video, privacy and terms URLs, image alt text). It prints a comparison table and writes nothing. Run it on the Admin edit page in admin_url. This MCP makes no Webflow write.',
+    {
+      asset_id: z.string().min(1),
+      mrp_id: z.string().min(1).optional(),
+    },
+    async (params) => {
+      try {
+        return asSuccess(await prepareAdminListing('verify', params));
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_prepare_admin_listing_update_execute',
+    'Execute mode: make a console script that UPDATES the live app listing with the Airtable asset values, for the Admin step of an approved Meta Update. The script writes only when the reviewer runs it in their own Webflow Admin session on the edit page in admin_url, accepts each field and accepts the final confirmation. It reads the listing first and sends both legal URLs, the full integrationMetadata and the full support pair, because the Admin route replaces them. It never clears a field and never changes an image, the name, the slug, the status or the visibility. This MCP makes no Webflow write. Use it only when the reviewer asks to apply the update.',
+    {
+      asset_id: z.string().min(1),
+      mrp_id: z.string().min(1).optional(),
+      fields: adminListingFieldsSchema,
+    },
+    async (params) => {
+      try {
+        return asSuccess(await prepareAdminListing('update', params));
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'app_review_prepare_admin_listing_fill',
+    'Read-only: make a fill-only console script that puts the Airtable asset values in the inputs of the Webflow Admin app edit form (admin_url). It sends nothing: the reviewer checks the form and clicks Save, and the form sends the full listing. It never clears a field and never changes an image. This MCP makes no Webflow write.',
+    {
+      asset_id: z.string().min(1),
+      mrp_id: z.string().min(1).optional(),
+      fields: adminListingFieldsSchema,
+    },
+    async (params) => {
+      try {
+        return asSuccess(await prepareAdminListing('fill', params));
       } catch (error) {
         return asError(error);
       }

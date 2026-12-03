@@ -106,3 +106,34 @@ print(json.dumps(dict(legacy=legacy,broad=broad,non_np=non_np,removed=removed)))
  assert.equal(JSON.parse(r.broad.taxonomies_json)[1].code,'363LA2200X');
  assert.equal(JSON.parse(r.broad.taxonomies_json)[1].license_state,'NY');
 });
+
+test('weekly importer seeds through repeated server pages before processing archive rows', () => {
+	const program = String.raw`
+import csv, importlib.util, io, json, sys, zipfile
+spec=importlib.util.spec_from_file_location("sync",sys.argv[1])
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+calls=[]
+def download(url, destination):
+    out=io.StringIO()
+    writer=csv.DictWriter(out, fieldnames=["NPI","Entity Type Code","Healthcare Provider Taxonomy Code_1","Healthcare Provider Primary Taxonomy Switch_1"])
+    writer.writeheader()
+    writer.writerow({"NPI":"1234567890","Entity Type Code":"1","Healthcare Provider Taxonomy Code_1":"363LF0000X","Healthcare Provider Primary Taxonomy Switch_1":"Y"})
+    with zipfile.ZipFile(destination,"w") as archive: archive.writestr("npidata.csv",out.getvalue())
+    return "a"*64
+def request(url, token, payload=None):
+    action=payload["action"]
+    calls.append(action)
+    if action=="seed_base": return {"complete": calls.count(action)==2}
+    if action=="finalize": return {"run":{"status":"succeeded"}}
+    if action=="maintenance": return {"has_more":calls.count(action)==1}
+    return {}
+m.download=download
+m.request_json=request
+m.maintain_snapshots("https://example.invalid","fixture")
+result=m.import_zip("https://example.invalid","fixture","https://example.invalid/source.zip","weekly_incremental")
+print(json.dumps({"calls":calls,"result":result}))
+`;
+	const result = JSON.parse(execFileSync('python3', ['-c', program, importerPath], { encoding: 'utf8' }));
+	assert.deepEqual(result.calls, ['maintenance', 'maintenance', 'begin', 'seed_base', 'seed_base', 'chunk', 'finalize']);
+	assert.equal(result.result.status, 'succeeded');
+});

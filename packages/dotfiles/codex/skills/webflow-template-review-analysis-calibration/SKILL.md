@@ -11,7 +11,7 @@ or a sandbox available for bounded published-site analysis. The retired site
 analyzer MCP is no longer an active dependency.
 
 If `webflow-local` is missing, do not run plagiarism/framework checks. Fall back
-to [$webflow-template-review-reviewer](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/packages/dotfiles/codex/skills/webflow-template-review-reviewer/SKILL.md).
+to [$webflow-template-review-reviewer](../webflow-template-review-reviewer/SKILL.md).
 
 ## Objective
 
@@ -27,8 +27,8 @@ Use the checklist map as the authority for confidence framing:
 
 Source of truth:
 
-- [checklist-map.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/specs/webflow-marketplace/delivery/template-review-hub/checklist-map.md)
-- [webflow-template-checklist-mcp-coverage.md](/Users/micahjohnson/Documents/Github/Create Something/create-something-monorepo/docs/webflow-template-checklist-mcp-coverage.md)
+- `specs/webflow-marketplace/delivery/template-review-hub/checklist-map.md`
+- `docs/webflow-template-checklist-mcp-coverage.md`
 
 ## Tool Framing
 

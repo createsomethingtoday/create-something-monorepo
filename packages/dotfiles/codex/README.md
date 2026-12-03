@@ -8,29 +8,11 @@ Repo-owned Codex skills live here so CREATE SOMETHING can version its judgment l
 pnpm --filter @create-something/dotfiles install-codex-skills
 ```
 
-This symlinks repo-owned skills into `~/.codex/skills` without deleting unrelated global skills.
+Run this from the checkout you intend to use as the ongoing source. The installer links each skill into `${CODEX_HOME:-$HOME/.codex}/skills`. Existing links to that source can be reused. If a name belongs to a file, directory or another link, the preflight reports the conflicting paths before adding skills. Inspect the existing entry and its source before choosing a migration.
 
-## Current Skills
+## Find a skill
 
-- `anatomy-xray` - original translucent systems explainers with accessible zoom/pan, evidence mapping and static SVG fallback
-
-- `bootstrap-gitpod-ona` - prepare Gitpod/Ona or other fresh workspaces so repo-owned Codex skills are installed and verified
-- `canon-design-review` - Mobbin-first interaction research with supporting TASTE visual references, translated through Canon and Performance Lab
-- `canon-public-surface` - Performance public-page research and sharpness without generic SaaS drift
-- `claude-agent-cli-handoff` - route bounded work to the local Claude CLI when Claude owns the needed tools or connectors
-- `create-something-demo-director` - turn a recording and viewer outcome into a synchronized wayfinder, prompts, video, and interactive player
-- `debug-feedback-loop` - repro-first debugging for bugs, failing checks, flaky behavior, and performance regressions
-- `deep-module-design` - interface and module design using leverage, locality, tests, and tier ownership
-- `intent-mapping` - decision, scope, validation, and handoff capture before ambiguous or long-running work
-- `jev-coding-assist` - advisory Jev ranking for ambiguous code, documentation, and skill candidates; [MCP installation and verification](./jev/README.md)
-- `svg-education-precision` - exact educational SVGs from structured specs with overflow, text-fit, collision, and browser-render gates
-- `tdd-vertical-slice` - test-first behavior slices through public interfaces
-- `target-reader-review` - review whether the least-tenured credible practitioner can understand, act, recover, and verify without turning judgment into CI
-- `writing-for-humans` - draft and revise clear nonfiction with the shared CREATE SOMETHING voice guide
-- `webflow-template-review-reviewer`
-- `webflow-template-review-analysis-calibration`
-- `webflow-template-review-write-guardrails`
-- `webflow-template-review-pilot-triage`
+Start with the canonical [skill library](../../../docs/SKILL_LIBRARY.md). It groups the maintained dotfiles skills by job and distinguishes shared repository workflows, Claude specialists, Pi packages and the Webflow submission pack. The [source directory](./skills/) is the complete installer inventory. This guide owns Codex host setup and usage.
 
 ## Usage
 
@@ -82,6 +64,8 @@ pnpm agent:skills:test
 That gate verifies skill files exist in the Codex and Pi/package surfaces,
 frontmatter is valid, discovery docs mention the skills, and the Codex installer
 can link them into a temporary `CODEX_HOME`.
+
+To test the advice a reviewer actually receives after a checklist item changes, run the [Webflow stale-checklist replay](../../../scripts/skill-evals/README.md). It captures a fresh answer and tool trace for the six-criterion rubric.
 
 For skills that shape important runtime behavior, add focused behavioral
 fixtures to `scripts/test/agent-skills-effectiveness.test.mjs`. Keep these
