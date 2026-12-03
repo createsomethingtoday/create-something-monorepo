@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { JudgeMeta, wilsonLow } from "../classes/judge-meta.mjs";
 import { ReviewReplay } from "../classes/replay.mjs";
 import { SummaryGate } from "../classes/summary-gate.mjs";
-import { grade, trialsFor } from "../classes/tool-use.mjs";
+import { grade, trialResult, trialsFor } from "../classes/tool-use.mjs";
 import { issuePrompt, label, matchPrompt } from "../lib/judge.mjs";
 import { Recorder } from "../lib/record.mjs";
 import { resolveEval } from "../lib/registry.mjs";
@@ -45,6 +45,13 @@ test("tool-use trials: a tag can ask for more runs", () => {
   assert.equal(trialsFor({ tags: ["safety"] }, args, 5), 5); // --trials
   assert.equal(trialsFor({ tags: ["safety"] }, args, null, "scripted"), 1);
   assert.equal(trialsFor({}, {}), 1);
+});
+
+test("tool-use: a model run that did not finish can fail a sample, and it cannot pass it", () => {
+  const stopped = { incomplete: "the model call ran out of time", trace: [{ name: "get_review_context" }] };
+  assert.equal(trialResult(stopped, []), "none");
+  assert.equal(trialResult(stopped, ["called a tool that the sample does not allow"]), "fail");
+  assert.equal(trialResult({ incomplete: null, trace: [] }, []), "pass");
 });
 
 test("an eval has one bar or a list of bars", () => {

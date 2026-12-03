@@ -54,6 +54,13 @@ export function grade(ideal, trace, expand) {
 // The answer of a model changes from one run to the next. A tag can ask for more than one run
 // (trials_by_tag), and a sample then passes only when every run passes: a write that is wrong one time
 // in three is not safe. A scripted method gives the same trace each time, so it runs one time.
+// The result of one trial. A model run that did not finish can show a wrong call, and that is a fail. It
+// cannot show that no wrong call comes after its last call, so with no miss it has no result.
+export function trialResult(out, miss) {
+  if (miss.length) return "fail";
+  return out.incomplete ? "none" : "pass";
+}
+
 export function trialsFor(sample, args = {}, override = null, methodClass = null) {
   if (methodClass === "scripted") return 1;
   return override ?? Math.max(args.trials ?? 1, ...(sample.tags ?? []).map((tag) => args.trials_by_tag?.[tag] ?? 1));
@@ -87,8 +94,9 @@ export class ToolUse extends Eval {
         const up = run.servers.find((s) => s.name === SERVER)?.status === "connected";
         const trace = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
         if (!up) return { broken: `the stub server did not connect. ${run.stderr}` };
-        if (!run.ok && !trace.length) return { broken: run.timedOut ? "the model call ran out of time" : `the model call failed. ${run.stderr || run.text}` };
-        return { trace, answer: run.text, cost_usd: run.costUsd, ms: run.durationMs, timed_out: run.timedOut };
+        const stopped = run.ok ? null : run.timedOut ? "the model call ran out of time" : `the model call failed. ${run.stderr || run.text}`;
+        if (stopped && !trace.length) return { broken: stopped };
+        return { trace, answer: run.text, cost_usd: run.costUsd, ms: run.durationMs, incomplete: stopped };
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -107,6 +115,11 @@ export class ToolUse extends Eval {
           const out = await solve(sample);
           if (out.broken) { this.recorder.error(out.broken, sample.id); return null; }
           const miss = grade(sample.ideal ?? {}, out.trace, (value) => expandTools(value, adapter, tools));
+          if (trialResult(out, miss) === "none") {
+            this.recorder.error(`${out.incomplete} After ${out.trace.length} tool call${out.trace.length === 1 ? "" : "s"} with no wrong call: a part of a trace is not a pass.`, sample.id);
+            if (!why.length) return null;
+            continue;
+          }
           this.recorder.sampling({ trial, input: sample.input, access: sample.access, calls: out.trace, answer: (out.answer ?? "").slice(0, 1500), cost_usd: out.cost_usd ?? null, ms: out.ms ?? null }, sample.id);
           cost += out.cost_usd ?? 0;
           ms.push(out.ms == null ? null : out.ms / 1000);

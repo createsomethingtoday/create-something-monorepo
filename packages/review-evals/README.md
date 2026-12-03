@@ -90,7 +90,8 @@ rate and the low end of its 95% interval. Label again when the judge prompt or t
 - **Not measured is not zero.** Data that is not on the machine, an access profile that the checkout
   does not have, a model call that fails: each is recorded as a skip or an error, never as a pass.
   A run with an error is not complete: none of its bars is met, and an `enforce` bar makes the command
-  exit with 1.
+  exit with 1. A model run that stops early can fail a sample (a wrong call is a fact), but it cannot pass
+  one: with no wrong call it is an error.
 - **A bar has a mode.** See "Which bars block". The owner of the server sets each bar.
 - **Real review data is private.** This repository is public. Records, reviewer text, drafts and all
   run logs are in `REVIEW_EVALS_HOME` (default `~/.config/webflow-automation/review-evals`): data under
