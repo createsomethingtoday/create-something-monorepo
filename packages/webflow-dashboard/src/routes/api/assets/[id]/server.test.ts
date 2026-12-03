@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const updateAssetWithImages = vi.fn();
 const getAssetForOwner = vi.fn();
+const createAssetVersionFromAsset = vi.fn();
 
 vi.mock('$lib/server/airtable', () => ({
   getAirtableClient: () => ({
     getAssetForOwner,
     updateAssetWithImages,
     checkAssetNameUniqueness: vi.fn().mockResolvedValue({ unique: true }),
-    createAssetVersionFromAsset: vi.fn().mockResolvedValue({ id: 'ver1' })
+    createAssetVersionFromAsset
   })
 }));
 
@@ -17,6 +18,7 @@ vi.mock('$lib/server/assets-cache', () => ({
 }));
 
 const { PUT, PATCH } = await import('./+server');
+const { CAROUSEL_IMAGES_CHANGE_KEY } = await import('$lib/utils/carousel-images');
 
 const ORIGIN = 'https://dashboard.example';
 const AIRTABLE_IMAGE =
@@ -43,6 +45,7 @@ beforeEach(() => {
     isOwner: true
   });
   updateAssetWithImages.mockResolvedValue({ id: 'rec123', name: 'Template' });
+  createAssetVersionFromAsset.mockResolvedValue({ id: 'ver1' });
 });
 
 describe('PUT /api/assets/[id] image URL validation', () => {
@@ -139,5 +142,66 @@ describe('PUT /api/assets/[id] image URL validation', () => {
     await expect(callPut({ thumbnailUrl: `${ORIGIN}/api/uploads/abc/thumb.webp` })).rejects.toMatchObject(
       { status: 500 }
     );
+  });
+});
+
+describe('PUT /api/assets/[id] carousel images by asset type', () => {
+  const carouselChange = { added: [{ url: `${ORIGIN}/api/uploads/abc/slide.webp` }], removed: 0 };
+
+  function ownedAsset(type: string) {
+    getAssetForOwner.mockResolvedValue({
+      asset: { id: 'rec123', name: 'Example', type, thumbnailUrl: AIRTABLE_IMAGE },
+      isOwner: true
+    });
+  }
+
+  it('does not write carousel images or make a version from them for a template', async () => {
+    ownedAsset('Template');
+
+    const response = await callPut({
+      descriptionShort: 'New short description',
+      carouselImages: [],
+      assetVersionChanges: { [CAROUSEL_IMAGES_CHANGE_KEY]: carouselChange }
+    });
+
+    expect(response.status).toBe(200);
+    const [, written] = updateAssetWithImages.mock.calls[0];
+    expect(written).toEqual({ descriptionShort: 'New short description' });
+    expect('carouselImages' in written).toBe(false);
+    expect(createAssetVersionFromAsset).not.toHaveBeenCalled();
+  });
+
+  it('keeps the other changes of a template in the version record', async () => {
+    ownedAsset('Template');
+
+    await callPut({
+      carouselImages: [`${ORIGIN}/api/uploads/abc/slide.webp`],
+      assetVersionChanges: {
+        [CAROUSEL_IMAGES_CHANGE_KEY]: carouselChange,
+        'Short Description': { from: 'Old', to: 'New' }
+      }
+    });
+
+    expect(createAssetVersionFromAsset).toHaveBeenCalledTimes(1);
+    expect(createAssetVersionFromAsset.mock.calls[0][2]).toEqual({
+      'Short Description': { from: 'Old', to: 'New' }
+    });
+  });
+
+  it('still writes carousel images and the version for a library', async () => {
+    ownedAsset('Library');
+
+    await callPut({
+      carouselImages: [`${ORIGIN}/api/uploads/abc/slide.webp`],
+      assetVersionChanges: { [CAROUSEL_IMAGES_CHANGE_KEY]: carouselChange }
+    });
+
+    expect(updateAssetWithImages.mock.calls[0][1]).toEqual({
+      carouselImages: [`${ORIGIN}/api/uploads/abc/slide.webp`]
+    });
+    expect(createAssetVersionFromAsset).toHaveBeenCalledTimes(1);
+    expect(createAssetVersionFromAsset.mock.calls[0][2]).toEqual({
+      [CAROUSEL_IMAGES_CHANGE_KEY]: carouselChange
+    });
   });
 });
