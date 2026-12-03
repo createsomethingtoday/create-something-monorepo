@@ -202,4 +202,4 @@ Site settings:
 - [ ] **Main thumbnail**: homepage or a key page; simple and clear; no complex multi-page views, no angled or tiled mockups.
 - [ ] **Hover thumbnail**: a different section or page; visually consistent with the main (colors, style, layout tone).
 - [ ] Neither contains: badges ("New", feature icons, corner labels), external logos or tool icons ("CMS", "Figma"), template/category names as text, CTAs or sales messaging ("Buy Now"), or excessive text.
-- [ ] After design changes, refresh the thumbnails and carousel images so they show the current design.
+- [ ] After design changes, refresh the thumbnails so they show the current design.

@@ -1601,6 +1601,11 @@ test('prepare_admin_template_fill generates read-only admin form data and fill-o
   });
   assert.deepEqual(bundle.missing_fields, []);
   assert.deepEqual(bundle.manual_uploads.secondary_thumbnail_urls, ['https://example.com/secondary.png']);
+  // The asset has a carousel image, but templates do not show carousel images:
+  // the bundle must not list them as an upload for Webflow Admin.
+  assert.equal('carousel_image_urls' in bundle.manual_uploads, false);
+  assert.equal('carousel_image_urls' in bundle.form_data, false);
+  assert.doesNotMatch(JSON.stringify(bundle), /carousel/i);
   assert.ok(bundle.console_script.includes('form[action="/admin/templates"]'));
   assert.match(bundle.console_script, /\['cost', data\.cost\]/);
   assert.doesNotMatch(bundle.console_script, /long_description_html/);
@@ -1709,7 +1714,7 @@ test('get_template_thumbnail resolves a version to fresh asset attachment links'
           height: 1080,
         },
         secondaryThumbnails: [{ url: 'https://airtable.example/fresh-secondary.png', filename: 'komanica-secondary.png' }],
-        carouselImages: [],
+        carouselImages: [{ url: 'https://airtable.example/fresh-carousel.png', filename: 'komanica-carousel.png' }],
       };
     },
   } as unknown as AirtableClient;
@@ -1735,7 +1740,6 @@ test('get_template_thumbnail resolves a version to fresh asset attachment links'
     source: { asset_id: string; version_id?: string; template_name: string };
     thumbnail: { url: string; filename?: string; width?: number } | null;
     secondary_thumbnails: Array<{ url: string }>;
-    carousel_images: unknown[];
     url_expiry_note: string;
     next_steps: string[];
   };
@@ -1748,7 +1752,9 @@ test('get_template_thumbnail resolves a version to fresh asset attachment links'
   assert.equal(data.thumbnail?.filename, 'komanica-thumbnail.png');
   assert.equal(data.thumbnail?.width, 1440);
   assert.equal(data.secondary_thumbnails.length, 1);
-  assert.deepEqual(data.carousel_images, []);
+  // The asset has a carousel image; the tool does not return it for Webflow Admin.
+  assert.equal('carousel_images' in data, false);
+  assert.doesNotMatch(JSON.stringify(data), /carousel/i);
   assert.match(data.url_expiry_note, /time-limited/i);
   assert.ok(data.next_steps.some((step) => step.includes('MRP ID (Override)')));
 });

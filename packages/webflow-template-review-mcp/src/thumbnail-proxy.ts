@@ -14,7 +14,7 @@ import type { TemplateReviewAssetThumbnails, TemplateReviewAttachment } from './
 export const THUMBNAIL_PROXY_PATH = '/thumbnail-proxy';
 export const THUMBNAIL_PROXY_DEFAULT_TTL_SECONDS = 60 * 60;
 
-export const THUMBNAIL_PROXY_KINDS = ['thumbnail', 'secondary', 'carousel'] as const;
+export const THUMBNAIL_PROXY_KINDS = ['thumbnail', 'secondary'] as const;
 export type ThumbnailProxyKind = (typeof THUMBNAIL_PROXY_KINDS)[number];
 
 export interface ThumbnailProxyClaims {
@@ -102,8 +102,7 @@ export function pickThumbnailAttachment(
   index: number,
 ): TemplateReviewAttachment | null {
   if (kind === 'thumbnail') return index === 0 ? thumbnails.thumbnail : null;
-  if (kind === 'secondary') return thumbnails.secondaryThumbnails[index] ?? null;
-  return thumbnails.carouselImages[index] ?? null;
+  return thumbnails.secondaryThumbnails[index] ?? null;
 }
 
 const PROXY_CORS_HEADERS: Record<string, string> = {

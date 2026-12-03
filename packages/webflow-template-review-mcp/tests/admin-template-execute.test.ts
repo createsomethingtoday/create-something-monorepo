@@ -11,7 +11,9 @@ import {
 import {
   buildThumbnailProxyUrl,
   handleThumbnailProxyRequest,
+  pickThumbnailAttachment,
   signThumbnailProxyClaims,
+  THUMBNAIL_PROXY_KINDS,
   verifyThumbnailProxySignature,
   type ThumbnailProxyClaims,
 } from '../src/thumbnail-proxy.js';
@@ -421,6 +423,43 @@ test('thumbnail proxy serves fresh bytes for a valid signed URL', async () => {
   assert.equal(response.headers.get('Content-Type'), 'image/png');
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
   assert.deepEqual(upstreamCalls, ['https://airtable.example/thumb.png']);
+});
+
+test('thumbnail proxy has no carousel kind', async () => {
+  assert.deepEqual([...THUMBNAIL_PROXY_KINDS], ['thumbnail', 'secondary']);
+
+  const withCarousel: TemplateReviewAssetThumbnails = {
+    ...thumbnails,
+    secondaryThumbnails: [{ url: 'https://airtable.example/secondary.png' }],
+    carouselImages: [{ url: 'https://airtable.example/carousel.png' }],
+  };
+  assert.equal(
+    pickThumbnailAttachment(withCarousel, 'secondary', 0)?.url,
+    'https://airtable.example/secondary.png',
+  );
+  assert.equal(pickThumbnailAttachment(withCarousel, 'secondary', 1), null);
+
+  // A link with kind=carousel is refused before the signature check or any fetch.
+  const url = new URL(
+    await buildThumbnailProxyUrl({
+      origin: 'https://worker.example',
+      secret: 'secret-1',
+      assetId: 'rec_asset_komanica',
+      kind: 'secondary',
+    }),
+  );
+  url.searchParams.set('kind', 'carousel');
+  let fetched = false;
+  const response = await handleThumbnailProxyRequest(url, {
+    secret: 'secret-1',
+    getThumbnails: async () => withCarousel,
+    fetchImpl: (async () => {
+      fetched = true;
+      return new Response(null, { status: 200 });
+    }) as typeof fetch,
+  });
+  assert.equal(response.status, 400);
+  assert.equal(fetched, false);
 });
 
 test('thumbnail proxy rejects expired links and bad signatures', async () => {
