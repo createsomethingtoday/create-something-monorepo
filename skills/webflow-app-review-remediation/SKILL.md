@@ -11,15 +11,7 @@ Do not promise approval. Source validation, a generated bundle, an installed rev
 
 ## Required inputs
 
-Ask for or locate:
-
-1. The exact findings and acceptance criteria issued to this App.
-2. The App source repository and the exact submitted or deployed revision, when available.
-3. The App type: Designer Extension, Data Client, or Hybrid.
-4. The partner's test environment and authorized accounts.
-5. The intended release path and the person authorized to deploy or resubmit.
-
-Work from the developer's own materials. Never import another partner's findings, internal reviewer discussion, customer data, credentials, or exploit payloads as examples.
+Locate or ask for: the exact findings and acceptance criteria issued to this App; the source and the exact submitted revision; the App type (Designer Extension, Data Client, or Hybrid); the test environment and authorized accounts; and the person authorized to deploy or resubmit. Work from the developer's own materials only.
 
 ## Handling and safety gate
 
@@ -33,13 +25,7 @@ Before planning code changes:
 
 Before applying any issued token, scope, consent, OAuth, session, or revocation finding, classify the credential's issuer, audience, protected resource, App capability, and type. Preserve the reviewer's wording, but do not silently assume an App-owned or third-party token/scope is a Webflow token/scope. Webflow OAuth and Data API requirements apply only to Webflow-issued credentials or credentials carrying authority over Webflow APIs, sites, users, or data. For third-party credentials, use the provider's documented architecture and label any additional recommendation as a `security control` or `open decision`. If the issued finding itself conflates authorities, mark `needs reviewer clarification` rather than implementing an unrelated Webflow consent screen or scope change.
 
-If a finding indicates a live credential exposure, unauthorized cross-tenant access, or an actively exploitable production path, open a separate containment lane first:
-
-1. Name the authorized security owner.
-2. Rotate or revoke affected credentials through the owning system.
-3. Preserve only the minimum non-secret evidence needed for triage.
-4. Decide listing or service containment through Webflow/AppSec and the partner's incident process.
-5. Resume remediation only after the owner confirms the safe test boundary.
+If a finding indicates a live credential exposure, unauthorized cross-tenant access, or an actively exploitable production path, open a separate containment lane first: name the authorized security owner, rotate or revoke the affected credentials through the owning system now, keep only the minimum non-secret evidence, and resume remediation after the owner confirms the safe test boundary.
 
 Do not place containment details in the partner-facing resubmission packet unless the authorized security owner approves them.
 
@@ -59,62 +45,28 @@ Create one row per finding:
 
 Resolve P1 items first, but keep containment ahead of ordinary P1 implementation. Treat `unassigned` findings as P1 for planning and evidence purposes unless the reviewer states otherwise — most real rejection emails carry no P0/P1 nomenclature, and an unlabeled finding still blocks resubmission.
 
-## Step 2 — Route the problem to the owning layer
+## Step 2 — Separate fixable work from open decisions
 
-Debug in this order:
-
-1. **State and data** (Database) — Is installation, tenant, site, user, credential, or lifecycle state correct and available?
-2. **Behavior** (Automation) — Do the extension, backend, OAuth flow, Custom Code lifecycle, build, and runtime behave correctly?
-3. **Policy decision** (Judgment) — Is an exception, policy interpretation, risk acceptance, or partner expectation still undecided?
-
-Code cannot close an open policy decision (Judgment). Record it as a blocker with an owner and continue only on independent findings.
-
-Common remediation lanes:
-
-- Authentication and object-level authorization
-- Credential storage and response minimization
-- Server-controlled outbound destinations and HTTPS enforcement
-- Safe serialization of generated code or attributes
-- Custom Code registration, pinning, removal, and publish prompts
-- Minimum OAuth scopes and server-side identity resolution
-- Production-only infrastructure and reproducible builds
-- Dependency reachability and upgrade evidence
-- OAuth, error recovery, accessibility, listing, and demo-flow accuracy
+Code cannot close an exception, a policy interpretation, or a risk acceptance. Record each one as an `open decision` (Judgment) with an owner, and continue only on independent findings. Typical fixable work: object-level authorization, credential handling, Custom Code lifecycle, scopes, builds, and listing or demo accuracy.
 
 ### Backend declaration findings
 
 Every App — Designer Extensions included — answers "Does your app run server-side code?" on the submission form (Yes if any part runs on a server the developer or a provider operates: an API, an OAuth callback, a webhook receiver, a chatbot backend, or a service a Designer Extension calls) and, if Yes, self-declares hosting model, runtime family and version, and hosting provider; Webflow does not verify the infrastructure. Four rulings follow from that:
 
-- A finding that cites an **end-of-life or vulnerable backend runtime** is a Behavior lane item. The remediation is to upgrade to a vendor-supported version and re-declare the runtime and version on the next **App Update** submission; a fixed server with a stale declaration is not resolved.
+- A finding that cites an **end-of-life or vulnerable backend runtime** is fixable work. The remediation is to upgrade to a vendor-supported version and re-declare the runtime and version on the next **App Update** submission; a fixed server with a stale declaration is not resolved.
 - A **mismatch between the declared hosting and the Install URL host** is a reviewer question to answer, not a blocker to fix. Explain the topology (proxy, CDN, separate API domain) in the reviewer response.
-- **Residual EOL-runtime risk** that the developer cannot close before resubmission is a Judgment lane item: route it to the ⚖️ exception flow with type **Security** and record the owner. Do not invent a new rule or threshold for it.
+- **Residual EOL-runtime risk** that the developer cannot close before resubmission is an open decision (Judgment): route it to the ⚖️ exception flow with type **Security** and record the owner. Do not invent a new rule or threshold for it.
 - An **"observed backend" note from the reviewer** — a backend seen in the bundle, injected script, or install flow that the declaration does not cover (a `.php` endpoint, API calls to a developer domain, a chatbot backend) — is a request to complete or correct the declaration on the next **App Update**, not a finding on its own. The reviewer's note never replaces the declaration; it stays the developer's attestation.
 
 ## Step 3 — Make an evidence-first plan
 
-Use `assets/remediation-plan.md`. For every P1 or unassigned finding define before editing:
-
-- the control that must become true;
-- the smallest code/configuration change that can make it true;
-- a positive test;
-- a negative or isolation test;
-- built-artifact evidence;
-- runtime evidence, if the finding concerns deployed behavior;
-- rollback or safe-disable behavior;
-- the authorized owner.
-
-Discover real symbols and paths before naming them. Never guess an import, endpoint, scope, or build command.
+Use `assets/remediation-plan.md`. For every P1 or unassigned finding, define before editing: the control that must become true, the smallest change, a positive test, a negative or isolation test, built-artifact evidence, runtime evidence when the finding concerns deployed behavior, a rollback, and the authorized owner. Discover real symbols and paths before naming them.
 
 ## Step 4 — Implement within the partner's release process
 
-For code changes:
-
-- Add the failing test or reproduction first when it is safe and deterministic.
-- Make the narrowest change that satisfies the acceptance criterion.
 - Keep development fallbacks out of the production artifact, including source maps and generated archives when those are submitted.
 - Prove a development-build claim with a marker that differs between the dependency's development and production output. Not proof on its own: a `dist/development` source-map path (react-router 7.x routes every consumer there; its production folder differs by one warnings flag), a bare `localhost` literal in a URL-parsing fallback or hostname blocklist (present in production builds too; App Review Preflight reports the bare literal as a Suggested update and only a localhost URL with a port, a path, or a tunnel host as a Required update), or the `telemetry.global` block the Webflow CLI writes into `webflow.json` (packaging hygiene: strip it or upgrade the CLI). When an issued finding rests only on those, record it as `needs reviewer clarification` with the artifact evidence instead of performing a rebuild that changes nothing.
 - Validate the final `bundle.zip`, manifest, source maps, dependency manifest, installation URL, and requested scopes—not only source files.
-- For backend changes, test authentication, object ownership, response minimization, and failure behavior independently.
 - For Custom Code changes, test registration, application, update, removal at site and page level, and the user-facing publish prompt.
 - For a Data Client/Hybrid Webflow OAuth `state` finding (Designer Extension-only: `N/A`, no partner-owned Install URL or callback): make the listing's Install URL an endpoint the partner owns that mints a fresh, single-use `state` per request, stores it server-side bound to the browser session with an expiry, and only then redirects to `webflow.com/oauth/authorize`. A fixed authorize URL cannot satisfy this. The callback verifies and consumes `state` in one operation before the code exchange and rejects any value that is missing, mismatched, expired, already used, or not bound to the session that started the request. Negative tests cover each of those, including a `state` minted by one client and completed in a different browser. The Install button under Apps & Integrations in the partner's own Workspace opens authorize with no `state`; it is a developer-only shortcut outside the customer install path and outside what review tests, so a broken developer-Workspace button is not a reason to loosen the callback. Test the customer flow from the listing's Install URL.
 
