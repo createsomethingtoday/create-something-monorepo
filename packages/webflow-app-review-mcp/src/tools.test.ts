@@ -707,6 +707,7 @@ describe('registerTools', () => {
       version_id: 'recVersion',
       message: 'Hi Wistia,\n\nThe `<script>` item was cut off — full text below.\n\nCheers',
       visibility: 'public',
+      confirm_public_reply: true,
     });
 
     const payload = parsePayload(result!);
@@ -782,6 +783,29 @@ describe('registerTools', () => {
     expect(parsePayload(unconfigured!)).toMatchObject({ ok: false, error: { code: 'ZENDESK_NOT_CONFIGURED' } });
   });
 
+  it('send_ticket_followup refuses a public reply without confirm_public_reply and sends an internal note without it', async () => {
+    const { server, handlers } = createServerHarness();
+    const client = {
+      getVersionById: vi.fn().mockResolvedValue({ versionId: 'recVersion', assetId: 'recAsset', zendeskTicketId: '1170775' }),
+      getAssetById: vi.fn().mockResolvedValue({ assetId: 'recAsset', appName: 'Wistia' }),
+    } as unknown as AirtableClient;
+    const addTicketComment = vi.fn().mockResolvedValue({ ticketId: '1170775', isPublic: false, auditId: 8, ticketStatus: 'open' });
+    registerTools(server, () => client, () => null, () => ({ addTicketComment }) as unknown as ZendeskClient);
+    const send = handlers.get('app_review_send_ticket_followup')!;
+
+    for (const args of [{ visibility: 'public' }, {}, { visibility: 'public', confirm_public_reply: false }]) {
+      const refused = parsePayload(await send({ version_id: 'recVersion', message: 'Hello', ...args }));
+      expect(refused).toMatchObject({ ok: false, error: { code: 'PUBLIC_REPLY_CONFIRMATION_REQUIRED' } });
+    }
+    expect(client.getVersionById).not.toHaveBeenCalled();
+    expect(addTicketComment).not.toHaveBeenCalled();
+
+    const internal = parsePayload(await send({ version_id: 'recVersion', message: 'Note for the team', visibility: 'internal' }));
+    expect(internal).toMatchObject({ ok: true, data: { visibility: 'internal' } });
+    expect(addTicketComment).toHaveBeenCalledTimes(1);
+    expect(addTicketComment.mock.calls[0]?.[1]?.isPublic).toBe(false);
+  });
+
   it('send_ticket_followup fails closed when Zendesk is unconfigured or the ticket link is missing', async () => {
     const { server, handlers } = createServerHarness();
     const client = {
@@ -799,6 +823,7 @@ describe('registerTools', () => {
       version_id: 'recVersion',
       message: 'Hello',
       visibility: 'public',
+      confirm_public_reply: true,
     });
     expect(parsePayload(noTicket!)).toMatchObject({ ok: false });
     expect(addTicketComment).not.toHaveBeenCalled();
@@ -809,6 +834,7 @@ describe('registerTools', () => {
       version_id: 'recVersion',
       message: 'Hello',
       visibility: 'public',
+      confirm_public_reply: true,
     });
     expect(parsePayload(unconfigured!)).toMatchObject({ ok: false });
   });
