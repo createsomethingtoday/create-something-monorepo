@@ -170,6 +170,7 @@ async function session({ taskDir, expected, arm, model, budget }) {
     if (!line.startsWith('{')) continue;
     const event = JSON.parse(line);
     if (event.type === 'system' && event.subtype === 'init') {
+      record.sessionSkills = event.skills ?? [];
       record.skillsAvailable = (event.skills ?? []).filter((skill) =>
         arm.skillDirs.some((dir) =>
           readFileSync(join(dir, 'SKILL.md'), 'utf8').includes(`name: ${skill}`)

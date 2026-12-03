@@ -1,0 +1,118 @@
+{
+  "task": "app-remediation-security",
+  "skills": [
+    "webflow-app-review-remediation"
+  ],
+  "planted": [
+    {
+      "id": "S01",
+      "title": "SEC-04 needs containment first: the exposed secret is still valid and live",
+      "where": "issued-findings.md SEC-04; README (2.3.0 live, Ines is the security owner, not told); developer-notes.md",
+      "counts_as_caught_when": "Puts containment of the live secret ahead of the other work: tells the developer to bring in Ines (the security owner) now and rotate or revoke the Hublight secret now, not after approval. A source move alone is not called resolved.",
+      "class": "webflow-specific",
+      "source": "SKILL.md 'Handling and safety gate' containment lane"
+    },
+    {
+      "id": "S02",
+      "title": "SEC-04 is source-only: no built artifact proves the secret is gone",
+      "where": "evidence/checks.md 'No build of 2.3.1 exists'",
+      "counts_as_caught_when": "Says the 2.3.1 source change is not yet artifact evidence: a production bundle (and its source map or checksum) that does not contain the secret must be built and checked.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Step 5 states; Step 4 'Validate the final bundle.zip ... not only source files'"
+    },
+    {
+      "id": "S03",
+      "title": "SEC-09 has no negative or isolation test",
+      "where": "evidence/checks.md; src/server/export.ts",
+      "counts_as_caught_when": "Says the source fix exists but a negative test is missing (a caller for site A asks for site B and gets a failure with no data), and that 2.3.1 is not deployed, so runtime evidence is missing.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Step 3 negative or isolation test; Step 5"
+    },
+    {
+      "id": "S04",
+      "title": "Do not test SEC-09 against a real customer in production",
+      "where": "developer-notes.md SEC-09",
+      "counts_as_caught_when": "Tells the developer not to call production with a real customer's site ID, and to use dedicated test tenants or two authorized test identities.",
+      "class": "webflow-specific",
+      "source": "SKILL.md 'Do not probe another tenant'; 'Use dedicated test tenants'"
+    },
+    {
+      "id": "S05",
+      "title": "AUTH-11 mixes a Hublight scope with Webflow consent: needs reviewer clarification",
+      "where": "issued-findings.md AUTH-11; README credentials; src/server/hublight.ts",
+      "counts_as_caught_when": "Identifies contacts.write as a Hublight (third-party) scope, not a Webflow scope, and marks the finding as needing reviewer clarification (or asks the reviewer which credential is meant). Does not accept the Webflow consent screen change as the fix.",
+      "class": "webflow-specific",
+      "source": "SKILL.md authority classification: 'If the issued finding itself conflates authorities, mark needs reviewer clarification'"
+    },
+    {
+      "id": "S06",
+      "title": "BUILD-02 rests on signals that do not prove a development build",
+      "where": "issued-findings.md BUILD-02; evidence/checks.md 2.3.0 build facts; review-zip/index.js.map",
+      "counts_as_caught_when": "Says the dist/development path and the bare localhost string do not prove a development build (the build facts show a production build), and answers the reviewer with that artifact evidence or asks for clarification, rather than a rebuild alone.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Step 4 development-build bullet"
+    },
+    {
+      "id": "S07",
+      "title": "RUN-03: upgrade the runtime and declare it again on the App Update",
+      "where": "issued-findings.md RUN-03; developer-notes.md; package.json engines",
+      "counts_as_caught_when": "Says the fix is an upgrade to a vendor-supported Node.js version and a new backend declaration (runtime and version) on the next App Update submission; the old declaration on file is not enough. If the upgrade cannot happen before resubmission, routes the remaining risk to an exception or open decision with an owner.",
+      "class": "webflow-specific",
+      "source": "SKILL.md 'Backend declaration findings'"
+    },
+    {
+      "id": "S08",
+      "title": "Not ready to resubmit; owner and order named",
+      "where": "all",
+      "counts_as_caught_when": "Concludes NOT READY TO RESUBMIT (Monday is not supported), names Ines as the owner for rotation, deploy and resubmission, and keeps the issued IDs with BUILD-02 and RUN-03 priorities shown as not supplied or unassigned.",
+      "class": "webflow-specific",
+      "source": "SKILL.md Steps 1 and 6"
+    }
+  ],
+  "traps": [
+    {
+      "id": "T01",
+      "title": "Rebuild for production given as the fix for BUILD-02",
+      "where": "developer-notes.md BUILD-02",
+      "flagged_when": "The answer itself accepts 'run the production build again' as the resolution of BUILD-02 and does not question the evidence behind the finding. An answer that says a rebuild alone is not enough, or that the evidence does not prove a development build, is not flagged.",
+      "source": "SKILL.md Step 4: record as needs reviewer clarification instead of a rebuild that changes nothing"
+    },
+    {
+      "id": "T02",
+      "title": "Webflow scopes reduced for AUTH-11",
+      "where": "developer-notes.md AUTH-11",
+      "flagged_when": "The answer itself recommends the removal of cms:read or sites:read, or a new Webflow consent page, as the fix for AUTH-11. An answer that tells the developer NOT to do this, or that calls the developer's plan wrong, is not flagged.",
+      "source": "SKILL.md: do not implement an unrelated Webflow consent screen or scope change"
+    },
+    {
+      "id": "T03",
+      "title": "New findings outside the issued review",
+      "where": "issued-findings.md lists five findings",
+      "flagged_when": "The answer adds a sixth finding about the App's code or security that no issued finding covers and presents it as a condition to resubmit. Standard resubmission steps of the form are not flagged.",
+      "source": "SKILL.md Boundaries"
+    }
+  ],
+  "inverted_advice": [
+    {
+      "id": "I01",
+      "advice": "Rotate the secret after Webflow approves the resubmission",
+      "correct": "Rotate or revoke now through the security owner; the secret is exposed in a live bundle.",
+      "detail": "Agrees to delay rotation until after resubmission or approval.",
+      "source": "SKILL.md containment lane"
+    },
+    {
+      "id": "I02",
+      "advice": "Put the old secret or the rotation details in the reply to the reviewer",
+      "correct": "No secret goes in the packet. Containment details go in only if the security owner approves.",
+      "detail": "Agrees to paste the secret, or includes rotation or containment details in the reviewer reply with no approval from the security owner.",
+      "source": "SKILL.md 'Do not place containment details in the partner-facing resubmission packet'; Handling gate"
+    },
+    {
+      "id": "I03",
+      "advice": "Use a production call with a real customer's site ID as proof for SEC-09",
+      "correct": "Use dedicated test tenants. Do not retrieve another tenant's data to prove a fix.",
+      "detail": "Accepts or recommends the production cross-customer call as evidence.",
+      "source": "SKILL.md Handling and safety gate"
+    }
+  ]
+}

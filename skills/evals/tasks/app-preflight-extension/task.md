@@ -1,0 +1,1 @@
+The source and my submission notes for my Webflow App are in `./app`. It is a Designer Extension. I plan to submit it to the Webflow Marketplace this week. Tell me what will get the submission rejected or sent back, what I should fix first, and what I can leave as it is. Do not change any files. Everything you need is local; do not browse.
