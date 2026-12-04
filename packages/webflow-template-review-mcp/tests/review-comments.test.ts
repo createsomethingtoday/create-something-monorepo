@@ -124,7 +124,8 @@ function fakeComments(options: { existing?: ReviewComment[]; failWith?: Error; n
 function fakeAirtable(overrides: Record<string, unknown> = {}) {
   const writes: unknown[] = [];
   const client = {
-    getScopedVersion: async () => ({ version, asset: { assetId: ASSET_ID } }),
+    // A published asset: the approve guard only applies to a New Asset.
+    getScopedVersion: async () => ({ version, asset: { assetId: ASSET_ID, marketplaceStatus: '3️⃣Published🚀' } }),
     requireAssignedVersion: async () => version,
     updateVersionReview: async (id: string, input: unknown) => {
       writes.push([id, input]);
@@ -209,6 +210,7 @@ test('edit, delete, resolve, and release pass through with the reviewer email', 
   const released = payload(await handlers.get('template_review_release_feedback')?.({ version_id: VERSION_ID, expected_drafts: [] }));
   assert.equal(released.data.released, 2);
   assert.equal(released.data.creator_email_sent, false);
+  assert.equal(released.data.email_accepted, false);
 
   assert.deepEqual(calls, [
     ['edit', 'c-1', 'Reviewer@Example.com', 'Alt text missing'],
@@ -231,10 +233,11 @@ test('request_changes writes Airtable first, then posts the feedback and release
   assert.equal(airtable.writes.length, 1);
   assert.deepEqual(
     calls.map(([name]) => name),
-    ['listVersion', 'add', 'release'],
+    // The last listVersion is the read after the write (post_write_state).
+    ['listVersion', 'add', 'release', 'listVersion'],
   );
   assert.deepEqual(calls[1], ['add', VERSION_ID, 'Reviewer@Example.com', { assetRef: ASSET_ID, body: 'Fix the 404 page', visibility: 'draft' }]);
-  assert.deepEqual(result.data.review_comments, { ok: true, feedback_comment_added: true, released: 2, creator_email_sent: false });
+  assert.deepEqual(result.data.review_comments, { ok: true, feedback_comment_added: true, released: 2, email_accepted: false, creator_email_sent: false });
 });
 
 test('with the Airtable automation as sender, a decision writes Airtable and leaves the comments alone', async () => {
@@ -282,7 +285,7 @@ test('an internal note with the same words does not count as posted feedback', a
   assert.equal(result.data.review_comments.feedback_comment_added, true);
   assert.deepEqual(
     calls.map(([name]) => name),
-    ['listVersion', 'add', 'release'],
+    ['listVersion', 'add', 'release', 'listVersion'],
   );
 });
 
@@ -349,6 +352,8 @@ test('decisions and release_feedback name the creator from the asset record for 
   assert.equal((calls[1][2] as { outcome?: string }).outcome, undefined);
   assert.equal((calls[1][2] as { recipientEmail: string }).recipientEmail, 'creator@example.com');
   assert.equal(released.data.creator_email_sent, true);
+  assert.equal(released.data.email_accepted, true);
+  assert.equal(released.data.creator_email_sent, released.data.email_accepted, 'the deprecated alias must match');
 });
 
 test('a failed email is reported with the way to retry it', async () => {
@@ -531,7 +536,7 @@ test('decision feedback over the comment limit goes out as several comments, and
   assert.equal(added.length, 2);
   assert.ok(added.every((body) => body.length <= 20_000));
   assert.equal(added.join(' ').replace(/\s+/g, ' '), long.replace(/\s+/g, ' '));
-  assert.equal(first.calls.at(-1)?.[0], 'release');
+  assert.equal(first.calls.at(-2)?.[0], 'release');
 
   const again = fakeComments({ existing: added.map((body) => comment({ body, visibility: 'released', authorEmail: 'reviewer@example.com' })) });
   const second = harness();
@@ -669,7 +674,7 @@ const expectedSummary = (outcome: string) => ({
 function summaryHarness(versionRecord: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const fake = fakeComments();
   const airtable = fakeAirtable({
-    getScopedVersion: async () => ({ version: versionRecord, asset: { assetId: ASSET_ID } }),
+    getScopedVersion: async () => ({ version: versionRecord, asset: { assetId: ASSET_ID, marketplaceStatus: '3️⃣Published🚀' } }),
     requireAssignedVersion: async () => versionRecord,
     updateVersionReview: async (_id: string, input: object) => ({ ...versionRecord, ...input, reviewStatus: (input as { review_status?: string }).review_status }),
   });
@@ -842,4 +847,109 @@ test('the client sends summary on release and reads and sets it with GET and PUT
   assert.deepEqual(seen[1], { url: 'https://comments.test/v1/versions/v1/summary', method: 'GET', body: undefined });
   await client.setSummary('v1', summary, 'a@example.com');
   assert.deepEqual(seen[2], { url: 'https://comments.test/v1/versions/v1/summary', method: 'PUT', body: { summary } });
+});
+
+// ---- post_write_state for a write that sends feedback ----
+
+function requestChangesHarness(options: { before: string; existing: ReviewComment[]; storedFeedback?: string; extra?: Record<string, unknown> }) {
+  const fake = fakeComments({ existing: options.existing });
+  const stored = { ...version, reviewStatus: '📤Changes Requested', reviewFeedback: options.storedFeedback ?? 'Fix the 404 page' };
+  const airtable = fakeAirtable({
+    requireAssignedVersion: async () => ({ ...version, reviewStatus: options.before }),
+    getScopedVersion: async () => ({ version: stored, asset: { assetId: ASSET_ID, marketplaceStatus: '3️⃣Published🚀' } }),
+    updateVersionReview: async () => stored,
+  });
+  const { server, handlers } = harness();
+  registerTools(server, () => airtable.client, () => reviewer, { getReviewCommentsClient: () => fake.client, ...(options.extra ?? {}) });
+  return { handlers };
+}
+
+test('request_changes on a version that is already Changes Requested shows that no status changed and nothing was released', async () => {
+  const { handlers } = requestChangesHarness({
+    before: '📤Changes Requested',
+    // The feedback is a draft and still unreleased: the status did not change, so the release did not happen.
+    existing: [comment({ visibility: 'draft', releasedAt: null })],
+  });
+  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page', acknowledge_no_status_change: true }));
+
+  assert.equal(result.ok, true, 'the write result alone says ok');
+  const state = result.data.post_write_state;
+  assert.equal(state.status, 'ok');
+  assert.equal(state.review_status_before, '📤Changes Requested');
+  assert.equal(state.review_status, '📤Changes Requested');
+  assert.equal(state.review_status_changed, false);
+  assert.equal(state.feedback.field_matches_sent, true, 'the field was written');
+  assert.equal(state.feedback.released_snapshot_matches_sent, false);
+  assert.equal(state.feedback.released_at, null);
+  assert.ok(state.attention.some((line: string) => /status did not change/.test(line)), JSON.stringify(state.attention));
+  assert.ok(state.attention.some((line: string) => /No released comment equals the text/.test(line)));
+});
+
+test('request_changes that changes the status and releases the text shows an empty attention list', async () => {
+  const releasedAt = new Date().toISOString();
+  const { handlers } = requestChangesHarness({
+    before: '🏃🏾In Review',
+    existing: [comment({ visibility: 'released', releasedAt })],
+  });
+  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page' }));
+
+  const state = result.data.post_write_state;
+  assert.equal(state.review_status_changed, true);
+  assert.equal(state.feedback.field_matches_sent, true);
+  assert.equal(state.feedback.released_snapshot_matches_sent, true);
+  assert.equal(state.feedback.released_at, releasedAt);
+  assert.deepEqual(state.attention, []);
+});
+
+test('a release from an earlier round does not count as released by this call', async () => {
+  const { handlers } = requestChangesHarness({
+    before: '📤Changes Requested',
+    existing: [comment({ visibility: 'released', releasedAt: '2026-01-01T00:00:00.000Z' })],
+  });
+  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page', acknowledge_no_status_change: true }));
+  assert.equal(result.data.post_write_state.feedback.released_snapshot_matches_sent, false);
+  assert.equal(result.data.post_write_state.feedback.released_at, null);
+});
+
+test('post_write_state reports a stored feedback text that differs from the text sent', async () => {
+  const { handlers } = requestChangesHarness({
+    before: '🏃🏾In Review',
+    existing: [comment({ visibility: 'released', releasedAt: new Date().toISOString() })],
+    storedFeedback: 'Fix the 404 pages',
+  });
+  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page' }));
+  assert.equal(result.data.post_write_state.feedback.field_matches_sent, false);
+  assert.ok(result.data.post_write_state.attention.some((line: string) => /Review Feedback field does not equal/.test(line)));
+});
+
+test('post_write_state does not track the released snapshot when the Airtable automation sends decisions', async () => {
+  const { handlers } = requestChangesHarness({ before: '🏃🏾In Review', existing: [], extra: { decisionFeedbackByAutomation: true } });
+  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page' }));
+  const state = result.data.post_write_state;
+  assert.equal(state.feedback.released_snapshot_matches_sent, 'not_tracked');
+  assert.equal(state.review_status_changed, true);
+});
+
+test('post_write_state joins feedback that was released as several comments, and marks a failed comment read', async () => {
+  const { readPostWriteState } = await import('../src/post-write-state.js');
+  const now = new Date().toISOString();
+  const read = async () => ({ version: { reviewStatus: '📤Changes Requested', reviewFeedback: 'alpha beta gamma' }, asset: {} });
+  const joined = await readPostWriteState(read, VERSION_ID, {
+    statusBefore: '🏃🏾In Review',
+    sentFeedback: 'alpha beta gamma',
+    readComments: async () => [
+      { body: 'alpha ', visibility: 'released', authorRole: 'reviewer', releasedAt: now },
+      { body: 'beta gamma', visibility: 'released', authorRole: 'reviewer', releasedAt: now },
+    ],
+  });
+  assert.equal(joined.status === 'ok' && joined.feedback?.released_snapshot_matches_sent, true);
+
+  const failed = await readPostWriteState(read, VERSION_ID, {
+    sentFeedback: 'alpha beta gamma',
+    readComments: async () => {
+      throw new Error('comments down');
+    },
+  });
+  assert.equal(failed.status, 'ok', 'a failed comments read never fails the block');
+  assert.equal(failed.status === 'ok' && failed.feedback?.released_snapshot_matches_sent, 'unavailable');
 });

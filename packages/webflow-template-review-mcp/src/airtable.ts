@@ -85,14 +85,25 @@ function assertNoRawHtmlInCreatorFeedback(field: 'review_feedback' | 'rejection_
 // saved and can change it (a backslash before punctuation is dropped; observed: Nooir,
 // 2026-11-23, a quoted "\@" reached the creator as "@"). The Review Status Trigger
 // automation sends the stored text to the creator, so a changed text must stop the decision.
+//
+// A list marker is also rewritten: "1)" is stored as "1.", and both mean the same list. The compare treats
+// them as equal, so a reviewer is not stopped for a change that the creator cannot see.
 function normalizeFeedbackText(text: string): string {
-  return text.replace(/\r\n/g, '\n').trim();
+  return text.replace(/\r\n/g, '\n').replace(/^(\s*)(\d+)[.)]/gm, '$1$2.').trim();
+}
+
+// Airtable also adds Markdown backslash escapes to the stored text (an underscore after a dot comes back as
+// "\_"). The creator sees the rendered character, so an added escape is not a change. This applies to the
+// STORED side only: a backslash that the reviewer sent and Airtable dropped ("\@" stored as "@") is a
+// change that the creator can see, and it must still stop the decision.
+function unescapeStoredMarkdown(text: string): string {
+  return text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 }
 
 /** Null when the stored text is the text that was sent; otherwise where they first differ. */
 export function findFeedbackTextChange(sent: string, stored: string): { index: number; sent: string; stored: string } | null {
   const a = normalizeFeedbackText(sent);
-  const b = normalizeFeedbackText(stored);
+  const b = normalizeFeedbackText(unescapeStoredMarkdown(stored));
   if (a === b) return null;
   let index = 0;
   while (index < a.length && index < b.length && a[index] === b[index]) index += 1;
@@ -100,23 +111,100 @@ export function findFeedbackTextChange(sent: string, stored: string): { index: n
   return { index, sent: a.slice(from, index + 30), stored: b.slice(from, index + 30) };
 }
 
-function assertFeedbackStoredAsSent(
-  field: 'review_feedback' | 'rejection_feedback',
-  sent: string | undefined,
-  stored: string | undefined,
+type FeedbackFieldName = 'review_feedback' | 'rejection_feedback';
+
+/** What happened to the field after the compare found a change. Only `restored` means the field holds the earlier text again. */
+export type FeedbackRestoreStatus =
+  | 'restored'
+  | 'restore_write_failed'
+  | 'restore_readback_failed'
+  | 'restore_readback_mismatch'
+  | 'kept_new_text'
+  | 'previous_text_unknown';
+
+export interface FeedbackRestoreResult {
+  field: FeedbackFieldName;
+  status: FeedbackRestoreStatus;
+  detail?: string;
+}
+
+function describeRestore(result: FeedbackRestoreResult): string {
+  const field = result.field;
+  switch (result.status) {
+    case 'restored':
+      return `The ${field} field was restored to the text it held before this call, and a read after the restore confirms it.`;
+    case 'kept_new_text':
+      return `The ${field} field now holds the new text as Airtable changed it. It was NOT restored, because keep_changed_feedback was set.`;
+    case 'previous_text_unknown':
+      return `The ${field} field now holds the new text as Airtable changed it. It was NOT restored, because the earlier text was not available to this call.`;
+    case 'restore_write_failed':
+      return `The ${field} field now holds the new text as Airtable changed it. The restore write FAILED (${result.detail ?? 'unknown error'}), so the field was NOT restored.`;
+    case 'restore_readback_failed':
+      return `A restore of the ${field} field was written, but the read after it FAILED (${result.detail ?? 'unknown error'}), so it is NOT confirmed. Read the field before you rely on it.`;
+    case 'restore_readback_mismatch':
+      return `A restore of the ${field} field was written, but the read after it does not equal the earlier text, so it is NOT confirmed. The field may hold changed text.`;
+  }
+}
+
+/**
+ * Compare each saved feedback field with what was sent. On a change, put the earlier text back, read the field
+ * again, and refuse with the result. The refusal says "restored" only when the read proves it.
+ */
+async function enforceFeedbackStoredAsSent(
+  fields: Array<{ field: FeedbackFieldName; sent: string | undefined; stored: string | undefined; previous: string | null | undefined; fieldKey: string }>,
   statusHeld: boolean,
-): void {
-  // A response without the field cannot be compared; Airtable returns it by name on every update.
-  if (sent === undefined || stored === undefined) return;
-  const change = findFeedbackTextChange(sent, stored);
-  if (change === null) return;
+  keepChanged: boolean,
+  restore: (fieldKey: string, previous: string) => Promise<void>,
+  readBack: (field: FeedbackFieldName) => Promise<string | undefined>,
+): Promise<void> {
+  const changed: Array<{ field: FeedbackFieldName; change: NonNullable<ReturnType<typeof findFeedbackTextChange>>; result: FeedbackRestoreResult }> = [];
+  for (const entry of fields) {
+    // A response without the field cannot be compared; Airtable returns it by name on every update.
+    if (entry.sent === undefined || entry.stored === undefined) continue;
+    const change = findFeedbackTextChange(entry.sent, entry.stored);
+    if (change === null) continue;
+    let result: FeedbackRestoreResult;
+    if (keepChanged) {
+      result = { field: entry.field, status: 'kept_new_text' };
+    } else if (entry.previous === undefined) {
+      result = { field: entry.field, status: 'previous_text_unknown' };
+    } else {
+      const previous = entry.previous ?? '';
+      try {
+        await restore(entry.fieldKey, previous);
+      } catch (error) {
+        changed.push({ field: entry.field, change, result: { field: entry.field, status: 'restore_write_failed', detail: error instanceof Error ? error.message : String(error) } });
+        continue;
+      }
+      try {
+        const after = await readBack(entry.field);
+        const holds = findFeedbackTextChange(previous, after ?? '') === null;
+        result = { field: entry.field, status: holds ? 'restored' : 'restore_readback_mismatch' };
+      } catch (error) {
+        result = { field: entry.field, status: 'restore_readback_failed', detail: error instanceof Error ? error.message : String(error) };
+      }
+    }
+    changed.push({ field: entry.field, change, result });
+  }
+  if (changed.length === 0) return;
+  const first = changed[0];
+  const restored = changed.every((item) => item.result.status === 'restored');
   throw new AirtableClientError(
     'FEEDBACK_TEXT_CHANGED',
-    `Airtable changed the ${field} text when it saved it (rich text Markdown), near "${change.sent}" (stored as "${change.stored}"). ` +
+    `Airtable changed the ${first.field} text when it saved it (rich text Markdown), near "${first.change.sent}" (stored as "${first.change.stored}"). ` +
       (statusHeld ? 'The review status was not changed and nothing was sent to the creator. ' : '') +
-      'Reword that part without Markdown characters such as a backslash, then send it again.',
+      changed.map((item) => describeRestore(item.result)).join(' ') +
+      ' Reword that part without Markdown characters such as a backslash, then send it again.',
     409,
-    { field, ...change, status_changed: false },
+    {
+      field: first.field,
+      ...first.change,
+      status_changed: false,
+      restored,
+      restore: changed.map((item) => item.result),
+      // True only when the read after the restore proved it. Never inferred.
+      field_holds_new_text: !restored,
+    },
   );
 }
 
@@ -625,6 +713,14 @@ export interface VersionReviewUpdateInput {
   mrp_id_overwrite?: string;
   reject_reason?: string;
   rejection_feedback?: string;
+  /**
+   * The text of each creator-facing feedback field before this call, from a fresh read: a string, or null when
+   * the field was empty. When the compare finds that Airtable changed the new text, the field is written back to
+   * this value and read again. A field that is not listed cannot be restored, and the refusal says so.
+   */
+  previous_feedback?: { review_feedback?: string | null; rejection_feedback?: string | null };
+  /** Opt in per call: leave the changed new text in the field and do not restore. The decision is still refused. */
+  keep_changed_feedback?: boolean;
 }
 
 export interface AssignReviewerInput {
@@ -2446,8 +2542,22 @@ export class AirtableClient {
     let updated = await this.updateRecord(TABLE_IDS.assetVersions, versionId, hasFeedback ? feedbackFields : fields);
     if (hasFeedback) {
       const stored = mapVersion(updated);
-      assertFeedbackStoredAsSent('review_feedback', input.review_feedback, stored.reviewFeedback, hasOther);
-      assertFeedbackStoredAsSent('rejection_feedback', input.rejection_feedback, stored.rejectionFeedback, hasOther);
+      await enforceFeedbackStoredAsSent(
+        [
+          { field: 'review_feedback', sent: input.review_feedback, stored: stored.reviewFeedback, previous: input.previous_feedback?.review_feedback, fieldKey: CONFIRMED_WRITE_FIELD_IDS.versions.reviewFeedback },
+          { field: 'rejection_feedback', sent: input.rejection_feedback, stored: stored.rejectionFeedback, previous: input.previous_feedback?.rejection_feedback, fieldKey: CONFIRMED_VERSION_FIELDS.rejectionFeedback },
+        ],
+        hasOther,
+        input.keep_changed_feedback === true,
+        async (fieldKey, previous) => {
+          await this.updateRecord(TABLE_IDS.assetVersions, versionId, { [fieldKey]: previous });
+        },
+        async (field) => {
+          const again = await this.getVersionById(versionId);
+          if (!again) throw new AirtableClientError('VERSION_NOT_FOUND', 'Template version not found.', 404, { version_id: versionId });
+          return field === 'review_feedback' ? again.reviewFeedback : again.rejectionFeedback;
+        },
+      );
       if (hasOther) {
         updated = await this.updateRecord(TABLE_IDS.assetVersions, versionId, otherFields);
         // Two requests leave a short window in which another save can replace the feedback

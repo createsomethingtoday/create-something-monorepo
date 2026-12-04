@@ -372,6 +372,31 @@ export const TEMPLATE_REVIEW_FIELD_MAP = {
       'items',
       'expected_total',
     ],
+    // Opt-in flags on the guarded writes. Each guard refuses by default; a flag applies to one call only.
+    decisionGuards: {
+      template_review_approve_version: ['acknowledge_unfinished_publishing'],
+      template_review_create_admin_template: ['confirm_may_go_live', 'confirm_not_approved'],
+      template_review_request_changes: ['acknowledge_no_status_change', 'keep_changed_feedback'],
+      template_review_reject_version: ['keep_changed_feedback'],
+      template_review_save_draft_feedback: ['keep_changed_feedback'],
+    },
+    // Block returned by approve, request_changes, create_admin_template and complete_admin_template.
+    postWriteState: [
+      'status',
+      'read_at',
+      'review_status',
+      'review_status_before',
+      'review_status_changed',
+      'asset_marketplace_status',
+      'publishing_progress',
+      'mrp_id_present',
+      'release_linked',
+      // request_changes only: the field equals the text sent, the released comments equal it, and when they were released.
+      'feedback.field_matches_sent',
+      'feedback.released_snapshot_matches_sent',
+      'feedback.released_at',
+      'attention',
+    ],
     reviewerAssignment: [
       'review_owner',
     ],
