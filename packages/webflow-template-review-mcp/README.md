@@ -794,8 +794,35 @@ Rules that matter:
 cd packages/webflow-template-review-mcp/worker
 pnpm install
 pnpm dev
-pnpm deploy
+pnpm run deploy
 ```
+
+Use `pnpm run deploy`, not `pnpm deploy`: `deploy` is also a pnpm built-in command, and `pnpm deploy` runs that
+built-in (it stops with `ERR_PNPM_NOTHING_TO_DEPLOY`) instead of this package's script. The same applies to
+any script that shares a name with a pnpm command.
+
+### Production rollback
+
+The production Worker is `webflow-template-review-mcp` (the top level of `worker/wrangler.toml`; pass no `--env`).
+Before every production deploy, record the version that is live now:
+
+```bash
+cd packages/webflow-template-review-mcp/worker
+pnpm exec wrangler deployments list
+```
+
+The last entry that serves 100% of traffic is the current version; write its version id down. To roll back,
+use that id:
+
+```bash
+pnpm exec wrangler rollback <prior-version-id>
+pnpm exec wrangler deployments list   # the prior version id must show at 100%
+```
+
+A rollback changes the Worker code only. It does not undo secret changes or Durable Object migrations, and it
+does not touch the access proxy Worker (`wrangler.access.toml`). After a rollback, call `tools/list` from an
+authenticated client and check that the tool list is the one you expect. Never run a dev command
+(`--env dev`) to roll back production.
 
 ### Isolated development Worker
 
