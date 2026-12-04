@@ -85,14 +85,25 @@ function assertNoRawHtmlInCreatorFeedback(field: 'review_feedback' | 'rejection_
 // saved and can change it (a backslash before punctuation is dropped; observed: Nooir,
 // 2026-11-23, a quoted "\@" reached the creator as "@"). The Review Status Trigger
 // automation sends the stored text to the creator, so a changed text must stop the decision.
+//
+// A list marker is also rewritten: "1)" is stored as "1.", and both mean the same list. The compare treats
+// them as equal, so a reviewer is not stopped for a change that the creator cannot see.
 function normalizeFeedbackText(text: string): string {
-  return text.replace(/\r\n/g, '\n').trim();
+  return text.replace(/\r\n/g, '\n').replace(/^(\s*)(\d+)[.)]/gm, '$1$2.').trim();
+}
+
+// Airtable also adds Markdown backslash escapes to the stored text (an underscore after a dot comes back as
+// "\_"). The creator sees the rendered character, so an added escape is not a change. This applies to the
+// STORED side only: a backslash that the reviewer sent and Airtable dropped ("\@" stored as "@") is a
+// change that the creator can see, and it must still stop the decision.
+function unescapeStoredMarkdown(text: string): string {
+  return text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 }
 
 /** Null when the stored text is the text that was sent; otherwise where they first differ. */
 export function findFeedbackTextChange(sent: string, stored: string): { index: number; sent: string; stored: string } | null {
   const a = normalizeFeedbackText(sent);
-  const b = normalizeFeedbackText(stored);
+  const b = normalizeFeedbackText(unescapeStoredMarkdown(stored));
   if (a === b) return null;
   let index = 0;
   while (index < a.length && index < b.length && a[index] === b[index]) index += 1;
@@ -114,9 +125,10 @@ function assertFeedbackStoredAsSent(
     'FEEDBACK_TEXT_CHANGED',
     `Airtable changed the ${field} text when it saved it (rich text Markdown), near "${change.sent}" (stored as "${change.stored}"). ` +
       (statusHeld ? 'The review status was not changed and nothing was sent to the creator. ' : '') +
+      `The ${field} field now holds the new text as Airtable changed it; the earlier text was not restored. ` +
       'Reword that part without Markdown characters such as a backslash, then send it again.',
     409,
-    { field, ...change, status_changed: false },
+    { field, ...change, status_changed: false, field_holds_new_text: true, field_restored: false },
   );
 }
 

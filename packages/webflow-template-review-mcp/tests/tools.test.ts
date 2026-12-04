@@ -754,6 +754,7 @@ test('approve_version requires reviewer ownership before mutation', async () => 
   const { server, handlers } = createServerHarness();
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const client = {
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: { marketplaceStatus: '3️⃣Published🚀' } }),
     requireAssignedVersion: async (...args: unknown[]) => {
       calls.push({ method: 'requireAssignedVersion', args });
       return { versionId: 'rec_version_1' };
@@ -1344,6 +1345,7 @@ test('set_checklist_items is hidden from read-only sessions', () => {
 test('approve_version warns about unchecked review checklist items without blocking', async () => {
   const { server, handlers } = createServerHarness();
   const client = {
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: { marketplaceStatus: '3️⃣Published🚀' } }),
     requireAssignedVersion: async () => ({
       versionId: 'rec_version_1',
       rawFields: {
@@ -1373,7 +1375,8 @@ test('approve_version emits no checklist warning when the checklist is complete 
   for (const raw of ['[x] one\n[x] two', undefined]) {
     const { server, handlers } = createServerHarness();
     const client = {
-      requireAssignedVersion: async () => ({
+      getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: { marketplaceStatus: '3️⃣Published🚀' } }),
+    requireAssignedVersion: async () => ({
         versionId: 'rec_version_1',
         rawFields: { [TEMPLATE_REVIEW_FIELD_MAP.confirmed.versions.reviewChecklist]: raw },
       }),
@@ -1900,7 +1903,7 @@ test('create_admin_template POSTs the template payload, records the MRP ID, and 
 
   registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn: fetchStub } });
 
-  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica' });
+  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica', confirm_may_go_live: true });
 
   assert.ok(result);
   const payload = parsePayload(result);
@@ -1943,7 +1946,7 @@ test('create_admin_template fails closed without the marketplace admin key and s
   registerTools(server, () => ({ requireAssignedVersion: async () => ({}),
     getReviewContext: async () => adminCreateContext() }) as unknown as AirtableClient, () => reviewer, {});
 
-  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica' });
+  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica', confirm_may_go_live: true });
   assert.ok(result);
   const payload = parsePayload(result);
   assert.equal(payload.ok, false);
@@ -1969,7 +1972,7 @@ test('create_admin_template refuses to duplicate an asset that already has a Tem
   } as unknown as AirtableClient;
   registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn: fetchStub } });
 
-  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica' });
+  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica', confirm_may_go_live: true });
   assert.ok(result);
   const payload = parsePayload(result);
   assert.equal(payload.ok, false);
@@ -1994,7 +1997,7 @@ test('create_admin_template sends the first valid address when the asset lists s
   } as unknown as AirtableClient;
   registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn: fetchStub } });
 
-  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica' });
+  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica', confirm_may_go_live: true });
   assert.ok(result);
   const payload = parsePayload(result);
   assert.equal(payload.ok, true, JSON.stringify(payload.error));
@@ -2017,7 +2020,7 @@ test('create_admin_template refuses without a support contact', async () => {
   } as unknown as AirtableClient;
   registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn: fetchStub } });
 
-  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica' });
+  const result = await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_komanica', confirm_may_go_live: true });
   assert.ok(result);
   const payload = parsePayload(result);
   assert.equal(payload.ok, false);
@@ -2147,7 +2150,7 @@ test('create and complete admin template refuse a version not assigned to the ca
       getReviewContext: async () => adminCreateContext({ mrpIdOverride: '6ac54eddbb8a7def85e05871' }),
     } as unknown as AirtableClient;
     registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn } });
-    const payload = parsePayload((await handlers.get(tool)?.({ version_id: 'rec_version_komanica' }))!);
+    const payload = parsePayload((await handlers.get(tool)?.({ version_id: 'rec_version_komanica', confirm_may_go_live: true }))!);
     assert.equal(payload.ok, false, tool);
     assert.equal((payload.error as { code?: string })?.code, 'VERSION_NOT_ASSIGNED', tool);
   }
@@ -2860,4 +2863,246 @@ test('link_version_ticket verifies the ticket belongs to this creator before rel
   registerTools(unconfigured.server, () => client, () => reviewer);
   assert.equal(parsePayload((await unconfigured.handlers.get('template_review_link_version_ticket')?.({ version_id: 'recVersionZD', ticket_id: '1200001', expected_current_ticket_id: null, confirm_replace: true }))!).error?.code, 'ZENDESK_NOT_CONFIGURED');
   assert.equal(writes.length, 2);
+});
+
+// ---- Publishing guard, live-listing confirmation, and read-after-write state ----
+
+const PUBLISHED = '3️⃣Published🚀';
+const TEMPLATE_ID_FIXTURE = '6ac54eddbb8a7def85e05871';
+
+function approveClient(options: {
+  asset?: Record<string, unknown>;
+  version?: Record<string, unknown>;
+  writes?: unknown[];
+  readAfterWrite?: () => Promise<unknown>;
+}) {
+  let reads = 0;
+  return {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    getScopedVersion: async () => {
+      reads += 1;
+      // The first read is the guard read before the write; later reads are the read after the write.
+      if (reads > 1 && options.readAfterWrite) return options.readAfterWrite();
+      return { version: { versionId: 'rec_version_1', ...(options.version ?? {}) }, asset: options.asset ?? {} };
+    },
+    updateVersionReview: async (...args: unknown[]) => {
+      options.writes?.push(args);
+      return { versionId: 'rec_version_1', reviewStatus: '✅Approved' };
+    },
+  } as unknown as AirtableClient;
+}
+
+async function runApprove(client: AirtableClient, args: Record<string, unknown> = {}) {
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => client, () => reviewer);
+  return parsePayload((await handlers.get('template_review_approve_version')?.({ version_id: 'rec_version_1', ...args }))!);
+}
+
+test('approve_version refuses a New Asset with unfinished publishing steps and lists what is missing', async () => {
+  const writes: unknown[] = [];
+  const client = approveClient({
+    writes,
+    asset: { marketplaceStatus: '1️⃣Upcoming' },
+    version: { publishingChecklist: '[x] Create the template\n[ ] Attach the thumbnail\n[ ] Set the release' },
+  });
+  const payload = await runApprove(client);
+
+  assert.equal(payload.ok, false);
+  const error = payload.error as { code?: string; details?: { missing?: string[] } };
+  assert.equal(error.code, 'PUBLISHING_INCOMPLETE');
+  const missing = error.details?.missing ?? [];
+  assert.ok(missing.some((line) => /item 2 .*Attach the thumbnail/.test(line)), JSON.stringify(missing));
+  assert.ok(missing.some((line) => /item 3 .*Set the release/.test(line)));
+  assert.ok(missing.some((line) => /No Template ID/.test(line)));
+  assert.ok(missing.some((line) => /No release is linked/.test(line)));
+  assert.equal(writes.length, 0, 'a refused approval must not write');
+});
+
+test('approve_version approves an unfinished New Asset only with acknowledge_unfinished_publishing, and warns', async () => {
+  const writes: unknown[] = [];
+  const client = approveClient({ writes, asset: { marketplaceStatus: '1️⃣Upcoming' }, version: { publishingChecklist: '[ ] one' } });
+  const payload = await runApprove(client, { acknowledge_unfinished_publishing: true });
+
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  assert.equal(writes.length, 1);
+  assert.match((payload.data as { warnings: string[] }).warnings.join(' '), /unfinished publishing steps/);
+  // Anything other than true still refuses.
+  const refused = await runApprove(approveClient({ asset: { marketplaceStatus: '1️⃣Upcoming' }, version: { publishingChecklist: '[ ] one' } }), {
+    acknowledge_unfinished_publishing: false,
+  });
+  assert.equal((refused.error as { code?: string }).code, 'PUBLISHING_INCOMPLETE');
+});
+
+test('approve_version approves a finished New Asset and an asset that has been live, without a flag', async () => {
+  const finished = await runApprove(
+    approveClient({
+      asset: { marketplaceStatus: '1️⃣Upcoming', mrpIdOverride: TEMPLATE_ID_FIXTURE },
+      version: { releaseId: 'rec_release_1', publishingChecklist: '[x] one\n[x] two' },
+    }),
+  );
+  assert.equal(finished.ok, true, JSON.stringify(finished.error));
+
+  // A release passed in the same call counts as linked.
+  const releasePassed = await runApprove(
+    approveClient({ asset: { marketplaceStatus: '1️⃣Upcoming', mrpIdOverride: TEMPLATE_ID_FIXTURE }, version: { publishingChecklist: '[x] one' } }),
+    { release_record_id: 'rec_release_2' },
+  );
+  assert.equal(releasePassed.ok, true, JSON.stringify(releasePassed.error));
+
+  const live = await runApprove(approveClient({ asset: { marketplaceStatus: PUBLISHED }, version: { publishingChecklist: '[ ] one' } }));
+  assert.equal(live.ok, true, 'the guard applies to a New Asset only');
+  const dated = await runApprove(approveClient({ asset: { publishedDate: '2026-01-02' }, version: { publishingChecklist: '[ ] one' } }));
+  assert.equal(dated.ok, true);
+});
+
+test('approve_version returns post_write_state from a read after the write', async () => {
+  const writes: unknown[] = [];
+  const client = approveClient({
+    writes,
+    asset: { marketplaceStatus: PUBLISHED },
+    readAfterWrite: async () => ({
+      // The automation changed the record after the write; the state shows what is stored now.
+      version: { versionId: 'rec_version_1', reviewStatus: '🔁Response to Review', releaseId: 'rec_release_1', publishingChecklist: '[x] a\n[ ] b\n[ ] c' },
+      asset: { marketplaceStatus: 'Error: Publishing Checklist Incomplete', mrpIdOverride: TEMPLATE_ID_FIXTURE },
+    }),
+  });
+  const payload = await runApprove(client);
+
+  assert.equal(payload.ok, true);
+  const state = (payload.data as { post_write_state: Record<string, unknown> }).post_write_state;
+  assert.equal(state.status, 'ok');
+  assert.equal(state.source, 'read_after_write');
+  assert.equal(state.review_status, '🔁Response to Review');
+  assert.equal(state.asset_marketplace_status, 'Error: Publishing Checklist Incomplete');
+  assert.deepEqual(state.publishing_progress, { checked: 1, total: 3 });
+  assert.equal(state.mrp_id_present, true);
+  assert.equal(state.release_linked, true);
+  assert.equal(typeof state.read_at, 'string');
+});
+
+test('a failed read after the write is marked unavailable and never fails the write', async () => {
+  const writes: unknown[] = [];
+  const client = approveClient({
+    writes,
+    asset: { marketplaceStatus: PUBLISHED },
+    readAfterWrite: async () => {
+      throw new Error('Airtable timed out');
+    },
+  });
+  const payload = await runApprove(client);
+
+  assert.equal(payload.ok, true, 'the write succeeded, so the tool succeeds');
+  assert.equal(writes.length, 1);
+  const state = (payload.data as { post_write_state: { status: string; reason: string } }).post_write_state;
+  assert.equal(state.status, 'unavailable');
+  assert.match(state.reason, /timed out/);
+});
+
+test('request_changes returns post_write_state and survives a failed read', async () => {
+  for (const failing of [false, true]) {
+    const { server, handlers } = createServerHarness();
+    let reads = 0;
+    const client = {
+      requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+      getScopedVersion: async () => {
+        reads += 1;
+        if (failing) throw new Error('read failed');
+        return { version: { versionId: 'rec_version_1', reviewStatus: '📤Changes Requested' }, asset: { marketplaceStatus: PUBLISHED } };
+      },
+      updateVersionReview: async () => ({ versionId: 'rec_version_1', reviewStatus: '📤Changes Requested' }),
+    } as unknown as AirtableClient;
+    registerTools(server, () => client, () => reviewer);
+
+    const payload = parsePayload((await handlers.get('template_review_request_changes')?.({ version_id: 'rec_version_1', review_feedback: '1) Fix it.' }))!);
+    assert.equal(payload.ok, true, JSON.stringify(payload.error));
+    const state = (payload.data as { post_write_state: { status: string; review_status?: string } }).post_write_state;
+    assert.equal(state.status, failing ? 'unavailable' : 'ok');
+    if (!failing) assert.equal(state.review_status, '📤Changes Requested');
+    assert.ok(reads >= 1);
+  }
+});
+
+function createToolHarness(contextOverrides: Record<string, unknown> = {}, canPublish = true) {
+  const { server, handlers } = createServerHarness();
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetchStub = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init: init ?? {} });
+    return new Response(JSON.stringify({ _id: TEMPLATE_ID_FIXTURE, slug: 'northwind', status: 'DRAFT' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  const publishingWrites: unknown[] = [];
+  const client = {
+    requireAssignedVersion: async () => ({}),
+    getReviewContext: async () => ({ ...adminCreateContext(contextOverrides), canPublish }),
+    updateAssetPublishing: async (assetId: string, input: unknown) => {
+      publishingWrites.push({ assetId, input });
+      return {};
+    },
+    getScopedVersion: async () => ({
+      version: { versionId: 'rec_version_1', reviewStatus: '✅Approved' },
+      asset: { marketplaceStatus: PUBLISHED, mrpIdOverride: TEMPLATE_ID_FIXTURE },
+    }),
+  } as unknown as AirtableClient;
+  registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn: fetchStub } });
+  return { handlers, calls, publishingWrites };
+}
+
+test('create_admin_template refuses without confirm_may_go_live and writes nothing', async () => {
+  const { handlers, calls, publishingWrites } = createToolHarness();
+  for (const args of [{}, { confirm_may_go_live: false }]) {
+    const payload = parsePayload((await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_1', ...args }))!);
+    assert.equal(payload.ok, false);
+    assert.equal((payload.error as { code?: string }).code, 'LIVE_CONFIRMATION_REQUIRED');
+  }
+  assert.equal(calls.length, 0, 'no Admin call');
+  assert.equal(publishingWrites.length, 0, 'no MRP ID write');
+});
+
+test('create_admin_template refuses a version that is not publish-ready unless confirm_not_approved is true', async () => {
+  const refusing = createToolHarness({}, false);
+  const refused = parsePayload((await refusing.handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_1', confirm_may_go_live: true }))!);
+  assert.equal(refused.ok, false);
+  assert.equal((refused.error as { code?: string }).code, 'NOT_PUBLISH_READY');
+  assert.equal(refusing.calls.length, 0);
+  assert.equal(refusing.publishingWrites.length, 0);
+
+  const allowed = createToolHarness({}, false);
+  const created = parsePayload(
+    (await allowed.handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_1', confirm_may_go_live: true, confirm_not_approved: true }))!,
+  );
+  assert.equal(created.ok, true, JSON.stringify(created.error));
+  assert.equal(allowed.calls.length, 1);
+  const warnings = (created.data as { warnings: string[] }).warnings.join(' ');
+  assert.match(warnings, /not publish-ready/);
+  assert.match(warnings, /can become public as soon as the MRP ID is recorded/);
+});
+
+test('create_admin_template returns post_write_state with the Marketplace status and MRP ID read after the write', async () => {
+  const { handlers } = createToolHarness();
+  const payload = parsePayload((await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_1', confirm_may_go_live: true }))!);
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  const state = (payload.data as { post_write_state: Record<string, unknown> }).post_write_state;
+  assert.equal(state.status, 'ok');
+  assert.equal(state.asset_marketplace_status, PUBLISHED, 'the readback shows the listing went live');
+  assert.equal(state.mrp_id_present, true);
+});
+
+test('the create and approve tool descriptions warn about the guards', () => {
+  const { server, descriptions } = (() => {
+    const descriptions = new Map<string, string>();
+    const server = {
+      registerTool() {},
+      tool(name: string, ...args: unknown[]) {
+        if (typeof args[0] === 'string') descriptions.set(name, args[0]);
+      },
+    } as unknown as McpServer;
+    return { server, descriptions };
+  })();
+  registerTools(server, () => ({}) as AirtableClient, () => reviewer);
+  assert.match(descriptions.get('template_review_create_admin_template') ?? '', /can become public as soon as the MRP ID is recorded/);
+  assert.match(descriptions.get('template_review_create_admin_template') ?? '', /confirm_may_go_live/);
+  assert.match(descriptions.get('template_review_approve_version') ?? '', /PUBLISHING_INCOMPLETE/);
+  assert.match(descriptions.get('template_review_approve_version') ?? '', /post_write_state/);
 });

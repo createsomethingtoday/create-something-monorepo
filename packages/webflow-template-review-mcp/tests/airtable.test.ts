@@ -2235,6 +2235,26 @@ test('findFeedbackTextChange ignores line endings and outer whitespace, and repo
   assert.match(change?.stored ?? '', /hello@example/);
 });
 
+test('findFeedbackTextChange treats "1)" and "1." list markers as the same text', () => {
+  assert.equal(findFeedbackTextChange('1) Fix the link.\n2) Add alt text.', '1. Fix the link.\n2. Add alt text.\n'), null);
+  assert.equal(findFeedbackTextChange('  3) Indented item', '  3. Indented item'), null);
+  // The same marker in the middle of a line is text, not a list marker.
+  assert.notEqual(findFeedbackTextChange('See step 1) first.', 'See step 1. first.'), null);
+  // A real change after the marker is still found.
+  const change = findFeedbackTextChange('1) Fix the link.', '1. Fix the links.');
+  assert.ok(change);
+  assert.match(change?.sent ?? '', /link\./);
+});
+
+test('findFeedbackTextChange ignores backslash escapes that Airtable added to the stored text, but not a dropped one', () => {
+  // Stored side only: an underscore after a dot comes back as "\\_", and the creator sees the same text.
+  assert.equal(findFeedbackTextChange('See page.html_final and *bold*.', 'See page.html\\_final and \\*bold\\*.'), null);
+  // A backslash that was sent and that Airtable dropped is visible to the creator and still counts as a change.
+  assert.notEqual(findFeedbackTextChange('hello\\@example.com', 'hello@example.com'), null);
+  // A real difference next to an escape is still found.
+  assert.notEqual(findFeedbackTextChange('a_b', 'a\\_c'), null);
+});
+
 test('updateVersionReview holds the status change when Airtable stores different feedback text', async () => {
   const bodies: Array<Record<string, unknown>> = [];
   const client = new AirtableClient({
@@ -2263,6 +2283,11 @@ test('updateVersionReview holds the status change when Airtable stores different
       assert.equal(error.code, 'FEEDBACK_TEXT_CHANGED');
       assert.equal(error.status, 409);
       assert.match(error.message, /status was not changed/);
+      // The field was written before the compare and is not restored: the refusal says so plainly.
+      assert.match(error.message, /review_feedback field now holds the new text/);
+      assert.match(error.message, /not restored/);
+      assert.equal((error.details as { field_holds_new_text?: boolean }).field_holds_new_text, true);
+      assert.equal((error.details as { field_restored?: boolean }).field_restored, false);
       return true;
     },
   );

@@ -48,6 +48,7 @@ import {
 } from './review-comments.js';
 import { observeTemplateHandoff, templateHandoffRequestSchema } from './handoff-observation.js';
 import { CHECKLIST_KIND_VALUES, parseChecklist } from './checklist.js';
+import { findPublishingGap, readPostWriteState } from './post-write-state.js';
 import {
   COMMUNITY_QUEUE_WRITE_TOOL_NAMES,
   registerCommunityQueueTools,
@@ -308,6 +309,10 @@ function releaseFeedbackSummary(version: Parameters<typeof buildDecisionSummary>
 /** How the "feedback is ready" email went, in the shape every release result carries. */
 function emailResult(notification: ReleaseNotification | undefined): Record<string, unknown> {
   return {
+    // email_accepted: the email service accepted the message. It is not proof of delivery, and it does not
+    // show the comment thread; read the comments to confirm what the creator can see.
+    email_accepted: notification?.status === 'sent',
+    // Deprecated alias of email_accepted, kept for one release for callers outside this repository. Remove it next release.
     creator_email_sent: notification?.status === 'sent',
     ...(notification ? { notification } : {}),
     ...(notification?.status === 'none' && notification.reason === 'no_recipient'
@@ -1864,20 +1869,38 @@ export function registerTools(
 
   server.tool(
     'template_review_create_admin_template',
-    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID.',
+    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID. WARNING: the listing can become public as soon as the MRP ID is recorded (observed: live within seconds, before checklist, release or approval), so the tool refuses without confirm_may_go_live=true, and refuses when the version is not approved (publish-ready) unless confirm_not_approved=true. The result includes post_write_state, read from the record after the write.',
     {
       version_id: z.string().min(1),
+      confirm_may_go_live: z.boolean().optional().describe('Required, true. Set it only after you told the reviewer, in this conversation, that the listing can become public as soon as the MRP ID is recorded (before checklist, release or approval) and they accepted that specific risk. A general approval of the write is not this acceptance: ask first. Default false (refuses).'),
+      confirm_not_approved: z.boolean().optional().describe('Opt in per call, only after the reviewer accepted, in this conversation, creating the template before approval. Never set it to get past a refusal on your own. Default false (refuses).'),
       support_email: z.string().email().optional().describe('Support contact; defaults to the first valid creator email on the asset.'),
       support_url: z.string().url().optional(),
       record_mrp_id: z.boolean().optional().describe('Write the new Template ID to 👀ℹ️MRP ID (Override). Defaults to true.'),
     },
-    async ({ version_id, support_email, support_url, record_mrp_id }) => {
+    async ({ version_id, support_email, support_url, record_mrp_id, confirm_may_go_live, confirm_not_approved }) => {
       try {
+        if (confirm_may_go_live !== true) {
+          throw new AirtableClientError(
+            'LIVE_CONFIRMATION_REQUIRED',
+            'Creating the template can make the listing public as soon as the MRP ID is recorded, before the checklist, release or approval. Nothing was written. Pass confirm_may_go_live=true only after the reviewer has accepted this.',
+            400,
+            { version_id },
+          );
+        }
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         await getClient().requireAssignedVersion(version_id, actingReviewer);
         const context = await getClient().getReviewContext(version_id, actingReviewer);
         const fillBundle = prepareAdminTemplateFill(context, { includeScript: false, includeBookmarklet: false });
+        if (!fillBundle.readiness.can_publish && confirm_not_approved !== true) {
+          throw new AirtableClientError(
+            'NOT_PUBLISH_READY',
+            'The version is not publish-ready (not approved, according to the MCP capability flags). Nothing was written. Approve first, or pass confirm_not_approved=true after the reviewer accepts creating the template early.',
+            409,
+            { version_id, review_status: fillBundle.readiness.review_status ?? null },
+          );
+        }
         if (fillBundle.missing_fields.length > 0) {
           throw new AirtableClientError(
             'ADMIN_FORM_INCOMPLETE',
@@ -1914,8 +1937,9 @@ export function registerTools(
           warnings.push(`The asset lists ${creatorEmails.length} creator emails; sent ${supportEmail} as the support email. Pass support_email to choose another.`);
         }
         if (!fillBundle.readiness.can_publish) {
-          warnings.push('This version is not currently publish-ready according to MCP capability flags. Confirm approval state before relying on the created template.');
+          warnings.push('Created although the version is not publish-ready (confirm_not_approved=true). Confirm approval state before relying on the created template.');
         }
+        warnings.push('The listing can become public as soon as the MRP ID is recorded. Check post_write_state.asset_marketplace_status.');
 
         const form = fillBundle.form_data.admin_form;
         const thumbnailUrl = fillBundle.form_data.thumbnail_image_url;
@@ -1965,6 +1989,7 @@ export function registerTools(
             ? NEXT_STEPS_AFTER_CREATE
             : [`Record ${result.templateId} in 👀ℹ️MRP ID (Override) with template_review_update_asset_publishing (complete_admin_template needs it).`, ...NEXT_STEPS_AFTER_CREATE],
           warnings,
+          post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id),
           note: mrpIdRecorded
             ? 'Next, run template_review_complete_admin_template for this version. The Admin URL is for reference only.'
             : `The Template ID was not recorded on the asset. Record ${result.templateId} first, then run template_review_complete_admin_template.`,
@@ -1977,7 +2002,7 @@ export function registerTools(
 
   server.tool(
     'template_review_complete_admin_template',
-    'Server-side Webflow write: finish a created template\'s Admin fields without opening Admin. Sends the Airtable-derived thumbnail (fresh link), Category, Primary Tag, Type, Cost, Description and Detail Page Path through the key-authenticated PUT /admin/api/mrp/airtable route, then reads the record back and reports each field as stored, mismatch or unverifiable. Writes only to the Template ID recorded on the asset in 👀ℹ️MRP ID (Override), for a version assigned to the calling reviewer. Requires the marketplace admin key and an explicit reviewer request.',
+    'Server-side Webflow write: finish a created template\'s Admin fields without opening Admin. Sends the Airtable-derived thumbnail (fresh link), Category, Primary Tag, Type, Cost, Description and Detail Page Path through the key-authenticated PUT /admin/api/mrp/airtable route, then reads the record back and reports each field as stored, mismatch or unverifiable. The result also includes post_write_state, read from the Airtable record after the write. Writes only to the Template ID recorded on the asset in 👀ℹ️MRP ID (Override), for a version assigned to the calling reviewer. Requires the marketplace admin key and an explicit reviewer request.',
     {
       version_id: z.string().min(1),
       mrp_id: MONGO_TEMPLATE_ID.optional().describe('Optional check: must equal the Template ID recorded on the asset.'),
@@ -2055,6 +2080,7 @@ export function registerTools(
           fields: checks,
           all_stored: checks.every((check) => check.status === 'stored'),
           warnings,
+          post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id),
           next_steps: NEXT_STEPS_AFTER_CREATE.slice(1),
         });
       } catch (error) {
@@ -2263,7 +2289,7 @@ export function registerTools(
 
   server.tool(
     'template_review_request_changes',
-    'Reviewer-safe write: set a template version to changes-requested and attach reviewer feedback using the authenticated reviewer identity.',
+    'Reviewer-safe write: set a template version to changes-requested and attach reviewer feedback using the authenticated reviewer identity. The result includes post_write_state, read from the record after the write: the status, whether it changed in this call, and whether the feedback was stored and released as sent. Report that, not the write result. If the version was already Changes Requested, the status does not change and nothing may be released.',
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1),
@@ -2277,6 +2303,7 @@ export function registerTools(
         const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
         // Read before the write, so the email recipient never costs a saved status.
         const noticeAsset = reviewComments ? (await getClient().getScopedVersion(version_id)).asset : undefined;
+        const writeStartedAt = new Date();
         const updatedVersion = await getClient().updateVersionReview(version_id, {
           review_owner: { id: reviewer.airtableCollaboratorId },
           review_status: '📤Changes Requested',
@@ -2290,6 +2317,12 @@ export function registerTools(
           ...(reviewComments && actorEmail
             ? { review_comments: await sendDecisionFeedback('template_review_request_changes', reviewComments, version_id, assignedVersion.assetId, actorEmail, review_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'changes_requested'), templateDecisionSummary(updatedVersion, 'changes_requested')) }
             : {}),
+          post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id, {
+            statusBefore: assignedVersion.reviewStatus ?? null,
+            sentFeedback: review_feedback,
+            startedAt: writeStartedAt,
+            ...(reviewComments && actorEmail && !runtimeConfig.decisionFeedbackByAutomation ? { readComments: () => reviewComments.listVersion(version_id, actorEmail) } : {}),
+          }),
         });
       } catch (error) {
         return asError(error);
@@ -3121,19 +3154,33 @@ export function registerTools(
 
   server.tool(
     'template_review_approve_version',
-    'Approve a template version. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress.',
+    'Approve a template version. Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.',
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
+      acknowledge_unfinished_publishing: z
+        .boolean()
+        .optional()
+        .describe('Opt in per call, only after the reviewer accepted, in this conversation, approving with the listed steps open. Never set it to get past a refusal on your own. Default false (refuses).'),
     },
-    async ({ version_id, release_record_id }) => {
+    async ({ version_id, release_record_id, acknowledge_unfinished_publishing }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
         const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
-        // Read before the write, so the email recipient never costs a saved status.
-        const noticeAsset = reviewComments ? (await getClient().getScopedVersion(version_id)).asset : undefined;
+        // Read before the write: the email recipient and the publishing guard never cost a saved status.
+        const scoped = await getClient().getScopedVersion(version_id);
+        const noticeAsset = reviewComments ? scoped.asset : undefined;
+        const publishingGap = findPublishingGap(scoped.version, scoped.asset, release_record_id);
+        if (publishingGap.missing.length > 0 && acknowledge_unfinished_publishing !== true) {
+          throw new AirtableClientError(
+            'PUBLISHING_INCOMPLETE',
+            'This New Asset has unfinished publishing steps. Approving it can trigger an Airtable error status and sends nothing to the creator. Nothing was written. Finish the steps, or pass acknowledge_unfinished_publishing=true after the reviewer accepts the gap.',
+            409,
+            { version_id, missing: publishingGap.missing },
+          );
+        }
         const updatedVersion = await getClient().updateVersionReview(version_id, {
           review_owner: { id: reviewer.airtableCollaboratorId },
           review_status: '✅Approved',
@@ -3144,11 +3191,15 @@ export function registerTools(
           acting_reviewer: actingReviewer,
           // Advisory only. Express reviews intentionally skip items, so "all checked"
           // is not the correct gate and approval must not be blocked on it.
-          warnings: reviewChecklistWarnings(assignedVersion),
+          warnings: [
+            ...reviewChecklistWarnings(assignedVersion),
+            ...(publishingGap.missing.length > 0 ? ['Approved with unfinished publishing steps (acknowledge_unfinished_publishing=true): ' + publishingGap.missing.join(' ')] : []),
+          ],
           updated_version: updatedVersion,
           ...(reviewComments && actorEmail
             ? { review_comments: await sendDecisionFeedback('template_review_approve_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, undefined, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'approved'), templateDecisionSummary(updatedVersion, 'approved')) }
             : {}),
+          post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id, { statusBefore: scoped.version.reviewStatus ?? null }),
         });
       } catch (error) {
         return asError(error);

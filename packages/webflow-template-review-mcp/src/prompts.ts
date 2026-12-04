@@ -37,6 +37,7 @@ Write boundaries:
 - template_review_create_ticket opens a NEW ticket to a template creator and emails them; use it only for outreach the reviewer explicitly asked to send (not for submission feedback, which has its own ticket), and pass confirm_send=true to record that approval.
 - After creating a ticket for a version, ask the reviewer whether it should replace the version's linked review ticket; only then call template_review_link_version_ticket (confirm_replace=true). Never relink silently — decision emails follow the linked ticket.
 - Review comments (when the comment tools are present): template_review_add_comment with visibility "draft" or "internal" saves text that the creator cannot read, and an agent may save one when the reviewer asks for it. When the reviewer asks for a draft or a draft comment for the creator, use template_review_add_comment, not template_review_save_draft_feedback (that tool writes the Airtable Review Feedback field, which is not in the comment thread). template_review_release_feedback is CREATOR-FACING: it shows every draft on the version to the creator and emails them, and it cannot be undone. Call it only when the reviewer asked for that exact send in this conversation, after you called template_review_list_comments and showed the reviewer the text of every draft. Pass those drafts as expected_drafts; when the tool answers that the drafts changed, read the thread again and show the reviewer the drafts again before another send. A saved draft is never an approval to send.
+- A write result that says ok shows only that the write was accepted: report the post_write_state block (read from the record after the write), not the write result. Guard flags (acknowledge_unfinished_publishing, confirm_may_go_live, confirm_not_approved) are set per call, only after the reviewer accepted that risk; never set one to get past a refusal on your own.
 - Read-only sessions do not expose write tools; report the blocker instead of widening scope.`;
 
 const REVIEW_CONTEXT = `You are assisting Webflow's Template Review Team. Keep recommendations concrete, operational, and aligned with the Airtable review workflow.
@@ -139,7 +140,7 @@ Report \`rubricCoverage\` as \`partial_published_site_validation\` unless a sepa
 | \`template_review_set_review_status\` | Update status (e.g. In Review) |
 | \`template_review_save_draft_feedback\` | Save the decision message to the Airtable Review Feedback field without changing status; this is not a thread comment |
 | \`template_review_set_checklist_items\` | Check off 📝Review Checklist items as you complete them |
-| \`template_review_request_changes\` | Send back with feedback |
+| \`template_review_request_changes\` | Send back with feedback; report \`post_write_state\` |
 | \`template_review_get_ticket_thread\` | Read the creator's Zendesk thread for this version (what they said, what we sent) |
 | \`template_review_send_ticket_followup\` | Reply on the linked Zendesk ticket — creator-facing, only on explicit request |
 | \`template_review_list_comments\` | Read the review comments on a version: sent comments, creator replies, private notes, drafts (when the comment tools are present) |
@@ -147,7 +148,7 @@ Report \`rubricCoverage\` as \`partial_published_site_validation\` unless a sepa
 | \`template_review_search_comments\` | Read comments across versions, newest first: by reviewer, asset, kind (sent, draft, internal, creator reply) or date |
 | \`template_review_add_comment\` | Save a draft for the creator or a private note; the creator cannot read either |
 | \`template_review_release_feedback\` | Send every draft on the version to the creator — creator-facing, cannot be undone, only on explicit request, with \`expected_drafts\` from the list you showed the reviewer |
-| \`template_review_approve_version\` | Approve |
+| \`template_review_approve_version\` | Approve. No feedback parameter: it emails the saved Review Feedback field. Refuses a New Asset with unfinished publishing steps (PUBLISHING_INCOMPLETE) unless \`acknowledge_unfinished_publishing\` is true; report \`post_write_state\`, not the write result |
 | \`template_review_reject_version\` | Reject with reasons |
 
 ### Working the Checklists
@@ -181,7 +182,7 @@ Automated validation and sandbox evidence do not approve, reject, request change
 | \`template_review_prepare_admin_template_update_execute\` | Execute-mode: console script that PUTs metadata changes to an existing template (diff table + confirm; preserves untouched checkbox booleans) |
 | \`template_review_prepare_admin_template_thumbnail_execute\` | Execute-mode: console script that uploads the Airtable thumbnail as the template's tall thumbnail (confirm-gated) |
 | \`template_review_prepare_admin_template_verify\` | Read-only: console script that GETs the Admin template record and prints a field-by-field match table against Airtable (writes nothing) |
-| \`template_review_create_admin_template\` | Server-side Webflow write: create the marketplace template (MRP + Admin record) from the Airtable version via the key-authenticated route, record the Template ID in the MRP ID override, and return the Admin URL plus what is left to finish there |
+| \`template_review_create_admin_template\` | Server-side Webflow write: create the marketplace template (MRP + Admin record) from the Airtable version via the key-authenticated route, record the Template ID in the MRP ID override, and return the Admin URL plus what is left to finish there. The listing can become public as soon as the MRP ID is recorded: it needs \`confirm_may_go_live\` and, when the version is not approved, \`confirm_not_approved\` |
 | \`template_review_complete_admin_template\` | Server-side Webflow write: push the remaining Admin fields for a created template and read them back — only on an explicit reviewer request |
 | \`template_review_list_releases\` | Available releases to attach |
 | \`template_review_update_asset_metadata\` | Update name, description, thumbnails |
@@ -191,7 +192,11 @@ Automated validation and sandbox evidence do not approve, reject, request change
 
 Preferred sequence for a new template, all through the MCP once the reviewer
 asks for it:
-1. \`create_admin_template\` with the version_id. It creates the MRP and Admin
+1. \`create_admin_template\` with the version_id. Tell the reviewer first that the
+   listing can become public as soon as the MRP ID is recorded (seen live within
+   seconds, before checklist, release or approval); pass \`confirm_may_go_live\`
+   only after they accept, and \`confirm_not_approved\` only if they accept
+   creating before approval. It creates the MRP and Admin
    record server-side, writes the new Template ID into the MRP ID override, and
    returns the Template ID. It refuses when required form fields are missing,
    when the site already has a template, or when no support contact exists.
@@ -324,7 +329,9 @@ the CMS is still manual.
 4. The analyzer is a tool, not a judge — use human judgment for design quality
 5. Lead with data: cite returned identifiers when present, page paths, and metrics; never invent check IDs
 6. Feedback must be actionable: tell creators exactly what to fix
-7. When evidence is incomplete, report the gap and required manual check instead of choosing a decision`;
+7. When evidence is incomplete, report the gap and required manual check instead of choosing a decision
+8. A write result that says ok shows only that the write was accepted. Report the \`post_write_state\` block (review status, Marketplace status, publishing progress, Template ID, release) from the read after the write, and say when it is unavailable. Read \`review_status_changed\` and \`attention\`: a request_changes on a version that is already Changes Requested returns ok but changes no status and may release nothing. An Airtable automation can change the record after the write
+9. A guard flag (\`acknowledge_unfinished_publishing\`, \`confirm_may_go_live\`, \`confirm_not_approved\`) is set per call, only after the reviewer accepted the named risk in this conversation. Never set it to get past a refusal on your own`;
 
 export function registerPrompts(server: McpServer): void {
   // Workflow orchestration prompt — teaches agents the full review process.
