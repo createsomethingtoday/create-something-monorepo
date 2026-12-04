@@ -375,12 +375,15 @@ export const TEMPLATE_REVIEW_FIELD_MAP = {
     // Opt-in flags on the guarded writes. Each guard refuses by default; a flag applies to one call only.
     decisionGuards: {
       template_review_approve_version: ['acknowledge_unfinished_publishing'],
+      template_review_complete_publishing: ['acknowledge_unfinished_publishing'],
       template_review_create_admin_template: ['confirm_may_go_live', 'confirm_not_approved'],
       template_review_request_changes: ['acknowledge_no_status_change', 'keep_changed_feedback'],
       template_review_reject_version: ['keep_changed_feedback'],
       template_review_save_draft_feedback: ['keep_changed_feedback'],
+      template_review_update_version_review: ['keep_changed_feedback'],
     },
-    // Block returned by approve, request_changes, create_admin_template and complete_admin_template.
+    // Block returned by approve, request_changes, reject, save_draft_feedback, link_version_ticket, create_admin_template,
+    // complete_admin_template and complete_publishing (with approve_version).
     postWriteState: [
       'status',
       'read_at',
@@ -391,8 +394,17 @@ export const TEMPLATE_REVIEW_FIELD_MAP = {
       'publishing_progress',
       'mrp_id_present',
       'release_linked',
-      // request_changes only: the field equals the text sent, the released comments equal it, and when they were released.
+      // Which signal decided "New Asset" (published_date_present, marketplace_status_published_or_delisted, no_published_date_and_status_not_published_or_delisted).
+      'new_asset.is_new',
+      'new_asset.signal',
+      // Only when the ticket link changed in the call.
+      'ticket.id',
+      'ticket.id_before',
+      // Feedback block (writes that send or save feedback): the field equals the text sent, the released comments equal it, and when they were released.
       'feedback.field_matches_sent',
+      // The stored text differs from the sent text only by Markdown escapes that Airtable added (field_matches_sent stays true).
+      'feedback.field_differs_only_by_markdown_escapes',
+      'feedback.markdown_escaped_characters',
       'feedback.released_snapshot_matches_sent',
       'feedback.released_at',
       'attention',

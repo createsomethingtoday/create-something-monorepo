@@ -811,6 +811,8 @@ test('complete_publishing requires reviewer ownership before workflow mutation',
       calls.push({ method: 'requireAssignedVersion', args });
       return { versionId: 'rec_version_1' };
     },
+    // The approval guard reads the version and asset first; this asset has been live, so nothing is missing.
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: { marketplaceStatus: PUBLISHED } }),
     completePublishing: async (...args: unknown[]) => {
       calls.push({ method: 'completePublishing', args });
       return {
@@ -1403,6 +1405,8 @@ test('whole-field checklist overwrite is no longer reachable through update_vers
   const calls: Array<Record<string, unknown>> = [];
   const client = {
     requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    // The earlier feedback text is read before a feedback write.
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: {} }),
     updateVersionReview: async (_versionId: string, input: Record<string, unknown>) => {
       calls.push(input);
       return { versionId: 'rec_version_1' };
@@ -3201,4 +3205,243 @@ test('the request_changes description names both guards and their flags', () => 
   assert.match(text, /keep_changed_feedback/);
   assert.match(descriptions.get('template_review_reject_version') ?? '', /keep_changed_feedback/);
   assert.match(descriptions.get('template_review_save_draft_feedback') ?? '', /keep_changed_feedback/);
+});
+
+// ---- follow-up: read-back fixes (items 1, 3, 4) and guard gaps (items 5, 6, 7) ----
+
+test('post_write_state shows a text that differs only by Markdown escapes, and still reports field_matches_sent', async () => {
+  const { readPostWriteState } = await import('../src/post-write-state.js');
+  const read = (stored: string) => async () => ({ version: { reviewStatus: '📤Changes Requested', reviewFeedback: stored }, asset: {} });
+  const escaped = await readPostWriteState(read('Rename file.name\\_one and other\\_two.'), 'rec_version_1', { sentFeedback: 'Rename file.name_one and other_two.' });
+  assert.equal(escaped.status, 'ok');
+  if (escaped.status !== 'ok') return;
+  assert.equal(escaped.feedback?.field_matches_sent, true);
+  assert.equal(escaped.feedback?.field_differs_only_by_markdown_escapes, true);
+  assert.deepEqual(escaped.feedback?.markdown_escaped_characters, ['_']);
+  assert.ok(escaped.attention.some((line) => /Markdown escapes/.test(line)));
+
+  const same = await readPostWriteState(read('Plain text.'), 'rec_version_1', { sentFeedback: 'Plain text.' });
+  assert.equal(same.status === 'ok' && same.feedback?.field_differs_only_by_markdown_escapes, false);
+  assert.deepEqual(same.status === 'ok' && same.feedback?.markdown_escaped_characters, []);
+
+  // An escape that the reviewer sent is not an added escape.
+  const sent = await readPostWriteState(read('Keep a\\_b as is.'), 'rec_version_1', { sentFeedback: 'Keep a\\_b as is.' });
+  assert.equal(sent.status === 'ok' && sent.feedback?.field_differs_only_by_markdown_escapes, false);
+});
+
+test('post_write_state names the new ticket only when the ticket link changed in the call', async () => {
+  const { readPostWriteState } = await import('../src/post-write-state.js');
+  const read = async () => ({ version: { reviewStatus: '🏃🏾In Review', zendeskTicketId: '5002' }, asset: {} });
+  const changed = await readPostWriteState(read, 'rec_version_1', { ticketBefore: '5001', expectStatusChange: false });
+  assert.equal(changed.status === 'ok' && changed.ticket?.id, '5002');
+  assert.equal(changed.status === 'ok' && changed.ticket?.id_before, '5001');
+  assert.ok(changed.status === 'ok' && changed.attention.some((line) => /5001 -> 5002/.test(line)));
+  const unchanged = await readPostWriteState(read, 'rec_version_1', { ticketBefore: '5002', expectStatusChange: false });
+  assert.equal(unchanged.status === 'ok' && unchanged.ticket, undefined);
+  const noBefore = await readPostWriteState(read, 'rec_version_1', {});
+  assert.equal(noBefore.status === 'ok' && noBefore.ticket, undefined);
+});
+
+test('save_draft_feedback returns post_write_state and does not warn about an unchanged status', async () => {
+  const { server, handlers } = createServerHarness();
+  const client = {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1', reviewStatus: '🏃🏾In Review', reviewFeedback: 'Earlier.' }),
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', reviewStatus: '🏃🏾In Review', reviewFeedback: 'Rename file.name\\_one.' }, asset: { marketplaceStatus: PUBLISHED } }),
+    updateVersionReview: async () => ({ versionId: 'rec_version_1' }),
+  } as unknown as AirtableClient;
+  registerTools(server, () => client, () => reviewer);
+  const payload = parsePayload((await handlers.get('template_review_save_draft_feedback')?.({ version_id: 'rec_version_1', review_feedback: 'Rename file.name_one.' }))!);
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  const state = (payload.data as { post_write_state: { status: string; attention: string[]; feedback: { field_matches_sent: boolean; field_differs_only_by_markdown_escapes: boolean } } }).post_write_state;
+  assert.equal(state.status, 'ok');
+  assert.equal(state.feedback.field_matches_sent, true);
+  assert.equal(state.feedback.field_differs_only_by_markdown_escapes, true);
+  assert.ok(!state.attention.some((line) => /status did not change/.test(line)), 'a draft is not expected to change the status');
+});
+
+test('reject_version returns post_write_state that compares the rejection feedback field', async () => {
+  const { server, handlers } = createServerHarness();
+  const client = {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1', reviewStatus: '🏃🏾In Review' }),
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', reviewStatus: '❌Rejected', rejectionFeedback: 'Not original.', reviewFeedback: 'Unrelated text.' }, asset: { marketplaceStatus: PUBLISHED } }),
+    updateVersionReview: async () => ({ versionId: 'rec_version_1', reviewStatus: '❌Rejected' }),
+  } as unknown as AirtableClient;
+  registerTools(server, () => client, () => reviewer);
+  const payload = parsePayload((await handlers.get('template_review_reject_version')?.({ version_id: 'rec_version_1', reject_reason: 'Quality', rejection_feedback: 'Not original.' }))!);
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  const state = (payload.data as { post_write_state: { review_status: string; review_status_changed: boolean; feedback: { field_matches_sent: boolean } } }).post_write_state;
+  assert.equal(state.review_status, '❌Rejected');
+  assert.equal(state.review_status_changed, true);
+  assert.equal(state.feedback.field_matches_sent, true, 'the rejection field is compared, not the review feedback field');
+});
+
+test('update_version_review passes the earlier feedback text for a restore, and keep_changed_feedback only when set', async () => {
+  const inputs: Array<Record<string, unknown>> = [];
+  const client = {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', reviewFeedback: 'Earlier review.', rejectionFeedback: 'Earlier rejection.' }, asset: {} }),
+    updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
+      inputs.push(input);
+      return { versionId: 'rec_version_1' };
+    },
+  } as unknown as AirtableClient;
+  const run = async (args: Record<string, unknown>) => {
+    const { server, handlers } = createServerHarness();
+    registerTools(server, () => client, () => reviewer);
+    return parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', ...args }))!);
+  };
+  await run({ review_feedback: 'New review.' });
+  assert.deepEqual(inputs[0].previous_feedback, { review_feedback: 'Earlier review.' });
+  assert.equal('keep_changed_feedback' in inputs[0], false);
+  await run({ rejection_feedback: 'New rejection.', keep_changed_feedback: true });
+  assert.deepEqual(inputs[1].previous_feedback, { rejection_feedback: 'Earlier rejection.' });
+  assert.equal(inputs[1].keep_changed_feedback, true);
+  await run({ quality_rating: 'x' });
+  assert.equal('previous_feedback' in inputs[2], false, 'no feedback field, no earlier text needed');
+});
+
+test('update_version_review refuses before any write when the earlier text cannot be read', async () => {
+  const inputs: Array<Record<string, unknown>> = [];
+  const failures: Array<() => unknown> = [
+    () => {
+      throw new Error('read failed');
+    },
+    () => Promise.reject(new Error('Airtable timed out')),
+  ];
+  for (const fail of failures) {
+    const client = {
+      requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+      getScopedVersion: async () => fail(),
+      updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
+        inputs.push(input);
+        return { versionId: 'rec_version_1' };
+      },
+    } as unknown as AirtableClient;
+    for (const args of [{ review_feedback: 'New review.' }, { rejection_feedback: 'New rejection.' }]) {
+      const { server, handlers } = createServerHarness();
+      registerTools(server, () => client, () => reviewer);
+      const payload = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', ...args }))!);
+      assert.equal(payload.ok, false);
+      const error = payload.error as { code?: string; message?: string };
+      assert.equal(error.code, 'EARLIER_FEEDBACK_UNREADABLE');
+      assert.match(error.message ?? '', /could not be read/);
+      assert.match(error.message ?? '', /restore would not be possible/);
+      assert.match(error.message ?? '', /Nothing was written/);
+    }
+  }
+  assert.equal(inputs.length, 0, 'a refused call must not write');
+});
+
+test('update_version_review does not read the earlier text when no feedback field is sent', async () => {
+  let reads = 0;
+  const inputs: Array<Record<string, unknown>> = [];
+  const client = {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    getScopedVersion: async () => {
+      reads += 1;
+      throw new Error('read failed');
+    },
+    updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
+      inputs.push(input);
+      return { versionId: 'rec_version_1' };
+    },
+  } as unknown as AirtableClient;
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => client, () => reviewer);
+  const payload = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', quality_rating: 'x' }))!);
+  assert.equal(payload.ok, true);
+  assert.equal(reads, 0);
+  assert.equal(inputs.length, 1);
+});
+
+test('update_version_review writes when the earlier text is legitimately empty, and restores to the empty text', async () => {
+  const inputs: Array<Record<string, unknown>> = [];
+  const client = {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    // An empty field comes back as a version without the text.
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: {} }),
+    updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
+      inputs.push(input);
+      return { versionId: 'rec_version_1' };
+    },
+  } as unknown as AirtableClient;
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => client, () => reviewer);
+  const payload = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', review_feedback: 'New review.' }))!);
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  assert.equal(inputs.length, 1);
+  assert.deepEqual(inputs[0].previous_feedback, { review_feedback: null });
+});
+
+function completePublishingClient(options: { asset?: Record<string, unknown>; version?: Record<string, unknown>; writes?: unknown[] }) {
+  return {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', ...(options.version ?? {}) }, asset: options.asset ?? {} }),
+    completePublishing: async (...args: unknown[]) => {
+      options.writes?.push(args);
+      return { updatedVersion: { versionId: 'rec_version_1', reviewStatus: '✅Approved' }, updatedAsset: {}, resolvedRelease: {}, resolvedLocalDate: '2026-03-18' };
+    },
+  } as unknown as AirtableClient;
+}
+
+async function runCompletePublishing(client: AirtableClient, args: Record<string, unknown> = {}) {
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => client, () => reviewer);
+  return parsePayload((await handlers.get('template_review_complete_publishing')?.({ version_id: 'rec_version_1', release_record_id: 'rec_release_1', ...args }))!);
+}
+
+test('complete_publishing with approval refuses a New Asset with unfinished steps, and names the signal that decided', async () => {
+  const writes: unknown[] = [];
+  const client = completePublishingClient({ writes, asset: { marketplaceStatus: 'Draft' }, version: { publishingChecklist: '[x] one\n[ ] two' } });
+  const payload = await runCompletePublishing(client, { approve_version: true });
+  assert.equal(payload.ok, false);
+  const error = payload.error as { code?: string; message?: string; details?: { missing: string[]; new_asset_detection: { signal: string; is_new: boolean } } };
+  assert.equal(error.code, 'PUBLISHING_INCOMPLETE');
+  assert.match(error.message ?? '', /no_published_date_and_status_not_published_or_delisted/);
+  assert.ok(error.details?.missing.some((line) => /item 2/.test(line)));
+  assert.ok(error.details?.missing.some((line) => /No Template ID/.test(line)));
+  assert.ok(!error.details?.missing.some((line) => /No release/.test(line)), 'this call attaches a release itself');
+  assert.equal(error.details?.new_asset_detection.is_new, true);
+  assert.equal(writes.length, 0, 'a refused call writes nothing');
+});
+
+test('complete_publishing with approval proceeds with acknowledge_unfinished_publishing, and its own fills are not gaps', async () => {
+  const acknowledged = await runCompletePublishing(
+    completePublishingClient({ asset: { marketplaceStatus: 'Draft' }, version: { publishingChecklist: '[ ] one' } }),
+    { approve_version: true, acknowledge_unfinished_publishing: true },
+  );
+  assert.equal(acknowledged.ok, true, JSON.stringify(acknowledged.error));
+  assert.ok((acknowledged.data as { post_write_state?: unknown }).post_write_state, 'the approving call returns post_write_state');
+
+  const filled = await runCompletePublishing(
+    completePublishingClient({ asset: { marketplaceStatus: 'Draft' }, version: { publishingChecklist: '[ ] one' } }),
+    { approve_version: true, mark_all_publishing_items: true, mrp_id_overwrite: TEMPLATE_ID_FIXTURE },
+  );
+  assert.equal(filled.ok, true, 'marking every item and writing the Template ID closes those gaps');
+
+  const noApproval = await runCompletePublishing(completePublishingClient({ asset: { marketplaceStatus: 'Draft' }, version: { publishingChecklist: '[ ] one' } }));
+  assert.equal(noApproval.ok, true, 'without approval there is no guard');
+  assert.equal((noApproval.data as { post_write_state?: unknown }).post_write_state, undefined);
+
+  const live = await runCompletePublishing(completePublishingClient({ asset: { marketplaceStatus: PUBLISHED }, version: { publishingChecklist: '[ ] one' } }), { approve_version: true });
+  assert.equal(live.ok, true, 'an asset that has been live is not guarded');
+});
+
+test('the New Asset signal is named in the approve refusal and in post_write_state', async () => {
+  const { detectNewAsset } = await import('../src/post-write-state.js');
+  assert.equal(detectNewAsset({ publishedDate: '2026-01-02' }).signal, 'published_date_present');
+  assert.equal(detectNewAsset({ marketplaceStatus: PUBLISHED }).signal, 'marketplace_status_published_or_delisted');
+  assert.deepEqual(detectNewAsset({ marketplaceStatus: 'Draft' }), {
+    is_new: true,
+    signal: 'no_published_date_and_status_not_published_or_delisted',
+    marketplace_status: 'Draft',
+    published_date_present: false,
+  });
+  const refused = await runApprove(approveClient({ asset: { marketplaceStatus: 'Draft' }, version: { publishingChecklist: '[ ] one' } }));
+  const error = refused.error as { message?: string; details?: { new_asset_detection: { signal: string } } };
+  assert.match(error.message ?? '', /no_published_date_and_status_not_published_or_delisted/);
+  assert.equal(error.details?.new_asset_detection.signal, 'no_published_date_and_status_not_published_or_delisted');
+  const approved = await runApprove(approveClient({ asset: { publishedDate: '2026-01-02' } }));
+  const state = (approved.data as { post_write_state: { new_asset: { is_new: boolean; signal: string } } }).post_write_state;
+  assert.deepEqual({ is_new: state.new_asset.is_new, signal: state.new_asset.signal }, { is_new: false, signal: 'published_date_present' });
 });

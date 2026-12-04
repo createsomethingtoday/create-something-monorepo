@@ -100,6 +100,16 @@ function unescapeStoredMarkdown(text: string): string {
   return text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 }
 
+/**
+ * The characters that carry a Markdown backslash escape in the stored text but not in the sent text. These are
+ * escapes that Airtable added; `findFeedbackTextChange` ignores them because the creator sees the same text.
+ */
+export function findMarkdownEscapes(sent: string, stored: string): string[] {
+  const pattern = /\\([!-/:-@[-`{-~])/g;
+  const sentEscapes = new Set([...sent.matchAll(pattern)].map((match) => match[1]));
+  return [...new Set([...stored.matchAll(pattern)].map((match) => match[1]).filter((char) => !sentEscapes.has(char)))];
+}
+
 /** Null when the stored text is the text that was sent; otherwise where they first differ. */
 export function findFeedbackTextChange(sent: string, stored: string): { index: number; sent: string; stored: string } | null {
   const a = normalizeFeedbackText(sent);

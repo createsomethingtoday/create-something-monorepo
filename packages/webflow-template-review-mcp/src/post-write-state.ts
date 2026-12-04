@@ -6,7 +6,7 @@
  * shape feeds the approve guard, which refuses a New Asset whose publishing steps are not done.
  */
 
-import { findFeedbackTextChange } from './airtable.js';
+import { findFeedbackTextChange, findMarkdownEscapes } from './airtable.js';
 import { parseChecklist } from './checklist.js';
 import { MARKETPLACE_STATUS_DELISTED, MARKETPLACE_STATUS_PUBLISHED } from './schema.js';
 
@@ -14,6 +14,8 @@ import { MARKETPLACE_STATUS_DELISTED, MARKETPLACE_STATUS_PUBLISHED } from './sch
 export interface StateVersion {
   reviewStatus?: string;
   reviewFeedback?: string;
+  rejectionFeedback?: string;
+  zendeskTicketId?: string;
   releaseId?: string;
   publishingChecklist?: string;
 }
@@ -39,10 +41,19 @@ export interface FeedbackState {
   /** Does the Review Feedback field of the record read after the write equal the text just sent? null: not comparable. */
   field_matches_sent: boolean | null;
   /**
-   * Do the comments released in this call equal the text just sent? `not_tracked`: another sender (the Airtable
-   * automation) releases the feedback, or the comments service is off. `unavailable`: the read failed.
+   * True when the stored text differs from the sent text only by Markdown backslash escapes that Airtable added.
+   * `field_matches_sent` is still true then (the creator sees the same text); this flag keeps the difference visible.
+   * null: not comparable.
    */
-  released_snapshot_matches_sent: boolean | 'not_tracked' | 'unavailable';
+  field_differs_only_by_markdown_escapes: boolean | null;
+  /** The characters that carry an added escape in the stored text. Empty when there is none. */
+  markdown_escaped_characters: string[];
+  /**
+   * Do the comments released in this call equal the text just sent? `not_tracked`: another sender (the Airtable
+   * automation) releases the feedback and the comments service is off. `not_yet_released`: the automation releases
+   * the feedback and no comment is released yet (it can still come; read the version again). `unavailable`: the read failed.
+   */
+  released_snapshot_matches_sent: boolean | 'not_tracked' | 'not_yet_released' | 'unavailable';
   /** The newest release time among the comments released in this call, or null when nothing was released. */
   released_at: string | null;
 }
@@ -62,6 +73,10 @@ export interface PostWriteStateOk {
   release_linked: boolean;
   /** Only for a write that sends feedback. */
   feedback?: FeedbackState;
+  /** Only when the version's ticket link changed in this call. */
+  ticket?: { id: string | null; id_before: string | null };
+  /** Which signal decided whether the asset is a New Asset (never live). */
+  new_asset: NewAssetDetection;
   /** Facts that the reviewer must read before they report the result as done. */
   attention: string[];
   note: string;
@@ -90,6 +105,14 @@ export interface WriteContext {
   statusBefore?: string | null;
   /** The feedback text that the write sent to the creator (request changes). Omit for a write that sends none. */
   sentFeedback?: string;
+  /** Which version field holds the text that was sent. Default review_feedback. */
+  sentFeedbackField?: 'review_feedback' | 'rejection_feedback';
+  /** True when the Airtable automation, not this server, releases the feedback comments. */
+  releasedByAutomation?: boolean;
+  /** False for a write that must not change the status (a draft save). Default true. */
+  expectStatusChange?: boolean;
+  /** The ticket link before the write. Pass it for a write that can change the link. */
+  ticketBefore?: string | null;
   /** Start of the write. Only comments released at or after this time (less a clock skew) count as released by it. */
   startedAt?: Date;
   /** Reads the thread comments; undefined when another sender releases the feedback or the comments service is off. */
@@ -104,23 +127,27 @@ const compact = (text: string) => text.replace(/\s+/g, '');
 
 async function feedbackState(version: StateVersion, context: WriteContext): Promise<FeedbackState> {
   const sent = context.sentFeedback ?? '';
-  const stored = version.reviewFeedback;
+  const stored = context.sentFeedbackField === 'rejection_feedback' ? version.rejectionFeedback : version.reviewFeedback;
   const field_matches_sent = stored === undefined ? null : findFeedbackTextChange(sent, stored) === null;
-  if (!context.readComments) return { field_matches_sent, released_snapshot_matches_sent: 'not_tracked', released_at: null };
+  const markdown_escaped_characters = stored === undefined || !field_matches_sent ? [] : findMarkdownEscapes(sent, stored);
+  const field_differs_only_by_markdown_escapes = stored === undefined ? null : field_matches_sent === true && markdown_escaped_characters.length > 0;
+  const base = { field_matches_sent, field_differs_only_by_markdown_escapes, markdown_escaped_characters };
+  if (!context.readComments) return { ...base, released_snapshot_matches_sent: 'not_tracked', released_at: null };
   try {
     const since = (context.startedAt ?? new Date()).getTime() - CLOCK_SKEW_MS;
     const released = (await context.readComments())
-      .filter((comment) => comment.visibility === 'released' && comment.authorRole === 'reviewer' && comment.releasedAt && Date.parse(comment.releasedAt) >= since)
+      .filter((comment) => comment.visibility === 'released' && (context.releasedByAutomation || comment.authorRole === 'reviewer') && comment.releasedAt && Date.parse(comment.releasedAt) >= since)
       .sort((a, b) => Date.parse(a.releasedAt as string) - Date.parse(b.releasedAt as string));
     // Feedback over the service limit goes out as several comments, so the parts are joined before the compare.
     const matches = released.length > 0 && compact(released.map((comment) => comment.body).join('')) .includes(compact(sent));
+    if (context.releasedByAutomation && released.length === 0) return { ...base, released_snapshot_matches_sent: 'not_yet_released', released_at: null };
     return {
-      field_matches_sent,
+      ...base,
       released_snapshot_matches_sent: matches,
       released_at: released.length > 0 ? (released[released.length - 1].releasedAt as string) : null,
     };
   } catch {
-    return { field_matches_sent, released_snapshot_matches_sent: 'unavailable', released_at: null };
+    return { ...base, released_snapshot_matches_sent: 'unavailable', released_at: null };
   }
 }
 
@@ -136,17 +163,27 @@ export function buildPostWriteState(
   const after = version.reviewStatus ?? null;
   const changed = before === null ? null : before !== after;
   const attention: string[] = [];
-  if (changed === false) {
+  if (changed === false && context.expectStatusChange !== false) {
     attention.push(
       `The review status did not change in this call (it was already ${before ?? 'the same'}). A write that changes no status can leave the decision automation idle: check released_at and the feedback state before you report the feedback as sent.`,
     );
   }
   if (context.feedback) {
     if (context.feedback.field_matches_sent === false) attention.push('The Review Feedback field does not equal the text that was sent.');
+    if (context.feedback.field_differs_only_by_markdown_escapes) {
+      attention.push(`The stored text carries Markdown escapes that were not sent (characters: ${context.feedback.markdown_escaped_characters.join(' ')}). The creator sees the same text; field_matches_sent is true.`);
+    }
+    if (context.feedback.released_snapshot_matches_sent === 'not_yet_released') {
+      attention.push('The release automation has not released the feedback yet. Read the version again before you report it as sent.');
+    }
     if (context.feedback.released_snapshot_matches_sent === false) {
       attention.push('No released comment equals the text that was sent: nothing was released in this call, or what was released differs.');
     }
   }
+  const ticketNow = version.zendeskTicketId ?? null;
+  const ticketChanged = context.ticketBefore !== undefined && context.ticketBefore !== ticketNow;
+  if (ticketChanged) attention.push(`The ticket link of the version changed in this call: ${context.ticketBefore ?? 'none'} -> ${ticketNow ?? 'none'}. Decision emails now go to the new ticket.`);
+  const newAsset = detectNewAsset(asset);
   return {
     status: 'ok',
     source: 'read_after_write',
@@ -159,6 +196,8 @@ export function buildPostWriteState(
     mrp_id_present: hasTemplateId(asset),
     release_linked: Boolean(version.releaseId),
     ...(context.feedback ? { feedback: context.feedback } : {}),
+    ...(ticketChanged ? { ticket: { id: ticketNow, id_before: context.ticketBefore ?? null } } : {}),
+    new_asset: newAsset,
     attention,
     note: STATE_NOTE,
   };
@@ -187,29 +226,62 @@ export async function readPostWriteState(
   }
 }
 
+export interface NewAssetDetection {
+  is_new: boolean;
+  /** The signal that decided it. The record has no explicit "new" flag, so this is an inference. */
+  signal: 'published_date_present' | 'marketplace_status_published_or_delisted' | 'no_published_date_and_status_not_published_or_delisted';
+  marketplace_status: string | null;
+  published_date_present: boolean;
+}
+
 /**
  * A New Asset has never been live: no published date and no Published or Delisted Marketplace status.
  * (Assumption: the record has no explicit "new" flag; the Marketplace status and published date are the signal.)
+ * The result names the signal that decided it, so a reviewer can see why a refusal did or did not apply.
  */
-export function isNewAsset(asset: StateAsset): boolean {
-  if (asset.publishedDate?.trim()) return false;
+export function detectNewAsset(asset: StateAsset): NewAssetDetection {
   const status = asset.marketplaceStatus ?? '';
-  return status !== MARKETPLACE_STATUS_PUBLISHED && status !== MARKETPLACE_STATUS_DELISTED && !/publish|delist/i.test(status);
+  const published_date_present = Boolean(asset.publishedDate?.trim());
+  const base = { marketplace_status: asset.marketplaceStatus ?? null, published_date_present };
+  if (published_date_present) return { ...base, is_new: false, signal: 'published_date_present' };
+  if (status === MARKETPLACE_STATUS_PUBLISHED || status === MARKETPLACE_STATUS_DELISTED || /publish|delist/i.test(status)) {
+    return { ...base, is_new: false, signal: 'marketplace_status_published_or_delisted' };
+  }
+  return { ...base, is_new: true, signal: 'no_published_date_and_status_not_published_or_delisted' };
+}
+
+export function isNewAsset(asset: StateAsset): boolean {
+  return detectNewAsset(asset).is_new;
 }
 
 export interface PublishingGap {
   new_asset: boolean;
+  /** Which signal decided the New Asset check. */
+  new_asset_detection: NewAssetDetection;
   missing: string[];
 }
 
+/** What a call that also completes publishing will fill in itself, so it does not count as missing. */
+export interface PublishingFills {
+  /** A release is attached by the call (complete_publishing always resolves one). */
+  release?: boolean;
+  /** The call writes a valid Template ID (mrp_id_overwrite). */
+  templateId?: boolean;
+  /** The call checks every Publishing Checklist item (mark_all_publishing_items). */
+  allChecklistItems?: boolean;
+}
+
 /** What is not done yet before a New Asset can be approved. Empty `missing` for an asset that has been live. */
-export function findPublishingGap(version: StateVersion, asset: StateAsset, releaseRecordId?: string): PublishingGap {
-  if (!isNewAsset(asset)) return { new_asset: false, missing: [] };
+export function findPublishingGap(version: StateVersion, asset: StateAsset, releaseRecordId?: string, fills: PublishingFills = {}): PublishingGap {
+  const new_asset_detection = detectNewAsset(asset);
+  if (!new_asset_detection.is_new) return { new_asset: false, new_asset_detection, missing: [] };
   const missing: string[] = [];
-  for (const item of parseChecklist(version.publishingChecklist).items) {
-    if (!item.checked) missing.push(`Publishing Checklist item ${item.index} is not checked: ${item.text.trim()}`);
+  if (!fills.allChecklistItems) {
+    for (const item of parseChecklist(version.publishingChecklist).items) {
+      if (!item.checked) missing.push(`Publishing Checklist item ${item.index} is not checked: ${item.text.trim()}`);
+    }
   }
-  if (!hasTemplateId(asset)) missing.push('No Template ID is recorded in MRP ID (Override).');
-  if (!version.releaseId && !releaseRecordId) missing.push('No release is linked to the version (pass release_record_id or link one first).');
-  return { new_asset: true, missing };
+  if (!fills.templateId && !hasTemplateId(asset)) missing.push('No Template ID is recorded in MRP ID (Override).');
+  if (!fills.release && !version.releaseId && !releaseRecordId) missing.push('No release is linked to the version (pass release_record_id or link one first).');
+  return { new_asset: true, new_asset_detection, missing };
 }

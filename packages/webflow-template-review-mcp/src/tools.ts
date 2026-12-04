@@ -646,6 +646,12 @@ export function registerTools(
 ): void {
   const registerOnServer = mcpServer.tool.bind(mcpServer) as (...args: unknown[]) => unknown;
   const reviewComments = runtimeConfig.getReviewCommentsClient?.() ?? null;
+  // Reads the thread after a decision write, for post_write_state. It reads even when the Airtable automation
+  // releases the feedback, so released_at and the snapshot compare can be filled from the thread.
+  const readCommentsAfterWrite = (versionId: string, actorEmail: string | null) =>
+    reviewComments && actorEmail
+      ? { readComments: () => reviewComments.listVersion(versionId, actorEmail), ...(runtimeConfig.decisionFeedbackByAutomation ? { releasedByAutomation: true } : {}) }
+      : {};
   /** One sender per decision: this MCP, or the Airtable automation when it is switched on. */
   const sendDecisionFeedback: typeof releaseFeedbackAfterDecision = (...args) =>
     runtimeConfig.decisionFeedbackByAutomation
@@ -2339,7 +2345,7 @@ export function registerTools(
             statusBefore: assignedVersion.reviewStatus ?? null,
             sentFeedback: review_feedback,
             startedAt: writeStartedAt,
-            ...(reviewComments && actorEmail && !runtimeConfig.decisionFeedbackByAutomation ? { readComments: () => reviewComments.listVersion(version_id, actorEmail) } : {}),
+            ...readCommentsAfterWrite(version_id, actorEmail),
           }),
         });
       } catch (error) {
@@ -2405,7 +2411,7 @@ export function registerTools(
 
   server.tool(
     'template_review_save_draft_feedback',
-    'Reviewer-safe write: save text to the Airtable Review Feedback field and Improvement Areas of a template version without changing the review status. Review Feedback is the decision message that request_changes, approve, or reject sends; it is NOT a review comment and does not show in the version\'s comment thread. When the reviewer asks for a draft, a draft comment, or a note for the creator and template_review_add_comment is present, use template_review_add_comment instead. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
+    'Reviewer-safe write: save text to the Airtable Review Feedback field and Improvement Areas of a template version without changing the review status. The result includes post_write_state, read from the record after the write: whether the stored text equals the text sent, and whether it differs only by Markdown escapes. Review Feedback is the decision message that request_changes, approve, or reject sends; it is NOT a review comment and does not show in the version\'s comment thread. When the reviewer asks for a draft, a draft comment, or a note for the creator and template_review_add_comment is present, use template_review_add_comment instead. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1).optional(),
@@ -2423,15 +2429,22 @@ export function registerTools(
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         const assignedBefore = await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const updated_version = await getClient().updateVersionReview(version_id, {
+          review_owner: { id: reviewer.airtableCollaboratorId },
+          review_feedback,
+          improvement_areas,
+          previous_feedback: { review_feedback: assignedBefore.reviewFeedback ?? null },
+          ...(keep_changed_feedback === true ? { keep_changed_feedback: true } : {}),
+        });
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: await getClient().updateVersionReview(version_id, {
-            review_owner: { id: reviewer.airtableCollaboratorId },
-            review_feedback,
-            improvement_areas,
-            previous_feedback: { review_feedback: assignedBefore.reviewFeedback ?? null },
-            ...(keep_changed_feedback === true ? { keep_changed_feedback: true } : {}),
+          updated_version,
+          // A draft sends nothing and must not change the status; the block shows what is stored now.
+          post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id, {
+            statusBefore: assignedBefore.reviewStatus ?? null,
+            expectStatusChange: false,
+            ...(review_feedback !== undefined ? { sentFeedback: review_feedback } : {}),
           }),
         });
       } catch (error) {
@@ -2700,6 +2713,10 @@ export function registerTools(
           );
         }
         const result = await getClient().setVersionZendeskTicket(version_id, ticket_id, expected_current_ticket_id);
+        const post_write_state = await readPostWriteState((id) => getClient().getScopedVersion(id), version_id, {
+          ticketBefore: result.previousTicketId,
+          expectStatusChange: false,
+        });
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           version_id,
@@ -2710,6 +2727,7 @@ export function registerTools(
           previous_ticket_id: result.previousTicketId,
           changed: result.previousTicketId !== ticket_id,
           version: result.version,
+          post_write_state,
         });
       } catch (error) {
         return asError(error);
@@ -3025,7 +3043,7 @@ export function registerTools(
 
   server.tool(
     'template_review_complete_publishing',
-    'Attach a release to a template version and optionally approve it. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.',
+    'Attach a release to a template version and optionally approve it. With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.',
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
@@ -3037,8 +3055,12 @@ export function registerTools(
       approve_version: z.boolean().optional(),
       mrp_id_overwrite: z.string().optional(),
       mark_all_publishing_items: z.boolean().optional(),
+      acknowledge_unfinished_publishing: z
+        .boolean()
+        .optional()
+        .describe('Only used with approve_version=true. Opt in per call, only after the reviewer accepted, in this conversation, approving with the listed steps open. Never set it to get past a refusal on your own. Default false (refuses).'),
     },
-    async ({ version_id, release_record_id, release_date_local, time_zone, approve_version, mrp_id_overwrite, mark_all_publishing_items }) => {
+    async ({ version_id, release_record_id, release_date_local, time_zone, approve_version, mrp_id_overwrite, mark_all_publishing_items, acknowledge_unfinished_publishing }) => {
       try {
         if (!release_record_id && !release_date_local && !time_zone) {
           throw new AirtableClientError('MISSING_RELEASE_SELECTOR', 'Provide release_record_id, release_date_local, or time_zone so the publishing workflow can resolve a release.', 400);
@@ -3048,6 +3070,25 @@ export function registerTools(
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         const client = getClient();
         await client.requireAssignedVersion(version_id, actingReviewer);
+
+        // Same rule as approve_version: a New Asset is not approved with publishing steps open. This call attaches
+        // a release itself, and writes the Template ID / checks the items when it is asked to, so those are not gaps.
+        if (approve_version === true) {
+          const scoped = await client.getScopedVersion(version_id);
+          const publishingGap = findPublishingGap(scoped.version, scoped.asset, release_record_id, {
+            release: true,
+            templateId: typeof mrp_id_overwrite === 'string' && /^[0-9a-f]{24}$/i.test(mrp_id_overwrite.trim()),
+            allChecklistItems: mark_all_publishing_items === true,
+          });
+          if (publishingGap.missing.length > 0 && acknowledge_unfinished_publishing !== true) {
+            throw new AirtableClientError(
+              'PUBLISHING_INCOMPLETE',
+              `This New Asset (${publishingGap.new_asset_detection.signal}) has unfinished publishing steps. Approving it can trigger an Airtable error status. Nothing was written. Finish the steps, or pass acknowledge_unfinished_publishing=true after the reviewer accepts the gap.`,
+              409,
+              { version_id, missing: publishingGap.missing, new_asset_detection: publishingGap.new_asset_detection },
+            );
+          }
+        }
 
         const result = await client.completePublishing(version_id, {
           release_record_id,
@@ -3066,6 +3107,9 @@ export function registerTools(
           updated_asset: result.updatedAsset,
           resolved_release: result.resolvedRelease,
           resolved_local_date: result.resolvedLocalDate,
+          ...(approve_version === true
+            ? { post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id, {}) }
+            : {}),
           support: TEMPLATE_REVIEW_FIELD_MAP.writeSupport.publishingCompletion,
         });
       } catch (error) {
@@ -3126,7 +3170,7 @@ export function registerTools(
 
   server.tool(
     'template_review_update_version_review',
-    'Update template version review fields that are confirmed writable in Airtable.',
+    'Update template version review fields that are confirmed writable in Airtable. If Airtable changes the saved feedback text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore. When review_feedback or rejection_feedback is sent, the earlier text is read first; if that read fails the call REFUSES with EARLIER_FEEDBACK_UNREADABLE and writes nothing (an empty field is not a failed read).',
     {
       version_id: z.string().min(1),
       review_owner: z.unknown().optional(),
@@ -3138,8 +3182,12 @@ export function registerTools(
       reject_reason: z.string().optional(),
       rejection_feedback: z.string().optional(),
       agent_review_feedback: z.string().optional(),
+      keep_changed_feedback: z
+        .boolean()
+        .optional()
+        .describe('Opt in per call, only if the reviewer asks: when Airtable changes the saved feedback text, leave the changed text in the field instead of restoring the earlier text. The write is still refused. Default false (restores).'),
     },
-    async ({ version_id, review_owner, review_status, quality_rating, improvement_areas, review_feedback, release_record_id, reject_reason, rejection_feedback, agent_review_feedback }) => {
+    async ({ version_id, review_owner, review_status, quality_rating, improvement_areas, review_feedback, release_record_id, reject_reason, rejection_feedback, agent_review_feedback, keep_changed_feedback }) => {
       try {
         const reviewer = getReviewer();
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
@@ -3151,6 +3199,22 @@ export function registerTools(
           (value) => value !== undefined,
         );
 
+        // The earlier text is read before the write, so a changed save can be put back.
+        let previousFeedback: Awaited<ReturnType<AirtableClient['getScopedVersion']>>['version'] | undefined;
+        if (review_feedback !== undefined || rejection_feedback !== undefined) {
+          try {
+            previousFeedback = (await getClient().getScopedVersion(version_id)).version;
+          } catch (error) {
+            // Without the earlier text a changed save cannot be put back, so nothing is written. An empty field is
+            // not a failed read: it comes back as a version without text.
+            throw new AirtableClientError(
+              'EARLIER_FEEDBACK_UNREADABLE',
+              `The earlier feedback text of this version could not be read (${error instanceof Error ? error.message : String(error)}), so a restore would not be possible if Airtable changes the saved text. Nothing was written. Try again.`,
+              502,
+              { version_id },
+            );
+          }
+        }
         return asSuccess({
           ...(reviewer
             ? {
@@ -3168,6 +3232,15 @@ export function registerTools(
             reject_reason,
             rejection_feedback,
             agent_review_feedback,
+            ...(previousFeedback
+              ? {
+                  previous_feedback: {
+                    ...(review_feedback !== undefined ? { review_feedback: previousFeedback.reviewFeedback ?? null } : {}),
+                    ...(rejection_feedback !== undefined ? { rejection_feedback: previousFeedback.rejectionFeedback ?? null } : {}),
+                  },
+                }
+              : {}),
+            ...(keep_changed_feedback === true ? { keep_changed_feedback: true } : {}),
           }),
         });
       } catch (error) {
@@ -3200,9 +3273,9 @@ export function registerTools(
         if (publishingGap.missing.length > 0 && acknowledge_unfinished_publishing !== true) {
           throw new AirtableClientError(
             'PUBLISHING_INCOMPLETE',
-            'This New Asset has unfinished publishing steps. Approving it can trigger an Airtable error status and sends nothing to the creator. Nothing was written. Finish the steps, or pass acknowledge_unfinished_publishing=true after the reviewer accepts the gap.',
+            `This New Asset (${publishingGap.new_asset_detection.signal}) has unfinished publishing steps. Approving it can trigger an Airtable error status and sends nothing to the creator. Nothing was written. Finish the steps, or pass acknowledge_unfinished_publishing=true after the reviewer accepts the gap.`,
             409,
-            { version_id, missing: publishingGap.missing },
+            { version_id, missing: publishingGap.missing, new_asset_detection: publishingGap.new_asset_detection },
           );
         }
         const updatedVersion = await getClient().updateVersionReview(version_id, {
@@ -3233,7 +3306,7 @@ export function registerTools(
 
   server.tool(
     'template_review_reject_version',
-    'Reject a template version with reason and reviewer feedback. If Airtable changes the saved feedback text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
+    'Reject a template version with reason and reviewer feedback. The result includes post_write_state, read from the record after the write (status, whether it changed, whether the feedback was stored and released as sent): report that, not the write result. If Airtable changes the saved feedback text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
     {
       version_id: z.string().min(1),
       reject_reason: z.string().min(1),
@@ -3251,6 +3324,7 @@ export function registerTools(
         const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
         // Read before the write, so the email recipient never costs a saved status.
         const noticeAsset = reviewComments ? (await getClient().getScopedVersion(version_id)).asset : undefined;
+        const writeStartedAt = new Date();
         const updatedVersion = await getClient().updateVersionReview(version_id, {
           review_owner: { id: reviewer.airtableCollaboratorId },
           review_status: '❌Rejected',
@@ -3266,6 +3340,13 @@ export function registerTools(
           ...(reviewComments && actorEmail
             ? { review_comments: await sendDecisionFeedback('template_review_reject_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, rejection_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'rejected'), templateDecisionSummary(updatedVersion, 'rejected')) }
             : {}),
+          post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id, {
+            statusBefore: assignedVersion.reviewStatus ?? null,
+            sentFeedback: rejection_feedback,
+            sentFeedbackField: 'rejection_feedback',
+            startedAt: writeStartedAt,
+            ...readCommentsAfterWrite(version_id, actorEmail),
+          }),
         });
       } catch (error) {
         return asError(error);

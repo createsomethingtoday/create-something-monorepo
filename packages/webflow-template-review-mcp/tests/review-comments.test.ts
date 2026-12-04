@@ -251,7 +251,8 @@ test('with the Airtable automation as sender, a decision writes Airtable and lea
   );
   assert.equal(result.ok, true);
   assert.equal(airtable.writes.length, 1);
-  assert.deepEqual(calls, []);
+  // Reads of the thread are allowed (post_write_state reads it); nothing is written to it.
+  assert.deepEqual(calls.filter(([name]) => name !== 'listVersion'), []);
   assert.equal(result.data.review_comments.handled_by, 'airtable_automation');
 });
 
@@ -268,7 +269,7 @@ test('a retried decision does not post the same feedback twice', async () => {
   assert.equal(result.data.review_comments.feedback_comment_added, false);
   assert.deepEqual(
     calls.map(([name]) => name),
-    ['listVersion', 'release'],
+    ['listVersion', 'release', 'listVersion'],
   );
 });
 
@@ -722,7 +723,7 @@ test('with the Airtable automation as sender, decisions send no summary', async 
   ] as const) {
     const { calls, handlers } = summaryHarness(ratedVersion, { decisionFeedbackByAutomation: true });
     await handlers.get(tool)?.({ version_id: VERSION_ID, ...input });
-    assert.deepEqual(calls, [], tool);
+    assert.deepEqual(calls.filter((call) => call[0] !== 'listVersion'), [], tool);
   }
 });
 
@@ -922,12 +923,27 @@ test('post_write_state reports a stored feedback text that differs from the text
   assert.ok(result.data.post_write_state.attention.some((line: string) => /Review Feedback field does not equal/.test(line)));
 });
 
-test('post_write_state does not track the released snapshot when the Airtable automation sends decisions', async () => {
+test('post_write_state says not_yet_released when the Airtable automation sends decisions and nothing is released yet', async () => {
   const { handlers } = requestChangesHarness({ before: '🏃🏾In Review', existing: [], extra: { decisionFeedbackByAutomation: true } });
   const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page' }));
   const state = result.data.post_write_state;
-  assert.equal(state.feedback.released_snapshot_matches_sent, 'not_tracked');
+  assert.equal(state.feedback.released_snapshot_matches_sent, 'not_yet_released');
+  assert.equal(state.feedback.released_at, null);
   assert.equal(state.review_status_changed, true);
+  assert.ok(state.attention.some((line: string) => /not released the feedback yet/.test(line)));
+});
+
+test('post_write_state fills released_at and the snapshot compare from the thread when the Airtable automation released the feedback', async () => {
+  const releasedAt = new Date().toISOString();
+  const { handlers } = requestChangesHarness({
+    before: '🏃🏾In Review',
+    existing: [comment({ body: 'Fix the 404 page', visibility: 'released', authorRole: 'system', releasedAt })],
+    extra: { decisionFeedbackByAutomation: true },
+  });
+  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page' }));
+  const state = result.data.post_write_state;
+  assert.equal(state.feedback.released_snapshot_matches_sent, true);
+  assert.equal(state.feedback.released_at, releasedAt);
 });
 
 test('post_write_state joins feedback that was released as several comments, and marks a failed comment read', async () => {
