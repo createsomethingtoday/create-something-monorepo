@@ -34,6 +34,10 @@ class MemoryNotion {
       const children = block[block.type].children;
       delete block[block.type].children;
       block.has_children = !!children?.length;
+      for (const child of children ?? []) {
+        child.id = `block-${++this.sequence}`;
+        this.records.set(child.id, child);
+      }
       this.nodes.set(block.id, children ?? []);
       const nodes = this.nodes.get(id)!; if (after) { const at = nodes.findIndex(b => b.id === after); assert.ok(at >= 0); nodes.splice(at + 1, 0, block); } else nodes.push(block); after = block.id;
     }
