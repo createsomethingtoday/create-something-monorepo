@@ -13,6 +13,7 @@ async function fixture(flag: 'archived' | 'in_trash', failure?: 'before' | 'afte
   const sql = new DatabaseSync(':memory:');
   sql.exec(INLINE_SCHEMA);
   sql.exec(GATE_SCHEMA);
+  sql.exec('CREATE TABLE transcript_write_journal (operation_key TEXT PRIMARY KEY, reserved_at TEXT NOT NULL)');
   const db = { prepare(query: string) {
     let args: any[] = [];
     const statement = {
@@ -82,7 +83,7 @@ async function fixture(flag: 'archived' | 'in_trash', failure?: 'before' | 'afte
   const reserved = new Set([creationKey]);
   const journal: WriteJournal = { async assertOwner() {}, async reserve(key) {
     if (reserved.has(key)) return false;
-    reserved.add(key); return true;
+    reserved.add(key); sql.prepare('INSERT OR IGNORE INTO transcript_write_journal VALUES (?, ?)').run(key, new Date().toISOString()); return true;
   } };
   const env = { DB: db, INDEXED_INGESTION_NOT_BEFORE: '2026-10-23T00:00:00.000Z',
     NOTION_API_KEY: 'synthetic-key', NOTION_DATABASE_ID: 'synthetic-database' } as Env;
@@ -195,17 +196,13 @@ test('independent inline ownership: explicit replay initializes a query-matched 
   } finally { f.close(); }
 });
 
-test('independent inline ownership: lost normal create response fails closed until explicit replay without another creation', async () => {
+test('independent inline ownership: lost normal create response resumes with journaled provenance without another creation', async () => {
   const f = await fixture('archived', 'after', false, true);
   try {
     f.simulator.pages.delete(f.oldId); f.simulator.blocks.delete(f.oldId); f.reserved.clear();
     await assert.rejects(f.sync(), /committed create response lost/);
     assert.equal(f.createAttempts(), 1); assert.equal(f.simulator.pages.size, 1);
-    const mutations = f.simulator.mutations;
-    await assert.rejects(f.sync(), /Existing untracked page requires explicit replay/);
-    assert.equal(f.simulator.mutations, mutations); assert.equal(f.createAttempts(), 1);
-    assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM transcript_inline_projection').get()!.n, 0);
-    const receipt = await f.sync(true);
+    const receipt = await f.sync();
     assert.ok(receipt.indexBlockId); assert.equal(f.createAttempts(), 1); assert.equal(f.simulator.pages.size, 1);
     const completeMutations = f.simulator.mutations;
     await f.sync(); assert.equal(f.simulator.mutations, completeMutations);

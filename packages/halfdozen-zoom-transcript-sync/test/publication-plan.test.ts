@@ -69,3 +69,59 @@ test('new-meeting planning rejects an oversized compact index before original, i
     assert.equal(f.provider.mutations, 0);
   } finally { f.close(); }
 });
+
+for (const gated of ['true','false']) test(`normal retry recovers committed initial page create, gate=${gated}`,async()=>{
+ const f=await scenario();try {
+ f.env.NOTION_TRANSCRIPT_GATE_ENABLED=gated;let once=true;f.provider.onPageCreate=async(page:any)=>{if(once&&page.parent.database_id){once=false;throw Error('Synthetic initial create committed response lost');}};
+ await assert.rejects(f.deliver(),/initial create committed response lost/);
+ const id=[...f.provider.pages.keys()][0];await f.deliver();
+ assert.equal(f.sql.prepare('SELECT page_id FROM transcript_ingestion').get()!.page_id,id);
+ assert.equal([...f.provider.pages.values()].filter((p:any)=>p.parent.database_id).length,1);
+ assert.equal(f.provider.blocks.get(id).filter((b:any)=>blockText(b)==='Source archive').length,1);
+ assert.equal(f.provider.blocks.get(id).filter((b:any)=>blockText(b)==='📝 FULL TRANSCRIPT').length,1);
+ const mutations=f.provider.mutations;await f.deliver();assert.equal(f.provider.mutations,mutations);
+ }finally{f.close();}
+});
+
+for (const damage of ['nonce','source','date','database','creator','operator-content','operator-link','missing-proof','ambiguous','copied-marker']) test(`initial create recovery rejects ${damage} without mutations`, async()=>{
+ const f=await scenario();try {
+ let once=true;f.provider.onPageCreate=async(page:any)=>{if(once&&page.parent.database_id){once=false;throw Error('Synthetic initial create response lost');}};
+ await assert.rejects(f.deliver(),/initial create response lost/);
+ const page=[...f.provider.pages.values()][0],rows=f.provider.blocks.get(page.id),marker=f.provider.blocks.get(rows[1].id)[0];
+ if(damage==='nonce')marker.paragraph.rich_text[0].plain_text='Wrong nonce';
+ if(damage==='source')page.properties['Source URL'].url+='changed';
+ if(damage==='date')page.properties.Date.date.start='2026-10-27';
+ if(damage==='database')page.parent.database_id='another-database';
+ if(damage==='creator')page.created_by.id='another-integration';
+ if(damage==='operator-content')rows.push(...f.provider.richBlocks([{type:'paragraph',paragraph:{rich_text:[{text:{content:'Operator notes'}}]}}]));
+ if(damage==='operator-link')marker.paragraph.rich_text[0].text.link={url:'https://operator.invalid'};
+ if(damage==='missing-proof')f.sql.prepare("DELETE FROM transcript_write_journal WHERE operation_key LIKE 'meeting-create-v1:%'").run();
+ if(damage==='ambiguous'){const clone=structuredClone(page);clone.id='duplicate-page';f.provider.pages.set(clone.id,clone);}
+ if(damage==='copied-marker'){const clone=structuredClone(page);clone.id='copied-page';clone.created_by.id='operator';f.provider.pages.delete(page.id);f.provider.pages.set(clone.id,clone);f.provider.blocks.set(clone.id,rows);}
+ const before=f.provider.mutations;
+ await assert.rejects(f.deliver());assert.equal(f.provider.mutations,before);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM transcript_inline_projection').get()!.n,0);
+ }finally{f.close();}
+});
+
+test('acknowledged create interrupted before projection resumes its bound page, and cannot substitute a copied shell',async()=>{
+ for(const copied of [false,true]){const f=await scenario();try{
+ const handle=f.provider.handle;let stop=true;
+ f.provider.handle=async(request:Request)=>{if(stop&&request.method==='GET'&&new URL(request.url).pathname.startsWith('/v1/pages/')){stop=false;throw Error('Synthetic stop after acknowledged create');}return handle(request);};
+ await assert.rejects(f.deliver(),/stop after acknowledged create/);
+ const page=[...f.provider.pages.values()][0];
+ assert.ok(f.sql.prepare("SELECT operation_key FROM transcript_write_journal WHERE operation_key LIKE '%:page:%'").get());
+ if(copied){const clone=structuredClone(page);clone.id='copied-bound-page';f.provider.pages.delete(page.id);f.provider.pages.set(clone.id,clone);f.provider.blocks.set(clone.id,f.provider.blocks.get(page.id));const before=f.provider.mutations;await assert.rejects(f.deliver(),/identity mismatch/);assert.equal(f.provider.mutations,before);}
+ else {await f.deliver();assert.equal(f.sql.prepare('SELECT page_id FROM transcript_ingestion').get()!.page_id,page.id);}
+ }finally{f.close();}}
+});
+
+test('normal retry never resends an unknown initial create that did not commit',async()=>{
+ const f=await scenario();try{
+ const handle=f.provider.handle;let attempts=0;
+ f.provider.handle=async(request:Request)=>{if(request.method==='POST'&&new URL(request.url).pathname==='/v1/pages'){attempts++;throw Error('Synthetic unknown absent create');}return handle(request);};
+ await assert.rejects(f.deliver(),/unknown absent create/);
+ await assert.rejects(f.deliver(),/Uncertain Notion page creation requires reconciliation/);
+ assert.equal(attempts,1);assert.equal(f.provider.mutations,0);
+ }finally{f.close();}
+});

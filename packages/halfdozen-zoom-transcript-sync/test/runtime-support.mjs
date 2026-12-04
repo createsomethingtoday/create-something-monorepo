@@ -37,7 +37,7 @@ export class ProviderSimulator {
   }
   richBlocks(blocks) {
     return blocks.map(input => {
-      const block = structuredClone(input); block.id ??= this.id();
+      const block = structuredClone(input); block.id ??= this.id(); block.created_by ??= { id: 'synthetic-integration' };
       for (const rich of block[block.type]?.rich_text ?? []) {
         assert.ok(rich.text.content.length <= 2000, 'simulated Notion rich-text limit');
         rich.plain_text = rich.text.content;
@@ -74,13 +74,14 @@ export class ProviderSimulator {
     if (url.hostname !== 'api.notion.com') {
       this.deniedNetwork.push(url.href); throw new Error('Real network is forbidden by local runtime harness');
     }
+    if (url.pathname === '/v1/users/me') return Respond.json({id: 'synthetic-integration',type:'bot'});
     const body = method === 'POST' || method === 'PATCH' ? await request.json() : null;
     if (url.pathname.endsWith('/query')) {
       return Respond.json({ results: [...this.pages.values()].filter(page => this.matches(page, body.filter)), has_more: false });
     }
     if (url.pathname === '/v1/pages' && method === 'POST') {
       this.mutations++; const id = this.id();
-      const page = { object: 'page', parent: body.parent, id, url: `https://www.notion.so/${id}`, created_time: new Date().toISOString(), properties: body.properties };
+      const page = { created_by: { id: 'synthetic-integration' }, object: 'page', parent: body.parent, id, url: `https://www.notion.so/${id}`, created_time: new Date().toISOString(), properties: body.properties };
       for (const property of Object.values(page.properties)) {
         if (property.title) property.title = property.title.map(item => ({ ...item, plain_text: item.text.content }));
       }

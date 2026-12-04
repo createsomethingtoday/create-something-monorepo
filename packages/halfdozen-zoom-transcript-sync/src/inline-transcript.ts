@@ -42,6 +42,7 @@ export async function writeInlineTranscript(
   db: D1Database, transport: InlineTransport, journal: WriteJournal, page: string,
   parsed: ParsedTranscript, plan: TranscriptPlan, budget = { changes: 0, appendedBatches: 0 },
   beforeWrite?: (version: string, generation: number, writing: boolean) => Promise<void>,
+  initialShell?: { heading: string; archive: string },
 ): Promise<string> {
   const desired = inlineBlocks(parsed);
   if (!desired.length || desired.length > 20000) throw new Error('Inline block budget exceeded or empty transcript');
@@ -59,9 +60,10 @@ export async function writeInlineTranscript(
   let state = await load();
   if (!state) {
     // The caller must authorize page provenance. Existing body content still
-    // requires an explicit migration, never implicit replacement.
-    if ((await transport.list(page)).length) throw new Error('Existing page needs explicit inline migration');
-    await fencedRun("INSERT OR IGNORE INTO transcript_inline_projection SELECT ?, ?, 1, 'writing', NULL WHERE 1 = 1", [page, plan.version]);
+    // requires an explicit migration, never implicit replacement. initialShell is
+    // only supplied after the caller verifies the atomic meeting-create proof.
+    if (!initialShell && (await transport.list(page)).length) throw new Error('Existing page needs explicit inline migration');
+    await fencedRun("INSERT OR IGNORE INTO transcript_inline_projection SELECT ?, ?, 1, 'writing', ? WHERE 1 = 1", [page, plan.version, initialShell ? JSON.stringify({ ...initialShell, slots: [] }) : null]);
     state = await load();
   }
   if (!state) throw new Error('Missing inline projection state');

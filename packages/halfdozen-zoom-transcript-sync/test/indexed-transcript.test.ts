@@ -180,7 +180,7 @@ test('worker integration verifies readback, resumes failed writes, rechecks edit
   let created = false;
   const notion = new MemoryNotion();
   const childPages = new Map<string, Block>();
-  const page = { created_time: '2026-10-23T12:00:00.000Z', id: 'parent', url: 'https://www.notion.so/parent', properties: {
+  const page = { parent: { database_id: 'database' }, created_time: '2026-10-23T12:00:00.000Z', id: 'parent', url: 'https://www.notion.so/parent', properties: {
     Item: { title: [{ plain_text: candidate.meetingTitle }] },
     Date: { date: { start: candidate.meetingDate } },
     'Source URL': { url: candidate.sourceUrl },
@@ -199,7 +199,7 @@ test('worker integration verifies readback, resumes failed writes, rechecks edit
         const id=String(++notion.sequence).padStart(32,'0'),child={object:'page',id,url:`https://www.notion.so/${id}`,parent:body.parent,properties:body.properties};
         childPages.set(id,child);notion.nodes.set(id,structuredClone(body.children));notion.nodes.get(body.parent.page_id)!.push({id,type:'child_page',child_page:{title:body.properties.title.title[0].text.content}});return Response.json(child);
       }
-      created = true; return Response.json(page);
+      created = true; await notion.append('parent', body.children ?? []); return Response.json(page);
     }
     const childPageId=new URL(url).pathname.match(/^\/v1\/pages\/([^/]+)$/)?.[1];
     if(childPageId&&childPages.has(childPageId))return Response.json(childPages.get(childPageId));

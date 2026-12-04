@@ -1,7 +1,7 @@
 import { isPageFormat } from './page-transcript';
 import { atOrAfter, rolloutCutoff } from './rollout';
 import { writeInlineTranscript } from './inline-transcript';
-import { type TranscriptPlan, type WriteJournal } from './indexed-transcript';
+import { blockText, textBlock, type TranscriptPlan, type WriteJournal } from './indexed-transcript';
 import { Gate, GATE_FIELDS, gateCreationProperties, gateToken, propertyText } from './readiness-gate';
 import type { Env, NotionPageSummary, NotionWriteResult, ParsedTranscript, TranscriptCandidate } from './types';
 
@@ -43,7 +43,8 @@ export interface NotionTransport {
   createChildPage?(parent: string, title: string, children: BlockObject[]): Promise<PageObject>;
   queryDatabase(filter: unknown, pageSize: number): Promise<QueryResult>;
   getPage(pageId: string): Promise<PageObject>;
-  createPage(properties: Record<string, unknown>): Promise<PageObject>;
+  createPage(properties: Record<string, unknown>, children?: BlockObject[]): Promise<PageObject>;
+  getSelf?(): Promise<PageObject>;
   updatePage(pageId: string, properties: Record<string, unknown>): Promise<PageObject>;
   appendBlocks(blockId: string, children: BlockObject[], after?: string): Promise<void>;
   getBlock(blockId: string): Promise<PageObject>;
@@ -72,10 +73,14 @@ export async function syncTranscriptToNotion(
   if (existing && !atOrAfter(existing.createdTime, cutoff)) {
     throw new Error('Existing Notion page is outside the forward-only rollout boundary');
   }
-  if (existing && !allowReplacement) {
+  let initialShell: { heading: string; archive: string } | undefined;
+  if (existing) {
     const owned = await env.DB.prepare('SELECT page_id FROM transcript_inline_projection WHERE page_id = ?')
       .bind(existing.id).first();
-    if (!owned) throw new Error('Existing untracked page requires explicit replay');
+    if (!owned) {
+      initialShell = await recoverCreationShell(env, notion, journal, candidate, existing.id, existingPageHint);
+      if (!initialShell && !allowReplacement) throw new Error('Existing untracked page requires explicit replay');
+    }
   }
   const gated = env.NOTION_TRANSCRIPT_GATE_ENABLED === 'true';
   const properties = { ...buildPageProperties(env, candidate, parsedTranscript), ...(gated ? gateCreationProperties(plan.version) : {}) };
@@ -104,10 +109,20 @@ export async function syncTranscriptToNotion(
       throw new Error('Uncertain Notion page creation requires reconciliation');
     }
     await journal.assertOwner();
-    const page = await notion.createPage(properties);
+    const prefix = creationPrefix(creationKey, candidate.sourceUrl);
+    const prior = await creationEntry(env, prefix);
+    if (prior) throw new Error('Uncertain Notion page creation requires reconciliation');
+    const nonce = crypto.randomUUID();
+    if (!await journal.reserve(prefix + nonce)) throw Error('Meeting creation nonce already reserved');
+    await journal.assertOwner();
+    const page = await notion.createPage(properties, creationShell(nonce));
     if (!page || typeof page.id !== 'string') throw new Error('Invalid page creation receipt');
     pageId = page.id;
     pageUrl = page.url ?? notionUrl(page.id);
+    await journal.assertOwner();
+    await journal.reserve(prefix + nonce + ':page:' + page.id);
+    initialShell = await recoverCreationShell(env, notion, journal, candidate, page.id, existingPageHint);
+    if (!initialShell) throw Error('Invalid initial meeting shell');
   }
   const gate = managed ? new Gate(env.DB, notion, journal, pageId) : null;
   // Resolve any uncertain property write before a newer projection can advance.
@@ -121,13 +136,67 @@ export async function syncTranscriptToNotion(
     update: (id, block) => notion.updateBlock(id, block),
     archive: id => notion.archiveBlock(id),
   }, journal, pageId, parsedTranscript, plan, undefined, gate
-    ? (version, generation, writing) => gate.prepare(gateToken(version, generation), writing) : undefined);
+    ? (version, generation, writing) => gate.prepare(gateToken(version, generation), writing) : undefined, initialShell);
   const projection = gate ? await env.DB.prepare('SELECT generation FROM transcript_inline_projection WHERE page_id = ? AND version = ? AND phase = ?')
     .bind(pageId, plan.version, 'complete').first<{ generation: number }>() : null;
   if (gate && !projection) throw Error('Missing complete readiness projection');
   const indexPageUrl = isPageFormat(plan.format) ? (await notion.getPage(indexBlockId)).url : undefined;
   return { pageId, pageUrl, action: existing ? 'updated' : 'created', indexBlockId, indexPageUrl,
     ...(projection ? { gateVersion: gateToken(plan.version, projection.generation) } : {}) };
+}
+
+function creationShell(nonce: string): BlockObject[] {
+  const archive = textBlock('Source archive', 'toggle');
+  return [textBlock('📝 FULL TRANSCRIPT (updating)', 'heading_3'),
+    { ...archive, toggle: { ...(archive.toggle as Record<string, unknown>), children: [textBlock('Zoom meeting creation | ' + nonce)] } }];
+}
+function pristineText(block: BlockObject, type: string, text: string): boolean {
+  if (block.type !== type || blockText(block) !== text) return false;
+  const body = block[type] as { rich_text?: Array<Record<string, any>>; color?: string } | undefined;
+  return (!body?.color || body.color === 'default') && body?.rich_text?.length === 1
+    && body.rich_text.every(item => (!item.type || item.type === 'text') && !item.text?.link
+      && !item.href && Object.entries(item.annotations ?? {}).every(([key, value]) => key === 'color' ? value === 'default' : value === false));
+}
+function creationPrefix(key: string, source: string | null): string {
+  return `meeting-create-v1:${JSON.stringify([key, source])}:nonce:`;
+}
+async function creationEntry(env: Env, prefix: string): Promise<{ operation_key: string; matches: number } | null> {
+  return env.DB.prepare('SELECT operation_key, COUNT(*) OVER () AS matches FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ? AND length(operation_key) = ?')
+    .bind(prefix, prefix + '~', prefix.length + 36).first();
+}
+async function recoverCreationShell(env: Env, notion: NotionTransport, journal: WriteJournal, candidate: TranscriptCandidate,
+  pageId: string, hint?: { pageId: string; pageUrl: string | null } | null): Promise<{heading: string; archive: string} | undefined> {
+  let key = `meeting-page:${candidate.canonicalMeetingKey}:${candidate.meetingDate}`;
+  if (hint) { const prior = await notion.getPage(hint.pageId); if (prior.archived || prior.in_trash) key += `:replacement:${hint.pageId}`; }
+  const prefix = creationPrefix(key, candidate.sourceUrl), intent = await creationEntry(env, prefix);
+  if (!intent) return undefined;
+  if (intent.matches !== 1) throw Error('Ambiguous meeting creation provenance');
+  const nonce = intent.operation_key.slice(prefix.length);
+  const bindingPrefix = intent.operation_key + ':page:';
+  const binding = await env.DB.prepare('SELECT operation_key, COUNT(*) OVER () AS matches FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ?')
+    .bind(bindingPrefix, bindingPrefix + '~').first<{operation_key: string; matches: number}>();
+  if (binding && (binding.matches !== 1 || binding.operation_key !== bindingPrefix + pageId)) throw Error('Meeting creation page identity mismatch');
+  if (!binding && (await findExistingMeetingPage(notion, candidate))?.id !== pageId) {
+    throw Error('Meeting creation discovery changed');
+  }
+  const page = await notion.getPage(pageId);
+  const rows = await listAllBlocks(notion, pageId);
+  const marker = rows.length === 2 && rows[1]!.type === 'toggle' ? await listAllBlocks(notion, String(rows[1]!.id)) : [];
+  const self = binding ? null : await notion.getSelf?.();
+  if ((page.properties?.['Source URL']?.url ?? null) !== candidate.sourceUrl
+    || page.id !== pageId || page.archived || page.in_trash
+    || page.parent?.database_id?.replaceAll('-', '') !== env.NOTION_DATABASE_ID?.replaceAll('-', '')
+    || page.properties?.Date?.date?.start?.slice(0, 10) !== candidate.meetingDate
+    || (!binding && (!candidate.sourceUrl || !self?.id || self.type !== 'bot'
+      || [page, ...rows, ...marker].some(item => item.created_by?.id !== self.id)))
+    || rows.length !== 2 || rows.some(row => typeof row.id !== 'string') || rows[0]!.has_children
+    || !pristineText(rows[0]!, 'heading_3', '📝 FULL TRANSCRIPT (updating)')
+    || !pristineText(rows[1]!, 'toggle', 'Source archive')
+    || marker.length !== 1 || typeof marker[0]!.id !== 'string' || marker[0]!.has_children
+    || !pristineText(marker[0]!, 'paragraph', 'Zoom meeting creation | ' + nonce)) throw Error('Unverified meeting creation shell');
+  await journal.assertOwner();
+  await journal.reserve(bindingPrefix + pageId);
+  return { heading: String(rows[0]!.id), archive: String(rows[1]!.id) };
 }
 
 export async function invalidateNotionReadiness(env: Env, pageId: string, journal: WriteJournal): Promise<void> {
@@ -525,7 +594,9 @@ class DirectNotionTransport implements NotionTransport {
     return this.request('/pages', 'POST', { parent: { page_id: parent }, properties: { title: { title: [{ type: 'text', text: { content: title } }] } }, children });
   }
 
-  async createPage(properties: Record<string, unknown>): Promise<PageObject> {
+  getSelf(): Promise<PageObject> { return this.request<PageObject>('/users/me'); }
+
+  async createPage(properties: Record<string, unknown>, children?: BlockObject[]): Promise<PageObject> {
     return this.requestWithOptionalPropertyFallback<PageObject>(
       '/pages',
       'POST',
@@ -533,6 +604,7 @@ class DirectNotionTransport implements NotionTransport {
       (nextProperties) => ({
         parent: { database_id: this.databaseId },
         properties: nextProperties,
+        ...(children ? { children } : {}),
       }),
     );
   }
