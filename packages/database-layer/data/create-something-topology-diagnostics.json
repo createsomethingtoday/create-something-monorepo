@@ -2,12 +2,12 @@
   "id": "substrate:create-something:topology-diagnostics:internal",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
-  "generatedAt": "2026-12-03T16:09:25.296Z",
+  "generatedAt": "2026-12-04T14:58:05.317Z",
   "summary": {
     "valueState": "connected_map_with_review_signals",
-    "nodes": 594,
-    "edges": 1235,
-    "mapped": 594,
+    "nodes": 595,
+    "edges": 1236,
+    "mapped": 595,
     "hardGapCount": 0,
     "reviewSignalCount": 6,
     "exactDuplicatePathCount": 0,
@@ -18,7 +18,7 @@
       "package": 73,
       "app": 16,
       "worker": 198,
-      "mcp": 77,
+      "mcp": 78,
       "client": 8,
       "doc": 6,
       "policy": 64,
@@ -29,7 +29,7 @@
       "Mixed": 150,
       "Automation": 304,
       "Judgment": 110,
-      "Database": 30
+      "Database": 31
     }
   },
   "signals": [
@@ -60,11 +60,11 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "Automation and Database balance",
-      "summary": "Automation has 304 record(s); Database has 30 record(s). This is a business-shape review signal, not a hard gap.",
+      "summary": "Automation has 304 record(s); Database has 31 record(s). This is a business-shape review signal, not a hard gap.",
       "evidence": [
         "Automation=304",
-        "Database=30",
-        "Total nodes=594"
+        "Database=31",
+        "Total nodes=595"
       ],
       "nodeIds": [],
       "paths": [],
@@ -231,7 +231,7 @@
       "classification": "review_signal",
       "severity": "review",
       "title": "mcp surface review",
-      "summary": "77 record(s) are classified as mcp.",
+      "summary": "78 record(s) are classified as mcp.",
       "evidence": [
         "@create-something/abundance-healthcare-mcp: packages/abundance-healthcare-mcp",
         "abundance-healthcare-mcp-worker: packages/abundance-healthcare-mcp/worker",

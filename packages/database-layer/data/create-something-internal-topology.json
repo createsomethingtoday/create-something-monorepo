@@ -4,9 +4,9 @@
   "atlasCanvasId": "create-something-internal-operating-topology",
   "rootNodeId": "substrate:create-something:root",
   "coverage": {
-    "generatedAt": "2026-12-03T16:09:25.296Z",
+    "generatedAt": "2026-12-04T14:58:05.317Z",
     "rootPath": ".",
-    "packageCount": 263,
+    "packageCount": 264,
     "appCount": 16,
     "workerCount": 130,
     "clientOverlayCount": 8,
@@ -3486,6 +3486,23 @@
         "visualization"
       ],
       "packageName": "@create-something/render-pipeline",
+      "runtime": "node"
+    },
+    {
+      "id": "substrate:create-something:package:create-something-review-evals-packages-review-evals",
+      "atlasNodeId": "atlas_create-something_package_create-something-review-evals-packages-review-evals",
+      "title": "@create-something/review-evals",
+      "path": "packages/review-evals",
+      "tier": "Database",
+      "surface": "mcp",
+      "owner": "CREATE SOMETHING",
+      "status": "mapped",
+      "summary": "Internal eval harness for the Template Review and App Review MCP servers: a registry in YAML, samples in JSONL, eval classes, one JSONL log for each run. The pattern is the one of openai/evals; no code of that project is used.",
+      "tags": [
+        "package",
+        "mcp"
+      ],
+      "packageName": "@create-something/review-evals",
       "runtime": "node"
     },
     {
@@ -11558,6 +11575,13 @@
       "target": "substrate:create-something:package:create-something-render-pipeline-packages-render-pipeline",
       "relation": "contains",
       "evidence": "packages/render-pipeline is present in the repo scan."
+    },
+    {
+      "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-review-evals-packages-review-evals",
+      "source": "substrate:create-something:root",
+      "target": "substrate:create-something:package:create-something-review-evals-packages-review-evals",
+      "relation": "contains",
+      "evidence": "packages/review-evals is present in the repo scan."
     },
     {
       "id": "substrate:create-something:edge:substrate-create-something-root-contains-substrate-create-something-package-create-something-scanner-worker-packages-scanner-worker",
