@@ -1,6 +1,6 @@
 {
   "id": "substrate:create-something:business-operating-recommendations:internal",
-  "generatedAt": "2026-12-03T16:09:26.798Z",
+  "generatedAt": "2026-12-04T14:58:06.617Z",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
   "sourceOrganizationReviewId": "substrate:create-something:organization-review:internal",
@@ -10,9 +10,9 @@
   "summary": {
     "recommendedMoves": 4,
     "operationalizedLanes": 4,
-    "topologyNodes": 594,
-    "topologyEdges": 1235,
-    "managementResources": 664,
+    "topologyNodes": 595,
+    "topologyEdges": 1236,
+    "managementResources": 665,
     "managementOperations": 29,
     "operatingSlices": 23,
     "workerSlices": 4,
@@ -30,7 +30,7 @@
       "operatingLane": "substrate_product_surface",
       "summary": "The healthiest next move is to make the database layer a first-class product surface rather than a hidden app-governance implementation detail.",
       "evidence": [
-        "30 Database records currently support 304 Automation records",
+        "31 Database records currently support 304 Automation records",
         "Management surface exposes stable API/MCP/agent access",
         "Atlas UI projects the same records instead of becoming a separate source of truth"
       ],
@@ -84,9 +84,9 @@
         }
       ],
       "metrics": {
-        "databaseRecords": 30,
+        "databaseRecords": 31,
         "automationRecords": 304,
-        "resourceCount": 664,
+        "resourceCount": 665,
         "operationCount": 29,
         "readOperations": 26
       },
@@ -144,7 +144,7 @@
         "workerSlices": 4,
         "primaryWorkerSliceRecords": 162,
         "runtimeConfigRecords": 134,
-        "bindingRefs": 714,
+        "bindingRefs": 715,
         "routeRefs": 28,
         "bindingKinds": {
           "assets": 10,
@@ -154,7 +154,7 @@
           "queue": 16,
           "r2": 25,
           "route": 56,
-          "var": 436,
+          "var": 437,
           "vectorize": 3
         },
         "secretValuesCaptured": false
@@ -389,8 +389,8 @@
         "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-judgment-worker",
         "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-automation-surface-mixed-worker",
         "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
-        "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
         "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-database-mcp",
+        "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
         "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-package",
         "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-application-surface-mixed-app",
         "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-application-surface-automation-app",
@@ -507,7 +507,7 @@
     "runtime": {
       "runtime": "cloudflare",
       "runtimeConfigRecords": 134,
-      "bindingRefs": 714,
+      "bindingRefs": 715,
       "routeRefs": 28,
       "bindingKinds": {
         "assets": 10,
@@ -517,7 +517,7 @@
         "queue": 16,
         "r2": 25,
         "route": 56,
-        "var": 436,
+        "var": 437,
         "vectorize": 3
       },
       "secretHandling": "Runtime recommendation uses binding names, route refs, and environment variable keys from repo config. It does not capture secret values."
@@ -1362,60 +1362,6 @@
       "attachmentStatus": "attached"
     },
     {
-      "sliceId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "title": "Database worker Atlas coverage",
-      "tier": "Database",
-      "surface": "worker",
-      "productionStatus": "approval_required",
-      "policyRecordIds": [
-        "substrate:create-something:policy:docs-policies-generated-fallback-policy-hub-route-authorization-v1-json",
-        "substrate:create-something:policy:docs-policies-generated-fallback-policy-judgment-baseline-v1-json",
-        "substrate:create-something:policy:docs-policies-generated-fallback-policy-legacy-compat-sunset-v1-json",
-        "substrate:create-something:policy:docs-policies-generated-fallback-policy-mcp-credential-delivery-v1-json",
-        "substrate:create-something:policy:docs-policies-generated-fallback-policy-mcp-session-self-service-v1-json",
-        "substrate:create-something:policy:docs-policies-generated-fallback-policy-partner-auth-governance-v1-json"
-      ],
-      "guideRecordIds": [
-        "substrate:create-something:guide:docs-guides-agency-article-image-workflow-md",
-        "substrate:create-something:guide:docs-guides-agency-governance-products-operations-runbook-md",
-        "substrate:create-something:guide:docs-guides-agency-marketing-page-portfolio-rdoc-md",
-        "substrate:create-something:guide:docs-guides-agency-meta-attribution-md",
-        "substrate:create-something:guide:docs-guides-agency-mobbin-motion-research-md",
-        "substrate:create-something:guide:docs-guides-agency-ops-pm-agent-notion-review-2026-md"
-      ],
-      "docRecordIds": [
-        "substrate:create-something:doc:docs-canon-database-layer-design-md",
-        "substrate:create-something:doc:docs-create-something-database-layer-md",
-        "substrate:create-something:doc:docs-mcp-first-thesis-md",
-        "substrate:create-something:doc:docs-mcp-hub-control-plane-md"
-      ],
-      "policyPaths": [
-        "docs/policies/generated/fallback/policy.hub-route-authorization.v1.json",
-        "docs/policies/generated/fallback/policy.judgment-baseline.v1.json",
-        "docs/policies/generated/fallback/policy.legacy-compat-sunset.v1.json",
-        "docs/policies/generated/fallback/policy.mcp-credential-delivery.v1.json",
-        "docs/policies/generated/fallback/policy.mcp-session-self-service.v1.json",
-        "docs/policies/generated/fallback/policy.partner-auth-governance.v1.json"
-      ],
-      "guidePaths": [
-        "docs/guides/AGENCY_ARTICLE_IMAGE_WORKFLOW.md",
-        "docs/guides/AGENCY_GOVERNANCE_PRODUCTS_OPERATIONS_RUNBOOK.md",
-        "docs/guides/AGENCY_MARKETING_PAGE_PORTFOLIO_RDOC.md",
-        "docs/guides/AGENCY_META_ATTRIBUTION.md",
-        "docs/guides/AGENCY_MOBBIN_MOTION_RESEARCH.md",
-        "docs/guides/AGENCY_OPS_PM_AGENT_NOTION_REVIEW_2026.md"
-      ],
-      "docPaths": [
-        "docs/CANON_DATABASE_LAYER_DESIGN.md",
-        "docs/CREATE_SOMETHING_DATABASE_LAYER.md",
-        "docs/MCP_FIRST_THESIS.md",
-        "docs/MCP_HUB_CONTROL_PLANE.md"
-      ],
-      "approvalBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
-      "receiptPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
-      "attachmentStatus": "attached"
-    },
-    {
       "sliceId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-database-mcp",
       "title": "Database MCP Atlas coverage",
       "tier": "Database",
@@ -1467,6 +1413,60 @@
       ],
       "approvalBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
       "receiptPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-database-mcp/readiness",
+      "attachmentStatus": "attached"
+    },
+    {
+      "sliceId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "title": "Database worker Atlas coverage",
+      "tier": "Database",
+      "surface": "worker",
+      "productionStatus": "approval_required",
+      "policyRecordIds": [
+        "substrate:create-something:policy:docs-policies-generated-fallback-policy-hub-route-authorization-v1-json",
+        "substrate:create-something:policy:docs-policies-generated-fallback-policy-judgment-baseline-v1-json",
+        "substrate:create-something:policy:docs-policies-generated-fallback-policy-legacy-compat-sunset-v1-json",
+        "substrate:create-something:policy:docs-policies-generated-fallback-policy-mcp-credential-delivery-v1-json",
+        "substrate:create-something:policy:docs-policies-generated-fallback-policy-mcp-session-self-service-v1-json",
+        "substrate:create-something:policy:docs-policies-generated-fallback-policy-partner-auth-governance-v1-json"
+      ],
+      "guideRecordIds": [
+        "substrate:create-something:guide:docs-guides-agency-article-image-workflow-md",
+        "substrate:create-something:guide:docs-guides-agency-governance-products-operations-runbook-md",
+        "substrate:create-something:guide:docs-guides-agency-marketing-page-portfolio-rdoc-md",
+        "substrate:create-something:guide:docs-guides-agency-meta-attribution-md",
+        "substrate:create-something:guide:docs-guides-agency-mobbin-motion-research-md",
+        "substrate:create-something:guide:docs-guides-agency-ops-pm-agent-notion-review-2026-md"
+      ],
+      "docRecordIds": [
+        "substrate:create-something:doc:docs-canon-database-layer-design-md",
+        "substrate:create-something:doc:docs-create-something-database-layer-md",
+        "substrate:create-something:doc:docs-mcp-first-thesis-md",
+        "substrate:create-something:doc:docs-mcp-hub-control-plane-md"
+      ],
+      "policyPaths": [
+        "docs/policies/generated/fallback/policy.hub-route-authorization.v1.json",
+        "docs/policies/generated/fallback/policy.judgment-baseline.v1.json",
+        "docs/policies/generated/fallback/policy.legacy-compat-sunset.v1.json",
+        "docs/policies/generated/fallback/policy.mcp-credential-delivery.v1.json",
+        "docs/policies/generated/fallback/policy.mcp-session-self-service.v1.json",
+        "docs/policies/generated/fallback/policy.partner-auth-governance.v1.json"
+      ],
+      "guidePaths": [
+        "docs/guides/AGENCY_ARTICLE_IMAGE_WORKFLOW.md",
+        "docs/guides/AGENCY_GOVERNANCE_PRODUCTS_OPERATIONS_RUNBOOK.md",
+        "docs/guides/AGENCY_MARKETING_PAGE_PORTFOLIO_RDOC.md",
+        "docs/guides/AGENCY_META_ATTRIBUTION.md",
+        "docs/guides/AGENCY_MOBBIN_MOTION_RESEARCH.md",
+        "docs/guides/AGENCY_OPS_PM_AGENT_NOTION_REVIEW_2026.md"
+      ],
+      "docPaths": [
+        "docs/CANON_DATABASE_LAYER_DESIGN.md",
+        "docs/CREATE_SOMETHING_DATABASE_LAYER.md",
+        "docs/MCP_FIRST_THESIS.md",
+        "docs/MCP_HUB_CONTROL_PLANE.md"
+      ],
+      "approvalBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
+      "receiptPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
       "attachmentStatus": "attached"
     },
     {
@@ -1962,32 +1962,32 @@
       "recordId": "business:promote_database_layer_as_product_surface",
       "type": "proof",
       "summary": "Promote Substrate as the CREATE SOMETHING database layer is represented as a CREATE SOMETHING business operating lane.",
-      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-03T16:09:26.798Z.",
-      "createdAt": "2026-12-03T16:09:26.798Z"
+      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-04T14:58:06.617Z.",
+      "createdAt": "2026-12-04T14:58:06.617Z"
     },
     {
       "id": "receipt:business:review_worker_runtime_slice_first",
       "recordId": "business:review_worker_runtime_slice_first",
       "type": "proof",
       "summary": "Review worker runtime slices before production claims is represented as a CREATE SOMETHING business operating lane.",
-      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-03T16:09:26.798Z.",
-      "createdAt": "2026-12-03T16:09:26.798Z"
+      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-04T14:58:06.617Z.",
+      "createdAt": "2026-12-04T14:58:06.617Z"
     },
     {
       "id": "receipt:business:turn_client_overlays_into_repeatable_delivery",
       "recordId": "business:turn_client_overlays_into_repeatable_delivery",
       "type": "proof",
       "summary": "Turn client overlays into repeatable delivery is represented as a CREATE SOMETHING business operating lane.",
-      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-03T16:09:26.798Z.",
-      "createdAt": "2026-12-03T16:09:26.798Z"
+      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-04T14:58:06.617Z.",
+      "createdAt": "2026-12-04T14:58:06.617Z"
     },
     {
       "id": "receipt:business:attach_policy_to_slices",
       "recordId": "business:attach_policy_to_slices",
       "type": "proof",
       "summary": "Attach policy and guides to operating slices is represented as a CREATE SOMETHING business operating lane.",
-      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-03T16:09:26.798Z.",
-      "createdAt": "2026-12-03T16:09:26.798Z"
+      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-04T14:58:06.617Z.",
+      "createdAt": "2026-12-04T14:58:06.617Z"
     }
   ],
   "approvalBoundary": "This artifact completes local business operating recommendations only. Production, third-party, client, Cloudflare, Dify, Slack, Airtable, Webflow, and external writes remain approval-gated."

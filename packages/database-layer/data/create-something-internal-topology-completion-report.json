@@ -2,11 +2,11 @@
   "id": "substrate:create-something:topology:completion-report:internal",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
-  "generatedAt": "2026-12-03T16:09:25.296Z",
+  "generatedAt": "2026-12-04T14:58:05.317Z",
   "totals": {
-    "nodes": 594,
-    "edges": 1235,
-    "mapped": 594,
+    "nodes": 595,
+    "edges": 1236,
+    "mapped": 595,
     "gaps": 0,
     "gapCounts": {
       "needs_atlas": 0,
@@ -47,7 +47,7 @@
     {
       "status": "mapped",
       "surface": "mcp",
-      "count": 77
+      "count": 78
     },
     {
       "status": "mapped",
@@ -79,7 +79,7 @@
     {
       "tier": "Database",
       "status": "mapped",
-      "count": 30
+      "count": 31
     },
     {
       "tier": "Judgment",
