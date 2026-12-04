@@ -2284,15 +2284,125 @@ test('updateVersionReview holds the status change when Airtable stores different
       assert.equal(error.status, 409);
       assert.match(error.message, /status was not changed/);
       // The field was written before the compare and is not restored: the refusal says so plainly.
+      // No earlier text was given to this call, so it cannot restore, and it says so instead of "nothing changed".
       assert.match(error.message, /review_feedback field now holds the new text/);
-      assert.match(error.message, /not restored/);
+      assert.match(error.message, /NOT restored/);
       assert.equal((error.details as { field_holds_new_text?: boolean }).field_holds_new_text, true);
-      assert.equal((error.details as { field_restored?: boolean }).field_restored, false);
+      assert.equal((error.details as { restored?: boolean }).restored, false);
       return true;
     },
   );
   // Only the feedback write happened; the status write never ran.
   assert.deepEqual(bodies, [{ [CONFIRMED_WRITE_FIELD_IDS.versions.reviewFeedback]: 'The mailto link reads hello\\@example.com.' }]);
+});
+
+// ---- FEEDBACK_TEXT_CHANGED: restore the earlier text, read it back, report the result ----
+
+const SENT_TEXT = 'The mailto link reads hello\\@example.com.';
+const CHANGED_TEXT = 'The mailto link reads hello@example.com.';
+const EARLIER_TEXT = 'Earlier draft of the feedback.';
+
+function feedbackRecord(text: string) {
+  return jsonResponse({
+    id: 'rec_version_restore',
+    createdTime: '2026-11-23T00:00:00.000Z',
+    fields: {
+      [CONFIRMED_VERSION_FIELDS.assetRecordId]: 'rec_asset_current',
+      [CONFIRMED_VERSION_FIELDS.reviewFeedback]: text,
+    },
+  });
+}
+
+/** A client whose answers come from `answers`, one for each request in order. Records method and body. */
+function restoreClient(answers: Array<() => Response | Promise<Response>>) {
+  const requests: Array<{ method: string; fields?: Record<string, unknown> }> = [];
+  const client = new AirtableClient({
+    apiKey: 'test',
+    fetchFn: async (_input, init) => {
+      const method = init?.method ?? 'GET';
+      requests.push({ method, fields: init?.body ? (JSON.parse(String(init.body)) as { fields: Record<string, unknown> }).fields : undefined });
+      const next = answers[requests.length - 1];
+      if (!next) throw new Error('unexpected request');
+      return next();
+    },
+  });
+  return { client, requests };
+}
+
+async function refusal(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    assert.ok(error instanceof AirtableClientError);
+    assert.equal(error.code, 'FEEDBACK_TEXT_CHANGED');
+    return error as AirtableClientError & { details: { restored: boolean; field_holds_new_text: boolean; restore: Array<{ status: string }> } };
+  }
+  assert.fail('the call must be refused');
+}
+
+const restoreInput = {
+  review_status: '📤Changes Requested' as const,
+  review_feedback: SENT_TEXT,
+  previous_feedback: { review_feedback: EARLIER_TEXT },
+};
+
+test('FEEDBACK_TEXT_CHANGED restores the earlier text, reads it back, and says restored only then', async () => {
+  const { client, requests } = restoreClient([() => feedbackRecord(CHANGED_TEXT), () => feedbackRecord(EARLIER_TEXT), () => feedbackRecord(EARLIER_TEXT)]);
+  const error = await refusal(client.updateVersionReview('rec_version_restore', restoreInput));
+
+  assert.equal(error.details.restored, true);
+  assert.equal(error.details.field_holds_new_text, false);
+  assert.deepEqual(error.details.restore.map((r) => r.status), ['restored']);
+  assert.match(error.message, /restored to the text it held before this call, and a read after the restore confirms it/);
+  assert.match(error.message, /status was not changed/);
+  // Write of the new text, write of the earlier text, read back. The status was never written.
+  assert.deepEqual(requests.map((r) => r.method), ['PATCH', 'PATCH', 'GET']);
+  assert.deepEqual(requests[1].fields, { [CONFIRMED_WRITE_FIELD_IDS.versions.reviewFeedback]: EARLIER_TEXT });
+  assert.ok(requests.every((r) => !r.fields || !(CONFIRMED_VERSION_FIELDS.reviewStatus in r.fields)));
+});
+
+test('FEEDBACK_TEXT_CHANGED restores an empty field by writing an empty text', async () => {
+  const { client, requests } = restoreClient([() => feedbackRecord(CHANGED_TEXT), () => feedbackRecord(''), () => feedbackRecord('')]);
+  const error = await refusal(client.updateVersionReview('rec_version_restore', { ...restoreInput, previous_feedback: { review_feedback: null } }));
+  assert.equal(error.details.restored, true);
+  assert.deepEqual(requests[1].fields, { [CONFIRMED_WRITE_FIELD_IDS.versions.reviewFeedback]: '' });
+});
+
+test('FEEDBACK_TEXT_CHANGED says so plainly when the restore write fails', async () => {
+  const { client } = restoreClient([() => feedbackRecord(CHANGED_TEXT), () => new Response('{"error":{"type":"SERVER_ERROR"}}', { status: 500 })]);
+  const error = await refusal(client.updateVersionReview('rec_version_restore', restoreInput));
+
+  assert.equal(error.details.restored, false);
+  assert.equal(error.details.field_holds_new_text, true);
+  assert.deepEqual(error.details.restore.map((r) => r.status), ['restore_write_failed']);
+  assert.match(error.message, /restore write FAILED/);
+  assert.match(error.message, /NOT restored/);
+  assert.doesNotMatch(error.message, /restored to the text it held/);
+});
+
+test('FEEDBACK_TEXT_CHANGED does not report restored when the read after the restore fails or differs', async () => {
+  const failedRead = restoreClient([() => feedbackRecord(CHANGED_TEXT), () => feedbackRecord(EARLIER_TEXT), () => new Response('{}', { status: 500 })]);
+  const readFailed = await refusal(failedRead.client.updateVersionReview('rec_version_restore', restoreInput));
+  assert.equal(readFailed.details.restored, false);
+  assert.deepEqual(readFailed.details.restore.map((r) => r.status), ['restore_readback_failed']);
+  assert.match(readFailed.message, /read after it FAILED/);
+  assert.match(readFailed.message, /NOT confirmed/);
+
+  const differs = restoreClient([() => feedbackRecord(CHANGED_TEXT), () => feedbackRecord(EARLIER_TEXT), () => feedbackRecord('Someone else wrote this.')]);
+  const mismatch = await refusal(differs.client.updateVersionReview('rec_version_restore', restoreInput));
+  assert.equal(mismatch.details.restored, false);
+  assert.deepEqual(mismatch.details.restore.map((r) => r.status), ['restore_readback_mismatch']);
+  assert.match(mismatch.message, /does not equal the earlier text/);
+});
+
+test('FEEDBACK_TEXT_CHANGED with keep_changed_feedback leaves the new text, writes nothing more, and still refuses', async () => {
+  const { client, requests } = restoreClient([() => feedbackRecord(CHANGED_TEXT)]);
+  const error = await refusal(client.updateVersionReview('rec_version_restore', { ...restoreInput, keep_changed_feedback: true }));
+
+  assert.equal(requests.length, 1, 'no restore write and no read');
+  assert.equal(error.details.restored, false);
+  assert.deepEqual(error.details.restore.map((r) => r.status), ['kept_new_text']);
+  assert.match(error.message, /NOT restored, because keep_changed_feedback was set/);
 });
 
 test('updateVersionReview writes the feedback first and the status second when the stored text matches', async () => {

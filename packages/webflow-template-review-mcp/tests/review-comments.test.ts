@@ -870,7 +870,7 @@ test('request_changes on a version that is already Changes Requested shows that 
     // The feedback is a draft and still unreleased: the status did not change, so the release did not happen.
     existing: [comment({ visibility: 'draft', releasedAt: null })],
   });
-  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page' }));
+  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page', acknowledge_no_status_change: true }));
 
   assert.equal(result.ok, true, 'the write result alone says ok');
   const state = result.data.post_write_state;
@@ -906,7 +906,7 @@ test('a release from an earlier round does not count as released by this call', 
     before: '📤Changes Requested',
     existing: [comment({ visibility: 'released', releasedAt: '2026-01-01T00:00:00.000Z' })],
   });
-  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page' }));
+  const result = payload(await handlers.get('template_review_request_changes')?.({ version_id: VERSION_ID, review_feedback: 'Fix the 404 page', acknowledge_no_status_change: true }));
   assert.equal(result.data.post_write_state.feedback.released_snapshot_matches_sent, false);
   assert.equal(result.data.post_write_state.feedback.released_at, null);
 });

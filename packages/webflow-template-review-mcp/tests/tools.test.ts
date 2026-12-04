@@ -744,6 +744,7 @@ test('request_changes requires reviewer ownership before mutation', async () => 
         review_status: '📤Changes Requested',
         review_feedback: 'Please tighten the responsive layout.',
         improvement_areas: ['Template: Typography'],
+        previous_feedback: { review_feedback: null },
       },
     ],
   });
@@ -1069,6 +1070,7 @@ test('save_draft_feedback writes validated improvement areas through to the clie
         review_owner: { id: 'usr_eric' },
         review_feedback: 'Draft feedback',
         improvement_areas: ['Template: Accessibility'],
+        previous_feedback: { review_feedback: null },
       },
     ],
   });
@@ -1147,6 +1149,7 @@ test('save_draft_feedback writes review feedback without mutating improvement ar
         review_owner: { id: 'usr_eric' },
         review_feedback: 'Draft feedback',
         improvement_areas: undefined,
+        previous_feedback: { review_feedback: null },
       },
     ],
   });
@@ -3105,4 +3108,97 @@ test('the create and approve tool descriptions warn about the guards', () => {
   assert.match(descriptions.get('template_review_create_admin_template') ?? '', /confirm_may_go_live/);
   assert.match(descriptions.get('template_review_approve_version') ?? '', /PUBLISHING_INCOMPLETE/);
   assert.match(descriptions.get('template_review_approve_version') ?? '', /post_write_state/);
+});
+
+// ---- request_changes on a version that is already Changes Requested; the earlier feedback text for a restore ----
+
+function requestChangesClient(before: Record<string, unknown>) {
+  const writes: Array<Record<string, unknown>> = [];
+  const client = {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1', ...before }),
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', reviewStatus: '📤Changes Requested' }, asset: { marketplaceStatus: PUBLISHED } }),
+    updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
+      writes.push(input);
+      return { versionId: 'rec_version_1', reviewStatus: '📤Changes Requested' };
+    },
+  } as unknown as AirtableClient;
+  return { client, writes };
+}
+
+async function runRequestChanges(client: AirtableClient, args: Record<string, unknown> = {}) {
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => client, () => reviewer);
+  return parsePayload((await handlers.get('template_review_request_changes')?.({ version_id: 'rec_version_1', review_feedback: 'Fix the footer links.', ...args }))!);
+}
+
+test('request_changes refuses a version that is already Changes Requested and writes nothing', async () => {
+  for (const status of ['📤Changes Requested', '📤Changes Requested (No Notification)']) {
+    const { client, writes } = requestChangesClient({ reviewStatus: status });
+    const payload = await runRequestChanges(client);
+
+    assert.equal(payload.ok, false, status);
+    const error = payload.error as { code?: string; message?: string };
+    assert.equal(error.code, 'ALREADY_CHANGES_REQUESTED');
+    assert.match(error.message ?? '', /release automation may not run/);
+    assert.match(error.message ?? '', /saved in the Review Feedback field but not sent/);
+    assert.equal(writes.length, 0, 'a refused call must not write');
+  }
+});
+
+test('request_changes proceeds on Changes Requested only with acknowledge_no_status_change, and shows that no status changed', async () => {
+  const { client, writes } = requestChangesClient({ reviewStatus: '📤Changes Requested' });
+  const payload = await runRequestChanges(client, { acknowledge_no_status_change: true });
+
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  assert.equal(writes.length, 1);
+  const state = (payload.data as { post_write_state: { review_status_changed: boolean; attention: string[]; feedback: { released_snapshot_matches_sent: unknown } } }).post_write_state;
+  assert.equal(state.review_status_changed, false);
+  assert.ok(state.attention.some((line) => /status did not change/.test(line)));
+  assert.ok('released_snapshot_matches_sent' in state.feedback);
+
+  const refusedAgain = await runRequestChanges(requestChangesClient({ reviewStatus: '📤Changes Requested' }).client, { acknowledge_no_status_change: false });
+  assert.equal((refusedAgain.error as { code?: string }).code, 'ALREADY_CHANGES_REQUESTED');
+});
+
+test('request_changes on any other status is not refused', async () => {
+  for (const status of ['🏃🏾In Review', '🔁Response to Review', undefined]) {
+    const { client, writes } = requestChangesClient(status ? { reviewStatus: status } : {});
+    const payload = await runRequestChanges(client);
+    assert.equal(payload.ok, true, String(status));
+    assert.equal(writes.length, 1);
+  }
+});
+
+test('the feedback tools pass the text before the call, and keep_changed_feedback only when set', async () => {
+  const { client, writes } = requestChangesClient({ reviewStatus: '🏃🏾In Review', reviewFeedback: 'Earlier review text.', rejectionFeedback: 'Earlier rejection text.' });
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => client, () => reviewer);
+
+  await handlers.get('template_review_request_changes')?.({ version_id: 'rec_version_1', review_feedback: 'New text.' });
+  await handlers.get('template_review_request_changes')?.({ version_id: 'rec_version_1', review_feedback: 'New text.', keep_changed_feedback: true });
+  await handlers.get('template_review_save_draft_feedback')?.({ version_id: 'rec_version_1', review_feedback: 'Draft text.' });
+  await handlers.get('template_review_reject_version')?.({ version_id: 'rec_version_1', reject_reason: 'Quality', rejection_feedback: 'No.' });
+
+  assert.deepEqual(writes[0].previous_feedback, { review_feedback: 'Earlier review text.' });
+  assert.equal('keep_changed_feedback' in writes[0], false);
+  assert.equal(writes[1].keep_changed_feedback, true);
+  assert.deepEqual(writes[2].previous_feedback, { review_feedback: 'Earlier review text.' });
+  assert.deepEqual(writes[3].previous_feedback, { rejection_feedback: 'Earlier rejection text.' });
+});
+
+test('the request_changes description names both guards and their flags', () => {
+  const descriptions = new Map<string, string>();
+  const server = {
+    registerTool() {},
+    tool(name: string, ...args: unknown[]) {
+      if (typeof args[0] === 'string') descriptions.set(name, args[0]);
+    },
+  } as unknown as McpServer;
+  registerTools(server, () => ({}) as AirtableClient, () => reviewer);
+  const text = descriptions.get('template_review_request_changes') ?? '';
+  assert.match(text, /ALREADY_CHANGES_REQUESTED/);
+  assert.match(text, /acknowledge_no_status_change/);
+  assert.match(text, /keep_changed_feedback/);
+  assert.match(descriptions.get('template_review_reject_version') ?? '', /keep_changed_feedback/);
+  assert.match(descriptions.get('template_review_save_draft_feedback') ?? '', /keep_changed_feedback/);
 });

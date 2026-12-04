@@ -2289,18 +2289,34 @@ export function registerTools(
 
   server.tool(
     'template_review_request_changes',
-    'Reviewer-safe write: set a template version to changes-requested and attach reviewer feedback using the authenticated reviewer identity. The result includes post_write_state, read from the record after the write: the status, whether it changed in this call, and whether the feedback was stored and released as sent. Report that, not the write result. If the version was already Changes Requested, the status does not change and nothing may be released.',
+    'Reviewer-safe write: set a template version to changes-requested and attach reviewer feedback using the authenticated reviewer identity. The result includes post_write_state, read from the record after the write: the status, whether it changed in this call, and whether the feedback was stored and released as sent. Report that, not the write result. If the version is already Changes Requested the call REFUSES (ALREADY_CHANGES_REQUESTED): no status change means the release automation may not run, so the text would be saved but not sent; pass acknowledge_no_status_change=true only after the reviewer accepts that. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the Review Feedback field is restored to its earlier text and read back; the refusal says whether that is confirmed. keep_changed_feedback=true skips the restore.',
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1),
       improvement_areas: z.array(z.string()).optional(),
+      acknowledge_no_status_change: z
+        .boolean()
+        .optional()
+        .describe('Opt in per call, only after the reviewer accepted it: send request_changes although the version is already Changes Requested. The status then does not change, the release automation may not run, and the text may be saved but not sent. Default false (refuses).'),
+      keep_changed_feedback: z
+        .boolean()
+        .optional()
+        .describe('Opt in per call, only if the reviewer asks: when Airtable changes the saved feedback text, leave the changed text in the field instead of restoring the earlier text. The decision is still refused. Default false (restores).'),
     },
-    async ({ version_id, review_feedback, improvement_areas }) => {
+    async ({ version_id, review_feedback, improvement_areas, acknowledge_no_status_change, keep_changed_feedback }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
+        if (outcomeOfReviewStatus(assignedVersion.reviewStatus) === 'changes_requested' && acknowledge_no_status_change !== true) {
+          throw new AirtableClientError(
+            'ALREADY_CHANGES_REQUESTED',
+            `This version is already ${assignedVersion.reviewStatus}. A request_changes call changes no status, so the release automation may not run: the text would be saved in the Review Feedback field but not sent to the creator. Nothing was written. To send feedback on a version that is already in this status, use template_review_release_feedback after the reviewer asked for that send, or pass acknowledge_no_status_change=true after the reviewer accepts that the text may not be sent.`,
+            409,
+            { version_id, review_status: assignedVersion.reviewStatus ?? null },
+          );
+        }
         // Read before the write, so the email recipient never costs a saved status.
         const noticeAsset = reviewComments ? (await getClient().getScopedVersion(version_id)).asset : undefined;
         const writeStartedAt = new Date();
@@ -2309,6 +2325,8 @@ export function registerTools(
           review_status: '📤Changes Requested',
           review_feedback,
           improvement_areas,
+          previous_feedback: { review_feedback: assignedVersion.reviewFeedback ?? null },
+          ...(keep_changed_feedback === true ? { keep_changed_feedback: true } : {}),
         });
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
@@ -2387,20 +2405,24 @@ export function registerTools(
 
   server.tool(
     'template_review_save_draft_feedback',
-    'Reviewer-safe write: save text to the Airtable Review Feedback field and Improvement Areas of a template version without changing the review status. Review Feedback is the decision message that request_changes, approve, or reject sends; it is NOT a review comment and does not show in the version\'s comment thread. When the reviewer asks for a draft, a draft comment, or a note for the creator and template_review_add_comment is present, use template_review_add_comment instead.',
+    'Reviewer-safe write: save text to the Airtable Review Feedback field and Improvement Areas of a template version without changing the review status. Review Feedback is the decision message that request_changes, approve, or reject sends; it is NOT a review comment and does not show in the version\'s comment thread. When the reviewer asks for a draft, a draft comment, or a note for the creator and template_review_add_comment is present, use template_review_add_comment instead. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1).optional(),
       improvement_areas: z.array(z.string()).optional(),
+      keep_changed_feedback: z
+        .boolean()
+        .optional()
+        .describe('Opt in per call, only if the reviewer asks: when Airtable changes the saved feedback text, leave the changed text in the field instead of restoring the earlier text. The decision is still refused. Default false (restores).'),
     },
-    async ({ version_id, review_feedback, improvement_areas }) => {
+    async ({ version_id, review_feedback, improvement_areas, keep_changed_feedback }) => {
       try {
         if (review_feedback === undefined && improvement_areas === undefined) {
           throw new AirtableClientError('NO_MUTATION_FIELDS', 'Provide review_feedback, improvement_areas, or both.', 400);
         }
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
-        await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const assignedBefore = await getClient().requireAssignedVersion(version_id, actingReviewer);
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
@@ -2408,6 +2430,8 @@ export function registerTools(
             review_owner: { id: reviewer.airtableCollaboratorId },
             review_feedback,
             improvement_areas,
+            previous_feedback: { review_feedback: assignedBefore.reviewFeedback ?? null },
+            ...(keep_changed_feedback === true ? { keep_changed_feedback: true } : {}),
           }),
         });
       } catch (error) {
@@ -3209,13 +3233,17 @@ export function registerTools(
 
   server.tool(
     'template_review_reject_version',
-    'Reject a template version with reason and reviewer feedback.',
+    'Reject a template version with reason and reviewer feedback. If Airtable changes the saved feedback text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
     {
       version_id: z.string().min(1),
       reject_reason: z.string().min(1),
       rejection_feedback: z.string().min(1),
+      keep_changed_feedback: z
+        .boolean()
+        .optional()
+        .describe('Opt in per call, only if the reviewer asks: when Airtable changes the saved feedback text, leave the changed text in the field instead of restoring the earlier text. The decision is still refused. Default false (restores).'),
     },
-    async ({ version_id, reject_reason, rejection_feedback }) => {
+    async ({ version_id, reject_reason, rejection_feedback, keep_changed_feedback }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
@@ -3228,6 +3256,8 @@ export function registerTools(
           review_status: '❌Rejected',
           reject_reason,
           rejection_feedback,
+          previous_feedback: { rejection_feedback: assignedVersion.rejectionFeedback ?? null },
+          ...(keep_changed_feedback === true ? { keep_changed_feedback: true } : {}),
         });
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
