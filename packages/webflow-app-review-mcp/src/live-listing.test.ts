@@ -47,6 +47,13 @@ function fakeRoute(initial: Record<string, unknown> | null = mrpDocument()) {
 }
 
 describe('live listing client', () => {
+  it('fails a write when the route answers 200 and the status is not the one asked for', async () => {
+    // The visibility already is the one asked for, so only the status tells that the write did not apply.
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(mrpDocument({ status: 'UNDER_REVIEW', visibility: 'PRIVATE' })), { status: 200 })) as unknown as typeof fetch;
+
+    await expect(writeLiveListing({ apiKey: 'k', fetchFn }, MRP_ID, { status: 'APPROVED', visibility: 'PRIVATE' })).rejects.toMatchObject({ code: 'LIVE_LISTING_WRITE_NOT_APPLIED' });
+  });
+
   it('reads with a body of mrpId only, so the route writes nothing', async () => {
     const { fetchFn, bodies } = fakeRoute();
 
@@ -160,7 +167,17 @@ describe('live listing client', () => {
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>;
 
-function setup(options: { reviewerEmail?: string | null; listingIds?: string[]; document?: Record<string, unknown> | null; apiKey?: string | null } = {}) {
+function setup(
+  options: {
+    reviewerEmail?: string | null;
+    listingIds?: string[];
+    document?: Record<string, unknown> | null;
+    apiKey?: string | null;
+    reviewStatus?: string;
+    /** Puts a fault in front of the fake route. */
+    wrapFetch?: (inner: typeof fetch) => typeof fetch;
+  } = {},
+) {
   const handlers = new Map<string, ToolHandler>();
   const server = {
     tool(name: string, _description: string, _schema: unknown, handler: ToolHandler) {
@@ -169,8 +186,10 @@ function setup(options: { reviewerEmail?: string | null; listingIds?: string[]; 
   } as unknown as McpServer;
   const client = {
     getAssetById: vi.fn().mockResolvedValue({ assetId: 'recAsset', listingProfileIds: options.listingIds ?? [MRP_ID], marketplaceStatus: 'Approved' }),
+    getVersionById: vi.fn(async (id: string) => ({ versionId: id, assetId: 'recAsset', reviewStatus: options.reviewStatus ?? '🏃🏾In Review' })),
   } as unknown as AirtableClient;
-  const route = fakeRoute(options.document === undefined ? mrpDocument() : options.document);
+  const inner = fakeRoute(options.document === undefined ? mrpDocument() : options.document);
+  const route = { ...inner, fetchFn: options.wrapFetch ? options.wrapFetch(inner.fetchFn) : inner.fetchFn };
   const reviewerEmail = options.reviewerEmail === undefined ? 'reviewer@webflow.com' : options.reviewerEmail;
   registerTools(
     server,
@@ -396,6 +415,250 @@ describe('app_review_set_live_listing', () => {
     const { call, fetchFn } = setup({ apiKey: null });
 
     const result = await call('app_review_set_live_listing', WRITE_ARGS);
+
+    expect(result.error?.code).toBe('MARKETPLACE_ADMIN_KEY_UNAVAILABLE');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+const STEP = 'app_review_set_listing_private_approved';
+const STEP_ARGS = {
+  version_id: 'recV1',
+  expected: { status: 'UNDER_REVIEW', visibility: 'PRIVATE' },
+  confirm_live_listing_write: true,
+};
+const underReview = () => mrpDocument({ status: 'UNDER_REVIEW' });
+
+describe('app_review_set_listing_private_approved', () => {
+  it('reads, then writes APPROVED and PRIVATE and no other field, and names the reviewer', async () => {
+    const { call, bodies } = setup({ document: underReview() });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.ok).toBe(true);
+    expect(bodies).toEqual([{ mrpId: MRP_ID }, { mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }]);
+    expect(result.data).toMatchObject({
+      before: { status: 'UNDER_REVIEW', visibility: 'PRIVATE' },
+      after: { status: 'APPROVED', visibility: 'PRIVATE', isLive: false },
+      changed_by: 'reviewer@webflow.com',
+      airtable_updated: false,
+    });
+  });
+
+  it('takes no target from the caller: a status or visibility in the arguments changes nothing', async () => {
+    const { call, bodies } = setup({ document: mrpDocument({ status: 'DRAFT' }) });
+
+    const result = await call(STEP, { ...STEP_ARGS, expected: { status: 'DRAFT', visibility: 'PRIVATE' }, status: 'SUSPENDED', visibility: 'PUBLIC' });
+
+    expect(result.ok).toBe(true);
+    expect(bodies[1]).toEqual({ mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' });
+  });
+
+  it.each(['APPROVED', 'REJECTED', 'SUSPENDED', 'ARCHIVED'])('refuses a listing that is %s, and does not write', async (status) => {
+    const { call, bodies } = setup({ document: mrpDocument({ status, visibility: 'PUBLIC' }) });
+
+    const result = await call(STEP, { ...STEP_ARGS, expected: { status, visibility: 'PUBLIC' } });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_STATE_NOT_ALLOWED');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('refuses a version that is not in review, and makes no request', async () => {
+    const { call, fetchFn } = setup({ document: underReview(), reviewStatus: '✅Approved' });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe('VERSION_NOT_IN_REVIEW');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the listing differs from the expected start state, and does not write', async () => {
+    const { call, bodies } = setup({ document: underReview() });
+
+    const result = await call(STEP, { ...STEP_ARGS, expected: { status: 'DRAFT', visibility: 'PRIVATE' } });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_CONFLICT');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('refuses a listing that does not belong to the asset of the version, and does not write', async () => {
+    const { call, bodies } = setup({ listingIds: [OTHER_MRP_ID], document: underReview() });
+
+    const result = await call(STEP, { ...STEP_ARGS, mrp_id: MRP_ID });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_ASSET_MISMATCH');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('refuses a listing with no status, also when the caller expects none, and does not write', async () => {
+    const { status: _status, visibility: _visibility, ...bare } = mrpDocument();
+    const { call, bodies } = setup({ document: bare });
+
+    const result = await call(STEP, { ...STEP_ARGS, expected: { status: null, visibility: null } });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_STATE_NOT_ALLOWED');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('refuses a listing that is not an app listing, and does not write', async () => {
+    const { call, bodies } = setup({ document: mrpDocument({ status: 'UNDER_REVIEW', resource: { type: 'TEMPLATE', id: APP_ID } }) });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe('LIVE_LISTING_ASSET_MISMATCH');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('accepts the listing of the app when the asset still holds the Webflow app ID, and writes to that listing only', async () => {
+    const { call, bodies } = setup({ listingIds: [APP_ID], document: underReview() });
+
+    const result = await call(STEP, { ...STEP_ARGS, mrp_id: MRP_ID });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(bodies).toEqual([{ mrpId: MRP_ID }, { mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }]);
+  });
+
+  it('refuses a listing profile ID when the asset holds no App ID, and makes no request', async () => {
+    const { call, fetchFn } = setup({ listingIds: [], document: underReview() });
+
+    const result = await call(STEP, { ...STEP_ARGS, mrp_id: MRP_ID });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_ASSET_MISMATCH');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('does not write when the route answers with another listing than the one asked for', async () => {
+    const { call, bodies } = setup({ document: mrpDocument({ _id: OTHER_MRP_ID, status: 'UNDER_REVIEW' }) });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe('LIVE_LISTING_RESPONSE_UNEXPECTED');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  /** A route that fails on the write. `applies` = the write changes the listing before the route fails. */
+  const failingWrite = (fault: { applies: boolean; status?: number; readsFailAfter?: boolean }) => (inner: typeof fetch): typeof fetch => {
+    let failed = false;
+    return (async (url: string | URL | Request, init?: RequestInit) => {
+      const isWrite = Object.keys(JSON.parse(String(init?.body)) as object).length > 1;
+      if (!isWrite) {
+        if (failed && fault.readsFailAfter) throw new TypeError('fetch failed');
+        return inner(url, init);
+      }
+      failed = true;
+      if (fault.applies) await inner(url, init);
+      if (fault.status === undefined) throw new TypeError('fetch failed');
+      return new Response('upstream error', { status: fault.status });
+    }) as unknown as typeof fetch;
+  };
+  type Unconfirmed = { code: string; message: string; details?: { listing_changed?: string; listing_now?: unknown; write_error?: string } };
+
+  it('says that the listing is changed when the route applies the write and then fails', async () => {
+    const { call, bodies } = setup({ document: underReview(), wrapFetch: failingWrite({ applies: true, status: 500 }) });
+
+    const error = (await call(STEP, STEP_ARGS)).error as Unconfirmed;
+
+    expect(error.code).toBe('LIVE_LISTING_WRITE_UNCONFIRMED');
+    expect(error.message).toContain('now APPROVED and PRIVATE, so the listing is changed');
+    expect(error.details).toMatchObject({ listing_changed: 'yes', listing_now: { status: 'APPROVED', visibility: 'PRIVATE' }, write_error: 'LIVE_LISTING_REQUEST_FAILED' });
+    // One write and no second write: the read after it is a read.
+    expect(bodies).toEqual([{ mrpId: MRP_ID }, { mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }, { mrpId: MRP_ID }]);
+  });
+
+  it('says what a read shows when the write fails and the listing did not change', async () => {
+    const { call } = setup({ document: underReview(), wrapFetch: failingWrite({ applies: false, status: 502 }) });
+
+    const error = (await call(STEP, STEP_ARGS)).error as Unconfirmed;
+
+    expect(error.code).toBe('LIVE_LISTING_WRITE_UNCONFIRMED');
+    // A gateway error can come before the write lands, so the answer never says that the listing is unchanged.
+    expect(error.message).toContain('UNDER_REVIEW and PRIVATE: it was not changed at the time of that read');
+    expect(error.message).toContain('can land later');
+    expect(error.details).toMatchObject({ listing_changed: 'not_at_read', listing_now: { status: 'UNDER_REVIEW', visibility: 'PRIVATE' } });
+  });
+
+  it('does not say ok when the route answers 200 and the listing is not APPROVED', async () => {
+    // The route takes the write, answers 200 and returns the listing as it was.
+    const ignoresWrite = (inner: typeof fetch): typeof fetch =>
+      (async (url: string | URL | Request, init?: RequestInit) => inner(url, { ...init, body: JSON.stringify({ mrpId: MRP_ID }) })) as unknown as typeof fetch;
+    const { call } = setup({ document: underReview(), wrapFetch: ignoresWrite });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('LIVE_LISTING_WRITE_UNCONFIRMED');
+    expect((result.error as Unconfirmed).details).toMatchObject({ write_error: 'LIVE_LISTING_WRITE_NOT_APPLIED', listing_changed: 'not_at_read' });
+  });
+
+  it.each([
+    ['is not JSON', () => new Response('<html>ok</html>', { status: 200 })],
+    ['is another listing', () => new Response(JSON.stringify(mrpDocument({ _id: OTHER_MRP_ID })), { status: 200 })],
+  ])('says that the write is not confirmed when the 200 answer to it %s, and reads once more', async (_label, answer) => {
+    // The route applies the write and answers 200 with a body that is not the listing asked for.
+    const oddAnswer = (inner: typeof fetch): typeof fetch =>
+      (async (url: string | URL | Request, init?: RequestInit) => {
+        const isWrite = Object.keys(JSON.parse(String(init?.body)) as object).length > 1;
+        if (!isWrite) return inner(url, init);
+        await inner(url, init);
+        return answer();
+      }) as unknown as typeof fetch;
+    const { call, bodies } = setup({ document: underReview(), wrapFetch: oddAnswer });
+
+    const error = (await call(STEP, STEP_ARGS)).error as Unconfirmed;
+
+    expect(error.code).toBe('LIVE_LISTING_WRITE_UNCONFIRMED');
+    expect(error.details).toMatchObject({ write_error: 'LIVE_LISTING_RESPONSE_UNEXPECTED', listing_changed: 'yes' });
+    expect(bodies).toEqual([{ mrpId: MRP_ID }, { mrpId: MRP_ID, status: 'APPROVED', visibility: 'PRIVATE' }, { mrpId: MRP_ID }]);
+  });
+
+  it('says that the listing can be changed when the write throws and the read after it fails too', async () => {
+    const { call } = setup({ document: underReview(), wrapFetch: failingWrite({ applies: true, readsFailAfter: true }) });
+
+    const error = (await call(STEP, STEP_ARGS)).error as Unconfirmed;
+
+    expect(error.code).toBe('LIVE_LISTING_WRITE_UNCONFIRMED');
+    expect(error.message).toContain('The listing can be changed');
+    expect(error.details).toMatchObject({ listing_changed: 'unknown', listing_now: null, write_error: 'UNEXPECTED_ERROR' });
+  });
+
+  it.each([
+    [429, 'LIVE_LISTING_RATE_LIMITED'],
+    [401, 'MARKETPLACE_ADMIN_KEY_REJECTED'],
+    [403, 'MARKETPLACE_ADMIN_KEY_REJECTED'],
+    [404, 'LIVE_LISTING_NOT_FOUND'],
+  ])('keeps the plain error when the route refuses the write with %i, and reads no second time', async (status, code) => {
+    const { call, bodies } = setup({ document: underReview(), wrapFetch: failingWrite({ applies: false, status }) });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe(code);
+    // Only the read before the write reached the route: no read after it.
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('refuses when the listing no longer has the name the caller expects, and does not write', async () => {
+    const { call, bodies } = setup({ document: underReview() });
+    const expected_listing = { name: 'Another App', slug: 'example-app', resource_id: APP_ID, asset_id: 'recAsset', asset_app_name: null };
+
+    const result = await call(STEP, { ...STEP_ARGS, expected_listing });
+
+    expect(result.error?.code).toBe('LIVE_LISTING_CONFLICT');
+    expect(bodies).toEqual([{ mrpId: MRP_ID }]);
+  });
+
+  it('needs a signed-in reviewer, and makes no request without one', async () => {
+    const { call, fetchFn } = setup({ document: underReview(), reviewerEmail: null });
+
+    const result = await call(STEP, STEP_ARGS);
+
+    expect(result.error?.code).toBe('REVIEWER_EMAIL_UNAVAILABLE');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('is off without the key', async () => {
+    const { call, fetchFn } = setup({ document: underReview(), apiKey: null });
+
+    const result = await call(STEP, STEP_ARGS);
 
     expect(result.error?.code).toBe('MARKETPLACE_ADMIN_KEY_UNAVAILABLE');
     expect(fetchFn).not.toHaveBeenCalled();

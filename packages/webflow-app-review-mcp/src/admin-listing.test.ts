@@ -17,6 +17,7 @@ import {
   toListingHtml,
 } from './admin-listing.js';
 import type { AirtableClient } from './airtable.js';
+import { createMemoryAuditStore } from './audit.js';
 import { registerTools } from './tools.js';
 
 const MRP_ID = '0123456789abcdef01234567';
@@ -655,7 +656,7 @@ describe('bundle', () => {
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>;
 
-function setupTools(options: { asset?: Record<string, unknown>; document?: Record<string, unknown>; apiKey?: string | null } = {}) {
+function setupTools(options: { asset?: Record<string, unknown>; document?: Record<string, unknown>; apiKey?: string | null; bot?: boolean } = {}) {
   const handlers = new Map<string, ToolHandler>();
   const server = {
     tool(name: string, _description: string, _schema: unknown, handler: ToolHandler) {
@@ -697,6 +698,8 @@ function setupTools(options: { asset?: Record<string, unknown>; document?: Recor
     () => null,
     () => null,
     () => ({ apiKey: options.apiKey === null ? undefined : 'k', fetchFn }),
+    () => ({}),
+    options.bot ? { profile: 'bot-draft', identity: 'service-token', actor: 'bot:reviewbot#bot-draft', audit: createMemoryAuditStore() } : {},
   );
   const call = async (name: string, args: Record<string, unknown>) =>
     JSON.parse((await handlers.get(name)!(args)).content[0]!.text) as {
@@ -706,6 +709,35 @@ function setupTools(options: { asset?: Record<string, unknown>; document?: Recor
     };
   return { call, bodies, handlers };
 }
+
+describe('Admin listing tools under a bot profile', () => {
+  it('returns the script when the mask changes nothing in it', async () => {
+    const { call } = setupTools({ bot: true });
+    const r = await call('app_review_prepare_admin_listing_verify', { asset_id: 'recAsset' });
+    expect(r.data?.console_script).toEqual(expect.any(String));
+  });
+
+  it('returns no script, and SCRIPT_HOLDS_CREDENTIAL, when the mask would change the script text', async () => {
+    const secret = ['hunter', '2xyz9'].join('');
+    const { call } = setupTools({ bot: true, asset: { descriptionShort: `Demo login password: ${secret}` } });
+    const result = await call('app_review_prepare_admin_listing_verify', { asset_id: 'recAsset' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'SCRIPT_HOLDS_CREDENTIAL' } });
+    expect(JSON.stringify(result)).not.toContain(secret);
+  });
+
+  it('does not register the scripts that change a listing for a bot profile', () => {
+    const { handlers } = setupTools({ bot: true });
+    expect(handlers.has('app_review_prepare_admin_listing_verify')).toBe(true);
+    expect(handlers.has('app_review_prepare_admin_listing_fill')).toBe(false);
+    expect(handlers.has('app_review_prepare_admin_listing_update_execute')).toBe(false);
+  });
+
+  it('gives the reviewer profile the same script as before, unmasked', async () => {
+    const secret = ['hunter', '2xyz9'].join('');
+    const { call } = setupTools({ asset: { descriptionShort: `Demo login password: ${secret}` } });
+    expect((await call('app_review_prepare_admin_listing_verify', { asset_id: 'recAsset' })).ok).toBe(true);
+  });
+});
 
 describe('Admin listing tools', () => {
   it('makes an update script for the listing of the asset, and reads the route with no write', async () => {

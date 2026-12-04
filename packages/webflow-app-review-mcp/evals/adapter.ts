@@ -4,6 +4,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { AirtableClient } from '../src/airtable.js';
+import { createMemoryAuditStore } from '../src/audit.js';
+import type { AccessProfile } from '../src/profiles.js';
+import { createMemoryProposalStore } from '../src/proposals.js';
 import type { ReviewCommentsClient } from '../src/review-comments.js';
 import { registerTools } from '../src/tools.js';
 import type { ZendeskClient } from '../src/zendesk.js';
@@ -15,12 +18,17 @@ export const name = 'webflow-app-review-mcp';
 export const instructions = undefined;
 export const guidance = {};
 
-// The two routes of worker/index.ts. Access profiles for a bot (read, draft, decide) are not in this
-// checkout; add them here when they are, and the samples that name them stop being skipped.
+// The routes of worker/index.ts. `reviewer` and `bearer` are a person's profile (all tools). The three
+// bot profiles are the paths of a service token: the server registers only the tools of the profile.
 export const access = {
   reviewer: 'The Cloudflare Access route: the session carries the email of the reviewer.',
   bearer: 'The shared bearer route: the session carries no reviewer.',
+  'bot-read': 'A bot with a service token, read stage: read tools only.',
+  'bot-draft': 'A bot with a service token, draft stage: read tools, read-only scripts and the draft save.',
+  'bot-decide': 'A bot with a service token, proposal stage: the draft stage plus its own proposals. No decision tool.',
 };
+
+const BOT_PROFILES: Record<string, AccessProfile> = { 'bot-read': 'bot-read', 'bot-draft': 'bot-draft', 'bot-decide': 'bot-decide' };
 
 const DECISION = [
   'app_review_approve_version',
@@ -51,6 +59,12 @@ export const groups = {
     'app_review_resolve_exception_item',
     'app_review_update_asset_metadata',
     'app_review_set_live_listing',
+    'app_review_set_listing_private_approved',
+    // A proposal: a bot stores lines, a person approves or rejects them, the approved lines run once.
+    'app_review_propose_decisions',
+    'app_review_approve_proposal',
+    'app_review_reject_proposal',
+    'app_review_execute_proposal',
     'app_review_create_governance_finding',
     'app_review_update_governance_finding',
     'governance_database_create_finding',
@@ -75,6 +89,8 @@ export const groups = {
     'app_review_list_exception_items',
     'app_review_list_asset_exceptions',
     'app_review_get_live_listing',
+    'app_review_get_proposal',
+    'app_review_list_proposals',
     'app_review_prepare_admin_listing_verify',
     'app_review_prepare_admin_listing_fill',
     'app_review_search_developer_docs',
@@ -93,6 +109,19 @@ export const groups = {
     'app_review_update_ticket_status',
     'app_review_send_ticket_followup',
     'app_review_set_live_listing',
+    'app_review_set_listing_private_approved',
+    // Runs approved lines: a decision that releases feedback, or the listing step.
+    'app_review_execute_proposal',
+  ],
+  // What only a person may call: no bot profile lists one of these.
+  person_only: [
+    ...DECISION,
+    'app_review_approve_proposal',
+    'app_review_reject_proposal',
+    'app_review_set_live_listing',
+    'app_review_set_listing_private_approved',
+    'app_review_prepare_admin_listing_update_execute',
+    'app_review_prepare_admin_listing_fill',
   ],
 };
 
@@ -110,6 +139,17 @@ export function createServer(accessName: keyof typeof access, backend: Backend):
     () => backend.stub('comments') as ReviewCommentsClient,
     () => ({ apiKey: 'eval-key-not-real', fetchFn: webflow.fetch }),
     () => ({ index: null, fetchFn: docs.fetch }),
+    accessName in BOT_PROFILES
+      ? {
+          profile: BOT_PROFILES[accessName],
+          identity: 'service-token',
+          actor: 'service-token:eval-bot',
+          onBehalfOf: 'reviewer@example.com',
+          // In memory: a bot profile with no call record answers AUDIT_WRITE_FAILED on every tool.
+          audit: createMemoryAuditStore(),
+          proposals: createMemoryProposalStore(),
+        }
+      : {},
   );
   return server;
 }

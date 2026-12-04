@@ -4,6 +4,8 @@ import {
   type JWTVerifyGetKey,
 } from 'jose';
 
+import { botProfileRank, isBotProfile, profileFromAccessPath, type AccessProfile } from './profiles.js';
+
 type ReviewerProfile = {
   accountId: string;
   email: string;
@@ -13,6 +15,16 @@ type ReviewerProfile = {
 
 export type ReviewerDirectory = Map<string, ReviewerProfile>;
 
+export type BotServiceToken = {
+  bot: string;
+  profile: Exclude<AccessProfile, 'reviewer'>;
+  /** Reviewer account id in the directory; the reviewer whose name a bot's calls run under. */
+  onBehalfOf: string;
+};
+
+/** Access service tokens that may act as a bot, keyed by the token's client id (`common_name`). */
+export type BotServiceTokenMap = Map<string, BotServiceToken>;
+
 export type CloudflareAccessRequestResult =
   | {
       ok: true;
@@ -20,6 +32,10 @@ export type CloudflareAccessRequestResult =
       accountId: string;
       email: string;
       name: string | null;
+      /** Set only for a service token. A person's result has none of these. */
+      identity?: 'service-token';
+      botName?: string;
+      onBehalfOf?: string;
     }
   | {
       ok: false;
@@ -90,19 +106,42 @@ export function parseReviewerDirectory(raw?: string | null, rawAliases?: string 
   return directory;
 }
 
-export function isCloudflareAccessMcpPath(pathname: string): boolean {
-  return (
-    pathname === '/access/mcp'
-    || pathname.startsWith('/access/mcp/')
-    || pathname === '/access/sse'
-    || pathname.startsWith('/access/sse/')
-  );
+const BOT_NAME = /^[^#:\s]{1,40}$/;
+
+/**
+ * BOT_SERVICE_TOKENS: `{ "<common_name>": { "bot", "profile", "onBehalfOf" } }`. An entry that is
+ * malformed is dropped, and so is a map that is not valid JSON: no map means no bot identity.
+ */
+export function parseBotServiceTokens(raw?: string | null): BotServiceTokenMap {
+  const tokens: BotServiceTokenMap = new Map();
+  if (!raw?.trim()) return tokens;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return tokens;
+  }
+  if (!isObject(parsed)) return tokens;
+  for (const [commonName, value] of Object.entries(parsed)) {
+    if (!commonName.trim() || !isObject(value)) continue;
+    const { bot, profile, onBehalfOf } = value;
+    // The bot name is part of the actor string `bot:<name>#<profile>`: it holds none of its separators.
+    if (typeof bot !== 'string' || !BOT_NAME.test(bot.trim()) || typeof onBehalfOf !== 'string' || !onBehalfOf.trim()) continue;
+    if (typeof profile !== 'string' || botProfileRank(profile as AccessProfile) < 0) continue;
+    tokens.set(commonName, { bot: bot.trim(), profile: profile as BotServiceToken['profile'], onBehalfOf: onBehalfOf.trim() });
+  }
+  return tokens;
 }
 
-export function cloudflareAccessServePath(pathname: string): '/access/mcp' | '/access/sse' {
-  return pathname === '/access/sse' || pathname.startsWith('/access/sse/')
-    ? '/access/sse'
-    : '/access/mcp';
+export function isCloudflareAccessMcpPath(pathname: string): boolean {
+  return profileFromAccessPath(pathname) !== null;
+}
+
+/** Base path to serve: `/access/{mcp|sse}`, or `/access/{bot profile}/{mcp|sse}` for a bot profile. */
+export function cloudflareAccessServePath(pathname: string): string {
+  const profile = profileFromAccessPath(pathname);
+  const prefix = profile && profile !== 'reviewer' ? `/access/${profile}` : '/access';
+  return pathname === `${prefix}/sse` || pathname.startsWith(`${prefix}/sse/`) ? `${prefix}/sse` : `${prefix}/mcp`;
 }
 
 function normalizeTeamDomain(raw: string): string | null {
@@ -149,6 +188,10 @@ export async function resolveCloudflareAccessRequest(input: {
   allowedDomain: string;
   allowedEmails: Set<string>;
   directory: ReviewerDirectory;
+  /** Unset or empty: no bot identity exists and every service token is refused. */
+  botTokens?: BotServiceTokenMap;
+  /** Profile of the path the caller connected to. */
+  profile?: AccessProfile;
   jwks?: JWTVerifyGetKey;
 }): Promise<CloudflareAccessRequestResult> {
   const teamDomain = normalizeTeamDomain(input.teamDomain);
@@ -190,6 +233,36 @@ export async function resolveCloudflareAccessRequest(input: {
 
   const subject = typeof payload.sub === 'string' ? payload.sub.trim() : '';
   const email = typeof payload.email === 'string' ? normalizeEmail(payload.email) : '';
+
+  // A service token carries no email, an empty `sub` and the token's client id in `common_name`.
+  const commonName = typeof payload.common_name === 'string' ? payload.common_name : '';
+  const bot = !email && !subject && payload.type === 'app' && commonName ? input.botTokens?.get(commonName) : undefined;
+  if (bot) {
+    const pathProfile = input.profile ?? 'reviewer';
+    if (!isBotProfile(pathProfile) || botProfileRank(pathProfile) > botProfileRank(bot.profile)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'forbidden',
+        message: `This service token may use the ${bot.profile} endpoint or a lower bot endpoint only.`,
+      };
+    }
+    const reviewer = input.directory.get(bot.onBehalfOf);
+    if (!reviewer) {
+      return { ok: false, status: 403, code: 'forbidden', message: 'This service token is not mapped to a reviewer.' };
+    }
+    return {
+      ok: true,
+      subject: commonName,
+      accountId: `bot:${bot.bot}`,
+      email: reviewer.email,
+      name: reviewer.name,
+      identity: 'service-token',
+      botName: bot.bot,
+      onBehalfOf: reviewer.accountId,
+    };
+  }
+
   if (!subject || !email || payload.type !== 'app') {
     return {
       ok: false,

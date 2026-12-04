@@ -22,16 +22,25 @@ import {
   cloudflareAccessServePath,
   isCloudflareAccessMcpPath,
   parseAllowedEmails,
+  parseBotServiceTokens,
   parseReviewerDirectory,
   resolveCloudflareAccessRequest,
 } from '../src/cloudflare-access.js';
 import { DEFAULT_AIRTABLE_BASE_ID, DEFAULT_GOVERNANCE_FINDINGS_TABLE_ID } from '../src/schema.js';
-import { registerPrompts } from '../src/prompts.js';
 import { attachRequestProps } from '../src/request-context.js';
-import { registerResources } from '../src/resources.js';
-import { registerTools } from '../src/tools.js';
+import { createD1AuditStore } from '../src/audit.js';
+import { createD1ProposalStore } from '../src/proposals.js';
 import type { DocsIndexBinding } from '../src/developer-docs.js';
-import { reviewerSession } from '../src/session-identity.js';
+import {
+  checkSessionBinding,
+  legacyPathIsOff,
+  legacyProps,
+  pathProfile,
+  registerSession,
+  resolveSessionAccess,
+  type SessionProps,
+  type SessionRefusal,
+} from '../src/session-access.js';
 import { buildReviewCommentsClient } from '../src/review-comments.js';
 import { parseZendeskGroupId, ZendeskClient } from '../src/zendesk.js';
 
@@ -78,14 +87,15 @@ interface Env {
   MARKETPLACE_ADMIN_API_KEY?: string;
   /** Service binding to the webflow-docs-index Worker. Unset = the docs search uses the docs site answer only. */
   DOCS_INDEX?: DocsIndexBinding;
+  /** "1" also masks credential fields in answers to the reviewer profile. Unset = reviewers see them as before. */
+  MASK_CREDENTIALS_FOR_REVIEWERS?: string;
+  /** JSON map of Access service token client ids to a bot identity. Unset = no bot identity exists and every service token is refused. */
+  BOT_SERVICE_TOKENS?: string;
+  /** "off" answers 404 on the shared-token paths /mcp and /sse. Unset keeps them. A bot never uses them. */
+  LEGACY_TOKEN_PATHS?: string;
 }
 
-type RequestProps = {
-  accountId?: string;
-  email?: string;
-  name?: string | null;
-  authMode?: 'legacy' | 'cloudflare-access';
-};
+type RequestProps = SessionProps;
 
 export function validateApiKey(request: Request, env: Env): Response | null {
   if (!env.MCP_API_KEY) {
@@ -101,48 +111,36 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
   });
 
   async init() {
-    this.server.tool('app_review_session', 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.', {}, async () => ({
-      content: [{ type: 'text' as const, text: JSON.stringify(reviewerSession(this.props)) }],
-    }));
-    if (this.env.TELEMETRY_DB) {
-      enableTelemetry(
-        this.server,
-        this.env.TELEMETRY_DB as unknown as Parameters<typeof enableTelemetry>[1],
-        'webflow-app-review-mcp',
-        () => this.props?.accountId ?? this.env.MCP_ACCOUNT_ID?.trim() ?? 'operator',
-      );
-    }
-
-    const getClient = () => {
-      if (!this.env.AIRTABLE_API_KEY) {
-        throw new Error('Missing AIRTABLE_API_KEY environment variable.');
-      }
-      return new AirtableClient({
-        apiKey: this.env.AIRTABLE_API_KEY,
-        governanceApiKey: this.env.AIRTABLE_GOVERNANCE_API_KEY,
-        baseId: this.env.AIRTABLE_BASE_ID ?? DEFAULT_AIRTABLE_BASE_ID,
-        governanceBaseId: this.env.AIRTABLE_GOVERNANCE_BASE_ID,
-        governanceFindingsTableId: this.env.AIRTABLE_GOVERNANCE_FINDINGS_TABLE_ID,
-      });
-    };
-
-    const getZendesk = () => buildZendesk(this.env);
-
-    registerResources(this.server, getClient);
+    const db = this.env.TELEMETRY_DB as unknown as Parameters<typeof enableTelemetry>[1] | undefined;
     const reviewComments = buildReviewCommentsClient(this.env.REVIEW_COMMENTS_URL, this.env.REVIEW_COMMENTS_API_KEY);
-    // Read per call: props belong to the session, and only Cloudflare Access sets an email.
-    const getReviewer = () => (this.props?.email ? { email: this.props.email } : null);
+    // Every profile and identity rule lives in src/session-access.ts; this only hands over what the Worker holds.
+    registerSession(this.server, this.props, {
+      env: { maskCredentialsForReviewers: this.env.MASK_CREDENTIALS_FOR_REVIEWERS, fallbackActor: this.env.MCP_ACCOUNT_ID },
+      getClient: () => {
+        if (!this.env.AIRTABLE_API_KEY) {
+          throw new Error('Missing AIRTABLE_API_KEY environment variable.');
+        }
+        return new AirtableClient({
+          apiKey: this.env.AIRTABLE_API_KEY,
+          governanceApiKey: this.env.AIRTABLE_GOVERNANCE_API_KEY,
+          baseId: this.env.AIRTABLE_BASE_ID ?? DEFAULT_AIRTABLE_BASE_ID,
+          governanceBaseId: this.env.AIRTABLE_GOVERNANCE_BASE_ID,
+          governanceFindingsTableId: this.env.AIRTABLE_GOVERNANCE_FINDINGS_TABLE_ID,
+        });
+      },
+      getZendesk: () => buildZendesk(this.env),
+      getReviewComments: () => reviewComments,
+      getLiveListing: () => ({ apiKey: this.env.MARKETPLACE_ADMIN_API_KEY }),
+      getDeveloperDocs: () => ({ index: this.env.DOCS_INDEX ?? null }),
+      telemetry: db ? (server, actor) => enableTelemetry(server, db, 'webflow-app-review-mcp', actor) : null,
+      proposals: db ? createD1ProposalStore(db as unknown as Parameters<typeof createD1ProposalStore>[0]) : null,
+      audit: db ? createD1AuditStore(db as unknown as Parameters<typeof createD1AuditStore>[0]) : null,
+    });
+  }
 
-    registerTools(
-      this.server,
-      getClient,
-      getReviewer,
-      getZendesk,
-      () => reviewComments,
-      () => ({ apiKey: this.env.MARKETPLACE_ADMIN_API_KEY }),
-      () => ({ index: this.env.DOCS_INDEX ?? null }),
-    );
-    registerPrompts(this.server);
+  /** The props this session started with (RPC). The Worker compares them with each request's props. */
+  async storedProps(): Promise<SessionProps | undefined> {
+    return this.ctx.storage.get<SessionProps>('props');
   }
 }
 
@@ -176,9 +174,10 @@ function allowedDomain(env: Env): string {
   return (env.OAUTH_ALLOWED_EMAIL_DOMAIN ?? 'webflow.com').trim().toLowerCase();
 }
 
-function accessError(status: 401 | 403, code: 'UNAUTHORIZED' | 'FORBIDDEN', message: string): Response {
-  return new Response(JSON.stringify({ ok: false, error: { code, message } }), {
-    status,
+function refusalResponse(refusal: SessionRefusal): Response {
+  if (refusal.status === 500) return misconfiguredResponse(refusal.message);
+  return new Response(JSON.stringify({ ok: false, error: { code: refusal.code, message: refusal.message } }), {
+    status: refusal.status,
     headers: JSON_HEADERS,
   });
 }
@@ -186,6 +185,7 @@ function accessError(status: 401 | 403, code: 'UNAUTHORIZED' | 'FORBIDDEN', mess
 async function authenticateWithCloudflareAccess(
   request: Request,
   env: Env,
+  pathname: string,
 ): Promise<{ props: RequestProps } | Response> {
   let directory;
   try {
@@ -197,6 +197,7 @@ async function authenticateWithCloudflareAccess(
     return misconfiguredResponse('REVIEWER_DIRECTORY_JSON is invalid.');
   }
 
+  const botTokens = parseBotServiceTokens(env.BOT_SERVICE_TOKENS);
   const result = await resolveCloudflareAccessRequest({
     request,
     teamDomain: env.CF_ACCESS_TEAM_DOMAIN ?? '',
@@ -204,21 +205,25 @@ async function authenticateWithCloudflareAccess(
     allowedDomain: allowedDomain(env),
     allowedEmails: parseAllowedEmails(env.OAUTH_ALLOWED_EMAILS),
     directory,
+    botTokens,
+    profile: pathProfile(pathname),
   });
-  if (result.ok === false) {
-    if (result.status === 401) return accessError(401, 'UNAUTHORIZED', result.message);
-    if (result.status === 403) return accessError(403, 'FORBIDDEN', result.message);
-    return misconfiguredResponse(result.message);
-  }
+  const session = resolveSessionAccess(pathname, result, botTokens, { auditAvailable: Boolean(env.TELEMETRY_DB) });
+  if (session.ok === false) return refusalResponse(session);
 
-  return {
-    props: {
-      authMode: 'cloudflare-access',
-      accountId: result.accountId,
-      email: result.email,
-      name: result.name,
-    },
+  // A session keeps the profile and identity it started with; a request that resolves to another one is refused.
+  const namespace = env.MCP_OBJECT as unknown as {
+    idFromName(name: string): unknown;
+    get(id: unknown): { storedProps(): Promise<RequestProps | undefined> };
   };
+  const url = new URL(request.url);
+  const mismatch = await checkSessionBinding(
+    { pathname, sessionHeader: request.headers.get('mcp-session-id'), sessionQuery: url.searchParams.get('sessionId') },
+    session.props,
+    (name) => namespace.get(namespace.idFromName(name)).storedProps(),
+  );
+  if (mismatch) return refusalResponse(mismatch);
+  return { props: session.props };
 }
 
 // --- Exception webhook leg (Airtable Webhooks API → Slack enrichment) --------
@@ -411,12 +416,17 @@ export default {
 
     if (isCloudflareAccessMcpPath(url.pathname)) {
       const basePath = cloudflareAccessServePath(url.pathname);
-      const serve = basePath === '/access/sse'
-        ? WebflowAppReviewMCP.serveSSE('/access/sse')
-        : WebflowAppReviewMCP.serve('/access/mcp');
-      const result = await authenticateWithCloudflareAccess(request, env);
+      // McpAgent serves one base path per call, so each profile path gets its own handler.
+      const serve = basePath.endsWith('/sse')
+        ? WebflowAppReviewMCP.serveSSE(basePath)
+        : WebflowAppReviewMCP.serve(basePath);
+      const result = await authenticateWithCloudflareAccess(request, env, url.pathname);
       if (result instanceof Response) return result;
       return serve.fetch(request, env, attachRequestProps(ctx, result.props));
+    }
+
+    if (legacyPathIsOff(url.pathname, env.LEGACY_TOKEN_PATHS)) {
+      return new Response('Not found', { status: 404, headers: CORS_HEADERS });
     }
 
     if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/') || url.pathname === '/sse' || url.pathname.startsWith('/sse/')) {
@@ -428,10 +438,7 @@ export default {
       return WebflowAppReviewMCP.serve('/mcp').fetch(
         request,
         env,
-        attachRequestProps(ctx, {
-          authMode: 'legacy' as const,
-          ...(env.MCP_ACCOUNT_ID?.trim() ? { accountId: env.MCP_ACCOUNT_ID.trim() } : {}),
-        }),
+        attachRequestProps(ctx, legacyProps(env.MCP_ACCOUNT_ID)),
       );
     }
 
@@ -439,10 +446,7 @@ export default {
       return WebflowAppReviewMCP.serveSSE('/sse').fetch(
         request,
         env,
-        attachRequestProps(ctx, {
-          authMode: 'legacy' as const,
-          ...(env.MCP_ACCOUNT_ID?.trim() ? { accountId: env.MCP_ACCOUNT_ID.trim() } : {}),
-        }),
+        attachRequestProps(ctx, legacyProps(env.MCP_ACCOUNT_ID)),
       );
     }
 
@@ -473,6 +477,9 @@ export default {
               mcp: '/mcp',
               sse: '/sse',
               managedOAuthMcp: '/access/mcp',
+              botReadMcp: '/access/bot-read/mcp',
+              botDraftMcp: '/access/bot-draft/mcp',
+              botDecideMcp: '/access/bot-decide/mcp',
               airtableWebhooks: '/webhooks/airtable',
             },
             exceptionWebhookLeg: (() => {

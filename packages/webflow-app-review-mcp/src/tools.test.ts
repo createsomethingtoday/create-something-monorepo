@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AirtableClient, AirtableClientError } from './airtable.js';
 import { FIELD_IDS, TABLE_IDS } from './schema.js';
+import { createMemoryAuditStore } from './audit.js';
 import { registerTools } from './tools.js';
 import type { ZendeskClient } from './zendesk.js';
 
@@ -839,6 +840,44 @@ describe('registerTools', () => {
     expect(parsePayload(unconfigured!)).toMatchObject({ ok: false });
   });
 
+  describe('private text of a developer under a bot profile', () => {
+    const asset = { assetId: 'recTESTASSET000001', name: 'Sample App', notes: 'Log in: demo / tulip', credentials: 'demo / tulip', descriptionShort: 'Sync your CMS.' };
+    const thread = {
+      ticketId: '1',
+      comments: [
+        { id: 1, isPublic: true, author: { id: 5, name: 'Reviewer', role: 'agent', email: null }, body: 'Please send test steps.', attachments: [] },
+        { id: 2, isPublic: true, author: { id: 9, name: 'Dev', role: 'end-user', email: null }, body: 'Sure: demo / tulip', attachments: [] },
+      ],
+    };
+    const run = async (profile: 'reviewer' | 'bot-read', name: string, args: Record<string, unknown>) => {
+      const { server, handlers } = createServerHarness();
+      const client = {
+        getAssetById: vi.fn().mockResolvedValue(asset),
+        listVersionsForAsset: vi.fn().mockResolvedValue([]),
+        getVersionById: vi.fn().mockResolvedValue({ versionId: 'recTESTVERSION0001', assetId: asset.assetId, versionNumber: '1', zendeskTicketId: '1' }),
+      } as unknown as AirtableClient;
+      const zendesk = { getTicketThread: vi.fn().mockResolvedValue(thread) } as unknown as ZendeskClient;
+      registerTools(server, () => client, () => null, () => zendesk, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore(), actor: 'bot:reviewbot#bot-read' });
+      return (await handlers.get(name)?.(args))!.content[0]!.text;
+    };
+
+    it('gives a bot a flag for the notes and the full text to a reviewer', async () => {
+      const bot = await run('bot-read', 'app_review_get_asset', { asset_id: asset.assetId });
+      expect(bot).not.toContain('tulip');
+      expect(bot).toContain('[withheld from a bot profile: text is present, 20 characters, sign-in words yes]');
+      expect(bot).toContain('Sync your CMS.');
+      const reviewer = await run('reviewer', 'app_review_get_asset', { asset_id: asset.assetId });
+      expect(reviewer).toContain('Log in: demo / tulip');
+    });
+
+    it('gives a bot a flag for a reply of the developer and keeps the message of the review team', async () => {
+      const bot = await run('bot-read', 'app_review_get_ticket_thread', { version_id: 'recTESTVERSION0001', include_internal_notes: false, limit: 20 });
+      expect(bot).not.toContain('tulip');
+      expect(bot).toContain('Please send test steps.');
+      expect(bot).toContain('[withheld from a bot profile:');
+    });
+  });
+
   describe('app_review_search_tickets', () => {
     it('searches Marketplace Review tickets by default and passes filters through', async () => {
       const { server, handlers } = createServerHarness();
@@ -856,6 +895,81 @@ describe('registerTools', () => {
       expect(searchTickets).toHaveBeenCalledWith(
         expect.objectContaining({ query: 'CMS Smart Sync', status: 'pending', requesterEmail: 'dev@example.com', limit: 10, scope: 'marketplace_review' }),
       );
+    });
+
+    it('searches only the review tickets for a bot profile, whatever scope it asks for, and says so', async () => {
+      const searchTickets = vi.fn().mockResolvedValue({ scope: 'marketplace_review', count: 0, tickets: [] });
+      const run = async (profile: 'reviewer' | 'bot-read') => {
+        const { server, handlers } = createServerHarness();
+        registerTools(server, () => ({}) as unknown as AirtableClient, () => null, () => ({ searchTickets }) as unknown as ZendeskClient, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore(), actor: 'bot:reviewbot#bot-read' });
+        return parsePayload((await handlers.get('app_review_search_tickets')?.({ query: 'x', scope: 'all' }))!);
+      };
+      const bot = await run('bot-read');
+      expect(searchTickets).toHaveBeenLastCalledWith(expect.objectContaining({ scope: 'marketplace_review' }));
+      expect(bot.data.scope_note).toContain('review tickets only');
+      const reviewer = await run('reviewer');
+      expect(searchTickets).toHaveBeenLastCalledWith(expect.objectContaining({ scope: 'all' }));
+      expect(reviewer.data).not.toHaveProperty('scope_note');
+    });
+
+    it('lets a bot profile search the subject only: no free text over comments, no search syntax', async () => {
+      const searchTickets = vi.fn().mockResolvedValue({ scope: 'marketplace_review', count: 0, tickets: [] });
+      const run = async (profile: 'reviewer' | 'bot-read' | 'bot-draft' | 'bot-decide', query: string | undefined) => {
+        const { server, handlers } = createServerHarness();
+        registerTools(server, () => ({}) as unknown as AirtableClient, () => null, () => ({ searchTickets }) as unknown as ZendeskClient, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore() });
+        return parsePayload((await handlers.get('app_review_search_tickets')?.(query === undefined ? {} : { query }))!);
+      };
+      for (const profile of ['bot-read', 'bot-draft', 'bot-decide'] as const) {
+        const bot = await run(profile, 'Zxcv* OR comment:"pw Zxcvbn9971" description:tulip');
+        const sent = searchTickets.mock.lastCall![0].query as string;
+        expect(sent).toMatch(/^subject:"[^"*:]*"$/);
+        expect(sent).toContain('Zxcv');
+        expect(bot.data.query_note).toContain('subject only');
+      }
+      await run('bot-read', '"*:');
+      expect(searchTickets.mock.lastCall![0].query).toBeUndefined();
+      await run('bot-read', undefined);
+      expect(searchTickets.mock.lastCall![0].query).toBeUndefined();
+      const reviewer = await run('reviewer', 'comment:"x" OR y*');
+      expect(searchTickets.mock.lastCall![0].query).toBe('comment:"x" OR y*');
+      expect(reviewer.data).not.toHaveProperty('query_note');
+    });
+
+    it('lets a bot profile search by plain tags only: a tag with a space, a wildcard or search syntax is not used', async () => {
+      const searchTickets = vi.fn().mockResolvedValue({ scope: 'marketplace_review', count: 0, tickets: [] });
+      const run = async (profile: 'reviewer' | 'bot-read' | 'bot-draft' | 'bot-decide', tags: string[]) => {
+        const { server, handlers } = createServerHarness();
+        registerTools(server, () => ({}) as unknown as AirtableClient, () => null, () => ({ searchTickets }) as unknown as ZendeskClient, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore() });
+        return parsePayload((await handlers.get('app_review_search_tickets')?.({ tags }))!);
+      };
+      const tricks = ['x Zz9pl*', 'x group:99999', 'a*', 'x\tZz9', 'comment:"pw"', 'x\nZz9', 'Zz9?', 'a'.repeat(61)];
+      for (const profile of ['bot-read', 'bot-draft', 'bot-decide'] as const) {
+        const bot = await run(profile, [...tricks, 'app_submission', 'review-team']);
+        const sent = searchTickets.mock.lastCall![0].tags as string[];
+        expect(sent).toEqual(['app_submission', 'review-team']);
+        expect(bot.data.tags_note).toContain(`${tricks.length} tag value(s)`);
+      }
+      const plain = await run('bot-read', ['app_submission']);
+      expect(plain.data).not.toHaveProperty('tags_note');
+      const reviewer = await run('reviewer', ['x Zz9pl*', 'app_submission']);
+      expect(searchTickets.mock.lastCall![0].tags).toEqual(['x Zz9pl*', 'app_submission']);
+      expect(reviewer.data).not.toHaveProperty('tags_note');
+    });
+
+    it('checks every other search filter again for a bot profile, so that no filter carries free text', async () => {
+      const searchTickets = vi.fn().mockResolvedValue({ scope: 'marketplace_review', count: 0, tickets: [] });
+      const run = async (profile: 'reviewer' | 'bot-read', params: Record<string, unknown>) => {
+        const { server, handlers } = createServerHarness();
+        registerTools(server, () => ({}) as unknown as AirtableClient, () => null, () => ({ searchTickets }) as unknown as ZendeskClient, undefined, undefined, undefined, { profile, audit: createMemoryAuditStore() });
+        return parsePayload((await handlers.get('app_review_search_tickets')?.(params))!);
+      };
+      // The harness calls the handler with no schema check, as a caller on another path would.
+      await run('bot-read', { status: 'open Zz9*', requester_email: 'dev@example.com Zz9*', assignee_id: '7 Zz9*', created_after: '2026-01-01 Zz9*', created_before: 'Zz9*' });
+      const bad = searchTickets.mock.lastCall![0];
+      expect(bad).toMatchObject({ status: undefined, requesterEmail: undefined, assigneeId: undefined, createdAfter: undefined, createdBefore: undefined });
+      expect(JSON.stringify(bad)).not.toContain('Zz9');
+      await run('bot-read', { status: 'pending', requester_email: 'dev.name+tag@mail.example.com', assignee_id: 42, created_after: '2026-01-01', created_before: '2026-12-01' });
+      expect(searchTickets.mock.lastCall![0]).toMatchObject({ status: 'pending', requesterEmail: 'dev.name+tag@mail.example.com', assigneeId: 42, createdAfter: '2026-01-01', createdBefore: '2026-12-01' });
     });
 
     it('fails closed when Zendesk is not configured', async () => {

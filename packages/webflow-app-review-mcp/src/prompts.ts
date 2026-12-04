@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
+import { isBotProfile, type AccessProfile } from './profiles.js';
 import {
   GOVERNANCE_FINDING_CATEGORY_OPTIONS,
   GOVERNANCE_FINDING_PRIORITY_OPTIONS,
@@ -20,7 +21,12 @@ Before a recommendation, read context.assetExceptions from app_review_get_review
 
 Do not invent fields or statuses that are not present in provided data.`;
 
-export function registerPrompts(server: McpServer): void {
+/**
+ * The prompts tell the reader to write findings and to set statuses, which are tools outside every
+ * bot profile, and they carry caller text into the prompt. A bot profile gets none.
+ */
+export function registerPrompts(server: McpServer, profile: AccessProfile = 'reviewer'): void {
+  if (isBotProfile(profile)) return;
   server.prompt(
     'app_review_decision_support',
     'Generate an approve/reject/request-changes recommendation from asset and version data.',

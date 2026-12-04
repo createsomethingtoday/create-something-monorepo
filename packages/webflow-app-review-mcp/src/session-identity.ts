@@ -1,6 +1,6 @@
 /** Only the worker's verified, per-session Cloudflare Access props can identify a reviewer. */
 export function reviewerSession(
-  props: { authMode?: string; accountId?: string; email?: string; name?: string | null } | undefined
+  props: { authMode?: string; accountId?: string; email?: string; name?: string | null; identity?: string; botName?: string; onBehalfOf?: string } | undefined
 ) {
   if (props?.authMode !== 'cloudflare-access' || !props.accountId || !props.email) {
     return {
@@ -17,7 +17,10 @@ export function reviewerSession(
       accountId: props.accountId,
       email: props.email,
       name: props.name ?? null,
-      authMode: 'cloudflare-access'
+      authMode: 'cloudflare-access',
+      ...(props.identity ? { identity: props.identity } : {}),
+      ...(props.botName ? { botName: props.botName } : {}),
+      ...(props.onBehalfOf ? { onBehalfOf: props.onBehalfOf } : {})
     }
   };
 }

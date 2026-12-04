@@ -147,6 +147,8 @@ const VERSION_FIELD_IDS = [
   FIELD_IDS.versions.partnershipApp,
   FIELD_IDS.versions.zendeskTicketId,
   FIELD_IDS.versions.zendeskSubject,
+  FIELD_IDS.versions.adminAppId,
+  FIELD_IDS.versions.extensionVersionId,
   ...PREFLIGHT_FIELD_IDS.versions,
   ...BACKEND_DECLARATION_FIELD_IDS.versions,
 ] as const;
@@ -365,6 +367,10 @@ export interface AppReviewVersion {
   isPartnershipApp?: boolean;
   zendeskTicketId?: string;
   zendeskSubject?: string;
+  /** Read-only. The Webflow app id half of the hosted extension address. */
+  adminAppId?: string;
+  /** Read-only. The extension version id half of the hosted extension address. */
+  extensionVersionId?: string;
   preflight?: AppReviewPreflight | null;
   backend?: AppReviewBackendDeclaration | null;
   createdTime?: string;
@@ -926,6 +932,8 @@ function mapVersionRecord(record: AirtableRecord): AppReviewVersion {
     isPartnershipApp: toBooleanValue(fields[FIELD_IDS.versions.partnershipApp]),
     zendeskTicketId: firstString(fields[FIELD_IDS.versions.zendeskTicketId]),
     zendeskSubject: firstString(fields[FIELD_IDS.versions.zendeskSubject]),
+    adminAppId: firstString(fields[FIELD_IDS.versions.adminAppId]),
+    extensionVersionId: firstString(fields[FIELD_IDS.versions.extensionVersionId]),
     preflight: mapPreflight(fields, 'versions'),
     backend: mapBackendDeclaration(fields, 'versions'),
     createdTime: record.createdTime,
