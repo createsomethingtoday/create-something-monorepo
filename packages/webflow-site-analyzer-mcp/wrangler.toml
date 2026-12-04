@@ -39,7 +39,7 @@ JEV_URL_CLASSIFIER_MODE = "active"
 # - STEEL_API_KEY
 # - WEBFLOW_SITE_ANALYZER_MCP_API_KEY
 # - WEBFLOW_GROQ_API_KEY (preferred for URL classifier — fast + cheap)
-# - WEBFLOW_OPENAI_API_KEY (fallback for URL classifier)
+# - OPENROUTER_API_KEY (fallback for URL classifier)
 # - LANGFUSE_SECRET_KEY (optional, for observability)
 
 # - TYPESAFE_API_KEY (server-side Jev URL classification, optional until activation)
