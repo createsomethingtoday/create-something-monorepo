@@ -1,7 +1,7 @@
 import { isPageFormat } from './page-transcript';
 import { atOrAfter, rolloutCutoff } from './rollout';
 import { writeInlineTranscript } from './inline-transcript';
-import { type TranscriptPlan, type WriteJournal } from './indexed-transcript';
+import { blockText, textBlock, type TranscriptPlan, type WriteJournal } from './indexed-transcript';
 import { Gate, GATE_FIELDS, gateCreationProperties, gateToken, propertyText } from './readiness-gate';
 import type { Env, NotionPageSummary, NotionWriteResult, ParsedTranscript, TranscriptCandidate } from './types';
 
@@ -43,7 +43,8 @@ export interface NotionTransport {
   createChildPage?(parent: string, title: string, children: BlockObject[]): Promise<PageObject>;
   queryDatabase(filter: unknown, pageSize: number): Promise<QueryResult>;
   getPage(pageId: string): Promise<PageObject>;
-  createPage(properties: Record<string, unknown>): Promise<PageObject>;
+  createPage(properties: Record<string, unknown>, children?: BlockObject[]): Promise<PageObject>;
+  getSelf?(): Promise<PageObject>;
   updatePage(pageId: string, properties: Record<string, unknown>): Promise<PageObject>;
   appendBlocks(blockId: string, children: BlockObject[], after?: string): Promise<void>;
   getBlock(blockId: string): Promise<PageObject>;
@@ -63,7 +64,7 @@ export async function syncTranscriptToNotion(
 ): Promise<NotionWriteResult> {
   const cutoff = rolloutCutoff(env);
   if (resolveWriteMode(env) === 'hub') throw new Error('Inline projection requires direct Notion transport');
-  const notion = createNotionTransport(env);
+  const notion = createNotionTransport(env, await ownedMutationRetryGuard(env, journal, plan.version));
   if (existingPageHint && !allowReplacement) {
     const prior = await notion.getPage(existingPageHint.pageId);
     if (prior.archived || prior.in_trash) throw new Error('Archived page replacement requires explicit replay');
@@ -72,10 +73,14 @@ export async function syncTranscriptToNotion(
   if (existing && !atOrAfter(existing.createdTime, cutoff)) {
     throw new Error('Existing Notion page is outside the forward-only rollout boundary');
   }
-  if (existing && !allowReplacement) {
+  let initialShell: { heading: string; archive: string } | undefined;
+  if (existing) {
     const owned = await env.DB.prepare('SELECT page_id FROM transcript_inline_projection WHERE page_id = ?')
       .bind(existing.id).first();
-    if (!owned) throw new Error('Existing untracked page requires explicit replay');
+    if (!owned) {
+      initialShell = await recoverCreationShell(env, notion, journal, candidate, existing.id, existingPageHint);
+      if (!initialShell && !allowReplacement) throw new Error('Existing untracked page requires explicit replay');
+    }
   }
   const gated = env.NOTION_TRANSCRIPT_GATE_ENABLED === 'true';
   const properties = { ...buildPageProperties(env, candidate, parsedTranscript), ...(gated ? gateCreationProperties(plan.version) : {}) };
@@ -104,10 +109,20 @@ export async function syncTranscriptToNotion(
       throw new Error('Uncertain Notion page creation requires reconciliation');
     }
     await journal.assertOwner();
-    const page = await notion.createPage(properties);
+    const prefix = creationPrefix(creationKey, candidate.sourceUrl);
+    const prior = await creationEntry(env, prefix);
+    if (prior) throw new Error('Uncertain Notion page creation requires reconciliation');
+    const nonce = crypto.randomUUID();
+    if (!await journal.reserve(prefix + nonce)) throw Error('Meeting creation nonce already reserved');
+    await journal.assertOwner();
+    const page = await notion.createPage(properties, creationShell(nonce));
     if (!page || typeof page.id !== 'string') throw new Error('Invalid page creation receipt');
     pageId = page.id;
     pageUrl = page.url ?? notionUrl(page.id);
+    await journal.assertOwner();
+    await journal.reserve(prefix + nonce + ':page:' + page.id);
+    initialShell = await recoverCreationShell(env, notion, journal, candidate, page.id, existingPageHint);
+    if (!initialShell) throw Error('Invalid initial meeting shell');
   }
   const gate = managed ? new Gate(env.DB, notion, journal, pageId) : null;
   // Resolve any uncertain property write before a newer projection can advance.
@@ -121,7 +136,7 @@ export async function syncTranscriptToNotion(
     update: (id, block) => notion.updateBlock(id, block),
     archive: id => notion.archiveBlock(id),
   }, journal, pageId, parsedTranscript, plan, undefined, gate
-    ? (version, generation, writing) => gate.prepare(gateToken(version, generation), writing) : undefined);
+    ? (version, generation, writing) => gate.prepare(gateToken(version, generation), writing) : undefined, initialShell);
   const projection = gate ? await env.DB.prepare('SELECT generation FROM transcript_inline_projection WHERE page_id = ? AND version = ? AND phase = ?')
     .bind(pageId, plan.version, 'complete').first<{ generation: number }>() : null;
   if (gate && !projection) throw Error('Missing complete readiness projection');
@@ -130,10 +145,64 @@ export async function syncTranscriptToNotion(
     ...(projection ? { gateVersion: gateToken(plan.version, projection.generation) } : {}) };
 }
 
+function creationShell(nonce: string): BlockObject[] {
+  const archive = textBlock('Source archive', 'toggle');
+  return [textBlock('📝 FULL TRANSCRIPT (updating)', 'heading_3'),
+    { ...archive, toggle: { ...(archive.toggle as Record<string, unknown>), children: [textBlock('Zoom meeting creation | ' + nonce)] } }];
+}
+function pristineText(block: BlockObject, type: string, text: string): boolean {
+  if (block.type !== type || blockText(block) !== text) return false;
+  const body = block[type] as { rich_text?: Array<Record<string, any>>; color?: string } | undefined;
+  return (!body?.color || body.color === 'default') && body?.rich_text?.length === 1
+    && body.rich_text.every(item => (!item.type || item.type === 'text') && !item.text?.link
+      && !item.href && Object.entries(item.annotations ?? {}).every(([key, value]) => key === 'color' ? value === 'default' : value === false));
+}
+function creationPrefix(key: string, source: string | null): string {
+  return `meeting-create-v1:${JSON.stringify([key, source])}:nonce:`;
+}
+async function creationEntry(env: Env, prefix: string): Promise<{ operation_key: string; matches: number } | null> {
+  return env.DB.prepare('SELECT operation_key, COUNT(*) OVER () AS matches FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ? AND length(operation_key) = ?')
+    .bind(prefix, prefix + '~', prefix.length + 36).first();
+}
+async function recoverCreationShell(env: Env, notion: NotionTransport, journal: WriteJournal, candidate: TranscriptCandidate,
+  pageId: string, hint?: { pageId: string; pageUrl: string | null } | null): Promise<{heading: string; archive: string} | undefined> {
+  let key = `meeting-page:${candidate.canonicalMeetingKey}:${candidate.meetingDate}`;
+  if (hint) { const prior = await notion.getPage(hint.pageId); if (prior.archived || prior.in_trash) key += `:replacement:${hint.pageId}`; }
+  const prefix = creationPrefix(key, candidate.sourceUrl), intent = await creationEntry(env, prefix);
+  if (!intent) return undefined;
+  if (intent.matches !== 1) throw Error('Ambiguous meeting creation provenance');
+  const nonce = intent.operation_key.slice(prefix.length);
+  const bindingPrefix = intent.operation_key + ':page:';
+  const binding = await env.DB.prepare('SELECT operation_key, COUNT(*) OVER () AS matches FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ?')
+    .bind(bindingPrefix, bindingPrefix + '~').first<{operation_key: string; matches: number}>();
+  if (binding && (binding.matches !== 1 || binding.operation_key !== bindingPrefix + pageId)) throw Error('Meeting creation page identity mismatch');
+  if (!binding && (await findExistingMeetingPage(notion, candidate))?.id !== pageId) {
+    throw Error('Meeting creation discovery changed');
+  }
+  const page = await notion.getPage(pageId);
+  const rows = await listAllBlocks(notion, pageId);
+  const marker = rows.length === 2 && rows[1]!.type === 'toggle' ? await listAllBlocks(notion, String(rows[1]!.id)) : [];
+  const self = binding ? null : await notion.getSelf?.();
+  if ((page.properties?.['Source URL']?.url ?? null) !== candidate.sourceUrl
+    || page.id !== pageId || page.archived || page.in_trash
+    || page.parent?.database_id?.replaceAll('-', '') !== env.NOTION_DATABASE_ID?.replaceAll('-', '')
+    || page.properties?.Date?.date?.start?.slice(0, 10) !== candidate.meetingDate
+    || (!binding && (!candidate.sourceUrl || !self?.id || self.type !== 'bot'
+      || [page, ...rows, ...marker].some(item => item.created_by?.id !== self.id)))
+    || rows.length !== 2 || rows.some(row => typeof row.id !== 'string') || rows[0]!.has_children
+    || !pristineText(rows[0]!, 'heading_3', '📝 FULL TRANSCRIPT (updating)')
+    || !pristineText(rows[1]!, 'toggle', 'Source archive')
+    || marker.length !== 1 || typeof marker[0]!.id !== 'string' || marker[0]!.has_children
+    || !pristineText(marker[0]!, 'paragraph', 'Zoom meeting creation | ' + nonce)) throw Error('Unverified meeting creation shell');
+  await journal.assertOwner();
+  await journal.reserve(bindingPrefix + pageId);
+  return { heading: String(rows[0]!.id), archive: String(rows[1]!.id) };
+}
+
 export async function invalidateNotionReadiness(env: Env, pageId: string, journal: WriteJournal): Promise<void> {
   if (env.NOTION_TRANSCRIPT_GATE_ENABLED !== 'true'
     && !await env.DB.prepare('SELECT page_id FROM transcript_gate_intent WHERE page_id = ?').bind(pageId).first()) return;
-  await new Gate(env.DB, createNotionTransport(env), journal, pageId).invalidate();
+  await new Gate(env.DB, createNotionTransport(env, await ownedMutationRetryGuard(env, journal)), journal, pageId).invalidate();
 }
 
 export async function publishNotionReadiness(env: Env, write: NotionWriteResult, journal: WriteJournal): Promise<void> {
@@ -142,14 +211,23 @@ export async function publishNotionReadiness(env: Env, write: NotionWriteResult,
   if (!fence) throw Error('Readiness publication requires an ingestion fence');
   const assertReady = async () => {
     await journal.assertOwner();
-    const row = await env.DB.prepare(`SELECT p.version, p.generation FROM transcript_inline_projection p
+    const row = await env.DB.prepare(`SELECT p.version, p.generation, i.expires_at FROM transcript_inline_projection p
       JOIN transcript_ingestion i ON i.page_id = p.page_id
       WHERE p.page_id = ? AND p.phase = 'complete' AND i.meeting_key = ? AND i.selected_key = ?
-      AND i.owner = ? AND i.version = p.version AND i.ready_version = p.version AND i.index_block_id = ?`)
-      .bind(write.pageId, fence.key, fence.selected, fence.owner, write.indexBlockId).first<{ version: string; generation: number }>();
+      AND i.owner = ? AND i.version = p.version AND i.ready_version = p.version AND i.index_block_id = ? AND i.expires_at > ?`)
+      .bind(write.pageId, fence.key, fence.selected, fence.owner, write.indexBlockId, new Date().toISOString()).first<{ version: string; generation: number; expires_at: string }>();
     if (!row || gateToken(row.version, row.generation) !== write.gateVersion) throw Error('Readiness publication fence changed');
+    return { expiresAt: Date.parse(row.expires_at) };
   };
-  await new Gate(env.DB, createNotionTransport(env), journal, write.pageId).publish(write.gateVersion, write.indexBlockId, assertReady, write.indexPageUrl);
+  const retryGuard = await ownedMutationRetryGuard(env, journal, write.gateVersion.split(':')[0]);
+  if (!retryGuard) throw Error('Readiness retry fence unavailable');
+  const publicationRetryGuard: MutationRetryGuard = async () => {
+    const owned = await retryGuard();
+    const ready = await assertReady();
+    return { expiresAt: Math.min(owned.expiresAt, ready.expiresAt) };
+  };
+  await new Gate(env.DB, createNotionTransport(env, publicationRetryGuard), journal, write.pageId)
+    .publish(write.gateVersion, write.indexBlockId, async () => { await assertReady(); }, write.indexPageUrl);
 }
 
 async function listAllBlocks(notion: NotionTransport, parent: string): Promise<BlockObject[]> {
@@ -192,12 +270,48 @@ async function resolveExistingMeetingPage(
   return findExistingMeetingPage(notion, candidate);
 }
 
-function createNotionTransport(env: Env): NotionTransport {
+interface MutationRetryPermit { readonly expiresAt: number }
+type MutationRetryGuard = () => Promise<MutationRetryPermit>;
+class NotionApiError extends Error {
+  constructor(readonly status: number, readonly code: string | undefined, url: string, payload: string) {
+    super(`Notion API error (${status}) on ${url}: ${payload}`);
+  }
+}
+function assertRetryPermit(permit: MutationRetryPermit): void {
+  if (!permit || !Number.isSafeInteger(permit.expiresAt) || Date.now() >= permit.expiresAt) {
+    throw Error('Mutation retry ingestion permit expired');
+  }
+}
+
+// Retry permission is tied to this selected ingestion and version, not env alone.
+async function ownedMutationRetryGuard(env: Env, journal: WriteJournal, expectedVersion?: string | null): Promise<MutationRetryGuard | undefined> {
+  const sourceFence = journal.projectionFence?.();
+  if (!sourceFence) return undefined;
+  const fence = { ...sourceFence };
+  if (expectedVersion === undefined) {
+    const row = await env.DB.prepare(`SELECT version FROM transcript_ingestion
+      WHERE meeting_key = ? AND selected_key = ? AND owner = ? AND expires_at > ?`)
+      .bind(fence.key, fence.selected, fence.owner, new Date().toISOString()).first<{ version: string | null }>();
+    if (!row) throw Error('Mutation retry ingestion snapshot unavailable');
+    expectedVersion = row.version;
+  }
+  const pinnedVersion = expectedVersion;
+  return async () => {
+    await journal.assertOwner();
+    const current = await env.DB.prepare(`SELECT owner, expires_at FROM transcript_ingestion
+      WHERE meeting_key = ? AND selected_key = ? AND owner = ? AND expires_at > ? AND version IS ?`)
+      .bind(fence.key, fence.selected, fence.owner, new Date().toISOString(), pinnedVersion).first<{ owner: string; expires_at: string }>();
+    if (!current) throw Error('Mutation retry ingestion fence changed');
+    return { expiresAt: Date.parse(current.expires_at) };
+  };
+}
+
+function createNotionTransport(env: Env, mutationRetryGuard?: MutationRetryGuard): NotionTransport {
   const mode = resolveWriteMode(env);
   if (mode === 'hub') {
     return new HubNotionTransport(env);
   }
-  return new DirectNotionTransport(env);
+  return new DirectNotionTransport(env, mutationRetryGuard);
 }
 
 async function findExistingMeetingPage(
@@ -362,6 +476,7 @@ function toPageSummary(page: PageObject): NotionPageSummary {
 
 export const notionTestExports = {
   createNotionTransport,
+  ownedMutationRetryGuard,
   hasOccurrenceFragment,
   isMatchingMeetingPageHint,
   pickSourceUrlMatch,
@@ -452,7 +567,7 @@ class DirectNotionTransport implements NotionTransport {
   private readonly databaseId: string;
   private readonly optionalPropertyFallbacks: Set<string>;
 
-  constructor(env: Env) {
+  constructor(env: Env, private readonly mutationRetryGuard?: MutationRetryGuard) {
     if (!env.NOTION_API_KEY?.trim()) {
       throw new Error('NOTION_API_KEY is required when NOTION_WRITE_MODE=api.');
     }
@@ -479,7 +594,9 @@ class DirectNotionTransport implements NotionTransport {
     return this.request('/pages', 'POST', { parent: { page_id: parent }, properties: { title: { title: [{ type: 'text', text: { content: title } }] } }, children });
   }
 
-  async createPage(properties: Record<string, unknown>): Promise<PageObject> {
+  getSelf(): Promise<PageObject> { return this.request<PageObject>('/users/me'); }
+
+  async createPage(properties: Record<string, unknown>, children?: BlockObject[]): Promise<PageObject> {
     return this.requestWithOptionalPropertyFallback<PageObject>(
       '/pages',
       'POST',
@@ -487,6 +604,7 @@ class DirectNotionTransport implements NotionTransport {
       (nextProperties) => ({
         parent: { database_id: this.databaseId },
         properties: nextProperties,
+        ...(children ? { children } : {}),
       }),
     );
   }
@@ -517,8 +635,8 @@ class DirectNotionTransport implements NotionTransport {
     return this.requestWithUrl<BlockListResult>(url.toString(), 'GET');
   }
 
-  private async request<T>(path: string, method = 'GET', body?: unknown, readOnly = method === 'GET'): Promise<T> {
-    return this.requestWithUrl<T>(`${NOTION_API_BASE}${path}`, method, body, readOnly);
+  private async request<T>(path: string, method = 'GET', body?: unknown, readOnly = method === 'GET', correctionRejection?: NotionApiError): Promise<T> {
+    return this.requestWithUrl<T>(`${NOTION_API_BASE}${path}`, method, body, readOnly, correctionRejection);
   }
 
   private async requestWithOptionalPropertyFallback<T>(
@@ -529,15 +647,17 @@ class DirectNotionTransport implements NotionTransport {
   ): Promise<T> {
     let nextProperties = properties;
     const skippedProperties = new Set<string>();
+    let correctionRejection: NotionApiError | undefined;
 
     while (true) {
       try {
-        return await this.request<T>(path, method, buildBody(nextProperties));
+        return await this.request<T>(path, method, buildBody(nextProperties), false, correctionRejection);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const unknownProperty = extractUnknownPropertyName(message);
         if (
-          !unknownProperty
+          !(error instanceof NotionApiError && error.status === 400 && error.code === 'validation_error')
+          || !unknownProperty
           || skippedProperties.has(unknownProperty)
           || !(unknownProperty in nextProperties)
           || !this.optionalPropertyFallbacks.has(unknownProperty)
@@ -546,18 +666,37 @@ class DirectNotionTransport implements NotionTransport {
         }
 
         console.warn(`Skipping unknown Notion property "${unknownProperty}" on ${method} ${path}`);
+        correctionRejection = error;
         nextProperties = omitProperty(nextProperties, unknownProperty);
         skippedProperties.add(unknownProperty);
       }
     }
   }
 
-  private async requestWithUrl<T>(url: string, method = 'GET', body?: unknown, readOnly = method === 'GET'): Promise<T> {
-    // This budget belongs to this read, not a connection-wide limiter. Never
-    // replay writes: a rejected readback can follow a committed append.
+  private async requestWithUrl<T>(url: string, method = 'GET', body?: unknown, readOnly = method === 'GET', correctionRejection?: NotionApiError): Promise<T> {
+    // This request budget is not a connection-wide limiter. Only an explicit
+    // terminal 429 may repeat an owned mutation; ambiguity never enters this loop.
     const serializedBody = body === undefined ? undefined : JSON.stringify(body);
     let waitedMs = 0;
+    let lastRejection: Error | undefined = correctionRejection;
+    const assertMutationRetry = async () => {
+      try { return await this.mutationRetryGuard!(); }
+      catch (cause) {
+        // Keep the exact provider rejection in the ordinary error log; retain
+        // the fence failure as its cause instead of losing the terminal receipt.
+        throw new Error(lastRejection!.message, { cause });
+      }
+    };
     for (let attempt = 0; ; attempt++) {
+      if ((attempt > 0 || correctionRejection) && !readOnly && this.mutationRetryGuard) {
+        const permit = await assertMutationRetry();
+        // A known400 correction is also a physical resend. Its corrected body
+        // was serialized above before the fresh owned guard. No await between
+        // this wall-clock check and dispatch. A D1
+        // result may arrive after its own expiry predicate was evaluated.
+        try { assertRetryPermit(permit); }
+        catch (cause) { throw new Error(lastRejection!.message, { cause }); }
+      }
       const response = await fetch(url, {
         method,
         headers: {
@@ -571,24 +710,37 @@ class DirectNotionTransport implements NotionTransport {
       // Consume the response before waiting so the read does not retain an
       // open response body throughout Retry-After.
       const payload = await response.text();
-      let details: { code?: string; additional_data?: { rate_limit_reason?: string } } | null = null;
+      let details: { code?: string; additional_data?: { rate_limit_reason?: string; retry_after?: string } } | null = null;
       try { details = JSON.parse(payload); } catch { /* Unknown response: stop. */ }
       const transient = response.status === 429 && details?.code === 'rate_limited'
         && details?.additional_data?.rate_limit_reason !== 'public_api_request_blocked'
         || response.status === 529 && details?.code === 'service_overload';
-      if (readOnly && transient && attempt < 2) {
+      const ownedTerminal429 = !readOnly && !!this.mutationRetryGuard && response.status === 429
+        && details?.code === 'rate_limited' && [
+          'public_api_request_rate_limit', 'public_api_space_request_rate_limit', 'public_api_endpoint_rate_limit',
+        ].includes(details.additional_data?.rate_limit_reason ?? '');
+      if ((readOnly && transient || ownedTerminal429) && attempt < 2) {
         const retryAfter = response.headers.get('Retry-After');
-        // Notion documents whole seconds. Malformed/missing headers use bounded
-        // exponential backoff; an explicit long cooldown is never shortened.
-        const seconds = retryAfter !== null && /^\d+$/.test(retryAfter) ? Number(retryAfter) : 2 ** attempt;
+        // Prefer the header, then the provider's typed whole-second body hint.
+        // This applies to recognized read throttles too. Missing/malformed
+        // hints use bounded backoff; an explicit long cooldown is not shortened.
+        const bodyWait = details?.additional_data?.retry_after;
+        const seconds = retryAfter !== null && /^\d+$/.test(retryAfter) ? Number(retryAfter)
+          : typeof bodyWait === 'string' && /^\d+$/.test(bodyWait) ? Number(bodyWait) : 2 ** attempt;
         const delayMs = seconds * 1000 + Math.floor(Math.random() * 250);
         if (Number.isSafeInteger(delayMs) && delayMs >= 0 && waitedMs + delayMs <= 120_000) {
+          if (ownedTerminal429) {
+            lastRejection = new NotionApiError(response.status, details?.code, url, payload);
+            const permit = await assertMutationRetry();
+            try { assertRetryPermit(permit); }
+            catch (cause) { throw new Error(lastRejection.message, { cause }); }
+          }
           waitedMs += delayMs;
           await new Promise<void>(resolve => setTimeout(resolve, delayMs));
           continue;
         }
       }
-      throw new Error(`Notion API error (${response.status}) on ${url}: ${payload}`);
+      throw new NotionApiError(response.status, details?.code, url, payload);
     }
   }
 }
