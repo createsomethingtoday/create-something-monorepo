@@ -77,7 +77,7 @@ Stored in Infisical workspace `e1532079-…-cf7a025eb803` under `dev`:
 | `WEBFLOW_BETTERMODE_CLIENT_ID` | `BETTERMODE_CLIENT_ID` |
 | `WEBFLOW_BETTERMODE_CLIENT_SECRET` | `BETTERMODE_CLIENT_SECRET` |
 | `WEBFLOW_BETTERMODE_SIGNING_SECRET` | `BETTERMODE_SIGNING_SECRET` |
-| `WEBFLOW_OPENAI_API_KEY` | `OPENAI_API_KEY` |
+| `OPENROUTER_API_KEY` (in `prod`, see below) | `OPENAI_API_KEY` |
 | `AIRTABLE_API_KEY` (existing in repo) | `AIRTABLE_API_KEY` |
 | `WEBFLOW_BETTERMODE_REPLY_POST_TYPE_ID` | `BETTERMODE_REPLY_POST_TYPE_ID` |
 
@@ -93,7 +93,16 @@ infisical run --env=dev -- bash apps/bettermode-marketplace-creator-agent/script
 
 The script never echoes secret values; it pipes them straight into `wrangler secret put` over stdin.
 
-> **Rotation reminder.** The OpenAI key, Bettermode Client Secret, and Bettermode Signing Secret were transmitted via chat plaintext during initial provisioning. Rotate all three (OpenAI dashboard + Bettermode app settings) before letting the Worker carry production traffic. Update Infisical, then re-run `secrets:push`. Bettermode Client ID generally cannot be rotated without recreating the app.
+**Model key.** Drafts go through OpenRouter with the Webflow OpenRouter key (Enterprise AI Ops issues it through Flowbot). The Worker secret keeps the name `OPENAI_API_KEY` because the client speaks the OpenAI Chat Completions shape; `OPENAI_API_BASE` points at OpenRouter and model ids take the `openai/` prefix. The key is in Infisical `prod` at `/`, so push it with:
+
+```bash
+infisical secrets get OPENROUTER_API_KEY --env=prod --path=/ --plain --silent \
+  | npx wrangler secret put OPENAI_API_KEY
+```
+
+Do not put a direct OpenAI key in this Worker.
+
+> **Rotation reminder.** The Bettermode Client Secret and Bettermode Signing Secret were transmitted via chat plaintext during initial provisioning. Rotate both (Bettermode app settings) before letting the Worker carry production traffic. Update Infisical, then re-run `secrets:push`. Bettermode Client ID generally cannot be rotated without recreating the app.
 
 ## Public vars (in `wrangler.jsonc`)
 
@@ -110,8 +119,9 @@ The script never echoes secret values; it pipes them straight into `wrangler sec
 | `AIRTABLE_ASSETS_TABLE` | `tblRwzpWoLgE9MrUm` |
 | `AIRTABLE_CREATORS_EMAIL_FIELD` | `Email` (override if your column is named differently) |
 | `AIRTABLE_CREATORS_ASSETS_LINK_FIELD` | `Assets` (override if your linked-record column is named differently) |
-| `OPENAI_MODEL_DEFAULT` | `gpt-4o-mini` (used for replies) |
-| `OPENAI_MODEL_RICH` | `gpt-4o` (used for top-level posts) |
+| `OPENAI_API_BASE` | `https://openrouter.ai/api/v1` |
+| `OPENAI_MODEL_DEFAULT` | `openai/gpt-4o-mini` (used for replies) |
+| `OPENAI_MODEL_RICH` | `openai/gpt-4o` (used for top-level posts) |
 | `ALLOWED_ORIGINS` | CORS allowlist for `OPTIONS` requests |
 
 ## Deploy
