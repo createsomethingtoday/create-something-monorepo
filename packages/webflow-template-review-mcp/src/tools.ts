@@ -3170,7 +3170,7 @@ export function registerTools(
 
   server.tool(
     'template_review_update_version_review',
-    'Update template version review fields that are confirmed writable in Airtable. If Airtable changes the saved feedback text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
+    'Update template version review fields that are confirmed writable in Airtable. If Airtable changes the saved feedback text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore. When review_feedback or rejection_feedback is sent, the earlier text is read first; if that read fails the call REFUSES with EARLIER_FEEDBACK_UNREADABLE and writes nothing (an empty field is not a failed read).',
     {
       version_id: z.string().min(1),
       review_owner: z.unknown().optional(),
@@ -3204,9 +3204,15 @@ export function registerTools(
         if (review_feedback !== undefined || rejection_feedback !== undefined) {
           try {
             previousFeedback = (await getClient().getScopedVersion(version_id)).version;
-          } catch {
-            // A failed read must not block the write: the restore is then skipped (previous_text_unknown).
-            previousFeedback = undefined;
+          } catch (error) {
+            // Without the earlier text a changed save cannot be put back, so nothing is written. An empty field is
+            // not a failed read: it comes back as a version without text.
+            throw new AirtableClientError(
+              'EARLIER_FEEDBACK_UNREADABLE',
+              `The earlier feedback text of this version could not be read (${error instanceof Error ? error.message : String(error)}), so a restore would not be possible if Airtable changes the saved text. Nothing was written. Try again.`,
+              502,
+              { version_id },
+            );
           }
         }
         return asSuccess({

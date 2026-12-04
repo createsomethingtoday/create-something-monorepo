@@ -654,6 +654,18 @@ The Marketplace Creators community (Bettermode) has a response queue in another 
 
 The three write tools need the `template-review:write` scope and a directory account listed in `COMMUNITY_QUEUE_ADMIN_ACCOUNT_IDS`. Other reviewers can read.
 
+### Feedback text restore
+
+Review Feedback is a rich text field, and Airtable can change the text when it saves it. The write tools that save
+feedback (`request_changes`, `save_draft_feedback`, `reject_version`, `update_version_review`) read the earlier text
+first. If the saved text comes back changed, they refuse with `FEEDBACK_TEXT_CHANGED`, put the earlier text back, and
+read it again; the refusal says whether the restore is confirmed. `keep_changed_feedback=true` skips the restore.
+
+The earlier text is needed for the restore. `update_version_review` reads it itself when `review_feedback` or
+`rejection_feedback` is sent; if that read fails it refuses with `EARLIER_FEEDBACK_UNREADABLE` and writes nothing.
+An empty field is not a failed read: the write goes on, and a restore returns the field to empty. The other three
+tools get the earlier text from the assignment check, which already stops the call when the version cannot be read.
+
 ## Zendesk ticket leg
 
 Template submissions open a Zendesk ticket in the Marketplace Review Team group

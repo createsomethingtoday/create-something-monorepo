@@ -1405,6 +1405,8 @@ test('whole-field checklist overwrite is no longer reachable through update_vers
   const calls: Array<Record<string, unknown>> = [];
   const client = {
     requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    // The earlier feedback text is read before a feedback write.
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: {} }),
     updateVersionReview: async (_versionId: string, input: Record<string, unknown>) => {
       calls.push(input);
       return { versionId: 'rec_version_1' };
@@ -3298,11 +3300,45 @@ test('update_version_review passes the earlier feedback text for a restore, and 
   assert.equal('previous_feedback' in inputs[2], false, 'no feedback field, no earlier text needed');
 });
 
-test('update_version_review still writes when the read of the earlier text fails, and does not claim a restore', async () => {
+test('update_version_review refuses before any write when the earlier text cannot be read', async () => {
+  const inputs: Array<Record<string, unknown>> = [];
+  const failures: Array<() => unknown> = [
+    () => {
+      throw new Error('read failed');
+    },
+    () => Promise.reject(new Error('Airtable timed out')),
+  ];
+  for (const fail of failures) {
+    const client = {
+      requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+      getScopedVersion: async () => fail(),
+      updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
+        inputs.push(input);
+        return { versionId: 'rec_version_1' };
+      },
+    } as unknown as AirtableClient;
+    for (const args of [{ review_feedback: 'New review.' }, { rejection_feedback: 'New rejection.' }]) {
+      const { server, handlers } = createServerHarness();
+      registerTools(server, () => client, () => reviewer);
+      const payload = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', ...args }))!);
+      assert.equal(payload.ok, false);
+      const error = payload.error as { code?: string; message?: string };
+      assert.equal(error.code, 'EARLIER_FEEDBACK_UNREADABLE');
+      assert.match(error.message ?? '', /could not be read/);
+      assert.match(error.message ?? '', /restore would not be possible/);
+      assert.match(error.message ?? '', /Nothing was written/);
+    }
+  }
+  assert.equal(inputs.length, 0, 'a refused call must not write');
+});
+
+test('update_version_review does not read the earlier text when no feedback field is sent', async () => {
+  let reads = 0;
   const inputs: Array<Record<string, unknown>> = [];
   const client = {
     requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
     getScopedVersion: async () => {
+      reads += 1;
       throw new Error('read failed');
     },
     updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
@@ -3312,9 +3348,29 @@ test('update_version_review still writes when the read of the earlier text fails
   } as unknown as AirtableClient;
   const { server, handlers } = createServerHarness();
   registerTools(server, () => client, () => reviewer);
-  const payload = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', review_feedback: 'New review.' }))!);
+  const payload = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', quality_rating: 'x' }))!);
   assert.equal(payload.ok, true);
-  assert.equal('previous_feedback' in inputs[0], false, 'unknown earlier text means no restore (previous_text_unknown)');
+  assert.equal(reads, 0);
+  assert.equal(inputs.length, 1);
+});
+
+test('update_version_review writes when the earlier text is legitimately empty, and restores to the empty text', async () => {
+  const inputs: Array<Record<string, unknown>> = [];
+  const client = {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    // An empty field comes back as a version without the text.
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: {} }),
+    updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
+      inputs.push(input);
+      return { versionId: 'rec_version_1' };
+    },
+  } as unknown as AirtableClient;
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => client, () => reviewer);
+  const payload = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', review_feedback: 'New review.' }))!);
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  assert.equal(inputs.length, 1);
+  assert.deepEqual(inputs[0].previous_feedback, { review_feedback: null });
 });
 
 function completePublishingClient(options: { asset?: Record<string, unknown>; version?: Record<string, unknown>; writes?: unknown[] }) {
