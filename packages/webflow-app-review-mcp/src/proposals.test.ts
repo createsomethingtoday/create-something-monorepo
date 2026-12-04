@@ -1259,6 +1259,120 @@ describe('the review feedback field under a proposal line', () => {
   });
 });
 
+describe('a decision line, when the version changes while the line waits on another store', () => {
+  /** One version whose status and review feedback text can change at any time. Each read returns the state at that time. */
+  function world(comments?: ReviewCommentsClient) {
+    const state = { status: IN_REVIEW, text: 'Fix the scopes.', gone: false };
+    const writes: Array<Record<string, unknown>> = [];
+    /** Set `onAssetRead` to act at the read of the asset. A handler reads the asset right after its own read of the version. */
+    const hooks: { onAssetRead?: () => void } = {};
+    const client = {
+      getAssetById: vi.fn(async () => {
+        hooks.onAssetRead?.();
+        return { assetId: 'recAsset', appName: 'Example App' };
+      }),
+      getVersionById: vi.fn(async (id: string) => (state.gone ? null : { versionId: id, assetId: 'recAsset', versionNumber: 1, reviewStatus: state.status, reviewFeedback: state.text })),
+      updateVersionReview: vi.fn(async (_id: string, update: Record<string, unknown>) => {
+        writes.push(update);
+        return { versionId: 'updated' };
+      }),
+    };
+    const store = createMemoryProposalStore();
+    const audit = createMemoryAuditStore();
+    const bot = setup({ profile: 'bot-decide', identity: 'service-token', store, audit, client, comments });
+    const person = setup({ store, audit, client, comments });
+    /** Runs `change` at the moment the call record of a decision line is written: after the checks of the line, before its handler. */
+    const duringCallRecord = (change: () => void) => {
+      const insert = audit.insert.bind(audit);
+      audit.insert = async (row) => {
+        if ((PROPOSAL_ACTIONS as readonly string[]).includes(row.tool)) change();
+        return insert(row);
+      };
+    };
+    /** A bot proposes one line and a person approves it. */
+    const approved = async (line: Record<string, unknown>) => {
+      const proposed = await bot.call('app_review_propose_decisions', { items: [line] });
+      expect(proposed.ok, JSON.stringify(proposed)).toBe(true);
+      expect((await person.approve(proposed.data.id)).ok).toBe(true);
+      return proposed.data.id as string;
+    };
+    return { state, writes, hooks, bot, person, client, duringCallRecord, approved };
+  }
+  const lines: Array<[string, Record<string, unknown>]> = [
+    ['app_review_approve_version', bareApprove()],
+    ['app_review_request_changes', changesLine(1, 'recV1')],
+    ['app_review_reject_version', rejectLine(1, 'recV1')],
+  ];
+
+  it.each(lines)('%s: does not write over a decision that a reviewer made while the call record was written', async (_action, line) => {
+    const { state, writes, bot, duringCallRecord, approved } = world();
+    const id = await approved(line);
+    duringCallRecord(() => {
+      state.status = '❌Rejected';
+    });
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0]).toMatchObject({ outcome: 'skipped_stale', error: { code: 'REVIEW_STATUS_CHANGED' } });
+    expect(writes).toEqual([]);
+  });
+
+  it.each(lines)('%s: does not write when the review feedback text changed while the call record was written', async (_action, line) => {
+    const { state, writes, bot, duringCallRecord, approved } = world();
+    const id = await approved(line);
+    duringCallRecord(() => {
+      state.text = 'Text the approver never saw.';
+    });
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0]).toMatchObject({ outcome: 'skipped_feedback_changed', error: { code: 'REVIEW_FEEDBACK_CHANGED' } });
+    expect(writes).toEqual([]);
+  });
+
+  it('does not write when the version is gone at the last read', async () => {
+    const { state, writes, hooks, bot, duringCallRecord, approved } = world();
+    const id = await approved(bareApprove());
+    // The handler still reads the version. The version is gone after that, at the read right before the write.
+    duringCallRecord(() => {
+      hooks.onAssetRead = () => {
+        state.gone = true;
+      };
+    });
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0]).toMatchObject({ outcome: 'error', error: { code: 'VERSION_NOT_FOUND' } });
+    expect(writes).toEqual([]);
+  });
+
+  it('does not write over a decision that a reviewer made while the line read the drafts, in a reviewer session too', async () => {
+    const fake = draftComments([draft('cmt1')]);
+    const { state, writes, person, approved } = world(fake.client);
+    const id = await approved(bareApprove());
+    // From here on, the first read of the drafts is the one of the run of the line. It comes after the status check of the line.
+    const listVersion = fake.client.listVersion.bind(fake.client);
+    fake.client.listVersion = (async (...args: Parameters<typeof listVersion>) => {
+      state.status = '❌Rejected';
+      return listVersion(...args);
+    }) as typeof fake.client.listVersion;
+    const run = await person.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0]).toMatchObject({ outcome: 'skipped_stale', error: { code: 'REVIEW_STATUS_CHANGED' } });
+    expect(writes).toEqual([]);
+    expect(fake.released).toEqual([]);
+  });
+
+  it.each(lines)('%s: runs when nothing changed, and writes one time', async (_action, line) => {
+    const { writes, bot, approved } = world();
+    const id = await approved(line);
+    const run = await bot.call('app_review_execute_proposal', { proposal_id: id });
+    expect(run.data.results[0].outcome).toBe('ok');
+    expect(writes).toHaveLength(1);
+  });
+
+  it('leaves a decision tool that a reviewer calls unchanged: one read of the version, no check of an approved state', async () => {
+    const { state, writes, person, client } = world();
+    state.status = '❌Rejected';
+    expect((await person.call('app_review_approve_version', { version_id: 'recV1' })).ok).toBe(true);
+    expect(client.getVersionById).toHaveBeenCalledTimes(1);
+    expect(writes).toHaveLength(1);
+  });
+});
+
 describe('the memory store approve', () => {
   it('is a compare-and-set on proposed: a second approval, and an approval after a reject, change nothing', async () => {
     const store = createMemoryProposalStore();

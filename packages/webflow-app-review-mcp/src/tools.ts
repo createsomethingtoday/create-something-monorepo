@@ -722,8 +722,34 @@ export function registerTools(
   const handlers = new Map<string, ToolCallback<ZodRawShape>>();
   const schemas = new Map<string, ZodRawShape>();
   // A kept handler runs "as" a given reviewer through this per-call context, never through shared state.
-  const runAs = new AsyncLocalStorage<{ email: string }>();
-  const getReviewer: ReviewerFactory = () => runAs.getStore() ?? getSessionReviewer();
+  // For a decision line it also carries the state of the version that the line was approved for (`requireLineState`).
+  const runAs = new AsyncLocalStorage<{ email: string; expect?: { reviewStatus: string; feedbackHash: string } }>();
+  const getReviewer: ReviewerFactory = () => {
+    const line = runAs.getStore();
+    return line ? { email: line.email } : getSessionReviewer();
+  };
+  /**
+   * Inside an approved proposal line only: reads the version once more, right before the decision is written, and
+   * stops when the review status or the review feedback text is no longer what the line was approved for. The run of
+   * a line waits on other stores after its own checks (the drafts, the call record), and a reviewer can decide in
+   * that time. Outside a proposal line this does nothing, so a decision tool that a reviewer calls is unchanged.
+   * The time between this read and the write stays open (the record store has no conditional write).
+   */
+  async function requireLineState(versionId: string): Promise<void> {
+    const expected = runAs.getStore()?.expect;
+    if (!expected) return;
+    const fresh = await getClient().getVersionById(versionId);
+    if (!fresh) {
+      throw new AirtableClientError('VERSION_NOT_FOUND', 'Version not found.', 404, { versionId });
+    }
+    const status = fresh.reviewStatus ?? '';
+    if (status !== expected.reviewStatus) {
+      throw new AirtableClientError('REVIEW_STATUS_CHANGED', `The review status is now "${status}", not "${expected.reviewStatus}". The line did not run.`, 409, { versionId });
+    }
+    if (hashDraftText(fresh.reviewFeedback ?? '') !== expected.feedbackHash) {
+      throw new AirtableClientError('REVIEW_FEEDBACK_CHANGED', 'The review feedback field of the version changed since the proposal was made. The line did not run and nothing was written.', 409, { versionId });
+    }
+  }
 
   const audit = options.audit ?? null;
   const botActor = options.actor ?? 'operator';
@@ -1294,6 +1320,7 @@ export function registerTools(
         const { version, asset } = await requireAppVersionWithAsset(getClient(), version_id);
         const assetId = requireVersionAssetId(version);
         await checkDecisionDrafts(reviewComments, version_id, actorEmail, expected_drafts);
+        await requireLineState(version_id);
         const updated = await getClient().updateVersionReview(version_id, {
           review_status: status,
           rejection_reason,
@@ -1824,6 +1851,7 @@ export function registerTools(
         const { version, asset } = await requireAppVersionWithAsset(getClient(), version_id);
         const assetId = requireVersionAssetId(version);
         await checkDecisionDrafts(reviewComments, version_id, actorEmail, expected_drafts);
+        await requireLineState(version_id);
         const updated = await getClient().updateVersionReview(version_id, {
           review_status: '✅Approved',
           review_type,
@@ -1857,6 +1885,7 @@ export function registerTools(
         const { version, asset } = await requireAppVersionWithAsset(getClient(), version_id);
         const assetId = requireVersionAssetId(version);
         await checkDecisionDrafts(reviewComments, version_id, actorEmail, expected_drafts);
+        await requireLineState(version_id);
         const updated = await getClient().updateVersionReview(version_id, {
           review_status: '❌Rejected',
           review_type,
@@ -3085,7 +3114,9 @@ export function registerTools(
               results.push(tooLongResult(base));
               continue;
             }
-            const answer = JSON.parse((await runAs.run({ email: approver }, () => handler(args.data as Record<string, unknown>, {})))?.content?.[0]?.text ?? 'null') as
+            // A decision handler checks this state again on its own last read, right before it writes (`requireLineState`).
+            const expect = isListingLine || !item.current_review_feedback ? undefined : { reviewStatus: item.expected_review_status, feedbackHash: item.current_review_feedback.text_hash };
+            const answer = JSON.parse((await runAs.run({ email: approver, ...(expect ? { expect } : {}) }, () => handler(args.data as Record<string, unknown>, {})))?.content?.[0]?.text ?? 'null') as
               | { ok?: boolean; error?: { code?: string; message?: string }; data?: { review_comments?: { ok?: boolean } } }
               | null;
             if (lineRow) await recordOutcome(lineRow, answer?.ok === true ? 'ok' : 'error', answer?.ok === true ? null : (answer?.error?.code ?? 'UNEXPECTED_ERROR'));
@@ -3093,7 +3124,9 @@ export function registerTools(
               results.push({ ...base, outcome: 'ok', ...(answer.data?.review_comments?.ok === false ? { note: 'The decision is saved but the feedback step failed. Check the version before repeating anything.' } : {}) });
             } else {
               // A listing write that was sent but not confirmed is not a plain failure: the listing can be changed.
-              const outcome = answer?.error?.code === 'LIVE_LISTING_WRITE_UNCONFIRMED' ? 'write_unconfirmed' : 'error';
+              // A version that changed while the line waited is a skip, as it is when the first read of the line sees it: nothing was written.
+              const code = answer?.error?.code;
+              const outcome = code === 'LIVE_LISTING_WRITE_UNCONFIRMED' ? 'write_unconfirmed' : code === 'REVIEW_STATUS_CHANGED' ? 'skipped_stale' : code === 'REVIEW_FEEDBACK_CHANGED' ? 'skipped_feedback_changed' : 'error';
               results.push({ ...base, outcome, error: { code: answer?.error?.code ?? 'UNEXPECTED_ERROR', message: answer?.error?.message ?? 'The tool gave no answer.' } });
             }
           } catch (error) {
