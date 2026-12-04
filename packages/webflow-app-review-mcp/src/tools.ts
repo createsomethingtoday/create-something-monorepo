@@ -707,6 +707,11 @@ export function registerTools(
     onBehalfOf?: string;
     /** The call record of a bot. Unset or null under a bot profile = every tool answers AUDIT_WRITE_FAILED. */
     audit?: AuditStore | null;
+    /**
+     * The session tool of the Worker (session-access.ts builds its answer). It is registered here, through `tool`,
+     * so under a bot profile its call is recorded first, counts toward the rate limit and passes the mask, like every other tool.
+     */
+    sessionTool?: { description: string; handler: ToolCallback<Record<never, never>> };
     now?: () => number;
   } = {},
 ): void {
@@ -827,6 +832,11 @@ export function registerTools(
 
   // Null until the comments Worker URL and key are set; every comment behaviour below is then off.
   const reviewComments = getReviewComments();
+
+  // No direct `server.tool` for the session tool: a bot's call to it has a call record and a place in the rate limit too.
+  if (options.sessionTool) {
+    tool<Record<never, never>>('app_review_session', options.sessionTool.description, {}, options.sessionTool.handler);
+  }
 
   tool(
     'app_review_health',
@@ -1211,6 +1221,18 @@ export function registerTools(
             throw new AirtableClientError('DRAFT_WOULD_OVERWRITE', 'The review feedback field already holds text that the bot did not write, or text that was edited after the bot saved it. A bot does not replace it.', 409, { versionId: version_id });
           }
           text = review_feedback.startsWith(BOT_DRAFT_BANNER) ? review_feedback : `${BOT_DRAFT_BANNER}\n${review_feedback}`;
+          // The checks above wait on other stores, and a reviewer can save in that time. The write below has no
+          // condition, so the version is read once more right before it: a status or a text that changed stops the save.
+          // The time between this read and the write stays open (the record store has no conditional write).
+          // One request, the version only: nothing else is read between this and the write.
+          const fresh = await getClient().getVersionById(version_id);
+          if (!fresh) {
+            throw new AirtableClientError('VERSION_NOT_FOUND', 'Version not found.', 404, { versionId: version_id });
+          }
+          requireOpenReview(fresh.reviewStatus, 'A bot saves a draft only while the version waits for review or is in review.');
+          if ((fresh.reviewFeedback ?? '').trim() !== existing) {
+            throw new AirtableClientError('DRAFT_WOULD_OVERWRITE', 'The review feedback field changed while this save ran. A bot does not replace it. Read the version again before a new save.', 409, { versionId: version_id });
+          }
         }
         const updated = await getClient().updateVersionReview(version_id, {
           review_feedback: text,

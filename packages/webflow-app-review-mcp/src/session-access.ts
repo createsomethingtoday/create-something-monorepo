@@ -7,8 +7,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { BotServiceTokenMap, CloudflareAccessRequestResult } from './cloudflare-access.js';
-import { maskToolResult } from './credentials-mask.js';
-import { withholdToolResult } from './private-text.js';
 import { accountIdForProfile, botProfileRank, isBotProfile, profileFromAccessPath, recordCallsOutsideTools, transportFromAccessPath, withoutHiddenResources, type AccessProfile } from './profiles.js';
 import type { AuditStore } from './audit.js';
 import type { ProposalStore } from './proposals.js';
@@ -139,8 +137,8 @@ export interface SessionDeps {
 }
 
 /**
- * Everything a session registers, in the order the Worker always did: the session tool, telemetry
- * (the activity resource stays hidden from a bot), resources (masked for a bot), tools, prompts.
+ * Everything a session registers: telemetry (the activity resource stays hidden from a bot), resources
+ * (masked for a bot), tools (the session tool is the first of them), prompts.
  * The profile is fixed here for the life of the session, like the tool set.
  */
 export function registerSession(server: McpServer, props: SessionProps | undefined, deps: SessionDeps): void {
@@ -151,19 +149,23 @@ export function registerSession(server: McpServer, props: SessionProps | undefin
   // Before the first tool: the SDK installs its tools/call handler then, and this hook wraps it.
   recordCallsOutsideTools(server, profile, resourceRecord);
 
-  server.tool('app_review_session', 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.', {}, async () => {
-    const session = reviewerSession(props);
-    // A bot is never shown the email or name of the reviewer it acts for, nor an account id that holds an email.
-    if (bot && session.ok && session.data) {
-      const data = session.data as Partial<typeof session.data>;
-      delete data.email;
-      delete data.name;
-      session.data.accountId = accountIdForProfile(profile, session.data.accountId);
-      if (session.data.onBehalfOf) session.data.onBehalfOf = accountIdForProfile(profile, session.data.onBehalfOf);
-    }
-    const result = { content: [{ type: 'text' as const, text: JSON.stringify({ ...session, profile }) }] };
-    return bot ? maskToolResult(withholdToolResult(result)) : result;
-  });
+  // The session tool is registered by `registerTools` (the `sessionTool` option below), never directly on the server:
+  // under a bot profile its call is recorded first, counts toward the rate limit and passes the mask, like every other tool.
+  const sessionTool = {
+    description: 'Return the current reviewer identity verified by Cloudflare Access. Legacy shared-token sessions cannot identify a user.',
+    handler: async () => {
+      const session = reviewerSession(props);
+      // A bot is never shown the email or name of the reviewer it acts for, nor an account id that holds an email.
+      if (bot && session.ok && session.data) {
+        const data = session.data as Partial<typeof session.data>;
+        delete data.email;
+        delete data.name;
+        session.data.accountId = accountIdForProfile(profile, session.data.accountId);
+        if (session.data.onBehalfOf) session.data.onBehalfOf = accountIdForProfile(profile, session.data.onBehalfOf);
+      }
+      return { content: [{ type: 'text' as const, text: JSON.stringify({ ...session, profile }) }] };
+    },
+  };
   deps.telemetry?.(withoutHiddenResources(server, profile, resourceRecord), () => options.actor);
   registerResources(withoutHiddenResources(server, profile, resourceRecord), deps.getClient);
   registerTools(
@@ -183,6 +185,7 @@ export function registerSession(server: McpServer, props: SessionProps | undefin
       onBehalfOf: options.onBehalfOf,
       audit: deps.audit,
       proposals: options.proposalsEnabled ? deps.proposals : null,
+      sessionTool,
     },
   );
   registerPrompts(server, profile);

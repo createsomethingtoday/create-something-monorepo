@@ -5,7 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AirtableClient } from './airtable.js';
-import { createMemoryAuditStore } from './audit.js';
+import { createMemoryAuditStore, RATE_LIMIT_CALLS } from './audit.js';
 import { parseBotServiceTokens, type CloudflareAccessRequestResult } from './cloudflare-access.js';
 import type { AccessProfile } from './profiles.js';
 import { FIELD_IDS } from './schema.js';
@@ -326,6 +326,44 @@ describe('the session the Worker builds for a bot path with a service token', ()
     expect(refused.every((row) => row.actor === 'bot:reviewbot#bot-read' && row.profile === 'bot-read')).toBe(true);
     // The rows count toward the rate limit of the bot account.
     expect(await audit.countSince('bot:reviewbot', new Date(0).toISOString())).toBe(3);
+  });
+
+  it.each(['bot-read', 'bot-draft', 'bot-decide'] as const)('%s: records a call to the session tool before it runs, like every other tool', async (profile) => {
+    const audit = createMemoryAuditStore();
+    const session = await connect(botProps(profile), { audit });
+    const answer = await session.client.callTool({ name: 'app_review_session', arguments: {} });
+    expect(JSON.parse((answer.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ ok: true, profile });
+    expect(audit.rows).toMatchObject([{ tool: 'app_review_session', toolClass: 'read', profile, actor: `bot:reviewbot#${profile}`, outcome: 'ok', errorCode: null }]);
+    expect(await audit.countSince('bot:reviewbot', new Date(0).toISOString())).toBe(1);
+  });
+
+  it('does not run the session tool for a bot when its call record cannot be written', async () => {
+    const audit = createMemoryAuditStore();
+    audit.insert = async () => {
+      throw new Error('the call record store is down');
+    };
+    const session = await connect(botProps('bot-read'), { audit });
+    const body = JSON.parse(((await session.client.callTool({ name: 'app_review_session', arguments: {} })).content as Array<{ text: string }>)[0]!.text);
+    expect(body).toMatchObject({ ok: false, error: { code: 'AUDIT_WRITE_FAILED' } });
+    expect(body).not.toHaveProperty('data');
+    expect(body).not.toHaveProperty('profile');
+  });
+
+  it('counts the session tool toward the rate limit of the bot account', async () => {
+    const audit = createMemoryAuditStore();
+    const session = await connect(botProps('bot-read'), { audit });
+    const call = async () => JSON.parse(((await session.client.callTool({ name: 'app_review_session', arguments: {} })).content as Array<{ text: string }>)[0]!.text);
+    for (let made = 0; made < RATE_LIMIT_CALLS; made += 1) expect((await call()).ok).toBe(true);
+    expect(await call()).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } });
+    expect(audit.rows.filter((row) => row.tool === 'app_review_session')).toHaveLength(RATE_LIMIT_CALLS);
+  });
+
+  it('writes no call record for the session tool under the reviewer profile', async () => {
+    const audit = createMemoryAuditStore();
+    const session = await connect({ authMode: 'cloudflare-access', accountId: 'acct_example', email: 'reviewer@example.test', profile: 'reviewer', identity: 'person' }, { audit });
+    const answer = await session.client.callTool({ name: 'app_review_session', arguments: {} });
+    expect(JSON.parse((answer.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ ok: true, profile: 'reviewer' });
+    expect(audit.rows).toEqual([]);
   });
 
   it('writes no such row for the reviewer profile', async () => {
