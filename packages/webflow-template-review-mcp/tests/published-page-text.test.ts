@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { AirtableClient } from '../src/airtable.js';
 import {
+  blockDisplayClasses,
   compileSearchPattern,
   decodeHtmlEntities,
   extractHeadings,
@@ -368,4 +369,83 @@ test('a tag-like string inside a quoted attribute is not an element', () => {
   const html = `<body><div data-example="<script>" title='<!-- <style>'></div><h1>About us</h1><p data-x="<svg>">Lorem ipsum</p><script>var a = "</p>";</script><p>end</p></body>`;
   assert.deepEqual(extractVisibleText(html).text.split('\n'), ['About us', 'Lorem ipsum', 'end']);
   assert.deepEqual(extractHeadings(html), [{ level: 1, text: 'About us' }]);
+});
+
+// The two headings of https://daystead.webflow.io/ as the server sends them: the second line of each heading is a
+// span that the site stylesheet shows as a block. There is no <br> in the markup.
+const BLOCK_SPAN_CSS_URL = 'https://cdn.prod.website-files.com/68a1/css/example-template.webflow.shared.2dc36301c.min.css';
+const BLOCK_SPAN_CSS =
+  '.hero-accent{font-style:italic;margin-top:-.58vw;display:block}.estimate-accent{color:var(--color--lavender);display:block}' +
+  '.link-arrow{display:inline-block}.tag.is-row{display:flex}@media screen and (max-width:991px){.hero-accent{font-size:12.4vw}.note:hover{display:block}}';
+const BLOCK_SPAN_HTML = `<html><head><title>Home</title><link href="${BLOCK_SPAN_CSS_URL}" rel="stylesheet" type="text/css"/></head><body>
+<h1 class="hero-heading">Sun on the roof.<span class="hero-accent">Power after dark.</span></h1>
+<h2 class="estimate-title">What could you<span class="estimate-accent">run after sunset?</span></h2>
+<p>Plan my system <span class="link-arrow">↗</span> Day<span class="note">stead</span> a<span class="tag is-row">b</span>c d<span class="tag">e</span></p>
+</body></html>`;
+
+test('blockDisplayClasses reads the classes that the CSS shows as a block', () => {
+  const classes = blockDisplayClasses(BLOCK_SPAN_CSS);
+  assert.deepEqual([...classes.keys()].sort(), ['estimate-accent', 'hero-accent', 'tag']);
+  assert.deepEqual(classes.get('tag'), [['tag', 'is-row']]);
+});
+
+test('an inline element that the CSS shows as a block does not join the words on each side of it', () => {
+  const classes = blockDisplayClasses(BLOCK_SPAN_CSS);
+  assert.deepEqual(extractHeadings(BLOCK_SPAN_HTML, classes), [
+    { level: 1, text: 'Sun on the roof. Power after dark.' },
+    { level: 2, text: 'What could you run after sunset?' },
+  ]);
+  assert.deepEqual(extractVisibleText(BLOCK_SPAN_HTML, classes).text.split('\n'), [
+    'Sun on the roof.',
+    'Power after dark.',
+    'What could you',
+    'run after sunset?',
+    'Plan my system ↗ Daystead a',
+    'b',
+    'c de',
+  ]);
+  // Without the CSS the markup alone does not say that the span is a block.
+  assert.deepEqual(extractHeadings(BLOCK_SPAN_HTML)[0], { level: 1, text: 'Sun on the roof.Power after dark.' });
+  // A display in the style attribute needs no stylesheet.
+  assert.deepEqual(extractHeadings('<body><h2>What could you<span style="color:red; display: block">run after sunset?</span></h2></body>'), [{ level: 2, text: 'What could you run after sunset?' }]);
+});
+
+test('a <br> is a space in a heading and a line break in the text', () => {
+  const html = '<body><h1>Sun on the roof.<br>Power after dark.</h1><h2>What could you<br/>run after sunset?</h2><p>one<br />two</p></body>';
+  assert.deepEqual(extractHeadings(html), [
+    { level: 1, text: 'Sun on the roof. Power after dark.' },
+    { level: 2, text: 'What could you run after sunset?' },
+  ]);
+  assert.deepEqual(extractVisibleText(html).text.split('\n'), ['Sun on the roof.', 'Power after dark.', 'What could you', 'run after sunset?', 'one', 'two']);
+});
+
+test('fetchPublishedPageText reads the Webflow stylesheet of the page for the block elements', async () => {
+  const pageUrl = 'https://example-template.webflow.io/';
+  const calls: Array<{ url: string; redirect?: string }> = [];
+  const { fetcher } = fetcherFor({ [pageUrl]: { body: BLOCK_SPAN_HTML }, [BLOCK_SPAN_CSS_URL]: { body: BLOCK_SPAN_CSS, headers: { 'Content-Type': 'text/css' } } }, calls);
+  const result = await fetchPublishedPageText({ published_url: pageUrl, search: 'roof\\. Power' }, { fetcher });
+  assert.deepEqual(result.headings.map((heading) => heading.text), ['Sun on the roof. Power after dark.', 'What could you run after sunset?']);
+  assert.equal(result.search?.text_hits, 1);
+  assert.deepEqual(calls.map((call) => call.url), [pageUrl, BLOCK_SPAN_CSS_URL]);
+  assert.equal(calls[1]?.redirect, 'manual');
+  assert.equal(result.notes.some((note) => note.includes('stylesheet')), false);
+
+  // A stylesheet that cannot be read is not an error: the text is as before, and a note says so.
+  const { fetcher: noCss } = fetcherFor({ [pageUrl]: { body: BLOCK_SPAN_HTML } });
+  const joined = await fetchPublishedPageText({ published_url: pageUrl }, { fetcher: noCss });
+  assert.equal(joined.headings[0]?.text, 'Sun on the roof.Power after dark.');
+  assert.ok(joined.notes.some((note) => note.includes('stylesheet') && note.includes('HTTP 404')));
+
+  // A stylesheet on another host is not fetched.
+  const otherCalls: Array<{ url: string; redirect?: string }> = [];
+  const { fetcher: other } = fetcherFor({ [pageUrl]: { body: '<head><link rel="stylesheet" href="https://fonts.example.com/a.css"></head><body><h1>Hi</h1></body>' } }, otherCalls);
+  await fetchPublishedPageText({ published_url: pageUrl }, { fetcher: other });
+  assert.deepEqual(otherCalls.map((call) => call.url), [pageUrl]);
+});
+
+test('a > in a quoted attribute of a heading tag does not end the tag (CRE-2700)', () => {
+  assert.deepEqual(extractHeadings('<body><h2 data-label="a > b" class="x">Title</h2><h3 title=\'1 > 0\'>Next</h3></body>'), [
+    { level: 2, text: 'Title' },
+    { level: 3, text: 'Next' },
+  ]);
 });

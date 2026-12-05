@@ -8,10 +8,18 @@
  * visible text and the alt text.
  *
  * It reads the HTML that the server sends. It runs no script, so text that a script adds is not there, and
- * text that CSS hides is there. It makes no Airtable write and no review decision.
+ * text that CSS hides is there. It reads the Webflow stylesheets of the page for one fact only: which classes
+ * show an inline element as a block, so the words on each side of that element do not join.
+ * It makes no Airtable write and no review decision.
  */
 
-import { normalizePublishedWebflowUrl, PublishedSiteStylesheetError } from './published-site-stylesheet.js';
+import {
+  extractInlineStyles,
+  extractStylesheetLinks,
+  MAX_STYLESHEET_BYTES,
+  normalizePublishedWebflowUrl,
+  PublishedSiteStylesheetError,
+} from './published-site-stylesheet.js';
 
 export const DEFAULT_PAGE_TEXT_TIMEOUT_MS = 20_000;
 export const DEFAULT_PAGE_TEXT_MAX_CHARS = 40_000;
@@ -34,6 +42,8 @@ export const BOUNDED_SEARCH_PIECE_CHARS = 300;
 export const MAX_BOUNDED_SEARCH_CHARS = 200_000;
 /** The longest alt text that `search.alt_matches` shows in full. */
 export const MAX_ALT_MATCH_CHARS = 300;
+/** The most Webflow stylesheets that are read for the block classes. */
+export const MAX_BLOCK_CLASS_STYLESHEETS = 4;
 
 export interface PublishedPageTextInput {
   published_url: string;
@@ -335,16 +345,70 @@ const BLOCK_TAGS = new Set(
 const SPACE_TAGS = new Set('img input select textarea iframe video audio picture canvas object embed'.split(' '));
 
 /**
- * The text of a fragment. The text on each side of an inline tag stays together (`Lo<span>rem</span>` is
- * `Lorem`), and `separator` goes in at each block tag.
+ * The classes that a stylesheet shows as a block. Key: the first class of a selector. Value: each full class
+ * list that must be on the element (`.tag.is-row` is `['tag', 'is-row']`).
  */
-function tagText(name: string, separator: string): string {
-  if (BLOCK_TAGS.has(name)) return separator;
-  return SPACE_TAGS.has(name) ? ' ' : '';
+export type BlockDisplayClasses = ReadonlyMap<string, ReadonlyArray<readonly string[]>>;
+
+const BLOCK_DISPLAY = /(?:^|[;{\s])display\s*:\s*(?:block|flex|grid|table|list-item|flow-root)\b/i;
+
+/**
+ * Read the classes that the CSS shows as a block (`display: block`, flex, grid, table, list-item, flow-root).
+ * It is an estimate from the text of the CSS, not a cascade: a rule in a media query counts, a later rule that
+ * sets the class back to inline is not seen, and a selector that ends with a state or an attribute (`:hover`,
+ * `[data-x]`) is left out. The cost of a wrong class is a space or a line break, not joined words.
+ */
+export function blockDisplayClasses(css: string, into: Map<string, string[][]> = new Map()): Map<string, string[][]> {
+  for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!BLOCK_DISPLAY.test(rule[2]!)) continue;
+    for (const selector of rule[1]!.split(',')) {
+      const last = selector.trim().split(/[\s>+~]+/).pop() ?? '';
+      if (/[:[@]/.test(last)) continue;
+      const classes = [...last.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((match) => match[1]!);
+      if (classes.length === 0) continue;
+      const lists = into.get(classes[0]!) ?? [];
+      if (!lists.some((list) => list.length === classes.length && list.every((name) => classes.includes(name)))) lists.push(classes);
+      into.set(classes[0]!, lists);
+    }
+  }
+  return into;
 }
 
-function plainText(fragment: string): string {
-  return collapse(decodeHtmlEntities(mapTags(fragment, (_tag, name) => tagText(name, ' '))));
+/** True when the class or style attribute of the tag shows the element as a block. */
+function showsAsBlock(tag: string, blockClasses: BlockDisplayClasses | undefined): boolean {
+  if (!/\b(?:class|style)\b/i.test(tag)) return false;
+  const attributes = parseAttributes(tag);
+  if (BLOCK_DISPLAY.test(attributes.get('style') ?? '')) return true;
+  if (!blockClasses || blockClasses.size === 0) return false;
+  const classes = (attributes.get('class') ?? '').split(/\s+/).filter(Boolean);
+  return classes.some((name) => blockClasses.get(name)?.some((list) => list.every((needed) => classes.includes(needed))) ?? false);
+}
+
+/**
+ * The text that goes in place of each tag of a fragment. The text on each side of an inline tag stays together
+ * (`Lo<span>rem</span>` is `Lorem`), and `separator` goes in at each block tag: a block element, a `<br>`, and
+ * the start and the end of an inline element that the CSS shows as a block.
+ */
+function tagTextReader(separator: string, blockClasses: BlockDisplayClasses | undefined): (tag: string, name: string, closing: boolean) => string {
+  // For each inline element that is open: is it shown as a block? The end tag has no class, so the start tag says.
+  const open = new Map<string, boolean[]>();
+  return (tag, name, closing) => {
+    if (BLOCK_TAGS.has(name)) return separator;
+    if (SPACE_TAGS.has(name)) return ' ';
+    if (name === '!') return '';
+    const stack = open.get(name) ?? [];
+    if (closing) return stack.pop() ? separator : '';
+    const block = showsAsBlock(tag, blockClasses);
+    if (!tag.endsWith('/>')) {
+      stack.push(block);
+      open.set(name, stack);
+    }
+    return block ? separator : '';
+  };
+}
+
+function plainText(fragment: string, blockClasses?: BlockDisplayClasses): string {
+  return collapse(decodeHtmlEntities(mapTags(fragment, tagTextReader(' ', blockClasses))));
 }
 
 export function extractPageTitle(html: string): string | null {
@@ -369,7 +433,7 @@ export function extractMetaTags(html: string): { meta: PageMetaTag[]; total: num
   return { meta: meta.slice(0, MAX_META_TAGS), total: meta.length };
 }
 
-export function extractHeadings(html: string): PageHeading[] {
+export function extractHeadings(html: string, blockClasses?: BlockDisplayClasses): PageHeading[] {
   const headings: PageHeading[] = [];
   const body = bodyOf(stripNonVisible(html));
   const opener = /<h([1-6])(?=[\s/>])/gi;
@@ -380,14 +444,15 @@ export function extractHeadings(html: string): PageHeading[] {
     if (!match) return headings;
     const level = match[1]!;
     if (noEndTag.has(level)) continue;
-    const open = body.indexOf('>', opener.lastIndex);
+    // A `>` inside a quoted attribute value does not end the start tag (`<h2 data-label="a > b">`).
+    const open = tagEndIndex(body, opener.lastIndex);
     if (open === -1) return headings;
     const end = findEndTag(body, `h${level}`, open + 1);
     if (!end) {
       noEndTag.add(level);
       continue;
     }
-    headings.push({ level: Number(level), text: plainText(body.slice(open + 1, end.start)) });
+    headings.push({ level: Number(level), text: plainText(body.slice(open + 1, end.start), blockClasses) });
     opener.lastIndex = end.after;
   }
 }
@@ -414,11 +479,13 @@ export function extractImages(html: string): PageImage[] {
 /**
  * The visible text of the page body, one line for each block, with `[A:<href>]` before the text of each link.
  * The text on each side of an inline tag stays together, so a word that is split across spans reads as one word.
+ * An inline element that `blockClasses` or its style attribute shows as a block is a line of its own.
  */
-export function extractVisibleText(html: string): { text: string; linkCount: number } {
+export function extractVisibleText(html: string, blockClasses?: BlockDisplayClasses): { text: string; linkCount: number } {
   let linkCount = 0;
+  const tagText = tagTextReader('\n', blockClasses);
   const body = mapTags(bodyOf(stripNonVisible(html)), (tag, name, closing) => {
-    if (name !== 'a') return tagText(name, '\n');
+    if (name !== 'a') return tagText(tag, name, closing);
     if (closing) return '\n';
     const href = readAttribute(tag, 'href');
     if (href === null) return ' ';
@@ -618,6 +685,8 @@ function boundedInt(value: number | undefined, fallback: number, min: number, ma
   return value;
 }
 
+const PAGE_TEXT_USER_AGENT = 'Mozilla/5.0 (compatible; WebflowTemplateReview/1.0; +https://createsomething.agency)';
+
 /**
  * Fetch the page. A redirect is followed by hand, and each hop must be a published *.webflow.io address, so a
  * redirect can never make the server read another host.
@@ -637,7 +706,7 @@ async function fetchPublishedHtml(
         redirect: 'manual',
         headers: {
           Accept: 'text/html,application/xhtml+xml',
-          'User-Agent': 'Mozilla/5.0 (compatible; WebflowTemplateReview/1.0; +https://createsomething.agency)',
+          'User-Agent': PAGE_TEXT_USER_AGENT,
         },
         signal: controller.signal,
       });
@@ -675,6 +744,43 @@ async function fetchPublishedHtml(
   }
 }
 
+/**
+ * The block classes of the page: from its style elements and from its Webflow stylesheets. A stylesheet on
+ * another host is not fetched, and a redirect is not followed. A stylesheet that cannot be read is not an
+ * error: `problems` says why, and the text is read without it.
+ */
+async function readBlockDisplayClasses(html: string, baseUrl: string, timeoutMs: number, fetcher: typeof fetch): Promise<{ classes: BlockDisplayClasses; problems: string[] }> {
+  const classes = new Map<string, string[][]>();
+  const problems: string[] = [];
+  for (const block of extractInlineStyles(html)) blockDisplayClasses(block.css, classes);
+  const links = extractStylesheetLinks(html, baseUrl).filter((link) => link.webflow_hosted && link.href.startsWith('https:'));
+  if (links.length > MAX_BLOCK_CLASS_STYLESHEETS) problems.push(`only the first ${MAX_BLOCK_CLASS_STYLESHEETS} of ${links.length} Webflow stylesheets were read`);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    for (const link of links.slice(0, MAX_BLOCK_CLASS_STYLESHEETS)) {
+      try {
+        const response = await fetcher(link.href, { method: 'GET', redirect: 'manual', headers: { Accept: 'text/css,*/*;q=0.1', 'User-Agent': PAGE_TEXT_USER_AGENT }, signal: controller.signal });
+        if (response.status !== 200) {
+          await response.body?.cancel().catch(() => undefined);
+          problems.push(`HTTP ${response.status} for ${link.href}`);
+          continue;
+        }
+        const { html: css, truncated } = await readLimitedText(response, MAX_STYLESHEET_BYTES);
+        if (truncated) problems.push(`only the first ${MAX_STYLESHEET_BYTES} characters of ${link.href} were read`);
+        blockDisplayClasses(css, classes);
+      } catch (error) {
+        const timedOut = error instanceof Error && error.name === 'AbortError';
+        problems.push(`${timedOut ? `no answer in ${timeoutMs}ms` : error instanceof Error ? error.message : String(error)} for ${link.href}`);
+        if (timedOut) break;
+      }
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+  return { classes, problems };
+}
+
 export async function fetchPublishedPageText(input: PublishedPageTextInput, config: PublishedPageTextConfig = {}): Promise<PublishedPageTextResult> {
   const fetcher = config.fetcher ?? fetch;
   const timeoutMs = config.timeoutMs ?? DEFAULT_PAGE_TEXT_TIMEOUT_MS;
@@ -703,11 +809,15 @@ export async function fetchPublishedPageText(input: PublishedPageTextInput, conf
 
   const { meta, total: metaTotal } = extractMetaTags(page.html);
   if (metaTotal > meta.length) notes.push(`${metaTotal - meta.length} meta tag(s) are left out (limit ${MAX_META_TAGS}).`);
-  const headings = extractHeadings(page.html);
+  const blocks = await readBlockDisplayClasses(page.html, page.finalUrl, timeoutMs, fetcher);
+  if (blocks.problems.length > 0) {
+    notes.push(`A stylesheet of the page was not read in full (${blocks.problems.join('; ')}). An inline element that it shows as a block can read as joined to the word before it.`);
+  }
+  const headings = extractHeadings(page.html, blocks.classes);
   if (headings.length > MAX_HEADINGS) notes.push(`${headings.length - MAX_HEADINGS} heading(s) are left out (limit ${MAX_HEADINGS}).`);
   const images = extractImages(page.html);
   if (images.length > MAX_IMAGES) notes.push(`${images.length - MAX_IMAGES} image(s) are left out of the list (limit ${MAX_IMAGES}); the counts and the search cover all of them.`);
-  const { text, linkCount } = extractVisibleText(page.html);
+  const { text, linkCount } = extractVisibleText(page.html, blocks.classes);
 
   const slice = text.slice(offset, offset + maxChars);
   const truncated = offset + slice.length < text.length;
