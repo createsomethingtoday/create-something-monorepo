@@ -116,6 +116,29 @@ describe('Reviewer standards', () => {
 		]);
 	});
 
+	it('detects the Licenses link by what it is, not by one path, and still flags a page without one', () => {
+		const footerWith = (href: string, label = 'Licenses') => `<footer class="footer"><a href="${href}">${label}</a></footer>`;
+		const accepted = ['/license', '/licensing', '/info/licenses', '/info/license/', `${SITE}/legal/licenses?ref=footer#top`, '/LICENSES'].map((href, index) =>
+			audit(`/page-${index}`, footerWith(href))
+		);
+		expect(pagesOf('licenses-link', ...accepted)).toBeUndefined();
+
+		// A link to another page does not count, whatever its text says; nor does a link to another site.
+		const wrongTarget = audit('/wrong', footerWith('/about', 'Licenses'));
+		const lookalike = audit('/lookalike', footerWith('/licensed-by-us'));
+		const otherSite = audit('/other', footerWith('https://other.webflow.io/license'));
+		const none = audit('/none', '<footer class="footer"><a href="/">Home</a></footer>');
+		expect(pagesOf('licenses-link', wrongTarget, lookalike, otherSite, none)).toEqual([
+			{ url: `${SITE}/wrong`, detail: 'no Licenses link on the page' },
+			{ url: `${SITE}/lookalike`, detail: 'no Licenses link on the page' },
+			{ url: `${SITE}/other`, detail: 'no Licenses link on the page' },
+			{ url: `${SITE}/none`, detail: 'no Licenses link on the page' }
+		]);
+
+		// The Licenses page itself needs no link to itself, also at a near-miss slug.
+		expect(pagesOf('licenses-link', audit('/license', '<h1>Licenses</h1>'))).toBeUndefined();
+	});
+
 	it('flags a missing or Webflow-default favicon and webclip on any CDN host, on the home page only', () => {
 		const defaults = '<link href="https://cdn.prod.website-files.com/img/favicon.ico" rel="shortcut icon" type="image/x-icon"/>' +
 			'<link href="https://d1example.cloudfront.net/img/webclip.png" rel="apple-touch-icon"/>';
