@@ -14,6 +14,9 @@ import {
   extractPageTitle,
   extractVisibleText,
   fetchPublishedPageText,
+  MAX_BLOCK_CLASS_CSS_CHARS,
+  MAX_BLOCK_CLASS_STYLESHEET_CHARS,
+  MAX_BLOCK_CLASS_VARIANTS,
   searchPage,
 } from '../src/published-page-text.js';
 import { PublishedSiteStylesheetError } from '../src/published-site-stylesheet.js';
@@ -477,4 +480,96 @@ test('the style elements of the page are read in one pass, and their classes cou
     assert.deepEqual(page.headings, [{ level: 1, text: 'Title' }]);
     assert.ok(took < 400, `${shape}: took ${took}ms for ${unclosed.length} characters`);
   }
+});
+
+// Each scan on the path of the tool takes time in proportion to the size of the input. Each test below gives one
+// scan the input that made it read the same text again and again.
+const LIMIT_PAGE_URL = 'https://example-template.webflow.io/';
+async function timedPageText(html: string, routes: Record<string, { status?: number; body?: string; headers?: Record<string, string> }> = {}, config: Record<string, unknown> = {}) {
+  const { fetcher } = fetcherFor({ [LIMIT_PAGE_URL]: { body: html }, ...routes });
+  const started = Date.now();
+  const result = await fetchPublishedPageText({ published_url: LIMIT_PAGE_URL }, { fetcher, ...config });
+  return { result, took: Date.now() - started };
+}
+
+test('link start tags with no > are read in one pass', async () => {
+  // No > after the link start tags: a > later in the page ends the first of them and hides the fault.
+  const html = `<body><h1>Title</h1></body>${'<link '.repeat(40_000)}`;
+  const { result, took } = await timedPageText(html);
+  assert.equal(result.status, 200);
+  assert.ok(took < 400, `took ${took}ms for ${html.length} characters`);
+});
+
+test('html start tags with no > are read in one pass', async () => {
+  const html = `<body><h1>Title</h1></body>${'<html '.repeat(40_000)}`;
+  const { result, took } = await timedPageText(html);
+  assert.equal(result.lang, null);
+  assert.ok(took < 400, `took ${took}ms for ${html.length} characters`);
+  // The first html start tag is the one that is read, and a > in a quoted value does not end it.
+  assert.equal((await timedPageText('<html data-x="a > b" lang="pt-BR"><body></body></html>')).result.lang, 'pt-BR');
+});
+
+test('many compound selectors with one first class do not make the class reader slow', () => {
+  const css = Array.from({ length: 20_000 }, (_unused, index) => `.base.v${index}{display:block}`).join('');
+  let started = Date.now();
+  const classes = blockDisplayClasses(css);
+  assert.ok(Date.now() - started < 300, `many selectors: took ${Date.now() - started}ms for ${css.length} characters`);
+  assert.equal(classes.get('base')?.length, MAX_BLOCK_CLASS_VARIANTS);
+
+  // One selector with very many classes, two times.
+  const long = `${'.a'.repeat(60_000)}{display:block}`;
+  started = Date.now();
+  blockDisplayClasses(long + long);
+  assert.ok(Date.now() - started < 300, `long selector: took ${Date.now() - started}ms`);
+});
+
+test('an element with very many classes is checked in one pass', () => {
+  const names = Array.from({ length: 20_000 }, (_unused, index) => `c${index}`);
+  const classes = blockDisplayClasses(names.map((name) => `.${name}.not-on-the-element{display:block}`).join(''));
+  const html = `<body><h1>One<span class="${names.join(' ')}">two</span></h1></body>`;
+  const started = Date.now();
+  assert.deepEqual(extractHeadings(html, classes), [{ level: 1, text: 'Onetwo' }]);
+  assert.ok(Date.now() - started < 300, `took ${Date.now() - started}ms for ${html.length} characters`);
+});
+
+test('the stylesheet read has a size limit and a time budget, and each limit is a note', async () => {
+  const head = (count: number) => Array.from({ length: count }, (_unused, index) => `<link rel="stylesheet" href="https://cdn.prod.website-files.com/68a1/css/s${index}.css">`).join('');
+  const body = '<body><h1>One<span class="accent">two</span></h1></body>';
+  const cssUrl = (index: number) => `https://cdn.prod.website-files.com/68a1/css/s${index}.css`;
+  const rule = '.accent{display:block}';
+
+  // Size of one stylesheet: the rule after the limit is not read.
+  const big = await timedPageText(`<head>${head(1)}</head>${body}`, { [cssUrl(0)]: { body: `${'/*x*/'.repeat(MAX_BLOCK_CLASS_STYLESHEET_CHARS / 5)}${rule}` } });
+  assert.equal(big.result.headings[0]?.text, 'Onetwo');
+  assert.ok(big.result.notes.some((note) => note.includes(`only the first ${MAX_BLOCK_CLASS_STYLESHEET_CHARS} characters`)), big.result.notes.join(' | '));
+
+  // Total size: each stylesheet is under its own limit, and the last one is past the total.
+  const filler = '/*x*/'.repeat((MAX_BLOCK_CLASS_STYLESHEET_CHARS - 100) / 5);
+  const sheets = Math.ceil(MAX_BLOCK_CLASS_CSS_CHARS / filler.length) + 1;
+  const routes = Object.fromEntries(Array.from({ length: sheets }, (_unused, index) => [cssUrl(index), { body: index === sheets - 1 ? rule : filler }]));
+  const total = await timedPageText(`<head>${head(sheets)}</head>${body}`, routes);
+  assert.equal(total.result.headings[0]?.text, 'Onetwo');
+  assert.ok(total.result.notes.some((note) => note.includes(`limit of ${MAX_BLOCK_CLASS_CSS_CHARS} characters`)), total.result.notes.join(' | '));
+
+  // Time: a stylesheet that does not answer inside the budget is left out, and the page text comes back.
+  const slowFetcher: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === LIMIT_PAGE_URL) return new Response(`<head>${head(1)}</head>${body}`, { headers: { 'Content-Type': 'text/html' } });
+    return new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(new Response(rule)), 5_000);
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      });
+    });
+  };
+  const started = Date.now();
+  const slow = await fetchPublishedPageText({ published_url: LIMIT_PAGE_URL }, { fetcher: slowFetcher, budgetMs: 150 });
+  assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started}ms`);
+  assert.equal(slow.headings[0]?.text, 'Onetwo');
+  assert.ok(slow.notes.some((note) => note.includes('time budget')), slow.notes.join(' | '));
+
+  // Time in the reader itself: it stops at the next check when the budget is over.
+  const stopped = blockDisplayClasses(`${'.x{color:red}'.repeat(5_000)}${rule}`, { stopAt: Date.now() - 1 });
+  assert.equal(stopped.has('accent'), false);
 });

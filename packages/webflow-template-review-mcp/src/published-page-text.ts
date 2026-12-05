@@ -13,12 +13,7 @@
  * It makes no Airtable write and no review decision.
  */
 
-import {
-  extractStylesheetLinks,
-  MAX_STYLESHEET_BYTES,
-  normalizePublishedWebflowUrl,
-  PublishedSiteStylesheetError,
-} from './published-site-stylesheet.js';
+import { normalizePublishedWebflowUrl, PublishedSiteStylesheetError, WEBFLOW_ASSET_HOSTS } from './published-site-stylesheet.js';
 
 export const DEFAULT_PAGE_TEXT_TIMEOUT_MS = 20_000;
 export const DEFAULT_PAGE_TEXT_MAX_CHARS = 40_000;
@@ -43,6 +38,24 @@ export const MAX_BOUNDED_SEARCH_CHARS = 200_000;
 export const MAX_ALT_MATCH_CHARS = 300;
 /** The most Webflow stylesheets that are read for the block classes. */
 export const MAX_BLOCK_CLASS_STYLESHEETS = 4;
+/** The most characters that are read from one stylesheet, and from all the CSS of one page (style elements and stylesheets). */
+export const MAX_BLOCK_CLASS_STYLESHEET_CHARS = 1_500_000;
+export const MAX_BLOCK_CLASS_CSS_CHARS = 3_000_000;
+/** The most compound selectors that are kept for one first class (`.base.v1`, `.base.v2`, ...). */
+export const MAX_BLOCK_CLASS_VARIANTS = 8;
+/** A compound selector with more classes than this is left out. */
+export const MAX_BLOCK_CLASS_COMPOUND = 6;
+/** The most first classes, and the most rules with declarations, that are read from the CSS of one page. */
+export const MAX_BLOCK_CLASS_NAMES = 20_000;
+export const MAX_BLOCK_CLASS_RULES = 100_000;
+/** The most link tags that are checked for a stylesheet, and the most style elements that are read. */
+export const MAX_STYLESHEET_LINK_TAGS = 200;
+export const MAX_STYLE_ELEMENTS = 50;
+/**
+ * The time for one call: the page fetch and the stylesheet read. The page fetch also has `timeoutMs`. When the
+ * budget is over, the stylesheet read stops, the answer has what was read, and a note says so.
+ */
+export const DEFAULT_PAGE_TEXT_BUDGET_MS = 30_000;
 
 export interface PublishedPageTextInput {
   published_url: string;
@@ -58,6 +71,8 @@ export interface PublishedPageTextInput {
 export interface PublishedPageTextConfig {
   fetcher?: typeof fetch;
   timeoutMs?: number;
+  /** Default: DEFAULT_PAGE_TEXT_BUDGET_MS. */
+  budgetMs?: number;
 }
 
 export interface PageHeading {
@@ -327,11 +342,11 @@ function mapTags(html: string, onTag: (tag: string, name: string, closing: boole
   return out + html.slice(textStart);
 }
 
-/** The tags of the HTML that have one of the names, in page order. */
-function tagsNamed(html: string, names: readonly string[]): string[] {
+/** The tags of the HTML that have one of the names, in page order; at most `limit` of them. */
+function tagsNamed(html: string, names: readonly string[], limit = Number.POSITIVE_INFINITY): string[] {
   const found: string[] = [];
   mapTags(html, (tag, name, closing) => {
-    if (!closing && names.includes(name)) found.push(tag);
+    if (!closing && found.length < limit && names.includes(name)) found.push(tag);
     return '';
   });
   return found;
@@ -351,13 +366,27 @@ export type BlockDisplayClasses = ReadonlyMap<string, ReadonlyArray<readonly str
 
 const BLOCK_DISPLAY = /(?:^|[;{\s])display\s*:\s*(?:block|flex|grid|table|list-item|flow-root)\b/i;
 
+/** Where `blockDisplayClasses` puts the classes, and the limits of the read. */
+export interface BlockDisplayRead {
+  /** Classes from an earlier read; the new classes go into the same map. */
+  into?: Map<string, string[][]>;
+  /** A time (`Date.now()`); the read stops at the next check after it. */
+  stopAt?: number;
+  /** Each limit that the read reached: `time`, `rules`, `names`. */
+  reached?: Set<'time' | 'rules' | 'names'>;
+}
+
 /**
  * Read the classes that the CSS shows as a block (`display: block`, flex, grid, table, list-item, flow-root).
  * It is an estimate from the text of the CSS, not a cascade: a rule in a media query counts, a later rule that
  * sets the class back to inline is not seen, and a selector that ends with a state or an attribute (`:hover`,
  * `[data-x]`) is left out. The cost of a wrong class is a space or a line break, not joined words.
+ *
+ * The time is in proportion to the size of the CSS: one pass over the text, at most MAX_BLOCK_CLASS_COMPOUND
+ * classes for one selector, and at most MAX_BLOCK_CLASS_VARIANTS selectors for one first class.
  */
-export function blockDisplayClasses(css: string, into: Map<string, string[][]> = new Map()): Map<string, string[][]> {
+export function blockDisplayClasses(css: string, read: BlockDisplayRead = {}): Map<string, string[][]> {
+  const into = read.into ?? new Map<string, string[][]>();
   // One pass from start to end. A pattern such as `[^{}]+\{[^{}]*\}` starts again at each character of a long
   // part that has no brace (a comment at the end of the file), and a timeout cannot stop a pattern that runs.
   const brace = /[{}]/g;
@@ -365,6 +394,8 @@ export function blockDisplayClasses(css: string, into: Map<string, string[][]> =
     brace.lastIndex = from;
     return brace.exec(css)?.index ?? -1;
   };
+  const className = /\.(-?[_a-zA-Z][\w-]*)/g;
+  let rules = 0;
   let selectorStart = 0;
   let at = nextBrace(0);
   while (at !== -1) {
@@ -375,6 +406,15 @@ export function blockDisplayClasses(css: string, into: Map<string, string[][]> =
       at = next;
       continue;
     }
+    if (read.stopAt !== undefined && rules % 512 === 0 && Date.now() > read.stopAt) {
+      read.reached?.add('time');
+      return into;
+    }
+    rules += 1;
+    if (rules > MAX_BLOCK_CLASS_RULES) {
+      read.reached?.add('rules');
+      return into;
+    }
     const selectors = css.slice(selectorStart, at);
     const declarations = css.slice(at + 1, next);
     selectorStart = next + 1;
@@ -383,11 +423,29 @@ export function blockDisplayClasses(css: string, into: Map<string, string[][]> =
     for (const selector of selectors.split(',')) {
       const last = selector.trim().split(/[\s>+~]+/).pop() ?? '';
       if (/[:[@]/.test(last)) continue;
-      const classes = [...last.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((match) => match[1]!);
-      if (classes.length === 0) continue;
-      const lists = into.get(classes[0]!) ?? [];
+      // Read one class more than the limit, and no more: a selector can have very many classes.
+      const classes: string[] = [];
+      className.lastIndex = 0;
+      for (let match = className.exec(last); match && classes.length <= MAX_BLOCK_CLASS_COMPOUND; match = className.exec(last)) {
+        if (!classes.includes(match[1]!)) classes.push(match[1]!);
+      }
+      if (classes.length === 0 || classes.length > MAX_BLOCK_CLASS_COMPOUND) continue;
+      const first = classes[0]!;
+      const lists = into.get(first);
+      if (!lists) {
+        if (into.size >= MAX_BLOCK_CLASS_NAMES) read.reached?.add('names');
+        else into.set(first, [classes]);
+        continue;
+      }
+      // The class by itself is a block: no selector with more classes can add to that.
+      if (lists[0]!.length === 1) continue;
+      if (classes.length === 1) {
+        into.set(first, [classes]);
+        continue;
+      }
+      // At most MAX_BLOCK_CLASS_VARIANTS lists of at most MAX_BLOCK_CLASS_COMPOUND classes: a small, fixed check.
+      if (lists.length >= MAX_BLOCK_CLASS_VARIANTS) continue;
       if (!lists.some((list) => list.length === classes.length && list.every((name) => classes.includes(name)))) lists.push(classes);
-      into.set(classes[0]!, lists);
     }
   }
   return into;
@@ -399,8 +457,12 @@ function showsAsBlock(tag: string, blockClasses: BlockDisplayClasses | undefined
   const attributes = parseAttributes(tag);
   if (BLOCK_DISPLAY.test(attributes.get('style') ?? '')) return true;
   if (!blockClasses || blockClasses.size === 0) return false;
-  const classes = (attributes.get('class') ?? '').split(/\s+/).filter(Boolean);
-  return classes.some((name) => blockClasses.get(name)?.some((list) => list.every((needed) => classes.includes(needed))) ?? false);
+  // A set, so the check of one class of a list is one step also for an element with very many classes.
+  const classes = new Set((attributes.get('class') ?? '').split(/\s+/));
+  for (const name of classes) {
+    if (blockClasses.get(name)?.some((list) => list.every((needed) => classes.has(needed)))) return true;
+  }
+  return false;
 }
 
 /**
@@ -764,64 +826,145 @@ async function fetchPublishedHtml(
 }
 
 /**
- * The text of each style element of the HTML, read in one pass. A start tag with no `>` or with no end tag ends
- * the scan, as in `stripNonVisible`: a search for the end from each later start tag would read the rest of the
- * page again each time.
+ * The text of each style element of the HTML, read in one pass; at most MAX_STYLE_ELEMENTS of them. A start tag
+ * with no `>` or with no end tag ends the scan, as in `stripNonVisible`: a search for the end from each later
+ * start tag would read the rest of the page again each time.
  */
-function styleElementTexts(html: string): string[] {
+function styleElementTexts(html: string): { texts: string[]; more: boolean } {
   const texts: string[] = [];
   const opener = /<style(?=[\s/>])/gi;
   for (;;) {
-    if (!opener.exec(html)) return texts;
+    if (!opener.exec(html)) return { texts, more: false };
+    if (texts.length >= MAX_STYLE_ELEMENTS) return { texts, more: true };
     const open = tagEndIndex(html, opener.lastIndex);
-    if (open === -1) return texts;
+    if (open === -1) return { texts, more: false };
     const end = findEndTag(html, 'style', open + 1);
-    if (!end) return texts;
+    if (!end) return { texts, more: false };
     texts.push(html.slice(open + 1, end.start));
     opener.lastIndex = end.after;
   }
 }
 
 /**
- * The block classes of the page: from its style elements and from its Webflow stylesheets. A stylesheet on
- * another host is not fetched, and a redirect is not followed. A stylesheet that cannot be read is not an
- * error: `problems` says why, and the text is read without it.
+ * The https stylesheet addresses of the page that are on a Webflow asset host, in page order. The link tags are
+ * read with the one-pass tag scan of this file (a pattern such as `<link\b[^>]*>` starts again at each link
+ * start tag that has no `>`), and at most MAX_STYLESHEET_LINK_TAGS link tags are checked.
  */
-async function readBlockDisplayClasses(html: string, baseUrl: string, timeoutMs: number, fetcher: typeof fetch): Promise<{ classes: BlockDisplayClasses; problems: string[] }> {
+function webflowStylesheetHrefs(html: string, baseUrl: string): { hrefs: string[]; more: boolean } {
+  const tags = tagsNamed(stripNonVisible(html), ['link'], MAX_STYLESHEET_LINK_TAGS + 1);
+  const hrefs = new Set<string>();
+  for (const tag of tags.slice(0, MAX_STYLESHEET_LINK_TAGS)) {
+    const attributes = parseAttributes(tag);
+    const href = attributes.get('href');
+    if (!href || !/\bstylesheet\b/i.test(attributes.get('rel') ?? '')) continue;
+    let resolved: URL;
+    try {
+      resolved = new URL(decodeHtmlEntities(href).trim(), baseUrl);
+    } catch {
+      continue;
+    }
+    resolved.hash = '';
+    if (resolved.protocol === 'https:' && WEBFLOW_ASSET_HOSTS.has(resolved.hostname.toLowerCase())) hrefs.add(resolved.toString());
+  }
+  return { hrefs: [...hrefs], more: tags.length > MAX_STYLESHEET_LINK_TAGS };
+}
+
+/**
+ * The block classes of the page: from its style elements and from its Webflow stylesheets. A stylesheet on
+ * another host is not fetched, and a redirect is not followed.
+ *
+ * The read has hard limits: MAX_BLOCK_CLASS_STYLESHEETS stylesheets, MAX_BLOCK_CLASS_STYLESHEET_CHARS characters
+ * of one stylesheet, MAX_BLOCK_CLASS_CSS_CHARS characters of CSS in total, and the time to `deadline`. A limit
+ * or a stylesheet that cannot be read is not an error: `problems` says what was left out, and the text is read
+ * with the classes that were found.
+ */
+async function readBlockDisplayClasses(
+  html: string,
+  baseUrl: string,
+  timeoutMs: number,
+  deadline: number,
+  budgetMs: number,
+  fetcher: typeof fetch,
+): Promise<{ classes: BlockDisplayClasses; problems: string[] }> {
   const classes = new Map<string, string[][]>();
   const problems: string[] = [];
-  for (const css of styleElementTexts(html)) blockDisplayClasses(css, classes);
-  const links = extractStylesheetLinks(html, baseUrl).filter((link) => link.webflow_hosted && link.href.startsWith('https:'));
-  if (links.length > MAX_BLOCK_CLASS_STYLESHEETS) problems.push(`only the first ${MAX_BLOCK_CLASS_STYLESHEETS} of ${links.length} Webflow stylesheets were read`);
+  const reached = new Set<'time' | 'rules' | 'names'>();
+  const read: BlockDisplayRead = { into: classes, stopAt: deadline, reached };
+  const overBudget = `the time budget of ${budgetMs}ms for the call was used`;
+  const totalLimit = `the limit of ${MAX_BLOCK_CLASS_CSS_CHARS} characters of CSS for one page was reached`;
+  let charsLeft = MAX_BLOCK_CLASS_CSS_CHARS;
+
+  const styles = styleElementTexts(html);
+  if (styles.more) problems.push(`only the first ${MAX_STYLE_ELEMENTS} style elements were read`);
+  for (const css of styles.texts) {
+    if (charsLeft <= 0) {
+      problems.push(`${totalLimit} in the style elements`);
+      break;
+    }
+    blockDisplayClasses(css.slice(0, charsLeft), read);
+    charsLeft -= Math.min(css.length, charsLeft);
+  }
+
+  const links = webflowStylesheetHrefs(html, baseUrl);
+  if (links.more) problems.push(`only the first ${MAX_STYLESHEET_LINK_TAGS} link tags were checked for a stylesheet`);
+  if (links.hrefs.length > MAX_BLOCK_CLASS_STYLESHEETS) problems.push(`only the first ${MAX_BLOCK_CLASS_STYLESHEETS} of ${links.hrefs.length} Webflow stylesheets were read`);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const timeLeft = Math.min(timeoutMs, deadline - Date.now());
+  const timeout = setTimeout(() => controller.abort(), Math.max(0, timeLeft));
   try {
-    for (const link of links.slice(0, MAX_BLOCK_CLASS_STYLESHEETS)) {
+    for (const href of links.hrefs.slice(0, MAX_BLOCK_CLASS_STYLESHEETS)) {
+      if (charsLeft <= 0) {
+        problems.push(`${totalLimit} before ${href}`);
+        break;
+      }
+      if (reached.has('time') || Date.now() > deadline) {
+        problems.push(`${overBudget} before ${href}`);
+        break;
+      }
       try {
-        const response = await fetcher(link.href, { method: 'GET', redirect: 'manual', headers: { Accept: 'text/css,*/*;q=0.1', 'User-Agent': PAGE_TEXT_USER_AGENT }, signal: controller.signal });
+        const response = await fetcher(href, { method: 'GET', redirect: 'manual', headers: { Accept: 'text/css,*/*;q=0.1', 'User-Agent': PAGE_TEXT_USER_AGENT }, signal: controller.signal });
         if (response.status !== 200) {
           await response.body?.cancel().catch(() => undefined);
-          problems.push(`HTTP ${response.status} for ${link.href}`);
+          problems.push(`HTTP ${response.status} for ${href}`);
           continue;
         }
-        const { html: css, truncated } = await readLimitedText(response, MAX_STYLESHEET_BYTES);
-        if (truncated) problems.push(`only the first ${MAX_STYLESHEET_BYTES} characters of ${link.href} were read`);
-        blockDisplayClasses(css, classes);
+        const limit = Math.min(MAX_BLOCK_CLASS_STYLESHEET_CHARS, charsLeft);
+        const { html: css, truncated } = await readLimitedText(response, limit);
+        if (truncated) problems.push(`only the first ${limit} characters of ${href} were read`);
+        charsLeft -= css.length;
+        blockDisplayClasses(css, read);
       } catch (error) {
         const timedOut = error instanceof Error && error.name === 'AbortError';
-        problems.push(`${timedOut ? `no answer in ${timeoutMs}ms` : error instanceof Error ? error.message : String(error)} for ${link.href}`);
-        if (timedOut) break;
+        if (!timedOut) {
+          problems.push(`${error instanceof Error ? error.message : String(error)} for ${href}`);
+          continue;
+        }
+        problems.push(timeLeft < timeoutMs ? `${overBudget} before ${href} gave an answer` : `no answer in ${timeoutMs}ms for ${href}`);
+        break;
       }
     }
   } finally {
     clearTimeout(timeout);
   }
+  if (reached.has('time') && !problems.some((problem) => problem.startsWith(overBudget))) problems.push(`${overBudget} before all the CSS was read`);
+  if (reached.has('rules')) problems.push(`only the first ${MAX_BLOCK_CLASS_RULES} rules of a stylesheet were read`);
+  if (reached.has('names')) problems.push(`only the first ${MAX_BLOCK_CLASS_NAMES} classes with a block display were kept`);
   return { classes, problems };
+}
+
+/** The first html start tag of the page. A `>` in a quoted attribute value does not end it; null when it has no end. */
+function htmlStartTag(html: string): string | null {
+  const start = html.search(/<html(?=[\s/>])/i);
+  if (start === -1) return null;
+  const end = tagEndIndex(html, start + 5);
+  return end === -1 ? null : html.slice(start, end + 1);
 }
 
 export async function fetchPublishedPageText(input: PublishedPageTextInput, config: PublishedPageTextConfig = {}): Promise<PublishedPageTextResult> {
   const fetcher = config.fetcher ?? fetch;
   const timeoutMs = config.timeoutMs ?? DEFAULT_PAGE_TEXT_TIMEOUT_MS;
+  const budgetMs = config.budgetMs ?? DEFAULT_PAGE_TEXT_BUDGET_MS;
+  const deadline = Date.now() + budgetMs;
   const pageUrl = normalizePublishedWebflowUrl(input.published_url);
   const maxChars = boundedInt(input.max_chars, DEFAULT_PAGE_TEXT_MAX_CHARS, MIN_PAGE_TEXT_MAX_CHARS, MAX_PAGE_TEXT_MAX_CHARS, 'max_chars');
   const offset = boundedInt(input.offset, 0, 0, MAX_PAGE_HTML_CHARS, 'offset');
@@ -830,7 +973,7 @@ export async function fetchPublishedPageText(input: PublishedPageTextInput, conf
   const regex = input.search !== undefined ? compileSearchPattern(input.search, caseSensitive) : null;
   const includeText = input.include_text ?? regex === null;
 
-  const page = await fetchPublishedHtml(pageUrl, timeoutMs, fetcher);
+  const page = await fetchPublishedHtml(pageUrl, Math.min(timeoutMs, budgetMs), fetcher);
   if (!page.ok) {
     throw new PublishedSiteStylesheetError('PUBLISHED_SITE_HTTP_ERROR', `Published site returned HTTP ${page.status}.`, page.status, {
       published_url: pageUrl.toString(),
@@ -847,9 +990,9 @@ export async function fetchPublishedPageText(input: PublishedPageTextInput, conf
 
   const { meta, total: metaTotal } = extractMetaTags(page.html);
   if (metaTotal > meta.length) notes.push(`${metaTotal - meta.length} meta tag(s) are left out (limit ${MAX_META_TAGS}).`);
-  const blocks = await readBlockDisplayClasses(page.html, page.finalUrl, timeoutMs, fetcher);
+  const blocks = await readBlockDisplayClasses(page.html, page.finalUrl, timeoutMs, deadline, budgetMs, fetcher);
   if (blocks.problems.length > 0) {
-    notes.push(`A stylesheet of the page was not read in full (${blocks.problems.join('; ')}). An inline element that it shows as a block can read as joined to the word before it.`);
+    notes.push(`The stylesheets of the page were not read in full (${blocks.problems.join('; ')}). An inline element that the part not read shows as a block can read as joined to the word before it.`);
   }
   const headings = extractHeadings(page.html, blocks.classes);
   if (headings.length > MAX_HEADINGS) notes.push(`${headings.length - MAX_HEADINGS} heading(s) are left out (limit ${MAX_HEADINGS}).`);
@@ -859,7 +1002,7 @@ export async function fetchPublishedPageText(input: PublishedPageTextInput, conf
 
   const slice = text.slice(offset, offset + maxChars);
   const truncated = offset + slice.length < text.length;
-  const lang = page.html.match(/<html\b[^>]*>/i)?.[0];
+  const lang = htmlStartTag(page.html);
 
   return {
     published_url: pageUrl.toString(),
