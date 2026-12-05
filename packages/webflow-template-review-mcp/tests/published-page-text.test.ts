@@ -10,6 +10,7 @@ import {
   extractHeadings,
   extractImages,
   extractMetaTags,
+  extractPageTitle,
   extractVisibleText,
   fetchPublishedPageText,
   searchPage,
@@ -335,4 +336,24 @@ test('attribute text inside another quoted value is not read as an attribute', (
     { file: 'three.png', alt: '' },
     { file: 'four.png', alt: 'A & B' },
   ]);
+});
+
+test('HTML with many start tags that have no end tag is read in one pass', () => {
+  const started = performance.now();
+  for (const part of ['<script>', '<!--', '<h1>', '<title>', '<head>', '<style x="', '<a <a "']) {
+    const html = `<body><p>kept</p>${part.repeat(100_000)}`;
+    assert.match(extractVisibleText(html).text, /^kept/);
+    extractHeadings(html);
+    extractImages(html);
+    extractMetaTags(html);
+    extractPageTitle(html);
+  }
+  assert.ok(performance.now() - started < 5000, `the extract took ${Math.round(performance.now() - started)} ms`);
+
+  // The normal cases keep their result.
+  const page = '<head><title>My <b>page</b></title><meta name="description" content="d"></head><body><!-- c --><h1>One</h1><script>var a = "<h2>no</h2>";</script><h2>Two</h2><h3>open<p>text</p><svg><text>no</text></svg>end';
+  assert.equal(extractPageTitle(page), 'My page');
+  assert.deepEqual(extractHeadings(page), [{ level: 1, text: 'One' }, { level: 2, text: 'Two' }]);
+  assert.deepEqual(extractMetaTags(page).meta, [{ key: 'description', content: 'd' }]);
+  assert.deepEqual(extractVisibleText(page).text.split('\n'), ['One', 'Two', 'open', 'text', 'end']);
 });

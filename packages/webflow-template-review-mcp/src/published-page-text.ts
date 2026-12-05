@@ -206,14 +206,60 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-/** Remove the parts of the HTML that never show as text: scripts, styles, inline SVG, noscript, templates, comments. */
+/**
+ * The scans below read the HTML one time from start to end. A pattern such as `<script\b[\s\S]*?</script>` reads
+ * the rest of the document again for each start tag that has no end tag, which is very slow on a page that has
+ * many of them. Here each start tag goes to its end tag, and a start tag with no end tag ends the scan.
+ */
+
+/** The index after the end tag `</name>` at or after `from`, and the index where that end tag starts; null when there is none. */
+function findEndTag(html: string, name: string, from: number): { start: number; after: number } | null {
+  const endTag = new RegExp(`</${name}\\s*>`, 'gi');
+  endTag.lastIndex = from;
+  const match = endTag.exec(html);
+  return match ? { start: match.index, after: endTag.lastIndex } : null;
+}
+
+/**
+ * Remove the parts of the HTML that never show as text: scripts, styles, inline SVG, noscript, templates, comments.
+ * A part with no end is removed with all the text after it, as a browser does for a script or a comment.
+ */
 function stripNonVisible(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|svg|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+  const opener = /<!--|<(script|style|svg|noscript|template)\b/gi;
+  let out = '';
+  let at = 0;
+  for (;;) {
+    opener.lastIndex = at;
+    const match = opener.exec(html);
+    if (!match) return out + html.slice(at);
+    out += `${html.slice(at, match.index)} `;
+    if (match[1] === undefined) {
+      const end = html.indexOf('-->', match.index + 4);
+      if (end === -1) return out;
+      at = end + 3;
+    } else {
+      const end = findEndTag(html, match[1], opener.lastIndex);
+      if (!end) return out;
+      at = end.after;
+    }
+  }
+}
+
+/** The first `<name ...>...</name>` of the HTML: where it starts, its inner HTML, and where it ends. */
+function firstElement(html: string, name: string): { start: number; inner: string; after: number } | null {
+  const start = html.search(new RegExp(`<${name}\\b`, 'i'));
+  if (start === -1) return null;
+  const open = html.indexOf('>', start);
+  if (open === -1) return null;
+  const end = findEndTag(html, name, open + 1);
+  return end ? { start, inner: html.slice(open + 1, end.start), after: end.after } : null;
 }
 
 function bodyOf(html: string): string {
   const start = html.search(/<body\b/i);
-  return start === -1 ? html.replace(/<head\b[\s\S]*?<\/head\s*>/i, ' ') : html.slice(start);
+  if (start !== -1) return html.slice(start);
+  const head = firstElement(html, 'head');
+  return head ? `${html.slice(0, head.start)} ${html.slice(head.after)}` : html;
 }
 
 /**
@@ -279,12 +325,12 @@ function plainText(fragment: string): string {
 }
 
 export function extractPageTitle(html: string): string | null {
-  const match = html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
-  return match ? plainText(match[1]) || null : null;
+  const title = firstElement(html, 'title');
+  return title ? plainText(title.inner) || null : null;
 }
 
 export function extractMetaTags(html: string): { meta: PageMetaTag[]; total: number } {
-  const head = html.match(/<head\b[\s\S]*?<\/head\s*>/i)?.[0] ?? html;
+  const head = firstElement(html, 'head')?.inner ?? html;
   const meta: PageMetaTag[] = [];
   for (const tag of tagsNamed(head, ['meta'])) {
     const key = readAttribute(tag, 'name') ?? readAttribute(tag, 'property') ?? readAttribute(tag, 'http-equiv');
@@ -302,10 +348,25 @@ export function extractMetaTags(html: string): { meta: PageMetaTag[]; total: num
 
 export function extractHeadings(html: string): PageHeading[] {
   const headings: PageHeading[] = [];
-  for (const match of bodyOf(stripNonVisible(html)).matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi)) {
-    headings.push({ level: Number(match[1]), text: plainText(match[2]) });
+  const body = bodyOf(stripNonVisible(html));
+  const opener = /<h([1-6])\b/gi;
+  // A level whose end tag was not found one time is not searched again: the search would read the rest once more.
+  const noEndTag = new Set<string>();
+  for (;;) {
+    const match = opener.exec(body);
+    if (!match) return headings;
+    const level = match[1]!;
+    if (noEndTag.has(level)) continue;
+    const open = body.indexOf('>', opener.lastIndex);
+    if (open === -1) return headings;
+    const end = findEndTag(body, `h${level}`, open + 1);
+    if (!end) {
+      noEndTag.add(level);
+      continue;
+    }
+    headings.push({ level: Number(level), text: plainText(body.slice(open + 1, end.start)) });
+    opener.lastIndex = end.after;
   }
-  return headings;
 }
 
 function fileNameOf(source: string): string {
