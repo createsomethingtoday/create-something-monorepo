@@ -458,3 +458,23 @@ test('blockDisplayClasses reads a long part of the CSS that has no brace one tim
   assert.deepEqual([...blockDisplayClasses(css).keys()], ['a', 'b']);
   assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started}ms`);
 });
+
+test('the style elements of the page are read in one pass, and their classes count', async () => {
+  const pageUrl = 'https://example-template.webflow.io/';
+  const styled = '<head><style media="all">.accent{display:block}</style></head><body><style>.late{display:grid}</style><h1>One<span class="accent">two</span></h1><h2>a<b class="late">b</b></h2></body>';
+  const { fetcher } = fetcherFor({ [pageUrl]: { body: styled } });
+  const result = await fetchPublishedPageText({ published_url: pageUrl }, { fetcher });
+  assert.deepEqual(result.headings.map((heading) => heading.text), ['One two', 'a b']);
+
+  // Many style start tags and no end tag. A search for the end from each start tag reads the rest of the page
+  // again each time.
+  for (const [shape, piece, count] of [['a start tag with no >', '<style ', 40_000], ['a start tag with no end tag', '<style>.x{color:red}', 14_000]] as const) {
+    const unclosed = `<body><h1>Title</h1>${piece.repeat(count)}</body>`;
+    const { fetcher: slow } = fetcherFor({ [pageUrl]: { body: unclosed } });
+    const started = Date.now();
+    const page = await fetchPublishedPageText({ published_url: pageUrl }, { fetcher: slow });
+    const took = Date.now() - started;
+    assert.deepEqual(page.headings, [{ level: 1, text: 'Title' }]);
+    assert.ok(took < 400, `${shape}: took ${took}ms for ${unclosed.length} characters`);
+  }
+});

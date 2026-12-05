@@ -14,7 +14,6 @@
  */
 
 import {
-  extractInlineStyles,
   extractStylesheetLinks,
   MAX_STYLESHEET_BYTES,
   normalizePublishedWebflowUrl,
@@ -765,6 +764,25 @@ async function fetchPublishedHtml(
 }
 
 /**
+ * The text of each style element of the HTML, read in one pass. A start tag with no `>` or with no end tag ends
+ * the scan, as in `stripNonVisible`: a search for the end from each later start tag would read the rest of the
+ * page again each time.
+ */
+function styleElementTexts(html: string): string[] {
+  const texts: string[] = [];
+  const opener = /<style(?=[\s/>])/gi;
+  for (;;) {
+    if (!opener.exec(html)) return texts;
+    const open = tagEndIndex(html, opener.lastIndex);
+    if (open === -1) return texts;
+    const end = findEndTag(html, 'style', open + 1);
+    if (!end) return texts;
+    texts.push(html.slice(open + 1, end.start));
+    opener.lastIndex = end.after;
+  }
+}
+
+/**
  * The block classes of the page: from its style elements and from its Webflow stylesheets. A stylesheet on
  * another host is not fetched, and a redirect is not followed. A stylesheet that cannot be read is not an
  * error: `problems` says why, and the text is read without it.
@@ -772,7 +790,7 @@ async function fetchPublishedHtml(
 async function readBlockDisplayClasses(html: string, baseUrl: string, timeoutMs: number, fetcher: typeof fetch): Promise<{ classes: BlockDisplayClasses; problems: string[] }> {
   const classes = new Map<string, string[][]>();
   const problems: string[] = [];
-  for (const block of extractInlineStyles(html)) blockDisplayClasses(block.css, classes);
+  for (const css of styleElementTexts(html)) blockDisplayClasses(css, classes);
   const links = extractStylesheetLinks(html, baseUrl).filter((link) => link.webflow_hosted && link.href.startsWith('https:'));
   if (links.length > MAX_BLOCK_CLASS_STYLESHEETS) problems.push(`only the first ${MAX_BLOCK_CLASS_STYLESHEETS} of ${links.length} Webflow stylesheets were read`);
   const controller = new AbortController();
