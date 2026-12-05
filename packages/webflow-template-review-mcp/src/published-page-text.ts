@@ -178,8 +178,66 @@ function bodyOf(html: string): string {
   return start === -1 ? html.replace(/<head\b[\s\S]*?<\/head\s*>/i, ' ') : html.slice(start);
 }
 
+/**
+ * Replace each tag of the HTML with the text that `onTag` returns. One pass, and a `>` inside a quoted attribute
+ * value does not end the tag (`<img alt="a > b">`). A tag that has no end is dropped with the text after it,
+ * as a browser does.
+ */
+function mapTags(html: string, onTag: (tag: string, name: string, closing: boolean) => string): string {
+  let out = '';
+  let textStart = 0;
+  let at = html.indexOf('<');
+  while (at !== -1) {
+    const head = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]*|!)/.exec(html.slice(at, at + 40));
+    if (!head) {
+      at = html.indexOf('<', at + 1);
+      continue;
+    }
+    let end = at + head[0].length;
+    let quote = '';
+    for (; end < html.length; end += 1) {
+      const char = html[end]!;
+      if (quote) {
+        if (char === quote) quote = '';
+      } else if (char === '"' || char === "'") quote = char;
+      else if (char === '>') break;
+    }
+    out += html.slice(textStart, at);
+    if (end >= html.length) return out;
+    out += onTag(html.slice(at, end + 1), head[2]!.toLowerCase(), head[1] === '/');
+    textStart = end + 1;
+    at = html.indexOf('<', textStart);
+  }
+  return out + html.slice(textStart);
+}
+
+/** The tags of the HTML that have one of the names, in page order. */
+function tagsNamed(html: string, names: readonly string[]): string[] {
+  const found: string[] = [];
+  mapTags(html, (tag, name, closing) => {
+    if (!closing && names.includes(name)) found.push(tag);
+    return '';
+  });
+  return found;
+}
+
+const BLOCK_TAGS = new Set(
+  'p div h1 h2 h3 h4 h5 h6 li ul ol section article header footer nav main aside form label button option tr td th table blockquote figure figcaption address dd dt br hr'.split(' '),
+);
+/** Elements that show as a box between the words around them. */
+const SPACE_TAGS = new Set('img input select textarea iframe video audio picture canvas object embed'.split(' '));
+
+/**
+ * The text of a fragment. The text on each side of an inline tag stays together (`Lo<span>rem</span>` is
+ * `Lorem`), and `separator` goes in at each block tag.
+ */
+function tagText(name: string, separator: string): string {
+  if (BLOCK_TAGS.has(name)) return separator;
+  return SPACE_TAGS.has(name) ? ' ' : '';
+}
+
 function plainText(fragment: string): string {
-  return collapse(decodeHtmlEntities(fragment.replace(/<[^>]+>/g, ' ')));
+  return collapse(decodeHtmlEntities(mapTags(fragment, (_tag, name) => tagText(name, ' '))));
 }
 
 export function extractPageTitle(html: string): string | null {
@@ -190,16 +248,15 @@ export function extractPageTitle(html: string): string | null {
 export function extractMetaTags(html: string): { meta: PageMetaTag[]; total: number } {
   const head = html.match(/<head\b[\s\S]*?<\/head\s*>/i)?.[0] ?? html;
   const meta: PageMetaTag[] = [];
-  for (const match of head.matchAll(/<meta\b[^>]*>/gi)) {
-    const tag = match[0];
+  for (const tag of tagsNamed(head, ['meta'])) {
     const key = readAttribute(tag, 'name') ?? readAttribute(tag, 'property') ?? readAttribute(tag, 'http-equiv');
     const content = readAttribute(tag, 'content');
     if (!key || content === null) continue;
     meta.push({ key: key.trim(), content: collapse(content) });
   }
-  for (const match of head.matchAll(/<link\b[^>]*>/gi)) {
-    const rel = readAttribute(match[0], 'rel');
-    const href = readAttribute(match[0], 'href');
+  for (const tag of tagsNamed(head, ['link'])) {
+    const rel = readAttribute(tag, 'rel');
+    const href = readAttribute(tag, 'href');
     if (rel && /\bcanonical\b/i.test(rel) && href) meta.push({ key: 'canonical', content: href.trim() });
   }
   return { meta: meta.slice(0, MAX_META_TAGS), total: meta.length };
@@ -225,8 +282,7 @@ function fileNameOf(source: string): string {
 
 export function extractImages(html: string): PageImage[] {
   const images: PageImage[] = [];
-  for (const match of bodyOf(stripNonVisible(html)).matchAll(/<img\b[^>]*>/gi)) {
-    const tag = match[0];
+  for (const tag of tagsNamed(bodyOf(stripNonVisible(html)), ['img'])) {
     const source = readAttribute(tag, 'src') ?? readAttribute(tag, 'data-src') ?? '';
     images.push({ file: source ? fileNameOf(source) : '(no src)', alt: hasAttribute(tag, 'alt') ? (readAttribute(tag, 'alt') ?? '') : null });
   }
@@ -235,19 +291,19 @@ export function extractImages(html: string): PageImage[] {
 
 /**
  * The visible text of the page body, one line for each block, with `[A:<href>]` before the text of each link.
- * The same output as the review helper script that this tool replaces.
+ * The text on each side of an inline tag stays together, so a word that is split across spans reads as one word.
  */
 export function extractVisibleText(html: string): { text: string; linkCount: number } {
   let linkCount = 0;
-  let body = bodyOf(stripNonVisible(html));
-  body = body.replace(/<a\b[^>]*>/gi, (tag) => {
+  const body = mapTags(bodyOf(stripNonVisible(html)), (tag, name, closing) => {
+    if (name !== 'a') return tagText(name, '\n');
+    if (closing) return '\n';
     const href = readAttribute(tag, 'href');
     if (href === null) return ' ';
     linkCount += 1;
     return ` [A:${href.trim()}] `;
   });
-  body = body.replace(/<(?:br|hr)\b[^>]*>|<\/(?:p|div|h[1-6]|li|ul|ol|a|section|article|header|footer|nav|main|aside|form|label|button|option|tr|td|th|table|blockquote|figure|figcaption|address|dd|dt)\s*>/gi, '\n');
-  const text = decodeHtmlEntities(body.replace(/<[^>]+>/g, ' '));
+  const text = decodeHtmlEntities(body);
   const lines = text
     .split('\n')
     .map((line) => line.replace(/[ \t\r\f\v]+/g, ' ').trim())

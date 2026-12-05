@@ -316,3 +316,13 @@ test('a pattern with a quantifier searches each piece of a long alt text', () =>
   assert.equal(result.alt_hits, 1);
   assert.match(result.notes[0]!, /each alt text in pieces of 300 characters/);
 });
+
+test('a word that is split across inline tags stays one word, and a > in a quoted attribute does not end the tag', () => {
+  const html = '<body><p>Lo<span>rem</span> ipsum<strong>!</strong></p><div>one</div>two<img src="hero.jpg" alt="Revenue > expenses"><h2>Big <em>new</em>s</h2><p>open <a title="a > b" href="/x">link</a></p><p>cut <a href="/y</p></body>';
+  const { text, linkCount } = extractVisibleText(html);
+  assert.deepEqual(text.split('\n'), ['Lorem ipsum!', 'one', 'two', 'Big news', 'open [A:/x] link', 'cut']);
+  assert.equal(linkCount, 1);
+  assert.deepEqual(extractImages(html), [{ file: 'hero.jpg', alt: 'Revenue > expenses' }]);
+  assert.deepEqual(extractHeadings(html), [{ level: 2, text: 'Big news' }]);
+  assert.deepEqual(extractMetaTags('<head><meta name="description" content="a > b"></head>').meta, [{ key: 'description', content: 'a > b' }]);
+});
