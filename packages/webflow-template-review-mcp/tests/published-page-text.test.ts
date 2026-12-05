@@ -12,6 +12,7 @@ import {
   extractMetaTags,
   extractVisibleText,
   fetchPublishedPageText,
+  searchPage,
 } from '../src/published-page-text.js';
 import { PublishedSiteStylesheetError } from '../src/published-site-stylesheet.js';
 import { registerTools, WRITE_TOOL_NAMES } from '../src/tools.js';
@@ -203,7 +204,7 @@ test('a page that is not found is an error with the status', async () => {
 
 test('a search pattern that is not valid, or that can run for a very long time, is refused before the fetch', async () => {
   const { fetcher, calls } = fetcherFor({ [PAGE_URL]: { body: PAGE_HTML } });
-  for (const pattern of ['(unclosed', '(a+)+$', '(\\w*)*x', '(?:a|b+){2,}', 'x'.repeat(201)]) {
+  for (const pattern of ['(unclosed', '(a+)+$', '(\\w*)*x', '(?:a|b+){2,}', '(a|aa)+$', '(a|a)(a|a)b', 'a?a?a?b', '\\d+\\s*px', '(?=a)b', '(?<n>a)', '(a)\\1', 'a{1,500}', 'a+|b+|c+|d+|e+', 'x'.repeat(201)]) {
     await assert.rejects(
       fetchPublishedPageText({ published_url: PAGE_URL, search: pattern }, { fetcher }),
       (error: unknown) => error instanceof PublishedSiteStylesheetError && error.code === 'INVALID_SEARCH_PATTERN',
@@ -242,4 +243,45 @@ test('template_review_get_published_page_text is a read-only tool that read-only
   const refused = await handlers.get(tool)!({ published_url: 'https://example.com/' });
   assert.equal(refused.isError, true);
   assert.equal((JSON.parse(refused.content[0]!.text!) as { error: { code: string } }).error.code, 'INVALID_PUBLISHED_URL');
+});
+
+test('a pattern with a quantifier runs on short pieces, and a pattern with none runs on the full text', () => {
+  const text = `Price from $49 each\n${'word '.repeat(100)}lorem\nipsum`;
+  const literal = searchPage(compileSearchPattern('lorem ipsum', false), text, [], 'lorem ipsum', false);
+  assert.equal(literal.text_hits, 1, 'a pattern with no quantifier finds a hit across a line end');
+  assert.deepEqual(literal.notes, []);
+
+  const bounded = searchPage(compileSearchPattern('\\$\\d+', false), text, [], '\\$\\d+', false);
+  assert.equal(bounded.text_hits, 1);
+  assert.match(bounded.text_contexts[0]!.context, /Price from \$49 each/);
+  assert.match(bounded.notes[0]!, /pieces of 300 characters/);
+  assert.equal(searchPage(compileSearchPattern('lorem\\s+ipsum', false), text, [], 'lorem\\s+ipsum', false).text_hits, 0, 'the limit is stated in notes');
+
+  // The worst allowed pattern on the largest text that is searched must finish quickly.
+  const hard = `${'a'.repeat(299)}\n`.repeat(700);
+  const started = performance.now();
+  const slow = searchPage(compileSearchPattern('a*b|a+c|[ab]*d|.*e', false), hard, [], 'a*b|a+c|[ab]*d|.*e', false);
+  assert.equal(slow.text_hits, 0);
+  assert.ok(performance.now() - started < 5000, 'the search has a time limit that comes from the syntax limits');
+  assert.match(slow.notes[1]!, /first 200000 characters/);
+});
+
+test('the HTML limit applies while the body is read', async () => {
+  let pulled = 0;
+  let cancelled = false;
+  const chunk = new TextEncoder().encode(`<p>${'x'.repeat(1_000_000)}</p>`);
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled += 1;
+      controller.enqueue(chunk);
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const fetcher = (async () => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } })) as typeof fetch;
+  const result = await fetchPublishedPageText({ published_url: 'https://northwind-template.webflow.io/' }, { fetcher });
+  assert.equal(cancelled, true, 'the endless body is cancelled');
+  assert.ok(pulled <= 6, `the read stops near the limit (${pulled} chunks)`);
+  assert.ok(result.notes.some((note) => /only the first part was read/.test(note)));
 });

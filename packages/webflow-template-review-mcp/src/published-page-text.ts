@@ -26,6 +26,12 @@ export const MAX_META_TAGS = 60;
 export const MAX_SEARCH_PATTERN_CHARS = 200;
 export const MAX_SEARCH_CONTEXTS = 40;
 export const SEARCH_CONTEXT_CHARS = 45;
+/** Limits for a search pattern that has a quantifier. They keep the search time small on any text. */
+export const MAX_SEARCH_QUANTIFIERS = 4;
+export const MAX_SEARCH_QUANTIFIERS_PER_BRANCH = 1;
+export const MAX_SEARCH_REPEAT = 100;
+export const BOUNDED_SEARCH_PIECE_CHARS = 300;
+export const MAX_BOUNDED_SEARCH_CHARS = 200_000;
 
 export interface PublishedPageTextInput {
   published_url: string;
@@ -70,6 +76,8 @@ export interface PageSearchResult {
   text_contexts_left_out: number;
   alt_hits: number;
   alt_matches: Array<{ file: string; alt: string }>;
+  /** Limits that applied to this search. Empty when the pattern ran on the full text. */
+  notes: string[];
 }
 
 export interface PublishedPageTextResult {
@@ -245,17 +253,67 @@ export function extractVisibleText(html: string): { text: string; linkCount: num
 }
 
 /**
- * Compile the search pattern. A pattern with a quantifier on a group that already holds a quantifier
- * (`(a+)+`) can run for a very long time on page text, so it is refused before it runs.
+ * Read the search pattern and refuse the syntax that can make the regular expression engine try a very large
+ * number of paths. A check of elapsed time cannot stop a regular expression that already runs, so the limit is
+ * on the syntax: with these rules the work for each start position is at most (line length x pattern length).
+ * Returns the number of quantifiers, or the reason for the refusal.
+ */
+function scanSearchPattern(pattern: string): { quantifiers: number } | { refused: string } {
+  let depth = 0;
+  let total = 0;
+  let inBranch = 0;
+  const quantifier = (): string | null => {
+    total += 1;
+    inBranch += 1;
+    if (inBranch > MAX_SEARCH_QUANTIFIERS_PER_BRANCH) return 'search can have one quantifier (?, *, +, {n}) in each alternative.';
+    if (total > MAX_SEARCH_QUANTIFIERS) return `search can have at most ${MAX_SEARCH_QUANTIFIERS} quantifiers.`;
+    return null;
+  };
+  for (let i = 0; i < pattern.length; i += 1) {
+    const char = pattern[i]!;
+    if (char === '\\') {
+      const next = pattern[i + 1] ?? '';
+      if (/[1-9k]/.test(next)) return { refused: 'search cannot use a backreference.' };
+      i += 1;
+    } else if (char === '[') {
+      i += 1;
+      if (pattern[i] === '^') i += 1;
+      if (pattern[i] === ']') i += 1;
+      while (i < pattern.length && pattern[i] !== ']') i += pattern[i] === '\\' ? 2 : 1;
+    } else if (char === '(') {
+      if (pattern[i + 1] === '?' && pattern[i + 2] !== ':') return { refused: 'search cannot use a lookahead, a lookbehind or a named group.' };
+      depth += 1;
+    } else if (char === ')') {
+      depth -= 1;
+      if (/[?*+{]/.test(pattern[i + 1] ?? '')) return { refused: 'search cannot have a quantifier on a group. Write the group out, or use a simpler pattern.' };
+    } else if (char === '|') {
+      if (depth > 0) return { refused: 'search can use | only outside a group.' };
+      inBranch = 0;
+    } else if (char === '?' || char === '*' || char === '+' || char === '{') {
+      if (char === '{') {
+        const counted = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(i));
+        if (!counted) continue; // a literal brace
+        if (Number(counted[1]) > MAX_SEARCH_REPEAT || Number(counted[2] ?? 0) > MAX_SEARCH_REPEAT) return { refused: `search cannot repeat more than ${MAX_SEARCH_REPEAT} times in {n,m}.` };
+        i += counted[0].length - 1;
+      }
+      const reason = quantifier();
+      if (reason) return { refused: reason };
+      if (pattern[i + 1] === '?') i += 1; // the lazy mark of this quantifier
+    }
+  }
+  return { quantifiers: total };
+}
+
+/**
+ * Compile the search pattern. See `scanSearchPattern` for the syntax that is refused before the pattern runs.
  */
 export function compileSearchPattern(pattern: string, caseSensitive: boolean): RegExp {
   const invalid = (message: string) => new PublishedSiteStylesheetError('INVALID_SEARCH_PATTERN', message, 400, { search: pattern });
   if (pattern.length === 0 || pattern.length > MAX_SEARCH_PATTERN_CHARS) {
     throw invalid(`search must be 1 to ${MAX_SEARCH_PATTERN_CHARS} characters.`);
   }
-  if (/\([^()]*[+*][^()]*\)\s*(?:[+*]|\{\d+,\d*\})/.test(pattern)) {
-    throw invalid('search has a quantifier on a group that already holds a quantifier. Write a simpler pattern.');
-  }
+  const scan = scanSearchPattern(pattern);
+  if ('refused' in scan) throw invalid(scan.refused);
   try {
     return new RegExp(pattern, caseSensitive ? 'g' : 'gi');
   } catch (error) {
@@ -263,22 +321,53 @@ export function compileSearchPattern(pattern: string, caseSensitive: boolean): R
   }
 }
 
+/** Cut a text into pieces of at most `size` characters. */
+function pieces(text: string, size: number): string[] {
+  const out: string[] = [];
+  for (let at = 0; at < text.length; at += size) out.push(text.slice(at, at + size));
+  return out;
+}
+
 export function searchPage(regex: RegExp, text: string, images: readonly PageImage[], pattern: string, caseSensitive: boolean): PageSearchResult {
-  const flat = text.replace(/\s+/g, ' ');
+  const scan = scanSearchPattern(pattern);
+  // A pattern with a quantifier runs on short pieces only, so the time for each piece has a known limit.
+  const bounded = !('quantifiers' in scan) || scan.quantifiers > 0;
+  const notes: string[] = [];
   const contexts = new Map<string, number>();
   let textHits = 0;
-  for (const match of flat.matchAll(regex)) {
-    if (match[0].length === 0) continue;
-    textHits += 1;
-    const at = match.index ?? 0;
-    const context = flat.slice(Math.max(0, at - SEARCH_CONTEXT_CHARS), at + match[0].length + SEARCH_CONTEXT_CHARS).trim();
-    contexts.set(context, (contexts.get(context) ?? 0) + 1);
+  const collect = (source: string, piece: string, pieceStart: number) => {
+    for (const match of piece.matchAll(regex)) {
+      if (match[0].length === 0) continue;
+      textHits += 1;
+      const at = pieceStart + (match.index ?? 0);
+      const context = source.slice(Math.max(0, at - SEARCH_CONTEXT_CHARS), at + match[0].length + SEARCH_CONTEXT_CHARS).trim();
+      contexts.set(context, (contexts.get(context) ?? 0) + 1);
+    }
+  };
+  if (bounded) {
+    let searched = 0;
+    let cut = false;
+    for (const line of text.split('\n')) {
+      if (searched >= MAX_BOUNDED_SEARCH_CHARS) {
+        cut = true;
+        break;
+      }
+      const flatLine = line.replace(/\s+/g, ' ').slice(0, MAX_BOUNDED_SEARCH_CHARS - searched);
+      searched += flatLine.length;
+      pieces(flatLine, BOUNDED_SEARCH_PIECE_CHARS).forEach((piece, index) => collect(flatLine, piece, index * BOUNDED_SEARCH_PIECE_CHARS));
+    }
+    notes.push(`The pattern has a quantifier, so it ran on each line of text in pieces of ${BOUNDED_SEARCH_PIECE_CHARS} characters: a hit that goes across a line end or a piece end is not found. A pattern with no quantifier runs on the full text.`);
+    if (cut) notes.push(`Only the first ${MAX_BOUNDED_SEARCH_CHARS} characters of the text were searched.`);
+  } else {
+    const flat = text.replace(/\s+/g, ' ');
+    collect(flat, flat, 0);
   }
   const altMatches: Array<{ file: string; alt: string }> = [];
   let altHits = 0;
   for (const image of images) {
     if (!image.alt) continue;
-    const hits = [...image.alt.matchAll(regex)].filter((match) => match[0].length > 0).length;
+    const alt = bounded ? image.alt.slice(0, BOUNDED_SEARCH_PIECE_CHARS) : image.alt;
+    const hits = [...alt.matchAll(regex)].filter((match) => match[0].length > 0).length;
     if (hits === 0) continue;
     altHits += hits;
     if (altMatches.length < MAX_SEARCH_CONTEXTS) altMatches.push({ file: image.file, alt: image.alt });
@@ -292,7 +381,35 @@ export function searchPage(regex: RegExp, text: string, images: readonly PageIma
     text_contexts_left_out: Math.max(0, all.length - MAX_SEARCH_CONTEXTS),
     alt_hits: altHits,
     alt_matches: altMatches,
+    notes,
   };
+}
+
+/**
+ * Read the body as text and stop at the limit. The body is read from the stream, so a very large or endless
+ * response is not held in memory before the limit applies.
+ */
+async function readLimitedText(response: Response, maxChars: number): Promise<{ html: string; truncated: boolean }> {
+  if (!response.body) {
+    const all = await response.text();
+    return { html: all.slice(0, maxChars), truncated: all.length > maxChars };
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let html = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      html += decoder.decode();
+      break;
+    }
+    html += decoder.decode(value, { stream: true });
+    if (html.length > maxChars) {
+      await reader.cancel().catch(() => undefined);
+      return { html: html.slice(0, maxChars), truncated: true };
+    }
+  }
+  return { html: html.slice(0, maxChars), truncated: html.length > maxChars };
 }
 
 function boundedInt(value: number | undefined, fallback: number, min: number, max: number, field: string): number {
@@ -346,9 +463,7 @@ async function fetchPublishedHtml(
         continue;
       }
       const contentType = response.headers.get('content-type');
-      let html = await response.text();
-      const truncated = html.length > MAX_PAGE_HTML_CHARS;
-      if (truncated) html = html.slice(0, MAX_PAGE_HTML_CHARS);
+      const { html, truncated } = await readLimitedText(response, MAX_PAGE_HTML_CHARS);
       return { status: response.status, ok: response.ok, contentType, html, finalUrl: current.toString(), truncated };
     }
     throw new PublishedSiteStylesheetError('TOO_MANY_REDIRECTS', `The page redirected more than ${MAX_PAGE_REDIRECTS} times.`, 502, { published_url: startUrl.toString() });

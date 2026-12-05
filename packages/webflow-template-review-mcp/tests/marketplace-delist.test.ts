@@ -263,6 +263,37 @@ test('a delist with referencers finishes the CMS step when the snapshot comment 
   );
 });
 
+test('a CMS failure after links were removed carries the unsaved snapshot in the error', async () => {
+  const web = fakeWebflow();
+  // The archive of the staged copy fails, after the unpublish removed the links.
+  const failArchive: typeof fetch = async (input, init) =>
+    (init?.method ?? 'GET') === 'PATCH' && new URL(String(input)).pathname.includes(TARGET) ? new Response('{}', { status: 500 }) : web.config.fetchFn!(input, init);
+
+  const noComment = fakeAirtable(publishedFields, { failComment: true });
+  await assert.rejects(delist(noComment, { ...web.config, fetchFn: failArchive }, { mode: 'temporary' }), (error: { code?: string; message?: string; details?: Record<string, unknown> }) => {
+    assert.equal(error.code, 'MARKETPLACE_CMS_WRITE_FAILED', 'the code of the CMS error is kept');
+    assert.match(error.message ?? '', /comment that holds the links .* was not written \(comments not permitted\)/);
+    const snapshot = error.details?.snapshot_not_saved as { referencers: Record<string, Array<{ itemId: string }>> };
+    assert.ok(snapshot.referencers[TARGET]!.length > 0, 'the only copy of the removed links is in the error');
+    assert.equal(error.details?.snapshot_comment_error, 'comments not permitted');
+    return true;
+  });
+  assert.equal(web.live.has(TARGET), false, 'the links were removed and the item was unpublished before the failure');
+
+  // When the comment can be written on the second try, the CMS error is thrown as it is: the list is saved.
+  const web2 = fakeWebflow();
+  const failArchive2: typeof fetch = async (input, init) =>
+    (init?.method ?? 'GET') === 'PATCH' && new URL(String(input)).pathname.includes(TARGET) ? new Response('{}', { status: 500 }) : web2.config.fetchFn!(input, init);
+  const commentLater = fakeAirtable(publishedFields, { failCommentTimes: 1 });
+  await assert.rejects(delist(commentLater, { ...web2.config, fetchFn: failArchive2 }, { mode: 'temporary' }), (error: { code?: string; details?: Record<string, unknown> }) => {
+    assert.equal(error.code, 'MARKETPLACE_CMS_WRITE_FAILED');
+    assert.equal(error.details?.snapshot_not_saved, undefined);
+    return true;
+  });
+  assert.equal(commentLater.comments.length, 1);
+  assert.match(commentLater.comments[0]!.text, /^\[template-review:delist-snapshot v1\]/);
+});
+
 test('a snapshot comment that fails once is written after the CMS step, with no warning', async () => {
   const web = fakeWebflow();
   const at = fakeAirtable(publishedFields, { failCommentTimes: 1 });
