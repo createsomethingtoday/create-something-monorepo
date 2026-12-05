@@ -458,6 +458,8 @@ export async function executeDelist(
     referencers: {},
   };
   const writeSnapshot = () => airtable.addAssetComment(asset.asset_id, `${SNAPSHOT_MARKER}\n${JSON.stringify(snapshot)}`);
+  // The message of the last failed snapshot write, or null when the newest list is saved (or none was needed).
+  let snapshotFailure: string | null = null;
 
   // 1. Several items: prove the snapshot can be written before any change. Failure here aborts with nothing changed.
   if (asset.cms_item_ids.length > 1) await writeSnapshot();
@@ -482,15 +484,13 @@ export async function executeDelist(
         const refs: SnapshotRef[] = [];
         for (const ref of outcome.referencers) refs.push({ ...ref, ...(await cms.referenceState(ref, itemId)) });
         snapshot.referencers[itemId] = refs;
+        // Airtable is already Delisted here. A failed comment write must not leave the listing live, so the CMS
+        // step continues and the answer carries the list that the comment would hold.
         try {
           await writeSnapshot();
+          snapshotFailure = null;
         } catch (error) {
-          throw new AirtableClientError(
-            'DELIST_PARTIAL_REFERENCER_SNAPSHOT_FAILED',
-            'Airtable was set to Delisted, but the list of templates that link to this one could not be saved, so the CMS was not changed. Re-run after fixing the comment write.',
-            500,
-            { cms_item_id: itemId, referencers: outcome.referencers, cause: error instanceof Error ? error.message : String(error) },
-          );
+          snapshotFailure = error instanceof Error ? error.message : String(error);
         }
         for (const ref of refs) {
           stripped.push({ ...ref, ...(await cms.setReference(ref, itemId, false)) });
@@ -508,6 +508,16 @@ export async function executeDelist(
     items.push({ cms_item_id: itemId, was_live: wasLive, unpublished: wasLive, archived_staged: true, referencers_stripped: stripped });
   }
 
+  // One more try after the CMS step: the comment is the only place a relist reads the links from.
+  if (snapshotFailure !== null) {
+    try {
+      await writeSnapshot();
+      snapshotFailure = null;
+    } catch (error) {
+      snapshotFailure = error instanceof Error ? error.message : String(error);
+    }
+  }
+
   const status = await waitForPageStatus(cmsConfig, asset.page_path, 404);
   return {
     asset_id: asset.asset_id,
@@ -517,6 +527,14 @@ export async function executeDelist(
     public_page: asset.page_path,
     public_page_status: status,
     verified: status === 404,
+    ...(snapshotFailure !== null
+      ? {
+          warnings: [
+            `DELIST_SNAPSHOT_COMMENT_NOT_WRITTEN: the delist is complete in Airtable and in the CMS, but the Airtable comment that holds the links of other templates to this one was not written (${snapshotFailure}). A relist reads that comment, so it cannot put these links back on its own. Keep snapshot_not_saved from this answer and tell the reviewer.`,
+          ],
+          snapshot_not_saved: snapshot,
+        }
+      : {}),
   };
 }
 
