@@ -146,6 +146,7 @@ const PUBLISHED_URL_TOOLS = new Set([
   'capture_published_site_screenshots',
   'run_published_site_sandbox',
   'fetch_published_site_stylesheet',
+  'get_published_page_text',
   'prepare_published_site_sandbox',
 ])
 const EVIDENCE_OF: Record<string, GuardEvidence> = {
