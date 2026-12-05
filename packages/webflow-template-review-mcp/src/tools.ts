@@ -30,7 +30,8 @@ import {
   type ThumbnailProxyKind,
 } from './thumbnail-proxy.js';
 import type { AirtableClient, TemplateReviewAssetThumbnails, TemplateReviewQueueItem } from './airtable.js';
-import { AirtableClientError } from './airtable.js';
+import { AirtableClientError, findFeedbackTextChange } from './airtable.js';
+import { changedFields, reviewContextSummary, updatedAssetAnswer, updatedVersionAnswer, validationSummary, versionRow, type VersionField } from './answer-size.js';
 import { renderCreatorFacingHtml, ZENDESK_WRITABLE_STATUSES, ZendeskClientError, type ZendeskClient } from './zendesk.js';
 import {
   buildDecisionSummary,
@@ -79,6 +80,7 @@ import {
   MIN_STYLESHEET_MAX_CHARS,
   PublishedSiteStylesheetError,
 } from './published-site-stylesheet.js';
+import { fetchPublishedPageText, MAX_PAGE_HTML_CHARS, MAX_PAGE_TEXT_MAX_CHARS, MAX_SEARCH_PATTERN_CHARS, MIN_PAGE_TEXT_MAX_CHARS } from './published-page-text.js';
 import { TEMPLATE_REVIEW_FIELD_MAP } from './schema.js';
 import { REVIEW_WORKFLOW } from './prompts.js';
 import type { ReviewerProfile } from './reviewer-directory.js';
@@ -119,6 +121,55 @@ function jsonContent(value: unknown, isError = false) {
     content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }],
     ...(isError ? { isError: true } : {}),
   };
+}
+
+/** Write tools answer with a short confirmation. This flag returns the full record, as before the short form. */
+const INCLUDE_RECORD = z
+  .boolean()
+  .optional()
+  .describe('Default false: the answer holds a short confirmation (ids, review status, reviewer, the fields this call changed; a long text as its length). true returns the full record with rawFields (about 20 KB). Read post_write_state for what is stored.');
+
+const SUMMARY_FORM = z.boolean().optional().describe('Default false: the full answer. true returns the summary form (several times smaller); the answer names what it leaves out.');
+
+/** Arguments of the version write tools, mapped to the record field that each one changes. */
+const VERSION_ARG_FIELDS: Record<string, VersionField> = {
+  review_owner: 'reviewOwner',
+  review_status: 'reviewStatus',
+  quality_rating: 'qualityRating',
+  improvement_areas: 'improvementAreas',
+  review_feedback: 'reviewFeedback',
+  release_record_id: 'releaseId',
+  reject_reason: 'rejectReason',
+  rejection_feedback: 'rejectionFeedback',
+  agent_review_feedback: 'agentReviewFeedback',
+  mrp_id_overwrite: 'mrpIdOverwrite',
+  mark_all_publishing_items: 'publishingChecklist',
+};
+
+function sameStringSet(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const left = [...new Set(a ?? [])].sort();
+  const right = [...new Set(b ?? [])].sort();
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+type ToolAnswer = ReturnType<typeof jsonContent>;
+
+/** The answer for a call that joined an identical call already in progress: the same answer, marked as joined. */
+function markJoinedAnswer(answer: ToolAnswer): ToolAnswer {
+  try {
+    const payload = JSON.parse(answer.content[0]?.text ?? '') as { ok?: boolean; data?: Record<string, unknown> };
+    if (payload.ok !== true || !payload.data) return answer;
+    return jsonContent({
+      ...payload,
+      data: {
+        joined_identical_call: true,
+        joined_note: 'An identical request_changes call was already in progress in this session. This call made no write and no send of its own; the values below are the answer of that call.',
+        ...payload.data,
+      },
+    });
+  } catch {
+    return answer;
+  }
 }
 
 function asSuccess(data: unknown) {
@@ -652,6 +703,29 @@ export function registerTools(
     reviewComments && actorEmail
       ? { readComments: () => reviewComments.listVersion(versionId, actorEmail), ...(runtimeConfig.decisionFeedbackByAutomation ? { releasedByAutomation: true } : {}) }
       : {};
+  // Two identical request_changes calls that run at the same time (a client retry while the first call still
+  // waits) would both read the status before either write, so both would write and both would send. The second
+  // call joins the first one here: one write, one send, and both callers get the answer of that one call.
+  // The map lives in this server instance, which is one MCP session. Calls from two sessions are not joined.
+  const requestChangesInFlight = new Map<string, Promise<ToolAnswer>>();
+  const joinIdenticalRequestChanges = <Args extends { version_id: string; review_feedback: string; improvement_areas?: string[] }>(
+    args: Args,
+    run: (args: Args) => Promise<ToolAnswer>,
+  ): Promise<ToolAnswer> => {
+    const { version_id, review_feedback, improvement_areas, ...flags } = args;
+    const key = JSON.stringify([
+      getReviewer()?.airtableCollaboratorId ?? null,
+      version_id,
+      review_feedback.replace(/\r\n/g, '\n').trim(),
+      improvement_areas === undefined ? null : [...new Set(improvement_areas)].sort(),
+      Object.entries(flags).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)),
+    ]);
+    const running = requestChangesInFlight.get(key);
+    if (running) return running.then(markJoinedAnswer);
+    const started = run(args).finally(() => requestChangesInFlight.delete(key));
+    requestChangesInFlight.set(key, started);
+    return started;
+  };
   /** One sender per decision: this MCP, or the Airtable automation when it is switched on. */
   const sendDecisionFeedback: typeof releaseFeedbackAfterDecision = (...args) =>
     runtimeConfig.decisionFeedbackByAutomation
@@ -1205,6 +1279,40 @@ export function registerTools(
     },
   );
   server.tool(
+    'template_review_get_published_page_text',
+    'Read-only: read the text of one page of a published *.webflow.io template site. Fetches the page server-side and returns the visible text, one line for each block, with [A:<href>] before the text of each link; the headings in page order; the title and meta tags (description, Open Graph, canonical); and each image with its alt text (alt null = no alt attribute) plus counts of images with no or empty alt text. With search (a regular expression, case-insensitive by default), the answer holds each distinct hit in the visible text with 45 characters of context and each alt text that matches, and leaves the full text out unless include_text=true. Use it for copy checks (placeholder text, spelling, wrong brand name), link targets, heading order, meta tags and alt text, one call for each page. It reads the HTML the server sends and runs no script: text that a script adds is not there and text that CSS hides is there, so use the screenshot or sandbox tool for the rendered page. Only https://<site>.webflow.io addresses are accepted, and a redirect to another host is not followed. Performs no Airtable write and makes no review decision.',
+    {
+      published_url: z.string().url(),
+      search: z.string().min(1).max(MAX_SEARCH_PATTERN_CHARS).optional().describe('Regular expression (JavaScript syntax, a limited set), matched on the visible text and on the alt text. Example: lorem|ipsum|placeholder. Limits: one quantifier (?, *, +, {n}) in each alternative and four in total; | only outside a group; no quantifier on a group; no backreference, lookahead, lookbehind or named group. A pattern with a quantifier runs on each line in pieces of 300 characters; search.notes says so.'),
+      case_sensitive: z.boolean().optional(),
+      include_text: z.boolean().optional().describe('Default: true without search, false with search.'),
+      max_chars: z.number().int().min(MIN_PAGE_TEXT_MAX_CHARS).max(MAX_PAGE_TEXT_MAX_CHARS).optional(),
+      offset: z.number().int().min(0).max(MAX_PAGE_HTML_CHARS).optional(),
+    },
+    {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    async (input) => {
+      try {
+        return asSuccess(
+          await fetchPublishedPageText(input, {
+            fetcher: runtimeConfig.fetcher,
+            ...(runtimeConfig.stylesheetTimeoutMs !== undefined ? { timeoutMs: runtimeConfig.stylesheetTimeoutMs } : {}),
+          }),
+        );
+      } catch (error) {
+        if (error instanceof PublishedSiteStylesheetError) {
+          return jsonContent({ ok: false, error: { code: error.code, message: error.message, status: error.status, details: error.details } }, true);
+        }
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
     'template_review_format_agent_review_feedback',
     'Read-only: validate lane-shaped comprehensive review evidence and format a schema-checked Agent Review Feedback draft. Does not write to Airtable.',
     {
@@ -1505,12 +1613,12 @@ export function registerTools(
     'Get the normalized review context for one template version, including reviewer-facing fields and capability flags.',
     {
       version_id: z.string().min(1),
+      summary: SUMMARY_FORM,
     },
-    async ({ version_id }) => {
+    async ({ version_id, summary }) => {
       try {
-        return asSuccess({
-          context: await getClient().getReviewContext(version_id, currentReviewerAsCollaborator(getReviewer)),
-        });
+        const context = await getClient().getReviewContext(version_id, currentReviewerAsCollaborator(getReviewer));
+        return asSuccess({ context: summary === true ? reviewContextSummary(context) : context });
       } catch (error) {
         return asError(error);
       }
@@ -2100,7 +2208,7 @@ export function registerTools(
 
   server.tool(
     'template_review_delist_template',
-    'Take a published template off the Marketplace: sets 🚀Marketplace Status → Delisted and 🥞CMS Status → Archived in Airtable, then unpublishes the live Webflow Templates CMS item (the Airtable flip alone does NOT take the page down) and archives its staged copy. If other templates list it in related-assets, they are saved to an Airtable comment on the asset and stripped so the unpublish can succeed. Mode "permanent" (creator request, Stripe, policy) also sets the delist reason and renames the asset "{Name} Archived YYYYMMDD"; "temporary" (relist expected after a fix) leaves both alone. Does NOT archive the Webflow Admin template (that strands buyers; do it separately only for permanent removals). Only for Published assets (or Delisted ones whose page is still live); refuses when a CMS item is shared with a published update twin. Call without confirm to preview; then call again with the same mode and reason and confirm: { confirmed: true, expected_cms_item_ids, plan_token } from the preview, only after the reviewer approves.',
+    'Take a published template off the Marketplace: sets 🚀Marketplace Status → Delisted and 🥞CMS Status → Archived in Airtable, then unpublishes the live Webflow Templates CMS item (the Airtable flip alone does NOT take the page down) and archives its staged copy. If other templates list it in related-assets, they are saved to an Airtable comment on the asset and stripped so the unpublish can succeed. Mode "permanent" (creator request, Stripe, policy) also sets the delist reason and renames the asset "{Name} Archived YYYYMMDD"; "temporary" (relist expected after a fix) leaves both alone. Does NOT archive the Webflow Admin template (that strands buyers; do it separately only for permanent removals). Only for Published assets (or Delisted ones whose page is still live); refuses when a CMS item is shared with a published update twin. Call without confirm to preview; then call again with the same mode and reason and confirm: { confirmed: true, expected_cms_item_ids, plan_token } from the preview, only after the reviewer approves. If the Airtable comment that holds the links of other templates to this one cannot be written, the delist still finishes in the CMS and the answer has a warnings entry (DELIST_SNAPSHOT_COMMENT_NOT_WRITTEN) with snapshot_not_saved: tell the reviewer, because a relist cannot put those links back on its own.',
     {
       asset_id: z.string().regex(/^rec[A-Za-z0-9]{14}$/),
       mode: z.enum(['permanent', 'temporary']),
@@ -2224,25 +2332,26 @@ export function registerTools(
       checks: z.array(z.enum(PUBLISHED_SITE_VALIDATION_CHECKS)).min(1).optional(),
       max_pages: z.number().int().min(1).max(100).optional(),
       include_raw: z.boolean().optional(),
+      summary: SUMMARY_FORM,
     },
-    async ({ published_url, asset_id, page_slugs, checks, max_pages, include_raw }) => {
+    async ({ published_url, asset_id, page_slugs, checks, max_pages, include_raw, summary }) => {
       try {
         // A failed asset read does not stop the validation; it runs without
         // the unused styles check.
         const asset = asset_id ? await getClient().getAssetById(asset_id).catch(() => null) : null;
-        return asSuccess({
-          validation: await runPublishedSiteValidation(
-            {
-              published_url,
-              page_slugs,
-              checks,
-              max_pages,
-              include_raw,
-              preview_url: previewLinkForValidation(asset, published_url),
-            },
-            runtimeConfig,
-          ),
-        });
+        const validation = await runPublishedSiteValidation(
+          {
+            published_url,
+            page_slugs,
+            checks,
+            max_pages,
+            // The summary form never carries the raw worker answer.
+            include_raw: summary === true ? false : include_raw,
+            preview_url: previewLinkForValidation(asset, published_url),
+          },
+          runtimeConfig,
+        );
+        return asSuccess({ validation: summary === true ? validationSummary(validation as Record<string, unknown>) : validation });
       } catch (error) {
         return asError(error);
       }
@@ -2254,8 +2363,9 @@ export function registerTools(
     'Reviewer-safe write: assign the current reviewer to a template Asset Version using runtime reviewer identity mapped from the hub account.',
     {
       version_id: z.string().min(1),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id }) => {
+    async ({ version_id, include_record }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
@@ -2263,7 +2373,7 @@ export function registerTools(
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: await getClient().assignSelfToVersion(version_id, actingReviewer),
+          updated_version: updatedVersionAnswer(await getClient().assignSelfToVersion(version_id, actingReviewer), ['reviewOwner'], include_record),
         });
       } catch (error) {
         return asError(error);
@@ -2276,8 +2386,9 @@ export function registerTools(
     'Reviewer-safe write: clear the 📝Reviewer field only when the selected template Asset Version is currently assigned to the authenticated reviewer.',
     {
       version_id: z.string().min(1),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id }) => {
+    async ({ version_id, include_record }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
@@ -2285,7 +2396,7 @@ export function registerTools(
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: await getClient().unassignVersionReviewer(version_id, actingReviewer),
+          updated_version: updatedVersionAnswer(await getClient().unassignVersionReviewer(version_id, actingReviewer), ['reviewOwner'], include_record),
         });
       } catch (error) {
         return asError(error);
@@ -2295,7 +2406,7 @@ export function registerTools(
 
   server.tool(
     'template_review_request_changes',
-    'Reviewer-safe write: set a template version to changes-requested and attach reviewer feedback using the authenticated reviewer identity. The result includes post_write_state, read from the record after the write: the status, whether it changed in this call, and whether the feedback was stored and released as sent. Report that, not the write result. If the version is already Changes Requested the call REFUSES (ALREADY_CHANGES_REQUESTED): no status change means the release automation may not run, so the text would be saved but not sent; pass acknowledge_no_status_change=true only after the reviewer accepts that. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the Review Feedback field is restored to its earlier text and read back; the refusal says whether that is confirmed. keep_changed_feedback=true skips the restore.',
+    'Reviewer-safe write: set a template version to changes-requested and attach reviewer feedback using the authenticated reviewer identity. The result includes post_write_state, read from the record after the write: the status, whether it changed in this call, and whether the feedback was stored and released as sent. Report that, not the write result. A repeat of a call that was already applied is safe: if the version is already Changes Requested and its Review Feedback field holds the same text (and the same improvement areas, when sent), the call writes nothing, sends nothing, and returns already_applied=true with the state of the record as it is now. If the version is already Changes Requested with a different text the call REFUSES (ALREADY_CHANGES_REQUESTED): no status change means the release automation may not run, so the text would be saved but not sent; pass acknowledge_no_status_change=true only after the reviewer accepts that. Two identical calls that run at the same time are joined inside one server instance, so the write and the send happen once; calls that reach different server instances at the same moment are not joined. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the Review Feedback field is restored to its earlier text and read back; the refusal says whether that is confirmed. keep_changed_feedback=true skips the restore.',
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1),
@@ -2308,14 +2419,40 @@ export function registerTools(
         .boolean()
         .optional()
         .describe('Opt in per call, only if the reviewer asks: when Airtable changes the saved feedback text, leave the changed text in the field instead of restoring the earlier text. The decision is still refused. Default false (restores).'),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, review_feedback, improvement_areas, acknowledge_no_status_change, keep_changed_feedback }) => {
+    (args) => joinIdenticalRequestChanges(args, async ({ version_id, review_feedback, improvement_areas, acknowledge_no_status_change, keep_changed_feedback, include_record }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
         if (outcomeOfReviewStatus(assignedVersion.reviewStatus) === 'changes_requested' && acknowledge_no_status_change !== true) {
+          // A repeat of a call that was already applied (a retry after a timeout): the record holds this text
+          // in this status. Nothing is written and nothing is sent; the answer is the record as it is now.
+          const stored = assignedVersion.reviewFeedback;
+          const sameText = typeof stored === 'string' && stored.trim().length > 0 && findFeedbackTextChange(review_feedback, stored) === null;
+          const sameAreas = improvement_areas === undefined || sameStringSet(improvement_areas, assignedVersion.improvementAreas);
+          if (sameText && sameAreas) {
+            const state = await readPostWriteState((id) => getClient().getScopedVersion(id), version_id, {
+              statusBefore: assignedVersion.reviewStatus ?? null,
+              expectStatusChange: false,
+              sentFeedback: review_feedback,
+              // No write started in this call, so every released comment of the thread is compared.
+              startedAt: new Date(0),
+              ...readCommentsAfterWrite(version_id, actorEmail),
+            });
+            return asSuccess({
+              reviewer: reviewerPayload(reviewer),
+              acting_reviewer: actingReviewer,
+              already_applied: true,
+              wrote: false,
+              sent: false,
+              note: `No write and no send in this call: the version is already ${assignedVersion.reviewStatus} and its Review Feedback field holds this text. post_write_state is the record as it is now. feedback.released_snapshot_matches_sent says whether a released comment of the thread holds this text; released_at is the newest release in the thread, not proof of when this text went out.`,
+              updated_version: updatedVersionAnswer(assignedVersion, [], include_record),
+              post_write_state: state.status === 'ok' ? { ...state, note: 'No write was made in this call. Read from the record as it is now.' } : { ...state, note: 'No write was made in this call. The read of the current record failed; read the version again.' },
+            });
+          }
           throw new AirtableClientError(
             'ALREADY_CHANGES_REQUESTED',
             `This version is already ${assignedVersion.reviewStatus}. A request_changes call changes no status, so the release automation may not run: the text would be saved in the Review Feedback field but not sent to the creator. Nothing was written. To send feedback on a version that is already in this status, use template_review_release_feedback after the reviewer asked for that send, or pass acknowledge_no_status_change=true after the reviewer accepts that the text may not be sent.`,
@@ -2337,7 +2474,7 @@ export function registerTools(
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: updatedVersion,
+          updated_version: updatedVersionAnswer(updatedVersion, changedFields({ review_owner: true, review_status: true, review_feedback, improvement_areas }, VERSION_ARG_FIELDS), include_record),
           ...(reviewComments && actorEmail
             ? { review_comments: await sendDecisionFeedback('template_review_request_changes', reviewComments, version_id, assignedVersion.assetId, actorEmail, review_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'changes_requested'), templateDecisionSummary(updatedVersion, 'changes_requested')) }
             : {}),
@@ -2351,7 +2488,7 @@ export function registerTools(
       } catch (error) {
         return asError(error);
       }
-    },
+    }),
   );
 
   server.tool(
@@ -2360,8 +2497,9 @@ export function registerTools(
     {
       version_id: z.string().min(1),
       review_status: z.enum(REVIEWER_CONTROLLED_STATUS_OPTIONS),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, review_status }) => {
+    async ({ version_id, review_status, include_record }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
@@ -2369,10 +2507,14 @@ export function registerTools(
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: await getClient().updateVersionReview(version_id, {
-            review_owner: { id: reviewer.airtableCollaboratorId },
-            review_status,
-          }),
+          updated_version: updatedVersionAnswer(
+            await getClient().updateVersionReview(version_id, {
+              review_owner: { id: reviewer.airtableCollaboratorId },
+              review_status,
+            }),
+            ['reviewOwner', 'reviewStatus'],
+            include_record,
+          ),
         });
       } catch (error) {
         return asError(error);
@@ -2386,8 +2528,9 @@ export function registerTools(
     {
       version_id: z.string().min(1),
       agent_review_feedback: z.string().min(1),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, agent_review_feedback }) => {
+    async ({ version_id, agent_review_feedback, include_record }) => {
       try {
         const reviewer = getReviewer();
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
@@ -2399,9 +2542,7 @@ export function registerTools(
                 acting_reviewer: actingReviewer,
               }
             : {}),
-          updated_version: await getClient().updateVersionReview(version_id, {
-            agent_review_feedback,
-          }),
+          updated_version: updatedVersionAnswer(await getClient().updateVersionReview(version_id, { agent_review_feedback }), ['agentReviewFeedback'], include_record),
         });
       } catch (error) {
         return asError(error);
@@ -2420,8 +2561,9 @@ export function registerTools(
         .boolean()
         .optional()
         .describe('Opt in per call, only if the reviewer asks: when Airtable changes the saved feedback text, leave the changed text in the field instead of restoring the earlier text. The decision is still refused. Default false (restores).'),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, review_feedback, improvement_areas, keep_changed_feedback }) => {
+    async ({ version_id, review_feedback, improvement_areas, keep_changed_feedback, include_record }) => {
       try {
         if (review_feedback === undefined && improvement_areas === undefined) {
           throw new AirtableClientError('NO_MUTATION_FIELDS', 'Provide review_feedback, improvement_areas, or both.', 400);
@@ -2439,7 +2581,7 @@ export function registerTools(
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version,
+          updated_version: updatedVersionAnswer(updated_version, changedFields({ review_owner: true, review_feedback, improvement_areas }, VERSION_ARG_FIELDS), include_record),
           // A draft sends nothing and must not change the status; the block shows what is stored now.
           post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id, {
             statusBefore: assignedBefore.reviewStatus ?? null,
@@ -2908,8 +3050,9 @@ export function registerTools(
     {
       asset_id: z.string().min(1),
       versions_limit: z.number().int().min(1).max(500).optional(),
+      summary: SUMMARY_FORM,
     },
-    async ({ asset_id, versions_limit }) => {
+    async ({ asset_id, versions_limit, summary }) => {
       try {
         const client = getClient();
         const asset = await client.getAssetById(asset_id);
@@ -2919,6 +3062,14 @@ export function registerTools(
           });
         }
         const versions = await client.listVersionsForAsset(asset_id, versions_limit ?? 100);
+        if (summary === true) {
+          return asSuccess({
+            asset,
+            versions: versions.map(versionRow),
+            summary: true,
+            note: 'Summary form: each version has no rawFields, and a long text (feedback, checklist) is given as its length (<field>Chars). Use template_review_get_version for one full version.',
+          });
+        }
         return asSuccess({ asset, versions });
       } catch (error) {
         return asError(error);
@@ -3015,8 +3166,9 @@ export function registerTools(
     {
       version_id: z.string().min(1),
       review_owner: z.union([z.string().min(1).describe('Airtable collaborator id for the reviewer.'), z.object({ id: z.string().min(1) }), z.null()]),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, review_owner }) => {
+    async ({ version_id, review_owner, include_record }) => {
       try {
         const reviewer = getReviewer();
         if (reviewer) {
@@ -3026,14 +3178,12 @@ export function registerTools(
           return asSuccess({
             reviewer: reviewerPayload(reviewer),
             acting_reviewer: actingReviewer,
-            updated_version: updated,
+            updated_version: updatedVersionAnswer(updated, ['reviewOwner'], include_record),
           });
         }
 
         return asSuccess({
-          updated_version: await getClient().assignVersionReviewer(version_id, {
-            review_owner,
-          }),
+          updated_version: updatedVersionAnswer(await getClient().assignVersionReviewer(version_id, { review_owner }), ['reviewOwner'], include_record),
         });
       } catch (error) {
         return asError(error);
@@ -3059,8 +3209,9 @@ export function registerTools(
         .boolean()
         .optional()
         .describe('Only used with approve_version=true. Opt in per call, only after the reviewer accepted, in this conversation, approving with the listed steps open. Never set it to get past a refusal on your own. Default false (refuses).'),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, release_record_id, release_date_local, time_zone, approve_version, mrp_id_overwrite, mark_all_publishing_items, acknowledge_unfinished_publishing }) => {
+    async ({ version_id, release_record_id, release_date_local, time_zone, approve_version, mrp_id_overwrite, mark_all_publishing_items, acknowledge_unfinished_publishing, include_record }) => {
       try {
         if (!release_record_id && !release_date_local && !time_zone) {
           throw new AirtableClientError('MISSING_RELEASE_SELECTOR', 'Provide release_record_id, release_date_local, or time_zone so the publishing workflow can resolve a release.', 400);
@@ -3103,8 +3254,16 @@ export function registerTools(
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: result.updatedVersion,
-          updated_asset: result.updatedAsset,
+          // The release is always attached; the other fields change only when the call asks for them.
+          updated_version: updatedVersionAnswer(
+            result.updatedVersion,
+            changedFields(
+              { review_owner: true, release_record_id: true, review_status: approve_version === true ? true : undefined, mrp_id_overwrite, mark_all_publishing_items: mark_all_publishing_items === true ? true : undefined },
+              VERSION_ARG_FIELDS,
+            ),
+            include_record,
+          ),
+          updated_asset: updatedAssetAnswer(result.updatedAsset, mrp_id_overwrite !== undefined ? ['mrpIdOverride'] : [], include_record),
           resolved_release: result.resolvedRelease,
           resolved_local_date: result.resolvedLocalDate,
           ...(approve_version === true
@@ -3186,8 +3345,9 @@ export function registerTools(
         .boolean()
         .optional()
         .describe('Opt in per call, only if the reviewer asks: when Airtable changes the saved feedback text, leave the changed text in the field instead of restoring the earlier text. The write is still refused. Default false (restores).'),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, review_owner, review_status, quality_rating, improvement_areas, review_feedback, release_record_id, reject_reason, rejection_feedback, agent_review_feedback, keep_changed_feedback }) => {
+    async ({ version_id, review_owner, review_status, quality_rating, improvement_areas, review_feedback, release_record_id, reject_reason, rejection_feedback, agent_review_feedback, keep_changed_feedback, include_record }) => {
       try {
         const reviewer = getReviewer();
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
@@ -3222,7 +3382,8 @@ export function registerTools(
                 acting_reviewer: actingReviewer,
               }
             : {}),
-          updated_version: await getClient().updateVersionReview(version_id, {
+          updated_version: updatedVersionAnswer(
+            await getClient().updateVersionReview(version_id, {
             review_owner: reviewer && hasReviewerScopedMutation ? { id: reviewer.airtableCollaboratorId } : review_owner,
             review_status,
             quality_rating,
@@ -3241,7 +3402,13 @@ export function registerTools(
                 }
               : {}),
             ...(keep_changed_feedback === true ? { keep_changed_feedback: true } : {}),
-          }),
+            }),
+            changedFields(
+              { review_owner: reviewer && hasReviewerScopedMutation ? true : review_owner, review_status, quality_rating, improvement_areas, review_feedback, release_record_id, reject_reason, rejection_feedback, agent_review_feedback },
+              VERSION_ARG_FIELDS,
+            ),
+            include_record,
+          ),
         });
       } catch (error) {
         return asError(error);
@@ -3259,8 +3426,9 @@ export function registerTools(
         .boolean()
         .optional()
         .describe('Opt in per call, only after the reviewer accepted, in this conversation, approving with the listed steps open. Never set it to get past a refusal on your own. Default false (refuses).'),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, release_record_id, acknowledge_unfinished_publishing }) => {
+    async ({ version_id, release_record_id, acknowledge_unfinished_publishing, include_record }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
@@ -3292,7 +3460,7 @@ export function registerTools(
             ...reviewChecklistWarnings(assignedVersion),
             ...(publishingGap.missing.length > 0 ? ['Approved with unfinished publishing steps (acknowledge_unfinished_publishing=true): ' + publishingGap.missing.join(' ')] : []),
           ],
-          updated_version: updatedVersion,
+          updated_version: updatedVersionAnswer(updatedVersion, changedFields({ review_owner: true, review_status: true, release_record_id }, VERSION_ARG_FIELDS), include_record),
           ...(reviewComments && actorEmail
             ? { review_comments: await sendDecisionFeedback('template_review_approve_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, undefined, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'approved'), templateDecisionSummary(updatedVersion, 'approved')) }
             : {}),
@@ -3315,8 +3483,9 @@ export function registerTools(
         .boolean()
         .optional()
         .describe('Opt in per call, only if the reviewer asks: when Airtable changes the saved feedback text, leave the changed text in the field instead of restoring the earlier text. The decision is still refused. Default false (restores).'),
+      include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, reject_reason, rejection_feedback, keep_changed_feedback }) => {
+    async ({ version_id, reject_reason, rejection_feedback, keep_changed_feedback, include_record }) => {
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
         const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
@@ -3336,7 +3505,7 @@ export function registerTools(
         return asSuccess({
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
-          updated_version: updatedVersion,
+          updated_version: updatedVersionAnswer(updatedVersion, ['reviewOwner', 'reviewStatus', 'rejectReason', 'rejectionFeedback'], include_record),
           ...(reviewComments && actorEmail
             ? { review_comments: await sendDecisionFeedback('template_review_reject_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, rejection_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'rejected'), templateDecisionSummary(updatedVersion, 'rejected')) }
             : {}),

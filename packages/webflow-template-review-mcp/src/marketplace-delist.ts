@@ -458,6 +458,8 @@ export async function executeDelist(
     referencers: {},
   };
   const writeSnapshot = () => airtable.addAssetComment(asset.asset_id, `${SNAPSHOT_MARKER}\n${JSON.stringify(snapshot)}`);
+  // The message of the last failed snapshot write, or null when the newest list is saved (or none was needed).
+  let snapshotFailure: string | null = null;
 
   // 1. Several items: prove the snapshot can be written before any change. Failure here aborts with nothing changed.
   if (asset.cms_item_ids.length > 1) await writeSnapshot();
@@ -467,48 +469,80 @@ export async function executeDelist(
 
   // 3. CMS: unpublish each item (stripping referencers on 409, after saving them), then archive the staged copy.
   const items = [];
-  for (const itemId of asset.cms_item_ids) {
-    // Airtable can still link a CMS item that was deleted in Webflow (an old Whalesync duplicate). Nothing to take down.
-    if ((await cms.getItem(itemId, false)) === null) {
-      items.push({ cms_item_id: itemId, missing_in_webflow: true, was_live: false, unpublished: false, archived_staged: false, referencers_stripped: [] });
-      continue;
+  // The comment is the only place a relist reads the links from. It is tried again when the CMS step ends,
+  // and also when the CMS step fails part way: links can be removed before the failure.
+  const retrySnapshot = async () => {
+    if (snapshotFailure === null) return;
+    try {
+      await writeSnapshot();
+      snapshotFailure = null;
+    } catch (error) {
+      snapshotFailure = error instanceof Error ? error.message : String(error);
     }
-    const wasLive = (await cms.getItem(itemId, true)) !== null;
-    let stripped: Array<CmsRef & { staged: boolean; live: boolean }> = [];
-    if (wasLive) {
-      let outcome = await cms.deleteLive(itemId);
-      if (!outcome.deleted) {
-        // Record which copies list the target, so relist restores only those.
-        const refs: SnapshotRef[] = [];
-        for (const ref of outcome.referencers) refs.push({ ...ref, ...(await cms.referenceState(ref, itemId)) });
-        snapshot.referencers[itemId] = refs;
-        try {
-          await writeSnapshot();
-        } catch (error) {
-          throw new AirtableClientError(
-            'DELIST_PARTIAL_REFERENCER_SNAPSHOT_FAILED',
-            'Airtable was set to Delisted, but the list of templates that link to this one could not be saved, so the CMS was not changed. Re-run after fixing the comment write.',
-            500,
-            { cms_item_id: itemId, referencers: outcome.referencers, cause: error instanceof Error ? error.message : String(error) },
-          );
-        }
-        for (const ref of refs) {
-          stripped.push({ ...ref, ...(await cms.setReference(ref, itemId, false)) });
-        }
-        outcome = await cms.deleteLive(itemId);
+  };
+  try {
+    for (const itemId of asset.cms_item_ids) {
+      // Airtable can still link a CMS item that was deleted in Webflow (an old Whalesync duplicate). Nothing to take down.
+      if ((await cms.getItem(itemId, false)) === null) {
+        items.push({ cms_item_id: itemId, missing_in_webflow: true, was_live: false, unpublished: false, archived_staged: false, referencers_stripped: [] });
+        continue;
+      }
+      const wasLive = (await cms.getItem(itemId, true)) !== null;
+      let stripped: Array<CmsRef & { staged: boolean; live: boolean }> = [];
+      if (wasLive) {
+        let outcome = await cms.deleteLive(itemId);
         if (!outcome.deleted) {
-          throw new AirtableClientError('DELIST_STILL_REFERENCED', 'Webflow still refuses to unpublish the item after stripping the reported referencers.', 409, {
-            cms_item_id: itemId,
-            referencers: outcome.referencers,
-          });
+          // Record which copies list the target, so relist restores only those.
+          const refs: SnapshotRef[] = [];
+          for (const ref of outcome.referencers) refs.push({ ...ref, ...(await cms.referenceState(ref, itemId)) });
+          snapshot.referencers[itemId] = refs;
+          // Airtable is already Delisted here. A failed comment write must not leave the listing live, so the CMS
+          // step continues and the answer carries the list that the comment would hold.
+          try {
+            await writeSnapshot();
+            snapshotFailure = null;
+          } catch (error) {
+            snapshotFailure = error instanceof Error ? error.message : String(error);
+          }
+          for (const ref of refs) {
+            stripped.push({ ...ref, ...(await cms.setReference(ref, itemId, false)) });
+          }
+          outcome = await cms.deleteLive(itemId);
+          if (!outcome.deleted) {
+            throw new AirtableClientError('DELIST_STILL_REFERENCED', 'Webflow still refuses to unpublish the item after stripping the reported referencers.', 409, {
+              cms_item_id: itemId,
+              referencers: outcome.referencers,
+            });
+          }
         }
       }
+      await cms.patchItem(itemId, false, { isArchived: true });
+      items.push({ cms_item_id: itemId, was_live: wasLive, unpublished: wasLive, archived_staged: true, referencers_stripped: stripped });
     }
-    await cms.patchItem(itemId, false, { isArchived: true });
-    items.push({ cms_item_id: itemId, was_live: wasLive, unpublished: wasLive, archived_staged: true, referencers_stripped: stripped });
+  } catch (error) {
+    await retrySnapshot();
+    if (snapshotFailure === null) throw error;
+    // The list is in no comment, so the error must carry it: it is the only copy of the links that were removed.
+    const known = error instanceof AirtableClientError;
+    throw new AirtableClientError(
+      known ? error.code : 'DELIST_FAILED_SNAPSHOT_NOT_SAVED',
+      `${error instanceof Error ? error.message : String(error)} The delist did not finish, and the Airtable comment that holds the links of other templates to this one was not written (${snapshotFailure}). Links can already be removed: keep details.snapshot_not_saved and tell the reviewer.`,
+      known ? (error.status ?? 500) : 500,
+      { ...(known ? (error.details as Record<string, unknown> | undefined) ?? {} : {}), snapshot_not_saved: snapshot, snapshot_comment_error: snapshotFailure },
+    );
   }
+  await retrySnapshot();
 
-  const status = await waitForPageStatus(cmsConfig, asset.page_path, 404);
+  // The delist is complete here. When the list of removed links is in no comment, a failed check of the public
+  // page must not replace the answer: the answer is the only copy of that list.
+  let status: Awaited<ReturnType<typeof waitForPageStatus>> | null = null;
+  let verifyFailure: string | null = null;
+  try {
+    status = await waitForPageStatus(cmsConfig, asset.page_path, 404);
+  } catch (error) {
+    if (snapshotFailure === null) throw error;
+    verifyFailure = error instanceof Error ? error.message : String(error);
+  }
   return {
     asset_id: asset.asset_id,
     mode: input.mode,
@@ -517,6 +551,15 @@ export async function executeDelist(
     public_page: asset.page_path,
     public_page_status: status,
     verified: status === 404,
+    ...(snapshotFailure !== null
+      ? {
+          warnings: [
+            ...(verifyFailure !== null ? [`DELIST_PUBLIC_PAGE_NOT_CHECKED: the check of the public page failed (${verifyFailure}). Open the page to confirm that it is down.`] : []),
+            `DELIST_SNAPSHOT_COMMENT_NOT_WRITTEN: the delist is complete in Airtable and in the CMS, but the Airtable comment that holds the links of other templates to this one was not written (${snapshotFailure}). A relist reads that comment, so it cannot put these links back on its own. Keep snapshot_not_saved from this answer and tell the reviewer.`,
+          ],
+          snapshot_not_saved: snapshot,
+        }
+      : {}),
   };
 }
 
