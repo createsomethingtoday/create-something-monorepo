@@ -363,3 +363,9 @@ test('a custom element whose name starts with svg, template or h1 is not read as
   assert.deepEqual(extractVisibleText(html).text.split('\n'), ['cardx', 'About us', 'Lorem ipsum']);
   assert.deepEqual(extractHeadings(html), [{ level: 1, text: 'About us' }]);
 });
+
+test('a tag-like string inside a quoted attribute is not an element', () => {
+  const html = `<body><div data-example="<script>" title='<!-- <style>'></div><h1>About us</h1><p data-x="<svg>">Lorem ipsum</p><script>var a = "</p>";</script><p>end</p></body>`;
+  assert.deepEqual(extractVisibleText(html).text.split('\n'), ['About us', 'Lorem ipsum', 'end']);
+  assert.deepEqual(extractHeadings(html), [{ level: 1, text: 'About us' }]);
+});

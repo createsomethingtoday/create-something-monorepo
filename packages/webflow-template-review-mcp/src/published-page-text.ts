@@ -220,30 +220,60 @@ function findEndTag(html: string, name: string, from: number): { start: number; 
   return match ? { start: match.index, after: endTag.lastIndex } : null;
 }
 
+/** The start of a tag: `<name`, `</name` or `<!`. */
+const TAG_HEAD = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]*|!)/;
+const NON_VISIBLE_ELEMENTS = new Set(['script', 'style', 'svg', 'noscript', 'template']);
+
+/** The index of the `>` that ends the tag, at or after `from`. A `>` inside a quoted attribute value does not end it. -1 when the tag has no end. */
+function tagEndIndex(html: string, from: number): number {
+  let quote = '';
+  for (let at = from; at < html.length; at += 1) {
+    const char = html[at]!;
+    if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '>') return at;
+  }
+  return -1;
+}
+
 /**
  * Remove the parts of the HTML that never show as text: scripts, styles, inline SVG, noscript, templates, comments.
  * A part with no end is removed with all the text after it, as a browser does for a script or a comment.
  */
 function stripNonVisible(html: string): string {
-  // The name must be complete: `<svg-icon>` is a custom element, not `<svg>`.
-  const opener = /<!--|<(script|style|svg|noscript|template)(?=[\s/>])/gi;
   let out = '';
-  let at = 0;
-  for (;;) {
-    opener.lastIndex = at;
-    const match = opener.exec(html);
-    if (!match) return out + html.slice(at);
-    out += `${html.slice(at, match.index)} `;
-    if (match[1] === undefined) {
-      const end = html.indexOf('-->', match.index + 4);
+  let textStart = 0;
+  let at = html.indexOf('<');
+  while (at !== -1) {
+    if (html.startsWith('<!--', at)) {
+      out += `${html.slice(textStart, at)} `;
+      const end = html.indexOf('-->', at + 4);
       if (end === -1) return out;
-      at = end + 3;
+      textStart = end + 3;
+      at = html.indexOf('<', textStart);
+      continue;
+    }
+    const head = TAG_HEAD.exec(html.slice(at, at + 40));
+    if (!head) {
+      at = html.indexOf('<', at + 1);
+      continue;
+    }
+    // The full tag is read first, so `<script>` inside a quoted attribute value is not an element.
+    const end = tagEndIndex(html, at + head[0].length);
+    if (end === -1) return out + html.slice(textStart, at);
+    const name = head[2]!.toLowerCase();
+    if (head[1] === '' && NON_VISIBLE_ELEMENTS.has(name)) {
+      out += `${html.slice(textStart, at)} `;
+      const close = findEndTag(html, name, end + 1);
+      if (!close) return out;
+      textStart = close.after;
+      at = html.indexOf('<', textStart);
     } else {
-      const end = findEndTag(html, match[1], opener.lastIndex);
-      if (!end) return out;
-      at = end.after;
+      at = html.indexOf('<', end + 1);
     }
   }
+  return out + html.slice(textStart);
 }
 
 /** The first `<name ...>...</name>` of the HTML: where it starts, its inner HTML, and where it ends. */
@@ -273,22 +303,14 @@ function mapTags(html: string, onTag: (tag: string, name: string, closing: boole
   let textStart = 0;
   let at = html.indexOf('<');
   while (at !== -1) {
-    const head = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]*|!)/.exec(html.slice(at, at + 40));
+    const head = TAG_HEAD.exec(html.slice(at, at + 40));
     if (!head) {
       at = html.indexOf('<', at + 1);
       continue;
     }
-    let end = at + head[0].length;
-    let quote = '';
-    for (; end < html.length; end += 1) {
-      const char = html[end]!;
-      if (quote) {
-        if (char === quote) quote = '';
-      } else if (char === '"' || char === "'") quote = char;
-      else if (char === '>') break;
-    }
+    const end = tagEndIndex(html, at + head[0].length);
     out += html.slice(textStart, at);
-    if (end >= html.length) return out;
+    if (end === -1) return out;
     out += onTag(html.slice(at, end + 1), head[2]!.toLowerCase(), head[1] === '/');
     textStart = end + 1;
     at = html.indexOf('<', textStart);
