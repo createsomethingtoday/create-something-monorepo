@@ -610,7 +610,7 @@ creator-facing feedback.
 - `template_review_observe_handoff` (exact linked asset/version status evidence; no raw records)
 - `template_review_get_asset`
 - `template_review_list_versions`
-- `template_review_get_version`
+- `template_review_get_version` (`compact: true` returns status, owner, decision, URLs, feedback snapshot and release dates only; the default answer is unchanged. `template_review_get_review_context` takes the same flag.)
 - `template_review_get_review_context` (includes `checklistProgress` counts for both checklist fields)
 - `template_review_get_checklists` (read-only structured items, sections, and progress for `📝Review Checklist` and `🚀Publishing Checklist`)
 - `template_review_get_comprehensive_review_contract` (read-only comprehensive evidence contract for Auto/Partial/Manual coverage, rubric dimensions, manual checks, and Agent Review Feedback format)
@@ -625,7 +625,8 @@ creator-facing feedback.
 - `template_review_assign_self`
 - `template_review_unassign_self`
 - `template_review_request_changes`
-- `template_review_set_review_status`
+- `template_review_set_review_status` (accepts the status name with or without its emoji, in any letter case; an unknown name is refused with the allowed list)
+- `template_review_check_feedback_text` (read-only, no write and no call to a live record: reports the characters the Review Feedback rich text field is known to change when it saves, which are a "1)" list marker, a backslash before punctuation, and an underscore that can start emphasis)
 - `template_review_save_draft_feedback`
 - `template_review_get_field_map`
 - `template_review_update_asset_metadata`
@@ -653,6 +654,16 @@ The Marketplace Creators community (Bettermode) has a response queue in another 
 - `template_review_community_send` (CREATOR-FACING: posts a public reply; requires `confirm_public_reply: true`)
 
 The three write tools need the `template-review:write` scope and a directory account listed in `COMMUNITY_QUEUE_ADMIN_ACCOUNT_IDS`. Other reviewers can read.
+
+### Read answers that say what "empty" means
+
+`template_review_list_comments` and `template_review_get_ticket_thread` say when an empty answer is not proof of no feedback: `thread_status` (`no_ticket_linked`, `zendesk_not_configured`, `read`), `review_comments_status` (`read_empty`, `no_reviewer_email`, `error`, `read`) and an `empty_note`. In queue rows with the `changes_requested` filter, `changesRequestedKind` is `changes_requested` or `response_to_review`, taken from the status of the row. There is no field for the time at which feedback was released and no reliable signal that the creator replied since the feedback, so the queue has neither; `post_write_state.feedback.released_at` and the comment thread hold the release time.
+
+`reject_reason` choices are the options of the Rejection Reason single select in Airtable. They are not in this server's configuration, so they can only be read live (field map and schema audit).
+
+### Deployed build in health
+
+The health answer holds `deployment`: the Cloudflare version id of the running deployment (from the `version_metadata` binding, which needs no secret), and the deploy-time tag. The git commit appears in `tag` only when the deploy is run with `--tag <commit>`; the deploy command is not changed by this package.
 
 ### Feedback text restore
 

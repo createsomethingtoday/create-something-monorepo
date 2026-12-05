@@ -161,3 +161,54 @@ export function validationSummary(validation: Record<string, unknown>): Record<s
     note: 'Summary form. Every count is for the full result. Call again without summary for each sample issue and each page.',
   };
 }
+
+const COMPACT_FEEDBACK_PREVIEW_CHARS = 280;
+
+function feedbackSnapshot(text: string | undefined): { chars: number; preview: string | null; truncated: boolean } {
+  const value = text ?? '';
+  return {
+    chars: value.length,
+    preview: value ? value.slice(0, COMPACT_FEEDBACK_PREVIEW_CHARS) : null,
+    truncated: value.length > COMPACT_FEEDBACK_PREVIEW_CHARS,
+  };
+}
+
+/**
+ * The compact form of a version: the fields a triage read needs (status, owner, decision, links, a short
+ * feedback snapshot, the dates that are on the record) and nothing else. It is opt-in; the default answer
+ * of the tool is unchanged. `omitted` says what a full read would add.
+ */
+export function compactVersion(version: TemplateReviewVersion, asset?: { websiteUrl?: string; previewSiteUrl?: string } | null): Record<string, unknown> {
+  return {
+    compact: true,
+    version_id: version.versionId,
+    asset_id: version.assetId ?? null,
+    version_number: version.versionNumber ?? null,
+    review_status: version.reviewStatus ?? null,
+    review_owner: version.reviewOwner ?? null,
+    quality_rating: version.qualityRating ?? null,
+    decision: { reject_reason: version.rejectReason ?? null, decision_date: version.decisionDate ?? null },
+    urls: { website_url: asset?.websiteUrl ?? null, preview_site_url: asset?.previewSiteUrl ?? null },
+    release: { release_id: version.releaseId ?? null, release_date: version.releaseDate ?? null },
+    zendesk_ticket_id: version.zendeskTicketId ?? null,
+    feedback: {
+      review_feedback: feedbackSnapshot(version.reviewFeedback),
+      rejection_feedback: feedbackSnapshot(version.rejectionFeedback),
+    },
+    omitted: ['rawFields', 'full feedback texts', 'both checklists', 'agentReviewFeedback', 'improvementAreas', 'created fields'],
+    note: 'Compact form. Call again without compact for the full record. The time at which feedback was released to the creator is not on this record; it is in the review comments (post_write_state.feedback.released_at after a write).',
+  };
+}
+
+/** The compact form of the review context: the capability flags and checklist progress, with the compact version. */
+export function compactReviewContext(context: TemplateReviewContext): Record<string, unknown> {
+  return {
+    ...compactVersion(context.version ?? ({ versionId: context.versionId } as TemplateReviewVersion), context.asset ?? null),
+    template_name: context.templateName ?? null,
+    canAssign: context.canAssign,
+    canReview: context.canReview,
+    canPublish: context.canPublish,
+    isAssignedToCurrentReviewer: context.isAssignedToCurrentReviewer,
+    checklistProgress: context.checklistProgress,
+  };
+}

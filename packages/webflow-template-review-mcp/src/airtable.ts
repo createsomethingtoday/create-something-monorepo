@@ -381,6 +381,12 @@ export interface TemplateReviewQueueItem {
   assignableVersionId?: string;
   reviewOwner?: CollaboratorRef | null;
   normalizedStatus?: TemplateReviewQueueStatus | null;
+  /**
+   * Only for rows whose normalizedStatus is changes_requested: which of the two statuses it is. The filter
+   * `changes_requested` returns both; this keeps them apart. response_to_review is the status that follows a
+   * creator response (a status the review automation sets), not a time-based fact.
+   */
+  changesRequestedKind?: 'changes_requested' | 'response_to_review';
   isReadyToReview?: boolean;
   isUnassigned?: boolean;
   canAssign?: boolean;
@@ -1152,7 +1158,7 @@ function mapAsset(record: AirtableRecord): TemplateReviewAsset {
   };
 }
 
-function toQueueItem(asset: TemplateReviewAsset, version?: TemplateReviewVersion | null, query: TemplateReviewQueueQuery = {}): TemplateReviewQueueItem {
+export function toQueueItem(asset: TemplateReviewAsset, version?: TemplateReviewVersion | null, query: TemplateReviewQueueQuery = {}): TemplateReviewQueueItem {
   const reviewOwner = version?.reviewOwner ?? null;
   const isAssignedToCurrentReviewer = Boolean(query.currentReviewer?.id && reviewOwner?.id && query.currentReviewer.id === reviewOwner.id);
   const normalizedStatus = normalizeQueueStatus(asset, version);
@@ -1173,6 +1179,9 @@ function toQueueItem(asset: TemplateReviewAsset, version?: TemplateReviewVersion
     assignableVersionId: version?.versionId,
     reviewOwner,
     normalizedStatus,
+    ...(normalizedStatus === 'changes_requested'
+      ? { changesRequestedKind: /response to review/i.test(asset.latestReviewStatus ?? version?.reviewStatus ?? '') ? ('response_to_review' as const) : ('changes_requested' as const) }
+      : {}),
     isReadyToReview: normalizedStatus === 'ready_to_review',
     isUnassigned: !reviewOwner,
     canAssign: Boolean(version?.versionId && query.currentReviewer?.id && !reviewOwner),

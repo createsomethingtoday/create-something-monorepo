@@ -3,6 +3,7 @@ import { McpAgent } from 'agents/mcp';
 import { enableTelemetry } from '@create-something/mcp-core';
 
 import { misconfiguredResponse } from '../src/auth.js';
+import { deploymentInfo, type VersionMetadataBinding } from '../src/deployment-info.js';
 import { AirtableClient } from '../src/airtable.js';
 import {
   cloudflareAccessServePath,
@@ -56,6 +57,8 @@ import { capturePolicyModeFrom } from '../src/capture-network-policy.js';
 
 interface Env {
   MCP_OBJECT: DurableObjectNamespace;
+  /** Cloudflare version metadata binding (wrangler.toml [version_metadata]). */
+  CF_VERSION_METADATA?: VersionMetadataBinding;
   BROWSER?: Fetcher;
   SCREENSHOTS_KV?: KVNamespace;
   TELEMETRY_DB?: D1Database;
@@ -596,6 +599,7 @@ export default {
             description:
               'Webflow Template Review MCP — Airtable-scoped review workflows for template Assets + Asset Versions',
             environment: env.TEMPLATE_REVIEW_ENVIRONMENT?.trim() || 'production',
+            deployment: deploymentInfo(env.CF_VERSION_METADATA),
             readOnly: !runtimePolicy.allowWrites,
             auth: {
               modes: {
