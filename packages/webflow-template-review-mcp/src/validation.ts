@@ -370,6 +370,19 @@ async function runGsapValidation(
   return summarizeGsapValidation(data, includeRaw);
 }
 
+/** The explicit "unused styles check ran: yes/no" of a validation run, with the reason. */
+export function unusedStylesCheckState(
+  previewUrl: string | undefined,
+  checks: readonly string[],
+  results: Partial<Record<string, unknown>>,
+): { ran: boolean; reason: string } {
+  if (!previewUrl) return { ran: false, reason: 'No preview link was passed, so the Designer data behind it was not read. Pass asset_id so the server can read the preview link on the asset record.' };
+  if (!checks.includes('webflow_way')) return { ran: false, reason: 'The webflow_way check was not requested; the unused styles check is part of it.' };
+  const webflowWay = results.webflow_way as { ok?: boolean; error?: unknown } | undefined;
+  if (webflowWay && (webflowWay.ok === false || webflowWay.error !== undefined)) return { ran: false, reason: 'The webflow_way check failed, so the unused styles check did not complete.' };
+  return { ran: true, reason: 'A preview link was passed with the webflow_way check. An empty unused styles list is not proof of a clean site.' };
+}
+
 export async function runPublishedSiteValidation(input: PublishedSiteValidationInput, config: ValidationToolConfig = {}) {
   const publishedUrl = normalizePublicHttpsUrl(input.published_url);
   const checks = normalizeChecks(input.checks);
@@ -421,6 +434,9 @@ export async function runPublishedSiteValidation(input: PublishedSiteValidationI
     rubricCoverage: 'partial_published_site_validation',
     // Read this first: a stale, failed or missing pass means the template did not pass the gate in the state under review.
     submissionGate,
+    // Whether the unused styles check was part of this run. It needs the preview link of the asset record; a run
+    // without it did not check unused styles, which is not the same as no unused styles.
+    unusedStylesCheck: unusedStylesCheckState(input.preview_url, checks, results),
     caveats: [
       input.preview_url
         ? 'The unused styles finding (id unused-styles) comes from the Designer site data behind the preview link on the asset record. Any counted style is an error. The count leaves out the styles that a script or an interaction of the template adds in the browser (is-open, is-active) and a class that the default text of a component property uses: details.designerUnusedStyles is the Designer "Clean up" list, details.unusedStyles is the counted list, and details.removedStyles names each style that is not counted, with the rule and the script call. A style with the rule creator-stated is one that the creator stated with a keep-style comment in the custom code; the check did not verify it, so name each one to the reviewer (details.creatorStated has the accepted and the refused comments). A finding with id unused-styles-not-counted is a note, not a defect. The Designer list here can be shorter than the list in the Designer. No other check uses Designer or Preview data. No unused styles finding is not proof of a clean site.'
