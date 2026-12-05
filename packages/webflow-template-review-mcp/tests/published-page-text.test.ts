@@ -326,3 +326,13 @@ test('a word that is split across inline tags stays one word, and a > in a quote
   assert.deepEqual(extractHeadings(html), [{ level: 2, text: 'Big news' }]);
   assert.deepEqual(extractMetaTags('<head><meta name="description" content="a > b"></head>').meta, [{ key: 'description', content: 'a > b' }]);
 });
+
+test('attribute text inside another quoted value is not read as an attribute', () => {
+  const html = `<body><img src="hero.jpg" data-caption="example alt='Lorem ipsum'" alt="Team photo"><img data-caption="missing alt text" src=two.png><img ALT src='three.png'><img alt = "A &amp; B" alt="second" src="four.png"/></body>`;
+  assert.deepEqual(extractImages(html), [
+    { file: 'hero.jpg', alt: 'Team photo' },
+    { file: 'two.png', alt: null },
+    { file: 'three.png', alt: '' },
+    { file: 'four.png', alt: 'A & B' },
+  ]);
+});

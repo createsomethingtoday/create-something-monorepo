@@ -533,7 +533,16 @@ export async function executeDelist(
   }
   await retrySnapshot();
 
-  const status = await waitForPageStatus(cmsConfig, asset.page_path, 404);
+  // The delist is complete here. When the list of removed links is in no comment, a failed check of the public
+  // page must not replace the answer: the answer is the only copy of that list.
+  let status: Awaited<ReturnType<typeof waitForPageStatus>> | null = null;
+  let verifyFailure: string | null = null;
+  try {
+    status = await waitForPageStatus(cmsConfig, asset.page_path, 404);
+  } catch (error) {
+    if (snapshotFailure === null) throw error;
+    verifyFailure = error instanceof Error ? error.message : String(error);
+  }
   return {
     asset_id: asset.asset_id,
     mode: input.mode,
@@ -545,6 +554,7 @@ export async function executeDelist(
     ...(snapshotFailure !== null
       ? {
           warnings: [
+            ...(verifyFailure !== null ? [`DELIST_PUBLIC_PAGE_NOT_CHECKED: the check of the public page failed (${verifyFailure}). Open the page to confirm that it is down.`] : []),
             `DELIST_SNAPSHOT_COMMENT_NOT_WRITTEN: the delist is complete in Airtable and in the CMS, but the Airtable comment that holds the links of other templates to this one was not written (${snapshotFailure}). A relist reads that comment, so it cannot put these links back on its own. Keep snapshot_not_saved from this answer and tell the reviewer.`,
           ],
           snapshot_not_saved: snapshot,

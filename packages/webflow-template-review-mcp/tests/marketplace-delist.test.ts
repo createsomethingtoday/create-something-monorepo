@@ -294,6 +294,30 @@ test('a CMS failure after links were removed carries the unsaved snapshot in the
   assert.match(commentLater.comments[0]!.text, /^\[template-review:delist-snapshot v1\]/);
 });
 
+test('a failed check of the public page keeps the unsaved snapshot in the answer', async () => {
+  const web = fakeWebflow();
+  // The CMS calls pass; the read of the public page fails after the item is unpublished.
+  const failPage: typeof fetch = async (input, init) => {
+    if (new URL(String(input)).hostname === 'webflow.com' && !web.live.has(TARGET)) throw new Error('network down');
+    return web.config.fetchFn!(input, init);
+  };
+  const noComment = fakeAirtable(publishedFields, { failComment: true });
+  const result = (await delist(noComment, { ...web.config, fetchFn: failPage }, { mode: 'temporary' })) as { verified: boolean; public_page_status: number | null; warnings?: string[]; snapshot_not_saved?: { referencers: Record<string, unknown[]> } };
+  assert.equal(result.verified, false);
+  assert.equal(result.public_page_status, null);
+  assert.ok(result.snapshot_not_saved!.referencers[TARGET]!.length > 0);
+  assert.match(result.warnings![0]!, /^DELIST_PUBLIC_PAGE_NOT_CHECKED: .*network down/);
+  assert.match(result.warnings![1]!, /^DELIST_SNAPSHOT_COMMENT_NOT_WRITTEN/);
+
+  // With the snapshot saved, the failed check is thrown as before.
+  const web2 = fakeWebflow();
+  const failPage2: typeof fetch = async (input, init) => {
+    if (new URL(String(input)).hostname === 'webflow.com' && !web2.live.has(TARGET)) throw new Error('network down');
+    return web2.config.fetchFn!(input, init);
+  };
+  await assert.rejects(delist(fakeAirtable(publishedFields), { ...web2.config, fetchFn: failPage2 }, { mode: 'temporary' }), /network down/);
+});
+
 test('a snapshot comment that fails once is written after the CMS step, with no warning', async () => {
   const web = fakeWebflow();
   const at = fakeAirtable(publishedFields, { failCommentTimes: 1 });

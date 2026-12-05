@@ -153,15 +153,53 @@ export function decodeHtmlEntities(text: string): string {
   });
 }
 
+/**
+ * The attributes of one tag, with names in lower case. A value is null when the attribute has no `=` (`<img alt>`).
+ * The tag is read one attribute at a time, so text inside a quoted value is never read as an attribute
+ * (`data-caption="no alt='x' here"`). The first of two attributes with one name is kept, as in a browser.
+ */
+function parseAttributes(tag: string): Map<string, string | null> {
+  const attributes = new Map<string, string | null>();
+  let at = tag.search(/[\s/>]/);
+  if (at === -1) return attributes;
+  const isSpace = (char: string | undefined) => char !== undefined && /\s/.test(char);
+  while (at < tag.length) {
+    while (isSpace(tag[at]) || tag[at] === '/') at += 1;
+    if (at >= tag.length || tag[at] === '>') break;
+    const nameStart = at;
+    at += 1; // a `=` in the first place is part of the name
+    while (at < tag.length && !isSpace(tag[at]) && !'=>/'.includes(tag[at]!)) at += 1;
+    const name = tag.slice(nameStart, at).toLowerCase();
+    while (isSpace(tag[at])) at += 1;
+    let value: string | null = null;
+    if (tag[at] === '=') {
+      at += 1;
+      while (isSpace(tag[at])) at += 1;
+      const quote = tag[at];
+      if (quote === '"' || quote === "'") {
+        const close = tag.indexOf(quote, at + 1);
+        const end = close === -1 ? tag.length : close;
+        value = tag.slice(at + 1, end);
+        at = end + 1;
+      } else {
+        const valueStart = at;
+        while (at < tag.length && !isSpace(tag[at]) && tag[at] !== '>') at += 1;
+        value = tag.slice(valueStart, at);
+      }
+    }
+    if (!attributes.has(name)) attributes.set(name, value);
+  }
+  return attributes;
+}
+
 function readAttribute(tag: string, name: string): string | null {
-  const match = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i'));
-  if (!match) return null;
-  return decodeHtmlEntities(match[1] ?? match[2] ?? match[3] ?? '');
+  const value = parseAttributes(tag).get(name);
+  return value === undefined || value === null ? null : decodeHtmlEntities(value);
 }
 
 /** True when the tag carries the attribute, with or without a value (`<img alt>`). */
 function hasAttribute(tag: string, name: string): boolean {
-  return new RegExp(`\\s${name}(?:\\s*=|\\s|/?>)`, 'i').test(tag);
+  return parseAttributes(tag).has(name);
 }
 
 function collapse(text: string): string {
