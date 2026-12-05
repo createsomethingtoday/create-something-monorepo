@@ -11,6 +11,7 @@ import { parseDocument } from 'htmlparser2';
 import type { ReviewerPageAudit, ReviewerStandardId, ValidationIssue } from '../types';
 import { ancestors, attr, classes, isFooter, isNav, normalize, rawText, renderedDescendants, text, type MarkupNode } from '../utils/markup';
 import { auditReviewNotes } from './review-note-checks';
+import { isLicensesPath } from '../utils/licenses-path';
 
 export type { MarkupNode };
 
@@ -118,7 +119,7 @@ export function auditReviewerStandards(html: string, pageUrl: string): ReviewerP
 	record('form-default-messages', formMessagesDetail(elements));
 	record('form-default-names', formNamesDetail(elements));
 	record('video-play-pause', videoControlsDetail(elements));
-	if (!NO_LICENSES_LINK_PATHS.has(path)) record('licenses-link', licensesLinkDetail(elements, url));
+	if (!NO_LICENSES_LINK_PATHS.has(path) && !isLicensesPath(path)) record('licenses-link', licensesLinkDetail(elements, url));
 	if (path === '/') record('default-favicon', faviconDetail(elements, url));
 	if (path === '/') record('powered-by-webflow', poweredByWebflowDetail(elements, url));
 	if (path !== LICENSES_PATH) record('trademark-symbols', trademarksDetail(elements, root));
@@ -364,7 +365,7 @@ function isWebflowHref(href: string, pageUrl: URL): boolean {
 function isLicensesHref(href: string, pageUrl: URL): boolean {
 	try {
 		const url = new URL(href, pageUrl);
-		return url.origin === pageUrl.origin && url.pathname.replace(/\/+$/, '') === LICENSES_PATH;
+		return url.origin === pageUrl.origin && isLicensesPath(url.pathname);
 	} catch {
 		return false;
 	}

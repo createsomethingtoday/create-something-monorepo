@@ -750,15 +750,9 @@ function validateRequiredPages(pages: DesignerData['pages']): CategoryResult {
     });
   }
 
-  if (!hasInstructions) {
-    issues.push({
-      id: 'required-pages.missing-instructions',
-      category: 'Required Pages',
-      severity: 'warning',
-      message: 'No Instructions page found at /instructions.',
-      howToFix: 'An Instructions page at the root slug /instructions is required if the template uses advanced/hidden components, SVG embeds, or GSAP custom code. Add one if any of those apply.'
-    });
-  }
+  // No /instructions check here. The guideline asks for the page only when the template uses GSAP custom
+  // code, advanced interactions, hidden components or inline SVG code, and the Designer page list holds none
+  // of that. The GSAP cases are checked on the published site (reviewer-standards, review-note-checks).
 
   if (!hasCustom404) {
     issues.push({

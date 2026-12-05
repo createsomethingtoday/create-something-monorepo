@@ -520,6 +520,26 @@ describe('Designer Validator', () => {
 		expect(requiredPages!.issues.filter(i => i.severity === 'error')).toEqual([]);
 	});
 
+	it('does not ask for an /instructions page: the Designer page list cannot tell whether the template needs one', async () => {
+		const result = await validateDesignerData({
+			variables: { collections: [] },
+			components: [],
+			styles: [],
+			pages: [
+				{ id: 'p1', name: 'Home', slug: '', type: 'Page', isHomePage: true, publishPath: '/' },
+				{ id: 'p2', name: 'Style Guide', slug: 'style-guide', type: 'Page', publishPath: '/style-guide' },
+				{ id: 'p3', name: 'Licenses', slug: 'licenses', type: 'Page', publishPath: '/licenses' },
+				{ id: 'p4', name: 'Changelog', slug: 'changelog', type: 'Page', publishPath: '/changelog' },
+				{ id: 'p5', name: '404 Not Found', slug: '404', type: 'Page', publishPath: '/404' }
+			],
+			assets: []
+		} as any);
+
+		const requiredPages = result.categories.find(c => c.category === 'Required Pages');
+		expect(requiredPages!.issues.map(i => i.id)).toEqual(['required-pages.complete']);
+		expect(requiredPages!.stats).toMatchObject({ hasInstructions: false });
+	});
+
 	it('reports missing, duplicate, and CMS-template SEO metadata from Designer API data as errors', async () => {
 		const result = await validateDesignerData({
 			variables: { collections: [] },
@@ -1549,6 +1569,23 @@ describe('Content Validator', () => {
 			linkOnlyChecks as any
 		);
 		expect(singlePage.some(i => i.id === 'required-pages-not-linked')).toBe(false);
+	});
+
+	it('accepts a link to the Licenses page under another spelling or folder, and still reports a site with no Licenses link', () => {
+		const reported = (licensesLink: string[]) =>
+			generateContentIssues(
+				[
+					linkAuditPage('https://example.com', ['/style-guide', '/changelog', ...licensesLink]),
+					linkAuditPage('https://example.com/about', ['/'])
+				] as any,
+				linkOnlyChecks as any
+			).find(i => i.id === 'required-pages-not-linked');
+
+		for (const path of ['/license', '/licensing', '/info/licenses', '/info/license/', '/Licenses']) {
+			expect(reported([path]), path).toBeUndefined();
+		}
+		expect(reported([])!.message).toContain('/licenses');
+		expect(reported(['/about-us', '/licensed-by-us'])!.message).toContain('/licenses');
 	});
 
 	it('counts images without a positive width and height, skipping background video fallbacks', async () => {
