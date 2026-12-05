@@ -32,6 +32,8 @@ export const MAX_SEARCH_QUANTIFIERS_PER_BRANCH = 1;
 export const MAX_SEARCH_REPEAT = 100;
 export const BOUNDED_SEARCH_PIECE_CHARS = 300;
 export const MAX_BOUNDED_SEARCH_CHARS = 200_000;
+/** The longest alt text that `search.alt_matches` shows in full. */
+export const MAX_ALT_MATCH_CHARS = 300;
 
 export interface PublishedPageTextInput {
   published_url: string;
@@ -358,7 +360,9 @@ export function searchPage(regex: RegExp, text: string, images: readonly PageIma
         cut = true;
         break;
       }
-      const flatLine = line.replace(/\s+/g, ' ').slice(0, MAX_BOUNDED_SEARCH_CHARS - searched);
+      const fullLine = line.replace(/\s+/g, ' ');
+      const flatLine = fullLine.slice(0, MAX_BOUNDED_SEARCH_CHARS - searched);
+      if (flatLine.length < fullLine.length) cut = true;
       searched += flatLine.length;
       pieces(flatLine, BOUNDED_SEARCH_PIECE_CHARS).forEach((piece, index) => collect(flatLine, piece, index * BOUNDED_SEARCH_PIECE_CHARS));
     }
@@ -373,10 +377,12 @@ export function searchPage(regex: RegExp, text: string, images: readonly PageIma
   for (const image of images) {
     if (!image.alt) continue;
     const alt = bounded ? image.alt.slice(0, BOUNDED_SEARCH_PIECE_CHARS) : image.alt;
-    const hits = [...alt.matchAll(regex)].filter((match) => match[0].length > 0).length;
+    // Counted one at a time: a list of all matches of a long alt text would use much memory.
+    let hits = 0;
+    for (const match of alt.matchAll(regex)) if (match[0].length > 0) hits += 1;
     if (hits === 0) continue;
     altHits += hits;
-    if (altMatches.length < MAX_SEARCH_CONTEXTS) altMatches.push({ file: image.file, alt: image.alt });
+    if (altMatches.length < MAX_SEARCH_CONTEXTS) altMatches.push({ file: image.file, alt: image.alt.length > MAX_ALT_MATCH_CHARS ? `${image.alt.slice(0, MAX_ALT_MATCH_CHARS)}…` : image.alt });
   }
   if (hitsLeftOut > 0) notes.push(`Only the first ${MAX_SEARCH_CONTEXTS} distinct contexts are kept. ${hitsLeftOut} more hit(s) have a context that is not in the list: text_hits counts them, text_contexts does not.`);
   return {

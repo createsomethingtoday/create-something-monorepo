@@ -294,3 +294,18 @@ test('a broad pattern keeps only the contexts that the answer holds', () => {
   assert.equal(result.text_contexts_left_out + result.text_contexts.reduce((sum, entry) => sum + entry.count, 0), 5000);
   assert.match(result.notes.at(-1)!, /first 40 distinct contexts/);
 });
+
+test('a search that stops inside the last line says that the text was cut', () => {
+  const text = `${'x'.repeat(200_001)}lorem`;
+  const result = searchPage(compileSearchPattern('lorem+', false), text, [], 'lorem+', false);
+  assert.equal(result.text_hits, 0);
+  assert.ok(result.notes.some((note) => /first 200000 characters/.test(note)));
+});
+
+test('the hits in a long alt text are counted', () => {
+  const image = { file: 'hero.webp', src: 'https://cdn.example.com/hero.webp', alt: 'a'.repeat(50_000), decorative: false };
+  const result = searchPage(compileSearchPattern('a', false), '', [image as never], 'a', false);
+  assert.equal(result.alt_hits, 50_000);
+  assert.equal(result.alt_matches.length, 1);
+  assert.equal(result.alt_matches[0]!.alt.length, 301, 'a long alt text is cut in the answer');
+});
