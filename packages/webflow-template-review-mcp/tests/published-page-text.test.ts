@@ -357,3 +357,9 @@ test('HTML with many start tags that have no end tag is read in one pass', () =>
   assert.deepEqual(extractMetaTags(page).meta, [{ key: 'description', content: 'd' }]);
   assert.deepEqual(extractVisibleText(page).text.split('\n'), ['One', 'Two', 'open', 'text', 'end']);
 });
+
+test('a custom element whose name starts with svg, template or h1 is not read as that element', () => {
+  const html = '<body-wrap></body-wrap><body><svg-icon></svg-icon><template-card>card</template-card><h1-fancy>x</h1-fancy><h1>About us</h1><p>Lorem ipsum</p><svg/><p>after</p></body>';
+  assert.deepEqual(extractVisibleText(html).text.split('\n'), ['cardx', 'About us', 'Lorem ipsum']);
+  assert.deepEqual(extractHeadings(html), [{ level: 1, text: 'About us' }]);
+});

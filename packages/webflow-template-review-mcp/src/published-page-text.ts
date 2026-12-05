@@ -225,7 +225,8 @@ function findEndTag(html: string, name: string, from: number): { start: number; 
  * A part with no end is removed with all the text after it, as a browser does for a script or a comment.
  */
 function stripNonVisible(html: string): string {
-  const opener = /<!--|<(script|style|svg|noscript|template)\b/gi;
+  // The name must be complete: `<svg-icon>` is a custom element, not `<svg>`.
+  const opener = /<!--|<(script|style|svg|noscript|template)(?=[\s/>])/gi;
   let out = '';
   let at = 0;
   for (;;) {
@@ -247,7 +248,7 @@ function stripNonVisible(html: string): string {
 
 /** The first `<name ...>...</name>` of the HTML: where it starts, its inner HTML, and where it ends. */
 function firstElement(html: string, name: string): { start: number; inner: string; after: number } | null {
-  const start = html.search(new RegExp(`<${name}\\b`, 'i'));
+  const start = html.search(new RegExp(`<${name}(?=[\\s/>])`, 'i'));
   if (start === -1) return null;
   const open = html.indexOf('>', start);
   if (open === -1) return null;
@@ -256,7 +257,7 @@ function firstElement(html: string, name: string): { start: number; inner: strin
 }
 
 function bodyOf(html: string): string {
-  const start = html.search(/<body\b/i);
+  const start = html.search(/<body(?=[\s/>])/i);
   if (start !== -1) return html.slice(start);
   const head = firstElement(html, 'head');
   return head ? `${html.slice(0, head.start)} ${html.slice(head.after)}` : html;
@@ -349,7 +350,7 @@ export function extractMetaTags(html: string): { meta: PageMetaTag[]; total: num
 export function extractHeadings(html: string): PageHeading[] {
   const headings: PageHeading[] = [];
   const body = bodyOf(stripNonVisible(html));
-  const opener = /<h([1-6])\b/gi;
+  const opener = /<h([1-6])(?=[\s/>])/gi;
   // A level whose end tag was not found one time is not searched again: the search would read the rest once more.
   const noEndTag = new Set<string>();
   for (;;) {
