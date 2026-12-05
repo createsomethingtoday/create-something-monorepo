@@ -285,3 +285,12 @@ test('the HTML limit applies while the body is read', async () => {
   assert.ok(pulled <= 6, `the read stops near the limit (${pulled} chunks)`);
   assert.ok(result.notes.some((note) => /only the first part was read/.test(note)));
 });
+
+test('a broad pattern keeps only the contexts that the answer holds', () => {
+  const text = Array.from({ length: 5000 }, (_, index) => `item ${index}`).join(' ');
+  const result = searchPage(compileSearchPattern('item', false), text, [], 'item', false);
+  assert.equal(result.text_hits, 5000);
+  assert.equal(result.text_contexts.length, 40);
+  assert.equal(result.text_contexts_left_out + result.text_contexts.reduce((sum, entry) => sum + entry.count, 0), 5000);
+  assert.match(result.notes.at(-1)!, /first 40 distinct contexts/);
+});

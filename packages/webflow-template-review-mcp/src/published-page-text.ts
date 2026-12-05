@@ -73,6 +73,7 @@ export interface PageSearchResult {
   text_hits: number;
   /** Each distinct hit with 45 characters before and after it, and how many times that context occurs. */
   text_contexts: Array<{ context: string; count: number }>;
+  /** The number of hits with a context that is not in `text_contexts` (the list holds the first 40 distinct contexts). */
   text_contexts_left_out: number;
   alt_hits: number;
   alt_matches: Array<{ file: string; alt: string }>;
@@ -335,13 +336,18 @@ export function searchPage(regex: RegExp, text: string, images: readonly PageIma
   const notes: string[] = [];
   const contexts = new Map<string, number>();
   let textHits = 0;
+  let hitsLeftOut = 0;
   const collect = (source: string, piece: string, pieceStart: number) => {
     for (const match of piece.matchAll(regex)) {
       if (match[0].length === 0) continue;
       textHits += 1;
       const at = pieceStart + (match.index ?? 0);
       const context = source.slice(Math.max(0, at - SEARCH_CONTEXT_CHARS), at + match[0].length + SEARCH_CONTEXT_CHARS).trim();
-      contexts.set(context, (contexts.get(context) ?? 0) + 1);
+      // Only the contexts that the answer can hold are kept, so a broad pattern cannot fill the memory.
+      const seen = contexts.get(context);
+      if (seen !== undefined) contexts.set(context, seen + 1);
+      else if (contexts.size < MAX_SEARCH_CONTEXTS) contexts.set(context, 1);
+      else hitsLeftOut += 1;
     }
   };
   if (bounded) {
@@ -372,13 +378,13 @@ export function searchPage(regex: RegExp, text: string, images: readonly PageIma
     altHits += hits;
     if (altMatches.length < MAX_SEARCH_CONTEXTS) altMatches.push({ file: image.file, alt: image.alt });
   }
-  const all = [...contexts.entries()].map(([context, count]) => ({ context, count }));
+  if (hitsLeftOut > 0) notes.push(`Only the first ${MAX_SEARCH_CONTEXTS} distinct contexts are kept. ${hitsLeftOut} more hit(s) have a context that is not in the list: text_hits counts them, text_contexts does not.`);
   return {
     pattern,
     case_sensitive: caseSensitive,
     text_hits: textHits,
-    text_contexts: all.slice(0, MAX_SEARCH_CONTEXTS),
-    text_contexts_left_out: Math.max(0, all.length - MAX_SEARCH_CONTEXTS),
+    text_contexts: [...contexts.entries()].map(([context, count]) => ({ context, count })),
+    text_contexts_left_out: hitsLeftOut,
     alt_hits: altHits,
     alt_matches: altMatches,
     notes,
