@@ -103,7 +103,8 @@ function withoutReferencers(web: ReturnType<typeof fakeWebflow>) {
   return web;
 }
 
-function fakeAirtable(fields: Record<string, unknown>, options: { failComment?: boolean; publishedOwners?: AirtableRecord[] } = {}) {
+function fakeAirtable(fields: Record<string, unknown>, options: { failComment?: boolean; failCommentTimes?: number; publishedOwners?: AirtableRecord[] } = {}) {
+  let commentFailuresLeft = options.failCommentTimes ?? 0;
   const record: AirtableRecord = { id: ASSET, createdTime: '', fields: { [F.type]: 'Template🏗️', ...fields } } as AirtableRecord;
   const comments: Array<{ id: string; text: string; createdTime: string }> = [];
   const writes: Array<Record<string, unknown>> = [];
@@ -116,6 +117,10 @@ function fakeAirtable(fields: Record<string, unknown>, options: { failComment?: 
     },
     addAssetComment: async (_id: string, text: string) => {
       if (options.failComment) throw new Error('comments not permitted');
+      if (commentFailuresLeft > 0) {
+        commentFailuresLeft -= 1;
+        throw new Error('comment write failed once');
+      }
       comments.unshift({ id: `com${comments.length}`, text, createdTime: '' });
       return { id: `com${comments.length}` };
     },
@@ -232,20 +237,51 @@ test('a delist with no referencers writes no comment, so it succeeds when commen
   assert.equal(at.comments.length, 0);
 });
 
-test('a delist with referencers stops before stripping them when the snapshot comment cannot be written', async () => {
+test('a delist with referencers finishes the CMS step when the snapshot comment cannot be written, and warns', async () => {
   const web = fakeWebflow();
   const at = fakeAirtable(publishedFields, { failComment: true });
-  await assert.rejects(
-    delist(at, web.config, { mode: 'temporary' }),
-    (error: { code?: string }) => error.code === 'DELIST_PARTIAL_REFERENCER_SNAPSHOT_FAILED',
-  );
-  // Airtable is already Delisted; the CMS is untouched, so no link is lost.
+  const result = (await delist(at, web.config, { mode: 'temporary' })) as Awaited<ReturnType<typeof delist>> & {
+    warnings?: string[];
+    snapshot_not_saved?: { referencers: Record<string, Array<{ itemId: string }>> };
+  };
+
+  // Airtable says Delisted and the CMS agrees: the listing is down.
   assert.deepEqual(at.writes, [{ [F.marketplaceStatus]: '4️⃣Delisted☠️', [F.cmsStatus]: 'Archived' }]);
-  assert.equal(web.live.has(TARGET), true);
-  assert.equal(web.staged.get(TARGET)?.isArchived, false);
-  assert.deepEqual(web.live.get(REF_B)?.related, [TARGET]);
-  assert.deepEqual(web.live.get(TAG)?.related, [TARGET, REF_A]);
-  assert.ok(web.calls.every((call) => !call.startsWith('PATCH ')), 'no item was patched');
+  assert.equal(result.verified, true);
+  assert.equal(web.live.has(TARGET), false);
+  assert.equal(web.staged.get(TARGET)?.isArchived, true);
+  assert.ok(result.cms_items[0]!.referencers_stripped.length > 0, 'the links were removed so the unpublish could finish');
+
+  // The comment was not written; the answer says so and carries the list that the comment would hold.
+  assert.equal(at.comments.length, 0);
+  assert.equal(result.warnings?.length, 1);
+  assert.match(result.warnings![0]!, /^DELIST_SNAPSHOT_COMMENT_NOT_WRITTEN/);
+  assert.match(result.warnings![0]!, /comments not permitted/);
+  assert.deepEqual(
+    result.snapshot_not_saved?.referencers[TARGET]?.map((ref) => ref.itemId).sort(),
+    result.cms_items[0]!.referencers_stripped.map((ref) => ref.itemId).sort(),
+  );
+});
+
+test('a snapshot comment that fails once is written after the CMS step, with no warning', async () => {
+  const web = fakeWebflow();
+  const at = fakeAirtable(publishedFields, { failCommentTimes: 1 });
+  const result = (await delist(at, web.config, { mode: 'temporary' })) as Awaited<ReturnType<typeof delist>> & { warnings?: string[]; snapshot_not_saved?: unknown };
+
+  assert.equal(result.verified, true);
+  assert.equal(web.live.has(TARGET), false);
+  assert.equal(result.warnings, undefined);
+  assert.equal(result.snapshot_not_saved, undefined);
+  assert.equal(at.comments.length, 1);
+  assert.match(at.comments[0]!.text, /^\[template-review:delist-snapshot v1\]/);
+});
+
+test('a delist whose snapshot comment is written has no warning', async () => {
+  const web = fakeWebflow();
+  const at = fakeAirtable(publishedFields);
+  const result = (await delist(at, web.config, { mode: 'temporary' })) as Awaited<ReturnType<typeof delist>> & { warnings?: string[] };
+  assert.equal(result.warnings, undefined);
+  assert.equal(at.comments.length, 1);
 });
 
 test('an asset with several CMS items changes nothing when the snapshot comment cannot be written', async () => {

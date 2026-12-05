@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+
+import type { AirtableClient } from '../src/airtable.js';
+import {
+  compileSearchPattern,
+  decodeHtmlEntities,
+  extractHeadings,
+  extractImages,
+  extractMetaTags,
+  extractVisibleText,
+  fetchPublishedPageText,
+} from '../src/published-page-text.js';
+import { PublishedSiteStylesheetError } from '../src/published-site-stylesheet.js';
+import { registerTools, WRITE_TOOL_NAMES } from '../src/tools.js';
+
+const PAGE_URL = 'https://example-template.webflow.io/about';
+
+const PAGE_HTML = `<!DOCTYPE html><!-- Last Published: today --><html lang="en"><head>
+<title>About &amp; Team | Example</title>
+<meta content="We build calm websites &mdash; fast." name="description"/>
+<meta content="About | Example" property="og:title"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link rel="canonical" href="https://example-template.webflow.io/about"/>
+<style>.hidden-in-head { display: none; }</style>
+<script>var headScript = "Lorem ipsum in a script";</script>
+</head><body>
+<div class="nav"><a href="/" class="brand w-nav-brand"><img src="https://cdn.prod.website-files.com/68a1/logo%20mark.svg" alt="Example logo"/></a>
+<a href="/pricing">Pricing</a><a href="#">Blog</a><a>No target</a></div>
+<h1>About the <span>team</span></h1>
+<p>We are 12 people.<br/>Lorem ipsum dolor sit amet.</p>
+<h3>Our&nbsp;values</h3>
+<ul><li>Calm &#8212; always</li><li>Fast &#x2764;</li></ul>
+<img src="https://cdn.prod.website-files.com/68a1/team.jpg?v=2" alt="">
+<img src="/images/office.png">
+<img alt="Lorem placeholder image" data-src="https://cdn.prod.website-files.com/68a1/hero.webp">
+<svg><title>Icon title that is not copy</title><path d="M0 0"/></svg>
+<noscript><p>Enable scripts</p></noscript>
+<script>document.write("lorem from a script")</script>
+<div class="footer"><a href="https://webflow.com/templates">Made in Webflow</a> &copy; 2026</div>
+</body></html>`;
+
+function fetcherFor(routes: Record<string, { status?: number; body?: string; headers?: Record<string, string> }>, calls: Array<{ url: string; redirect?: string }> = []) {
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    calls.push({ url, redirect: init?.redirect });
+    const route = routes[url];
+    if (!route) return new Response('not found', { status: 404 });
+    return new Response(route.status && route.status >= 300 && route.status < 400 ? null : (route.body ?? ''), {
+      status: route.status ?? 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', ...(route.headers ?? {}) },
+    });
+  };
+  return { fetcher, calls };
+}
+
+test('decodeHtmlEntities decodes named and numeric references and leaves an unknown name as written', () => {
+  assert.equal(decodeHtmlEntities('A &amp; B &#8212; C &#x2764; &nbsp;D &unknownname; &copy;'), 'A & B — C ❤  D &unknownname; ©');
+});
+
+test('extractVisibleText keeps link targets, breaks lines on blocks, and drops script, style, svg and noscript', () => {
+  const { text, linkCount } = extractVisibleText(PAGE_HTML);
+  const lines = text.split('\n');
+  assert.ok(lines.includes('[A:/pricing] Pricing'));
+  assert.ok(lines.includes('[A:#] Blog'), 'a placeholder link target is visible');
+  assert.ok(lines.includes('About the team'));
+  assert.ok(lines.includes('We are 12 people.'));
+  assert.ok(lines.includes('Lorem ipsum dolor sit amet.'));
+  assert.ok(lines.includes('Our values'));
+  assert.ok(lines.includes('Calm — always'));
+  assert.ok(lines.some((line) => line.startsWith('[A:https://webflow.com/templates] Made in Webflow')));
+  assert.equal(linkCount, 4, 'an anchor with no href is not a link target');
+  for (const hidden of ['headScript', 'from a script', 'Icon title', 'Enable scripts', 'hidden-in-head', 'About & Team']) {
+    assert.equal(text.includes(hidden), false, hidden);
+  }
+});
+
+test('extractHeadings, extractImages and extractMetaTags read the page parts', () => {
+  assert.deepEqual(extractHeadings(PAGE_HTML), [
+    { level: 1, text: 'About the team' },
+    { level: 3, text: 'Our values' },
+  ]);
+  assert.deepEqual(extractImages(PAGE_HTML), [
+    { file: 'logo mark.svg', alt: 'Example logo' },
+    { file: 'team.jpg', alt: '' },
+    { file: 'office.png', alt: null },
+    { file: 'hero.webp', alt: 'Lorem placeholder image' },
+  ]);
+  assert.deepEqual(extractMetaTags(PAGE_HTML).meta, [
+    { key: 'description', content: 'We build calm websites — fast.' },
+    { key: 'og:title', content: 'About | Example' },
+    { key: 'viewport', content: 'width=device-width, initial-scale=1' },
+    { key: 'canonical', content: 'https://example-template.webflow.io/about' },
+  ]);
+});
+
+test('fetchPublishedPageText returns the text, headings, meta tags and images of the page', async () => {
+  const { fetcher, calls } = fetcherFor({ [PAGE_URL]: { body: PAGE_HTML } });
+  const result = await fetchPublishedPageText({ published_url: `${PAGE_URL}#team` }, { fetcher });
+
+  assert.deepEqual(calls, [{ url: PAGE_URL, redirect: 'manual' }]);
+  assert.equal(result.final_url, PAGE_URL);
+  assert.equal(result.title, 'About & Team | Example');
+  assert.equal(result.lang, 'en');
+  assert.equal(result.headings_total, 2);
+  assert.equal(result.images_total, 4);
+  assert.equal(result.images_without_alt_attribute, 1);
+  assert.equal(result.images_with_empty_alt, 1);
+  assert.equal(result.link_count, 4);
+  assert.equal(result.search, null);
+  assert.equal(result.text_truncated, false);
+  assert.equal(result.next_offset, null);
+  assert.equal(result.text_total_chars, result.text!.length);
+  assert.match(result.notes[0]!, /no script run/);
+});
+
+test('search matches the visible text and the alt text, and leaves the page text out', async () => {
+  const { fetcher } = fetcherFor({ [PAGE_URL]: { body: PAGE_HTML } });
+  const result = await fetchPublishedPageText({ published_url: PAGE_URL, search: 'lorem|placeholder' }, { fetcher });
+
+  assert.equal('text' in result, false, 'a search answer is the hits');
+  assert.equal(result.search?.text_hits, 1, 'the script text is not visible text');
+  assert.match(result.search!.text_contexts[0]!.context, /We are 12 people\. Lorem ipsum dolor sit amet\./);
+  assert.equal(result.search?.alt_hits, 2);
+  assert.deepEqual(result.search?.alt_matches, [{ file: 'hero.webp', alt: 'Lorem placeholder image' }]);
+
+  const sensitive = await fetchPublishedPageText({ published_url: PAGE_URL, search: 'lorem', case_sensitive: true, include_text: true }, { fetcher });
+  assert.equal(sensitive.search?.text_hits, 0);
+  assert.equal(sensitive.search?.alt_hits, 0);
+  assert.equal(typeof sensitive.text, 'string', 'include_text=true returns the text with the hits');
+
+  // A link target is part of the text, so a search finds a placeholder link.
+  const links = await fetchPublishedPageText({ published_url: PAGE_URL, search: '\\[A:#\\]' }, { fetcher });
+  assert.equal(links.search?.text_hits, 1);
+});
+
+test('the text is paged with max_chars and offset', async () => {
+  const { fetcher } = fetcherFor({ [PAGE_URL]: { body: `<html><body><p>${'word '.repeat(400)}</p></body></html>` } });
+  const first = await fetchPublishedPageText({ published_url: PAGE_URL, max_chars: 500 }, { fetcher });
+  assert.equal(first.text_chars_returned, 500);
+  assert.equal(first.text_truncated, true);
+  assert.equal(first.next_offset, 500);
+  const last = await fetchPublishedPageText({ published_url: PAGE_URL, max_chars: 200_000, offset: first.next_offset! }, { fetcher });
+  assert.equal(last.text_truncated, false);
+  assert.equal(first.text_total_chars, 500 + last.text_chars_returned!);
+});
+
+test('only a published *.webflow.io address is fetched', async () => {
+  const { fetcher, calls } = fetcherFor({});
+  for (const bad of [
+    'https://example.com/',
+    'http://example-template.webflow.io/',
+    'https://webflow.io/',
+    'https://preview.webflow.com/preview/example-template',
+    'https://example-template.webflow.io.example.com/',
+    'https://cdn.prod.website-files.com/68a1/page.html',
+    'https://127.0.0.1/',
+  ]) {
+    await assert.rejects(
+      fetchPublishedPageText({ published_url: bad }, { fetcher }),
+      (error: unknown) => error instanceof PublishedSiteStylesheetError && error.code === 'INVALID_PUBLISHED_URL',
+      bad,
+    );
+  }
+  assert.equal(calls.length, 0, 'a refused address costs no network call');
+});
+
+test('a redirect inside the published site is followed; a redirect to another host is not', async () => {
+  const inside = fetcherFor({
+    'https://example-template.webflow.io/old': { status: 301, headers: { Location: '/about' } },
+    [PAGE_URL]: { body: PAGE_HTML },
+  });
+  const moved = await fetchPublishedPageText({ published_url: 'https://example-template.webflow.io/old' }, { fetcher: inside.fetcher });
+  assert.equal(moved.final_url, PAGE_URL);
+  assert.ok(moved.notes.some((note) => note.includes(`redirected to ${PAGE_URL}`)));
+
+  for (const location of ['https://example.com/landing', 'http://example-template.webflow.io/about', 'https://169.254.169.254/latest/meta-data']) {
+    const outside = fetcherFor({ 'https://example-template.webflow.io/old': { status: 302, headers: { Location: location } } });
+    await assert.rejects(
+      fetchPublishedPageText({ published_url: 'https://example-template.webflow.io/old' }, { fetcher: outside.fetcher }),
+      (error: unknown) => error instanceof PublishedSiteStylesheetError && error.code === 'REDIRECT_OFF_PUBLISHED_HOST',
+      location,
+    );
+    assert.equal(outside.calls.length, 1, `the redirect to ${location} was not fetched`);
+  }
+
+  const loop = fetcherFor({ 'https://example-template.webflow.io/loop': { status: 302, headers: { Location: '/loop' } } });
+  await assert.rejects(
+    fetchPublishedPageText({ published_url: 'https://example-template.webflow.io/loop' }, { fetcher: loop.fetcher }),
+    (error: unknown) => error instanceof PublishedSiteStylesheetError && error.code === 'TOO_MANY_REDIRECTS',
+  );
+});
+
+test('a page that is not found is an error with the status', async () => {
+  const { fetcher } = fetcherFor({});
+  await assert.rejects(
+    fetchPublishedPageText({ published_url: 'https://example-template.webflow.io/missing' }, { fetcher }),
+    (error: unknown) => error instanceof PublishedSiteStylesheetError && error.code === 'PUBLISHED_SITE_HTTP_ERROR' && error.status === 404,
+  );
+});
+
+test('a search pattern that is not valid, or that can run for a very long time, is refused before the fetch', async () => {
+  const { fetcher, calls } = fetcherFor({ [PAGE_URL]: { body: PAGE_HTML } });
+  for (const pattern of ['(unclosed', '(a+)+$', '(\\w*)*x', '(?:a|b+){2,}', 'x'.repeat(201)]) {
+    await assert.rejects(
+      fetchPublishedPageText({ published_url: PAGE_URL, search: pattern }, { fetcher }),
+      (error: unknown) => error instanceof PublishedSiteStylesheetError && error.code === 'INVALID_SEARCH_PATTERN',
+      pattern,
+    );
+  }
+  assert.equal(calls.length, 0);
+  assert.ok(compileSearchPattern('lorem\\s+ipsum|\\bTODO\\b|(?:coming soon)', false) instanceof RegExp);
+});
+
+test('template_review_get_published_page_text is a read-only tool that read-only sessions see', async () => {
+  const names: string[] = [];
+  const handlers = new Map<string, (args: Record<string, unknown>) => Promise<{ content: Array<{ text?: string }>; isError?: boolean }>>();
+  const annotations = new Map<string, Record<string, unknown>>();
+  const server = {
+    registerTool() {},
+    tool(name: string, ...args: unknown[]) {
+      names.push(name);
+      handlers.set(name, args.at(-1) as never);
+      if (args.length >= 4) annotations.set(name, args.at(-2) as Record<string, unknown>);
+    },
+  } as unknown as McpServer;
+  const { fetcher } = fetcherFor({ [PAGE_URL]: { body: PAGE_HTML } });
+  registerTools(server, () => ({}) as AirtableClient, () => null, { fetcher }, { allowWrites: false });
+
+  const tool = 'template_review_get_published_page_text';
+  assert.ok(names.includes(tool));
+  assert.equal(WRITE_TOOL_NAMES.has(tool), false);
+  assert.equal(annotations.get(tool)?.readOnlyHint, true);
+
+  const ok = JSON.parse((await handlers.get(tool)!({ published_url: PAGE_URL, search: 'lorem' })).content[0]!.text!) as { ok: boolean; data: { search: { text_hits: number }; headings: unknown[] } };
+  assert.equal(ok.ok, true);
+  assert.equal(ok.data.search.text_hits, 1);
+  assert.equal(ok.data.headings.length, 2);
+
+  const refused = await handlers.get(tool)!({ published_url: 'https://example.com/' });
+  assert.equal(refused.isError, true);
+  assert.equal((JSON.parse(refused.content[0]!.text!) as { error: { code: string } }).error.code, 'INVALID_PUBLISHED_URL');
+});
