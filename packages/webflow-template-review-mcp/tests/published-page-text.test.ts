@@ -204,7 +204,7 @@ test('a page that is not found is an error with the status', async () => {
 
 test('a search pattern that is not valid, or that can run for a very long time, is refused before the fetch', async () => {
   const { fetcher, calls } = fetcherFor({ [PAGE_URL]: { body: PAGE_HTML } });
-  for (const pattern of ['(unclosed', '(a+)+$', '(\\w*)*x', '(?:a|b+){2,}', '(a|aa)+$', '(a|a)(a|a)b', 'a?a?a?b', '\\d+\\s*px', '(?=a)b', '(?<n>a)', '(a)\\1', 'a{1,500}', 'a+|b+|c+|d+|e+', 'x'.repeat(201)]) {
+  for (const pattern of ['(unclosed', '(a+)+$', '(\\w*)*x', '(?:a|b+){2,}', '(a|aa)+$', '[]|(a|aa)+$', '[^]|(a|aa)+$', '[]a?a?a?b', '(a|a)(a|a)b', 'a?a?a?b', '\\d+\\s*px', '(?=a)b', '(?<n>a)', '(a)\\1', 'a{1,500}', 'a+|b+|c+|d+|e+', 'x'.repeat(201)]) {
     await assert.rejects(
       fetchPublishedPageText({ published_url: PAGE_URL, search: pattern }, { fetcher }),
       (error: unknown) => error instanceof PublishedSiteStylesheetError && error.code === 'INVALID_SEARCH_PATTERN',
@@ -308,4 +308,11 @@ test('the hits in a long alt text are counted', () => {
   assert.equal(result.alt_hits, 50_000);
   assert.equal(result.alt_matches.length, 1);
   assert.equal(result.alt_matches[0]!.alt.length, 301, 'a long alt text is cut in the answer');
+});
+
+test('a pattern with a quantifier searches each piece of a long alt text', () => {
+  const image = { file: 'hero.webp', src: 'https://cdn.example.com/hero.webp', alt: `${'x'.repeat(301)}lorem`, decorative: false };
+  const result = searchPage(compileSearchPattern('lorem+', false), '', [image as never], 'lorem+', false);
+  assert.equal(result.alt_hits, 1);
+  assert.match(result.notes[0]!, /each alt text in pieces of 300 characters/);
 });

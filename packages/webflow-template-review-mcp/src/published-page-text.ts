@@ -279,9 +279,8 @@ function scanSearchPattern(pattern: string): { quantifiers: number } | { refused
       if (/[1-9k]/.test(next)) return { refused: 'search cannot use a backreference.' };
       i += 1;
     } else if (char === '[') {
+      // In JavaScript the first `]` that is not escaped ends the class, also for the empty classes `[]` and `[^]`.
       i += 1;
-      if (pattern[i] === '^') i += 1;
-      if (pattern[i] === ']') i += 1;
       while (i < pattern.length && pattern[i] !== ']') i += pattern[i] === '\\' ? 2 : 1;
     } else if (char === '(') {
       if (pattern[i + 1] === '?' && pattern[i + 2] !== ':') return { refused: 'search cannot use a lookahead, a lookbehind or a named group.' };
@@ -366,7 +365,7 @@ export function searchPage(regex: RegExp, text: string, images: readonly PageIma
       searched += flatLine.length;
       pieces(flatLine, BOUNDED_SEARCH_PIECE_CHARS).forEach((piece, index) => collect(flatLine, piece, index * BOUNDED_SEARCH_PIECE_CHARS));
     }
-    notes.push(`The pattern has a quantifier, so it ran on each line of text in pieces of ${BOUNDED_SEARCH_PIECE_CHARS} characters: a hit that goes across a line end or a piece end is not found. A pattern with no quantifier runs on the full text.`);
+    notes.push(`The pattern has a quantifier, so it ran on each line of text and on each alt text in pieces of ${BOUNDED_SEARCH_PIECE_CHARS} characters: a hit that goes across a line end or a piece end is not found. A pattern with no quantifier runs on the full text.`);
     if (cut) notes.push(`Only the first ${MAX_BOUNDED_SEARCH_CHARS} characters of the text were searched.`);
   } else {
     const flat = text.replace(/\s+/g, ' ');
@@ -374,16 +373,25 @@ export function searchPage(regex: RegExp, text: string, images: readonly PageIma
   }
   const altMatches: Array<{ file: string; alt: string }> = [];
   let altHits = 0;
+  let altSearched = 0;
+  let altCut = false;
   for (const image of images) {
     if (!image.alt) continue;
-    const alt = bounded ? image.alt.slice(0, BOUNDED_SEARCH_PIECE_CHARS) : image.alt;
     // Counted one at a time: a list of all matches of a long alt text would use much memory.
     let hits = 0;
-    for (const match of alt.matchAll(regex)) if (match[0].length > 0) hits += 1;
+    let altPieces = [image.alt];
+    if (bounded) {
+      const alt = image.alt.slice(0, Math.max(0, MAX_BOUNDED_SEARCH_CHARS - altSearched));
+      if (alt.length < image.alt.length) altCut = true;
+      altSearched += alt.length;
+      altPieces = pieces(alt, BOUNDED_SEARCH_PIECE_CHARS);
+    }
+    for (const piece of altPieces) for (const match of piece.matchAll(regex)) if (match[0].length > 0) hits += 1;
     if (hits === 0) continue;
     altHits += hits;
     if (altMatches.length < MAX_SEARCH_CONTEXTS) altMatches.push({ file: image.file, alt: image.alt.length > MAX_ALT_MATCH_CHARS ? `${image.alt.slice(0, MAX_ALT_MATCH_CHARS)}…` : image.alt });
   }
+  if (altCut) notes.push(`Only the first ${MAX_BOUNDED_SEARCH_CHARS} characters of the alt texts were searched.`);
   if (hitsLeftOut > 0) notes.push(`Only the first ${MAX_SEARCH_CONTEXTS} distinct contexts are kept. ${hitsLeftOut} more hit(s) have a context that is not in the list: text_hits counts them, text_contexts does not.`);
   return {
     pattern,
