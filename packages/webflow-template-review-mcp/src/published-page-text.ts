@@ -359,9 +359,29 @@ const BLOCK_DISPLAY = /(?:^|[;{\s])display\s*:\s*(?:block|flex|grid|table|list-i
  * `[data-x]`) is left out. The cost of a wrong class is a space or a line break, not joined words.
  */
 export function blockDisplayClasses(css: string, into: Map<string, string[][]> = new Map()): Map<string, string[][]> {
-  for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!BLOCK_DISPLAY.test(rule[2]!)) continue;
-    for (const selector of rule[1]!.split(',')) {
+  // One pass from start to end. A pattern such as `[^{}]+\{[^{}]*\}` starts again at each character of a long
+  // part that has no brace (a comment at the end of the file), and a timeout cannot stop a pattern that runs.
+  const brace = /[{}]/g;
+  const nextBrace = (from: number): number => {
+    brace.lastIndex = from;
+    return brace.exec(css)?.index ?? -1;
+  };
+  let selectorStart = 0;
+  let at = nextBrace(0);
+  while (at !== -1) {
+    const next = nextBrace(at + 1);
+    // A rule with declarations is `{` and then `}` with no brace between them. The `{` of `@media` is not.
+    if (css[at] !== '{' || next === -1 || css[next] !== '}') {
+      selectorStart = at + 1;
+      at = next;
+      continue;
+    }
+    const selectors = css.slice(selectorStart, at);
+    const declarations = css.slice(at + 1, next);
+    selectorStart = next + 1;
+    at = nextBrace(next + 1);
+    if (!BLOCK_DISPLAY.test(declarations)) continue;
+    for (const selector of selectors.split(',')) {
       const last = selector.trim().split(/[\s>+~]+/).pop() ?? '';
       if (/[:[@]/.test(last)) continue;
       const classes = [...last.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((match) => match[1]!);

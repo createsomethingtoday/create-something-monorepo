@@ -449,3 +449,12 @@ test('a > in a quoted attribute of a heading tag does not end the tag (CRE-2700)
     { level: 3, text: 'Next' },
   ]);
 });
+
+test('blockDisplayClasses reads a long part of the CSS that has no brace one time', () => {
+  // A comment with no brace, such as a source map comment at the end of the file. A scan that starts again at
+  // each character of it takes minutes for this size.
+  const css = `.a{display:block}/*${'x'.repeat(1_500_000)}*/@media (min-width:1px){.b{display:grid}}${' y'.repeat(700_000)}`;
+  const started = Date.now();
+  assert.deepEqual([...blockDisplayClasses(css).keys()], ['a', 'b']);
+  assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started}ms`);
+});
