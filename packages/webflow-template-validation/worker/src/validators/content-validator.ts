@@ -46,6 +46,7 @@ import {
 	type MarkupNode
 } from './reviewer-standards';
 import { generateReviewNoteIssues, uncheckedInternalTargets } from './review-note-checks';
+import { isLicensesPath } from '../utils/licenses-path';
 
 const LOREM_IPSUM_PATTERNS = [
 	/lorem\s+ipsum/i,
@@ -2008,6 +2009,7 @@ function generateLinkValidationIssues(pages: AnalyzedPage[]): ValidationIssue[] 
 			// Tolerate near-miss link targets (e.g. /license) so the slug check —
 			// not this reachability check — reports slug problems.
 			const fragment = slug.split('-')[0];
+			if (slug === 'licenses' && [...allInternalPaths].some(isLicensesPath)) return false;
 			return ![...allInternalPaths].some(path => path.includes(fragment));
 		});
 
