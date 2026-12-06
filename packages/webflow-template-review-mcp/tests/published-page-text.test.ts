@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { AirtableClient } from '../src/airtable.js';
 import {
+  blockDisplayClasses,
   compileSearchPattern,
   decodeHtmlEntities,
   extractHeadings,
@@ -13,6 +14,9 @@ import {
   extractPageTitle,
   extractVisibleText,
   fetchPublishedPageText,
+  MAX_BLOCK_CLASS_CSS_CHARS,
+  MAX_BLOCK_CLASS_STYLESHEET_CHARS,
+  MAX_BLOCK_CLASS_VARIANTS,
   searchPage,
 } from '../src/published-page-text.js';
 import { PublishedSiteStylesheetError } from '../src/published-site-stylesheet.js';
@@ -368,4 +372,204 @@ test('a tag-like string inside a quoted attribute is not an element', () => {
   const html = `<body><div data-example="<script>" title='<!-- <style>'></div><h1>About us</h1><p data-x="<svg>">Lorem ipsum</p><script>var a = "</p>";</script><p>end</p></body>`;
   assert.deepEqual(extractVisibleText(html).text.split('\n'), ['About us', 'Lorem ipsum', 'end']);
   assert.deepEqual(extractHeadings(html), [{ level: 1, text: 'About us' }]);
+});
+
+// The two headings of https://daystead.webflow.io/ as the server sends them: the second line of each heading is a
+// span that the site stylesheet shows as a block. There is no <br> in the markup.
+const BLOCK_SPAN_CSS_URL = 'https://cdn.prod.website-files.com/68a1/css/example-template.webflow.shared.2dc36301c.min.css';
+const BLOCK_SPAN_CSS =
+  '.hero-accent{font-style:italic;margin-top:-.58vw;display:block}.estimate-accent{color:var(--color--lavender);display:block}' +
+  '.link-arrow{display:inline-block}.tag.is-row{display:flex}@media screen and (max-width:991px){.hero-accent{font-size:12.4vw}.note:hover{display:block}}';
+const BLOCK_SPAN_HTML = `<html><head><title>Home</title><link href="${BLOCK_SPAN_CSS_URL}" rel="stylesheet" type="text/css"/></head><body>
+<h1 class="hero-heading">Sun on the roof.<span class="hero-accent">Power after dark.</span></h1>
+<h2 class="estimate-title">What could you<span class="estimate-accent">run after sunset?</span></h2>
+<p>Plan my system <span class="link-arrow">↗</span> Day<span class="note">stead</span> a<span class="tag is-row">b</span>c d<span class="tag">e</span></p>
+</body></html>`;
+
+test('blockDisplayClasses reads the classes that the CSS shows as a block', () => {
+  const classes = blockDisplayClasses(BLOCK_SPAN_CSS);
+  assert.deepEqual([...classes.keys()].sort(), ['estimate-accent', 'hero-accent', 'tag']);
+  assert.deepEqual(classes.get('tag'), [['tag', 'is-row']]);
+});
+
+test('an inline element that the CSS shows as a block does not join the words on each side of it', () => {
+  const classes = blockDisplayClasses(BLOCK_SPAN_CSS);
+  assert.deepEqual(extractHeadings(BLOCK_SPAN_HTML, classes), [
+    { level: 1, text: 'Sun on the roof. Power after dark.' },
+    { level: 2, text: 'What could you run after sunset?' },
+  ]);
+  assert.deepEqual(extractVisibleText(BLOCK_SPAN_HTML, classes).text.split('\n'), [
+    'Sun on the roof.',
+    'Power after dark.',
+    'What could you',
+    'run after sunset?',
+    'Plan my system ↗ Daystead a',
+    'b',
+    'c de',
+  ]);
+  // Without the CSS the markup alone does not say that the span is a block.
+  assert.deepEqual(extractHeadings(BLOCK_SPAN_HTML)[0], { level: 1, text: 'Sun on the roof.Power after dark.' });
+  // A display in the style attribute needs no stylesheet.
+  assert.deepEqual(extractHeadings('<body><h2>What could you<span style="color:red; display: block">run after sunset?</span></h2></body>'), [{ level: 2, text: 'What could you run after sunset?' }]);
+});
+
+test('a <br> is a space in a heading and a line break in the text', () => {
+  const html = '<body><h1>Sun on the roof.<br>Power after dark.</h1><h2>What could you<br/>run after sunset?</h2><p>one<br />two</p></body>';
+  assert.deepEqual(extractHeadings(html), [
+    { level: 1, text: 'Sun on the roof. Power after dark.' },
+    { level: 2, text: 'What could you run after sunset?' },
+  ]);
+  assert.deepEqual(extractVisibleText(html).text.split('\n'), ['Sun on the roof.', 'Power after dark.', 'What could you', 'run after sunset?', 'one', 'two']);
+});
+
+test('fetchPublishedPageText reads the Webflow stylesheet of the page for the block elements', async () => {
+  const pageUrl = 'https://example-template.webflow.io/';
+  const calls: Array<{ url: string; redirect?: string }> = [];
+  const { fetcher } = fetcherFor({ [pageUrl]: { body: BLOCK_SPAN_HTML }, [BLOCK_SPAN_CSS_URL]: { body: BLOCK_SPAN_CSS, headers: { 'Content-Type': 'text/css' } } }, calls);
+  const result = await fetchPublishedPageText({ published_url: pageUrl, search: 'roof\\. Power' }, { fetcher });
+  assert.deepEqual(result.headings.map((heading) => heading.text), ['Sun on the roof. Power after dark.', 'What could you run after sunset?']);
+  assert.equal(result.search?.text_hits, 1);
+  assert.deepEqual(calls.map((call) => call.url), [pageUrl, BLOCK_SPAN_CSS_URL]);
+  assert.equal(calls[1]?.redirect, 'manual');
+  assert.equal(result.notes.some((note) => note.includes('stylesheet')), false);
+
+  // A stylesheet that cannot be read is not an error: the text is as before, and a note says so.
+  const { fetcher: noCss } = fetcherFor({ [pageUrl]: { body: BLOCK_SPAN_HTML } });
+  const joined = await fetchPublishedPageText({ published_url: pageUrl }, { fetcher: noCss });
+  assert.equal(joined.headings[0]?.text, 'Sun on the roof.Power after dark.');
+  assert.ok(joined.notes.some((note) => note.includes('stylesheet') && note.includes('HTTP 404')));
+
+  // A stylesheet on another host is not fetched.
+  const otherCalls: Array<{ url: string; redirect?: string }> = [];
+  const { fetcher: other } = fetcherFor({ [pageUrl]: { body: '<head><link rel="stylesheet" href="https://fonts.example.com/a.css"></head><body><h1>Hi</h1></body>' } }, otherCalls);
+  await fetchPublishedPageText({ published_url: pageUrl }, { fetcher: other });
+  assert.deepEqual(otherCalls.map((call) => call.url), [pageUrl]);
+});
+
+test('a > in a quoted attribute of a heading tag does not end the tag (CRE-2700)', () => {
+  assert.deepEqual(extractHeadings('<body><h2 data-label="a > b" class="x">Title</h2><h3 title=\'1 > 0\'>Next</h3></body>'), [
+    { level: 2, text: 'Title' },
+    { level: 3, text: 'Next' },
+  ]);
+});
+
+test('blockDisplayClasses reads a long part of the CSS that has no brace one time', () => {
+  // A comment with no brace, such as a source map comment at the end of the file. A scan that starts again at
+  // each character of it takes minutes for this size.
+  const css = `.a{display:block}/*${'x'.repeat(1_500_000)}*/@media (min-width:1px){.b{display:grid}}${' y'.repeat(700_000)}`;
+  const started = Date.now();
+  assert.deepEqual([...blockDisplayClasses(css).keys()], ['a', 'b']);
+  assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started}ms`);
+});
+
+test('the style elements of the page are read in one pass, and their classes count', async () => {
+  const pageUrl = 'https://example-template.webflow.io/';
+  const styled = '<head><style media="all">.accent{display:block}</style></head><body><style>.late{display:grid}</style><h1>One<span class="accent">two</span></h1><h2>a<b class="late">b</b></h2></body>';
+  const { fetcher } = fetcherFor({ [pageUrl]: { body: styled } });
+  const result = await fetchPublishedPageText({ published_url: pageUrl }, { fetcher });
+  assert.deepEqual(result.headings.map((heading) => heading.text), ['One two', 'a b']);
+
+  // Many style start tags and no end tag. A search for the end from each start tag reads the rest of the page
+  // again each time.
+  for (const [shape, piece, count] of [['a start tag with no >', '<style ', 40_000], ['a start tag with no end tag', '<style>.x{color:red}', 14_000]] as const) {
+    const unclosed = `<body><h1>Title</h1>${piece.repeat(count)}</body>`;
+    const { fetcher: slow } = fetcherFor({ [pageUrl]: { body: unclosed } });
+    const started = Date.now();
+    const page = await fetchPublishedPageText({ published_url: pageUrl }, { fetcher: slow });
+    const took = Date.now() - started;
+    assert.deepEqual(page.headings, [{ level: 1, text: 'Title' }]);
+    assert.ok(took < 400, `${shape}: took ${took}ms for ${unclosed.length} characters`);
+  }
+});
+
+// Each scan on the path of the tool takes time in proportion to the size of the input. Each test below gives one
+// scan the input that made it read the same text again and again.
+const LIMIT_PAGE_URL = 'https://example-template.webflow.io/';
+async function timedPageText(html: string, routes: Record<string, { status?: number; body?: string; headers?: Record<string, string> }> = {}, config: Record<string, unknown> = {}) {
+  const { fetcher } = fetcherFor({ [LIMIT_PAGE_URL]: { body: html }, ...routes });
+  const started = Date.now();
+  const result = await fetchPublishedPageText({ published_url: LIMIT_PAGE_URL }, { fetcher, ...config });
+  return { result, took: Date.now() - started };
+}
+
+test('link start tags with no > are read in one pass', async () => {
+  // No > after the link start tags: a > later in the page ends the first of them and hides the fault.
+  const html = `<body><h1>Title</h1></body>${'<link '.repeat(40_000)}`;
+  const { result, took } = await timedPageText(html);
+  assert.equal(result.status, 200);
+  assert.ok(took < 400, `took ${took}ms for ${html.length} characters`);
+});
+
+test('html start tags with no > are read in one pass', async () => {
+  const html = `<body><h1>Title</h1></body>${'<html '.repeat(40_000)}`;
+  const { result, took } = await timedPageText(html);
+  assert.equal(result.lang, null);
+  assert.ok(took < 400, `took ${took}ms for ${html.length} characters`);
+  // The first html start tag is the one that is read, and a > in a quoted value does not end it.
+  assert.equal((await timedPageText('<html data-x="a > b" lang="pt-BR"><body></body></html>')).result.lang, 'pt-BR');
+});
+
+test('many compound selectors with one first class do not make the class reader slow', () => {
+  const css = Array.from({ length: 20_000 }, (_unused, index) => `.base.v${index}{display:block}`).join('');
+  let started = Date.now();
+  const classes = blockDisplayClasses(css);
+  assert.ok(Date.now() - started < 300, `many selectors: took ${Date.now() - started}ms for ${css.length} characters`);
+  assert.equal(classes.get('base')?.length, MAX_BLOCK_CLASS_VARIANTS);
+
+  // One selector with very many classes, two times.
+  const long = `${'.a'.repeat(60_000)}{display:block}`;
+  started = Date.now();
+  blockDisplayClasses(long + long);
+  assert.ok(Date.now() - started < 300, `long selector: took ${Date.now() - started}ms`);
+});
+
+test('an element with very many classes is checked in one pass', () => {
+  const names = Array.from({ length: 20_000 }, (_unused, index) => `c${index}`);
+  const classes = blockDisplayClasses(names.map((name) => `.${name}.not-on-the-element{display:block}`).join(''));
+  const html = `<body><h1>One<span class="${names.join(' ')}">two</span></h1></body>`;
+  const started = Date.now();
+  assert.deepEqual(extractHeadings(html, classes), [{ level: 1, text: 'Onetwo' }]);
+  assert.ok(Date.now() - started < 300, `took ${Date.now() - started}ms for ${html.length} characters`);
+});
+
+test('the stylesheet read has a size limit and a time budget, and each limit is a note', async () => {
+  const head = (count: number) => Array.from({ length: count }, (_unused, index) => `<link rel="stylesheet" href="https://cdn.prod.website-files.com/68a1/css/s${index}.css">`).join('');
+  const body = '<body><h1>One<span class="accent">two</span></h1></body>';
+  const cssUrl = (index: number) => `https://cdn.prod.website-files.com/68a1/css/s${index}.css`;
+  const rule = '.accent{display:block}';
+
+  // Size of one stylesheet: the rule after the limit is not read.
+  const big = await timedPageText(`<head>${head(1)}</head>${body}`, { [cssUrl(0)]: { body: `${'/*x*/'.repeat(MAX_BLOCK_CLASS_STYLESHEET_CHARS / 5)}${rule}` } });
+  assert.equal(big.result.headings[0]?.text, 'Onetwo');
+  assert.ok(big.result.notes.some((note) => note.includes(`only the first ${MAX_BLOCK_CLASS_STYLESHEET_CHARS} characters`)), big.result.notes.join(' | '));
+
+  // Total size: each stylesheet is under its own limit, and the last one is past the total.
+  const filler = '/*x*/'.repeat((MAX_BLOCK_CLASS_STYLESHEET_CHARS - 100) / 5);
+  const sheets = Math.ceil(MAX_BLOCK_CLASS_CSS_CHARS / filler.length) + 1;
+  const routes = Object.fromEntries(Array.from({ length: sheets }, (_unused, index) => [cssUrl(index), { body: index === sheets - 1 ? rule : filler }]));
+  const total = await timedPageText(`<head>${head(sheets)}</head>${body}`, routes);
+  assert.equal(total.result.headings[0]?.text, 'Onetwo');
+  assert.ok(total.result.notes.some((note) => note.includes(`limit of ${MAX_BLOCK_CLASS_CSS_CHARS} characters`)), total.result.notes.join(' | '));
+
+  // Time: a stylesheet that does not answer inside the budget is left out, and the page text comes back.
+  const slowFetcher: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === LIMIT_PAGE_URL) return new Response(`<head>${head(1)}</head>${body}`, { headers: { 'Content-Type': 'text/html' } });
+    return new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(new Response(rule)), 5_000);
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      });
+    });
+  };
+  const started = Date.now();
+  const slow = await fetchPublishedPageText({ published_url: LIMIT_PAGE_URL }, { fetcher: slowFetcher, budgetMs: 150 });
+  assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started}ms`);
+  assert.equal(slow.headings[0]?.text, 'Onetwo');
+  assert.ok(slow.notes.some((note) => note.includes('time budget')), slow.notes.join(' | '));
+
+  // Time in the reader itself: it stops at the next check when the budget is over.
+  const stopped = blockDisplayClasses(`${'.x{color:red}'.repeat(5_000)}${rule}`, { stopAt: Date.now() - 1 });
+  assert.equal(stopped.has('accent'), false);
 });
