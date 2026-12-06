@@ -3505,10 +3505,10 @@ export function registerTools(
             ),
             include_record,
           ),
-          post_write_state:
-            rejectionPart && rejectionPart.status === 'ok' && post_write_state.status === 'ok'
-              ? { ...post_write_state, rejection_feedback: rejectionPart.feedback }
-              : post_write_state,
+          // A failed second read stays visible under rejection_feedback, so a partial check never looks fully successful.
+          post_write_state: rejectionPart
+            ? { ...post_write_state, rejection_feedback: rejectionPart.status === 'ok' ? rejectionPart.feedback : rejectionPart }
+            : post_write_state,
         });
       } catch (error) {
         return asError(error);

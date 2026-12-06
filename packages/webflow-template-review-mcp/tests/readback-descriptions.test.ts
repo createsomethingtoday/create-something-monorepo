@@ -131,6 +131,34 @@ test('update_version_review gives a second feedback field its own part', async (
   assert.equal(state.rejection_feedback.field_matches_sent, true);
 });
 
+test('a failed second read-back stays visible under rejection_feedback instead of looking fully verified', async () => {
+  const { client, writes } = statefulClient();
+  let readsAfterWrite = 0;
+  const base = client.getScopedVersion!.bind(client);
+  const failing = {
+    ...client,
+    updateVersionReview: async (id: string, input: Record<string, unknown>) => {
+      const result = await client.updateVersionReview!(id, input as never);
+      readsAfterWrite = 0;
+      return result;
+    },
+    getScopedVersion: async (id: string) => {
+      if (writes.length > 0 && ++readsAfterWrite > 1) throw new Error('airtable unavailable');
+      return base(id);
+    },
+  } as unknown as Partial<AirtableClient>;
+  const payload = await harness(failing).call('template_review_update_version_review', {
+    version_id: FIXTURE_VERSION_ID,
+    review_feedback: 'First text.',
+    rejection_feedback: 'Second text.',
+  });
+  assert.equal(payload.ok, true);
+  const state = payload.data!.post_write_state;
+  assert.equal(state.feedback.field_matches_sent, true);
+  assert.equal(state.rejection_feedback.status, 'unavailable');
+  assert.match(state.rejection_feedback.note, /The write was made/);
+});
+
 test('a failed read after a successful write keeps the write and marks the read-back unavailable', async () => {
   for (const [tool, args] of [
     ['template_review_set_review_status', { review_status: 'In Review' }],
