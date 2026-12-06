@@ -152,8 +152,9 @@ test('the pre-check tool is read-only and makes no client call', async () => {
 
 test('the tools that return post_write_state name its fields, and reject_reason says where its choices come from', () => {
   const { descriptions } = harness({} as Partial<AirtableClient>);
-  const withState = [...descriptions].filter(([, text]) => /post_write_state/.test(text));
-  assert.ok(withState.length >= 8);
+  // set_review_status sends no feedback, so its description names the status parts only.
+  const withState = [...descriptions].filter(([name, text]) => /post_write_state/.test(text) && name !== 'template_review_set_review_status');
+  assert.ok(withState.length >= 9);
   for (const [name, text] of withState) {
     for (const field of ['released_at', 'released_snapshot_matches_sent', 'field_differs_only_by_markdown_escapes']) {
       assert.match(text, new RegExp(field), `${name} names ${field}`);

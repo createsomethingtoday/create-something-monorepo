@@ -3333,15 +3333,16 @@ test('update_version_review refuses before any write when the earlier text canno
 });
 
 test('update_version_review does not read the earlier text when no feedback field is sent', async () => {
-  let reads = 0;
+  const order: string[] = [];
   const inputs: Array<Record<string, unknown>> = [];
   const client = {
     requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
     getScopedVersion: async () => {
-      reads += 1;
+      order.push('read');
       throw new Error('read failed');
     },
     updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
+      order.push('write');
       inputs.push(input);
       return { versionId: 'rec_version_1' };
     },
@@ -3350,7 +3351,9 @@ test('update_version_review does not read the earlier text when no feedback fiel
   registerTools(server, () => client, () => reviewer);
   const payload = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', quality_rating: 'x' }))!);
   assert.equal(payload.ok, true);
-  assert.equal(reads, 0);
+  // No read before the write; the only read is the read-back after it, and its failure does not fail the call.
+  assert.deepEqual(order, ['write', 'read']);
+  assert.equal(payload.data.post_write_state.status, 'unavailable');
   assert.equal(inputs.length, 1);
 });
 

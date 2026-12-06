@@ -183,6 +183,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
         },
         getZendeskClient: () => zendesk,
         getReviewCommentsClient: () => reviewComments,
+        getDeployment: () => deploymentInfo(this.env.CF_VERSION_METADATA),
         decisionFeedbackByAutomation: this.env.REVIEW_COMMENTS_DECISIONS === 'airtable',
         marketplaceCms: { siteToken: this.env.MARKETPLACE_CMS_TOKEN },
         communityQueue: { getBinding: () => this.env.COMMUNITY_QUEUE ?? null },
