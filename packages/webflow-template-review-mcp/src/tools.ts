@@ -31,7 +31,8 @@ import {
 } from './thumbnail-proxy.js';
 import type { AirtableClient, TemplateReviewAssetThumbnails, TemplateReviewQueueItem } from './airtable.js';
 import { AirtableClientError, findFeedbackTextChange } from './airtable.js';
-import { changedFields, reviewContextSummary, updatedAssetAnswer, updatedVersionAnswer, validationSummary, versionRow, type VersionField } from './answer-size.js';
+import { precheckFeedbackText } from './feedback-precheck.js';
+import { changedFields, compactReviewContext, compactVersion, reviewContextSummary, updatedAssetAnswer, updatedVersionAnswer, validationSummary, versionRow, type VersionField } from './answer-size.js';
 import { renderCreatorFacingHtml, ZENDESK_WRITABLE_STATUSES, ZendeskClientError, type ZendeskClient } from './zendesk.js';
 import {
   buildDecisionSummary,
@@ -91,6 +92,20 @@ type ReviewerFactory = () => ReviewerProfile | null;
 
 const REVIEWER_CONTROLLED_STATUS_OPTIONS = ['🏃🏾In Review', '👀Admin Feedback Review', '🔁Response to Review'] as const;
 
+const statusName = (value: string) => value.replace(/^[^\p{L}\p{N}]+/u, '').trim().toLowerCase();
+
+/** Accepts the status with or without its emoji. An unknown name is refused with the allowed list. */
+function resolveReviewerControlledStatus(value: string): (typeof REVIEWER_CONTROLLED_STATUS_OPTIONS)[number] {
+  const wanted = statusName(value);
+  const match = REVIEWER_CONTROLLED_STATUS_OPTIONS.find((option) => option === value.trim() || statusName(option) === wanted);
+  if (!match) {
+    throw new AirtableClientError('INVALID_REVIEW_STATUS', `"${value}" is not a status this tool can set. Allowed: ${REVIEWER_CONTROLLED_STATUS_OPTIONS.join(', ')} (the name without the emoji is accepted).`, 400, {
+      allowed: [...REVIEWER_CONTROLLED_STATUS_OPTIONS],
+    });
+  }
+  return match;
+}
+
 const MY_QUEUE_DEFAULT_LIMIT = 25;
 const MY_QUEUE_FEEDBACK_PREVIEW_CHARS = 320;
 const comprehensiveEvidenceLabelSchema = z.enum(EVIDENCE_LABELS);
@@ -129,6 +144,11 @@ const INCLUDE_RECORD = z
   .optional()
   .describe('Default false: the answer holds a short confirmation (ids, review status, reviewer, the fields this call changed; a long text as its length). true returns the full record with rawFields (about 20 KB). Read post_write_state for what is stored.');
 
+/** Appended to the tools that return post_write_state, so a client can see the fields from the tool list. */
+const POST_WRITE_STATE_FIELDS =
+  ' post_write_state fields: review_status, review_status_before, review_status_changed, asset_marketplace_status, publishing_progress, new_asset (is_new and the signal that decided it), ticket (only when the ticket link changed), and for feedback writes feedback.field_matches_sent, feedback.field_differs_only_by_markdown_escapes (true when the stored text differs from the text sent only by Markdown escapes that Airtable added) with feedback.markdown_escaped_characters, feedback.released_at (when the feedback was released to the creator; null when nothing was released) and feedback.released_snapshot_matches_sent (true or false; not_yet_released when the Airtable automation has not released it yet; not_tracked when the comments service is off; unavailable when the read failed), plus attention (facts to read before you report the result).';
+
+const COMPACT_FORM = z.boolean().optional().describe('Default false: the full answer. true returns the compact form (status, owner, decision, URLs, a short feedback snapshot, release dates) and names what it leaves out. Wins over summary.');
 const SUMMARY_FORM = z.boolean().optional().describe('Default false: the full answer. true returns the summary form (several times smaller); the answer names what it leaves out.');
 
 /** Arguments of the version write tools, mapped to the record field that each one changes. */
@@ -788,6 +808,15 @@ export function registerTools(
       review_comments: reviewComments,
       ...(reviewCommentsError ? { review_comments_error: reviewCommentsError } : {}),
       ...(reviewComments === null && !reviewCommentsError ? { review_comments_note: 'Review comments need a mapped reviewer identity with an email.' } : {}),
+      // What an empty part means. An empty part is never the same as "no feedback".
+      thread_status: ticketId ? (zendesk ? 'read' : 'zendesk_not_configured') : 'no_ticket_linked',
+      review_comments_status: reviewCommentsError ? 'error' : reviewComments === null ? 'no_reviewer_email' : reviewComments.length > 0 ? 'read' : 'read_empty',
+      ...(thread === null || reviewComments === null || reviewComments.length === 0 || (thread && Array.isArray((thread as { comments?: unknown[] }).comments) && (thread as { comments: unknown[] }).comments.length === 0)
+        ? {
+            empty_note:
+              'An empty or missing part here is not proof that no feedback was sent. thread_status says whether a ticket is linked and readable (no_ticket_linked: there is no ticket to read; zendesk_not_configured: this deployment cannot read tickets). review_comments_status says whether the comments service was read (read_empty: it was read and holds no visible comment for this version; no_reviewer_email: it was not read; error: the read failed). Feedback can also be in the Review Feedback field of the version (template_review_get_version).',
+          }
+        : {}),
     };
   }
 
@@ -826,6 +855,12 @@ export function registerTools(
             ...(decisionSummaryError ? { decision_summary_error: decisionSummaryError } : {}),
             events,
             ...(eventsError ? { events_error: eventsError } : {}),
+            ...(comments.length === 0
+              ? {
+                  empty_note:
+                    'The comments service was read and holds no review comment for this version. That does not mean no feedback was sent: feedback can be in the Review Feedback field of the version (template_review_get_version) or in the linked Zendesk ticket (template_review_get_ticket_thread). A version that was reviewed before the comments service was used has no comments here.',
+                }
+              : {}),
           });
         } catch (error) {
           return asError(error);
@@ -1016,6 +1051,21 @@ export function registerTools(
       return asError(error);
     }
   });
+
+  server.tool(
+    'template_review_check_feedback_text',
+    'Read-only pre-check of feedback text before a write. Reports the characters that the Review Feedback rich text field is known to change when it saves text: a list marker like "1)" (stored as "1."), a backslash (dropped or changed), and an underscore that can start emphasis (stored with an added escape). It calls no system and writes nothing; it never reads a record. A text without findings can still be changed in an unknown way, so the write tools still compare the stored text and refuse on a change.',
+    {
+      text: z.string().min(1).max(50000).describe('The feedback text as you intend to send it.'),
+    },
+    async ({ text }) => {
+      try {
+        return asSuccess(precheckFeedbackText(text));
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
 
   server.tool(
     'template_review_get_comprehensive_review_contract',
@@ -1610,15 +1660,16 @@ export function registerTools(
 
   server.tool(
     'template_review_get_review_context',
-    'Get the normalized review context for one template version, including reviewer-facing fields and capability flags.',
+    'Get the normalized review context for one template version, including reviewer-facing fields and capability flags. compact=true returns a small triage form (status, owner, decision, URLs, feedback snapshot, release dates, capability flags).',
     {
       version_id: z.string().min(1),
       summary: SUMMARY_FORM,
+      compact: COMPACT_FORM,
     },
-    async ({ version_id, summary }) => {
+    async ({ version_id, summary, compact }) => {
       try {
         const context = await getClient().getReviewContext(version_id, currentReviewerAsCollaborator(getReviewer));
-        return asSuccess({ context: summary === true ? reviewContextSummary(context) : context });
+        return asSuccess({ context: compact === true ? compactReviewContext(context) : summary === true ? reviewContextSummary(context) : context });
       } catch (error) {
         return asError(error);
       }
@@ -1983,7 +2034,7 @@ export function registerTools(
 
   server.tool(
     'template_review_create_admin_template',
-    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID. WARNING: the listing can become public as soon as the MRP ID is recorded (observed: live within seconds, before checklist, release or approval), so the tool refuses without confirm_may_go_live=true, and refuses when the version is not approved (publish-ready) unless confirm_not_approved=true. The result includes post_write_state, read from the record after the write.',
+    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID. WARNING: the listing can become public as soon as the MRP ID is recorded (observed: live within seconds, before checklist, release or approval), so the tool refuses without confirm_may_go_live=true, and refuses when the version is not approved (publish-ready) unless confirm_not_approved=true. The result includes post_write_state, read from the record after the write.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       confirm_may_go_live: z.boolean().optional().describe('Required, true. Set it only after you told the reviewer, in this conversation, that the listing can become public as soon as the MRP ID is recorded (before checklist, release or approval) and they accepted that specific risk. A general approval of the write is not this acceptance: ask first. Default false (refuses).'),
@@ -2116,7 +2167,7 @@ export function registerTools(
 
   server.tool(
     'template_review_complete_admin_template',
-    'Server-side Webflow write: finish a created template\'s Admin fields without opening Admin. Sends the Airtable-derived thumbnail (fresh link), Category, Primary Tag, Type, Cost, Description and Detail Page Path through the key-authenticated PUT /admin/api/mrp/airtable route, then reads the record back and reports each field as stored, mismatch or unverifiable. The result also includes post_write_state, read from the Airtable record after the write. Writes only to the Template ID recorded on the asset in 👀ℹ️MRP ID (Override), for a version assigned to the calling reviewer. Requires the marketplace admin key and an explicit reviewer request.',
+    'Server-side Webflow write: finish a created template\'s Admin fields without opening Admin. Sends the Airtable-derived thumbnail (fresh link), Category, Primary Tag, Type, Cost, Description and Detail Page Path through the key-authenticated PUT /admin/api/mrp/airtable route, then reads the record back and reports each field as stored, mismatch or unverifiable. The result also includes post_write_state, read from the Airtable record after the write. Writes only to the Template ID recorded on the asset in 👀ℹ️MRP ID (Override), for a version assigned to the calling reviewer. Requires the marketplace admin key and an explicit reviewer request.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       mrp_id: MONGO_TEMPLATE_ID.optional().describe('Optional check: must equal the Template ID recorded on the asset.'),
@@ -2406,7 +2457,7 @@ export function registerTools(
 
   server.tool(
     'template_review_request_changes',
-    'Reviewer-safe write: set a template version to changes-requested and attach reviewer feedback using the authenticated reviewer identity. The result includes post_write_state, read from the record after the write: the status, whether it changed in this call, and whether the feedback was stored and released as sent. Report that, not the write result. A repeat of a call that was already applied is safe: if the version is already Changes Requested and its Review Feedback field holds the same text (and the same improvement areas, when sent), the call writes nothing, sends nothing, and returns already_applied=true with the state of the record as it is now. If the version is already Changes Requested with a different text the call REFUSES (ALREADY_CHANGES_REQUESTED): no status change means the release automation may not run, so the text would be saved but not sent; pass acknowledge_no_status_change=true only after the reviewer accepts that. Two identical calls that run at the same time are joined inside one server instance, so the write and the send happen once; calls that reach different server instances at the same moment are not joined. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the Review Feedback field is restored to its earlier text and read back; the refusal says whether that is confirmed. keep_changed_feedback=true skips the restore.',
+    'Reviewer-safe write: set a template version to changes-requested and attach reviewer feedback using the authenticated reviewer identity. The result includes post_write_state, read from the record after the write: the status, whether it changed in this call, and whether the feedback was stored and released as sent. Report that, not the write result. A repeat of a call that was already applied is safe: if the version is already Changes Requested and its Review Feedback field holds the same text (and the same improvement areas, when sent), the call writes nothing, sends nothing, and returns already_applied=true with the state of the record as it is now. If the version is already Changes Requested with a different text the call REFUSES (ALREADY_CHANGES_REQUESTED): no status change means the release automation may not run, so the text would be saved but not sent; pass acknowledge_no_status_change=true only after the reviewer accepts that. Two identical calls that run at the same time are joined inside one server instance, so the write and the send happen once; calls that reach different server instances at the same moment are not joined. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the Review Feedback field is restored to its earlier text and read back; the refusal says whether that is confirmed. keep_changed_feedback=true skips the restore.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1),
@@ -2496,11 +2547,15 @@ export function registerTools(
     'Reviewer-safe write: set a reviewer-controlled template review status after ownership has been established through self-assignment.',
     {
       version_id: z.string().min(1),
-      review_status: z.enum(REVIEWER_CONTROLLED_STATUS_OPTIONS),
+      review_status: z
+        .string()
+        .min(1)
+        .describe(`One of ${REVIEWER_CONTROLLED_STATUS_OPTIONS.join(', ')}. The name without its emoji is accepted (for example "In Review"), in any letter case.`),
       include_record: INCLUDE_RECORD,
     },
-    async ({ version_id, review_status, include_record }) => {
+    async ({ version_id, review_status: requestedStatus, include_record }) => {
       try {
+        const review_status = resolveReviewerControlledStatus(requestedStatus);
         const reviewer = requireResolvedReviewer(getReviewer);
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         await getClient().requireAssignedVersion(version_id, actingReviewer);
@@ -2552,7 +2607,7 @@ export function registerTools(
 
   server.tool(
     'template_review_save_draft_feedback',
-    'Reviewer-safe write: save text to the Airtable Review Feedback field and Improvement Areas of a template version without changing the review status. The result includes post_write_state, read from the record after the write: whether the stored text equals the text sent, and whether it differs only by Markdown escapes. Review Feedback is the decision message that request_changes, approve, or reject sends; it is NOT a review comment and does not show in the version\'s comment thread. When the reviewer asks for a draft, a draft comment, or a note for the creator and template_review_add_comment is present, use template_review_add_comment instead. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
+    'Reviewer-safe write: save text to the Airtable Review Feedback field and Improvement Areas of a template version without changing the review status. The result includes post_write_state, read from the record after the write: whether the stored text equals the text sent, and whether it differs only by Markdown escapes. Review Feedback is the decision message that request_changes, approve, or reject sends; it is NOT a review comment and does not show in the version\'s comment thread. When the reviewer asks for a draft, a draft comment, or a note for the creator and template_review_add_comment is present, use template_review_add_comment instead. If Airtable changes the saved text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       review_feedback: z.string().min(1).optional(),
@@ -2812,7 +2867,7 @@ export function registerTools(
 
   server.tool(
     'template_review_link_version_ticket',
-    'Reviewer-safe write: make a Zendesk ticket the linked review ticket (🧘ZD ID) of a template version — typically after template_review_create_ticket, when the reviewer wants the new outbound ticket to replace the submission ticket. Decision emails (request changes / approve / reject) for the version are sent to the linked ticket, so this changes where the creator hears from us. Requires the reviewer to own the version, a fresh-read precondition (expected_current_ticket_id from template_review_get_version; null when empty), and confirm_replace=true after the reviewer has explicitly agreed to the replacement.',
+    'Reviewer-safe write: make a Zendesk ticket the linked review ticket (🧘ZD ID) of a template version — typically after template_review_create_ticket, when the reviewer wants the new outbound ticket to replace the submission ticket. Decision emails (request changes / approve / reject) for the version are sent to the linked ticket, so this changes where the creator hears from us. Requires the reviewer to own the version, a fresh-read precondition (expected_current_ticket_id from template_review_get_version; null when empty), and confirm_replace=true after the reviewer has explicitly agreed to the replacement.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       ticket_id: z.string().regex(/^\d+$/),
@@ -3096,11 +3151,12 @@ export function registerTools(
 
   server.tool(
     'template_review_get_version',
-    'Get one template version record by version_id.',
+    'Get one template version record by version_id. compact=true returns a small triage form (status, owner, decision, feedback snapshot, release dates); the default answer is the full record.',
     {
       version_id: z.string().min(1),
+      compact: COMPACT_FORM,
     },
-    async ({ version_id }) => {
+    async ({ version_id, compact }) => {
       try {
         const version = await getClient().getVersionById(version_id);
         if (!version) {
@@ -3108,7 +3164,7 @@ export function registerTools(
             version_id,
           });
         }
-        return asSuccess({ version });
+        return asSuccess({ version: compact === true ? compactVersion(version) : version });
       } catch (error) {
         return asError(error);
       }
@@ -3193,7 +3249,7 @@ export function registerTools(
 
   server.tool(
     'template_review_complete_publishing',
-    'Attach a release to a template version and optionally approve it. With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.',
+    'Attach a release to a template version and optionally approve it. With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
@@ -3338,7 +3394,7 @@ export function registerTools(
       improvement_areas: z.array(z.string()).optional(),
       review_feedback: z.string().optional(),
       release_record_id: z.string().optional(),
-      reject_reason: z.string().optional(),
+      reject_reason: z.string().optional().describe('An option of the Rejection Reason single select in Airtable; the options are not listed in this server.'),
       rejection_feedback: z.string().optional(),
       agent_review_feedback: z.string().optional(),
       keep_changed_feedback: z
@@ -3418,7 +3474,7 @@ export function registerTools(
 
   server.tool(
     'template_review_approve_version',
-    'Approve a template version. Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.',
+    'Approve a template version. Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
@@ -3474,10 +3530,10 @@ export function registerTools(
 
   server.tool(
     'template_review_reject_version',
-    'Reject a template version with reason and reviewer feedback. The result includes post_write_state, read from the record after the write (status, whether it changed, whether the feedback was stored and released as sent): report that, not the write result. If Airtable changes the saved feedback text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.',
+    'Reject a template version with reason and reviewer feedback. reject_reason must be one of the options of the 🚩Rejection Reason single select on the Asset Versions table in Airtable: the list is not kept in this server\'s configuration, so it cannot be listed here without a live read (template_review_get_field_map names the field; the schema audit reads its options live). Airtable refuses a value that is not an option. The result includes post_write_state, read from the record after the write (status, whether it changed, whether the feedback was stored and released as sent): report that, not the write result. If Airtable changes the saved feedback text (FEEDBACK_TEXT_CHANGED), the field is restored to its earlier text and read back, and the refusal says whether that is confirmed; keep_changed_feedback=true skips the restore.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
-      reject_reason: z.string().min(1),
+      reject_reason: z.string().min(1).describe('One of the options of the Rejection Reason single select on the Asset Versions table in Airtable (the field is named 🚩Rejection Reason). The options are not kept in this server, so they are not listed here; Airtable refuses a value that is not an option.'),
       rejection_feedback: z.string().min(1),
       keep_changed_feedback: z
         .boolean()
