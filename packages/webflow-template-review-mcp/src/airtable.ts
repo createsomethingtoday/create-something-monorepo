@@ -1161,7 +1161,7 @@ function mapAsset(record: AirtableRecord): TemplateReviewAsset {
 export function toQueueItem(asset: TemplateReviewAsset, version?: TemplateReviewVersion | null, query: TemplateReviewQueueQuery = {}): TemplateReviewQueueItem {
   const reviewOwner = version?.reviewOwner ?? null;
   const isAssignedToCurrentReviewer = Boolean(query.currentReviewer?.id && reviewOwner?.id && query.currentReviewer.id === reviewOwner.id);
-  const normalizedStatus = normalizeQueueStatus(asset, version);
+  const { status: normalizedStatus, source: statusSource } = resolveQueueStatus(asset, version);
 
   return {
     assetId: asset.assetId,
@@ -1180,7 +1180,7 @@ export function toQueueItem(asset: TemplateReviewAsset, version?: TemplateReview
     reviewOwner,
     normalizedStatus,
     ...(normalizedStatus === 'changes_requested'
-      ? { changesRequestedKind: /response to review/i.test(asset.latestReviewStatus ?? version?.reviewStatus ?? '') ? ('response_to_review' as const) : ('changes_requested' as const) }
+      ? { changesRequestedKind: /response to review/i.test(statusSource ?? '') ? ('response_to_review' as const) : ('changes_requested' as const) }
       : {}),
     isReadyToReview: normalizedStatus === 'ready_to_review',
     isUnassigned: !reviewOwner,
@@ -1213,17 +1213,25 @@ function selectQueueVersion(asset: TemplateReviewAsset, versions: TemplateReview
 }
 
 function normalizeQueueStatus(asset: Pick<TemplateReviewAsset, 'latestReviewStatus' | 'marketplaceStatus'>, version?: TemplateReviewVersion | null): TemplateReviewQueueStatus | null {
+  return resolveQueueStatus(asset, version).status;
+}
+
+/** The effective queue status and the status text it was read from (the version's review status comes first). */
+function resolveQueueStatus(
+  asset: Pick<TemplateReviewAsset, 'latestReviewStatus' | 'marketplaceStatus'>,
+  version?: TemplateReviewVersion | null,
+): { status: TemplateReviewQueueStatus | null; source: string | null } {
   const marketplaceStatus = normalizeQueueStatusLabel(asset.marketplaceStatus);
-  if (marketplaceStatus === 'published') return 'published';
+  if (marketplaceStatus === 'published') return { status: 'published', source: asset.marketplaceStatus ?? null };
 
   const candidates = [version?.reviewStatus, asset.latestReviewStatus, asset.marketplaceStatus].filter((value): value is string => Boolean(value));
 
   for (const candidate of candidates) {
     const normalized = normalizeQueueStatusLabel(candidate);
-    if (normalized) return normalized;
+    if (normalized) return { status: normalized, source: candidate };
   }
 
-  return null;
+  return { status: null, source: null };
 }
 
 function normalizeQueueStatusLabel(value?: string): TemplateReviewQueueStatus | null {

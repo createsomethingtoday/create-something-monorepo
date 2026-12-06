@@ -9,7 +9,7 @@ import { precheckFeedbackText } from '../src/feedback-precheck.js';
 import type { ReviewCommentsClient } from '../src/review-comments.js';
 import type { ReviewerProfile } from '../src/reviewer-directory.js';
 import { registerTools } from '../src/tools.js';
-import { unusedStylesCheckState } from '../src/validation.js';
+import { unusedStylesCheckState, unusedStylesEvidence } from '../src/validation.js';
 import { fixtureAsset, fixtureVersion, FIXTURE_VERSION_ID } from './fixtures/answer-size.js';
 
 type ToolResult = { content: Array<{ type?: string; text?: string }>; isError?: boolean };
@@ -171,11 +171,39 @@ test('deployment info reports the version id, and says when the commit is not re
   assert.equal(deploymentInfo({ id: 'version-id-2', tag: 'abc1234' }).tag, 'abc1234');
 });
 
-test('the validator run says whether the unused styles check ran', () => {
-  assert.equal(unusedStylesCheckState(undefined, ['webflow_way'], {}).ran, false);
-  assert.equal(unusedStylesCheckState('https://preview.example.com', ['licenses'], {}).ran, false);
-  assert.equal(unusedStylesCheckState('https://preview.example.com', ['webflow_way'], { webflow_way: { ok: false } }).ran, false);
-  assert.equal(unusedStylesCheckState('https://preview.example.com', ['webflow_way'], { webflow_way: { ok: true } }).ran, true);
+const PREVIEW = 'https://preview.example.com/preview/site?preview=token';
+const analysisWith = (issues: unknown[]) => ({ content: { issues }, assets: { issues: [] } });
+const resultFor = (issues: unknown[]) => ({ webflow_way: { ok: true, unusedStylesEvidence: unusedStylesEvidence(analysisWith(issues)) } });
+const designerIssue = (id: string) => ({ id, category: 'Content & Accessibility', details: { source: 'designer' } });
+
+test('the validator run says whether the unused styles check ran, and only claims it with evidence', () => {
+  assert.equal(unusedStylesCheckState(undefined, ['webflow_way'], {}).status, 'no_preview_link');
+  assert.equal(unusedStylesCheckState(PREVIEW, ['gsap_custom_code'], {}).status, 'not_requested');
+  assert.equal(unusedStylesCheckState(PREVIEW, ['webflow_way'], { webflow_way: { ok: false } }).status, 'worker_failed');
+
+  // Ran, with findings.
+  const withFindings = unusedStylesCheckState(PREVIEW, ['webflow_way'], resultFor([designerIssue('unused-styles')]));
+  assert.deepEqual([withFindings.ran, withFindings.status], [true, 'ran']);
+
+  // Ran, with zero counted styles: the worker lists styles it does not count, which only a run produces.
+  const zeroCounted = unusedStylesCheckState(PREVIEW, ['webflow_way'], resultFor([designerIssue('unused-styles-not-counted')]));
+  assert.deepEqual([zeroCounted.ran, zeroCounted.status], [true, 'ran']);
+
+  // Successful response with no evidence (an expired link and a clean list look the same): not confirmed.
+  const noEvidence = unusedStylesCheckState(PREVIEW, ['webflow_way'], resultFor([{ id: 'something-else' }]));
+  assert.deepEqual([noEvidence.ran, noEvidence.status], [false, 'not_confirmed']);
+  assert.match(noEvidence.reason, /Not confirmed/);
+  // A finding that is not from the Designer data (published-page comparison) is not evidence either.
+  assert.equal(unusedStylesCheckState(PREVIEW, ['webflow_way'], resultFor([{ id: 'unused-styles', details: { source: 'published' } }])).status, 'not_confirmed');
+
+  // The worker's own note that the link is unusable is reported with its message.
+  const expired = unusedStylesCheckState(PREVIEW, ['webflow_way'], resultFor([{ id: 'unused-styles-preview-link-expired', message: 'The preview link is expired.' }]));
+  assert.deepEqual([expired.ran, expired.status, expired.reason], [false, 'preview_link_unusable', 'The preview link is expired.']);
+});
+
+test('evidence is read from every issue of the worker result, not only the first 25 of a category', () => {
+  const many = Array.from({ length: 40 }, (_, index) => ({ id: `other-${index}` }));
+  assert.equal(unusedStylesEvidence(analysisWith([...many, designerIssue('unused-styles')])).kind, 'finding');
 });
 
 test('queue rows label Changes Requested and Response to Review separately, and leave other rows without the label', () => {
@@ -183,4 +211,12 @@ test('queue rows label Changes Requested and Response to Review separately, and 
   assert.equal(kind('📤Changes Requested'), 'changes_requested');
   assert.equal(kind('💬Response to Review'), 'response_to_review');
   assert.equal(kind('🏃🏾In Review'), undefined);
+});
+
+test('a version in Response to Review is never labelled changes_requested, even when the asset still says Changes Requested', () => {
+  const asset = fixtureAsset({ latestReviewStatus: '📤Changes Requested', marketplaceStatus: '1️⃣Upcoming' });
+  assert.equal(toQueueItem(asset, fixtureVersion({ reviewStatus: '💬Response to Review' }), {}).changesRequestedKind, 'response_to_review');
+  // And the other way round: the version's status wins there too.
+  const answered = fixtureAsset({ latestReviewStatus: '💬Response to Review', marketplaceStatus: '1️⃣Upcoming' });
+  assert.equal(toQueueItem(answered, fixtureVersion({ reviewStatus: '📤Changes Requested' }), {}).changesRequestedKind, 'changes_requested');
 });

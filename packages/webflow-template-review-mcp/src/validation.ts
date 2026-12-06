@@ -237,6 +237,7 @@ function summarizeWebflowWayValidation(data: JsonRecord, includeRaw: boolean) {
   return {
     ok: true,
     source: 'webflow-template-validation-worker',
+    unusedStylesEvidence: unusedStylesEvidence(analysis),
     coverage: ['content', 'assets', 'accessibility', 'legacy_ix2_interactions'],
     summary: asRecord(data.summary) ?? {},
     categories,
@@ -370,17 +371,52 @@ async function runGsapValidation(
   return summarizeGsapValidation(data, includeRaw);
 }
 
-/** The explicit "unused styles check ran: yes/no" of a validation run, with the reason. */
+export interface UnusedStylesEvidence {
+  kind: 'finding' | 'not_counted_note' | 'preview_link_unusable' | 'none';
+  /** The worker's own message for a preview link it could not use. */
+  message?: string;
+}
+
+/**
+ * What the worker result shows about the unused styles check. The worker returns no execution flag: it adds an
+ * issue only when the Designer list has a style to report (unused-styles) or a style it leaves out
+ * (unused-styles-not-counted), both with details.source "designer", or a note that the preview link is unusable.
+ * A clean list adds nothing, which looks the same as a check that did not run.
+ */
+export function unusedStylesEvidence(analysis: JsonRecord): UnusedStylesEvidence {
+  const issues = Object.values(analysis).flatMap((category) => asArray(asRecord(category)?.issues)).map(asRecord).filter((issue): issue is JsonRecord => Boolean(issue));
+  const designerIssue = (id: string) => issues.find((issue) => issue.id === id && asRecord(issue.details)?.source === 'designer');
+  if (designerIssue('unused-styles')) return { kind: 'finding' };
+  if (designerIssue('unused-styles-not-counted')) return { kind: 'not_counted_note' };
+  const unusable = issues.find((issue) => issue.id === 'unused-styles-preview-link-expired');
+  if (unusable) return { kind: 'preview_link_unusable', ...(stringValue(unusable.message) ? { message: stringValue(unusable.message) } : {}) };
+  return { kind: 'none' };
+}
+
+/**
+ * The explicit "unused styles check ran" answer of a validation run. ran is true only when the worker result
+ * shows that the check executed; otherwise ran is false and status says why (not_requested, no_preview_link,
+ * worker_failed, preview_link_unusable) or not_confirmed (a successful run with no evidence: the preview link
+ * may have expired, the Designer data may not have loaded, or the list was clean and the worker reports nothing).
+ */
 export function unusedStylesCheckState(
   previewUrl: string | undefined,
   checks: readonly string[],
   results: Partial<Record<string, unknown>>,
-): { ran: boolean; reason: string } {
-  if (!previewUrl) return { ran: false, reason: 'No preview link was passed, so the Designer data behind it was not read. Pass asset_id so the server can read the preview link on the asset record.' };
-  if (!checks.includes('webflow_way')) return { ran: false, reason: 'The webflow_way check was not requested; the unused styles check is part of it.' };
-  const webflowWay = results.webflow_way as { ok?: boolean; error?: unknown } | undefined;
-  if (webflowWay && (webflowWay.ok === false || webflowWay.error !== undefined)) return { ran: false, reason: 'The webflow_way check failed, so the unused styles check did not complete.' };
-  return { ran: true, reason: 'A preview link was passed with the webflow_way check. An empty unused styles list is not proof of a clean site.' };
+): { ran: boolean; status: 'ran' | 'not_confirmed' | 'not_requested' | 'no_preview_link' | 'worker_failed' | 'preview_link_unusable'; reason: string } {
+  if (!previewUrl) return { ran: false, status: 'no_preview_link', reason: 'No preview link was passed, so the Designer data behind it was not read. Pass asset_id so the server can read the preview link on the asset record.' };
+  if (!checks.includes('webflow_way')) return { ran: false, status: 'not_requested', reason: 'The webflow_way check was not requested; the unused styles check is part of it.' };
+  const webflowWay = results.webflow_way as { ok?: boolean; error?: unknown; unusedStylesEvidence?: UnusedStylesEvidence } | undefined;
+  if (!webflowWay || webflowWay.ok === false || webflowWay.error !== undefined) return { ran: false, status: 'worker_failed', reason: 'The webflow_way check failed, so the unused styles check did not complete.' };
+  const evidence = webflowWay.unusedStylesEvidence;
+  if (evidence?.kind === 'finding') return { ran: true, status: 'ran', reason: 'The worker result has an unused styles finding that comes from the Designer data.' };
+  if (evidence?.kind === 'not_counted_note') return { ran: true, status: 'ran', reason: 'The worker result lists Designer styles that it does not count as unused, so the check executed and no style is counted.' };
+  if (evidence?.kind === 'preview_link_unusable') return { ran: false, status: 'preview_link_unusable', reason: evidence.message ?? 'The worker could not use the preview link.' };
+  return {
+    ran: false,
+    status: 'not_confirmed',
+    reason: 'Not confirmed: the webflow_way run succeeded, but its result has no unused styles evidence. The preview link may have expired or the Designer data may not have loaded, or the list was empty (the worker reports nothing for an empty list). Do not read this as a clean site.',
+  };
 }
 
 export async function runPublishedSiteValidation(input: PublishedSiteValidationInput, config: ValidationToolConfig = {}) {
