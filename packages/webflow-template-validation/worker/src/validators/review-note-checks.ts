@@ -97,6 +97,8 @@ const BUTTON_CLASS = /(?:^|[-_])(?:button|btn|cta)(?:[-_]|$)/i;
 
 const ASSET_URL = /cdn\.prod\.website-files\.com\/([0-9a-f]{24})\//gi;
 const GSAP_SCRIPT = /(?:^|[/@._-])gsap(?:[/@._-][^?#]*)?\.js(?:[?#]|$)/i;
+/** Where Webflow serves the GSAP of its own Interactions. A GSAP script from this path is native, not custom code (preflight guideline). */
+const NATIVE_GSAP_SCRIPT = /^(?:https?:)?\/\/cdn\.prod\.website-files\.com\/gsap\//i;
 
 /**
  * Libraries and tools whose whole output is AI-generated images. Only these can block: the name alone shows that the
@@ -185,8 +187,8 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 		howToFix: 'Set the link to https://webflow.com.'
 	},
 	'gsap-interactions-instructions-page': {
-		message: () => 'The site loads GSAP, but there is no Instructions page at /instructions',
-		description: 'A template that uses GSAP, also through Webflow Interactions, needs an Instructions page at exactly /instructions that tells the buyer how to edit or remove the animations. A page in a folder, for example /info/instructions, does not count.',
+		message: () => 'The site loads its own GSAP script, but there is no Instructions page at /instructions',
+		description: 'A template that adds GSAP as custom code needs an Instructions page at exactly /instructions that tells the buyer how to edit or remove the animations. GSAP that Webflow Interactions load from cdn.prod.website-files.com/gsap/ does not need the page. A page in a folder, for example /info/instructions, does not count.',
 		howToFix: 'Create a page at /instructions that lists the animated elements and how to change or remove each animation. If the page is in a folder, move it to the root slug /instructions.'
 	},
 	'licenses-asset-type-not-listed': {
@@ -241,7 +243,10 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 			data.siteId = attr(el, 'data-wf-site').toLowerCase() || undefined;
 			data.isCmsItemPage = attr(el, 'data-wf-collection') !== '';
 		}
-		if (el.name === 'script' && GSAP_SCRIPT.test(attr(el, 'src'))) data.loadsGsap = true;
+		if (el.name === 'script') {
+			const src = attr(el, 'src').trim();
+			if (GSAP_SCRIPT.test(src) && !NATIVE_GSAP_SCRIPT.test(src)) data.loadsGsap = true;
+		}
 		// A video file that ships with the template. A YouTube or Vimeo embed (w-video) plays from its host and is not an asset of the template.
 		if (el.name === 'video' || classes(el).includes('w-background-video')) data.usesVideo = true;
 		if (attr(el, 'data-animation-type') === 'lottie' || el.name === 'lottie-player' || el.name === 'dotlottie-player') data.usesLottie = true;
@@ -361,7 +366,7 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 
 	if (context.missingPaths?.includes(INSTRUCTIONS_PATH) && !byPath.has(INSTRUCTIONS_PATH) && !pages.some((page) => page.usesCustomGsap)) {
 		const loader = home?.notes.loadsGsap ? home : pages.find((page) => page.notes.loadsGsap);
-		if (loader) add('gsap-interactions-instructions-page', loader.url, 'GSAP script found; /instructions was not found');
+		if (loader) add('gsap-interactions-instructions-page', loader.url, 'GSAP script from outside Webflow\'s own GSAP path found; /instructions was not found');
 	}
 
 	// An asset folder is this project's (the site id) or the CMS database's. The CMS folder shows in collection lists and

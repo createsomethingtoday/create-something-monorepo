@@ -41,7 +41,7 @@ describe('Review-note checks', () => {
 			`${NAV}<a href="#" class="button w-button">Get started</a><a href="#" class="social-link" aria-label="Instagram"></a><a href="${SITE}/about">About</a><a href="https://another-template.webflow.io/x">Other</a>` +
 				`<a href="/services/gone">Gone</a><video autoplay muted></video><img src="https://cdn.prod.website-files.com/${OTHER}/a.webp" alt="A"/>${list}` +
 				`<footer class="footer"><a href="https://webflow.com/templates">Powered by Webflow</a></footer>` +
-				`<script src="https://cdn.prod.website-files.com/gsap/3.13.0/gsap.min.js"></script>`
+				`<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>`
 		);
 		const licenses = page('/licenses', '<p>Icons: Flaticon. Images: Lummi.</p>');
 		const changelog = page('/changelog', '<p>December 23, 2026</p>');
@@ -312,7 +312,8 @@ describe('Review-note checks', () => {
 	});
 
 	describe('gsap-interactions-instructions-page', () => {
-		const gsap = '<script src="https://cdn.prod.website-files.com/gsap/3.13.0/gsap.min.js" type="text/javascript"></script>';
+		const gsap = '<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" type="text/javascript"></script>';
+		const native = '<script src="https://cdn.prod.website-files.com/gsap/3.13.0/gsap.min.js" type="text/javascript"></script>';
 
 		it('reports a site that loads GSAP and has no Instructions page', () => {
 			expect(detail('gsap-interactions-instructions-page', [page('/', NAV + FOOTER + gsap)], { missingPaths: ['/instructions'] })).toBeDefined();
@@ -321,7 +322,7 @@ describe('Review-note checks', () => {
 		it('names the exact address, because a page in a folder does not count', () => {
 			const inFolder = page('/info/instructions', '<h1>How to edit</h1>');
 			const issue = issues([page('/', NAV + FOOTER + gsap), inFolder], { missingPaths: ['/instructions'] }).find((entry) => entry.id === 'gsap-interactions-instructions-page')!;
-			expect(issue.message).toBe('The site loads GSAP, but there is no Instructions page at /instructions');
+			expect(issue.message).toBe('The site loads its own GSAP script, but there is no Instructions page at /instructions');
 			expect(issue.howToFix).toContain('move it to the root slug /instructions');
 		});
 
@@ -331,6 +332,17 @@ describe('Review-note checks', () => {
 			expect(detail('gsap-interactions-instructions-page', [home])).toBeUndefined();
 			const inline = page('/', `${NAV}${FOOTER}${gsap}<script>gsap.to('.hero', { opacity: 1 });</script>`);
 			expect(detail('gsap-interactions-instructions-page', [inline], { missingPaths: ['/instructions'] })).toBeUndefined();
+		});
+
+		it('does not fire for the GSAP that Webflow Interactions load, but fires for a GSAP script from elsewhere', () => {
+			const missing = { missingPaths: ['/instructions'] };
+			expect(detail('gsap-interactions-instructions-page', [page('/', NAV + FOOTER + native)], missing)).toBeUndefined();
+			const protocolRelative = '<script src="//cdn.prod.website-files.com/gsap/3.13.0/gsap.min.js"></script>';
+			expect(detail('gsap-interactions-instructions-page', [page('/', NAV + FOOTER + protocolRelative)], missing)).toBeUndefined();
+			// A GSAP file in the project's own asset folder is not Webflow's path, so it still counts as custom code.
+			const ownFolder = `<script src="https://cdn.prod.website-files.com/${'a'.repeat(24)}/gsap.min.js"></script>`;
+			expect(detail('gsap-interactions-instructions-page', [page('/', NAV + FOOTER + ownFolder)], missing)).toBeDefined();
+			expect(detail('gsap-interactions-instructions-page', [page('/', NAV + FOOTER + gsap)], missing)).toBeDefined();
 		});
 
 		it('does not read a file that only has "gsap" inside another word', () => {
