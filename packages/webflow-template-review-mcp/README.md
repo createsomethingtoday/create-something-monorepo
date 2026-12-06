@@ -659,11 +659,11 @@ The three write tools need the `template-review:write` scope and a directory acc
 
 `template_review_list_comments` and `template_review_get_ticket_thread` say when an empty answer is not proof of no feedback: `thread_status` (`no_ticket_linked`, `zendesk_not_configured`, `read`), `review_comments_status` (`read_empty`, `no_reviewer_email`, `error`, `read`) and an `empty_note`. In queue rows with the `changes_requested` filter, `changesRequestedKind` is `changes_requested` or `response_to_review`, taken from the status of the row. There is no field for the time at which feedback was released and no reliable signal that the creator replied since the feedback, so the queue has neither; `post_write_state.feedback.released_at` and the comment thread hold the release time.
 
-`reject_reason` choices are the options of the Rejection Reason single select in Airtable. They are not in this server's configuration, so they can only be read live (field map and schema audit).
+`reject_reason` choices are the options of the Rejection Reason single select in Airtable. They are not in this server's configuration and no tool of this server returns them: `template_review_get_field_map` gives the field mapping, not the options, and the schema audit checks field names and ids, not options. Read them from the field in Airtable, or ask the reviewer for the exact reason.
 
 ### Deployed build in health
 
-The health answer holds `deployment`: the Cloudflare version id of the running deployment (from the `version_metadata` binding, which needs no secret), and the deploy-time tag. The git commit appears in `tag` only when the deploy is run with `--tag <commit>`; the deploy command is not changed by this package.
+The health answer (the Worker HTTP root and the `template_review_health` tool result) holds `deployment`: the Cloudflare version id of the running deployment (from the `version_metadata` binding, which needs no secret), and the deploy-time tag. The git commit appears in `tag` only when the deploy is run with `--tag <commit>`; the deploy command is not changed by this package.
 
 ### Feedback text restore
 

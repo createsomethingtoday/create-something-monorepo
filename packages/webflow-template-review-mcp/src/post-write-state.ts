@@ -111,6 +111,8 @@ export interface WriteContext {
   releasedByAutomation?: boolean;
   /** False for a write that must not change the status (a draft save). Default true. */
   expectStatusChange?: boolean;
+  /** True for a write that sends no feedback (a status change alone): the no-change note then says only that. */
+  statusOnly?: boolean;
   /** The ticket link before the write. Pass it for a write that can change the link. */
   ticketBefore?: string | null;
   /** Start of the write. Only comments released at or after this time (less a clock skew) count as released by it. */
@@ -165,7 +167,9 @@ export function buildPostWriteState(
   const attention: string[] = [];
   if (changed === false && context.expectStatusChange !== false) {
     attention.push(
-      `The review status did not change in this call (it was already ${before ?? 'the same'}). A write that changes no status can leave the decision automation idle: check released_at and the feedback state before you report the feedback as sent.`,
+      context.statusOnly
+        ? `The review status did not change in this call (it was already ${before ?? 'the same'}).`
+        : `The review status did not change in this call (it was already ${before ?? 'the same'}). A write that changes no status can leave the decision automation idle: check released_at and the feedback state before you report the feedback as sent.`,
     );
   }
   if (context.feedback) {
