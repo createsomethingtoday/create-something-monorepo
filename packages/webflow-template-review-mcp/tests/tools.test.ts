@@ -1160,7 +1160,7 @@ test('save_draft_feedback writes review feedback without mutating improvement ar
 
 test('get_field_map exposes stable table ids and metrics field ids', async () => {
   const { server, handlers } = createServerHarness();
-  const client = {} as AirtableClient;
+  const client = { readSelectChoices: async () => ({ status: 'unavailable', reason: 'missing_scope', message: 'fixture: no schema read' }) } as unknown as AirtableClient;
 
   registerTools(
     server,
@@ -3119,6 +3119,7 @@ test('the create and approve tool descriptions warn about the guards', () => {
 function requestChangesClient(before: Record<string, unknown>) {
   const writes: Array<Record<string, unknown>> = [];
   const client = {
+    readSelectChoices: async () => ({ status: 'unavailable', reason: 'missing_scope', message: 'fixture: no schema read' }),
     requireAssignedVersion: async () => ({ versionId: 'rec_version_1', ...before }),
     getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', reviewStatus: '📤Changes Requested' }, asset: { marketplaceStatus: PUBLISHED } }),
     updateVersionReview: async (_id: string, input: Record<string, unknown>) => {
@@ -3262,6 +3263,7 @@ test('save_draft_feedback returns post_write_state and does not warn about an un
 test('reject_version returns post_write_state that compares the rejection feedback field', async () => {
   const { server, handlers } = createServerHarness();
   const client = {
+    readSelectChoices: async () => ({ status: 'unavailable', reason: 'missing_scope', message: 'fixture: no schema read' }),
     requireAssignedVersion: async () => ({ versionId: 'rec_version_1', reviewStatus: '🏃🏾In Review' }),
     getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', reviewStatus: '❌Rejected', rejectionFeedback: 'Not original.', reviewFeedback: 'Unrelated text.' }, asset: { marketplaceStatus: PUBLISHED } }),
     updateVersionReview: async () => ({ versionId: 'rec_version_1', reviewStatus: '❌Rejected' }),

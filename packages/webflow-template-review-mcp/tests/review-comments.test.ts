@@ -126,6 +126,7 @@ function fakeAirtable(overrides: Record<string, unknown> = {}) {
   const client = {
     // A published asset: the approve guard only applies to a New Asset.
     getScopedVersion: async () => ({ version, asset: { assetId: ASSET_ID, marketplaceStatus: '3️⃣Published🚀' } }),
+    readSelectChoices: async () => ({ status: 'unavailable', reason: 'missing_scope', message: 'fixture: no schema read' }),
     requireAssignedVersion: async () => version,
     updateVersionReview: async (id: string, input: unknown) => {
       writes.push([id, input]);
@@ -676,6 +677,7 @@ function summaryHarness(versionRecord: Record<string, unknown>, extra: Record<st
   const fake = fakeComments();
   const airtable = fakeAirtable({
     getScopedVersion: async () => ({ version: versionRecord, asset: { assetId: ASSET_ID, marketplaceStatus: '3️⃣Published🚀' } }),
+    readSelectChoices: async () => ({ status: 'unavailable', reason: 'missing_scope', message: 'fixture: no schema read' }),
     requireAssignedVersion: async () => versionRecord,
     updateVersionReview: async (_id: string, input: object) => ({ ...versionRecord, ...input, reviewStatus: (input as { review_status?: string }).review_status }),
   });

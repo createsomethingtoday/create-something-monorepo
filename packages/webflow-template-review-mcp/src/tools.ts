@@ -84,6 +84,7 @@ import {
 } from './published-site-stylesheet.js';
 import { fetchPublishedPageText, MAX_PAGE_HTML_CHARS, MAX_PAGE_TEXT_MAX_CHARS, MAX_SEARCH_PATTERN_CHARS, MIN_PAGE_TEXT_MAX_CHARS } from './published-page-text.js';
 import { TEMPLATE_REVIEW_FIELD_MAP } from './schema.js';
+import { checkRejectReason, type RejectReasonCheck } from './select-choices.js';
 import { REVIEW_WORKFLOW } from './prompts.js';
 import type { ReviewerProfile } from './reviewer-directory.js';
 import { PUBLISHED_SITE_VALIDATION_CHECKS, previewLinkForValidation, runPublishedSiteValidation, type ValidationToolConfig } from './validation.js';
@@ -154,10 +155,10 @@ const QUEUE_CHANGES_REQUESTED_NOTE =
 const QUEUE_STATUS_FILTER =
   'Filter by queue status. changes_requested matches both Changes Requested and Response to Review versions; tell them apart with changesRequestedKind on each row (values: changes_requested, response_to_review).';
 
-/** Where the reject_reason choices come from. No tool of this server returns them. */
+/** Where the reject_reason choices come from, and what the tools do with them. */
 const REJECT_REASON_SOURCE =
-  'The choices are the options of the 🚩Rejection Reason single select on the Asset Versions table in Airtable. They are not kept in this server and no tool of this server returns them: template_review_get_field_map gives the field mapping (names and ids), not the options, and the schema audit checks field names and ids, not options. Read the options from that field in Airtable, or ask the reviewer for the exact reason; Airtable refuses a value that is not an option.';
-const REJECT_REASON_PARAM = `One of the options of the 🚩Rejection Reason single select. ${REJECT_REASON_SOURCE}`;
+  'The choices are the options of the 🚩Rejection Reason single select on the Asset Versions table. They are not kept in this server: template_review_get_field_map reads them from the Airtable base schema at run time (cached for ten minutes) and returns them under select_choices. Before the write, this tool compares reject_reason with those choices and REFUSES an unknown value with INVALID_REJECT_REASON and the list of valid values; nothing is written. If the token cannot read the base schema (it needs the schema.bases:read scope), get_field_map says select_choices is unavailable and why, this tool does not refuse the write on that ground, and its result carries reject_reason_check with status unavailable and the reason; Airtable then refuses a value that is not an option.';
+const REJECT_REASON_PARAM = `One of the options of the 🚩Rejection Reason single select, as listed by template_review_get_field_map under select_choices. ${REJECT_REASON_SOURCE}`;
 
 const COMPACT_FORM = z.boolean().optional().describe('Default false: the full answer. true returns the compact form (status, owner, decision, URLs, a short feedback snapshot, release dates) and names what it leaves out. Wins over summary.');
 const SUMMARY_FORM = z.boolean().optional().describe('Default false: the full answer. true returns the summary form (several times smaller); the answer names what it leaves out.');
@@ -205,6 +206,20 @@ function markJoinedAnswer(answer: ToolAnswer): ToolAnswer {
 
 function asSuccess(data: unknown) {
   return jsonContent({ ok: true, data });
+}
+
+/** Compares reject_reason with the live choices before a write. Throws on an unknown value; returns the check to report otherwise. */
+async function checkRejectReasonBeforeWrite(client: AirtableClient, rejectReason: string): Promise<RejectReasonCheck> {
+  const check = checkRejectReason(await client.readSelectChoices(), rejectReason);
+  if (check.status === 'invalid') {
+    throw new AirtableClientError(
+      'INVALID_REJECT_REASON',
+      `reject_reason "${rejectReason}" is not one of the Rejection Reason choices. Valid values: ${check.valid_values.map((value) => `"${value}"`).join(', ')}. Nothing was written.`,
+      400,
+      { valid_values: check.valid_values },
+    );
+  }
+  return check;
 }
 
 function asError(error: unknown) {
@@ -3205,7 +3220,12 @@ export function registerTools(
     },
   );
 
-  server.tool('template_review_get_field_map', 'Return the template review Airtable field map with confirmed and pending mappings.', {}, async () => asSuccess(TEMPLATE_REVIEW_FIELD_MAP));
+  server.tool(
+    'template_review_get_field_map',
+    'Return the template review Airtable field map with confirmed and pending mappings, and select_choices: the options of every single and multiple select field of the Assets, Asset Versions and Asset Releases tables (field name, field id, choices with ids and names), read from the Airtable base schema at run time and cached for ten minutes. That is where the reject_reason choices come from (table versions, field 🚩Rejection Reason). If the token cannot read the base schema (it needs the schema.bases:read scope) or the read fails, select_choices is {status: "unavailable", reason, message} and the field map is still returned; the choices are not kept in this server.',
+    {},
+    async () => asSuccess({ ...TEMPLATE_REVIEW_FIELD_MAP, select_choices: await getClient().readSelectChoices() }),
+  );
 
   server.tool(
     'template_review_get_metrics',
@@ -3430,6 +3450,7 @@ export function registerTools(
         const hasReviewerScopedMutation = [review_status, quality_rating, improvement_areas, review_feedback, release_record_id, reject_reason, rejection_feedback, agent_review_feedback].some(
           (value) => value !== undefined,
         );
+        const rejectReasonCheck = reject_reason !== undefined ? await checkRejectReasonBeforeWrite(getClient(), reject_reason) : undefined;
 
         // The earlier text is read before the write, so a changed save can be put back.
         let previousFeedback: Awaited<ReturnType<AirtableClient['getScopedVersion']>>['version'] | undefined;
@@ -3505,6 +3526,7 @@ export function registerTools(
             ),
             include_record,
           ),
+          ...(rejectReasonCheck ? { reject_reason_check: rejectReasonCheck } : {}),
           // A failed second read stays visible under rejection_feedback, so a partial check never looks fully successful.
           post_write_state: rejectionPart
             ? { ...post_write_state, rejection_feedback: rejectionPart.status === 'ok' ? rejectionPart.feedback : rejectionPart }
@@ -3591,6 +3613,7 @@ export function registerTools(
         const actorEmail = reviewComments ? requireReviewerEmail(getReviewer) : null;
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         const assignedVersion = await getClient().requireAssignedVersion(version_id, actingReviewer);
+        const rejectReasonCheck = await checkRejectReasonBeforeWrite(getClient(), reject_reason);
         // Read before the write, so the email recipient never costs a saved status.
         const noticeAsset = reviewComments ? (await getClient().getScopedVersion(version_id)).asset : undefined;
         const writeStartedAt = new Date();
@@ -3606,6 +3629,7 @@ export function registerTools(
           reviewer: reviewerPayload(reviewer),
           acting_reviewer: actingReviewer,
           updated_version: updatedVersionAnswer(updatedVersion, ['reviewOwner', 'reviewStatus', 'rejectReason', 'rejectionFeedback'], include_record),
+          reject_reason_check: rejectReasonCheck,
           ...(reviewComments && actorEmail
             ? { review_comments: await sendDecisionFeedback('template_review_reject_version', reviewComments, version_id, assignedVersion.assetId, actorEmail, rejection_feedback, templateReleaseNotice(noticeAsset, assignedVersion.versionNumber, 'rejected'), templateDecisionSummary(updatedVersion, 'rejected')) }
             : {}),

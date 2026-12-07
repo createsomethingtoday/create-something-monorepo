@@ -197,14 +197,16 @@ test('the health tool result carries the deployment, and the description says so
   assert.equal('deployment' in local.data!, false, 'a runtime without version metadata adds nothing');
 });
 
-test('the reject_reason text says where the choices come from and does not send the client to get_field_map for options', () => {
+test('the reject_reason text names the route to the choices, the refusal and the unavailable case', () => {
   const { descriptions, schemas } = harness({} as Partial<AirtableClient>);
   for (const tool of ['template_review_reject_version', 'template_review_update_version_review']) {
     const text = `${descriptions.get(tool)} ${schemas.get(tool)!.reject_reason.description}`;
     assert.match(text, /Rejection Reason single select/);
-    assert.match(text, /no tool of this server returns them/);
-    assert.match(text, /gives the field mapping \(names and ids\), not the options/);
-    assert.doesNotMatch(text, /reads its options live/);
+    assert.match(text, /template_review_get_field_map reads them from the Airtable base schema at run time/);
+    assert.match(text, /select_choices/);
+    assert.match(text, /INVALID_REJECT_REASON/);
+    assert.match(text, /schema\.bases:read/);
+    assert.match(text, /reject_reason_check/);
   }
 });
 
