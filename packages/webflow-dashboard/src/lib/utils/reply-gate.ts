@@ -44,10 +44,10 @@ export const REPLY_GATE_MESSAGES: Record<Exclude<ReplyGateStatus, 'pass'>, strin
 
 /** A version with no reviewer categories: every error blocks. */
 export const REPLY_GATE_UNTAGGED_FAIL_MESSAGE =
-	'Thanks for your reply. Before we review it again, the Webflow Way Validator must pass on your published site with no errors. Fix the items below, run the Validator again, then reply.';
+	'Your reply is saved. Before we review your template again, the Webflow Way Validator must pass on your published site with no errors. Fix the items below, publish your site, run the Validator again, then send a short reply here.';
 
 /** The last run was made with rules older than REPLY_GATE_MIN_RULESET_VERSION. */
-export const REPLY_GATE_STALE_RULESET_MESSAGE = 'Your last Validator run is older than the current rules. Run the Validator again, then reply.';
+export const REPLY_GATE_STALE_RULESET_MESSAGE = 'Your reply is saved. Your last Validator run is older than the current rules. Run the Validator again on the published site, then send a short reply here.';
 
 export interface ReplyGateMessageOptions {
 	/** The version has reviewer categories. Default true (the original fail text). */

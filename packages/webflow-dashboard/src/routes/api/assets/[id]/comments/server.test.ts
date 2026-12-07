@@ -383,7 +383,7 @@ describe('POST /api/assets/[id]/comments reply gate', () => {
       route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking, ...answer }));
       const body = (await (await send()).json()) as { gate: { message: string; blocking: unknown[] } };
       expect(body.gate.message).toBe(
-        'Thanks for your reply. Before we review it again, the Webflow Way Validator must pass on your published site with no errors. Fix the items below, run the Validator again, then reply.'
+        'Your reply is saved. Before we review your template again, the Webflow Way Validator must pass on your published site with no errors. Fix the items below, publish your site, run the Validator again, then send a short reply here.'
       );
       expect(body.gate.blocking).toEqual(blocking);
     }
@@ -393,7 +393,7 @@ describe('POST /api/assets/[id]/comments reply gate', () => {
     route(() => gateAnswer({ status: 'stale', decision: 'hold', reason: 'ruleset_below_minimum', blocking: [] }));
     const rules = (await (await send()).json()) as { gate: { message: string; reason: string } };
     expect(rules.gate.reason).toBe('ruleset_below_minimum');
-    expect(rules.gate.message).toBe('Your last Validator run is older than the current rules. Run the Validator again, then reply.');
+    expect(rules.gate.message).toBe('Your reply is saved. Your last Validator run is older than the current rules. Run the Validator again on the published site, then send a short reply here.');
     route(() => gateAnswer({ status: 'stale', decision: 'hold', reason: 'published_after_run', blocking: [] }));
     const time = (await (await send()).json()) as { gate: { message: string } };
     expect(time.gate.message).toContain('Your site was published after your last Validator run.');
