@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { getAirtableClient, type AssetUpdateData } from '$lib/server/airtable';
 import { checkReplyGate, replyGatePolicy } from '$lib/server/reply-gate';
+import { replyGateMessage } from '$lib/utils/reply-gate';
 import { creatorReviewStatusLabel } from '$lib/utils/review-status';
 import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
@@ -159,7 +160,7 @@ function normalizeUrl(value: string | null | undefined): string {
  * Reply gate for a changed published URL. While a version is in Changes
  * Requested, Response to Review or In Review, the new URL must pass the
  * Validator, so a reply cannot be made to count by pointing the listing at
- * another site. Policy off (the default) = no call, no extra read.
+ * another site, or by clearing the URL. Only the newest round counts. Policy off (the default) = no call, no extra read.
  * Returns the 409 response on a hold, otherwise null.
  */
 async function replyGateHoldForUrlChange(
@@ -170,17 +171,23 @@ async function replyGateHoldForUrlChange(
   nextUrl: string | undefined
 ): Promise<Response | null> {
   if (replyGatePolicy(env) === 'off') return null;
-  if (!nextUrl?.trim() || normalizeUrl(nextUrl) === normalizeUrl(currentUrl)) return null;
+  // Omitted URL: nothing changes. An empty URL is a change (it clears the site) and is checked below.
+  if (nextUrl === undefined || normalizeUrl(nextUrl) === normalizeUrl(currentUrl)) return null;
 
-  const rounds = await airtable.getReviewRounds(assetId);
-  const active = rounds.find((round) => GATED_ROUND_LABELS.has(creatorReviewStatusLabel(round.rawStatus) ?? ''));
-  if (!active) return null;
+  // Only the newest round counts: an older round that is still open was superseded.
+  const [newest] = await airtable.getReviewRounds(assetId);
+  if (!newest || !GATED_ROUND_LABELS.has(creatorReviewStatusLabel(newest.rawStatus) ?? '')) return null;
 
-  const { hold } = await checkReplyGate(env, {
-    websiteUrl: nextUrl.trim(),
-    expectedSiteId: active.firstSubmittedSiteId,
-    categories: active.requestedCategories
-  });
+  // A cleared URL cannot pass the Validator. Refuse it like a "no result" hold.
+  const hold = nextUrl.trim()
+    ? (
+        await checkReplyGate(env, {
+          websiteUrl: nextUrl.trim(),
+          expectedSiteId: newest.firstSubmittedSiteId,
+          categories: newest.requestedCategories
+        })
+      ).hold
+    : { status: 'no_result' as const, blocking: [], message: replyGateMessage('no_result') };
   if (!hold) return null;
   return json(
     { message: hold.message, gate: { status: hold.status, blocking: hold.blocking, message: hold.message } },

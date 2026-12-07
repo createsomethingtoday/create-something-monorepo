@@ -278,6 +278,28 @@ describe('PUT and PATCH /api/assets/[id] reply gate on a changed websiteUrl', ()
     expect(gateFetch).not.toHaveBeenCalled();
   });
 
+  it('looks only at the newest round: an older open round does not gate the change', async () => {
+    gateFetch.mockResolvedValue(answer({ status: 'fail', decision: 'hold', blocking: [] }));
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer2', versionNumber: 2, rawStatus: '✅Approved' },
+      { id: 'recVer1', versionNumber: 1, rawStatus: '📤Changes Requested', requestedCategories: ['links'] }
+    ]);
+    expect((await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV)).status).toBe(200);
+    expect(gateFetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses to clear the URL while the newest round is in review, and allows it otherwise', async () => {
+    const response = await callPut({ websiteUrl: '  ' }, ENV);
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { gate: { status: string } }).gate.status).toBe('no_result');
+    expect(updateAssetWithImages).not.toHaveBeenCalled();
+    expect(gateFetch).not.toHaveBeenCalled();
+
+    getReviewRounds.mockResolvedValue([{ id: 'recVer1', versionNumber: 1, rawStatus: '✅Approved' }]);
+    expect((await callPut({ websiteUrl: '' }, ENV)).status).toBe(200);
+    expect((await callPut({ websiteUrl: '' }, { ...ENV, REPLY_GATE_POLICY: undefined })).status).toBe(200);
+  });
+
   it('gates a version in Response to Review and in In Review', async () => {
     gateFetch.mockResolvedValue(answer({ status: 'fail', decision: 'hold', blocking: [] }));
     for (const rawStatus of ['🔁Response to Review', '🏃🏾In Review']) {
