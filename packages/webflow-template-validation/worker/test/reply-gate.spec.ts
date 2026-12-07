@@ -49,6 +49,14 @@ describe('reply gate categories', () => {
 		expect(categoriesForIssue('seo.home-title-format')).toEqual(['template-name']);
 	});
 
+	it('maps the per-page SEO ids of the published-page check (ids end in a page hash)', () => {
+		for (const id of ['missing-title-a1b2c3', 'title-too-short-a1b2c3', 'title-too-long-a1b2c3', 'missing-description-a1b2c3', 'description-too-short-a1b2c3', 'description-too-long-a1b2c3']) {
+			expect(categoriesForIssue(id), id).toEqual(['seo-title']);
+		}
+		for (const id of ['og-image-format-a1b2c3', 'missing-opengraph-a1b2c3']) expect(categoriesForIssue(id), id).toEqual(['open-graph']);
+		expect(categoriesForIssue('utility-page-indexable-a1b2c3')).toEqual(['instructions-changelog']);
+	});
+
 	it('maps custom-code policy ids and their numbered repeats', () => {
 		expect(categoriesForIssue('custom-code-external-script-not-allowed')).toEqual(['custom-code']);
 		expect(categoriesForIssue('custom-code-external-script-not-allowed-2')).toEqual(['custom-code']);
@@ -157,6 +165,8 @@ describe('reply gate evaluation', () => {
 		const answer = evaluateReplyGate({ ...base, categories: ['licenses'], run: cut });
 		expect(answer.status).toBe('fail');
 		expect(answer.blocking.map((item) => item.id)).toEqual(['unclassified-errors']);
+		// Untagged with none passes whatever the detail holds.
+		expect(evaluateReplyGate({ ...base, untagged: 'none', run: cut }).status).toBe('pass');
 		const whole = run({ failedCategoryDetails: kept, summary: { passed: false, score: 60, totalErrors: 10, failedCategories: 10 } });
 		expect(evaluateReplyGate({ ...base, categories: ['licenses'], run: whole }).status).toBe('pass');
 	});

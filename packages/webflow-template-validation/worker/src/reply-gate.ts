@@ -145,8 +145,10 @@ export function evaluateReplyGate(input: EvaluateInput): ReplyGateAnswer {
 	const details = run.failedCategoryDetails ?? [];
 	const listedErrors = details.reduce((total, detail) => total + (detail.issues ?? []).filter((issue) => issue.severity === 'error').length, 0);
 	const truncated = details.length >= STORED_CATEGORY_LIMIT && Number(summary.failedCategories ?? 0) > details.length;
+	// Untagged with "none" lets errors through, so a gap in the detail cannot matter there.
+	const errorsCanBlock = tagged || untagged === 'all';
 	const unexplained =
-		truncated || (listedErrors === 0 && (tagged ? totalErrors > 0 : untagged === 'all' && (totalErrors > 0 || !passed || score < 100)));
+		errorsCanBlock && (truncated || (listedErrors === 0 && (tagged ? totalErrors > 0 : totalErrors > 0 || !passed || score < 100)));
 	if (unexplained) {
 		blocking.push({ id: 'unclassified-errors', category: 'validator-run', message: 'The stored run reports errors that it does not list.', pages: [] });
 	}

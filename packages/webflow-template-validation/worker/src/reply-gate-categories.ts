@@ -103,11 +103,21 @@ export const ISSUE_CATEGORY_MAP: Readonly<Record<string, readonly ReplyGateCateg
 	'seo.missing-og-image-cms': ['open-graph']
 };
 
-/** Prefix rules for ID families (variables.*, modes.*, custom-code-*). */
+/** Prefix rules for ID families (variables.*, modes.*, custom-code-*, and the per-page SEO ids). */
 const PREFIX_CATEGORIES: ReadonlyArray<readonly [string, readonly ReplyGateCategory[]]> = [
 	['variables.', ['variables']],
 	['modes.', ['variables']], // judgment
-	['custom-code-', ['custom-code']]
+	['custom-code-', ['custom-code']],
+	// Published-page SEO checks (content-validator generateSEOIssues): the ID ends in a hash of the page URL.
+	['missing-title-', ['seo-title']],
+	['title-too-short-', ['seo-title']],
+	['title-too-long-', ['seo-title']],
+	['missing-description-', ['seo-title']], // judgment: no separate description key
+	['description-too-short-', ['seo-title']],
+	['description-too-long-', ['seo-title']],
+	['og-image-format-', ['open-graph']],
+	['missing-opengraph-', ['open-graph']],
+	['utility-page-indexable-', ['instructions-changelog']] // judgment: noindex on the Licenses and Changelog pages
 ];
 
 /**
