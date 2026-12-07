@@ -3736,6 +3736,100 @@ describe('OAuth site-access evidence', () => {
 		}
 	});
 
+	describe('reply gate route', () => {
+		const TOKEN = 'reply-gate-test-secret';
+		const gateEnv = (extra: Record<string, unknown> = {}) => ({ REPLY_GATE_TOKEN: TOKEN, ...extra }) as any;
+		const gateRequest = (query: string, token: string | null = TOKEN) =>
+			new Request(`${WORKER_BASE}/app-validator/reply-gate?${query}`, {
+				method: 'GET',
+				headers: token ? { 'X-Reply-Gate-Token': token } : {}
+			});
+		const call = async (query: string, env: any, token: string | null = TOKEN) => {
+			const response = await worker.fetch(gateRequest(query, token), env, createExecutionContext());
+			return { response, body: (await response.json()) as any };
+		};
+		async function seed(host: string, siteId: string) {
+			const jobId = await completedRun(host);
+			mockMcpServer({ id: siteId, workspaceId: `ws_${siteId}`, shortName: host.split('.')[0], customDomains: [] });
+			const submit = await worker.fetch(submitRequest(siteId, `mcp-token-${siteId}-0001`, '0.3.0', jobId), { VALIDATOR_MCP_SERVER_URL: MCP_URL } as any, createExecutionContext());
+			expect(submit.status).toBe(200);
+		}
+		const html = (lastPublished?: string) => ({
+			html: `${lastPublished ? `<!-- Last Published: ${lastPublished} -->` : ''}<html><head></head><body></body></html>`,
+			status: 200,
+			headers: {},
+			size: 0,
+			loadTime: 0
+		});
+
+		it('answers 401 without the token and with a wrong token, and 503 when no secret is set', async () => {
+			const url = 'publishedUrl=https%3A%2F%2Fgate-auth.webflow.io';
+			expect((await call(url, gateEnv(), null)).response.status).toBe(401);
+			expect((await call(url, gateEnv(), 'wrong')).response.status).toBe(401);
+			expect((await call(url, {}, TOKEN)).response.status).toBe(503);
+			expect((await call('', gateEnv())).response.status).toBe(400);
+		});
+
+		it('answers no_result for a site with no stored run, and holds only under enforce', async () => {
+			const url = 'publishedUrl=https%3A%2F%2Fgate-never-seen.webflow.io';
+			const off = await call(url, gateEnv());
+			expect(off.body).toEqual(expect.objectContaining({ status: 'no_result', policy: 'off', decision: 'allow' }));
+			const shadow = await call(url, gateEnv({ REPLY_GATE_POLICY: 'shadow' }));
+			expect(shadow.body).toEqual(expect.objectContaining({ status: 'no_result', policy: 'shadow', decision: 'allow' }));
+			const enforce = await call(url, gateEnv({ REPLY_GATE_POLICY: 'enforce' }));
+			expect(enforce.body).toEqual(expect.objectContaining({ status: 'no_result', policy: 'enforce', decision: 'hold' }));
+		});
+
+		it('answers site_mismatch when the run belongs to another site', async () => {
+			await seed('gate-mismatch.webflow.io', 'site_gate_mismatch');
+			const { body } = await call('publishedUrl=https%3A%2F%2Fgate-mismatch.webflow.io&expectedSiteId=site_other', gateEnv({ REPLY_GATE_POLICY: 'enforce' }));
+			expect(body).toEqual(expect.objectContaining({ status: 'site_mismatch', decision: 'hold', siteId: 'site_gate_mismatch' }));
+		});
+
+		it('judges the stored run: pass for an untagged version with none, fail with all', async () => {
+			await seed('gate-judge.webflow.io', 'site_gate_judge');
+			vi.mocked(fetchHTML).mockResolvedValue(html() as any);
+			const query = 'publishedUrl=https%3A%2F%2Fgate-judge.webflow.io&expectedSiteId=site_gate_judge';
+			const none = await call(query, gateEnv({ REPLY_GATE_POLICY: 'enforce', REPLY_GATE_UNTAGGED: 'none' }));
+			expect(none.body).toEqual(expect.objectContaining({ status: 'pass', decision: 'allow', siteId: 'site_gate_judge' }));
+			expect(none.body.run).toEqual(expect.objectContaining({ submittedAt: expect.any(String) }));
+			const all = await call(query, gateEnv({ REPLY_GATE_POLICY: 'enforce', REPLY_GATE_UNTAGGED: 'all' }));
+			expect(all.body.status).toBe('fail');
+			expect(all.body.decision).toBe('hold');
+			const off = await call(query, gateEnv({ REPLY_GATE_UNTAGGED: 'all' }));
+			expect(off.body.status).toBe('fail');
+			expect(off.body.decision).toBe('allow');
+		});
+
+		it('is stale when the page shows a publish after the run, and unavailable when the page cannot be read', async () => {
+			await seed('gate-stale.webflow.io', 'site_gate_stale');
+			const query = 'publishedUrl=https%3A%2F%2Fgate-stale.webflow.io';
+			const env = gateEnv({ REPLY_GATE_POLICY: 'enforce', REPLY_GATE_UNTAGGED: 'none' });
+			vi.mocked(fetchHTML).mockResolvedValue(html('Fri Dec 31 2100 10:00:00 GMT+0000 (Coordinated Universal Time)') as any);
+			expect((await call(query, env)).body).toEqual(expect.objectContaining({ status: 'stale', decision: 'hold', lastPublishedAt: '2100-12-31T10:00:00.000Z' }));
+			vi.mocked(fetchHTML).mockRejectedValue(new Error('HTTP 500'));
+			expect((await call(query, env)).body).toEqual(expect.objectContaining({ status: 'unavailable', decision: 'hold' }));
+		});
+
+		it('writes a usage-log entry under shadow only', async () => {
+			await seed('gate-shadow.webflow.io', 'site_gate_shadow');
+			vi.mocked(fetchHTML).mockResolvedValue(html() as any);
+			const query = 'publishedUrl=https%3A%2F%2Fgate-shadow.webflow.io';
+			const usage = async () => {
+				const response = await worker.fetch(
+					new Request(`${WORKER_BASE}/app-validator/bridge/usage?siteId=site_gate_shadow`, { headers: { Authorization: 'Bearer usage-admin' } }),
+					{ VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN: 'usage-admin' } as any,
+					createExecutionContext()
+				);
+				return ((await response.json()) as any).items?.[0]?.eventCounts?.replyGateShadow ?? 0;
+			};
+			await call(query, gateEnv({ REPLY_GATE_POLICY: 'off' }));
+			expect(await usage()).toBe(0);
+			await call(query, gateEnv({ REPLY_GATE_POLICY: 'shadow', REPLY_GATE_UNTAGGED: 'none' }));
+			expect(await usage()).toBe(1);
+		});
+	});
+
 	it('retires published-host mappings that the latest verification no longer returns', async () => {
 		const accessToken = 'mcp-test-token-retire-0004';
 		const jobId = await completedRun('oauth-retire.webflow.io');

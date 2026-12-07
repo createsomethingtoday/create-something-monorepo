@@ -55,9 +55,12 @@ import {
 } from './types';
 import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAccessPolicy, readKeyMatches } from './latest-access';
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
+import { readLastPublishedAt } from '../../shared/published-freshness';
+import { parseCategories } from './reply-gate-categories';
+import { buildAnswer, evaluateReplyGate, parsePolicy, parseUntagged, type ReplyGateAnswer } from './reply-gate';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.36.0';
+const WORKER_VERSION = '2.37.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -255,7 +258,8 @@ type BridgeUsageEvent =
 	| 'snippet_status'
 	| 'snippet_rotate'
 	| 'validation_submit'
-	| 'latest_lookup';
+	| 'latest_lookup'
+	| 'reply_gate_shadow';
 
 interface BridgeUsageEventCounters {
 	install: number;
@@ -263,6 +267,8 @@ interface BridgeUsageEventCounters {
 	rotate: number;
 	submit: number;
 	latestLookup: number;
+	/** Reply gate answers computed under REPLY_GATE_POLICY=shadow. Absent on records stored before 2.29.0. */
+	replyGateShadow: number;
 }
 
 interface BridgeUsageLatestResultSnapshot {
@@ -605,6 +611,11 @@ export default {
 				return await handleValidationSubmissionRuns(request, env, correlationId);
 			}
 
+			if (url.pathname === '/app-validator/reply-gate') {
+				if (request.method !== 'GET') return methodNotAllowed(request);
+				return await handleReplyGate(request, env, correlationId);
+			}
+
 			if (url.pathname === '/app-validator/feedback') {
 				if (request.method !== 'POST') return methodNotAllowed(request);
 				return await handleIssueFeedback(request, env, correlationId);
@@ -655,6 +666,7 @@ export default {
 								REVIEW_SNIPPET_ASSET_PATH,
 								'/app-validator/submit',
 								'/app-validator/submission/latest',
+								'/app-validator/reply-gate',
 								'/app-validator/bridge/usage'
 							]
 						},
@@ -1860,6 +1872,112 @@ async function handleValidationSubmissionRuns(request: Request, env: unknown, co
 	);
 }
 
+/** Constant-time string comparison for the reply gate secret. */
+function secretsMatch(provided: string, expected: string): boolean {
+	const a = new TextEncoder().encode(provided);
+	const b = new TextEncoder().encode(expected);
+	let diff = a.length ^ b.length;
+	for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+	return diff === 0;
+}
+
+/** Reads the home page of the published site for its "Last Published" time. Null when the page cannot be read. */
+async function readPublishedAt(publishedUrl: string): Promise<{ lastPublishedAt?: string } | null> {
+	try {
+		const { html } = await fetchHTML(new URL('/', publishedUrl).href);
+		return { lastPublishedAt: readLastPublishedAt(html) };
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * GET /app-validator/reply-gate: may a creator's reply return a version to the
+ * review queue? Reads the stored latest run only. It starts no validation and
+ * writes nothing except, under REPLY_GATE_POLICY=shadow, one usage-log entry.
+ */
+async function handleReplyGate(request: Request, env: unknown, correlationId: string): Promise<Response> {
+	const configuredToken = readEnvString(env, 'REPLY_GATE_TOKEN');
+	if (!configuredToken) {
+		return jsonResponse({ error: 'The reply gate is not configured.', correlationId }, 503, request);
+	}
+	const provided = (request.headers.get('X-Reply-Gate-Token') || '').trim();
+	if (!provided || !secretsMatch(provided, configuredToken)) {
+		return jsonResponse({ error: 'Missing or invalid reply gate token.', correlationId }, 401, request);
+	}
+
+	const url = new URL(request.url);
+	const policy = parsePolicy(readEnvString(env, 'REPLY_GATE_POLICY'));
+	const untagged = parseUntagged(readEnvString(env, 'REPLY_GATE_UNTAGGED'));
+	const publishedUrl = url.searchParams.get('publishedUrl')?.trim() || '';
+	const publishedHost = normalizePublishedHost(publishedUrl);
+	if (!publishedHost) {
+		return jsonResponse({ error: 'Missing or invalid query param: publishedUrl', correlationId }, 400, request);
+	}
+	const expectedSiteId = normalizeSiteId(url.searchParams.get('expectedSiteId'));
+	const categories = parseCategories(url.searchParams.get('categories'));
+
+	const answer = await computeReplyGate(env, {
+		publishedUrl: /^[a-z][a-z0-9+.-]*:\/\//i.test(publishedUrl) ? publishedUrl : `https://${publishedUrl}`,
+		publishedHost,
+		expectedSiteId,
+		categories,
+		policy,
+		untagged
+	});
+
+	if (policy === 'shadow') await logReplyGateShadow(env, answer, correlationId, categories.length > 0);
+	return jsonResponse({ ...answer, correlationId }, 200, request);
+}
+
+async function computeReplyGate(
+	env: unknown,
+	input: {
+		publishedUrl: string;
+		publishedHost: string;
+		expectedSiteId: string | null;
+		categories: ReturnType<typeof parseCategories>;
+		policy: ReturnType<typeof parsePolicy>;
+		untagged: ReturnType<typeof parseUntagged>;
+	}
+): Promise<ReplyGateAnswer> {
+	const { policy } = input;
+	try {
+		// Same lookup as /app-validator/submission/latest by published URL.
+		const lookup = await getPublishedHostLookupState(env, input.publishedHost);
+		const siteId = lookup?.siteId || null;
+		if (!siteId) return buildAnswer(policy, 'no_result');
+		if (input.expectedSiteId && input.expectedSiteId !== siteId) return buildAnswer(policy, 'site_mismatch', { siteId });
+
+		const record = await getValidationResultState(env, siteId);
+		if (!record) return buildAnswer(policy, 'no_result', { siteId });
+
+		const page = await readPublishedAt(input.publishedUrl);
+		if (!page) return buildAnswer(policy, 'unavailable', { siteId });
+
+		return evaluateReplyGate({
+			run: record,
+			policy,
+			untagged: input.untagged,
+			categories: input.categories,
+			lastPublishedAt: page.lastPublishedAt
+		});
+	} catch {
+		return buildAnswer(policy, 'unavailable');
+	}
+}
+
+/** Shadow policy: records what enforce would have done, in the usage log. Never throws. */
+async function logReplyGateShadow(env: unknown, answer: ReplyGateAnswer, correlationId: string, tagged: boolean): Promise<void> {
+	const wouldHold = answer.status !== 'pass';
+	const message = `reply gate shadow: would ${wouldHold ? 'hold' : 'allow'} (${answer.status}, ${tagged ? 'tagged' : 'untagged'}, ${answer.blocking.length} blocking)`;
+	if (answer.siteId) {
+		await recordBridgeUsage(env, { event: 'reply_gate_shadow', siteId: answer.siteId, lastKnownMessage: message, correlationId });
+		return;
+	}
+	await emitTelemetry(env, { event: 'reply_gate.shadow', correlationId, payload: { status: answer.status, wouldHold } });
+}
+
 async function handleBridgeUsageList(
 	request: Request,
 	env: unknown,
@@ -2984,7 +3102,8 @@ function reviveBridgeUsageEventCounts(raw: unknown): BridgeUsageEventCounters {
 		status: toNonNegativeInteger(value?.status),
 		rotate: toNonNegativeInteger(value?.rotate),
 		submit: toNonNegativeInteger(value?.submit),
-		latestLookup: toNonNegativeInteger(value?.latestLookup)
+		latestLookup: toNonNegativeInteger(value?.latestLookup),
+		replyGateShadow: toNonNegativeInteger(value?.replyGateShadow)
 	};
 }
 
@@ -3008,6 +3127,9 @@ function incrementBridgeUsageEventCount(
 			break;
 		case 'latest_lookup':
 			counts.latestLookup++;
+			break;
+		case 'reply_gate_shadow':
+			counts.replyGateShadow++;
 			break;
 	}
 	return counts;
@@ -3108,7 +3230,8 @@ function isBridgeUsageEvent(value: unknown): value is BridgeUsageEvent {
 		value === 'snippet_status' ||
 		value === 'snippet_rotate' ||
 		value === 'validation_submit' ||
-		value === 'latest_lookup';
+		value === 'latest_lookup' ||
+		value === 'reply_gate_shadow';
 }
 
 function sortBridgeUsageRecords(a: BridgeUsageIndexRecord, b: BridgeUsageIndexRecord): number {
