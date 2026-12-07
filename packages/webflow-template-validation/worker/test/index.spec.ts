@@ -3627,6 +3627,18 @@ describe('OAuth site-access evidence', () => {
 			expect((await latest(BY_SITE, envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'enforce', VALIDATOR_READ_KEY: undefined }), { 'X-Validator-Read-Key': READ_KEY })).status).toBe(401);
 		});
 
+		it('shadow: a lookup with no stored mapping is logged too, and still answers 404', async () => {
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			const env = envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'shadow' });
+			const unknown = `publishedUrl=${encodeURIComponent('https://never-seen-host.webflow.io/')}`;
+			expect((await latest(unknown, env)).status).toBe(404);
+			expect((await latest(unknown, env, { 'X-Validator-Read-Key': READ_KEY })).status).toBe(404);
+			const lines = log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('latest.access_unauthenticated'));
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toContain('"lookup":"publishedUrl"');
+			log.mockRestore();
+		});
+
 		it('enforce: the key covers every lookup the form uses, and a missing mapping gives a caller with no key no answer', async () => {
 			await seedSite();
 			const env = envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'enforce' });

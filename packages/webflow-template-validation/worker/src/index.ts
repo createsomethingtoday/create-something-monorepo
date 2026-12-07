@@ -1529,6 +1529,14 @@ async function handleValidationSubmissionLatest(
 		);
 	}
 
+	// No site to check a token against. Under shadow the call is logged here, because the missing-mapping answer below returns first.
+	if (!siteId && accessPolicy === 'shadow' && !authorizedBy) {
+		await emitTelemetry(env, {
+			event: 'latest.access_unauthenticated',
+			correlationId,
+			payload: { siteId: null, ...describeLatestCaller(request, lookupKind) }
+		});
+	}
 	// No site to check a token against: under enforce a caller with no read key gets no lookup answer.
 	if (!siteId && accessPolicy === 'enforce' && !authorizedBy) return latestAccessRefused(request, correlationId, 401);
 
