@@ -205,7 +205,8 @@ test('the reject_reason text names the route to the choices, the refusal and the
     assert.match(text, /template_review_get_field_map reads them from the Airtable base schema at run time/);
     assert.match(text, /select_choices/);
     assert.match(text, /INVALID_REJECT_REASON/);
-    assert.match(text, /schema\.bases:read/);
+    assert.match(text, /airtable_error/);
+    assert.match(text, /missing_scope only when Airtable's own error says a scope is missing/);
     assert.match(text, /reject_reason_check/);
   }
 });
