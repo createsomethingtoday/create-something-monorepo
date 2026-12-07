@@ -53,6 +53,7 @@ async function main() {
     {
       webflowValidationWorkerUrl: process.env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
       gsapValidationWorkerUrl: process.env.GSAP_VALIDATION_WORKER_URL,
+      validatorReadKey: process.env.VALIDATOR_READ_KEY,
       timeoutMs: process.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS ? Number(process.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS) : undefined,
       sandboxExecution: {
         apiKey: process.env.E2B_API_KEY ?? process.env.DIFY_E2B_API_KEY,
