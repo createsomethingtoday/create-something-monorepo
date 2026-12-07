@@ -31,7 +31,7 @@ import {
   TABLE_IDS,
   isTemplateLikeAsset,
 } from './schema.js';
-import { MISSING_SCOPE_MESSAGE, parseSelectChoices, readCachedSelectChoices, storeSelectChoices, type SelectChoicesResult } from './select-choices.js';
+import { parseSelectChoices, readAirtableError, readCachedSelectChoices, refusedSelectChoices, storeSelectChoices, type SelectChoicesResult } from './select-choices.js';
 
 type CollaboratorRef = {
   id: string;
@@ -1478,11 +1478,11 @@ export class AirtableClient {
       const response = await this.fetchFn(`https://api.airtable.com/v0/meta/bases/${this.baseId}/tables`, {
         headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
       });
-      if (response.status === 401 || response.status === 403) {
-        return { status: 'unavailable', reason: 'missing_scope', message: MISSING_SCOPE_MESSAGE, http_status: response.status };
-      }
       if (!response.ok) {
-        return { status: 'unavailable', reason: 'request_failed', message: `The base schema read failed (HTTP ${response.status}), so the select choices are unavailable.`, http_status: response.status };
+        const detail = readAirtableError(await response.json().catch(() => null), [this.apiKey]);
+        if (response.status === 401 || response.status === 403) return refusedSelectChoices(response.status, detail);
+        const what = [detail.type, detail.message].filter(Boolean).join(': ');
+        return { status: 'unavailable', reason: 'request_failed', message: `The base schema read failed (HTTP ${response.status}${what ? `, ${what}` : ''}), so the select choices are unavailable.`, http_status: response.status, airtable_error: detail };
       }
       const fields = parseSelectChoices(await response.json());
       if (!fields) {
@@ -1491,7 +1491,7 @@ export class AirtableClient {
       storeSelectChoices(this.baseId, now(), fields);
       return { status: 'ok', read_at: new Date(now()).toISOString(), cached: false, fields };
     } catch (error) {
-      return { status: 'unavailable', reason: 'request_failed', message: `The base schema read failed (${error instanceof Error ? error.message : String(error)}), so the select choices are unavailable.` };
+      return { status: 'unavailable', reason: 'request_failed', message: `The base schema read failed (${readAirtableError({ error: { message: error instanceof Error ? error.message : String(error) } }, [this.apiKey]).message ?? 'unknown error'}), so the select choices are unavailable.` };
     }
   }
 

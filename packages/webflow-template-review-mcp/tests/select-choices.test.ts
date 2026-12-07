@@ -84,23 +84,79 @@ test('readSelectChoices reads the base schema with the token, then serves the ca
   assert.equal(calls.length, 2, 'the cache expires');
 });
 
-test('a refused schema read is unavailable with the missing scope named, and is not cached', async () => {
+// SCOPE_ERROR is an INVENTED fixture: its type and message were not seen from Airtable. It stands in for any refusal whose
+// error text names a missing scope. Do not read it as the text Airtable sends. NON_SCOPE_ERROR uses the error type seen in
+// production; its message is also made up.
+const SCOPE_ERROR = { error: { type: 'INVALID_PERMISSIONS', message: 'The token is missing the required scope schema.bases:read for this base.' } };
+const NON_SCOPE_ERROR = { error: { type: 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND', message: 'Invalid permissions, or the requested model was not found.' } };
+
+test('a 403 whose Airtable error names a missing scope is missing_scope, with the Airtable error kept', async () => {
   for (const status of [401, 403]) {
     clearSelectChoicesCache();
-    const { fetchFn, calls } = schemaFetch(() => json({ error: { type: 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND' } }, status));
+    const { fetchFn, calls } = schemaFetch(() => json(SCOPE_ERROR, status));
     const client = new AirtableClient({ apiKey: 'fixture-token', fetchFn });
     const result = await client.readSelectChoices();
     assert.equal(result.status, 'unavailable');
-    assert.equal(result.status === 'unavailable' && result.reason, 'missing_scope');
-    assert.match(result.status === 'unavailable' ? result.message : '', /schema\.bases:read/);
+    assert.ok(result.status === 'unavailable');
+    assert.equal(result.reason, 'missing_scope');
+    assert.match(result.message, /schema\.bases:read/);
+    assert.equal(result.http_status, status);
+    assert.deepEqual(result.airtable_error, { type: 'INVALID_PERMISSIONS', message: SCOPE_ERROR.error.message });
     await client.readSelectChoices();
     assert.equal(calls.length, 2, 'a failure is not cached');
   }
 });
 
+test('a 403 that is not a scope error names the Airtable error type, keeps its message, and does not say to add a scope', async () => {
+  const client = new AirtableClient({ apiKey: 'fixture-token', fetchFn: schemaFetch(() => json(NON_SCOPE_ERROR, 403)).fetchFn });
+  const result = await client.readSelectChoices();
+  assert.ok(result.status === 'unavailable');
+  assert.equal(result.reason, 'airtable_invalid_permissions_or_model_not_found');
+  assert.equal(result.http_status, 403);
+  assert.deepEqual(result.airtable_error, { type: 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND', message: NON_SCOPE_ERROR.error.message });
+  assert.match(result.message, /HTTP 403, INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND: Invalid permissions/);
+  assert.match(result.message, /does not say that a scope is missing/);
+  assert.doesNotMatch(result.message, /needs the schema\.bases:read/);
+  assert.notEqual(result.reason, 'missing_scope');
+});
+
+test('a refusal with a plain-string error or no body still names a reason', async () => {
+  const plain = await new AirtableClient({ apiKey: 'k', fetchFn: schemaFetch(() => json({ error: 'NOT_AUTHORIZED' }, 403)).fetchFn }).readSelectChoices();
+  assert.ok(plain.status === 'unavailable');
+  assert.equal(plain.reason, 'airtable_not_authorized');
+  assert.deepEqual(plain.airtable_error, { type: 'NOT_AUTHORIZED', message: null });
+  const empty = await new AirtableClient({ apiKey: 'k', fetchFn: schemaFetch(() => new Response('', { status: 401 })).fetchFn }).readSelectChoices();
+  assert.ok(empty.status === 'unavailable');
+  assert.equal(empty.reason, 'airtable_http_401');
+  assert.deepEqual(empty.airtable_error, { type: null, message: null });
+});
+
+test('the result never carries the token value or an Authorization header, even if Airtable echoes them', async () => {
+  const token = 'patFIXTUREFIXTURE.0123456789abcdef0123456789abcdef';
+  const echo = { error: { type: 'AUTHENTICATION_REQUIRED', message: `Bad token ${token}; header was Bearer ${token} and Authorization: Bearer patOTHERFIXTURE123.aaaaaaaaaaaaaaaaaaaaaaaa` } };
+  const result = await new AirtableClient({ apiKey: token, fetchFn: schemaFetch(() => json(echo, 401)).fetchFn }).readSelectChoices();
+  const text = JSON.stringify(result);
+  assert.ok(result.status === 'unavailable');
+  assert.equal(text.includes(token), false);
+  assert.equal(text.includes('patOTHERFIXTURE123'), false);
+  assert.equal(/Bearer\s+(?!\[redacted\])/.test(text), false);
+  assert.match(text, /\[redacted\]/);
+  // a thrown network error that quotes the token is cleaned too
+  const thrown = await new AirtableClient({ apiKey: token, fetchFn: (async () => { throw new Error(`fetch failed for ${token}`); }) as unknown as typeof fetch }).readSelectChoices();
+  assert.equal(JSON.stringify(thrown).includes(token), false);
+});
+
+test('a long Airtable message is cut', async () => {
+  const result = await new AirtableClient({ apiKey: 'k', fetchFn: schemaFetch(() => json({ error: { type: 'X', message: 'a'.repeat(2000) } }, 403)).fetchFn }).readSelectChoices();
+  assert.ok(result.status === 'unavailable' && result.airtable_error);
+  assert.ok(result.airtable_error.message!.length <= 301);
+});
+
 test('other failures are unavailable and never throw', async () => {
-  const server = await new AirtableClient({ apiKey: 'k', fetchFn: schemaFetch(() => json({}, 500)).fetchFn }).readSelectChoices();
+  const server = await new AirtableClient({ apiKey: 'k', fetchFn: schemaFetch(() => json({ error: { type: 'SERVER_ERROR', message: 'Try later.' } }, 500)).fetchFn }).readSelectChoices();
   assert.deepEqual([server.status, server.status === 'unavailable' && server.reason], ['unavailable', 'request_failed']);
+  assert.ok(server.status === 'unavailable');
+  assert.equal(server.airtable_error?.type, 'SERVER_ERROR');
   const network = await new AirtableClient({ apiKey: 'k', fetchFn: (async () => { throw new Error('network down'); }) as unknown as typeof fetch }).readSelectChoices();
   assert.equal(network.status === 'unavailable' && network.reason, 'request_failed');
   const odd = await new AirtableClient({ apiKey: 'k', fetchFn: schemaFetch(() => json({ nope: true })).fetchFn }).readSelectChoices();
@@ -155,13 +211,19 @@ test('get_field_map returns the select choices from the base schema, with the fi
 });
 
 test('get_field_map says select_choices is unavailable and why when the token is refused', async () => {
-  const { client } = clientWithSchema(() => json({}, 403));
+  const { client } = clientWithSchema(() => json(NON_SCOPE_ERROR, 403));
   const payload = await harness(client).call('template_review_get_field_map', {});
   assert.equal(payload.ok, true);
   assert.ok(payload.data!.confirmed);
   assert.equal(payload.data!.select_choices.status, 'unavailable');
-  assert.equal(payload.data!.select_choices.reason, 'missing_scope');
-  assert.match(payload.data!.select_choices.message, /schema\.bases:read/);
+  assert.equal(payload.data!.select_choices.reason, 'airtable_invalid_permissions_or_model_not_found');
+  assert.equal(payload.data!.select_choices.airtable_error.type, 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND');
+  assert.doesNotMatch(payload.data!.select_choices.message, /needs the schema\.bases:read/);
+
+  const scoped = clientWithSchema(() => json(SCOPE_ERROR, 403));
+  const named = await harness(scoped.client).call('template_review_get_field_map', {});
+  assert.equal(named.data!.select_choices.reason, 'missing_scope');
+  assert.match(named.data!.select_choices.message, /schema\.bases:read/);
 });
 
 test('reject_version refuses an unknown reason before the write and lists the valid values', async () => {
@@ -185,13 +247,13 @@ test('reject_version writes a valid reason and reports the check', async () => {
 });
 
 test('with the schema read refused, reject_version still writes and says the choices are unavailable', async () => {
-  const { client, writes } = clientWithSchema(() => json({}, 403));
+  const { client, writes } = clientWithSchema(() => json(NON_SCOPE_ERROR, 403));
   const payload = await harness(client).call('template_review_reject_version', { version_id: FIXTURE_VERSION_ID, reject_reason: 'Anything', rejection_feedback: 'Text.' });
   assert.equal(payload.ok, true, JSON.stringify(payload.error));
   assert.equal(writes.length, 1, 'the write is not refused on that ground');
   assert.equal(payload.data!.reject_reason_check.status, 'unavailable');
-  assert.equal(payload.data!.reject_reason_check.reason, 'missing_scope');
-  assert.match(payload.data!.reject_reason_check.message, /schema\.bases:read/);
+  assert.equal(payload.data!.reject_reason_check.reason, 'airtable_invalid_permissions_or_model_not_found');
+  assert.equal(payload.data!.reject_reason_check.airtable_error.type, 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND');
 });
 
 test('a schema without the Rejection Reason field is unavailable, not a refusal', async () => {
@@ -225,6 +287,7 @@ test('the field map description names select_choices, the cache and the scope', 
   const text = descriptions.get('template_review_get_field_map')!;
   assert.match(text, /select_choices/);
   assert.match(text, /ten minutes/);
-  assert.match(text, /schema\.bases:read/);
+  assert.match(text, /airtable_error/);
+  assert.match(text, /missing_scope only when Airtable's own error says a scope is missing/);
   assert.match(text, /reject_reason/);
 });
