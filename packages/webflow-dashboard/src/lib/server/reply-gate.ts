@@ -133,7 +133,7 @@ async function askGate(env: ReplyGateEnv, query: ReplyGateQuery): Promise<{ stat
  * an asset on REPLY_GATE_ENFORCE_ASSETS under shadow): holds on any status other
  * than pass, and on no answer (status unavailable).
  */
-export async function checkReplyGate(env: ReplyGateEnv | undefined, query: ReplyGateQuery): Promise<ReplyGateResult> {
+async function checkReplyGateUnsafe(env: ReplyGateEnv | undefined, query: ReplyGateQuery): Promise<ReplyGateResult> {
 	const policy = effectiveReplyGatePolicy(env, query.assetId);
 	if (!env || policy === 'off') return { allow: true };
 
@@ -152,4 +152,28 @@ export async function checkReplyGate(env: ReplyGateEnv | undefined, query: Reply
 		allow: false,
 		hold: { status, ...(reason ? { reason } : {}), blocking: answer?.blocking ?? [], message: replyGateMessage(status, { tagged, reason, purpose: query.purpose }) }
 	};
+}
+
+/**
+ * The public entry. A setting that cannot be read (a malformed URL, a value of
+ * the wrong type) never fails or changes a reply: off and shadow log it and go on
+ * as before, enforce treats it as "unavailable" (a hold).
+ */
+export async function checkReplyGate(env: ReplyGateEnv | undefined, query: ReplyGateQuery): Promise<ReplyGateResult> {
+	try {
+		return await checkReplyGateUnsafe(env, query);
+	} catch (error) {
+		console.error('[Reply gate] setting error:', error instanceof Error ? error.message : 'unknown');
+		let policy: ReplyGatePolicy = 'off';
+		try {
+			policy = effectiveReplyGatePolicy(env, query.assetId);
+		} catch {
+			policy = replyGatePolicy(env);
+		}
+		if (policy !== 'enforce') return { allow: true };
+		return {
+			allow: false,
+			hold: { status: 'unavailable', blocking: [], message: replyGateMessage('unavailable', { purpose: query.purpose }) }
+		};
+	}
 }

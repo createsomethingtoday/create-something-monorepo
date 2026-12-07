@@ -433,6 +433,32 @@ describe('POST /api/assets/[id]/comments reply gate', () => {
     log.mockRestore();
   });
 
+  it('a gate setting error never fails or changes a reply under off or shadow, and holds as unavailable under enforce', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    // A malformed URL, and a setting of the wrong type that throws when it is read.
+    const broken = [{ REPLY_GATE_URL: 'not a url' }, { REPLY_GATE_URL: { toString: () => { throw new Error('bad'); } } }];
+    for (const bad of broken) {
+      for (const policy of ['off', 'shadow']) {
+        markRoundResponded.mockClear();
+        const response = await send({ ...GATE_ENV, ...bad, REPLY_GATE_POLICY: policy } as never);
+        const body = (await response.json()) as { gate?: unknown; comment: { id: string } };
+        expect(response.status, policy).toBe(201);
+        expect(body.comment.id).toBe('c2');
+        expect(body.gate).toBeUndefined();
+        expect(markRoundResponded).toHaveBeenCalledTimes(1);
+      }
+      markRoundResponded.mockClear();
+      const held = await send({ ...GATE_ENV, ...bad, REPLY_GATE_POLICY: 'enforce' } as never);
+      expect(held.status).toBe(201);
+      expect(((await held.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+      expect(markRoundResponded).not.toHaveBeenCalled();
+    }
+    log.mockRestore();
+    err.mockRestore();
+  });
+
   it('holds when the gate is not configured and the policy is enforce', async () => {
     route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
     const response = await send({ ...ENV, REPLY_GATE_POLICY: 'enforce' });

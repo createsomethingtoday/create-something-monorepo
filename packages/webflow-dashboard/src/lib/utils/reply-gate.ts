@@ -50,23 +50,22 @@ export const REPLY_GATE_UNTAGGED_FAIL_MESSAGE =
 export const REPLY_GATE_STALE_RULESET_MESSAGE = 'Your reply is saved. Your last Validator run is older than the current rules. Run the Validator again on the published site, then send a short reply here.';
 
 /**
- * PENDING OWNER APPROVAL. The same statuses, for a published URL change on the
- * asset edit routes. Nothing is saved there, and the creator retries the save,
- * not a reply.
+ * NOT YET APPROVED. The same statuses, for a published URL change on the asset
+ * edit routes. The whole update is refused and nothing is saved there (no reply
+ * text exists on those routes), so the creator saves the change again.
  */
 export const REPLY_GATE_URL_MESSAGES: Record<Exclude<ReplyGateStatus, 'pass'>, string> = {
-	fail: 'Your changes were not saved. Before we review your template again, the Webflow Way Validator must pass on the published site you entered for the items the reviewer asked about. Fix the items below, publish your site, run the Validator again, then save the new URL again.',
-	stale: 'Your changes were not saved. That site was published after its last Validator run. Run the Validator again on the published site, then save the new URL again.',
-	no_result: 'Your changes were not saved. We found no Validator run for that site. Run the Validator on the published site, then save the new URL again.',
-	site_mismatch: 'Your changes were not saved. That site is not the site you submitted. Use the site from your submission, run the Validator, then save the URL again.',
-	unavailable: 'Your changes were not saved. We could not check your Validator result just now. Try again in a few minutes.'
+	fail: 'Your change was not saved. Before we accept a new site URL, the Webflow Way Validator must pass on that published site. Fix the items below, run the Validator again, then send your change again.',
+	stale: 'Your change was not saved. That site was published after its last Validator run. Run the Validator again on the published site, then send your change again.',
+	no_result: 'Your change was not saved. We found no Validator run for that site. Run the Validator on the published site, then send your change again.',
+	site_mismatch: 'Your change was not saved. That site is not the site you submitted. Use the site from your submission, run the Validator, then send your change again.',
+	unavailable: 'Your change was not saved. We could not check your Validator result just now. Try again in a few minutes.'
 };
-export const REPLY_GATE_URL_UNTAGGED_FAIL_MESSAGE =
-	'Your changes were not saved. Before we review your template again, the Webflow Way Validator must pass on the published site you entered with no errors. Fix the items below, publish your site, run the Validator again, then save the new URL again.';
+export const REPLY_GATE_URL_UNTAGGED_FAIL_MESSAGE = REPLY_GATE_URL_MESSAGES.fail;
 export const REPLY_GATE_URL_STALE_RULESET_MESSAGE =
-	'Your changes were not saved. The last Validator run for that site is older than the current rules. Run the Validator again on the published site, then save the new URL again.';
+	'Your change was not saved. The last Validator run for that site is older than the current rules. Run the Validator again on the published site, then send your change again.';
 export const REPLY_GATE_URL_CLEARED_MESSAGE =
-	'Your changes were not saved. While your template is in review, the published site URL cannot be empty. Enter the URL of your published site, then save again.';
+	'Your change was not saved. While your template is in review, the published site URL cannot be empty. Enter the URL of your published site, then send your change again.';
 
 export interface ReplyGateMessageOptions {
 	/** "url": a published URL change on the asset edit routes. Default "reply". */

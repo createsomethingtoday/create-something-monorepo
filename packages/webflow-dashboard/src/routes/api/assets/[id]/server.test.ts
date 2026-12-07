@@ -236,7 +236,7 @@ describe('PUT and PATCH /api/assets/[id] reply gate on a changed websiteUrl', ()
     expect(body.gate.status).toBe('stale');
     expect(body.message).toBe(body.gate.message);
     expect(body.message).toBe(
-      'Your changes were not saved. That site was published after its last Validator run. Run the Validator again on the published site, then save the new URL again.'
+      'Your change was not saved. That site was published after its last Validator run. Run the Validator again on the published site, then send your change again.'
     );
     expect(updateAssetWithImages).not.toHaveBeenCalled();
     const [url] = gateFetch.mock.calls[0] as [URL];
@@ -257,26 +257,26 @@ describe('PUT and PATCH /api/assets/[id] reply gate on a changed websiteUrl', ()
     log.mockRestore();
   });
 
-  it('URL-change refusals say the changes were not saved, never "Your reply is saved"', async () => {
+  it('URL-change refusals say the change was not saved, never "Your reply is saved"', async () => {
     const cases: Array<[Record<string, unknown>, RegExp]> = [
-      [{ status: 'fail', decision: 'hold', tagged: true, blocking: [] }, /for the items the reviewer asked about\. .*save the new URL again\.$/],
-      [{ status: 'fail', decision: 'hold', tagged: false, blocking: [] }, /with no errors\. .*save the new URL again\.$/],
-      [{ status: 'stale', decision: 'hold', reason: 'ruleset_below_minimum', blocking: [] }, /older than the current rules.*save the new URL again\.$/],
+      [{ status: 'fail', decision: 'hold', tagged: true, blocking: [] }, /^Your change was not saved\. Before we accept a new site URL, the Webflow Way Validator must pass on that published site\. Fix the items below, run the Validator again, then send your change again\.$/],
+      [{ status: 'fail', decision: 'hold', tagged: false, blocking: [] }, /^Your change was not saved\. Before we accept a new site URL.*send your change again\.$/],
+      [{ status: 'stale', decision: 'hold', reason: 'ruleset_below_minimum', blocking: [] }, /older than the current rules.*send your change again\.$/],
       [{ status: 'no_result', decision: 'hold', blocking: [] }, /no Validator run for that site/],
-      [{ status: 'site_mismatch', decision: 'hold', blocking: [] }, /not the site you submitted/]
+      [{ status: 'site_mismatch', decision: 'hold', blocking: [] }, /is not the site you submitted/]
     ];
     for (const [gate, pattern] of cases) {
       gateFetch.mockResolvedValue(answer(gate));
       const body = (await (await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV)).json()) as { message: string };
-      expect(body.message).toMatch(/^Your changes were not saved\. /);
+      expect(body.message).toMatch(/^Your change was not saved\. /);
       expect(body.message).toMatch(pattern);
       expect(body.message).not.toContain('reply');
     }
     gateFetch.mockRejectedValue(new Error('network'));
     const down = (await (await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV)).json()) as { message: string };
-    expect(down.message).toBe('Your changes were not saved. We could not check your Validator result just now. Try again in a few minutes.');
+    expect(down.message).toBe('Your change was not saved. We could not check your Validator result just now. Try again in a few minutes.');
     const cleared = (await (await callPut({ websiteUrl: '' }, ENV)).json()) as { message: string };
-    expect(cleared.message).toMatch(/^Your changes were not saved\. .*cannot be empty/);
+    expect(cleared.message).toMatch(/^Your change was not saved\. .*cannot be empty/);
   });
 
   it('saves the change when the gate allows it', async () => {
