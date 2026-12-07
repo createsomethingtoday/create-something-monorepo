@@ -13,6 +13,9 @@
 import { evaluateRunScope, publishedAfterRun, type RunScopeLike } from '../../shared/published-freshness';
 import { categoriesForIssue, isFormSideIssue, type ReplyGateCategory } from './reply-gate-categories';
 
+/** Failed categories that a stored run keeps in its detail. Same number as getCategoryDetails in index.ts. */
+export const STORED_CATEGORY_LIMIT = 10;
+
 export type ReplyGatePolicy = 'off' | 'shadow' | 'enforce';
 export type ReplyGateUntagged = 'all' | 'none';
 export type ReplyGateStatus = 'pass' | 'fail' | 'stale' | 'no_result' | 'site_mismatch' | 'unavailable';
@@ -40,7 +43,7 @@ export interface StoredRunLike {
 	submittedAt: string;
 	workerVersion?: string;
 	passed?: boolean;
-	summary: { passed?: boolean; score?: number; totalErrors?: number };
+	summary: { passed?: boolean; score?: number; totalErrors?: number; failedCategories?: number };
 	failedCategoryDetails?: Array<{
 		category?: string;
 		issues?: Array<{ id?: string; severity?: string; message?: string; details?: { pages?: string[] } }>;
@@ -137,8 +140,13 @@ export function evaluateReplyGate(input: EvaluateInput): ReplyGateAnswer {
 	}
 
 	// Errors that the stored detail does not explain: block, because the gate cannot sort them into categories.
-	const listedErrors = (run.failedCategoryDetails ?? []).reduce((total, detail) => total + (detail.issues ?? []).filter((issue) => issue.severity === 'error').length, 0);
-	const unexplained = listedErrors === 0 && (tagged ? totalErrors > 0 : untagged === 'all' && (totalErrors > 0 || !passed || score < 100));
+	// The stored detail keeps at most 10 failed categories (STORED_CATEGORY_LIMIT in index.ts). A run with more
+	// failed categories than detail entries lost some errors, which can be in an asked category.
+	const details = run.failedCategoryDetails ?? [];
+	const listedErrors = details.reduce((total, detail) => total + (detail.issues ?? []).filter((issue) => issue.severity === 'error').length, 0);
+	const truncated = details.length >= STORED_CATEGORY_LIMIT && Number(summary.failedCategories ?? 0) > details.length;
+	const unexplained =
+		truncated || (listedErrors === 0 && (tagged ? totalErrors > 0 : untagged === 'all' && (totalErrors > 0 || !passed || score < 100)));
 	if (unexplained) {
 		blocking.push({ id: 'unclassified-errors', category: 'validator-run', message: 'The stored run reports errors that it does not list.', pages: [] });
 	}

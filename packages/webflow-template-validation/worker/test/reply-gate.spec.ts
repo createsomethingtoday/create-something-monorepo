@@ -151,6 +151,16 @@ describe('reply gate evaluation', () => {
 		expect(evaluateReplyGate({ ...base, untagged: 'none', run: unlisted }).status).toBe('pass');
 	});
 
+	it('fails closed when the stored detail was cut at 10 categories, even if the kept errors are outside the asked categories', () => {
+		const kept = Array.from({ length: 10 }, (_, i) => ({ category: `C${i}`, issues: [{ id: 'missing-alt-text', severity: 'error', message: 'm' }] }));
+		const cut = run({ failedCategoryDetails: kept, summary: { passed: false, score: 60, totalErrors: 12, failedCategories: 12 } });
+		const answer = evaluateReplyGate({ ...base, categories: ['licenses'], run: cut });
+		expect(answer.status).toBe('fail');
+		expect(answer.blocking.map((item) => item.id)).toEqual(['unclassified-errors']);
+		const whole = run({ failedCategoryDetails: kept, summary: { passed: false, score: 60, totalErrors: 10, failedCategories: 10 } });
+		expect(evaluateReplyGate({ ...base, categories: ['licenses'], run: whole }).status).toBe('pass');
+	});
+
 	it('requires score 100 and passed for an untagged version', () => {
 		const answer = evaluateReplyGate({ ...base, run: run({ summary: { passed: true, score: 97, totalErrors: 0 } }) });
 		expect(answer.status).toBe('fail');

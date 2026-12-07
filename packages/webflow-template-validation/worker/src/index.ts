@@ -57,7 +57,7 @@ import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAc
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 import { readLastPublishedAt } from '../../shared/published-freshness';
 import { parseCategories } from './reply-gate-categories';
-import { buildAnswer, evaluateReplyGate, parsePolicy, parseUntagged, type ReplyGateAnswer } from './reply-gate';
+import { STORED_CATEGORY_LIMIT, buildAnswer, evaluateReplyGate, parsePolicy, parseUntagged, type ReplyGateAnswer } from './reply-gate';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
 const WORKER_VERSION = '2.37.0';
@@ -3726,7 +3726,7 @@ function getCategoryDetails(
 						.filter((issue): issue is ValidationCategoryIssueDetail => issue !== null)
 				: []
 		}))
-		.slice(0, 10);
+		.slice(0, STORED_CATEGORY_LIMIT);
 }
 
 function getFailedCategoryDetails(
