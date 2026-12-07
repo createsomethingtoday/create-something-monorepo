@@ -286,7 +286,7 @@ describe('Review-note checks', () => {
 			const blog = page('/blog', NAV + list('blog', 8) + FOOTER);
 			for (const cmsItemCountBlock of [false, true]) {
 				const issue = issues([blog], { cmsItemCountBlock }).find((i) => i.id === 'cms-collection-over-item-limit')!;
-				expect(issue.howToFix).toBe("Reduce this collection to 7 items or fewer. If it is a helper collection (for example tags, categories, authors or schedule entries), give it a name that says so, for example 'Tags' or 'Categories'.");
+				expect(issue.howToFix).toBe("Reduce this collection to 7 items or fewer. If it is a helper collection (for example tags, categories, authors or schedule entries), give its URL slug a name that says so, for example tags or categories.");
 				expect(issue.howToFix).not.toMatch(/reviewer|submission notes/i);
 				expect(issue.message).toBe('1 CMS collection(s) show more than 7 items');
 				expect(issue.description).toBe('A main content collection ships with 3 to 7 items (guideline cms-and-ecommerce-09). The count is the number of different items linked on the published site, so the collection holds at least this many.');
