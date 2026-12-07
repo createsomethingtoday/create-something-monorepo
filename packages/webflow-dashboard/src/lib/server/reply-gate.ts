@@ -91,7 +91,12 @@ async function askGate(env: ReplyGateEnv, query: ReplyGateQuery): Promise<{ stat
 	const token = env.REPLY_GATE_TOKEN?.trim();
 	if (!base || !token) return null;
 
-	const url = new URL('/app-validator/reply-gate', base);
+	let url: URL;
+	try {
+		url = new URL('/app-validator/reply-gate', base);
+	} catch {
+		return null; // a malformed REPLY_GATE_URL is "cannot answer", like a network error
+	}
 	url.searchParams.set('publishedUrl', query.websiteUrl);
 	if (query.expectedSiteId) url.searchParams.set('expectedSiteId', query.expectedSiteId);
 	if (query.categories?.length) url.searchParams.set('categories', query.categories.join(','));

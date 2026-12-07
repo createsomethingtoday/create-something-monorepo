@@ -420,6 +420,19 @@ describe('POST /api/assets/[id]/comments reply gate', () => {
     }
   });
 
+  it('treats a malformed REPLY_GATE_URL as no answer: holds under enforce, goes on under shadow', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    const held = await send({ ...GATE_ENV, REPLY_GATE_URL: 'validation.example' });
+    expect(held.status).toBe(201);
+    expect(((await held.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+    expect(markRoundResponded).not.toHaveBeenCalled();
+    const shadow = await send({ ...GATE_ENV, REPLY_GATE_URL: 'validation.example', REPLY_GATE_POLICY: 'shadow' });
+    expect(shadow.status).toBe(201);
+    expect(markRoundResponded).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
   it('holds when the gate is not configured and the policy is enforce', async () => {
     route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
     const response = await send({ ...ENV, REPLY_GATE_POLICY: 'enforce' });
