@@ -9,6 +9,7 @@
 
 import { AirtableClientError } from './airtable.js';
 import { readPublishedSiteId } from './submission-gate.js';
+import { normalizePublicHttpsUrl } from './validation.js';
 
 export const DEFAULT_VALIDATOR_RUNS_URL = 'https://validation-worker.createsomething.workers.dev/app-validator/submission/runs';
 
@@ -59,21 +60,32 @@ async function getJson(url: URL, config: StoredRunsConfig, fetcher: typeof fetch
 /** The site id: given, or read from `data-wf-site` on the published home page. Never throws for a page that cannot be read. */
 async function resolveSite(input: StoredRunsInput, config: StoredRunsConfig, fetcher: typeof fetch): Promise<{ siteId?: string; publishedUrl?: string }> {
   if (input.site_id) return { siteId: input.site_id.toLowerCase() };
-  const published = input.published_url as string;
+  // The same public https rule as the validation tool, before every request and on every redirect hop.
+  const published = normalizePublicHttpsUrl(input.published_url as string);
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? 20_000);
     try {
-      const page = await fetcher(new URL('/', published).href, { headers: { Accept: 'text/html' }, signal: controller.signal });
-      if (page.ok) {
-        const siteId = readPublishedSiteId(await page.text());
-        if (siteId) return { siteId };
+      let target = new URL('/', published).href;
+      for (let hop = 0; hop <= 3; hop += 1) {
+        const page = await fetcher(target, { headers: { Accept: 'text/html' }, signal: controller.signal, redirect: 'manual' });
+        if (page.status >= 300 && page.status < 400) {
+          const location = page.headers.get('location');
+          if (!location) break;
+          target = normalizePublicHttpsUrl(new URL(location, target).href);
+          continue;
+        }
+        if (page.ok) {
+          const siteId = readPublishedSiteId(await page.text());
+          if (siteId) return { siteId };
+        }
+        break;
       }
     } finally {
       clearTimeout(timer);
     }
   } catch {
-    // fall through to the worker's own published-host mapping
+    // an unusable page or redirect: fall through to the worker's own published-host mapping
   }
   return { publishedUrl: published };
 }

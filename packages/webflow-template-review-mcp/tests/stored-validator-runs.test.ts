@@ -64,7 +64,7 @@ test('a published URL reads the site id from the page, and passes at_or_before a
 test('a page without a site id falls back to the worker mapping by published URL', async () => {
   const { fetcher, requests } = mockFetch({ html: '<html></html>' });
   await readStoredValidatorRuns({ published_url: 'https://example-template.webflow.io' }, config(fetcher));
-  assert.equal(new URL(requests[1].url).searchParams.get('publishedUrl'), 'https://example-template.webflow.io');
+  assert.equal(new URL(requests[1].url).searchParams.get('publishedUrl'), 'https://example-template.webflow.io/');
 });
 
 test('a run_id returns the detail of that run and keeps the list', async () => {
@@ -95,6 +95,40 @@ test('a run_id read that succeeds is kept when the list fails with 502, and the 
   assert.ok(answer.notes.some((note) => /runs list is unavailable/.test(note)));
   // Without a run_id the same 502 is an error.
   await assert.rejects(readStoredValidatorRuns({ site_id: SITE_ID }, config(fetcher)), /HTTP 502/);
+});
+
+test('a published URL that is not public https is refused before any request', async () => {
+  const { fetcher, requests } = mockFetch();
+  for (const url of ['http://127.0.0.1:8080/', 'https://localhost/', 'http://example-template.webflow.io/', 'https://10.0.0.5/']) {
+    await assert.rejects(readStoredValidatorRuns({ published_url: url }, config(fetcher)), /INVALID_PUBLISHED_URL|public https|valid published URL|https URL/);
+  }
+  assert.equal(requests.length, 0);
+});
+
+test('a redirect to a non-public address is not followed', async () => {
+  const requests: string[] = [];
+  const fetcher = (async (input: unknown) => {
+    const url = String(input);
+    requests.push(url);
+    if (url.includes('/app-validator/submission/runs')) return new Response(JSON.stringify({ status: 'missing' }), { status: 404 });
+    return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:9000/internal' } });
+  }) as unknown as typeof fetch;
+  await readStoredValidatorRuns({ published_url: 'https://example-template.webflow.io' }, config(fetcher));
+  assert.ok(requests.every((url) => !url.includes('127.0.0.1')));
+  assert.equal(new URL(requests[requests.length - 1]).searchParams.get('publishedUrl'), 'https://example-template.webflow.io/');
+});
+
+test('a public redirect is followed to read the site id', async () => {
+  const requests: string[] = [];
+  const fetcher = (async (input: unknown) => {
+    const url = String(input);
+    requests.push(url);
+    if (url.includes('/app-validator/submission/runs')) return new Response(JSON.stringify({ status: 'available', siteId: SITE_ID, storedRunCount: 0, runs: [], run: null }), { status: 200 });
+    if (url === 'https://example-template.webflow.io/') return new Response(null, { status: 301, headers: { location: 'https://www.example-template.webflow.io/' } });
+    return new Response(`<html data-wf-site="${SITE_ID}"></html>`, { status: 200 });
+  }) as unknown as typeof fetch;
+  await readStoredValidatorRuns({ published_url: 'https://example-template.webflow.io' }, config(fetcher));
+  assert.equal(new URL(requests[requests.length - 1]).searchParams.get('siteId'), SITE_ID);
 });
 
 test('a null workerVersion is explained', async () => {

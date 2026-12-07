@@ -105,7 +105,7 @@ function sum(values: Array<number | undefined>) {
   return values.reduce<number>((total, value) => total + (value ?? 0), 0);
 }
 
-function normalizePublicHttpsUrl(value: string): string {
+export function normalizePublicHttpsUrl(value: string): string {
   let parsed: URL;
   try {
     parsed = new URL(value.trim());
