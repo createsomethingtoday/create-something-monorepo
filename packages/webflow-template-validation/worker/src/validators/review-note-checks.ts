@@ -236,7 +236,7 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 	'cms-collection-over-item-limit': {
 		message: (n) => `${n} CMS collection(s) show more than ${COLLECTION_ITEM_LIMIT} items`,
 		description: `A main content collection ships with 3 to ${COLLECTION_ITEM_LIMIT} items (guideline cms-and-ecommerce-09). The count is the number of different items linked on the published site, so the collection holds at least this many.`,
-		howToFix: `Reduce this collection to ${COLLECTION_ITEM_LIMIT} items or fewer. If it is a helper collection (for example tags, categories, authors or schedule entries), give it a name that says so, for example 'Tags' or 'Categories', or tell the reviewer in the submission notes.`
+		howToFix: `Reduce this collection to ${COLLECTION_ITEM_LIMIT} items or fewer. If it is a helper collection (for example tags, categories, authors or schedule entries), give it a name that says so, for example 'Tags' or 'Categories'.`
 	},
 	'changelog-future-date': {
 		message: () => 'The Changelog page shows a date in the future',
