@@ -408,6 +408,11 @@ export interface ContentAnalysisResult {
 		cmsItemPagesChecked?: number;
 		/** Paths of those item pages. The sample is the same on each run while the site's links do not change. */
 		cmsItemPagePaths?: string[];
+		/**
+		 * Slugs of the collections that have at least one item linked on the published site
+		 * (first segment of the item paths). Absent when the run read no published pages for it.
+		 */
+		cmsLinkedCollections?: string[];
 	};
 	pages: AnalyzedPage[];
 }

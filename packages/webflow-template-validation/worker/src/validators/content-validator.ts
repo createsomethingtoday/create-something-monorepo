@@ -358,11 +358,18 @@ export async function validateContent(
 			...(await auditFromDesignerOrPublishedPages())
 		];
 
+		// The Designer's CMS Open Graph check joins on these (see cmsOgImageContext in index.ts).
+		const noteAudits = reviewerAudits.filter(audit => audit.notes);
+		const cmsLinkedCollections = noteAudits.length > 0
+			? [...new Set(noteAudits.flatMap(audit => audit.notes!.cmsItemPaths.map(path => (path.split('/')[1] ?? '').toLowerCase()).filter(Boolean)))].sort()
+			: undefined;
+
 		dropReviewNoteData(reviewerAudits);
 
 		// Calculate content statistics
 		const stats = {
 			...calculateContentStats(allPages),
+			cmsLinkedCollections,
 			cmsItemPagesChecked: itemPages.length,
 			cmsItemPagePaths: itemPages.map(page => new URL(page.url).pathname)
 		};

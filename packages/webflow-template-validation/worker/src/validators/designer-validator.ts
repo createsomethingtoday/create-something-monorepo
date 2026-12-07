@@ -29,7 +29,24 @@ interface CategoryResult {
   stats?: Record<string, any>;
 }
 
-export async function validateDesignerData(designerData: DesignerData): Promise<DesignerValidationResult> {
+/**
+ * The CMS Open Graph image finding can block when the published site shows
+ * that a collection's item pages are linked. `block` is the worker variable
+ * `CMS_OG_IMAGE_BLOCK`. `linkedCollections` holds the collection slugs that have
+ * at least one item linked on the published site; `null` means no published
+ * crawl was read (a Designer-only run), so there is no evidence to block on.
+ */
+export interface CmsOgImageContext {
+  block: boolean;
+  linkedCollections: string[] | null;
+}
+
+/** The worker variable `CMS_OG_IMAGE_BLOCK` is "on" only when it is exactly "on". */
+export function cmsOgImageBlockFromEnv(env: unknown): boolean {
+  return (env as { CMS_OG_IMAGE_BLOCK?: unknown } | null | undefined)?.CMS_OG_IMAGE_BLOCK === 'on';
+}
+
+export async function validateDesignerData(designerData: DesignerData, cmsOgImage?: CmsOgImageContext): Promise<DesignerValidationResult> {
   const categories: CategoryResult[] = [];
   const variables = designerData.variables ?? { collections: [] };
   const components = Array.isArray(designerData.components) ? designerData.components : [];
@@ -47,7 +64,7 @@ export async function validateDesignerData(designerData: DesignerData): Promise<
   categories.push(validateStyles(styles, designerData.mediaQueries, variables));
   categories.push(validateRequiredPages(pages));
   categories.push(validatePageStructure(pages));
-  categories.push(validatePageSEO(pages));
+  categories.push(validatePageSEO(pages, cmsOgImage));
 
   if (assets) {
     categories.push(validateDesignerAssets(assets));
@@ -682,6 +699,20 @@ function findFixedWidthOverflow(
 }
 
 // --- Required Pages Validation ---
+/**
+ * The collection slug of a CMS template page: the first segment of its path
+ * ("/blog-posts/:slug" gives "blog-posts"), which is the first segment of its
+ * item paths on the published site. When the path has no segment, the page slug
+ * and then the collection name are used. A collection whose name differs from
+ * its slug maps by the slug. Returns null when nothing names a collection.
+ */
+export function cmsCollectionSlug(page: DesignerData['pages'][number]): string | null {
+  const fromPath = normalizePagePath(page).split('/')[1] ?? '';
+  const fromSlug = String(page.slug ?? '').trim().toLowerCase().replace(/^\/+/, '').split('/')[0];
+  const fromName = String(page.collectionName ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return fromPath || fromSlug || fromName || null;
+}
+
 function normalizePagePath(page: DesignerData['pages'][number]): string {
   const raw = page.publishPath || page.path || page.slug || '';
   let path = String(raw).trim().toLowerCase();
@@ -782,7 +813,7 @@ function validateRequiredPages(pages: DesignerData['pages']): CategoryResult {
 }
 
 // --- Page SEO Validation (Designer API data — covers CMS template pages) ---
-function validatePageSEO(pages: DesignerData['pages']): CategoryResult {
+function validatePageSEO(pages: DesignerData['pages'], cmsOgImage?: CmsOgImageContext): CategoryResult {
   const issues: ValidationIssue[] = [];
   const eligiblePages = pages.filter(
     p => !p.isDraft &&
@@ -983,14 +1014,55 @@ function validatePageSEO(pages: DesignerData['pages']): CategoryResult {
 
   const cmsMissingOgImage = cmsTemplatePages.filter(p => !p.seo?.openGraphImage?.trim());
   if (cmsMissingOgImage.length > 0) {
-    issues.push({
-      id: 'seo.missing-og-image-cms',
-      category: 'SEO Metadata',
-      severity: 'warning',
-      message: `${cmsMissingOgImage.length} CMS template page(s) have no Open Graph image selection.`,
-      details: { pages: cmsMissingOgImage.map(label).slice(0, 10) },
-      howToFix: 'Bind the Open Graph image to a collection field on each CMS template page.'
-    });
+    const baseFix = 'Bind the Open Graph image to a collection field on each CMS template page.';
+    if (!cmsOgImage?.block) {
+      issues.push({
+        id: 'seo.missing-og-image-cms',
+        category: 'SEO Metadata',
+        severity: 'warning',
+        message: `${cmsMissingOgImage.length} CMS template page(s) have no Open Graph image selection.`,
+        details: { pages: cmsMissingOgImage.map(label).slice(0, 10) },
+        howToFix: baseFix
+      });
+    } else if (cmsOgImage.linkedCollections === null) {
+      // Blocking needs the published site. A Designer-only run cannot tell which item pages visitors can open.
+      issues.push({
+        id: 'seo.missing-og-image-cms',
+        category: 'SEO Metadata',
+        severity: 'warning',
+        message: `${cmsMissingOgImage.length} CMS template page(s) have no Open Graph image selection. The published site was not checked, so it is not known which of them visitors can open.`,
+        details: { pages: cmsMissingOgImage.map(label).slice(0, 10) },
+        howToFix: baseFix
+      });
+    } else {
+      const linked = new Set(cmsOgImage.linkedCollections.map(slug => slug.toLowerCase()));
+      const isLinked = (p: DesignerData['pages'][number]) => {
+        const slug = cmsCollectionSlug(p);
+        return slug !== null && linked.has(slug);
+      };
+      const open = cmsMissingOgImage.filter(isLinked);
+      const unlinked = cmsMissingOgImage.filter(p => !isLinked(p));
+      if (open.length > 0) {
+        issues.push({
+          id: 'seo.missing-og-image-cms',
+          category: 'SEO Metadata',
+          severity: 'error',
+          message: `${open.length} CMS template page(s) that visitors can open have no Open Graph image.`,
+          details: { pages: open.map(label).slice(0, 10) },
+          howToFix: `Bind the Open Graph image to an image field of the collection on each of these CMS template pages: ${open.map(label).slice(0, 10).join(', ')}. Pages of a collection that no page links to are not counted.`
+        });
+      }
+      if (unlinked.length > 0) {
+        issues.push({
+          id: 'seo.missing-og-image-cms-unlinked',
+          category: 'SEO Metadata',
+          severity: 'warning',
+          message: `${unlinked.length} CMS template page(s) of a collection that no page links to have no Open Graph image selection.`,
+          details: { pages: unlinked.map(label).slice(0, 10) },
+          howToFix: baseFix
+        });
+      }
+    }
   }
 
   if (issues.length === 0) {
