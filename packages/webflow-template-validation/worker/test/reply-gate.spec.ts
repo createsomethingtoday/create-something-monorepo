@@ -6,7 +6,7 @@ import {
 	isFormSideIssue,
 	parseCategories
 } from '../src/reply-gate-categories';
-import { decide, evaluateReplyGate, parsePolicy, parseUntagged, type StoredRunLike } from '../src/reply-gate';
+import { decide, evaluateReplyGate, parseMinRuleset, parsePolicy, parseUntagged, rulesetBelowMinimum, type StoredRunLike } from '../src/reply-gate';
 import { readLastPublishedAt } from '../../shared/published-freshness';
 
 const FULL_SCOPE = { selectedChecks: ['designer', 'assets', 'content', 'accessibility'], pageScope: 'all', publishedChecks: 'full' };
@@ -208,5 +208,64 @@ describe('shared freshness', () => {
 	it('reads the Last Published comment', () => {
 		expect(readLastPublishedAt('<!-- Last Published: Tue Dec 01 2026 10:00:00 GMT+0000 (Coordinated Universal Time) --><html>')).toBe('2026-12-01T10:00:00.000Z');
 		expect(readLastPublishedAt('<html></html>')).toBeUndefined();
+	});
+});
+
+describe('reply gate minimum ruleset version', () => {
+	const input = (workerVersion: string | undefined, minRulesetVersion: string | null | undefined, errors: Array<{ id: string }> = []) => ({
+		...base,
+		run: run({ workerVersion }, errors),
+		minRulesetVersion
+	});
+
+	it('is stale with reason ruleset_below_minimum when the run is below the minimum', () => {
+		const answer = evaluateReplyGate(input('2.28.0', '2.29.0'));
+		expect(answer.status).toBe('stale');
+		expect(answer.reason).toBe('ruleset_below_minimum');
+		expect(answer.decision).toBe('hold');
+		expect(answer.blocking).toEqual([]);
+		expect(evaluateReplyGate(input('1.99.99', '2.0.0')).reason).toBe('ruleset_below_minimum');
+		// 2.9.0 is below 2.10.0: compared as numbers, not text.
+		expect(evaluateReplyGate(input('2.9.0', '2.10.0')).status).toBe('stale');
+	});
+
+	it('passes a run at the minimum and above it', () => {
+		expect(evaluateReplyGate(input('2.29.0', '2.29.0')).status).toBe('pass');
+		expect(evaluateReplyGate(input('2.30.0', '2.29.0')).status).toBe('pass');
+		expect(evaluateReplyGate(input('3.0.0', '2.29.0')).status).toBe('pass');
+		expect(evaluateReplyGate(input('2.29.0', '2.29.0')).reason).toBeNull();
+	});
+
+	it('does nothing when the minimum is unset', () => {
+		expect(evaluateReplyGate(input('0.0.1', undefined)).status).toBe('pass');
+		expect(evaluateReplyGate(input('0.0.1', null)).status).toBe('pass');
+		expect(evaluateReplyGate(input(undefined, null)).status).toBe('pass');
+	});
+
+	it('counts a run with no usable version as below a set minimum', () => {
+		expect(evaluateReplyGate(input(undefined, '2.29.0')).reason).toBe('ruleset_below_minimum');
+		expect(evaluateReplyGate(input('not-a-version', '2.29.0')).reason).toBe('ruleset_below_minimum');
+	});
+
+	it('asks for a new run before it lists errors of an old run', () => {
+		const answer = evaluateReplyGate(input('2.28.0', '2.29.0', [{ id: 'missing-alt-text' }]));
+		expect(answer.status).toBe('stale');
+		expect(answer.blocking).toEqual([]);
+		expect(evaluateReplyGate(input('2.29.0', '2.29.0', [{ id: 'missing-alt-text' }])).status).toBe('fail');
+	});
+
+	it('gives the old reason for a publish after the run', () => {
+		const answer = evaluateReplyGate({ ...input('2.29.0', '2.29.0'), lastPublishedAt: '2026-12-02T10:00:00.000Z' });
+		expect(answer.status).toBe('stale');
+		expect(answer.reason).toBe('published_after_run');
+	});
+
+	it('reads the setting: x.y.z only, anything else is off', () => {
+		expect(parseMinRuleset(' 2.29.0 ')).toBe('2.29.0');
+		expect(parseMinRuleset(undefined)).toBeNull();
+		expect(parseMinRuleset('')).toBeNull();
+		expect(parseMinRuleset('2.29')).toBeNull();
+		expect(parseMinRuleset('v2.29.0')).toBeNull();
+		expect(rulesetBelowMinimum('1.0.0', null)).toBe(false);
 	});
 });

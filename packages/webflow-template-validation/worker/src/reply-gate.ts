@@ -11,6 +11,7 @@
  */
 
 import { evaluateRunScope, publishedAfterRun, type RunScopeLike } from '../../shared/published-freshness';
+import { compareVersions } from './version-compare';
 import { categoriesForIssue, isFormSideIssue, type ReplyGateCategory } from './reply-gate-categories';
 
 /** Failed categories that a stored run keeps in its detail. Same number as getCategoryDetails in index.ts. */
@@ -18,6 +19,7 @@ export const STORED_CATEGORY_LIMIT = 10;
 
 export type ReplyGatePolicy = 'off' | 'shadow' | 'enforce';
 export type ReplyGateUntagged = 'all' | 'none';
+export type ReplyGateStaleReason = 'published_after_run' | 'ruleset_below_minimum';
 export type ReplyGateStatus = 'pass' | 'fail' | 'stale' | 'no_result' | 'site_mismatch' | 'unavailable';
 
 export interface ReplyGateItem {
@@ -36,6 +38,8 @@ export interface ReplyGateAnswer {
 	run: { submittedAt: string; workerVersion: string | null; score: number } | null;
 	siteId: string | null;
 	lastPublishedAt: string | null;
+	/** Why a stale answer is stale. Null for every other status. */
+	reason: ReplyGateStaleReason | null;
 }
 
 export interface StoredRunLike {
@@ -56,6 +60,19 @@ export function parsePolicy(raw: string | undefined): ReplyGatePolicy {
 	return value === 'shadow' || value === 'enforce' ? value : 'off';
 }
 
+/** REPLY_GATE_MIN_RULESET_VERSION. An x.y.z value, or null (unset or not x.y.z) for off. */
+export function parseMinRuleset(raw: string | undefined): string | null {
+	const value = raw?.trim();
+	return value && compareVersions(value, value) === 0 ? value : null;
+}
+
+/** True when the run's worker version is below the minimum. A run with no usable version counts as below. */
+export function rulesetBelowMinimum(workerVersion: string | undefined, minimum: string | null): boolean {
+	if (!minimum) return false;
+	const order = workerVersion ? compareVersions(workerVersion.trim(), minimum) : null;
+	return order === null || order < 0;
+}
+
 export function parseUntagged(raw: string | undefined): ReplyGateUntagged {
 	return raw?.trim().toLowerCase() === 'none' ? 'none' : 'all';
 }
@@ -68,7 +85,7 @@ export function decide(policy: ReplyGatePolicy, status: ReplyGateStatus): 'allow
 export function buildAnswer(
 	policy: ReplyGatePolicy,
 	status: ReplyGateStatus,
-	parts: Partial<Pick<ReplyGateAnswer, 'blocking' | 'notBlocking' | 'run' | 'siteId' | 'lastPublishedAt'>> = {}
+	parts: Partial<Pick<ReplyGateAnswer, 'blocking' | 'notBlocking' | 'run' | 'siteId' | 'lastPublishedAt' | 'reason'>> = {}
 ): ReplyGateAnswer {
 	return {
 		status,
@@ -78,7 +95,8 @@ export function buildAnswer(
 		notBlocking: parts.notBlocking ?? [],
 		run: parts.run ?? null,
 		siteId: parts.siteId ?? null,
-		lastPublishedAt: parts.lastPublishedAt ?? null
+		lastPublishedAt: parts.lastPublishedAt ?? null,
+		reason: parts.reason ?? null
 	};
 }
 
@@ -108,6 +126,8 @@ export interface EvaluateInput {
 	/** Reviewer categories on the version. Empty means untagged. */
 	categories: readonly ReplyGateCategory[];
 	lastPublishedAt?: string;
+	/** Lowest worker version whose run still counts. Null = off. */
+	minRulesetVersion?: string | null;
 }
 
 /** Judges a stored run. Site match, missing run and page-read failures are decided by the caller. */
@@ -123,6 +143,11 @@ export function evaluateReplyGate(input: EvaluateInput): ReplyGateAnswer {
 		siteId: run.siteId,
 		lastPublishedAt: input.lastPublishedAt ?? null
 	};
+
+	// A run made with older rules says nothing about the current rules: ask for a new run first.
+	if (rulesetBelowMinimum(run.workerVersion, input.minRulesetVersion ?? null)) {
+		return buildAnswer(policy, 'stale', { ...base, reason: 'ruleset_below_minimum' });
+	}
 
 	const blocking: ReplyGateItem[] = [];
 	const notBlocking: ReplyGateItem[] = [];
@@ -154,6 +179,6 @@ export function evaluateReplyGate(input: EvaluateInput): ReplyGateAnswer {
 	}
 
 	if (blocking.length > 0) return buildAnswer(policy, 'fail', { ...base, blocking, notBlocking });
-	if (publishedAfterRun(run.submittedAt, input.lastPublishedAt)) return buildAnswer(policy, 'stale', { ...base, notBlocking });
+	if (publishedAfterRun(run.submittedAt, input.lastPublishedAt)) return buildAnswer(policy, 'stale', { ...base, notBlocking, reason: 'published_after_run' });
 	return buildAnswer(policy, 'pass', { ...base, notBlocking });
 }

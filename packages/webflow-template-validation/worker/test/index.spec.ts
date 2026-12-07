@@ -3818,6 +3818,20 @@ describe('OAuth site-access evidence', () => {
 			expect((await call(query, env)).body).toEqual(expect.objectContaining({ status: 'unavailable', decision: 'hold' }));
 		});
 
+		it('is stale with reason ruleset_below_minimum when REPLY_GATE_MIN_RULESET_VERSION is above the run version', async () => {
+			await seed('gate-ruleset.webflow.io', 'site_gate_ruleset');
+			stubPage(() => page());
+			const query = 'publishedUrl=https%3A%2F%2Fgate-ruleset.webflow.io';
+			const base = { REPLY_GATE_POLICY: 'enforce', REPLY_GATE_UNTAGGED: 'none' };
+			const unset = await call(query, gateEnv(base));
+			expect(unset.body).toEqual(expect.objectContaining({ status: 'pass', reason: null }));
+			const runVersion = unset.body.run.workerVersion as string;
+			const equal = await call(query, gateEnv({ ...base, REPLY_GATE_MIN_RULESET_VERSION: runVersion }));
+			expect(equal.body.status).toBe('pass');
+			const above = await call(query, gateEnv({ ...base, REPLY_GATE_MIN_RULESET_VERSION: '99.0.0' }));
+			expect(above.body).toEqual(expect.objectContaining({ status: 'stale', reason: 'ruleset_below_minimum', decision: 'hold' }));
+		});
+
 		it('writes a usage-log entry under shadow only', async () => {
 			await seed('gate-shadow.webflow.io', 'site_gate_shadow');
 			stubPage(() => page());

@@ -57,7 +57,8 @@ import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAc
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 import { readLastPublishedAt } from '../../shared/published-freshness';
 import { parseCategories } from './reply-gate-categories';
-import { STORED_CATEGORY_LIMIT, buildAnswer, evaluateReplyGate, parsePolicy, parseUntagged, type ReplyGateAnswer } from './reply-gate';
+import { compareVersions } from './version-compare';
+import { STORED_CATEGORY_LIMIT, buildAnswer, evaluateReplyGate, parseMinRuleset, parsePolicy, parseUntagged, type ReplyGateAnswer } from './reply-gate';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
 const WORKER_VERSION = '2.37.0';
@@ -1921,6 +1922,7 @@ async function handleReplyGate(request: Request, env: unknown, correlationId: st
 	const url = new URL(request.url);
 	const policy = parsePolicy(readEnvString(env, 'REPLY_GATE_POLICY'));
 	const untagged = parseUntagged(readEnvString(env, 'REPLY_GATE_UNTAGGED'));
+	const minRulesetVersion = parseMinRuleset(readEnvString(env, 'REPLY_GATE_MIN_RULESET_VERSION'));
 	const publishedUrl = url.searchParams.get('publishedUrl')?.trim() || '';
 	const publishedHost = normalizePublishedHost(publishedUrl);
 	if (!publishedHost) {
@@ -1935,7 +1937,8 @@ async function handleReplyGate(request: Request, env: unknown, correlationId: st
 		expectedSiteId,
 		categories,
 		policy,
-		untagged
+		untagged,
+		minRulesetVersion
 	});
 
 	if (policy === 'shadow') await logReplyGateShadow(env, answer, correlationId, categories.length > 0);
@@ -1951,6 +1954,7 @@ async function computeReplyGate(
 		categories: ReturnType<typeof parseCategories>;
 		policy: ReturnType<typeof parsePolicy>;
 		untagged: ReturnType<typeof parseUntagged>;
+		minRulesetVersion: string | null;
 	}
 ): Promise<ReplyGateAnswer> {
 	const { policy } = input;
@@ -1972,6 +1976,7 @@ async function computeReplyGate(
 			policy,
 			untagged: input.untagged,
 			categories: input.categories,
+			minRulesetVersion: input.minRulesetVersion,
 			lastPublishedAt: page.lastPublishedAt
 		});
 	} catch {
@@ -4247,21 +4252,6 @@ function jsonResponse(
 		status,
 		headers: getCORSHeaders(request, extraHeaders)
 	});
-}
-
-/** -1, 0 or 1 for two x.y.z versions. Null when either is not x.y.z. */
-function compareVersions(a: string, b: string): number | null {
-	const parse = (value: string) => {
-		const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(value);
-		return match ? match.slice(1).map(Number) : null;
-	};
-	const left = parse(a);
-	const right = parse(b);
-	if (!left || !right) return null;
-	for (let i = 0; i < 3; i += 1) {
-		if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
-	}
-	return 0;
 }
 
 /**

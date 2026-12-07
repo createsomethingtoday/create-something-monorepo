@@ -83,6 +83,7 @@
 	// REPLY_GATE_POLICY (off, shadow or enforce) sets the creator reply gate, GET /app-validator/reply-gate.
 	// "off" is the default and always allows. "shadow" logs the would-be decision. "enforce" holds a reply unless the Validator passes.
 	// REPLY_GATE_UNTAGGED (all or none) sets what a version with no reviewer categories does.
+	// REPLY_GATE_MIN_RULESET_VERSION (x.y.z, unset = off): a stored run made by a worker below this version is "stale" (reason ruleset_below_minimum).
 	// The caller secret REPLY_GATE_TOKEN is a wrangler secret. It is not set here.
 	// UNUSED_STYLES_KEEP_COMMENT_LIMIT is the largest number of styles that a creator can state
 	// with keep-style comments (the default in the code is the same number).
