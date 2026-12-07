@@ -52,6 +52,7 @@ async function main() {
     () => null,
     {
       webflowValidationWorkerUrl: process.env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
+      storedRuns: { runsUrl: process.env.VALIDATOR_RUNS_URL, adminToken: process.env.VALIDATOR_ADMIN_TOKEN },
       gsapValidationWorkerUrl: process.env.GSAP_VALIDATION_WORKER_URL,
       timeoutMs: process.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS ? Number(process.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS) : undefined,
       sandboxExecution: {

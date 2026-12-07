@@ -52,6 +52,15 @@ Marketplace form:
 - `GET /app-validator/submission/latest?bridgeTokenSha256=<sha256>`
 - `GET /app-validator/submission/latest?publishedUrl=<url-or-host>`
 
+Read-only list of stored runs, for reviewers (admin token required, `Authorization: Bearer <token>`):
+
+- `GET /app-validator/submission/runs?siteId=<id>|publishedUrl=<url>[&atOrBefore=<ISO time>][&limit=1..25][&runId=<id>]`
+
+It lists the R2 objects `validator-app-results/site=<siteId>/<time>_<hash>.json` (since 2026-05-27) and the
+latest-result state, newest first, with `runId`, `submittedAt`, `passed`, `score`, `totalErrors`, `workerVersion`
+(known only for the run that is also the latest-result state), and the detail of one run (`runId`, else the
+latest at or before `atOrBefore`). It starts no run, records no bridge usage event, and writes nothing.
+
 This endpoint returns whether the latest Validator run reached a 100% pass
 without exposing the raw bridge token. It is submission-contract evidence only;
 it does not emit approval, rejection, final rating, or visual quality judgment.

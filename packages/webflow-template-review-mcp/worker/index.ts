@@ -91,6 +91,9 @@ interface Env {
   MARKETPLACE_ADMIN_API_KEY?: string;
   /** Zendesk API token (secret via `wrangler secret put`) — enables the ticket thread/search/status/follow-up tools. */
   ZENDESK_API_TOKEN?: string;
+  /** Validator admin token (secret) — enables template_review_get_stored_validator_runs. */
+  VALIDATOR_ADMIN_TOKEN?: string;
+  VALIDATOR_RUNS_URL?: string;
   ZENDESK_API_EMAIL?: string;
   ZENDESK_SUBDOMAIN?: string;
   /** Zendesk group that owns Marketplace review tickets; search default + status-write boundary. */
@@ -166,6 +169,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
       getReviewer,
       {
         webflowValidationWorkerUrl: this.env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
+        storedRuns: { runsUrl: this.env.VALIDATOR_RUNS_URL, adminToken: this.env.VALIDATOR_ADMIN_TOKEN },
         gsapValidationWorkerUrl: this.env.GSAP_VALIDATION_WORKER_URL,
         timeoutMs: this.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS
           ? Number(this.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS)

@@ -88,6 +88,7 @@ import { checkRejectReason, type RejectReasonCheck } from './select-choices.js';
 import { REVIEW_WORKFLOW } from './prompts.js';
 import type { ReviewerProfile } from './reviewer-directory.js';
 import { PUBLISHED_SITE_VALIDATION_CHECKS, previewLinkForValidation, runPublishedSiteValidation, type ValidationToolConfig } from './validation.js';
+import { readStoredValidatorRuns, type StoredRunsConfig } from './stored-validator-runs.js';
 
 type ClientFactory = () => AirtableClient;
 type ReviewerFactory = () => ReviewerProfile | null;
@@ -591,6 +592,8 @@ export interface AdminExecuteConfig {
 }
 
 export interface ToolRuntimeConfig extends ValidationToolConfig {
+  /** Read-only stored Validator runs (validation worker runs route + admin token). */
+  storedRuns?: StoredRunsConfig;
   /** The deployed build (Cloudflare version metadata), shown in the health tool result. Absent for a local run. */
   getDeployment?: () => DeploymentInfo;
   sandboxExecution?: PublishedSiteSandboxExecutionConfig;
@@ -2431,6 +2434,25 @@ export function registerTools(
           runtimeConfig,
         );
         return asSuccess({ validation: summary === true ? validationSummary(validation as Record<string, unknown>) : validation });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_get_stored_validator_runs',
+    'Read-only: the Validator runs already stored for one published site. Starts NO validation run and writes nothing (no Airtable, no worker state, no R2). Pass exactly one of site_id (24-character Webflow site id) or published_url (the site\'s published https URL, never a Preview link). Optional at_or_before (ISO date-time, such as 2026-06-01T12:00:00Z): only runs submitted at or before that time count. Optional run_id (a runId from an earlier answer): returns the detail of that run instead of the default. Optional limit (1 to 25, default 10): the number of runs listed, newest first. Result: site_id; stored_run_count; runs, newest first, each with runId, submittedAt, passed, score, totalErrors, workerVersion (null when the stored object does not record it); run, the detail of the chosen run (run_id, else the latest run at or before at_or_before, else the latest) with runId, submittedAt, payloadHash, correlationId, passed, score, totalErrors, summary, scope, workerVersion, failedCategoryDetails, warningCategoryDetails and issues (every finding of those two lists, each with its category, severity, id, message, howToFix, location and details); notes, for example a run_id that matched nothing or a site with no stored run. Runs since 2026-05-27 are read from stored result objects; an older run is not listed. To run the checks again, use template_review_run_published_site_validation, which starts a new run.',
+    {
+      site_id: z.string().regex(/^[0-9a-fA-F]{24}$/).optional().describe('Webflow site id (24 hex characters). Pass this or published_url, not both.'),
+      published_url: z.string().url().optional().describe('Published https URL of the site, never a Preview link. Pass this or site_id, not both.'),
+      at_or_before: z.string().min(1).optional().describe('ISO date-time. Only runs submitted at or before it count; the default run is the latest of them.'),
+      run_id: z.string().regex(/^[0-9A-Za-z-]+_[A-Za-z0-9]+$/).optional().describe('A runId from the runs list. Returns the detail of that run; at_or_before does not apply.'),
+      limit: z.number().int().min(1).max(25).optional().describe('Runs to list, newest first. Default 10.'),
+    },
+    async ({ site_id, published_url, at_or_before, run_id, limit }) => {
+      try {
+        return asSuccess(await readStoredValidatorRuns({ site_id, published_url, at_or_before, run_id, limit }, runtimeConfig.storedRuns));
       } catch (error) {
         return asError(error);
       }
