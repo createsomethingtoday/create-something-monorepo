@@ -707,8 +707,9 @@ function findFixedWidthOverflow(
  * its slug maps by the slug. Returns null when nothing names a collection.
  */
 export function cmsCollectionSlug(page: DesignerData['pages'][number]): string | null {
-  const fromPath = normalizePagePath(page).split('/')[1] ?? '';
-  const fromSlug = String(page.slug ?? '').trim().toLowerCase().replace(/^\/+/, '').split('/')[0];
+  // The Designer names a template page "detail_<collection slug>"; the published item paths do not carry the prefix.
+  const fromPath = (normalizePagePath(page).split('/')[1] ?? '').replace(/^detail_/, '');
+  const fromSlug = String(page.slug ?? '').trim().toLowerCase().replace(/^\/+/, '').split('/')[0].replace(/^detail_/, '');
   const fromName = String(page.collectionName ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return fromPath || fromSlug || fromName || null;
 }

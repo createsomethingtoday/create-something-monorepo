@@ -77,6 +77,13 @@ describe('CMS Open Graph image block', () => {
 		expect(cmsCollectionSlug({ id: 'x', name: 'x', slug: '', type: 'Page' } as any)).toBeNull();
 	});
 
+	it('strips the Designer\'s detail_ prefix before the join', async () => {
+		const page = template('detail_blog-posts', 'Posts', '', null);
+		expect(cmsCollectionSlug(page as any)).toBe('blog-posts');
+		expect(cmsCollectionSlug(template('x', 'Posts', '', '/detail_blog-posts') as any)).toBe('blog-posts');
+		expect(og(await seo([HOME, page], { block: true, linkedCollections: ['blog-posts'] }))[0].severity).toBe('error');
+	});
+
 	it('matches case-insensitively and never blocks a page with no collection slug', async () => {
 		expect(og(await seo([HOME, template('Blog', 'Blog')], { block: true, linkedCollections: ['blog'] }))[0].severity).toBe('error');
 	});
