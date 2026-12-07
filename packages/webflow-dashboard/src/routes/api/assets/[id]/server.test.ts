@@ -243,6 +243,18 @@ describe('PUT and PATCH /api/assets/[id] reply gate on a changed websiteUrl', ()
     expect(url.searchParams.get('expectedSiteId')).toBe('site_abc');
   });
 
+  it('REPLY_GATE_ENFORCE_ASSETS: holds a listed asset under shadow, and saves an unlisted one', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const shadow = { ...ENV, REPLY_GATE_POLICY: 'shadow' };
+    gateFetch.mockResolvedValue(answer({ status: 'fail', decision: 'allow', blocking: [] }));
+    const listed = await callPut({ websiteUrl: 'https://new-site.webflow.io' }, { ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'rec123' });
+    expect(listed.status).toBe(409);
+    expect(updateAssetWithImages).not.toHaveBeenCalled();
+    const unlisted = await callPut({ websiteUrl: 'https://new-site.webflow.io' }, { ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recOther' });
+    expect(unlisted.status).toBe(200);
+    log.mockRestore();
+  });
+
   it('saves the change when the gate allows it', async () => {
     gateFetch.mockResolvedValue(answer({ status: 'pass', decision: 'allow', blocking: [] }));
     const response = await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV);

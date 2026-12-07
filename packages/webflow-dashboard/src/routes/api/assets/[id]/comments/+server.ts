@@ -138,6 +138,7 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 		const gate = returnsToQueue
 			? (
 					await checkReplyGate(platform?.env, {
+						assetId: params.id,
 						websiteUrl: asset?.websiteUrl ?? '',
 						expectedSiteId: round.firstSubmittedSiteId,
 						categories: round.requestedCategories
@@ -151,7 +152,7 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 			{
 				comment,
 				version: toCreatorRound(round, responded),
-				...(gate ? { gate: { status: gate.status, blocking: gate.blocking, message: gate.message } } : {})
+				...(gate ? { gate: { status: gate.status, reason: gate.reason, blocking: gate.blocking, message: gate.message } } : {})
 			},
 			{ status: 201 }
 		);

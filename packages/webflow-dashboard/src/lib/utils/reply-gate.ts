@@ -19,15 +19,20 @@ export interface ReplyGateItem {
 /** What the creator-facing routes return when a reply or a URL change is held. */
 export interface ReplyGateHold {
 	status: Exclude<ReplyGateStatus, 'pass'>;
+	/** Why a stale answer is stale. */
+	reason?: ReplyGateStaleReason;
 	blocking: ReplyGateItem[];
 	message: string;
 }
 
+export type ReplyGateStaleReason = 'published_after_run' | 'ruleset_below_minimum';
+
 export const REPLY_GATE_STATUSES: readonly ReplyGateStatus[] = ['pass', 'fail', 'stale', 'no_result', 'site_mismatch', 'unavailable'];
 
 /**
- * PENDING OWNER APPROVAL. These five sentences are placeholders. They must not
- * go live (REPLY_GATE_POLICY=enforce) before the owner approves the final text.
+ * PENDING OWNER APPROVAL. These sentences must not go live
+ * (REPLY_GATE_POLICY=enforce, or REPLY_GATE_ENFORCE_ASSETS) before the owner
+ * approves the final text. The list of errors follows the fail texts in the card.
  */
 export const REPLY_GATE_MESSAGES: Record<Exclude<ReplyGateStatus, 'pass'>, string> = {
 	fail: 'Your reply is saved. Before we review your template again, the Webflow Way Validator must pass on your published site for the items the reviewer asked about. Fix the items below, publish your site, run the Validator again, then send a short reply here.',
@@ -37,7 +42,22 @@ export const REPLY_GATE_MESSAGES: Record<Exclude<ReplyGateStatus, 'pass'>, strin
 	unavailable: 'Your reply is saved. We could not check your Validator result just now. Try again in a few minutes by sending a short reply here.'
 };
 
-export function replyGateMessage(status: Exclude<ReplyGateStatus, 'pass'>): string {
+/** A version with no reviewer categories: every error blocks. */
+export const REPLY_GATE_UNTAGGED_FAIL_MESSAGE =
+	'Thanks for your reply. Before we review it again, the Webflow Way Validator must pass on your published site with no errors. Fix the items below, run the Validator again, then reply.';
+
+/** The last run was made with rules older than REPLY_GATE_MIN_RULESET_VERSION. */
+export const REPLY_GATE_STALE_RULESET_MESSAGE = 'Your last Validator run is older than the current rules. Run the Validator again, then reply.';
+
+export interface ReplyGateMessageOptions {
+	/** The version has reviewer categories. Default true (the original fail text). */
+	tagged?: boolean;
+	reason?: ReplyGateStaleReason | null;
+}
+
+export function replyGateMessage(status: Exclude<ReplyGateStatus, 'pass'>, options: ReplyGateMessageOptions = {}): string {
+	if (status === 'fail' && options.tagged === false) return REPLY_GATE_UNTAGGED_FAIL_MESSAGE;
+	if (status === 'stale' && options.reason === 'ruleset_below_minimum') return REPLY_GATE_STALE_RULESET_MESSAGE;
 	return REPLY_GATE_MESSAGES[status];
 }
 

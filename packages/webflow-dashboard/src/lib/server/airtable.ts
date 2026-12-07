@@ -105,8 +105,8 @@ interface AirtableEnv {
 	MARKETPLACE_INSIGHTS_SNAPSHOT_TABLE_ID?: string;
 	ENVIRONMENT?: string;
 	DEBUG_AIRTABLE?: string;
-	/** Asset Versions field (ID) that holds the categories a reviewer asked for. Empty or unset = not read, versions are untagged. */
-	REQUESTED_CATEGORIES_FIELD_ID?: string;
+	/** Reply gate policy. "off" or unset: the Requested categories field is not read. */
+	REPLY_GATE_POLICY?: string;
 	/** Asset Versions field (ID) that holds the site ID of the first submission. Empty or unset = not read. */
 	FIRST_SUBMITTED_SITE_ID_FIELD_ID?: string;
 }
@@ -1554,6 +1554,40 @@ function mapAssetRecordsForList(
 /**
  * Creates an Airtable client with typed methods.
  */
+/** Asset Versions multi-select that holds the categories a reviewer asked for. Read by name. */
+export const REQUESTED_CATEGORIES_FIELD_NAME = 'Requested categories';
+
+/**
+ * Reads "Requested categories" for the given versions. The field is read by
+ * name in its own select, so a base without the field (it is not added yet)
+ * cannot break the review round read: any error gives an empty map, and every
+ * version counts as untagged. Empty and missing values are untagged too.
+ */
+export async function readRequestedCategories(
+	base: (table: string) => { select: (options: Record<string, unknown>) => { all: () => Promise<Array<{ id: string; fields: Record<string, unknown> }>> } },
+	versionIds: string[]
+): Promise<Map<string, string[]>> {
+	const result = new Map<string, string[]>();
+	if (versionIds.length === 0) return result;
+	try {
+		const rows = await base(TABLES.ASSET_VERSIONS)
+			.select({
+				filterByFormula: `OR(${versionIds.map((id) => `RECORD_ID() = ${airtableFormulaValue(id)}`).join(', ')})`,
+				fields: [REQUESTED_CATEGORIES_FIELD_NAME]
+			})
+			.all();
+		for (const row of rows) {
+			const categories = parseRequestedCategories(row.fields[REQUESTED_CATEGORIES_FIELD_NAME]);
+			if (categories.length > 0) result.set(row.id, categories);
+		}
+	} catch (err) {
+		console.warn('[Airtable] Requested categories not read; versions count as untagged:', {
+			statusCode: (err as { statusCode?: number })?.statusCode
+		});
+	}
+	return result;
+}
+
 export function getAirtableClient(env: AirtableEnv | undefined) {
 	if (!env?.AIRTABLE_API_KEY || !env?.AIRTABLE_BASE_ID) {
 		throw new Error('Airtable configuration missing');
@@ -2138,8 +2172,8 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 		 */
 		async getReviewRounds(assetId: string): Promise<ReviewRound[]> {
 			if (!/^rec[A-Za-z0-9]{14}$/.test(assetId)) return [];
-			// Reply gate settings. Empty means the field is not read.
-			const requestedCategoriesFieldId = env.REQUESTED_CATEGORIES_FIELD_ID?.trim() || undefined;
+			// Reply gate: the field is read only when the gate is on, and by name (see readRequestedCategories).
+			const gateOn = ['shadow', 'enforce'].includes(env?.REPLY_GATE_POLICY?.trim().toLowerCase() ?? '');
 			const firstSubmittedSiteIdFieldId = env.FIRST_SUBMITTED_SITE_ID_FIELD_ID?.trim() || undefined;
 
 			const rows = await base(TABLES.ASSET_VERSIONS)
@@ -2152,12 +2186,16 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 						ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID,
 						ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID,
 						ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID,
-						...[requestedCategoriesFieldId, firstSubmittedSiteIdFieldId].filter((id): id is string => Boolean(id))
+						...(firstSubmittedSiteIdFieldId ? [firstSubmittedSiteIdFieldId] : [])
 					],
 					returnFieldsByFieldId: true,
 					sort: [{ field: ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID, direction: 'desc' }]
 				})
 				.all();
+
+			const requestedByVersion = gateOn
+				? await readRequestedCategories(base, rows.map((row) => row.id))
+				: new Map<string, string[]>();
 
 			return rows.flatMap((row) => {
 				const rawStatus = firstString(row.fields[ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID]);
@@ -2170,9 +2208,7 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 						reviewType: firstString(row.fields[ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID]),
 						submittedAt: firstString(row.fields[ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID]),
 						rawStatus,
-						...(requestedCategoriesFieldId
-							? { requestedCategories: parseRequestedCategories(row.fields[requestedCategoriesFieldId]) }
-							: {}),
+						...(gateOn ? { requestedCategories: requestedByVersion.get(row.id) ?? [] } : {}),
 						...(firstSubmittedSiteIdFieldId
 							? { firstSubmittedSiteId: firstString(row.fields[firstSubmittedSiteIdFieldId]) }
 							: {})

@@ -41,8 +41,8 @@ declare global {
 				REPLY_GATE_URL?: string;
 				/** Secret. Shared with the validation worker's REPLY_GATE_TOKEN. */
 				REPLY_GATE_TOKEN?: string;
-				/** Asset Versions field ID with the categories a reviewer asked for. Empty = untagged. */
-				REQUESTED_CATEGORIES_FIELD_ID?: string;
+				/** Asset record IDs, comma-separated. Held like "enforce" while REPLY_GATE_POLICY is "shadow". */
+				REPLY_GATE_ENFORCE_ASSETS?: string;
 				/** Asset Versions field ID with the site ID of the first submission. Empty = not used. */
 				FIRST_SUBMITTED_SITE_ID_FIELD_ID?: string;
 				/** Thumbnail maker on the listing edit page. "on" shows it; anything else (and no binding) = off. */

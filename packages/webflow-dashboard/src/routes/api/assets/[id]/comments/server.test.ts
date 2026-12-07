@@ -342,6 +342,9 @@ describe('POST /api/assets/[id]/comments reply gate', () => {
   });
 
   it('holds: saves the reply, skips markRoundResponded, keeps the status and returns the gate', async () => {
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer2', versionNumber: 2, rawStatus: '📤Changes Requested', requestedCategories: ['licenses'] }
+    ]);
     const blocking = [{ id: 'licenses-ai-not-identified', category: 'licenses', message: 'AI images are not labeled', pages: ['/licenses'] }];
     route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking }));
 
@@ -360,6 +363,42 @@ describe('POST /api/assets/[id]/comments reply gate', () => {
     expect(body.gate.message).toMatch(/^Your reply is saved\./);
   });
 
+  it('fail text: the tagged text names the items the reviewer asked about', async () => {
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer2', versionNumber: 2, rawStatus: '📤Changes Requested', requestedCategories: ['links'] }
+    ]);
+    route(() => gateAnswer({ status: 'fail', decision: 'hold', tagged: true, blocking: [] }));
+    const body = (await (await send()).json()) as { gate: { message: string } };
+    expect(body.gate.message).toContain('for the items the reviewer asked about');
+    expect(body.gate.message).not.toContain('with no errors');
+  });
+
+  it('fail text: the untagged text asks for a pass with no errors and lists every error', async () => {
+    const blocking = [
+      { id: 'a', category: 'links', message: 'Link one', pages: ['/'] },
+      { id: 'b', category: 'seo-title', message: 'Title two', pages: [] }
+    ];
+    // The worker says untagged. A version with no categories and no "tagged" field in the answer is untagged too.
+    for (const answer of [{ tagged: false }, {}]) {
+      route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking, ...answer }));
+      const body = (await (await send()).json()) as { gate: { message: string; blocking: unknown[] } };
+      expect(body.gate.message).toBe(
+        'Thanks for your reply. Before we review it again, the Webflow Way Validator must pass on your published site with no errors. Fix the items below, run the Validator again, then reply.'
+      );
+      expect(body.gate.blocking).toEqual(blocking);
+    }
+  });
+
+  it('stale text: a run below the minimum ruleset has its own text; a publish after the run keeps the time text', async () => {
+    route(() => gateAnswer({ status: 'stale', decision: 'hold', reason: 'ruleset_below_minimum', blocking: [] }));
+    const rules = (await (await send()).json()) as { gate: { message: string; reason: string } };
+    expect(rules.gate.reason).toBe('ruleset_below_minimum');
+    expect(rules.gate.message).toBe('Your last Validator run is older than the current rules. Run the Validator again, then reply.');
+    route(() => gateAnswer({ status: 'stale', decision: 'hold', reason: 'published_after_run', blocking: [] }));
+    const time = (await (await send()).json()) as { gate: { message: string } };
+    expect(time.gate.message).toContain('Your site was published after your last Validator run.');
+  });
+
   it('holds with status unavailable when the gate is down and the policy is enforce', async () => {
     for (const down of [
       () => Promise.reject(new Error('network')),
@@ -373,7 +412,9 @@ describe('POST /api/assets/[id]/comments reply gate', () => {
       const body = (await response.json()) as { gate: { status: string; message: string }; version: { status: string } };
       expect(response.status).toBe(201);
       expect(body.gate.status).toBe('unavailable');
-      expect(body.gate.message).toMatch(/could not check/);
+      expect(body.gate.message).toBe(
+        'Your reply is saved. We could not check your Validator result just now. Try again in a few minutes by sending a short reply here.'
+      );
       expect(body.version.status).toBe('Changes Requested');
       expect(markRoundResponded).not.toHaveBeenCalled();
     }
@@ -408,6 +449,41 @@ describe('POST /api/assets/[id]/comments reply gate', () => {
     await send({ ...GATE_ENV, REPLY_GATE_POLICY: 'shadow' });
     expect(markRoundResponded).toHaveBeenCalledTimes(2);
     expect(gateCalls()).toHaveLength(2);
+    log.mockRestore();
+  });
+
+  it('REPLY_GATE_ENFORCE_ASSETS: a listed asset is held under shadow, an unlisted one is not, and off stays off', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    route(() => gateAnswer({ status: 'fail', decision: 'allow', blocking: [] })); // the worker is in shadow too
+    const shadow = { ...GATE_ENV, REPLY_GATE_POLICY: 'shadow' };
+
+    const listed = await send({ ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recOther, recAsset1' });
+    expect(((await listed.json()) as { gate: { status: string } }).gate.status).toBe('fail');
+    expect(markRoundResponded).not.toHaveBeenCalled();
+
+    const unlisted = await send({ ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recOther' });
+    expect(((await unlisted.json()) as { gate?: unknown }).gate).toBeUndefined();
+    expect(markRoundResponded).toHaveBeenCalledTimes(1);
+
+    // The listed asset passes when the Validator passes.
+    markRoundResponded.mockClear();
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    await send({ ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recAsset1' });
+    expect(markRoundResponded).toHaveBeenCalledWith('recVer2');
+
+    // The listed asset is held when the gate cannot answer.
+    markRoundResponded.mockClear();
+    route(() => Promise.reject(new Error('down')));
+    const down = await send({ ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recAsset1' });
+    expect(((await down.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+
+    // Policy off: no call, even for a listed asset.
+    workerFetch.mockClear();
+    route(() => Promise.reject(new Error('down')));
+    markRoundResponded.mockClear();
+    await send({ ...GATE_ENV, REPLY_GATE_POLICY: 'off', REPLY_GATE_ENFORCE_ASSETS: 'recAsset1' });
+    expect(gateCalls()).toHaveLength(0);
+    expect(markRoundResponded).toHaveBeenCalledTimes(1);
     log.mockRestore();
   });
 

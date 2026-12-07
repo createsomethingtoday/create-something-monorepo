@@ -2,7 +2,7 @@ import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { getAirtableClient, type AssetUpdateData } from '$lib/server/airtable';
-import { checkReplyGate, replyGatePolicy } from '$lib/server/reply-gate';
+import { checkReplyGate, effectiveReplyGatePolicy } from '$lib/server/reply-gate';
 import { replyGateMessage } from '$lib/utils/reply-gate';
 import { creatorReviewStatusLabel } from '$lib/utils/review-status';
 import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
@@ -170,7 +170,7 @@ async function replyGateHoldForUrlChange(
   currentUrl: string | null | undefined,
   nextUrl: string | undefined
 ): Promise<Response | null> {
-  if (replyGatePolicy(env) === 'off') return null;
+  if (effectiveReplyGatePolicy(env, assetId) === 'off') return null;
   // Omitted URL: nothing changes. An empty URL is a change (it clears the site) and is checked below.
   if (nextUrl === undefined || normalizeUrl(nextUrl) === normalizeUrl(currentUrl)) return null;
 
@@ -180,10 +180,11 @@ async function replyGateHoldForUrlChange(
 
   // A cleared URL cannot pass the Validator. Under enforce, refuse it like a "no result" hold.
   // Under shadow nothing changes for the creator, so the write goes on.
-  if (!nextUrl.trim() && replyGatePolicy(env) !== 'enforce') return null;
+  if (!nextUrl.trim() && effectiveReplyGatePolicy(env, assetId) !== 'enforce') return null;
   const hold = nextUrl.trim()
     ? (
         await checkReplyGate(env, {
+          assetId,
           websiteUrl: nextUrl.trim(),
           expectedSiteId: newest.firstSubmittedSiteId,
           categories: newest.requestedCategories
@@ -192,7 +193,7 @@ async function replyGateHoldForUrlChange(
     : { status: 'no_result' as const, blocking: [], message: replyGateMessage('no_result') };
   if (!hold) return null;
   return json(
-    { message: hold.message, gate: { status: hold.status, blocking: hold.blocking, message: hold.message } },
+    { message: hold.message, gate: { status: hold.status, reason: hold.reason, blocking: hold.blocking, message: hold.message } },
     { status: 409 }
   );
 }

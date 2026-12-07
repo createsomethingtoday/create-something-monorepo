@@ -3,6 +3,7 @@ import {
 	replyGateMessage,
 	type ReplyGateHold,
 	type ReplyGateItem,
+	type ReplyGateStaleReason,
 	type ReplyGateStatus
 } from '$lib/utils/reply-gate';
 
@@ -13,6 +14,12 @@ import {
  * call is made and logged, and the reply always goes through. "enforce" = a hold
  * from the worker holds the reply, and a worker that cannot answer holds it too
  * (fail closed).
+ *
+ * REPLY_GATE_ENFORCE_ASSETS (comma list of asset record IDs): while the policy is
+ * "shadow", those assets are held like "enforce". With the policy "off" nothing
+ * changes, so "off" stays the kill switch. The hold follows the worker's status
+ * (any status other than "pass" holds), not its decision, because the worker
+ * runs in shadow too.
  */
 
 export type ReplyGatePolicy = 'off' | 'shadow' | 'enforce';
@@ -22,9 +29,13 @@ export interface ReplyGateEnv {
 	/** Secret. Sent in X-Reply-Gate-Token. Never logged. */
 	REPLY_GATE_TOKEN?: string;
 	REPLY_GATE_POLICY?: string;
+	/** Asset record IDs, comma-separated. Enforced while the policy is shadow. */
+	REPLY_GATE_ENFORCE_ASSETS?: string;
 }
 
 export interface ReplyGateQuery {
+	/** Asset record ID. Used for REPLY_GATE_ENFORCE_ASSETS. */
+	assetId?: string;
 	websiteUrl: string;
 	/** The site ID the version was first submitted with, when known. */
 	expectedSiteId?: string;
@@ -44,6 +55,14 @@ const GATE_TIMEOUT_MS = 5_000;
 export function replyGatePolicy(env: ReplyGateEnv | undefined): ReplyGatePolicy {
 	const value = env?.REPLY_GATE_POLICY?.trim().toLowerCase();
 	return value === 'shadow' || value === 'enforce' ? value : 'off';
+}
+
+/** The policy that applies to one asset: "shadow" becomes "enforce" for an asset on REPLY_GATE_ENFORCE_ASSETS. */
+export function effectiveReplyGatePolicy(env: ReplyGateEnv | undefined, assetId?: string): ReplyGatePolicy {
+	const policy = replyGatePolicy(env);
+	if (policy !== 'shadow' || !assetId) return policy;
+	const listed = (env?.REPLY_GATE_ENFORCE_ASSETS ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+	return listed.includes(assetId) ? 'enforce' : policy;
 }
 
 function isStatus(value: unknown): value is ReplyGateStatus {
@@ -67,7 +86,7 @@ function toItems(value: unknown): ReplyGateItem[] {
 }
 
 /** Asks the worker. Returns null when it cannot answer (not configured, network, timeout, bad status or body). */
-async function askGate(env: ReplyGateEnv, query: ReplyGateQuery): Promise<{ status: ReplyGateStatus; decision: 'allow' | 'hold'; blocking: ReplyGateItem[] } | null> {
+async function askGate(env: ReplyGateEnv, query: ReplyGateQuery): Promise<{ status: ReplyGateStatus; decision: 'allow' | 'hold'; blocking: ReplyGateItem[]; reason?: ReplyGateStaleReason; tagged?: boolean } | null> {
 	const base = env.REPLY_GATE_URL?.trim();
 	const token = env.REPLY_GATE_TOKEN?.trim();
 	if (!base || !token) return null;
@@ -85,9 +104,15 @@ async function askGate(env: ReplyGateEnv, query: ReplyGateQuery): Promise<{ stat
 			signal: controller.signal
 		});
 		if (!response.ok) return null;
-		const data = (await response.json()) as { status?: unknown; decision?: unknown; blocking?: unknown };
+		const data = (await response.json()) as { status?: unknown; decision?: unknown; blocking?: unknown; reason?: unknown; tagged?: unknown };
 		if (!isStatus(data.status) || (data.decision !== 'allow' && data.decision !== 'hold')) return null;
-		return { status: data.status, decision: data.decision, blocking: toItems(data.blocking) };
+		return {
+			status: data.status,
+			decision: data.decision,
+			blocking: toItems(data.blocking),
+			...(data.reason === 'published_after_run' || data.reason === 'ruleset_below_minimum' ? { reason: data.reason } : {}),
+			...(typeof data.tagged === 'boolean' ? { tagged: data.tagged } : {})
+		};
 	} catch {
 		return null;
 	} finally {
@@ -97,11 +122,12 @@ async function askGate(env: ReplyGateEnv, query: ReplyGateQuery): Promise<{ stat
 
 /**
  * Checks the reply gate for a published site. Never throws.
- * Off: allows without a call. Shadow: calls, logs, allows. Enforce: holds on
- * the worker's "hold", and on no answer (status unavailable).
+ * Off: allows without a call. Shadow: calls, logs, allows. Enforce (policy, or
+ * an asset on REPLY_GATE_ENFORCE_ASSETS under shadow): holds on any status other
+ * than pass, and on no answer (status unavailable).
  */
 export async function checkReplyGate(env: ReplyGateEnv | undefined, query: ReplyGateQuery): Promise<ReplyGateResult> {
-	const policy = replyGatePolicy(env);
+	const policy = effectiveReplyGatePolicy(env, query.assetId);
 	if (!env || policy === 'off') return { allow: true };
 
 	const answer = await askGate(env, query);
@@ -110,10 +136,13 @@ export async function checkReplyGate(env: ReplyGateEnv | undefined, query: Reply
 		return { allow: true };
 	}
 
-	const status: ReplyGateStatus = answer?.status ?? 'unavailable';
-	const hold = answer ? answer.decision === 'hold' : true;
-	if (!hold) return { allow: true };
-	// A hold always carries a reason a creator can read. "pass" with a hold cannot come from the worker; treat it as unavailable.
-	const holdStatus = status === 'pass' ? 'unavailable' : status;
-	return { allow: false, hold: { status: holdStatus, blocking: answer?.blocking ?? [], message: replyGateMessage(holdStatus) } };
+	if (answer?.status === 'pass') return { allow: true };
+	// "unavailable" is also what an answer of that status holds with. A hold always carries a reason a creator can read.
+	const status: Exclude<ReplyGateStatus, 'pass'> = answer?.status && answer.status !== 'pass' ? answer.status : 'unavailable';
+	const tagged = answer?.tagged ?? (query.categories?.length ?? 0) > 0;
+	const reason = status === 'stale' ? answer?.reason : undefined;
+	return {
+		allow: false,
+		hold: { status, ...(reason ? { reason } : {}), blocking: answer?.blocking ?? [], message: replyGateMessage(status, { tagged, reason }) }
+	};
 }

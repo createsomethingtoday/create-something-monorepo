@@ -78,7 +78,9 @@
 	// - THUMBNAIL_AUTO_START ("on": the edit form of a template listing starts a thumbnail run when it opens, so the options are
 	//   there when the creator reaches the thumbnail fields; the run counts against the limit; unset = off). Needs THUMBNAIL_MAKER = "on".
 	// - REPLY_GATE_POLICY ("off" | "shadow" | "enforce"; unset = off, nothing changes), REPLY_GATE_URL (validation worker base URL),
-	//   REPLY_GATE_TOKEN (secret, same value as the worker's), REQUESTED_CATEGORIES_FIELD_ID and FIRST_SUBMITTED_SITE_ID_FIELD_ID
-	//   (Asset Versions field IDs; empty = untagged / no expected site). Turn off with REPLY_GATE_POLICY=off.
+	//   REPLY_GATE_TOKEN (secret, same value as the worker's), FIRST_SUBMITTED_SITE_ID_FIELD_ID
+	//   (Asset Versions field ID; empty = no expected site). The categories a reviewer asked for are read from the Asset Versions
+	//   field "Requested categories" by name; empty or missing = untagged. REPLY_GATE_ENFORCE_ASSETS (asset record IDs, comma-separated):
+	//   those assets are held like enforce while the policy is shadow. Turn off with REPLY_GATE_POLICY=off.
 	// - REVIEW_COMMENTS_ASSET_TYPES (comma-separated asset types that use review comments, for example "App"; unset = every type)
 }
