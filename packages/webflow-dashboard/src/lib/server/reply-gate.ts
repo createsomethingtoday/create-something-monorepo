@@ -36,6 +36,8 @@ export interface ReplyGateEnv {
 export interface ReplyGateQuery {
 	/** Asset record ID. Used for REPLY_GATE_ENFORCE_ASSETS. */
 	assetId?: string;
+	/** "url" for a published URL change (texts say the changes were not saved). Default "reply". */
+	purpose?: 'reply' | 'url';
 	websiteUrl: string;
 	/** The site ID the version was first submitted with, when known. */
 	expectedSiteId?: string;
@@ -148,6 +150,6 @@ export async function checkReplyGate(env: ReplyGateEnv | undefined, query: Reply
 	const reason = status === 'stale' ? answer?.reason : undefined;
 	return {
 		allow: false,
-		hold: { status, ...(reason ? { reason } : {}), blocking: answer?.blocking ?? [], message: replyGateMessage(status, { tagged, reason }) }
+		hold: { status, ...(reason ? { reason } : {}), blocking: answer?.blocking ?? [], message: replyGateMessage(status, { tagged, reason, purpose: query.purpose }) }
 	};
 }

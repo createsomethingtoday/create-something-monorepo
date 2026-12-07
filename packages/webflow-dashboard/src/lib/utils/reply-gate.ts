@@ -49,16 +49,38 @@ export const REPLY_GATE_UNTAGGED_FAIL_MESSAGE =
 /** The last run was made with rules older than REPLY_GATE_MIN_RULESET_VERSION. */
 export const REPLY_GATE_STALE_RULESET_MESSAGE = 'Your reply is saved. Your last Validator run is older than the current rules. Run the Validator again on the published site, then send a short reply here.';
 
+/**
+ * PENDING OWNER APPROVAL. The same statuses, for a published URL change on the
+ * asset edit routes. Nothing is saved there, and the creator retries the save,
+ * not a reply.
+ */
+export const REPLY_GATE_URL_MESSAGES: Record<Exclude<ReplyGateStatus, 'pass'>, string> = {
+	fail: 'Your changes were not saved. Before we review your template again, the Webflow Way Validator must pass on the published site you entered for the items the reviewer asked about. Fix the items below, publish your site, run the Validator again, then save the new URL again.',
+	stale: 'Your changes were not saved. That site was published after its last Validator run. Run the Validator again on the published site, then save the new URL again.',
+	no_result: 'Your changes were not saved. We found no Validator run for that site. Run the Validator on the published site, then save the new URL again.',
+	site_mismatch: 'Your changes were not saved. That site is not the site you submitted. Use the site from your submission, run the Validator, then save the URL again.',
+	unavailable: 'Your changes were not saved. We could not check your Validator result just now. Try again in a few minutes.'
+};
+export const REPLY_GATE_URL_UNTAGGED_FAIL_MESSAGE =
+	'Your changes were not saved. Before we review your template again, the Webflow Way Validator must pass on the published site you entered with no errors. Fix the items below, publish your site, run the Validator again, then save the new URL again.';
+export const REPLY_GATE_URL_STALE_RULESET_MESSAGE =
+	'Your changes were not saved. The last Validator run for that site is older than the current rules. Run the Validator again on the published site, then save the new URL again.';
+export const REPLY_GATE_URL_CLEARED_MESSAGE =
+	'Your changes were not saved. While your template is in review, the published site URL cannot be empty. Enter the URL of your published site, then save again.';
+
 export interface ReplyGateMessageOptions {
+	/** "url": a published URL change on the asset edit routes. Default "reply". */
+	purpose?: 'reply' | 'url';
 	/** The version has reviewer categories. Default true (the original fail text). */
 	tagged?: boolean;
 	reason?: ReplyGateStaleReason | null;
 }
 
 export function replyGateMessage(status: Exclude<ReplyGateStatus, 'pass'>, options: ReplyGateMessageOptions = {}): string {
-	if (status === 'fail' && options.tagged === false) return REPLY_GATE_UNTAGGED_FAIL_MESSAGE;
-	if (status === 'stale' && options.reason === 'ruleset_below_minimum') return REPLY_GATE_STALE_RULESET_MESSAGE;
-	return REPLY_GATE_MESSAGES[status];
+	const url = options.purpose === 'url';
+	if (status === 'fail' && options.tagged === false) return url ? REPLY_GATE_URL_UNTAGGED_FAIL_MESSAGE : REPLY_GATE_UNTAGGED_FAIL_MESSAGE;
+	if (status === 'stale' && options.reason === 'ruleset_below_minimum') return url ? REPLY_GATE_URL_STALE_RULESET_MESSAGE : REPLY_GATE_STALE_RULESET_MESSAGE;
+	return (url ? REPLY_GATE_URL_MESSAGES : REPLY_GATE_MESSAGES)[status];
 }
 
 /** Requested categories as stored in Airtable: a multiple select (array) or comma-separated text. Empty means untagged. */

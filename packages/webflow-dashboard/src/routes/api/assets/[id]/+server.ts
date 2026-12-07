@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { getAirtableClient, type AssetUpdateData } from '$lib/server/airtable';
 import { checkReplyGate, effectiveReplyGatePolicy } from '$lib/server/reply-gate';
-import { replyGateMessage } from '$lib/utils/reply-gate';
+import { REPLY_GATE_URL_CLEARED_MESSAGE } from '$lib/utils/reply-gate';
 import { creatorReviewStatusLabel } from '$lib/utils/review-status';
 import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
@@ -185,12 +185,13 @@ async function replyGateHoldForUrlChange(
     ? (
         await checkReplyGate(env, {
           assetId,
+          purpose: 'url',
           websiteUrl: nextUrl.trim(),
           expectedSiteId: newest.firstSubmittedSiteId,
           categories: newest.requestedCategories
         })
       ).hold
-    : { status: 'no_result' as const, blocking: [], message: replyGateMessage('no_result') };
+    : { status: 'no_result' as const, blocking: [], message: REPLY_GATE_URL_CLEARED_MESSAGE };
   if (!hold) return null;
   return json(
     { message: hold.message, gate: { status: hold.status, reason: hold.reason, blocking: hold.blocking, message: hold.message } },
