@@ -13,6 +13,8 @@ export interface ValidationToolConfig {
   gsapValidationWorkerUrl?: string;
   /** Lookup of the stored Validator result, for the submission gate status. */
   validatorResultUrl?: string;
+  /** Shared read key (the validation worker's VALIDATOR_READ_KEY). Optional until the worker enforces the access check. */
+  validatorReadKey?: string;
   timeoutMs?: number;
   fetcher?: typeof fetch;
 }
@@ -434,7 +436,7 @@ export async function runPublishedSiteValidation(input: PublishedSiteValidationI
   let submissionGate: SubmissionGateReport | undefined;
 
   await Promise.all([
-    readSubmissionGateStatus(publishedUrl, { validatorResultUrl: config.validatorResultUrl, fetcher }).then((report) => {
+    readSubmissionGateStatus(publishedUrl, { validatorResultUrl: config.validatorResultUrl, validatorReadKey: config.validatorReadKey, fetcher }).then((report) => {
       submissionGate = report;
     }),
     ...checks.map(async (check) => {

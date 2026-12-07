@@ -80,6 +80,8 @@ interface Env {
   OAUTH_ALLOWED_EMAILS?: string;
   WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL?: string;
   GSAP_VALIDATION_WORKER_URL?: string;
+  /** Secret. The validation worker's VALIDATOR_READ_KEY, for the latest-result lookup. Unset = no key is sent. */
+  VALIDATOR_READ_KEY?: string;
   TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS?: string;
   E2B_API_KEY?: string;
   E2B_BROWSER_TEMPLATE?: string;
@@ -167,6 +169,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
       {
         webflowValidationWorkerUrl: this.env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
         gsapValidationWorkerUrl: this.env.GSAP_VALIDATION_WORKER_URL,
+        validatorReadKey: this.env.VALIDATOR_READ_KEY,
         timeoutMs: this.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS
           ? Number(this.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS)
           : undefined,

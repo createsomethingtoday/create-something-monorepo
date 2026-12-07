@@ -127,3 +127,22 @@ test('the published-site validation result carries the gate status', async () =>
   const result = await runPublishedSiteValidation({ published_url: SITE, checks: ['gsap_custom_code'] }, { fetcher: fn });
   assert.equal(result.submissionGate?.status, 'stale');
 });
+
+test('the read key goes only to the latest-result lookup, never to the published site', async () => {
+  const seen: Array<{ url: string; key: string | null }> = [];
+  const fn = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    seen.push({ url, key: new Headers(init?.headers).get('X-Validator-Read-Key') });
+    return url.includes('/app-validator/submission/latest')
+      ? new Response(JSON.stringify(stored()), { status: 200, headers: { 'content-type': 'application/json' } })
+      : new Response(page(), { status: 200, headers: { 'content-type': 'text/html' } });
+  }) as unknown as typeof fetch;
+  const report = await readSubmissionGateStatus(SITE, { fetcher: fn, validatorReadKey: 'read-key-for-test' });
+  assert.equal(report.status, 'current');
+  assert.equal(seen.find((call) => !call.url.includes('/app-validator/'))?.key, null);
+  assert.equal(seen.find((call) => call.url.includes('/app-validator/submission/latest'))?.key, 'read-key-for-test');
+  // No key configured: no header at all.
+  seen.length = 0;
+  await readSubmissionGateStatus(SITE, { fetcher: fn });
+  assert.equal(seen.every((call) => call.key === null), true);
+});

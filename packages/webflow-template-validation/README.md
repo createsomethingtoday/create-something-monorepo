@@ -57,6 +57,16 @@ without exposing the raw bridge token. It is submission-contract evidence only;
 it does not emit approval, rejection, final rating, or visual quality judgment.
 The response includes `siteId` and `evidence` (the object below, or `null`).
 
+Access check (`VALIDATOR_LATEST_ACCESS_POLICY`: `off` (default in the code) | `shadow` | `enforce`).
+A call is valid with the shared read key in `X-Validator-Read-Key` (secret `VALIDATOR_READ_KEY`; a
+comma list while the key is rotated) or, for the Template CLI, with the site's Webflow access token in
+`X-Site-Access-Token` (verified for the resolved site, as `/app-validator/submit` does). `shadow`
+answers every call and logs one without a valid credential (`latest.access_unauthenticated`: lookup
+kind, which headers were present, CLI version, user agent, origin; never a value). `enforce` answers
+401 (no valid credential) or 403 (a site token that does not fit the site). Callers: the submission
+form and the Template Review MCP (read key), the Template CLI (site token). The bridge token is not a
+credential here: it is in the published page.
+
 #### OAuth site-access evidence
 
 A command-line client has no Designer bridge snippet, so it can prove site
