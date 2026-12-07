@@ -19,6 +19,16 @@ export interface ValidationToolConfig {
   fetcher?: typeof fetch;
 }
 
+/** The validation settings both entry points (stdio and Workers) read from their environment. One place, so neither forgets one. */
+export function validationConfigFromEnv(env: Record<string, string | undefined>): Pick<ValidationToolConfig, 'webflowValidationWorkerUrl' | 'gsapValidationWorkerUrl' | 'validatorReadKey' | 'timeoutMs'> {
+  return {
+    webflowValidationWorkerUrl: env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
+    gsapValidationWorkerUrl: env.GSAP_VALIDATION_WORKER_URL,
+    validatorReadKey: env.VALIDATOR_READ_KEY,
+    timeoutMs: env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS ? Number(env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS) : undefined,
+  };
+}
+
 export interface PublishedSiteValidationInput {
   published_url: string;
   page_slugs?: string[];

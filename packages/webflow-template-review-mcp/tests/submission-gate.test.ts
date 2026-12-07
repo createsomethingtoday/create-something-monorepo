@@ -146,3 +146,26 @@ test('the read key goes only to the latest-result lookup, never to the published
   await readSubmissionGateStatus(SITE, { fetcher: fn });
   assert.equal(seen.every((call) => call.key === null), true);
 });
+
+test('both entry points read the same validation settings, including the read key', async () => {
+  const { validationConfigFromEnv } = await import('../src/validation.js');
+  const env = {
+    WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL: 'https://w.example/validate',
+    GSAP_VALIDATION_WORKER_URL: 'https://g.example/validateGsap',
+    VALIDATOR_READ_KEY: 'read-key-for-test',
+    TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS: '5000'
+  };
+  assert.deepEqual(validationConfigFromEnv(env), {
+    webflowValidationWorkerUrl: 'https://w.example/validate',
+    gsapValidationWorkerUrl: 'https://g.example/validateGsap',
+    validatorReadKey: 'read-key-for-test',
+    timeoutMs: 5000
+  });
+  assert.equal(validationConfigFromEnv({}).validatorReadKey, undefined);
+  assert.equal(validationConfigFromEnv({}).timeoutMs, undefined);
+  // Both entry points use the helper (a source check: the stdio entry cannot be imported without starting a server).
+  const { readFileSync } = await import('node:fs');
+  for (const file of ['../src/index.ts', '../worker/index.ts']) {
+    assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /validationConfigFromEnv\(/, file);
+  }
+});
