@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { auditReviewerStandards } from '../src/validators/reviewer-standards';
-import { generateReviewNoteIssues, uncheckedInternalTargets, type ReviewNoteContext } from '../src/validators/review-note-checks';
+import { cmsItemCountBlockFromEnv, generateReviewNoteIssues, uncheckedInternalTargets, type ReviewNoteContext } from '../src/validators/review-note-checks';
 
 const SITE = 'https://example-template.webflow.io';
 const SITE_ID = 'a'.repeat(24);
@@ -268,6 +268,38 @@ describe('Review-note checks', () => {
 		it('does not report a collection that sorts or labels other content', () => {
 			const blog = page('/blog', NAV + list('blog-tag', 9) + list('categories', 12) + list('author', 8) + FOOTER);
 			expect(detail('cms-collection-over-item-limit', [blog])).toBeUndefined();
+		});
+
+		it('is a warning with the setting off or absent, and an error with it on', () => {
+			const blog = page('/blog', NAV + list('blog', 8) + FOOTER);
+			const severity = (context: ReviewNoteContext) => issues([blog], context).find((issue) => issue.id === 'cms-collection-over-item-limit')?.severity;
+			expect([severity({}), severity({ cmsItemCountBlock: false }), severity({ cmsItemCountBlock: true })]).toEqual(['warning', 'warning', 'error']);
+		});
+
+		it('names no other check as blocking when the setting is on', () => {
+			const blog = page('/blog', NAV + list('blog', 8) + FOOTER);
+			expect(issues([blog], { cmsItemCountBlock: true }).filter((issue) => issue.severity === 'error').map((issue) => issue.id)).toEqual(['cms-collection-over-item-limit']);
+		});
+
+		it('tells the creator to rename a helper collection or tell the reviewer, in both severities', () => {
+			const blog = page('/blog', NAV + list('blog', 8) + FOOTER);
+			for (const cmsItemCountBlock of [false, true]) {
+				const issue = issues([blog], { cmsItemCountBlock }).find((i) => i.id === 'cms-collection-over-item-limit')!;
+				expect(issue.howToFix).toBe("Reduce this collection to 7 items or fewer. If it is a helper collection (for example tags, categories, authors or schedule entries), give it a name that says so, for example 'Tags' or 'Categories', or tell the reviewer in the submission notes.");
+				expect(issue.howToFix).not.toMatch(/ignore/i);
+				expect(issue.description).toContain('3 to 7 items');
+			}
+		});
+
+		it('with the setting on: helper names are excluded, 7 items pass, 8 items block', () => {
+			const severities = (body: string) => issues([page('/blog', NAV + body + FOOTER)], { cmsItemCountBlock: true }).filter((issue) => issue.id === 'cms-collection-over-item-limit').map((issue) => issue.severity);
+			expect(severities(list('blog-tag', 9) + list('categories', 12) + list('authors', 8) + list('topic', 20))).toEqual([]);
+			expect(severities(list('blog', 7))).toEqual([]);
+			expect(severities(list('blog', 8))).toEqual(['error']);
+		});
+
+		it('reads the variable: only "on" turns the block on', () => {
+			expect([cmsItemCountBlockFromEnv({ CMS_ITEM_COUNT_BLOCK: 'on' }), cmsItemCountBlockFromEnv({ CMS_ITEM_COUNT_BLOCK: 'off' }), cmsItemCountBlockFromEnv({}), cmsItemCountBlockFromEnv(undefined)]).toEqual([true, false, false, false]);
 		});
 
 		it('accepts 7 items, and does not count static links', () => {

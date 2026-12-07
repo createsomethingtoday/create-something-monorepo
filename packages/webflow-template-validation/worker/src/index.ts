@@ -22,6 +22,7 @@ import { checkUnusedStylesByPreviewLink, unusedStylesPolicyFromEnv } from './val
 import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
 import { variableShareBlockFromEnv } from './validators/variable-share';
+import { cmsItemCountBlockFromEnv } from './validators/review-note-checks';
 import { designerAltTextBlockFromEnv } from './validators/designer-alt-text';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
 import { validateCustomCode } from './validators/custom-code-validator';
@@ -57,7 +58,7 @@ import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAc
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.36.0';
+const WORKER_VERSION = '2.38.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -2238,7 +2239,8 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 			unusedStylesPolicy: unusedStylesPolicyFromEnv(env),
 			// Only the worker's own variable turns the block on. A request cannot set it.
 			variableShareBlock: variableShareBlockFromEnv(env),
-			designerAltTextBlock: designerAltTextBlockFromEnv(env)
+			designerAltTextBlock: designerAltTextBlockFromEnv(env),
+			cmsItemCountBlock: cmsItemCountBlockFromEnv(env)
 		});
 
 	const accessibilityPromise = options.skipAccessibility

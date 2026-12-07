@@ -237,6 +237,8 @@ export interface ValidationOptions {
 	variableShareBlock?: boolean;
 	/** The block of the alt text finding from the Designer's site data. Only the worker sets it, from its variable `ALT_TEXT_DESIGNER_BLOCK`. */
 	designerAltTextBlock?: boolean;
+	/** The block of the CMS item count finding. Only the worker sets it, from its variable `CMS_ITEM_COUNT_BLOCK`. */
+	cmsItemCountBlock?: boolean;
 	/**
 	 * Policy of the unused styles check. The worker sets it from its
 	 * settings; a value from the client is replaced.

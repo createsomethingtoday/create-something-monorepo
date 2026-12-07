@@ -272,7 +272,7 @@ export async function validateContent(
 			const issues = [
 				...generateContentIssues([pageAnalysis], resolvedChecks),
 				...generateReviewerStandardIssues(pageAnalysis.reviewerAudit ? [pageAnalysis.reviewerAudit] : []),
-				...generateReviewNoteIssues(pageAnalysis.reviewerAudit ? [pageAnalysis.reviewerAudit] : [])
+				...generateReviewNoteIssues(pageAnalysis.reviewerAudit ? [pageAnalysis.reviewerAudit] : [], { cmsItemCountBlock: options?.cmsItemCountBlock === true })
 			];
 			dropReviewNoteData(pageAnalysis.reviewerAudit ? [pageAnalysis.reviewerAudit] : []);
 			const stats = calculateContentStats([pageAnalysis]);
@@ -341,7 +341,7 @@ export async function validateContent(
 		const issues = [
 			...generateContentIssues(allPages, resolvedChecks),
 			...generateReviewerStandardIssues(reviewerAudits, { missingPaths: utility.missingPaths }),
-			...generateReviewNoteIssues(reviewerAudits, { missingPaths: utility.missingPaths, notFoundTargets }),
+			...generateReviewNoteIssues(reviewerAudits, { missingPaths: utility.missingPaths, notFoundTargets, cmsItemCountBlock: options?.cmsItemCountBlock === true }),
 			// The check needs every static page. Only the page list from the
 			// Designer gives that: a list from a sitemap or from links can be
 			// cut short, and a page limit cuts any list. A style on a page that
