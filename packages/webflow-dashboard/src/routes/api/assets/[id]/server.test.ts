@@ -298,6 +298,10 @@ describe('PUT and PATCH /api/assets/[id] reply gate on a changed websiteUrl', ()
     getReviewRounds.mockResolvedValue([{ id: 'recVer1', versionNumber: 1, rawStatus: '✅Approved' }]);
     expect((await callPut({ websiteUrl: '' }, ENV)).status).toBe(200);
     expect((await callPut({ websiteUrl: '' }, { ...ENV, REPLY_GATE_POLICY: undefined })).status).toBe(200);
+
+    // Shadow only observes: clearing the URL is not refused.
+    getReviewRounds.mockResolvedValue([{ id: 'recVer1', versionNumber: 1, rawStatus: '📤Changes Requested' }]);
+    expect((await callPut({ websiteUrl: '' }, { ...ENV, REPLY_GATE_POLICY: 'shadow' })).status).toBe(200);
   });
 
   it('gates a version in Response to Review and in In Review', async () => {

@@ -178,7 +178,9 @@ async function replyGateHoldForUrlChange(
   const [newest] = await airtable.getReviewRounds(assetId);
   if (!newest || !GATED_ROUND_LABELS.has(creatorReviewStatusLabel(newest.rawStatus) ?? '')) return null;
 
-  // A cleared URL cannot pass the Validator. Refuse it like a "no result" hold.
+  // A cleared URL cannot pass the Validator. Under enforce, refuse it like a "no result" hold.
+  // Under shadow nothing changes for the creator, so the write goes on.
+  if (!nextUrl.trim() && replyGatePolicy(env) !== 'enforce') return null;
   const hold = nextUrl.trim()
     ? (
         await checkReplyGate(env, {
