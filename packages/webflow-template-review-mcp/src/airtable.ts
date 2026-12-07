@@ -31,6 +31,7 @@ import {
   TABLE_IDS,
   isTemplateLikeAsset,
 } from './schema.js';
+import { MISSING_SCOPE_MESSAGE, parseSelectChoices, readCachedSelectChoices, storeSelectChoices, type SelectChoicesResult } from './select-choices.js';
 
 type CollaboratorRef = {
   id: string;
@@ -1464,6 +1465,34 @@ export class AirtableClient {
       },
     });
     return response;
+  }
+
+  /**
+   * The select choices of the template tables, read from the base schema (cached ten minutes per isolate).
+   * Never throws: a refused or failed read comes back as `unavailable` with the reason, so a caller can go on.
+   */
+  async readSelectChoices(now: () => number = Date.now): Promise<SelectChoicesResult> {
+    const cached = readCachedSelectChoices(this.baseId, now());
+    if (cached) return { status: 'ok', read_at: new Date(now()).toISOString(), cached: true, fields: cached };
+    try {
+      const response = await this.fetchFn(`https://api.airtable.com/v0/meta/bases/${this.baseId}/tables`, {
+        headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+      });
+      if (response.status === 401 || response.status === 403) {
+        return { status: 'unavailable', reason: 'missing_scope', message: MISSING_SCOPE_MESSAGE, http_status: response.status };
+      }
+      if (!response.ok) {
+        return { status: 'unavailable', reason: 'request_failed', message: `The base schema read failed (HTTP ${response.status}), so the select choices are unavailable.`, http_status: response.status };
+      }
+      const fields = parseSelectChoices(await response.json());
+      if (!fields) {
+        return { status: 'unavailable', reason: 'unexpected_response', message: 'The base schema answer had no tables list, so the select choices are unavailable.' };
+      }
+      storeSelectChoices(this.baseId, now(), fields);
+      return { status: 'ok', read_at: new Date(now()).toISOString(), cached: false, fields };
+    } catch (error) {
+      return { status: 'unavailable', reason: 'request_failed', message: `The base schema read failed (${error instanceof Error ? error.message : String(error)}), so the select choices are unavailable.` };
+    }
   }
 
   private async readErrorDetails(response: Response): Promise<unknown> {

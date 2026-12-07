@@ -164,8 +164,8 @@ export const CONFIRMED_VERSION_FIELDS = {
   release: '🚀Release',
   releaseDate: '🚀Release Date',
   decisionDate: '📅Decision Made Datetime',
-  // A single select in Airtable. Its options are not part of this checked-in contract: they can only be read from the
-  // live field metadata (the schema audit checks field names and ids, not options), so reject_reason is not validated against a list here.
+  // A single select in Airtable. Its options are not part of this checked-in contract: template_review_get_field_map reads them from the
+  // live base schema (src/select-choices.ts), and the reject tools check reject_reason against them. The schema audit checks names and ids, not options.
   rejectReason: '🚩Rejection Reason',
   rejectionFeedback: '🚩Rejection Feedback',
   mrpIdOverwrite: '❗ℹ️MRP ID',
