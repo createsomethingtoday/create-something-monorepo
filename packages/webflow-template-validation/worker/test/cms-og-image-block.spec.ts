@@ -156,3 +156,13 @@ describe('CMS Open Graph image block: fixtures', () => {
 		expect(category.issues.filter((i) => i.severity === 'error')).toHaveLength(0);
 	});
 });
+
+describe('CMS Open Graph image block: owner-approved error text', () => {
+	it('the message and the fix match the approved strings word for word', async () => {
+		const category = await seo([HOME, template('blog-posts', 'Posts'), template('projects', 'Projects')], { block: true, linkedCollections: ['blog-posts', 'projects'] });
+		const [error] = og(category);
+		expect(error.severity).toBe('error');
+		expect(error.message).toBe('2 CMS template page(s) that visitors can open have no Open Graph image.');
+		expect(error.howToFix).toBe('Bind the Open Graph image to an image field of the collection on each of these CMS template pages: Posts template (/blog-posts/:slug), Projects template (/projects/:slug). Pages of a collection that no page links to are not counted.');
+	});
+});
