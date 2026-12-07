@@ -1558,7 +1558,7 @@ async function handleValidationSubmissionLatest(
 	}
 
 	if (accessPolicy !== 'off' && !authorizedBy && siteToken) {
-		const verification = await verifyOauthSiteAccess(env, siteId, siteToken).catch(() => ({ ok: false as const }));
+		const verification = await verifyOauthSiteAccess(env, siteId, siteToken, { accessOnly: true }).catch(() => ({ ok: false as const }));
 		if (verification.ok) authorizedBy = 'site_token';
 	}
 	if (accessPolicy !== 'off' && !authorizedBy) {

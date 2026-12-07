@@ -3655,9 +3655,12 @@ describe('OAuth site-access evidence', () => {
 		it('enforce: the Template CLI is answered with the site access token for that site, and refused with a token for another site', async () => {
 			await seedSite();
 			const env = envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'enforce' });
-			mockMcpServer(site);
+			const calls = mockMcpServer(site, { pages: [{ slug: 'about', title: 'About' }] });
 			const ok = await latest(BY_SITE, env, { 'X-Site-Access-Token': SITE_TOKEN });
 			expect(ok.status).toBe(200);
+			// Access only: the site is read, the page list is not.
+			expect(calls.some((call) => call.body?.params?.name === 'data_sites_tool')).toBe(true);
+			expect(calls.some((call) => call.body?.params?.name === 'data_pages_tool')).toBe(false);
 			expect(await ok.text()).not.toContain(SITE_TOKEN);
 			mockMcpServer({ id: 'site_someone_else', workspaceId: 'ws_other', shortName: 'other-site', customDomains: [] });
 			const other = await latest(BY_SITE, env, { 'X-Site-Access-Token': SITE_TOKEN });
