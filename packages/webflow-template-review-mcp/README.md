@@ -663,7 +663,7 @@ The three write tools need the `template-review:write` scope and a directory acc
 
 ### Deployed build in health
 
-The health answer (the Worker HTTP root and the `template_review_health` tool result) holds `deployment`: the Cloudflare version id of the running deployment (from the `version_metadata` binding, which needs no secret), and the deploy-time tag. The git commit appears in `tag` only when the deploy is run with `--tag <commit>`; the deploy command is not changed by this package.
+The health answer (the Worker HTTP root and the `template_review_health` tool result) holds `deployment`: the Cloudflare version id of the running deployment (from the `version_metadata` binding, which needs no secret), and the deploy-time tag. `pnpm run deploy` passes the short git commit as the version tag (and a message), so `tag` is that commit; a deploy made another way (bare `wrangler deploy`) leaves `tag` empty. See "Deploy tag" under Worker.
 
 ### Feedback text restore
 
@@ -823,6 +823,12 @@ pnpm run deploy
 Use `pnpm run deploy`, not `pnpm deploy`: `deploy` is also a pnpm built-in command, and `pnpm deploy` runs that
 built-in (it stops with `ERR_PNPM_NOTHING_TO_DEPLOY`) instead of this package's script. The same applies to
 any script that shares a name with a pnpm command.
+
+### Deploy tag
+
+`pnpm run deploy` runs `worker/deploy.mjs`, which calls `wrangler deploy --tag <short-commit> --message "webflow-template-review-mcp <short-commit> from <branch>"`. The tag is what `deployment.tag` shows in the HTTP root and in `template_review_health`. Extra arguments go to wrangler unchanged.
+
+A deploy from a tree with uncommitted changes to tracked files is **refused** (the tag would name a commit that is not the uploaded code). To deploy anyway, set `ALLOW_DIRTY_DEPLOY=1`; the tag then ends in `-dirty`, so it shows in health. Untracked files do not count. The dev deploys (`deploy:dev`) are not tagged.
 
 ### Production rollback
 

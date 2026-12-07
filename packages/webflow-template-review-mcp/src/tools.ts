@@ -1056,7 +1056,7 @@ export function registerTools(
     content: [{ type: 'text' as const, text: REVIEW_WORKFLOW }],
   }));
 
-  server.tool('template_review_health', 'Runtime health check for Webflow Template Review MCP and Airtable connectivity. The result includes deployment: the Cloudflare version id of the running Worker, its deploy tag (set only when the deploy was run with --tag) and its deploy time; it is null-filled with a note when the runtime has no version metadata (a local run).', {}, async () => {
+  server.tool('template_review_health', 'Runtime health check for Webflow Template Review MCP and Airtable connectivity. The result includes deployment: the Cloudflare version id of the running Worker, its deploy tag (the short git commit, with a -dirty suffix for an override deploy from an uncommitted tree; empty when the deploy was made outside `pnpm run deploy`) and its deploy time; it is null-filled with a note when the runtime has no version metadata (a local run).', {}, async () => {
     try {
       const health = await getClient().healthCheck();
       return asSuccess({ ...health, ...(runtimeConfig.getDeployment ? { deployment: runtimeConfig.getDeployment() } : {}), auth: 'Bearer token required at worker boundary.' });

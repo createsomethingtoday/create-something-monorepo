@@ -1,8 +1,8 @@
 /**
  * What the health answer says about the deployed build. The Cloudflare version metadata binding gives the
  * version id of the running deployment (the id that `wrangler deploy` prints) and the tag and message set at
- * deploy time. It needs no secret and no change to how the deploy command is run. The git commit is in the
- * tag only when the deploy was run with `--tag <commit>`; otherwise the tag is empty and the answer says so.
+ * deploy time. It needs no secret and no change to how the deploy command is run. `pnpm run deploy` passes the short commit as the tag
+ * (worker/deploy.mjs); a deploy made another way leaves the tag empty and the answer says so.
  */
 export interface VersionMetadataBinding {
   id?: string;
@@ -28,6 +28,6 @@ export function deploymentInfo(binding: VersionMetadataBinding | undefined | nul
     deployed_at: binding.timestamp?.trim() || null,
     note: tag
       ? 'version_id is the Cloudflare version id that the deploy printed. tag is the tag given at deploy time.'
-      : 'version_id is the Cloudflare version id that the deploy printed. The build commit is not recorded: it appears in tag only when the deploy is run with --tag <commit>.',
+      : 'version_id is the Cloudflare version id that the deploy printed. The build commit is not recorded: `pnpm run deploy` sets tag to the short commit (--tag), so an empty tag means the deploy was made another way.',
   };
 }
