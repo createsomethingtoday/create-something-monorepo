@@ -2,6 +2,8 @@ import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { getAirtableClient, type AssetUpdateData } from '$lib/server/airtable';
+import { checkReplyGate, replyGatePolicy } from '$lib/server/reply-gate';
+import { creatorReviewStatusLabel } from '$lib/utils/review-status';
 import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
 import {
@@ -146,6 +148,46 @@ function assertNotApp(asset: { type?: string | null }): void {
   if (isAppAssetType(asset.type)) throw error(409, APP_UPDATE_GUIDANCE);
 }
 
+/** Creator-facing review statuses in which a new published URL must pass the reply gate. */
+const GATED_ROUND_LABELS = new Set(['Changes Requested', 'Response Received', 'In Review']);
+
+function normalizeUrl(value: string | null | undefined): string {
+  return (value ?? '').trim().replace(/\/+$/, '').toLowerCase();
+}
+
+/**
+ * Reply gate for a changed published URL. While a version is in Changes
+ * Requested, Response to Review or In Review, the new URL must pass the
+ * Validator, so a reply cannot be made to count by pointing the listing at
+ * another site. Policy off (the default) = no call, no extra read.
+ * Returns the 409 response on a hold, otherwise null.
+ */
+async function replyGateHoldForUrlChange(
+  env: App.Platform['env'],
+  airtable: ReturnType<typeof getAirtableClient>,
+  assetId: string,
+  currentUrl: string | null | undefined,
+  nextUrl: string | undefined
+): Promise<Response | null> {
+  if (replyGatePolicy(env) === 'off') return null;
+  if (!nextUrl?.trim() || normalizeUrl(nextUrl) === normalizeUrl(currentUrl)) return null;
+
+  const rounds = await airtable.getReviewRounds(assetId);
+  const active = rounds.find((round) => GATED_ROUND_LABELS.has(creatorReviewStatusLabel(round.rawStatus) ?? ''));
+  if (!active) return null;
+
+  const { hold } = await checkReplyGate(env, {
+    websiteUrl: nextUrl.trim(),
+    expectedSiteId: active.firstSubmittedSiteId,
+    categories: active.requestedCategories
+  });
+  if (!hold) return null;
+  return json(
+    { message: hold.message, gate: { status: hold.status, blocking: hold.blocking, message: hold.message } },
+    { status: 409 }
+  );
+}
+
 // GET - Fetch single asset
 export const GET: RequestHandler = async ({ params, locals, platform }) => {
   if (!locals.user?.email) {
@@ -198,6 +240,15 @@ export const PATCH: RequestHandler = async ({ params, request, locals, platform 
   const body = normalizeAssetUpdateBody((await request.json()) as AssetUpdateData);
   validateAssetUpdateBody(body);
   const { assetVersionChanges: _assetVersionChanges, ...updateBody } = body;
+
+  const patchHold = await replyGateHoldForUrlChange(
+    platform.env,
+    airtable,
+    params.id,
+    existingAsset.websiteUrl,
+    updateBody.websiteUrl
+  );
+  if (patchHold) return patchHold;
 
   // Check name uniqueness if name is being changed
   if (updateBody.name) {
@@ -255,6 +306,15 @@ export const PUT: RequestHandler = async ({ params, request, locals, platform, u
     delete updateBody.carouselImages;
     assetVersionChanges = withoutCarouselImagesChange(sentVersionChanges);
   }
+
+  const putHold = await replyGateHoldForUrlChange(
+    platform.env,
+    airtable,
+    params.id,
+    originalAsset.websiteUrl,
+    updateBody.websiteUrl
+  );
+  if (putHold) return putHold;
 
   // Check name uniqueness if name is being changed
   if (updateBody.name) {

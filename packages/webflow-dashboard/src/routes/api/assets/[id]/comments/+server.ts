@@ -6,6 +6,7 @@ import {
 	isReviewCommentsEnabled,
 	ReviewCommentsError
 } from '$lib/server/review-comments';
+import { checkReplyGate } from '$lib/server/reply-gate';
 import { visibleThread } from '$lib/utils/review-decision-summary';
 import { creatorReviewStatusLabel, isSilencedReviewStatus } from '$lib/utils/review-status';
 
@@ -45,7 +46,7 @@ async function requireContext(
 		throw error(404, 'Review comments are not enabled for this asset');
 	}
 
-	return { email: locals.user.email, airtable, comments };
+	return { email: locals.user.email, airtable, comments, asset };
 }
 
 function rethrow(err: unknown): never {
@@ -105,7 +106,7 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 	if (typeof body?.versionId !== 'string') throw error(400, 'versionId is required');
 	if (body.parentId != null && typeof body.parentId !== 'string') throw error(400, 'Invalid parentId');
 
-	const { email, airtable, comments } = await requireContext(
+	const { email, airtable, comments, asset } = await requireContext(
 		locals,
 		platform,
 		params.id,
@@ -129,12 +130,31 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 		// as a reply on the Zendesk ticket does. Only the newest round: an older
 		// one is superseded, and reopening it would put a dead item in the queue.
 		// The reply is stored either way.
-		const responded =
-			round.id === rounds[0].id &&
-			round.rawStatus.trim() === CHANGES_REQUESTED &&
-			(await airtable.markRoundResponded(round.id));
+		const returnsToQueue = round.id === rounds[0].id && round.rawStatus.trim() === CHANGES_REQUESTED;
 
-		return json({ comment, version: toCreatorRound(round, responded) }, { status: 201 });
+		// Reply gate: the Validator must pass again before the round goes back to
+		// the queue. With the policy off (the default) this is a no-op. On a hold,
+		// the reply stays saved and the round status stays as it is.
+		const gate = returnsToQueue
+			? (
+					await checkReplyGate(platform?.env, {
+						websiteUrl: asset?.websiteUrl ?? '',
+						expectedSiteId: round.firstSubmittedSiteId,
+						categories: round.requestedCategories
+					})
+				).hold
+			: undefined;
+
+		const responded = returnsToQueue && !gate && (await airtable.markRoundResponded(round.id));
+
+		return json(
+			{
+				comment,
+				version: toCreatorRound(round, responded),
+				...(gate ? { gate: { status: gate.status, blocking: gate.blocking, message: gate.message } } : {})
+			},
+			{ status: 201 }
+		);
 	} catch (err) {
 		rethrow(err);
 	}

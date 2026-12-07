@@ -36,6 +36,15 @@ declare global {
 				REVIEW_COMMENTS_API_KEY?: string;
 				/** Asset types whose reviews use comments, comma-separated ("App"). Unset = every type. */
 				REVIEW_COMMENTS_ASSET_TYPES?: string;
+				/** Reply gate (validation worker GET /app-validator/reply-gate). Policy unset or "off" = nothing changes; "shadow" = call and log; "enforce" = hold a reply until the Validator passes. */
+				REPLY_GATE_POLICY?: string;
+				REPLY_GATE_URL?: string;
+				/** Secret. Shared with the validation worker's REPLY_GATE_TOKEN. */
+				REPLY_GATE_TOKEN?: string;
+				/** Asset Versions field ID with the categories a reviewer asked for. Empty = untagged. */
+				REQUESTED_CATEGORIES_FIELD_ID?: string;
+				/** Asset Versions field ID with the site ID of the first submission. Empty = not used. */
+				FIRST_SUBMITTED_SITE_ID_FIELD_ID?: string;
 				/** Thumbnail maker on the listing edit page. "on" shows it; anything else (and no binding) = off. */
 				THUMBNAIL_MAKER?: string;
 				/** "on": the edit form of a listing starts a thumbnail run when it opens. Unset = off. */

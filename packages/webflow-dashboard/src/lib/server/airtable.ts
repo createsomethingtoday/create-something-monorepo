@@ -1,3 +1,4 @@
+import { parseRequestedCategories } from '$lib/utils/reply-gate';
 import { fetchMarketplaceSnapshot, type MarketplaceSnapshot } from '@create-something/webflow-dashboard-core/marketplace-snapshot';
 import { selectLatestSnapshotRecords } from '@create-something/webflow-dashboard-core/latest-snapshot';
 import Airtable from 'airtable';
@@ -104,6 +105,10 @@ interface AirtableEnv {
 	MARKETPLACE_INSIGHTS_SNAPSHOT_TABLE_ID?: string;
 	ENVIRONMENT?: string;
 	DEBUG_AIRTABLE?: string;
+	/** Asset Versions field (ID) that holds the categories a reviewer asked for. Empty or unset = not read, versions are untagged. */
+	REQUESTED_CATEGORIES_FIELD_ID?: string;
+	/** Asset Versions field (ID) that holds the site ID of the first submission. Empty or unset = not read. */
+	FIRST_SUBMITTED_SITE_ID_FIELD_ID?: string;
 }
 
 export interface MarketplaceFreshnessMetadata {
@@ -1009,6 +1014,10 @@ export interface ReviewRound {
 	reviewType?: string;
 	submittedAt?: string;
 	rawStatus: string;
+	/** Categories the reviewer asked for on this version (reply gate). Empty = untagged. */
+	requestedCategories?: string[];
+	/** Site ID of the first submission of this version, when the field is set up (reply gate). */
+	firstSubmittedSiteId?: string;
 }
 
 /**
@@ -2129,6 +2138,9 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 		 */
 		async getReviewRounds(assetId: string): Promise<ReviewRound[]> {
 			if (!/^rec[A-Za-z0-9]{14}$/.test(assetId)) return [];
+			// Reply gate settings. Empty means the field is not read.
+			const requestedCategoriesFieldId = env.REQUESTED_CATEGORIES_FIELD_ID?.trim() || undefined;
+			const firstSubmittedSiteIdFieldId = env.FIRST_SUBMITTED_SITE_ID_FIELD_ID?.trim() || undefined;
 
 			const rows = await base(TABLES.ASSET_VERSIONS)
 				.select({
@@ -2139,7 +2151,8 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 						ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID,
 						ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID,
 						ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID,
-						ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID
+						ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID,
+						...[requestedCategoriesFieldId, firstSubmittedSiteIdFieldId].filter((id): id is string => Boolean(id))
 					],
 					returnFieldsByFieldId: true,
 					sort: [{ field: ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID, direction: 'desc' }]
@@ -2156,7 +2169,13 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 						versionNumber,
 						reviewType: firstString(row.fields[ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID]),
 						submittedAt: firstString(row.fields[ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID]),
-						rawStatus
+						rawStatus,
+						...(requestedCategoriesFieldId
+							? { requestedCategories: parseRequestedCategories(row.fields[requestedCategoriesFieldId]) }
+							: {}),
+						...(firstSubmittedSiteIdFieldId
+							? { firstSubmittedSiteId: firstString(row.fields[firstSubmittedSiteIdFieldId]) }
+							: {})
 					}
 				];
 			});

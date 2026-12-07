@@ -17,6 +17,7 @@
 	import { formatLongDate } from '$lib/utils/format';
 	import { ratingLabel, splitAtFirstReply, splitLinks } from '$lib/utils/review-decision-summary';
 	import { toast } from '$lib/stores/toast';
+	import { replyGateMessage, type ReplyGateHold } from '$lib/utils/reply-gate';
 	import { Card, CardHeader, CardTitle, CardContent, Button, Textarea } from './ui';
 	import ReviewCommentBody from './ReviewCommentBody.svelte';
 	import { MessageSquare } from 'lucide-svelte';
@@ -41,6 +42,8 @@
 	let rounds = $state<ReviewRound[]>([]);
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let draft = $state('');
+	// Set when the reply was saved but the reply gate held the round. Cleared on the next reply.
+	let gateHold = $state<ReplyGateHold | null>(null);
 	let sending = $state(false);
 
 	// Newest round first, each with its comments in the order they were sent.
@@ -118,11 +121,17 @@
 				body: JSON.stringify({ versionId: replyRound.id, body })
 			});
 			if (!response.ok) throw new Error(`HTTP ${response.status}`);
-			const data = (await response.json()) as { comment: ReviewComment; version: ReviewRound };
+			const data = (await response.json()) as {
+				comment: ReviewComment;
+				version: ReviewRound;
+				gate?: ReplyGateHold;
+			};
 			comments = [...comments, data.comment];
 			rounds = rounds.map((round) => (round.id === data.version.id ? data.version : round));
 			draft = '';
-			toast.success('Reply sent to the review team');
+			gateHold = data.gate ? { ...data.gate, message: data.gate.message || replyGateMessage(data.gate.status) } : null;
+			if (gateHold) toast.success('Reply saved');
+			else toast.success('Reply sent to the review team');
 		} catch {
 			toast.error('Could not send your reply. Please try again.');
 		} finally {
@@ -253,6 +262,25 @@
 
 					{@render commentList(group.rest)}
 
+					{#if gateHold && replyRound?.id === group.round.id}
+						<!-- PENDING OWNER APPROVAL: the notice texts come from $lib/utils/reply-gate (placeholders). -->
+						<div class="thread-gate" role="status">
+							<p class="thread-note">{gateHold.message}</p>
+							{#if gateHold.blocking.length > 0}
+								<ul class="thread-gate-items">
+									{#each gateHold.blocking as item (item.id)}
+										<li>
+											{item.message}
+											{#if item.pages.length > 0}
+												<span class="thread-gate-pages">({item.pages.join(', ')})</span>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						</div>
+					{/if}
+
 					{#if replyRound?.id === group.round.id}
 						<form
 							class="thread-reply"
@@ -300,6 +328,25 @@
 		font-size: var(--text-body-sm);
 		color: var(--color-fg-secondary);
 		line-height: 1.6;
+	}
+
+	.thread-gate {
+		margin-top: var(--space-sm);
+		padding: var(--space-sm) var(--space-md);
+		border: 1px solid var(--color-border-default);
+		border-radius: var(--radius-md);
+	}
+
+	.thread-gate-items {
+		margin: var(--space-xs) 0 0;
+		padding-left: var(--space-md);
+		font-size: var(--text-body-sm);
+		color: var(--color-fg-secondary);
+		line-height: 1.6;
+	}
+
+	.thread-gate-pages {
+		color: var(--color-fg-muted);
 	}
 
 	.thread-retry {

@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const updateAssetWithImages = vi.fn();
 const getAssetForOwner = vi.fn();
 const createAssetVersionFromAsset = vi.fn();
+const getReviewRounds = vi.fn();
 
 vi.mock('$lib/server/airtable', () => ({
   getAirtableClient: () => ({
     getAssetForOwner,
     updateAssetWithImages,
     checkAssetNameUniqueness: vi.fn().mockResolvedValue({ unique: true }),
-    createAssetVersionFromAsset
+    createAssetVersionFromAsset,
+    getReviewRounds,
+    updateAsset: updateAssetWithImages
   })
 }));
 
@@ -24,7 +27,7 @@ const ORIGIN = 'https://dashboard.example';
 const AIRTABLE_IMAGE =
   'https://v5.airtableusercontent.com/v3/u/55/55/1785794400000/r0LsDcUS2BxWEbdvhyDbmQ/UE_Z01UA21N2/mmHcRUPc7Isv';
 
-function callPut(body: Record<string, unknown>) {
+function callPut(body: Record<string, unknown>, env: Record<string, unknown> = { SESSIONS: {}, CSRF_TRUSTED_ORIGINS: undefined }) {
   return PUT({
     params: { id: 'rec123' },
     url: new URL(`${ORIGIN}/api/assets/rec123`),
@@ -34,14 +37,14 @@ function callPut(body: Record<string, unknown>) {
       body: JSON.stringify(body)
     }),
     locals: { user: { email: 'creator@example.com' } },
-    platform: { env: { SESSIONS: {}, CSRF_TRUSTED_ORIGINS: undefined } }
+    platform: { env }
   } as unknown as Parameters<typeof PUT>[0]);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   getAssetForOwner.mockResolvedValue({
-    asset: { id: 'rec123', name: 'Template', thumbnailUrl: AIRTABLE_IMAGE },
+    asset: { id: 'rec123', name: 'Template', thumbnailUrl: AIRTABLE_IMAGE, websiteUrl: 'https://old-site.webflow.io' },
     isOwner: true
   });
   updateAssetWithImages.mockResolvedValue({ id: 'rec123', name: 'Template' });
@@ -203,5 +206,100 @@ describe('PUT /api/assets/[id] carousel images by asset type', () => {
     expect(createAssetVersionFromAsset.mock.calls[0][2]).toEqual({
       [CAROUSEL_IMAGES_CHANGE_KEY]: carouselChange
     });
+  });
+});
+
+describe('PUT and PATCH /api/assets/[id] reply gate on a changed websiteUrl', () => {
+  const ENV = {
+    SESSIONS: {},
+    CSRF_TRUSTED_ORIGINS: undefined,
+    REPLY_GATE_URL: 'https://validation.example',
+    REPLY_GATE_TOKEN: 'gate-secret',
+    REPLY_GATE_POLICY: 'enforce'
+  };
+  const gateFetch = vi.fn();
+  const answer = (body: Record<string, unknown>, status = 200) => new Response(JSON.stringify(body), { status });
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', gateFetch);
+    gateFetch.mockReset();
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer1', versionNumber: 1, rawStatus: '📤Changes Requested', requestedCategories: ['links'], firstSubmittedSiteId: 'site_abc' }
+    ]);
+  });
+
+  it('refuses with 409 and the gate message when the new URL is held, and writes nothing', async () => {
+    gateFetch.mockResolvedValue(answer({ status: 'stale', decision: 'hold', blocking: [] }));
+    const response = await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV);
+    const body = (await response.json()) as { message: string; gate: { status: string; message: string } };
+    expect(response.status).toBe(409);
+    expect(body.gate.status).toBe('stale');
+    expect(body.message).toBe(body.gate.message);
+    expect(body.message).toMatch(/published after your last Validator run/);
+    expect(updateAssetWithImages).not.toHaveBeenCalled();
+    const [url] = gateFetch.mock.calls[0] as [URL];
+    expect(url.searchParams.get('publishedUrl')).toBe('https://new-site.webflow.io');
+    expect(url.searchParams.get('categories')).toBe('links');
+    expect(url.searchParams.get('expectedSiteId')).toBe('site_abc');
+  });
+
+  it('saves the change when the gate allows it', async () => {
+    gateFetch.mockResolvedValue(answer({ status: 'pass', decision: 'allow', blocking: [] }));
+    const response = await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV);
+    expect(response.status).toBe(200);
+    expect(updateAssetWithImages).toHaveBeenCalled();
+  });
+
+  it('refuses with 409 unavailable when the gate is down and the policy is enforce', async () => {
+    gateFetch.mockRejectedValue(new Error('network'));
+    const response = await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV);
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+    expect(updateAssetWithImages).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing when the policy is off: no gate call, no review read', async () => {
+    gateFetch.mockRejectedValue(new Error('network'));
+    const response = await callPut({ websiteUrl: 'https://new-site.webflow.io' }, { ...ENV, REPLY_GATE_POLICY: undefined });
+    expect(response.status).toBe(200);
+    expect(gateFetch).not.toHaveBeenCalled();
+    expect(getReviewRounds).not.toHaveBeenCalled();
+  });
+
+  it('does not gate an unchanged URL, a save without a URL, or an asset with no version in review', async () => {
+    gateFetch.mockResolvedValue(answer({ status: 'fail', decision: 'hold', blocking: [] }));
+    expect((await callPut({ websiteUrl: 'https://old-site.webflow.io/' }, ENV)).status).toBe(200);
+    expect((await callPut({ name: 'Template' }, ENV)).status).toBe(200);
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer1', versionNumber: 1, rawStatus: '✅Approved' },
+      { id: 'recVer0', versionNumber: 0, rawStatus: '☠️Archived' }
+    ]);
+    expect((await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV)).status).toBe(200);
+    expect(gateFetch).not.toHaveBeenCalled();
+  });
+
+  it('gates a version in Response to Review and in In Review', async () => {
+    gateFetch.mockResolvedValue(answer({ status: 'fail', decision: 'hold', blocking: [] }));
+    for (const rawStatus of ['🔁Response to Review', '🏃🏾In Review']) {
+      getReviewRounds.mockResolvedValue([{ id: 'recVer1', versionNumber: 1, rawStatus }]);
+      expect((await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV)).status).toBe(409);
+    }
+  });
+
+  it('holds a legacy PATCH of the URL the same way', async () => {
+    gateFetch.mockResolvedValue(answer({ status: 'fail', decision: 'hold', blocking: [] }));
+    const response = await PATCH({
+      params: { id: 'rec123' },
+      url: new URL(`${ORIGIN}/api/assets/rec123`),
+      request: new Request(`${ORIGIN}/api/assets/rec123`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ websiteUrl: 'https://new-site.webflow.io' })
+      }),
+      locals: { user: { email: 'creator@example.com' } },
+      platform: { env: ENV }
+    } as unknown as Parameters<typeof PATCH>[0]);
+    expect(response.status).toBe(409);
+    expect(updateAssetWithImages).not.toHaveBeenCalled();
   });
 });

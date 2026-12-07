@@ -43,7 +43,10 @@ function workerReply(data: unknown, status = 200) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getAssetForOwner.mockResolvedValue({ asset: { id: 'recAsset1', type: 'App' }, isOwner: true });
+  getAssetForOwner.mockResolvedValue({
+    asset: { id: 'recAsset1', type: 'App', websiteUrl: 'https://creator-site.webflow.io' },
+    isOwner: true
+  });
   getReviewRounds.mockResolvedValue([
     {
       id: 'recVer2',
@@ -288,5 +291,143 @@ describe('POST /api/assets/[id]/comments', () => {
       POST(event('POST', { versionId: 'recVer2', body: 'x'.repeat(20_001) }))
     ).rejects.toMatchObject({ status: 400 });
     expect(getAssetForOwner).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/assets/[id]/comments reply gate', () => {
+  const GATE_ENV = {
+    ...ENV,
+    REPLY_GATE_URL: 'https://validation.example',
+    REPLY_GATE_TOKEN: 'gate-secret',
+    REPLY_GATE_POLICY: 'enforce'
+  };
+  const reply = () => workerReply({ id: 'c2', body: 'Fixed it' }, 201);
+  const gateAnswer = (answer: Record<string, unknown>, status = 200) =>
+    new Response(JSON.stringify(answer), { status });
+  const gateCalls = () =>
+    workerFetch.mock.calls.filter(([url]) => String(url).includes('/app-validator/reply-gate'));
+  function route(gate: () => Response | Promise<Response>) {
+    workerFetch.mockImplementation(async (url: unknown) =>
+      String(url).includes('/app-validator/reply-gate') ? gate() : reply()
+    );
+  }
+  const send = (env: Record<string, unknown> = GATE_ENV) =>
+    POST(event('POST', { versionId: 'recVer2', body: 'Fixed it' }, env));
+
+  it('allows: marks the round responded, sends the asset URL, site ID and categories, and adds no gate field', async () => {
+    getReviewRounds.mockResolvedValue([
+      {
+        id: 'recVer2',
+        versionNumber: 2,
+        rawStatus: '📤Changes Requested',
+        requestedCategories: ['licenses', 'links'],
+        firstSubmittedSiteId: 'site_abc'
+      }
+    ]);
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+
+    const response = await send();
+    const body = (await response.json()) as { version: { status: string }; gate?: unknown };
+    expect(response.status).toBe(201);
+    expect(markRoundResponded).toHaveBeenCalledWith('recVer2');
+    expect(body.version.status).toBe('Response Received');
+    expect(body.gate).toBeUndefined();
+
+    const [url, init] = gateCalls()[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/app-validator/reply-gate');
+    expect(url.searchParams.get('publishedUrl')).toBe('https://creator-site.webflow.io');
+    expect(url.searchParams.get('expectedSiteId')).toBe('site_abc');
+    expect(url.searchParams.get('categories')).toBe('licenses,links');
+    expect(init.headers).toMatchObject({ 'X-Reply-Gate-Token': 'gate-secret' });
+  });
+
+  it('holds: saves the reply, skips markRoundResponded, keeps the status and returns the gate', async () => {
+    const blocking = [{ id: 'licenses-ai-not-identified', category: 'licenses', message: 'AI images are not labeled', pages: ['/licenses'] }];
+    route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking }));
+
+    const response = await send();
+    const body = (await response.json()) as {
+      comment: { id: string };
+      version: { status: string };
+      gate: { status: string; blocking: unknown[]; message: string };
+    };
+    expect(response.status).toBe(201);
+    expect(body.comment.id).toBe('c2');
+    expect(markRoundResponded).not.toHaveBeenCalled();
+    expect(body.version.status).toBe('Changes Requested');
+    expect(body.gate.status).toBe('fail');
+    expect(body.gate.blocking).toEqual(blocking);
+    expect(body.gate.message).toMatch(/^Your reply is saved\./);
+  });
+
+  it('holds with status unavailable when the gate is down and the policy is enforce', async () => {
+    for (const down of [
+      () => Promise.reject(new Error('network')),
+      () => gateAnswer({ error: 'x' }, 500),
+      () => gateAnswer({ error: 'no token' }, 401),
+      () => gateAnswer({ nonsense: true })
+    ]) {
+      markRoundResponded.mockClear();
+      route(down);
+      const response = await send();
+      const body = (await response.json()) as { gate: { status: string; message: string }; version: { status: string } };
+      expect(response.status).toBe(201);
+      expect(body.gate.status).toBe('unavailable');
+      expect(body.gate.message).toMatch(/could not check/);
+      expect(body.version.status).toBe('Changes Requested');
+      expect(markRoundResponded).not.toHaveBeenCalled();
+    }
+  });
+
+  it('holds when the gate is not configured and the policy is enforce', async () => {
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    const response = await send({ ...ENV, REPLY_GATE_POLICY: 'enforce' });
+    expect(((await response.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+    expect(gateCalls()).toHaveLength(0);
+    expect(markRoundResponded).not.toHaveBeenCalled();
+  });
+
+  it('with the policy off (unset or "off"), makes no gate call and marks the round as before', async () => {
+    route(() => Promise.reject(new Error('gate is down')));
+    for (const env of [ENV, { ...GATE_ENV, REPLY_GATE_POLICY: 'off' }, { ...GATE_ENV, REPLY_GATE_POLICY: 'typo' }]) {
+      markRoundResponded.mockClear();
+      const response = await send(env);
+      expect(((await response.json()) as { gate?: unknown }).gate).toBeUndefined();
+      expect(markRoundResponded).toHaveBeenCalledWith('recVer2');
+    }
+    expect(gateCalls()).toHaveLength(0);
+  });
+
+  it('with the policy shadow, calls the gate and still marks the round, even when the gate holds or is down', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking: [] }));
+    const held = await send({ ...GATE_ENV, REPLY_GATE_POLICY: 'shadow' });
+    expect(((await held.json()) as { gate?: unknown }).gate).toBeUndefined();
+    expect(markRoundResponded).toHaveBeenCalledTimes(1);
+    route(() => Promise.reject(new Error('down')));
+    await send({ ...GATE_ENV, REPLY_GATE_POLICY: 'shadow' });
+    expect(markRoundResponded).toHaveBeenCalledTimes(2);
+    expect(gateCalls()).toHaveLength(2);
+    log.mockRestore();
+  });
+
+  it('omits the optional query parameters for an untagged version with no known site', async () => {
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    await send();
+    const [url] = gateCalls()[0] as [URL];
+    expect(url.searchParams.has('categories')).toBe(false);
+    expect(url.searchParams.has('expectedSiteId')).toBe(false);
+  });
+
+  it('does not call the gate for a round that would not return to the queue', async () => {
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer2', versionNumber: 2, rawStatus: '🏃🏾In Review' },
+      { id: 'recVer1', versionNumber: 1, rawStatus: '📤Changes Requested' }
+    ]);
+    route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking: [] }));
+    await POST(event('POST', { versionId: 'recVer1', body: 'older round' }, GATE_ENV));
+    await POST(event('POST', { versionId: 'recVer2', body: 'in review' }, GATE_ENV));
+    expect(gateCalls()).toHaveLength(0);
+    expect(markRoundResponded).not.toHaveBeenCalled();
   });
 });
