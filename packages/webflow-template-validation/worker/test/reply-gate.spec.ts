@@ -35,6 +35,24 @@ describe('reply gate categories', () => {
 		}
 	});
 
+	it('keeps the rows the owner approved', () => {
+		const approved: Array<[string, string]> = [
+			['assets-other-project', 'licenses'],
+			['form-default-messages', 'copy'],
+			['form-default-names', 'form-labels'],
+			['404-navigation', 'links'],
+			['trademark-symbols', 'copy'],
+			['required-pages.missing-style-guide', 'instructions-changelog'],
+			['required-pages.missing-404', 'instructions-changelog'],
+			['seo.missing-description', 'seo-title'],
+			['missing-description-a1b2c3', 'seo-title'],
+			['modes.anything', 'variables'],
+			['modes.missing-dark', 'variables'],
+			['utility-page-indexable-a1b2c3', 'instructions-changelog']
+		];
+		for (const [id, category] of approved) expect(categoriesForIssue(id), id).toEqual([category]);
+	});
+
 	it('maps the groups the reviewers named', () => {
 		expect(categoriesForIssue('licenses-ai-not-identified')).toEqual(['licenses']);
 		expect(categoriesForIssue('styles.variable-share')).toEqual(['variables']);

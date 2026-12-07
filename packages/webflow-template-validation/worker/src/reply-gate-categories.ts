@@ -6,7 +6,7 @@
  * An ID that is not in this table has no category: it blocks an untagged
  * version (REPLY_GATE_UNTAGGED=all) and never a tagged one.
  *
- * Several mappings are judgment calls (marked "judgment"). Owner review.
+ * The owner approved the rows marked "approved" (judgment calls that were open before).
  */
 
 export const REPLY_GATE_CATEGORIES = [
@@ -47,15 +47,15 @@ export const ISSUE_CATEGORY_MAP: Readonly<Record<string, readonly ReplyGateCateg
 	'licenses-flaticon-attribution': ['licenses'],
 	'licenses-ai-not-identified': ['licenses'],
 	'licenses-ai-source-unclear': ['licenses'],
-	'assets-other-project': ['licenses'], // judgment: asset provenance
+	'assets-other-project': ['licenses'], // approved: asset provenance
 
 	// Reviewer standards
-	'form-default-messages': ['copy'], // judgment
-	'form-default-names': ['form-labels'], // judgment
-	'404-navigation': ['links'], // judgment
+	'form-default-messages': ['copy'], // approved
+	'form-default-names': ['form-labels'], // approved
+	'404-navigation': ['links'], // approved
 	'licenses-link': ['licenses'],
 	'default-favicon': ['favicon-assets'],
-	'trademark-symbols': ['copy'], // judgment
+	'trademark-symbols': ['copy'], // approved
 	'self-promotion': ['self-promotion'],
 	'licenses-boilerplate': ['licenses'],
 	'gsap-instructions-page': ['instructions-changelog'],
@@ -87,14 +87,14 @@ export const ISSUE_CATEGORY_MAP: Readonly<Record<string, readonly ReplyGateCateg
 	'styles.static-values-not-linked': ['variables'],
 	'required-pages.missing-changelog': ['instructions-changelog'],
 	'required-pages.missing-license': ['licenses'],
-	'required-pages.missing-style-guide': ['instructions-changelog'], // judgment
-	'required-pages.missing-404': ['instructions-changelog'], // judgment
+	'required-pages.missing-style-guide': ['instructions-changelog'], // approved
+	'required-pages.missing-404': ['instructions-changelog'], // approved
 	'seo.missing-title': ['seo-title'],
 	'seo.title-too-long': ['seo-title'],
 	'seo.duplicate-title': ['seo-title'],
 	'seo.page-title-format': ['seo-title'],
 	'seo.home-title-format': ['template-name'],
-	'seo.missing-description': ['seo-title'], // judgment: no separate description key
+	'seo.missing-description': ['seo-title'], // approved: no separate description key
 	'seo.duplicate-description': ['seo-title'],
 	'seo.description-too-long': ['seo-title'],
 	'seo.description-too-short': ['seo-title'],
@@ -106,18 +106,18 @@ export const ISSUE_CATEGORY_MAP: Readonly<Record<string, readonly ReplyGateCateg
 /** Prefix rules for ID families (variables.*, modes.*, custom-code-*, and the per-page SEO ids). */
 const PREFIX_CATEGORIES: ReadonlyArray<readonly [string, readonly ReplyGateCategory[]]> = [
 	['variables.', ['variables']],
-	['modes.', ['variables']], // judgment
+	['modes.', ['variables']], // approved
 	['custom-code-', ['custom-code']],
 	// Published-page SEO checks (content-validator generateSEOIssues): the ID ends in a hash of the page URL.
 	['missing-title-', ['seo-title']],
 	['title-too-short-', ['seo-title']],
 	['title-too-long-', ['seo-title']],
-	['missing-description-', ['seo-title']], // judgment: no separate description key
+	['missing-description-', ['seo-title']], // approved: no separate description key
 	['description-too-short-', ['seo-title']],
 	['description-too-long-', ['seo-title']],
 	['og-image-format-', ['open-graph']],
 	['missing-opengraph-', ['open-graph']],
-	['utility-page-indexable-', ['instructions-changelog']] // judgment: noindex on the Licenses and Changelog pages
+	['utility-page-indexable-', ['instructions-changelog']] // approved: noindex on the Licenses and Changelog pages
 ];
 
 /**
