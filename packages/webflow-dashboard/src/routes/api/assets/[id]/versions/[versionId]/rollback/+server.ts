@@ -1,6 +1,7 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getAirtableClient } from '$lib/server/airtable';
+import { replyGateHoldResponse, replyGateUrlChangeHold } from '$lib/server/reply-gate';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
 
@@ -41,6 +42,18 @@ export const POST: RequestHandler = async ({ params, locals, platform }) => {
 	if (!version.snapshot) {
 		throw error(409, 'This version has no stored snapshot to roll back to');
 	}
+
+	// A rollback writes the stored URL back, so it passes the same URL gate as a URL edit.
+	// A null URL in the snapshot clears the site. A snapshot with no URL field leaves it alone.
+	const snapshotUrl = version.snapshot.websiteUrl;
+	const rollbackHold = await replyGateUrlChangeHold(
+		platform.env,
+		airtable,
+		params.id,
+		existingAsset.websiteUrl,
+		snapshotUrl === undefined ? undefined : (snapshotUrl ?? '')
+	);
+	if (rollbackHold) return replyGateHoldResponse(rollbackHold);
 
 	const asset = await airtable.rollbackAssetToVersion(
 		params.id,

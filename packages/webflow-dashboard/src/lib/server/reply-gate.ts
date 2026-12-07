@@ -1,3 +1,4 @@
+import { json } from '@sveltejs/kit';
 import type { ReviewRound } from './airtable';
 import { creatorReviewStatusLabel } from '$lib/utils/review-status';
 import {
@@ -227,4 +228,12 @@ export async function replyGateUrlChangeHold(
 		categories: newest.requestedCategories
 	});
 	return hold ?? null;
+}
+
+/** The 409 a held URL change gets on the dashboard routes. The message is the gate text. */
+export function replyGateHoldResponse(hold: ReplyGateHold): Response {
+	return json(
+		{ message: hold.message, gate: { status: hold.status, reason: hold.reason, blocking: hold.blocking, message: hold.message } },
+		{ status: 409 }
+	);
 }

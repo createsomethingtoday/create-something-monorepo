@@ -2,7 +2,7 @@ import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { getAirtableClient, type AssetUpdateData } from '$lib/server/airtable';
-import { replyGateUrlChangeHold } from '$lib/server/reply-gate';
+import { replyGateHoldResponse, replyGateUrlChangeHold } from '$lib/server/reply-gate';
 import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
 import {
@@ -147,7 +147,6 @@ function assertNotApp(asset: { type?: string | null }): void {
   if (isAppAssetType(asset.type)) throw error(409, APP_UPDATE_GUIDANCE);
 }
 
-/** The 409 a held URL change gets on the dashboard routes. */
 async function replyGateHoldForUrlChange(
   env: App.Platform['env'],
   airtable: ReturnType<typeof getAirtableClient>,
@@ -156,11 +155,7 @@ async function replyGateHoldForUrlChange(
   nextUrl: string | undefined
 ): Promise<Response | null> {
   const hold = await replyGateUrlChangeHold(env, airtable, assetId, currentUrl, nextUrl);
-  if (!hold) return null;
-  return json(
-    { message: hold.message, gate: { status: hold.status, reason: hold.reason, blocking: hold.blocking, message: hold.message } },
-    { status: 409 }
-  );
+  return hold ? replyGateHoldResponse(hold) : null;
 }
 
 // GET - Fetch single asset
