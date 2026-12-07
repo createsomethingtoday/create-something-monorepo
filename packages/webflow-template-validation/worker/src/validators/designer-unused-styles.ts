@@ -122,6 +122,26 @@ export type SiteDataFailure = 'expired' | 'rate_limited' | 'request_failed' | 'n
 export type SiteDataAnswer = { ok: true; data: unknown } | { ok: false; cause: SiteDataFailure };
 
 /**
+ * True only when the preview page of the link answers HTTP 404, as it does for a
+ * dead token (checked 2026-12-07: a token of zeros and a link with no token give
+ * 404, a live link gives 200). Any other answer, and any failure of the request,
+ * is "not known to be dead".
+ */
+async function previewPageIsDead(link: PreviewLink): Promise<boolean> {
+	try {
+		const response = await fetch(`https://${PREVIEW_HOST}/preview/${link.siteSlug}?preview=${link.token}`, {
+			method: 'HEAD',
+			headers: { 'user-agent': USER_AGENT },
+			redirect: 'manual',
+			signal: AbortSignal.timeout(SITE_DATA_TIMEOUT_MS)
+		});
+		return response.status === 404;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * The site data behind a preview link, with the cause when it does not load.
  * An expired preview link answers HTTP 404 (10 of 100 test links on
  * 2026-11-19, the same 10 on 2026-11-30). HTTP 429 is a rate limit on the
@@ -142,7 +162,11 @@ export async function loadPreviewSiteData(link: PreviewLink, pathTemplate: unkno
 		// A redirect is not `ok`.
 		if (!response.ok) {
 			console.warn(`Unused styles: the Designer site data answered HTTP ${response.status}.`);
-			return { ok: false, cause: response.status === 404 ? 'expired' : response.status === 429 ? 'rate_limited' : 'request_failed' };
+			// HTTP 404 means a dead link only when the preview page of the same link is dead too.
+			// A link that opens, with a site data request that answers 404, is a fault of the
+			// request (a changed path, for example), and it must not ask a creator for a new link.
+			if (response.status === 404) return { ok: false, cause: (await previewPageIsDead(link)) ? 'expired' : 'request_failed' };
+			return { ok: false, cause: response.status === 429 ? 'rate_limited' : 'request_failed' };
 		}
 		const text = await response.text();
 		if (text.length > SITE_DATA_MAX_BYTES) {

@@ -310,6 +310,35 @@ describe('loadPreviewSiteData', () => {
 		expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause: 'request_failed' });
 		expect(await loadPreviewSiteData(LINK, undefined)).toEqual({ ok: false, cause: 'not_configured' });
 	});
+
+	it('calls a 404 of the site data expired only when the preview page of the link is dead too', async () => {
+		const answer = (siteData: number, page: number | 'throw') => vi.fn(async (url: string, init?: RequestInit) => {
+			if (init?.method === 'HEAD') {
+				if (page === 'throw') throw new Error('network');
+				return new Response(null, { status: page });
+			}
+			expect(url).toContain('/site-data/');
+			return new Response('Not found', { status: siteData });
+		});
+		// Both dead: expired.
+		vi.stubGlobal('fetch', answer(404, 404));
+		expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause: 'expired' });
+		// The page opens (Waymark: HTTP 200 for the bare and the UTM link) and the site data does not: not the creator's link.
+		const fetchMock = answer(404, 200);
+		vi.stubGlobal('fetch', fetchMock);
+		expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause: 'request_failed' });
+		const head = fetchMock.mock.calls.find((call) => (call[1] as RequestInit | undefined)?.method === 'HEAD')!;
+		expect(head[0]).toBe(`https://preview.webflow.com/preview/my-template?preview=${TOKEN}`);
+		// Unknown page answer or a failed probe: do not call the link dead.
+		vi.stubGlobal('fetch', answer(404, 500));
+		expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause: 'request_failed' });
+		vi.stubGlobal('fetch', answer(404, 'throw'));
+		expect(await loadPreviewSiteData(LINK, PATH)).toEqual({ ok: false, cause: 'request_failed' });
+		// A policy of block never blocks on a link that opens.
+		vi.stubGlobal('fetch', answer(404, 200));
+		const block = { expiredLink: 'block', frameworkClasses: 'count', publishedLimit: 10, keepStyleLimit: 3 } as const;
+		expect(await checkUnusedStylesByPreviewLink(`https://preview.webflow.com/preview/my-template?utm_source=x&preview=${TOKEN}`, PATH, block)).toEqual({ status: 'unavailable', reason: 'site_data_unavailable', cause: 'request_failed', blocking: false });
+	});
 });
 
 describe('adjustUnusedStyles', () => {
