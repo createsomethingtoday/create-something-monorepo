@@ -1564,7 +1564,9 @@ export const REQUESTED_CATEGORIES_FIELD_NAME = 'Requested categories';
  * version counts as untagged. Empty and missing values are untagged too.
  */
 export async function readRequestedCategories(
-	base: (table: string) => { select: (options: Record<string, unknown>) => { all: () => Promise<Array<{ id: string; fields: Record<string, unknown> }>> } },
+	// Only table(...).select(...).all() is used. Typed loosely so the Airtable client and a test double both fit.
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	base: (table: string) => any,
 	versionIds: string[]
 ): Promise<Map<string, string[]>> {
 	const result = new Map<string, string[]>();

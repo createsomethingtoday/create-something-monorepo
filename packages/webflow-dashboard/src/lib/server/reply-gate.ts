@@ -137,8 +137,8 @@ export async function checkReplyGate(env: ReplyGateEnv | undefined, query: Reply
 	}
 
 	if (answer?.status === 'pass') return { allow: true };
-	// "unavailable" is also what an answer of that status holds with. A hold always carries a reason a creator can read.
-	const status: Exclude<ReplyGateStatus, 'pass'> = answer?.status && answer.status !== 'pass' ? answer.status : 'unavailable';
+	// No answer holds as "unavailable". A hold always carries a text a creator can read.
+	const status: Exclude<ReplyGateStatus, 'pass'> = answer ? (answer.status as Exclude<ReplyGateStatus, 'pass'>) : 'unavailable';
 	const tagged = answer?.tagged ?? (query.categories?.length ?? 0) > 0;
 	const reason = status === 'stale' ? answer?.reason : undefined;
 	return {
