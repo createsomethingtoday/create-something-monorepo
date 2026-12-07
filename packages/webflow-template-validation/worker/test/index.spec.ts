@@ -3802,6 +3802,14 @@ describe('stored runs route (read-only)', () => {
 		expect((await get('siteId=s1', { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_ADMIN_TOKEN: TOKEN }, 'wrong')).status).toBe(403);
 	});
 
+	it('checks VALIDATOR_ADMIN_TOKEN only: a different bridge usage secret neither shadows it nor opens the route', async () => {
+		const { bucket } = bucketWith({});
+		const env = { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_ADMIN_TOKEN: TOKEN, VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN: 'other-usage-token' };
+		expect((await get('siteId=s_empty', env, TOKEN)).status).toBe(404);
+		expect((await get('siteId=s_empty', env, 'other-usage-token')).status).toBe(403);
+		expect((await get('siteId=s_empty', { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN: 'other-usage-token' }, 'other-usage-token')).status).toBe(503);
+	});
+
 	it('lists runs newest first, filters by time, returns one run by id, and only reads', async () => {
 		const first = artifact('site_runs', '2026-06-01T09:00:00.000Z', 'hash1', failing);
 		const second = artifact('site_runs', '2026-06-02T10:00:00.000Z', 'hash2', passing);

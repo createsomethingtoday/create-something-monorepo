@@ -1652,11 +1652,11 @@ function runFromArtifact(key: string, body: string) {
  * Reads only: the R2 objects `validator-app-results/site=<siteId>/<time>_<hash>.json` (written since 2026-05-27) and
  * the latest-result state. It records no bridge usage event (the `latest` route does), starts no run, and writes
  * nothing to R2 or state. The object holds the submitted results, not the worker version, so `workerVersion` is
- * known only for the run that is also the latest-result state. Admin token required: the answer holds every
+ * known only for the run that is also the latest-result state. Admin token required (VALIDATOR_ADMIN_TOKEN only, the secret the MCP sends; a separate bridge usage secret does not open this route): the answer holds every
  * stored finding of a site, which `latest` shows for one run only.
  */
 async function handleValidationSubmissionRuns(request: Request, env: unknown, correlationId: string): Promise<Response> {
-	const auth = authorizeBridgeUsageRequest(request, env);
+	const auth = authorizeBridgeUsageRequest(request, env, 'VALIDATOR_ADMIN_TOKEN');
 	if (!auth.authorized) {
 		return jsonResponse({ error: auth.message, correlationId }, auth.status, request);
 	}
@@ -2976,16 +2976,20 @@ function parseBooleanFilter(value: string | null): boolean | undefined | 'invali
 
 function authorizeBridgeUsageRequest(
 	request: Request,
-	env: unknown
+	env: unknown,
+	/** The one secret to check. Default: the bridge usage secret, else the Validator admin secret. */
+	only?: 'VALIDATOR_ADMIN_TOKEN'
 ): { authorized: true } | { authorized: false; status: number; message: string } {
-	const configuredToken =
-		readEnvString(env, 'VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN') ||
-		readEnvString(env, 'VALIDATOR_ADMIN_TOKEN');
+	const configuredToken = only
+		? readEnvString(env, only)
+		: readEnvString(env, 'VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN') || readEnvString(env, 'VALIDATOR_ADMIN_TOKEN');
 	if (!configuredToken) {
 		return {
 			authorized: false,
 			status: 503,
-			message: 'Bridge usage listing is not configured. Set VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN or VALIDATOR_ADMIN_TOKEN.'
+			message: only
+				? `Not configured. Set ${only}.`
+				: 'Bridge usage listing is not configured. Set VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN or VALIDATOR_ADMIN_TOKEN.'
 		};
 	}
 

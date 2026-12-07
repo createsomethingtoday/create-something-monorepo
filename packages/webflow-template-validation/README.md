@@ -52,7 +52,7 @@ Marketplace form:
 - `GET /app-validator/submission/latest?bridgeTokenSha256=<sha256>`
 - `GET /app-validator/submission/latest?publishedUrl=<url-or-host>`
 
-Read-only list of stored runs, for reviewers (admin token required, `Authorization: Bearer <token>`):
+Read-only list of stored runs, for reviewers (secret `VALIDATOR_ADMIN_TOKEN` only, sent as `Authorization: Bearer <token>`; 503 when unset, 401 without a token, 403 for a wrong one):
 
 - `GET /app-validator/submission/runs?siteId=<id>|publishedUrl=<url>[&atOrBefore=<ISO time>][&limit=1..25][&runId=<id>]`
 
