@@ -1,5 +1,8 @@
+import type { ReviewRound } from './airtable';
+import { creatorReviewStatusLabel } from '$lib/utils/review-status';
 import {
 	REPLY_GATE_STATUSES,
+	REPLY_GATE_URL_CLEARED_MESSAGE,
 	replyGateMessage,
 	type ReplyGateHold,
 	type ReplyGateItem,
@@ -176,4 +179,52 @@ export async function checkReplyGate(env: ReplyGateEnv | undefined, query: Reply
 			hold: { status: 'unavailable', blocking: [], message: replyGateMessage('unavailable', { purpose: query.purpose }) }
 		};
 	}
+}
+
+/** Creator-facing review statuses in which a new published URL must pass the reply gate. */
+const GATED_ROUND_LABELS = new Set(['Changes Requested', 'Response Received', 'In Review']);
+
+function normalizeUrl(value: string | null | undefined): string {
+	return (value ?? '').trim().replace(/\/+$/, '').toLowerCase();
+}
+
+/**
+ * The one URL gate for every path that writes a template's published URL
+ * (dashboard PUT and PATCH, creator API PATCH). While the newest version is in
+ * Changes Requested, Response to Review or In Review, the new URL must pass the
+ * Validator, so a reply cannot be made to count by pointing the listing at
+ * another site, or by clearing the URL. Only the newest round counts.
+ * Policy off (the default) = no call, no extra read. Under shadow, only an asset
+ * on REPLY_GATE_ENFORCE_ASSETS is held. Returns the hold, or null to go on.
+ */
+export async function replyGateUrlChangeHold(
+	env: ReplyGateEnv | undefined,
+	airtable: { getReviewRounds(assetId: string): Promise<ReviewRound[]> },
+	assetId: string,
+	currentUrl: string | null | undefined,
+	nextUrl: string | undefined
+): Promise<ReplyGateHold | null> {
+	const policy = effectiveReplyGatePolicy(env, assetId);
+	if (policy === 'off') return null;
+	// Omitted URL: nothing changes. An empty URL is a change (it clears the site) and is checked below.
+	if (nextUrl === undefined || normalizeUrl(nextUrl) === normalizeUrl(currentUrl)) return null;
+
+	// Only the newest round counts: an older round that is still open was superseded.
+	const [newest] = await airtable.getReviewRounds(assetId);
+	if (!newest || !GATED_ROUND_LABELS.has(creatorReviewStatusLabel(newest.rawStatus) ?? '')) return null;
+
+	// A cleared URL cannot pass the Validator. Under enforce, refuse it like a "no result" hold.
+	// Under shadow nothing changes for the creator, so the write goes on.
+	if (!nextUrl.trim() && policy !== 'enforce') return null;
+	if (!nextUrl.trim()) {
+		return { status: 'no_result', blocking: [], message: REPLY_GATE_URL_CLEARED_MESSAGE };
+	}
+	const { hold } = await checkReplyGate(env, {
+		assetId,
+		purpose: 'url',
+		websiteUrl: nextUrl.trim(),
+		expectedSiteId: newest.firstSubmittedSiteId,
+		categories: newest.requestedCategories
+	});
+	return hold ?? null;
 }
