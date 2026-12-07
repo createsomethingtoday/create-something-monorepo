@@ -83,6 +83,20 @@ test('a run_id that matches nothing gives run null and a note', async () => {
   assert.ok(answer.notes.some((note) => /No stored run has this run_id/.test(note)));
 });
 
+test('a run_id read that succeeds is kept when the list fails with 502, and the note says so', async () => {
+  const fetcher = (async (input: unknown) => {
+    const params = new URL(String(input)).searchParams;
+    if (params.get('runId')) return new Response(JSON.stringify({ status: 'available', siteId: SITE_ID, run: DETAIL }), { status: 200 });
+    return new Response(JSON.stringify({ error: 'The newest stored run for this request could not be read.', reason: 'latest_run_unreadable' }), { status: 502 });
+  }) as unknown as typeof fetch;
+  const answer = await readStoredValidatorRuns({ site_id: SITE_ID, run_id: RUNS[1].runId }, config(fetcher));
+  assert.equal((answer.run as { runId: string }).runId, RUNS[1].runId);
+  assert.deepEqual(answer.runs, []);
+  assert.ok(answer.notes.some((note) => /runs list is unavailable/.test(note)));
+  // Without a run_id the same 502 is an error.
+  await assert.rejects(readStoredValidatorRuns({ site_id: SITE_ID }, config(fetcher)), /HTTP 502/);
+});
+
 test('a null workerVersion is explained', async () => {
   const { fetcher } = mockFetch();
   const answer = await readStoredValidatorRuns({ site_id: SITE_ID }, config(fetcher));

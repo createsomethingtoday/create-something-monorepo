@@ -114,13 +114,16 @@ export async function readStoredValidatorRuns(input: StoredRunsInput, config: St
     getJson(build(listExtra), config, fetcher, 'application/json'),
     input.run_id ? getJson(build({ runId: input.run_id }), config, fetcher, 'application/json') : Promise.resolve(null),
   ]);
-  refuse(list);
   if (detail) refuse(detail);
+  // A run read by id that succeeded stays: a list that failed on the worker (502, for example an unreadable newest object) is reported, not fatal.
+  const listFailedAlone = detail?.status === 200 && list.status === 502;
+  if (!listFailedAlone) refuse(list);
 
   const siteId = (list.body.siteId ?? detail?.body.siteId ?? site.siteId) as string | undefined;
   const runs = Array.isArray(list.body.runs) ? (list.body.runs as Json[]) : [];
   const chosen = (detail ? (detail.status === 200 ? detail.body.run : null) : list.body.run) ?? null;
   const notes: string[] = [];
+  if (listFailedAlone) notes.push(`The runs list is unavailable (the worker answered HTTP 502: ${String(list.body.error ?? 'no message')}). run is the run you asked for; runs is empty.`);
   if (list.status === 404 && runs.length === 0) notes.push(String(list.body.message ?? 'No stored Validator run was found for this site.'));
   if (detail && detail.status === 404) notes.push('No stored run has this run_id for this site. run is null.');
   if (typeof list.body.unreadable === 'number' && list.body.unreadable > 0) notes.push(`${list.body.unreadable} stored object(s) could not be read and are not in the list.`);
