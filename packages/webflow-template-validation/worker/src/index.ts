@@ -1881,13 +1881,25 @@ function secretsMatch(provided: string, expected: string): boolean {
 	return diff === 0;
 }
 
-/** Reads the home page of the published site for its "Last Published" time. Null when the page cannot be read. */
+/**
+ * Reads the home page of the published site for its "Last Published" time. Null when the page cannot be read.
+ * The read is not cached: fetchHTML caches for 60 s at the edge, and a republish in that window must show.
+ */
 async function readPublishedAt(publishedUrl: string): Promise<{ lastPublishedAt?: string } | null> {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), 10_000);
 	try {
-		const { html } = await fetchHTML(new URL('/', publishedUrl).href);
-		return { lastPublishedAt: readLastPublishedAt(html) };
+		const response = await fetch(new URL('/', publishedUrl).href, {
+			signal: controller.signal,
+			headers: { 'User-Agent': 'WebflowWayValidator/1.0', 'Cache-Control': 'no-cache' },
+			cf: { cacheTtl: 0, cacheEverything: false }
+		} as RequestInit);
+		if (!response.ok) return null;
+		return { lastPublishedAt: readLastPublishedAt(await response.text()) };
 	} catch {
 		return null;
+	} finally {
+		clearTimeout(timer);
 	}
 }
 

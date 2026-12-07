@@ -3754,13 +3754,14 @@ describe('OAuth site-access evidence', () => {
 			const submit = await worker.fetch(submitRequest(siteId, `mcp-token-${siteId}-0001`, '0.3.0', jobId), { VALIDATOR_MCP_SERVER_URL: MCP_URL } as any, createExecutionContext());
 			expect(submit.status).toBe(200);
 		}
-		const html = (lastPublished?: string) => ({
-			html: `${lastPublished ? `<!-- Last Published: ${lastPublished} -->` : ''}<html><head></head><body></body></html>`,
-			status: 200,
-			headers: {},
-			size: 0,
-			loadTime: 0
-		});
+		const page = (lastPublished?: string) =>
+			new Response(`${lastPublished ? `<!-- Last Published: ${lastPublished} -->` : ''}<html><head></head><body></body></html>`, { headers: { 'content-type': 'text/html' } });
+		/** The gate reads the published page with a plain fetch that bypasses the edge cache. */
+		const stubPage = (handler: () => Response | Promise<Response>) => {
+			const fetchMock = vi.fn(async () => handler());
+			vi.stubGlobal('fetch', fetchMock);
+			return fetchMock;
+		};
 
 		it('answers 401 without the token and with a wrong token, and 503 when no secret is set', async () => {
 			const url = 'publishedUrl=https%3A%2F%2Fgate-auth.webflow.io';
@@ -3788,7 +3789,7 @@ describe('OAuth site-access evidence', () => {
 
 		it('judges the stored run: pass for an untagged version with none, fail with all', async () => {
 			await seed('gate-judge.webflow.io', 'site_gate_judge');
-			vi.mocked(fetchHTML).mockResolvedValue(html() as any);
+			stubPage(() => page());
 			const query = 'publishedUrl=https%3A%2F%2Fgate-judge.webflow.io&expectedSiteId=site_gate_judge';
 			const none = await call(query, gateEnv({ REPLY_GATE_POLICY: 'enforce', REPLY_GATE_UNTAGGED: 'none' }));
 			expect(none.body).toEqual(expect.objectContaining({ status: 'pass', decision: 'allow', siteId: 'site_gate_judge' }));
@@ -3805,15 +3806,21 @@ describe('OAuth site-access evidence', () => {
 			await seed('gate-stale.webflow.io', 'site_gate_stale');
 			const query = 'publishedUrl=https%3A%2F%2Fgate-stale.webflow.io';
 			const env = gateEnv({ REPLY_GATE_POLICY: 'enforce', REPLY_GATE_UNTAGGED: 'none' });
-			vi.mocked(fetchHTML).mockResolvedValue(html('Fri Dec 31 2100 10:00:00 GMT+0000 (Coordinated Universal Time)') as any);
+			const fetchMock = stubPage(() => page('Fri Dec 31 2100 10:00:00 GMT+0000 (Coordinated Universal Time)'));
 			expect((await call(query, env)).body).toEqual(expect.objectContaining({ status: 'stale', decision: 'hold', lastPublishedAt: '2100-12-31T10:00:00.000Z' }));
-			vi.mocked(fetchHTML).mockRejectedValue(new Error('HTTP 500'));
+			// The page read is made without the edge cache.
+			const [, init] = fetchMock.mock.calls[0] as unknown as [string, any];
+			expect(init.cf).toEqual({ cacheTtl: 0, cacheEverything: false });
+			expect(init.headers['Cache-Control']).toBe('no-cache');
+			stubPage(() => new Response('error', { status: 500 }));
+			expect((await call(query, env)).body).toEqual(expect.objectContaining({ status: 'unavailable', decision: 'hold' }));
+			vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
 			expect((await call(query, env)).body).toEqual(expect.objectContaining({ status: 'unavailable', decision: 'hold' }));
 		});
 
 		it('writes a usage-log entry under shadow only', async () => {
 			await seed('gate-shadow.webflow.io', 'site_gate_shadow');
-			vi.mocked(fetchHTML).mockResolvedValue(html() as any);
+			stubPage(() => page());
 			const query = 'publishedUrl=https%3A%2F%2Fgate-shadow.webflow.io';
 			const usage = async () => {
 				const response = await worker.fetch(
