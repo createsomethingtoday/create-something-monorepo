@@ -84,6 +84,9 @@ test('readSelectChoices reads the base schema with the token, then serves the ca
   assert.equal(calls.length, 2, 'the cache expires');
 });
 
+// SCOPE_ERROR is an INVENTED fixture: its type and message were not seen from Airtable. It stands in for any refusal whose
+// error text names a missing scope. Do not read it as the text Airtable sends. NON_SCOPE_ERROR uses the error type seen in
+// production; its message is also made up.
 const SCOPE_ERROR = { error: { type: 'INVALID_PERMISSIONS', message: 'The token is missing the required scope schema.bases:read for this base.' } };
 const NON_SCOPE_ERROR = { error: { type: 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND', message: 'Invalid permissions, or the requested model was not found.' } };
 
