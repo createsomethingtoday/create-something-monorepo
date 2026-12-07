@@ -1039,7 +1039,7 @@ function validatePageSEO(pages: DesignerData['pages'], cmsOgImage?: CmsOgImageCo
         id: 'seo.missing-og-image-cms',
         category: 'SEO Metadata',
         severity: 'warning',
-        message: `${cmsMissingOgImage.length} CMS template page(s) have no Open Graph image selection. The published site was not checked, so it is not known which of them visitors can open.`,
+        message: `${cmsMissingOgImage.length} CMS template page(s) have no Open Graph image. The published site was not checked, so it is not known which of them visitors can open.`,
         details: { pages: cmsMissingOgImage.map(label).slice(0, 10) },
         howToFix: baseFix
       });
@@ -1066,7 +1066,7 @@ function validatePageSEO(pages: DesignerData['pages'], cmsOgImage?: CmsOgImageCo
           id: 'seo.missing-og-image-cms-unlinked',
           category: 'SEO Metadata',
           severity: 'warning',
-          message: `${unlinked.length} CMS template page(s) of a collection that no page links to have no Open Graph image selection.`,
+          message: `${unlinked.length} CMS template page(s) of a collection that no page links to have no Open Graph image.`,
           details: { pages: unlinked.map(label).slice(0, 10) },
           howToFix: baseFix
         });

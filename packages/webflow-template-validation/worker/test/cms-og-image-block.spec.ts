@@ -39,7 +39,7 @@ describe('CMS Open Graph image block', () => {
 		const [error, warning] = og(category);
 		expect(error).toMatchObject({ id: 'seo.missing-og-image-cms', severity: 'error', message: '1 CMS template page(s) that visitors can open have no Open Graph image.' });
 		expect(error.howToFix).toBe('Bind the Open Graph image to an image field of the collection on each of these CMS template pages: Posts template (/blog-posts/:slug). Pages of a collection that no page links to are not counted.');
-		expect(warning).toMatchObject({ id: 'seo.missing-og-image-cms-unlinked', severity: 'warning' });
+		expect(warning).toMatchObject({ id: 'seo.missing-og-image-cms-unlinked', severity: 'warning', message: '1 CMS template page(s) of a collection that no page links to have no Open Graph image.', howToFix: 'Bind the Open Graph image to a collection field on each CMS template page.' });
 		expect(warning.details?.pages).toEqual(['Authors template (/authors/:slug)']);
 		expect(category.passed).toBe(false);
 	});
@@ -60,7 +60,8 @@ describe('CMS Open Graph image block', () => {
 		const issues = og(category);
 		expect(issues).toHaveLength(1);
 		expect(issues[0].severity).toBe('warning');
-		expect(issues[0].message).toContain('The published site was not checked');
+		expect(issues[0].message).toBe('2 CMS template page(s) have no Open Graph image. The published site was not checked, so it is not known which of them visitors can open.');
+		expect(issues[0].howToFix).toBe('Bind the Open Graph image to a collection field on each CMS template page.');
 		expect(category.passed).toBe(true);
 	});
 
