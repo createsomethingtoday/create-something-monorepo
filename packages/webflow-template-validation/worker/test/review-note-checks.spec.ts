@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { cmsCountWouldBlock, logCmsCountWouldBlock } from '../src/validators/cms-count-would-block';
 import { auditReviewerStandards } from '../src/validators/reviewer-standards';
 import { cmsItemCountBlockFromEnv, generateReviewNoteIssues, uncheckedInternalTargets, type ReviewNoteContext } from '../src/validators/review-note-checks';
 
@@ -296,6 +297,60 @@ describe('Review-note checks', () => {
 			expect(severities(list('blog-tag', 9) + list('categories', 12) + list('authors', 8) + list('topic', 20))).toEqual([]);
 			expect(severities(list('blog', 7))).toEqual([]);
 			expect(severities(list('blog', 8))).toEqual(['error']);
+		});
+
+		it('off: a warning with wouldBlock and one log call with the issue ID and correlation ID only; on: an error, no wouldBlock, no log call', async () => {
+			const blog = page('/blog', NAV + list('blog', 8) + FOOTER);
+			const find = (cmsItemCountBlock: boolean) => issues([blog], { cmsItemCountBlock }).filter((i) => i.id === 'cms-collection-over-item-limit');
+			const [off] = find(false);
+			expect(off.severity).toBe('warning');
+			expect(off.details).toMatchObject({ wouldBlock: true, collections: ['blog'] });
+			const emit = vi.fn(async () => undefined);
+			await logCmsCountWouldBlock(find(false), 'corr-1', emit);
+			expect(emit).toHaveBeenCalledTimes(1);
+			expect(emit).toHaveBeenCalledWith({ event: 'validator.would_block', correlationId: 'corr-1', payload: { issueId: 'cms-collection-over-item-limit' } });
+
+			const [on] = find(true);
+			expect(on.severity).toBe('error');
+			expect(on.details).not.toHaveProperty('wouldBlock');
+			const none = vi.fn(async () => undefined);
+			await logCmsCountWouldBlock(find(true), 'corr-2', none);
+			expect(none).not.toHaveBeenCalled();
+			expect(cmsCountWouldBlock(find(true))).toBe(false);
+		});
+
+		it('off, 7 items or a helper collection: no wouldBlock and no log call', async () => {
+			const found = issues([page('/blog', NAV + list('blog', 7) + list('tags', 9) + FOOTER)], { cmsItemCountBlock: false });
+			expect(cmsCountWouldBlock(found)).toBe(false);
+			const emit = vi.fn(async () => undefined);
+			await logCmsCountWouldBlock(found, 'corr-3', emit);
+			expect(emit).not.toHaveBeenCalled();
+		});
+
+		describe('fixtures (setting on)', () => {
+			const severities = (...audits: ReturnType<typeof page>[]) => issues(audits, { cmsItemCountBlock: true }).filter((i) => i.id === 'cms-collection-over-item-limit').map((i) => i.severity);
+
+			it('8 items on a main collection blocks', () => {
+				expect(severities(page('/', NAV + list('projects', 8) + FOOTER))).toEqual(['error']);
+			});
+
+			it('7 items on a main collection does not block', () => {
+				expect(severities(page('/', NAV + list('projects', 7) + FOOTER))).toEqual([]);
+			});
+
+			it('8 items in a collection named "tags" does not block', () => {
+				expect(severities(page('/', NAV + list('tags', 8) + FOOTER))).toEqual([]);
+			});
+
+			it('one item linked under two paths counts once', () => {
+				const first7 = list('projects', 7);
+				const body = (extra: string) => page('/', NAV + first7 + extra + FOOTER);
+				// Item 0 again: a trailing slash, an absolute address, a query and a hash, another letter case, and a second page.
+				const again = ['/projects/item-0/', `${SITE}/projects/item-0`, '/projects/item-0?ref=x#top', '/Projects/Item-0']
+					.map((href) => `<div class="w-dyn-item"><a href="${href}">Item 0</a></div>`).join('');
+				expect(severities(body(again))).toEqual([]);
+				expect(severities(body(''), page('/about', NAV + list('projects', 7) + FOOTER))).toEqual([]);
+			});
 		});
 
 		it('reads the variable: only "on" turns the block on', () => {

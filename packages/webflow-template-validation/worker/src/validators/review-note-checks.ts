@@ -677,7 +677,13 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 				message: check.message(failing.length),
 				description: check.description,
 				howToFix: check.howToFix,
-				details: { pages: failing }
+				details: {
+					pages: failing,
+					// Shadow data: with the variable off, mark the finding that the variable would make an error.
+					...(id === 'cms-collection-over-item-limit' && context.cmsItemCountBlock !== true
+						? { wouldBlock: true, collections: [...new Set(failing.map((entry) => new URL(entry.url).pathname.split('/')[1]))].sort() }
+						: {})
+				}
 			}
 		];
 	});

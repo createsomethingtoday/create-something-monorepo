@@ -23,6 +23,7 @@ import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
 import { variableShareBlockFromEnv } from './validators/variable-share';
 import { cmsItemCountBlockFromEnv } from './validators/review-note-checks';
+import { logCmsCountWouldBlock } from './validators/cms-count-would-block';
 import { designerAltTextBlockFromEnv } from './validators/designer-alt-text';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
 import { validateCustomCode } from './validators/custom-code-validator';
@@ -1991,6 +1992,7 @@ async function runReviewJob(jobId: string, env: unknown): Promise<void> {
 				skipAccessibility: !runAccessibility
 			}
 		}, env);
+		await logCmsCountWouldBlock(enhancedResult?.analysis?.content?.issues, job.correlationId, (event) => emitTelemetry(env, event));
 
 		await advance(65, 'Merging validation result sets');
 		const merged = mergeReviewResults(job.request.siteUrl, designerResult, enhancedResult);
