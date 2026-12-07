@@ -2240,11 +2240,13 @@ export function registerTools(
         const thumbnailUrl = fillBundle.form_data.thumbnail_image_url;
         const cost = Number(form.cost);
         const adminConfig = runtimeConfig.marketplaceAdmin ?? {};
-        // The route $sets templateMetadata as a whole, so start from what is stored (nulls dropped; the route rejects them)
-        // and overlay only the values Airtable has. A cleared Airtable value never erases a stored one.
+        // The route $sets each templateMetadata key on its own ($set['templateMetadata.<key>'], webflow/webflow
+        // updateMRPViaAirtable.ts:95-101 at 79bddac9), so a key that is not sent keeps its stored value. Start from what is
+        // stored (nulls dropped; the route rejects them) and overlay only the values Airtable has.
         const storedMetadata = readPath(await readMrp(adminConfig, templateId), 'templateMetadata');
-        // featured and featuredOn are not sent back: the route sets featuredOn = new Date() whenever featured is true
-        // (airtableMRPUtils.ts buildTemplateMetadata), so a sent-back featured flag would reset the featured date on every call.
+        // featured and featuredOn are not sent back. Leaving them out keeps the stored values (per-key $set, see above).
+        // Sending them back would not be a no-op: the route sets featuredOn = new Date() whenever featured is true
+        // (airtableMRPUtils.ts:57 buildTemplateMetadata), so every call would reset the featured date.
         const existingMetadata = Object.fromEntries(
           Object.entries(storedMetadata && typeof storedMetadata === 'object' ? (storedMetadata as Record<string, unknown>) : {}).filter(
             ([key, value]) => value !== null && value !== undefined && key !== 'featured' && key !== 'featuredOn',

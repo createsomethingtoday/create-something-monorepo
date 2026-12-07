@@ -2174,7 +2174,9 @@ test('complete_admin_template does not send featured or featuredOn back to the r
   const sent = calls[1]?.body.templateMetadata as Record<string, unknown>;
   assert.equal('featured' in sent, false);
   assert.equal('featuredOn' in sent, false);
+  // The route $sets each key on its own, so keys that are not sent keep their stored value; the other stored keys still go back.
   assert.equal(sent.styles, 'keep-me');
+  assert.equal(sent.type, 'CMS');
 });
 
 test('complete_admin_template reports a mismatch and flags an Airtable thumbnail', async () => {
