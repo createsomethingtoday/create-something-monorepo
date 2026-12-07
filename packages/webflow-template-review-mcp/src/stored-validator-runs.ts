@@ -123,7 +123,6 @@ export async function readStoredValidatorRuns(input: StoredRunsInput, config: St
   const notes: string[] = [];
   if (list.status === 404 && runs.length === 0) notes.push(String(list.body.message ?? 'No stored Validator run was found for this site.'));
   if (detail && detail.status === 404) notes.push('No stored run has this run_id for this site. run is null.');
-  if (list.body.truncatedListing === true) notes.push('The site holds more stored objects than one read lists; the oldest runs may be missing from the list.');
   if (typeof list.body.unreadable === 'number' && list.body.unreadable > 0) notes.push(`${list.body.unreadable} stored object(s) could not be read and are not in the list.`);
   if (runs.some((run) => run.workerVersion === null)) notes.push('workerVersion is null for a run whose stored object does not record it. It is known only for the run that is also the latest-result state.');
   if (input.at_or_before && !input.run_id) notes.push(`run is the latest run at or before ${input.at_or_before}.`);

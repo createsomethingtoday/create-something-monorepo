@@ -1588,8 +1588,8 @@ async function handleValidationSubmissionLatest(
 
 const RUNS_DEFAULT_LIMIT = 10;
 const RUNS_MAX_LIMIT = 25;
-/** Most keys read from one site prefix. A site has one object per run; this is far above any real count. */
-const RUNS_MAX_LISTED_KEYS = 3000;
+/** Most list pages read for one site (one object per run). Past it the route answers 502 rather than choose a run from a partial list. */
+const RUNS_MAX_LIST_PAGES = 50;
 const RUNS_LIST_PAGE = 1000;
 const RUN_KEY_PATTERN = /\/(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z_([A-Za-z0-9]+)\.json$/;
 
@@ -1693,17 +1693,16 @@ async function handleValidationSubmissionRuns(request: Request, env: unknown, co
 	const prefix = `validator-app-results/site=${encodeURIComponent(siteId as string)}/`;
 	const keys: string[] = [];
 	let cursor: string | undefined;
-	let truncatedListing = false;
 	try {
-		do {
+		for (let pages = 0; ; pages += 1) {
+			if (pages >= RUNS_MAX_LIST_PAGES) {
+				return jsonResponse({ error: `The site holds more than ${RUNS_MAX_LIST_PAGES * RUNS_LIST_PAGE} stored objects; the route does not choose a run from a partial list.`, reason: 'listing_incomplete', correlationId }, 502, request);
+			}
 			const page = await bucket.list({ prefix, cursor, limit: RUNS_LIST_PAGE });
 			for (const object of page.objects) keys.push(object.key);
 			cursor = page.truncated ? page.cursor : undefined;
-			if (keys.length >= RUNS_MAX_LISTED_KEYS && cursor) {
-				truncatedListing = true;
-				break;
-			}
-		} while (cursor);
+			if (!cursor) break;
+		}
 	} catch (error) {
 		return jsonResponse({ error: 'The result bucket list failed.', reason: 'r2_list_failed', message: error instanceof Error ? error.message : String(error), correlationId }, 502, request);
 	}
@@ -1728,30 +1727,11 @@ async function handleValidationSubmissionRuns(request: Request, env: unknown, co
 		workerVersion: latestState && run.runId === latestRunId && typeof latestState.workerVersion === 'string' ? latestState.workerVersion : null
 	});
 
-	// A run chosen by id: its detail. The time filter does not apply to an id.
-	if (runIdParam) {
-		const entry = named.find((candidate) => candidate.runId === runIdParam);
-		const run = entry ? await readRun(entry.key).catch(() => null) : null;
-		if (!run) {
-			return jsonResponse({ status: 'missing', message: 'No stored run has this runId for this site.', siteId, correlationId }, 404, request);
-		}
-		const detail = withVersion(run);
-		return jsonResponse({ status: 'available', siteId, run: { ...detail, issues: flattenCategoryIssues([...detail.failedCategoryDetails, ...detail.warningCategoryDetails]) }, correlationId }, 200, request);
-	}
-
-	const newest = withinTime.slice(-limit).reverse();
-	const runs: Array<ReturnType<typeof withVersion<NonNullable<ReturnType<typeof runFromArtifact>>>>> = [];
-	let unreadable = 0;
-	for (const entry of newest) {
-		const run = await readRun(entry.key).catch(() => null);
-		if (run) runs.push(withVersion(run));
-		else unreadable += 1;
-	}
-	// The latest-result state can be newer than any object, or older than the first object (runs before 2026-05-27).
+	// The latest-result state is a run of its own when no R2 object holds it (before 2026-05-27, or a failed artifact write).
 	const stateRunId = latestRunId;
 	const stateInList = named.some((entry) => entry.runId === stateRunId);
-	if (latestState && !stateInList && typeof latestState.submittedAt === 'string' && (atOrBeforeMs === null || Date.parse(latestState.submittedAt) <= atOrBeforeMs)) {
-		runs.push({
+	const stateRun = latestState && !stateInList && typeof latestState.submittedAt === 'string'
+		? {
 			runId: stateRunId ?? `state_${latestState.payloadHash}`,
 			submittedAt: latestState.submittedAt,
 			payloadHash: latestState.payloadHash,
@@ -1764,7 +1744,30 @@ async function handleValidationSubmissionRuns(request: Request, env: unknown, co
 			warningCategoryDetails: latestState.warningCategoryDetails ?? [],
 			scope: latestState.scope ?? null,
 			workerVersion: typeof latestState.workerVersion === 'string' ? latestState.workerVersion : null
-		});
+		}
+		: null;
+
+	// A run chosen by id: its detail. The time filter does not apply to an id. Every id the list gives resolves here.
+	if (runIdParam) {
+		const entry = named.find((candidate) => candidate.runId === runIdParam);
+		const stored = entry ? await readRun(entry.key).catch(() => null) : null;
+		const run = stored ? withVersion(stored) : !entry && stateRun && stateRun.runId === runIdParam ? stateRun : null;
+		if (!run) {
+			return jsonResponse({ status: 'missing', message: 'No stored run has this runId for this site.', siteId, correlationId }, 404, request);
+		}
+		return jsonResponse({ status: 'available', siteId, run: { ...run, issues: flattenCategoryIssues([...run.failedCategoryDetails, ...run.warningCategoryDetails]) }, correlationId }, 200, request);
+	}
+
+	const newest = withinTime.slice(-limit).reverse();
+	const runs: Array<ReturnType<typeof withVersion<NonNullable<ReturnType<typeof runFromArtifact>>>>> = [];
+	let unreadable = 0;
+	for (const entry of newest) {
+		const run = await readRun(entry.key).catch(() => null);
+		if (run) runs.push(withVersion(run));
+		else unreadable += 1;
+	}
+	if (stateRun && (atOrBeforeMs === null || Date.parse(stateRun.submittedAt) <= atOrBeforeMs)) {
+		runs.push(stateRun);
 		runs.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
 	}
 	const listed = runs.slice(0, limit);
@@ -1773,8 +1776,7 @@ async function handleValidationSubmissionRuns(request: Request, env: unknown, co
 		{
 			status: listed.length > 0 ? 'available' : 'missing',
 			siteId,
-			storedRunCount: named.length + (latestState && !stateInList ? 1 : 0),
-			truncatedListing,
+			storedRunCount: named.length + (stateRun ? 1 : 0),
 			unreadable,
 			runs: listed.map(({ failedCategoryDetails: _f, warningCategoryDetails: _w, scope: _s, summary: _m, ...row }) => row),
 			run: chosen ? { ...chosen, issues: flattenCategoryIssues([...chosen.failedCategoryDetails, ...chosen.warningCategoryDetails]) } : null,
