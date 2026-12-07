@@ -1550,6 +1550,24 @@ function runAdminFillScriptAgainstFakeForm(script: string) {
   return Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value]));
 }
 
+test('prepare_admin_template_fill keeps the Primary Tag within 60 characters and says so in admin_form_warnings', async () => {
+  const { server, handlers } = createServerHarness();
+  const base = adminFillContext();
+  const longName = 'Sustainable Minimalist Architecture Interior Design Studios Collective Showcase Pages';
+  const client = {
+    getReviewContext: async () => ({ ...base, asset: { ...base.asset, categoryNames: [longName], categoryCmsSlugs: [], categoryGroupDisplayNames: [] } }),
+  } as unknown as AirtableClient;
+  registerTools(server, () => client, () => reviewer);
+
+  const result = await handlers.get('template_review_prepare_admin_template_fill')?.({ version_id: 'rec_version_komanica' });
+  const payload = parsePayload(result!);
+  const form = (payload.data as any).form_data;
+  assert.ok(form.admin_form.extMainTag.length > 0 && form.admin_form.extMainTag.length <= 60, form.admin_form.extMainTag);
+  assert.ok(longName.toLowerCase().startsWith(form.admin_form.extMainTag.toLowerCase()));
+  assert.equal(form.admin_form.extMainTag.endsWith(' '), false);
+  assert.ok(form.admin_form_warnings.some((warning: string) => /Primary Tag/.test(warning) && /60/.test(warning)));
+});
+
 test('prepare_admin_template_fill generates read-only admin form data and fill-only script', async () => {
   const { server, handlers } = createServerHarness();
   const calls: string[] = [];
@@ -2049,7 +2067,9 @@ test('complete_admin_template PUTs the Admin fields to the recorded Template ID 
   const { server, handlers, names } = createServerHarness();
   const stored = {
     _id: '6ac54eddbb8a7def85e05871',
-    name: 'Komanica',
+    name: 'komanica',
+    displayName: 'Komanica',
+    description: 'A bold editorial agency template.',
     price: { value: 9900, unit: 'USD' },
     templateMetadata: { type: 'CMS', extDetailPageUrl: '/templates/html/komanica-website-template' },
     thumbnailImage: { url: 'https://cdn.prod.website-files.com/template-assets/6ac54eddbb8a7def85e05871/thumbnails/1_thumb.png' },
@@ -2081,9 +2101,18 @@ test('complete_admin_template PUTs the Admin fields to the recorded Template ID 
   assert.equal(status['price.value'], 'stored');
   assert.equal(status['templateMetadata.type'], 'stored');
   assert.equal(status['thumbnailImage.url'], 'stored');
-  assert.equal(status['templateMetadata.extCategory'], 'unverifiable');
-  assert.equal(data.all_stored, false);
-  assert.ok(data.warnings.some((warning) => /123284/.test(warning)));
+  // The route stores MRP.name in lowercase: name matches without case, displayName exactly.
+  assert.equal(status.name, 'stored');
+  assert.equal(status.displayName, 'stored');
+  // Category and Primary Tag are Template only: reported as sent, never as unverifiable or as a pending-ship warning.
+  assert.equal(status['templateMetadata.extCategory'], 'sent_template_only');
+  assert.equal(status['templateMetadata.extMainTag'], 'sent_template_only');
+  assert.equal(data.all_stored, true);
+  assert.equal(data.warnings.some((warning) => /123284|ships/.test(warning)), false);
+  const templateOnly = (data as unknown as { template_only_fields: { fields: string[]; status: string; readback: string } }).template_only_fields;
+  assert.deepEqual(templateOnly.fields, ['templateMetadata.extCategory', 'templateMetadata.extMainTag']);
+  assert.equal(templateOnly.status, 'sent, Template only');
+  assert.equal(templateOnly.readback, 'template_review_prepare_admin_template_verify');
 
   assert.ok(WRITE_TOOL_NAMES.has('template_review_complete_admin_template'));
   assert.notEqual(names.indexOf('template_review_complete_admin_template'), -1);
@@ -2109,6 +2138,43 @@ test('complete_admin_template keeps stored metadata keys Airtable does not suppl
   const sent = calls[1]?.body.templateMetadata as Record<string, unknown>;
   assert.equal(sent.legacyKey, 'keep-me');
   assert.equal('longDescription' in sent, false);
+});
+
+test('complete_admin_template compares name without case and displayName exactly', async () => {
+  const { server, handlers } = createServerHarness();
+  const { fetchFn } = mrpRouteStub({ _id: '6ac54eddbb8a7def85e05871', name: 'komanica', displayName: 'KOMANICA' });
+  const client = {
+    requireAssignedVersion: async () => ({}),
+    getReviewContext: async () => adminCreateContext({ mrpIdOverride: '6ac54eddbb8a7def85e05871' }),
+  } as unknown as AirtableClient;
+  registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn } });
+
+  const payload = parsePayload((await handlers.get('template_review_complete_admin_template')?.({ version_id: 'rec_version_komanica' }))!);
+  const data = payload.data as { fields: Array<{ field: string; status: string }>; all_stored: boolean };
+  const status = Object.fromEntries(data.fields.map((check) => [check.field, check.status]));
+  assert.equal(status.name, 'stored');
+  assert.equal(status.displayName, 'mismatch');
+  assert.equal(data.all_stored, false);
+});
+
+test('complete_admin_template does not send featured or featuredOn back to the route', async () => {
+  const { server, handlers } = createServerHarness();
+  const { calls, fetchFn } = mrpRouteStub({
+    _id: '6ac54eddbb8a7def85e05871',
+    templateMetadata: { type: 'CMS', featured: true, featuredOn: '2026-01-01T00:00:00.000Z', styles: 'keep-me' },
+  });
+  const client = {
+    requireAssignedVersion: async () => ({}),
+    getReviewContext: async () => adminCreateContext({ mrpIdOverride: '6ac54eddbb8a7def85e05871' }),
+  } as unknown as AirtableClient;
+  registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn } });
+
+  const payload = parsePayload((await handlers.get('template_review_complete_admin_template')?.({ version_id: 'rec_version_komanica' }))!);
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  const sent = calls[1]?.body.templateMetadata as Record<string, unknown>;
+  assert.equal('featured' in sent, false);
+  assert.equal('featuredOn' in sent, false);
+  assert.equal(sent.styles, 'keep-me');
 });
 
 test('complete_admin_template reports a mismatch and flags an Airtable thumbnail', async () => {
