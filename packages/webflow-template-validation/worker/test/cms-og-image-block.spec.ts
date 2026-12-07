@@ -30,7 +30,7 @@ describe('CMS Open Graph image block', () => {
 		for (const cms of [undefined, { block: false, linkedCollections: ['blog-posts'] }, { block: false, linkedCollections: null }]) {
 			const issues = og(await seo(pages, cms));
 			expect(issues).toHaveLength(1);
-			expect(issues[0]).toMatchObject({ id: 'seo.missing-og-image-cms', severity: 'warning', message: '2 CMS template page(s) have no Open Graph image selection.' });
+			expect(issues[0]).toMatchObject({ id: 'seo.missing-og-image-cms', severity: 'warning', message: '2 CMS template page(s) have no Open Graph image.' });
 		}
 	});
 

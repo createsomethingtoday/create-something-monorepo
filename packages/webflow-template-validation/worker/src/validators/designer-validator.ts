@@ -1026,7 +1026,7 @@ function validatePageSEO(pages: DesignerData['pages'], cmsOgImage?: CmsOgImageCo
         id: 'seo.missing-og-image-cms',
         category: 'SEO Metadata',
         severity: 'warning',
-        message: `${cmsMissingOgImage.length} CMS template page(s) have no Open Graph image selection.`,
+        message: `${cmsMissingOgImage.length} CMS template page(s) have no Open Graph image.`,
         details: {
           pages: cmsMissingOgImage.map(label).slice(0, 10),
           ...(wouldBlockCollections.length > 0 ? { wouldBlock: true, linkedCollections: wouldBlockCollections } : {})
