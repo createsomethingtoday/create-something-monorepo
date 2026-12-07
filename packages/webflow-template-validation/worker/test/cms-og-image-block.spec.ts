@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { cmsOgWouldBlockIssueIds, logCmsOgWouldBlock } from '../src/validators/cms-og-would-block';
 import { cmsCollectionSlug, cmsOgImageBlockFromEnv, validateDesignerData, type CmsOgImageContext } from '../src/validators/designer-validator';
 
 const HOME = {
@@ -90,5 +91,68 @@ describe('CMS Open Graph image block', () => {
 
 	it('reads the variable: only "on" turns the block on', () => {
 		expect([cmsOgImageBlockFromEnv({ CMS_OG_IMAGE_BLOCK: 'on' }), cmsOgImageBlockFromEnv({ CMS_OG_IMAGE_BLOCK: 'off' }), cmsOgImageBlockFromEnv({}), cmsOgImageBlockFromEnv(undefined)]).toEqual([true, false, false, false]);
+	});
+});
+
+describe('CMS Open Graph image block: shadow data', () => {
+	const pages = [HOME, template('blog-posts', 'Posts'), template('authors', 'Authors')];
+
+	it('off, with a published crawl: a warning with wouldBlock and the linked collections, and one log call with the issue ID and correlation ID only', async () => {
+		const category = await seo(pages, { block: false, linkedCollections: ['blog-posts'] });
+		const [issue] = og(category);
+		expect(issue.severity).toBe('warning');
+		expect(issue.details).toMatchObject({ wouldBlock: true, linkedCollections: ['blog-posts'] });
+		const emit = vi.fn(async () => undefined);
+		await logCmsOgWouldBlock([category], 'corr-1', emit);
+		expect(emit).toHaveBeenCalledTimes(1);
+		expect(emit).toHaveBeenCalledWith({ event: 'validator.would_block', correlationId: 'corr-1', payload: { issueId: 'seo.missing-og-image-cms' } });
+	});
+
+	it('off, no collection with a missing image is linked: no wouldBlock and no log call', async () => {
+		const category = await seo(pages, { block: false, linkedCollections: ['other'] });
+		expect(og(category)[0].details).not.toHaveProperty('wouldBlock');
+		const emit = vi.fn(async () => undefined);
+		await logCmsOgWouldBlock([category], 'corr-2', emit);
+		expect(emit).not.toHaveBeenCalled();
+	});
+
+	it('on: an error, no wouldBlock, no log call', async () => {
+		const category = await seo(pages, { block: true, linkedCollections: ['blog-posts'] });
+		const issues = og(category);
+		expect(issues.map((i) => i.severity)).toEqual(['error', 'warning']);
+		for (const issue of issues) expect(issue.details).not.toHaveProperty('wouldBlock');
+		expect(cmsOgWouldBlockIssueIds([category])).toEqual([]);
+		const emit = vi.fn(async () => undefined);
+		await logCmsOgWouldBlock([category], 'corr-3', emit);
+		expect(emit).not.toHaveBeenCalled();
+	});
+
+	it('a Designer-only run (no published crawl) never blocks, with the variable on or off', async () => {
+		const on = await seo(pages, { block: true, linkedCollections: null });
+		expect(og(on).map((i) => i.severity)).toEqual(['warning']);
+		expect(on.passed).toBe(true);
+		expect(on.issues.some((i) => i.severity === 'error')).toBe(false);
+		const off = await seo(pages, { block: false, linkedCollections: null });
+		expect(og(off)[0].details).not.toHaveProperty('wouldBlock');
+		const emit = vi.fn(async () => undefined);
+		await logCmsOgWouldBlock([on, off], 'corr-4', emit);
+		expect(emit).not.toHaveBeenCalled();
+	});
+});
+
+describe('CMS Open Graph image block: fixtures', () => {
+	const linked = { block: true, linkedCollections: ['blog-posts'] };
+
+	it('a linked CMS template page with no image gives an error', async () => {
+		const category = await seo([HOME, template('blog-posts', 'Posts', '')], linked);
+		expect(og(category)).toHaveLength(1);
+		expect(og(category)[0]).toMatchObject({ id: 'seo.missing-og-image-cms', severity: 'error' });
+		expect(category.passed).toBe(false);
+	});
+
+	it('a linked CMS template page with the image bound gives no finding', async () => {
+		const category = await seo([HOME, template('blog-posts', 'Posts', 'https://example.com/cover.jpg')], linked);
+		expect(og(category)).toHaveLength(0);
+		expect(category.issues.filter((i) => i.severity === 'error')).toHaveLength(0);
 	});
 });

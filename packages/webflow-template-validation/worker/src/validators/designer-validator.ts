@@ -1017,12 +1017,20 @@ function validatePageSEO(pages: DesignerData['pages'], cmsOgImage?: CmsOgImageCo
   if (cmsMissingOgImage.length > 0) {
     const baseFix = 'Bind the Open Graph image to a collection field on each CMS template page.';
     if (!cmsOgImage?.block) {
+      // Shadow data: with the variable off, record the pages the linked-page rule would make an error.
+      // A Designer-only run (linkedCollections null) has no evidence, so it never would block.
+      const wouldBlockCollections = cmsOgImage?.linkedCollections
+        ? [...new Set(cmsMissingOgImage.map(cmsCollectionSlug).filter((slug): slug is string => slug !== null && cmsOgImage.linkedCollections!.some(l => l.toLowerCase() === slug)))].sort()
+        : [];
       issues.push({
         id: 'seo.missing-og-image-cms',
         category: 'SEO Metadata',
         severity: 'warning',
         message: `${cmsMissingOgImage.length} CMS template page(s) have no Open Graph image selection.`,
-        details: { pages: cmsMissingOgImage.map(label).slice(0, 10) },
+        details: {
+          pages: cmsMissingOgImage.map(label).slice(0, 10),
+          ...(wouldBlockCollections.length > 0 ? { wouldBlock: true, linkedCollections: wouldBlockCollections } : {})
+        },
         howToFix: baseFix
       });
     } else if (cmsOgImage.linkedCollections === null) {

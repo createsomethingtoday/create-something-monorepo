@@ -21,6 +21,7 @@ import { validateContent } from './validators/content-validator';
 import { checkUnusedStylesByPreviewLink, unusedStylesPolicyFromEnv } from './validators/designer-unused-styles';
 import { validateAccessibility } from './validators/accessibility-validator';
 import { cmsOgImageBlockFromEnv, validateDesignerData, type CmsOgImageContext } from './validators/designer-validator';
+import { logCmsOgWouldBlock } from './validators/cms-og-would-block';
 import { variableShareBlockFromEnv } from './validators/variable-share';
 import { designerAltTextBlockFromEnv } from './validators/designer-alt-text';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
@@ -1995,6 +1996,7 @@ async function runReviewJob(jobId: string, env: unknown): Promise<void> {
 				// null: the run read no published pages for it, so there is no evidence to block on.
 				linkedCollections: enhancedResult?.analysis?.content?.stats?.cmsLinkedCollections ?? null
 			});
+			await logCmsOgWouldBlock(designerResult?.categories, job.correlationId, (event) => emitTelemetry(env, event));
 		}
 
 		await advance(65, 'Merging validation result sets');
