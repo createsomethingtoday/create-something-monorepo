@@ -1766,7 +1766,17 @@ async function handleValidationSubmissionRuns(request: Request, env: unknown, co
 		if (run) runs.push(withVersion(run));
 		else unreadable += 1;
 	}
-	if (stateRun && (atOrBeforeMs === null || Date.parse(stateRun.submittedAt) <= atOrBeforeMs)) {
+	const stateEligible = stateRun !== null && (atOrBeforeMs === null || Date.parse(stateRun.submittedAt) <= atOrBeforeMs);
+	// The newest eligible run must be the one that is chosen. If its object cannot be read, never answer with an older run.
+	const newestEntry = newest[0];
+	if (newestEntry && !runs.some((run) => run.runId === newestEntry.runId) && !(stateEligible && stateRun && stateRun.submittedAt >= newestEntry.at)) {
+		return jsonResponse(
+			{ error: 'The newest stored run for this request could not be read, so no older run is returned in its place. Try again.', reason: 'latest_run_unreadable', runId: newestEntry.runId, siteId, correlationId },
+			502,
+			request
+		);
+	}
+	if (stateEligible && stateRun) {
 		runs.push(stateRun);
 		runs.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
 	}

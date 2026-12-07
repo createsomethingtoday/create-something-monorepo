@@ -3929,6 +3929,25 @@ describe('stored runs route (read-only)', () => {
 		expect(detail.run.issues.length).toBe(2);
 	});
 
+	it('answers 502, not an older run, when the newest eligible run cannot be read', async () => {
+		const older = artifact('site_unread', '2026-06-01T09:00:00.000Z', 'hash1', passing);
+		const newer = artifact('site_unread', '2026-06-02T10:00:00.000Z', 'hash2', failing);
+		const objects: Record<string, string> = { [older.key]: older.body, [newer.key]: newer.body };
+		const flaky = {
+			list: async ({ prefix }: { prefix: string }) => ({ objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })), truncated: false }),
+			get: async (key: string) => { if (key === newer.key) throw new Error('r2 read failed'); return { text: async () => objects[key] }; }
+		};
+		const env = { VALIDATOR_RESULT_ARTIFACTS: flaky, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		const answer = await get('siteId=site_unread&atOrBefore=2026-06-03T00:00:00Z', env);
+		expect(answer.status).toBe(502);
+		const body = (await answer.json()) as any;
+		expect(body.reason).toBe('latest_run_unreadable');
+		expect(body.runId).toBe('2026-06-02T10-00-00-000Z_hash2');
+		// A time before the unreadable run chooses the older run, which is the latest eligible one.
+		const earlier = (await (await get('siteId=site_unread&atOrBefore=2026-06-01T12:00:00Z', env)).json()) as any;
+		expect(earlier.run.runId).toBe('2026-06-01T09-00-00-000Z_hash1');
+	});
+
 	it('answers 400 for a missing site, a bad time and a bad limit; 503 without list and get on the bucket', async () => {
 		const env = { VALIDATOR_RESULT_ARTIFACTS: bucketWith({}).bucket, VALIDATOR_ADMIN_TOKEN: TOKEN };
 		expect((await get('', env)).status).toBe(400);
