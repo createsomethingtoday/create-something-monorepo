@@ -3792,9 +3792,13 @@ describe('OAuth site-access evidence', () => {
 			stubPage(() => page());
 			const query = 'publishedUrl=https%3A%2F%2Fgate-judge.webflow.io&expectedSiteId=site_gate_judge';
 			const none = await call(query, gateEnv({ REPLY_GATE_POLICY: 'enforce', REPLY_GATE_UNTAGGED: 'none' }));
-			expect(none.body).toEqual(expect.objectContaining({ status: 'pass', decision: 'allow', siteId: 'site_gate_judge' }));
+			expect(none.body).toEqual(expect.objectContaining({ status: 'pass', decision: 'allow', siteId: 'site_gate_judge', tagged: false }));
 			expect(none.body.run).toEqual(expect.objectContaining({ submittedAt: expect.any(String) }));
 			const all = await call(query, gateEnv({ REPLY_GATE_POLICY: 'enforce', REPLY_GATE_UNTAGGED: 'all' }));
+			const taggedAnswer = await call(`${query}&categories=links,not-a-category`, gateEnv({ REPLY_GATE_POLICY: 'enforce' }));
+			expect(taggedAnswer.body.tagged).toBe(true);
+			const unknownOnly = await call(`${query}&categories=not-a-category`, gateEnv({ REPLY_GATE_POLICY: 'enforce' }));
+			expect(unknownOnly.body.tagged).toBe(false);
 			expect(all.body.status).toBe('fail');
 			expect(all.body.decision).toBe('hold');
 			const off = await call(query, gateEnv({ REPLY_GATE_UNTAGGED: 'all' }));

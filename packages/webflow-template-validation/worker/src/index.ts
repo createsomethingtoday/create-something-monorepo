@@ -1942,7 +1942,8 @@ async function handleReplyGate(request: Request, env: unknown, correlationId: st
 	});
 
 	if (policy === 'shadow') await logReplyGateShadow(env, answer, correlationId, categories.length > 0);
-	return jsonResponse({ ...answer, correlationId }, 200, request);
+	// tagged: the version has valid reviewer categories. The caller picks its text from it.
+	return jsonResponse({ ...answer, tagged: categories.length > 0, correlationId }, 200, request);
 }
 
 async function computeReplyGate(
