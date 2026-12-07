@@ -766,12 +766,12 @@ export function generateDesignerUnusedStyleIssues(result: AdjustedUnusedStyles):
 export function expiredPreviewLinkIssue(notALink = false): ValidationIssue {
 	if (notALink) {
 		return {
-			id: 'unused-styles-preview-link-expired',
+			id: 'unused-styles-preview-link-invalid',
 			category: 'Content & Accessibility',
 			severity: 'error',
-			message: 'The preview link is not a Webflow preview link, so the unused styles check could not read the Designer',
-			description: 'The link of this template is not a preview link. A preview link starts with https://preview.webflow.com/preview/ and has "preview=" in it. The unused styles check reads the Designer\'s "Clean up" list through that link.',
-			howToFix: 'In the Designer, select Share, copy the preview link, and send it with the submission. Then run the Validator again.'
+			message: 'The preview link sent with this run is not a Webflow preview link, so the unused styles check could not read the Designer',
+			description: 'The value sent with this run was not read as a preview link. A preview link starts with https://preview.webflow.com/preview/ and has "preview=" followed by 32 letters a to f or digits. The site name in the path uses only lowercase letters, digits, and hyphens. Other parameters, such as UTM parameters, are allowed. The unused styles check reads the Designer\'s "Clean up" list through that link.',
+			howToFix: 'In the Designer, select Share, copy the preview link without changes, and paste it in the Validator. Then run the Validator again.'
 		};
 	}
 	return {

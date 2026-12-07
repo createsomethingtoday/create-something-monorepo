@@ -156,16 +156,24 @@ describe('Unused styles in the content crawl', () => {
 		it('reports a link that the check cannot use only when the policy is block', async () => {
 			const linkIssue = async (options: Record<string, unknown>) => {
 				const result = await validateContent(SITE, ['contact'], { excludePageSlugs: ['/style-guide', '/styleguide'], pageListComplete: true, previewSiteDataPath: SITE_DATA_PATH, ...options });
-				return result.issues.find((issue) => issue.id === 'unused-styles-preview-link-expired');
+				return result.issues.find((issue) => issue.id === 'unused-styles-preview-link-expired' || issue.id === 'unused-styles-preview-link-invalid');
 			};
 			const block = { expiredLink: 'block', frameworkClasses: 'count' };
 			const noToken = 'https://preview.webflow.com/preview/example-template';
 			// A link with no token is not a preview link.
 			serveWithPreview(() => new Response('Not found', { status: 404 }));
 			expect(await linkIssue({ previewUrl: noToken })).toBeUndefined();
-			expect((await linkIssue({ previewUrl: noToken, unusedStylesPolicy: block }))?.message).toContain('not a Webflow preview link');
-			// An expired link.
-			expect((await linkIssue({ previewUrl: PREVIEW, unusedStylesPolicy: block }))?.message).toContain('expired');
+			const invalid = await linkIssue({ previewUrl: noToken, unusedStylesPolicy: block });
+			expect(invalid?.id).toBe('unused-styles-preview-link-invalid');
+			expect(invalid?.message).toContain('not a Webflow preview link');
+			// An expired link has its own id and text.
+			const expired = await linkIssue({ previewUrl: PREVIEW, unusedStylesPolicy: block });
+			expect(expired?.id).toBe('unused-styles-preview-link-expired');
+			expect(expired?.message).toContain('expired');
+			// Still North: the old link expired, then a new link with UTM parameters loads (not an error of any kind).
+			const NEW_UTM = 'https://preview.webflow.com/preview/example-template?utm_medium=preview_link&utm_source=designer&utm_campaign=preview&preview=fedcba9876543210fedcba9876543210&workflow=preview';
+			serveWithPreview(() => new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } }));
+			expect(await linkIssue({ previewUrl: NEW_UTM, unusedStylesPolicy: block })).toBeUndefined();
 			// No link at all is a run without the check, also with the policy.
 			expect(await linkIssue({ unusedStylesPolicy: block })).toBeUndefined();
 			// A rate limit is not a fault of the link.

@@ -388,7 +388,7 @@ export function unusedStylesEvidence(analysis: JsonRecord): UnusedStylesEvidence
   const designerIssue = (id: string) => issues.find((issue) => issue.id === id && asRecord(issue.details)?.source === 'designer');
   if (designerIssue('unused-styles')) return { kind: 'finding' };
   if (designerIssue('unused-styles-not-counted')) return { kind: 'not_counted_note' };
-  const unusable = issues.find((issue) => issue.id === 'unused-styles-preview-link-expired');
+  const unusable = issues.find((issue) => issue.id === 'unused-styles-preview-link-expired' || issue.id === 'unused-styles-preview-link-invalid');
   if (unusable) return { kind: 'preview_link_unusable', ...(stringValue(unusable.message) ? { message: stringValue(unusable.message) } : {}) };
   return { kind: 'none' };
 }

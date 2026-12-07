@@ -787,4 +787,23 @@ describe('unusedStylesPolicyFromEnv', () => {
 		expect(unusedStylesPolicyFromEnv({ UNUSED_STYLES_PUBLISHED_LIMIT: 3 }).publishedLimit).toBe(10);
 		expect(expiredPreviewLinkIssue()).toMatchObject({ id: 'unused-styles-preview-link-expired', severity: 'error' });
 	});
+
+	it('gives an expired link and a value that is not a link two ids and two texts', () => {
+		const expired = expiredPreviewLinkIssue();
+		const invalid = expiredPreviewLinkIssue(true);
+		expect(invalid.id).toBe('unused-styles-preview-link-invalid');
+		expect(invalid.id).not.toBe(expired.id);
+		expect(invalid.message).not.toBe(expired.message);
+		expect(expired.message).toContain('expired');
+		expect(invalid.message).not.toContain('expired');
+	});
+
+	it('reads the Waymark links and a link with UTM parameters, and a new link after an expired one', () => {
+		const waymark = 'https://preview.webflow.com/preview/waymark-template?preview=45b08c2fc25bbf8101fcdb4951196152';
+		const waymarkUtm = 'https://preview.webflow.com/preview/waymark-template?utm_source=x&utm_medium=y&utm_campaign=z&preview=45b08c2fc25bbf8101fcdb4951196152';
+		const stillNorthNew = 'https://preview.webflow.com/preview/still-north?utm_medium=preview_link&preview=0123456789abcdef0123456789abcdef&workflow=preview';
+		expect(parsePreviewLink(waymark)).toEqual({ siteSlug: 'waymark-template', token: '45b08c2fc25bbf8101fcdb4951196152' });
+		expect(parsePreviewLink(waymarkUtm)).toEqual({ siteSlug: 'waymark-template', token: '45b08c2fc25bbf8101fcdb4951196152' });
+		expect(parsePreviewLink(stillNorthNew)).toEqual({ siteSlug: 'still-north', token: '0123456789abcdef0123456789abcdef' });
+	});
 });
