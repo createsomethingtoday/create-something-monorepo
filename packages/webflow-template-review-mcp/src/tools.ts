@@ -5,12 +5,14 @@ import { createHash } from 'node:crypto';
 import { prepareAdminTemplateFill, prepareAdminTemplateFillBatch } from './admin-template-fill.js';
 import {
   createMrpTemplate,
+  mrpRouteCheck,
   readMrp,
   updateMrpTemplate,
   type MrpTemplateUpdateFields,
   type MarketplaceAdminConfig,
   type MrpTemplateCreatePayload,
 } from './admin-mrp.js';
+import { buildArchiveRequest, buildCreateRequest, buildFingerprintRequest } from './mrp-route-check.js';
 import { executeDelist, executeRelist, findDelistDrift, previewDelist, type MarketplaceCmsConfig } from './marketplace-delist.js';
 import { DELIST_REASON_VALUES } from './schema.js';
 import { filterGuidelines, formatGuidelinesMarkdown, getSubmissionGuidelines } from './submission-guidelines.js';
@@ -596,6 +598,11 @@ export interface ToolRuntimeConfig extends ValidationToolConfig {
   sandboxExecution?: PublishedSiteSandboxExecutionConfig;
   adminExecute?: AdminExecuteConfig;
   marketplaceAdmin?: MarketplaceAdminConfig;
+  /** Owner-only MRP route check (template_review_mrp_route_check). */
+  mrpRouteCheck?: {
+    /** Comma-separated reviewer account IDs allowed to run it (MRP_ROUTE_CHECK_ACCOUNT_IDS). Empty or absent: nobody. */
+    accountIds?: string;
+  };
   screenshotCapture?: ScreenshotCaptureConfig;
   /** Thumbnail options from a published page (read-only reviewer tool). */
   thumbnailOptions?: ThumbnailOptionsConfig;
@@ -677,6 +684,8 @@ export const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   // Server-side Webflow writes: create the MRP + Template, complete its fields.
   'template_review_create_admin_template',
   'template_review_complete_admin_template',
+  // Owner-only route validation: the create and archive steps write to Webflow Admin.
+  'template_review_mrp_route_check',
   // Marketplace listing takedown/restore: writes Airtable and the live
   // Templates CMS (including other templates' related-assets).
   'template_review_delist_template',
@@ -1649,6 +1658,89 @@ export function registerTools(
           ...result,
           support: TEMPLATE_REVIEW_FIELD_MAP.writeSupport.featuredVote,
         });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_mrp_route_check',
+    'OWNER-ONLY validation of the key-authenticated Marketplace MRP route (/admin/api/mrp/airtable) on throwaway "zz" records. NOT a reviewer tool: it is not part of any review, approval or publishing flow. The server holds the route key, so no chat or bot ever sees it. Steps: "fingerprint" sends a create with an invalid category and no thumbnail; a current route answers 400 naming extCategory and writes nothing (a 404 "Site not found" means the old code is still deployed). "create" sends a valid DRAFT, PRIVATE record (WRITES a record) and needs confirm_route_write=true. "archive" first reads the stored record and refuses unless its name starts with "zz" and its visibility is PRIVATE, then sends status ARCHIVED (WRITES) and reads the record back; it needs confirm_route_write=true. Guards, all checked before anything is sent, each with its own error code: (1) the acting account must be listed in MRP_ROUTE_CHECK_ACCOUNT_IDS (unset or empty: refused for everybody); (2) name must start with "zz" (case-sensitive), site_slug must start with "zz-", support_email must be an email; (3) create and archive need confirm_route_write=true; (4) archive needs mrp_id and the read-back check. Parameters: step; name, site_slug, support_email (fingerprint and create); mrp_id, 24 hex characters (archive); confirm_route_write (default false). Every HTTP answer, including 400 and 404, comes back as data with http_status and body. The tool cannot read Template-only fields, so a 200 on archive does not prove the Template "Archived?" box: that needs a human Admin read.',
+    {
+      step: z.enum(['fingerprint', 'create', 'archive']),
+      name: z.string().optional().describe('Record name. Must start with "zz". Fingerprint and create.'),
+      site_slug: z.string().optional().describe('Site short name. Must start with "zz-". Fingerprint and create.'),
+      support_email: z.string().optional().describe('Support email. Fingerprint and create.'),
+      mrp_id: z.string().optional().describe('24-hex MRP ID of a zz record. Archive only.'),
+      confirm_route_write: z.boolean().optional().describe('Required, true, for create and archive. Default false (refuses).'),
+    },
+    async ({ step, name, site_slug, support_email, mrp_id, confirm_route_write }) => {
+      const refuse = (code: string, message: string, status = 400, details?: Record<string, unknown>) =>
+        new AirtableClientError(code, `${message} Nothing was sent.`, status, details);
+      try {
+        const reviewer = requireResolvedReviewer(getReviewer);
+        const allowed = (runtimeConfig.mrpRouteCheck?.accountIds ?? '').split(',').map((entry) => entry.trim()).filter(Boolean);
+        if (!allowed.includes(reviewer.accountId)) {
+          throw refuse('MRP_ROUTE_CHECK_NOT_ALLOWED', 'This tool is restricted to the owner accounts listed in MRP_ROUTE_CHECK_ACCOUNT_IDS.', 403);
+        }
+
+        let request;
+        if (step === 'archive') {
+          if (!mrp_id || !/^[0-9a-f]{24}$/i.test(mrp_id)) {
+            throw refuse('MRP_ROUTE_CHECK_PARAMS_INVALID', 'archive needs mrp_id, 24 hex characters.');
+          }
+        } else {
+          if (!name?.startsWith('zz')) {
+            throw refuse('MRP_ROUTE_CHECK_NAME_REFUSED', 'name must start with "zz" (case-sensitive): this tool only works on throwaway records.');
+          }
+          if (!site_slug?.startsWith('zz-')) {
+            throw refuse('MRP_ROUTE_CHECK_SITE_SLUG_REFUSED', 'site_slug must start with "zz-": this tool only works on throwaway records.');
+          }
+          if (!support_email || !EMAIL_SHAPE.test(support_email)) {
+            throw refuse('MRP_ROUTE_CHECK_EMAIL_INVALID', 'support_email must be an email address.');
+          }
+        }
+        if (step !== 'fingerprint' && confirm_route_write !== true) {
+          throw refuse('MRP_ROUTE_CHECK_CONFIRM_REQUIRED', `${step} writes to Webflow Admin. Pass confirm_route_write=true only when the owner asked for this exact step.`);
+        }
+
+        const adminConfig = runtimeConfig.marketplaceAdmin ?? {};
+        const notes = [
+          'fingerprint expects HTTP 400 naming extCategory. A 404 "Site not found" means the old code is still deployed.',
+          'A 200 on archive does not prove the Template "Archived?" box: that needs a human Admin read. This tool cannot read Template-only fields.',
+        ];
+
+        if (step === 'archive') {
+          const id = mrp_id as string;
+          const before = await readMrp(adminConfig, id);
+          const storedName = typeof before?.name === 'string' ? before.name : '';
+          const storedDisplayName = typeof before?.displayName === 'string' ? before.displayName : '';
+          if (!storedName.startsWith('zz') && !storedDisplayName.startsWith('zz')) {
+            throw refuse('MRP_ROUTE_CHECK_ARCHIVE_TARGET_REFUSED', 'The stored record name does not start with "zz".', 403, { stored_visibility: before?.visibility ?? null });
+          }
+          if (before?.visibility !== 'PRIVATE') {
+            throw refuse('MRP_ROUTE_CHECK_ARCHIVE_TARGET_REFUSED', 'The stored record visibility is not PRIVATE.', 403, { stored_visibility: before?.visibility ?? null });
+          }
+          request = buildArchiveRequest(id);
+          const answer = await mrpRouteCheck(adminConfig, request.method, request.body);
+          const after = await readMrp(adminConfig, id);
+          return asSuccess({
+            ok: true,
+            step,
+            request_sent: request.body,
+            http_status: answer.http_status,
+            body: answer.body,
+            readback_before: { status: before?.status ?? null, visibility: before?.visibility ?? null },
+            readback_after: { status: after?.status ?? null, visibility: after?.visibility ?? null },
+            notes,
+          });
+        }
+
+        const input = { name: name as string, siteSlug: site_slug as string, supportEmail: support_email as string };
+        request = step === 'create' ? buildCreateRequest(input) : buildFingerprintRequest(input);
+        const answer = await mrpRouteCheck(adminConfig, request.method, request.body);
+        return asSuccess({ ok: true, step, request_sent: request.body, http_status: answer.http_status, body: answer.body, notes });
       } catch (error) {
         return asError(error);
       }
