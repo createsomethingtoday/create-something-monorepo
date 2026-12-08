@@ -26,6 +26,7 @@ export interface StateAsset {
   publishedDate?: string;
   mrpId?: string;
   mrpIdOverride?: string;
+  primaryTagIds?: string[];
 }
 
 /** A comment of the review thread, as far as the state needs it. */
@@ -288,4 +289,17 @@ export function findPublishingGap(version: StateVersion, asset: StateAsset, rele
   if (!fills.templateId && !hasTemplateId(asset)) missing.push('No Template ID is recorded in MRP ID (Override).');
   if (!fills.release && !version.releaseId && !releaseRecordId) missing.push('No release is linked to the version (pass release_record_id or link one first).');
   return { new_asset: true, new_asset_detection, missing };
+}
+
+export const PRIMARY_TAG_FIELD_NAME = 'Tags (Primary; 🏗️ only)';
+
+/**
+ * A New Asset publishes with empty primary-tag slots (breadcrumb, description) when the Airtable primary-tag
+ * link is empty. `missing` is true only for a New Asset with no linked Tags record. An asset that has been
+ * live is not refused: its listing already exists.
+ */
+export function findPrimaryTagGap(asset: StateAsset): { new_asset: boolean; missing: boolean; new_asset_detection: NewAssetDetection } {
+  const new_asset_detection = detectNewAsset(asset);
+  const hasTag = (asset.primaryTagIds ?? []).some((id) => id.trim() !== '');
+  return { new_asset: new_asset_detection.is_new, missing: new_asset_detection.is_new && !hasTag, new_asset_detection };
 }
