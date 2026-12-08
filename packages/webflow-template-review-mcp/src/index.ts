@@ -53,6 +53,7 @@ async function main() {
     () => null,
     {
       ...validationConfigFromEnv(process.env),
+      storedRuns: { runsUrl: process.env.VALIDATOR_RUNS_URL, adminToken: process.env.VALIDATOR_ADMIN_TOKEN },
       sandboxExecution: {
         apiKey: process.env.E2B_API_KEY ?? process.env.DIFY_E2B_API_KEY,
         template: process.env.E2B_BROWSER_TEMPLATE,

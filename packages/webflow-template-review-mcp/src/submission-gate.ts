@@ -49,6 +49,11 @@ const BRIDGE_OBJECT = /window\.__WF_REVIEW_BRIDGE\s*=\s*\{([^}]*)\}/;
 const BRIDGE_SITE_ID = /\bsiteId\s*:\s*["'`]([0-9a-f]{24})["'`]/i;
 const REQUIRED_CHECKS = ['designer', 'assets', 'content'];
 
+/** The Webflow site id in the `data-wf-site` attribute of a published page; undefined when the page has none. */
+export function readPublishedSiteId(html: string): string | undefined {
+  return SITE_ID.exec(html)?.[1].toLowerCase();
+}
+
 function readLastPublishedAt(html: string): string | undefined {
   const match = LAST_PUBLISHED_COMMENT.exec(html);
   if (!match) return undefined;

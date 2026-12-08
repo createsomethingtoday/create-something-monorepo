@@ -3871,3 +3871,229 @@ describe('validation start: Template CLI version and rate limit', () => {
 		}
 	});
 });
+
+describe('stored runs route (read-only)', () => {
+	const BASE = 'https://validation-worker.createsomething.workers.dev/app-validator/submission/runs';
+	const TOKEN = 'test-admin-token';
+
+	/** An R2 stand-in that counts every call, so a test can show the route only lists and gets. */
+	function bucketWith(objects: Record<string, string>) {
+		const calls = { put: 0, delete: 0, list: 0, get: 0 };
+		const bucket = {
+			put: async (key: string, value: string) => { calls.put += 1; objects[key] = value; },
+			delete: async () => { calls.delete += 1; },
+			list: async ({ prefix }: { prefix: string }) => {
+				calls.list += 1;
+				return { objects: Object.keys(objects).filter((key) => key.startsWith(prefix)).sort().map((key) => ({ key })), truncated: false };
+			},
+			get: async (key: string) => {
+				calls.get += 1;
+				return key in objects ? { text: async () => objects[key] } : null;
+			}
+		};
+		return { bucket, calls };
+	}
+
+	function artifact(siteId: string, submittedAt: string, hash: string, results: unknown) {
+		return {
+			key: `validator-app-results/site=${siteId}/${submittedAt.replace(/[^0-9A-Za-z-]+/g, '-')}_${hash}.json`,
+			body: JSON.stringify({ schema_version: 'validator_app_results_submission.v0.2', site_id: siteId, submitted_at: submittedAt, correlation_id: `c-${hash}`, payload_hash: hash, validation_results: results })
+		};
+	}
+
+	const failing = {
+		summary: { totalErrors: 1, passedCategories: 1, failedCategories: 1 },
+		categories: [
+			{ category: 'Assets', passed: false, issues: [{ id: 'assets.alt', severity: 'error', message: 'Image has no alt text', howToFix: 'Add alt text.' }] },
+			{ category: 'Content', passed: true, issues: [{ id: 'content.long', severity: 'warning', message: 'Long title' }] }
+		]
+	};
+	const passing = { summary: { totalErrors: 0, passedCategories: 2, failedCategories: 0 }, categories: [{ category: 'Assets', passed: true, issues: [] }, { category: 'Content', passed: true, issues: [] }] };
+
+	const get = (query: string, env: unknown, token: string | null = TOKEN) =>
+		worker.fetch(new Request(`${BASE}?${query}`, { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} }), env as any, createExecutionContext());
+
+	it('refuses without the admin token, and answers 503 when none is configured', async () => {
+		const { bucket } = bucketWith({});
+		expect((await get('siteId=s1', { VALIDATOR_RESULT_ARTIFACTS: bucket })).status).toBe(503);
+		expect((await get('siteId=s1', { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_ADMIN_TOKEN: TOKEN }, null)).status).toBe(401);
+		expect((await get('siteId=s1', { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_ADMIN_TOKEN: TOKEN }, 'wrong')).status).toBe(403);
+	});
+
+	it('checks VALIDATOR_ADMIN_TOKEN only: a different bridge usage secret neither shadows it nor opens the route', async () => {
+		const { bucket } = bucketWith({});
+		const env = { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_ADMIN_TOKEN: TOKEN, VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN: 'other-usage-token' };
+		expect((await get('siteId=s_empty', env, TOKEN)).status).toBe(404);
+		expect((await get('siteId=s_empty', env, 'other-usage-token')).status).toBe(403);
+		expect((await get('siteId=s_empty', { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN: 'other-usage-token' }, 'other-usage-token')).status).toBe(503);
+	});
+
+	it('lists runs newest first, filters by time, returns one run by id, and only reads', async () => {
+		const first = artifact('site_runs', '2026-06-01T09:00:00.000Z', 'hash1', failing);
+		const second = artifact('site_runs', '2026-06-02T10:00:00.000Z', 'hash2', passing);
+		const other = artifact('site_other', '2026-06-02T10:00:00.000Z', 'hash9', passing);
+		const { bucket, calls } = bucketWith({ [first.key]: first.body, [second.key]: second.body, [other.key]: other.body });
+		const env = { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_ADMIN_TOKEN: TOKEN };
+
+		const all = (await (await get('siteId=site_runs', env)).json()) as any;
+		expect(all.runs.map((r: any) => r.runId)).toEqual(['2026-06-02T10-00-00-000Z_hash2', '2026-06-01T09-00-00-000Z_hash1']);
+		expect(all.runs[0]).toMatchObject({ submittedAt: '2026-06-02T10:00:00.000Z', passed: true, score: 100, totalErrors: 0, workerVersion: null });
+		expect(all.runs[1]).toMatchObject({ passed: false, score: 50, totalErrors: 1 });
+		expect(all.run.runId).toBe('2026-06-02T10-00-00-000Z_hash2');
+		expect(all.storedRunCount).toBe(2);
+
+		const before = (await (await get('siteId=site_runs&atOrBefore=2026-06-01T12:00:00Z', env)).json()) as any;
+		expect(before.runs).toHaveLength(1);
+		expect(before.run.runId).toBe('2026-06-01T09-00-00-000Z_hash1');
+		expect(before.run.failedCategoryDetails[0].category).toBe('Assets');
+		expect(before.run.warningCategoryDetails[0].category).toBe('Content');
+		expect(before.run.issues.map((i: any) => i.id)).toEqual(['assets.alt', 'content.long']);
+		expect(before.run.issues[0]).toMatchObject({ category: 'Assets', severity: 'error', howToFix: 'Add alt text.' });
+
+		const one = (await (await get('siteId=site_runs&runId=2026-06-01T09-00-00-000Z_hash1', env)).json()) as any;
+		expect(one.run.runId).toBe('2026-06-01T09-00-00-000Z_hash1');
+		expect(one.runs).toBeUndefined();
+		expect((await get('siteId=site_runs&runId=nope_nope', env)).status).toBe(404);
+
+		expect(calls.put).toBe(0);
+		expect(calls.delete).toBe(0);
+		expect(calls.list).toBeGreaterThan(0);
+	});
+
+	it('is read-only for worker state: no latest_lookup usage event, and it adds the latest-result state when it has no object', async () => {
+		const { bucket, calls } = bucketWith({});
+		const submitEnv = { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN: TOKEN, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		const submit = await worker.fetch(
+			new Request('https://validation-worker.createsomething.workers.dev/app-validator/submit', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Origin: 'https://app.webflow.com' },
+				body: JSON.stringify({ siteId: 'site_runs_state', siteName: 'Runs State', siteUrl: 'https://runs-state.webflow.io', validationResults: { url: 'https://runs-state.webflow.io', ...passing } })
+			}),
+			submitEnv as any,
+			createExecutionContext()
+		);
+		expect(submit.status).toBe(200);
+		const putsAfterSubmit = calls.put;
+
+		const answer = (await (await get('siteId=site_runs_state', submitEnv)).json()) as any;
+		expect(answer.runs).toHaveLength(1);
+		expect(answer.runs[0].passed).toBe(true);
+		expect(typeof answer.runs[0].workerVersion).toBe('string');
+		expect(calls.put).toBe(putsAfterSubmit);
+
+		const usage = (await (await worker.fetch(
+			new Request(`https://validation-worker.createsomething.workers.dev/app-validator/bridge/usage?siteId=site_runs_state`, { headers: { Authorization: `Bearer ${TOKEN}` } }),
+			submitEnv as any,
+			createExecutionContext()
+		)).json()) as any;
+		expect(usage.items[0].eventCounts.latestLookup).toBe(0);
+		expect(usage.items[0].lastEvent).toBe('validation_submit');
+	});
+
+	it('lists past 1000 objects and picks the latest at or before the time from the full list', async () => {
+		const objects: Record<string, string> = {};
+		for (let i = 0; i < 2500; i += 1) {
+			const at = new Date(Date.UTC(2026, 5, 1, 0, 0, 0) + i * 60_000).toISOString();
+			const run = artifact('site_many', at, `h${String(i).padStart(4, '0')}`, i === 2499 ? passing : failing);
+			objects[run.key] = run.body;
+		}
+		const pagedBucket = {
+			list: async ({ prefix, cursor, limit }: { prefix: string; cursor?: string; limit: number }) => {
+				const all = Object.keys(objects).filter((key) => key.startsWith(prefix)).sort();
+				const start = cursor ? Number(cursor) : 0;
+				const objectsPage = all.slice(start, start + limit).map((key) => ({ key }));
+				return { objects: objectsPage, truncated: start + limit < all.length, cursor: String(start + limit) };
+			},
+			get: async (key: string) => (key in objects ? { text: async () => objects[key] } : null)
+		};
+		const env = { VALIDATOR_RESULT_ARTIFACTS: pagedBucket, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		const latest = (await (await get('siteId=site_many&limit=1', env)).json()) as any;
+		expect(latest.storedRunCount).toBe(2500);
+		expect(latest.run.passed).toBe(true);
+		const at = new Date(Date.UTC(2026, 5, 1, 0, 0, 0) + 2400 * 60_000).toISOString();
+		const before = (await (await get(`siteId=site_many&limit=1&atOrBefore=${at}`, env)).json()) as any;
+		expect(before.run.submittedAt).toBe(at);
+	});
+
+	it('answers 502, not a partial pick, when the list is longer than the page ceiling', async () => {
+		const endless = { list: async () => ({ objects: [], truncated: true, cursor: 'next' }), get: async () => null };
+		const answer = await get('siteId=site_endless', { VALIDATOR_RESULT_ARTIFACTS: endless, VALIDATOR_ADMIN_TOKEN: TOKEN });
+		expect(answer.status).toBe(502);
+		expect(((await answer.json()) as any).reason).toBe('listing_incomplete');
+	});
+
+	it('returns the detail of a state-only run by the id the list gave', async () => {
+		const { bucket } = bucketWith({});
+		const env = { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN: TOKEN, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		// The R2 write fails, so the latest-result state is the only record of the run.
+		const failingBucket = { ...bucket, put: async () => { throw new Error('r2 down'); } };
+		const submit = await worker.fetch(
+			new Request('https://validation-worker.createsomething.workers.dev/app-validator/submit', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Origin: 'https://app.webflow.com' },
+				body: JSON.stringify({ siteId: 'site_state_only', siteName: 'State Only', siteUrl: 'https://state-only.webflow.io', validationResults: { url: 'https://state-only.webflow.io', ...failing } })
+			}),
+			{ ...env, VALIDATOR_RESULT_ARTIFACTS: failingBucket } as any,
+			createExecutionContext()
+		);
+		expect(submit.status).toBe(200);
+		const list = (await (await get('siteId=site_state_only', env)).json()) as any;
+		expect(list.runs).toHaveLength(1);
+		const runId = list.runs[0].runId;
+		expect(runId).toMatch(/^state_/);
+		const detail = (await (await get(`siteId=site_state_only&runId=${runId}`, env)).json()) as any;
+		expect(detail.run.runId).toBe(runId);
+		expect(detail.run.failedCategoryDetails[0].category).toBe('Assets');
+		expect(detail.run.issues.length).toBe(2);
+	});
+
+	it('answers 502, not an older run, when the newest eligible run cannot be read', async () => {
+		const older = artifact('site_unread', '2026-06-01T09:00:00.000Z', 'hash1', passing);
+		const newer = artifact('site_unread', '2026-06-02T10:00:00.000Z', 'hash2', failing);
+		const objects: Record<string, string> = { [older.key]: older.body, [newer.key]: newer.body };
+		const flaky = {
+			list: async ({ prefix }: { prefix: string }) => ({ objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })), truncated: false }),
+			get: async (key: string) => { if (key === newer.key) throw new Error('r2 read failed'); return { text: async () => objects[key] }; }
+		};
+		const env = { VALIDATOR_RESULT_ARTIFACTS: flaky, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		const answer = await get('siteId=site_unread&atOrBefore=2026-06-03T00:00:00Z', env);
+		expect(answer.status).toBe(502);
+		const body = (await answer.json()) as any;
+		expect(body.reason).toBe('latest_run_unreadable');
+		expect(body.runId).toBe('2026-06-02T10-00-00-000Z_hash2');
+		// A time before the unreadable run chooses the older run, which is the latest eligible one.
+		const earlier = (await (await get('siteId=site_unread&atOrBefore=2026-06-01T12:00:00Z', env)).json()) as any;
+		expect(earlier.run.runId).toBe('2026-06-01T09-00-00-000Z_hash1');
+	});
+
+	it('answers 502 run_unreadable, not 404, for a listed run id whose read throws; 404 stays for an id not in the list', async () => {
+		const older = artifact('site_idread', '2026-06-01T09:00:00.000Z', 'hash1', passing);
+		const newer = artifact('site_idread', '2026-06-02T10:00:00.000Z', 'hash2', failing);
+		const objects: Record<string, string> = { [older.key]: older.body, [newer.key]: newer.body };
+		const flaky = {
+			list: async ({ prefix }: { prefix: string }) => ({ objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })), truncated: false }),
+			get: async (key: string) => { if (key === older.key) throw new Error('r2 read failed'); return { text: async () => objects[key] }; }
+		};
+		const env = { VALIDATOR_RESULT_ARTIFACTS: flaky, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		const unread = await get('siteId=site_idread&runId=2026-06-01T09-00-00-000Z_hash1', env);
+		expect(unread.status).toBe(502);
+		const body = (await unread.json()) as any;
+		expect(body.reason).toBe('run_unreadable');
+		expect(body.status).toBe('unavailable');
+		expect(body.runId).toBe('2026-06-01T09-00-00-000Z_hash1');
+		// The newest object is readable by its id.
+		const ok = await get('siteId=site_idread&runId=2026-06-02T10-00-00-000Z_hash2', env);
+		expect(ok.status).toBe(200);
+		// An id that is not in the listing stays 404.
+		expect((await get('siteId=site_idread&runId=2026-06-03T10-00-00-000Z_nope', env)).status).toBe(404);
+	});
+
+	it('answers 400 for a missing site, a bad time and a bad limit; 503 without list and get on the bucket', async () => {
+		const env = { VALIDATOR_RESULT_ARTIFACTS: bucketWith({}).bucket, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		expect((await get('', env)).status).toBe(400);
+		expect((await get('siteId=s1&atOrBefore=soon', env)).status).toBe(400);
+		expect((await get('siteId=s1&limit=99', env)).status).toBe(400);
+		expect((await get('siteId=s1', { VALIDATOR_RESULT_ARTIFACTS: { put: async () => {} }, VALIDATOR_ADMIN_TOKEN: TOKEN })).status).toBe(503);
+		expect((await get('siteId=s_empty', env)).status).toBe(404);
+	});
+});
