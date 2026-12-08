@@ -53,10 +53,11 @@ import {
 	ValidationSubmitRequest,
 	ValidationSubmitResponse
 } from './types';
+import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAccessPolicy, readKeyMatches } from './latest-access';
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.28.0';
+const WORKER_VERSION = '2.28.1';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -1468,6 +1469,20 @@ async function handleIssueFeedback(
 	return jsonResponse({ received: true, correlationId }, 200, request);
 }
 
+function latestAccessRefused(request: Request, correlationId: string, status: 401 | 403): Response {
+	return jsonResponse(
+		{
+			error:
+				status === 401
+					? 'Missing credentials for the latest Validator result.'
+					: 'The site access token does not give access to this site.',
+			correlationId
+		},
+		status,
+		request
+	);
+}
+
 async function handleValidationSubmissionLatest(
 	request: Request,
 	env: unknown,
@@ -1478,6 +1493,20 @@ async function handleValidationSubmissionLatest(
 	const bridgeTokenSha256 = normalizeSha256(url.searchParams.get('bridgeTokenSha256'));
 	const publishedHost = normalizePublishedHost(url.searchParams.get('publishedUrl'));
 	let siteId = siteIdParam;
+
+	// Access check (VALIDATOR_LATEST_ACCESS_POLICY, default off). A read key is checked before any lookup.
+	// A site access token is checked below, once the site is known.
+	const accessPolicy = parseLatestAccessPolicy(readEnvString(env, 'VALIDATOR_LATEST_ACCESS_POLICY'));
+	const siteToken = (request.headers.get(SITE_TOKEN_HEADER) || '').trim();
+	const lookupKind = siteIdParam ? 'siteId' : bridgeTokenSha256 ? 'bridgeTokenSha256' : publishedHost ? 'publishedUrl' : 'none';
+	let authorizedBy: 'read_key' | 'site_token' | null = null;
+	if (accessPolicy !== 'off') {
+		if (await readKeyMatches(request.headers.get(READ_KEY_HEADER), readEnvString(env, 'VALIDATOR_READ_KEY'))) {
+			authorizedBy = 'read_key';
+		} else if (!siteToken && accessPolicy === 'enforce') {
+			return latestAccessRefused(request, correlationId, 401);
+		}
+	}
 
 	if (!siteId && bridgeTokenSha256) {
 		const lookup = await getSnippetTokenLookupState(env, bridgeTokenSha256);
@@ -1500,6 +1529,17 @@ async function handleValidationSubmissionLatest(
 		);
 	}
 
+	// No site to check a token against. Under shadow the call is logged here, because the missing-mapping answer below returns first.
+	if (!siteId && accessPolicy === 'shadow' && !authorizedBy) {
+		await emitTelemetry(env, {
+			event: 'latest.access_unauthenticated',
+			correlationId,
+			payload: { siteId: null, ...describeLatestCaller(request, lookupKind) }
+		});
+	}
+	// No site to check a token against: under enforce a caller with no read key gets no lookup answer.
+	if (!siteId && accessPolicy === 'enforce' && !authorizedBy) return latestAccessRefused(request, correlationId, 401);
+
 	if (!siteId) {
 		return jsonResponse(
 			{
@@ -1515,6 +1555,19 @@ async function handleValidationSubmissionLatest(
 			404,
 			request
 		);
+	}
+
+	if (accessPolicy !== 'off' && !authorizedBy && siteToken) {
+		const verification = await verifyOauthSiteAccess(env, siteId, siteToken, { accessOnly: true }).catch(() => ({ ok: false as const }));
+		if (verification.ok) authorizedBy = 'site_token';
+	}
+	if (accessPolicy !== 'off' && !authorizedBy) {
+		await emitTelemetry(env, {
+			event: accessPolicy === 'enforce' ? 'latest.access_refused' : 'latest.access_unauthenticated',
+			correlationId,
+			payload: { siteId, ...describeLatestCaller(request, lookupKind) }
+		});
+		if (accessPolicy === 'enforce') return latestAccessRefused(request, correlationId, siteToken ? 403 : 401);
 	}
 
 	const record = await getValidationResultState(env, siteId);

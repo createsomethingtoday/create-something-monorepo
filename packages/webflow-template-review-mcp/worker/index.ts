@@ -11,6 +11,7 @@ import {
   resolveCloudflareAccessRequest,
 } from '../src/cloudflare-access.js';
 import { DEFAULT_AIRTABLE_BASE_ID, TABLE_IDS } from '../src/schema.js';
+import { validationConfigFromEnv } from '../src/validation.js';
 import {
   buildProtectedResourceMetadata,
   parseAllowedEmails,
@@ -80,6 +81,8 @@ interface Env {
   OAUTH_ALLOWED_EMAILS?: string;
   WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL?: string;
   GSAP_VALIDATION_WORKER_URL?: string;
+  /** Secret. The validation worker's VALIDATOR_READ_KEY, for the latest-result lookup. Unset = no key is sent. */
+  VALIDATOR_READ_KEY?: string;
   TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS?: string;
   E2B_API_KEY?: string;
   E2B_BROWSER_TEMPLATE?: string;
@@ -165,11 +168,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
       getClient,
       getReviewer,
       {
-        webflowValidationWorkerUrl: this.env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
-        gsapValidationWorkerUrl: this.env.GSAP_VALIDATION_WORKER_URL,
-        timeoutMs: this.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS
-          ? Number(this.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS)
-          : undefined,
+        ...validationConfigFromEnv(this.env),
         sandboxExecution: {
           apiKey: this.env.E2B_API_KEY,
           template: this.env.E2B_BROWSER_TEMPLATE,

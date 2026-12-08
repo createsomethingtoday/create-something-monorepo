@@ -9,6 +9,7 @@ import { registerPrompts } from './prompts.js';
 import { registerResources } from './resources.js';
 import { registerTools } from './tools.js';
 import { parseZendeskGroupId, ZendeskClient } from './zendesk.js';
+import { validationConfigFromEnv } from './validation.js';
 import { buildReviewCommentsClient } from './review-comments.js';
 
 function requireEnv(name: string): string {
@@ -51,9 +52,7 @@ async function main() {
     () => client,
     () => null,
     {
-      webflowValidationWorkerUrl: process.env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
-      gsapValidationWorkerUrl: process.env.GSAP_VALIDATION_WORKER_URL,
-      timeoutMs: process.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS ? Number(process.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS) : undefined,
+      ...validationConfigFromEnv(process.env),
       sandboxExecution: {
         apiKey: process.env.E2B_API_KEY ?? process.env.DIFY_E2B_API_KEY,
         template: process.env.E2B_BROWSER_TEMPLATE,

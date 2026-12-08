@@ -13,8 +13,20 @@ export interface ValidationToolConfig {
   gsapValidationWorkerUrl?: string;
   /** Lookup of the stored Validator result, for the submission gate status. */
   validatorResultUrl?: string;
+  /** Shared read key (the validation worker's VALIDATOR_READ_KEY). Optional until the worker enforces the access check. */
+  validatorReadKey?: string;
   timeoutMs?: number;
   fetcher?: typeof fetch;
+}
+
+/** The validation settings both entry points (stdio and Workers) read from their environment. One place, so neither forgets one. */
+export function validationConfigFromEnv(env: Record<string, string | undefined>): Pick<ValidationToolConfig, 'webflowValidationWorkerUrl' | 'gsapValidationWorkerUrl' | 'validatorReadKey' | 'timeoutMs'> {
+  return {
+    webflowValidationWorkerUrl: env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
+    gsapValidationWorkerUrl: env.GSAP_VALIDATION_WORKER_URL,
+    validatorReadKey: env.VALIDATOR_READ_KEY,
+    timeoutMs: env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS ? Number(env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS) : undefined,
+  };
 }
 
 export interface PublishedSiteValidationInput {
@@ -434,7 +446,7 @@ export async function runPublishedSiteValidation(input: PublishedSiteValidationI
   let submissionGate: SubmissionGateReport | undefined;
 
   await Promise.all([
-    readSubmissionGateStatus(publishedUrl, { validatorResultUrl: config.validatorResultUrl, fetcher }).then((report) => {
+    readSubmissionGateStatus(publishedUrl, { validatorResultUrl: config.validatorResultUrl, validatorReadKey: config.validatorReadKey, fetcher }).then((report) => {
       submissionGate = report;
     }),
     ...checks.map(async (check) => {
