@@ -5,6 +5,7 @@ import {
 	getRemainingCarouselSlots,
 	hasUploadWork,
 	isSingleUploadInteractive,
+	isThumbnailOptionsOnly,
 	setThumbnailUrlAtIndex,
 	type UploadQueueLike
 } from './uploader-interactions';
@@ -89,5 +90,21 @@ describe('setThumbnailUrlAtIndex', () => {
 		const result = setThumbnailUrlAtIndex(['https://cdn.example.com/a.webp'], 1, 'https://cdn.example.com/b.webp');
 
 		expect(result).toEqual(['https://cdn.example.com/a.webp', 'https://cdn.example.com/b.webp']);
+	});
+});
+
+describe('isThumbnailOptionsOnly', () => {
+	it('gives a template no upload control while the maker is on or not known', () => {
+		expect(isThumbnailOptionsOnly('Template', 'on')).toBe(true);
+		expect(isThumbnailOptionsOnly('Template', 'unknown')).toBe(true);
+	});
+
+	it('keeps the upload control for a template when the maker is off', () => {
+		expect(isThumbnailOptionsOnly('Template', 'off')).toBe(false);
+	});
+
+	it('keeps the upload control for the other asset types', () => {
+		expect(isThumbnailOptionsOnly('App', 'on')).toBe(false);
+		expect(isThumbnailOptionsOnly('Library', 'on')).toBe(false);
 	});
 });
