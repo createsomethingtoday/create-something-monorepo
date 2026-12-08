@@ -362,7 +362,8 @@ function findUnlabeledInputs(elements: MarkupNode[]): ReviewNotePageData['unlabe
 				(id && labelTargets.has(id)) ||
 				field.attribs?.['aria-label'] !== undefined ||
 				field.attribs?.['aria-labelledby'] !== undefined ||
-				ancestors(field).some((parent) => parent.name === 'label');
+				// An explicit "for" overrides the wrapping: the wrapping label counts only when it has no "for" or the "for" is this input.
+				ancestors(field).some((parent) => parent.name === 'label' && (attr(parent, 'for') === '' || attr(parent, 'for') === id));
 			if (labelled) continue;
 			unlabeled.push({
 				tag: field.name,
