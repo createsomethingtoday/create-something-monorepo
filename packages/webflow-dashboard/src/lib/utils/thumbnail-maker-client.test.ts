@@ -128,6 +128,12 @@ describe('creator text', () => {
 		expect(thumbnailErrorText(undefined)).toBe(THUMBNAIL_MAKER_TEXT.failed);
 		expect(thumbnailErrorText('NO_PUBLISHED_ADDRESS')).toBe(THUMBNAIL_MAKER_TEXT.noAddress);
 	});
+
+	it('does not tell a creator to upload an own image', () => {
+		const texts = [...Object.values(THUMBNAIL_MAKER_TEXT), thumbnailLimitText(60), ...['LIMIT_REACHED', 'REDIRECT_NOT_ALLOWED', 'UNAVAILABLE', 'CAPTURE_FAILED'].map((code) => thumbnailErrorText(code))];
+		for (const text of texts) expect(text).not.toMatch(/upload your own images/i);
+		for (const text of [THUMBNAIL_MAKER_TEXT.failed, THUMBNAIL_MAKER_TEXT.redirect, THUMBNAIL_MAKER_TEXT.uploadFailed, THUMBNAIL_MAKER_TEXT.unavailable]) expect(text).toContain('open a support ticket');
+	});
 });
 
 describe('the automatic start in the browser', () => {

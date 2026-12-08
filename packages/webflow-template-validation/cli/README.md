@@ -92,7 +92,7 @@ wf-template-validate thumbnails https://your-template.webflow.io
 - Each file is WebP, exactly 750 x 995 and at most 300 KB. These are the limits of the submission form.
 - Nothing is added to the screenshot: no name, label, badge, logo or text. The hover image shows a later section of the same page.
 - The folder also has an `index.html` page. Open it in a browser to see the options next to each other.
-- The command uploads nothing and changes nothing on your listing. To use a file, upload it yourself in the submission form or in the creator dashboard.
+- The command uploads nothing and changes nothing on your listing. These files are a preview. To use these options, choose them in the submission form or in the Asset Dashboard: you cannot upload a file of your own there.
 - The command needs Google Chrome, Microsoft Edge, Chromium or Brave on your computer. It does not download a browser. If it cannot find one, give the program with `--chrome <path>` or the `CHROME_PATH` variable.
 - A warning on a file means that your page holds an element in place while the page scrolls (for example a sticky image), and the element can show twice in that file. Look at each file with a warning before you use it.
 - The files are suggestions. A reviewer still checks the thumbnail of your listing.
