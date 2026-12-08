@@ -2257,11 +2257,19 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 		customCodePromise
 	]);
 
-	// The content crawl reports unlabeled form inputs on every page (check form-labels-missing).
-	// Only a run without the content check keeps the home-page issue of the accessibility check.
-	const accessibilityAnalysis = options.skipContent
-		? rawAccessibilityAnalysis
-		: { ...rawAccessibilityAnalysis, issues: rawAccessibilityAnalysis.issues.filter((issue) => issue.id !== 'form-labels-missing') };
+	// The content crawl reports unlabeled form inputs on every page (check form-labels-missing). The home-page issue of the
+	// accessibility check stays unless the content crawl audited the home page, so a run with the content check off, or one
+	// whose crawl failed, still reports the home page.
+	const contentAuditedHome = !options.skipContent && (contentAnalysis.pages ?? []).some((page) => {
+		try {
+			return new URL(page.url).pathname.replace(/\/+$/, '') === '';
+		} catch {
+			return false;
+		}
+	});
+	const accessibilityAnalysis = contentAuditedHome
+		? { ...rawAccessibilityAnalysis, issues: rawAccessibilityAnalysis.issues.filter((issue) => issue.id !== 'form-labels-missing') }
+		: rawAccessibilityAnalysis;
 
 	return {
 		siteUrl: body.siteUrl,
