@@ -57,7 +57,7 @@ import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAc
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.31.0';
+const WORKER_VERSION = '2.34.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -2249,13 +2249,19 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 	});
 	const customCodePromise = validateCustomCode(body.siteUrl);
 
-	const [assetAnalysis, contentAnalysis, accessibilityAnalysis, interactionsAnalysis, customCodeAnalysis] = await Promise.all([
+	const [assetAnalysis, contentAnalysis, rawAccessibilityAnalysis, interactionsAnalysis, customCodeAnalysis] = await Promise.all([
 		assetPromise,
 		contentPromise,
 		accessibilityPromise,
 		interactionsPromise,
 		customCodePromise
 	]);
+
+	// The content crawl reports unlabeled form inputs on every page (check form-labels-missing).
+	// Only a run without the content check keeps the home-page issue of the accessibility check.
+	const accessibilityAnalysis = options.skipContent
+		? rawAccessibilityAnalysis
+		: { ...rawAccessibilityAnalysis, issues: rawAccessibilityAnalysis.issues.filter((issue) => issue.id !== 'form-labels-missing') };
 
 	return {
 		siteUrl: body.siteUrl,
