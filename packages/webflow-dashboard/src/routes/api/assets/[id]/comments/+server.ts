@@ -10,6 +10,13 @@ import { checkReplyGate } from '$lib/server/reply-gate';
 import { visibleThread } from '$lib/utils/review-decision-summary';
 import { creatorReviewStatusLabel, isSilencedReviewStatus } from '$lib/utils/review-status';
 
+import {
+	getReviewThreadSupport,
+	supportCommentVisible,
+	supportDatedVisible,
+	SUPPORT_STATUS
+} from '$lib/server/review-thread-support';
+
 const MAX_BODY_CHARS = 20_000;
 const CHANGES_REQUESTED = '📤Changes Requested';
 
@@ -46,7 +53,7 @@ async function requireContext(
 		throw error(404, 'Review comments are not enabled for this asset');
 	}
 
-	return { email: locals.user.email, airtable, comments, asset };
+	return { email: locals.user.email, db: platform.env.DB, airtable, comments, asset };
 }
 
 function rethrow(err: unknown): never {
@@ -61,7 +68,7 @@ function rethrow(err: unknown): never {
 
 // GET - Review rounds of the asset and the released comments on them
 export const GET: RequestHandler = async ({ params, locals, platform }) => {
-	const { email, airtable, comments } = await requireContext(
+	const { email, db, airtable, comments } = await requireContext(
 		locals,
 		platform,
 		params.id,
@@ -69,24 +76,34 @@ export const GET: RequestHandler = async ({ params, locals, platform }) => {
 	);
 
 	try {
-		const [thread, summaries, events, rounds] = await Promise.all([
-			comments.listForAsset(params.id, email),
+		const rounds = await airtable.getReviewRounds(params.id);
+		// A restoration applies only while this is still the current round.
+		const latest = rounds[0];
+		const grant = latest ? await getReviewThreadSupport(db, params.id, latest) : null;
+		const [thread, summaries, events] = await Promise.all([
+			comments.listForAsset(params.id, email, grant?.versionId),
 			comments.listSummariesByAsset(params.id, email),
-			comments.listEventsByAsset(params.id, email),
-			airtable.getReviewRounds(params.id)
+			comments.listEventsByAsset(params.id, email)
 		]);
-		// A round in a "(No Notification)" status is deliberately silent, even if
-		// feedback on it was released before the status changed. Its comments and
-		// decision summary stay hidden for as long as the round is silent, and so
-		// does its "review started" line.
-		const visible = visibleThread(rounds, thread, summaries, events);
-		// Newest round first.
-		return json({
-			comments: visible.comments,
-			summaries: visible.summaries,
-			events: visible.events,
-			versions: rounds.map((round) => toCreatorRound(round))
-		});
+		const displayedRounds = rounds.map((round) =>
+			round.id === grant?.versionId ? { ...round, rawStatus: CHANGES_REQUESTED } : round
+		);
+		const visible = visibleThread(
+			displayedRounds,
+			thread.filter(
+				(entry) => !grant || entry.versionRef !== grant.versionId || supportCommentVisible(entry, grant)
+			),
+			summaries.filter(
+				(entry) =>
+					!grant ||
+					entry.versionRef !== grant.versionId ||
+					(entry.assetRef === params.id && supportDatedVisible(entry, grant))
+			),
+			events.filter(
+				(entry) => !grant || entry.versionRef !== grant.versionId || supportDatedVisible(entry, grant)
+			)
+		);
+		return json({ ...visible, versions: displayedRounds.map((round) => toCreatorRound(round)) });
 	} catch (err) {
 		rethrow(err);
 	}
@@ -106,7 +123,7 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 	if (typeof body?.versionId !== 'string') throw error(400, 'versionId is required');
 	if (body.parentId != null && typeof body.parentId !== 'string') throw error(400, 'Invalid parentId');
 
-	const { email, airtable, comments, asset } = await requireContext(
+	const { email, db, airtable, comments, asset } = await requireContext(
 		locals,
 		platform,
 		params.id,
@@ -118,9 +135,48 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 	const round = rounds.find((entry) => entry.id === body.versionId);
 	if (!round) throw error(404, 'Version not found for this asset');
 	// A silent round has no thread the creator can see, so there is nothing to reply to.
-	if (isSilencedReviewStatus(round.rawStatus)) throw error(404, 'no review thread on this version');
+	const grant = await getReviewThreadSupport(db, params.id, round);
+	if (isSilencedReviewStatus(round.rawStatus) && !grant)
+		throw error(404, 'no review thread on this version');
 
 	try {
+		if (grant) {
+			const [thread, summaries, events] = await Promise.all([
+				comments.listForAsset(params.id, email, round.id),
+				comments.listSummariesByAsset(params.id, email, true),
+				comments.listEventsByAsset(params.id, email, true)
+			]);
+			// Requeueing must never expose a later reviewer release that remains held.
+			if (
+				thread.some(
+					(entry) =>
+						entry.versionRef === round.id &&
+						entry.authorRole !== 'creator' &&
+						!supportCommentVisible(entry, grant)
+				) ||
+				[...summaries, ...events].some(
+					(entry) => entry.versionRef === round.id && !supportDatedVisible(entry, grant)
+				)
+			) {
+				throw error(409, 'Review thread changed; please contact support');
+			}
+			if (
+				body.parentId &&
+				!thread.some((entry) => entry.id === body.parentId && supportCommentVisible(entry, grant))
+			) {
+				throw error(404, 'Parent comment not found in this review thread');
+			}
+			const latest = await airtable.getReviewRounds(params.id);
+			const current = latest[0];
+			const currentGrant =
+				current?.id === round.id ? await getReviewThreadSupport(db, params.id, current) : null;
+			if (
+				currentGrant?.statusModifiedAt !== grant.statusModifiedAt ||
+				currentGrant.releasedThrough !== grant.releasedThrough
+			) {
+				throw error(409, 'Review thread changed; please reload');
+			}
+		}
 		const comment = await comments.reply(params.id, round.id, email, {
 			body: text,
 			parentId: body.parentId ?? null
@@ -130,28 +186,54 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 		// as a reply on the Zendesk ticket does. Only the newest round: an older
 		// one is superseded, and reopening it would put a dead item in the queue.
 		// The reply is stored either way.
-		const returnsToQueue = round.id === rounds[0].id && round.rawStatus.trim() === CHANGES_REQUESTED;
-
-		// Reply gate: the Validator must pass again before the round goes back to
-		// the queue. With the policy off (the default) this is a no-op. On a hold,
-		// the reply stays saved and the round status stays as it is.
-		const gate = returnsToQueue
-			? (
-					await checkReplyGate(platform?.env, {
-						assetId: params.id,
-						websiteUrl: asset?.websiteUrl ?? '',
-						expectedSiteId: round.firstSubmittedSiteId,
-						categories: round.requestedCategories
-					})
-				).hold
-			: undefined;
-
-		const responded = returnsToQueue && !gate && (await airtable.markRoundResponded(round.id));
+		// Reply gate: the Validator must pass again before the round goes back to the queue.
+		// A creator reply in a restored conversation is gated like any reply to Changes Requested.
+		// With the policy off (the default) this is a no-op. On a hold, the reply stays saved and
+		// the round status stays as it is.
+		const gateReply = async () =>
+			(
+				await checkReplyGate(platform?.env, {
+					assetId: params.id,
+					websiteUrl: asset?.websiteUrl ?? '',
+					expectedSiteId: round.firstSubmittedSiteId,
+					categories: round.requestedCategories
+				})
+			).hold;
+		let gate: Awaited<ReturnType<typeof gateReply>>;
+		let responded = false;
+		if (grant) {
+			// The comment is already saved. A failed follow-up read must not ask the owner to send it again.
+			try {
+				const [current] = await airtable.getReviewRounds(params.id);
+				const currentGrant =
+					current?.id === round.id ? await getReviewThreadSupport(db, params.id, current) : null;
+				if (
+					currentGrant?.statusModifiedAt === grant.statusModifiedAt &&
+					currentGrant.releasedThrough === grant.releasedThrough
+				) {
+					gate = await gateReply();
+					if (!gate) {
+						responded = await airtable.markRoundResponded(round.id, {
+							rawStatus: SUPPORT_STATUS,
+							statusModifiedAt: grant.statusModifiedAt
+						});
+					}
+				}
+			} catch {
+				console.error(
+					'[Review comments] Reply saved; could not refresh the latest round for requeue',
+					round.id
+				);
+			}
+		} else if (round.id === rounds[0]?.id && round.rawStatus.trim() === CHANGES_REQUESTED) {
+			gate = await gateReply();
+			if (!gate) responded = await airtable.markRoundResponded(round.id);
+		}
 
 		return json(
 			{
 				comment,
-				version: toCreatorRound(round, responded),
+				version: toCreatorRound(grant ? { ...round, rawStatus: CHANGES_REQUESTED } : round, responded),
 				...(gate ? { gate: { status: gate.status, reason: gate.reason, blocking: gate.blocking, message: gate.message } } : {})
 			},
 			{ status: 201 }

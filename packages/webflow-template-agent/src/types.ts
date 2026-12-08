@@ -1,5 +1,5 @@
 export interface Env {
-  ANTHROPIC_API_KEY: string;
+  OPENROUTER_API_KEY: string;
   ANTHROPIC_MODEL?: string;
   SEARCH_API_BASE: string;
   ALLOWED_ORIGINS?: string;

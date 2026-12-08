@@ -12,7 +12,7 @@ import type { Env } from '../src/types.js';
 
 function makeEnv(overrides: Partial<Record<string, unknown>> = {}): Env {
   return {
-    ANTHROPIC_API_KEY: 'must-not-appear',
+    OPENROUTER_API_KEY: 'must-not-appear',
     SEARCH_API_BASE: 'https://search.test',
     DAILY_BUDGET_MICRO_USD: '40000000',
     CF_ANALYTICS_API_TOKEN: 'token-must-not-appear-in-slack',
@@ -179,19 +179,16 @@ describe('runScheduled', () => {
 
 describe('request preflight', () => {
   const rejection = () =>
-    new Response(
-      JSON.stringify({
-        type: 'error',
-        error: { type: 'invalid_request_error', message: "tools.0.custom: For 'number' type, properties maximum, minimum are not supported" },
-      }),
-      { status: 400, headers: { 'content-type': 'application/json' } },
-    );
+    new Response(JSON.stringify({ error: { message: 'No auth credentials found', code: 401 } }), {
+      status: 401,
+      headers: { 'content-type': 'application/json' },
+    });
   const healthyRows = [{ type: 'turn_settled', reason: '', n: '50', micro_usd: '12216628' }];
 
-  it('reports A8 to Slack and in the summary when the model API rejects the request', async () => {
+  it('reports A8 to Slack and in the summary when the model API rejects the key', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const fetcher = vi.fn(async (url: string | URL | Request) => {
-      if (String(url).includes('count_tokens')) return rejection();
+      if (String(url).includes('openrouter.ai/api/v1/key')) return rejection();
       if (String(url).includes('analytics_engine')) return aeResponse(healthyRows);
       return new Response('ok', { status: 200 });
     });
@@ -203,22 +200,22 @@ describe('request preflight', () => {
       .map((call) => String((call as unknown as [string, RequestInit])[1]?.body));
     expect(slackBodies).toHaveLength(1);
     expect(slackBodies[0]).toContain('A8 request-preflight');
-    expect(slackBodies[0]).toContain('HTTP 400');
+    expect(slackBodies[0]).toContain('HTTP 401');
 
     const { buildSummary } = await import('../src/digest.js');
     const summary = await buildSummary(env, new Date('2026-11-14T16:00:00Z'), fetcher as unknown as typeof fetch);
     expect(summary.alerts).toEqual([
-      { rule: 'A8 request-preflight', severity: 'outage', message: expect.stringContaining('HTTP 400') },
+      { rule: 'A8 request-preflight', severity: 'outage', message: expect.stringContaining('HTTP 401') },
     ]);
     // The API's reason stays in the log: the summary is published.
-    expect(JSON.stringify(summary)).not.toContain('maximum');
-    expect(log.mock.calls.some(([line]) => String(line).includes('maximum, minimum are not supported'))).toBe(true);
+    expect(JSON.stringify(summary)).not.toContain('does not accept');
+    expect(log.mock.calls.some(([line]) => String(line).includes('OpenRouter does not accept the key'))).toBe(true);
     log.mockRestore();
   });
 
   it.each([429, 500, 529])('reports nothing when the check itself cannot run (HTTP %s)', async (status) => {
     const fetcher = vi.fn(async (url: string | URL | Request) => {
-      if (String(url).includes('count_tokens')) return new Response('{}', { status, headers: { 'content-type': 'application/json' } });
+      if (String(url).includes('openrouter.ai/api/v1/key')) return new Response('{}', { status, headers: { 'content-type': 'application/json' } });
       return aeResponse(healthyRows);
     });
     const { buildSummary } = await import('../src/digest.js');
@@ -411,12 +408,12 @@ describe('snapshot recovery safety', () => {
     expect(calls.some((url) => url.includes('api.github.com'))).toBe(false);
   });
 
-  it('a disabled publisher performs only three dataset queries and one request preflight', async () => {
+  it('a disabled publisher performs only three dataset queries and one key check', async () => {
     const fetcher = vi.fn().mockImplementation(async () => aeResponse([]));
     await runScheduled({ cron: ALERT_SCAN_CRON } as ScheduledController, makeEnv(), fetcher);
     const urls = fetcher.mock.calls.map(([url]) => String(url));
     expect(urls.filter((url) => url.includes('analytics_engine'))).toHaveLength(3);
-    expect(urls.filter((url) => url.includes('count_tokens'))).toHaveLength(1);
+    expect(urls.filter((url) => url.includes('openrouter.ai/api/v1/key'))).toHaveLength(1);
     expect(urls).toHaveLength(4);
   });
 });

@@ -24,6 +24,7 @@
 
 	interface Props {
 		assetId: string;
+		onLatestStatus?: (assetId: string, status: string | undefined) => void;
 	}
 
 	interface ReviewRound {
@@ -34,7 +35,7 @@
 		status: string;
 	}
 
-	let { assetId }: Props = $props();
+	let { assetId, onLatestStatus }: Props = $props();
 
 	let comments = $state<ReviewComment[]>([]);
 	let summaries = $state<DecisionSummary[]>([]);
@@ -103,6 +104,7 @@
 			summaries = data.summaries ?? [];
 			events = data.events ?? [];
 			rounds = data.versions;
+			onLatestStatus?.(assetId, rounds[0]?.status);
 			status = 'ready';
 		} catch {
 			status = 'error';
@@ -128,6 +130,7 @@
 			};
 			comments = [...comments, data.comment];
 			rounds = rounds.map((round) => (round.id === data.version.id ? data.version : round));
+			onLatestStatus?.(assetId, rounds[0]?.status);
 			draft = '';
 			gateHold = data.gate ? { ...data.gate, message: data.gate.message || replyGateMessage(data.gate.status) } : null;
 			if (gateHold) toast.success('Reply saved');
