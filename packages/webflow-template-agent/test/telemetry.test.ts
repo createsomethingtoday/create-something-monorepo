@@ -8,8 +8,8 @@ describe('abuse telemetry', () => {
     const writeDataPoint = vi.fn();
     const env = {
       AGENT_ANALYTICS: { writeDataPoint },
-      ANTHROPIC_API_KEY: 'must-not-appear',
-      ANTHROPIC_MODEL: 'claude-opus-4-8',
+      OPENROUTER_API_KEY: 'must-not-appear',
+      ANTHROPIC_MODEL: 'anthropic/claude-opus-4.8',
       ENVIRONMENT: 'test',
       SEARCH_API_BASE: 'https://search.test',
     } as unknown as Env;
@@ -24,7 +24,7 @@ describe('abuse telemetry', () => {
 
     expect(writeDataPoint).toHaveBeenCalledWith({
       indexes: ['turn_settled'],
-      blobs: ['turn_settled', '', 'claude-opus-4-8', 'test'],
+      blobs: ['turn_settled', '', 'anthropic/claude-opus-4.8', 'test'],
       doubles: [2_700, 100, 10, 70],
     });
     expect(JSON.stringify(writeDataPoint.mock.calls)).not.toContain('must-not-appear');

@@ -17,7 +17,23 @@ function toAnthropicMessages(history: ChatRequestMessage[]): Anthropic.Messages.
     }));
 }
 
-const DEFAULT_MODEL = 'claude-opus-4-8';
+const DEFAULT_MODEL = 'anthropic/claude-opus-4.8';
+
+// The model is reached through OpenRouter, which serves the Anthropic Messages
+// API under this base (the SDK adds `/v1/messages`).
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api';
+// OpenRouter removes `strict` from the tools unless the request carries this
+// header. Without it, a tool call can arrive with arguments outside the schema.
+const STRICT_TOOLS_BETA = 'structured-outputs-2025-11-13';
+
+function modelClient(env: Env, options: { fetch?: typeof fetch; maxRetries?: number; timeout?: number } = {}): Anthropic {
+  return new Anthropic({
+    apiKey: env.OPENROUTER_API_KEY,
+    baseURL: OPENROUTER_BASE_URL,
+    defaultHeaders: { 'x-anthropic-beta': STRICT_TOOLS_BETA },
+    ...options,
+  });
+}
 
 // A failed turn, with what the turn used before it failed. `status` is set only
 // when the model API answered with an HTTP error. That means it rejected the
@@ -43,15 +59,18 @@ export interface ModelPreflight {
   detail?: string;
 }
 
-// Sends the Worker's real request shape to the free token-count endpoint. The
-// API checks the key, the model and every tool schema there, so a request it
-// would reject is found before a visitor sends one.
+// The deploy check. Sends the Worker's real request shape with a one-token
+// answer. The API checks the key, the model and every tool schema, so a request
+// it would reject is found before a visitor sends one. This call is billed
+// (input tokens of the prompt and tools), so it runs once per deploy, not on a
+// schedule. OpenRouter has no free token-count route.
 export async function preflightModelRequest(env: Env, fetcher: typeof fetch = fetch): Promise<ModelPreflight> {
   try {
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: 10_000, fetch: fetcher });
-    await client.messages.countTokens({
+    await modelClient(env, { maxRetries: 0, timeout: 30_000, fetch: fetcher }).messages.create({
       model: env.ANTHROPIC_MODEL || DEFAULT_MODEL,
+      max_tokens: 1,
       thinking: { type: 'adaptive' },
+      output_config: { effort: 'low' },
       system: [{ type: 'text', text: SYSTEM_PROMPT }],
       tools: AGENT_TOOLS,
       messages: [{ role: 'user', content: 'preflight' }],
@@ -68,6 +87,32 @@ export async function preflightModelRequest(env: Env, fetcher: typeof fetch = fe
   }
 }
 
+// The scheduled check. Asks OpenRouter's free key route whether the key still
+// works and has credit left: the two causes that stop every turn with no deploy
+// (a revoked key caused the 2026-12-03 outage, CRE-2729).
+export async function preflightModelKey(env: Env, fetcher: typeof fetch = fetch): Promise<ModelPreflight> {
+  try {
+    const response = await fetcher(`${OPENROUTER_BASE_URL}/v1/key`, {
+      headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 401 || response.status === 403) {
+      return { state: 'rejected', status: response.status, detail: 'OpenRouter does not accept the key.' };
+    }
+    if (!response.ok) return { state: 'unknown', status: response.status };
+    const body = (await response.json()) as { data?: { limit_remaining?: number | null } };
+    const remaining = body.data?.limit_remaining;
+    if (typeof remaining === 'number' && remaining <= 0) {
+      // 402 (payment required) labels this case in the alert. It is set here,
+      // not read from a response.
+      return { state: 'rejected', status: 402, detail: 'The OpenRouter key has used its credit limit.' };
+    }
+    return { state: 'accepted' };
+  } catch {
+    return { state: 'unknown' };
+  }
+}
+
 // Runs the streaming tool loop for one user turn, emitting SSE events via
 // `emit`. Text streams as it generates; display_results tool calls become
 // `display` events with server-enriched items.
@@ -77,7 +122,7 @@ export async function runAgentTurn(
   emit: (event: AgentSseEvent) => void,
   context?: ChatContext,
 ): Promise<AgentUsage> {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const client = modelClient(env);
   const executor = new TemplateToolExecutor(env);
   executor.seedFromContext(context);
   const model = env.ANTHROPIC_MODEL || DEFAULT_MODEL;
