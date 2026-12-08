@@ -141,11 +141,11 @@ describe('the automatic start in the browser', () => {
 
 	it('reads the two settings; the automatic start is off when the maker is off or the answer fails', async () => {
 		const { thumbnailMakerSettings } = await import('./thumbnail-maker-client');
-		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: true, autoStart: true }))).toEqual({ enabled: true, autoStart: true });
-		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: true }))).toEqual({ enabled: true, autoStart: false });
-		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: false, autoStart: true }))).toEqual({ enabled: false, autoStart: false });
-		expect(await thumbnailMakerSettings('recOwn', async () => answer({}, 500))).toEqual({ enabled: false, autoStart: false });
-		expect(await thumbnailMakerSettings('recOwn', async () => { throw new Error('offline'); })).toEqual({ enabled: false, autoStart: false });
+		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: true, autoStart: true }))).toEqual({ enabled: true, autoStart: true, known: true });
+		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: true }))).toEqual({ enabled: true, autoStart: false, known: true });
+		expect(await thumbnailMakerSettings('recOwn', async () => answer({ enabled: false, autoStart: true }))).toEqual({ enabled: false, autoStart: false, known: true });
+		expect(await thumbnailMakerSettings('recOwn', async () => answer({}, 500))).toEqual({ enabled: false, autoStart: false, known: false });
+		expect(await thumbnailMakerSettings('recOwn', async () => { throw new Error('offline'); })).toEqual({ enabled: false, autoStart: false, known: false });
 	});
 
 	it('asks one time, with no body and no address, and gives the run or the refusal', async () => {
