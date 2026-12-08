@@ -230,3 +230,10 @@ test('list_queue and my_queue name changesRequestedKind and its values', () => {
     }
   }
 });
+
+test('complete_admin_template description names the Template only readback, so it can be found from the tool list', () => {
+  const { descriptions } = harness({});
+  const description = descriptions.get('template_review_complete_admin_template') ?? '';
+  assert.match(description, /sent_template_only/);
+  assert.match(description, /template_review_prepare_admin_template_verify/);
+});

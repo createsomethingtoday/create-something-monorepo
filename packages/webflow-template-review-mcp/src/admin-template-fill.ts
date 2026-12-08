@@ -206,6 +206,20 @@ function adminDescription(value: string | undefined): { value?: string; warning?
   };
 }
 
+const PRIMARY_TAG_MAX_LENGTH = 60;
+
+/** The Admin route rejects a Primary Tag over 60 characters. Cut at a word boundary and say so. */
+function limitPrimaryTag(tag: string | undefined): { value?: string; warning?: string } {
+  if (!tag || tag.length <= PRIMARY_TAG_MAX_LENGTH) return { value: tag };
+  const cut = tag.slice(0, PRIMARY_TAG_MAX_LENGTH + 1);
+  const boundary = cut.lastIndexOf(' ');
+  const value = (boundary > 0 ? cut.slice(0, boundary) : tag.slice(0, PRIMARY_TAG_MAX_LENGTH)).trimEnd();
+  return {
+    value,
+    warning: `Primary Tag exceeded the Webflow Admin ${PRIMARY_TAG_MAX_LENGTH} character limit and was shortened to "${value}" in admin_form.extMainTag.`,
+  };
+}
+
 function buildFormData(context: TemplateReviewContext): AdminTemplateFillFormData {
   const asset = context.asset;
   const price = priceUsd(context);
@@ -213,7 +227,8 @@ function buildFormData(context: TemplateReviewContext): AdminTemplateFillFormDat
   const categoryCmsSlugs = asset?.categoryCmsSlugs ?? [];
   const categoryGroupDisplayNames = asset?.categoryGroupDisplayNames ?? [];
   const adminCategory = deriveAdminCategory(categoryNames, categoryGroupDisplayNames, categoryCmsSlugs);
-  const primaryTag = derivePrimaryTag(categoryNames, categoryCmsSlugs, categoryGroupDisplayNames);
+  const primaryTagLimited = limitPrimaryTag(derivePrimaryTag(categoryNames, categoryCmsSlugs, categoryGroupDisplayNames));
+  const primaryTag = primaryTagLimited.value;
   const normalizedType = normalizeAdminTemplateType(asset?.adminRecommendedType);
   const description = adminDescription(asset?.descriptionShort);
   const priceCents = price === undefined ? undefined : Math.round(price * 100);
@@ -247,7 +262,9 @@ function buildFormData(context: TemplateReviewContext): AdminTemplateFillFormDat
       type: normalizedType,
       cost: priceCents === undefined ? undefined : String(priceCents),
     },
-    ...(description.warning ? { admin_form_warnings: [description.warning] } : {}),
+    ...(description.warning || primaryTagLimited.warning
+      ? { admin_form_warnings: [description.warning, primaryTagLimited.warning].filter((warning): warning is string => Boolean(warning)) }
+      : {}),
   };
 }
 
