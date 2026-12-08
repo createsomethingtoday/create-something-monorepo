@@ -41,7 +41,7 @@
   import { pan, reveal } from '$lib/motion/actions';
   import { trackEvent } from '$lib/utils/analytics';
   import { computeTemplateHealth, isTemplateSearchSuppressed } from '$lib/utils/template-health';
-  import { isReviewFeedbackReleased } from '$lib/utils/review-status';
+  import { isReviewFeedbackReleased, isSilencedReviewStatus } from '$lib/utils/review-status';
   import {
     APP_SUBMISSION_FORM_URL,
     APP_UPDATE_GUIDANCE,
@@ -78,6 +78,10 @@
 
   // Use reactive state so updates refresh the view
   let asset = $state<Asset>(getInitialAsset());
+  let threadStatusLabel = $state<string>();
+  function syncThreadStatus(assetId: string, status: string | undefined) {
+    if (asset.id === assetId) threadStatusLabel = status;
+  }
 
   // Smart default tab based on asset status
   // - Pending/Review assets: Show Timeline (most actionable)
@@ -112,8 +116,10 @@
     if (nextAsset === lastSyncedAsset) return;
 
     const previousId = lastSyncedAsset.id;
+    const assetBeforeUpdateStatus = lastSyncedAsset.latestReviewStatus;
     lastSyncedAsset = nextAsset;
     asset = nextAsset;
+    if (nextAsset.id !== previousId || nextAsset.latestReviewStatus !== assetBeforeUpdateStatus) threadStatusLabel = undefined;
 
     // A plain invalidation of the same asset keeps whichever tab the user is
     // reading; a genuine A -> B navigation recomputes the default tab.
@@ -746,13 +752,14 @@
           class="tab-content"
         >
           <div class="timeline-tab-stack">
-            <TimelineCard {asset} releasedFeedback={data.releasedFeedbackSnapshot} />
+            <TimelineCard {asset} releasedFeedback={data.releasedFeedbackSnapshot}
+              threadStatusLabel={isSilencedReviewStatus(asset.latestReviewStatus) ? threadStatusLabel : undefined} />
             {#if data.reviewCommentsEnabled}
               <!-- Keyed: client-side navigation reuses this page, and the card must not keep another asset's thread or draft. -->
               {#key asset.id}
                 <!-- A new card for each asset: the page is reused when the reader moves between assets. -->
                 {#key asset.id}
-                  <ReviewThreadCard assetId={asset.id} />
+                  <ReviewThreadCard assetId={asset.id} onLatestStatus={syncThreadStatus} />
                 {/key}
               {/key}
             {/if}

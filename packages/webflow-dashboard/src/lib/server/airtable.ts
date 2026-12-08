@@ -52,6 +52,7 @@ const ASSETS_PARTNERSHIP_APP_FIELD_ID = 'fldzZ2Zo8a7vtIMT3';
 // Version Number and 📝Review Status on 🖌️Asset Versions.
 const ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID = 'fldn2ImbgwKfCdWWA';
 const ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID = 'flde8Huk5NRIdm2wZ';
+const ASSET_VERSIONS_STATUS_MODIFIED_AT_FIELD_ID = 'fldBA6qykBuPlQjEW';
 const ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID = 'fldjYFJMGTerFYlol';
 const ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID = 'fldWTKKh989L4lTTB';
 
@@ -1004,6 +1005,7 @@ export function mapAssetVersionRecord(record: {
  * creatorReviewStatusLabel before it reaches a creator.
  */
 export interface ReviewRound {
+	statusModifiedAt?: string;
 	id: string;
 	versionNumber: number;
 	reviewType?: string;
@@ -2139,7 +2141,8 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 						ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID,
 						ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID,
 						ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID,
-						ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID
+						ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID,
+						ASSET_VERSIONS_STATUS_MODIFIED_AT_FIELD_ID
 					],
 					returnFieldsByFieldId: true,
 					sort: [{ field: ASSET_VERSIONS_VERSION_NUMBER_FIELD_ID, direction: 'desc' }]
@@ -2156,6 +2159,7 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 						versionNumber,
 						reviewType: firstString(row.fields[ASSET_VERSIONS_REVIEW_TYPE_FIELD_ID]),
 						submittedAt: firstString(row.fields[ASSET_VERSIONS_SUBMITTED_AT_FIELD_ID]),
+						statusModifiedAt: firstString(row.fields[ASSET_VERSIONS_STATUS_MODIFIED_AT_FIELD_ID]),
 						rawStatus
 					}
 				];
@@ -2170,18 +2174,21 @@ export function getAirtableClient(env: AirtableEnv | undefined) {
 		 * Airtable has no conditional write; this narrows the window, it does
 		 * not close it.
 		 */
-		async markRoundResponded(versionId: string): Promise<boolean> {
+		async markRoundResponded(versionId: string, expected?: { rawStatus: string; statusModifiedAt: string }): Promise<boolean> {
 			try {
 				const current = await base(TABLES.ASSET_VERSIONS)
 					.select({
 						filterByFormula: `RECORD_ID() = ${airtableFormulaValue(versionId)}`,
-						fields: [ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID],
+						fields: [ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID, ASSET_VERSIONS_STATUS_MODIFIED_AT_FIELD_ID],
 						returnFieldsByFieldId: true,
 						maxRecords: 1
 					})
 					.firstPage();
 				const rawStatus = firstString(current[0]?.fields[ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID]);
-				if (rawStatus?.trim() !== '📤Changes Requested') return false;
+				if (expected) {
+					if (expected.rawStatus !== '📤Changes Requested (No Notification)' || rawStatus !== expected.rawStatus ||
+						firstString(current[0]?.fields[ASSET_VERSIONS_STATUS_MODIFIED_AT_FIELD_ID]) !== expected.statusModifiedAt) return false;
+				} else if (rawStatus?.trim() !== '📤Changes Requested') return false;
 
 				await base(TABLES.ASSET_VERSIONS).update(versionId, {
 					[ASSET_VERSIONS_REVIEW_STATUS_FIELD_ID]: '🔁Response to Review'
