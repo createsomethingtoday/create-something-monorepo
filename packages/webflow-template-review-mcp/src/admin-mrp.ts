@@ -158,8 +158,8 @@ export async function createMrpTemplate(
 /**
  * Body for PUT /admin/api/mrp/airtable when finishing a template's Admin
  * fields (updateMRPViaAirtable). Partial update: only present fields are $set.
- * templateMetadata.extCategory/extMainTag land on the legacy Template; until
- * webflow/webflow#123284 ships the route accepts them but does not store them.
+ * templateMetadata.extCategory/extMainTag land on the legacy Template only, so
+ * readMrp does not return them. extMainTag has a 60 character limit on the route.
  */
 export interface MrpTemplateUpdateFields {
   name?: string;
