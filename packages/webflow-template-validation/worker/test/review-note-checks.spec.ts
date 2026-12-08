@@ -586,7 +586,8 @@ describe('Licenses and form label checks (owner ruling of December 8, 2026)', ()
 				'<p>Videos: YouTube, license link on each video.</p>',
 				'<ul><li>Photos: Unsplash license</li><li>Hero video: <a href="https://www.pexels.com/license/">Pexels</a></li></ul>',
 				'<div class="row"><div class="cell">Video</div><div class="cell"><a href="https://www.pexels.com/license/">Pexels License</a></div></div>',
-				'<div><h3>Videos</h3><div><a href="https://www.pexels.com/license/">Pexels License</a></div></div>'
+				'<div><h3>Videos</h3><div><a href="https://www.pexels.com/license/">Pexels License</a></div></div>',
+				'<div><h2><strong>Videos</strong></h2><p><a href="https://www.pexels.com/license/">Pexels License</a></p></div>'
 			]) {
 				expect(issueOf('licenses-asset-type-not-listed', [home, licensesOf(body)]), body).toBeUndefined();
 			}

@@ -410,13 +410,15 @@ function collectLicenseEntries(elements: MarkupNode[]): string[] {
 		if (entries.size >= MAX_ENTRIES) break;
 		if (ancestors(el).some(skip) || skip(el)) continue;
 		const own = normalize((el.children ?? []).filter((child) => child.type === 'text').map((child) => child.data ?? '').join(' '));
-		if (!own) continue;
+		// A heading whose text is inside an inline element (<h2><strong>Videos</strong></h2>) has no text of its own, but it still opens a section.
+		const isHeading = /^h[1-6]$/.test(el.name ?? '');
+		if (!own && !isHeading) continue;
 		let current: MarkupNode | null | undefined = el;
-		for (let level = 0; level < 3 && current && current.name !== 'body' && current.name !== 'html'; level++, current = current.parent) {
+		for (let level = 0; own && level < 3 && current && current.name !== 'body' && current.name !== 'html'; level++, current = current.parent) {
 			const value = read([current]);
 			if (value.length <= MAX_ENTRY_CHARS && !LICENSES_INTRO.test(value)) entries.add(value);
 		}
-		if (/^h[1-6]$/.test(el.name ?? '') && el.parent) {
+		if (isHeading && el.parent) {
 			const siblings = (el.parent.children ?? []).filter((child) => child.name);
 			const following: MarkupNode[] = [];
 			for (const sibling of siblings.slice(siblings.indexOf(el) + 1)) {
