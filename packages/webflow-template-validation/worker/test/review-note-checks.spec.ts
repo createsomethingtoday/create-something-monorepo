@@ -552,6 +552,11 @@ describe('Licenses and form label checks (owner ruling of December 8, 2026)', ()
 			expect(detail('form-labels-missing', [page('/contact', NAV + markup + FOOTER)])![0].detail).toContain('1 input(s)');
 		});
 
+		it('lets a wrapping label name only its first control', () => {
+			const markup = form('<label>Full name<input class="w-input" type="text" id="first"/><input class="w-input" type="text" id="last"/></label>');
+			expect(detail('form-labels-missing', [page('/contact', NAV + markup + FOOTER)])![0].detail).toBe('1 input(s) without a label: text input "last"');
+		});
+
 		it('passes a form whose inputs have a linked label, a wrapping label or an aria-label', () => {
 			const markup = form(
 				'<label for="n">Name</label>' + input('id="n"') + '<label class="w-checkbox"><input type="checkbox" name="agree"/><span>I agree</span></label>' +

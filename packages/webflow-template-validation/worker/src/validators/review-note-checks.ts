@@ -363,7 +363,7 @@ function findUnlabeledInputs(elements: MarkupNode[]): ReviewNotePageData['unlabe
 				field.attribs?.['aria-label'] !== undefined ||
 				field.attribs?.['aria-labelledby'] !== undefined ||
 				// An explicit "for" overrides the wrapping: the wrapping label counts only when it has no "for" or the "for" is this input.
-				ancestors(field).some((parent) => parent.name === 'label' && (attr(parent, 'for') === '' || attr(parent, 'for') === id));
+				ancestors(field).some((parent) => parent.name === 'label' && (attr(parent, 'for') === '' ? firstLabelable(parent) === field : attr(parent, 'for') === id));
 			if (labelled) continue;
 			unlabeled.push({
 				tag: field.name,
@@ -375,6 +375,11 @@ function findUnlabeledInputs(elements: MarkupNode[]): ReviewNotePageData['unlabe
 		}
 	}
 	return unlabeled;
+}
+
+/** The control that a label without a "for" attribute labels: its first labelable descendant. */
+function firstLabelable(label: MarkupNode): MarkupNode | undefined {
+	return renderedDescendants(label).find((el) => el.name === 'textarea' || el.name === 'select' || el.name === 'button' || (el.name === 'input' && attr(el, 'type').toLowerCase() !== 'hidden'));
 }
 
 /** A row of 3 or more logo images (in the content, not the navbar or the footer), or a marquee that holds 3 or more images. */
