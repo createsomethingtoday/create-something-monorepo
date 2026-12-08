@@ -156,20 +156,27 @@ function tagFromCategoryName(value: string): string | undefined {
   if (/\bagency\b/.test(normalizedValue)) return 'Agency';
   if (/\bportfolio\b/.test(normalizedValue)) return 'Portfolio';
 
+  // normalize() is for matching only. The tag keeps the name as written ("&", casing).
+  const written = value.replace(/\s+/g, ' ').trim();
   for (const category of WEBFLOW_ADMIN_TEMPLATE_CATEGORIES) {
-    const normalizedCategory = normalize(category);
-    if (normalizedValue.startsWith(`${normalizedCategory} `)) {
-      const suffix = normalizedValue.slice(normalizedCategory.length).trim();
-      return suffix ? titleCase(suffix) : undefined;
-    }
+    const prefix = categoryPrefixPattern(category);
+    if (prefix.test(written)) return written.replace(prefix, '').trim() || undefined;
   }
 
-  return titleCase(normalizedValue.replace(/\b(websites?|templates?)\b/g, '').trim());
+  return written.replace(/\b(websites?|templates?)\b/gi, ' ').replace(/\s+/g, ' ').trim() || undefined;
+}
+
+/** Matches an Admin category at the start of a name, with "&" or "and", then a separator. */
+function categoryPrefixPattern(category: string): RegExp {
+  const words = category.split(/\s+/).map((word) => (word === '&' ? '(?:&|and)' : word));
+  return new RegExp(`^${words.join('[^a-z0-9]+')}[^a-z0-9]+`, 'i');
 }
 
 function tagFromCategorySlug(value: string): string | undefined {
   const withoutSuffix = value.replace(/-?websites?$/i, '').replace(/-?templates?$/i, '').replace(/-/g, ' ');
-  return tagFromCategoryName(withoutSuffix);
+  // A slug has no casing, so title case applies here only.
+  const tag = tagFromCategoryName(withoutSuffix);
+  return tag ? titleCase(tag) : undefined;
 }
 
 function derivePrimaryTag(categoryNames: string[], categorySlugs: string[], categoryGroupNames: string[]): string | undefined {

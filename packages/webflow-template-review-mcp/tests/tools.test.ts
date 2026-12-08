@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { buildAdminTemplateFillConsoleScript } from '../src/admin-template-fill.js';
+import { buildAdminTemplateFillConsoleScript, prepareAdminTemplateFill } from '../src/admin-template-fill.js';
 import type { AirtableClient } from '../src/airtable.js';
 import { RUBRIC_DIMENSIONS } from '../src/comprehensive-review-contract.js';
 import { resolveOAuthAccess, SCOPE_WRITE } from '../src/oauth-access.js';
@@ -1641,6 +1641,23 @@ test('prepare_admin_template_fill generates read-only admin form data and fill-o
   assert.match(bundle.console_script, /does not submit/i);
   assert.match(bundle.bookmarklet, /^javascript:/);
   assert.ok(bundle.safety_boundary.some((item) => item.includes('does not write Airtable')));
+});
+
+test('admin fill keeps the Primary Tag as the subcategory name is written', () => {
+  const tagFor = (asset: Record<string, unknown>) => {
+    const context = adminFillContext();
+    return prepareAdminTemplateFill(
+      { ...context, asset: { ...context.asset, categoryCmsSlugs: [], categoryGroupDisplayNames: [], ...asset } } as never,
+      { includeBookmarklet: false },
+    ).form_data.admin_form.extMainTag;
+  };
+
+  assert.equal(tagFor({ categoryNames: ['Software & SaaS'] }), 'Software & SaaS');
+  assert.equal(tagFor({ categoryNames: ['Food & Drink Restaurant'] }), 'Restaurant');
+  assert.equal(tagFor({ categoryNames: ['Business Consulting & Coaching'] }), 'Consulting & Coaching');
+  assert.equal(tagFor({ categoryNames: ['Creative Agency'] }), 'Agency');
+  // A slug has no casing or "&", so title case is the fallback.
+  assert.equal(tagFor({ categoryNames: [], categoryCmsSlugs: ['software-saas-websites'] }), 'Software Saas');
 });
 
 test('generated admin fill script targets the real Webflow Admin field names', () => {

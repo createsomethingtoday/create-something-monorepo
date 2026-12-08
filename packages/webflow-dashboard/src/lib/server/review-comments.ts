@@ -181,19 +181,23 @@ export function getReviewCommentsClient(env: ReviewCommentsEnv, fetcher: typeof 
 	}
 
 	return {
-		async listForAsset(assetId: string, creatorEmail: string): Promise<ReviewComment[]> {
-			const comments = await call<ReviewComment[]>(
+		async listForAsset(assetId: string, creatorEmail: string, restoredVersionId?: string): Promise<ReviewComment[]> {
+			const comments = await call<Array<ReviewComment & { authorEmail?: string }>>(
 				`/v1/assets/${encodeURIComponent(assetId)}/comments`,
 				creatorEmail
 			);
-			return releasedOnly(comments);
+			const owner = creatorEmail.trim().toLowerCase();
+			return releasedOnly(comments.filter((comment) =>
+				comment.versionRef !== restoredVersionId || comment.authorRole !== 'creator' ||
+				comment.authorEmail?.trim().toLowerCase() === owner
+			));
 		},
 
 		/**
 		 * Decision summaries of the rounds that have released feedback. A failure
 		 * is not fatal: the thread still shows its comments, so this returns [].
 		 */
-		async listSummariesByAsset(assetId: string, creatorEmail: string): Promise<DecisionSummary[]> {
+		async listSummariesByAsset(assetId: string, creatorEmail: string, strict = false): Promise<DecisionSummary[]> {
 			try {
 				const summaries = await call<DecisionSummary[]>(
 					`/v1/assets/${encodeURIComponent(assetId)}/summaries`,
@@ -201,6 +205,7 @@ export function getReviewCommentsClient(env: ReviewCommentsEnv, fetcher: typeof 
 				);
 				return Array.isArray(summaries) ? summaries.map(toCreatorSummary) : [];
 			} catch (err) {
+				if (strict) throw err;
 				console.error(
 					'[Review comments] Decision summaries unavailable:',
 					err instanceof ReviewCommentsError ? err.status : 'unknown',
@@ -215,12 +220,13 @@ export function getReviewCommentsClient(env: ReviewCommentsEnv, fetcher: typeof 
 		 * comments, such as "the review started". A failure is not fatal: the
 		 * thread still shows its comments, so this returns [].
 		 */
-		async listEventsByAsset(assetId: string, creatorEmail: string): Promise<ReviewEvent[]> {
+		async listEventsByAsset(assetId: string, creatorEmail: string, strict = false): Promise<ReviewEvent[]> {
 			try {
 				return toCreatorEvents(
 					await call<unknown>(`/v1/assets/${encodeURIComponent(assetId)}/events`, creatorEmail)
 				);
 			} catch (err) {
+				if (strict) throw err;
 				console.error(
 					'[Review comments] Review events unavailable:',
 					err instanceof ReviewCommentsError ? err.status : 'unknown',

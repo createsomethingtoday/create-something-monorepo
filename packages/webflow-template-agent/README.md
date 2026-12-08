@@ -18,14 +18,20 @@ and fixture-only tests. Tests never send Slack messages or write a GitHub file.
 ## Deploy
 
 `pnpm run deploy` first runs `pnpm run preflight`. The preflight sends the Worker's
-request shape to the model API's free token-count endpoint and stops the deploy
-when the API rejects it. It needs `ANTHROPIC_API_KEY` or `WEBFLOW_ANTHROPIC_KEY`,
-so run the deploy under `infisical run`. `SKIP_MODEL_PREFLIGHT=1` deploys without
-the check.
+real request shape to the model API with a one-token answer, and stops the deploy
+when the API rejects it. The call is billed (a few cents). It needs
+`OPENROUTER_API_KEY`, so run the deploy under `infisical run`.
+`SKIP_MODEL_PREFLIGHT=1` deploys without the check.
 
-The hourly scan runs the same check (A8) and reports when no turn completed in
-24 hours while turns were attempted (A7). `/telemetry/summary` lists the active
-findings in `alerts`.
+The model is reached through OpenRouter's Anthropic Messages route
+(`https://openrouter.ai/api`). The Worker secret is `OPENROUTER_API_KEY`, and
+`ANTHROPIC_MODEL` holds an OpenRouter model id. OpenRouter keeps `strict` on the
+tools only when the request carries the `structured-outputs-2025-11-13` beta
+header, which the Worker sets.
+
+The hourly scan asks OpenRouter's free key route whether the key still works and
+has credit left (A8). It reports when no turn completed in 24 hours while turns
+were attempted (A7). `/telemetry/summary` lists the active findings in `alerts`.
 
 ## Failed turns
 
