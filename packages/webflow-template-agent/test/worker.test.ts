@@ -8,7 +8,7 @@ import type { Env } from '../src/types.js';
 
 function testEnv(): Env {
   return {
-    ANTHROPIC_API_KEY: 'test-key',
+    OPENROUTER_API_KEY: 'test-key',
     SEARCH_API_BASE: 'https://search.test',
     ALLOWED_ORIGINS: 'https://webflow.com',
     ENVIRONMENT: 'test',

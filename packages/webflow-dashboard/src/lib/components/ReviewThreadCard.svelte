@@ -23,6 +23,7 @@
 
 	interface Props {
 		assetId: string;
+		onLatestStatus?: (assetId: string, status: string | undefined) => void;
 	}
 
 	interface ReviewRound {
@@ -33,7 +34,7 @@
 		status: string;
 	}
 
-	let { assetId }: Props = $props();
+	let { assetId, onLatestStatus }: Props = $props();
 
 	let comments = $state<ReviewComment[]>([]);
 	let summaries = $state<DecisionSummary[]>([]);
@@ -100,6 +101,7 @@
 			summaries = data.summaries ?? [];
 			events = data.events ?? [];
 			rounds = data.versions;
+			onLatestStatus?.(assetId, rounds[0]?.status);
 			status = 'ready';
 		} catch {
 			status = 'error';
@@ -121,6 +123,7 @@
 			const data = (await response.json()) as { comment: ReviewComment; version: ReviewRound };
 			comments = [...comments, data.comment];
 			rounds = rounds.map((round) => (round.id === data.version.id ? data.version : round));
+			onLatestStatus?.(assetId, rounds[0]?.status);
 			draft = '';
 			toast.success('Reply sent to the review team');
 		} catch {

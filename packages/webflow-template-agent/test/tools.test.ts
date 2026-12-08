@@ -4,7 +4,7 @@ import { AGENT_TOOLS, toolsForBrief, buildSearchUrl, TemplateToolExecutor, TEMPL
 import type { Env, TemplateSearchItem } from '../src/types.js';
 
 const ENV: Env = {
-  ANTHROPIC_API_KEY: 'test-key',
+  OPENROUTER_API_KEY: 'test-key',
   SEARCH_API_BASE: 'https://search.test',
 };
 
