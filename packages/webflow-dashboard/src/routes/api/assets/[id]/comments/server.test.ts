@@ -48,7 +48,7 @@ beforeEach(() => {
   getReviewRounds.mockReset();
   grantRead.mockResolvedValue(null);
   getAssetForOwner.mockResolvedValue({
-    asset: { id: 'recAsset1', type: 'App', websiteUrl: 'https://creator-site.webflow.io' },
+    asset: { id: 'recAsset1', type: 'Template', websiteUrl: 'https://creator-site.webflow.io' },
     isOwner: true
   });
   getReviewRounds.mockResolvedValue([
@@ -208,6 +208,7 @@ describe('GET /api/assets/[id]/comments', () => {
   });
 
   it('is off for asset types outside REVIEW_COMMENTS_ASSET_TYPES', async () => {
+    getAssetForOwner.mockResolvedValue({ asset: { id: 'recAsset1', type: 'App' }, isOwner: true });
     const env = { ...ENV, REVIEW_COMMENTS_ASSET_TYPES: 'Template' };
     await expect(GET(event('GET', undefined, env))).rejects.toMatchObject({ status: 404 });
     expect(workerFetch).not.toHaveBeenCalled();
@@ -780,6 +781,25 @@ describe('reply gate on a reply in a restored conversation', () => {
       expect(response.status).toBe(201);
       expect(await response.json()).not.toHaveProperty('gate');
       expect(markRoundResponded).toHaveBeenCalledWith('recVer2', { rawStatus: silentStatus, statusModifiedAt });
+    }
+  });
+
+  it('an App listing is not gated, in a restored conversation or not: the reply requeues as before', async () => {
+    for (const restored of [true, false]) {
+      vi.clearAllMocks();
+      getAssetForOwner.mockResolvedValue({
+        asset: { id: 'recAsset1', type: 'App', websiteUrl: 'https://app.example' },
+        isOwner: true
+      });
+      if (restored) supportGrant();
+      else getReviewRounds.mockResolvedValue([{ id: 'recVer2', versionNumber: 2, rawStatus: '📤Changes Requested' }]);
+      markRoundResponded.mockResolvedValue(true);
+      route({ status: 'fail', decision: 'hold', blocking: [] });
+      const response = await send(GATE_ENV);
+      expect(response.status).toBe(201);
+      expect(await response.json()).not.toHaveProperty('gate');
+      expect(gateCalls()).toHaveLength(0);
+      expect(markRoundResponded).toHaveBeenCalled();
     }
   });
 });

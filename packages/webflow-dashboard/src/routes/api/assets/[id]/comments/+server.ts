@@ -7,6 +7,7 @@ import {
 	ReviewCommentsError
 } from '$lib/server/review-comments';
 import { checkReplyGate } from '$lib/server/reply-gate';
+import { isAppAssetType } from '$lib/utils/asset-actions';
 import { visibleThread } from '$lib/utils/review-decision-summary';
 import { creatorReviewStatusLabel, isSilencedReviewStatus } from '$lib/utils/review-status';
 
@@ -190,8 +191,12 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 		// A creator reply in a restored conversation is gated like any reply to Changes Requested.
 		// With the policy off (the default) this is a no-op. On a hold, the reply stays saved and
 		// the round status stays as it is.
+		// The gate checks a template's published site, so an App listing is not gated: its reply
+		// returns the review to the queue as before.
 		const gateReply = async () =>
-			(
+			isAppAssetType(asset?.type)
+				? undefined
+				: (
 				await checkReplyGate(platform?.env, {
 					assetId: params.id,
 					websiteUrl: asset?.websiteUrl ?? '',
