@@ -21,19 +21,24 @@ export const THUMBNAIL_MAKER_TEXT = {
 	pinnedWarning:
 		'Your page holds an element in place while the page scrolls (for example a sticky image). It can show twice in this image. Look at the image before you use it.',
 	imagesWarning: 'Some images on your page were not loaded in this image. Look at the image before you use it.',
-	failed: 'We could not make options from your site. You can upload your own images, or try again.',
-	redirect: 'Your published site redirects to another address, so we could not open it. You can upload your own images.',
+	failed: 'We could not make options from your site. Try again later, or open a support ticket.',
+	redirect: 'Your published site redirects to another address, so we could not open it. Remove the redirect and try again, or open a support ticket.',
 	busy: 'Your last run is not finished. Wait a moment, then try again.',
 	noAddress: 'Options need the published webflow.io address of this template (https://your-site.webflow.io).',
 	expired: 'These options are no longer stored. Make them again.',
-	uploadFailed: 'We could not add the images. Your listing is not changed. Try again, or upload your own images.',
-	unavailable: 'Thumbnail options are not available now. You can upload your own images.'
+	uploadFailed: 'We could not add the images. Your listing is not changed. Try again later, or open a support ticket.',
+	unavailable: 'Thumbnail options are not available now. Try again later, or open a support ticket.',
+	// Shown where the upload control was: template thumbnails come from the options only.
+	optionsOnly: 'Template thumbnails come from the thumbnail options. You cannot upload your own image.',
+	optionsOnlyEmpty: 'No image yet. Choose one from the thumbnail options.',
+	hoverLabel: 'Secondary Thumbnail Image',
+	hoverDescription: 'The hover image that you choose in the thumbnail options.'
 } as const;
 
 /** The text for the limit, with the wait in whole minutes. */
 export function thumbnailLimitText(retryAfterSeconds: number | undefined): string {
 	const minutes = Math.max(1, Math.ceil((retryAfterSeconds ?? 60) / 60));
-	return `You reached the limit of runs for now. Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}. You can still upload your own images.`;
+	return `You reached the limit of runs for now. Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`;
 }
 
 /** The text for one warning of one file. */
