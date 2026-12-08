@@ -3894,10 +3894,10 @@ describe('stored runs route (read-only)', () => {
 		return { bucket, calls };
 	}
 
-	function artifact(siteId: string, submittedAt: string, hash: string, results: unknown) {
+	function artifact(siteId: string, submittedAt: string, hash: string, results: unknown, workerVersion?: string) {
 		return {
 			key: `validator-app-results/site=${siteId}/${submittedAt.replace(/[^0-9A-Za-z-]+/g, '-')}_${hash}.json`,
-			body: JSON.stringify({ schema_version: 'validator_app_results_submission.v0.2', site_id: siteId, submitted_at: submittedAt, correlation_id: `c-${hash}`, payload_hash: hash, validation_results: results })
+			body: JSON.stringify({ schema_version: 'validator_app_results_submission.v0.2', site_id: siteId, submitted_at: submittedAt, correlation_id: `c-${hash}`, payload_hash: hash, ...(workerVersion ? { worker_version: workerVersion } : {}), validation_results: results })
 		};
 	}
 
@@ -3958,6 +3958,38 @@ describe('stored runs route (read-only)', () => {
 		expect(calls.put).toBe(0);
 		expect(calls.delete).toBe(0);
 		expect(calls.list).toBeGreaterThan(0);
+	});
+
+	it('returns the stored workerVersion for every run that has it, and null for a run stored before it was recorded', async () => {
+		const old = artifact('site_ver', '2026-06-01T09:00:00.000Z', 'hash1', passing);
+		const mid = artifact('site_ver', '2026-06-02T10:00:00.000Z', 'hash2', passing, '2.34.0');
+		const last = artifact('site_ver', '2026-06-03T10:00:00.000Z', 'hash3', passing, '2.35.0');
+		const { bucket } = bucketWith({ [old.key]: old.body, [mid.key]: mid.body, [last.key]: last.body });
+		const env = { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		const all = (await (await get('siteId=site_ver', env)).json()) as any;
+		expect(all.runs.map((r: any) => r.workerVersion)).toEqual(['2.35.0', '2.34.0', null]);
+		const one = (await (await get('siteId=site_ver&runId=2026-06-02T10-00-00-000Z_hash2', env)).json()) as any;
+		expect(one.run.workerVersion).toBe('2.34.0');
+	});
+
+	it('writes the worker version that received the submit into the stored run object', async () => {
+		const objects: Record<string, string> = {};
+		const { bucket } = bucketWith(objects);
+		const env = { VALIDATOR_RESULT_ARTIFACTS: bucket, VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN: TOKEN, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		const submit = await worker.fetch(
+			new Request('https://validation-worker.createsomething.workers.dev/app-validator/submit', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Origin: 'https://app.webflow.com' },
+				body: JSON.stringify({ siteId: 'site_ver_put', siteName: 'Ver Put', siteUrl: 'https://ver-put.webflow.io', validationResults: { url: 'https://ver-put.webflow.io', ...passing } })
+			}),
+			env as any,
+			createExecutionContext()
+		);
+		expect(submit.status).toBe(200);
+		const stored = JSON.parse(Object.values(objects)[0]);
+		expect(stored.worker_version).toMatch(/^\d+\.\d+\.\d+$/);
+		const answer = (await (await get('siteId=site_ver_put', env)).json()) as any;
+		expect(answer.runs[0].workerVersion).toBe(stored.worker_version);
 	});
 
 	it('is read-only for worker state: no latest_lookup usage event, and it adds the latest-result state when it has no object', async () => {

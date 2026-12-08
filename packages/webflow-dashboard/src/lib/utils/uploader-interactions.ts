@@ -69,3 +69,17 @@ export function canAcceptCarouselFiles(options: {
 		}) > 0
 	);
 }
+
+/** The thumbnail maker setting of a listing, as the edit form knows it. */
+export type ThumbnailMakerSetting = 'unknown' | 'on' | 'off';
+
+/**
+ * Template thumbnails come from the thumbnail options only: the edit form shows
+ * the two images with no upload control. The upload control stays for other
+ * asset types, and for a template only when the maker is off (then there are
+ * no options to choose from). While the setting is not known, a template shows
+ * no upload control.
+ */
+export function isThumbnailOptionsOnly(assetType: string, maker: ThumbnailMakerSetting): boolean {
+	return assetType === 'Template' && maker !== 'off';
+}

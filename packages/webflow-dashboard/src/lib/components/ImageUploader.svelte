@@ -24,6 +24,9 @@
 		disabled?: boolean;
 		/** Upload type for thumbnail validation */
 		uploadType?: 'image' | 'thumbnail';
+		/** Show the image only: no upload and no remove. `readOnlyEmptyText` shows when there is no image. */
+		readOnly?: boolean;
+		readOnlyEmptyText?: string;
 	}
 
 	let {
@@ -35,7 +38,9 @@
 		label = 'Image',
 		description = 'Only WebP images are accepted',
 		disabled = false,
-		uploadType = 'image'
+		uploadType = 'image',
+		readOnly = false,
+		readOnlyEmptyText = 'No image'
 	}: Props = $props();
 
 	let isDragOver = $state(false);
@@ -239,10 +244,14 @@
 	{#if value}
 		<div class="preview-container">
 			<img src={value} alt="Uploaded preview" class="preview-image" loading="lazy" decoding="async" />
-			<div class="preview-actions">
-				<Button type="button" variant="ghost" size="sm" onclick={handleRemove} {disabled}>Remove</Button>
-			</div>
+			{#if !readOnly}
+				<div class="preview-actions">
+					<Button type="button" variant="ghost" size="sm" onclick={handleRemove} {disabled}>Remove</Button>
+				</div>
+			{/if}
 		</div>
+	{:else if readOnly}
+		<p class="read-only-empty">{readOnlyEmptyText}</p>
 	{:else}
 		<input
 			bind:this={fileInput}
@@ -300,6 +309,17 @@
 		font-size: var(--text-body-sm);
 		font-weight: var(--font-medium);
 		color: var(--color-fg-primary);
+	}
+
+	.read-only-empty {
+		margin: 0;
+		padding: var(--space-lg);
+		border: 1px solid var(--color-border-default);
+		border-radius: var(--radius-lg);
+		background: var(--color-bg-surface);
+		color: var(--color-fg-secondary);
+		font-size: var(--text-body-sm);
+		text-align: center;
 	}
 
 	.dropzone {

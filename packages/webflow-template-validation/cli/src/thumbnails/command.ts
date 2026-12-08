@@ -92,7 +92,7 @@ export function formatThumbnailSummary(summary: ThumbnailSummary, outDir: string
 			(warned > 0 ? ` ${warned} file${warned === 1 ? ' has' : 's have'} a warning: look at ${warned === 1 ? 'it' : 'them'} before you use ${warned === 1 ? 'it' : 'them'}.` : '')
 	);
 	if (!options.includes('framed-accent')) out.push('The site has no accent colour, so there is no accent option.');
-	out.push('Nothing was uploaded. To use a file, upload it yourself in the submission form or in the creator dashboard.');
+	out.push('Nothing was uploaded. These files are a preview. To use these options, choose them in the submission form or in the Asset Dashboard: you cannot upload a file of your own there.');
 	out.push('These files are suggestions. A reviewer still checks the thumbnail of your listing.');
 	return out.join('\n');
 }
@@ -138,7 +138,7 @@ figcaption { font-size: 12px; margin-top: 6px; }
 <body>
 <h1>${escapeHtml(`Thumbnail options: ${summary.page_title ?? summary.final_url}`)}</h1>
 <p>${escapeHtml(summary.final_url)}</p>
-<p>Each file is WebP, ${THUMBNAIL_WIDTH} x ${THUMBNAIL_HEIGHT}, at most ${THUMBNAIL_MAX_BYTES / 1024} KB. Nothing is added to the screenshot. Nothing was uploaded: to use a file, upload it yourself in the submission form or in the creator dashboard.</p>
+<p>Each file is WebP, ${THUMBNAIL_WIDTH} x ${THUMBNAIL_HEIGHT}, at most ${THUMBNAIL_MAX_BYTES / 1024} KB. Nothing is added to the screenshot. Nothing was uploaded. These files are a preview. To use these options, choose them in the submission form or in the Asset Dashboard: you cannot upload a file of your own there.</p>
 ${sections}
 </body>
 </html>

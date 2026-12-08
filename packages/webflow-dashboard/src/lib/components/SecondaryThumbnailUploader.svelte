@@ -1,15 +1,18 @@
 <script lang="ts">
 	import ImageUploader from './ImageUploader.svelte';
 	import { setThumbnailUrlAtIndex } from '$lib/utils/uploader-interactions';
+	import { THUMBNAIL_MAKER_TEXT } from '$lib/utils/thumbnail-maker-text';
 
 	interface Props {
 		value?: string[];
 		onchange?: (urls: string[]) => void;
 		maxImages?: number;
 		disabled?: boolean;
+		/** The images come from the thumbnail options only: show them, with no upload and no remove. */
+		optionsOnly?: boolean;
 	}
 
-	let { value = [], onchange, maxImages = 1, disabled = false }: Props = $props();
+	let { value = [], onchange, maxImages = 1, disabled = false, optionsOnly = false }: Props = $props();
 
 	function handleImageChange(index: number, url: string | null) {
 		if (url === null) {
@@ -26,10 +29,14 @@
 
 <div class="secondary-uploader">
 	<p class="uploader-label">
-		Secondary Thumbnail Image (Optional)
+		{optionsOnly ? THUMBNAIL_MAKER_TEXT.hoverLabel : 'Secondary Thumbnail Image (Optional)'}
 	</p>
 	<p class="description">
-		{maxImages === 1 ? 'Add a promotional image' : `Add up to ${maxImages} promotional images`}. WebP only, exactly 750x995, under 300KB.
+		{#if optionsOnly}
+			{THUMBNAIL_MAKER_TEXT.hoverDescription}
+		{:else}
+			{maxImages === 1 ? 'Add a promotional image' : `Add up to ${maxImages} promotional images`}. WebP only, exactly 750x995, under 300KB.
+		{/if}
 	</p>
 
 	<div class="thumbnail-grid">
@@ -42,6 +49,8 @@
 					label="Thumbnail {index + 1}"
 					description="WebP only, exactly 750x995, under 300KB."
 					{disabled}
+					readOnly={optionsOnly}
+					readOnlyEmptyText={THUMBNAIL_MAKER_TEXT.optionsOnlyEmpty}
 				/>
 			</div>
 		{/each}

@@ -32,6 +32,15 @@ const SPECIMEN_PATHS = new Set(['/style-guide', '/styleguide', '/instructions', 
 /** Internal targets that answer with an error status by design. */
 const ERROR_STATUS_PATHS = new Set(['/401', '/404']);
 /**
+ * Pages whose "#" links are not judged: pages that show sample components, and the password page (/401). The /404 page is
+ * judged: its "Back to home" button must link to the home page, and a buyer keeps it.
+ */
+const PLACEHOLDER_EXEMPT_PATHS = new Set([...SPECIMEN_PATHS].filter((path) => path !== '/404'));
+/** A link that starts with "#" and holds an address: "#https://gumroad.com/l/x". The browser opens the same page. */
+const HASH_ADDRESS = /^#\s*(?:https?:)?\/\//i;
+/** Pages whose text this check does not read for self-promotion wording: they name tools, files and versions by design. */
+const SELF_PROMOTION_EXEMPT_PATHS = new Set(['/licenses', '/changelog', '/instructions']);
+/**
  * Internal targets that are not pages of the template, so a 404 from them is not a broken link:
  * files that only a hosted site serves (sitemap.xml, a collection's rss.xml), CDN paths, and
  * "/sample-result", the target of the sample results the platform shows on a Search results
@@ -57,6 +66,7 @@ const BLOCKING = new Set<ReviewNoteCheckId>([
 	'licenses-flaticon-attribution',
 	'licenses-ai-not-identified',
 	'assets-other-project'
+	// instructions-library-not-named and self-promotion-wording are warnings.
 ]);
 
 /** Link classes and attributes that mark a control, not a link that should go somewhere. */
@@ -94,6 +104,40 @@ const SOCIAL = /facebook|instagram|twitter|linkedin|youtube|tiktok|dribbble|beha
 /** The network X has a one-letter name, so it counts only as a whole word of a label or a file name ("X", "x.svg"). A class such as "overflow-x-hidden" does not name it. */
 const SOCIAL_X = /(?:^|[\s_-])x(?:$|[\s_.-])/i;
 const BUTTON_CLASS = /(?:^|[-_])(?:button|btn|cta)(?:[-_]|$)/i;
+
+/**
+ * Known script libraries. `file` reads the address of a script or style file, `inline` reads inline code, `named` reads the
+ * text of the Instructions page. GSAP and its plugins are not here: the checks `gsap-interactions-instructions-page` and
+ * `gsap-instructions-page` already cover them.
+ */
+const LIBRARIES: Array<{ name: string; file: RegExp; inline: RegExp; named: RegExp }> = [
+	{ name: 'Lenis', file: /(?:^|[/@._-])lenis(?:[/@._-]|$)/i, inline: /\bnew\s+Lenis\s*\(/, named: /\blenis\b/i },
+	{ name: 'Swiper', file: /(?:^|[/@._-])swiper(?:[/@._-]|$)/i, inline: /\bnew\s+Swiper\s*\(/, named: /\bswiper\b/i },
+	{ name: 'Splide', file: /(?:^|[/@._-])splide(?:[/@._-]|$)/i, inline: /\bnew\s+Splide\s*\(/, named: /\bsplide\b/i },
+	{ name: 'Locomotive Scroll', file: /locomotive-scroll/i, inline: /\bnew\s+LocomotiveScroll\s*\(/, named: /\blocomotive\b/i },
+	{ name: 'Flickity', file: /(?:^|[/@._-])flickity(?:[/@._-]|$)/i, inline: /\bnew\s+Flickity\s*\(/, named: /\bflickity\b/i },
+	{ name: 'Three.js', file: /(?:^|[/@._-])three(?:\.module)?(?:\.min)?\.js(?:[?#]|$)|\/three@/i, inline: /\bnew\s+THREE\.\w+/, named: /\bthree\.?js\b/i },
+	{ name: 'Barba.js', file: /(?:^|[/@._-])barba(?:[/@._-]|$)/i, inline: /\bbarba\.init\s*\(/i, named: /\bbarba\b/i },
+	{ name: 'AOS', file: /(?:^|\/)aos(?:\.min)?\.(?:js|css)(?:[?#]|$)|\/aos@/i, inline: /\bAOS\.init\s*\(/, named: /\baos\b|\banimate on scroll\b/i },
+	{ name: 'Lottie Web', file: /lottie-web|(?:^|\/)lottie(?:\.min)?\.js(?:[?#]|$)/i, inline: /\blottie\.loadAnimation\s*\(/, named: /\blottie\b/i }
+];
+
+/**
+ * Self-promotion wording in the visible text: an offer to send or sell a Figma file, and sales wording. A link to a Figma file
+ * is read in the same way (`FIGMA_FILE_LINK`). A match is a warning, because a reviewer reads the context.
+ */
+const SELF_PROMOTION_WORDING: RegExp[] = [
+	// Offers of a Figma file: "buy the Figma file", "get the Figma kit", "send or sell the Figma file", "Figma file available by email", "Figma file for $49".
+	/\b(?:buy|purchase|get|download|order|request|receive|grab|unlock|ask for)\b[^.!?\n]{0,40}\bfigma\b[^.!?\n]{0,30}\b(?:files?|kit|design files?|source files?)\b/i,
+	/\b(?:send|sell|selling|sold|share)\b[^.!?\n]{0,50}\bfigma\b[^.!?\n]{0,30}\b(?:files?|kit|design)\b/i,
+	/\bfigma\b[^.!?\n]{0,20}\b(?:files?|kit)\b[^.!?\n]{0,60}(?:\bfor sale\b|\b(?:on|upon) request\b|\b(?:by|via) (?:e-?mail|dm)\b|\bavailable (?:for|on|at|by|via|from)\b|[$€£]\s?\d)/i,
+	// Sales wording: "Trusted by 2,000+ customers" and "Buy this template". A discount, a promo code and "happy clients" counters are
+	// left out: pricing and shop templates show them as sample content (measured on 238 sites, December 8, 2026).
+	/\btrusted by\s+(?:over\s+|more than\s+)?[\d,.]+\s*[km]?\+?\s*(?:happy\s+)?(?:customers|clients|users|teams|companies|businesses|brands|designers|buyers|creators)\b/i,
+	/\b(?:buy|purchase|get)\s+(?:this|the|our)\s+(?:premium\s+)?(?:template|theme)\b/i
+];
+/** A link to a Figma file, prototype or community page. A link to Figma's legal pages is not a file. */
+const FIGMA_FILE_LINK = /^\/(?:file|design|proto|community|make|board)(?:\/|$)/i;
 
 const ASSET_URL = /cdn\.prod\.website-files\.com\/([0-9a-f]{24})\//gi;
 const GSAP_SCRIPT = /(?:^|[/@._-])gsap(?:[/@._-][^?#]*)?\.js(?:[?#]|$)/i;
@@ -148,7 +192,7 @@ interface Check {
 const CHECKS: Record<ReviewNoteCheckId, Check> = {
 	'links-placeholder-href': {
 		message: (n) => `Links go nowhere ("#") on ${n} page(s)`,
-		description: 'A button, navigation link or footer link with the link "#" does nothing for the buyer\'s visitors. All links and buttons must link somewhere (guideline layout-and-content-03).',
+		description: 'A button, navigation link or footer link with the link "#", or with "#" in front of a web address ("#https://example.com"), does nothing for the buyer\'s visitors. All links and buttons must link somewhere (guideline layout-and-content-03). This check reads every page, including the 404 page. It does not read the Style Guide, Instructions, Licenses, Changelog and 401 pages.',
 		howToFix: 'Give each link a page, a section or an external URL. A link that only opens a menu or a pop-up through an interaction or custom code is a control: add the custom attribute role="button" to it in the element settings, and this check does not count it.'
 	},
 	'links-placeholder-social': {
@@ -212,9 +256,19 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 		howToFix: 'If any image is AI-generated, state on the Licenses page which images are AI-generated and which tool or library made them. If no image from this source is AI-generated, state that.'
 	},
 	'assets-other-project': {
-		message: (n) => `Images or videos load from ${n} other Webflow project(s)`,
-		description: 'An asset that is stored in another project is not part of this template: the buyer cannot manage it, and it disappears when the other project changes.',
-		howToFix: 'Upload the asset to this project and select it again in the Designer.'
+		message: (n) => `Images, videos, icons or Lottie files load from ${n} other Webflow project(s)`,
+		description: 'An asset that is stored in another project is not part of this template: the buyer cannot manage it, and it disappears when the other project changes. This check reads images and videos, the favicon and the webclip (app icon) in the page head, and the file of each Lottie animation.',
+		howToFix: 'Upload the asset to this project and select it again in the Designer. For the favicon and the webclip, upload your own files in Site settings > General. For a Lottie animation, upload the file to this project and select it again in the Lottie element settings.'
+	},
+	'instructions-library-not-named': {
+		message: (n) => `${n} script library(ies) in use are not named on the Instructions page`,
+		description: 'The site loads a known script library (for example Lenis smooth scroll). A buyer must find on the Instructions page what the library does, where its code is and how to change or remove it. This check reads the text of the page at /instructions and looks for the name of each library that the published pages load. Libraries that it looks for: Lenis, Swiper, Splide, Locomotive Scroll, Flickity, Three.js, Barba.js, AOS and Lottie Web.',
+		howToFix: 'On the Instructions page, add a short section for each library in the list. Use the name of the library, and say what it does, where its code is (Site settings > Custom code, a page, or an HTML Embed) and how to change its settings or turn it off. If the site has no page at /instructions, create it.'
+	},
+	'self-promotion-wording': {
+		message: (n) => `Text on ${n} page(s) offers a Figma file or uses sales wording`,
+		description: 'A buyer publishes the template as their own site. An offer to send or sell a Figma file, a link to a Figma file, and sales wording ("Trusted by 2,000+ customers", "Buy this template") do not belong on a template page. This check reads the visible text and the links of every page except Licenses, Changelog and Instructions. A reviewer reads the context.',
+		howToFix: 'Remove the offer, the Figma link or the sales wording from the page, or remove the page and the links to it.'
 	}
 };
 
@@ -231,12 +285,18 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		assetPrefixes: {},
 		loadsGsap: false,
 		usesVideo: false,
-		usesLottie: false
+		usesLottie: false,
+		libraries: [],
+		selfPromotion: []
 	};
 	const internal = new Set<string>();
 	const items = new Set<string>();
 	const otherSites = new Set<string>();
 	const specimenPage = SPECIMEN_PATHS.has(path);
+	const placeholderExempt = PLACEHOLDER_EXEMPT_PATHS.has(path);
+	const selfPromotionExempt = SELF_PROMOTION_EXEMPT_PATHS.has(path);
+	const promotion: string[] = [];
+	const libraries = new Set<string>();
 
 	for (const el of elements) {
 		if (el.name === 'html') {
@@ -246,6 +306,13 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		if (el.name === 'script') {
 			const src = attr(el, 'src').trim();
 			if (GSAP_SCRIPT.test(src) && !NATIVE_GSAP_SCRIPT.test(src)) data.loadsGsap = true;
+			// A library in a script file, or in inline code.
+			const code = src ? '' : rawText(el);
+			for (const library of LIBRARIES) if ((src && library.file.test(src)) || (code && library.inline.test(code))) libraries.add(library.name);
+		}
+		if (el.name === 'link' && /(?:^|\s)(?:stylesheet|modulepreload|preload)(?:\s|$)/i.test(attr(el, 'rel'))) {
+			const sheet = attr(el, 'href').trim();
+			for (const library of LIBRARIES) if (library.file.test(sheet)) libraries.add(library.name);
 		}
 		// A video file that ships with the template. A YouTube or Vimeo embed (w-video) plays from its host and is not an asset of the template.
 		if (el.name === 'video' || classes(el).includes('w-background-video')) data.usesVideo = true;
@@ -254,8 +321,8 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		if (el.name !== 'a') continue;
 
 		const href = attr(el, 'href').trim();
-		if (href === '#') {
-			if (!specimenPage && !isControl(el)) data.placeholderLinks.push({ context: linkContext(el), label: linkLabel(el) });
+		if (href === '#' || HASH_ADDRESS.test(href)) {
+			if (!placeholderExempt && !isControl(el)) data.placeholderLinks.push({ context: linkContext(el), label: linkLabel(el) });
 			continue;
 		}
 		let target: URL;
@@ -266,6 +333,7 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		}
 		if (!/^https?:$/.test(target.protocol)) continue;
 		const targetHost = target.hostname.toLowerCase();
+		if (!selfPromotionExempt && /^(?:www\.)?figma\.com$/i.test(targetHost) && FIGMA_FILE_LINK.test(target.pathname)) promotion.push(`link to ${targetHost}${target.pathname.slice(0, 30)}`);
 		if (targetHost === pageUrl.hostname.toLowerCase()) {
 			const targetPath = target.pathname.replace(/\/+$/, '') || '/';
 			if (/^(?:https?:)?\/\//i.test(href) && data.ownDomainLinks.length < MAX_SAMPLES) data.ownDomainLinks.push(href.slice(0, 120));
@@ -289,7 +357,16 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 	data.internalTargets = [...internal];
 	data.cmsItemPaths = [...items];
 	data.otherWebflowSites = [...otherSites];
-	if (path === LICENSES_PATH || path === CHANGELOG_PATH) {
+	data.libraries = [...libraries];
+	if (!selfPromotionExempt) {
+		const body = normalize(text(elements.find((el) => el.name === 'body') ?? root));
+		for (const pattern of SELF_PROMOTION_WORDING) {
+			const match = pattern.exec(body);
+			if (match) promotion.push(`"${match[0].slice(0, 80)}"`);
+		}
+		data.selfPromotion = [...new Set(promotion)].slice(0, MAX_SAMPLES);
+	}
+	if (path === LICENSES_PATH || path === CHANGELOG_PATH || path === INSTRUCTIONS_PATH) {
 		// The page's own content: a word in the navbar or the footer does not list an asset.
 		data.pageText = normalize(text(elements.find((el) => el.name === 'body') ?? root, (el) => isNav(el) || isFooter(el)));
 	}
@@ -390,6 +467,21 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 		for (const [prefix, use] of [...prefixes].sort()) {
 			if (prefix !== siteId && !use.cms && use.offItemPages) add('assets-other-project', use.page, `${use.count} asset reference(s) in cdn.prod.website-files.com/${prefix}/`);
 		}
+	}
+
+	const instructions = byPath.get(INSTRUCTIONS_PATH);
+	if (instructions || context.missingPaths?.includes(INSTRUCTIONS_PATH)) {
+		const instructionsText = instructions?.notes.pageText ?? '';
+		const loaded = new Map<string, string>();
+		for (const page of pages) for (const name of page.notes.libraries ?? []) if (!loaded.has(name)) loaded.set(name, page.url);
+		for (const library of LIBRARIES) {
+			const url = loaded.get(library.name);
+			if (url && !library.named.test(instructionsText)) add('instructions-library-not-named', url, `${library.name} is loaded; ${instructions ? 'the Instructions page does not name it' : 'there is no Instructions page at /instructions'}`);
+		}
+	}
+
+	for (const page of pages) {
+		if (page.notes.selfPromotion?.length) add('self-promotion-wording', page.url, page.notes.selfPromotion.slice(0, 3).join('; '));
 	}
 
 	const licenses = byPath.get(LICENSES_PATH);
@@ -508,8 +600,13 @@ function placeholderDetail(links: ReviewNotePageData['placeholderLinks']): strin
 }
 
 function collectAssetPrefixes(el: MarkupNode, data: ReviewNotePageData): void {
-	if (el.name !== 'img' && el.name !== 'source' && el.name !== 'video') return;
-	const sources = `${attr(el, 'src')} ${attr(el, 'srcset')} ${attr(el, 'poster')}`;
+	let sources: string;
+	if (el.name === 'img' || el.name === 'source' || el.name === 'video') sources = `${attr(el, 'src')} ${attr(el, 'srcset')} ${attr(el, 'poster')}`;
+	// The favicon and the webclip: <link rel="icon">, <link rel="shortcut icon">, <link rel="apple-touch-icon">.
+	else if (el.name === 'link' && attr(el, 'rel').toLowerCase().split(/\s+/).some((token) => token === 'icon' || token.startsWith('apple-touch-icon'))) sources = `${attr(el, 'href')} ${attr(el, 'imagesrcset')}`;
+	// A Webflow Lottie element keeps the file in data-src; the player elements keep it in src.
+	else if (attr(el, 'data-animation-type') === 'lottie' || el.name === 'lottie-player' || el.name === 'dotlottie-player') sources = `${attr(el, 'data-src')} ${attr(el, 'src')}`;
+	else return;
 	const inCollectionList = ancestors(el).some((parent) => classes(parent).some((name) => name === 'w-dyn-item' || name === 'w-richtext'));
 	for (const match of sources.matchAll(ASSET_URL)) {
 		const prefix = match[1].toLowerCase();

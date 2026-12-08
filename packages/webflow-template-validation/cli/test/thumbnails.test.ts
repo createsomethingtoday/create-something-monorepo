@@ -96,6 +96,8 @@ describe('printed summary', () => {
 		expect(text).toContain('1 file has a warning: look at it before you use it.');
 		expect(text).toContain('The site has no accent colour');
 		expect(text).toContain('Nothing was uploaded.');
+		expect(text).toContain('These files are a preview.');
+		expect(text).not.toContain('upload it yourself');
 		expect(text).toContain(join('work', 'thumbnails-example-template', THUMBNAILS_PAGE_NAME));
 	});
 
