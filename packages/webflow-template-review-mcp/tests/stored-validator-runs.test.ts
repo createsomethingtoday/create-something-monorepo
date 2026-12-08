@@ -97,6 +97,15 @@ test('a run_id read that succeeds is kept when the list fails with 502, and the 
   await assert.rejects(readStoredValidatorRuns({ site_id: SITE_ID }, config(fetcher)), /HTTP 502/);
 });
 
+test('a listed run whose object cannot be read is reported as unavailable, never as missing', async () => {
+  const fetcher = (async (input: unknown) => {
+    const params = new URL(String(input)).searchParams;
+    if (params.get('runId')) return new Response(JSON.stringify({ status: 'unavailable', reason: 'run_unreadable', runId: RUNS[1].runId, error: 'listed but unreadable' }), { status: 502 });
+    return new Response(JSON.stringify({ status: 'available', siteId: SITE_ID, storedRunCount: 2, runs: RUNS, run: DETAIL }), { status: 200 });
+  }) as unknown as typeof fetch;
+  await assert.rejects(readStoredValidatorRuns({ site_id: SITE_ID, run_id: RUNS[1].runId }, config(fetcher)), /unavailable, not missing/);
+});
+
 test('a published URL that is not public https is refused before any request', async () => {
   const { fetcher, requests } = mockFetch();
   for (const url of ['http://127.0.0.1:8080/', 'https://localhost/', 'http://example-template.webflow.io/', 'https://10.0.0.5/']) {

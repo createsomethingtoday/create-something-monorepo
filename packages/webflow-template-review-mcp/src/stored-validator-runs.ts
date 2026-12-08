@@ -117,6 +117,9 @@ export async function readStoredValidatorRuns(input: StoredRunsInput, config: St
     if (response.status === 401 || response.status === 403 || response.status === 503) {
       fail('STORED_RUNS_NOT_AUTHORIZED', `The validation worker refused the stored runs read (HTTP ${response.status}): ${String(response.body.error ?? 'no message')}`, 502);
     }
+    if (response.status === 502 && response.body.reason === 'run_unreadable') {
+      fail('STORED_RUN_UNREADABLE', `The run ${String(response.body.runId ?? '')} exists in the stored list but its object could not be read now, so it is unavailable, not missing. Try again.`, 502);
+    }
     if (response.status !== 200 && response.status !== 404) {
       fail('STORED_RUNS_UNAVAILABLE', `The validation worker answered HTTP ${response.status} for the stored runs read: ${String(response.body.error ?? 'no message')}`, 502);
     }

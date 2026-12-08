@@ -1804,7 +1804,15 @@ async function handleValidationSubmissionRuns(request: Request, env: unknown, co
 	if (runIdParam) {
 		const entry = named.find((candidate) => candidate.runId === runIdParam);
 		const stored = entry ? await readRun(entry.key).catch(() => null) : null;
-		const run = stored ? withVersion(stored) : !entry && stateRun && stateRun.runId === runIdParam ? stateRun : null;
+		if (entry && !stored) {
+			// The id is in the listing, so the run exists: its object cannot be read now. Not a 404; the caller must not read it as "no such run".
+			return jsonResponse(
+				{ error: 'This stored run is listed but its object could not be read. Try again.', reason: 'run_unreadable', status: 'unavailable', runId: runIdParam, siteId, correlationId },
+				502,
+				request
+			);
+		}
+		const run = stored ? withVersion(stored) : stateRun && stateRun.runId === runIdParam ? stateRun : null;
 		if (!run) {
 			return jsonResponse({ status: 'missing', message: 'No stored run has this runId for this site.', siteId, correlationId }, 404, request);
 		}

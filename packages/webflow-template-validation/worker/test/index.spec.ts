@@ -4066,6 +4066,28 @@ describe('stored runs route (read-only)', () => {
 		expect(earlier.run.runId).toBe('2026-06-01T09-00-00-000Z_hash1');
 	});
 
+	it('answers 502 run_unreadable, not 404, for a listed run id whose read throws; 404 stays for an id not in the list', async () => {
+		const older = artifact('site_idread', '2026-06-01T09:00:00.000Z', 'hash1', passing);
+		const newer = artifact('site_idread', '2026-06-02T10:00:00.000Z', 'hash2', failing);
+		const objects: Record<string, string> = { [older.key]: older.body, [newer.key]: newer.body };
+		const flaky = {
+			list: async ({ prefix }: { prefix: string }) => ({ objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })), truncated: false }),
+			get: async (key: string) => { if (key === older.key) throw new Error('r2 read failed'); return { text: async () => objects[key] }; }
+		};
+		const env = { VALIDATOR_RESULT_ARTIFACTS: flaky, VALIDATOR_ADMIN_TOKEN: TOKEN };
+		const unread = await get('siteId=site_idread&runId=2026-06-01T09-00-00-000Z_hash1', env);
+		expect(unread.status).toBe(502);
+		const body = (await unread.json()) as any;
+		expect(body.reason).toBe('run_unreadable');
+		expect(body.status).toBe('unavailable');
+		expect(body.runId).toBe('2026-06-01T09-00-00-000Z_hash1');
+		// The newest object is readable by its id.
+		const ok = await get('siteId=site_idread&runId=2026-06-02T10-00-00-000Z_hash2', env);
+		expect(ok.status).toBe(200);
+		// An id that is not in the listing stays 404.
+		expect((await get('siteId=site_idread&runId=2026-06-03T10-00-00-000Z_nope', env)).status).toBe(404);
+	});
+
 	it('answers 400 for a missing site, a bad time and a bad limit; 503 without list and get on the bucket', async () => {
 		const env = { VALIDATOR_RESULT_ARTIFACTS: bucketWith({}).bucket, VALIDATOR_ADMIN_TOKEN: TOKEN };
 		expect((await get('', env)).status).toBe(400);
