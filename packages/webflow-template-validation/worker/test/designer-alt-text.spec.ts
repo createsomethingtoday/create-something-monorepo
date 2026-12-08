@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { auditDesignerAltText, designerAltTextBlockFromEnv, generateDesignerAltTextIssues } from '../src/validators/designer-alt-text';
+import { auditDesignerAltText, auditDesignerAltTextOtherPages, designerAltTextBlockFromEnv, generateDesignerAltTextIssues, generateDesignerAltTextOtherPagesIssues } from '../src/validators/designer-alt-text';
 
 const HOME = 'p'.repeat(24);
 const INHERIT = '__wf_reserved_inherit';
@@ -123,5 +123,37 @@ describe('Designer alt text', () => {
 		expect(locations[1]).toBe('Page "Home" — image "photo" (hero.avif) uses the alt text of its asset, and the asset has none');
 		expect(locations).toHaveLength(26);
 		expect(locations[25]).toBe('and 3 more');
+	});
+});
+
+describe('Designer alt text on the other pages of the site data', () => {
+	const ABOUT = 'q'.repeat(24);
+	const withPages = (aboutNodes: unknown[] | undefined) => {
+		const data = siteData([image('A red door')]) as any;
+		data.pages = [{ _id: HOME, title: 'Home', slug: '' }, { _id: ABOUT, title: 'About', slug: 'about', ...(aboutNodes ? { domNodes: aboutNodes } : {}) }, { _id: 'r'.repeat(24), title: 'Contact', slug: 'contact' }];
+		return data;
+	};
+
+	it('reads a page other than Home that the data holds, and names the page in each finding', () => {
+		const result = auditDesignerAltTextOtherPages(withPages([image('', 'with-alt'), image(DECORATIVE, 'no-alt'), image('Team photo')]))!;
+		expect(result).toMatchObject({ pagesListed: 2, pagesRead: 1, imagesChecked: 3 });
+		expect(result.missing).toEqual([{ where: 'Page "About"', file: 'team.webp', className: 'photo', cause: 'empty' }]);
+		const [issue] = generateDesignerAltTextOtherPagesIssues(result);
+		expect(issue.id).toBe('missing-alt-text-designer-all-pages');
+		expect(issue.severity).toBe('warning');
+		expect(issue.description).toContain('read 1 of 2 other page(s)');
+	});
+
+	it('leaves the Home check as it is: the Home page is not read twice', () => {
+		const data = withPages([image('Team photo')]);
+		data.domNodes = [image('', 'with-alt')];
+		expect(auditDesignerAltText(data)!.missing).toHaveLength(1);
+		expect(auditDesignerAltTextOtherPages(data)!.missing).toEqual([]);
+		expect(generateDesignerAltTextOtherPagesIssues(auditDesignerAltTextOtherPages(data)!)).toEqual([]);
+	});
+
+	it('gives no answer when the data holds the elements of the Home page only', () => {
+		expect(auditDesignerAltTextOtherPages(withPages(undefined))).toBeNull();
+		expect(auditDesignerAltTextOtherPages(null)).toBeNull();
 	});
 });

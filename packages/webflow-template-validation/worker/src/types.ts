@@ -568,7 +568,9 @@ export type ReviewNoteCheckId =
 	| 'licenses-flaticon-attribution'
 	| 'licenses-ai-not-identified'
 	| 'licenses-ai-source-unclear'
-	| 'assets-other-project';
+	| 'assets-other-project'
+	| 'instructions-library-not-named'
+	| 'self-promotion-wording';
 
 export interface ReviewNotePageData {
 	/** Site id on the html element. */
@@ -592,7 +594,11 @@ export interface ReviewNotePageData {
 	loadsGsap: boolean;
 	usesVideo: boolean;
 	usesLottie: boolean;
-	/** Visible text. Kept only for the Licenses and Changelog pages. */
+	/** Names of the known libraries (Lenis, Swiper, ...) that the page loads from a script file, a style file or inline code. */
+	libraries: string[];
+	/** Self-promotion wording on the page: offers of a Figma file, Figma preview links and sales wording. Each entry is the matched text. */
+	selfPromotion: string[];
+	/** Visible text. Kept only for the Licenses, Changelog and Instructions pages. */
 	pageText?: string;
 }
 

@@ -30,7 +30,7 @@ import {
 	type ClassUsage
 } from './unused-styles';
 import { adjustUnusedStyles, expiredPreviewLinkIssue, generateDesignerUnusedStyleIssues, loadPreviewSiteData, parsePreviewLink, type UnusedStylesPolicy } from './designer-unused-styles';
-import { auditDesignerAltText, generateDesignerAltTextIssues } from './designer-alt-text';
+import { auditDesignerAltText, auditDesignerAltTextOtherPages, generateDesignerAltTextIssues, generateDesignerAltTextOtherPagesIssues } from './designer-alt-text';
 import { fetchHTML, isPlatformManagedHeading, parseHTML } from '../utils/fetch-utils';
 import { analyzeHeadingSequence, extractDocumentOutline, visibleOutlineHeadings } from '../utils/document-outline';
 import { isWebflowGeneratedVideoPosterSource } from '../utils/asset-utils';
@@ -486,7 +486,8 @@ const UNUSED_STYLES_ITEM_ROUNDS = 3;
 function designerAltTextIssues(siteData: unknown, block: boolean): ValidationIssue[] {
 	try {
 		const result = auditDesignerAltText(siteData);
-		return result ? generateDesignerAltTextIssues(result, block) : [];
+		const others = auditDesignerAltTextOtherPages(siteData);
+		return [...(result ? generateDesignerAltTextIssues(result, block) : []), ...(others ? generateDesignerAltTextOtherPagesIssues(others) : [])];
 	} catch (error) {
 		console.warn('Alt text: Designer site data check failed:', error);
 		return [];
