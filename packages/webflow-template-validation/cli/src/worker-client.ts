@@ -529,7 +529,12 @@ export async function recordValidationResult(params: {
 	try {
 		const latest = await fetchWithTimeout(
 			`${workerBase}/app-validator/submission/latest?siteId=${encodeURIComponent(siteId)}`,
-			{ method: 'GET', headers: { 'X-Correlation-Id': correlationId } },
+			{
+				method: 'GET',
+				// The site access token proves access to this site on the latest-result read. It goes only in this header.
+				headers: { 'X-Correlation-Id': correlationId, 'X-Site-Access-Token': accessToken, ...CLI_VERSION_HEADERS },
+				redirect: 'error'
+			},
 			STATUS_TIMEOUT_MS
 		);
 		const latestBody = (await latest.json().catch(() => null)) as { status?: string; passed?: boolean } | null;

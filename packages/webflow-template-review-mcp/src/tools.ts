@@ -700,13 +700,14 @@ const NEXT_STEPS_AFTER_CREATE = [
 ] as const;
 
 /**
- * Fields the route accepts but stores only on the legacy Template, which the
- * key-authenticated route cannot read back. webflow/webflow#123284 makes the
- * route store them; until it ships they are sent but unverified.
+ * Fields the route accepts and writes only to the legacy Template. The MRP
+ * document that the key-authenticated route reads back does not hold them, so
+ * this route cannot verify them. They are reported as sent, and the readback is
+ * template_review_prepare_admin_template_verify (reads the Admin record).
  */
 const LEGACY_TEMPLATE_ONLY_FIELDS = ['templateMetadata.extCategory', 'templateMetadata.extMainTag'] as const;
 
-type AdminFieldCheck = { field: string; sent: unknown; stored: unknown; status: 'stored' | 'mismatch' | 'unverifiable' };
+type AdminFieldCheck = { field: string; sent: unknown; stored: unknown; status: 'stored' | 'mismatch' | 'unverifiable' | 'sent_template_only' };
 
 function readPath(doc: Record<string, unknown> | null, path: string): unknown {
   return path.split('.').reduce<unknown>((value, key) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined), doc);
@@ -715,6 +716,7 @@ function readPath(doc: Record<string, unknown> | null, path: string): unknown {
 function compareAdminFields(sent: MrpTemplateUpdateFields, stored: Record<string, unknown> | null): AdminFieldCheck[] {
   const paths: Array<[string, unknown]> = [
     ['name', sent.name],
+    ['displayName', sent.displayName],
     ['description', sent.description],
     ['price.value', sent.price?.value],
     ['templateMetadata.type', sent.templateMetadata?.type],
@@ -727,11 +729,19 @@ function compareAdminFields(sent: MrpTemplateUpdateFields, stored: Record<string
     .filter(([, value]) => value !== undefined)
     .map(([field, value]) => {
       const storedValue = readPath(stored, field);
-      if (stored === null || ((LEGACY_TEMPLATE_ONLY_FIELDS as readonly string[]).includes(field) && storedValue === undefined)) {
-        return { field, sent: value, stored: storedValue ?? null, status: 'unverifiable' as const };
+      if (stored === null) {
+        return { field, sent: value, stored: null, status: 'unverifiable' as const };
+      }
+      if ((LEGACY_TEMPLATE_ONLY_FIELDS as readonly string[]).includes(field) && storedValue === undefined) {
+        return { field, sent: value, stored: null, status: 'sent_template_only' as const };
+      }
+      if (field === 'name') {
+        // The route stores MRP.name in lowercase on purpose; the casing lives in displayName and on the legacy Template.
+        const ok = typeof storedValue === 'string' && typeof value === 'string' && storedValue.toLowerCase() === value.toLowerCase();
+        return { field, sent: value, stored: storedValue ?? null, status: ok ? ('stored' as const) : ('mismatch' as const) };
       }
       if (field === 'thumbnailImage.url') {
-        // The route copies the image to the template's CDN path once #123284 ships; any stored URL there counts.
+        // The route copies the image to the template's CDN path; any stored URL there counts.
         const ok = storedValue === value || (typeof storedValue === 'string' && /\/template-assets\/[0-9a-f]{24}\/thumbnails\//.test(storedValue));
         return { field, sent: value, stored: storedValue ?? null, status: ok ? ('stored' as const) : ('mismatch' as const) };
       }
@@ -2198,7 +2208,7 @@ export function registerTools(
 
   server.tool(
     'template_review_complete_admin_template',
-    'Server-side Webflow write: finish a created template\'s Admin fields without opening Admin. Sends the Airtable-derived thumbnail (fresh link), Category, Primary Tag, Type, Cost, Description and Detail Page Path through the key-authenticated PUT /admin/api/mrp/airtable route, then reads the record back and reports each field as stored, mismatch or unverifiable. The result also includes post_write_state, read from the Airtable record after the write. Writes only to the Template ID recorded on the asset in 👀ℹ️MRP ID (Override), for a version assigned to the calling reviewer. Requires the marketplace admin key and an explicit reviewer request.' + POST_WRITE_STATE_FIELDS,
+    'Server-side Webflow write: finish a created template\'s Admin fields without opening Admin. Sends the Airtable-derived thumbnail (fresh link), Category, Primary Tag, Type, Cost, Description and Detail Page Path through the key-authenticated PUT /admin/api/mrp/airtable route, then reads the record back and reports each field as stored, mismatch or unverifiable. Category and Primary Tag go only to the legacy Template, which this route cannot read: they are reported as sent_template_only (result field template_only_fields), and template_review_prepare_admin_template_verify is the readback for them. The route keeps MRP.name in lowercase on purpose, so name is compared without case and displayName exactly. The result also includes post_write_state, read from the Airtable record after the write. Writes only to the Template ID recorded on the asset in 👀ℹ️MRP ID (Override), for a version assigned to the calling reviewer. Requires the marketplace admin key and an explicit reviewer request.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       mrp_id: MONGO_TEMPLATE_ID.optional().describe('Optional check: must equal the Template ID recorded on the asset.'),
@@ -2233,11 +2243,17 @@ export function registerTools(
         const thumbnailUrl = fillBundle.form_data.thumbnail_image_url;
         const cost = Number(form.cost);
         const adminConfig = runtimeConfig.marketplaceAdmin ?? {};
-        // The route $sets templateMetadata as a whole, so start from what is stored (nulls dropped; the route rejects them)
-        // and overlay only the values Airtable has. A cleared Airtable value never erases a stored one.
+        // The route $sets each templateMetadata key on its own ($set['templateMetadata.<key>'], webflow/webflow
+        // updateMRPViaAirtable.ts:95-101 at 79bddac9), so a key that is not sent keeps its stored value. Start from what is
+        // stored (nulls dropped; the route rejects them) and overlay only the values Airtable has.
         const storedMetadata = readPath(await readMrp(adminConfig, templateId), 'templateMetadata');
+        // featured and featuredOn are not sent back. Leaving them out keeps the stored values (per-key $set, see above).
+        // Sending them back would not be a no-op: the route sets featuredOn = new Date() whenever featured is true
+        // (airtableMRPUtils.ts:57 buildTemplateMetadata), so every call would reset the featured date.
         const existingMetadata = Object.fromEntries(
-          Object.entries(storedMetadata && typeof storedMetadata === 'object' ? (storedMetadata as Record<string, unknown>) : {}).filter(([, value]) => value !== null && value !== undefined),
+          Object.entries(storedMetadata && typeof storedMetadata === 'object' ? (storedMetadata as Record<string, unknown>) : {}).filter(
+            ([key, value]) => value !== null && value !== undefined && key !== 'featured' && key !== 'featuredOn',
+          ),
         );
         const fields: MrpTemplateUpdateFields = {
           ...(form.name ? { name: form.name, displayName: form.name } : {}),
@@ -2263,10 +2279,10 @@ export function registerTools(
         }
         const storedThumb = readPath(stored, 'thumbnailImage.url');
         if (typeof storedThumb === 'string' && /airtable/i.test(storedThumb)) {
-          warnings.push('The stored thumbnail is an Airtable link. It expires and Admin cannot display it. The route copies it to the CDN once webflow/webflow#123284 ships; rerun this tool then.');
+          warnings.push('The stored thumbnail is an Airtable link. It expires and Admin cannot display it. The route copies the image to the CDN on each write, so this write did not take. Rerun this tool; if the link stays, check the Admin record.');
         }
         if (checks.some((check) => check.status === 'unverifiable')) {
-          warnings.push('Category and Primary Tag live on the legacy Template, which this route cannot read back. They are stored only after webflow/webflow#123284 ships.');
+          warnings.push('The stored record could not be read back, so the fields marked unverifiable are not confirmed.');
         }
 
         return asSuccess({
@@ -2274,7 +2290,14 @@ export function registerTools(
           template_id: templateId,
           admin_url: `https://webflow.com/admin/templates/${templateId}`,
           fields: checks,
-          all_stored: checks.every((check) => check.status === 'stored'),
+          // Category and Primary Tag are not counted: this route cannot read them (see template_only_fields).
+          all_stored: checks.filter((check) => check.status !== 'sent_template_only').every((check) => check.status === 'stored'),
+          template_only_fields: {
+            fields: checks.filter((check) => check.status === 'sent_template_only').map((check) => check.field),
+            status: 'sent, Template only',
+            readback: 'template_review_prepare_admin_template_verify',
+            note: 'Category and Primary Tag were sent. The route stores them on the legacy Template only, so this result cannot confirm them. Run template_review_prepare_admin_template_verify to read them back from the Admin record.',
+          },
           warnings,
           post_write_state: await readPostWriteState((id) => getClient().getScopedVersion(id), version_id),
           next_steps: NEXT_STEPS_AFTER_CREATE.slice(1),

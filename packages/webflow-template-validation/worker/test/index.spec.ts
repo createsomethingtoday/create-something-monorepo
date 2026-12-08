@@ -3567,6 +3567,124 @@ describe('OAuth site-access evidence', () => {
 		expect(((await latest.json()) as any).status).toBe('missing');
 	});
 
+	describe('access check on /app-validator/submission/latest', () => {
+		const READ_KEY = 'read-key-current-000';
+		const NEXT_KEY = 'read-key-next-0000000';
+		const SITE_TOKEN = 'site-token-for-access-check-1';
+		const envWith = (extra: Record<string, unknown> = {}) =>
+			({ VALIDATOR_MCP_SERVER_URL: MCP_URL, VALIDATOR_READ_KEY: `${READ_KEY},${NEXT_KEY}`, ...extra }) as any;
+		const site = { id: 'site_latest_access', workspaceId: 'ws_access', shortName: 'latest-access', customDomains: [] };
+
+		async function seedSite() {
+			const jobId = await completedRun('latest-access.webflow.io');
+			mockMcpServer(site);
+			const submit = await worker.fetch(submitRequest('site_latest_access', SITE_TOKEN, '0.3.0', jobId), envWith(), createExecutionContext());
+			expect(submit.status).toBe(200);
+		}
+		const latest = (query: string, env: any, headers: Record<string, string> = {}) =>
+			worker.fetch(new Request(`${WORKER_BASE}/app-validator/submission/latest?${query}`, { method: 'GET', headers }), env, createExecutionContext());
+		const BY_SITE = 'siteId=site_latest_access';
+
+		it('policy unset or off: every caller is answered, nothing is logged', async () => {
+			await seedSite();
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			for (const env of [envWith(), envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'off' }), envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'typo' })]) {
+				expect((await latest(BY_SITE, env)).status).toBe(200);
+			}
+			expect(log.mock.calls.some(([line]) => String(line).includes('latest.access'))).toBe(false);
+			log.mockRestore();
+		});
+
+		it('shadow: answers a call with no credential and logs the caller without any secret', async () => {
+			await seedSite();
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			const env = envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'shadow' });
+			expect((await latest(BY_SITE, env, { 'User-Agent': 'form-server' })).status).toBe(200);
+			expect((await latest(BY_SITE, env, { 'X-Validator-Read-Key': READ_KEY })).status).toBe(200);
+			expect((await latest(BY_SITE, env, { 'X-Validator-Read-Key': 'wrong-key-value' })).status).toBe(200);
+			const lines = log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('latest.access_unauthenticated'));
+			// The call with no key and the call with a wrong key are logged. The call with the right key is not.
+			expect(lines).toHaveLength(2);
+			expect(lines[0]).toContain('"lookup":"siteId"');
+			expect(lines[0]).toContain('form-server');
+			for (const line of lines) {
+				expect(line).not.toContain(READ_KEY);
+				expect(line).not.toContain('wrong-key-value');
+			}
+			log.mockRestore();
+		});
+
+		it('enforce: 401 without a credential or with a wrong key, 200 with a configured key (either during rotation)', async () => {
+			await seedSite();
+			const env = envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'enforce' });
+			const none = await latest(BY_SITE, env);
+			expect(none.status).toBe(401);
+			expect(JSON.stringify(await none.json())).not.toContain('site_latest_access');
+			expect((await latest(BY_SITE, env, { 'X-Validator-Read-Key': 'wrong-key-value' })).status).toBe(401);
+			expect((await latest(BY_SITE, env, { 'X-Validator-Read-Key': READ_KEY })).status).toBe(200);
+			expect((await latest(BY_SITE, env, { 'X-Validator-Read-Key': NEXT_KEY })).status).toBe(200);
+			// No key configured: a key header opens nothing.
+			expect((await latest(BY_SITE, envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'enforce', VALIDATOR_READ_KEY: undefined }), { 'X-Validator-Read-Key': READ_KEY })).status).toBe(401);
+		});
+
+		it('shadow: a lookup with no stored mapping is logged too, and still answers 404', async () => {
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			const env = envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'shadow' });
+			const unknown = `publishedUrl=${encodeURIComponent('https://never-seen-host.webflow.io/')}`;
+			expect((await latest(unknown, env)).status).toBe(404);
+			expect((await latest(unknown, env, { 'X-Validator-Read-Key': READ_KEY })).status).toBe(404);
+			const lines = log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('latest.access_unauthenticated'));
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toContain('"lookup":"publishedUrl"');
+			log.mockRestore();
+		});
+
+		it('enforce: the key covers every lookup the form uses, and a missing mapping gives a caller with no key no answer', async () => {
+			await seedSite();
+			const env = envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'enforce' });
+			const keyed = { 'X-Validator-Read-Key': READ_KEY };
+			const byUrl = `publishedUrl=${encodeURIComponent('https://latest-access.webflow.io/')}`;
+			expect((await latest(byUrl, env, keyed)).status).toBe(200);
+			expect((await latest(byUrl, env)).status).toBe(401);
+			const unknown = `publishedUrl=${encodeURIComponent('https://never-seen-host.webflow.io/')}`;
+			expect((await latest(unknown, env)).status).toBe(401);
+			expect((await latest(unknown, env, keyed)).status).toBe(404);
+			expect((await latest('', env, keyed)).status).toBe(400);
+		});
+
+		it('enforce: the Template CLI is answered with the site access token for that site, and refused with a token for another site', async () => {
+			await seedSite();
+			const env = envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'enforce' });
+			const calls = mockMcpServer(site, { pages: [{ slug: 'about', title: 'About' }] });
+			const ok = await latest(BY_SITE, env, { 'X-Site-Access-Token': SITE_TOKEN });
+			expect(ok.status).toBe(200);
+			// Access only: the site is read, the page list is not.
+			expect(calls.some((call) => call.body?.params?.name === 'data_sites_tool')).toBe(true);
+			expect(calls.some((call) => call.body?.params?.name === 'data_pages_tool')).toBe(false);
+			expect(await ok.text()).not.toContain(SITE_TOKEN);
+			mockMcpServer({ id: 'site_someone_else', workspaceId: 'ws_other', shortName: 'other-site', customDomains: [] });
+			const other = await latest(BY_SITE, env, { 'X-Site-Access-Token': SITE_TOKEN });
+			expect(other.status).toBe(403);
+			expect(await other.text()).not.toContain(SITE_TOKEN);
+			// A token with no site to check it against gets no lookup answer.
+			const unknown = `publishedUrl=${encodeURIComponent('https://never-seen-host.webflow.io/')}`;
+			expect((await latest(unknown, env, { 'X-Site-Access-Token': SITE_TOKEN })).status).toBe(401);
+		});
+
+		it('shadow logs a call with a site token that does not fit, and still answers it', async () => {
+			await seedSite();
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			mockMcpServer({ id: 'site_someone_else', workspaceId: 'ws_other', shortName: 'other-site', customDomains: [] });
+			const response = await latest(BY_SITE, envWith({ VALIDATOR_LATEST_ACCESS_POLICY: 'shadow' }), { 'X-Site-Access-Token': SITE_TOKEN });
+			expect(response.status).toBe(200);
+			const lines = log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('latest.access_unauthenticated'));
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toContain('"hasSiteToken":true');
+			expect(lines[0]).not.toContain(SITE_TOKEN);
+			log.mockRestore();
+		});
+	});
+
 	it('returns the latest result with evidence when looked up by published URL', async () => {
 		const accessToken = 'mcp-test-token-lookup-0003';
 		const jobId = await completedRun('oauth-lookup.webflow.io');

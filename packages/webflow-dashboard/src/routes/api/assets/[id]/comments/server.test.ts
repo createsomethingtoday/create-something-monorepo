@@ -14,8 +14,10 @@ vi.stubGlobal('fetch', workerFetch);
 const { GET, POST } = await import('./+server');
 
 const ORIGIN = 'https://dashboard.example';
+const grantRead = vi.fn().mockResolvedValue(null);
 const ENV = {
   SESSIONS: {},
+  DB: { prepare: vi.fn(() => ({ bind: vi.fn(() => ({ first: grantRead })) })) },
   REVIEW_COMMENTS_URL: 'https://comments.example/',
   REVIEW_COMMENTS_API_KEY: 'service-key'
 };
@@ -43,6 +45,8 @@ function workerReply(data: unknown, status = 200) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getReviewRounds.mockReset();
+  grantRead.mockResolvedValue(null);
   getAssetForOwner.mockResolvedValue({ asset: { id: 'recAsset1', type: 'App' }, isOwner: true });
   getReviewRounds.mockResolvedValue([
     {
@@ -288,5 +292,184 @@ describe('POST /api/assets/[id]/comments', () => {
       POST(event('POST', { versionId: 'recVer2', body: 'x'.repeat(20_001) }))
     ).rejects.toMatchObject({ status: 400 });
     expect(getAssetForOwner).not.toHaveBeenCalled();
+  });
+});
+
+const silentStatus = '📤Changes Requested (No Notification)';
+const statusModifiedAt = '2026-11-30T22:06:17.000Z';
+const releasedThrough = '2026-11-29T20:00:00.000Z';
+function supportGrant() {
+  getReviewRounds.mockResolvedValue([
+    { id: 'recVer2', versionNumber: 2, rawStatus: silentStatus, statusModifiedAt }
+  ]);
+  grantRead.mockResolvedValue({
+    assetId: 'recAsset1',
+    versionId: 'recVer2',
+    statusModifiedAt,
+    releasedThrough
+  });
+}
+describe('bounded support restoration', () => {
+  beforeEach(() => grantRead.mockResolvedValue(null));
+  it('restores only the authorized released conversation through the real GET', async () => {
+    supportGrant();
+    workerFetch.mockImplementation(async (url: string) =>
+      workerReply(
+        url.endsWith('/comments')
+          ? [
+              {
+                id: 'old',
+                assetRef: 'recAsset1',
+                versionRef: 'recVer2',
+                authorRole: 'reviewer',
+                visibility: 'released',
+                releasedAt: releasedThrough,
+                createdAt: releasedThrough
+              },
+              {
+                id: 'new',
+                assetRef: 'recAsset1',
+                versionRef: 'recVer2',
+                authorRole: 'reviewer',
+                visibility: 'released',
+                releasedAt: '2026-12-01T00:00:00Z',
+                createdAt: releasedThrough
+              }
+            ]
+          : []
+      )
+    );
+    const result = (await (await GET(event('GET'))).json()) as {
+      comments: Array<{ id: string }>;
+      versions: Array<{ status: string }>;
+    };
+    expect(result.comments.map((c: { id: string }) => c.id)).toEqual(['old']);
+    expect(result.versions[0].status).toBe('Changes Requested');
+  });
+  it('accepts an owner reply through the real POST and requeues the granted round', async () => {
+    supportGrant();
+    workerFetch.mockImplementation(async (_url: string, init: RequestInit) =>
+      workerReply(
+        init.method === 'POST' ? { id: 'reply', body: 'Fixed' } : [],
+        init.method === 'POST' ? 201 : 200
+      )
+    );
+    expect((await POST(event('POST', { versionId: 'recVer2', body: 'Fixed' }))).status).toBe(201);
+    expect(markRoundResponded).toHaveBeenCalledWith('recVer2', {
+      rawStatus: silentStatus,
+      statusModifiedAt
+    });
+  });
+  it('acknowledges a saved reply when the final queue read fails', async () => {
+    supportGrant();
+    const current = [{ id: 'recVer2', versionNumber: 2, rawStatus: silentStatus, statusModifiedAt }];
+    getReviewRounds
+      .mockResolvedValueOnce(current)
+      .mockResolvedValueOnce(current)
+      .mockRejectedValueOnce(new Error('queue temporarily unavailable'));
+    workerFetch.mockImplementation(async (_url: string, init: RequestInit) =>
+      workerReply(init.method === 'POST' ? { id: 'stored-reply', body: 'Ready' } : [])
+    );
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const saved = await POST(event('POST', { versionId: 'recVer2', body: 'Ready' }));
+      expect(saved.status).toBe(201);
+      expect(await saved.json()).toMatchObject({ comment: { id: 'stored-reply' } });
+      expect(markRoundResponded).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+  it.each([
+    { assetId: 'other' },
+    { versionId: 'other' },
+    { statusModifiedAt: '2026-12-01T00:00:00Z' },
+    { releasedThrough: 'invalid' },
+    { releasedThrough: '2026-12-01T00:00:00Z' }
+  ])('fails closed for mismatched or malformed grant %j', async (change) => {
+    supportGrant();
+    grantRead.mockResolvedValue({
+      assetId: 'recAsset1',
+      versionId: 'recVer2',
+      statusModifiedAt,
+      releasedThrough,
+      ...change
+    });
+    await expect(POST(event('POST', { versionId: 'recVer2', body: 'Fixed' }))).rejects.toMatchObject({
+      status: 404
+    });
+    expect(workerFetch).not.toHaveBeenCalled();
+  });
+  it('keeps newer released reviewer feedback held when a creator tries to reply', async () => {
+    supportGrant();
+    workerFetch.mockImplementation(async (url: string) =>
+      workerReply(
+        url.endsWith('/comments')
+          ? [
+              {
+                id: 'new',
+                assetRef: 'recAsset1',
+                versionRef: 'recVer2',
+                authorRole: 'reviewer',
+                visibility: 'released',
+                releasedAt: '2026-12-01T00:00:00Z',
+                createdAt: releasedThrough
+              }
+            ]
+          : []
+      )
+    );
+    await expect(POST(event('POST', { versionId: 'recVer2', body: 'Fixed' }))).rejects.toMatchObject({
+      status: 409
+    });
+    expect(workerFetch.mock.calls.every(([, init]) => init.method !== 'POST')).toBe(true);
+    expect(markRoundResponded).not.toHaveBeenCalled();
+  });
+  it('rejects an unseen parent and a newly superseded round', async () => {
+    supportGrant();
+    workerFetch.mockImplementation(async () => workerReply([]));
+    await expect(
+      POST(event('POST', { versionId: 'recVer2', body: 'Fixed', parentId: 'hidden' }))
+    ).rejects.toMatchObject({ status: 404 });
+    getReviewRounds
+      .mockResolvedValueOnce([
+        { id: 'recVer2', versionNumber: 2, rawStatus: silentStatus, statusModifiedAt }
+      ])
+      .mockResolvedValueOnce([{ id: 'recVer3', versionNumber: 3, rawStatus: '🏃🏾In Review' }]);
+    await expect(POST(event('POST', { versionId: 'recVer2', body: 'Fixed' }))).rejects.toMatchObject({
+      status: 409
+    });
+    expect(markRoundResponded).not.toHaveBeenCalled();
+  });
+  it('shows only this owner’s replies while restricting summaries and events to the cutoff', async () => {
+    supportGrant();
+    const reply = (id: string, authorEmail: string) => ({
+      id,
+      assetRef: 'recAsset1',
+      versionRef: 'recVer2',
+      authorRole: 'creator',
+      authorEmail,
+      visibility: 'released',
+      releasedAt: '2026-12-01T00:00:00Z',
+      createdAt: '2026-12-01T00:00:00Z'
+    });
+    workerFetch.mockImplementation(async (url: string) =>
+      workerReply(
+        url.endsWith('/comments')
+          ? [reply('mine', 'creator@example.com'), reply('other', 'other@example.com')]
+          : url.endsWith('/events')
+            ? [{ versionRef: 'recVer2', kind: 'review_started', occurredAt: '2026-12-01T00:00:00Z' }]
+            : [{ versionRef: 'recVer2', assetRef: 'recAsset1', setAt: '2026-12-01T00:00:00Z', text: {} }]
+      )
+    );
+    const result = (await (await GET(event('GET'))).json()) as {
+      comments: Array<{ id: string }>;
+      summaries: unknown[];
+      events: unknown[];
+    };
+    expect(result.comments.map((c) => c.id)).toEqual(['mine']);
+    expect(result.summaries).toEqual([]);
+    expect(result.events).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain('@example.com');
   });
 });

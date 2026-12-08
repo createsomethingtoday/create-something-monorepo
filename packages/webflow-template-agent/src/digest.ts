@@ -1,4 +1,4 @@
-import { preflightModelRequest } from './agent.js';
+import { preflightModelKey } from './agent.js';
 import type { Env } from './types.js';
 
 // ── Telemetry digest + alerts (spec: docs/TEMPLATE_AGENT_TELEMETRY_SPEC.md) ──
@@ -158,11 +158,12 @@ export function evaluateAlerts(last24h: WindowStats, last6h: WindowStats, last1h
   return findings;
 }
 
-// A8: the model API rejects the Worker's own request shape, so no turn can
-// start. Found with a free token-count call, without waiting for a visitor.
-// The API's reason goes to the log only.
+// A8: the model API refuses the Worker's key (revoked, or its credit is used),
+// so no turn can start. Found with OpenRouter's free key route, without waiting
+// for a visitor. The request shape is checked at deploy, where it can change.
+// The reason goes to the log only.
 export async function preflightFinding(env: Env, fetcher: typeof fetch): Promise<AlertFinding | null> {
-  const preflight = await preflightModelRequest(env, fetcher);
+  const preflight = await preflightModelKey(env, fetcher);
   if (preflight.state !== 'rejected') return null;
   console.log(`[telemetry] request preflight rejected: ${preflight.status} ${preflight.detail ?? ''}`);
   return {

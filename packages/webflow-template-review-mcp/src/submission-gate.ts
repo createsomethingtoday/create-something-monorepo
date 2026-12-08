@@ -36,6 +36,8 @@ export interface SubmissionGateReport {
 
 export interface SubmissionGateConfig {
   validatorResultUrl?: string;
+  /** Shared read key for the validation worker's latest-result route. Sent only to that route, never to the published site. */
+  validatorReadKey?: string;
   timeoutMs?: number;
   fetcher?: typeof fetch;
 }
@@ -64,13 +66,13 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 /** One GET with its body. The timeout covers the body too: a response that sends headers and then stalls must not hold the tool. */
-async function get(url: string, accept: string, config: Required<Pick<SubmissionGateConfig, 'timeoutMs' | 'fetcher'>>) {
+async function get(url: string, accept: string, config: Required<Pick<SubmissionGateConfig, 'timeoutMs' | 'fetcher'>>, extraHeaders: Record<string, string> = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
   try {
     // Call fetch as a plain function. The Workers runtime rejects a fetch that is called as a method of another object.
     const { fetcher } = config;
-    const response = await fetcher(url, { headers: { Accept: accept }, signal: controller.signal });
+    const response = await fetcher(url, { headers: { Accept: accept, ...extraHeaders }, signal: controller.signal });
     return { ok: response.ok, status: response.status, body: await response.text() };
   } finally {
     clearTimeout(timeout);
@@ -108,7 +110,7 @@ export async function readSubmissionGateStatus(publishedUrl: string, config: Sub
 
     const lookup = new URL(config.validatorResultUrl ?? DEFAULT_VALIDATOR_RESULT_URL);
     lookup.searchParams.set('siteId', siteId);
-    const response = await get(lookup.href, 'application/json', settings);
+    const response = await get(lookup.href, 'application/json', settings, config.validatorReadKey ? { 'X-Validator-Read-Key': config.validatorReadKey } : {});
     const data = record(parseJson(response.body));
     if (response.status === 404 || data.status === 'missing') {
       return { status: 'no_result', summary: 'No stored Validator result exists for this site.', siteId, lastPublishedAt };

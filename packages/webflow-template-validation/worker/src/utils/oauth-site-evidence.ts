@@ -72,7 +72,9 @@ export function redactSecret(text: string, secret: string): string {
 export async function verifyOauthSiteAccess(
 	env: unknown,
 	siteId: string,
-	accessToken: string
+	accessToken: string,
+	/** accessOnly: confirm site access and stop. No page list is read (pagePaths stays null). For the latest-result access check. */
+	options: { accessOnly?: boolean } = {}
 ): Promise<OauthSiteAccessResult> {
 	const url = getMcpServerUrl(env);
 	const controller = new AbortController();
@@ -143,7 +145,7 @@ export async function verifyOauthSiteAccess(
 		// Read the page list here, with the same token, so the worker (not the client) decides
 		// which pages a full run must cover. A failed read leaves pagePaths null.
 		let pagePaths: string[] | null = null;
-		try {
+		if (!options.accessOnly) try {
 			const mcpSession = /ses_[0-9A-Za-z]{27}/.exec(JSON.stringify(result))?.[0] ?? 'start';
 			const pages: DataApiPageLike[] = [];
 			for (let call = 0; call < PAGE_LIST_MAX_CALLS; call += 1) {

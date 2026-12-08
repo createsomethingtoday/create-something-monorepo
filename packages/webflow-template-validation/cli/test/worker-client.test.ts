@@ -94,7 +94,11 @@ describe('recordValidationResult', () => {
 
 		const [latestUrl, latestInit] = fetchMock.mock.calls[1];
 		expect(latestUrl).toBe('https://worker.test/app-validator/submission/latest?siteId=site%201');
-		expect(`${latestUrl} ${JSON.stringify(latestInit)}`).not.toContain(TOKEN);
+		// The read-back proves site access with the token in a header, never in the URL, and never follows a redirect.
+		expect(latestUrl).not.toContain(TOKEN);
+		expect((latestInit?.headers as Record<string, string>)['X-Site-Access-Token']).toBe(TOKEN);
+		expect((latestInit?.headers as Record<string, string>)['X-Template-Cli-Version']).toMatch(/^\d+\.\d+\.\d+$/);
+		expect(latestInit?.redirect).toBe('error');
 	});
 
 	it('reports evidence as unverified when the worker does not confirm it', async () => {

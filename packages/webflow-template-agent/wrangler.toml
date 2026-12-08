@@ -15,7 +15,8 @@ ENVIRONMENT = "production"
 # this agent through a *.webflow.com proxy path.
 SEARCH_API_BASE = "https://webflow-template-search.webflow-inc.workers.dev"
 ALLOWED_ORIGINS = "https://webflow.com,https://www.webflow.com,https://templates.webflow.com,https://template-marketplace.webflow.io,*.webflow.com,https://webflowtest.com,*.webflowtest.com,https://webflow-marketplace-source.webflow.io"
-ANTHROPIC_MODEL = "claude-opus-4-8"
+# OpenRouter model id. The model is reached through OpenRouter (CRE-2729).
+ANTHROPIC_MODEL = "anthropic/claude-opus-4.8"
 # Comma-separated exact hostnames. webflowtest.com = acceptance, for the MiW
 # Template Finder (webflow/webflow#115438) staging validation. The Turnstile
 # site key's domain allowlist must include these same hostnames.
@@ -63,7 +64,7 @@ binding = "ALERT_STATE"
 id = "4303638006bf4b62a411d98296fd66eb"
 
 # Secrets (set via `wrangler secret put`):
-# - ANTHROPIC_API_KEY
+# - OPENROUTER_API_KEY      (Webflow OpenRouter key; Infisical prod `OPENROUTER_API_KEY`)
 # - SESSION_SIGNING_SECRET
 # - CONTEXT_SIGNING_SECRET
 # - TURNSTILE_SECRET_KEY

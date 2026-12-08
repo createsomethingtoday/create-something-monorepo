@@ -150,8 +150,10 @@ async function fetchText(url: string, timeoutMs: number) {
 
 async function fetchJson(url: string, timeoutMs: number) {
   return await withTimeout(async (signal) => {
+    // Only the validation worker's latest-result route is read here. VALIDATOR_READ_KEY is the worker's shared read key (server env, a secret).
+    const readKey = process.env.VALIDATOR_READ_KEY?.trim();
     const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...(readKey ? { 'X-Validator-Read-Key': readKey } : {}) },
       signal
     });
     const data = (await response.json().catch(() => null)) as LatestValidatorResult | null;

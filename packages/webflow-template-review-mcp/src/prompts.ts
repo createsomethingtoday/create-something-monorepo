@@ -205,8 +205,8 @@ asks for it:
    thumbnail, Category, Primary Tag, Type, Cost, Description and Detail Page
    Path, reads the record back, and reports each field as stored, mismatch or
    unverifiable. Report any mismatch to the reviewer. Category and Primary Tag
-   stay unverifiable, and the thumbnail stays an expiring Airtable link, until
-   webflow/webflow#123284 ships; rerun the tool after that.
+   are sent to the legacy Template only, so they show as sent_template_only;
+   read them back with \`prepare_admin_template_verify\`.
 3. \`set_checklist_items\` for the 🚀Publishing Checklist, then
    \`approve_version\`.
 The reviewer does not need to open the Admin page. Share the Admin URL only as
