@@ -57,7 +57,7 @@ import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAc
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.28.2';
+const WORKER_VERSION = '2.35.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -1695,7 +1695,8 @@ function runFromArtifact(key: string, body: string) {
 		summary,
 		failedCategoryDetails: getFailedCategoryDetails(results),
 		warningCategoryDetails: getWarningCategoryDetails(results),
-		scope: sanitizeValidationScope(results.scope) ?? null
+		scope: sanitizeValidationScope(results.scope) ?? null,
+		workerVersion: typeof artifact.worker_version === 'string' ? artifact.worker_version : null
 	};
 }
 
@@ -1704,8 +1705,8 @@ function runFromArtifact(key: string, body: string) {
  *
  * Reads only: the R2 objects `validator-app-results/site=<siteId>/<time>_<hash>.json` (written since 2026-05-27) and
  * the latest-result state. It records no bridge usage event (the `latest` route does), starts no run, and writes
- * nothing to R2 or state. The object holds the submitted results, not the worker version, so `workerVersion` is
- * known only for the run that is also the latest-result state. Admin token required (VALIDATOR_ADMIN_TOKEN only, the secret the MCP sends; a separate bridge usage secret does not open this route): the answer holds every
+ * nothing to R2 or state. An object stored since 2.35.0 holds `worker_version` (the version that received the submit), and
+ * `workerVersion` is that value. For an older object it is known only for the run that is also the latest-result state. Admin token required (VALIDATOR_ADMIN_TOKEN only, the secret the MCP sends; a separate bridge usage secret does not open this route): the answer holds every
  * stored finding of a site, which `latest` shows for one run only.
  */
 async function handleValidationSubmissionRuns(request: Request, env: unknown, correlationId: string): Promise<Response> {
@@ -1775,9 +1776,10 @@ async function handleValidationSubmissionRuns(request: Request, env: unknown, co
 		const object = await bucket.get(key);
 		return object ? runFromArtifact(key, await object.text()) : null;
 	};
-	const withVersion = <T extends { runId: string }>(run: T) => ({
+	const withVersion = <T extends { runId: string; workerVersion: string | null }>(run: T) => ({
 		...run,
-		workerVersion: latestState && run.runId === latestRunId && typeof latestState.workerVersion === 'string' ? latestState.workerVersion : null
+		workerVersion:
+			run.workerVersion ?? (latestState && run.runId === latestRunId && typeof latestState.workerVersion === 'string' ? latestState.workerVersion : null)
 	});
 
 	// The latest-result state is a run of its own when no R2 object holds it (before 2026-05-27, or a failed artifact write).
@@ -3925,6 +3927,8 @@ async function persistValidationResultArtifact(
 		correlation_id: input.correlationId,
 		payload_hash: input.payloadHash,
 		raw_bridge_token_stored: false,
+		// The worker version that received this submit. Runs stored before 2.35.0 have no value.
+		worker_version: WORKER_VERSION,
 		evidence: input.evidence,
 		...(input.clientTimings ? { client_timings: input.clientTimings } : {}),
 		validation_results: input.validationResults
