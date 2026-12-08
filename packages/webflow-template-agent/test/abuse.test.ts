@@ -5,7 +5,7 @@ import type { Env } from '../src/types.js';
 
 function env(overrides: Partial<Env> = {}): Env {
   return {
-    ANTHROPIC_API_KEY: 'test-key',
+    OPENROUTER_API_KEY: 'test-key',
     SEARCH_API_BASE: 'https://search.test',
     ENVIRONMENT: 'test',
     ...overrides,

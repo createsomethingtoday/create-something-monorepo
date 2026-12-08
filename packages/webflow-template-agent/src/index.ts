@@ -299,7 +299,7 @@ export function createTemplateAgentWorker(
 
     if (url.pathname === '/' || url.pathname === '/health') {
       return Response.json(
-        { service: 'webflow-template-agent', ok: Boolean(env.ANTHROPIC_API_KEY) },
+        { service: 'webflow-template-agent', ok: Boolean(env.OPENROUTER_API_KEY) },
         { headers: corsHeaders(request, env) },
       );
     }
@@ -356,7 +356,7 @@ export function createTemplateAgentWorker(
     }
 
     if (url.pathname === '/api/templates/agent/chat' && request.method === 'POST') {
-      if (!env.ANTHROPIC_API_KEY) {
+      if (!env.OPENROUTER_API_KEY) {
         return Response.json({ error: 'Agent is not configured.' }, { status: 503, headers: corsHeaders(request, env) });
       }
 

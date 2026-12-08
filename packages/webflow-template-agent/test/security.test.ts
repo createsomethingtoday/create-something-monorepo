@@ -5,7 +5,7 @@ import type { Env, TemplateSearchItem } from '../src/types.js';
 
 function env(overrides: Partial<Env> = {}): Env {
   return {
-    ANTHROPIC_API_KEY: 'test-key',
+    OPENROUTER_API_KEY: 'test-key',
     SEARCH_API_BASE: 'https://search.test',
     CONTEXT_SIGNING_SECRET: 'context-secret',
     SESSION_SIGNING_SECRET: 'session-secret',
