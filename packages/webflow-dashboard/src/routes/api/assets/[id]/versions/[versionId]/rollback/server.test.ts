@@ -96,7 +96,11 @@ describe('POST rollback reply gate on the snapshot URL', () => {
     getAssetVersion.mockResolvedValue({ id: 'recVer1', assetId: 'rec123', snapshot: { name: 'Old', websiteUrl: null } });
     const response = await call(ENV);
     expect(response.status).toBe(409);
-    expect(((await response.json()) as { message: string }).message).toMatch(/cannot be empty/);
+    const body = (await response.json()) as { message: string; gate: { message: string } };
+    expect(body.message).toBe(
+      'Your change was not saved. That saved version has no site URL, so restoring it cannot change your published site URL while your template is in review. Enter the URL of your published site in the listing form, then restore the version again.'
+    );
+    expect(body.gate.message).toBe(body.message);
     expect(rollbackAssetToVersion).not.toHaveBeenCalled();
   });
 

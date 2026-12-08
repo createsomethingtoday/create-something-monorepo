@@ -276,7 +276,9 @@ describe('PUT and PATCH /api/assets/[id] reply gate on a changed websiteUrl', ()
     const down = (await (await callPut({ websiteUrl: 'https://new-site.webflow.io' }, ENV)).json()) as { message: string };
     expect(down.message).toBe('Your change was not saved. We could not check your Validator result just now. Try again in a few minutes.');
     const cleared = (await (await callPut({ websiteUrl: '' }, ENV)).json()) as { message: string };
-    expect(cleared.message).toMatch(/^Your change was not saved\. .*cannot be empty/);
+    expect(cleared.message).toBe(
+      'Your change was not saved. While your template is in review, the published site URL cannot be empty. Enter the URL of your published site, then send your change again.'
+    );
   });
 
   it('saves the change when the gate allows it', async () => {

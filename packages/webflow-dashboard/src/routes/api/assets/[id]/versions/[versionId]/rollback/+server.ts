@@ -4,6 +4,7 @@ import { getAirtableClient } from '$lib/server/airtable';
 import { replyGateHoldResponse, replyGateUrlChangeHold } from '$lib/server/reply-gate';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
+import { REPLY_GATE_URL_CLEARED_MESSAGE, REPLY_GATE_URL_ROLLBACK_NO_URL_MESSAGE } from '$lib/utils/reply-gate';
 
 // POST - Rollback to a specific version
 export const POST: RequestHandler = async ({ params, locals, platform }) => {
@@ -53,7 +54,12 @@ export const POST: RequestHandler = async ({ params, locals, platform }) => {
 		existingAsset.websiteUrl,
 		snapshotUrl === undefined ? undefined : (snapshotUrl ?? '')
 	);
-	if (rollbackHold) return replyGateHoldResponse(rollbackHold);
+	if (rollbackHold) {
+		// An empty snapshot URL is held as a cleared URL. On this route it gets its own text, not the edit text.
+		const message =
+			rollbackHold.message === REPLY_GATE_URL_CLEARED_MESSAGE ? REPLY_GATE_URL_ROLLBACK_NO_URL_MESSAGE : rollbackHold.message;
+		return replyGateHoldResponse({ ...rollbackHold, message });
+	}
 
 	const asset = await airtable.rollbackAssetToVersion(
 		params.id,

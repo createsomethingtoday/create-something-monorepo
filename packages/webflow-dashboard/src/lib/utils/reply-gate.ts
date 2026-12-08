@@ -66,6 +66,8 @@ export const REPLY_GATE_URL_STALE_RULESET_MESSAGE =
 	'Your change was not saved. The last Validator run for that site is older than the current rules. Run the Validator again on the published site, then send your change again.';
 export const REPLY_GATE_URL_CLEARED_MESSAGE =
 	'Your change was not saved. While your template is in review, the published site URL cannot be empty. Enter the URL of your published site, then send your change again.';
+export const REPLY_GATE_URL_ROLLBACK_NO_URL_MESSAGE =
+	'Your change was not saved. That saved version has no site URL, so restoring it cannot change your published site URL while your template is in review. Enter the URL of your published site in the listing form, then restore the version again.';
 
 export interface ReplyGateMessageOptions {
 	/** "url": a published URL change on the asset edit routes. Default "reply". */
