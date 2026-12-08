@@ -1446,6 +1446,7 @@ function adminFillContext(versionId = 'rec_version_komanica') {
     isAssignedToCurrentReviewer: true,
     version: { versionId, assetId: 'rec_asset_komanica', rawFields: {} },
     asset: {
+      primaryTagIds: ['rec_tag_1'],
       assetId: 'rec_asset_komanica',
       templateName: 'Komanica',
       uid: 'komanica',
@@ -2975,7 +2976,7 @@ function approveClient(options: {
       reads += 1;
       // The first read is the guard read before the write; later reads are the read after the write.
       if (reads > 1 && options.readAfterWrite) return options.readAfterWrite();
-      return { version: { versionId: 'rec_version_1', ...(options.version ?? {}) }, asset: options.asset ?? {} };
+      return { version: { versionId: 'rec_version_1', ...(options.version ?? {}) }, asset: { primaryTagIds: ['rec_tag_1'], ...(options.asset ?? {}) } };
     },
     updateVersionReview: async (...args: unknown[]) => {
       options.writes?.push(args);
@@ -3466,7 +3467,7 @@ test('update_version_review writes when the earlier text is legitimately empty, 
 function completePublishingClient(options: { asset?: Record<string, unknown>; version?: Record<string, unknown>; writes?: unknown[] }) {
   return {
     requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
-    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', ...(options.version ?? {}) }, asset: options.asset ?? {} }),
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1', ...(options.version ?? {}) }, asset: { primaryTagIds: ['rec_tag_1'], ...(options.asset ?? {}) } }),
     completePublishing: async (...args: unknown[]) => {
       options.writes?.push(args);
       return { updatedVersion: { versionId: 'rec_version_1', reviewStatus: '✅Approved' }, updatedAsset: {}, resolvedRelease: {}, resolvedLocalDate: '2026-03-18' };
@@ -3534,4 +3535,102 @@ test('the New Asset signal is named in the approve refusal and in post_write_sta
   const approved = await runApprove(approveClient({ asset: { publishedDate: '2026-01-02' } }));
   const state = (approved.data as { post_write_state: { new_asset: { is_new: boolean; signal: string } } }).post_write_state;
   assert.deepEqual({ is_new: state.new_asset.is_new, signal: state.new_asset.signal }, { is_new: false, signal: 'published_date_present' });
+});
+
+// ---- Primary tag guard (New Asset only) ----
+
+test('a New Asset with an empty Airtable primary tag is refused by approve_version, complete_publishing and create_admin_template, with no write', async () => {
+  const names = ['approve_version', 'complete_publishing (no approval)', 'complete_publishing (approving)', 'create_admin_template'] as const;
+  for (const name of names) {
+    const writes: unknown[] = [];
+    let payload: ReturnType<typeof parsePayload>;
+    if (name === 'approve_version') {
+      payload = await runApprove(approveClient({ writes, asset: { marketplaceStatus: 'Draft', primaryTagIds: [] }, version: { publishingChecklist: '[x] one' } }));
+    } else if (name.startsWith('complete_publishing')) {
+      payload = await runCompletePublishing(
+        completePublishingClient({ writes, asset: { marketplaceStatus: 'Draft', primaryTagIds: [] } }),
+        name.includes('approving') ? { approve_version: true, acknowledge_unfinished_publishing: true } : {},
+      );
+    } else {
+      const { server, handlers } = createServerHarness();
+      const client = {
+        requireAssignedVersion: async () => ({}),
+        getReviewContext: async () => adminCreateContext({ marketplaceStatus: 'Draft', primaryTagIds: [] }),
+        updateAssetPublishing: async (...args: unknown[]) => {
+          writes.push(args);
+          return {};
+        },
+      } as unknown as AirtableClient;
+      const fetchStub = (async () => {
+        writes.push('fetch');
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch;
+      registerTools(server, () => client, () => reviewer, { marketplaceAdmin: { apiKey: 'k'.repeat(128), fetchFn: fetchStub } });
+      payload = parsePayload((await handlers.get('template_review_create_admin_template')?.({ version_id: 'rec_version_1', confirm_may_go_live: true }))!);
+    }
+    assert.equal(payload.ok, false, name);
+    const error = payload.error as { code?: string; message?: string };
+    assert.equal(error.code, 'PRIMARY_TAG_MISSING', name);
+    assert.match(error.message ?? '', /Tags \(Primary; 🏗️ only\)/);
+    assert.match(error.message ?? '', /reviewer must set/);
+    assert.equal(writes.length, 0, `${name} must not write`);
+  }
+});
+
+test('a New Asset with the primary tag set passes the guard on approve_version and complete_publishing', async () => {
+  const approved = await runApprove(approveClient({ asset: { marketplaceStatus: 'Draft', primaryTagIds: ['rec_tag_1'] }, version: { publishingChecklist: '[x] one' } }), {
+    acknowledge_unfinished_publishing: true,
+  });
+  assert.equal(approved.ok, true, JSON.stringify(approved.error));
+  const completed = await runCompletePublishing(completePublishingClient({ asset: { marketplaceStatus: 'Draft', primaryTagIds: ['rec_tag_1'] } }));
+  assert.equal(completed.ok, true, JSON.stringify(completed.error));
+});
+
+test('an existing listing (not a New Asset) with an empty primary tag is not refused', async () => {
+  const approved = await runApprove(approveClient({ asset: { marketplaceStatus: PUBLISHED, primaryTagIds: [] }, version: { publishingChecklist: '[ ] one' } }));
+  assert.equal(approved.ok, true, JSON.stringify(approved.error));
+  const completed = await runCompletePublishing(completePublishingClient({ asset: { marketplaceStatus: PUBLISHED, primaryTagIds: [] } }), { approve_version: true });
+  assert.equal(completed.ok, true, JSON.stringify(completed.error));
+});
+
+test('the repair path stays open: update_version_review and complete_admin_template are not guarded, and a later call works once the field is set', async () => {
+  const empty = { marketplaceStatus: 'Draft', primaryTagIds: [] };
+  // update_version_review does not read the asset tag at all.
+  const inputs: unknown[] = [];
+  const updateClient = {
+    requireAssignedVersion: async () => ({ versionId: 'rec_version_1' }),
+    getScopedVersion: async () => ({ version: { versionId: 'rec_version_1' }, asset: empty }),
+    updateVersionReview: async (_id: string, input: unknown) => {
+      inputs.push(input);
+      return { versionId: 'rec_version_1' };
+    },
+  } as unknown as AirtableClient;
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => updateClient, () => reviewer);
+  const updated = parsePayload((await handlers.get('template_review_update_version_review')?.({ version_id: 'rec_version_1', review_feedback: 'Text.' }))!);
+  assert.equal(updated.ok, true, JSON.stringify(updated.error));
+  assert.equal(inputs.length, 1);
+
+  // The same asset, refused before the field is set, passes after the field is set in Airtable.
+  const before = await runApprove(approveClient({ asset: empty, version: { publishingChecklist: '[x] one' } }), { acknowledge_unfinished_publishing: true });
+  assert.equal((before.error as { code?: string }).code, 'PRIMARY_TAG_MISSING');
+  const after = await runApprove(approveClient({ asset: { ...empty, primaryTagIds: ['rec_tag_1'] }, version: { publishingChecklist: '[x] one' } }), {
+    acknowledge_unfinished_publishing: true,
+  });
+  assert.equal(after.ok, true, JSON.stringify(after.error));
+});
+
+test('the PRIMARY_TAG_MISSING refusal is listed in the three guarded tool descriptions', () => {
+  const descriptions = new Map<string, string>();
+  const server = {
+    registerTool() {},
+    tool(name: string, ...args: unknown[]) {
+      if (typeof args[0] === 'string') descriptions.set(name, args[0]);
+    },
+  } as unknown as McpServer;
+  registerTools(server, () => ({}) as AirtableClient, () => reviewer);
+  for (const name of ['template_review_create_admin_template', 'template_review_approve_version', 'template_review_complete_publishing']) {
+    assert.match(descriptions.get(name) ?? '', /PRIMARY_TAG_MISSING/, name);
+    assert.match(descriptions.get(name) ?? '', /Tags \(Primary; 🏗️ only\)/, name);
+  }
 });
