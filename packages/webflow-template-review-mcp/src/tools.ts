@@ -1724,7 +1724,18 @@ export function registerTools(
           }
           request = buildArchiveRequest(id);
           const answer = await mrpRouteCheck(adminConfig, request.method, request.body);
-          const after = await readMrp(adminConfig, id);
+          // The PUT already went out. A failed readback must not hide its answer: report it beside the answer.
+          let after: Record<string, unknown> | null = null;
+          let readbackAfterError: { code: string; message: string } | null = null;
+          try {
+            after = await readMrp(adminConfig, id);
+          } catch (error) {
+            readbackAfterError = {
+              code: error instanceof AirtableClientError ? error.code : 'MRP_READBACK_FAILED',
+              message: error instanceof Error ? error.message : String(error),
+            };
+            notes.push('The archive request was sent, but the readback after it failed. Read the record in Admin before sending anything again.');
+          }
           return asSuccess({
             ok: true,
             step,
@@ -1732,7 +1743,7 @@ export function registerTools(
             http_status: answer.http_status,
             body: answer.body,
             readback_before: { status: before?.status ?? null, visibility: before?.visibility ?? null },
-            readback_after: { status: after?.status ?? null, visibility: after?.visibility ?? null },
+            readback_after: readbackAfterError ? { error: readbackAfterError } : { status: after?.status ?? null, visibility: after?.visibility ?? null },
             notes,
           });
         }

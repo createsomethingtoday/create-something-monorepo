@@ -145,6 +145,22 @@ test('archive: reads the record, sends the PUT, reads it back', async () => {
   assert.equal(payload.data?.http_status, 200);
 });
 
+test('archive: a failed readback after the PUT keeps the archive answer', async () => {
+  const { run, calls } = setup({
+    respond: (call, index) => {
+      if (call.body.status === 'ARCHIVED') return { status: 200, body: stored({ status: 'ARCHIVED' }) };
+      return index === 0 ? { status: 200, body: stored() } : { status: 503, body: { msg: 'unavailable' } };
+    },
+  });
+  const { payload } = await run({ step: 'archive', mrp_id: MRP_ID, confirm_route_write: true });
+  assert.equal(payload.ok, true);
+  assert.equal(calls.length, 3);
+  assert.equal(payload.data?.http_status, 200);
+  assert.deepEqual(payload.data?.body, stored({ status: 'ARCHIVED' }));
+  assert.equal(payload.data?.readback_after?.error?.code, 'MRP_READBACK_FAILED');
+  assert.match((payload.data?.notes as string[]).join(' '), /readback after it failed/);
+});
+
 test('archive: refuses without confirm_route_write, without a fetch', async () => {
   const { run, calls } = setup();
   const { payload } = await run({ step: 'archive', mrp_id: MRP_ID });
