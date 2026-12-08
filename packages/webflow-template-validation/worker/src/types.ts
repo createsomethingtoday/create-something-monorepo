@@ -568,6 +568,9 @@ export type ReviewNoteCheckId =
 	| 'licenses-flaticon-attribution'
 	| 'licenses-ai-not-identified'
 	| 'licenses-ai-source-unclear'
+	| 'licenses-ai-images-not-identified'
+	| 'licenses-icons-logos-not-listed'
+	| 'form-labels-missing'
 	| 'assets-other-project';
 
 export interface ReviewNotePageData {
@@ -592,8 +595,16 @@ export interface ReviewNotePageData {
 	loadsGsap: boolean;
 	usesVideo: boolean;
 	usesLottie: boolean;
+	/** Form inputs with no label, no aria-label and no aria-labelledby (the page's forms). */
+	unlabeledInputs: Array<{ tag: string; type: string; id?: string; name?: string; placeholder?: string }>;
+	/** The page shows an inline SVG or an SVG image (an icon). Left false on specimen pages. */
+	usesSvgIcons: boolean;
+	/** The page shows a row of 3 or more logo images, or a marquee of images. */
+	hasLogoStrip: boolean;
 	/** Visible text. Kept only for the Licenses and Changelog pages. */
 	pageText?: string;
+	/** Licenses page only: the blocks, list items, rows and heading sections that can hold one asset entry. */
+	licenseEntries?: string[];
 }
 
 export interface PageSEOData {

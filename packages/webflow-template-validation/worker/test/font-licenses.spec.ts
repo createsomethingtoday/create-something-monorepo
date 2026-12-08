@@ -84,10 +84,10 @@ describe('isFontNamed', () => {
 });
 
 describe('generateFontLicenseIssues', () => {
-	it('warns once and lists the fonts the page does not name', () => {
+	it('reports once, as an error, and lists the fonts the page does not name', () => {
 		const issues = generateFontLicenseIssues(['Switzer Variable', 'PP Neue Montreal'], 'Typography: Neue Montreal (Pangram Pangram).');
 		expect(issues).toHaveLength(1);
-		expect(issues[0]).toMatchObject({ id: 'font-license-missing', severity: 'warning' });
+		expect(issues[0]).toMatchObject({ id: 'font-license-missing', severity: 'error' });
 		expect(issues[0].details?.fonts).toEqual(['Switzer Variable']);
 	});
 

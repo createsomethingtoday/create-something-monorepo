@@ -35,8 +35,8 @@ const STANDARDS: Record<ReviewerStandardId, Standard> = {
 	},
 	'form-default-names': {
 		message: (n) => `Forms or fields keep a default Webflow name on ${n} page(s)`,
-		description: 'Default names such as "Email Form" or "Field 2" show up in every form submission the buyer receives.',
-		howToFix: 'Give each form and field a descriptive name in its settings, for example "Contact Form" or "Password Form".'
+		description: 'Default and placeholder names such as "Email Form", "Field 2", "Example Text..." or "Placeholder" show up in every form submission the buyer receives.',
+		howToFix: 'Give each form and field a descriptive name in its settings, for example "Contact Form", "Message" or "Password Form".'
 	},
 	'video-play-pause': {
 		message: (n) => `Autoplay videos have no play/pause control on ${n} page(s)`,
@@ -87,7 +87,7 @@ const STANDARDS: Record<ReviewerStandardId, Standard> = {
 
 const DEFAULT_SUCCESS = 'thank you! your submission has been received!';
 const DEFAULT_ERROR = 'oops! something went wrong while submitting the form';
-const DEFAULT_NAME = /^(?:field(?:[- ]\d+)?|email[- ]form(?:[- ]\d+)?|name[- ]\d+|form[- ]\d+)$/i;
+const DEFAULT_NAME = /^(?:field(?:[- ]\d+)?|email[- ]form(?:[- ]\d+)?|name[- ]\d+|form[- ]\d+|example[- ]text(?:[- ]\d+)?\s*(?:\.+|…)?|placeholder(?:[- ]text)?(?:[- ]\d+)?\s*(?:\.+|…)?)$/i;
 const FIELD_TAGS = new Set(['input', 'select', 'textarea']);
 const NON_FIELD_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image']);
 const DEFAULT_ICON_PATHS = { favicon: '/img/favicon.ico', webclip: '/img/webclip.png' } as const;

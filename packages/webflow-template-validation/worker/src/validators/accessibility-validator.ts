@@ -314,22 +314,8 @@ function generateAccessibilityIssues(audit: AccessibilityAudit, parsedHTML: Pars
 		});
 	}
 
-	// Form label issues
-	if (audit.formLabels.unlabeledInputs.length > 0) {
-		issues.push({
-			id: 'form-labels-missing',
-			category: 'Accessibility & WCAG',
-			severity: 'error',
-			message: `${audit.formLabels.unlabeledInputs.length} form inputs missing labels`,
-			description: 'Form inputs without labels are inaccessible to screen reader users.',
-			howToFix: 'Add <label> elements for all form inputs, or use aria-label attributes',
-			details: {
-				unlabeledInputs: audit.formLabels.unlabeledInputs,
-				totalInputs: audit.formLabels.totalInputs,
-				labelCoverage: Math.round((audit.formLabels.inputsWithLabels / audit.formLabels.totalInputs) * 100)
-			}
-		});
-	}
+	// Form labels are reported by the content crawl (review-note check form-labels-missing), on every crawled page.
+	// The audit keeps the home page's form label counts for the statistics.
 
 	// Focus management issues
 	if (audit.focusManagement.tabOrderIssues.length > 0) {

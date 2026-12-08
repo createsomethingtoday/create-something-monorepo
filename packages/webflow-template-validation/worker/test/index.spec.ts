@@ -1720,8 +1720,9 @@ describe('Accessibility Validator', () => {
 		const result = await validateAccessibility('https://example.com');
 		const formIssue = result.issues.find((issue) => issue.id === 'form-labels-missing');
 
-		expect(formIssue?.message).toBe('1 form inputs missing labels');
-		expect(formIssue?.details).toMatchObject({
+		// The issue comes from the content crawl now (every page). The audit keeps the counts.
+		expect(formIssue).toBeUndefined();
+		expect(result.audit.formLabels).toMatchObject({
 			totalInputs: 1,
 			unlabeledInputs: [{ type: 'email', id: 'email', placeholder: 'Enter your email' }]
 		});

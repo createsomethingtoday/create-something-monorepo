@@ -77,6 +77,14 @@ describe('Reviewer standards', () => {
 		]);
 	});
 
+	it('flags placeholder-like names such as "Example Text..." and "Placeholder", and keeps descriptive names', () => {
+		const fields = '<textarea name="Example-Text" data-name="Example Text..." id="m"></textarea><input name="a" data-name="Example Text" type="text"/><input name="b" data-name="Placeholder" type="text"/><input name="c" data-name="Message" type="text"/>';
+		const contact = audit('/contact', NAV + webflowForm('Contact Form', 'Sent.', 'Not sent.', fields) + FOOTER);
+		expect(pagesOf('form-default-names', contact)).toEqual([{ url: `${SITE}/contact`, detail: 'field "Example Text...", field "Example Text", field "Placeholder"' }]);
+		const clean = audit('/contact', NAV + webflowForm('Contact Form', 'Sent.', 'Not sent.', '<input name="c" data-name="Message" type="text"/>') + FOOTER);
+		expect(pagesOf('form-default-names', clean)).toBeUndefined();
+	});
+
 	it('flags background videos without the play/pause button and autoplay videos without controls', () => {
 		const withButton =
 			'<div class="hero-video w-background-video w-background-video-atom"><video id="v1-video" autoplay="" muted=""></video>' +
