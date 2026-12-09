@@ -524,6 +524,8 @@ export interface TemplateReviewAsset extends TemplateReviewQueueItem {
   categoryGroupCmsSlugs?: string[];
   mrpId?: string;
   mrpIdOverride?: string;
+  /** Linked Tags record ids of the primary tag (🏗️ only). Empty when unset. */
+  primaryTagIds?: string[];
   thumbnailImageUrl?: string;
   secondaryThumbnailUrls?: string[];
   carouselImageUrls?: string[];
@@ -1136,6 +1138,7 @@ function mapAsset(record: AirtableRecord): TemplateReviewAsset {
     categoryGroupCmsSlugs: stringArray(fields[CONFIRMED_ASSET_FIELDS.categoryGroupCmsSlug]),
     mrpId: firstString(fields[CONFIRMED_ASSET_FIELDS.mrpId]),
     mrpIdOverride: firstString(fields[CONFIRMED_ASSET_FIELDS.mrpIdOverride]),
+    primaryTagIds: stringArray(fields[CONFIRMED_ASSET_FIELDS.primaryTag]),
     websiteUrl: firstString(fields[CONFIRMED_ASSET_FIELDS.websiteUrl]),
     previewSiteUrl: firstString(fields[CONFIRMED_ASSET_FIELDS.previewSiteUrl]),
     marketplaceStatus: firstString(fields[CONFIRMED_ASSET_FIELDS.marketplaceStatus]),

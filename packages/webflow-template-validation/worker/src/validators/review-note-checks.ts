@@ -3,7 +3,7 @@
  * creator-facing review notes again and again (177 notes, November 2026) and
  * that no check reported.
  *
- * Eleven of them block the submission gate (BLOCKING below). Eight have blocked
+ * Twelve of them block the submission gate (BLOCKING below). Eight have blocked
  * since the first release: each ran on 118 reviewed sites, and two reviewers
  * with no context judged every hit, with no wrong hit and no unsure hit. Three
  * more block since the team review of December 1, 2026, each
@@ -32,6 +32,15 @@ const SPECIMEN_PATHS = new Set(['/style-guide', '/styleguide', '/instructions', 
 /** Internal targets that answer with an error status by design. */
 const ERROR_STATUS_PATHS = new Set(['/401', '/404']);
 /**
+ * Pages whose "#" links are not judged: pages that show sample components, and the password page (/401). The /404 page is
+ * judged: its "Back to home" button must link to the home page, and a buyer keeps it.
+ */
+const PLACEHOLDER_EXEMPT_PATHS = new Set([...SPECIMEN_PATHS].filter((path) => path !== '/404'));
+/** A link that starts with "#" and holds an address: "#https://gumroad.com/l/x". The browser opens the same page. */
+const HASH_ADDRESS = /^#\s*(?:https?:)?\/\//i;
+/** Pages whose text this check does not read for self-promotion wording: they name tools, files and versions by design. */
+const SELF_PROMOTION_EXEMPT_PATHS = new Set(['/licenses', '/changelog', '/instructions']);
+/**
  * Internal targets that are not pages of the template, so a 404 from them is not a broken link:
  * files that only a hosted site serves (sitemap.xml, a collection's rss.xml), CDN paths, and
  * "/sample-result", the target of the sample results the platform shows on a Search results
@@ -56,7 +65,9 @@ const BLOCKING = new Set<ReviewNoteCheckId>([
 	'licenses-asset-type-not-listed',
 	'licenses-flaticon-attribution',
 	'licenses-ai-not-identified',
+	'form-labels-missing',
 	'assets-other-project'
+	// instructions-library-not-named and self-promotion-wording are warnings.
 ]);
 
 /** Link classes and attributes that mark a control, not a link that should go somewhere. */
@@ -95,6 +106,40 @@ const SOCIAL = /facebook|instagram|twitter|linkedin|youtube|tiktok|dribbble|beha
 const SOCIAL_X = /(?:^|[\s_-])x(?:$|[\s_.-])/i;
 const BUTTON_CLASS = /(?:^|[-_])(?:button|btn|cta)(?:[-_]|$)/i;
 
+/**
+ * Known script libraries. `file` reads the address of a script or style file, `inline` reads inline code, `named` reads the
+ * text of the Instructions page. GSAP and its plugins are not here: the checks `gsap-interactions-instructions-page` and
+ * `gsap-instructions-page` already cover them.
+ */
+const LIBRARIES: Array<{ name: string; file: RegExp; inline: RegExp; named: RegExp }> = [
+	{ name: 'Lenis', file: /(?:^|[/@._-])lenis(?:[/@._-]|$)/i, inline: /\bnew\s+Lenis\s*\(/, named: /\blenis\b/i },
+	{ name: 'Swiper', file: /(?:^|[/@._-])swiper(?:[/@._-]|$)/i, inline: /\bnew\s+Swiper\s*\(/, named: /\bswiper\b/i },
+	{ name: 'Splide', file: /(?:^|[/@._-])splide(?:[/@._-]|$)/i, inline: /\bnew\s+Splide\s*\(/, named: /\bsplide\b/i },
+	{ name: 'Locomotive Scroll', file: /locomotive-scroll/i, inline: /\bnew\s+LocomotiveScroll\s*\(/, named: /\blocomotive\b/i },
+	{ name: 'Flickity', file: /(?:^|[/@._-])flickity(?:[/@._-]|$)/i, inline: /\bnew\s+Flickity\s*\(/, named: /\bflickity\b/i },
+	{ name: 'Three.js', file: /(?:^|[/@._-])three(?:\.module)?(?:\.min)?\.js(?:[?#]|$)|\/three@/i, inline: /\bnew\s+THREE\.\w+/, named: /\bthree\.?js\b/i },
+	{ name: 'Barba.js', file: /(?:^|[/@._-])barba(?:[/@._-]|$)/i, inline: /\bbarba\.init\s*\(/i, named: /\bbarba\b/i },
+	{ name: 'AOS', file: /(?:^|\/)aos(?:\.min)?\.(?:js|css)(?:[?#]|$)|\/aos@/i, inline: /\bAOS\.init\s*\(/, named: /\baos\b|\banimate on scroll\b/i },
+	{ name: 'Lottie Web', file: /lottie-web|(?:^|\/)lottie(?:\.min)?\.js(?:[?#]|$)/i, inline: /\blottie\.loadAnimation\s*\(/, named: /\blottie\b/i }
+];
+
+/**
+ * Self-promotion wording in the visible text: an offer to send or sell a Figma file, and sales wording. A link to a Figma file
+ * is read in the same way (`FIGMA_FILE_LINK`). A match is a warning, because a reviewer reads the context.
+ */
+const SELF_PROMOTION_WORDING: RegExp[] = [
+	// Offers of a Figma file: "buy the Figma file", "get the Figma kit", "send or sell the Figma file", "Figma file available by email", "Figma file for $49".
+	/\b(?:buy|purchase|get|download|order|request|receive|grab|unlock|ask for)\b[^.!?\n]{0,40}\bfigma\b[^.!?\n]{0,30}\b(?:files?|kit|design files?|source files?)\b/i,
+	/\b(?:send|sell|selling|sold|share)\b[^.!?\n]{0,50}\bfigma\b[^.!?\n]{0,30}\b(?:files?|kit|design)\b/i,
+	/\bfigma\b[^.!?\n]{0,20}\b(?:files?|kit)\b[^.!?\n]{0,60}(?:\bfor sale\b|\b(?:on|upon) request\b|\b(?:by|via) (?:e-?mail|dm)\b|\bavailable (?:for|on|at|by|via|from)\b|[$€£]\s?\d)/i,
+	// Sales wording: "Trusted by 2,000+ customers" and "Buy this template". A discount, a promo code and "happy clients" counters are
+	// left out: pricing and shop templates show them as sample content (measured on 238 sites, December 8, 2026).
+	/\btrusted by\s+(?:over\s+|more than\s+)?[\d,.]+\s*[km]?\+?\s*(?:happy\s+)?(?:customers|clients|users|teams|companies|businesses|brands|designers|buyers|creators)\b/i,
+	/\b(?:buy|purchase|get)\s+(?:this|the|our)\s+(?:premium\s+)?(?:template|theme)\b/i
+];
+/** A link to a Figma file, prototype or community page. A link to Figma's legal pages is not a file. */
+const FIGMA_FILE_LINK = /^\/(?:file|design|proto|community|make|board)(?:\/|$)/i;
+
 const ASSET_URL = /cdn\.prod\.website-files\.com\/([0-9a-f]{24})\//gi;
 const GSAP_SCRIPT = /(?:^|[/@._-])gsap(?:[/@._-][^?#]*)?\.js(?:[?#]|$)/i;
 /** Where Webflow serves the GSAP of its own Interactions. A GSAP script from this path is native, not custom code (preflight guideline). */
@@ -129,6 +174,21 @@ const FLATICON = /\bflaticon\b/i;
 const FLATICON_COVERED = /\bpremium\b|\bpaid\b|\bsubscription\b|\battribut|\bcredit|\b(?:made|designed|created)\s+by\b/i;
 /** Words that name a video on the Licenses page: the asset, its file type, or a host of videos. */
 const VIDEO_WORDS = /\bvideos?\b|\bfootage\b|\bclips?\b|\bshowreel\b|\breels?\b|\bloops?\b|\bfilms?\b|\bmovies?\b|\bmotion\b|\bmp4\b|\bwebm\b|\bmov\b|\byoutube\b|\bvimeo\b/i;
+/** A video host that an embed or a lightbox loads from. */
+const VIDEO_HOST = /(?:^|[/.])(?:youtube(?:-nocookie)?\.com|youtu\.be|vimeo\.com)(?:[/:?#]|$)/i;
+const LIGHTBOX_VIDEO = /"type"\s*:\s*"video"/i;
+/** Words that name icons or logos on the Licenses page, and the icon libraries that creators name instead. */
+const ICON_LOGO_WORDS = /\bicons?\b|\biconography\b|\blogos?\b|\blogomarks?\b|\bbrand marks?\b|\bpictograms?\b|\bglyphs?\b|\bsvgs?\b|\bflaticon\b|\bfont ?awesome\b|\bphosphor\b|\bfeather\b|\bheroicons?\b|\blucide\b|\bmaterial symbols\b|\bremix ?icon|\bboxicons?\b|\bbootstrap icons\b|\bunicons\b|\bsimple icons\b|\biconify\b|\bstreamline\b|\bnoun project\b|\bicons8\b|\blogoipsum\b/i;
+/** An image that belongs to a row of logos: its class, its alt text, its file name or the class of the two elements around it says so. */
+const LOGO_NAME = /logo|client|partner|brand|sponsor|trusted|featured[-_ ]?in|\bpress\b/i;
+const MARQUEE_CLASS = /marquee|ticker/i;
+const LOGO_STRIP_SIZE = 3;
+/** A block of the Licenses page names an asset when it gives a source: a link, a "label: value" pair, a license or credit word. */
+const ENTRY_SOURCE = /[:–—]|\bfrom\b|\blicen[cs]es?\b|\bsource|\bcredit|\bby\b|\bcourtesy\b|©|\(c\)|⟨link⟩/i;
+/** The opening text that every Licenses page starts with. It names no asset. */
+const LICENSES_INTRO = /graphical assets in this template/i;
+const MAX_ENTRY_CHARS = 400;
+const MAX_ENTRIES = 500;
 const LOTTIE_WORDS = /\blottie|\banimat(?:ions?|ed)\b|\bmotion\b/i;
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -140,6 +200,8 @@ const DATE_PATTERNS: Array<{ pattern: RegExp; read: (m: RegExpExecArray) => [num
 ];
 
 interface Check {
+	/** Defaults to the category of the review-note checks. */
+	category?: string;
 	message: (count: number) => string;
 	description: string;
 	howToFix: string;
@@ -148,7 +210,7 @@ interface Check {
 const CHECKS: Record<ReviewNoteCheckId, Check> = {
 	'links-placeholder-href': {
 		message: (n) => `Links go nowhere ("#") on ${n} page(s)`,
-		description: 'A button, navigation link or footer link with the link "#" does nothing for the buyer\'s visitors. All links and buttons must link somewhere (guideline layout-and-content-03).',
+		description: 'A button, navigation link or footer link with the link "#", or with "#" in front of a web address ("#https://example.com"), does nothing for the buyer\'s visitors. All links and buttons must link somewhere (guideline layout-and-content-03). This check reads every page, including the 404 page. It does not read the Style Guide, Instructions, Licenses, Changelog and 401 pages.',
 		howToFix: 'Give each link a page, a section or an external URL. A link that only opens a menu or a pop-up through an interaction or custom code is a control: add the custom attribute role="button" to it in the element settings, and this check does not count it.'
 	},
 	'links-placeholder-social': {
@@ -193,8 +255,8 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 	},
 	'licenses-asset-type-not-listed': {
 		message: () => 'The Licenses page does not list an asset type that the template uses',
-		description: 'Each type of asset in the template needs its source and license on the Licenses page.',
-		howToFix: 'Add the source and the license of each listed asset type to the Licenses page.'
+		description: 'Each type of asset in the template needs its source and license on the Licenses page. A video needs its own entry on the page that names the video and gives its source or license: a video file, a background video, a YouTube or Vimeo embed and a lightbox video all count. The word "video" in the introduction or in another entry does not.',
+		howToFix: 'Add an entry for each listed asset type to the Licenses page, in the same block, list item or row as its name: the name of the asset type and its source or license link.'
 	},
 	'licenses-flaticon-attribution': {
 		message: () => 'The Licenses page names Flaticon with no attribution and no Premium license',
@@ -211,10 +273,36 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 		description: 'The name of this source does not show if the template holds AI-generated images. AI-generated images must be identified as AI-generated on the Licenses page (guideline images-and-assets-15). A reviewer checks this.',
 		howToFix: 'If any image is AI-generated, state on the Licenses page which images are AI-generated and which tool or library made them. If no image from this source is AI-generated, state that.'
 	},
+	'licenses-ai-images-not-identified': {
+		message: () => 'The Licenses page names an AI image source and does not say which images are AI-generated',
+		description: 'The name of this source shows that the template holds AI-generated images. A mention of AI elsewhere on the page does not say which images are AI-generated (guideline images-and-assets-15). This check does not block yet.',
+		howToFix: 'On the Licenses page, say which images are AI-generated (for example "Hero and team images: AI-generated with Lummi") and link the terms of the tool.'
+	},
+	'licenses-icons-logos-not-listed': {
+		message: () => 'The Licenses page has no entry for the icons or logos that the template uses',
+		description: 'The template uses SVG icons or a row of logos. Icons and logos need their source and license on the Licenses page, or the page must say that you made them. This check does not block yet.',
+		howToFix: 'Add an entry for the icons and an entry for the logos to the Licenses page. Give the source and the license link of each, or write that you drew them for this template. A placeholder logo set, for example Logoipsum, needs an entry with its link.'
+	},
+	'form-labels-missing': {
+		category: 'Accessibility & WCAG',
+		message: (n) => `Form inputs have no label on ${n} page(s)`,
+		description: 'Form inputs without labels are inaccessible to screen reader users. A label counts when it is linked to the input (the label "for" value is the id of the input), when it wraps the input, or when the input has an aria-label or an aria-labelledby attribute. A placeholder is not a label.',
+		howToFix: 'Add a <label> for each form input and set its "for" value to the id of the input, or give the input an aria-label. The label can be hidden visually.'
+	},
 	'assets-other-project': {
-		message: (n) => `Images or videos load from ${n} other Webflow project(s)`,
-		description: 'An asset that is stored in another project is not part of this template: the buyer cannot manage it, and it disappears when the other project changes.',
-		howToFix: 'Upload the asset to this project and select it again in the Designer.'
+		message: (n) => `Images, videos, icons or Lottie files load from ${n} other Webflow project(s)`,
+		description: 'An asset that is stored in another project is not part of this template: the buyer cannot manage it, and it disappears when the other project changes. This check reads images and videos, the favicon and the webclip (app icon) in the page head, and the file of each Lottie animation.',
+		howToFix: 'Upload the asset to this project and select it again in the Designer. For the favicon and the webclip, upload your own files in Site settings > General. For a Lottie animation, upload the file to this project and select it again in the Lottie element settings.'
+	},
+	'instructions-library-not-named': {
+		message: (n) => `${n} script library(ies) in use are not named on the Instructions page`,
+		description: 'The site loads a known script library (for example Lenis smooth scroll). A buyer must find on the Instructions page what the library does, where its code is and how to change or remove it. This check reads the text of the page at /instructions and looks for the name of each library that the published pages load. Libraries that it looks for: Lenis, Swiper, Splide, Locomotive Scroll, Flickity, Three.js, Barba.js, AOS and Lottie Web.',
+		howToFix: 'On the Instructions page, add a short section for each library in the list. Use the name of the library, and say what it does, where its code is (Site settings > Custom code, a page, or an HTML Embed) and how to change its settings or turn it off. If the site has no page at /instructions, create it.'
+	},
+	'self-promotion-wording': {
+		message: (n) => `Text on ${n} page(s) offers a Figma file or uses sales wording`,
+		description: 'A buyer publishes the template as their own site. An offer to send or sell a Figma file, a link to a Figma file, and sales wording ("Trusted by 2,000+ customers", "Buy this template") do not belong on a template page. This check reads the visible text and the links of every page except Licenses, Changelog and Instructions. A reviewer reads the context.',
+		howToFix: 'Remove the offer, the Figma link or the sales wording from the page, or remove the page and the links to it.'
 	}
 };
 
@@ -231,12 +319,21 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		assetPrefixes: {},
 		loadsGsap: false,
 		usesVideo: false,
-		usesLottie: false
+		usesLottie: false,
+		libraries: [],
+		selfPromotion: [],
+		unlabeledInputs: [],
+		usesSvgIcons: false,
+		hasLogoStrip: false
 	};
 	const internal = new Set<string>();
 	const items = new Set<string>();
 	const otherSites = new Set<string>();
 	const specimenPage = SPECIMEN_PATHS.has(path);
+	const placeholderExempt = PLACEHOLDER_EXEMPT_PATHS.has(path);
+	const selfPromotionExempt = SELF_PROMOTION_EXEMPT_PATHS.has(path);
+	const promotion: string[] = [];
+	const libraries = new Set<string>();
 
 	for (const el of elements) {
 		if (el.name === 'html') {
@@ -246,16 +343,26 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		if (el.name === 'script') {
 			const src = attr(el, 'src').trim();
 			if (GSAP_SCRIPT.test(src) && !NATIVE_GSAP_SCRIPT.test(src)) data.loadsGsap = true;
+			// A library in a script file, or in inline code.
+			const code = src ? '' : rawText(el);
+			for (const library of LIBRARIES) if ((src && library.file.test(src)) || (code && library.inline.test(code))) libraries.add(library.name);
 		}
-		// A video file that ships with the template. A YouTube or Vimeo embed (w-video) plays from its host and is not an asset of the template.
-		if (el.name === 'video' || classes(el).includes('w-background-video')) data.usesVideo = true;
+		if (el.name === 'link' && /(?:^|\s)(?:stylesheet|modulepreload|preload)(?:\s|$)/i.test(attr(el, 'rel'))) {
+			const sheet = attr(el, 'href').trim();
+			for (const library of LIBRARIES) if (library.file.test(sheet)) libraries.add(library.name);
+		}
+		// A video file, a YouTube or Vimeo embed (iframe or Webflow video element) and a lightbox that opens a video all need a Licenses entry.
+		if (el.name === 'video' || classes(el).includes('w-background-video') || classes(el).includes('w-video')) data.usesVideo = true;
+		if (el.name === 'iframe' && VIDEO_HOST.test(`${attr(el, 'src')} ${attr(el, 'data-src')}`)) data.usesVideo = true;
+		if (el.name === 'script' && classes(el).includes('w-json') && LIGHTBOX_VIDEO.test(rawText(el)) && ancestors(el).some((parent) => classes(parent).includes('w-lightbox'))) data.usesVideo = true;
+		if (!specimenPage && (el.name === 'svg' || (el.name === 'img' && /\.svg$/i.test(fileName(attr(el, 'src')))))) data.usesSvgIcons = true;
 		if (attr(el, 'data-animation-type') === 'lottie' || el.name === 'lottie-player' || el.name === 'dotlottie-player') data.usesLottie = true;
 		collectAssetPrefixes(el, data);
 		if (el.name !== 'a') continue;
 
 		const href = attr(el, 'href').trim();
-		if (href === '#') {
-			if (!specimenPage && !isControl(el)) data.placeholderLinks.push({ context: linkContext(el), label: linkLabel(el) });
+		if (href === '#' || HASH_ADDRESS.test(href)) {
+			if (!placeholderExempt && !isControl(el)) data.placeholderLinks.push({ context: linkContext(el), label: linkLabel(el) });
 			continue;
 		}
 		let target: URL;
@@ -266,6 +373,7 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		}
 		if (!/^https?:$/.test(target.protocol)) continue;
 		const targetHost = target.hostname.toLowerCase();
+		if (!selfPromotionExempt && /^(?:www\.)?figma\.com$/i.test(targetHost) && FIGMA_FILE_LINK.test(target.pathname)) promotion.push(`link to ${targetHost}${target.pathname.slice(0, 30)}`);
 		if (targetHost === pageUrl.hostname.toLowerCase()) {
 			const targetPath = target.pathname.replace(/\/+$/, '') || '/';
 			if (/^(?:https?:)?\/\//i.test(href) && data.ownDomainLinks.length < MAX_SAMPLES) data.ownDomainLinks.push(href.slice(0, 120));
@@ -286,14 +394,130 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		}
 	}
 
+	data.unlabeledInputs = findUnlabeledInputs(elements);
+	if (!specimenPage) data.hasLogoStrip = hasLogoStrip(elements);
 	data.internalTargets = [...internal];
 	data.cmsItemPaths = [...items];
 	data.otherWebflowSites = [...otherSites];
-	if (path === LICENSES_PATH || path === CHANGELOG_PATH) {
+	data.libraries = [...libraries];
+	if (!selfPromotionExempt) {
+		const body = normalize(text(elements.find((el) => el.name === 'body') ?? root));
+		for (const pattern of SELF_PROMOTION_WORDING) {
+			const match = pattern.exec(body);
+			if (match) promotion.push(`"${match[0].slice(0, 80)}"`);
+		}
+		data.selfPromotion = [...new Set(promotion)].slice(0, MAX_SAMPLES);
+	}
+	if (path === LICENSES_PATH || path === CHANGELOG_PATH || path === INSTRUCTIONS_PATH) {
 		// The page's own content: a word in the navbar or the footer does not list an asset.
 		data.pageText = normalize(text(elements.find((el) => el.name === 'body') ?? root, (el) => isNav(el) || isFooter(el)));
+		if (path === LICENSES_PATH) data.licenseEntries = collectLicenseEntries(elements);
 	}
 	return data;
+}
+
+const NON_LABELABLE_INPUT_TYPES = new Set(['button', 'hidden', 'image', 'reset', 'submit']);
+
+/**
+ * Inputs of the page's forms that no label names. A label names an input when its "for" value is the input's id
+ * (within the same form), when it wraps the input, or when the input has aria-label or aria-labelledby.
+ */
+function findUnlabeledInputs(elements: MarkupNode[]): ReviewNotePageData['unlabeledInputs'] {
+	const unlabeled: ReviewNotePageData['unlabeledInputs'] = [];
+	for (const form of elements.filter((el) => el.name === 'form')) {
+		const inside = renderedDescendants(form);
+		const labelTargets = new Set(inside.filter((el) => el.name === 'label').map((label) => attr(label, 'for')).filter(Boolean));
+		for (const field of inside) {
+			if (field.name !== 'input' && field.name !== 'textarea' && field.name !== 'select') continue;
+			const type = (attr(field, 'type') || 'text').toLowerCase();
+						if (field.name === 'input' && NON_LABELABLE_INPUT_TYPES.has(type)) continue;
+			// The password page's own input is platform markup, as in the form name check.
+			if (classes(field).includes('w-password-page') || classes(form).includes('w-password-page')) continue;
+			if (/g-recaptcha-response/.test(`${attr(field, 'id')} ${attr(field, 'name')} ${attr(field, 'class')}`)) continue;
+			const id = attr(field, 'id');
+			const labelled =
+				(id && labelTargets.has(id)) ||
+				field.attribs?.['aria-label'] !== undefined ||
+				field.attribs?.['aria-labelledby'] !== undefined ||
+				// An explicit "for" overrides the wrapping: the wrapping label counts only when it has no "for" or the "for" is this input.
+				ancestors(field).some((parent) => parent.name === 'label' && (attr(parent, 'for') === '' ? firstLabelable(parent) === field : attr(parent, 'for') === id));
+			if (labelled) continue;
+			unlabeled.push({
+				tag: field.name,
+				type,
+				id: id || undefined,
+				name: attr(field, 'data-name') || attr(field, 'name') || undefined,
+				placeholder: attr(field, 'placeholder') || undefined
+			});
+		}
+	}
+	return unlabeled;
+}
+
+/** The control that a label without a "for" attribute labels: its first labelable descendant. */
+function firstLabelable(label: MarkupNode): MarkupNode | undefined {
+	return renderedDescendants(label).find((el) => el.name === 'textarea' || el.name === 'select' || el.name === 'button' || (el.name === 'input' && attr(el, 'type').toLowerCase() !== 'hidden'));
+}
+
+/** A row of 3 or more logo images (in the content, not the navbar or the footer), or a marquee that holds 3 or more images. */
+function hasLogoStrip(elements: MarkupNode[]): boolean {
+	const inContent = (el: MarkupNode) => !ancestors(el).some((parent) => isNav(parent) || isFooter(parent));
+	const images = elements.filter((el) => el.name === 'img' && inContent(el));
+	for (const el of elements) {
+		if (MARQUEE_CLASS.test(attr(el, 'class')) && inContent(el) && renderedDescendants(el).filter((child) => child.name === 'img').length >= LOGO_STRIP_SIZE) return true;
+	}
+	const counts = new Map<MarkupNode, number>();
+	for (const img of images) {
+		const around = ancestors(img).slice(0, 2);
+		const names = `${attr(img, 'class')} ${attr(img, 'alt')} ${fileName(attr(img, 'src'))} ${around.map((parent) => attr(parent, 'class')).join(' ')}`;
+		if (!LOGO_NAME.test(names)) continue;
+		for (const parent of around) counts.set(parent, (counts.get(parent) ?? 0) + 1);
+	}
+	return [...counts.values()].some((count) => count >= LOGO_STRIP_SIZE);
+}
+
+/**
+ * The blocks of the Licenses page that can hold one asset entry: a text block, the list item or row around it
+ * (up to two levels up), and a heading with the blocks that follow it up to the next heading. A link in a block
+ * is written as a marker word, because the page text leaves out the address.
+ */
+function collectLicenseEntries(elements: MarkupNode[]): string[] {
+	const skip = (el: MarkupNode) => isNav(el) || isFooter(el);
+	const entries = new Set<string>();
+	const read = (nodes: MarkupNode[]) => {
+		const value = normalize(nodes.map((node) => text(node, skip)).join(' '));
+		const hasLink = nodes.some((node) => node.name === 'a' || renderedDescendants(node).some((el) => el.name === 'a' && attr(el, 'href').trim() !== ''));
+		return hasLink ? `${value} ⟨link⟩` : value;
+	};
+	for (const el of elements) {
+		if (entries.size >= MAX_ENTRIES) break;
+		if (ancestors(el).some(skip) || skip(el)) continue;
+		const own = normalize((el.children ?? []).filter((child) => child.type === 'text').map((child) => child.data ?? '').join(' '));
+		// A heading whose text is inside an inline element (<h2><strong>Videos</strong></h2>) has no text of its own, but it still opens a section.
+		const isHeading = /^h[1-6]$/.test(el.name ?? '');
+		if (!own && !isHeading) continue;
+		let current: MarkupNode | null | undefined = el;
+		for (let level = 0; own && level < 3 && current && current.name !== 'body' && current.name !== 'html'; level++, current = current.parent) {
+			const value = read([current]);
+			if (value.length <= MAX_ENTRY_CHARS && !LICENSES_INTRO.test(value)) entries.add(value);
+		}
+		if (isHeading && el.parent) {
+			const siblings = (el.parent.children ?? []).filter((child) => child.name);
+			const following: MarkupNode[] = [];
+			for (const sibling of siblings.slice(siblings.indexOf(el) + 1)) {
+				if (/^h[1-6]$/.test(sibling.name ?? '')) break;
+				following.push(sibling);
+			}
+			const value = read([el, ...following]);
+			if (value.length <= MAX_ENTRY_CHARS * 2 && !LICENSES_INTRO.test(value)) entries.add(value);
+		}
+	}
+	return [...entries];
+}
+
+/** True when an entry of the Licenses page names the asset type and gives a source for it. */
+function hasLicenseEntry(entries: string[] | undefined, words: RegExp): boolean {
+	return (entries ?? []).some((entry) => words.test(entry) && ENTRY_SOURCE.test(entry));
 }
 
 /** Internal link targets of a run that no audited page covers. The caller asks the site for their status. */
@@ -331,6 +555,7 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 		if (others.length) add('links-placeholder-href', page.url, placeholderDetail(others));
 		if (social.length) add('links-placeholder-social', page.url, placeholderDetail(social));
 		if (notes.ownDomainLinks.length) add('links-own-domain-absolute', page.url, notes.ownDomainLinks.join(', '));
+		if (notes.unlabeledInputs.length) add('form-labels-missing', page.url, unlabeledDetail(notes.unlabeledInputs));
 		if (notes.otherWebflowSites.length) add('links-other-webflow-site', page.url, notes.otherWebflowSites.slice(0, MAX_SAMPLES).join(', '));
 	}
 
@@ -392,18 +617,42 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 		}
 	}
 
+	const instructions = byPath.get(INSTRUCTIONS_PATH);
+	if (instructions || context.missingPaths?.includes(INSTRUCTIONS_PATH)) {
+		const instructionsText = instructions?.notes.pageText ?? '';
+		const loaded = new Map<string, string>();
+		for (const page of pages) for (const name of page.notes.libraries ?? []) if (!loaded.has(name)) loaded.set(name, page.url);
+		for (const library of LIBRARIES) {
+			const url = loaded.get(library.name);
+			if (url && !library.named.test(instructionsText)) add('instructions-library-not-named', url, `${library.name} is loaded; ${instructions ? 'the Instructions page does not name it' : 'there is no Instructions page at /instructions'}`);
+		}
+	}
+
+	for (const page of pages) {
+		if (page.notes.selfPromotion?.length) add('self-promotion-wording', page.url, page.notes.selfPromotion.slice(0, 3).join('; '));
+	}
+
 	const licenses = byPath.get(LICENSES_PATH);
 	const licensesText = licenses?.notes.pageText;
 	if (licenses && licensesText) {
 		const missing = [
-			...(pages.some((page) => page.notes.usesVideo) && !VIDEO_WORDS.test(licensesText) ? ['video'] : []),
+			...(pages.some((page) => page.notes.usesVideo) && !hasLicenseEntry(licenses.notes.licenseEntries, VIDEO_WORDS) ? ['video'] : []),
 			...(pages.some((page) => page.notes.usesLottie) && !LOTTIE_WORDS.test(licensesText) ? ['Lottie animation'] : [])
 		];
 		if (missing.length) add('licenses-asset-type-not-listed', licenses.url, `used in the template, not named on the page: ${missing.join(', ')}`);
+		if (pages.some((page) => page.notes.usesSvgIcons || page.notes.hasLogoStrip) && !hasLicenseEntry(licenses.notes.licenseEntries, ICON_LOGO_WORDS)) {
+			const used = [
+				...(pages.some((page) => page.notes.usesSvgIcons) ? ['SVG icons'] : []),
+				...(pages.some((page) => page.notes.hasLogoStrip) ? ['a logo strip'] : [])
+			];
+			add('licenses-icons-logos-not-listed', licenses.url, `used in the template, with no icons or logos entry on the page: ${used.join(', ')}`);
+		}
 		if (FLATICON.test(licensesText) && !FLATICON_COVERED.test(licensesText)) add('licenses-flaticon-attribution', licenses.url, 'Flaticon is named; no attribution and no Premium license found');
 		if (!AI_IDENTIFIED.test(licensesText)) {
 			const imageSource = AI_IMAGE_SOURCE.exec(licensesText);
 			const source = imageSource ?? AI_OTHER_SOURCE.exec(licensesText);
+			// The error covers a page with no mention of AI. This warning covers the page that mentions AI (so the error is off) and still does not say which images.
+			if (imageSource && AI_MENTIONED.test(licensesText)) add('licenses-ai-images-not-identified', licenses.url, `"${imageSource[0]}" is named; the page does not say which images are AI-generated`);
 			if (imageSource && !AI_MENTIONED.test(licensesText)) add('licenses-ai-not-identified', licenses.url, `"${imageSource[0]}" is named; the page does not say which images are AI-generated`);
 			else if (source) add('licenses-ai-source-unclear', licenses.url, `"${source[0]}" is named; the page does not clearly say which images are AI-generated`);
 		}
@@ -416,7 +665,7 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 		return [
 			{
 				id,
-				category: CATEGORY,
+				category: check.category ?? CATEGORY,
 				severity: BLOCKING.has(id) ? ('error' as const) : ('warning' as const),
 				message: check.message(failing.length),
 				description: check.description,
@@ -499,6 +748,14 @@ function fileName(src: string): string {
 	return src.split(/[?#]/)[0].split('/').pop() ?? '';
 }
 
+function unlabeledDetail(inputs: ReviewNotePageData['unlabeledInputs']): string {
+	const samples = inputs.slice(0, MAX_SAMPLES).map((input) => {
+		const name = input.placeholder ?? input.name ?? input.id;
+		return `${input.tag === 'input' ? `${input.type} input` : input.tag}${name ? ` "${name}"` : ''}`;
+	});
+	return `${inputs.length} input(s) without a label: ${samples.join(', ')}${inputs.length > MAX_SAMPLES ? ` and ${inputs.length - MAX_SAMPLES} more` : ''}`;
+}
+
 function placeholderDetail(links: ReviewNotePageData['placeholderLinks']): string {
 	const counts = new Map<string, number>();
 	for (const link of links) counts.set(link.context, (counts.get(link.context) ?? 0) + 1);
@@ -508,8 +765,13 @@ function placeholderDetail(links: ReviewNotePageData['placeholderLinks']): strin
 }
 
 function collectAssetPrefixes(el: MarkupNode, data: ReviewNotePageData): void {
-	if (el.name !== 'img' && el.name !== 'source' && el.name !== 'video') return;
-	const sources = `${attr(el, 'src')} ${attr(el, 'srcset')} ${attr(el, 'poster')}`;
+	let sources: string;
+	if (el.name === 'img' || el.name === 'source' || el.name === 'video') sources = `${attr(el, 'src')} ${attr(el, 'srcset')} ${attr(el, 'poster')}`;
+	// The favicon and the webclip: <link rel="icon">, <link rel="shortcut icon">, <link rel="apple-touch-icon">.
+	else if (el.name === 'link' && attr(el, 'rel').toLowerCase().split(/\s+/).some((token) => token === 'icon' || token.startsWith('apple-touch-icon'))) sources = `${attr(el, 'href')} ${attr(el, 'imagesrcset')}`;
+	// A Webflow Lottie element keeps the file in data-src; the player elements keep it in src.
+	else if (attr(el, 'data-animation-type') === 'lottie' || el.name === 'lottie-player' || el.name === 'dotlottie-player') sources = `${attr(el, 'data-src')} ${attr(el, 'src')}`;
+	else return;
 	const inCollectionList = ancestors(el).some((parent) => classes(parent).some((name) => name === 'w-dyn-item' || name === 'w-richtext'));
 	for (const match of sources.matchAll(ASSET_URL)) {
 		const prefix = match[1].toLowerCase();

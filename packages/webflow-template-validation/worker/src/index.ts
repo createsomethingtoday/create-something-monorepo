@@ -53,10 +53,11 @@ import {
 	ValidationSubmitRequest,
 	ValidationSubmitResponse
 } from './types';
+import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAccessPolicy, readKeyMatches } from './latest-access';
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.28.0';
+const WORKER_VERSION = '2.36.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -330,6 +331,16 @@ interface SnippetTokenLookupRecord {
 	rawBridgeTokenStored: false;
 }
 
+/** The read side of the result bucket. The runs route uses only `list` and `get`. */
+interface R2ReadBucketLike {
+	list(options: { prefix: string; cursor?: string; limit?: number }): Promise<{
+		objects: Array<{ key: string }>;
+		truncated: boolean;
+		cursor?: string;
+	}>;
+	get(key: string): Promise<{ text(): Promise<string> } | null>;
+}
+
 interface R2BucketLike {
 	put(
 		key: string,
@@ -587,6 +598,11 @@ export default {
 			if (url.pathname === '/app-validator/submission/latest') {
 				if (request.method !== 'GET') return methodNotAllowed(request);
 				return await handleValidationSubmissionLatest(request, env, correlationId);
+			}
+
+			if (url.pathname === '/app-validator/submission/runs') {
+				if (request.method !== 'GET') return methodNotAllowed(request);
+				return await handleValidationSubmissionRuns(request, env, correlationId);
 			}
 
 			if (url.pathname === '/app-validator/feedback') {
@@ -1468,6 +1484,20 @@ async function handleIssueFeedback(
 	return jsonResponse({ received: true, correlationId }, 200, request);
 }
 
+function latestAccessRefused(request: Request, correlationId: string, status: 401 | 403): Response {
+	return jsonResponse(
+		{
+			error:
+				status === 401
+					? 'Missing credentials for the latest Validator result.'
+					: 'The site access token does not give access to this site.',
+			correlationId
+		},
+		status,
+		request
+	);
+}
+
 async function handleValidationSubmissionLatest(
 	request: Request,
 	env: unknown,
@@ -1478,6 +1508,20 @@ async function handleValidationSubmissionLatest(
 	const bridgeTokenSha256 = normalizeSha256(url.searchParams.get('bridgeTokenSha256'));
 	const publishedHost = normalizePublishedHost(url.searchParams.get('publishedUrl'));
 	let siteId = siteIdParam;
+
+	// Access check (VALIDATOR_LATEST_ACCESS_POLICY, default off). A read key is checked before any lookup.
+	// A site access token is checked below, once the site is known.
+	const accessPolicy = parseLatestAccessPolicy(readEnvString(env, 'VALIDATOR_LATEST_ACCESS_POLICY'));
+	const siteToken = (request.headers.get(SITE_TOKEN_HEADER) || '').trim();
+	const lookupKind = siteIdParam ? 'siteId' : bridgeTokenSha256 ? 'bridgeTokenSha256' : publishedHost ? 'publishedUrl' : 'none';
+	let authorizedBy: 'read_key' | 'site_token' | null = null;
+	if (accessPolicy !== 'off') {
+		if (await readKeyMatches(request.headers.get(READ_KEY_HEADER), readEnvString(env, 'VALIDATOR_READ_KEY'))) {
+			authorizedBy = 'read_key';
+		} else if (!siteToken && accessPolicy === 'enforce') {
+			return latestAccessRefused(request, correlationId, 401);
+		}
+	}
 
 	if (!siteId && bridgeTokenSha256) {
 		const lookup = await getSnippetTokenLookupState(env, bridgeTokenSha256);
@@ -1500,6 +1544,17 @@ async function handleValidationSubmissionLatest(
 		);
 	}
 
+	// No site to check a token against. Under shadow the call is logged here, because the missing-mapping answer below returns first.
+	if (!siteId && accessPolicy === 'shadow' && !authorizedBy) {
+		await emitTelemetry(env, {
+			event: 'latest.access_unauthenticated',
+			correlationId,
+			payload: { siteId: null, ...describeLatestCaller(request, lookupKind) }
+		});
+	}
+	// No site to check a token against: under enforce a caller with no read key gets no lookup answer.
+	if (!siteId && accessPolicy === 'enforce' && !authorizedBy) return latestAccessRefused(request, correlationId, 401);
+
 	if (!siteId) {
 		return jsonResponse(
 			{
@@ -1515,6 +1570,19 @@ async function handleValidationSubmissionLatest(
 			404,
 			request
 		);
+	}
+
+	if (accessPolicy !== 'off' && !authorizedBy && siteToken) {
+		const verification = await verifyOauthSiteAccess(env, siteId, siteToken, { accessOnly: true }).catch(() => ({ ok: false as const }));
+		if (verification.ok) authorizedBy = 'site_token';
+	}
+	if (accessPolicy !== 'off' && !authorizedBy) {
+		await emitTelemetry(env, {
+			event: accessPolicy === 'enforce' ? 'latest.access_refused' : 'latest.access_unauthenticated',
+			correlationId,
+			payload: { siteId, ...describeLatestCaller(request, lookupKind) }
+		});
+		if (accessPolicy === 'enforce') return latestAccessRefused(request, correlationId, siteToken ? 403 : 401);
 	}
 
 	const record = await getValidationResultState(env, siteId);
@@ -1567,6 +1635,227 @@ async function handleValidationSubmissionLatest(
 			workerVersion: record.workerVersion
 		},
 		200,
+		request
+	);
+}
+
+const RUNS_DEFAULT_LIMIT = 10;
+const RUNS_MAX_LIMIT = 25;
+/** Most list pages read for one site (one object per run). Past it the route answers 502 rather than choose a run from a partial list. */
+const RUNS_MAX_LIST_PAGES = 50;
+const RUNS_LIST_PAGE = 1000;
+const RUN_KEY_PATTERN = /\/(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z_([A-Za-z0-9]+)\.json$/;
+
+function getValidationResultArtifactReadBucket(env: unknown): R2ReadBucketLike | null {
+	const candidate = env as { VALIDATOR_RESULT_ARTIFACTS?: Partial<R2ReadBucketLike>; VALIDATION_RESULT_ARTIFACTS?: Partial<R2ReadBucketLike> } | undefined;
+	for (const bucket of [candidate?.VALIDATOR_RESULT_ARTIFACTS, candidate?.VALIDATION_RESULT_ARTIFACTS]) {
+		if (bucket && typeof bucket.list === 'function' && typeof bucket.get === 'function') return bucket as R2ReadBucketLike;
+	}
+	return null;
+}
+
+/** The run id is the object name without ".json": `<safe timestamp>_<payload hash>`. Unique per object. */
+function runIdFromKey(key: string): string | null {
+	const match = RUN_KEY_PATTERN.exec(key);
+	return match ? key.slice(key.lastIndexOf('/') + 1, -'.json'.length) : null;
+}
+
+/** The submit time that the object name carries, as an ISO string; null when the name has another shape. */
+function submittedAtFromKey(key: string): string | null {
+	const match = RUN_KEY_PATTERN.exec(key);
+	return match ? `${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z` : null;
+}
+
+function flattenCategoryIssues(details: ValidationCategoryDetail[]) {
+	return details.flatMap((detail) => detail.issues.map((issue) => ({ category: detail.category, ...issue })));
+}
+
+/** One stored run, read from its R2 object. Null when the object is not a Validator submission. */
+function runFromArtifact(key: string, body: string) {
+	let artifact: Record<string, unknown>;
+	try {
+		artifact = JSON.parse(body) as Record<string, unknown>;
+	} catch {
+		return null;
+	}
+	const results = artifact?.validation_results as ValidationSubmitRequest['validationResults'] | undefined;
+	if (!results || typeof results !== 'object') return null;
+	const runId = runIdFromKey(key);
+	if (!runId) return null;
+	const summary = summarizeValidationSubmission(results);
+	const submittedAt = typeof artifact.submitted_at === 'string' ? artifact.submitted_at : submittedAtFromKey(key);
+	return {
+		runId,
+		submittedAt,
+		payloadHash: typeof artifact.payload_hash === 'string' ? artifact.payload_hash : null,
+		correlationId: typeof artifact.correlation_id === 'string' ? artifact.correlation_id : null,
+		passed: summary.passed,
+		score: summary.score,
+		totalErrors: summary.totalErrors,
+		summary,
+		failedCategoryDetails: getFailedCategoryDetails(results),
+		warningCategoryDetails: getWarningCategoryDetails(results),
+		scope: sanitizeValidationScope(results.scope) ?? null,
+		workerVersion: typeof artifact.worker_version === 'string' ? artifact.worker_version : null
+	};
+}
+
+/**
+ * Read-only list of the stored Validator runs of one site, and the detail of one run.
+ *
+ * Reads only: the R2 objects `validator-app-results/site=<siteId>/<time>_<hash>.json` (written since 2026-05-27) and
+ * the latest-result state. It records no bridge usage event (the `latest` route does), starts no run, and writes
+ * nothing to R2 or state. An object stored since 2.35.0 holds `worker_version` (the version that received the submit), and
+ * `workerVersion` is that value. For an older object it is known only for the run that is also the latest-result state. Admin token required (VALIDATOR_ADMIN_TOKEN only, the secret the MCP sends; a separate bridge usage secret does not open this route): the answer holds every
+ * stored finding of a site, which `latest` shows for one run only.
+ */
+async function handleValidationSubmissionRuns(request: Request, env: unknown, correlationId: string): Promise<Response> {
+	const auth = authorizeBridgeUsageRequest(request, env, 'VALIDATOR_ADMIN_TOKEN');
+	if (!auth.authorized) {
+		return jsonResponse({ error: auth.message, correlationId }, auth.status, request);
+	}
+	const url = new URL(request.url);
+	let siteId = normalizeSiteId(url.searchParams.get('siteId'));
+	const publishedHost = normalizePublishedHost(url.searchParams.get('publishedUrl'));
+	if (!siteId && !publishedHost) {
+		return jsonResponse({ error: 'Missing required query param: siteId or publishedUrl', correlationId }, 400, request);
+	}
+	if (!siteId && publishedHost) {
+		siteId = (await getPublishedHostLookupState(env, publishedHost))?.siteId || null;
+		if (!siteId) {
+			return jsonResponse({ status: 'missing', message: 'No verified Validator site mapping was found for this published URL.', correlationId }, 404, request);
+		}
+	}
+	const atOrBefore = url.searchParams.get('atOrBefore');
+	const atOrBeforeMs = atOrBefore === null || atOrBefore === '' ? null : Date.parse(atOrBefore);
+	if (atOrBeforeMs !== null && !Number.isFinite(atOrBeforeMs)) {
+		return jsonResponse({ error: 'atOrBefore must be a date-time such as 2026-06-01T12:00:00Z', correlationId }, 400, request);
+	}
+	const limitParam = url.searchParams.get('limit');
+	const limit = limitParam === null ? RUNS_DEFAULT_LIMIT : Number(limitParam);
+	if (!Number.isInteger(limit) || limit < 1 || limit > RUNS_MAX_LIMIT) {
+		return jsonResponse({ error: `limit must be a whole number from 1 to ${RUNS_MAX_LIMIT}`, correlationId }, 400, request);
+	}
+	const runIdParam = url.searchParams.get('runId');
+
+	const bucket = getValidationResultArtifactReadBucket(env);
+	if (!bucket) {
+		return jsonResponse({ error: 'The result bucket is not bound with list and get access.', reason: 'r2_not_configured', correlationId }, 503, request);
+	}
+
+	// R2 lists in key order, and the key starts with the submit time: oldest first.
+	const prefix = `validator-app-results/site=${encodeURIComponent(siteId as string)}/`;
+	const keys: string[] = [];
+	let cursor: string | undefined;
+	try {
+		for (let pages = 0; ; pages += 1) {
+			if (pages >= RUNS_MAX_LIST_PAGES) {
+				return jsonResponse({ error: `The site holds more than ${RUNS_MAX_LIST_PAGES * RUNS_LIST_PAGE} stored objects; the route does not choose a run from a partial list.`, reason: 'listing_incomplete', correlationId }, 502, request);
+			}
+			const page = await bucket.list({ prefix, cursor, limit: RUNS_LIST_PAGE });
+			for (const object of page.objects) keys.push(object.key);
+			cursor = page.truncated ? page.cursor : undefined;
+			if (!cursor) break;
+		}
+	} catch (error) {
+		return jsonResponse({ error: 'The result bucket list failed.', reason: 'r2_list_failed', message: error instanceof Error ? error.message : String(error), correlationId }, 502, request);
+	}
+
+	const named = keys
+		.map((key) => ({ key, runId: runIdFromKey(key), at: submittedAtFromKey(key) }))
+		.filter((entry): entry is { key: string; runId: string; at: string } => entry.runId !== null && entry.at !== null)
+		.sort((a, b) => (a.at === b.at ? a.key.localeCompare(b.key) : a.at.localeCompare(b.at)));
+	const latestState = await getValidationResultState(env, siteId as string);
+	const latestRunId = (() => {
+		const key = latestState?.artifact?.key;
+		return typeof key === 'string' ? runIdFromKey(key) : null;
+	})();
+	const withinTime = atOrBeforeMs === null ? named : named.filter((entry) => Date.parse(entry.at) <= atOrBeforeMs);
+
+	const readRun = async (key: string) => {
+		const object = await bucket.get(key);
+		return object ? runFromArtifact(key, await object.text()) : null;
+	};
+	const withVersion = <T extends { runId: string; workerVersion: string | null }>(run: T) => ({
+		...run,
+		workerVersion:
+			run.workerVersion ?? (latestState && run.runId === latestRunId && typeof latestState.workerVersion === 'string' ? latestState.workerVersion : null)
+	});
+
+	// The latest-result state is a run of its own when no R2 object holds it (before 2026-05-27, or a failed artifact write).
+	const stateRunId = latestRunId;
+	const stateInList = named.some((entry) => entry.runId === stateRunId);
+	const stateRun = latestState && !stateInList && typeof latestState.submittedAt === 'string'
+		? {
+			runId: stateRunId ?? `state_${latestState.payloadHash}`,
+			submittedAt: latestState.submittedAt,
+			payloadHash: latestState.payloadHash,
+			correlationId: latestState.correlationId,
+			passed: latestState.summary.passed,
+			score: latestState.summary.score,
+			totalErrors: latestState.summary.totalErrors,
+			summary: latestState.summary,
+			failedCategoryDetails: latestState.failedCategoryDetails ?? [],
+			warningCategoryDetails: latestState.warningCategoryDetails ?? [],
+			scope: latestState.scope ?? null,
+			workerVersion: typeof latestState.workerVersion === 'string' ? latestState.workerVersion : null
+		}
+		: null;
+
+	// A run chosen by id: its detail. The time filter does not apply to an id. Every id the list gives resolves here.
+	if (runIdParam) {
+		const entry = named.find((candidate) => candidate.runId === runIdParam);
+		const stored = entry ? await readRun(entry.key).catch(() => null) : null;
+		if (entry && !stored) {
+			// The id is in the listing, so the run exists: its object cannot be read now. Not a 404; the caller must not read it as "no such run".
+			return jsonResponse(
+				{ error: 'This stored run is listed but its object could not be read. Try again.', reason: 'run_unreadable', status: 'unavailable', runId: runIdParam, siteId, correlationId },
+				502,
+				request
+			);
+		}
+		const run = stored ? withVersion(stored) : stateRun && stateRun.runId === runIdParam ? stateRun : null;
+		if (!run) {
+			return jsonResponse({ status: 'missing', message: 'No stored run has this runId for this site.', siteId, correlationId }, 404, request);
+		}
+		return jsonResponse({ status: 'available', siteId, run: { ...run, issues: flattenCategoryIssues([...run.failedCategoryDetails, ...run.warningCategoryDetails]) }, correlationId }, 200, request);
+	}
+
+	const newest = withinTime.slice(-limit).reverse();
+	const runs: Array<ReturnType<typeof withVersion<NonNullable<ReturnType<typeof runFromArtifact>>>>> = [];
+	let unreadable = 0;
+	for (const entry of newest) {
+		const run = await readRun(entry.key).catch(() => null);
+		if (run) runs.push(withVersion(run));
+		else unreadable += 1;
+	}
+	const stateEligible = stateRun !== null && (atOrBeforeMs === null || Date.parse(stateRun.submittedAt) <= atOrBeforeMs);
+	// The newest eligible run must be the one that is chosen. If its object cannot be read, never answer with an older run.
+	const newestEntry = newest[0];
+	if (newestEntry && !runs.some((run) => run.runId === newestEntry.runId) && !(stateEligible && stateRun && stateRun.submittedAt >= newestEntry.at)) {
+		return jsonResponse(
+			{ error: 'The newest stored run for this request could not be read, so no older run is returned in its place. Try again.', reason: 'latest_run_unreadable', runId: newestEntry.runId, siteId, correlationId },
+			502,
+			request
+		);
+	}
+	if (stateEligible && stateRun) {
+		runs.push(stateRun);
+		runs.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+	}
+	const listed = runs.slice(0, limit);
+	const chosen = listed[0] ?? null;
+	return jsonResponse(
+		{
+			status: listed.length > 0 ? 'available' : 'missing',
+			siteId,
+			storedRunCount: named.length + (stateRun ? 1 : 0),
+			unreadable,
+			runs: listed.map(({ failedCategoryDetails: _f, warningCategoryDetails: _w, scope: _s, summary: _m, ...row }) => row),
+			run: chosen ? { ...chosen, issues: flattenCategoryIssues([...chosen.failedCategoryDetails, ...chosen.warningCategoryDetails]) } : null,
+			correlationId
+		},
+		listed.length > 0 ? 200 : 404,
 		request
 	);
 }
@@ -1962,13 +2251,31 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 	});
 	const customCodePromise = validateCustomCode(body.siteUrl);
 
-	const [assetAnalysis, contentAnalysis, accessibilityAnalysis, interactionsAnalysis, customCodeAnalysis] = await Promise.all([
+	const [assetAnalysis, rawContentAnalysis, rawAccessibilityAnalysis, interactionsAnalysis, customCodeAnalysis] = await Promise.all([
 		assetPromise,
 		contentPromise,
 		accessibilityPromise,
 		interactionsPromise,
 		customCodePromise
 	]);
+
+	// The form label finding is an accessibility check: a run that turns accessibility off does not report it from the crawl either.
+	const contentAnalysis = options.skipAccessibility
+		? { ...rawContentAnalysis, issues: rawContentAnalysis.issues.filter((issue) => issue.id !== 'form-labels-missing') }
+		: rawContentAnalysis;
+	// The content crawl reports unlabeled form inputs on every page (check form-labels-missing). The home-page issue of the
+	// accessibility check stays unless the content crawl audited the home page, so a run with the content check off, or one
+	// whose crawl failed, still reports the home page.
+	const contentAuditedHome = !options.skipContent && (contentAnalysis.pages ?? []).some((page) => {
+		try {
+			return new URL(page.url).pathname.replace(/\/+$/, '') === '';
+		} catch {
+			return false;
+		}
+	});
+	const accessibilityAnalysis = contentAuditedHome
+		? { ...rawAccessibilityAnalysis, issues: rawAccessibilityAnalysis.issues.filter((issue) => issue.id !== 'form-labels-missing') }
+		: rawAccessibilityAnalysis;
 
 	return {
 		siteUrl: body.siteUrl,
@@ -2760,16 +3067,20 @@ function parseBooleanFilter(value: string | null): boolean | undefined | 'invali
 
 function authorizeBridgeUsageRequest(
 	request: Request,
-	env: unknown
+	env: unknown,
+	/** The one secret to check. Default: the bridge usage secret, else the Validator admin secret. */
+	only?: 'VALIDATOR_ADMIN_TOKEN'
 ): { authorized: true } | { authorized: false; status: number; message: string } {
-	const configuredToken =
-		readEnvString(env, 'VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN') ||
-		readEnvString(env, 'VALIDATOR_ADMIN_TOKEN');
+	const configuredToken = only
+		? readEnvString(env, only)
+		: readEnvString(env, 'VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN') || readEnvString(env, 'VALIDATOR_ADMIN_TOKEN');
 	if (!configuredToken) {
 		return {
 			authorized: false,
 			status: 503,
-			message: 'Bridge usage listing is not configured. Set VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN or VALIDATOR_ADMIN_TOKEN.'
+			message: only
+				? `Not configured. Set ${only}.`
+				: 'Bridge usage listing is not configured. Set VALIDATOR_BRIDGE_USAGE_ADMIN_TOKEN or VALIDATOR_ADMIN_TOKEN.'
 		};
 	}
 
@@ -3634,6 +3945,8 @@ async function persistValidationResultArtifact(
 		correlation_id: input.correlationId,
 		payload_hash: input.payloadHash,
 		raw_bridge_token_stored: false,
+		// The worker version that received this submit. Runs stored before 2.35.0 have no value.
+		worker_version: WORKER_VERSION,
 		evidence: input.evidence,
 		...(input.clientTimings ? { client_timings: input.clientTimings } : {}),
 		validation_results: input.validationResults

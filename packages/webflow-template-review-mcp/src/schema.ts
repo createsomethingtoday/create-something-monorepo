@@ -44,6 +44,8 @@ export const CONFIRMED_ASSET_FIELDS = {
   priceString: '🥞💲Template Price String (🏗️ only)',
   mrpId: 'ℹ️MRP ID',
   mrpIdOverride: '👀ℹ️MRP ID (Override)',
+  /** Link to the Tags table, one record (fldOERCPutLT9ihWX). A sync job copies it to the listing's primary-tag CMS field. */
+  primaryTag: 'ℹ️🏷️Tags (Primary; 🏗️ only)',
   /** Rollup of the linked 🎨Creator's email (fldHhxmfSNMp117SP); the Override wins when set. */
   creatorEmail: '🎨📧 Creator Email',
   creatorEmailOverride: '👀🎨📧 Creator Email (Override)',

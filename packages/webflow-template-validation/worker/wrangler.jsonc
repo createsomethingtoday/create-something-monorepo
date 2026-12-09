@@ -75,6 +75,11 @@
 	// "block": a preview link that is expired, or that is not a preview link, stops a submission
 	// (the form asks for a new link). To stop the block with no code change: deploy with
 	// `--var UNUSED_STYLES_EXPIRED_LINK_POLICY:note`.
+	// VALIDATOR_LATEST_ACCESS_POLICY (off, shadow or enforce) sets the access check on GET /app-validator/submission/latest.
+	// "off" (the default in the code) is the old open route. "shadow" answers every call and logs a call with no valid credential
+	// (telemetry event latest.access_unauthenticated). "enforce" answers 401 or 403 to such a call. A valid credential is the shared
+	// read key in X-Validator-Read-Key (secret VALIDATOR_READ_KEY, a comma list while it is rotated; a wrangler secret, not set here)
+	// or, for the Template CLI, the site's Webflow access token in X-Site-Access-Token. To go back: `--var VALIDATOR_LATEST_ACCESS_POLICY:off`.
 	// UNUSED_STYLES_KEEP_COMMENT_LIMIT is the largest number of styles that a creator can state
 	// with keep-style comments (the default in the code is the same number).
 	// `--var UNUSED_STYLES_KEEP_COMMENT_LIMIT:0` turns the comment off with no code change.
@@ -86,7 +91,7 @@
 	// THUMBNAIL_FORM_ROUTE "on": the route for the submission form answers a caller that has the key
 	// (the secret THUMBNAIL_FORM_ROUTE_KEY). With each other value the route answers as an unknown path.
 	// To turn it off with no code change: deploy with `--var THUMBNAIL_FORM_ROUTE:off`.
-	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" },
+	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on", "VALIDATOR_LATEST_ACCESS_POLICY": "shadow" },
 
 	/**
 	 * Dev environment: `wrangler deploy --env dev` (pnpm run deploy:dev).
@@ -130,7 +135,7 @@
 			// THUMBNAIL_JOBS: the thumbnail job service for creators. On here and in production.
 			// THUMBNAIL_FORM_ROUTE: the keyed route for the submission form. It also needs the dev
 			// secret THUMBNAIL_FORM_ROUTE_KEY (a random dev value, never a production value).
-			"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on" }
+			"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on", "VALIDATOR_LATEST_ACCESS_POLICY": "shadow" }
 		}
 	}
 	/**

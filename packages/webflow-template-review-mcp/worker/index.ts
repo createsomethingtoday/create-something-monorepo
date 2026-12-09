@@ -11,6 +11,7 @@ import {
   resolveCloudflareAccessRequest,
 } from '../src/cloudflare-access.js';
 import { DEFAULT_AIRTABLE_BASE_ID, TABLE_IDS } from '../src/schema.js';
+import { validationConfigFromEnv } from '../src/validation.js';
 import {
   buildProtectedResourceMetadata,
   parseAllowedEmails,
@@ -82,6 +83,8 @@ interface Env {
   OAUTH_ALLOWED_EMAILS?: string;
   WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL?: string;
   GSAP_VALIDATION_WORKER_URL?: string;
+  /** Secret. The validation worker's VALIDATOR_READ_KEY, for the latest-result lookup. Unset = no key is sent. */
+  VALIDATOR_READ_KEY?: string;
   TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS?: string;
   E2B_API_KEY?: string;
   E2B_BROWSER_TEMPLATE?: string;
@@ -93,6 +96,9 @@ interface Env {
   MARKETPLACE_ADMIN_API_KEY?: string;
   /** Zendesk API token (secret via `wrangler secret put`) — enables the ticket thread/search/status/follow-up tools. */
   ZENDESK_API_TOKEN?: string;
+  /** Validator admin token (secret) — enables template_review_get_stored_validator_runs. */
+  VALIDATOR_ADMIN_TOKEN?: string;
+  VALIDATOR_RUNS_URL?: string;
   ZENDESK_API_EMAIL?: string;
   ZENDESK_SUBDOMAIN?: string;
   /** Zendesk group that owns Marketplace review tickets; search default + status-write boundary. */
@@ -167,11 +173,8 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
       getClient,
       getReviewer,
       {
-        webflowValidationWorkerUrl: this.env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
-        gsapValidationWorkerUrl: this.env.GSAP_VALIDATION_WORKER_URL,
-        timeoutMs: this.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS
-          ? Number(this.env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS)
-          : undefined,
+        ...validationConfigFromEnv(this.env),
+        storedRuns: { runsUrl: this.env.VALIDATOR_RUNS_URL, adminToken: this.env.VALIDATOR_ADMIN_TOKEN },
         sandboxExecution: {
           apiKey: this.env.E2B_API_KEY,
           template: this.env.E2B_BROWSER_TEMPLATE,

@@ -3,8 +3,8 @@
  * ships to every buyer, so the Licenses page must name the font and link to
  * its license. Reviewers ask for this by hand ("confirm the uploaded font
  * license allows redistribution"); the check finds the fonts the page does
- * not name. It is a warning, because the reviewer decides whether the page
- * says enough about its fonts.
+ * not name. It is an error. Whether a font that the page names has a license
+ * that allows redistribution stays with the reviewer.
  *
  * Uploaded fonts are the `@font-face` rules in the site stylesheet whose files
  * are on Webflow's asset hosts. Google Fonts and Adobe Fonts load through
@@ -155,8 +155,8 @@ export function generateFontLicenseIssues(families: string[], licensesText: stri
 		{
 			id: 'font-license-missing',
 			category: 'Content & Accessibility',
-			// A warning: reviewers accept a Licenses page that names the source of its fonts and links to it.
-			severity: 'warning',
+			// An error: an uploaded font that the Licenses page does not name at all ships with no source and no license.
+			severity: 'error',
 			message: `${missing.length} uploaded font(s) are not named on the Licenses page`,
 			description: `The site stylesheet loads these uploaded font files, and the Licenses page does not name them: ${missing.join(', ')}. An uploaded font ships to every buyer of the template.`,
 			howToFix: 'Add each font to the Licenses page with its name and a link to its license. The license must let you ship the font files in a template; if it does not, replace the font. Remove an uploaded font that the template does not use.',

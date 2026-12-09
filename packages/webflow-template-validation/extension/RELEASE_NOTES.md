@@ -1,5 +1,12 @@
 # Webflow Way Validator - Release Notes
 
+## Version 1.3.15 - Custom code findings in the submitted run
+
+- The report and the submitted run now hold the "Custom Code & Site Settings" category from the Worker. Before this version the App dropped it, so a custom-code error (font loading, schema markup, HTML Embed, external script, external stylesheet) showed in the Worker result and the CLI, and not in the run that the App submitted.
+- No other change to checks or the score. No Worker change: every Worker that answers /api/validate with a custom code result works with this version.
+
+---
+
 ## Version 1.3.14 - Panel design and usability
 
 - One result block at the top of the report: the outcome, the error, warning and note counts, the score, and the next action. It replaces the report header, the outcome card, the four number tiles and the blocker card, which said the same thing three times.

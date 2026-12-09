@@ -14,6 +14,8 @@
     assetTypeUsesCarouselImages
   } from '$lib/utils/carousel-images';
   import { sanitizeLongDescriptionHtml } from '@create-something/webflow-dashboard-core/long-description';
+  import { THUMBNAIL_MAKER_TEXT } from '$lib/utils/thumbnail-maker-text';
+  import { isThumbnailOptionsOnly, type ThumbnailMakerSetting } from '$lib/utils/uploader-interactions';
 
   const APP_CAPABILITY_OPTIONS = ['Data Client v2', 'Designer Extension', 'Hybrid'] as const;
   const APP_SCOPE_OPTIONS = [
@@ -390,6 +392,11 @@
 
   // Thumbnail maker: the creator chose one main and one hover option. Both files are
   // uploaded already; the listing changes only when the creator saves this form.
+  // Template thumbnails come from the options only. The picker tells the form the
+  // setting; the upload control comes back only when the maker is off.
+  let thumbnailMaker = $state<ThumbnailMakerSetting>('unknown');
+  const thumbnailOptionsOnly = $derived(isThumbnailOptionsOnly(asset.type, thumbnailMaker));
+
   function handleThumbnailOptionsUse(images: { mainUrl: string; hoverUrl: string }) {
     thumbnailUrl = images.mainUrl;
     secondaryThumbnails = [images.hoverUrl];
@@ -1208,12 +1215,22 @@
           uploadType={isAppAsset ? 'image' : 'thumbnail'}
           aspectRatio={isAppAsset ? { width: 1, height: 1 } : null}
           disabled={isLoading}
+          readOnly={thumbnailOptionsOnly}
+          readOnlyEmptyText={THUMBNAIL_MAKER_TEXT.optionsOnlyEmpty}
         />
+        {#if thumbnailOptionsOnly}
+          <span class="field-hint">{THUMBNAIL_MAKER_TEXT.optionsOnly}</span>
+        {/if}
       </div>
 
       {#if !isAppAsset && asset.type === 'Template'}
         <div class="image-field">
-          <ThumbnailOptionsPicker assetId={asset.id} disabled={isLoading} onuse={handleThumbnailOptionsUse} />
+          <ThumbnailOptionsPicker
+            assetId={asset.id}
+            disabled={isLoading}
+            onuse={handleThumbnailOptionsUse}
+            onenabled={(enabled) => (thumbnailMaker = enabled ? 'on' : 'off')}
+          />
         </div>
       {/if}
 
@@ -1274,6 +1291,7 @@
             onchange={handleSecondaryThumbnailsChange}
             maxImages={1}
             disabled={isLoading}
+            optionsOnly={thumbnailOptionsOnly}
           />
         </div>
       {/if}

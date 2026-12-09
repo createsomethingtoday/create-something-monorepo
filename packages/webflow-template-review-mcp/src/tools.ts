@@ -53,7 +53,7 @@ import {
 } from './review-comments.js';
 import { observeTemplateHandoff, templateHandoffRequestSchema } from './handoff-observation.js';
 import { CHECKLIST_KIND_VALUES, parseChecklist } from './checklist.js';
-import { findPublishingGap, readPostWriteState } from './post-write-state.js';
+import { findPrimaryTagGap, findPublishingGap, PRIMARY_TAG_FIELD_NAME, readPostWriteState } from './post-write-state.js';
 import {
   COMMUNITY_QUEUE_WRITE_TOOL_NAMES,
   registerCommunityQueueTools,
@@ -90,6 +90,7 @@ import { checkRejectReason, type RejectReasonCheck } from './select-choices.js';
 import { REVIEW_WORKFLOW } from './prompts.js';
 import type { ReviewerProfile } from './reviewer-directory.js';
 import { PUBLISHED_SITE_VALIDATION_CHECKS, previewLinkForValidation, runPublishedSiteValidation, type ValidationToolConfig } from './validation.js';
+import { readStoredValidatorRuns, type StoredRunsConfig } from './stored-validator-runs.js';
 
 type ClientFactory = () => AirtableClient;
 type ReviewerFactory = () => ReviewerProfile | null;
@@ -593,6 +594,8 @@ export interface AdminExecuteConfig {
 }
 
 export interface ToolRuntimeConfig extends ValidationToolConfig {
+  /** Read-only stored Validator runs (validation worker runs route + admin token). */
+  storedRuns?: StoredRunsConfig;
   /** The deployed build (Cloudflare version metadata), shown in the health tool result. Absent for a local run. */
   getDeployment?: () => DeploymentInfo;
   sandboxExecution?: PublishedSiteSandboxExecutionConfig;
@@ -753,6 +756,18 @@ function compareAdminFields(sent: MrpTemplateUpdateFields, stored: Record<string
       }
       return { field, sent: value, stored: storedValue ?? null, status: storedValue === value ? ('stored' as const) : ('mismatch' as const) };
     });
+}
+
+/** Refuse a New Asset whose Airtable primary tag is empty: the listing would publish with empty tag slots. Writes nothing. */
+function assertPrimaryTagSet(asset: Parameters<typeof findPrimaryTagGap>[0], version_id: string): void {
+  const gap = findPrimaryTagGap(asset);
+  if (!gap.missing) return;
+  throw new AirtableClientError(
+    'PRIMARY_TAG_MISSING',
+    `This New Asset (${gap.new_asset_detection.signal}) has no primary tag. The Airtable asset field "${PRIMARY_TAG_FIELD_NAME}" is empty, so the listing would publish with empty tag slots. Nothing was written. The reviewer must set that field in Airtable, then retry.`,
+    409,
+    { version_id, airtable_field: PRIMARY_TAG_FIELD_NAME, new_asset_detection: gap.new_asset_detection },
+  );
 }
 
 export function registerTools(
@@ -2175,7 +2190,7 @@ export function registerTools(
 
   server.tool(
     'template_review_create_admin_template',
-    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID. WARNING: the listing can become public as soon as the MRP ID is recorded (observed: live within seconds, before checklist, release or approval), so the tool refuses without confirm_may_go_live=true, and refuses when the version is not approved (publish-ready) unless confirm_not_approved=true. The result includes post_write_state, read from the record after the write.' + POST_WRITE_STATE_FIELDS,
+    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). WARNING: the listing can become public as soon as the MRP ID is recorded (observed: live within seconds, before checklist, release or approval), so the tool refuses without confirm_may_go_live=true, and refuses when the version is not approved (publish-ready) unless confirm_not_approved=true. The result includes post_write_state, read from the record after the write.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       confirm_may_go_live: z.boolean().optional().describe('Required, true. Set it only after you told the reviewer, in this conversation, that the listing can become public as soon as the MRP ID is recorded (before checklist, release or approval) and they accepted that specific risk. A general approval of the write is not this acceptance: ask first. Default false (refuses).'),
@@ -2198,6 +2213,7 @@ export function registerTools(
         const actingReviewer = currentReviewerAsCollaborator(getReviewer);
         await getClient().requireAssignedVersion(version_id, actingReviewer);
         const context = await getClient().getReviewContext(version_id, actingReviewer);
+        assertPrimaryTagSet(context.asset ?? {}, version_id);
         const fillBundle = prepareAdminTemplateFill(context, { includeScript: false, includeBookmarklet: false });
         if (!fillBundle.readiness.can_publish && confirm_not_approved !== true) {
           throw new AirtableClientError(
@@ -2557,6 +2573,25 @@ export function registerTools(
           runtimeConfig,
         );
         return asSuccess({ validation: summary === true ? validationSummary(validation as Record<string, unknown>) : validation });
+      } catch (error) {
+        return asError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'template_review_get_stored_validator_runs',
+    'Read-only: the Validator runs already stored for one published site. Starts NO validation run and writes nothing (no Airtable, no worker state, no R2). Pass exactly one of site_id (24-character Webflow site id) or published_url (the site\'s published https URL, never a Preview link). Optional at_or_before (ISO date-time, such as 2026-06-01T12:00:00Z): only runs submitted at or before that time count. Optional run_id (a runId from an earlier answer): returns the detail of that run instead of the default. Optional limit (1 to 25, default 10): the number of runs listed, newest first. Result: site_id; stored_run_count; runs, newest first, each with runId, submittedAt, passed, score, totalErrors, workerVersion (null when the stored object does not record it); run, the detail of the chosen run (run_id, else the latest run at or before at_or_before, else the latest) with runId, submittedAt, payloadHash, correlationId, passed, score, totalErrors, summary, scope, workerVersion, failedCategoryDetails, warningCategoryDetails and issues (every finding of those two lists, each with its category, severity, id, message, howToFix, location and details); notes, for example a run_id that matched nothing or a site with no stored run. A run_id that is in the stored list but whose object cannot be read now is an error (STORED_RUN_UNREADABLE, unavailable, not missing): try again; run is never null for it. Runs since 2026-05-27 are read from stored result objects; an older run is not listed. To run the checks again, use template_review_run_published_site_validation, which starts a new run.',
+    {
+      site_id: z.string().regex(/^[0-9a-fA-F]{24}$/).optional().describe('Webflow site id (24 hex characters). Pass this or published_url, not both.'),
+      published_url: z.string().url().optional().describe('Published https URL of the site, never a Preview link. Pass this or site_id, not both.'),
+      at_or_before: z.string().min(1).optional().describe('ISO date-time. Only runs submitted at or before it count; the default run is the latest of them.'),
+      run_id: z.string().regex(/^[0-9A-Za-z-]+_[A-Za-z0-9]+$/).optional().describe('A runId from the runs list. Returns the detail of that run; at_or_before does not apply.'),
+      limit: z.number().int().min(1).max(25).optional().describe('Runs to list, newest first. Default 10.'),
+    },
+    async ({ site_id, published_url, at_or_before, run_id, limit }) => {
+      try {
+        return asSuccess(await readStoredValidatorRuns({ site_id, published_url, at_or_before, run_id, limit }, runtimeConfig.storedRuns));
       } catch (error) {
         return asError(error);
       }
@@ -3410,7 +3445,7 @@ export function registerTools(
 
   server.tool(
     'template_review_complete_publishing',
-    'Attach a release to a template version and optionally approve it. With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.' + POST_WRITE_STATE_FIELDS,
+    'Attach a release to a template version and optionally approve it. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
@@ -3441,8 +3476,9 @@ export function registerTools(
 
         // Same rule as approve_version: a New Asset is not approved with publishing steps open. This call attaches
         // a release itself, and writes the Template ID / checks the items when it is asked to, so those are not gaps.
+        const scoped = await client.getScopedVersion(version_id);
+        assertPrimaryTagSet(scoped.asset, version_id);
         if (approve_version === true) {
-          const scoped = await client.getScopedVersion(version_id);
           const publishingGap = findPublishingGap(scoped.version, scoped.asset, release_record_id, {
             release: true,
             templateId: typeof mrp_id_overwrite === 'string' && /^[0-9a-f]{24}$/i.test(mrp_id_overwrite.trim()),
@@ -3666,7 +3702,7 @@ export function registerTools(
 
   server.tool(
     'template_review_approve_version',
-    'Approve a template version. Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.' + POST_WRITE_STATE_FIELDS,
+    'Approve a template version. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
@@ -3685,6 +3721,7 @@ export function registerTools(
         // Read before the write: the email recipient and the publishing guard never cost a saved status.
         const scoped = await getClient().getScopedVersion(version_id);
         const noticeAsset = reviewComments ? scoped.asset : undefined;
+        assertPrimaryTagSet(scoped.asset, version_id);
         const publishingGap = findPublishingGap(scoped.version, scoped.asset, release_record_id);
         if (publishingGap.missing.length > 0 && acknowledge_unfinished_publishing !== true) {
           throw new AirtableClientError(
