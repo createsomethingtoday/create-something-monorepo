@@ -3,7 +3,7 @@
  * creator-facing review notes again and again (177 notes, November 2026) and
  * that no check reported.
  *
- * Eleven of them block the submission gate (BLOCKING below). Eight have blocked
+ * Twelve of them block the submission gate (BLOCKING below). Eight have blocked
  * since the first release: each ran on 118 reviewed sites, and two reviewers
  * with no context judged every hit, with no wrong hit and no unsure hit. Three
  * more block since the team review of December 1, 2026, each
@@ -65,6 +65,7 @@ const BLOCKING = new Set<ReviewNoteCheckId>([
 	'licenses-asset-type-not-listed',
 	'licenses-flaticon-attribution',
 	'licenses-ai-not-identified',
+	'form-labels-missing',
 	'assets-other-project'
 	// instructions-library-not-named and self-promotion-wording are warnings.
 ]);
@@ -173,6 +174,21 @@ const FLATICON = /\bflaticon\b/i;
 const FLATICON_COVERED = /\bpremium\b|\bpaid\b|\bsubscription\b|\battribut|\bcredit|\b(?:made|designed|created)\s+by\b/i;
 /** Words that name a video on the Licenses page: the asset, its file type, or a host of videos. */
 const VIDEO_WORDS = /\bvideos?\b|\bfootage\b|\bclips?\b|\bshowreel\b|\breels?\b|\bloops?\b|\bfilms?\b|\bmovies?\b|\bmotion\b|\bmp4\b|\bwebm\b|\bmov\b|\byoutube\b|\bvimeo\b/i;
+/** A video host that an embed or a lightbox loads from. */
+const VIDEO_HOST = /(?:^|[/.])(?:youtube(?:-nocookie)?\.com|youtu\.be|vimeo\.com)(?:[/:?#]|$)/i;
+const LIGHTBOX_VIDEO = /"type"\s*:\s*"video"/i;
+/** Words that name icons or logos on the Licenses page, and the icon libraries that creators name instead. */
+const ICON_LOGO_WORDS = /\bicons?\b|\biconography\b|\blogos?\b|\blogomarks?\b|\bbrand marks?\b|\bpictograms?\b|\bglyphs?\b|\bsvgs?\b|\bflaticon\b|\bfont ?awesome\b|\bphosphor\b|\bfeather\b|\bheroicons?\b|\blucide\b|\bmaterial symbols\b|\bremix ?icon|\bboxicons?\b|\bbootstrap icons\b|\bunicons\b|\bsimple icons\b|\biconify\b|\bstreamline\b|\bnoun project\b|\bicons8\b|\blogoipsum\b/i;
+/** An image that belongs to a row of logos: its class, its alt text, its file name or the class of the two elements around it says so. */
+const LOGO_NAME = /logo|client|partner|brand|sponsor|trusted|featured[-_ ]?in|\bpress\b/i;
+const MARQUEE_CLASS = /marquee|ticker/i;
+const LOGO_STRIP_SIZE = 3;
+/** A block of the Licenses page names an asset when it gives a source: a link, a "label: value" pair, a license or credit word. */
+const ENTRY_SOURCE = /[:–—]|\bfrom\b|\blicen[cs]es?\b|\bsource|\bcredit|\bby\b|\bcourtesy\b|©|\(c\)|⟨link⟩/i;
+/** The opening text that every Licenses page starts with. It names no asset. */
+const LICENSES_INTRO = /graphical assets in this template/i;
+const MAX_ENTRY_CHARS = 400;
+const MAX_ENTRIES = 500;
 const LOTTIE_WORDS = /\blottie|\banimat(?:ions?|ed)\b|\bmotion\b/i;
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -184,6 +200,8 @@ const DATE_PATTERNS: Array<{ pattern: RegExp; read: (m: RegExpExecArray) => [num
 ];
 
 interface Check {
+	/** Defaults to the category of the review-note checks. */
+	category?: string;
 	message: (count: number) => string;
 	description: string;
 	howToFix: string;
@@ -237,8 +255,8 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 	},
 	'licenses-asset-type-not-listed': {
 		message: () => 'The Licenses page does not list an asset type that the template uses',
-		description: 'Each type of asset in the template needs its source and license on the Licenses page.',
-		howToFix: 'Add the source and the license of each listed asset type to the Licenses page.'
+		description: 'Each type of asset in the template needs its source and license on the Licenses page. A video needs its own entry on the page that names the video and gives its source or license: a video file, a background video, a YouTube or Vimeo embed and a lightbox video all count. The word "video" in the introduction or in another entry does not.',
+		howToFix: 'Add an entry for each listed asset type to the Licenses page, in the same block, list item or row as its name: the name of the asset type and its source or license link.'
 	},
 	'licenses-flaticon-attribution': {
 		message: () => 'The Licenses page names Flaticon with no attribution and no Premium license',
@@ -254,6 +272,22 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 		message: () => 'The Licenses page names a source that can hold AI-generated images, and does not clearly say which images are AI-generated',
 		description: 'The name of this source does not show if the template holds AI-generated images. AI-generated images must be identified as AI-generated on the Licenses page (guideline images-and-assets-15). A reviewer checks this.',
 		howToFix: 'If any image is AI-generated, state on the Licenses page which images are AI-generated and which tool or library made them. If no image from this source is AI-generated, state that.'
+	},
+	'licenses-ai-images-not-identified': {
+		message: () => 'The Licenses page names an AI image source and does not say which images are AI-generated',
+		description: 'The name of this source shows that the template holds AI-generated images. A mention of AI elsewhere on the page does not say which images are AI-generated (guideline images-and-assets-15). This check does not block yet.',
+		howToFix: 'On the Licenses page, say which images are AI-generated (for example "Hero and team images: AI-generated with Lummi") and link the terms of the tool.'
+	},
+	'licenses-icons-logos-not-listed': {
+		message: () => 'The Licenses page has no entry for the icons or logos that the template uses',
+		description: 'The template uses SVG icons or a row of logos. Icons and logos need their source and license on the Licenses page, or the page must say that you made them. This check does not block yet.',
+		howToFix: 'Add an entry for the icons and an entry for the logos to the Licenses page. Give the source and the license link of each, or write that you drew them for this template. A placeholder logo set, for example Logoipsum, needs an entry with its link.'
+	},
+	'form-labels-missing': {
+		category: 'Accessibility & WCAG',
+		message: (n) => `Form inputs have no label on ${n} page(s)`,
+		description: 'Form inputs without labels are inaccessible to screen reader users. A label counts when it is linked to the input (the label "for" value is the id of the input), when it wraps the input, or when the input has an aria-label or an aria-labelledby attribute. A placeholder is not a label.',
+		howToFix: 'Add a <label> for each form input and set its "for" value to the id of the input, or give the input an aria-label. The label can be hidden visually.'
 	},
 	'assets-other-project': {
 		message: (n) => `Images, videos, icons or Lottie files load from ${n} other Webflow project(s)`,
@@ -287,7 +321,10 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		usesVideo: false,
 		usesLottie: false,
 		libraries: [],
-		selfPromotion: []
+		selfPromotion: [],
+		unlabeledInputs: [],
+		usesSvgIcons: false,
+		hasLogoStrip: false
 	};
 	const internal = new Set<string>();
 	const items = new Set<string>();
@@ -314,8 +351,11 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 			const sheet = attr(el, 'href').trim();
 			for (const library of LIBRARIES) if (library.file.test(sheet)) libraries.add(library.name);
 		}
-		// A video file that ships with the template. A YouTube or Vimeo embed (w-video) plays from its host and is not an asset of the template.
-		if (el.name === 'video' || classes(el).includes('w-background-video')) data.usesVideo = true;
+		// A video file, a YouTube or Vimeo embed (iframe or Webflow video element) and a lightbox that opens a video all need a Licenses entry.
+		if (el.name === 'video' || classes(el).includes('w-background-video') || classes(el).includes('w-video')) data.usesVideo = true;
+		if (el.name === 'iframe' && VIDEO_HOST.test(`${attr(el, 'src')} ${attr(el, 'data-src')}`)) data.usesVideo = true;
+		if (el.name === 'script' && classes(el).includes('w-json') && LIGHTBOX_VIDEO.test(rawText(el)) && ancestors(el).some((parent) => classes(parent).includes('w-lightbox'))) data.usesVideo = true;
+		if (!specimenPage && (el.name === 'svg' || (el.name === 'img' && /\.svg$/i.test(fileName(attr(el, 'src')))))) data.usesSvgIcons = true;
 		if (attr(el, 'data-animation-type') === 'lottie' || el.name === 'lottie-player' || el.name === 'dotlottie-player') data.usesLottie = true;
 		collectAssetPrefixes(el, data);
 		if (el.name !== 'a') continue;
@@ -354,6 +394,8 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 		}
 	}
 
+	data.unlabeledInputs = findUnlabeledInputs(elements);
+	if (!specimenPage) data.hasLogoStrip = hasLogoStrip(elements);
 	data.internalTargets = [...internal];
 	data.cmsItemPaths = [...items];
 	data.otherWebflowSites = [...otherSites];
@@ -369,8 +411,113 @@ export function auditReviewNotes(elements: MarkupNode[], root: MarkupNode, pageU
 	if (path === LICENSES_PATH || path === CHANGELOG_PATH || path === INSTRUCTIONS_PATH) {
 		// The page's own content: a word in the navbar or the footer does not list an asset.
 		data.pageText = normalize(text(elements.find((el) => el.name === 'body') ?? root, (el) => isNav(el) || isFooter(el)));
+		if (path === LICENSES_PATH) data.licenseEntries = collectLicenseEntries(elements);
 	}
 	return data;
+}
+
+const NON_LABELABLE_INPUT_TYPES = new Set(['button', 'hidden', 'image', 'reset', 'submit']);
+
+/**
+ * Inputs of the page's forms that no label names. A label names an input when its "for" value is the input's id
+ * (within the same form), when it wraps the input, or when the input has aria-label or aria-labelledby.
+ */
+function findUnlabeledInputs(elements: MarkupNode[]): ReviewNotePageData['unlabeledInputs'] {
+	const unlabeled: ReviewNotePageData['unlabeledInputs'] = [];
+	for (const form of elements.filter((el) => el.name === 'form')) {
+		const inside = renderedDescendants(form);
+		const labelTargets = new Set(inside.filter((el) => el.name === 'label').map((label) => attr(label, 'for')).filter(Boolean));
+		for (const field of inside) {
+			if (field.name !== 'input' && field.name !== 'textarea' && field.name !== 'select') continue;
+			const type = (attr(field, 'type') || 'text').toLowerCase();
+						if (field.name === 'input' && NON_LABELABLE_INPUT_TYPES.has(type)) continue;
+			// The password page's own input is platform markup, as in the form name check.
+			if (classes(field).includes('w-password-page') || classes(form).includes('w-password-page')) continue;
+			if (/g-recaptcha-response/.test(`${attr(field, 'id')} ${attr(field, 'name')} ${attr(field, 'class')}`)) continue;
+			const id = attr(field, 'id');
+			const labelled =
+				(id && labelTargets.has(id)) ||
+				field.attribs?.['aria-label'] !== undefined ||
+				field.attribs?.['aria-labelledby'] !== undefined ||
+				// An explicit "for" overrides the wrapping: the wrapping label counts only when it has no "for" or the "for" is this input.
+				ancestors(field).some((parent) => parent.name === 'label' && (attr(parent, 'for') === '' ? firstLabelable(parent) === field : attr(parent, 'for') === id));
+			if (labelled) continue;
+			unlabeled.push({
+				tag: field.name,
+				type,
+				id: id || undefined,
+				name: attr(field, 'data-name') || attr(field, 'name') || undefined,
+				placeholder: attr(field, 'placeholder') || undefined
+			});
+		}
+	}
+	return unlabeled;
+}
+
+/** The control that a label without a "for" attribute labels: its first labelable descendant. */
+function firstLabelable(label: MarkupNode): MarkupNode | undefined {
+	return renderedDescendants(label).find((el) => el.name === 'textarea' || el.name === 'select' || el.name === 'button' || (el.name === 'input' && attr(el, 'type').toLowerCase() !== 'hidden'));
+}
+
+/** A row of 3 or more logo images (in the content, not the navbar or the footer), or a marquee that holds 3 or more images. */
+function hasLogoStrip(elements: MarkupNode[]): boolean {
+	const inContent = (el: MarkupNode) => !ancestors(el).some((parent) => isNav(parent) || isFooter(parent));
+	const images = elements.filter((el) => el.name === 'img' && inContent(el));
+	for (const el of elements) {
+		if (MARQUEE_CLASS.test(attr(el, 'class')) && inContent(el) && renderedDescendants(el).filter((child) => child.name === 'img').length >= LOGO_STRIP_SIZE) return true;
+	}
+	const counts = new Map<MarkupNode, number>();
+	for (const img of images) {
+		const around = ancestors(img).slice(0, 2);
+		const names = `${attr(img, 'class')} ${attr(img, 'alt')} ${fileName(attr(img, 'src'))} ${around.map((parent) => attr(parent, 'class')).join(' ')}`;
+		if (!LOGO_NAME.test(names)) continue;
+		for (const parent of around) counts.set(parent, (counts.get(parent) ?? 0) + 1);
+	}
+	return [...counts.values()].some((count) => count >= LOGO_STRIP_SIZE);
+}
+
+/**
+ * The blocks of the Licenses page that can hold one asset entry: a text block, the list item or row around it
+ * (up to two levels up), and a heading with the blocks that follow it up to the next heading. A link in a block
+ * is written as a marker word, because the page text leaves out the address.
+ */
+function collectLicenseEntries(elements: MarkupNode[]): string[] {
+	const skip = (el: MarkupNode) => isNav(el) || isFooter(el);
+	const entries = new Set<string>();
+	const read = (nodes: MarkupNode[]) => {
+		const value = normalize(nodes.map((node) => text(node, skip)).join(' '));
+		const hasLink = nodes.some((node) => node.name === 'a' || renderedDescendants(node).some((el) => el.name === 'a' && attr(el, 'href').trim() !== ''));
+		return hasLink ? `${value} ⟨link⟩` : value;
+	};
+	for (const el of elements) {
+		if (entries.size >= MAX_ENTRIES) break;
+		if (ancestors(el).some(skip) || skip(el)) continue;
+		const own = normalize((el.children ?? []).filter((child) => child.type === 'text').map((child) => child.data ?? '').join(' '));
+		// A heading whose text is inside an inline element (<h2><strong>Videos</strong></h2>) has no text of its own, but it still opens a section.
+		const isHeading = /^h[1-6]$/.test(el.name ?? '');
+		if (!own && !isHeading) continue;
+		let current: MarkupNode | null | undefined = el;
+		for (let level = 0; own && level < 3 && current && current.name !== 'body' && current.name !== 'html'; level++, current = current.parent) {
+			const value = read([current]);
+			if (value.length <= MAX_ENTRY_CHARS && !LICENSES_INTRO.test(value)) entries.add(value);
+		}
+		if (isHeading && el.parent) {
+			const siblings = (el.parent.children ?? []).filter((child) => child.name);
+			const following: MarkupNode[] = [];
+			for (const sibling of siblings.slice(siblings.indexOf(el) + 1)) {
+				if (/^h[1-6]$/.test(sibling.name ?? '')) break;
+				following.push(sibling);
+			}
+			const value = read([el, ...following]);
+			if (value.length <= MAX_ENTRY_CHARS * 2 && !LICENSES_INTRO.test(value)) entries.add(value);
+		}
+	}
+	return [...entries];
+}
+
+/** True when an entry of the Licenses page names the asset type and gives a source for it. */
+function hasLicenseEntry(entries: string[] | undefined, words: RegExp): boolean {
+	return (entries ?? []).some((entry) => words.test(entry) && ENTRY_SOURCE.test(entry));
 }
 
 /** Internal link targets of a run that no audited page covers. The caller asks the site for their status. */
@@ -408,6 +555,7 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 		if (others.length) add('links-placeholder-href', page.url, placeholderDetail(others));
 		if (social.length) add('links-placeholder-social', page.url, placeholderDetail(social));
 		if (notes.ownDomainLinks.length) add('links-own-domain-absolute', page.url, notes.ownDomainLinks.join(', '));
+		if (notes.unlabeledInputs.length) add('form-labels-missing', page.url, unlabeledDetail(notes.unlabeledInputs));
 		if (notes.otherWebflowSites.length) add('links-other-webflow-site', page.url, notes.otherWebflowSites.slice(0, MAX_SAMPLES).join(', '));
 	}
 
@@ -488,14 +636,23 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 	const licensesText = licenses?.notes.pageText;
 	if (licenses && licensesText) {
 		const missing = [
-			...(pages.some((page) => page.notes.usesVideo) && !VIDEO_WORDS.test(licensesText) ? ['video'] : []),
+			...(pages.some((page) => page.notes.usesVideo) && !hasLicenseEntry(licenses.notes.licenseEntries, VIDEO_WORDS) ? ['video'] : []),
 			...(pages.some((page) => page.notes.usesLottie) && !LOTTIE_WORDS.test(licensesText) ? ['Lottie animation'] : [])
 		];
 		if (missing.length) add('licenses-asset-type-not-listed', licenses.url, `used in the template, not named on the page: ${missing.join(', ')}`);
+		if (pages.some((page) => page.notes.usesSvgIcons || page.notes.hasLogoStrip) && !hasLicenseEntry(licenses.notes.licenseEntries, ICON_LOGO_WORDS)) {
+			const used = [
+				...(pages.some((page) => page.notes.usesSvgIcons) ? ['SVG icons'] : []),
+				...(pages.some((page) => page.notes.hasLogoStrip) ? ['a logo strip'] : [])
+			];
+			add('licenses-icons-logos-not-listed', licenses.url, `used in the template, with no icons or logos entry on the page: ${used.join(', ')}`);
+		}
 		if (FLATICON.test(licensesText) && !FLATICON_COVERED.test(licensesText)) add('licenses-flaticon-attribution', licenses.url, 'Flaticon is named; no attribution and no Premium license found');
 		if (!AI_IDENTIFIED.test(licensesText)) {
 			const imageSource = AI_IMAGE_SOURCE.exec(licensesText);
 			const source = imageSource ?? AI_OTHER_SOURCE.exec(licensesText);
+			// The error covers a page with no mention of AI. This warning covers the page that mentions AI (so the error is off) and still does not say which images.
+			if (imageSource && AI_MENTIONED.test(licensesText)) add('licenses-ai-images-not-identified', licenses.url, `"${imageSource[0]}" is named; the page does not say which images are AI-generated`);
 			if (imageSource && !AI_MENTIONED.test(licensesText)) add('licenses-ai-not-identified', licenses.url, `"${imageSource[0]}" is named; the page does not say which images are AI-generated`);
 			else if (source) add('licenses-ai-source-unclear', licenses.url, `"${source[0]}" is named; the page does not clearly say which images are AI-generated`);
 		}
@@ -508,7 +665,7 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 		return [
 			{
 				id,
-				category: CATEGORY,
+				category: check.category ?? CATEGORY,
 				severity: BLOCKING.has(id) ? ('error' as const) : ('warning' as const),
 				message: check.message(failing.length),
 				description: check.description,
@@ -589,6 +746,14 @@ function iconLabel(el: MarkupNode): string {
 /** The file name of an asset address, without the folder and the query. */
 function fileName(src: string): string {
 	return src.split(/[?#]/)[0].split('/').pop() ?? '';
+}
+
+function unlabeledDetail(inputs: ReviewNotePageData['unlabeledInputs']): string {
+	const samples = inputs.slice(0, MAX_SAMPLES).map((input) => {
+		const name = input.placeholder ?? input.name ?? input.id;
+		return `${input.tag === 'input' ? `${input.type} input` : input.tag}${name ? ` "${name}"` : ''}`;
+	});
+	return `${inputs.length} input(s) without a label: ${samples.join(', ')}${inputs.length > MAX_SAMPLES ? ` and ${inputs.length - MAX_SAMPLES} more` : ''}`;
 }
 
 function placeholderDetail(links: ReviewNotePageData['placeholderLinks']): string {

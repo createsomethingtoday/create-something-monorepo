@@ -568,6 +568,9 @@ export type ReviewNoteCheckId =
 	| 'licenses-flaticon-attribution'
 	| 'licenses-ai-not-identified'
 	| 'licenses-ai-source-unclear'
+	| 'licenses-ai-images-not-identified'
+	| 'licenses-icons-logos-not-listed'
+	| 'form-labels-missing'
 	| 'assets-other-project'
 	| 'instructions-library-not-named'
 	| 'self-promotion-wording';
@@ -598,8 +601,16 @@ export interface ReviewNotePageData {
 	libraries: string[];
 	/** Self-promotion wording on the page: offers of a Figma file, Figma preview links and sales wording. Each entry is the matched text. */
 	selfPromotion: string[];
+	/** Form inputs with no label, no aria-label and no aria-labelledby (the page's forms). */
+	unlabeledInputs: Array<{ tag: string; type: string; id?: string; name?: string; placeholder?: string }>;
+	/** The page shows an inline SVG or an SVG image (an icon). Left false on specimen pages. */
+	usesSvgIcons: boolean;
+	/** The page shows a row of 3 or more logo images, or a marquee of images. */
+	hasLogoStrip: boolean;
 	/** Visible text. Kept only for the Licenses, Changelog and Instructions pages. */
 	pageText?: string;
+	/** Licenses page only: the blocks, list items, rows and heading sections that can hold one asset entry. */
+	licenseEntries?: string[];
 }
 
 export interface PageSEOData {

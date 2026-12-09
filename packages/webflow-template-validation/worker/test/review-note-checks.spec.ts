@@ -22,6 +22,8 @@ function issues(audits: ReturnType<typeof page>[], context: ReviewNoteContext = 
 	return generateReviewNoteIssues(audits, { now: NOW, ...context });
 }
 
+const issueOf = (id: string, audits: ReturnType<typeof page>[], context: ReviewNoteContext = {}) => issues(audits, context).find((issue) => issue.id === id);
+
 function detail(id: string, audits: ReturnType<typeof page>[], context: ReviewNoteContext = {}) {
 	return issues(audits, context).find((issue) => issue.id === id)?.details?.pages as Array<{ url: string; detail: string }> | undefined;
 }
@@ -368,11 +370,6 @@ describe('Review-note checks', () => {
 			}
 		});
 
-		it('does not count a YouTube or Vimeo embed, which is not an asset of the template', () => {
-			const embed = '<div class="w-video w-embed"><iframe src="https://www.youtube.com/embed/abc" title="Video"></iframe></div>';
-			const licenses = page('/licenses', '<p>Photos: Unsplash license. Fonts: Open Font License.</p>');
-			expect(detail('licenses-asset-type-not-listed', [page('/', NAV + embed + FOOTER), licenses])).toBeUndefined();
-		});
 
 		it('accepts a Licenses page that names them', () => {
 			const home = page('/', NAV + video + lottie + FOOTER);
@@ -436,7 +433,8 @@ describe('Review-note checks', () => {
 				'Download the images for free from Unsplash and Lummi AI.'
 			]) {
 				const result = issues([page('/licenses', `<p>${sentence}</p>`)]);
-				expect(result.map((issue) => [issue.id, issue.severity]), sentence).toEqual([['licenses-ai-source-unclear', 'warning']]);
+				// The new warning (a named AI image source, no statement of which images) comes with the old one, so counts stay comparable.
+				expect(result.map((issue) => [issue.id, issue.severity]), sentence).toEqual([['licenses-ai-source-unclear', 'warning'], ['licenses-ai-images-not-identified', 'warning']]);
 			}
 		});
 
@@ -509,6 +507,151 @@ describe('Review-note checks', () => {
 			const home = page('/', `${NAV}${img(SITE_ID)}${img(CMS)}${img('6022af993a6b2191db3ed10c')}${FOOTER}`);
 			const blog = page('/blog', `<div class="w-dyn-item">${img(CMS)}</div>`);
 			expect(detail('assets-other-project', [home, blog])).toBeUndefined();
+		});
+	});
+});
+
+describe('Licenses and form label checks (owner ruling of December 8, 2026)', () => {
+	const intro = '<p>All graphical assets in this template are licensed for personal and commercial use. If you\'d like to use a specific asset, please check the license below.</p>';
+	const photos = '<p>Photos: Unsplash license.</p>';
+	const licensesOf = (body: string) => page('/licenses', `${NAV}${intro}${body}${FOOTER}`);
+
+	describe('form-labels-missing (error, every crawled page)', () => {
+		const form = (fields: string) => `<form class="w-form" name="wf-form-Contact" data-name="Contact">${fields}<input type="submit" value="Send"/></form>`;
+		const input = (attrs: string) => `<input class="w-input" type="text" ${attrs}/>`;
+
+		it('reports two name fields that have only a placeholder, on the contact page and not on the home page', () => {
+			const contact = page('/contact', NAV + form(input('id="first" name="First" placeholder="First Name"') + input('id="last" name="Last" placeholder="Last Name"')) + FOOTER);
+			const home = page('/', NAV + FOOTER);
+			const found = issueOf('form-labels-missing', [home, contact])!;
+			expect(found.severity).toBe('error');
+			expect(found.category).toBe('Accessibility & WCAG');
+			expect(found.details?.pages).toEqual([{ url: `${SITE}/contact`, detail: '2 input(s) without a label: text input "First Name", text input "Last Name"' }]);
+		});
+
+		it('reports labels whose "for" value is not the id of their input', () => {
+			const markup = form(
+				'<label for="name">Email address</label>' + input('id="Email" name="Email"') + '<label for="name">Company</label>' + input('id="Company" name="Company"')
+			);
+			expect(detail('form-labels-missing', [page('/contact', NAV + markup + FOOTER)])![0].detail).toContain('2 input(s)');
+		});
+
+		it('reports a message field with no label', () => {
+			const markup = form('<label for="n">Name</label>' + input('id="n"') + '<textarea id="msg" name="Message" placeholder="Your message"></textarea>');
+			expect(detail('form-labels-missing', [page('/contact', NAV + markup + FOOTER)])![0].detail).toBe('1 input(s) without a label: textarea "Your message"');
+		});
+
+		it('does not read the password page input or the reCAPTCHA response field, which are platform markup', () => {
+			const password = '<div class="w-password-page w-form"><form class="w-password-page"><input class="w-password-page w-input" type="password" placeholder="Enter your password"/></form></div>';
+			const captcha = form('<textarea id="g-recaptcha-response" name="g-recaptcha-response"></textarea>');
+			expect(issueOf('form-labels-missing', [page('/401', password), page('/contact', NAV + captcha + FOOTER)])).toBeUndefined();
+		});
+
+		it('does not count a wrapping label whose "for" points to another input', () => {
+			const markup = form('<label for="name">Email<input class="w-input" type="email" id="email"/></label>');
+			expect(detail('form-labels-missing', [page('/contact', NAV + markup + FOOTER)])![0].detail).toContain('1 input(s)');
+		});
+
+		it('lets a wrapping label name only its first control', () => {
+			const markup = form('<label>Full name<input class="w-input" type="text" id="first"/><input class="w-input" type="text" id="last"/></label>');
+			expect(detail('form-labels-missing', [page('/contact', NAV + markup + FOOTER)])![0].detail).toBe('1 input(s) without a label: text input "last"');
+		});
+
+		it('passes a form whose inputs have a linked label, a wrapping label or an aria-label', () => {
+			const markup = form(
+				'<label for="n">Name</label>' + input('id="n"') + '<label class="w-checkbox"><input type="checkbox" name="agree"/><span>I agree</span></label>' +
+					'<textarea id="msg" aria-label="Message"></textarea><input type="hidden" name="source" value="x"/>'
+			);
+			expect(issueOf('form-labels-missing', [page('/contact', NAV + markup + FOOTER)])).toBeUndefined();
+		});
+	});
+
+	describe('licenses-asset-type-not-listed: video (error)', () => {
+		const lightbox = '<a class="w-inline-block w-lightbox" href="#"><img src="/p.jpg" alt="Play"/><script type="application/json" class="w-json">{"items":[{"type":"video","url":"https://www.youtube.com/watch?v=abc"}],"group":"films"}</script></a>';
+		const embed = '<div class="w-video w-embed"><iframe src="https://www.youtube.com/embed/abc" title="Film"></iframe></div>';
+		const vimeo = '<iframe src="https://player.vimeo.com/video/123" title="Film"></iframe>';
+
+		it('counts a YouTube embed, a Vimeo embed and a lightbox video as a video of the template', () => {
+			for (const markup of [lightbox, embed, vimeo]) {
+				expect(detail('licenses-asset-type-not-listed', [page('/', NAV + markup + FOOTER), licensesOf(photos)])![0].detail).toContain('video');
+			}
+		});
+
+		it('does not count a lightbox that opens images', () => {
+			const images = '<a class="w-lightbox" href="#"><script class="w-json">{"items":[{"type":"image","url":"/a.jpg"}]}</script></a>';
+			expect(issueOf('licenses-asset-type-not-listed', [page('/', NAV + images + FOOTER), licensesOf(photos)])).toBeUndefined();
+		});
+
+		it('is not met by the word "video" in the introduction or in an entry that is about something else', () => {
+			const home = page('/', NAV + embed + FOOTER);
+			const elsewhere = licensesOf('<p>Photos: Unsplash license. Videos and photos are listed on this page.</p>'.replace('. Videos', '</p><p>Videos'));
+			expect(issueOf('licenses-asset-type-not-listed', [home, elsewhere])).toBeDefined();
+			expect(issueOf('licenses-asset-type-not-listed', [home, licensesOf('<p>Our video team made nothing here.</p><p>Photos: Unsplash license.</p>')])).toBeDefined();
+			expect(issueOf('licenses-asset-type-not-listed', [home, page('/licenses', `${NAV}<p>All photos and video footage in this template are licensed for personal and commercial use.</p>${FOOTER}`)])).toBeDefined();
+		});
+
+		it('is met by an entry that names the video and gives its source, as a paragraph, a list item, a row or a heading section', () => {
+			const home = page('/', NAV + embed + FOOTER);
+			for (const body of [
+				'<p>Videos: YouTube, license link on each video.</p>',
+				'<ul><li>Photos: Unsplash license</li><li>Hero video: <a href="https://www.pexels.com/license/">Pexels</a></li></ul>',
+				'<div class="row"><div class="cell">Video</div><div class="cell"><a href="https://www.pexels.com/license/">Pexels License</a></div></div>',
+				'<div><h3>Videos</h3><div><a href="https://www.pexels.com/license/">Pexels License</a></div></div>',
+				'<div><h2><strong>Videos</strong></h2><p><a href="https://www.pexels.com/license/">Pexels License</a></p></div>'
+			]) {
+				expect(issueOf('licenses-asset-type-not-listed', [home, licensesOf(body)]), body).toBeUndefined();
+			}
+		});
+
+		it('keeps the error severity and the existing id', () => {
+			expect(issueOf('licenses-asset-type-not-listed', [page('/', NAV + lightbox + FOOTER), licensesOf(photos)])!.severity).toBe('error');
+		});
+	});
+
+	describe('licenses-ai-images-not-identified (warning)', () => {
+		it('warns when an AI image source is named and AI is mentioned without saying which images', () => {
+			const found = issueOf('licenses-ai-images-not-identified', [licensesOf('<p>Images: Lummi (AI). Fonts: Google.</p>')])!;
+			expect(found.severity).toBe('warning');
+			expect(found.details?.pages).toEqual([{ url: `${SITE}/licenses`, detail: '"Lummi" is named; the page does not say which images are AI-generated' }]);
+		});
+
+		it('leaves the error to the existing check when the page does not mention AI at all', () => {
+			const result = issues([licensesOf('<p>Images: Lummi and Unsplash.</p>')]).map((issue) => [issue.id, issue.severity]);
+			expect(result).toEqual([['licenses-ai-not-identified', 'error']]);
+		});
+
+		it('passes a page that says which images are AI-generated, and does not read an ambiguous source as an AI image source', () => {
+			expect(issueOf('licenses-ai-images-not-identified', [licensesOf('<p>Hero and team images: generated with Lummi.</p>')])).toBeUndefined();
+			expect(issueOf('licenses-ai-images-not-identified', [licensesOf('<p>Images: Magnific and Unsplash. AI images are marked.</p>')])).toBeUndefined();
+		});
+	});
+
+	describe('licenses-icons-logos-not-listed (warning)', () => {
+		const icon = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>';
+		const strip = (count: number, cls = 'client-logo') => `<div class="logo-row">${Array.from({ length: count }, (_, i) => `<img class="${cls}" src="/l${i}.png" alt="Brand ${i}"/>`).join('')}</div>`;
+
+		it('warns for inline SVG icons when the page has no icons entry', () => {
+			const found = issueOf('licenses-icons-logos-not-listed', [page('/', NAV + `<a href="/about">${icon}</a>` + FOOTER), licensesOf(photos)])!;
+			expect(found.severity).toBe('warning');
+			expect(found.details?.pages).toEqual([{ url: `${SITE}/licenses`, detail: 'used in the template, with no icons or logos entry on the page: SVG icons' }]);
+		});
+
+		it('warns for a row of three logos and for a marquee of images', () => {
+			expect(detail('licenses-icons-logos-not-listed', [page('/', NAV + '<p>Trusted by teams</p>' + strip(5) + FOOTER), licensesOf(photos)])![0].detail).toContain('a logo strip');
+			const marquee = `<div class="marquee-track">${Array.from({ length: 4 }, (_, i) => `<img src="/m${i}.png" alt="x"/>`).join('')}</div>`;
+			expect(detail('licenses-icons-logos-not-listed', [page('/', NAV + marquee + FOOTER), licensesOf(photos)])![0].detail).toContain('a logo strip');
+		});
+
+		it('does not count two logos, or logos in the navbar or the footer', () => {
+			expect(issueOf('licenses-icons-logos-not-listed', [page('/', NAV + strip(2) + FOOTER), licensesOf(photos)])).toBeUndefined();
+			expect(issueOf('licenses-icons-logos-not-listed', [page('/', `${NAV}<footer class="footer">${strip(4)}<a href="/licenses">Licenses</a></footer>`), licensesOf(photos)])).toBeUndefined();
+		});
+
+		it('passes a page with an icons entry or a logos entry', () => {
+			const home = page('/', NAV + icon + strip(4) + FOOTER);
+			for (const body of ['<p>Icons: Phosphor, MIT license.</p>', '<ul><li>Logos: Logoipsum placeholder logos, free license</li></ul>', '<p>Icons and logos: drawn by the author for this template.</p>']) {
+				expect(issueOf('licenses-icons-logos-not-listed', [home, licensesOf(body)]), body).toBeUndefined();
+			}
 		});
 	});
 });

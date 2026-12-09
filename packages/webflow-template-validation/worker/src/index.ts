@@ -57,7 +57,7 @@ import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAc
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.35.0';
+const WORKER_VERSION = '2.36.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -2251,13 +2251,31 @@ async function performEnhancedValidation(body: ValidationRequest, env?: unknown)
 	});
 	const customCodePromise = validateCustomCode(body.siteUrl);
 
-	const [assetAnalysis, contentAnalysis, accessibilityAnalysis, interactionsAnalysis, customCodeAnalysis] = await Promise.all([
+	const [assetAnalysis, rawContentAnalysis, rawAccessibilityAnalysis, interactionsAnalysis, customCodeAnalysis] = await Promise.all([
 		assetPromise,
 		contentPromise,
 		accessibilityPromise,
 		interactionsPromise,
 		customCodePromise
 	]);
+
+	// The form label finding is an accessibility check: a run that turns accessibility off does not report it from the crawl either.
+	const contentAnalysis = options.skipAccessibility
+		? { ...rawContentAnalysis, issues: rawContentAnalysis.issues.filter((issue) => issue.id !== 'form-labels-missing') }
+		: rawContentAnalysis;
+	// The content crawl reports unlabeled form inputs on every page (check form-labels-missing). The home-page issue of the
+	// accessibility check stays unless the content crawl audited the home page, so a run with the content check off, or one
+	// whose crawl failed, still reports the home page.
+	const contentAuditedHome = !options.skipContent && (contentAnalysis.pages ?? []).some((page) => {
+		try {
+			return new URL(page.url).pathname.replace(/\/+$/, '') === '';
+		} catch {
+			return false;
+		}
+	});
+	const accessibilityAnalysis = contentAuditedHome
+		? { ...rawAccessibilityAnalysis, issues: rawAccessibilityAnalysis.issues.filter((issue) => issue.id !== 'form-labels-missing') }
+		: rawAccessibilityAnalysis;
 
 	return {
 		siteUrl: body.siteUrl,
