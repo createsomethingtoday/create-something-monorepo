@@ -1,0 +1,176 @@
+# Creator Verification: Runbook
+
+Service: `creator-verification` (Cloudflare Worker + D1, Webflow Hosting account). Contract v1.1. Code: this package.
+
+Who calls the service (all server to server):
+
+| Caller | What it does | Switch |
+|---|---|---|
+| Template form server (Webflow Cloud) | Form step 1: makes a session, reads status, binds a pass to a profile. Always needs a pass | Service `MODE` |
+| Eligibility worker (`check-asset-name`, `/api/checkTemplateuser`) | Second layer at submit | `VERIFICATION_SHADOW`, `VERIFICATION_START_DATE`, `VERIFICATION_OUTAGE_MODE` |
+| Template Review MCP (approval layer) | Refuses an approval with no pass | The MCP gate setting |
+
+Run every command below from `packages/creator-verification-worker`. Nobody should paste a key, secret or webhook secret into a ticket, a PR, a log or a chat. Keys live in 1Password.
+
+## 1. The switch (service `MODE`)
+
+| `MODE` | Effect |
+|---|---|
+| `off` | Nothing enforced. `/v1/sessions` answers 409 `not_enforced`. Every caller that reads `enforced: false` lets the creator through. |
+| `test` | Enforced only for emails in `TEST_ALLOWLIST`. |
+| `live` | Enforced for everyone. |
+
+Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the variable in the dashboard) and deploy. A deploy is a person's action; this runbook does not do it for you.
+
+## 2. A creator's check failed
+
+1. Ask the creator for the primary email they typed on the form.
+2. Read the status. The email goes in the body, never in a URL:
+
+   ```sh
+   curl -s -X POST "$CREATOR_VERIFICATION_URL/v1/status" \
+     -H "Authorization: Bearer $CREATOR_VERIFICATION_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"email":"creator@example.com"}'
+   ```
+
+   Set `CREATOR_VERIFICATION_URL` to the base URL and `CREATOR_VERIFICATION_KEY` from 1Password in your shell first. Add `"legal_name":"..."` to also read `name_match`.
+3. Read the answer:
+
+   | `status` / answer | Meaning | Action |
+   |---|---|---|
+   | `none` | No session for this email. The creator typed a different email, or never started | Check the email. Ask them to start the check |
+   | `pending` | Session made, not finished at Stripe | Ask them to finish. They can start again if it has expired |
+   | `processing` | Stripe is checking | Wait a few minutes |
+   | `requires_input` | Stripe did not verify this attempt (unreadable photo, no face match, expired document) | They can try again while `attempts_left` is above 0 |
+   | `canceled` | Session canceled | They can start again |
+   | `verified` with `name_match: "mismatch"` | ID name is not in the typed legal name | See wording "Name does not match". The legal name must be a person. If the typed name is wrong, they correct it. If the ID is right and the rule is too strict (see below), use manual approval |
+   | `verified` with `name_match: "unavailable"` | Stripe could not read a name from this ID (scripts Stripe cannot read) | Manual approval (section 3) |
+   | `attempts_left: 0` | 3 sessions used today (UTC) | Tell them to contact Support. It resets at the next UTC midnight (`retry_after`). The owner decides on manual approval |
+
+   Name rule: the typed legal name must contain the first word of the ID first name and every word of the ID last name. Case, accents, punctuation, word order and middle names do not matter. Two-part last names (for example "de la Cruz") need all parts.
+4. Read the stored rows (no names are stored):
+
+   ```sh
+   npx wrangler d1 execute creator-verification --remote \
+     --command "SELECT status, created_at, updated_at FROM sessions WHERE email = 'creator@example.com' ORDER BY created_at"
+   ```
+
+The service holds no ID data. Do not ask a creator to send a photo of an ID by email or ticket.
+
+## 3. Manual approval (version 1)
+
+One command, run by the owner. It writes one row (email, approver, reason) to the service's database. The helper checks the values and quotes them, because `wrangler d1 execute` cannot bind parameters.
+
+Dry run (prints the SQL, writes nothing):
+
+```sh
+node scripts/manual-approve.mjs --email creator@example.com --approver "Owner Name" --reason "Script Stripe cannot read"
+```
+
+Write it:
+
+```sh
+node scripts/manual-approve.mjs --email creator@example.com --approver "Owner Name" --reason "Script Stripe cannot read" --run
+```
+
+Check it:
+
+```sh
+curl -s -X POST "$CREATOR_VERIFICATION_URL/v1/status" -H "Authorization: Bearer $CREATOR_VERIFICATION_KEY" \
+  -H "Content-Type: application/json" -d '{"email":"creator@example.com"}'
+# expect: "status":"verified","method":"manual"
+```
+
+A manual approval skips the name rule and counts as a pass. The creator then continues on the form as normal (the form calls `/v1/consume`). To remove a mistaken approval, add `--revoke` (and `--run`) and leave out `--approver` and `--reason`.
+
+The email must be the primary email on the creator's form. Use lowercase. A new primary email has no record and needs a new check or a new approval.
+
+## 4. Outage
+
+The service is "down" when a call times out (5 s on `/v1/status` and `/v1/consume`, 10 s on `/v1/sessions`), answers 5xx, or answers a body that cannot be read.
+
+Owner rule (2026-12-09):
+
+| Layer | Service down |
+|---|---|
+| Form step 1 | Always needs a pass. Down or not, the creator cannot pass step 1 without one. The form shows the outage wording. Creators wait and try again |
+| Eligibility worker | Allows the submit and logs it, also in enforce mode. `VERIFICATION_OUTAGE_MODE` stays the setting: `allow_and_log` (default) or `refuse` |
+| Template Review MCP approval layer | Refuses the approval. A reviewer waits for the service |
+
+Steps:
+
+1. Check `GET <base URL>/health` (no key needed). Then check the Cloudflare status page and the Stripe status page.
+2. Look at the worker logs (Webflow Hosting account, `creator-verification`). Webhook 5xx from the service shows as retried events in the Stripe dashboard. Stripe retries them, and the worker deduplicates by event id.
+3. Eligibility worker logs show `[verification-gate] service down` lines. They hold the creator record id and the reason, never an email. Creators who submitted during the outage without a pass are in these logs: list them, and check each one after the service is back (`/v1/status` per primary email).
+4. If the outage is long and creators are blocked at form step 1, the owner decides between waiting and rollback (section 5). Do not set `MODE = "off"` just to unblock one creator: use manual approval.
+5. After recovery, confirm a normal `/v1/status` answer, then confirm that old events caught up (Stripe dashboard: no failing events for the endpoint).
+
+## 5. Rollback
+
+Turn all three switches off together. One layer left on alone blocks creators or reviewers for a rule the others no longer apply.
+
+| Order | Layer | Setting | Result |
+|---|---|---|---|
+| 1 | Template Review MCP | Gate off (the MCP's verification setting) | Reviewers can approve with no pass |
+| 2 | Eligibility worker | `VERIFICATION_SHADOW = "true"` (gate off, log only). To stop the service call too: `VERIFICATION_START_DATE = ""` | Nothing is refused. Shadow keeps the "would refuse" log |
+| 3 | Service | `MODE = "off"` | `enforced: false` for every caller. Form step 1 stops asking for a pass |
+
+Each change is a deploy by a person. Existing passes and approvals stay in the database. Turning back on: reverse the order (service first, then eligibility in shadow, then MCP), and read the shadow log for a few days before eligibility enforces.
+
+To remove the service completely, set all three off, then remove the Stripe webhook endpoint in the Stripe dashboard. Do not delete the D1 database until the owner decides how long the stored emails and dates are kept.
+
+## 6. End-to-end test (Stripe test mode)
+
+Use Stripe test mode keys and a test webhook endpoint. Use an email on `TEST_ALLOWLIST` and `MODE = "test"`. Nothing here touches live creators.
+
+1. **First call from the form.** From the template form on Webflow Cloud, make the first call to the service: `POST /v1/status` with the allowlist email, using the service base URL setting of the form. Expect 200, `"mode":"test"`, `"enforced":true`, `"status":"none"`. This call is the final proof that the form reaches the service: a Webflow Cloud request to the Webflow Hosting worker, with the shared key. If it fails (401, timeout, DNS), stop here and fix the base URL setting or the key before any other step.
+2. Make a session from the form (`/v1/sessions` with the return URL). Expect 201 and a `https://verify.stripe.com/...` URL. Expect `attempts_left: 2`.
+3. Finish the session at Stripe with Stripe's test document and selfie. Expect the webhook to arrive (Stripe dashboard, test mode: event delivered 200). `/v1/status` now says `verified`, `method: "stripe"`.
+4. Read the name: `/v1/status` with `legal_name`. Test mode returns the test name Stripe shows for the test document. Check `name_match` is `match` for that name and `mismatch` for a different one.
+5. Form step 1 with the matching name: `/v1/consume` returns 200 with `consumed: true`. A second `/v1/consume` with another `profile_ref` returns 409 `already_consumed`.
+6. Eligibility worker: with `VERIFICATION_START_DATE` before the test profile's creation and shadow `true`, call `/api/checkTemplateuser` for the test creator and for a creator with no pass. Expect no refusal and a `would refuse` log line for the one with no pass.
+7. Enforce on the test profile only (allowlist): set `VERIFICATION_SHADOW = "false"` for the test, repeat step 6, expect `verificationRequired: true` for the one with no pass. Set it back to `"true"`.
+8. Outage: point the eligibility worker's `VERIFICATION_SERVICE_URL` to an unused host. Expect the submit allowed and a `service down` log; with `VERIFICATION_OUTAGE_MODE = "refuse"` and shadow `false`, expect a refusal. Put both settings back.
+9. Template Review MCP: an approval for a test creator with no pass is refused; with a pass it goes through.
+10. Rollback drill: do section 5, and check that the form, the eligibility worker and the MCP all stop asking for a pass.
+
+The base URL is a setting in every caller (form server, eligibility worker `VERIFICATION_SERVICE_URL`, MCP). Never hard-code it.
+
+## 7. First deploy checklist (people only)
+
+Nothing in this repository deploys the service. A person:
+
+1. Creates the D1 database and puts its id in `wrangler.toml`; sets `account_id` for Webflow Hosting.
+2. Applies migrations: `npx wrangler d1 migrations apply creator-verification --remote`.
+3. Sets the three secrets from 1Password with `wrangler secret put` (`STRIPE_SECRET_KEY` restricted: Identity read and write, verified outputs read; `STRIPE_WEBHOOK_SECRET`; `CREATOR_VERIFICATION_KEY`). The same `CREATOR_VERIFICATION_KEY` goes to the form server, the eligibility worker and the MCP.
+4. Sets `RETURN_URL_HOSTS` (the form host) and `TEST_ALLOWLIST`, with `MODE = "off"`.
+5. Deploys. Adds the webhook endpoint `<base URL>/v1/stripe/webhook` in Stripe for the four `identity.verification_session.*` events (verified, requires_input, processing, canceled).
+6. Runs the end-to-end test (section 6) with `MODE = "test"`.
+
+## 8. Creator-facing wording (for Beacon to review)
+
+Plain text, a draft. The claim about what we and Stripe keep (Verify button help) is unverified: Beacon and Legal must confirm it before use. Placeholders in braces are filled by the form. "Support" is the Marketplace support route that exists today.
+
+**Verify button: help text**
+To protect creators and customers, we check that each creator is a real person. Select Verify. You will go to Stripe, our identity partner. You will need a government photo ID and a device with a camera for a selfie. It takes a few minutes. We do not keep your ID or your selfie. Stripe keeps them under its own privacy terms. When you finish, you come back to this form.
+
+**Legal name and studio help**
+Enter your legal name: the name on your government ID. It must be the name of a person. If you work as a studio or agency, enter your studio name in the Preferred name field. That is the name people see on your templates.
+
+**Name does not match**
+The name you entered does not match the name on your ID. Check that you entered your first and last name as they appear on your ID. Middle names, capital letters, accents and punctuation do not matter. If your name is correct and you still see this message, contact Support.
+
+**Attempt limit**
+You have reached the limit of identity checks for today. Please contact Support, and we will help you. You can also try again after {time, UTC}.
+
+**Service unavailable (outage)**
+We cannot check your identity right now. Your information is saved. Please wait a few minutes and try again. If this continues, contact Support.
+
+**Scripts Stripe cannot read (manual path)**
+We could not read the name on your ID automatically. This can happen with some alphabets and writing systems. Contact Support. We will help you finish the check another way, without you needing to change your ID.
+
+**Check not complete (shown at submit if the second layer refuses)**
+Your identity check is not complete. Please finish the identity check on the creator form, or contact Support.
+
+**Not shown to creators:** any reason Stripe gave, the Stripe session id, the number of attempts left (the form may show it as "{n} tries left today").
