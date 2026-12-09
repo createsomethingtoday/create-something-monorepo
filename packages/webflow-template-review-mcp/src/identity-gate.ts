@@ -220,7 +220,8 @@ export type IdentityStatus =
   | 'service_not_enforcing'
   | 'unknown_service_down'
   | 'unknown_config_error'
-  | 'unknown_no_creator';
+  | 'unknown_no_creator'
+  | 'unknown_creator_lookup_failed';
 
 export interface IdentityEvaluation {
   status: IdentityStatus;
@@ -255,6 +256,7 @@ export const IDENTITY_STATUS_LINES: Record<IdentityStatus, string> = {
   unknown_service_down: 'Identity pass: unknown (service down)',
   unknown_config_error: 'Identity pass: unknown (service configuration problem: key or request rejected)',
   unknown_no_creator: 'Identity pass: unknown (no creator record)',
+  unknown_creator_lookup_failed: 'Identity pass: unknown (creator record could not be read)',
 };
 
 /** The linked creator record. Null: the asset has no creator link (so no createdTime). */
@@ -302,7 +304,13 @@ export async function evaluateIdentityGate(input: IdentityGateInput): Promise<Id
   if (!settings.startDate) return done('not_required', false);
 
   const noCreator = () => done('unknown_no_creator', settings.noCreator === 'refuse');
-  const creator = await input.getCreator();
+  let creator: IdentityCreatorRecord | null;
+  try {
+    creator = await input.getCreator();
+  } catch {
+    // Fail closed under enforce; shadow logs a would-refuse line and refuses nothing.
+    return done('unknown_creator_lookup_failed', true);
+  }
   const created = creator?.createdTime ? Date.parse(creator.createdTime) : Number.NaN;
   if (!creator || !Number.isFinite(created)) return noCreator();
   if (created < Date.parse(settings.startDate)) return done('not_required', false);
@@ -347,6 +355,8 @@ export async function assertIdentityGate(input: IdentityGateInput & { versionId:
         throw new AirtableClientError('IDENTITY_SERVICE_DOWN', 'The identity verification service is down. Nothing was written. Try again later.', 503, details);
       case 'unknown_config_error':
         throw new AirtableClientError('IDENTITY_SERVICE_CONFIG_ERROR', 'The identity verification service rejected the key or request of this server. This is a configuration problem, not an outage. Nothing was written. Tell the MCP owner.', 503, details);
+      case 'unknown_creator_lookup_failed':
+        throw new AirtableClientError('IDENTITY_CREATOR_LOOKUP_FAILED', 'The creator record could not be read from Airtable, so the identity pass cannot be checked. Nothing was written. Try again later.', 503, details);
       case 'unknown_no_creator':
         throw new AirtableClientError('IDENTITY_NO_CREATOR_RECORD', 'The asset has no linked creator record, or the creator record has no primary email, so the identity pass cannot be checked. Nothing was written.', 409, details);
       default:

@@ -145,6 +145,18 @@ test('no creator link: default allow_and_log allows and logs; refuse refuses; sh
   assert.equal(JSON.parse(shadowRefuse.log.lines[0]).event, 'identity_gate_would_refuse');
 });
 
+test('creator lookup failure: refused under enforce, never blocks shadow, logs would-refuse', async () => {
+  const failing = async () => {
+    throw new Error('airtable 429');
+  };
+  await assert.rejects(assertIdentityGate({ settings: settings(), verifier: verifier(), getCreator: failing, versionId: VERSION_ID }), (e: any) => e.code === 'IDENTITY_CREATOR_LOOKUP_FAILED');
+  const shadow = logs();
+  const out = await assertIdentityGate({ settings: settings({ mode: 'shadow' }), verifier: verifier(), getCreator: failing, versionId: VERSION_ID, logger: shadow.logger });
+  assert.equal(out.refuse, false);
+  assert.equal(out.status, 'unknown_creator_lookup_failed');
+  assert.equal(JSON.parse(shadow.lines[0]!).event, 'identity_gate_would_refuse');
+});
+
 test('creator record without a primary email follows the same no-creator setting', async () => {
   const noEmail = (over: Partial<IdentityGateSettings>) => evaluateIdentityGate({ settings: settings(over), verifier: verifier(), getCreator: creatorOf(undefined) });
   assert.equal((await noEmail({})).status, 'unknown_no_creator');
@@ -371,6 +383,16 @@ test('approve_version with no creator link: default allows and logs; refuse refu
 
   const noEmail = wire(creator(undefined), settings({ noCreator: 'refuse' }));
   assert.equal((await approve(noEmail))?.error.code, 'IDENTITY_NO_CREATOR_RECORD');
+});
+
+test('approve_version in shadow approves even when the creator read fails; enforce refuses', async () => {
+  const shadow = wire('lookup_fails', settings({ mode: 'shadow' }));
+  assert.equal((await approve(shadow))?.ok, true);
+  assert.equal(shadow.writes.length, 1);
+  assert.equal(JSON.parse(shadow.log.lines[0]!).status, 'unknown_creator_lookup_failed');
+  const enforce = wire('lookup_fails', settings());
+  assert.equal((await approve(enforce))?.error.code, 'IDENTITY_CREATOR_LOOKUP_FAILED');
+  assert.deepEqual(enforce.writes, []);
 });
 
 test('approve_version in shadow approves and logs the would-refuse line; off approves silently', async () => {
