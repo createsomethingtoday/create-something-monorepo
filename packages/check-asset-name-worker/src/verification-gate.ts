@@ -6,6 +6,9 @@
  * the Airtable createdTime of the creator record. A profile made before the start
  * date is never gated and never calls the service.
  *
+ * The creator record can hold several emails; each is asked one by one (at most 5).
+ * Pass if any has a pass. A call that is down with no pass applies the outage mode.
+ *
  * Settings (vars): VERIFICATION_START_DATE (ISO, UTC; empty = layer off),
  * VERIFICATION_SERVICE_URL (base URL), VERIFICATION_SHADOW (default "true": log
  * "would refuse", refuse nothing), VERIFICATION_OUTAGE_MODE (allow_and_log default |
@@ -31,8 +34,8 @@ export type GateDecision =
 export interface GateInput {
   /** Airtable createdTime of the creator record. */
   createdTime: string | undefined;
-  /** The primary email of the creator record. */
-  email: string;
+  /** The raw "📧Email" value of the creator record: a string (maybe comma-joined) or an array. */
+  emails: unknown;
   /** For the log only. */
   creatorRecordId: string;
 }
@@ -40,10 +43,26 @@ export interface GateInput {
 export interface GateDeps {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   log?: (message: string, detail: Record<string, unknown>) => void;
+  /** Error-level log (a 4xx from the service). */
+  logError?: (message: string, detail: Record<string, unknown>) => void;
   timeoutMs?: number;
 }
 
 export const GATE_TIMEOUT_MS = 5000;
+export const MAX_EMAILS = 5;
+
+/** Lowercase, split comma-joined values, remove repeats, keep at most MAX_EMAILS. */
+export function parseEmails(value: unknown): string[] {
+  const parts = (Array.isArray(value) ? value : [value]).flatMap((item) =>
+    typeof item === 'string' ? item.split(',') : []
+  );
+  const seen = new Set<string>();
+  for (const part of parts) {
+    const email = part.trim().toLowerCase();
+    if (email) seen.add(email);
+  }
+  return [...seen].slice(0, MAX_EMAILS);
+}
 
 export function parseStartDate(env: VerificationGateEnv): number | null {
   const raw = env.VERIFICATION_START_DATE?.trim();
@@ -61,15 +80,15 @@ export function outageMode(env: VerificationGateEnv): 'allow_and_log' | 'refuse'
   return (env.VERIFICATION_OUTAGE_MODE ?? '').trim().toLowerCase() === 'refuse' ? 'refuse' : 'allow_and_log';
 }
 
-type ServiceAnswer = { ok: true; enforced: boolean; pass: boolean } | { ok: false; why: string };
+type ServiceAnswer = { ok: true; enforced: boolean; pass: boolean } | { ok: false; why: string; level: 'warn' | 'error' };
 
 async function askService(env: VerificationGateEnv, email: string, deps: GateDeps): Promise<ServiceAnswer> {
   const base = env.VERIFICATION_SERVICE_URL?.trim().replace(/\/+$/, '');
   const key = env.CREATOR_VERIFICATION_KEY;
-  if (!base || !key) return { ok: false, why: 'not-configured' };
+  if (!base || !key) return { ok: false, why: 'not-configured', level: 'error' };
   const doFetch = deps.fetch ?? ((input, init) => fetch(input, init));
 
-  // One retry on a network error or a 5xx.
+  // One retry on a network error or a 5xx. No retry on a timeout (down at once) or a 4xx.
   let last = 'unknown';
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -83,17 +102,20 @@ async function askService(env: VerificationGateEnv, email: string, deps: GateDep
         last = `http-${response.status}`;
         continue;
       }
-      if (!response.ok) return { ok: false, why: `http-${response.status}` };
+      if (!response.ok) return { ok: false, why: `http-${response.status}`, level: 'error' };
       const body = (await response.json()) as { enforced?: unknown; pass?: unknown };
       if (typeof body?.enforced !== 'boolean' || typeof body?.pass !== 'boolean') {
-        return { ok: false, why: 'unreadable-body' };
+        return { ok: false, why: 'unreadable-body', level: 'warn' };
       }
       return { ok: true, enforced: body.enforced, pass: body.pass };
     } catch (error) {
-      last = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'network';
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        return { ok: false, why: 'timeout', level: 'warn' };
+      }
+      last = 'network';
     }
   }
-  return { ok: false, why: last };
+  return { ok: false, why: last, level: 'warn' };
 }
 
 export async function evaluateVerificationGate(
@@ -103,6 +125,8 @@ export async function evaluateVerificationGate(
 ): Promise<GateDecision> {
   const log =
     deps.log ?? ((message, detail) => console.log(`[verification-gate] ${message}`, JSON.stringify(detail)));
+  const logError =
+    deps.logError ?? ((message, detail) => console.error(`[verification-gate] ${message}`, JSON.stringify(detail)));
   const start = parseStartDate(env);
   if (start === null) return { action: 'allow', reason: 'off' };
 
@@ -114,28 +138,50 @@ export async function evaluateVerificationGate(
   if (created < start) return { action: 'allow', reason: 'before-start-date' };
 
   const shadow = isShadow(env);
-  const answer = await askService(env, input.email, deps);
-
-  if (!answer.ok) {
-    const mode = outageMode(env);
-    log('service down', { creator: input.creatorRecordId, why: answer.why, outageMode: mode, shadow });
-    if (mode === 'allow_and_log') return { action: 'allow', reason: 'outage-allowed' };
+  const emails = parseEmails(input.emails);
+  const detail = { creator: input.creatorRecordId };
+  const refuseOrShadow = (reason: 'no-pass' | 'outage-refused'): GateDecision => {
     if (shadow) {
-      log('would refuse', { creator: input.creatorRecordId, reason: 'outage-refused' });
+      log('would refuse', { ...detail, reason });
       return { action: 'allow', reason: 'shadow-would-refuse' };
     }
-    return { action: 'refuse', reason: 'outage-refused' };
+    if (reason === 'no-pass') log('refused', { ...detail, reason });
+    return { action: 'refuse', reason };
+  };
+
+  // An empty email value means no pass.
+  if (emails.length === 0) {
+    log('no email on the creator record', detail);
+    return refuseOrShadow('no-pass');
   }
 
-  if (!answer.enforced) return { action: 'allow', reason: 'not-enforced' };
-  if (answer.pass) return { action: 'allow', reason: 'pass' };
-
-  if (shadow) {
-    log('would refuse', { creator: input.creatorRecordId, reason: 'no-pass' });
-    return { action: 'allow', reason: 'shadow-would-refuse' };
+  // Ask for each email, one by one. Stop at the first pass.
+  let anyEnforced = false;
+  let down: { why: string; level: 'warn' | 'error' } | null = null;
+  for (const email of emails) {
+    const answer = await askService(env, email, deps);
+    if (!answer.ok) {
+      down ??= answer;
+      if (answer.level === 'error') down = answer;
+      continue;
+    }
+    if (answer.pass) return { action: 'allow', reason: 'pass' };
+    if (answer.enforced) anyEnforced = true;
   }
-  log('refused', { creator: input.creatorRecordId, reason: 'no-pass' });
-  return { action: 'refuse', reason: 'no-pass' };
+
+  if (down) {
+    const mode = outageMode(env);
+    (down.level === 'error' ? logError : log)('service down', {
+      ...detail,
+      why: down.why,
+      outageMode: mode,
+      shadow
+    });
+    if (mode === 'allow_and_log') return { action: 'allow', reason: 'outage-allowed' };
+    return refuseOrShadow('outage-refused');
+  }
+  if (!anyEnforced) return { action: 'allow', reason: 'not-enforced' };
+  return refuseOrShadow('no-pass');
 }
 
 export function verificationRefusalMessage(reason: 'no-pass' | 'outage-refused'): string {

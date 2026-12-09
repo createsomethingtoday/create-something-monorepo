@@ -1007,7 +1007,7 @@ async function handleCheckTemplateuser(
     env,
     {
       createdTime: creatorRecords[0].createdTime,
-      email: firstString(creatorFields['📧Email']).toLowerCase() || normalizedEmail,
+      emails: creatorFields['📧Email'],
       creatorRecordId: creatorRecords[0].id
     },
     gateDeps

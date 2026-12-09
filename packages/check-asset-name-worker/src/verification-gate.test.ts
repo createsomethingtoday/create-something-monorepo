@@ -30,16 +30,26 @@ function service(answer: Answer) {
   return { fetchFn, calls };
 }
 
-function run(env: Record<string, string>, answer: Answer, createdTime: string | null = AFTER) {
+function run(
+  env: Record<string, string>,
+  answer: Answer,
+  createdTime: string | null = AFTER,
+  emails: unknown = 'creator@example.com'
+) {
   const svc = service(answer);
   const logs: string[] = [];
-  const deps = { fetch: svc.fetchFn, log: (m: string) => void logs.push(m) };
+  const errors: string[] = [];
+  const deps = {
+    fetch: svc.fetchFn,
+    log: (m: string) => void logs.push(m),
+    logError: (m: string) => void errors.push(m)
+  };
   const decision = evaluateVerificationGate(
     { ...baseEnv, ...env },
-    { createdTime: createdTime ?? undefined, email: 'creator@example.com', creatorRecordId: 'recTEST000000001' },
+    { createdTime: createdTime ?? undefined, emails: 'creator@example.com', creatorRecordId: 'recTEST000000001' },
     deps
   );
-  return { decision, svc, logs };
+  return { decision, svc, logs, errors };
 }
 
 test('shadow (default): no pass is logged as would refuse and nothing is refused', async () => {
@@ -117,27 +127,107 @@ for (const failure of ['down', 'error500', 'timeout', 'garbage'] as const) {
   });
 }
 
-test('a 5xx or a network error is retried once; a 4xx is not', async () => {
+test('a 5xx or a network error is retried once', async () => {
   const net = run({}, 'down');
   await net.decision;
   assert.equal(net.svc.calls.length, 2);
   const server = run({}, 'error500');
   await server.decision;
   assert.equal(server.svc.calls.length, 2);
+});
+
+test('a timeout is not retried: service down at once', async () => {
+  const t = run({ VERIFICATION_SHADOW: 'false' }, 'timeout');
+  assert.deepEqual(await t.decision, { action: 'allow', reason: 'outage-allowed' });
+  assert.equal(t.svc.calls.length, 1);
+  assert.deepEqual(t.logs, ['service down']);
+});
+
+test('a 4xx is not retried: service down, logged at error level', async () => {
   let calls = 0;
+  const logs: string[] = [];
+  const errors: string[] = [];
   const decision = await evaluateVerificationGate(
-    { ...baseEnv, VERIFICATION_SHADOW: 'false' },
-    { createdTime: AFTER, email: 'creator@example.com', creatorRecordId: 'recTEST000000001' },
+    { ...baseEnv, VERIFICATION_SHADOW: 'false', VERIFICATION_OUTAGE_MODE: 'refuse' },
+    { createdTime: AFTER, emails: 'creator@example.com', creatorRecordId: 'recTEST000000001' },
     {
       fetch: async () => {
         calls += 1;
         return new Response('{}', { status: 401 });
       },
-      log: () => {}
+      log: (m) => void logs.push(m),
+      logError: (m) => void errors.push(m)
     }
   );
   assert.equal(calls, 1);
-  assert.deepEqual(decision, { action: 'allow', reason: 'outage-allowed' });
+  assert.deepEqual(decision, { action: 'refuse', reason: 'outage-refused' });
+  assert.deepEqual(errors, ['service down']);
+  assert.deepEqual(logs, []);
+});
+
+// ---- More than one email on the creator record ----
+
+function multi(answers: Record<string, Answer>, emails: unknown, env: Record<string, string> = {}) {
+  const calls: string[] = [];
+  const logs: string[] = [];
+  const fetchFn = async (_url: string, init?: RequestInit) => {
+    const email = JSON.parse(String(init?.body)).email as string;
+    calls.push(email);
+    const a = answers[email] ?? { pass: false };
+    if (a === 'down') throw new TypeError('network');
+    if (a === 'timeout') throw Object.assign(new Error('t'), { name: 'TimeoutError' });
+    if (typeof a === 'string') return new Response('{}', { status: 503 });
+    return Response.json({ status: 'none', mode: 'live', enforced: true, pass: false, ...a });
+  };
+  const decision = evaluateVerificationGate(
+    { ...baseEnv, VERIFICATION_SHADOW: 'false', ...env },
+    { createdTime: AFTER, emails, creatorRecordId: 'recTEST000000001' },
+    { fetch: fetchFn, log: (m) => void logs.push(m), logError: (m) => void logs.push(m) }
+  );
+  return { decision, calls, logs };
+}
+
+test('emails: an array or comma-joined value is lowercased, de-duplicated and capped at 5; each is asked one by one', async () => {
+  const r = multi({}, ['A@Example.com, b@example.com', 'a@example.com', 'c@example.com', 'd@example.com', 'e@example.com', 'f@example.com']);
+  assert.deepEqual(await r.decision, { action: 'refuse', reason: 'no-pass' });
+  assert.deepEqual(r.calls, ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com', 'e@example.com']);
+});
+
+test('emails: a pass on any email passes (and stops asking)', async () => {
+  const r = multi({ 'b@example.com': { pass: true } }, 'a@example.com,b@example.com,c@example.com');
+  assert.deepEqual(await r.decision, { action: 'allow', reason: 'pass' });
+  assert.deepEqual(r.calls, ['a@example.com', 'b@example.com']);
+});
+
+test('emails: enforced if any answer is enforced', async () => {
+  const one = multi({ 'a@example.com': { enforced: false }, 'b@example.com': { enforced: true } }, ['a@example.com', 'b@example.com']);
+  assert.deepEqual(await one.decision, { action: 'refuse', reason: 'no-pass' });
+  const none = multi({ 'a@example.com': { enforced: false }, 'b@example.com': { enforced: false } }, ['a@example.com', 'b@example.com']);
+  assert.deepEqual(await none.decision, { action: 'allow', reason: 'not-enforced' });
+});
+
+test('emails: one call down and no pass applies the outage mode, even when another answered no pass', async () => {
+  const answers = { 'a@example.com': 'timeout' as const, 'b@example.com': { pass: false } };
+  const allowed = multi(answers, ['a@example.com', 'b@example.com']);
+  assert.deepEqual(await allowed.decision, { action: 'allow', reason: 'outage-allowed' });
+  const refused = multi(answers, ['a@example.com', 'b@example.com'], { VERIFICATION_OUTAGE_MODE: 'refuse' });
+  assert.deepEqual(await refused.decision, { action: 'refuse', reason: 'outage-refused' });
+});
+
+test('emails: a pass wins over a call that is down', async () => {
+  const r = multi({ 'a@example.com': 'down', 'b@example.com': { pass: true } }, ['a@example.com', 'b@example.com'], { VERIFICATION_OUTAGE_MODE: 'refuse' });
+  assert.deepEqual(await r.decision, { action: 'allow', reason: 'pass' });
+});
+
+test('emails: an empty value means no pass; shadow logs would refuse and refuses nothing', async () => {
+  for (const empty of ['', '  ,, ', [], undefined, null]) {
+    const enforce = multi({}, empty);
+    assert.deepEqual(await enforce.decision, { action: 'refuse', reason: 'no-pass' });
+    assert.equal(enforce.calls.length, 0);
+    const shadow = multi({}, empty, { VERIFICATION_SHADOW: 'true' });
+    assert.deepEqual(await shadow.decision, { action: 'allow', reason: 'shadow-would-refuse' });
+    assert.ok(shadow.logs.includes('would refuse'));
+  }
 });
 
 test('a missing service URL or key counts as the service being down', async () => {
@@ -150,7 +240,7 @@ test('the log has no email', async () => {
   const svc = service({ pass: false });
   await evaluateVerificationGate(
     baseEnv,
-    { createdTime: AFTER, email: 'creator@example.com', creatorRecordId: 'recTEST000000001' },
+    { createdTime: AFTER, emails: 'creator@example.com', creatorRecordId: 'recTEST000000001' },
     { fetch: svc.fetchFn, log: (_m, detail) => void logs.push(detail) }
   );
   assert.ok(logs.length > 0);
