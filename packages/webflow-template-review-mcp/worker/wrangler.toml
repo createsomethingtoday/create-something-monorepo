@@ -33,7 +33,6 @@ MRP_ROUTE_CHECK_ACCOUNT_IDS = ""
 IDENTITY_GATE_MODE = "off"
 IDENTITY_GATE_START_DATE = ""
 IDENTITY_GATE_SERVICE_DOWN = "refuse"
-IDENTITY_GATE_NO_CREATOR = "allow_and_log"
 CREATOR_VERIFICATION_URL = "https://creator-verification.webflow-inc.workers.dev"
 # Community response queue writes (template_review_community_save_draft /
 # _dismiss / _send). Send posts a public reply in the Marketplace Creators space.

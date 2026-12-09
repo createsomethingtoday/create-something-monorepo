@@ -2378,11 +2378,14 @@ export class AirtableClient {
    * The linked creator record for the identity gate: its Airtable createdTime and its primary email.
    * Null when the asset has no creator link or the record is gone.
    */
-  async getCreatorRecord(creatorRecordId: string | undefined): Promise<{ createdTime?: string; email?: string } | null> {
+  async getCreatorRecord(creatorRecordId: string | undefined): Promise<{ createdTime?: string; emails?: string[] } | null> {
     if (!creatorRecordId) return null;
     const record = await this.getRecord(encodeURIComponent(CREATOR_TABLE_NAME), creatorRecordId);
     if (!record) return null;
-    return { createdTime: record.createdTime, email: firstString(record.fields[CREATOR_PRIMARY_EMAIL_FIELD])?.trim() || undefined };
+    // "📧Email" may be one string, a comma-joined string, or an array (rollup). Raw values; the gate normalizes.
+    const raw = record.fields[CREATOR_PRIMARY_EMAIL_FIELD];
+    const emails = typeof raw === 'string' ? [raw] : stringArray(raw);
+    return { createdTime: record.createdTime, emails };
   }
 
   async getAssetById(assetId: string): Promise<TemplateReviewAsset | null> {

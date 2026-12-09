@@ -79,8 +79,6 @@ interface Env {
   IDENTITY_GATE_START_DATE?: string;
   /** allow_and_log | refuse (default refuse): what an approval does when the verification service errors or times out. */
   IDENTITY_GATE_SERVICE_DOWN?: string;
-  /** allow_and_log | refuse (default allow_and_log): no creator link, or no primary email on the creator record. */
-  IDENTITY_GATE_NO_CREATOR?: string;
   /** Base URL of the creator verification service (HTTPS). Empty: the draft default in src/identity-gate.ts. */
   CREATOR_VERIFICATION_URL?: string;
   /** Bearer key for the verification service. Worker secret: wrangler secret put CREATOR_VERIFICATION_KEY. */

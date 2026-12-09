@@ -20,29 +20,24 @@ export interface IdentityGateSettings {
   startDate?: string;
   /** Service errors or times out. Default refuse (owner ruling). */
   serviceDown: IdentityServiceDownPolicy;
-  /** The asset has no creator link, or the creator record has no primary email. Default allow_and_log. */
-  noCreator: IdentityServiceDownPolicy;
 }
 
-export const DEFAULT_IDENTITY_GATE_SETTINGS: IdentityGateSettings = { mode: 'off', serviceDown: 'refuse', noCreator: 'allow_and_log' };
+export const DEFAULT_IDENTITY_GATE_SETTINGS: IdentityGateSettings = { mode: 'off', serviceDown: 'refuse' };
 
 export interface IdentityGateEnv {
   IDENTITY_GATE_MODE?: string;
   IDENTITY_GATE_START_DATE?: string;
   IDENTITY_GATE_SERVICE_DOWN?: string;
-  IDENTITY_GATE_NO_CREATOR?: string;
 }
 
-/** Unknown or empty values fall back to the defaults: mode off, service-down refuse, no-creator allow_and_log, no start date. */
+/** Unknown or empty values fall back to the defaults: mode off, service-down refuse, no start date. */
 export function parseIdentityGateSettings(env: IdentityGateEnv): IdentityGateSettings {
   const mode = env.IDENTITY_GATE_MODE?.trim().toLowerCase();
   const serviceDown = env.IDENTITY_GATE_SERVICE_DOWN?.trim().toLowerCase();
-  const noCreator = env.IDENTITY_GATE_NO_CREATOR?.trim().toLowerCase();
   const startDate = env.IDENTITY_GATE_START_DATE?.trim();
   return {
     mode: mode === 'shadow' || mode === 'enforce' ? mode : 'off',
     serviceDown: serviceDown === 'allow_and_log' ? 'allow_and_log' : 'refuse',
-    noCreator: noCreator === 'refuse' ? 'refuse' : 'allow_and_log',
     ...(startDate && Number.isFinite(Date.parse(startDate)) ? { startDate } : {}),
   };
 }
@@ -68,11 +63,16 @@ export interface CreatorVerificationResult {
   checkedAt: string;
 }
 
-/** `down`: timeout, 5xx, network error, unreadable body. `config`: 400 or 401 (bad request or key). */
+/**
+ * `down`: timeout, 5xx after a retry, network error, unreadable answer.
+ * `config`: any 4xx (caller configuration fault: bad key, bad request, wrong URL). It is a service failure for
+ * the decision, but under enforce it always refuses, and it is logged at error level.
+ */
 export class IdentityServiceError extends Error {
   constructor(
     readonly kind: 'down' | 'config',
     message: string,
+    readonly httpStatus?: number,
   ) {
     super(message);
   }
@@ -98,41 +98,36 @@ const STATUSES = new Set(['none', 'pending', 'processing', 'requires_input', 'ca
 const NAME_MATCHES = new Set(['match', 'mismatch', 'unavailable', 'not_checked']);
 const MODES = new Set(['off', 'test', 'live']);
 
+/**
+ * The decision needs a boolean `pass` and a boolean `enforced`; without them the answer is unreadable (service
+ * down). Every other field is audit information and falls back to a neutral value when it is missing or odd.
+ */
 function parseResult(body: unknown): CreatorVerificationResult {
   const b = body as Record<string, unknown> | null;
-  const nullableString = (v: unknown) => (v === null || typeof v === 'string' ? (v as string | null) : undefined);
-  if (
-    !b ||
-    typeof b.status !== 'string' || !STATUSES.has(b.status) ||
-    typeof b.pass !== 'boolean' ||
-    typeof b.consumed !== 'boolean' ||
-    typeof b.enforced !== 'boolean' ||
-    typeof b.mode !== 'string' || !MODES.has(b.mode) ||
-    typeof b.name_match !== 'string' || !NAME_MATCHES.has(b.name_match) ||
-    (b.method !== null && b.method !== 'stripe' && b.method !== 'manual') ||
-    nullableString(b.verified_at) === undefined ||
-    nullableString(b.profile_ref ?? null) === undefined ||
-    nullableString(b.consumed_at ?? null) === undefined ||
-    typeof b.checked_at !== 'string'
-  ) {
+  if (!b || typeof b !== 'object' || typeof b.pass !== 'boolean' || typeof b.enforced !== 'boolean') {
     throw new IdentityServiceError('down', 'identity verification service gave an unreadable answer');
   }
+  const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const pick = <T extends string>(v: unknown, allowed: Set<string>, fallback: T) => (typeof v === 'string' && allowed.has(v) ? (v as T) : fallback);
   return {
-    status: b.status as CreatorVerificationStatus,
+    status: pick<CreatorVerificationStatus>(b.status, STATUSES, 'none'),
     pass: b.pass,
-    method: b.method as 'stripe' | 'manual' | null,
-    nameMatch: b.name_match as CreatorVerificationResult['nameMatch'],
-    verifiedAt: b.verified_at as string | null,
-    consumed: b.consumed,
-    consumedAt: (b.consumed_at ?? null) as string | null,
-    profileRef: (b.profile_ref ?? null) as string | null,
-    mode: b.mode as CreatorVerificationResult['mode'],
+    method: b.method === 'stripe' || b.method === 'manual' ? b.method : null,
+    nameMatch: pick<CreatorVerificationResult['nameMatch']>(b.name_match, NAME_MATCHES, 'not_checked'),
+    verifiedAt: str(b.verified_at),
+    consumed: b.consumed === true,
+    consumedAt: str(b.consumed_at),
+    profileRef: str(b.profile_ref),
+    mode: pick<CreatorVerificationResult['mode']>(b.mode, MODES, 'off'),
     enforced: b.enforced,
-    checkedAt: b.checked_at,
+    checkedAt: str(b.checked_at) ?? '',
   };
 }
 
-/** Timeout 5 s. One retry on a network error or a 5xx; a timeout is not retried. 400/401 are config errors. */
+/**
+ * Timeout 5 s, no retry. A network error or a 5xx is retried once, then the service counts as down. Any 4xx is
+ * not retried and is a caller configuration fault. A 200 with an unreadable body is service down.
+ */
 export function createHttpIdentityVerifier(config: HttpIdentityVerifierConfig): IdentityVerifier {
   return {
     async checkEmail(email: string): Promise<CreatorVerificationResult> {
@@ -157,8 +152,8 @@ export function createHttpIdentityVerifier(config: HttpIdentityVerifierConfig): 
           lastFailure = 'network error';
           continue;
         }
-        if (response.status === 400 || response.status === 401) {
-          throw new IdentityServiceError('config', `identity verification service rejected the request (HTTP ${response.status})`);
+        if (response.status >= 400 && response.status < 500) {
+          throw new IdentityServiceError('config', `identity verification service rejected the request (HTTP ${response.status})`, response.status);
         }
         if (response.status >= 500) {
           lastFailure = `HTTP ${response.status}`;
@@ -221,6 +216,8 @@ export type IdentityStatus =
   | 'unknown_service_down'
   | 'unknown_config_error'
   | 'unknown_no_creator'
+  | 'no_primary_email_new_creator'
+  | 'no_primary_email_before_start'
   | 'unknown_creator_lookup_failed';
 
 export interface IdentityEvaluation {
@@ -232,6 +229,10 @@ export interface IdentityEvaluation {
   refuse: boolean;
   /** True when enforce would refuse. Shadow logs this. */
   wouldRefuse: boolean;
+  /** Set when a call was a 4xx: a caller configuration fault, logged at error level. */
+  configFault?: { httpStatus?: number };
+  /** How many emails were checked (after normalizing). */
+  emailsChecked?: number;
   /** Service fields, when the service answered. profileRef is an audit value, not compared. */
   service?: {
     status: CreatorVerificationStatus;
@@ -256,6 +257,8 @@ export const IDENTITY_STATUS_LINES: Record<IdentityStatus, string> = {
   unknown_service_down: 'Identity pass: unknown (service down)',
   unknown_config_error: 'Identity pass: unknown (service configuration problem: key or request rejected)',
   unknown_no_creator: 'Identity pass: unknown (no creator record)',
+  no_primary_email_new_creator: 'Identity pass: no primary email (new creator)',
+  no_primary_email_before_start: 'Identity pass: no primary email (before start date)',
   unknown_creator_lookup_failed: 'Identity pass: unknown (creator record could not be read)',
 };
 
@@ -263,8 +266,22 @@ export const IDENTITY_STATUS_LINES: Record<IdentityStatus, string> = {
 export interface IdentityCreatorRecord {
   /** Airtable createdTime of the creator record. UNVERIFIED as the time the profile was made. */
   createdTime?: string;
-  /** Primary email on the creator record. */
-  email?: string;
+  /** Values of the creator record "📧Email" (raw; normalized by the gate: lowercase, trimmed, unique, at most 5). */
+  emails?: string[];
+}
+
+export const MAX_EMAILS_CHECKED = 5;
+
+/** Lowercase, trim, drop empties and repeats, keep the first 5. Values may be comma-joined. */
+export function normalizeEmails(values: readonly string[] | undefined): string[] {
+  const seen = new Set<string>();
+  for (const value of values ?? []) {
+    for (const part of value.split(',')) {
+      const email = part.trim().toLowerCase();
+      if (email) seen.add(email);
+    }
+  }
+  return [...seen].slice(0, MAX_EMAILS_CHECKED);
 }
 
 export interface IdentityGateInput {
@@ -303,7 +320,6 @@ export async function evaluateIdentityGate(input: IdentityGateInput): Promise<Id
   if (settings.mode === 'off') return done('gate_off', false);
   if (!settings.startDate) return done('not_required', false);
 
-  const noCreator = () => done('unknown_no_creator', settings.noCreator === 'refuse');
   let creator: IdentityCreatorRecord | null;
   try {
     creator = await input.getCreator();
@@ -311,26 +327,47 @@ export async function evaluateIdentityGate(input: IdentityGateInput): Promise<Id
     // Fail closed under enforce; shadow logs a would-refuse line and refuses nothing.
     return done('unknown_creator_lookup_failed', true);
   }
+  // No creator link: allow and log (owner ruling). Such an asset has no createdTime to date.
   const created = creator?.createdTime ? Date.parse(creator.createdTime) : Number.NaN;
-  if (!creator || !Number.isFinite(created)) return noCreator();
-  if (created < Date.parse(settings.startDate)) return done('not_required', false);
-  if (!creator.email) return noCreator();
+  if (!creator || !Number.isFinite(created)) return done('unknown_no_creator', false);
+  const emails = normalizeEmails(creator.emails);
+  if (created < Date.parse(settings.startDate)) return done(emails.length === 0 ? 'no_primary_email_before_start' : 'not_required', false);
+  // A new creator with no primary email: refused under enforce, before any service call (so also during an outage).
+  if (emails.length === 0) return done('no_primary_email_new_creator', true);
 
-  let result: CreatorVerificationResult;
-  try {
-    if (!input.verifier) throw new IdentityServiceError('config', 'no verifier');
-    result = await input.verifier.checkEmail(creator.email);
-  } catch (error) {
-    if (error instanceof IdentityServiceError && error.kind === 'config') return done('unknown_config_error', true);
-    return done('unknown_service_down', settings.serviceDown === 'refuse');
+  // One call per email, one by one. A pass on any email is a pass; the loop stops at the first pass.
+  const answers: CreatorVerificationResult[] = [];
+  let down = false;
+  let configFault: IdentityServiceError | null = null;
+  let checked = 0;
+  for (const email of emails) {
+    checked += 1;
+    try {
+      if (!input.verifier) throw new IdentityServiceError('config', 'no verifier');
+      const answer = await input.verifier.checkEmail(email);
+      answers.push(answer);
+      if (answer.pass) break;
+    } catch (error) {
+      if (error instanceof IdentityServiceError && error.kind === 'config') configFault ??= error;
+      else down = true;
+    }
   }
+  const withChecked = (e: IdentityEvaluation): IdentityEvaluation => ({ ...e, emailsChecked: checked });
 
-  if (!result.enforced) return done('service_not_enforcing', false, result);
-  return result.pass ? done('verified', false, result) : done('not_verified', true, result);
+  const passed = answers.find((a) => a.pass);
+  if (passed) return withChecked(done('verified', false, passed));
+  // No pass anywhere. An unanswered call decides first: the outage rule, or a refusal for a configuration fault.
+  if (configFault) return withChecked({ ...done('unknown_config_error', true), configFault: { httpStatus: configFault.httpStatus } });
+  if (down) return withChecked(done('unknown_service_down', settings.serviceDown === 'refuse'));
+  const enforcing = answers.find((a) => a.enforced);
+  if (enforcing) return withChecked(done('not_verified', true, enforcing));
+  return withChecked(done('service_not_enforcing', false, answers[0]));
 }
 
 export interface IdentityGateLogger {
   warn(line: string): void;
+  /** Falls back to warn when absent. */
+  error?(line: string): void;
 }
 
 /**
@@ -342,11 +379,20 @@ export async function assertIdentityGate(input: IdentityGateInput & { versionId:
   const logger = input.logger ?? console;
   const log = (event: string, extra: Record<string, unknown> = {}) =>
     logger.warn(JSON.stringify({ event, mode: input.settings.mode, status: evaluation.status, version_id: input.versionId, ...extra }));
+  if (evaluation.configFault) {
+    (logger.error ?? logger.warn).call(
+      logger,
+      JSON.stringify({ event: 'identity_gate_caller_config_fault', http_status: evaluation.configFault.httpStatus ?? null, mode: input.settings.mode, version_id: input.versionId }),
+    );
+  }
   if (input.settings.mode === 'shadow' && evaluation.wouldRefuse) {
-    log('identity_gate_would_refuse', { service_down_policy: input.settings.serviceDown, no_creator_policy: input.settings.noCreator });
+    log('identity_gate_would_refuse', {
+      ...(evaluation.status === 'no_primary_email_new_creator' ? { reason: 'no-primary-email' } : {}),
+      service_down_policy: input.settings.serviceDown,
+    });
   } else if (!evaluation.refuse && !evaluation.wouldRefuse && input.settings.mode !== 'off') {
     if (evaluation.status === 'unknown_service_down') log('identity_gate_service_down_allowed', { service_down_policy: 'allow_and_log' });
-    if (evaluation.status === 'unknown_no_creator') log('identity_gate_no_creator_allowed', { no_creator_policy: 'allow_and_log' });
+    if (evaluation.status === 'unknown_no_creator') log('identity_gate_no_creator_allowed');
   }
   if (evaluation.refuse) {
     const details = { version_id: input.versionId, status: evaluation.status };
@@ -357,8 +403,13 @@ export async function assertIdentityGate(input: IdentityGateInput & { versionId:
         throw new AirtableClientError('IDENTITY_SERVICE_CONFIG_ERROR', 'The identity verification service rejected the key or request of this server. This is a configuration problem, not an outage. Nothing was written. Tell the MCP owner.', 503, details);
       case 'unknown_creator_lookup_failed':
         throw new AirtableClientError('IDENTITY_CREATOR_LOOKUP_FAILED', 'The creator record could not be read from Airtable, so the identity pass cannot be checked. Nothing was written. Try again later.', 503, details);
-      case 'unknown_no_creator':
-        throw new AirtableClientError('IDENTITY_NO_CREATOR_RECORD', 'The asset has no linked creator record, or the creator record has no primary email, so the identity pass cannot be checked. Nothing was written.', 409, details);
+      case 'no_primary_email_new_creator':
+        throw new AirtableClientError(
+          'IDENTITY_NO_PRIMARY_EMAIL',
+          'This creator has no primary email, so the identity pass cannot be checked. Nothing was written. Staff must link a Primary 📧Emails record that belongs to this creator only (the 📧Email rollup also leaves out a Primary email that is linked to more than one creator). After that, the creator verifies, or the owner runs the manual approval.',
+          409,
+          details,
+        );
       default:
         throw new AirtableClientError('IDENTITY_PASS_REQUIRED', 'This creator profile was made on or after the identity gate start date and its email has no identity pass. Nothing was written.', 409, details);
     }

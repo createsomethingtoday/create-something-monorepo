@@ -10,6 +10,7 @@ import {
   createMockIdentityVerifier,
   evaluateIdentityGate,
   IDENTITY_STATUS_LINES,
+  normalizeEmails,
   parseIdentityGateSettings,
   verificationFixture,
   type IdentityCreatorRecord,
@@ -45,16 +46,18 @@ const verifier = () =>
     [CONFIG_EMAIL]: 'config',
   });
 
-const settings = (over: Partial<IdentityGateSettings> = {}): IdentityGateSettings => ({ mode: 'enforce', startDate: START, serviceDown: 'refuse', noCreator: 'allow_and_log', ...over });
-const creatorOf = (email: string | undefined, createdTime: string | undefined = NEW_PROFILE): (() => Promise<IdentityCreatorRecord | null>) => async () => ({ createdTime, email });
+const settings = (over: Partial<IdentityGateSettings> = {}): IdentityGateSettings => ({ mode: 'enforce', startDate: START, serviceDown: 'refuse', ...over });
+const emailsOf = (email: string | string[] | undefined): string[] => (email === undefined ? [] : Array.isArray(email) ? email : [email]);
+const creatorOf = (email: string | string[] | undefined, createdTime: string | undefined = NEW_PROFILE): (() => Promise<IdentityCreatorRecord | null>) => async () => ({ createdTime, emails: emailsOf(email) });
 const noLink = async () => null;
 
 function logs() {
   const lines: string[] = [];
-  return { lines, logger: { warn: (line: string) => lines.push(line) } };
+  const errors: string[] = [];
+  return { lines, errors, logger: { warn: (line: string) => lines.push(line), error: (line: string) => errors.push(line) } };
 }
 
-const gate = (email: string, over: Partial<IdentityGateSettings> = {}, v = verifier(), createdTime = NEW_PROFILE) =>
+const gate = (email: string | string[], over: Partial<IdentityGateSettings> = {}, v = verifier(), createdTime = NEW_PROFILE) =>
   evaluateIdentityGate({ settings: settings(over), verifier: v, getCreator: creatorOf(email, createdTime) });
 
 // ---- pure gate -------------------------------------------------------------------------------------
@@ -120,51 +123,48 @@ test('enforced=false: the service is not enforcing, nothing is refused, and the 
   assert.match(result.line, /service not enforcing \(mode=test\)/);
 });
 
-test('no creator link: default allow_and_log allows and logs; refuse refuses; shadow only logs', async () => {
-  const run = (over: Partial<IdentityGateSettings>) => {
+test('no creator link: allowed and logged in enforce and shadow, never refused', async () => {
+  const run = async (over: Partial<IdentityGateSettings>) => {
     const log = logs();
-    return assertIdentityGate({ settings: settings(over), verifier: verifier(), getCreator: noLink, versionId: VERSION_ID, logger: log.logger }).then((r) => ({ r, log }), (error) => ({ error, log }));
+    const r = await assertIdentityGate({ settings: settings(over), verifier: verifier(), getCreator: noLink, versionId: VERSION_ID, logger: log.logger });
+    return { r, log };
   };
-  const parsed = parseIdentityGateSettings({ IDENTITY_GATE_MODE: 'enforce', IDENTITY_GATE_START_DATE: START });
-  assert.equal(parsed.noCreator, 'allow_and_log');
-
-  const allowed: any = await run({});
-  assert.equal(allowed.r.status, 'unknown_no_creator');
-  assert.equal(allowed.r.refuse, false);
-  assert.equal(JSON.parse(allowed.log.lines[0]).event, 'identity_gate_no_creator_allowed');
-
-  const refused: any = await run({ noCreator: 'refuse' });
-  assert.equal(refused.error.code, 'IDENTITY_NO_CREATOR_RECORD');
-
-  const shadowDefault: any = await run({ mode: 'shadow' });
-  assert.equal(shadowDefault.r.refuse, false);
-  assert.equal(JSON.parse(shadowDefault.log.lines[0]).event, 'identity_gate_no_creator_allowed');
-
-  const shadowRefuse: any = await run({ mode: 'shadow', noCreator: 'refuse' });
-  assert.equal(shadowRefuse.r.refuse, false);
-  assert.equal(JSON.parse(shadowRefuse.log.lines[0]).event, 'identity_gate_would_refuse');
+  const enforce = await run({});
+  assert.equal(enforce.r.status, 'unknown_no_creator');
+  assert.equal(enforce.r.refuse, false);
+  assert.equal(JSON.parse(enforce.log.lines[0]!).event, 'identity_gate_no_creator_allowed');
+  const shadow = await run({ mode: 'shadow' });
+  assert.equal(shadow.r.refuse, false);
+  assert.equal(JSON.parse(shadow.log.lines[0]!).event, 'identity_gate_no_creator_allowed');
 });
 
-test('creator lookup failure: refused under enforce, never blocks shadow, logs would-refuse', async () => {
-  const failing = async () => {
-    throw new Error('airtable 429');
-  };
-  await assert.rejects(assertIdentityGate({ settings: settings(), verifier: verifier(), getCreator: failing, versionId: VERSION_ID }), (e: any) => e.code === 'IDENTITY_CREATOR_LOOKUP_FAILED');
-  const shadow = logs();
-  const out = await assertIdentityGate({ settings: settings({ mode: 'shadow' }), verifier: verifier(), getCreator: failing, versionId: VERSION_ID, logger: shadow.logger });
+test('empty email + new creator: enforce refuses with the staff message, shadow logs would-refuse with a reason', async () => {
+  const input = { verifier: verifier(), getCreator: creatorOf(undefined), versionId: VERSION_ID };
+  await assert.rejects(assertIdentityGate({ settings: settings(), ...input }), (e: any) => e.code === 'IDENTITY_NO_PRIMARY_EMAIL' && /link a Primary/.test(e.message) && /this creator only/.test(e.message) && /more than one creator/.test(e.message));
+  const log = logs();
+  const out = await assertIdentityGate({ settings: settings({ mode: 'shadow' }), ...input, logger: log.logger });
   assert.equal(out.refuse, false);
-  assert.equal(out.status, 'unknown_creator_lookup_failed');
-  assert.equal(JSON.parse(shadow.lines[0]!).event, 'identity_gate_would_refuse');
+  assert.equal(out.status, 'no_primary_email_new_creator');
+  assert.deepEqual(JSON.parse(log.lines[0]!), { event: 'identity_gate_would_refuse', mode: 'shadow', status: 'no_primary_email_new_creator', version_id: VERSION_ID, reason: 'no-primary-email', service_down_policy: 'refuse' });
+  assert.equal((await gate([''])).status, 'no_primary_email_new_creator');
+  assert.equal((await gate([' , '])).refuse, true);
 });
 
-test('creator record without a primary email follows the same no-creator setting', async () => {
-  const noEmail = (over: Partial<IdentityGateSettings>) => evaluateIdentityGate({ settings: settings(over), verifier: verifier(), getCreator: creatorOf(undefined) });
-  assert.equal((await noEmail({})).status, 'unknown_no_creator');
-  assert.equal((await noEmail({})).refuse, false);
-  assert.equal((await noEmail({ noCreator: 'refuse' })).refuse, true);
-  // A profile before the start date needs no email.
-  const old = await evaluateIdentityGate({ settings: settings({ noCreator: 'refuse' }), verifier: verifier(), getCreator: creatorOf(undefined, OLD_PROFILE) });
-  assert.equal(old.status, 'not_required');
+test('empty email + old creator, or no start date: allowed', async () => {
+  const old = await evaluateIdentityGate({ settings: settings(), verifier: verifier(), getCreator: creatorOf(undefined, OLD_PROFILE) });
+  assert.equal(old.status, 'no_primary_email_before_start');
+  assert.equal(old.refuse, false);
+  assert.match(old.line, /no primary email \(before start date\)/);
+  const unset = await evaluateIdentityGate({ settings: settings({ startDate: undefined }), verifier: verifier(), getCreator: creatorOf(undefined) });
+  assert.equal(unset.refuse, false);
+});
+
+test('empty email + new creator during an outage: refused under enforce, and no call is made', async () => {
+  const down = createMockIdentityVerifier({});
+  const r = await evaluateIdentityGate({ settings: settings({ serviceDown: 'allow_and_log' }), verifier: down, getCreator: creatorOf(undefined) });
+  assert.equal(r.status, 'no_primary_email_new_creator');
+  assert.equal(r.refuse, true);
+  assert.deepEqual(down.calls, []);
 });
 
 // ---- http client -----------------------------------------------------------------------------------
@@ -215,6 +215,97 @@ test('401: a configuration error, refused under enforce with a message that is n
   assert.equal((await gateWith(httpVerifier(async () => json(400, { error: 'bad_request', message: 'x' })))).status, 'unknown_config_error');
 });
 
+test('any 4xx (404, 403, 409, 429): no retry, refused under enforce even with allow_and_log, logged at error level', async () => {
+  for (const status of [404, 403, 409, 429]) {
+    let calls = 0;
+    const v = httpVerifier(async () => (calls += 1, json(status, { error: 'x', message: 'x' })));
+    const log = logs();
+    await assert.rejects(
+      assertIdentityGate({ settings: settings({ serviceDown: 'allow_and_log' }), verifier: v, getCreator: creatorOf(PASS_EMAIL), versionId: VERSION_ID, logger: log.logger }),
+      (e: any) => e.code === 'IDENTITY_SERVICE_CONFIG_ERROR',
+    );
+    assert.equal(calls, 1, `no retry on ${status}`);
+    assert.equal(log.errors.length, 1);
+    assert.deepEqual(JSON.parse(log.errors[0]!), { event: 'identity_gate_caller_config_fault', http_status: status, mode: 'enforce', version_id: VERSION_ID });
+    assert.equal(JSON.stringify(log.errors).includes('example.com'), false);
+  }
+  // Shadow: logged, nothing refused.
+  const shadow = logs();
+  const out = await assertIdentityGate({ settings: settings({ mode: 'shadow' }), verifier: httpVerifier(async () => json(404, {})), getCreator: creatorOf(PASS_EMAIL), versionId: VERSION_ID, logger: shadow.logger });
+  assert.equal(out.refuse, false);
+  assert.equal(shadow.errors.length, 1);
+});
+
+test('200 with a non-boolean pass or enforced is service down; other missing fields are tolerated', async () => {
+  assert.equal((await gateWith(httpVerifier(async () => json(200, { ...OK_BODY, pass: 'true' })))).status, 'unknown_service_down');
+  assert.equal((await gateWith(httpVerifier(async () => json(200, { ...OK_BODY, enforced: 1 })))).status, 'unknown_service_down');
+  assert.equal((await gateWith(httpVerifier(async () => new Response('not json', { status: 200 })))).status, 'unknown_service_down');
+  const lean = await gateWith(httpVerifier(async () => json(200, { pass: true, enforced: true })));
+  assert.equal(lean.status, 'verified');
+});
+
+// ---- several emails on the creator record ------------------------------------------------------------
+
+test('several emails: only the second has a pass -> pass', async () => {
+  const v = verifier();
+  const r = await gate([NO_PASS_EMAIL, PASS_EMAIL], {}, v);
+  assert.equal(r.status, 'verified');
+  assert.equal(r.refuse, false);
+  assert.deepEqual(v.calls, [NO_PASS_EMAIL, PASS_EMAIL]);
+});
+
+test('several emails: one enforced, none passing -> refuse under enforce; none enforced -> service not enforcing', async () => {
+  const v = createMockIdentityVerifier({
+    'a@example.com': verificationFixture({ pass: false, enforced: false, status: 'none', method: null }),
+    'b@example.com': verificationFixture({ pass: false, enforced: true, status: 'none', method: null }),
+  });
+  const r = await gate(['a@example.com', 'b@example.com'], {}, v);
+  assert.equal(r.status, 'not_verified');
+  assert.equal(r.refuse, true);
+  assert.equal(r.service?.enforced, true);
+  const none = createMockIdentityVerifier({ 'a@example.com': verificationFixture({ pass: false, enforced: false, mode: 'test' }), 'b@example.com': verificationFixture({ pass: false, enforced: false, mode: 'test' }) });
+  const n = await gate(['a@example.com', 'b@example.com'], {}, none);
+  assert.equal(n.status, 'service_not_enforcing');
+  assert.equal(n.refuse, false);
+});
+
+test('several emails: one down and another with a pass -> pass', async () => {
+  const r = await gate([DOWN_EMAIL, PASS_EMAIL]);
+  assert.equal(r.status, 'verified');
+  assert.equal(r.refuse, false);
+});
+
+test('several emails: one down and none passing -> the outage rule', async () => {
+  const refuse = await gate([DOWN_EMAIL, NO_PASS_EMAIL]);
+  assert.equal(refuse.status, 'unknown_service_down');
+  assert.equal(refuse.refuse, true);
+  const allow = await gate([NO_PASS_EMAIL, DOWN_EMAIL], { serviceDown: 'allow_and_log' });
+  assert.equal(allow.status, 'unknown_service_down');
+  assert.equal(allow.refuse, false);
+  const shadow = logs();
+  const out = await assertIdentityGate({ settings: settings({ mode: 'shadow' }), verifier: verifier(), getCreator: creatorOf([DOWN_EMAIL, NO_PASS_EMAIL]), versionId: VERSION_ID, logger: shadow.logger });
+  assert.equal(out.refuse, false);
+  assert.equal(JSON.parse(shadow.lines[0]!).event, 'identity_gate_would_refuse');
+});
+
+test('duplicates, case and comma-joined values fold to one call each', async () => {
+  const v = verifier();
+  const r = await gate(['  NoPass@Example.com', 'nopass@example.com ', 'NOPASS@EXAMPLE.COM, other-nopass@example.com'], {}, v);
+  void r;
+  assert.deepEqual(v.calls, [NO_PASS_EMAIL, 'other-nopass@example.com']);
+  assert.deepEqual(normalizeEmails([' A@Example.com,b@example.com', 'a@example.com', '', ' ']), ['a@example.com', 'b@example.com']);
+});
+
+test('more than 5 emails: only 5 calls', async () => {
+  const many = ['1', '2', '3', '4', '5', '6', '7'].map((n) => `n${n}@example.com`);
+  const v = createMockIdentityVerifier(Object.fromEntries(many.map((e) => [e, verificationFixture({ pass: false })])));
+  const r = await gate(many, {}, v);
+  assert.equal(v.calls.length, 5);
+  assert.deepEqual(v.calls, many.slice(0, 5));
+  assert.equal(r.emailsChecked, 5);
+  assert.equal(r.status, 'not_verified');
+});
+
 test('5xx: one retry, then service down; a 5xx then a good answer succeeds; a network error is retried once', async () => {
   let calls = 0;
   const down = await gateWith(httpVerifier(async () => (calls += 1, json(502, { error: 'stripe_unavailable', message: 'x' }))));
@@ -255,12 +346,12 @@ test('timeout: service down without a retry; unreadable or partial body: service
 // ---- settings and switch ---------------------------------------------------------------------------
 
 test('settings default to off, refuse, allow_and_log and no start date; bad values fall back', () => {
-  assert.deepEqual(parseIdentityGateSettings({}), { mode: 'off', serviceDown: 'refuse', noCreator: 'allow_and_log' });
+  assert.deepEqual(parseIdentityGateSettings({}), { mode: 'off', serviceDown: 'refuse' });
   assert.deepEqual(
-    parseIdentityGateSettings({ IDENTITY_GATE_MODE: 'ENFORCE ', IDENTITY_GATE_START_DATE: '2026-01-01T00:00:00Z', IDENTITY_GATE_SERVICE_DOWN: 'allow_and_log', IDENTITY_GATE_NO_CREATOR: 'refuse' }),
-    { mode: 'enforce', serviceDown: 'allow_and_log', noCreator: 'refuse', startDate: '2026-01-01T00:00:00Z' },
+    parseIdentityGateSettings({ IDENTITY_GATE_MODE: 'ENFORCE ', IDENTITY_GATE_START_DATE: '2026-01-01T00:00:00Z', IDENTITY_GATE_SERVICE_DOWN: 'allow_and_log' }),
+    { mode: 'enforce', serviceDown: 'allow_and_log', startDate: '2026-01-01T00:00:00Z' },
   );
-  assert.deepEqual(parseIdentityGateSettings({ IDENTITY_GATE_MODE: 'on', IDENTITY_GATE_START_DATE: 'not a date', IDENTITY_GATE_SERVICE_DOWN: 'x', IDENTITY_GATE_NO_CREATOR: 'x' }), { mode: 'off', serviceDown: 'refuse', noCreator: 'allow_and_log' });
+  assert.deepEqual(parseIdentityGateSettings({ IDENTITY_GATE_MODE: 'on', IDENTITY_GATE_START_DATE: 'not a date', IDENTITY_GATE_SERVICE_DOWN: 'x' }), { mode: 'off', serviceDown: 'refuse' });
 });
 
 test('switch off: nothing is read, checked or refused', async () => {
@@ -278,7 +369,7 @@ test('shadow: logs a would-refuse line and refuses nothing (no pass, and service
   const a = await assertIdentityGate({ settings: settings({ mode: 'shadow' }), verifier: verifier(), getCreator: creatorOf(NO_PASS_EMAIL), versionId: VERSION_ID, logger: noPass.logger });
   assert.equal(a.refuse, false);
   assert.equal(a.wouldRefuse, true);
-  assert.deepEqual(JSON.parse(noPass.lines[0]!), { event: 'identity_gate_would_refuse', mode: 'shadow', status: 'not_verified', service_down_policy: 'refuse', no_creator_policy: 'allow_and_log', version_id: VERSION_ID });
+  assert.deepEqual(JSON.parse(noPass.lines[0]!), { event: 'identity_gate_would_refuse', mode: 'shadow', status: 'not_verified', service_down_policy: 'refuse', version_id: VERSION_ID });
 
   const down = logs();
   const b = await assertIdentityGate({ settings: settings({ mode: 'shadow' }), verifier: verifier(), getCreator: creatorOf(DOWN_EMAIL), versionId: VERSION_ID, logger: down.logger });
@@ -346,7 +437,7 @@ function wire(creator: CreatorSpec, gateSettings: IdentityGateSettings, extraAss
   return { ...h, writes: airtable.writes, log };
 }
 
-const creator = (email: string | undefined, createdTime = NEW_PROFILE): IdentityCreatorRecord => ({ email, createdTime });
+const creator = (email: string | string[] | undefined, createdTime = NEW_PROFILE): IdentityCreatorRecord => ({ emails: emailsOf(email), createdTime });
 const approve = (w: ReturnType<typeof wire>) => w.handlers.get('template_review_approve_version')?.({ version_id: VERSION_ID }).then(payload);
 
 test('approve_version in enforce: no pass writes nothing; pass writes', async () => {
@@ -372,27 +463,16 @@ test('approve_version with the service down, enforce, default setting: refused, 
   assert.equal(lenient.log.lines.length, 1);
 });
 
-test('approve_version with no creator link: default allows and logs; refuse refuses', async () => {
+test('approve_version with no creator link: allowed and logged; empty email on a new creator refuses; old creator allowed', async () => {
   const allowed = wire(null, settings());
   assert.equal((await approve(allowed))?.ok, true);
   assert.equal(JSON.parse(allowed.log.lines[0]!).event, 'identity_gate_no_creator_allowed');
 
-  const refused = wire(null, settings({ noCreator: 'refuse' }));
-  assert.equal((await approve(refused))?.error.code, 'IDENTITY_NO_CREATOR_RECORD');
+  const refused = wire(creator(undefined), settings());
+  assert.equal((await approve(refused))?.error.code, 'IDENTITY_NO_PRIMARY_EMAIL');
   assert.deepEqual(refused.writes, []);
 
-  const noEmail = wire(creator(undefined), settings({ noCreator: 'refuse' }));
-  assert.equal((await approve(noEmail))?.error.code, 'IDENTITY_NO_CREATOR_RECORD');
-});
-
-test('approve_version in shadow approves even when the creator read fails; enforce refuses', async () => {
-  const shadow = wire('lookup_fails', settings({ mode: 'shadow' }));
-  assert.equal((await approve(shadow))?.ok, true);
-  assert.equal(shadow.writes.length, 1);
-  assert.equal(JSON.parse(shadow.log.lines[0]!).status, 'unknown_creator_lookup_failed');
-  const enforce = wire('lookup_fails', settings());
-  assert.equal((await approve(enforce))?.error.code, 'IDENTITY_CREATOR_LOOKUP_FAILED');
-  assert.deepEqual(enforce.writes, []);
+  assert.equal((await approve(wire(creator(undefined, OLD_PROFILE), settings())))?.ok, true);
 });
 
 test('approve_version in shadow approves and logs the would-refuse line; off approves silently', async () => {
@@ -428,6 +508,8 @@ test('review context renders each identity status line, in every form', async ()
     ['unknown_service_down', creator(DOWN_EMAIL), settings(), 'Identity pass: unknown (service down)'],
     ['unknown_config_error', creator(CONFIG_EMAIL), settings(), 'Identity pass: unknown (service configuration problem'],
     ['unknown_no_creator', null, settings(), 'Identity pass: unknown (no creator record)'],
+    ['no_primary_email_new_creator', creator(undefined), settings(), 'Identity pass: no primary email (new creator)'],
+    ['no_primary_email_before_start', creator(undefined, OLD_PROFILE), settings(), 'Identity pass: no primary email (before start date)'],
     ['unknown_creator_lookup_failed', 'lookup_fails', settings(), 'Identity pass: unknown (creator record could not be read)'],
   ];
   for (const [status, spec, gateSettings, line] of cases) {
