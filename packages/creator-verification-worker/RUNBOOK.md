@@ -88,7 +88,12 @@ The email must be the primary email on the creator's form. Use lowercase. A new 
 
 ## 4. Outage
 
-The service is "down" when a call times out (5 s on `/v1/status` and `/v1/consume`, 10 s on `/v1/sessions`), answers 5xx, or answers a body that cannot be read.
+The service is "down" for a caller when:
+
+- a call times out (5 s on `/v1/status` and `/v1/consume`, 10 s on `/v1/sessions`). No retry: down at once.
+- it answers 5xx or the network fails. One retry for `/v1/status` only, then down.
+- it answers any 4xx (for example 401: a wrong or missing key). No retry: down, and the eligibility worker logs it at error level. Check the key first.
+- it answers a body that cannot be read.
 
 Owner rule (2026-12-09):
 
@@ -96,13 +101,15 @@ Owner rule (2026-12-09):
 |---|---|
 | Form step 1 | Always needs a pass. Down or not, the creator cannot pass step 1 without one. The form shows the outage wording. Creators wait and try again |
 | Eligibility worker | Allows the submit and logs it, also in enforce mode. `VERIFICATION_OUTAGE_MODE` stays the setting: `allow_and_log` (default) or `refuse` |
+
+The eligibility worker asks about every email in the creator record's `📧Email` value (an array or comma-joined; lowercased, repeats removed, at most 5), one by one. A pass on any email passes. It is enforced if any answer says `enforced: true`. If any call is down and no answer has a pass, the outage mode applies. An empty email value means no pass: shadow logs "would refuse", enforce refuses. So a creator with several emails can use any one that has a pass; manual approval (section 3) must be for one of those emails.
 | Template Review MCP approval layer | Refuses the approval. A reviewer waits for the service |
 
 Steps:
 
 1. Check `GET <base URL>/health` (no key needed). Then check the Cloudflare status page and the Stripe status page.
 2. Look at the worker logs (Webflow Hosting account, `creator-verification`). Webhook 5xx from the service shows as retried events in the Stripe dashboard. Stripe retries them, and the worker deduplicates by event id.
-3. Eligibility worker logs show `[verification-gate] service down` lines. They hold the creator record id and the reason, never an email. Creators who submitted during the outage without a pass are in these logs: list them, and check each one after the service is back (`/v1/status` per primary email).
+3. Eligibility worker logs show `[verification-gate] service down` lines. They hold the creator record id and the reason, never an email. Creators who submitted during the outage without a pass are in these logs: list them, and check each one after the service is back (`/v1/status` for each email on the record).
 4. If the outage is long and creators are blocked at form step 1, the owner decides between waiting and rollback (section 5). Do not set `MODE = "off"` just to unblock one creator: use manual approval.
 5. After recovery, confirm a normal `/v1/status` answer, then confirm that old events caught up (Stripe dashboard: no failing events for the endpoint).
 
