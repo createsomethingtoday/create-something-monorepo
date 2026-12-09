@@ -47,9 +47,15 @@ interface Env {
   NAME_INDEX_SYNC?: string;
   NAME_INDEX_MAX_AGE_SECONDS?: string;
   NAME_INDEX_MIN_ROWS?: string;
+  /** Creator identity check, second layer (see verification-gate.ts). */
+  VERIFICATION_START_DATE?: string;
+  VERIFICATION_SERVICE_URL?: string;
+  VERIFICATION_SHADOW?: string;
+  VERIFICATION_OUTAGE_MODE?: string;
+  CREATOR_VERIFICATION_KEY?: string;
 }
 
-type AirtableRecord = { id: string; fields: Record<string, unknown> };
+type AirtableRecord = { id: string; createdTime?: string; fields: Record<string, unknown> };
 
 const DEFAULT_CREATORS_TABLE_ID = 'tbljt0plqxdMARZXb';
 const DEFAULT_BANNED_INSTANCES_TABLE_ID = 'tblEaBjs3Y6f4YmlR';
@@ -201,6 +207,11 @@ import {
   type NameIndexDatabase,
   type NameIndexState
 } from './name-index';
+import {
+  evaluateVerificationGate,
+  verificationRefusalMessage,
+  type GateDeps
+} from './verification-gate';
 
 // =============================================================================
 // Airtable Client
@@ -571,6 +582,7 @@ export function summarizeTemplateSubmissionRecords(
 }
 
 export const workerTestExports = {
+  handleCheckTemplateuser,
   buildAssetTypeFormula,
   buildEmailMatchFormula,
   buildNameAvailabilityFormula,
@@ -908,7 +920,8 @@ async function handleCheckLibraryname(
 async function handleCheckTemplateuser(
   body: { email?: string },
   env: Env,
-  corsHeaders: Record<string, string>
+  corsHeaders: Record<string, string>,
+  gateDeps: GateDeps = {}
 ): Promise<Response> {
   const { email } = body;
 
@@ -982,6 +995,31 @@ async function handleCheckTemplateuser(
           creator,
           status: 'Active'
         }
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  // Second layer of the creator identity check: a profile made on or after the start
+  // date needs a pass. Shadow mode (the default) logs "would refuse" and refuses nothing.
+  const gate = await evaluateVerificationGate(
+    env,
+    {
+      createdTime: creatorRecords[0].createdTime,
+      email: firstString(creatorFields['📧Email']).toLowerCase() || normalizedEmail,
+      creatorRecordId: creatorRecords[0].id
+    },
+    gateDeps
+  );
+  if (gate.action === 'refuse') {
+    return json(
+      {
+        userExists: true,
+        hasError: true,
+        verificationRequired: true,
+        message: verificationRefusalMessage(gate.reason),
+        assetsSubmitted30: 0
       },
       200,
       corsHeaders

@@ -75,3 +75,14 @@ Confirm the production Airtable Library user table/view and permission field bef
 ```bash
 corepack pnpm --filter @create-something/check-asset-name-worker test
 ```
+
+## Creator identity check (second layer at submit)
+
+`POST /api/checkTemplateuser` also asks the creator verification service (`src/verification-gate.ts`, contract v1.1, `POST /v1/status`) whether the creator has a pass. This worker is on another Cloudflare account than the service, so the call is HTTPS with a shared key.
+
+- Only a creator profile made on or after `VERIFICATION_START_DATE` (ISO, UTC) is checked. The date is the Airtable `createdTime` of the creator record, from the creator query that already runs. An earlier profile never calls the service. An empty date turns the layer off.
+- `VERIFICATION_SHADOW` (default `"true"`): log "would refuse" and refuse nothing. `"false"`: a profile with no pass gets `hasError: true` and `verificationRequired: true`.
+- The service answers `enforced: false` (its switch is off, or test mode and the email is not on its allowlist): nothing is checked.
+- `VERIFICATION_OUTAGE_MODE` (default `allow_and_log`): when the service times out (5 s), answers 5xx (one retry) or answers a body that cannot be read, the submit is allowed and the event is logged, also in enforce mode. `refuse` refuses instead (in shadow mode it only logs).
+- `VERIFICATION_SERVICE_URL` is the base URL. Secret: `CREATOR_VERIFICATION_KEY`.
+- The log holds the creator record id and the reason, never an email.
