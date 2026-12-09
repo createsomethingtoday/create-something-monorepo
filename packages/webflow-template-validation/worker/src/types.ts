@@ -571,7 +571,9 @@ export type ReviewNoteCheckId =
 	| 'licenses-ai-images-not-identified'
 	| 'licenses-icons-logos-not-listed'
 	| 'form-labels-missing'
-	| 'assets-other-project';
+	| 'assets-other-project'
+	| 'instructions-library-not-named'
+	| 'self-promotion-wording';
 
 export interface ReviewNotePageData {
 	/** Site id on the html element. */
@@ -595,13 +597,17 @@ export interface ReviewNotePageData {
 	loadsGsap: boolean;
 	usesVideo: boolean;
 	usesLottie: boolean;
+	/** Names of the known libraries (Lenis, Swiper, ...) that the page loads from a script file, a style file or inline code. */
+	libraries: string[];
+	/** Self-promotion wording on the page: offers of a Figma file, Figma preview links and sales wording. Each entry is the matched text. */
+	selfPromotion: string[];
 	/** Form inputs with no label, no aria-label and no aria-labelledby (the page's forms). */
 	unlabeledInputs: Array<{ tag: string; type: string; id?: string; name?: string; placeholder?: string }>;
 	/** The page shows an inline SVG or an SVG image (an icon). Left false on specimen pages. */
 	usesSvgIcons: boolean;
 	/** The page shows a row of 3 or more logo images, or a marquee of images. */
 	hasLogoStrip: boolean;
-	/** Visible text. Kept only for the Licenses and Changelog pages. */
+	/** Visible text. Kept only for the Licenses, Changelog and Instructions pages. */
 	pageText?: string;
 	/** Licenses page only: the blocks, list items, rows and heading sections that can hold one asset entry. */
 	licenseEntries?: string[];

@@ -1,6 +1,7 @@
 // Webflow Way Validator Extension - TypeScript Implementation
 // Enhanced validation with detailed, collapsible reporting
 
+import { customCodeCategory } from './custom-code-category';
 import {
   EXTENSION_VERSION,
   escapeHtml,
@@ -1837,6 +1838,12 @@ function mergeEnhancedValidation(designerResults: ValidationResponse, enhancedRe
         issues: analysis.interactions.issues,
         stats: analysis.interactions.stats
       });
+    }
+
+    const customCode = customCodeCategory(analysis.customCode);
+    if (customCode) {
+      console.log('Adding Custom Code & Site Settings category');
+      designerResults.categories.push(customCode);
     }
 
     // Performance & Optimization validation removed - it was too estimative and not accurate enough

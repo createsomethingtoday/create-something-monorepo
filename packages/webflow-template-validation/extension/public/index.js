@@ -1,7 +1,18 @@
 "use strict";
 (() => {
+  // src/custom-code-category.ts
+  function customCodeCategory(customCode) {
+    if (!customCode || !Array.isArray(customCode.issues)) return null;
+    return {
+      category: "Custom Code & Site Settings",
+      passed: !customCode.issues.some((issue) => issue?.severity === "error"),
+      issues: customCode.issues,
+      stats: customCode.stats
+    };
+  }
+
   // src/utils.ts
-  var EXTENSION_VERSION = "1.3.14";
+  var EXTENSION_VERSION = "1.3.15";
   function filterRetiredAccessibilityIssues(issues) {
     return issues.filter((issue) => issue.id !== "color-contrast-violations");
   }
@@ -2277,6 +2288,11 @@
           issues: analysis.interactions.issues,
           stats: analysis.interactions.stats
         });
+      }
+      const customCode = customCodeCategory(analysis.customCode);
+      if (customCode) {
+        console.log("Adding Custom Code & Site Settings category");
+        designerResults.categories.push(customCode);
       }
       const allIssues = designerResults.categories.flatMap((cat) => cat.issues || []);
       const totalErrors = allIssues.filter((issue) => issue.severity === "error").length;

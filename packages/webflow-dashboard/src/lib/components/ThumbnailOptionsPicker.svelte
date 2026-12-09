@@ -32,9 +32,11 @@
 		assetId: string;
 		disabled?: boolean;
 		onuse?: (images: { mainUrl: string; hoverUrl: string }) => void;
+		/** The setting, when it is known. The form keeps its upload control only when the maker is off. */
+		onenabled?: (enabled: boolean) => void;
 	}
 
-	let { assetId, disabled = false, onuse }: Props = $props();
+	let { assetId, disabled = false, onuse, onenabled }: Props = $props();
 
 	let enabled = $state(false);
 	let phase = $state<'idle' | 'working' | 'ready' | 'adding' | 'added'>('idle');
@@ -50,6 +52,7 @@
 	onMount(() => {
 		void thumbnailMakerSettings(assetId).then((settings) => {
 			enabled = settings.enabled;
+			onenabled?.(settings.enabled);
 			// The edit form opened: the server gives the run of this listing, or starts one.
 			if (settings.autoStart) void make(true);
 		});

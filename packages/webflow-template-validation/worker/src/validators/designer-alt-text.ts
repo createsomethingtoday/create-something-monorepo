@@ -81,9 +81,10 @@ function bindsPictureOrAlt(node: SiteNode): boolean {
  * components on that page, or `null` when the data is not in the shape this
  * check knows.
  */
-export function auditDesignerAltText(siteData: unknown): DesignerAltTextResult | null {
-	if (!isRecord(siteData) || !Array.isArray(siteData.domNodes) || siteData.domNodes.length === 0) return null;
-	const pageNodes = siteData.domNodes as SiteNode[];
+export function auditDesignerAltText(siteData: unknown, onlyPage?: { title: string; domNodes: unknown[] }): DesignerAltTextResult | null {
+	const nodesOfPage = onlyPage ? onlyPage.domNodes : isRecord(siteData) ? siteData.domNodes : null;
+	if (!isRecord(siteData) || !Array.isArray(nodesOfPage) || nodesOfPage.length === 0) return null;
+	const pageNodes = nodesOfPage as SiteNode[];
 	const componentNodes = new Map<string, SiteNode>();
 	for (const node of Array.isArray(siteData.symbols) ? (siteData.symbols as SiteNode[]) : []) {
 		if (isRecord(node) && typeof node._id === 'string') componentNodes.set(node._id, node);
@@ -105,7 +106,7 @@ export function auditDesignerAltText(siteData: unknown): DesignerAltTextResult |
 
 	const pages = Array.isArray(siteData.pages) ? siteData.pages : [];
 	const page = pages.find((entry) => isRecord(entry) && entry._id === siteData.pageId);
-	const pageTitle = (isRecord(page) && text(page.title)) || 'Home';
+	const pageTitle = onlyPage ? onlyPage.title : (isRecord(page) && text(page.title)) || 'Home';
 
 	const missing: ImageWithoutAlt[] = [];
 	let imagesChecked = 0;
@@ -188,6 +189,70 @@ export function generateDesignerAltTextIssues(result: DesignerAltTextResult, blo
 			description:
 				`In the Designer, these images have no alt text, and their setting is not "Decorative". A published page does not show the difference, because both publish an empty alt attribute. ` +
 				`This check read the page "${result.pageTitle}" and the ${result.componentsRead} component(s) on it (${result.imagesChecked} images). Use the Audit panel in the Designer to check the other pages.`,
+			howToFix:
+				'Select the image and open its settings. Write alt text that describes the image, or set the alt text to "Decorative" for an image that adds no information. ' +
+				'An image that uses the alt text of its asset needs alt text on the asset in the Assets panel. Then publish the site.',
+			details: {
+				imagesWithoutAlt: result.missing.length,
+				imagesChecked: result.imagesChecked,
+				locations: describeImagesWithoutAlt(result.missing)
+			}
+		}
+	];
+}
+
+/** The pages of the site data, other than the page that `auditDesignerAltText` reads, that hold their own element list. */
+export function otherPagesInSiteData(siteData: unknown): Array<{ title: string; domNodes: unknown[] }> {
+	if (!isRecord(siteData) || !Array.isArray(siteData.pages)) return [];
+	const out: Array<{ title: string; domNodes: unknown[] }> = [];
+	for (const entry of siteData.pages) {
+		if (!isRecord(entry) || entry._id === siteData.pageId || !Array.isArray(entry.domNodes) || entry.domNodes.length === 0) continue;
+		out.push({ title: text(entry.title) || text(entry.slug) || 'no title', domNodes: entry.domNodes });
+	}
+	return out;
+}
+
+export interface DesignerAltTextOtherPagesResult {
+	/** Pages that the site data lists, and pages whose elements it holds. */
+	pagesListed: number;
+	pagesRead: number;
+	imagesChecked: number;
+	missing: ImageWithoutAlt[];
+}
+
+/**
+ * The same judgement as `auditDesignerAltText`, for every page of the site data other than the one that check reads
+ * (the Home page), when the data holds the elements of that page. A page that the data lists with no elements is not
+ * read, and the finding says how many pages it read out of how many it lists. `null` when the data holds no such page.
+ */
+export function auditDesignerAltTextOtherPages(siteData: unknown): DesignerAltTextOtherPagesResult | null {
+	const others = otherPagesInSiteData(siteData);
+	if (others.length === 0) return null;
+	const missing: ImageWithoutAlt[] = [];
+	let imagesChecked = 0;
+	let pagesRead = 0;
+	for (const page of others) {
+		const result = auditDesignerAltText(siteData, page);
+		if (!result) continue;
+		pagesRead++;
+		imagesChecked += result.imagesChecked;
+		missing.push(...result.missing);
+	}
+	return pagesRead === 0 ? null : { pagesListed: Array.isArray((siteData as { pages?: unknown[] }).pages) ? (siteData as { pages: unknown[] }).pages.length - 1 : others.length, pagesRead, imagesChecked, missing };
+}
+
+/** A warning that lists the images with no alt text on the other pages of the site data, or nothing. It never blocks. */
+export function generateDesignerAltTextOtherPagesIssues(result: DesignerAltTextOtherPagesResult): ValidationIssue[] {
+	if (result.missing.length === 0) return [];
+	return [
+		{
+			id: 'missing-alt-text-designer-all-pages',
+			category: 'Content & Accessibility',
+			severity: 'warning',
+			message: `${result.missing.length} image(s) on other pages have no alt text and are not set as decorative`,
+			description:
+				`In the Designer, these images on pages other than the Home page have no alt text, and their setting is not "Decorative". A published page does not show the difference, because both publish an empty alt attribute. ` +
+				`This check read ${result.pagesRead} of ${result.pagesListed} other page(s) in the Designer data (${result.imagesChecked} images).`,
 			howToFix:
 				'Select the image and open its settings. Write alt text that describes the image, or set the alt text to "Decorative" for an image that adds no information. ' +
 				'An image that uses the alt text of its asset needs alt text on the asset in the Assets panel. Then publish the site.',

@@ -655,3 +655,128 @@ describe('Licenses and form label checks (owner ruling of December 8, 2026)', ()
 		});
 	});
 });
+
+// Group 2 (December 8, 2026). Each fixture is written from the markup that a reviewer described in a stored run, and no page text beyond that.
+describe('Review-note checks, group 2', () => {
+	const OTHER = 'd'.repeat(24);
+	const ids = (audits: ReturnType<typeof page>[], context: ReviewNoteContext = {}) => issues(audits, context).map((issue) => issue.id);
+
+	describe('links-placeholder-href: "#" followed by an address, and the 404 page', () => {
+		it('flags the "Get the tickets" button whose link is "#" in front of a gumroad.com address (Cordelia Vane)', () => {
+			const home = page('/', `${NAV}<a href="#https://gumroad.com/l/tickets" class="button w-button">Get the tickets</a><a href="#https://www.skyscanner.net/" class="button w-button">Get the tickets</a>${FOOTER}`);
+			expect(detail('links-placeholder-href', [home])).toEqual([{ url: `${SITE}/`, detail: expect.stringContaining('2 button link(s)') }]);
+		});
+
+		it('flags the "Back to home" button of the 404 page whose link is "#" (Biorythm)', () => {
+			const notFound = page('/404', `${NAV}<a href="#" class="button w-button">Back to home</a>${FOOTER}`);
+			expect(detail('links-placeholder-href', [notFound])).toHaveLength(1);
+		});
+
+		it('flags About, Experience and Contact Me with "#" on the 404 page, and does not read the utility pages (Rowland)', () => {
+			const links = '<a href="#" class="nav-link">About</a><a href="#" class="nav-link">Experience</a><a href="#" class="nav-link">Contact Me</a>';
+			const notFound = page('/404', `<div class="navbar w-nav"><nav class="w-nav-menu">${links}</nav></div>${FOOTER}`);
+			const licenses = page('/licenses', `<div class="navbar w-nav"><nav class="w-nav-menu">${links}</nav></div>${FOOTER}`);
+			const changelog = page('/changelog', `<div class="navbar w-nav"><nav class="w-nav-menu">${links}</nav></div>${FOOTER}`);
+			const password = page('/401', `<a href="#" class="button w-button">Back to home</a>`);
+			expect(detail('links-placeholder-href', [notFound])?.[0].detail).toContain('3 navigation link(s)');
+			expect(detail('links-placeholder-href', [licenses, changelog, password])).toBeUndefined();
+		});
+
+		it('passes the correct pages: a real address after no "#", links to the home page, and a "#section" link', () => {
+			const home = page('/', `${NAV}<a href="https://gumroad.com/l/tickets" class="button w-button">Get the tickets</a><a href="/#about" class="button w-button">About</a>${FOOTER}`);
+			const notFound = page('/404', `${NAV}<a href="/" class="button w-button">Back to home</a>${FOOTER}`);
+			expect(ids([home, notFound])).not.toContain('links-placeholder-href');
+		});
+	});
+
+	describe('assets-other-project: the favicon, the webclip and the Lottie file', () => {
+		it('flags three favicon files from another project (Hukum)', () => {
+			const head = [48, 180, 192].map((size, i) => `<link rel="${i === 0 ? 'shortcut icon' : i === 1 ? 'apple-touch-icon' : 'icon'}" href="https://cdn.prod.website-files.com/${OTHER}/f${size}.png" type="image/png"/>`).join('');
+			const home = page('/', `${NAV}${FOOTER}`, head);
+			expect(detail('assets-other-project', [home])?.[0].detail).toBe(`3 asset reference(s) in cdn.prod.website-files.com/${OTHER}/`);
+		});
+
+		it('flags a Lottie file of another project in the menu icon (Trailnote)', () => {
+			const home = page('/', `<div class="navbar w-nav"><div data-animation-type="lottie" data-src="https://cdn.prod.website-files.com/${OTHER}/menu.json" data-w-id="x"></div><nav class="w-nav-menu"><a href="/">Home</a></nav></div>${FOOTER}`);
+			expect(detail('assets-other-project', [home])).toHaveLength(1);
+		});
+
+		it('passes the favicon and the Lottie file of this project, and Webflow\'s own asset', () => {
+			const head = `<link rel="icon" href="https://cdn.prod.website-files.com/${SITE_ID}/favicon.png"/><link rel="apple-touch-icon" href="https://cdn.prod.website-files.com/${SITE_ID}/webclip.png"/><link rel="stylesheet" href="https://cdn.prod.website-files.com/${OTHER}/site.css"/>`;
+			const home = page('/', `<div data-animation-type="lottie" data-src="https://cdn.prod.website-files.com/${SITE_ID}/menu.json"></div>${NAV}${FOOTER}`, head);
+			expect(ids([home])).not.toContain('assets-other-project');
+		});
+	});
+
+	describe('instructions-library-not-named', () => {
+		const LENIS_HEAD = '<link rel="stylesheet" href="https://unpkg.com/lenis@1.3.4/dist/lenis.css"/>';
+		const LENIS_BODY = '<script src="https://unpkg.com/lenis@1.3.4/dist/lenis.min.js"></script>';
+
+		it('warns when Lenis loads and the Instructions page says "No custom code is required" (Rofora, Acadify)', () => {
+			const home = page('/', `${NAV}${FOOTER}${LENIS_BODY}`, LENIS_HEAD);
+			const instructions = page('/instructions', `${NAV}<p>No custom code is required.</p>${FOOTER}`);
+			const [issue] = issues([home, instructions]).filter((i) => i.id === 'instructions-library-not-named');
+			expect(issue.severity).toBe('warning');
+			expect(issue.details?.pages).toEqual([{ url: `${SITE}/`, detail: 'Lenis is loaded; the Instructions page does not name it' }]);
+		});
+
+		it('warns for a Lenis script that runs inline, and for a stylesheet alone (Kelvaro)', () => {
+			const inline = page('/', `${NAV}${FOOTER}<script>const lenis = new Lenis({ lerp: 0.1 });</script>`);
+			const sheet = page('/', `${NAV}${FOOTER}`, LENIS_HEAD);
+			const instructions = page('/instructions', `${NAV}<p>Fonts and colors.</p>${FOOTER}`);
+			expect(ids([inline, instructions])).toContain('instructions-library-not-named');
+			expect(ids([sheet, instructions])).toContain('instructions-library-not-named');
+		});
+
+		it('warns for the other known libraries, and when the site has no Instructions page', () => {
+			const home = page('/', `${NAV}${FOOTER}<script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script><script>new Splide(".x").mount();</script>`);
+			const names = (issues([home], { missingPaths: ['/instructions'] }).find((i) => i.id === 'instructions-library-not-named')?.details?.pages as Array<{ detail: string }>).map((p) => p.detail);
+			expect(names).toEqual([
+				'Swiper is loaded; there is no Instructions page at /instructions',
+				'Splide is loaded; there is no Instructions page at /instructions'
+			]);
+		});
+
+		it('passes when the Instructions page names the library, and when no library loads', () => {
+			const home = page('/', `${NAV}${FOOTER}${LENIS_BODY}`, LENIS_HEAD);
+			const named = page('/instructions', `${NAV}<h2>Smooth scroll</h2><p>The site uses Lenis. The code is in Site settings, Custom code. Delete it to turn it off.</p>${FOOTER}`);
+			const plain = page('/', `${NAV}${FOOTER}`);
+			expect(ids([home, named])).not.toContain('instructions-library-not-named');
+			expect(ids([plain, page('/instructions', `${NAV}<p>No custom code is required.</p>${FOOTER}`)])).not.toContain('instructions-library-not-named');
+		});
+
+		it('says nothing when the Instructions page was not read and is not known to be missing', () => {
+			const home = page('/', `${NAV}${FOOTER}${LENIS_BODY}`);
+			expect(ids([home])).not.toContain('instructions-library-not-named');
+		});
+	});
+
+	describe('self-promotion-wording', () => {
+		it('warns for a sales page: "Trusted by 2,000+ customers", an offer to send or sell the Figma file, and a Figma preview link (Syntra-Tec)', () => {
+			const overview = page('/overview', `${NAV}<h2>Trusted by 2,000+ customers</h2><p>Ask us by email and we send or sell the Figma file.</p><a href="https://www.figma.com/design/abc123/Preview">Figma preview</a>${FOOTER}`);
+			const [issue] = issues([overview]).filter((i) => i.id === 'self-promotion-wording');
+			expect(issue.severity).toBe('warning');
+			const text = (issue.details?.pages as Array<{ detail: string }>)[0].detail;
+			expect(text).toContain('link to www.figma.com/design/abc123/Preview');
+			expect(text).toContain('send or sell the Figma file');
+			expect(text).toContain('Trusted by 2,000+ customers');
+		});
+
+		it('warns for other offers and sales words', () => {
+			for (const sentence of ['Buy the Figma file for $49.', 'The Figma file is available by email.', 'Request Figma file.', 'Buy this template now.', 'Trusted by over 1000+ companies']) {
+				expect(ids([page('/', `${NAV}<p>${sentence}</p>${FOOTER}`)]), sentence).toContain('self-promotion-wording');
+			}
+		});
+
+		it('does not read a discount, a promo code or a "happy clients" counter: pricing and shop templates show them as sample content', () => {
+			expect(ids([page('/pricing', `${NAV}<p>Save 20% off on the yearly plan. 1K+ Happy Customers. Use the promo code LAUNCH.</p>${FOOTER}`)])).not.toContain('self-promotion-wording');
+		});
+
+		it('passes a correct page: plain copy, a link to Figma\'s legal terms, and Licenses, Changelog and Instructions pages that name Figma', () => {
+			const home = page('/', `${NAV}<p>Our customers rate us. Design that fits your team.</p><a href="https://www.figma.com/legal/ai-terms/">Terms</a>${FOOTER}`);
+			const licenses = page('/licenses', `${NAV}<p>The Figma file is available by email. Trusted by 2,000+ customers.</p><a href="https://www.figma.com/design/x">Figma</a>${FOOTER}`);
+			const instructions = page('/instructions', `${NAV}<p>Buy the Figma file for $49.</p>${FOOTER}`);
+			expect(ids([home, licenses, instructions])).not.toContain('self-promotion-wording');
+		});
+	});
+});
