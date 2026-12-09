@@ -210,5 +210,6 @@ export function compactReviewContext(context: TemplateReviewContext): Record<str
     canPublish: context.canPublish,
     isAssignedToCurrentReviewer: context.isAssignedToCurrentReviewer,
     checklistProgress: context.checklistProgress,
+    ...(context.identityVerification ? { identityVerification: context.identityVerification } : {}),
   };
 }

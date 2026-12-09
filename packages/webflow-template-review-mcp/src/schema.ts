@@ -14,6 +14,15 @@ export const CONFIRMED_RELEASE_FIELDS = {
   status: 'Status',
 } as const;
 
+/**
+ * Identity gate: the linked 🎨Creator record. UNVERIFIED against the live base (found in
+ * docs/runbook-orphaned-template-creator-link.md, which names the table "🎨Creators" and says its "📧Email"
+ * holds only Primary-typed emails; the table id is not in this package). The Airtable REST path accepts a
+ * table name in place of an id.
+ */
+export const CREATOR_TABLE_NAME = '🎨Creators';
+export const CREATOR_PRIMARY_EMAIL_FIELD = '📧Email';
+
 export const CONFIRMED_ASSET_FIELDS = {
   type: '⚙️🆎Type (Text)',
   name: 'Name',

@@ -55,6 +55,7 @@ import {
 import type { ThumbnailGalleryManifest } from '../src/thumbnail-options.js';
 import { createBrowserRenderingThumbnailExecutor } from './thumbnail-options-capture.js';
 import { capturePolicyModeFrom } from '../src/capture-network-policy.js';
+import { createHttpIdentityVerifier, parseIdentityGateSettings } from '../src/identity-gate.js';
 
 interface Env {
   MCP_OBJECT: DurableObjectNamespace;
@@ -72,6 +73,18 @@ interface Env {
   FEATURED_COORDINATOR_ACCOUNT_IDS?: string;
   /** Account IDs that may run template_review_mrp_route_check (owner-only). Unset: nobody. */
   MRP_ROUTE_CHECK_ACCOUNT_IDS?: string;
+  /** Identity-pass approval gate. Mode off | shadow | enforce (default off). */
+  IDENTITY_GATE_MODE?: string;
+  /** ISO date. Profiles made on or after it are gated. No value: the gate never applies. */
+  IDENTITY_GATE_START_DATE?: string;
+  /** allow_and_log | refuse (default refuse): what an approval does when the verification service errors or times out. */
+  IDENTITY_GATE_SERVICE_DOWN?: string;
+  /** allow_and_log | refuse (default allow_and_log): no creator link, or no primary email on the creator record. */
+  IDENTITY_GATE_NO_CREATOR?: string;
+  /** Base URL of the creator verification service (HTTPS). Empty: the draft default in src/identity-gate.ts. */
+  CREATOR_VERIFICATION_URL?: string;
+  /** Bearer key for the verification service. Worker secret: wrangler secret put CREATOR_VERIFICATION_KEY. */
+  CREATOR_VERIFICATION_KEY?: string;
   /** Directory account IDs that may write to the community response queue. */
   COMMUNITY_QUEUE_ADMIN_ACCOUNT_IDS?: string;
   /** Service binding to the creator MCP's private QueueApi entrypoint. */
@@ -187,6 +200,10 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
           apiKey: this.env.MARKETPLACE_ADMIN_API_KEY,
         },
         mrpRouteCheck: { accountIds: this.env.MRP_ROUTE_CHECK_ACCOUNT_IDS },
+        identityGate: {
+          settings: parseIdentityGateSettings(this.env),
+          verifier: createHttpIdentityVerifier({ baseUrl: this.env.CREATOR_VERIFICATION_URL, secret: this.env.CREATOR_VERIFICATION_KEY }),
+        },
         getZendeskClient: () => zendesk,
         getReviewCommentsClient: () => reviewComments,
         getDeployment: () => deploymentInfo(this.env.CF_VERSION_METADATA),
