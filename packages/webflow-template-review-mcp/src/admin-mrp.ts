@@ -57,13 +57,12 @@ export interface CreateMrpTemplateResult {
   response: unknown;
 }
 
-async function callMrpRoute(
+/** Sends one request to the MRP route. Shared by every caller so the key, headers and missing-key refusal live in one place. */
+async function sendMrpRequest(
   config: MarketplaceAdminConfig,
   method: 'POST' | 'PUT',
   body: Record<string, unknown>,
-  errorContext: Record<string, unknown>,
-  failureCode: string,
-): Promise<unknown> {
+): Promise<Response> {
   if (!config.apiKey) {
     throw new AirtableClientError(
       'MARKETPLACE_ADMIN_KEY_UNAVAILABLE',
@@ -74,7 +73,7 @@ async function callMrpRoute(
 
   const fetchFn = config.fetchFn ?? fetch;
   const baseUrl = (config.baseUrl ?? 'https://webflow.com').replace(/\/$/, '');
-  const response = await fetchFn(`${baseUrl}/admin/api/mrp/airtable`, {
+  return fetchFn(`${baseUrl}/admin/api/mrp/airtable`, {
     method,
     headers: {
       Authorization: `Bearer ${config.apiKey}`,
@@ -85,6 +84,16 @@ async function callMrpRoute(
     },
     body: JSON.stringify(body),
   });
+}
+
+async function callMrpRoute(
+  config: MarketplaceAdminConfig,
+  method: 'POST' | 'PUT',
+  body: Record<string, unknown>,
+  errorContext: Record<string, unknown>,
+  failureCode: string,
+): Promise<unknown> {
+  const response = await sendMrpRequest(config, method, body);
 
   const rawText = await response.text();
   let parsed: unknown;
@@ -191,4 +200,33 @@ export async function updateMrpTemplate(
 export async function readMrp(config: MarketplaceAdminConfig, mrpId: string): Promise<Record<string, unknown> | null> {
   const response = await callMrpRoute(config, 'PUT', { mrpId }, { mrpId, readback: true }, 'MRP_READBACK_FAILED');
   return typeof response === 'object' && response !== null ? (response as Record<string, unknown>) : null;
+}
+
+const ROUTE_CHECK_TEXT_CAP = 4000;
+
+export interface MrpRouteCheckAnswer {
+  http_status: number;
+  /** Parsed JSON, or the raw text capped at 4000 characters when the answer is not JSON. */
+  body: unknown;
+}
+
+/**
+ * Sends one request to the MRP route and returns the HTTP answer as data. A 400
+ * or 404 is a result here, not an error: the route check reads what the route
+ * says. Only the missing key refuses. Used by the owner-only route check.
+ */
+export async function mrpRouteCheck(
+  config: MarketplaceAdminConfig,
+  method: 'POST' | 'PUT',
+  body: Record<string, unknown>,
+): Promise<MrpRouteCheckAnswer> {
+  const response = await sendMrpRequest(config, method, body);
+  const rawText = await response.text();
+  let parsed: unknown;
+  try {
+    parsed = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    parsed = rawText.slice(0, ROUTE_CHECK_TEXT_CAP);
+  }
+  return { http_status: response.status, body: parsed };
 }

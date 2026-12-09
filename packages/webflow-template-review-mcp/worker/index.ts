@@ -70,6 +70,8 @@ interface Env {
   REVIEWER_DIRECTORY_JSON?: string;
   REVIEWER_AUTH_EMAIL_ALIASES_JSON?: string;
   FEATURED_COORDINATOR_ACCOUNT_IDS?: string;
+  /** Account IDs that may run template_review_mrp_route_check (owner-only). Unset: nobody. */
+  MRP_ROUTE_CHECK_ACCOUNT_IDS?: string;
   /** Directory account IDs that may write to the community response queue. */
   COMMUNITY_QUEUE_ADMIN_ACCOUNT_IDS?: string;
   /** Service binding to the creator MCP's private QueueApi entrypoint. */
@@ -184,6 +186,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
         marketplaceAdmin: {
           apiKey: this.env.MARKETPLACE_ADMIN_API_KEY,
         },
+        mrpRouteCheck: { accountIds: this.env.MRP_ROUTE_CHECK_ACCOUNT_IDS },
         getZendeskClient: () => zendesk,
         getReviewCommentsClient: () => reviewComments,
         getDeployment: () => deploymentInfo(this.env.CF_VERSION_METADATA),
