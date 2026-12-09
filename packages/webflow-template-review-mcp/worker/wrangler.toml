@@ -26,8 +26,8 @@ OAUTH_ALLOWED_EMAILS = "eric.unger@webflow.com,mariana.segura@webflow.com,micah@
 REVIEWER_AUTH_EMAIL_ALIASES_JSON = '{"acct_wf_micah":["micah@createsomething.io"]}'
 # Featured-batch finalization grant (template_review_set_featured_flag), merged over the directory.
 FEATURED_COORDINATOR_ACCOUNT_IDS = "acct_wf_micah"
-# Owner-only MRP route check (template_review_mrp_route_check). Not set in dev: the tool refuses everybody there.
-MRP_ROUTE_CHECK_ACCOUNT_IDS = "acct_wf_micah"
+# Owner-only MRP route check (template_review_mrp_route_check). Empty: the tool refuses everybody. Not set in dev.
+MRP_ROUTE_CHECK_ACCOUNT_IDS = ""
 # Community response queue writes (template_review_community_save_draft /
 # _dismiss / _send). Send posts a public reply in the Marketplace Creators space.
 COMMUNITY_QUEUE_ADMIN_ACCOUNT_IDS = "acct_wf_micah"
