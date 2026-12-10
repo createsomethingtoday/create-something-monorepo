@@ -220,6 +220,16 @@ The same texts are in the template form (PR #58). Rules: "identity check" is the
 9. Verified: Identity verified. Continue to create your profile.
 10. Not verified: Stripe could not verify your ID. Select Try again to start a new check. You have N attempts left today. (With 1 left: "You have 1 attempt left today." With no count available: leave out the last sentence.)
 11. Canceled: The identity check was canceled. Select Try again to start a new one.
+    Reason lines (contract v1.3). The form adds one of these after the "Not verified" text (line 10) when `reason` is set, or after the "Canceled" text (line 11) for `consent_declined`. Try again is hidden for `under_supported_age` and `country_not_supported`.
+    - `document_expired`: Your ID has expired. Try again with a valid ID.
+    - `document_type_not_supported`: This type of ID is not accepted. Try again with a different government photo ID.
+    - `document_unreadable`: We could not read the photo of your ID. Take a new photo in good light, with the whole ID in the frame and no glare.
+    - `selfie_mismatch`: Your selfie did not match the photo on your ID. Try again in good light, facing the camera, with nothing covering your face.
+    - `under_supported_age`: You must meet the minimum age to verify your identity. Contact Support if you think this is wrong.
+    - `country_not_supported`: IDs from this country cannot be checked with Stripe yet. Contact Support, and we will help you finish this step.
+    - `consent_declined` (under the Canceled text): You need to give consent in Stripe to finish the check. Select Try again if you want to continue.
+    - `other`: If this keeps happening, contact Support.
+    Which ID types are accepted: #2531 does not set `allowed_types` when it makes a session (it asks for a document with a matching selfie). Stripe's default applies, so the line must not name three types as exactly accepted until a test-mode session shows what Stripe accepts. The line above names none.
 12. Attempt limit: You have reached the limit of identity checks for today. You can try again after {time}, or contact Support and we will help you.
     {time} is the service `retry_after` (the next 00:00 UTC) shown in the creator's local time with the browser's formatter. If it cannot be shown in local time, write "00:00 UTC" for {time}: "You can try again after 00:00 UTC, or contact Support and we will help you." If there is no retry time at all, write "Contact Support and we will help you."
 13. Name mismatch: The name you entered does not match the name on your ID. Check that you entered your first and last name as they appear on your ID. Middle names, capital letters, accents and punctuation do not matter. If your name is correct and you still see this message, contact Support.
