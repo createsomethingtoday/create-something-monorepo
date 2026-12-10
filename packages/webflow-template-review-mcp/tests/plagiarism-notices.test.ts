@@ -49,6 +49,7 @@ function plagiarismCase(overrides: Partial<PlagiarismCase> = {}): PlagiarismCase
     outcome: 'Delisted template',
     resolved: false,
     templateNames: ['Copycat'],
+    templateCount: 1,
     violatingCreators: ['Copy Studio'],
     offendingUrl: 'https://webflow.com/templates/html/copycat-website-template',
     offendedReference: 'https://original.webflow.io/',
@@ -108,8 +109,10 @@ function setup(options: {
     async recordOffenderNotice(caseId, fields) {
       calls.push({ method: 'store.recordOffenderNotice', input: { caseId, fields } });
       if (options.failCaseWrite) throw new Error('Airtable returned HTTP 422 for the plagiarism case table.');
+      // As Airtable does: the case keeps what was written.
       const entry = cases.find((candidate) => candidate.caseId === caseId)!;
-      return { ...entry, offenderMessageLink: fields.messageLink ?? entry.offenderMessageLink, outcome: fields.outcome ?? entry.outcome };
+      Object.assign(entry, { offenderMessageLink: fields.messageLink ?? entry.offenderMessageLink, outcome: fields.outcome ?? entry.outcome });
+      return { ...entry };
     },
   };
 
@@ -121,7 +124,7 @@ function setup(options: {
     async add(versionRef: string, actorEmail: string, input: Record<string, unknown>) {
       calls.push({ method: 'comments.add', input: { versionRef, actorEmail, ...input } });
       const added = comment({
-        id: 'c-notice',
+        id: thread.some((entry) => entry.id === 'c-notice') ? `c-notice-${thread.length + 1}` : 'c-notice',
         versionRef,
         authorEmail: actorEmail,
         body: input.body as string,
@@ -134,7 +137,12 @@ function setup(options: {
     },
     async release(versionRef: string, actorEmail: string, notice: unknown, expected: unknown) {
       calls.push({ method: 'comments.release', input: { versionRef, actorEmail, notice, expected } });
-      const released = (expected as unknown[]).length;
+      // As the service does: the named drafts become visible to the creator.
+      const ids = (expected as Array<{ id: string }>).map((entry) => entry.id);
+      for (const entry of thread) {
+        if (ids.includes(entry.id)) Object.assign(entry, { visibility: 'released', releasedAt: '2026-12-10T00:00:00.000Z' });
+      }
+      const released = ids.length;
       return {
         released,
         notification: options.email === 'failed' ? { status: 'failed', sent: 0, pending: 1, error: 'Knock returned HTTP 500' } : { status: 'sent', sent: 1 },
@@ -207,6 +215,7 @@ test('a case maps from an Airtable record read by field id', () => {
     createdTime: '2026-12-01T10:00:00.000Z',
     fields: {
       [F.templateNames]: 'Copycat, Copycat Two',
+      [F.templateLinks]: ['recSYNC0000000001', 'recSYNC0000000002'],
       [F.typeOfViolation]: 'Plagiarism',
       [F.decision]: 'Minor violation',
       [F.resolved]: true,
@@ -218,6 +227,11 @@ test('a case maps from an Airtable record read by field id', () => {
     },
   });
   assert.deepEqual(entry.templateNames, ['Copycat', 'Copycat Two']);
+  assert.equal(entry.templateCount, 2);
+  // One link: the name stays whole, also with ", " in it.
+  const single = mapPlagiarismCase({ id: CASE_ID, fields: { [F.templateNames]: 'Copy, Paste', [F.templateLinks]: ['recSYNC0000000001'] } });
+  assert.deepEqual(single.templateNames, ['Copy, Paste']);
+  assert.equal(single.templateCount, 1);
   assert.equal(entry.decision, 'Minor violation');
   assert.equal(entry.resolved, true);
   assert.equal(entry.owner, 'Owner');
@@ -398,6 +412,45 @@ test('blockers stop the send and are all listed', async () => {
   assert.equal(confirmed.isError, true);
   assert.equal(payload(confirmed).sent, false);
   assert.equal(writes().length, 0);
+});
+
+test('a case that links several templates is refused, because it records one message link', async () => {
+  const { send, writes } = setup({ cases: [plagiarismCase({ templateNames: ['Copycat', 'Copycat Two'], templateCount: 2 })] });
+  const preview = payload(await send());
+  assert.equal(preview.can_send, false);
+  assert.deepEqual(preview.blockers.map((blocker: Answer) => blocker.code), ['CASE_LINKS_SEVERAL_TEMPLATES']);
+  assert.equal(writes().length, 0);
+});
+
+test('a thread that holds a notice of this case blocks a second one, also when the case has no link', async () => {
+  const first = comment({ id: 'c-first', authorEmail: 'other@example.com', body: 'An earlier notice.', rubricRef: noticeRef(CASE_ID) });
+  const { send, writes } = setup({ thread: [first] });
+  const preview = payload(await send());
+  assert.deepEqual(preview.blockers.map((blocker: Answer) => blocker.code), ['CASE_ALREADY_NOTIFIED']);
+  assert.equal(preview.thread.notices_of_this_case, 1);
+  assert.equal(writes().length, 0);
+});
+
+test('allow_repeat with the same text posts it again as the next notice, and the first token still posts nothing', async () => {
+  const { send, previewThenSend, writes } = setup();
+  const firstPreview = payload(await send());
+  const first = payload(await send({ confirm_send: true, plan_token: firstPreview.plan_token }));
+  assert.equal(first.notice_number, 1);
+
+  const second = await previewThenSend({ allow_repeat: true });
+  assert.equal(second.sent, true);
+  assert.equal('already_released' in second, false);
+  assert.equal(second.notice_number, 2);
+  assert.notEqual(second.comment_id, first.comment_id);
+  const adds = writes().filter((call) => call.method === 'comments.add').map((call) => (call.input as Answer).rubricRef);
+  assert.deepEqual(adds, [noticeRef(CASE_ID), `${noticeRef(CASE_ID)}-2`]);
+
+  // A repeat of the first send, with the first token, is a retry of that send.
+  const before = writes().length;
+  const retry = payload(await send({ allow_repeat: true, confirm_send: true, plan_token: firstPreview.plan_token }));
+  assert.equal(retry.sent, true);
+  assert.equal(retry.already_released, true);
+  assert.deepEqual(writes().slice(before).map((call) => call.method), ['comments.release']);
 });
 
 test('allow_repeat sends one more notice and keeps the first link', async () => {

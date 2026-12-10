@@ -37,6 +37,8 @@ export const DEFAULT_PLAGIARISM_CASES_TABLE_ID = 'tblKcOdBV5c7L2sro';
 export const PLAGIARISM_CASE_FIELDS = {
   /** Formula: the names of the linked templates, joined by ", ". */
   templateNames: 'flduWXLYIcx8jUz2v',
+  /** Links to the synced template table. Only the count is used: the record ids are not asset ids. */
+  templateLinks: 'fldPgahoYFcGkxm5x',
   typeOfViolation: 'fldpNB22eG6OY0oXp',
   date: 'fldJiyhLCvJ6UdSFa',
   outcome: 'fldsdiESGRnYTCF0y',
@@ -78,6 +80,8 @@ export interface PlagiarismCase {
   resolved: boolean;
   /** Names of the linked templates, as the case row shows them. */
   templateNames: string[];
+  /** How many templates the case links. A case records one message link, so a notice is tracked for one template. */
+  templateCount: number;
   violatingCreators: string[];
   offendingUrl: string | null;
   offendedReference: string | null;
@@ -136,6 +140,9 @@ export function mapPlagiarismCase(record: { id: string; createdTime?: string; fi
   const fields = record.fields ?? {};
   const field = (name: keyof typeof PLAGIARISM_CASE_FIELDS) => fields[PLAGIARISM_CASE_FIELDS[name]];
   const owner = field('owner') as { name?: unknown; email?: unknown } | undefined;
+  const links = field('templateLinks');
+  const templateCount = Array.isArray(links) ? links.length : 0;
+  const joinedNames = text(field('templateNames')) ?? '';
   return {
     caseId: record.id,
     createdAt: text(field('createdTime')) ?? text(record.createdTime),
@@ -145,7 +152,9 @@ export function mapPlagiarismCase(record: { id: string; createdTime?: string; fi
     decision: text(field('decision')),
     outcome: text(field('outcome')),
     resolved: field('resolved') === true,
-    templateNames: (text(field('templateNames')) ?? '').split(', ').map((name) => name.trim()).filter(Boolean),
+    // One link: the whole text is the name, so a name that holds ", " stays whole.
+    templateNames: templateCount > 1 ? joinedNames.split(', ').map((name) => name.trim()).filter(Boolean) : joinedNames ? [joinedNames] : [],
+    templateCount,
     violatingCreators: textList(field('violatingCreators')),
     offendingUrl: text(field('offendingUrl')),
     offendedReference: text(field('offendedReference')),
@@ -327,6 +336,9 @@ export function describeCase(entry: PlagiarismCase, options: { full?: boolean; t
     type_of_violation: entry.typeOfViolation,
     reason_for_complaint: entry.reasonForComplaint,
     template_names: entry.templateNames,
+    ...(entry.templateCount > 1
+      ? { case_note: 'This case links several templates. A case records one message link, so offender_notice cannot say which creator was told. Make one case for each reported template.' }
+      : {}),
     violating_creators: entry.violatingCreators,
     decision: entry.decision,
     outcome: entry.outcome,
@@ -358,12 +370,21 @@ async function sha256Hex(value: string): Promise<string> {
 }
 
 /**
- * The reference a notice comment carries: it names the case. A repeated call
- * finds its own notice by it, so the same text for another case, or the same
- * text in ordinary review feedback, is never taken for this notice.
+ * The reference a notice comment carries: it names the case and the number of
+ * the notice (1 for the first, which has no suffix). A repeated call finds its
+ * own notice by it, so the same text for another case, or the same text in
+ * ordinary review feedback, is never taken for this notice.
  */
-export function noticeRef(caseId: string): string {
-  return `plagiarism-case-${caseId}`;
+export function noticeRef(caseId: string, number = 1): string {
+  return number > 1 ? `plagiarism-case-${caseId}-${number}` : `plagiarism-case-${caseId}`;
+}
+
+/** The number of the notice a reference names for this case, or null when it names no notice of this case. */
+export function noticeNumber(ref: string | null, caseId: string): number | null {
+  const first = noticeRef(caseId);
+  if (ref === first) return 1;
+  const match = ref?.startsWith(`${first}-`) ? /^[1-9]\d{0,3}$/.exec(ref.slice(first.length + 1)) : null;
+  return match ? Number(match[0]) : null;
 }
 
 function defaultNoticeLink(ref: { versionId: string }): string {
@@ -432,13 +453,13 @@ export function registerPlagiarismNoticeTools(
 
   server.tool(
     'template_review_send_plagiarism_notice',
-    'CREATOR-FACING: send the creator of a reported template a plagiarism or copyright notice on the template\'s review comment thread, and record it on the case. The creator gets an email, reads the notice in the Asset Dashboard (Timeline tab of the template) and can answer there; no Zendesk ticket is opened. It works for a template that was reviewed before comment threads were in use. Call without confirm_send for a preview: recipient, version, thread state, the exact text, blockers, and a plan_token; nothing is written. Send only when the reviewer approved this exact text for this creator: call again with the same arguments, confirm_send=true and the plan_token. The case must hold the review team\'s Decision and must link the template of asset_id. The send refuses when the version is in a "(No Notification)" status (the dashboard hides that thread; use template_review_create_ticket), when another draft waits on the thread (a release would send it too), when the asset has no creator email, or when the case already records a message to the creator (allow_repeat=true sends one more). The message is shown as written, with no greeting or sign-off added; **bold**, *italic*, links as [text](https://…) and lists are formatted. Do not name the reporter or quote the report unless the reviewer says to. On success the case gets "Message link (Offender)" and, when it has none, the Outcome "Notified Creator(s)"; a decided outcome such as "Delisted template" is kept. This tool does not delist (template_review_delist_template), does not answer the reporter, and does not mark the case resolved.',
+    'CREATOR-FACING: send the creator of a reported template a plagiarism or copyright notice on the template\'s review comment thread, and record it on the case. The creator gets an email, reads the notice in the Asset Dashboard (Timeline tab of the template) and can answer there; no Zendesk ticket is opened. It works for a template that was reviewed before comment threads were in use. Call without confirm_send for a preview: recipient, version, thread state, the exact text, blockers, and a plan_token; nothing is written. Send only when the reviewer approved this exact text for this creator: call again with the same arguments, confirm_send=true and the plan_token. The case must hold the review team\'s Decision and must link the template of asset_id. The send refuses when the version is in a "(No Notification)" status (the dashboard hides that thread; use template_review_create_ticket), when another draft waits on the thread (a release would send it too), when the asset has no creator email, when the case links more than one template (make one case for each template), or when the case already records a message to the creator. allow_repeat=true plans one more notice: run a new preview for it; the plan_token of a send that was made never posts again, it only sends an email that is still owed. The message is shown as written, with no greeting or sign-off added; **bold**, *italic*, links as [text](https://…) and lists are formatted. Do not name the reporter or quote the report unless the reviewer says to. On success the case gets "Message link (Offender)" and, when it has none, the Outcome "Notified Creator(s)"; a decided outcome such as "Delisted template" is kept. This tool does not delist (template_review_delist_template), does not answer the reporter, and does not mark the case resolved.',
     {
       case_id: recordIdSchema.describe('Record id of the case in "DMCA & Plagirism" (template_review_plagiarism_cases).'),
       asset_id: recordIdSchema.describe('Template asset record id of the reported template (template_review_search_assets).'),
       message: z.string().min(1).max(MAX_COMMENT_CHARS).describe('The notice, as the creator will read it.'),
       version_id: recordIdSchema.optional().describe('Version whose thread gets the notice. Default: the newest version of the asset.'),
-      allow_repeat: z.boolean().default(false).describe('Send although the case already records a message to the creator.'),
+      allow_repeat: z.boolean().default(false).describe('Plan one more notice although the case already records a message to the creator.'),
       confirm_send: z.boolean().default(false),
       plan_token: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('From the preview; binds the send to that text, recipient and version.'),
     },
@@ -490,15 +511,27 @@ export function registerPlagiarismNoticeTools(
         }
 
         const thread = await comments.listVersion(version.versionId, actorEmail);
-        // The same reviewer sent this exact text for this case before: this call is a retry, not a second notice.
-        const own = thread.find(
-          (comment) =>
-            comment.rubricRef === noticeRef(case_id) &&
-            comment.authorEmail.toLowerCase() === actorEmail.toLowerCase() &&
-            comment.body === body &&
-            comment.visibility !== 'internal',
-        );
-        const otherDrafts = thread.filter((comment) => comment.visibility === 'draft' && comment.id !== own?.id);
+        // The notices of this case on the thread, each with its number.
+        const caseNotices = thread.flatMap((comment) => {
+          const number = comment.visibility === 'internal' ? null : noticeNumber(comment.rubricRef, case_id);
+          return number === null ? [] : [{ comment, number }];
+        });
+        const mine = (candidate: { comment: ReviewComment }) =>
+          candidate.comment.authorEmail.toLowerCase() === actorEmail.toLowerCase() && candidate.comment.body === body;
+        const sentNotices = caseNotices.filter((candidate) => candidate.comment.visibility === 'released');
+        const lastNumber = Math.max(0, ...sentNotices.map((candidate) => candidate.number));
+        // The sent notices with this text from this reviewer, newest first. A call with the plan_token of one of
+        // those sends is a retry of it.
+        const sentByMe = sentNotices.filter(mine).sort((a, b) => b.number - a.number);
+        const sentBefore = sentByMe[0] ?? null;
+        // The number a new notice gets. Without allow_repeat a case has one notice, so after the first there is no new one.
+        const nextNumber = allow_repeat ? lastNumber + 1 : lastNumber === 0 ? 1 : null;
+        // A draft of that notice that an earlier call saved and could not release.
+        const pending =
+          nextNumber === null
+            ? null
+            : (caseNotices.find((candidate) => candidate.comment.visibility === 'draft' && candidate.number === nextNumber && mine(candidate)) ?? null);
+        const otherDrafts = thread.filter((comment) => comment.visibility === 'draft' && comment.id !== pending?.comment.id);
         const notice = buildReleaseNotice({
           email: asset.creatorEmail,
           name: asset.creatorName,
@@ -509,6 +542,12 @@ export function registerPlagiarismNoticeTools(
         });
 
         const blockers: Array<{ code: string; message: string }> = [];
+        if (entry.templateCount > 1) {
+          blockers.push({
+            code: 'CASE_LINKS_SEVERAL_TEMPLATES',
+            message: `The case links ${entry.templateCount} templates. A case records one message link, so a notice is tracked for one template. Make one case for each reported template, then send from the case of this template.`,
+          });
+        }
         if (!entry.decision) {
           blockers.push({ code: 'CASE_DECISION_MISSING', message: 'The case has no Decision. The review team records its decision on the case before the creator is notified.' });
         }
@@ -527,14 +566,20 @@ export function registerPlagiarismNoticeTools(
         if (!notice) {
           blockers.push({ code: 'NO_CREATOR_EMAIL', message: 'The asset record has no usable creator email, so nobody would be told about the notice. Correct the creator email on the asset, or use template_review_create_ticket with requester_email.' });
         }
-        if (entry.offenderMessageLink && !allow_repeat && own?.visibility !== 'released') {
+        if (!allow_repeat && !sentBefore && (lastNumber > 0 || entry.offenderMessageLink)) {
           blockers.push({
             code: 'CASE_ALREADY_NOTIFIED',
-            message: 'The case already records a message to the creator. Read it first. To send one more notice, pass allow_repeat=true.',
+            message: `${lastNumber > 0 ? 'This thread already holds a notice of this case.' : 'The case already records a message to the creator.'} Read it first. To send one more notice, pass allow_repeat=true.`,
           });
         }
 
-        const token = await sha256Hex(JSON.stringify([case_id, asset_id, version.versionId, notice?.recipientEmail ?? null, body, actorEmail.toLowerCase()]));
+        // One token for one notice: the number is part of it. The same token never posts twice;
+        // a new preview with allow_repeat gives the token of the next notice.
+        const tokenFor = (number: number) =>
+          sha256Hex(JSON.stringify([case_id, asset_id, version.versionId, notice?.recipientEmail ?? null, body, actorEmail.toLowerCase(), number]));
+        const newToken = nextNumber === null ? null : await tokenFor(nextNumber);
+        const retryTokens = await Promise.all(sentByMe.map(async (candidate) => ({ candidate, token: await tokenFor(candidate.number) })));
+        const retryToken = retryTokens[0]?.token ?? null;
         const plan = {
           case: { case_id, template_names: entry.templateNames, decision: entry.decision, outcome: entry.outcome, resolved: entry.resolved, offender_message_link: entry.offenderMessageLink },
           asset: { asset_id, template_name: asset.templateName ?? null, marketplace_status: asset.marketplaceStatus ?? null },
@@ -544,8 +589,10 @@ export function registerPlagiarismNoticeTools(
             comments: thread.length,
             released: thread.filter((comment) => comment.visibility === 'released').length,
             other_drafts: otherDrafts.length,
-            this_notice_already_on_thread: own ? own.visibility : false,
+            notices_of_this_case: sentNotices.length,
+            this_text_already_sent: sentBefore ? { comment_id: sentBefore.comment.id, notice_number: sentBefore.number } : false,
           },
+          notice_number: nextNumber ?? sentBefore?.number ?? null,
           message: body,
           message_chars: body.length,
         };
@@ -561,18 +608,21 @@ export function registerPlagiarismNoticeTools(
             preview: true,
             ...plan,
             on_send: [
-              'The text is posted as one comment on the thread of this version and released to the creator.',
+              nextNumber === null
+                ? 'This notice is on the thread already. Nothing is posted again; an email that is still owed is sent.'
+                : `The text is posted as one comment on the thread of this version and released to the creator.${sentBefore ? ` The same text is on the thread already (notice ${sentBefore.number}); this send posts it again as notice ${nextNumber}.` : ''}`,
               `An email goes to ${notice!.recipientEmail} with a link to the Asset Dashboard; the email does not hold the text.`,
               'The creator can answer on the thread (template_review_list_comments shows the answer).',
               entry.offenderMessageLink
                 ? 'The case keeps the message link it has.'
                 : `The case gets "Message link (Offender)"${entry.outcome ? '' : ` and the Outcome "${NOTIFIED_OUTCOME}"`}.`,
             ],
-            plan_token: token,
+            plan_token: newToken ?? retryToken,
             next_step: 'Show the reviewer the recipient and the text. When the reviewer approves this exact send, call again with the same arguments, confirm_send=true and this plan_token.',
           });
         }
-        if (plan_token !== token) {
+        const retryOf = retryTokens.find((entry) => entry.token === plan_token)?.candidate ?? null;
+        if (!retryOf && (newToken === null || plan_token !== newToken)) {
           throw new PlagiarismNoticeError(
             'PLAN_TOKEN_MISMATCH',
             'plan_token does not match this text, recipient and version. Run the preview again (without confirm_send), show it to the reviewer, then send with the new plan_token. Nothing was written.',
@@ -581,15 +631,16 @@ export function registerPlagiarismNoticeTools(
         }
 
         // One key for one notice, so a repeated call can never post the text twice.
-        const posted: ReviewComment =
-          own ??
-          (await comments.add(version.versionId, actorEmail, {
-            assetRef: asset.assetId,
-            body,
-            visibility: 'draft',
-            rubricRef: noticeRef(case_id),
-            requestKey: `plg-${token.slice(0, 48)}`,
-          }));
+        const posted: ReviewComment = retryOf
+          ? retryOf.comment
+          : (pending?.comment ??
+            (await comments.add(version.versionId, actorEmail, {
+              assetRef: asset.assetId,
+              body,
+              visibility: 'draft',
+              rubricRef: noticeRef(case_id, nextNumber!),
+              requestKey: `plg-${newToken!.slice(0, 48)}`,
+            })));
         const alreadyReleased = posted.visibility === 'released';
         // With the draft named, the service releases nothing if any other draft appeared since the read above.
         // An empty list releases nothing and sends an email that is still owed from an earlier call.
@@ -631,6 +682,7 @@ export function registerPlagiarismNoticeTools(
           template_name: asset.templateName ?? null,
           version_id: version.versionId,
           comment_id: posted.id,
+          notice_number: noticeNumber(posted.rubricRef, case_id),
           released,
           recipient_email: notice!.recipientEmail,
           ...emailResult(notification),
