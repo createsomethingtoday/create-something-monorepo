@@ -773,15 +773,35 @@ function compareAdminFields(sent: MrpTemplateUpdateFields, stored: Record<string
     });
 }
 
+/** The tool that fills the Airtable primary tag, so a PRIMARY_TAG_MISSING refusal has a repair path in the MCP. */
+const PRIMARY_TAG_REPAIR_TOOL = 'template_review_update_asset_metadata';
+
+type PrimaryTagGuardAsset = Parameters<typeof findPrimaryTagGap>[0] & {
+  assetId?: string;
+  categoryNames?: string[];
+  categoryGroupDisplayNames?: string[];
+};
+
 /** Refuse a New Asset whose Airtable primary tag is empty: the listing would publish with empty tag slots. Writes nothing. */
-function assertPrimaryTagSet(asset: Parameters<typeof findPrimaryTagGap>[0], version_id: string): void {
+function assertPrimaryTagSet(asset: PrimaryTagGuardAsset, version_id: string): void {
   const gap = findPrimaryTagGap(asset);
   if (!gap.missing) return;
   throw new AirtableClientError(
     'PRIMARY_TAG_MISSING',
-    `This New Asset (${gap.new_asset_detection.signal}) has no primary tag. The Airtable asset field "${PRIMARY_TAG_FIELD_NAME}" is empty, so the listing would publish with empty tag slots. Nothing was written. The reviewer must set that field in Airtable, then retry.`,
+    `This New Asset (${gap.new_asset_detection.signal}) has no primary tag. The Airtable asset field "${PRIMARY_TAG_FIELD_NAME}" is empty, so the listing would publish with empty tag slots. Nothing was written. The reviewer must set that field, then retry: ask the reviewer which tag (details.repair shows the category groups of the template, which usually name it), then call ${PRIMARY_TAG_REPAIR_TOOL} with asset_id and primary_tag. The Category field is a different field and does not fill this one.`,
     409,
-    { version_id, airtable_field: PRIMARY_TAG_FIELD_NAME, new_asset_detection: gap.new_asset_detection },
+    {
+      version_id,
+      airtable_field: PRIMARY_TAG_FIELD_NAME,
+      new_asset_detection: gap.new_asset_detection,
+      repair: {
+        tool: PRIMARY_TAG_REPAIR_TOOL,
+        asset_id: asset.assetId ?? null,
+        argument: 'primary_tag',
+        category_groups: asset.categoryGroupDisplayNames ?? [],
+        categories: asset.categoryNames ?? [],
+      },
+    },
   );
 }
 
@@ -2219,7 +2239,7 @@ export function registerTools(
 
   server.tool(
     'template_review_create_admin_template',
-    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). WARNING: the listing can become public as soon as the MRP ID is recorded (observed: live within seconds, before checklist, release or approval), so the tool refuses without confirm_may_go_live=true, and refuses when the version is not approved (publish-ready) unless confirm_not_approved=true. The result includes post_write_state, read from the record after the write.' + POST_WRITE_STATE_FIELDS,
+    'Server-side Webflow write: create the marketplace template (MRP + Admin record) for a version via the key-authenticated POST /admin/api/mrp/airtable route — no browser session, no console script. Uses the same Airtable-derived fields as prepare_admin_template_fill, records the new Template ID in 👀ℹ️MRP ID (Override), and returns the Admin URL with the items still to finish on that page. Requires the marketplace admin key and an explicit reviewer request; refuses when required fields are missing or the asset already has a Template ID. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it (template_review_update_asset_metadata with primary_tag, the tag that the reviewer chose), then retry (an asset that has been live is not refused). WARNING: the listing can become public as soon as the MRP ID is recorded (observed: live within seconds, before checklist, release or approval), so the tool refuses without confirm_may_go_live=true, and refuses when the version is not approved (publish-ready) unless confirm_not_approved=true. The result includes post_write_state, read from the record after the write.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       confirm_may_go_live: z.boolean().optional().describe('Required, true. Set it only after you told the reviewer, in this conversation, that the listing can become public as soon as the MRP ID is recorded (before checklist, release or approval) and they accepted that specific risk. A general approval of the write is not this acceptance: ask first. Default false (refuses).'),
@@ -3474,7 +3494,7 @@ export function registerTools(
 
   server.tool(
     'template_review_complete_publishing',
-    'Attach a release to a template version and optionally approve it. With approve_version=true the identity gate applies exactly as for template_review_approve_version (IDENTITY_PASS_REQUIRED, IDENTITY_SERVICE_DOWN, IDENTITY_SERVICE_CONFIG_ERROR, IDENTITY_NO_PRIMARY_EMAIL, IDENTITY_CREATOR_LOOKUP_FAILED in enforce mode). For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.' + POST_WRITE_STATE_FIELDS,
+    'Attach a release to a template version and optionally approve it. With approve_version=true the identity gate applies exactly as for template_review_approve_version (IDENTITY_PASS_REQUIRED, IDENTITY_SERVICE_DOWN, IDENTITY_SERVICE_CONFIG_ERROR, IDENTITY_NO_PRIMARY_EMAIL, IDENTITY_CREATOR_LOOKUP_FAILED in enforce mode). For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it (template_review_update_asset_metadata with primary_tag, the tag that the reviewer chose), then retry (an asset that has been live is not refused). With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
@@ -3562,7 +3582,7 @@ export function registerTools(
 
   server.tool(
     'template_review_update_asset_metadata',
-    'Update confirmed writable template asset fields.',
+    'Update confirmed writable template asset fields. primary_tag sets the Airtable asset field "Tags (Primary; 🏗️ only)", the field that a PRIMARY_TAG_MISSING refusal names: send a tag name (for example the category group of the template) or a Tags record id. The value is checked against the Tags table before any write; a value that is not an Active template tag is REFUSED with PRIMARY_TAG_UNKNOWN and the list of valid names, and nothing in the call is written. Set primary_tag only when the reviewer named the tag or confirmed your suggestion; a sync job copies it to the public listing.',
     {
       asset_id: z.string().min(1),
       template_name: z.string().optional(),
@@ -3574,12 +3594,21 @@ export function registerTools(
       thumbnail_image_url: z.union([z.string().url(), z.null()]).optional(),
       thumbnail_image_secondary_urls: z.array(z.string().url()).optional(),
       carousel_image_urls: z.array(z.string().url()).optional(),
+      primary_tag: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Primary tag for the Airtable field "Tags (Primary; 🏗️ only)": a tag name from the Tags table (case ignored) or a Tags record id.'),
     },
-    async ({ asset_id, ...input }) => {
+    async ({ asset_id, primary_tag, ...input }) => {
       try {
-        const updated = await getClient().updateAssetMetadata(asset_id, input);
+        const client = getClient();
+        // The tag check runs before the write, so a refused tag writes none of the other fields.
+        const tag = primary_tag === undefined ? undefined : await client.resolvePrimaryTag(primary_tag);
+        const updated = await client.updateAssetMetadata(asset_id, tag ? { ...input, primary_tag_id: tag.id } : input);
         return asSuccess({
           updated_asset: updated,
+          ...(tag ? { primary_tag: tag } : {}),
           support: TEMPLATE_REVIEW_FIELD_MAP.writeSupport.assetMetadata,
         });
       } catch (error) {
@@ -3732,7 +3761,7 @@ export function registerTools(
 
   server.tool(
     'template_review_approve_version',
-    'Approve a template version. When the identity gate is in enforce mode it REFUSES, before any write, with IDENTITY_PASS_REQUIRED when the creator profile was made on or after the gate start date and its email has no identity pass; with IDENTITY_SERVICE_DOWN ("try again later") when the verification service is down or times out (default setting refuse; allow_and_log allows and logs instead); with IDENTITY_SERVICE_CONFIG_ERROR when the service answered a 4xx (configuration problem, always refused); and with IDENTITY_NO_PRIMARY_EMAIL when the creator was made on or after the start date and has no primary email (staff must link a Primary 📧Emails record that belongs to this creator only); and with IDENTITY_CREATOR_LOOKUP_FAILED when the creator record cannot be read. Shadow mode only logs a would-refuse line. Check identityVerification in template_review_get_review_context first. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.' + POST_WRITE_STATE_FIELDS,
+    'Approve a template version. When the identity gate is in enforce mode it REFUSES, before any write, with IDENTITY_PASS_REQUIRED when the creator profile was made on or after the gate start date and its email has no identity pass; with IDENTITY_SERVICE_DOWN ("try again later") when the verification service is down or times out (default setting refuse; allow_and_log allows and logs instead); with IDENTITY_SERVICE_CONFIG_ERROR when the service answered a 4xx (configuration problem, always refused); and with IDENTITY_NO_PRIMARY_EMAIL when the creator was made on or after the start date and has no primary email (staff must link a Primary 📧Emails record that belongs to this creator only); and with IDENTITY_CREATOR_LOOKUP_FAILED when the creator record cannot be read. Shadow mode only logs a would-refuse line. Check identityVerification in template_review_get_review_context first. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it (template_review_update_asset_metadata with primary_tag, the tag that the reviewer chose), then retry (an asset that has been live is not refused). Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),

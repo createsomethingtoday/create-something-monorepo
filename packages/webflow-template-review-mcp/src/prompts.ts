@@ -187,13 +187,20 @@ Automated validation and sandbox evidence do not approve, reject, request change
 | \`template_review_create_admin_template\` | Server-side Webflow write: create the marketplace template (MRP + Admin record) from the Airtable version via the key-authenticated route, record the Template ID in the MRP ID override, and return the Admin URL plus what is left to finish there. The listing can become public as soon as the MRP ID is recorded: it needs \`confirm_may_go_live\` and, when the version is not approved, \`confirm_not_approved\` |
 | \`template_review_complete_admin_template\` | Server-side Webflow write: push the remaining Admin fields for a created template and read them back — only on an explicit reviewer request |
 | \`template_review_list_releases\` | Available releases to attach |
-| \`template_review_update_asset_metadata\` | Update name, description, thumbnails |
+| \`template_review_update_asset_metadata\` | Update name, description, thumbnails, and the primary tag (\`primary_tag\`: the repair for a PRIMARY_TAG_MISSING refusal, with the tag that the reviewer chose) |
 | \`template_review_update_asset_publishing\` | Update MRP ID override |
 | \`template_review_set_checklist_items\` | Check off 🚀Publishing Checklist items as you complete them |
 | \`template_review_complete_publishing\` | Attach the release (does not mark the checklist unless \`mark_all_publishing_items\` is set) |
 
 Preferred sequence for a new template, all through the MCP once the reviewer
 asks for it:
+0. Read \`primaryTagIds\` on the asset (\`get_asset\`). When it is empty,
+   \`create_admin_template\`, \`complete_publishing\` and \`approve_version\` refuse
+   a new template with PRIMARY_TAG_MISSING. Tell the reviewer the category
+   groups of the template, ask which tag to use, then set it with
+   \`update_asset_metadata\` (\`primary_tag\`). This Airtable field, "Tags
+   (Primary; 🏗️ only)", is not the Category field and is not the Admin Primary
+   Tag of step 2: a change to Category does not fill it.
 1. \`create_admin_template\` with the version_id. Tell the reviewer first that the
    listing can become public as soon as the MRP ID is recorded (seen live within
    seconds, before checklist, release or approval); pass \`confirm_may_go_live\`

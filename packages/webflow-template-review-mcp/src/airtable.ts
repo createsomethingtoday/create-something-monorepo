@@ -31,6 +31,7 @@ import {
   QUALITY_RATING_OPTIONS,
   REVIEW_STATUS_OPTIONS,
   TABLE_IDS,
+  TAG_FIELD_IDS,
   isTemplateLikeAsset,
 } from './schema.js';
 import { parseSelectChoices, readAirtableError, readCachedSelectChoices, refusedSelectChoices, storeSelectChoices, type SelectChoicesResult } from './select-choices.js';
@@ -762,6 +763,13 @@ export interface TemplateAssetMetadataUpdateInput {
   thumbnail_image_url?: string | null;
   thumbnail_image_secondary_urls?: string[];
   carousel_image_urls?: string[];
+  /** A Tags record id that resolvePrimaryTag returned. Never a name: the name is checked first. */
+  primary_tag_id?: string;
+}
+
+export interface PrimaryTag {
+  id: string;
+  name: string;
 }
 
 export interface TemplateAssetPublishingUpdateInput {
@@ -1124,6 +1132,10 @@ function summarizeVersionChecklists(version: TemplateReviewVersion): Record<Chec
 function checklistEditError(failure: { code: string; message: string; details?: Record<string, unknown> }, context: Record<string, unknown>): AirtableClientError {
   const status = failure.code === 'CHECKLIST_EMPTY' || failure.code === 'CHECKLIST_NO_ITEMS' ? 409 : 400;
   return new AirtableClientError(failure.code, failure.message, status, { ...context, ...(failure.details ?? {}) });
+}
+
+function normalizeTagName(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function mapAsset(record: AirtableRecord): TemplateReviewAsset {
@@ -2856,6 +2868,39 @@ export class AirtableClient {
     };
   }
 
+  /**
+   * Check a reviewer's primary tag choice against the Tags table. Read only. The value is a tag name
+   * (case and spacing ignored) or a Tags record id; it must be one Active tag for templates. There is
+   * no nearest-match guess: a value that is not a tag is refused with the list of valid names.
+   */
+  async resolvePrimaryTag(value: string): Promise<PrimaryTag> {
+    const records = await this.listRecords({
+      tableId: TABLE_IDS.tags,
+      fieldIds: [TAG_FIELD_IDS.name, TAG_FIELD_IDS.type, TAG_FIELD_IDS.status],
+      returnFieldsByFieldId: true,
+    });
+    const tags = records
+      .filter((record) => (
+        String(record.fields[TAG_FIELD_IDS.status] ?? '') === 'Active'
+        && [record.fields[TAG_FIELD_IDS.type]].flat().join(' ').includes('Template')
+      ))
+      .map((record) => ({ id: record.id, name: String(record.fields[TAG_FIELD_IDS.name] ?? '').trim() }))
+      .filter((tag) => tag.name);
+
+    const wanted = normalizeTagName(value);
+    const match = wanted
+      ? tags.find((tag) => tag.id === value.trim() || normalizeTagName(tag.name) === wanted)
+      : undefined;
+    if (match) return match;
+
+    throw new AirtableClientError(
+      'PRIMARY_TAG_UNKNOWN',
+      `"${value}" is not an Active template tag in the Airtable Tags table. Nothing was written. Use one of the names in valid_tags.`,
+      400,
+      { value, valid_tags: tags.map((tag) => tag.name).sort((a, b) => a.localeCompare(b)) },
+    );
+  }
+
   async updateAssetMetadata(assetId: string, input: TemplateAssetMetadataUpdateInput): Promise<TemplateReviewAsset> {
     const fields: Record<string, unknown> = {};
     if (input.template_name !== undefined) fields[CONFIRMED_ASSET_FIELDS.name] = input.template_name;
@@ -2876,6 +2921,7 @@ export class AirtableClient {
         url,
       }));
     }
+    if (input.primary_tag_id !== undefined) fields[CONFIRMED_ASSET_FIELDS.primaryTag] = [input.primary_tag_id];
 
     if (Object.keys(fields).length === 0) {
       throw new AirtableClientError('NO_MUTATION_FIELDS', 'No confirmed asset metadata fields were provided.', 400);
