@@ -48,6 +48,8 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   governance_database_get_finding: 'read',
   app_review_get_review_context: 'read',
   app_review_list_comments: 'read',
+  app_review_comment_metrics: 'read',
+  app_review_search_comments: 'read',
   app_review_get_ticket_thread: 'read',
   app_review_search_tickets: 'read',
   app_review_list_exceptions: 'read',
