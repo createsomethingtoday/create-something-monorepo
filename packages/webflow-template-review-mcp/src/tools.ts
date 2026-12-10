@@ -60,6 +60,7 @@ import {
   registerCommunityQueueTools,
   type CommunityQueueConfig,
 } from './community-queue.js';
+import { PLAGIARISM_CASE_WRITE_TOOL_NAMES, registerPlagiarismCaseTools } from './plagiarism-case-tools.js';
 import { PLAGIARISM_NOTICE_WRITE_TOOL_NAMES, registerPlagiarismNoticeTools, type PlagiarismCaseStore } from './plagiarism-notices.js';
 import { COMPREHENSIVE_REVIEW_LANE_IDS, EVIDENCE_LABELS, formatComprehensiveAgentReviewFeedback } from './comprehensive-review-feedback.js';
 import { COMPREHENSIVE_REVIEW_CONTRACT } from './comprehensive-review-contract.js';
@@ -708,6 +709,8 @@ export const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...COMMUNITY_QUEUE_WRITE_TOOL_NAMES,
   // Plagiarism notice: posts on the creator's thread, emails the creator and updates the case record.
   ...PLAGIARISM_NOTICE_WRITE_TOOL_NAMES,
+  // Plagiarism cases: file a case, record the decision, the evaluation and notes. The case record only.
+  ...PLAGIARISM_CASE_WRITE_TOOL_NAMES,
 ]);
 
 /**
@@ -1122,6 +1125,7 @@ export function registerTools(
     getCaseStore: runtimeConfig.getPlagiarismCaseStore,
     getReviewComments: () => reviewComments,
   });
+  registerPlagiarismCaseTools(server, getClient, getReviewer, { getCaseStore: runtimeConfig.getPlagiarismCaseStore });
 
   server.tool('template_review_workflow', 'Reviewer onboarding guide — call this FIRST to learn the complete review workflow, tool sequence, analyzer interpretation, and decision criteria. No parameters needed.', {}, async () => ({
     content: [{ type: 'text' as const, text: REVIEW_WORKFLOW }],

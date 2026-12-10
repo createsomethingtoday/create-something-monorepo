@@ -67,6 +67,7 @@ async function main() {
           apiKey,
           baseId: process.env.PLAGIARISM_CASES_BASE_ID,
           tableId: process.env.PLAGIARISM_CASES_TABLE_ID,
+          templatesTableId: process.env.PLAGIARISM_TEMPLATES_TABLE_ID,
         }),
     },
   );

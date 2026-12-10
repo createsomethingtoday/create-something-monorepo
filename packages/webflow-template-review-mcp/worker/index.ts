@@ -125,6 +125,8 @@ interface Env {
   PLAGIARISM_CASES_BASE_ID?: string;
   /** Plagiarism case table; unset = "DMCA & Plagirism". */
   PLAGIARISM_CASES_TABLE_ID?: string;
+  /** Synced template table that a case links, in the same base; unset = "🏗️Templates Sync". */
+  PLAGIARISM_TEMPLATES_TABLE_ID?: string;
   /** cms:write site token for the Marketplace site (secret) — enables delist/relist. Infisical dev /webflow/template-marketplace TEMPLATE_MARKETPLACE. */
   MARKETPLACE_CMS_TOKEN?: string;
 }
@@ -218,6 +220,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
             apiKey: this.env.AIRTABLE_API_KEY,
             baseId: this.env.PLAGIARISM_CASES_BASE_ID,
             tableId: this.env.PLAGIARISM_CASES_TABLE_ID,
+            templatesTableId: this.env.PLAGIARISM_TEMPLATES_TABLE_ID,
           }),
         ...(this.env.BROWSER
           ? {
