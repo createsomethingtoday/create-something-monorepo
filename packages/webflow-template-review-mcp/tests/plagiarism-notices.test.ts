@@ -241,10 +241,14 @@ test('a case maps from an Airtable record read by field id', () => {
 });
 
 test('the notice state follows the decision and the recorded message link', () => {
-  assert.equal(offenderNoticeState({ decision: 'Major violation', offenderMessageLink: null }), 'needed');
-  assert.equal(offenderNoticeState({ decision: 'Minor violation', offenderMessageLink: 'https://example.com/t/1' }), 'sent');
-  assert.equal(offenderNoticeState({ decision: null, offenderMessageLink: null }), 'awaiting_decision');
-  assert.equal(offenderNoticeState({ decision: 'No violation', offenderMessageLink: null }), 'not_required');
+  assert.equal(offenderNoticeState({ decision: 'Major violation', outcome: null, offenderMessageLink: null }), 'needed');
+  assert.equal(offenderNoticeState({ decision: 'Minor violation', outcome: null, offenderMessageLink: 'https://example.com/t/1' }), 'sent');
+  assert.equal(offenderNoticeState({ decision: null, outcome: null, offenderMessageLink: null }), 'awaiting_decision');
+  assert.equal(offenderNoticeState({ decision: 'No violation', outcome: null, offenderMessageLink: null }), 'not_required');
+  // An action was taken before the decision: the creator must hear about it.
+  assert.equal(offenderNoticeState({ decision: null, outcome: 'Delisted template', offenderMessageLink: null }), 'needed');
+  assert.equal(offenderNoticeState({ decision: null, outcome: 'Banned creator', offenderMessageLink: null }), 'needed');
+  assert.equal(offenderNoticeState({ decision: null, outcome: 'Notified Creator(s)', offenderMessageLink: null }), 'awaiting_decision');
 });
 
 test('the Airtable store reads every page by field id, and writes only the fields given', async () => {
@@ -395,7 +399,7 @@ test('the send refuses a template the case does not link', async () => {
 
 test('blockers stop the send and are all listed', async () => {
   const { send, writes } = setup({
-    cases: [plagiarismCase({ decision: null, offenderMessageLink: 'https://example.com/t/1' })],
+    cases: [plagiarismCase({ decision: null, outcome: null, offenderMessageLink: 'https://example.com/t/1' })],
     asset: { creatorEmail: undefined },
     versions: [{ versionId: VERSION_ID, assetId: ASSET_ID, versionNumber: 1, reviewStatus: '✅Approved (No Notification)' }],
     thread: [comment({ id: 'c-draft', visibility: 'draft', releasedAt: null })],
@@ -405,13 +409,21 @@ test('blockers stop the send and are all listed', async () => {
   assert.equal('plan_token' in preview, false);
   assert.deepEqual(
     preview.blockers.map((blocker: Answer) => blocker.code),
-    ['CASE_DECISION_MISSING', 'THREAD_HIDDEN_FROM_CREATOR', 'OTHER_DRAFTS_ON_THREAD', 'NO_CREATOR_EMAIL', 'CASE_ALREADY_NOTIFIED'],
+    ['CASE_HAS_NO_DECISION_OR_OUTCOME', 'THREAD_HIDDEN_FROM_CREATOR', 'OTHER_DRAFTS_ON_THREAD', 'NO_CREATOR_EMAIL', 'CASE_ALREADY_NOTIFIED'],
   );
 
   const confirmed = await send({ confirm_send: true, plan_token: 'a'.repeat(64) });
   assert.equal(confirmed.isError, true);
   assert.equal(payload(confirmed).sent, false);
   assert.equal(writes().length, 0);
+});
+
+test('a case with an Outcome and no Decision can be sent: a first contact can come before the decision', async () => {
+  const { previewThenSend, writes } = setup({ cases: [plagiarismCase({ decision: null, outcome: 'Delisted template' })] });
+  const answer = await previewThenSend();
+  assert.equal(answer.sent, true);
+  // The outcome that was recorded stays; only the link is written.
+  assert.deepEqual((writes().at(-1)?.input as Answer).fields, { messageLink: `https://airtable.com/appMoIgXMTTTNIc3p/tblHxZ2hgSFLZxsZu/${VERSION_ID}` });
 });
 
 test('a case that links several templates is refused, because it records one message link', async () => {
