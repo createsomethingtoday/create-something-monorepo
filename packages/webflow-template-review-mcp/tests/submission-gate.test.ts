@@ -169,3 +169,49 @@ test('both entry points read the same validation settings, including the read ke
     assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /validationConfigFromEnv\(/, file);
   }
 });
+
+function keyFetcher(status: number, body: unknown = stored()) {
+  const headers: Array<Record<string, string> | undefined> = [];
+  const fn = (async (input: unknown, init?: { headers?: Record<string, string> }) => {
+    const url = String(input);
+    if (url.includes('/app-validator/submission/latest')) {
+      headers.push(init?.headers);
+      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(page(), { status: 200, headers: { 'content-type': 'text/html' } });
+  }) as unknown as typeof fetch;
+  return { fn, headers };
+}
+
+test('an unset read key still reads, sends no key header and adds a warning', async () => {
+  for (const validatorReadKey of [undefined, '   ']) {
+    const { fn, headers } = keyFetcher(200);
+    const report = await readSubmissionGateStatus(SITE, { fetcher: fn, validatorReadKey });
+    assert.equal(report.status, 'current');
+    assert.equal(headers.length, 1);
+    assert.equal(headers[0]?.['X-Validator-Read-Key'], undefined);
+    assert.match(report.warnings?.[0] ?? '', /read key .*not configured/);
+    assert.match(report.warnings?.[0] ?? '', /refuse this read once its access check is enforced/);
+  }
+});
+
+test('a set read key is sent in the header and gives no warning', async () => {
+  const { fn, headers } = keyFetcher(200);
+  const report = await readSubmissionGateStatus(SITE, { fetcher: fn, validatorReadKey: 'test-key' });
+  assert.equal(report.status, 'current');
+  assert.equal(headers[0]?.['X-Validator-Read-Key'], 'test-key');
+  assert.equal(report.warnings, undefined);
+});
+
+test('HTTP 401 and 403 give read_refused, not no_result', async () => {
+  for (const status of [401, 403]) {
+    const keyless = await readSubmissionGateStatus(SITE, { fetcher: keyFetcher(status, { error: 'unauthorized' }).fn });
+    assert.equal(keyless.status, 'read_refused');
+    assert.match(keyless.summary, new RegExp(`HTTP ${status}.*missing`));
+    assert.ok(keyless.warnings?.length);
+    const wrong = await readSubmissionGateStatus(SITE, { fetcher: keyFetcher(status, { error: 'unauthorized' }).fn, validatorReadKey: 'test-key' });
+    assert.equal(wrong.status, 'read_refused');
+    assert.match(wrong.summary, /wrong/);
+    assert.equal(wrong.warnings, undefined);
+  }
+});
