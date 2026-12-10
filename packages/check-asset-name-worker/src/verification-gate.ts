@@ -29,7 +29,7 @@ export interface VerificationGateEnv {
 export type GateDecision =
   | { action: 'allow'; reason: 'off' | 'before-start-date' | 'no-created-time' | 'not-enforced' | 'pass' }
   | { action: 'allow'; reason: 'outage-allowed' | 'shadow-would-refuse' }
-  | { action: 'refuse'; reason: 'no-pass' | 'outage-refused' };
+  | { action: 'refuse'; reason: 'no-pass' | 'outage-refused' | 'no-primary-email' };
 
 export interface GateInput {
   /** Airtable createdTime of the creator record. */
@@ -50,6 +50,12 @@ export interface GateDeps {
 
 export const GATE_TIMEOUT_MS = 5000;
 export const MAX_EMAILS = 5;
+
+/**
+ * "📧Email" is empty when the creator record was made by hand with only a WF Account email,
+ * or when its Primary "📧Emails" record is linked to more than one creator ("Multiple Creators").
+ */
+export const NO_PRIMARY_EMAIL_FIX = 'link a Primary 📧Emails record that belongs to this creator only';
 
 /** Lowercase, split comma-joined values, remove repeats, keep at most MAX_EMAILS. */
 export function parseEmails(value: unknown): string[] {
@@ -82,7 +88,12 @@ export function outageMode(env: VerificationGateEnv): 'allow_and_log' | 'refuse'
 
 type ServiceAnswer = { ok: true; enforced: boolean; pass: boolean } | { ok: false; why: string; level: 'warn' | 'error' };
 
-async function askService(env: VerificationGateEnv, email: string, deps: GateDeps): Promise<ServiceAnswer> {
+async function askService(
+  env: VerificationGateEnv,
+  email: string,
+  deps: GateDeps,
+  deadline: number
+): Promise<ServiceAnswer> {
   const base = env.VERIFICATION_SERVICE_URL?.trim().replace(/\/+$/, '');
   const key = env.CREATOR_VERIFICATION_KEY;
   if (!base || !key) return { ok: false, why: 'not-configured', level: 'error' };
@@ -91,12 +102,16 @@ async function askService(env: VerificationGateEnv, email: string, deps: GateDep
   // One retry on a network error or a 5xx. No retry on a timeout (down at once) or a 4xx.
   let last = 'unknown';
   for (let attempt = 0; attempt < 2; attempt++) {
+    // One deadline for all calls and retries, so the gate never holds the eligibility answer
+    // longer than the callers wait for it.
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return { ok: false, why: 'timeout', level: 'warn' };
     try {
       const response = await doFetch(`${base}/v1/status`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
-        signal: AbortSignal.timeout(deps.timeoutMs ?? GATE_TIMEOUT_MS)
+        signal: AbortSignal.timeout(remaining)
       });
       if (response.status >= 500) {
         last = `http-${response.status}`;
@@ -140,26 +155,25 @@ export async function evaluateVerificationGate(
   const shadow = isShadow(env);
   const emails = parseEmails(input.emails);
   const detail = { creator: input.creatorRecordId };
-  const refuseOrShadow = (reason: 'no-pass' | 'outage-refused'): GateDecision => {
+  const refuseOrShadow = (reason: 'no-pass' | 'outage-refused' | 'no-primary-email'): GateDecision => {
+    const fix = reason === 'no-primary-email' ? `: ${NO_PRIMARY_EMAIL_FIX}` : '';
     if (shadow) {
-      log('would refuse', { ...detail, reason });
+      log(`would refuse${fix}`, { ...detail, reason });
       return { action: 'allow', reason: 'shadow-would-refuse' };
     }
-    if (reason === 'no-pass') log('refused', { ...detail, reason });
+    if (reason !== 'outage-refused') log(`refused${fix}`, { ...detail, reason });
     return { action: 'refuse', reason };
   };
 
-  // An empty email value means no pass.
-  if (emails.length === 0) {
-    log('no email on the creator record', detail);
-    return refuseOrShadow('no-pass');
-  }
+  // An empty email value means no pass. A service outage does not change this: there is no email to ask about.
+  if (emails.length === 0) return refuseOrShadow('no-primary-email');
 
   // Ask for each email, one by one. Stop at the first pass.
+  const deadline = Date.now() + (deps.timeoutMs ?? GATE_TIMEOUT_MS);
   let anyEnforced = false;
   let down: { why: string; level: 'warn' | 'error' } | null = null;
   for (const email of emails) {
-    const answer = await askService(env, email, deps);
+    const answer = await askService(env, email, deps, deadline);
     if (!answer.ok) {
       down ??= answer;
       if (answer.level === 'error') down = answer;
@@ -184,7 +198,12 @@ export async function evaluateVerificationGate(
   return refuseOrShadow('no-pass');
 }
 
-export function verificationRefusalMessage(reason: 'no-pass' | 'outage-refused'): string {
+export function verificationRefusalMessage(
+  reason: 'no-pass' | 'outage-refused' | 'no-primary-email'
+): string {
+  if (reason === 'no-primary-email') {
+    return 'We could not find a primary email on your creator record. Please contact Support.';
+  }
   return reason === 'outage-refused'
     ? 'We could not check your identity verification right now. Please try again in a few minutes.'
     : 'Your identity check is not complete. Please finish the identity check on the creator form, or contact Support.';

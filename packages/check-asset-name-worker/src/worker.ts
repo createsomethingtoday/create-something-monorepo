@@ -208,6 +208,7 @@ import {
   type NameIndexState
 } from './name-index';
 import {
+  NO_PRIMARY_EMAIL_FIX,
   evaluateVerificationGate,
   verificationRefusalMessage,
   type GateDeps
@@ -1019,6 +1020,7 @@ async function handleCheckTemplateuser(
         hasError: true,
         verificationRequired: true,
         message: verificationRefusalMessage(gate.reason),
+        ...(gate.reason === 'no-primary-email' ? { reason: NO_PRIMARY_EMAIL_FIX } : {}),
         assetsSubmitted30: 0
       },
       200,

@@ -219,15 +219,66 @@ test('emails: a pass wins over a call that is down', async () => {
   assert.deepEqual(await r.decision, { action: 'allow', reason: 'pass' });
 });
 
-test('emails: an empty value means no pass; shadow logs would refuse and refuses nothing', async () => {
+test('emails: an empty value is no-primary-email; shadow logs would refuse (with the fix text) and refuses nothing', async () => {
+  const fix = 'link a Primary 📧Emails record that belongs to this creator only';
   for (const empty of ['', '  ,, ', [], undefined, null]) {
     const enforce = multi({}, empty);
-    assert.deepEqual(await enforce.decision, { action: 'refuse', reason: 'no-pass' });
+    assert.deepEqual(await enforce.decision, { action: 'refuse', reason: 'no-primary-email' });
     assert.equal(enforce.calls.length, 0);
+    assert.deepEqual(enforce.logs, [`refused: ${fix}`]);
     const shadow = multi({}, empty, { VERIFICATION_SHADOW: 'true' });
     assert.deepEqual(await shadow.decision, { action: 'allow', reason: 'shadow-would-refuse' });
-    assert.ok(shadow.logs.includes('would refuse'));
+    assert.deepEqual(shadow.logs, [`would refuse: ${fix}`]);
   }
+});
+
+test('emails: an empty value is not changed by the outage mode (nothing to ask about)', async () => {
+  for (const mode of ['allow_and_log', 'refuse']) {
+    const r = multi({}, [], { VERIFICATION_OUTAGE_MODE: mode });
+    assert.deepEqual(await r.decision, { action: 'refuse', reason: 'no-primary-email' });
+    assert.equal(r.calls.length, 0);
+  }
+});
+
+test('emails: an empty value on a profile before the start date is not gated', async () => {
+  const calls: string[] = [];
+  const d = await evaluateVerificationGate(
+    { ...baseEnv, VERIFICATION_SHADOW: 'false' },
+    { createdTime: BEFORE, emails: [], creatorRecordId: 'recTEST000000001' },
+    { fetch: async (u) => (calls.push(u), new Response('{}')), log: () => {}, logError: () => {} }
+  );
+  assert.deepEqual(d, { action: 'allow', reason: 'before-start-date' });
+  assert.equal(calls.length, 0);
+});
+
+test('one deadline covers all emails and retries (not 5 s for each call)', async () => {
+  let calls = 0;
+  const sleepOrAbort = (ms: number, signal?: AbortSignal | null) =>
+    new Promise<void>((resolve, reject) => {
+      const t = setTimeout(resolve, ms);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(t);
+        reject(Object.assign(new Error('aborted'), { name: 'TimeoutError' }));
+      });
+    });
+  const started = Date.now();
+  const d = await evaluateVerificationGate(
+    { ...baseEnv, VERIFICATION_SHADOW: 'false' },
+    { createdTime: AFTER, emails: ['a@example.com', 'b@example.com', 'c@example.com'], creatorRecordId: 'recTEST000000001' },
+    {
+      timeoutMs: 150,
+      fetch: async (_u, init) => {
+        calls += 1;
+        await sleepOrAbort(100, init?.signal);
+        return new Response('{}', { status: 503 });
+      },
+      log: () => {},
+      logError: () => {}
+    }
+  );
+  assert.deepEqual(d, { action: 'allow', reason: 'outage-allowed' });
+  assert.ok(Date.now() - started < 400, 'finished near the deadline, not after 3 x 2 x timeout');
+  assert.ok(calls <= 3);
 });
 
 test('a missing service URL or key counts as the service being down', async () => {
@@ -311,4 +362,29 @@ test('eligibility path, enforce, service down: allowed by default; refused with 
   assert.equal(allowed.body.hasError, false);
   const refused = await eligibility(AFTER, { VERIFICATION_SHADOW: 'false', VERIFICATION_OUTAGE_MODE: 'refuse' }, 'down');
   assert.equal(refused.body.hasError, true);
+});
+
+test('eligibility path, enforce: an empty 📧Email on a profile after the start date is refused with the fix text', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) =>
+    Response.json({
+      records: String(input).includes('/tblCreators')
+        ? [{ id: 'recTEST000000001', createdTime: AFTER, fields: { Name: 'Test Creator', '📧WF Account Email': 'creator@example.com' } }]
+        : []
+    })) as typeof fetch;
+  const svc = service({ pass: true });
+  try {
+    const res = await workerTestExports.handleCheckTemplateuser(
+      { email: 'creator@example.com' },
+      { ...airtableEnv, ...baseEnv, VERIFICATION_SHADOW: 'false' } as never,
+      {},
+      { fetch: svc.fetchFn, log: () => {}, logError: () => {} }
+    );
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.hasError, true);
+    assert.equal(body.reason, 'link a Primary 📧Emails record that belongs to this creator only');
+    assert.equal(svc.calls.length, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
