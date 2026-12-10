@@ -44,7 +44,7 @@ Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the v
    | `processing` | Stripe is checking | Wait a few minutes |
    | `requires_input` | Stripe did not verify this attempt (unreadable photo, no face match, expired document) | They can try again while `attempts_left` is above 0 |
    | `canceled` | Session canceled | They can start again |
-   | `verified` with `name_match: "mismatch"` | ID name is not in the typed legal name | See wording "Name does not match". The legal name must be a person. If the typed name is wrong, they correct it. If the ID is right and the rule is too strict (see below), use manual approval |
+   | `verified` with `name_match: "mismatch"` | ID name is not in the typed legal name | See wording line 13. The legal name must be a person. If the typed name is wrong, they correct it. If the ID is right and the rule is too strict (see below), use manual approval |
    | `verified` with `name_match: "unavailable"` | Stripe could not read a name from this ID (scripts Stripe cannot read) | Manual approval (section 3) |
    | `attempts_left: 0` | 3 sessions used today (UTC) | Tell them to contact Support. It resets at the next UTC midnight (`retry_after`). The owner decides on manual approval |
 
