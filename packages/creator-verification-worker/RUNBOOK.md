@@ -93,6 +93,17 @@ A pass is keyed by the primary email, and no person key is stored (the rule "sto
 
 ## 3. Manual approval (version 1)
 
+### Who does what (owner decision 2026-12-10)
+
+Beacon (Creator Desk) owns manual approvals. That means Beacon owns the case and the Support macro that Support uses to hand it over.
+
+1. Support routes the case to Beacon. Cases: the attempt limit, scripts Stripe cannot read, a name that differs from the ID for a valid reason, country not supported.
+2. Beacon checks the case and prepares the approval (the email, and the reason in a few plain words).
+3. The owner runs the one command below. Version 1 stays one command that the owner runs.
+
+Who in Support may open the Stripe dashboard (the reason lookup in section 2) is still open. It is an owner decision.
+
+
 One command, run by the owner. It writes one row (email, approver, reason) to the service's database. The helper checks the values and quotes them, because `wrangler d1 execute` cannot bind parameters.
 
 Dry run (prints the SQL, writes nothing):
