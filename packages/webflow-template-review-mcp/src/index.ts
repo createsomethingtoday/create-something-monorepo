@@ -65,6 +65,7 @@ async function main() {
       getPlagiarismCaseStore: () =>
         buildPlagiarismCaseStore({
           apiKey,
+          casesApiKey: process.env.PLAGIARISM_CASES_API_KEY,
           baseId: process.env.PLAGIARISM_CASES_BASE_ID,
           tableId: process.env.PLAGIARISM_CASES_TABLE_ID,
           templatesTableId: process.env.PLAGIARISM_TEMPLATES_TABLE_ID,

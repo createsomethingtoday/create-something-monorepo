@@ -6,6 +6,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AirtableClient } from '../src/airtable.js';
 import {
   AirtablePlagiarismCaseStore,
+  buildPlagiarismCaseStore,
   mapPlagiarismCase,
   NOTIFIED_OUTCOME,
   noticeRef,
@@ -294,9 +295,26 @@ test('a refused table read says which access is missing', async () => {
     assert.equal(error.code, 'PLAGIARISM_CASES_REQUEST_FAILED');
     assert.equal(error.status, 403);
     assert.match(error.message ?? '', /Asset Operations Scratch/);
+    assert.match(error.message ?? '', /PLAGIARISM_CASES_API_KEY/);
     assert.equal(error.details?.airtable_error.type, 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND');
     return true;
   });
+});
+
+test('the case store sends its own Airtable token when one is set, and the deployment token when not', async () => {
+  const sent: string[] = [];
+  const fetchStub = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    sent.push(String(new Headers(init?.headers).get('authorization')));
+    return Response.json({ records: [] });
+  }) as typeof fetch;
+
+  await buildPlagiarismCaseStore({ apiKey: 'deployment-key', casesApiKey: ' cases-key ', fetch: fetchStub })?.list();
+  await buildPlagiarismCaseStore({ apiKey: 'deployment-key', casesApiKey: '  ', fetch: fetchStub })?.list();
+  await buildPlagiarismCaseStore({ apiKey: 'deployment-key', fetch: fetchStub })?.list();
+  await buildPlagiarismCaseStore({ casesApiKey: 'cases-key', fetch: fetchStub })?.list();
+
+  assert.deepEqual(sent, ['Bearer cases-key', 'Bearer deployment-key', 'Bearer deployment-key', 'Bearer cases-key']);
+  assert.equal(buildPlagiarismCaseStore({ fetch: fetchStub }), null);
 });
 
 test('the case list filters by state and leaves out the reporter address', async () => {
