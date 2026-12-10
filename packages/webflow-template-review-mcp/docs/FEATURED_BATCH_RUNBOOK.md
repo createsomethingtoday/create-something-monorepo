@@ -7,8 +7,12 @@ notification and CMS steps behave exactly as documented here.
 
 **Outcome**: 25 templates (one per creator) marked featured for the month, each
 with a buyer-safe Pick Reason, creators notified once, and the marketplace CMS
-showing the new batch. The August, September and October 2026 batches were
-25, 26 and 25 templates; 7 is the per-reviewer norm, not the batch size.
+showing the new batch. The August to December 2026 batches were
+25, 26, 25, 25 and 25 templates; 7 is the per-reviewer norm, not the batch size.
+
+Finalize before the 1st when you can. At the month rollover Whalesync switches
+the old batch off (step 6 of the Coordinator playbook), so the homepage
+Featured section is thin until the new batch is ticked.
 
 Verified against the live 👛Marketplace Assets base 2026-08-26.
 
@@ -26,7 +30,7 @@ eligibility formula        ─────►  featured_candidates (read)
                                                                         worker (hourly cron :17) →
                                                                         Knock bell + Postmark email
                                                                      ─► Whalesync pushes the new batch to the
-                                                                        CMS (verify; turn the old batch off by hand)
+                                                                        CMS (verify; switch off old hand-written items)
 ```
 
 ## Who does what
@@ -87,6 +91,31 @@ distribution: the team deliberately spotlights a range of categories per
 batch and avoids over-featuring the same creators, so weigh both when
 picking.
 
+## Screen the pool first (site crawl)
+
+Before anyone judges design, crawl every candidate's `websiteUrl` and list the
+links that leave the site. A short script does this for 50 sites in a few
+minutes: follow the internal links (cap the page count), and report each
+off-site link that is on a page other than Licenses, Style Guide, Changelog or
+Instructions. In December 2026 the crawl found every exclusion before the
+visual review started.
+
+Leave a template out, and tell the reviewer who starred it, when its demo:
+
+- sells the template outside the Marketplace: a "Buy template" button or a
+  checkout link to the creator's own store, or a discount for a purchase there;
+- promotes a bundle or pass that is sold outside the Marketplace;
+- links to another template's demo site, or still shows another template's name;
+- returns an error, or has a typo in the navigation or the hero.
+
+A plain credit link to the creator's own studio site has been accepted. Promo
+links to template stores have not. A demo that opens on the creator's own sales
+page is a coordinator decision: check where each buy link goes.
+
+The crawl does not replace the site review. It reads HTML only, so it does not
+show layout, motion or copy quality. A link with `href="#"` is not a defect by
+itself: tabs, filters and buttons that open a dialog use it.
+
 ## Reviewer playbook (the async "Featured Template meeting")
 
 1. `template_review_featured_candidates` — get the pool.
@@ -134,7 +163,10 @@ tell you how big a batch is. Count membership in Airtable:
    can fire**:
    - **One template per creator.** List every winner's creator and remove
      duplicates. `set_featured_flag` does not enforce this, and picks from
-     different reviewers can land on the same creator.
+     different reviewers can land on the same creator. Compare studios, not
+     only creator records: two creator records can belong to one studio (the
+     same website, or a credit link to the same studio on both demos). The
+     November and December 2026 pools each had one such pair.
    - **Published.** `template_review_get_asset` shows `3️⃣Published🚀` with an
      MRP ID for every winner (see Candidate definition).
    - **Never featured before.** Confirm the never-featured rule on every pick.
@@ -190,7 +222,9 @@ tell you how big a batch is. Count membership in Airtable:
    2. `GET /preview?period=YYYY-MM-01` (only the current UTC month is
       accepted). Every `skipped` entry must be resolved, whatever its reason,
       then preview again until `skipped` is empty and `eligible` equals the
-      batch size.
+      batch size. A creator who stays skipped must be fixed and sent before
+      the month ends: the worker rejects a past month, so that notification
+      is then lost.
    3. `POST /run?period=YYYY-MM-01`, then check the response: `dryRun: false`,
       `notified` equal to `eligible`, and `failed` empty.
 5. **Abort path**: uncheck via `set_featured_flag` with `is_featured: false`
@@ -201,17 +235,27 @@ tell you how big a batch is. Count membership in Airtable:
    `featured-2` on, `featured-date` = the period and the live reason (plus a
    renamed template's new name), published. Verify rather than write: read
    `/items/{id}/live` on the Templates collection (`641b464e78789f611a5d4496`).
-   Nothing turns the **previous** batch off. Switch each old item's
-   `featured-2` off with a `PATCH …/items/live` (leave `featured-date` as
-   history). The live endpoint returns 409 for an item that was never
-   published; skip those. Any CMS write resets the listing's visible
-   "Published on" date to today. The old items' `ℹ️Is Featured?` stays
-   checked in Airtable (sticky history), so Whalesync could push `featured-2`
-   back on the next time it reprocesses those records. Re-read the old items'
-   `/items/{id}/live` about 15 minutes after switching them off and again the
-   next day. If any switched back on, the batch is not done: it needs a stable
-   source-side value, which is an open process decision, so raise it rather
-   than repeating the PATCH.
+   In December 2026 all 25 arrived in about 2 minutes.
+
+   **The previous batch.** At the month rollover Whalesync switches
+   `featured-2` off for each old item whose Airtable row is in sync, and keeps
+   `featured-date`. On 2026-12-01, 20 of the 25 November items were off by
+   15:00 UTC (the three items that were checked had changed between 13:43 and
+   14:20 UTC). The items that stay on are the ones that were written by hand in
+   the earlier month, because their rows did not sync. So do not assume either
+   state: scan the live collection for `featured-2` on, and switch off each
+   item that is not in the new batch with a `PATCH …/items/live` (leave
+   `featured-date` as history). The same scan finds a duplicate item that the
+   sync switched on. The batch is done when the scan shows exactly the batch
+   size, all with the new date.
+
+   The live endpoint returns 409 for an item that was never published; skip
+   those. Any CMS write resets the listing's visible "Published on" date to
+   today. An old item's `ℹ️Is Featured?` stays checked in Airtable (sticky
+   history). Re-read each item that you switched off by hand about 15 minutes
+   later and again the next day. If one switched back on, the batch is not
+   done: it needs a stable source-side value, which is an open process
+   decision, so raise it rather than repeating the PATCH.
 
 ## Safety rules enforced in code
 
@@ -264,3 +308,12 @@ way when building on these tools.
   back to the September date, and a correction email to seven creators via
   Zendesk. The emails are the part you cannot undo: confirm the never-featured
   rule on every pick before `set_featured_flag` or the notifier run.
+- One November 2026 creator was skipped for a missing
+  `🎨🔑Creator WF User ID` and was not sent later in the month. In December
+  the worker no longer accepted `period=2026-11-01`, so that creator never got
+  the notification.
+- December 2026: the recent pool was large enough (51 templates from 36
+  creators), so no wider pull was needed. The site crawl was new. It found 4
+  templates that sell or promote outside the Marketplace, 2 of them starred.
+  One template that was featured in November was republished later that month
+  with the same kind of link, so a featured demo can change after the batch.
