@@ -313,6 +313,7 @@ function compactComment(comment: ReviewComment, bodyChars: number): Record<strin
     version_id: comment.versionRef,
     asset_id: comment.assetRef,
     author: comment.authorEmail,
+    author_role: comment.authorRole,
     kind: commentKind(comment),
     created_at: comment.createdAt,
     ...(comment.releasedAt && comment.releasedAt !== comment.createdAt ? { sent_at: comment.releasedAt } : {}),
@@ -1544,7 +1545,7 @@ export function registerTools(
 
     tool(
       'app_review_search_comments',
-      'Read-only: review comments across app versions, newest first. Use it to read what a reviewer wrote or sent ("show my last comments"), every comment on one asset across its versions (asset_id with reviewer "all"), or developer replies (kind "developer_reply"). Bodies are cut to body_chars; raise it, or call app_review_list_comments with the version_id, to read a comment in full. For counts use app_review_comment_metrics. Each row has id, version_id, asset_id, author, kind, created_at and body (plus sent_at, resolution, parent_id, rubric_ref when set; body_chars when cut). Pass next_cursor back as cursor for the next page. Needs a signed-in reviewer.',
+      'Read-only: review comments across app versions, newest first. Use it to read what a reviewer wrote or sent ("show my last comments"), every comment on one asset across its versions (asset_id with reviewer "all"), or developer replies (kind "developer_reply"). Bodies are cut to body_chars; raise it, or call app_review_list_comments with the version_id, to read a comment in full. For counts use app_review_comment_metrics. Each row has id, version_id, asset_id, author, author_role, kind, created_at and body (plus sent_at, resolution, parent_id, rubric_ref when set; body_chars when cut). Pass next_cursor back as cursor for the next page. Needs a signed-in reviewer.',
       {
         reviewer: commentReviewerSchema,
         kind: z

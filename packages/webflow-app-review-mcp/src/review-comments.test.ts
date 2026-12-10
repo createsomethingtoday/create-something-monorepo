@@ -316,7 +316,7 @@ describe('search_comments', () => {
       limit: 5,
     });
     expect(result.data.next_cursor).toBe('next-1');
-    expect(result.data.comments[0]).toMatchObject({ kind: 'sent', version_id: VERSION, asset_id: ASSET, sent_at: '2026-11-14T00:00:00.000Z', body_chars: 500 });
+    expect(result.data.comments[0]).toMatchObject({ kind: 'sent', version_id: VERSION, asset_id: ASSET, sent_at: '2026-11-14T00:00:00.000Z', body_chars: 500, author_role: 'reviewer' });
     expect(result.data.comments[0].body.length).toBeLessThan(110);
   });
 
