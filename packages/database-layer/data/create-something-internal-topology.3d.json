@@ -2,7 +2,7 @@
   "version": 1,
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
-  "generatedAt": "2026-12-04T14:58:05.317Z",
+  "generatedAt": "2026-12-10T18:54:40.858Z",
   "rendererBudget": {
     "initialUsableMs": 500,
     "interactionMs": 50,
@@ -304,7 +304,7 @@
     }
   },
   "insights": {
-    "generatedAt": "2026-12-04T14:58:05.317Z",
+    "generatedAt": "2026-12-10T18:54:40.858Z",
     "relationCounts": {
       "contains": 594,
       "depends_on": 169,
