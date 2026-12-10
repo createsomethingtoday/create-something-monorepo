@@ -314,7 +314,10 @@ async function handleSessions(body: Record<string, unknown>, env: Env, deps: Dep
       201
     );
   } catch (error) {
-    // No session was made: give the attempt back so a retry uses the same idempotency key.
+    // Stripe saves its answer for an idempotency key, errors included. So the slot is given back
+    // only when Stripe did not answer at all (a retry with the same key is then right). After
+    // an error answer the attempt stays used: a retry would get the same error for the whole day.
+    if (!(error instanceof StripeError) || !error.transport) throw error;
     await env.DB
       .prepare('DELETE FROM attempts WHERE email = ? AND day = ? AND attempt = ? AND session_id IS NULL')
       .bind(email, day, attempt)
@@ -344,8 +347,8 @@ async function handleConsume(body: Record<string, unknown>, env: Env, deps: Deps
   }
 
   const inserted = await env.DB
-    .prepare('INSERT OR IGNORE INTO consumptions (email, profile_ref, consumed_at) VALUES (?, ?, ?)')
-    .bind(email, profileRef, now.toISOString())
+    .prepare('INSERT OR IGNORE INTO consumptions (email, profile_ref, method, consumed_at) VALUES (?, ?, ?, ?)')
+    .bind(email, profileRef, state.method, now.toISOString())
     .run();
   state = await readState(env, email, now);
   if (!inserted.meta?.changes && state.profileRef !== profileRef) {
