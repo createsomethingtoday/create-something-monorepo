@@ -58,6 +58,20 @@ Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the v
 
 The service holds no ID data. Do not ask a creator to send a photo of an ID by email or ticket.
 
+### No primary email on the creator record
+
+The submit gate (eligibility worker) and the approval layer (Template Review MCP) read the creator record's `📧Email`. It is empty for two causes:
+
+1. The creator record was made by hand with only a "WF Account" email.
+2. The Primary `📧Emails` record is linked to more than one creator record (`🚩Errs?` shows "Multiple Creators").
+
+An empty `📧Email` is treated as no pass, and a service outage does not change that: there is no email to ask about. The log line is `would refuse: link a Primary 📧Emails record that belongs to this creator only` (shadow) or `refused: ...` (enforce), with the reason `no-primary-email`. The same text is the `reason` field of the refusal. It applies when the creator record's `createdTime` is on or after `VERIFICATION_START_DATE`. A record made before that date is not gated.
+
+Staff fix, for both causes: link a Primary `📧Emails` record that belongs to this creator only. For cause 2, also remove the duplicate creator link so the Primary record belongs to one creator. Then the person verifies, or the owner runs the manual approval (section 3) for that Primary email. Check with `/v1/status` for that email.
+
+The two layers agree (owner ruling 2026-12-09): at approval, a linked creator with an empty `📧Email` follows the same rule as the submit gate (refuse if `createdTime` is on or after the start date in enforce, log in shadow, not gated if older). With no creator link at approval, the approval is allowed and logged.
+
+
 ## 3. Manual approval (version 1)
 
 One command, run by the owner. It writes one row (email, approver, reason) to the service's database. The helper checks the values and quotes them, because `wrangler d1 execute` cannot bind parameters.
@@ -90,7 +104,7 @@ The email must be the primary email on the creator's form. Use lowercase. A new 
 
 The service is "down" for a caller when:
 
-- a call times out (5 s on `/v1/status` and `/v1/consume`, 10 s on `/v1/sessions`). No retry: down at once.
+- a call times out (5 s on `/v1/status` and `/v1/consume`, 10 s on `/v1/sessions`). No retry: down at once. The eligibility worker uses one 5 s deadline for all its calls and retries in one submit check.
 - it answers 5xx or the network fails. One retry for `/v1/status` only, then down.
 - it answers any 4xx (for example 401: a wrong or missing key). No retry: down, and the eligibility worker logs it at error level. Check the key first.
 - it answers a body that cannot be read.
@@ -102,7 +116,7 @@ Owner rule (2026-12-09):
 | Form step 1 | Always needs a pass. Down or not, the creator cannot pass step 1 without one. The form shows the outage wording. Creators wait and try again |
 | Eligibility worker | Allows the submit and logs it, also in enforce mode. `VERIFICATION_OUTAGE_MODE` stays the setting: `allow_and_log` (default) or `refuse` |
 
-The eligibility worker asks about every email in the creator record's `📧Email` value (an array or comma-joined; lowercased, repeats removed, at most 5), one by one. A pass on any email passes. It is enforced if any answer says `enforced: true`. If any call is down and no answer has a pass, the outage mode applies. An empty email value means no pass: shadow logs "would refuse", enforce refuses. So a creator with several emails can use any one that has a pass; manual approval (section 3) must be for one of those emails.
+The eligibility worker asks about every email in the creator record's `📧Email` value (an array or comma-joined; lowercased, repeats removed, at most 5), one by one. A pass on any email passes. It is enforced if any answer says `enforced: true`. If any call is down and no answer has a pass, the outage mode applies. An empty email value is `no-primary-email` (section 2): shadow logs "would refuse", enforce refuses, and the outage mode does not apply. So a creator with several emails can use any one that has a pass; manual approval (section 3) must be for one of those emails.
 | Template Review MCP approval layer | Refuses the approval. A reviewer waits for the service |
 
 Steps:
