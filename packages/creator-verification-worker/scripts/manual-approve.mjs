@@ -22,7 +22,13 @@ const quote = (value) => `'${value.replaceAll("'", "''")}'`;
 export function buildSql({ email, approver, reason, revoke = false }) {
   const e = String(email ?? '').trim().toLowerCase();
   if (e.length > 254 || !EMAIL.test(e)) throw new Error('--email is not a plain email address');
-  if (revoke) return `DELETE FROM manual_approvals WHERE email = ${quote(e)};`;
+  // A revoke also removes a consumption that was made with the manual approval, so the pass ends.
+  if (revoke) {
+    return (
+      `DELETE FROM manual_approvals WHERE email = ${quote(e)}; ` +
+      `DELETE FROM consumptions WHERE email = ${quote(e)} AND method = 'manual';`
+    );
+  }
   for (const [name, value] of [['--approver', approver], ['--reason', reason]]) {
     if (typeof value !== 'string' || !TEXT.test(value.trim())) {
       throw new Error(`${name} is required: letters, digits, spaces and . , : @ ( ) - _ / only, up to 200 characters`);

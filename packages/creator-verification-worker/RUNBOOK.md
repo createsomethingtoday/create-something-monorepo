@@ -96,7 +96,7 @@ curl -s -X POST "$CREATOR_VERIFICATION_URL/v1/status" -H "Authorization: Bearer 
 # expect: "status":"verified","method":"manual"
 ```
 
-A manual approval skips the name rule and counts as a pass. The creator then continues on the form as normal (the form calls `/v1/consume`). To remove a mistaken approval, add `--revoke` (and `--run`) and leave out `--approver` and `--reason`.
+A manual approval skips the name rule and counts as a pass. The creator then continues on the form as normal (the form calls `/v1/consume`). To remove an approval, add `--revoke` (and `--run`) and leave out `--approver` and `--reason`. A revoke also removes a consumption that was made under the manual approval, so the pass ends and the creator needs a new check or a new approval. A consumption made with a Stripe pass stays. The profile that was already made is not changed by this command.
 
 The email must be the primary email on the creator's form. Use lowercase. A new primary email has no record and needs a new check or a new approval.
 
