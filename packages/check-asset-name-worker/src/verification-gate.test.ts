@@ -343,6 +343,7 @@ test('eligibility path, enforce: a profile after the start date with no pass can
   const { body } = await eligibility(AFTER, { VERIFICATION_SHADOW: 'false' }, { pass: false });
   assert.equal(body.hasError, true);
   assert.equal(body.verificationRequired, true);
+  assert.equal(body.message, 'Your identity check is not complete. Finish it in the Become a Creator step, or contact Support.');
 });
 
 test('eligibility path, shadow: the same profile can submit', async () => {
@@ -382,7 +383,9 @@ test('eligibility path, enforce: an empty 📧Email on a profile after the start
     );
     const body = (await res.json()) as Record<string, unknown>;
     assert.equal(body.hasError, true);
-    assert.equal(body.reason, 'link a Primary 📧Emails record that belongs to this creator only');
+    assert.equal(body.message, 'Your identity check is not complete. Finish it in the Become a Creator step, or contact Support.');
+    assert.equal(body.reason, undefined, 'the staff reason is in the log only');
+    assert.ok(!JSON.stringify(body).includes('Primary'));
     assert.equal(svc.calls.length, 0);
   } finally {
     globalThis.fetch = realFetch;

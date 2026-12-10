@@ -198,13 +198,9 @@ export async function evaluateVerificationGate(
   return refuseOrShadow('no-pass');
 }
 
-export function verificationRefusalMessage(
-  reason: 'no-pass' | 'outage-refused' | 'no-primary-email'
-): string {
-  if (reason === 'no-primary-email') {
-    return 'We could not find a primary email on your creator record. Please contact Support.';
-  }
-  return reason === 'outage-refused'
-    ? 'We could not check your identity verification right now. Please try again in a few minutes.'
-    : 'Your identity check is not complete. Please finish the identity check on the creator form, or contact Support.';
-}
+/**
+ * The text the creator sees when the gate refuses a submit (any reason). The staff reason
+ * (for example NO_PRIMARY_EMAIL_FIX) goes only to the log.
+ */
+export const VERIFICATION_REFUSAL_MESSAGE =
+  'Your identity check is not complete. Finish it in the Become a Creator step, or contact Support.';
