@@ -58,6 +58,17 @@ Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the v
 
 The service holds no ID data. Do not ask a creator to send a photo of an ID by email or ticket.
 
+### Where Support finds the Stripe reason for a failed check
+
+The service does not store the reason, an ID or a name. It stores the Stripe session id for each attempt:
+
+```sh
+npx wrangler d1 execute creator-verification --remote \
+  --command "SELECT session_id, status, created_at FROM sessions WHERE email = 'creator@example.com' ORDER BY created_at"
+```
+
+Then open that session in the Stripe dashboard (Identity, Verification sessions, search by the `vs_...` id). The session shows the outcome and the reason Stripe gives for a failure (for example an unreadable document or a selfie that did not match). Who can run the query (access to the service's D1 database) and who gets Stripe dashboard access to Identity sessions is an owner decision. Until the owner decides, only the owner and the people the owner names look at Stripe sessions. Do not copy the reason into a ticket reply that the creator sees; use the wording in section 8.
+
 ### No primary email on the creator record
 
 The submit gate (eligibility worker) and the approval layer (Template Review MCP) read the creator record's `📧Email`. It is empty for two causes:
@@ -169,29 +180,31 @@ Nothing in this repository deploys the service. A person:
 5. Deploys. Adds the webhook endpoint `<base URL>/v1/stripe/webhook` in Stripe for the four `identity.verification_session.*` events (verified, requires_input, processing, canceled).
 6. Runs the end-to-end test (section 6) with `MODE = "test"`.
 
-## 8. Creator-facing wording (for Beacon to review)
+## 8. Creator-facing wording (final, from Beacon)
 
-Plain text, a draft. The claim about what we and Stripe keep (Verify button help) is unverified: Beacon and Legal must confirm it before use. Placeholders in braces are filled by the form. "Support" is the Marketplace support route that exists today.
+The same texts are in the template form (PR #58). Rules: "identity check" is the one name. Every "contact Support" / "Contact Support" is a link to one Support form, taken from the setting `CREATOR_SUPPORT_URL` (default `https://support.webflow.com`; the setting can override it). Attempts left: "You have N attempts left today", and "You have 1 attempt left today". Never "tries". Placeholders in braces are filled by the form. There is no sentence about what we or Stripe keep, and no privacy-terms link for now.
 
-**Verify button: help text**
-To protect creators and customers, we check that each creator is a real person. Select Verify. You will go to Stripe, our identity partner. You will need a government photo ID and a device with a camera for a selfie. It takes a few minutes. We do not keep your ID or your selfie. Stripe keeps them under its own privacy terms. When you finish, you come back to this form.
+1. Step title: Verify your identity
+2. Intro and Verify help: To protect creators and customers, we check that each creator is a real person. Select Verify identity to go to Stripe, our identity partner. You need a government photo ID and a device with a camera for a selfie. It takes a few minutes. When you finish, you come back to this form.
+3. Buttons: Verify identity | Try again | Check again
+4. Legal name help: Enter your legal name as it is on your government ID, with your first and last name. If you work as a studio or agency, put the studio name in the Preferred name field. People see that name on your templates.
+5. Preferred name help: The studio or display name that shows on your profile.
+6. Pending: Waiting for you to finish the check in the other tab…
+7. Poll timed out: We have not seen a result yet. Finish the check in the other tab, then select Check again.
+8. Processing: Stripe is checking your ID. This can take a minute.
+9. Verified: Identity verified. Continue to create your profile.
+10. Not verified: Stripe could not verify your ID. Select Try again to start a new check. You have N attempts left today. (With 1 left: "You have 1 attempt left today." With no count available: leave out the last sentence.)
+11. Canceled: The identity check was canceled. Select Try again to start a new one.
+12. Attempt limit: You have reached the limit of identity checks for today. You can try again after {time}, or contact Support and we will help you.
+    {time} is the service `retry_after` (the next 00:00 UTC) shown in the creator's local time with the browser's formatter. If it cannot be shown in local time, write "00:00 UTC" for {time}: "You can try again after 00:00 UTC, or contact Support and we will help you." If there is no retry time at all, write "Contact Support and we will help you."
+13. Name mismatch: The name you entered does not match the name on your ID. Check that you entered your first and last name as they appear on your ID. Middle names, capital letters, accents and punctuation do not matter. If your name is correct and you still see this message, contact Support.
+14. Name needed: Enter your legal name to finish the identity check.
+15. No name on the ID: We could not read the name on your ID automatically. This can happen with some alphabets and writing systems. Contact Support, and we will help you finish the check another way. You do not need to change your ID.
+16. Pop-up blocked: Your browser blocked the new tab. Allow pop-ups for this page, then select Try again.
+17. Service down, and session failed (one text for both): We cannot check your identity right now. Your information is saved. Please wait a few minutes and try again. If this continues, contact Support.
+    Keep "Your information is saved." only if a test in the form proves that the typed names and the step state survive a reload. If not, drop that sentence.
+18. Refusal with no pass, and "required": Verify your identity before we create your profile. Select Verify identity to start.
+G. Submit refused by the second layer (eligibility worker, `/api/checkTemplateuser`): Your identity check is not complete. Finish it in the Become a Creator step, or contact Support.
+    The eligibility worker sends this text for every refusal. The staff reason (for example "link a Primary 📧Emails record that belongs to this creator only") goes only to the log.
 
-**Legal name and studio help**
-Enter your legal name: the name on your government ID. It must be the name of a person. If you work as a studio or agency, enter your studio name in the Preferred name field. That is the name people see on your templates.
-
-**Name does not match**
-The name you entered does not match the name on your ID. Check that you entered your first and last name as they appear on your ID. Middle names, capital letters, accents and punctuation do not matter. If your name is correct and you still see this message, contact Support.
-
-**Attempt limit**
-You have reached the limit of identity checks for today. Please contact Support, and we will help you. You can also try again after {time, UTC}.
-
-**Service unavailable (outage)**
-We cannot check your identity right now. Your information is saved. Please wait a few minutes and try again. If this continues, contact Support.
-
-**Scripts Stripe cannot read (manual path)**
-We could not read the name on your ID automatically. This can happen with some alphabets and writing systems. Contact Support. We will help you finish the check another way, without you needing to change your ID.
-
-**Check not complete (shown at submit if the second layer refuses)**
-Your identity check is not complete. Please finish the identity check on the creator form, or contact Support.
-
-**Not shown to creators:** any reason Stripe gave, the Stripe session id, the number of attempts left (the form may show it as "{n} tries left today").
+Name rule behind line 13 (proven by tests in this package): case, accents, punctuation, word order, and middle names (typed or on the ID) are ignored. The names that must be present are the first word of the ID first name and every word of the ID last name, so a two-part last name must be typed in full. Line 13 does not promise more than that.
