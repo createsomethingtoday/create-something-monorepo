@@ -6,6 +6,18 @@ export const TABLE_IDS = {
   assetReleases: 'tblhLAXcJiXrkZxUL',
   assetVotingState: 'tblsH0xbgwU0Befs5',
   reviewerVotes: 'tbl8RqpvYksAls2I6',
+  /** 🏷️Tags. The asset field "Tags (Primary; 🏗️ only)" links to one record of this table. */
+  tags: 'tblb4969G7O75gVWV',
+} as const;
+
+/**
+ * Tags table fields, read by id. `type` is a rollup that names the asset types a tag is for
+ * ("Template🏗️", "Library📚"); `status` is a single select (Draft, Active, Archived).
+ */
+export const TAG_FIELD_IDS = {
+  name: 'fldOuS71K3MWxZ3U2',
+  type: 'fld05m7n4C94AMEPH',
+  status: 'fldDQJQfRFU7lsuZ0',
 } as const;
 
 export const CONFIRMED_RELEASE_FIELDS = {
@@ -365,6 +377,7 @@ export const TEMPLATE_REVIEW_FIELD_MAP = {
       'thumbnail_image_url',
       'thumbnail_image_secondary_urls',
       'carousel_image_urls',
+      'primary_tag',
     ],
     assetPublishing: [
       'mrp_id_overwrite',
