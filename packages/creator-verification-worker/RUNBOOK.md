@@ -1,6 +1,6 @@
 # Creator Verification: Runbook
 
-Service: `creator-verification` (Cloudflare Worker + D1, Webflow Hosting account). Contract v1.1. Code: this package.
+Service: `creator-verification` (Cloudflare Worker + D1, Webflow Hosting account). Contract v1.3. Code: this package.
 
 Who calls the service (all server to server):
 
@@ -58,6 +58,10 @@ Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the v
 
 The service holds no ID data. Do not ask a creator to send a photo of an ID by email or ticket.
 
+### The reason code (contract v1.3)
+
+When `status` is `requires_input` or `canceled`, `/v1/status` has `reason`: one of `document_expired`, `document_type_not_supported`, `document_unreadable`, `selfie_mismatch`, `under_supported_age`, `country_not_supported`, `consent_declined`, `other`. The form shows the creator a short plain reason from this code (the exact creator texts are in section 8 and in the form). The service stores only the plain code, never Stripe's text; the full map is in the README. `other` means a Stripe code that is not mapped, or no code: Support then looks at the Stripe session (next subsection).
+
 ### Where Support finds the Stripe reason for a failed check
 
 The service does not store the reason, an ID or a name. It stores the Stripe session id for each attempt:
@@ -82,6 +86,10 @@ Staff fix, for both causes: link a Primary `📧Emails` record that belongs to t
 
 The two layers agree (owner ruling 2026-12-09): at approval, a linked creator with an empty `📧Email` follows the same rule as the submit gate (refuse if `createdTime` is on or after the start date in enforce, log in shadow, not gated if older). With no creator link at approval, the approval is allowed and logged.
 
+
+## Known Phase 1 limit: the two-email gap
+
+A pass is keyed by the primary email, and no person key is stored (the rule "stores no ID data" stands). So one person can verify under one email and a second email can get its own check. The owner accepted this gap for Phase 1 on 2026-12-10. The reason: a pass is keyed by email, and no person key (ID number, name or face) is stored. Closing the gap needs a stored person key, which is an owner decision for a later phase.
 
 ## 3. Manual approval (version 1)
 
