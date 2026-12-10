@@ -62,18 +62,22 @@ The service holds no ID data. Do not ask a creator to send a photo of an ID by e
 
 When `status` is `requires_input` or `canceled`, `/v1/status` has `reason`: one of `document_expired`, `document_type_not_supported`, `document_unreadable`, `selfie_mismatch`, `under_supported_age`, `country_not_supported`, `consent_declined`, `other`. The form shows the creator a short plain reason from this code (the exact creator texts are in section 8 and in the form). The service stores only the plain code, never Stripe's text; the full map is in the README. `other` means a Stripe code that is not mapped, or no code: Support then looks at the Stripe session (next subsection).
 
-### Where Support finds the Stripe reason for a failed check
+### Where the Stripe reason is read (owner decision 2026-12-10)
 
-The service does not store the reason, an ID or a name. It stores the Stripe session id for each attempt:
+The service does not store the reason text, an ID or a name. It stores the Stripe session id for each attempt. The owner reads the reason for a failed check; nobody else in Support opens Stripe.
 
-```sh
-npx wrangler d1 execute creator-verification --remote \
-  --command "SELECT session_id, status, created_at FROM sessions WHERE email = 'creator@example.com' ORDER BY created_at"
-```
+1. Beacon asks the owner (with the creator's primary email).
+2. The owner finds the stored session id for the email. This command prints only the session id and the status:
 
-Then open that session in the Stripe dashboard (Identity, Verification sessions, search by the `vs_...` id). The session shows the outcome and the reason Stripe gives for a failure (for example an unreadable document or a selfie that did not match).
+   ```sh
+   npx wrangler d1 execute creator-verification --remote \
+     --command "SELECT session_id, status FROM sessions WHERE email = 'creator@example.com' ORDER BY created_at"
+   ```
 
-Owner decision 2026-12-10: Beacon's lead (the lead of the Creator Desk) may open the Stripe dashboard to read the reason for a failed check. Beacon's lead finds the stored Stripe session id for the email and opens that session in the Stripe dashboard. No other Support access is named. Do not copy the reason into a ticket reply that the creator sees; use the wording in section 8.
+3. The owner opens that session (`vs_...`), read only, either in the Stripe dashboard (Identity, Verification sessions) in the Orca browser, or through the Runlayer Stripe connector. The session shows the outcome and the reason Stripe gives for a failure (for example an unreadable document or a selfie that did not match).
+4. The owner gives Beacon the plain reason. Beacon prepares the approval, and the owner runs the version 1 command (section 3).
+
+Do not copy the reason into a ticket reply that the creator sees; use the wording in section 8.
 
 ### No primary email on the creator record
 
@@ -100,10 +104,10 @@ A pass is keyed by the primary email, and no person key is stored (the rule "sto
 Beacon (Creator Desk) owns manual approvals. That means Beacon owns the case and the Support macro that Support uses to hand it over.
 
 1. Support routes the case to Beacon. Cases: the attempt limit, scripts Stripe cannot read, a name that differs from the ID for a valid reason, country not supported.
-2. Beacon checks the case and prepares the approval (the email, and the reason in a few plain words).
+2. Beacon checks the case and prepares the approval (the email, and the reason in a few plain words). For a failed check, Beacon asks the owner for the Stripe reason first.
 3. The owner runs the one command below. Version 1 stays one command that the owner runs.
 
-Beacon's lead is the one who reads the reason in the Stripe dashboard (see section 2, "Where Support finds the Stripe reason").
+The owner reads the Stripe reason (see section 2, "Where the Stripe reason is read"), and gives Beacon the plain reason.
 
 
 One command, run by the owner. It writes one row (email, approver, reason) to the service's database. The helper checks the values and quotes them, because `wrangler d1 execute` cannot bind parameters.
