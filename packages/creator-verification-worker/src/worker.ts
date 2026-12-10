@@ -264,27 +264,27 @@ async function handleSessions(body: Record<string, unknown>, env: Env, deps: Dep
     throw new HttpError(409, 'not_enforced', 'Verification is not enforced for this email');
   }
 
-  let state = await readState(env, email, now);
+  const state = await readState(env, email, now);
   if (state.status === 'verified') return json(statusBody(env, email, state, now, 'not_checked', false));
 
   const day = utcDay(now);
-  let attempt = state.attemptsToday + 1;
   const limit = () =>
     new HttpError(429, 'attempt_limit', 'Session limit reached for today', {
       retry_after: nextUtcMidnight(now)
     });
-  if (attempt > MAX_ATTEMPTS_PER_DAY) throw limit();
+  if (state.attemptsToday >= MAX_ATTEMPTS_PER_DAY) throw limit();
 
-  // The primary key (email, day, attempt) makes the reservation atomic: a parallel request loses.
-  const reserved = await env.DB
-    .prepare('INSERT OR IGNORE INTO attempts (email, day, attempt, created_at) VALUES (?, ?, ?, ?)')
-    .bind(email, day, attempt, now.toISOString())
-    .run();
-  if (!reserved.meta?.changes) {
-    state = await readState(env, email, now);
-    if (state.attemptsToday >= MAX_ATTEMPTS_PER_DAY) throw limit();
-    throw new HttpError(409, 'not_verified', 'Another session request is in progress. Try again.');
+  // Take the first free slot (1..3). The primary key (email, day, attempt) makes the
+  // reservation atomic, and a slot that a failed request gave back is free again.
+  let attempt = 0;
+  for (let slot = 1; slot <= MAX_ATTEMPTS_PER_DAY && !attempt; slot++) {
+    const reserved = await env.DB
+      .prepare('INSERT OR IGNORE INTO attempts (email, day, attempt, created_at) VALUES (?, ?, ?, ?)')
+      .bind(email, day, slot, now.toISOString())
+      .run();
+    if (reserved.meta?.changes) attempt = slot;
   }
+  if (!attempt) throw limit();
 
   try {
     const idempotencyKey = await sha256Hex(`${email}|${day}|${attempt}`);
@@ -306,8 +306,8 @@ async function handleSessions(body: Record<string, unknown>, env: Env, deps: Dep
         status: 'pending',
         session_id: session.id,
         url: session.url,
-        attempts_today: attempt,
-        attempts_left: Math.max(0, MAX_ATTEMPTS_PER_DAY - attempt),
+        attempts_today: state.attemptsToday + 1,
+        attempts_left: Math.max(0, MAX_ATTEMPTS_PER_DAY - state.attemptsToday - 1),
         mode: getMode(env),
         enforced: true
       },
@@ -395,6 +395,7 @@ async function handleWebhook(request: Request, env: Env, deps: Deps): Promise<Re
     if (!known) return json({ received: true, ignored: true });
 
     // The status comes from this read, never from the event body.
+    // A verified session is final: a later write of an older read cannot move it back.
     const session = await readVerificationSession(deps.fetch, env.STRIPE_SECRET_KEY, sessionId);
     if (!SESSION_STATUSES.has(session.status)) return json({ received: true, ignored: true });
     const stamp = deps.now().toISOString();
@@ -402,7 +403,7 @@ async function handleWebhook(request: Request, env: Env, deps: Deps): Promise<Re
       .prepare(
         `UPDATE sessions SET status = ?1, updated_at = ?2,
            verified_at = CASE WHEN ?1 = 'verified' THEN COALESCE(verified_at, ?2) ELSE NULL END
-         WHERE session_id = ?3`
+         WHERE session_id = ?3 AND (status != 'verified' OR ?1 = 'verified')`
       )
       .bind(session.status, stamp, sessionId)
       .run();

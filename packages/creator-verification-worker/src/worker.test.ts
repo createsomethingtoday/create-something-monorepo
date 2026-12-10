@@ -162,6 +162,21 @@ describe('sessions and the attempt limit', () => {
     clock = new Date('2026-12-11T00:00:01.000Z');
     expect((await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL })).res.status).toBe(201);
   });
+  it('a slot given back by a failed request is used again (a gap does not block the email)', async () => {
+    // Slots 2 and 3 are held by other requests; slot 1 was given back after a Stripe failure.
+    for (const n of [2, 3]) {
+      await env.DB
+        .prepare('INSERT INTO attempts (email, day, attempt, created_at) VALUES (?, ?, ?, ?)')
+        .bind(EMAIL, '2026-12-10', n, NOW.toISOString())
+        .run();
+    }
+    const ok = await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL });
+    expect(ok.res.status).toBe(201);
+    expect(ok.body.attempts_today).toBe(3);
+    const rows = (await env.DB.prepare('SELECT attempt FROM attempts WHERE email = ? ORDER BY attempt').bind(EMAIL).all()).results;
+    expect(rows).toEqual([{ attempt: 1 }, { attempt: 2 }, { attempt: 3 }]);
+    expect((await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL })).res.status).toBe(429);
+  });
   it('a Stripe failure gives the attempt back and a retry uses the same idempotency key', async () => {
     stripe.state.failCreate = true;
     const failed = await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL });
@@ -206,6 +221,16 @@ describe('Stripe webhook', () => {
     expect(status.status).toBe('requires_input');
     expect(status.verified_at).toBeNull();
     expect(status.pass).toBe(false);
+  });
+  it('a verified session is final: a later write from an older read cannot move it back', async () => {
+    const id = await verifyEmail();
+    stripe.state.sessions[id] = { status: 'processing' };
+    const res = await send(signedWebhook(stripeEvent('evt_test_stale', 'identity.verification_session.processing', id)));
+    expect(res.status).toBe(200);
+    expect((await post('/v1/status', { email: EMAIL })).body).toMatchObject({ status: 'verified', verified_at: NOW.toISOString() });
+    stripe.state.sessions[id] = { status: 'verified', first_name: 'Jane', last_name: 'Example' };
+    const consumed = await post('/v1/consume', { email: EMAIL, legal_name: 'Jane Example', profile_ref: 'sub-1' });
+    expect(consumed.res.status).toBe(200);
   });
   it('a verified event with a verified re-read stores verified', async () => {
     await verifyEmail();
