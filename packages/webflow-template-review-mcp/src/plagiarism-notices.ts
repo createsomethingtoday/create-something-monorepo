@@ -357,6 +357,15 @@ async function sha256Hex(value: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * The reference a notice comment carries: it names the case. A repeated call
+ * finds its own notice by it, so the same text for another case, or the same
+ * text in ordinary review feedback, is never taken for this notice.
+ */
+export function noticeRef(caseId: string): string {
+  return `plagiarism-case-${caseId}`;
+}
+
 function defaultNoticeLink(ref: { versionId: string }): string {
   return `https://airtable.com/${DEFAULT_AIRTABLE_BASE_ID}/${TABLE_IDS.assetVersions}/${ref.versionId}`;
 }
@@ -481,8 +490,14 @@ export function registerPlagiarismNoticeTools(
         }
 
         const thread = await comments.listVersion(version.versionId, actorEmail);
-        // The same reviewer sent this exact text before: this call is a retry, not a second notice.
-        const own = thread.find((comment) => comment.authorEmail.toLowerCase() === actorEmail.toLowerCase() && comment.body === body && comment.visibility !== 'internal');
+        // The same reviewer sent this exact text for this case before: this call is a retry, not a second notice.
+        const own = thread.find(
+          (comment) =>
+            comment.rubricRef === noticeRef(case_id) &&
+            comment.authorEmail.toLowerCase() === actorEmail.toLowerCase() &&
+            comment.body === body &&
+            comment.visibility !== 'internal',
+        );
         const otherDrafts = thread.filter((comment) => comment.visibility === 'draft' && comment.id !== own?.id);
         const notice = buildReleaseNotice({
           email: asset.creatorEmail,
@@ -572,6 +587,7 @@ export function registerPlagiarismNoticeTools(
             assetRef: asset.assetId,
             body,
             visibility: 'draft',
+            rubricRef: noticeRef(case_id),
             requestKey: `plg-${token.slice(0, 48)}`,
           }));
         const alreadyReleased = posted.visibility === 'released';

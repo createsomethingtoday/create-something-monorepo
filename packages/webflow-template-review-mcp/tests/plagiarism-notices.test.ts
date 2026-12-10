@@ -8,6 +8,7 @@ import {
   AirtablePlagiarismCaseStore,
   mapPlagiarismCase,
   NOTIFIED_OUTCOME,
+  noticeRef,
   offenderNoticeState,
   PLAGIARISM_CASE_FIELDS as F,
   PLAGIARISM_NOTICE_WRITE_TOOL_NAMES,
@@ -119,7 +120,15 @@ function setup(options: {
     },
     async add(versionRef: string, actorEmail: string, input: Record<string, unknown>) {
       calls.push({ method: 'comments.add', input: { versionRef, actorEmail, ...input } });
-      const added = comment({ id: 'c-notice', versionRef, authorEmail: actorEmail, body: input.body as string, visibility: 'draft', releasedAt: null });
+      const added = comment({
+        id: 'c-notice',
+        versionRef,
+        authorEmail: actorEmail,
+        body: input.body as string,
+        visibility: 'draft',
+        releasedAt: null,
+        rubricRef: (input.rubricRef as string | undefined) ?? null,
+      });
       thread.push(added);
       return added;
     },
@@ -332,6 +341,7 @@ test('a confirmed send posts one comment, releases only that comment, emails the
   assert.equal(added.assetRef, ASSET_ID);
   assert.equal(added.body, MESSAGE);
   assert.equal(added.visibility, 'draft');
+  assert.equal(added.rubricRef, `plagiarism-case-${CASE_ID}`);
   assert.match(added.requestKey, /^plg-[0-9a-f]{48}$/);
 
   const released = release.input as Answer;
@@ -409,7 +419,7 @@ test('version_id picks another version of the same asset, and no other', async (
 });
 
 test('a repeated call after a send posts nothing twice and sends an email that is still owed', async () => {
-  const sentBefore = comment({ id: 'c-notice', authorEmail: 'reviewer@example.com', body: MESSAGE });
+  const sentBefore = comment({ id: 'c-notice', authorEmail: 'reviewer@example.com', body: MESSAGE, rubricRef: noticeRef(CASE_ID) });
   const { previewThenSend, writes } = setup({
     cases: [plagiarismCase({ offenderMessageLink: `https://airtable.com/appMoIgXMTTTNIc3p/tblHxZ2hgSFLZxsZu/${VERSION_ID}` })],
     thread: [sentBefore],
@@ -420,6 +430,18 @@ test('a repeated call after a send posts nothing twice and sends an email that i
   assert.equal(answer.comment_id, 'c-notice');
   assert.deepEqual(writes().map((call) => call.method), ['comments.release']);
   assert.deepEqual((writes()[0].input as Answer).expected, []);
+});
+
+test('the same text for another case, or in ordinary feedback, is not taken for this notice', async () => {
+  const otherCase = comment({ id: 'c-other-case', authorEmail: 'reviewer@example.com', body: MESSAGE, rubricRef: noticeRef('recCASE0000000009') });
+  const feedback = comment({ id: 'c-feedback', authorEmail: 'reviewer@example.com', body: MESSAGE });
+  const { previewThenSend, writes } = setup({ thread: [otherCase, feedback] });
+  const answer = await previewThenSend();
+  assert.equal(answer.sent, true);
+  assert.equal('already_released' in answer, false);
+  assert.equal(answer.comment_id, 'c-notice');
+  assert.deepEqual(writes().map((call) => call.method), ['comments.add', 'comments.release', 'store.recordOffenderNotice']);
+  assert.deepEqual((writes()[1].input as Answer).expected, [{ id: 'c-notice', editedAt: null }]);
 });
 
 test('a failed email or a failed case write does not read as a failed send', async () => {
