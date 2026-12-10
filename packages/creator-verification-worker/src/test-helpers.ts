@@ -56,7 +56,10 @@ export function makeEnv(overrides: Partial<Env> = {}): Env {
 
 export interface StripeMockState {
   /** Session id -> what a read from Stripe returns. */
-  sessions: Record<string, { status: string; first_name?: string | null; last_name?: string | null }>;
+  sessions: Record<
+    string,
+    { status: string; first_name?: string | null; last_name?: string | null; last_error?: { code: string; reason?: string } | null }
+  >;
   created: number;
   idempotencyKeys: string[];
   failReads: boolean;
@@ -92,6 +95,7 @@ export function stripeMock(): { fetch: Deps['fetch']; state: StripeMockState; ca
       return Response.json({
         id: match[1],
         status: s.status,
+        last_error: s.last_error ?? null,
         verified_outputs: expand && s.status === 'verified' ? { first_name: s.first_name ?? null, last_name: s.last_name ?? null } : null
       });
     }
