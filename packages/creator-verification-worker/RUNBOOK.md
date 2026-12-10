@@ -24,7 +24,7 @@ Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the v
 
 ## 2. A creator's check failed
 
-Who does what (owner decision 2026-12-10, via Beacon): the owner is the role that runs the `/v1/status` read (step 2) and the session-row read (below), and gives Beacon the result. Beacon does not run them. The owner approved the Support macro creator reply (wording: section 8). Zendesk routing for these cases is still open with the owner: no route is named here.
+Who does what (owner decision 2026-12-10, via Beacon): the owner is the role that runs the `/v1/status` read (step 2) and the session-row read (below), and gives Beacon the result. Beacon does not run them. The owner approved the Support macro creator reply (wording: section 8). Zendesk routing (owner decision 2026-12-10, via Beacon): identity-check cases route to the Zendesk Marketplace Creators view (webflow2579). The Support macro sets the group behind that view and leaves the assignee empty, and Support routes these cases there for Creator Desk. Open item: a Zendesk admin still needs to create the macro.
 
 1. Beacon gets the creator's primary email (the one they typed on the form) and passes it to the owner.
 2. The owner reads the status. The email goes in the body, never in a URL:
