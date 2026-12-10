@@ -259,6 +259,8 @@ strands existing buyers) — do not suggest it for a temporary delist.
 | Tool | Purpose |
 |------|---------|
 | \`template_review_plagiarism_cases\` | Read-only: the reports in the help-desk Airtable table "DMCA & Plagirism", with the decision and whether the creator was told |
+| \`template_review_file_plagiarism_case\` | File a report that is not in the table yet (Slack, the creator community, a ticket). The case record only |
+| \`template_review_update_plagiarism_case\` | Record the Decision, the Outcome, the evaluation, a dated note, the message links, and resolved. The case record only |
 | \`template_review_send_plagiarism_notice\` | Preview, then (with \`confirm_send\` and \`plan_token\`) post the notice on the template's comment thread, email the creator and record it on the case |
 
 The case row must show what the review team decided or did (a Decision, or an
@@ -278,6 +280,14 @@ says to. A blocker in the preview (hidden thread, another draft, no creator
 email) names the next step; \`template_review_create_ticket\` is the fallback.
 The tool does not delist, does not answer the reporter and does not mark the
 case resolved.
+
+One case is for one template. Before you file a case, read the open cases;
+\`file_plagiarism_case\` refuses a second open case for a template. Write the
+report as it was made, with links; the Decision, the Outcome and the
+evaluation go on the case only when the reviewer states them. A note is added
+to the case text with the date and the reviewer, and the text that is there is
+kept. Screenshots and videos are attachments: the reviewer adds them in
+Airtable.
 
 Work the publishing checklist per item with \`set_checklist_items\`. Only pass
 \`mark_all_publishing_items: true\` to \`complete_publishing\` when every publishing

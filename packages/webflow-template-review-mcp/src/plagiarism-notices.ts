@@ -33,6 +33,19 @@ export const DEFAULT_PLAGIARISM_CASES_BASE_ID = 'appr9Ws3qU2ivrGbC';
 /** "DMCA & Plagirism" (the table name is spelled this way in Airtable). */
 export const DEFAULT_PLAGIARISM_CASES_TABLE_ID = 'tblKcOdBV5c7L2sro';
 
+/** "🏗️Templates Sync": the synced copy of the template assets that a case links. */
+export const DEFAULT_PLAGIARISM_TEMPLATES_TABLE_ID = 'tbleZGhA3X6lEroXW';
+
+/** Field IDs of the synced template table. */
+export const TEMPLATE_SYNC_FIELDS = {
+  name: 'fld893IWBM0E2Jg5d',
+  creator: 'fldcoBKBRlS76hzQz',
+  marketplaceStatus: 'fldMR5XQd84HTeL0z',
+  listingUrl: 'fld6JrHh0F8essfSq',
+} as const;
+/** An Airtable formula names a field by its name, not its id. */
+const TEMPLATE_SYNC_NAME_FIELD = 'Name';
+
 /** Field IDs of the case table, so a renamed column does not break the read. */
 export const PLAGIARISM_CASE_FIELDS = {
   /** Formula: the names of the linked templates, joined by ", ". */
@@ -124,9 +137,56 @@ export interface PlagiarismCaseStore {
   get(caseId: string): Promise<PlagiarismCase | null>;
   /** Writes only the fields given. */
   recordOffenderNotice(caseId: string, fields: { messageLink?: string; outcome?: string }): Promise<PlagiarismCase>;
+  /** The rows of the synced template table with exactly this name. A case links one of them, not the asset record. */
+  findTemplateRows(name: string): Promise<TemplateSyncRow[]>;
+  create(fields: PlagiarismCaseWrite): Promise<PlagiarismCase>;
+  /** Writes only the fields given. */
+  update(caseId: string, fields: PlagiarismCaseWrite): Promise<PlagiarismCase>;
+  /** Where a person opens the case. */
+  caseUrl(caseId: string): string;
 }
 
-class PlagiarismNoticeError extends Error {
+/** What a write may set on a case. A field that is left out stays as it is; null clears a choice. */
+export interface PlagiarismCaseWrite {
+  /** Record ids of the synced template table. */
+  templateLinks?: string[];
+  typeOfViolation?: string;
+  date?: string;
+  reasonForComplaint?: string;
+  offendingUrl?: string;
+  offendedReference?: string;
+  offense?: string;
+  reporterEmail?: string;
+  reporterResponseLink?: string;
+  offenderMessageLink?: string;
+  decision?: string | null;
+  outcome?: string | null;
+  resolved?: boolean;
+  protectable?: boolean;
+  extent?: string | null;
+  transformation?: string | null;
+  importance?: string | null;
+  impact?: string | null;
+}
+
+export interface TemplateSyncRow {
+  id: string;
+  name: string;
+  creator: string | null;
+  marketplaceStatus: string | null;
+  listingUrl: string | null;
+}
+
+/** The Airtable fields of a write, keyed by field id. Only the keys that are set. */
+export function caseWriteFields(write: PlagiarismCaseWrite): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(write) as Array<[keyof PlagiarismCaseWrite, unknown]>) {
+    if (value !== undefined) fields[PLAGIARISM_CASE_FIELDS[key]] = value;
+  }
+  return fields;
+}
+
+export class PlagiarismNoticeError extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -192,18 +252,25 @@ export interface AirtablePlagiarismCaseStoreOptions {
   apiKey: string;
   baseId?: string;
   tableId?: string;
+  /** The synced template table in the same base. */
+  templatesTableId?: string;
   fetch?: typeof fetch;
 }
 
 /** The case table over the Airtable REST API, with the token this deployment already holds. */
 export class AirtablePlagiarismCaseStore implements PlagiarismCaseStore {
   private readonly tableUrl: string;
+  private readonly templatesUrl: string;
+  private readonly recordUrl: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly options: AirtablePlagiarismCaseStoreOptions) {
     const baseId = options.baseId?.trim() || DEFAULT_PLAGIARISM_CASES_BASE_ID;
     const tableId = options.tableId?.trim() || DEFAULT_PLAGIARISM_CASES_TABLE_ID;
+    const templatesTableId = options.templatesTableId?.trim() || DEFAULT_PLAGIARISM_TEMPLATES_TABLE_ID;
     this.tableUrl = `https://api.airtable.com/v0/${baseId}/${tableId}`;
+    this.templatesUrl = `https://api.airtable.com/v0/${baseId}/${templatesTableId}`;
+    this.recordUrl = `https://airtable.com/${baseId}/${tableId}`;
     // A bare `fetch` stored on an object loses its `this` on Cloudflare Workers ("Illegal invocation").
     this.fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
   }
@@ -232,21 +299,53 @@ export class AirtablePlagiarismCaseStore implements PlagiarismCaseStore {
     return record ? mapPlagiarismCase(record as { id: string }) : null;
   }
 
-  async recordOffenderNotice(caseId: string, fields: { messageLink?: string; outcome?: string }): Promise<PlagiarismCase> {
-    const record = await this.request('PATCH', `/${encodeURIComponent(caseId)}`, {
-      returnFieldsByFieldId: true,
-      fields: {
-        ...(fields.messageLink ? { [PLAGIARISM_CASE_FIELDS.offenderMessageLink]: fields.messageLink } : {}),
-        ...(fields.outcome ? { [PLAGIARISM_CASE_FIELDS.outcome]: fields.outcome } : {}),
-      },
+  recordOffenderNotice(caseId: string, fields: { messageLink?: string; outcome?: string }): Promise<PlagiarismCase> {
+    return this.update(caseId, {
+      ...(fields.messageLink ? { offenderMessageLink: fields.messageLink } : {}),
+      ...(fields.outcome ? { outcome: fields.outcome } : {}),
     });
+  }
+
+  async findTemplateRows(name: string): Promise<TemplateSyncRow[]> {
+    const wanted = name.trim();
+    const params = new URLSearchParams({
+      returnFieldsByFieldId: 'true',
+      maxRecords: '10',
+      filterByFormula: `{${TEMPLATE_SYNC_NAME_FIELD}} = "${wanted.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`,
+    });
+    const body = (await this.request('GET', `?${params.toString()}`, undefined, false, this.templatesUrl)) as {
+      records?: Array<{ id: string; fields?: Record<string, unknown> }>;
+    };
+    return (body.records ?? [])
+      .map((record) => ({
+        id: record.id,
+        name: text(record.fields?.[TEMPLATE_SYNC_FIELDS.name]) ?? '',
+        creator: text(record.fields?.[TEMPLATE_SYNC_FIELDS.creator]),
+        marketplaceStatus: text(record.fields?.[TEMPLATE_SYNC_FIELDS.marketplaceStatus]),
+        listingUrl: text(record.fields?.[TEMPLATE_SYNC_FIELDS.listingUrl]),
+      }))
+      // The formula is a first cut; the name is compared again here.
+      .filter((row) => row.name.toLowerCase() === wanted.toLowerCase());
+  }
+
+  async create(fields: PlagiarismCaseWrite): Promise<PlagiarismCase> {
+    const record = await this.request('POST', '', { returnFieldsByFieldId: true, fields: caseWriteFields(fields) });
     return mapPlagiarismCase(record as { id: string });
   }
 
-  private async request(method: string, path: string, body?: unknown, notFoundIsNull = false): Promise<unknown> {
+  async update(caseId: string, fields: PlagiarismCaseWrite): Promise<PlagiarismCase> {
+    const record = await this.request('PATCH', `/${encodeURIComponent(caseId)}`, { returnFieldsByFieldId: true, fields: caseWriteFields(fields) });
+    return mapPlagiarismCase(record as { id: string });
+  }
+
+  caseUrl(caseId: string): string {
+    return `${this.recordUrl}/${caseId}`;
+  }
+
+  private async request(method: string, path: string, body?: unknown, notFoundIsNull = false, tableUrl = this.tableUrl): Promise<unknown> {
     let response: Response;
     try {
-      response = await this.fetchImpl(`${this.tableUrl}${path}`, {
+      response = await this.fetchImpl(`${tableUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${this.options.apiKey}`,
@@ -296,14 +395,14 @@ export interface PlagiarismNoticeConfig {
 
 type AssetReader = Pick<AirtableClient, 'getAssetById' | 'listVersionsForAsset'>;
 
-function jsonContent(value: unknown, isError = false) {
+export function jsonContent(value: unknown, isError = false) {
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }],
     ...(isError ? { isError: true } : {}),
   };
 }
 
-function asError(error: unknown) {
+export function asError(error: unknown) {
   if (error instanceof PlagiarismNoticeError || error instanceof AirtableClientError || error instanceof ReviewCommentsClientError) {
     return jsonContent(
       { ok: false, error: { code: error.code, message: error.message, status: error.status ?? 500, ...(error.details ? { details: error.details } : {}) } },
@@ -314,7 +413,7 @@ function asError(error: unknown) {
   return jsonContent({ ok: false, error: { code: 'UNEXPECTED_ERROR', message, status: 500 } }, true);
 }
 
-function requireStore(config: PlagiarismNoticeConfig): PlagiarismCaseStore {
+export function requireStore(config: Pick<PlagiarismNoticeConfig, 'getCaseStore'>): PlagiarismCaseStore {
   const store = config.getCaseStore?.() ?? null;
   if (!store) {
     throw new PlagiarismNoticeError('PLAGIARISM_CASES_NOT_CONFIGURED', 'The plagiarism case table is not connected on this deployment (no Airtable key).', 503);
@@ -323,7 +422,7 @@ function requireStore(config: PlagiarismNoticeConfig): PlagiarismCaseStore {
 }
 
 /** Cases hold a reporter's address and unproven claims about a creator, so a read needs a known reviewer. */
-function requireReviewer(getReviewer: () => ReviewerProfile | null): ReviewerProfile {
+export function requireReviewer(getReviewer: () => ReviewerProfile | null): ReviewerProfile {
   const reviewer = getReviewer();
   if (!reviewer) {
     throw new PlagiarismNoticeError('REVIEWER_IDENTITY_UNAVAILABLE', 'Plagiarism cases need a mapped reviewer identity.', 503);
@@ -365,7 +464,7 @@ export function describeCase(entry: PlagiarismCase, options: { full?: boolean; t
   };
 }
 
-function sameName(a: string, b: string): boolean {
+export function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
@@ -422,7 +521,7 @@ export function registerPlagiarismNoticeTools(
 
   server.tool(
     'template_review_plagiarism_cases',
-    'Read-only: plagiarism and copyright reports about Marketplace templates, newest first, from the help-desk Airtable table "DMCA & Plagirism" (base Asset Operations Scratch; the public report form and the help-desk triage write there). Each case gives the reported template, the creator, the review team\'s decision and outcome, and offender_notice: needed (no message to the creator is recorded, and a violation is decided or the template was delisted or the creator banned), sent, awaiting_decision, or not_required. state "needs_notice" lists open cases that wait for a notice; "open" (default) lists cases not marked resolved; "all" lists every case. Pass case_id to read one case in full, with the reporter\'s address. Never give a reporter\'s address or the text of a report to the reported creator. To notify the creator, use template_review_send_plagiarism_notice. Requires a mapped reviewer identity.',
+    'Read-only: plagiarism and copyright reports about Marketplace templates, newest first, from the help-desk Airtable table "DMCA & Plagirism" (base Asset Operations Scratch; the public report form and the help-desk triage write there). Each case gives the reported template, the creator, the review team\'s decision and outcome, and offender_notice: needed (no message to the creator is recorded, and a violation is decided or the template was delisted or the creator banned), sent, awaiting_decision, or not_required. state "needs_notice" lists open cases that wait for a notice; "open" (default) lists cases not marked resolved; "all" lists every case. Pass case_id to read one case in full, with the reporter\'s address. Never give a reporter\'s address or the text of a report to the reported creator. To file a report that is not in the table yet, use template_review_file_plagiarism_case; to record the decision, the evaluation or a note, use template_review_update_plagiarism_case; to notify the creator, use template_review_send_plagiarism_notice. Requires a mapped reviewer identity.',
     {
       case_id: recordIdSchema.optional().describe('One case, read in full.'),
       state: z.enum(['needs_notice', 'open', 'all']).default('open'),
@@ -463,7 +562,7 @@ export function registerPlagiarismNoticeTools(
 
   server.tool(
     'template_review_send_plagiarism_notice',
-    'CREATOR-FACING: send the creator of a reported template a plagiarism or copyright notice on the template\'s review comment thread, and record it on the case. The creator gets an email, reads the notice in the Asset Dashboard (Timeline tab of the template) and can answer there; no Zendesk ticket is opened. It works for a template that was reviewed before comment threads were in use. Call without confirm_send for a preview: recipient, version, thread state, the exact text, blockers, and a plan_token; nothing is written. Send only when the reviewer approved this exact text for this creator: call again with the same arguments, confirm_send=true and the plan_token. The case must hold a Decision or an Outcome (what the review team decided or did; a first contact can come before the final Decision, for example for a template that is delisted while the team looks into a report) and must link the template of asset_id. The send refuses when the version is in a "(No Notification)" status (the dashboard hides that thread; use template_review_create_ticket), when another draft waits on the thread (a release would send it too), when the asset has no creator email, when the case links more than one template (make one case for each template), or when the case already records a message to the creator. allow_repeat=true plans one more notice: run a new preview for it; the plan_token of a send that was made never posts again, it only sends an email that is still owed. The message is shown as written, with no greeting or sign-off added; **bold**, *italic*, links as [text](https://…) and lists are formatted. Do not name the reporter or quote the report unless the reviewer says to. On success the case gets "Message link (Offender)" and, when it has none, the Outcome "Notified Creator(s)"; a decided outcome such as "Delisted template" is kept. This tool does not delist (template_review_delist_template), does not answer the reporter, and does not mark the case resolved.',
+    'CREATOR-FACING: send the creator of a reported template a plagiarism or copyright notice on the template\'s review comment thread, and record it on the case. The creator gets an email, reads the notice in the Asset Dashboard (Timeline tab of the template) and can answer there; no Zendesk ticket is opened. It works for a template that was reviewed before comment threads were in use. Call without confirm_send for a preview: recipient, version, thread state, the exact text, blockers, and a plan_token; nothing is written. Send only when the reviewer approved this exact text for this creator: call again with the same arguments, confirm_send=true and the plan_token. The case must hold a Decision or an Outcome (what the review team decided or did; a first contact can come before the final Decision, for example for a template that is delisted while the team looks into a report) and must link the template of asset_id. The send refuses when the version is in a "(No Notification)" status (the dashboard hides that thread; use template_review_create_ticket), when another draft waits on the thread (a release would send it too), when the asset has no creator email, when the case links more than one template (make one case for each template), or when the case already records a message to the creator. allow_repeat=true plans one more notice: run a new preview for it; the plan_token of a send that was made never posts again, it only sends an email that is still owed. The message is shown as written, with no greeting or sign-off added; **bold**, *italic*, links as [text](https://…) and lists are formatted. Do not name the reporter or quote the report unless the reviewer says to. On success the case gets "Message link (Offender)" and, when it has none, the Outcome "Notified Creator(s)"; a decided outcome such as "Delisted template" is kept. This tool does not delist (template_review_delist_template), does not answer the reporter, and does not mark the case resolved (template_review_update_plagiarism_case does that).',
     {
       case_id: recordIdSchema.describe('Record id of the case in "DMCA & Plagirism" (template_review_plagiarism_cases).'),
       asset_id: recordIdSchema.describe('Template asset record id of the reported template (template_review_search_assets).'),
@@ -555,7 +654,7 @@ export function registerPlagiarismNoticeTools(
         if (entry.templateCount > 1) {
           blockers.push({
             code: 'CASE_LINKS_SEVERAL_TEMPLATES',
-            message: `The case links ${entry.templateCount} templates. A case records one message link, so a notice is tracked for one template. Make one case for each reported template, then send from the case of this template.`,
+            message: `The case links ${entry.templateCount} templates. A case records one message link, so a notice is tracked for one template. Make one case for each reported template (template_review_file_plagiarism_case), then send from the case of this template.`,
           });
         }
         // A first contact can come before the final Decision, for example when a template is delisted while the
@@ -563,7 +662,7 @@ export function registerPlagiarismNoticeTools(
         if (!entry.decision && !entry.outcome) {
           blockers.push({
             code: 'CASE_HAS_NO_DECISION_OR_OUTCOME',
-            message: 'The case has no Decision and no Outcome. Record on the case what the review team decided or did (for example the Outcome "Delisted template") before the creator is notified.',
+            message: 'The case has no Decision and no Outcome. Record on the case what the review team decided or did (for example the Outcome "Delisted template") with template_review_update_plagiarism_case before the creator is notified.',
           });
         }
         if (isSilentStatus(version.reviewStatus)) {

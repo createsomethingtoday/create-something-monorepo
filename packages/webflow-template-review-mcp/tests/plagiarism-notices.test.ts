@@ -114,6 +114,15 @@ function setup(options: {
       Object.assign(entry, { offenderMessageLink: fields.messageLink ?? entry.offenderMessageLink, outcome: fields.outcome ?? entry.outcome });
       return { ...entry };
     },
+    // The case tools use these; the notice tools do not.
+    findTemplateRows: async () => [],
+    create: async () => {
+      throw new Error('not used');
+    },
+    update: async () => {
+      throw new Error('not used');
+    },
+    caseUrl: (caseId) => `https://airtable.example/cases/${caseId}`,
   };
 
   const comments = {
