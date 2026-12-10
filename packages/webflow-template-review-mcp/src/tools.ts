@@ -60,6 +60,7 @@ import {
   registerCommunityQueueTools,
   type CommunityQueueConfig,
 } from './community-queue.js';
+import { PLAGIARISM_NOTICE_WRITE_TOOL_NAMES, registerPlagiarismNoticeTools, type PlagiarismCaseStore } from './plagiarism-notices.js';
 import { COMPREHENSIVE_REVIEW_LANE_IDS, EVIDENCE_LABELS, formatComprehensiveAgentReviewFeedback } from './comprehensive-review-feedback.js';
 import { COMPREHENSIVE_REVIEW_CONTRACT } from './comprehensive-review-contract.js';
 import { RUBRIC_DIMENSIONS } from './comprehensive-review-contract.js';
@@ -642,6 +643,12 @@ export interface ToolRuntimeConfig extends ValidationToolConfig {
    * when the binding is absent.
    */
   communityQueue?: CommunityQueueConfig;
+  /**
+   * Plagiarism and copyright cases (Airtable base Asset Operations Scratch,
+   * table "DMCA & Plagirism"). Returns null without an Airtable key; the
+   * plagiarism tools then fail closed with PLAGIARISM_CASES_NOT_CONFIGURED.
+   */
+  getPlagiarismCaseStore?: () => PlagiarismCaseStore | null;
 }
 
 /**
@@ -699,6 +706,8 @@ export const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   // Community response queue: draft and dismissal are internal; send posts a
   // public reply in the Marketplace Creators space.
   ...COMMUNITY_QUEUE_WRITE_TOOL_NAMES,
+  // Plagiarism notice: posts on the creator's thread, emails the creator and updates the case record.
+  ...PLAGIARISM_NOTICE_WRITE_TOOL_NAMES,
 ]);
 
 /**
@@ -1109,6 +1118,10 @@ export function registerTools(
   }
 
   registerCommunityQueueTools(server, getReviewer, runtimeConfig.communityQueue ?? {});
+  registerPlagiarismNoticeTools(server, getClient, getReviewer, {
+    getCaseStore: runtimeConfig.getPlagiarismCaseStore,
+    getReviewComments: () => reviewComments,
+  });
 
   server.tool('template_review_workflow', 'Reviewer onboarding guide — call this FIRST to learn the complete review workflow, tool sequence, analyzer interpretation, and decision criteria. No parameters needed.', {}, async () => ({
     content: [{ type: 'text' as const, text: REVIEW_WORKFLOW }],

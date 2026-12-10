@@ -30,6 +30,7 @@ import {
 } from '../src/reviewer-directory.js';
 import { registerTools } from '../src/tools.js';
 import { parseZendeskGroupId, ZendeskClient } from '../src/zendesk.js';
+import { buildPlagiarismCaseStore } from '../src/plagiarism-notices.js';
 import { buildReviewCommentsClient } from '../src/review-comments.js';
 import { handleThumbnailProxyRequest, THUMBNAIL_PROXY_PATH } from '../src/thumbnail-proxy.js';
 import {
@@ -120,6 +121,10 @@ interface Env {
   REVIEW_COMMENTS_API_KEY?: string;
   /** "airtable" when the Airtable automation sends decision feedback for templates; unset = this MCP sends it. */
   REVIEW_COMMENTS_DECISIONS?: string;
+  /** Airtable base of the plagiarism case table; unset = Asset Operations Scratch. AIRTABLE_API_KEY must reach it. */
+  PLAGIARISM_CASES_BASE_ID?: string;
+  /** Plagiarism case table; unset = "DMCA & Plagirism". */
+  PLAGIARISM_CASES_TABLE_ID?: string;
   /** cms:write site token for the Marketplace site (secret) — enables delist/relist. Infisical dev /webflow/template-marketplace TEMPLATE_MARKETPLACE. */
   MARKETPLACE_CMS_TOKEN?: string;
 }
@@ -208,6 +213,12 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
         decisionFeedbackByAutomation: this.env.REVIEW_COMMENTS_DECISIONS === 'airtable',
         marketplaceCms: { siteToken: this.env.MARKETPLACE_CMS_TOKEN },
         communityQueue: { getBinding: () => this.env.COMMUNITY_QUEUE ?? null },
+        getPlagiarismCaseStore: () =>
+          buildPlagiarismCaseStore({
+            apiKey: this.env.AIRTABLE_API_KEY,
+            baseId: this.env.PLAGIARISM_CASES_BASE_ID,
+            tableId: this.env.PLAGIARISM_CASES_TABLE_ID,
+          }),
         ...(this.env.BROWSER
           ? {
               screenshotCapture: {
