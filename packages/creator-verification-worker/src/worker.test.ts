@@ -210,6 +210,52 @@ describe('sessions and the attempt limit', () => {
   });
 });
 
+describe('reason (contract v1.3)', () => {
+  async function failWith(status: string, last_error: { code: string; reason?: string } | null) {
+    const id = (await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL })).body.session_id;
+    stripe.state.sessions[id] = { status, last_error };
+    const res = await send(signedWebhook(stripeEvent(`evt_test_${status}_${last_error?.code}`, `identity.verification_session.${status}`, id, status)));
+    expect(res.status).toBe(200);
+    return (await post('/v1/status', { email: EMAIL })).body;
+  }
+  it('is null with no session and while pending', async () => {
+    expect((await post('/v1/status', { email: EMAIL })).body.reason).toBeNull();
+    await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL });
+    expect((await post('/v1/status', { email: EMAIL })).body.reason).toBeNull();
+  });
+  it.each([
+    ['document_expired', 'document_expired'],
+    ['document_type_not_supported', 'document_type_not_supported'],
+    ['document_unverified_other', 'document_unreadable'],
+    ['selfie_face_mismatch', 'selfie_mismatch'],
+    ['under_supported_age', 'under_supported_age'],
+    ['country_not_supported', 'country_not_supported'],
+    ['consent_declined', 'consent_declined']
+  ])('requires_input with Stripe code %s gives reason %s', async (code, plain) => {
+    expect(await failWith('requires_input', { code })).toMatchObject({ status: 'requires_input', reason: plain });
+  });
+  it('a canceled session with a code gives its reason', async () => {
+    expect(await failWith('canceled', { code: 'consent_declined' })).toMatchObject({ status: 'canceled', reason: 'consent_declined' });
+  });
+  it('an unknown Stripe code, or no last_error, gives "other"', async () => {
+    expect((await failWith('requires_input', { code: 'a_new_code_stripe_adds_later' })).reason).toBe('other');
+    env = makeEnv();
+    expect((await failWith('requires_input', null)).reason).toBe('other');
+  });
+  it('is null when verified, and a later verified session clears an older reason', async () => {
+    await failWith('requires_input', { code: 'document_expired' });
+    await verifyEmail(EMAIL, 'Jane', 'Example', 'evt_test_after_fail');
+    expect((await post('/v1/status', { email: EMAIL })).body).toMatchObject({ status: 'verified', reason: null });
+  });
+  it('stores only the plain code, never Stripe text', async () => {
+    await failWith('requires_input', { code: 'selfie_face_mismatch', reason: 'The selfie did not match the photo on the ID (Stripe text)' });
+    const rows = JSON.stringify((await env.DB.prepare('SELECT * FROM sessions').all()).results);
+    expect(rows).toContain('selfie_mismatch');
+    expect(rows).not.toContain('Stripe text');
+    expect(rows).not.toContain('selfie_face_mismatch');
+  });
+});
+
 describe('Stripe webhook', () => {
   it('401 for a bad signature or a stale timestamp, and changes nothing', async () => {
     const id = (await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL })).body.session_id;

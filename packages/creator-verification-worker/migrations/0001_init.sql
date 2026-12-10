@@ -6,6 +6,7 @@ CREATE TABLE sessions (
   email       TEXT NOT NULL,
   status      TEXT NOT NULL,   -- pending | processing | requires_input | canceled | verified
   verified_at TEXT,
+  reason      TEXT,            -- plain reason code (see src/reason.ts), only for requires_input | canceled
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );

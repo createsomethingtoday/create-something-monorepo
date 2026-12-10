@@ -21,6 +21,7 @@ export interface StripeSession {
   id: string;
   status: string;
   url?: string | null;
+  last_error?: { code?: string | null } | null;
   verified_outputs?: { first_name?: string | null; last_name?: string | null } | null;
 }
 

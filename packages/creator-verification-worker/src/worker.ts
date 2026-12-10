@@ -15,6 +15,7 @@
  */
 
 import { matchLegalName, type NameMatch } from './name-match.ts';
+import { mapStripeReason, plainReason, type Reason } from './reason.ts';
 import {
   StripeError,
   createVerificationSession,
@@ -148,6 +149,8 @@ interface State {
   consumed: boolean;
   consumedAt: string | null;
   profileRef: string | null;
+  /** Plain reason code of the latest session, only for requires_input and canceled. */
+  reason: Reason | null;
   attemptsToday: number;
 }
 
@@ -157,10 +160,10 @@ async function readState(env: Env, email: string, now: Date): Promise<State> {
     db.prepare('SELECT approved_at FROM manual_approvals WHERE email = ?').bind(email).first<{ approved_at: string }>(),
     db
       .prepare(
-        'SELECT session_id, status, verified_at FROM sessions WHERE email = ? ORDER BY created_at DESC, rowid DESC'
+        'SELECT session_id, status, verified_at, reason FROM sessions WHERE email = ? ORDER BY created_at DESC, rowid DESC'
       )
       .bind(email)
-      .all<{ session_id: string; status: string; verified_at: string | null }>(),
+      .all<{ session_id: string; status: string; verified_at: string | null; reason: string | null }>(),
     db
       .prepare('SELECT profile_ref, consumed_at FROM consumptions WHERE email = ?')
       .bind(email)
@@ -177,6 +180,7 @@ async function readState(env: Env, email: string, now: Date): Promise<State> {
   let method: Method | null = null;
   let verifiedAt: string | null = null;
   let verifiedSessionId: string | null = null;
+  let reason: Reason | null = null;
   if (manual) {
     status = 'verified';
     method = 'manual';
@@ -188,6 +192,7 @@ async function readState(env: Env, email: string, now: Date): Promise<State> {
     verifiedSessionId = verifiedRow.session_id;
   } else if (rows[0] && SESSION_STATUSES.has(rows[0].status)) {
     status = rows[0].status as Status;
+    if (status === 'requires_input' || status === 'canceled') reason = plainReason(rows[0].reason);
   }
   return {
     status,
@@ -197,6 +202,7 @@ async function readState(env: Env, email: string, now: Date): Promise<State> {
     consumed: Boolean(consumption),
     consumedAt: consumption?.consumed_at ?? null,
     profileRef: consumption?.profile_ref ?? null,
+    reason,
     attemptsToday: attempts?.n ?? 0
   };
 }
@@ -224,6 +230,7 @@ function statusBody(
     consumed: state.consumed,
     consumed_at: state.consumedAt,
     profile_ref: state.profileRef,
+    reason: state.reason,
     attempts_today: state.attemptsToday,
     attempts_left: Math.max(0, MAX_ATTEMPTS_PER_DAY - state.attemptsToday),
     mode: getMode(env),
@@ -405,10 +412,19 @@ async function handleWebhook(request: Request, env: Env, deps: Deps): Promise<Re
     await env.DB
       .prepare(
         `UPDATE sessions SET status = ?1, updated_at = ?2,
-           verified_at = CASE WHEN ?1 = 'verified' THEN COALESCE(verified_at, ?2) ELSE NULL END
+           verified_at = CASE WHEN ?1 = 'verified' THEN COALESCE(verified_at, ?2) ELSE NULL END,
+           reason = ?4
          WHERE session_id = ?3 AND (status != 'verified' OR ?1 = 'verified')`
       )
-      .bind(session.status, stamp, sessionId)
+      .bind(
+        session.status,
+        stamp,
+        sessionId,
+        // Only the plain code is stored, never Stripe's text.
+        session.status === 'requires_input' || session.status === 'canceled'
+          ? mapStripeReason(session.last_error?.code)
+          : null
+      )
       .run();
     return json({ received: true });
   } catch (error) {
