@@ -40,7 +40,7 @@ function comment(overrides: Partial<ReviewComment> = {}): ReviewComment {
 
 function createAirtable(version: Record<string, unknown> = {}) {
   return {
-    getVersionById: vi.fn().mockResolvedValue({ versionId: VERSION, assetId: ASSET, versionNumber: 3, ...version }),
+    getVersionById: vi.fn().mockResolvedValue({ versionId: VERSION, assetId: ASSET, versionNumber: 3, reviewer: { id: 'usrTEST', email: REVIEWER_EMAIL }, ...version }),
     getAssetById: vi.fn().mockResolvedValue({ assetId: ASSET, appName: 'Example App' }),
     updateVersionReview: vi.fn().mockResolvedValue({ versionId: VERSION, reviewStatus: 'saved' }),
   };
@@ -49,6 +49,16 @@ function createAirtable(version: Record<string, unknown> = {}) {
 function createComments() {
   return {
     listVersion: vi.fn().mockResolvedValue([] as ReviewComment[]),
+    listEvents: vi.fn().mockResolvedValue([] as unknown[]),
+    getSummary: vi.fn().mockResolvedValue(null as unknown),
+    metrics: vi.fn().mockResolvedValue({
+      from: '1970-01-01T00:00:00.000Z',
+      to: '2026-12-01T00:00:00.000Z',
+      totals: { written: 4, sent: 3, draft: 1, internal: 0, versions: 2, assets: 2 },
+      creatorReplies: 5,
+      reviewers: [{ email: REVIEWER_EMAIL, written: 4, sent: 3, draft: 1, internal: 0, versions: 2, assets: 2 }],
+    }),
+    search: vi.fn().mockResolvedValue({ comments: [] as ReviewComment[], nextCursor: null as string | null }),
     add: vi.fn().mockResolvedValue(comment()),
     edit: vi.fn().mockResolvedValue(comment({ body: 'edited' })),
     remove: vi.fn().mockResolvedValue({ deleted: 'comment-1' }),
@@ -95,6 +105,8 @@ function setup(
 
 const COMMENT_TOOLS = [
   'app_review_list_comments',
+  'app_review_comment_metrics',
+  'app_review_search_comments',
   'app_review_add_comment',
   'app_review_edit_comment',
   'app_review_delete_comment',
@@ -157,6 +169,8 @@ describe('comment tools', () => {
     const { run, comments } = setup({ email: null });
     for (const [tool, args] of [
       ['app_review_list_comments', { version_id: VERSION }],
+      ['app_review_comment_metrics', { reviewer: 'me' }],
+      ['app_review_search_comments', { reviewer: 'me' }],
       ['app_review_add_comment', { version_id: VERSION, body: 'note', visibility: 'draft' }],
       ['app_review_edit_comment', { comment_id: 'comment-1', body: 'x' }],
       ['app_review_delete_comment', { comment_id: 'comment-1' }],
@@ -192,6 +206,132 @@ describe('comment tools', () => {
     );
     const result = await run('app_review_edit_comment', { comment_id: 'comment-1', body: 'x' });
     expect(result.error).toMatchObject({ code: 'REVIEW_COMMENTS_REQUEST_FAILED', status: 403 });
+  });
+});
+
+describe('draft comments need the assigned reviewer', () => {
+  const draft = { version_id: VERSION, body: 'note', visibility: 'draft' };
+
+  it('refuses a draft when another reviewer is assigned', async () => {
+    const airtable = createAirtable({ reviewer: { id: 'usrOTHER', email: 'other@example.com' } });
+    const { run, comments } = setup({ airtable });
+    const result = await run('app_review_add_comment', draft);
+    expect(result.error).toMatchObject({ code: 'REVIEWER_NOT_ASSIGNED', status: 403 });
+    expect(comments!.add).not.toHaveBeenCalled();
+  });
+
+  it('refuses a draft when nobody is assigned, or the assignee has no email', async () => {
+    for (const reviewer of [null, { id: 'usrNOEMAIL' }]) {
+      const { run, comments } = setup({ airtable: createAirtable({ reviewer }) });
+      expect((await run('app_review_add_comment', draft)).error.code).toBe('REVIEWER_NOT_ASSIGNED');
+      expect(comments!.add).not.toHaveBeenCalled();
+    }
+  });
+
+  it('accepts a draft from the assigned reviewer, compared without case', async () => {
+    const airtable = createAirtable({ reviewer: { id: 'usrTEST', email: 'Reviewer@Example.com' } });
+    const { run, comments } = setup({ airtable });
+    expect((await run('app_review_add_comment', draft)).ok).toBe(true);
+    expect(comments!.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets any signed-in reviewer leave an internal note', async () => {
+    const airtable = createAirtable({ reviewer: { id: 'usrOTHER', email: 'other@example.com' } });
+    const { run, comments } = setup({ airtable });
+    expect((await run('app_review_add_comment', { ...draft, visibility: 'internal' })).ok).toBe(true);
+    expect(comments!.add).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('list_comments events and decision summary', () => {
+  it('returns events and the decision summary beside the comments', async () => {
+    const { run, comments } = setup();
+    const summary = { qualityRating: 'Good', improvementAreas: ['Install'], nextSteps: 'Fix the link.' };
+    const started = { type: 'review_started', createdAt: '2026-11-20T00:00:00.000Z', emailSent: true };
+    comments!.getSummary.mockResolvedValue(summary);
+    comments!.listEvents.mockResolvedValue([started]);
+    comments!.listVersion.mockResolvedValue([comment()]);
+    const result = await run('app_review_list_comments', { version_id: VERSION });
+    expect(result.data.decision_summary).toEqual(summary);
+    expect(result.data.events).toEqual([started]);
+    expect(result.data.empty_note).toBeUndefined();
+    expect(comments!.listEvents).toHaveBeenCalledWith(VERSION, REVIEWER_EMAIL);
+    expect(comments!.getSummary).toHaveBeenCalledWith(VERSION, REVIEWER_EMAIL);
+  });
+
+  it('keeps the comments when the events or summary read fails', async () => {
+    const { run, comments } = setup();
+    comments!.listVersion.mockResolvedValue([comment()]);
+    comments!.listEvents.mockRejectedValue(new Error('events did not respond'));
+    comments!.getSummary.mockRejectedValue(new Error('summary did not respond'));
+    const result = await run('app_review_list_comments', { version_id: VERSION });
+    expect(result.ok).toBe(true);
+    expect(result.data.comments).toHaveLength(1);
+    expect(result.data.events).toEqual([]);
+    expect(result.data.events_error).toMatch(/events did not respond/);
+    expect(result.data.decision_summary).toBeNull();
+    expect(result.data.decision_summary_error).toMatch(/summary did not respond/);
+  });
+
+  it('says an empty thread is not proof that no feedback was sent', async () => {
+    const { run } = setup();
+    expect((await run('app_review_list_comments', { version_id: VERSION })).data.empty_note).toMatch(/does not mean no feedback/);
+  });
+});
+
+describe('comment_metrics', () => {
+  it('counts the signed-in reviewer by default and hides the per-reviewer rows', async () => {
+    const { run, comments } = setup();
+    const result = await run('app_review_comment_metrics', { reviewer: 'me' });
+    expect(comments!.metrics).toHaveBeenCalledWith(REVIEWER_EMAIL, { author: REVIEWER_EMAIL });
+    expect(result.data).toMatchObject({ reviewer: REVIEWER_EMAIL, from: null, written: 4, sent: 3 });
+    expect(result.data.reviewers).toBeUndefined();
+  });
+
+  it('lists every reviewer for "all", takes a window and an email, and refuses other values', async () => {
+    const { run, comments } = setup();
+    const all = await run('app_review_comment_metrics', { reviewer: 'all', start_date: '2026-11-01', end_date: '2026-11-15' });
+    expect(comments!.metrics).toHaveBeenCalledWith(REVIEWER_EMAIL, { from: '2026-11-01T00:00:00.000Z', to: '2026-11-16T00:00:00.000Z' });
+    expect(all.data.developer_replies).toBe(5);
+    expect(all.data.reviewers).toEqual([{ reviewer: REVIEWER_EMAIL, written: 4, sent: 3, draft: 1, internal: 0, versions: 2, assets: 2 }]);
+    await run('app_review_comment_metrics', { reviewer: ' Other@Example.com ' });
+    expect(comments!.metrics).toHaveBeenLastCalledWith(REVIEWER_EMAIL, { author: 'other@example.com' });
+    expect((await run('app_review_comment_metrics', { reviewer: 'everyone' })).error.code).toBe('INVALID_REVIEWER');
+  });
+});
+
+describe('search_comments', () => {
+  it('maps kind to the service filters and returns compact rows', async () => {
+    const { run, comments } = setup();
+    comments!.search.mockResolvedValue({
+      comments: [comment({ visibility: 'released', releasedAt: '2026-11-14T00:00:00.000Z', body: 'x'.repeat(500) })],
+      nextCursor: 'next-1',
+    });
+    const result = await run('app_review_search_comments', { reviewer: 'me', kind: 'sent', asset_id: ASSET, limit: 5, body_chars: 100 });
+    expect(comments!.search).toHaveBeenCalledWith(REVIEWER_EMAIL, {
+      author: REVIEWER_EMAIL,
+      assetRef: ASSET,
+      authorRole: 'reviewer',
+      visibility: 'released',
+      limit: 5,
+    });
+    expect(result.data.next_cursor).toBe('next-1');
+    expect(result.data.comments[0]).toMatchObject({ kind: 'sent', version_id: VERSION, asset_id: ASSET, sent_at: '2026-11-14T00:00:00.000Z', body_chars: 500 });
+    expect(result.data.comments[0].body.length).toBeLessThan(110);
+  });
+
+  it('filters developer replies by role, and by author only when an email is given', async () => {
+    const { run, comments } = setup();
+    await run('app_review_search_comments', { reviewer: 'me', kind: 'developer_reply', cursor: 'c1', limit: 20 });
+    expect(comments!.search).toHaveBeenLastCalledWith(REVIEWER_EMAIL, { authorRole: 'creator', limit: 20, cursor: 'c1' });
+    await run('app_review_search_comments', { reviewer: 'all', kind: 'draft', limit: 20 });
+    expect(comments!.search).toHaveBeenLastCalledWith(REVIEWER_EMAIL, { authorRole: 'reviewer', visibility: 'draft', limit: 20 });
+  });
+
+  it('labels a developer reply as developer_reply', async () => {
+    const { run, comments } = setup();
+    comments!.search.mockResolvedValue({ comments: [comment({ authorRole: 'creator', visibility: 'released' })], nextCursor: null });
+    expect((await run('app_review_search_comments', { reviewer: 'all' })).data.comments[0].kind).toBe('developer_reply');
   });
 });
 

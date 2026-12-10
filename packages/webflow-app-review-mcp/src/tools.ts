@@ -44,7 +44,9 @@ import {
   ReviewCommentsClientError,
   type ReleaseNotice,
   type ReleaseNotification,
+  type DecisionSummary,
   type ReviewComment,
+  type ReviewEvent,
   type ReviewCommentsClient,
   type ReviewOutcome,
   splitCommentBody,
@@ -255,6 +257,86 @@ function requireReviewerEmail(getReviewer: ReviewerFactory): string {
     );
   }
   return email;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const commentWindowShape = {
+  days: z.number().int().min(1).max(366).optional().describe('The last N days, ending now or at end_date. Ignored when start_date is set.'),
+  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('First day, UTC (YYYY-MM-DD).'),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Last day, UTC, included (YYYY-MM-DD).'),
+};
+
+const commentReviewerSchema = z
+  .string()
+  .min(1)
+  .max(254)
+  .default('me')
+  .describe('"me" (default) for the signed-in reviewer, "all" for every reviewer, or one reviewer\'s email.');
+
+/** The window for the comment service. With no input it is all time. */
+export function commentWindow(
+  input: { days?: number; start_date?: string; end_date?: string },
+  now: Date = new Date(),
+): { from?: string; to?: string } {
+  const end = input.end_date ? Date.parse(`${input.end_date}T00:00:00Z`) + DAY_MS : undefined;
+  const to = end === undefined ? undefined : new Date(end).toISOString();
+  if (input.start_date) return { from: `${input.start_date}T00:00:00.000Z`, ...(to ? { to } : {}) };
+  if (input.days) return { from: new Date((end ?? now.getTime()) - input.days * DAY_MS).toISOString(), ...(to ? { to } : {}) };
+  return to ? { to } : {};
+}
+
+/** The author to filter on: undefined for every reviewer. */
+function commentAuthor(reviewer: string, actorEmail: string): string | undefined {
+  const value = reviewer.trim().toLowerCase();
+  if (value === 'me') return actorEmail.toLowerCase();
+  if (value === 'all') return undefined;
+  if (!EMAIL_SHAPE.test(value)) {
+    throw new AirtableClientError('INVALID_REVIEWER', 'reviewer must be "me", "all", or an email address.', 400);
+  }
+  return value;
+}
+
+type CommentKind = 'sent' | 'draft' | 'internal' | 'developer_reply';
+
+function commentKind(comment: ReviewComment): CommentKind {
+  if (comment.authorRole === 'creator') return 'developer_reply';
+  return comment.visibility === 'released' ? 'sent' : comment.visibility;
+}
+
+/** One comment for a list: short keys, no nulls, the body cut to `bodyChars`. */
+function compactComment(comment: ReviewComment, bodyChars: number): Record<string, unknown> {
+  const cut = comment.body.length > bodyChars;
+  return {
+    id: comment.id,
+    version_id: comment.versionRef,
+    asset_id: comment.assetRef,
+    author: comment.authorEmail,
+    kind: commentKind(comment),
+    created_at: comment.createdAt,
+    ...(comment.releasedAt && comment.releasedAt !== comment.createdAt ? { sent_at: comment.releasedAt } : {}),
+    ...(comment.resolution !== 'open' ? { resolution: comment.resolution } : {}),
+    ...(comment.parentId ? { parent_id: comment.parentId } : {}),
+    ...(comment.rubricRef ? { rubric_ref: comment.rubricRef } : {}),
+    body: cut ? `${comment.body.slice(0, bodyChars).trimEnd()}\u2026` : comment.body,
+    ...(cut ? { body_chars: comment.body.length } : {}),
+  };
+}
+
+/** A draft comment is the assigned reviewer's to write. Assignment is kept in Airtable; compare by email. */
+function requireAssignedReviewer(version: AppReviewVersion, actorEmail: string): void {
+  const assigned = version.reviewer?.email?.trim().toLowerCase();
+  if (!assigned || assigned !== actorEmail.trim().toLowerCase()) {
+    throw new AirtableClientError(
+      'REVIEWER_NOT_ASSIGNED',
+      version.reviewer
+        ? 'A draft comment needs you to be the assigned reviewer of this version. Another reviewer (or an unverifiable one) is assigned; leave an internal note instead, or ask an operator to assign you in Airtable.'
+        : 'A draft comment needs you to be the assigned reviewer of this version, and nobody is assigned. Assign yourself in Airtable first, or leave an internal note.',
+      403,
+      { version_id: version.versionId },
+    );
+  }
 }
 
 function requireVersionAssetId(version: AppReviewVersion): string {
@@ -1390,16 +1472,109 @@ export function registerTools(
 
     tool(
       'app_review_list_comments',
-      'Read-only: every review comment on an app version (drafts, internal notes, released feedback, and developer replies), oldest first. Needs a signed-in reviewer.',
+      'Read-only: every review comment on an app version (drafts, internal notes, released feedback, and developer replies), oldest first, plus decision_summary: the quality rating, improvement areas and next-step text the service sends to the developer with the feedback (null when none is set), plus events: what the service told the developer about the review outside the comments, such as review_started, each with its time and whether the email was sent. Needs a signed-in reviewer. An empty comments list means the comments service was read and holds no review comment for this version (an empty_note in the result says so); it does not mean no feedback was sent, because feedback can be in the Review Feedback field (app_review_get_version) or the linked Zendesk ticket (app_review_get_ticket_thread).',
       { version_id: z.string().min(1) },
       async ({ version_id }) => {
         try {
           const actorEmail = requireReviewerEmail(getReviewer);
           const version = await requireAppVersion(getClient(), version_id);
+          const comments = await reviewComments.listVersion(version_id, actorEmail);
+          // A failed events or summary read must not hide the comments.
+          let events: ReviewEvent[] = [];
+          let eventsError: string | undefined;
+          try {
+            events = await reviewComments.listEvents(version_id, actorEmail);
+          } catch (error) {
+            eventsError = error instanceof Error ? error.message : String(error);
+          }
+          let decisionSummary: DecisionSummary | null = null;
+          let decisionSummaryError: string | undefined;
+          try {
+            decisionSummary = await reviewComments.getSummary(version_id, actorEmail);
+          } catch (error) {
+            decisionSummaryError = error instanceof Error ? error.message : String(error);
+          }
           return asSuccess({
             version_id,
             asset_id: version.assetId,
-            comments: await reviewComments.listVersion(version_id, actorEmail),
+            comments,
+            decision_summary: decisionSummary,
+            ...(decisionSummaryError ? { decision_summary_error: decisionSummaryError } : {}),
+            events,
+            ...(eventsError ? { events_error: eventsError } : {}),
+            ...(comments.length === 0
+              ? {
+                  empty_note:
+                    'The comments service was read and holds no review comment for this version. That does not mean no feedback was sent: feedback can be in the Review Feedback field of the version (app_review_get_version) or in the linked Zendesk ticket (app_review_get_ticket_thread). A version that was reviewed before the comments service was used has no comments here.',
+                }
+              : {}),
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    tool(
+      'app_review_comment_metrics',
+      'Read-only: how many review comments a reviewer wrote and sent to developers, in one call. Use this for "how many comments have I sent"; do not tally app_review_list_comments results. Returns written (created in the window), sent (released to the developer in the window), draft and internal (written in the window, still in that state), and the versions and assets the comments are on. reviewer "all" adds one row per reviewer and the count of developer replies. With no dates the window is all time. Counts cover the review comment threads only: feedback that went through a Zendesk ticket or the Airtable Review Feedback field is not counted. Needs a signed-in reviewer.',
+      { reviewer: commentReviewerSchema, ...commentWindowShape },
+      async ({ reviewer, days, start_date, end_date }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const author = commentAuthor(reviewer, actorEmail);
+          const metrics = await reviewComments.metrics(actorEmail, { ...commentWindow({ days, start_date, end_date }), ...(author ? { author } : {}) });
+          return asSuccess({
+            reviewer: author ?? 'all',
+            from: metrics.from.startsWith('1970-') ? null : metrics.from,
+            to: metrics.to,
+            ...metrics.totals,
+            ...(author
+              ? {}
+              : {
+                  developer_replies: metrics.creatorReplies,
+                  reviewers: metrics.reviewers.map(({ email, ...counts }) => ({ reviewer: email, ...counts })),
+                }),
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    tool(
+      'app_review_search_comments',
+      'Read-only: review comments across app versions, newest first. Use it to read what a reviewer wrote or sent ("show my last comments"), every comment on one asset across its versions (asset_id with reviewer "all"), or developer replies (kind "developer_reply"). Bodies are cut to body_chars; raise it, or call app_review_list_comments with the version_id, to read a comment in full. For counts use app_review_comment_metrics. Each row has id, version_id, asset_id, author, kind, created_at and body (plus sent_at, resolution, parent_id, rubric_ref when set; body_chars when cut). Pass next_cursor back as cursor for the next page. Needs a signed-in reviewer.',
+      {
+        reviewer: commentReviewerSchema,
+        kind: z
+          .enum(['sent', 'draft', 'internal', 'developer_reply'])
+          .optional()
+          .describe('sent = released to the developer; draft = waiting for release; internal = reviewer-only note; developer_reply = written by the developer (the reviewer filter then applies only when it is an email).'),
+        asset_id: z.string().min(1).max(64).optional().describe('Only comments on this app asset, across its versions.'),
+        ...commentWindowShape,
+        limit: z.number().int().min(1).max(100).default(20),
+        cursor: z.string().min(1).max(120).optional(),
+        body_chars: z.number().int().min(40).max(20_000).default(300),
+      },
+      async ({ reviewer, kind, asset_id, days, start_date, end_date, limit, cursor, body_chars }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const developerReplies = kind === 'developer_reply';
+          const author = developerReplies && reviewer.trim().toLowerCase() === 'me' ? undefined : commentAuthor(reviewer, actorEmail);
+          const page = await reviewComments.search(actorEmail, {
+            ...commentWindow({ days, start_date, end_date }),
+            ...(author ? { author } : {}),
+            ...(asset_id ? { assetRef: asset_id } : {}),
+            ...(kind ? { authorRole: developerReplies ? 'creator' : 'reviewer' } : {}),
+            ...(kind && !developerReplies ? { visibility: kind === 'sent' ? 'released' : kind } : {}),
+            limit,
+            ...(cursor ? { cursor } : {}),
+          });
+          return asSuccess({
+            count: page.comments.length,
+            next_cursor: page.nextCursor,
+            comments: page.comments.map((comment) => compactComment(comment, body_chars)),
           });
         } catch (error) {
           return asError(error);
@@ -1409,7 +1584,7 @@ export function registerTools(
 
     tool(
       'app_review_add_comment',
-      'Reviewer write: add a review comment to an app version. "draft" (default) is feedback for the developer; it stays hidden until app_review_release_feedback, request_changes, approve, or reject releases it. "internal" is a reviewer-only note; it is never shown to the developer. The asset comes from the version record, not from input.',
+      'Reviewer write: add a review comment to an app version. "draft" (default) is feedback for the developer; it stays hidden until app_review_release_feedback, request_changes, approve, or reject releases it, and needs you to be the assigned reviewer of the version (a draft from anyone else is refused with REVIEWER_NOT_ASSIGNED). "internal" is a reviewer-only note any signed-in reviewer may leave; it is never shown to the developer. The asset comes from the version record, not from input.',
       {
         version_id: z.string().min(1),
         body: z.string().min(1).max(20_000),
@@ -1422,6 +1597,7 @@ export function registerTools(
         try {
           const actorEmail = requireReviewerEmail(getReviewer);
           const version = await requireAppVersion(getClient(), version_id);
+          if (visibility === 'draft') requireAssignedReviewer(version, actorEmail);
           const comment = await reviewComments.add(version_id, actorEmail, {
             assetRef: requireVersionAssetId(version),
             body: body.trim(),
