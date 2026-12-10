@@ -25,6 +25,7 @@ CREATE TABLE attempts (
 CREATE TABLE consumptions (
   email       TEXT PRIMARY KEY,
   profile_ref TEXT NOT NULL,
+  method      TEXT NOT NULL DEFAULT 'stripe', -- stripe | manual: the pass that was used
   consumed_at TEXT NOT NULL
 );
 

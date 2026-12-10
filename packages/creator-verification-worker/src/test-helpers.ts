@@ -61,11 +61,12 @@ export interface StripeMockState {
   idempotencyKeys: string[];
   failReads: boolean;
   failCreate: boolean;
+  failCreateNetwork: boolean;
 }
 
 /** A fake Stripe: create and read of Identity sessions. Records every call. */
 export function stripeMock(): { fetch: Deps['fetch']; state: StripeMockState; calls: string[] } {
-  const state: StripeMockState = { sessions: {}, created: 0, idempotencyKeys: [], failReads: false, failCreate: false };
+  const state: StripeMockState = { sessions: {}, created: 0, idempotencyKeys: [], failReads: false, failCreate: false, failCreateNetwork: false };
   const calls: string[] = [];
   const fetchFn = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
@@ -73,6 +74,7 @@ export function stripeMock(): { fetch: Deps['fetch']; state: StripeMockState; ca
     const headers = init?.headers as Record<string, string>;
     if (headers.Authorization !== `Bearer ${STRIPE_KEY}`) return new Response('{}', { status: 401 });
     if (init?.method === 'POST' && url.pathname === '/v1/identity/verification_sessions') {
+      if (state.failCreateNetwork) throw new TypeError('network');
       if (state.failCreate) return new Response('{}', { status: 500 });
       const key = headers['Idempotency-Key'];
       state.idempotencyKeys.push(key);

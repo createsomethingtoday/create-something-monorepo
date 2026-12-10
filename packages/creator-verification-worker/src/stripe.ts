@@ -1,7 +1,19 @@
 const STRIPE_API = 'https://api.stripe.com/v1';
 const encoder = new TextEncoder();
 
-export class StripeError extends Error {}
+export class StripeError extends Error {
+  /**
+   * True for a transport failure (no answer from Stripe): a retry with the same idempotency key is right.
+   * False when Stripe answered with an error: Stripe saves that answer for the key, so a retry
+   * with the same key gets the same error.
+   */
+  constructor(
+    message: string,
+    readonly transport = false
+  ) {
+    super(message);
+  }
+}
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -85,7 +97,7 @@ async function stripeRequest(
       signal: AbortSignal.timeout(8000)
     });
   } catch {
-    throw new StripeError('Stripe request failed');
+    throw new StripeError('Stripe request failed', true);
   }
   if (!response.ok) throw new StripeError(`Stripe returned ${response.status}`);
   let data: unknown;

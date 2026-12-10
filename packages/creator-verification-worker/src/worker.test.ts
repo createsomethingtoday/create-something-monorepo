@@ -177,17 +177,28 @@ describe('sessions and the attempt limit', () => {
     expect(rows).toEqual([{ attempt: 1 }, { attempt: 2 }, { attempt: 3 }]);
     expect((await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL })).res.status).toBe(429);
   });
-  it('a Stripe failure gives the attempt back and a retry uses the same idempotency key', async () => {
-    stripe.state.failCreate = true;
+  it('a network failure to Stripe gives the attempt back; a retry uses the same idempotency key', async () => {
+    stripe.state.failCreateNetwork = true;
     const failed = await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL });
     expect(failed.res.status).toBe(502);
-    stripe.state.failCreate = false;
+    expect(failed.body.error).toBe('stripe_unavailable');
+    stripe.state.failCreateNetwork = false;
     const ok = await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL });
     expect(ok.body.attempts_today).toBe(1);
     // key derived from email + day + attempt number: two different attempts give two different keys
     await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL });
     expect(new Set(stripe.state.idempotencyKeys).size).toBe(2);
     expect(stripe.state.idempotencyKeys.every((k) => /^[0-9a-f]{64}$/.test(k))).toBe(true);
+  });
+  it('an error answer from Stripe keeps the slot used, so the same key is not replayed for the whole day', async () => {
+    stripe.state.failCreate = true;
+    const failed = await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL });
+    expect(failed.res.status).toBe(502);
+    stripe.state.failCreate = false;
+    const ok = await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL });
+    expect(ok.res.status).toBe(201);
+    expect(ok.body.attempts_today).toBe(2);
+    expect(stripe.state.idempotencyKeys.length).toBe(1);
   });
   it('200 with the status body (no new session) when already verified', async () => {
     await verifyEmail();
@@ -294,6 +305,7 @@ describe('consume: one pass makes one profile', () => {
     const first = await post('/v1/consume', { email: EMAIL, legal_name: 'Example, Jane Q.', profile_ref: 'sub-1' });
     expect(first.res.status).toBe(200);
     expect(first.body).toMatchObject({ consumed: true, profile_ref: 'sub-1', pass: true });
+    expect((await env.DB.prepare('SELECT method FROM consumptions').first())).toEqual({ method: 'stripe' });
     const again = await post('/v1/consume', { email: EMAIL, legal_name: 'Jane Example', profile_ref: 'sub-1' });
     expect(again.res.status).toBe(200);
     expect(again.body.consumed).toBe(true);
@@ -325,6 +337,7 @@ describe('manual approval', () => {
     expect(status).toMatchObject({ status: 'verified', method: 'manual', pass: true, name_match: 'not_checked' });
     const consumed = await post('/v1/consume', { email: EMAIL, legal_name: 'Any Name', profile_ref: 'sub-9' });
     expect(consumed.res.status).toBe(200);
+    expect(await env.DB.prepare('SELECT method FROM consumptions').first()).toEqual({ method: 'manual' });
     expect(stripe.calls).toEqual([]);
   });
 });
