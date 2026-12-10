@@ -65,6 +65,11 @@ export const PLAGIARISM_CASE_FIELDS = {
 export const NOTIFIED_OUTCOME = 'Notified Creator(s)';
 /** Decisions that mean the creator of the reported template must hear from the review team. */
 const VIOLATION_DECISIONS: ReadonlySet<string> = new Set(['Major violation', 'Minor violation']);
+/**
+ * Outcomes that are an action against the template or the creator. The creator must hear about one, also
+ * before the final Decision: a template can be delisted while the team looks into a report.
+ */
+const ACTION_OUTCOMES: ReadonlySet<string> = new Set(['Delisted template', 'Banned creator']);
 
 /** Tools that reach a creator or change the case record. */
 export const PLAGIARISM_NOTICE_WRITE_TOOL_NAMES = ['template_review_send_plagiarism_notice'] as const;
@@ -99,13 +104,18 @@ export interface PlagiarismCase {
   };
 }
 
-/** sent: a message link is on the case. needed: a violation was decided and no link is recorded. */
+/**
+ * sent: a message link is on the case. needed: no link is recorded, and a violation was decided or an action
+ * was taken (the template was delisted, the creator was banned).
+ */
 export type OffenderNoticeState = 'sent' | 'needed' | 'awaiting_decision' | 'not_required';
 
-export function offenderNoticeState(entry: Pick<PlagiarismCase, 'offenderMessageLink' | 'decision'>): OffenderNoticeState {
+export function offenderNoticeState(entry: Pick<PlagiarismCase, 'offenderMessageLink' | 'decision' | 'outcome'>): OffenderNoticeState {
   if (entry.offenderMessageLink) return 'sent';
-  if (!entry.decision) return 'awaiting_decision';
-  return VIOLATION_DECISIONS.has(entry.decision) ? 'needed' : 'not_required';
+  const violation = entry.decision !== null && VIOLATION_DECISIONS.has(entry.decision);
+  const actionTaken = entry.outcome !== null && ACTION_OUTCOMES.has(entry.outcome);
+  if (violation || actionTaken) return 'needed';
+  return entry.decision ? 'not_required' : 'awaiting_decision';
 }
 
 export interface PlagiarismCaseStore {
@@ -412,7 +422,7 @@ export function registerPlagiarismNoticeTools(
 
   server.tool(
     'template_review_plagiarism_cases',
-    'Read-only: plagiarism and copyright reports about Marketplace templates, newest first, from the help-desk Airtable table "DMCA & Plagirism" (base Asset Operations Scratch; the public report form and the help-desk triage write there). Each case gives the reported template, the creator, the review team\'s decision and outcome, and offender_notice: needed (a violation is decided and no message to the creator is recorded), sent, awaiting_decision, or not_required. state "needs_notice" lists open cases that wait for a notice; "open" (default) lists cases not marked resolved; "all" lists every case. Pass case_id to read one case in full, with the reporter\'s address. Never give a reporter\'s address or the text of a report to the reported creator. To notify the creator, use template_review_send_plagiarism_notice. Requires a mapped reviewer identity.',
+    'Read-only: plagiarism and copyright reports about Marketplace templates, newest first, from the help-desk Airtable table "DMCA & Plagirism" (base Asset Operations Scratch; the public report form and the help-desk triage write there). Each case gives the reported template, the creator, the review team\'s decision and outcome, and offender_notice: needed (no message to the creator is recorded, and a violation is decided or the template was delisted or the creator banned), sent, awaiting_decision, or not_required. state "needs_notice" lists open cases that wait for a notice; "open" (default) lists cases not marked resolved; "all" lists every case. Pass case_id to read one case in full, with the reporter\'s address. Never give a reporter\'s address or the text of a report to the reported creator. To notify the creator, use template_review_send_plagiarism_notice. Requires a mapped reviewer identity.',
     {
       case_id: recordIdSchema.optional().describe('One case, read in full.'),
       state: z.enum(['needs_notice', 'open', 'all']).default('open'),
@@ -453,7 +463,7 @@ export function registerPlagiarismNoticeTools(
 
   server.tool(
     'template_review_send_plagiarism_notice',
-    'CREATOR-FACING: send the creator of a reported template a plagiarism or copyright notice on the template\'s review comment thread, and record it on the case. The creator gets an email, reads the notice in the Asset Dashboard (Timeline tab of the template) and can answer there; no Zendesk ticket is opened. It works for a template that was reviewed before comment threads were in use. Call without confirm_send for a preview: recipient, version, thread state, the exact text, blockers, and a plan_token; nothing is written. Send only when the reviewer approved this exact text for this creator: call again with the same arguments, confirm_send=true and the plan_token. The case must hold the review team\'s Decision and must link the template of asset_id. The send refuses when the version is in a "(No Notification)" status (the dashboard hides that thread; use template_review_create_ticket), when another draft waits on the thread (a release would send it too), when the asset has no creator email, when the case links more than one template (make one case for each template), or when the case already records a message to the creator. allow_repeat=true plans one more notice: run a new preview for it; the plan_token of a send that was made never posts again, it only sends an email that is still owed. The message is shown as written, with no greeting or sign-off added; **bold**, *italic*, links as [text](https://…) and lists are formatted. Do not name the reporter or quote the report unless the reviewer says to. On success the case gets "Message link (Offender)" and, when it has none, the Outcome "Notified Creator(s)"; a decided outcome such as "Delisted template" is kept. This tool does not delist (template_review_delist_template), does not answer the reporter, and does not mark the case resolved.',
+    'CREATOR-FACING: send the creator of a reported template a plagiarism or copyright notice on the template\'s review comment thread, and record it on the case. The creator gets an email, reads the notice in the Asset Dashboard (Timeline tab of the template) and can answer there; no Zendesk ticket is opened. It works for a template that was reviewed before comment threads were in use. Call without confirm_send for a preview: recipient, version, thread state, the exact text, blockers, and a plan_token; nothing is written. Send only when the reviewer approved this exact text for this creator: call again with the same arguments, confirm_send=true and the plan_token. The case must hold a Decision or an Outcome (what the review team decided or did; a first contact can come before the final Decision, for example for a template that is delisted while the team looks into a report) and must link the template of asset_id. The send refuses when the version is in a "(No Notification)" status (the dashboard hides that thread; use template_review_create_ticket), when another draft waits on the thread (a release would send it too), when the asset has no creator email, when the case links more than one template (make one case for each template), or when the case already records a message to the creator. allow_repeat=true plans one more notice: run a new preview for it; the plan_token of a send that was made never posts again, it only sends an email that is still owed. The message is shown as written, with no greeting or sign-off added; **bold**, *italic*, links as [text](https://…) and lists are formatted. Do not name the reporter or quote the report unless the reviewer says to. On success the case gets "Message link (Offender)" and, when it has none, the Outcome "Notified Creator(s)"; a decided outcome such as "Delisted template" is kept. This tool does not delist (template_review_delist_template), does not answer the reporter, and does not mark the case resolved.',
     {
       case_id: recordIdSchema.describe('Record id of the case in "DMCA & Plagirism" (template_review_plagiarism_cases).'),
       asset_id: recordIdSchema.describe('Template asset record id of the reported template (template_review_search_assets).'),
@@ -548,8 +558,13 @@ export function registerPlagiarismNoticeTools(
             message: `The case links ${entry.templateCount} templates. A case records one message link, so a notice is tracked for one template. Make one case for each reported template, then send from the case of this template.`,
           });
         }
-        if (!entry.decision) {
-          blockers.push({ code: 'CASE_DECISION_MISSING', message: 'The case has no Decision. The review team records its decision on the case before the creator is notified.' });
+        // A first contact can come before the final Decision, for example when a template is delisted while the
+        // team looks into a report. The case must then show what was done.
+        if (!entry.decision && !entry.outcome) {
+          blockers.push({
+            code: 'CASE_HAS_NO_DECISION_OR_OUTCOME',
+            message: 'The case has no Decision and no Outcome. Record on the case what the review team decided or did (for example the Outcome "Delisted template") before the creator is notified.',
+          });
         }
         if (isSilentStatus(version.reviewStatus)) {
           blockers.push({

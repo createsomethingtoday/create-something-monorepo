@@ -261,8 +261,11 @@ strands existing buyers) — do not suggest it for a temporary delist.
 | \`template_review_plagiarism_cases\` | Read-only: the reports in the help-desk Airtable table "DMCA & Plagirism", with the decision and whether the creator was told |
 | \`template_review_send_plagiarism_notice\` | Preview, then (with \`confirm_send\` and \`plan_token\`) post the notice on the template's comment thread, email the creator and record it on the case |
 
-The review team decides a case (Decision on the case row) before the creator
-of the reported template is told. The notice goes on the comment thread of the
+The case row must show what the review team decided or did (a Decision, or an
+Outcome such as "Delisted template") before the creator of the reported
+template is told. A first contact can come before the final Decision, for
+example when a template is delisted while the team looks into a report. The
+notice goes on the comment thread of the
 template, also for a template that was reviewed before comment threads were in
 use; do not open a Zendesk ticket for it. Call
 \`send_plagiarism_notice\` once without \`confirm_send\`, show the reviewer the
