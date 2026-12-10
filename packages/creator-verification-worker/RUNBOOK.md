@@ -24,8 +24,10 @@ Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the v
 
 ## 2. A creator's check failed
 
-1. Ask the creator for the primary email they typed on the form.
-2. Read the status. The email goes in the body, never in a URL:
+Who does what (owner decision 2026-12-10, via Beacon): the owner is the role that runs the `/v1/status` read (step 2) and the session-row read (below), and gives Beacon the result. Beacon does not run them. The owner approved the Support macro creator reply (wording: section 8). Zendesk routing for these cases is still open with the owner: no route is named here.
+
+1. Beacon gets the creator's primary email (the one they typed on the form) and passes it to the owner.
+2. The owner reads the status. The email goes in the body, never in a URL:
 
    ```sh
    curl -s -X POST "$CREATOR_VERIFICATION_URL/v1/status" \
@@ -34,8 +36,8 @@ Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the v
      -d '{"email":"creator@example.com"}'
    ```
 
-   Set `CREATOR_VERIFICATION_URL` to the base URL and `CREATOR_VERIFICATION_KEY` from 1Password in your shell first. Add `"legal_name":"..."` to also read `name_match`.
-3. Read the answer:
+   The owner sets `CREATOR_VERIFICATION_URL` to the base URL and `CREATOR_VERIFICATION_KEY` from 1Password in their shell first. Add `"legal_name":"..."` to also read `name_match`.
+3. The owner reads the answer and gives Beacon the result:
 
    | `status` / answer | Meaning | Action |
    |---|---|---|
@@ -49,7 +51,7 @@ Any other value is `off`. To change it: edit `MODE` in `wrangler.toml` (or the v
    | `attempts_left: 0` | 3 sessions used today (UTC) | Tell them to contact Support. It resets at the next UTC midnight (`retry_after`). The owner decides on manual approval |
 
    Name rule: the typed legal name must contain the first word of the ID first name and every word of the ID last name. Case, accents, punctuation, word order and middle names do not matter. Two-part last names (for example "de la Cruz") need all parts.
-4. Read the stored rows (no names are stored):
+4. The owner reads the stored rows (no names are stored):
 
    ```sh
    npx wrangler d1 execute creator-verification --remote \
