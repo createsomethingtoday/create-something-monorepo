@@ -33,6 +33,7 @@ import {
 } from './thumbnail-proxy.js';
 import type { AirtableClient, TemplateReviewAssetThumbnails, TemplateReviewQueueItem } from './airtable.js';
 import { AirtableClientError, findFeedbackTextChange } from './airtable.js';
+import { assertIdentityGate, DEFAULT_IDENTITY_GATE_SETTINGS, evaluateIdentityGate, type IdentityGateLogger, type IdentityGateSettings, type IdentityVerifier } from './identity-gate.js';
 import { precheckFeedbackText } from './feedback-precheck.js';
 import type { DeploymentInfo } from './deployment-info.js';
 import { changedFields, compactReviewContext, compactVersion, reviewContextSummary, updatedAssetAnswer, updatedVersionAnswer, validationSummary, versionRow, type VersionField } from './answer-size.js';
@@ -607,6 +608,8 @@ export interface ToolRuntimeConfig extends ValidationToolConfig {
     accountIds?: string;
   };
   screenshotCapture?: ScreenshotCaptureConfig;
+  /** Identity-pass approval gate. Absent: mode off, nothing is checked. */
+  identityGate?: { settings?: IdentityGateSettings; verifier?: IdentityVerifier | null; logger?: IdentityGateLogger };
   /** Thumbnail options from a published page (read-only reviewer tool). */
   thumbnailOptions?: ThumbnailOptionsConfig;
   /** Timeout for published-site stylesheet fetches (defaults to 20s). */
@@ -779,6 +782,12 @@ export function registerTools(
 ): void {
   const registerOnServer = mcpServer.tool.bind(mcpServer) as (...args: unknown[]) => unknown;
   const reviewComments = runtimeConfig.getReviewCommentsClient?.() ?? null;
+  const identityGateSettings = runtimeConfig.identityGate?.settings ?? DEFAULT_IDENTITY_GATE_SETTINGS;
+  const identityGateInput = (asset: { creatorRecordId?: string } | null | undefined) => ({
+    settings: identityGateSettings,
+    verifier: runtimeConfig.identityGate?.verifier ?? null,
+    getCreator: () => getClient().getCreatorRecord(asset?.creatorRecordId),
+  });
   // Reads the thread after a decision write, for post_write_state. It reads even when the Airtable automation
   // releases the feedback, so released_at and the snapshot compare can be filled from the thread.
   const readCommentsAfterWrite = (versionId: string, actorEmail: string | null) =>
@@ -1816,7 +1825,7 @@ export function registerTools(
 
   server.tool(
     'template_review_get_review_context',
-    'Get the normalized review context for one template version, including reviewer-facing fields and capability flags. compact=true returns a small triage form (status, owner, decision, URLs, feedback snapshot, release dates, capability flags).',
+    'Get the normalized review context for one template version, including reviewer-facing fields and capability flags. The identityVerification field gives the creator identity-pass status for the approval gate. The gate checks every distinct email in the creator record Email field (at most 5, lowercased, one call each); a pass on any email is a pass. status is one of: verified, not_verified, not_required (before the start date, or no start date set), service_not_enforcing (the service switch is off, nothing is refused), unknown_service_down (service down or timed out), unknown_config_error (the service answered a 4xx: a caller configuration fault, for example a bad key), unknown_no_creator (the asset has no linked creator record: allowed and logged), no_primary_email_new_creator (creator record made on or after the start date with an empty Email field), no_primary_email_before_start (empty Email field, creator made before the start date: not gated), unknown_creator_lookup_failed (the creator record could not be read), gate_off. line is one sentence for the reviewer and, when the service answered, lists its status, pass, method, verified_at, consumed, consumed_at, the audit profile_ref, and the service mode and enforced flag. mode is off, shadow or enforce. In enforce mode approval is refused for not_verified (no pass on any email, and at least one answer is enforced) and unknown_config_error, for unknown_service_down under the default service-down setting (refuse), for no_primary_email_new_creator (even when the service is down, since no call is made), and for unknown_creator_lookup_failed. unknown_no_creator never refuses. Shadow mode refuses nothing. compact=true returns a small triage form (status, owner, decision, URLs, feedback snapshot, release dates, capability flags).',
     {
       version_id: z.string().min(1),
       summary: SUMMARY_FORM,
@@ -1824,7 +1833,10 @@ export function registerTools(
     },
     async ({ version_id, summary, compact }) => {
       try {
-        const context = await getClient().getReviewContext(version_id, currentReviewerAsCollaborator(getReviewer));
+        const baseContext = await getClient().getReviewContext(version_id, currentReviewerAsCollaborator(getReviewer));
+        const identity = await evaluateIdentityGate(identityGateInput(baseContext.asset));
+        const identityVerification = { status: identity.status, line: identity.line, mode: identity.mode, ...(identity.service ? { service: identity.service } : {}) };
+        const context = { ...baseContext, identityVerification };
         return asSuccess({ context: compact === true ? compactReviewContext(context) : summary === true ? reviewContextSummary(context) : context });
       } catch (error) {
         return asError(error);
@@ -3445,7 +3457,7 @@ export function registerTools(
 
   server.tool(
     'template_review_complete_publishing',
-    'Attach a release to a template version and optionally approve it. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.' + POST_WRITE_STATE_FIELDS,
+    'Attach a release to a template version and optionally approve it. With approve_version=true the identity gate applies exactly as for template_review_approve_version (IDENTITY_PASS_REQUIRED, IDENTITY_SERVICE_DOWN, IDENTITY_SERVICE_CONFIG_ERROR, IDENTITY_NO_PRIMARY_EMAIL, IDENTITY_CREATOR_LOOKUP_FAILED in enforce mode). For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). With approve_version=true, a New Asset (never live) with unfinished publishing steps is REFUSED with PUBLISHING_INCOMPLETE (same rule as template_review_approve_version; this call\'s own release, mark_all_publishing_items and mrp_id_overwrite count as done); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. The refusal names the signal that decided New Asset. By default the 🚀Publishing Checklist is left untouched — set mark_all_publishing_items only when every publishing step really was completed, or use template_review_set_checklist_items for per-item accuracy.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
@@ -3479,6 +3491,7 @@ export function registerTools(
         const scoped = await client.getScopedVersion(version_id);
         assertPrimaryTagSet(scoped.asset, version_id);
         if (approve_version === true) {
+          await assertIdentityGate({ ...identityGateInput(scoped.asset), versionId: version_id, logger: runtimeConfig.identityGate?.logger });
           const publishingGap = findPublishingGap(scoped.version, scoped.asset, release_record_id, {
             release: true,
             templateId: typeof mrp_id_overwrite === 'string' && /^[0-9a-f]{24}$/i.test(mrp_id_overwrite.trim()),
@@ -3702,7 +3715,7 @@ export function registerTools(
 
   server.tool(
     'template_review_approve_version',
-    'Approve a template version. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.' + POST_WRITE_STATE_FIELDS,
+    'Approve a template version. When the identity gate is in enforce mode it REFUSES, before any write, with IDENTITY_PASS_REQUIRED when the creator profile was made on or after the gate start date and its email has no identity pass; with IDENTITY_SERVICE_DOWN ("try again later") when the verification service is down or times out (default setting refuse; allow_and_log allows and logs instead); with IDENTITY_SERVICE_CONFIG_ERROR when the service answered a 4xx (configuration problem, always refused); and with IDENTITY_NO_PRIMARY_EMAIL when the creator was made on or after the start date and has no primary email (staff must link a Primary 📧Emails record that belongs to this creator only); and with IDENTITY_CREATOR_LOOKUP_FAILED when the creator record cannot be read. Shadow mode only logs a would-refuse line. Check identityVerification in template_review_get_review_context first. For a New Asset (never live) it REFUSES with PRIMARY_TAG_MISSING, before any write, when the Airtable asset field \"Tags (Primary; 🏗️ only)\" is empty; the reviewer must set it in Airtable, then retry (an asset that has been live is not refused). Before you call it for a new template, read template_review_get_checklists and check the 🚀Publishing Checklist. It has no feedback parameter: it emails what is in the Review Feedback field, so save the message with template_review_save_draft_feedback first. Reports unchecked 📝Review Checklist items as a non-blocking warning; use template_review_set_checklist_items to record checklist progress. For a New Asset (never live) it REFUSES with PUBLISHING_INCOMPLETE and lists what is missing (unchecked 🚀Publishing Checklist items, no Template ID, no linked release); pass acknowledge_unfinished_publishing=true only when the reviewer has accepted that gap. An Airtable automation can set an error status when publishing steps are not done, so the result includes post_write_state, read from the record after the write: report that, not the write result.' + POST_WRITE_STATE_FIELDS,
     {
       version_id: z.string().min(1),
       release_record_id: z.string().optional(),
@@ -3722,6 +3735,7 @@ export function registerTools(
         const scoped = await getClient().getScopedVersion(version_id);
         const noticeAsset = reviewComments ? scoped.asset : undefined;
         assertPrimaryTagSet(scoped.asset, version_id);
+        await assertIdentityGate({ ...identityGateInput(scoped.asset), versionId: version_id, logger: runtimeConfig.identityGate?.logger });
         const publishingGap = findPublishingGap(scoped.version, scoped.asset, release_record_id);
         if (publishingGap.missing.length > 0 && acknowledge_unfinished_publishing !== true) {
           throw new AirtableClientError(

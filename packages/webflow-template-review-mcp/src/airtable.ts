@@ -17,6 +17,8 @@ import {
   CONFIRMED_VERSION_FIELDS,
   DEFAULT_AIRTABLE_BASE_ID,
   DELIST_ASSET_FIELD_IDS,
+  CREATOR_PRIMARY_EMAIL_FIELD,
+  CREATOR_TABLE_NAME,
   FEATURED_ASSET_FIELDS,
   FEATURED_ASSET_FIELD_IDS,
   FEATURED_VOTE_FIELDS,
@@ -512,6 +514,8 @@ export interface TemplateReviewAsset extends TemplateReviewQueueItem {
   /** Creator contact for outbound Zendesk tickets: 👀 Override when set, else the 🎨Creator rollup. */
   creatorEmail?: string;
   creatorName?: string;
+  /** Record id of the linked 🎨Creator (first link), for the identity gate. */
+  creatorRecordId?: string;
   uid?: string;
   description?: string;
   descriptionShort?: string;
@@ -613,6 +617,8 @@ export interface TemplateReviewContext {
   currentReviewer?: CollaboratorRef | null;
   asset?: TemplateReviewAsset | null;
   version: TemplateReviewVersion;
+  /** Identity-pass status line, added by the get_review_context tool. */
+  identityVerification?: { status: string; line: string; mode: string; service?: Record<string, unknown> };
 }
 
 export interface TemplateReviewMetricsWindow {
@@ -1159,6 +1165,7 @@ function mapAsset(record: AirtableRecord): TemplateReviewAsset {
     priceString: firstString(fields[CONFIRMED_ASSET_FIELDS.priceString]),
     creatorEmail: firstString(fields[CONFIRMED_ASSET_FIELDS.creatorEmailOverride]) ?? firstString(fields[CONFIRMED_ASSET_FIELDS.creatorEmail]),
     creatorName: firstString(fields[CONFIRMED_ASSET_FIELDS.creatorName]),
+    creatorRecordId: stringArray(fields[FEATURED_ASSET_FIELDS.creatorLink])[0],
   };
 }
 
@@ -2365,6 +2372,20 @@ export class AirtableClient {
     );
 
     return groupedResults.filter((result) => result.versions.length > 0);
+  }
+
+  /**
+   * The linked creator record for the identity gate: its Airtable createdTime and its primary email.
+   * Null when the asset has no creator link or the record is gone.
+   */
+  async getCreatorRecord(creatorRecordId: string | undefined): Promise<{ createdTime?: string; emails?: string[] } | null> {
+    if (!creatorRecordId) return null;
+    const record = await this.getRecord(encodeURIComponent(CREATOR_TABLE_NAME), creatorRecordId);
+    if (!record) return null;
+    // "📧Email" may be one string, a comma-joined string, or an array (rollup). Raw values; the gate normalizes.
+    const raw = record.fields[CREATOR_PRIMARY_EMAIL_FIELD];
+    const emails = typeof raw === 'string' ? [raw] : stringArray(raw);
+    return { createdTime: record.createdTime, emails };
   }
 
   async getAssetById(assetId: string): Promise<TemplateReviewAsset | null> {
