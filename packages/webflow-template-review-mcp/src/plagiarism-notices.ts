@@ -257,7 +257,7 @@ export interface AirtablePlagiarismCaseStoreOptions {
   fetch?: typeof fetch;
 }
 
-/** The case table over the Airtable REST API, with the token this deployment already holds. */
+/** The case table over the Airtable REST API. The token is the one that buildPlagiarismCaseStore selects. */
 export class AirtablePlagiarismCaseStore implements PlagiarismCaseStore {
   private readonly tableUrl: string;
   private readonly templatesUrl: string;
@@ -368,7 +368,7 @@ export class AirtablePlagiarismCaseStore implements PlagiarismCaseStore {
       throw new PlagiarismNoticeError(
         'PLAGIARISM_CASES_REQUEST_FAILED',
         response.status === 403 || response.status === 404
-          ? 'Airtable refused the plagiarism case table (Asset Operations Scratch, DMCA & Plagirism). The Airtable token of this deployment needs read and write access to that base.'
+          ? 'Airtable refused the plagiarism case table (Asset Operations Scratch, DMCA & Plagirism). The Airtable token of these tools needs read and write access to that base. That token is PLAGIARISM_CASES_API_KEY when it is set, and AIRTABLE_API_KEY when it is not.'
           : `Airtable returned HTTP ${response.status} for the plagiarism case table.`,
         response.status,
         { airtable_error: airtableError },
@@ -378,10 +378,19 @@ export class AirtablePlagiarismCaseStore implements PlagiarismCaseStore {
   }
 }
 
+export interface PlagiarismCaseStoreBuildOptions extends Partial<AirtablePlagiarismCaseStoreOptions> {
+  /**
+   * A token for the case base only (PLAGIARISM_CASES_API_KEY). When it is set, the case store sends it
+   * and not `apiKey`, so the token of the Marketplace Assets base does not need access to the case base.
+   */
+  casesApiKey?: string;
+}
+
 /** Null without an Airtable key; the tools then fail closed. */
-export function buildPlagiarismCaseStore(options: Partial<AirtablePlagiarismCaseStoreOptions>): PlagiarismCaseStore | null {
-  const apiKey = options.apiKey?.trim();
-  return apiKey ? new AirtablePlagiarismCaseStore({ ...options, apiKey }) : null;
+export function buildPlagiarismCaseStore(options: PlagiarismCaseStoreBuildOptions): PlagiarismCaseStore | null {
+  const { casesApiKey, ...storeOptions } = options;
+  const apiKey = casesApiKey?.trim() || storeOptions.apiKey?.trim();
+  return apiKey ? new AirtablePlagiarismCaseStore({ ...storeOptions, apiKey }) : null;
 }
 
 export interface PlagiarismNoticeConfig {

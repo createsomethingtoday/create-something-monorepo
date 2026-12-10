@@ -121,7 +121,9 @@ interface Env {
   REVIEW_COMMENTS_API_KEY?: string;
   /** "airtable" when the Airtable automation sends decision feedback for templates; unset = this MCP sends it. */
   REVIEW_COMMENTS_DECISIONS?: string;
-  /** Airtable base of the plagiarism case table; unset = Asset Operations Scratch. AIRTABLE_API_KEY must reach it. */
+  /** Airtable token for the plagiarism case base only (secret): records read and write on that base. Unset = AIRTABLE_API_KEY. */
+  PLAGIARISM_CASES_API_KEY?: string;
+  /** Airtable base of the plagiarism case table; unset = Asset Operations Scratch. The token of the case tools must reach it. */
   PLAGIARISM_CASES_BASE_ID?: string;
   /** Plagiarism case table; unset = "DMCA & Plagirism". */
   PLAGIARISM_CASES_TABLE_ID?: string;
@@ -218,6 +220,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
         getPlagiarismCaseStore: () =>
           buildPlagiarismCaseStore({
             apiKey: this.env.AIRTABLE_API_KEY,
+            casesApiKey: this.env.PLAGIARISM_CASES_API_KEY,
             baseId: this.env.PLAGIARISM_CASES_BASE_ID,
             tableId: this.env.PLAGIARISM_CASES_TABLE_ID,
             templatesTableId: this.env.PLAGIARISM_TEMPLATES_TABLE_ID,
