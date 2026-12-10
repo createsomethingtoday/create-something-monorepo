@@ -231,15 +231,14 @@ The same texts are in the template form (PR #58). Rules: "identity check" is the
     - `country_not_supported`: IDs from this country cannot be checked with Stripe yet. Contact Support, and we will help you finish this step.
     - `consent_declined` (under the Canceled text): You need to give consent in Stripe to finish the check. Select Try again if you want to continue.
     - `other`: If this keeps happening, contact Support.
-    Which ID types are accepted: #2531 does not set `allowed_types` when it makes a session (it asks for a document with a matching selfie). Stripe's default applies, so the line must not name three types as exactly accepted until a test-mode session shows what Stripe accepts. The line above names none.
+    `document_type_not_supported` uses the general line above, and it names no ID types, because #2531 sets no `allowed_types` when it makes a session (Stripe's default applies). The line stays general until a test-mode session shows exactly what Stripe accepts.
 12. Attempt limit: You have reached the limit of identity checks for today. You can try again after {time}, or contact Support and we will help you.
     {time} is the service `retry_after` (the next 00:00 UTC) shown in the creator's local time with the browser's formatter. If it cannot be shown in local time, write "00:00 UTC" for {time}: "You can try again after 00:00 UTC, or contact Support and we will help you." If there is no retry time at all, write "Contact Support and we will help you."
 13. Name mismatch: The name you entered does not match the name on your ID. Check that you entered your first and last name as they appear on your ID. Middle names, capital letters, accents and punctuation do not matter. If your name is correct and you still see this message, contact Support.
 14. Name needed: Enter your legal name to finish the identity check.
 15. No name on the ID: We could not read the name on your ID automatically. This can happen with some alphabets and writing systems. Contact Support, and we will help you finish the check another way. You do not need to change your ID.
 16. Pop-up blocked: Your browser blocked the new tab. Allow pop-ups for this page, then select Try again.
-17. Service down, and session failed (one text for both): We cannot check your identity right now. Your information is saved. Please wait a few minutes and try again. If this continues, contact Support.
-    Keep "Your information is saved." only if a test in the form proves that the typed names and the step state survive a reload. If not, drop that sentence.
+17. Service down, and session failed (one text for both): We cannot check your identity right now. Please wait a few minutes and try again. If this continues, contact Support.
 18. Refusal with no pass, and "required": Verify your identity before we create your profile. Select Verify identity to start.
 G. Submit refused by the second layer (eligibility worker, `/api/checkTemplateuser`): Your identity check is not complete. Finish it in the Become a Creator step, or contact Support.
     The eligibility worker sends this text for every refusal. The staff reason (for example "link a Primary 📧Emails record that belongs to this creator only") goes only to the log.
