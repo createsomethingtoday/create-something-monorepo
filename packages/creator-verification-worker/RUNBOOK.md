@@ -71,7 +71,9 @@ npx wrangler d1 execute creator-verification --remote \
   --command "SELECT session_id, status, created_at FROM sessions WHERE email = 'creator@example.com' ORDER BY created_at"
 ```
 
-Then open that session in the Stripe dashboard (Identity, Verification sessions, search by the `vs_...` id). The session shows the outcome and the reason Stripe gives for a failure (for example an unreadable document or a selfie that did not match). Who can run the query (access to the service's D1 database) and who gets Stripe dashboard access to Identity sessions is an owner decision. Until the owner decides, only the owner and the people the owner names look at Stripe sessions. Do not copy the reason into a ticket reply that the creator sees; use the wording in section 8.
+Then open that session in the Stripe dashboard (Identity, Verification sessions, search by the `vs_...` id). The session shows the outcome and the reason Stripe gives for a failure (for example an unreadable document or a selfie that did not match).
+
+Owner decision 2026-12-10: Beacon's lead (the lead of the Creator Desk) may open the Stripe dashboard to read the reason for a failed check. Beacon's lead finds the stored Stripe session id for the email and opens that session in the Stripe dashboard. No other Support access is named. Do not copy the reason into a ticket reply that the creator sees; use the wording in section 8.
 
 ### No primary email on the creator record
 
@@ -101,7 +103,7 @@ Beacon (Creator Desk) owns manual approvals. That means Beacon owns the case and
 2. Beacon checks the case and prepares the approval (the email, and the reason in a few plain words).
 3. The owner runs the one command below. Version 1 stays one command that the owner runs.
 
-Who in Support may open the Stripe dashboard (the reason lookup in section 2) is still open. It is an owner decision.
+Beacon's lead is the one who reads the reason in the Stripe dashboard (see section 2, "Where Support finds the Stripe reason").
 
 
 One command, run by the owner. It writes one row (email, approver, reason) to the service's database. The helper checks the values and quotes them, because `wrangler d1 execute` cannot bind parameters.
