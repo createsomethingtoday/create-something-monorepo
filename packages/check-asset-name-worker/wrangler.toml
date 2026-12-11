@@ -55,5 +55,17 @@ AIRTABLE_CREATORS_TABLE_ID = "tbljt0plqxdMARZXb"
 AIRTABLE_LIBRARY_ASSET_TYPE = "Library📚"
 ALLOWED_ORIGINS = "https://wf-form-validation-with-airtable-databa.webflow.io,https://template-marketplace.webflow.io,https://template-marketplace.design.webflow.com,https://webflow.com,https://marketing-main.webflow.io,https://analyzer.mcp.createsomething.agency,https://webflow-site-analyzer-mcp.createsomething.workers.dev"
 
+# Creator identity check, second layer at submit (src/verification-gate.ts).
+# Cross-account call: this worker is on account 9645bd52..., the service is on Webflow Hosting.
+# A creator profile made on or after VERIFICATION_START_DATE (ISO, UTC) needs a pass.
+# Empty = the layer is off.
+VERIFICATION_START_DATE = ""
+VERIFICATION_SERVICE_URL = "https://creator-verification.webflow-inc.workers.dev"
+# "true" (default): log "would refuse" and refuse nothing. "false": refuse.
+VERIFICATION_SHADOW = "true"
+# Service down: "allow_and_log" (default, also when enforcing) or "refuse".
+VERIFICATION_OUTAGE_MODE = "allow_and_log"
+
 # Secrets (set via `wrangler secret put`):
 # - AIRTABLE_API_KEY
+# - CREATOR_VERIFICATION_KEY (shared key for the creator verification service)
