@@ -1,6 +1,6 @@
 {
   "id": "substrate:create-something:operating-slice-readiness:internal",
-  "generatedAt": "2026-12-04T14:58:05.650Z",
+  "generatedAt": "2026-12-10T18:54:41.219Z",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
   "sourceReviewId": "substrate:create-something:operating-slice-review:internal",
@@ -71,7 +71,7 @@
         "runtime": "cloudflare",
         "runtimeConfigRecords": 130,
         "workerPackageRecords": 32,
-        "bindingRefs": 701,
+        "bindingRefs": 707,
         "routeRefs": 26,
         "bindingKinds": {
           "assets": 10,
@@ -81,7 +81,7 @@
           "queue": 16,
           "r2": 24,
           "route": 26,
-          "var": 431,
+          "var": 437,
           "vectorize": 3
         },
         "workersWithD1": 85,
