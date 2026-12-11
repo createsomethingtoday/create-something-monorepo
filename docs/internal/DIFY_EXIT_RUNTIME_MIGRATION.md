@@ -26,7 +26,7 @@ does not reproduce its former hosted chat UI.
 - Rollback: provider clients remain in unreachable source and remote credentials
   remain encrypted until an approved deployment proves the route retirement.
 
-The shadow Worker currently receives its OpenAI credential from Infisical `prod:/:WEBFLOW_OPENAI_API_KEY`. This restored live parity after the dedicated pilot key returned `insufficient_quota`; migrate to a funded runtime-specific project key before expanding beyond the Guide Agent.
+The shadow Worker receives its OpenAI credential from the Infisical production secret `/canon-slack/OPENAI_API_KEY_PERSONAL`.
 
 The OpenAI Agents SDK requires tool names to be unique across all MCP servers attached to one agent. The Guide Agent therefore keeps `three-tier-framework.classify_component` and omits the duplicate `create-something.classify_component`; all other read-only Guide tools remain available.
 

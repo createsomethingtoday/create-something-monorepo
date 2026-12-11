@@ -112,9 +112,9 @@ URLs to classify:
 export interface LLMClassifierOptions {
   /** API key. If not provided, falls back to deterministic. */
   apiKey?: string;
-  /** Model to use. Default: llama-3.3-70b-versatile (Groq) or gpt-4o-mini (OpenAI). */
+  /** Model to use. Default: llama-3.3-70b-versatile (Groq) or openai/gpt-4o-mini (OpenRouter). */
   model?: string;
-  /** API base URL. Default: Groq if GROQ_API_KEY set, else OpenAI. */
+  /** API base URL. Default: Groq if GROQ_API_KEY set, else OpenRouter. */
   baseUrl?: string;
   /** Timeout in ms. Default: 10000 (Groq is fast enough for 10s). */
   timeout?: number;
@@ -122,7 +122,7 @@ export interface LLMClassifierOptions {
 
 /**
  * Classify URLs using an LLM for higher accuracy on ambiguous paths.
- * Uses OpenAI API (gpt-4o-mini by default).
+ * Uses Groq, or OpenRouter (openai/gpt-4o-mini by default).
  * Falls back to deterministic classification on any error.
  */
 export async function classifyUrlsWithLLM(
@@ -130,10 +130,10 @@ export async function classifyUrlsWithLLM(
   startUrl: string,
   options: LLMClassifierOptions = {}
 ): Promise<ClassifiedUrl[]> {
-  // Prefer Groq (fast, cheap) → OpenAI fallback → deterministic
+  // Prefer Groq (fast, cheap) → OpenRouter fallback → deterministic
   const groqKey = process.env.WEBFLOW_GROQ_API_KEY;
-  const openaiKey = process.env.WEBFLOW_OPENAI_API_KEY;
-  const apiKey = options.apiKey || groqKey || openaiKey;
+  const openrouterKey = process.env.OPENROUTER_API_KEY;
+  const apiKey = options.apiKey || groqKey || openrouterKey;
   if (!apiKey || urls.length === 0) {
     return classifyUrlsDeterministic(urls, startUrl);
   }
@@ -141,8 +141,8 @@ export async function classifyUrlsWithLLM(
   const useGroq = !options.baseUrl && (options.apiKey === groqKey || (!options.apiKey && groqKey));
   const baseUrl = options.baseUrl || (useGroq
     ? 'https://api.groq.com/openai/v1'
-    : 'https://api.openai.com/v1');
-  const model = options.model || (useGroq ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini');
+    : 'https://openrouter.ai/api/v1');
+  const model = options.model || (useGroq ? 'llama-3.3-70b-versatile' : 'openai/gpt-4o-mini');
   const timeout = options.timeout || 10000;
 
   // Only send paths (not full URLs) to minimize tokens
@@ -264,7 +264,7 @@ export interface ClassifyOptions extends LLMClassifierOptions {
 
 /**
  * Classify URLs using the best available method.
- * LLM (OpenAI gpt-4o-mini) if API key is available; deterministic otherwise.
+ * LLM (OpenRouter openai/gpt-4o-mini) if API key is available; deterministic otherwise.
  */
 export async function classifyUrls(
   urls: string[],
@@ -279,7 +279,7 @@ export async function classifyUrls(
     }
   }
   const useLLM = options.useLLM ?? Boolean(
-    options.apiKey || process.env.WEBFLOW_GROQ_API_KEY || process.env.WEBFLOW_OPENAI_API_KEY
+    options.apiKey || process.env.WEBFLOW_GROQ_API_KEY || process.env.OPENROUTER_API_KEY
   );
 
   if (useLLM) {

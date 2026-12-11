@@ -87,7 +87,7 @@ To load one existing key from Infisical without writing it to disk or injecting
 the rest of the vault into verifier children:
 
 ```bash
-CODEX_PRESENCE_OPENAI_SECRET_NAME=WEBFLOW_OPENAI_API_KEY \
+CODEX_PRESENCE_OPENAI_SECRET_NAME=OPENAI_API_KEY_PERSONAL CODEX_PRESENCE_INFISICAL_PATH=/canon-slack \
   pnpm codex:presence:verify:infisical
 ```
 
