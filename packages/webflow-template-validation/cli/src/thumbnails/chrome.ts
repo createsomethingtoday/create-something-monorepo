@@ -326,10 +326,18 @@ class Page implements ThumbnailBrowserPage {
 		return response.result?.value;
 	}
 
-	async screenshot(options: { type: 'png' | 'webp'; quality?: number; encoding: 'base64' }): Promise<string> {
+	async screenshot(options: {
+		type: 'png' | 'webp';
+		quality?: number;
+		encoding: 'base64';
+		clip?: { x: number; y: number; width: number; height: number };
+		captureBeyondViewport?: boolean;
+	}): Promise<string> {
 		const response = (await this.send('Page.captureScreenshot', {
 			format: options.type,
-			...(options.quality === undefined ? {} : { quality: options.quality })
+			...(options.quality === undefined ? {} : { quality: options.quality }),
+			...(options.clip ? { clip: { ...options.clip, scale: 1 } } : {}),
+			...(options.captureBeyondViewport === undefined ? {} : { captureBeyondViewport: options.captureBeyondViewport })
 		})) as { data?: string };
 		return response.data ?? '';
 	}
