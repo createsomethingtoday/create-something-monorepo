@@ -9,6 +9,11 @@ on:
       - 'packages/*/package.json'
       - 'docs/guides/AGENT_LEGIBILITY_CONTRACT.md'
       - 'docs/guides/CODING_AGENT_HARNESS_PATTERN.md'
+      - 'AGENTS.md'
+      - 'docs/guides/AGENT_SPECIALIST_RUNBOOKS.md'
+      - '.pi/settings.json'
+      - 'scripts/agent-specialist-context.mjs'
+      - 'scripts/test/agent-specialist-context.test.mjs'
       - 'scripts/agent-legibility-check.mjs'
       - 'scripts/agent-legibility-map.mjs'
       - 'scripts/test/agent-legibility.test.mjs'
@@ -25,6 +30,11 @@ on:
       - 'packages/*/package.json'
       - 'docs/guides/AGENT_LEGIBILITY_CONTRACT.md'
       - 'docs/guides/CODING_AGENT_HARNESS_PATTERN.md'
+      - 'AGENTS.md'
+      - 'docs/guides/AGENT_SPECIALIST_RUNBOOKS.md'
+      - '.pi/settings.json'
+      - 'scripts/agent-specialist-context.mjs'
+      - 'scripts/test/agent-specialist-context.test.mjs'
       - 'scripts/agent-legibility-check.mjs'
       - 'scripts/agent-legibility-map.mjs'
       - 'scripts/test/agent-legibility.test.mjs'
@@ -54,6 +64,6 @@ jobs:
         run: |
           node --check scripts/agent-legibility-check.mjs
           node --check scripts/agent-legibility-map.mjs
-          node --test scripts/test/agent-legibility.test.mjs
+          node --test scripts/test/agent-legibility.test.mjs scripts/test/agent-specialist-context.test.mjs
           node scripts/agent-legibility-check.mjs --format json
           node scripts/agent-legibility-map.mjs --format json > /dev/null
