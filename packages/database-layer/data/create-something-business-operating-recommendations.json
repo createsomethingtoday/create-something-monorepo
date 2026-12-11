@@ -1,6 +1,6 @@
 {
   "id": "substrate:create-something:business-operating-recommendations:internal",
-  "generatedAt": "2026-12-04T14:58:06.617Z",
+  "generatedAt": "2026-12-10T18:54:42.337Z",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
   "sourceOrganizationReviewId": "substrate:create-something:organization-review:internal",
@@ -144,7 +144,7 @@
         "workerSlices": 4,
         "primaryWorkerSliceRecords": 162,
         "runtimeConfigRecords": 134,
-        "bindingRefs": 715,
+        "bindingRefs": 721,
         "routeRefs": 28,
         "bindingKinds": {
           "assets": 10,
@@ -154,7 +154,7 @@
           "queue": 16,
           "r2": 25,
           "route": 56,
-          "var": 437,
+          "var": 443,
           "vectorize": 3
         },
         "secretValuesCaptured": false
@@ -507,7 +507,7 @@
     "runtime": {
       "runtime": "cloudflare",
       "runtimeConfigRecords": 134,
-      "bindingRefs": 715,
+      "bindingRefs": 721,
       "routeRefs": 28,
       "bindingKinds": {
         "assets": 10,
@@ -517,7 +517,7 @@
         "queue": 16,
         "r2": 25,
         "route": 56,
-        "var": 437,
+        "var": 443,
         "vectorize": 3
       },
       "secretHandling": "Runtime recommendation uses binding names, route refs, and environment variable keys from repo config. It does not capture secret values."
@@ -1962,32 +1962,32 @@
       "recordId": "business:promote_database_layer_as_product_surface",
       "type": "proof",
       "summary": "Promote Substrate as the CREATE SOMETHING database layer is represented as a CREATE SOMETHING business operating lane.",
-      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-04T14:58:06.617Z.",
-      "createdAt": "2026-12-04T14:58:06.617Z"
+      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-10T18:54:42.337Z.",
+      "createdAt": "2026-12-10T18:54:42.337Z"
     },
     {
       "id": "receipt:business:review_worker_runtime_slice_first",
       "recordId": "business:review_worker_runtime_slice_first",
       "type": "proof",
       "summary": "Review worker runtime slices before production claims is represented as a CREATE SOMETHING business operating lane.",
-      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-04T14:58:06.617Z.",
-      "createdAt": "2026-12-04T14:58:06.617Z"
+      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-10T18:54:42.337Z.",
+      "createdAt": "2026-12-10T18:54:42.337Z"
     },
     {
       "id": "receipt:business:turn_client_overlays_into_repeatable_delivery",
       "recordId": "business:turn_client_overlays_into_repeatable_delivery",
       "type": "proof",
       "summary": "Turn client overlays into repeatable delivery is represented as a CREATE SOMETHING business operating lane.",
-      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-04T14:58:06.617Z.",
-      "createdAt": "2026-12-04T14:58:06.617Z"
+      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-10T18:54:42.337Z.",
+      "createdAt": "2026-12-10T18:54:42.337Z"
     },
     {
       "id": "receipt:business:attach_policy_to_slices",
       "recordId": "business:attach_policy_to_slices",
       "type": "proof",
       "summary": "Attach policy and guides to operating slices is represented as a CREATE SOMETHING business operating lane.",
-      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-04T14:58:06.617Z.",
-      "createdAt": "2026-12-04T14:58:06.617Z"
+      "evidence": "packages/database-layer/data/create-something-business-operating-recommendations.json generated from packages/database-layer/data/create-something-organization-review.json at 2026-12-10T18:54:42.337Z.",
+      "createdAt": "2026-12-10T18:54:42.337Z"
     }
   ],
   "approvalBoundary": "This artifact completes local business operating recommendations only. Production, third-party, client, Cloudflare, Dify, Slack, Airtable, Webflow, and external writes remain approval-gated."

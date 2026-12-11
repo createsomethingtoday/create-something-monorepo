@@ -93,6 +93,18 @@ describe('withholdPrivateText', () => {
     expect(out[2]!.body.startsWith(WITHHELD_PREFIX)).toBe(true);
   });
 
+  it('reads the role of a compact search row (author_role), keeps a reviewer row and withholds a developer row', () => {
+    const rows = [
+      { id: 'a', version_id: 'recV', asset_id: 'recA', author: 'dev@example.com', author_role: 'creator', kind: 'developer_reply', body: 'The login is demo / tulip' },
+      { id: 'b', version_id: 'recV', asset_id: 'recA', author: 'rev@example.com', author_role: 'reviewer', kind: 'sent', body: 'Thanks, checked.' },
+    ];
+    const out = withholdPrivateText({ comments: rows }).comments;
+    expect(out[0]!.body.startsWith(WITHHELD_PREFIX)).toBe(true);
+    expect(out[0]!.version_id).toBe('recV');
+    expect(out[0]!.kind).toBe('developer_reply');
+    expect(out[1]).toEqual(rows[1]);
+  });
+
   it('reads a record inside a JSON string, and leaves a flag as it is on a second pass', () => {
     const inner = JSON.stringify({ notes: 'Login: demo / tulip' });
     const once = withholdPrivateText({ raw: inner });

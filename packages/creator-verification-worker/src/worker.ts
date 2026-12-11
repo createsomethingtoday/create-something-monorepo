@@ -390,26 +390,38 @@ async function handleWebhook(request: Request, env: Env, deps: Deps): Promise<Re
     return json({ received: true, ignored: true });
   }
 
-  // One time: a repeat event id is a no-op.
-  const first = await env.DB
+  // One time: a repeat of a handled event id is a no-op. The id is recorded in the same
+  // batch as the session update (one transaction), never before it. So an event that was
+  // cut off before the update is handled again when Stripe sends it again.
+  const seen = await env.DB
+    .prepare('SELECT event_id FROM stripe_events WHERE event_id = ?')
+    .bind(eventId)
+    .first();
+  if (seen) return json({ received: true, duplicate: true });
+  const markHandled = env.DB
     .prepare('INSERT OR IGNORE INTO stripe_events (event_id, received_at) VALUES (?, ?)')
-    .bind(eventId, deps.now().toISOString())
-    .run();
-  if (!first.meta?.changes) return json({ received: true, duplicate: true });
+    .bind(eventId, deps.now().toISOString());
 
-  try {
-    const known = await env.DB
-      .prepare('SELECT session_id FROM sessions WHERE session_id = ?')
-      .bind(sessionId)
-      .first();
-    if (!known) return json({ received: true, ignored: true });
+  const known = await env.DB
+    .prepare('SELECT session_id FROM sessions WHERE session_id = ?')
+    .bind(sessionId)
+    .first();
+  if (!known) {
+    await markHandled.run();
+    return json({ received: true, ignored: true });
+  }
 
-    // The status comes from this read, never from the event body.
-    // A verified session is final: a later write of an older read cannot move it back.
-    const session = await readVerificationSession(deps.fetch, env.STRIPE_SECRET_KEY, sessionId);
-    if (!SESSION_STATUSES.has(session.status)) return json({ received: true, ignored: true });
-    const stamp = deps.now().toISOString();
-    await env.DB
+  // The status comes from this read, never from the event body. A failed read throws
+  // before anything is recorded, so Stripe sends the event again.
+  // A verified session is final: a later write of an older read cannot move it back.
+  const session = await readVerificationSession(deps.fetch, env.STRIPE_SECRET_KEY, sessionId);
+  if (!SESSION_STATUSES.has(session.status)) {
+    await markHandled.run();
+    return json({ received: true, ignored: true });
+  }
+  const stamp = deps.now().toISOString();
+  await env.DB.batch([
+    env.DB
       .prepare(
         `UPDATE sessions SET status = ?1, updated_at = ?2,
            verified_at = CASE WHEN ?1 = 'verified' THEN COALESCE(verified_at, ?2) ELSE NULL END,
@@ -424,14 +436,10 @@ async function handleWebhook(request: Request, env: Env, deps: Deps): Promise<Re
         session.status === 'requires_input' || session.status === 'canceled'
           ? mapStripeReason(session.last_error?.code)
           : null
-      )
-      .run();
-    return json({ received: true });
-  } catch (error) {
-    // Not handled: let Stripe send the event again.
-    await env.DB.prepare('DELETE FROM stripe_events WHERE event_id = ?').bind(eventId).run();
-    throw error;
-  }
+      ),
+    markHandled
+  ]);
+  return json({ received: true });
 }
 
 // ---------------------------------------------------------------------------

@@ -153,9 +153,9 @@ Owner rule (2026-12-09):
 |---|---|
 | Form step 1 | Always needs a pass. Down or not, the creator cannot pass step 1 without one. The form shows the outage wording. Creators wait and try again |
 | Eligibility worker | Allows the submit and logs it, also in enforce mode. `VERIFICATION_OUTAGE_MODE` stays the setting: `allow_and_log` (default) or `refuse` |
+| Template Review MCP approval layer | Refuses the approval. A reviewer waits for the service |
 
 The eligibility worker asks about every email in the creator record's `📧Email` value (an array or comma-joined; lowercased, repeats removed, at most 5), one by one. A pass on any email passes. It is enforced if any answer says `enforced: true`. If any call is down and no answer has a pass, the outage mode applies. An empty email value is `no-primary-email` (section 2): shadow logs "would refuse", enforce refuses, and the outage mode does not apply. So a creator with several emails can use any one that has a pass; manual approval (section 3) must be for one of those emails.
-| Template Review MCP approval layer | Refuses the approval. A reviewer waits for the service |
 
 Steps:
 

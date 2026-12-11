@@ -1,6 +1,7 @@
 /**
  * Browser work for the thumbnail options: capture the page, join the two
- * segments of each image, compose each option and encode WebP.
+ * segments of each image (or take one frame when the join would show an
+ * element twice), compose each option and encode WebP.
  *
  * All image work runs inside the browser (a second, blank page): the Worker
  * has no image library, and Chromium can crop, scale, draw a background and
@@ -17,9 +18,11 @@ import {
   buildThumbnailBackgrounds,
   checkThumbnailFile,
   hoverStartCandidates,
+  joinedCaptureCanRepeat,
   pickSiteColours,
   pinnedWarningsForFile,
   rgbToHex,
+  singleFrameKeepsContent,
   THUMBNAIL_HEIGHT,
   THUMBNAIL_OPTION_LIMITS,
   THUMBNAIL_OPTION_SETTINGS,
@@ -59,7 +62,17 @@ export interface ThumbnailBrowserPage {
   goto(url: string, options: { waitUntil: 'networkidle0'; timeout: number }): Promise<unknown>;
   setContent(html: string): Promise<void>;
   evaluate(script: string): Promise<unknown>;
-  screenshot(options: { type: 'png' | 'webp'; quality?: number; encoding: 'base64' }): Promise<unknown>;
+  /**
+   * `clip` is in page pixels. With `captureBeyondViewport`, the browser also
+   * draws the part of the clip that is below the window, in one frame.
+   */
+  screenshot(options: {
+    type: 'png' | 'webp';
+    quality?: number;
+    encoding: 'base64';
+    clip?: { x: number; y: number; width: number; height: number };
+    captureBeyondViewport?: boolean;
+  }): Promise<unknown>;
   /** A page in the background pauses its animations, so the page in use is brought to the front. */
   bringToFront(): Promise<void>;
   url(): string;
@@ -172,7 +185,23 @@ const HIDE_TOP_BARS = `function (a) {
     var style = getComputedStyle(el);
     if (style.position !== 'fixed' && style.position !== 'sticky') continue;
     var rect = el.getBoundingClientRect();
-    if (rect.top <= 40 && rect.bottom > 0 && rect.height < 220 && rect.width > a.viewW * 0.3) el.style.setProperty('visibility', 'hidden', 'important');
+    if (rect.top <= 40 && rect.bottom > 0 && rect.height < 220 && rect.width > a.viewW * 0.3) {
+      if (!el.__tmbBar) el.__tmbBar = [el.style.getPropertyValue('visibility'), el.style.getPropertyPriority('visibility')];
+      el.style.setProperty('visibility', 'hidden', 'important');
+    }
+  }
+  return true;
+}`;
+
+/** Shows the bars of HIDE_TOP_BARS again: a single frame from the page top has them in their place, once. */
+const SHOW_TOP_BARS = `function () {
+  var all = document.querySelectorAll('body *');
+  for (var i = 0; i < all.length; i++) {
+    var el = all[i];
+    if (!el.__tmbBar) continue;
+    if (el.__tmbBar[0]) el.style.setProperty('visibility', el.__tmbBar[0], el.__tmbBar[1]);
+    else el.style.removeProperty('visibility');
+    el.__tmbBar = null;
   }
   return true;
 }`;
@@ -244,6 +273,8 @@ html,body{margin:0;padding:0;width:${THUMBNAIL_WIDTH}px;height:${THUMBNAIL_HEIGH
 </style></head><body><div id="canvas"><div id="card"><div id="strip"></div></div></div><script>
 window.__segments = { main: [], hover: [] };
 window.__reset = function (kind) { window.__segments[kind] = []; return true; };
+/* Makes the segments of one key the picture of another key (a trial capture that is accepted). */
+window.__use = function (a) { window.__segments[a.to] = window.__segments[a.from]; window.__segments[a.from] = []; return true; };
 window.__addSegment = async function (a) {
   var img = new Image();
   img.src = 'data:image/png;base64,' + a.data;
@@ -295,7 +326,7 @@ window.__spread = function (values) {
   for (var j = 0; j < values.length; j++) v += (values[j] - mean) * (values[j] - mean);
   return Math.sqrt(v / values.length);
 };
-/* Luminance spread of the joined region, and of its top part. Low = an almost empty picture. */
+/* Luminance spread of the region, of its top part, and of the part from lowerFrom down. Low = an almost empty picture. */
 window.__contrast = function (a) {
   var segments = window.__segments[a.kind];
   var c = document.createElement('canvas');
@@ -304,13 +335,18 @@ window.__contrast = function (a) {
   var ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
   for (var i = 0; i < segments.length; i++) ctx.drawImage(segments[i].img, 0, segments[i].top * k, segments[i].width * k, segments[i].height * k);
-  var read = function (h) {
-    var d = ctx.getImageData(0, 0, c.width, Math.max(1, Math.round(h * k))).data;
+  var read = function (from, to) {
+    var y = Math.round(from * k);
+    var d = ctx.getImageData(0, y, c.width, Math.max(1, Math.round(to * k) - y)).data;
     var out = new Float32Array(d.length / 4);
     for (var i = 0; i < out.length; i++) out[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
     return window.__spread(out);
   };
-  return { all: read(a.regionHeight), top: read(Math.min(1000, a.regionHeight)) };
+  return {
+    all: read(0, a.regionHeight),
+    top: read(0, Math.min(1000, a.regionHeight)),
+    lower: read(Math.min(a.lowerFrom, a.regionHeight - 1), a.regionHeight),
+  };
 };
 /* Compares the two copies of a moved element: one in the first segment, one in the second. */
 window.__compareMoved = function (a) {
@@ -349,9 +385,16 @@ interface RawMoved {
 
 interface RegionCapture {
   regionHeight: number;
+  /** 'single' = one frame of the whole region took the place of the joined segments. */
+  frame: 'joined' | 'single';
+  /** Moved elements that are in the picture: none in a single frame. */
   moved: MovedElement[];
+  /** Moved elements that the joined capture found. */
+  found: MovedElement[];
   scrollMissed: boolean;
 }
+
+type RegionSpread = { all: number; top: number; lower: number };
 
 function fail(code: string, message: string, status: number, details?: Record<string, unknown>): never {
   throw new PublishedSiteScreenshotError(code, message, status, details);
@@ -424,6 +467,16 @@ export async function captureThumbnailOptions(
 
     let token = 0;
     const segments = { count: 0, png_bytes_total: 0, png_bytes_largest: 0 };
+    const countSegment = (data: string): void => {
+      const pngBytes = Math.floor((data.length * 3) / 4);
+      segments.count += 1;
+      segments.png_bytes_total += pngBytes;
+      segments.png_bytes_largest = Math.max(segments.png_bytes_largest, pngBytes);
+    };
+    const spreadOf = async (kind: ThumbnailKind | 'single', regionHeight: number): Promise<RegionSpread> =>
+      (await compose.evaluate(
+        `window.__contrast(${JSON.stringify({ kind, captureWidth: viewW, regionHeight, lowerFrom: viewH })})`,
+      )) as RegionSpread;
     const shootRegion = async (kind: ThumbnailKind, y: number): Promise<RegionCapture> => {
       const regionHeight = Math.min(settings.regionHeight, info.pageHeight - y);
       await compose.evaluate(`window.__reset(${JSON.stringify(kind)})`);
@@ -446,10 +499,7 @@ export async function captureThumbnailOptions(
           if (index === 1) rawMoved = tracked;
         }
         const data = (await site.screenshot({ type: 'png', encoding: 'base64' })) as string;
-        const pngBytes = Math.floor((data.length * 3) / 4);
-        segments.count += 1;
-        segments.png_bytes_total += pngBytes;
-        segments.png_bytes_largest = Math.max(segments.png_bytes_largest, pngBytes);
+        countSegment(data);
         await compose.evaluate(`window.__addSegment(${JSON.stringify({ kind, data, top, width: viewW, height: viewH })})`);
       }
       let moved: MovedElement[] = [];
@@ -469,27 +519,45 @@ export async function captureThumbnailOptions(
           contrast: compared[i]?.contrast ?? null,
         }));
       }
-      return { regionHeight, moved, scrollMissed };
+      if (!joinedCaptureCanRepeat(moved)) return { regionHeight, frame: 'joined', moved, found: moved, scrollMissed };
+
+      // The joined capture shows an element twice. Try one frame of the whole region: the page stays at
+      // the scroll position of the region start and the browser draws the part below the window, so a
+      // fixed, sticky or script-moved element is in the picture once. The frame is used only when its
+      // lower half keeps the content: a page can show content there only after a scroll.
+      const joinedSpread = await spreadOf(kind, regionHeight);
+      await site.evaluate(call(SCROLL_TO, { top: y, settleMs: settings.segmentSettleMs }));
+      await site.evaluate(y === 0 ? `(${SHOW_TOP_BARS})()` : call(HIDE_TOP_BARS, { viewW }));
+      const data = (await site.screenshot({
+        type: 'png',
+        encoding: 'base64',
+        clip: { x: 0, y, width: viewW, height: regionHeight },
+        captureBeyondViewport: true,
+      })) as string;
+      countSegment(data);
+      await compose.evaluate(`window.__reset("single")`);
+      await compose.evaluate(`window.__addSegment(${JSON.stringify({ kind: 'single', data, top: 0, width: viewW, height: regionHeight })})`);
+      const singleSpread = await spreadOf('single', regionHeight);
+      if (!singleFrameKeepsContent(joinedSpread.lower, singleSpread.lower)) {
+        await compose.evaluate(`window.__reset("single")`);
+        return { regionHeight, frame: 'joined', moved, found: moved, scrollMissed };
+      }
+      await compose.evaluate(`window.__use(${JSON.stringify({ from: 'single', to: kind })})`);
+      return { regionHeight, frame: 'single', moved: [], found: moved, scrollMissed: false };
     };
 
-    const contrastOf = async (kind: ThumbnailKind, regionHeight: number): Promise<{ all: number; top: number }> =>
-      (await compose.evaluate(`window.__contrast(${JSON.stringify({ kind, captureWidth: viewW, regionHeight })})`)) as {
-        all: number;
-        top: number;
-      };
-
     const main = await shootRegion('main', 0);
-    const mainContrast = await contrastOf('main', main.regionHeight);
+    const mainContrast = await spreadOf('main', main.regionHeight);
 
     const candidates = hoverStartCandidates(info.tops, info.pageHeight, settings);
     let hoverY = candidates[0];
     let hover = await shootRegion('hover', hoverY);
-    let hoverContrast = await contrastOf('hover', hover.regionHeight);
+    let hoverContrast = await spreadOf('hover', hover.regionHeight);
     for (const top of candidates.slice(1)) {
       if (hoverContrast.all >= settings.emptyContrast && hoverContrast.top >= settings.emptyContrast) break;
       hoverY = top;
       hover = await shootRegion('hover', top);
-      hoverContrast = await contrastOf('hover', hover.regionHeight);
+      hoverContrast = await spreadOf('hover', hover.regionHeight);
     }
 
     const readiness = {
@@ -573,6 +641,7 @@ export async function captureThumbnailOptions(
       page_title: title || null,
       capture: {
         method: 'joined',
+        frames: { main: main.frame, hover: hover.frame },
         window: `${viewW}x${viewH}`,
         load_state: loadState,
         page_height_px: info.pageHeight,
@@ -584,7 +653,7 @@ export async function captureThumbnailOptions(
       colours: { base: rgbToHex(colours.base), accent: colours.accent ? rgbToHex(colours.accent) : null },
       backgrounds,
       hidden_overlays: hidden,
-      moved_elements: { main: main.moved, hover: hover.moved },
+      moved_elements: { main: main.found, hover: hover.found },
       files,
     };
   } finally {
