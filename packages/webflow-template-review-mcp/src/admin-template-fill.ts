@@ -60,7 +60,12 @@ export interface AdminTemplateFillBundle {
   bookmarklet?: string;
 }
 
-const WEBFLOW_ADMIN_TEMPLATE_CATEGORIES = [
+/**
+ * Admin categories the tools send. Each value has a public page at
+ * /templates/category/<slug>-websites ('&' becomes 'and') that gave 200 or a redirect in the
+ * 2026-12-09 snapshot. Sport is not here: sport-websites gave 404 and no valid replacement is confirmed.
+ */
+export const WEBFLOW_ADMIN_TEMPLATE_CATEGORIES = [
   'Design',
   'Business',
   'Technology',
@@ -71,7 +76,6 @@ const WEBFLOW_ADMIN_TEMPLATE_CATEGORIES = [
   'Food & Drink',
   'Travel',
   'Education',
-  'Sport',
   'Medical',
   'Nonprofit',
   'Beauty & Wellness',
@@ -151,25 +155,10 @@ function deriveAdminCategory(categoryNames: string[], categoryGroupNames: string
 }
 
 function tagFromCategoryName(value: string): string | undefined {
-  const normalizedValue = normalize(value);
-  if (!normalizedValue) return undefined;
-  if (/\bagency\b/.test(normalizedValue)) return 'Agency';
-  if (/\bportfolio\b/.test(normalizedValue)) return 'Portfolio';
-
-  // normalize() is for matching only. The tag keeps the name as written ("&", casing).
+  // The tag keeps the name as written ("&", casing). No name is forced to another tag.
   const written = value.replace(/\s+/g, ' ').trim();
-  for (const category of WEBFLOW_ADMIN_TEMPLATE_CATEGORIES) {
-    const prefix = categoryPrefixPattern(category);
-    if (prefix.test(written)) return written.replace(prefix, '').trim() || undefined;
-  }
-
+  if (!normalize(written)) return undefined;
   return written.replace(/\b(websites?|templates?)\b/gi, ' ').replace(/\s+/g, ' ').trim() || undefined;
-}
-
-/** Matches an Admin category at the start of a name, with "&" or "and", then a separator. */
-function categoryPrefixPattern(category: string): RegExp {
-  const words = category.split(/\s+/).map((word) => (word === '&' ? '(?:&|and)' : word));
-  return new RegExp(`^${words.join('[^a-z0-9]+')}[^a-z0-9]+`, 'i');
 }
 
 function tagFromCategorySlug(value: string): string | undefined {
@@ -179,13 +168,12 @@ function tagFromCategorySlug(value: string): string | undefined {
   return tag ? titleCase(tag) : undefined;
 }
 
-function derivePrimaryTag(categoryNames: string[], categorySlugs: string[], categoryGroupNames: string[]): string | undefined {
-  const candidates = uniqueStrings([
+export function derivePrimaryTag(categoryNames: string[], categorySlugs: string[], categoryGroupNames: string[]): string | undefined {
+  return uniqueStrings([
     ...categoryNames.map(tagFromCategoryName),
     ...categorySlugs.map(tagFromCategorySlug),
     ...categoryGroupNames.map(tagFromCategoryName),
-  ]);
-  return candidates.find((candidate) => normalize(candidate) === 'agency') ?? candidates[0];
+  ])[0];
 }
 
 function normalizeAdminTemplateType(value: string | undefined): string | undefined {
