@@ -225,6 +225,8 @@ Linear replaces Loom in this repository. Use Linear for shared and repo-local ta
 
 ## Atlas Studio and Pi
 
-For Atlas client mapping and template-system proposals, use the [Atlas Studio runbook](docs/guides/AGENT_SPECIALIST_RUNBOOKS.md#atlas-studio-client-mapping). Proposal approval is local. Production and third-party changes require the owning promotion workflow.
+For Atlas Studio mapping and proposal questions, start with `node scripts/agent-specialist-context.mjs atlas`. It reads the launchers, proposal operations, session store and approval guidance together. Proposal approval is local. Production and third-party changes require the owning promotion workflow. [Atlas Studio runbook](docs/guides/AGENT_SPECIALIST_RUNBOOKS.md#atlas-studio-client-mapping)
 
-For Pi package scopes and discovery paths, see [Pi packages](docs/guides/AGENT_SPECIALIST_RUNBOOKS.md#pi-packages) and [project settings](.pi/settings.json).
+For Pi package scopes or discovery, run `node scripts/agent-specialist-context.mjs pi`. It returns the configured paths and current local manifest fields. These local sources cannot establish the current registry version. [Pi package runbook](docs/guides/AGENT_SPECIALIST_RUNBOOKS.md#pi-packages)
+
+Use the returned source locations for follow-up. If the reader is unavailable, open the linked runbook and its owning files directly.
