@@ -66,8 +66,8 @@ element still receives independent canvas and text-fit validation.
 ```
 
 Text does not wrap implicitly. Supply reviewed lines and a real layout box. The
-CLI uses a conservative deterministic width estimate; the browser check catches
-font-engine differences. If pixel-identical rendering is required, use an
+CLI estimates line widths and checks that the final baseline fits within the declared height.
+Inspect rendered glyphs and font-engine differences in the browser. If pixel-identical rendering is required, use an
 embedded approved font or convert final labels to reviewed paths outside this
 skill's default workflow.
 
@@ -132,3 +132,11 @@ pnpm agent:svg-education check \
   packages/dotfiles/codex/skills/svg-education-precision/fixtures/workflow-valid.json \
   /tmp/svg-education-workflow.svg
 ```
+
+## Geometry handoff
+
+Run `pnpm agent:svg-education handoff <spec.json>` to get a JSON receipt with the input path, exact-byte SHA-256 and length, validator path and SHA-256, diagnostics and visual-review scope. The command validates fresh source. Its local receipt is usable while both identities match. For missing, stale or untrusted evidence, run it again on the source. With the standalone skill, invoke `node scripts/svg-education.mjs` from the skill directory using the same arguments and an absolute input path.
+
+Use `handoff-prompt` to emit bounded model-facing text with a path to full diagnostics. Use `handoff-codex <spec.json> [--model <model>]` from a trusted project to send that prompt directly to a read-only Codex subprocess. It uses the caller's existing Codex setup. A valid geometry result or a geometry hold can both produce a designer handoff. Invalid inputs stop before Codex launches. These commands produce no artwork.
+
+A successful handoff exits 0 for geometry ready for visual review, 1 for geometry held for repair, or 2 for an input, validator or host error. Use the diagnostics to distinguish a repairable geometry issue from an execution failure. Visual judgment, human approval and permission to publish remain separate.
