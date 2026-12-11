@@ -323,6 +323,45 @@ describe('Stripe webhook', () => {
     expect(await (await send(signedWebhook(event))).json()).toEqual({ received: true });
     expect((await post('/v1/status', { email: EMAIL })).body.status).toBe('verified');
   });
+  it('an event that was cut off before the session update is handled again on the retry', async () => {
+    const id = (await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL })).body.session_id;
+    stripe.state.sessions[id] = { status: 'verified', first_name: 'Jane', last_name: 'Example' };
+    const event = stripeEvent('evt_test_cut', 'identity.verification_session.verified', id);
+    // The first delivery never gets past the Stripe read (the Worker was stopped there).
+    const cutOff = handleRequest(signedWebhook(event), env, { now: () => clock, fetch: () => new Promise<Response>(() => {}) });
+    void cutOff;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const stored = async () =>
+      (await env.DB.prepare('SELECT event_id FROM stripe_events WHERE event_id = ?').bind('evt_test_cut').first()) !== null;
+    expect(await stored()).toBe(false);
+    expect((await post('/v1/status', { email: EMAIL })).body.status).toBe('pending');
+    // Stripe sends the event again: it is read again and the session is verified.
+    expect(await (await send(signedWebhook(event))).json()).toEqual({ received: true });
+    expect(stripe.calls.some((c) => c.startsWith(`GET /v1/identity/verification_sessions/${id}`))).toBe(true);
+    expect((await post('/v1/status', { email: EMAIL })).body.status).toBe('verified');
+    expect(await stored()).toBe(true);
+    expect(await (await send(signedWebhook(event))).json()).toEqual({ received: true, duplicate: true });
+  });
+  it('the event id and the session update are stored together or not at all', async () => {
+    const id = (await post('/v1/sessions', { email: EMAIL, return_url: RETURN_URL })).body.session_id;
+    stripe.state.sessions[id] = { status: 'verified', first_name: 'Jane', last_name: 'Example' };
+    const event = stripeEvent('evt_test_atomic', 'identity.verification_session.verified', id);
+    const db = env.DB;
+    // The write of the event id fails inside the batch: the session update must roll back too.
+    env = {
+      ...env,
+      DB: {
+        ...db,
+        prepare: (sql: string) =>
+          sql.includes('INTO stripe_events') ? db.prepare('INSERT INTO no_such_table (x) VALUES (?, ?)') : db.prepare(sql)
+      } as unknown as D1Database
+    };
+    expect((await send(signedWebhook(event))).status).toBeGreaterThanOrEqual(500);
+    env = { ...env, DB: db };
+    expect((await post('/v1/status', { email: EMAIL })).body.status).toBe('pending');
+    expect(await (await send(signedWebhook(event))).json()).toEqual({ received: true });
+    expect((await post('/v1/status', { email: EMAIL })).body.status).toBe('verified');
+  });
   it('ignores other event types and sessions this service did not make', async () => {
     const other = await send(signedWebhook(stripeEvent('evt_test_x', 'charge.succeeded', 'ch_test_1')));
     expect(await other.json()).toMatchObject({ ignored: true });

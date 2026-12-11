@@ -38,7 +38,20 @@ export function createDb(): D1Database {
     };
     return stmt;
   };
-  return { prepare, exec: async (sql: string) => sqlite.exec(sql) } as unknown as D1Database;
+  // Like D1: the statements of a batch run in one transaction, all or none.
+  const batch = async (statements: { run(): Promise<unknown> }[]) => {
+    sqlite.exec('BEGIN');
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      sqlite.exec('COMMIT');
+      return results;
+    } catch (error) {
+      sqlite.exec('ROLLBACK');
+      throw error;
+    }
+  };
+  return { prepare, batch, exec: async (sql: string) => sqlite.exec(sql) } as unknown as D1Database;
 }
 
 export function makeEnv(overrides: Partial<Env> = {}): Env {
