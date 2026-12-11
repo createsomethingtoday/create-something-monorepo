@@ -20,7 +20,8 @@ import { normalizePagePath } from '../../shared/page-slugs';
 import { validateContent } from './validators/content-validator';
 import { checkUnusedStylesByPreviewLink, unusedStylesPolicyFromEnv } from './validators/designer-unused-styles';
 import { validateAccessibility } from './validators/accessibility-validator';
-import { validateDesignerData } from './validators/designer-validator';
+import { cmsOgImageBlockFromEnv, validateDesignerData, type CmsOgImageContext } from './validators/designer-validator';
+import { logCmsOgWouldBlock } from './validators/cms-og-would-block';
 import { variableShareBlockFromEnv } from './validators/variable-share';
 import { designerAltTextBlockFromEnv } from './validators/designer-alt-text';
 import { validateInteractions, type CmsTemplateHint } from './validators/interactions-validator';
@@ -57,7 +58,7 @@ import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAc
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.36.0';
+const WORKER_VERSION = '2.39.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
@@ -618,7 +619,7 @@ export default {
 			switch (url.pathname) {
 				case '/api/validate':
 					if (request.method !== 'POST') return methodNotAllowed(request);
-					return await handleDesignerValidation(request);
+					return await handleDesignerValidation(request, env);
 
 				case '/':
 				case '/validate':
@@ -1973,11 +1974,8 @@ async function runReviewJob(jobId: string, env: unknown): Promise<void> {
 		let designerResult: any | null = null;
 		let enhancedResult: ValidationResponse | null = null;
 
-		if (runDesigner) {
-			await advance(20, 'Running Designer validation');
-			designerResult = await performDesignerValidation(designerData, job.request.siteUrl);
-		}
-
+		// The crawl runs first: the Designer's CMS Open Graph check needs to know
+		// which collections the published site links to.
 		await advance(55, 'Running crawl validation');
 		enhancedResult = await performEnhancedValidation({
 			siteUrl: job.request.siteUrl,
@@ -1990,6 +1988,16 @@ async function runReviewJob(jobId: string, env: unknown): Promise<void> {
 				skipAccessibility: !runAccessibility
 			}
 		}, env);
+
+		if (runDesigner) {
+			await advance(60, 'Running Designer validation');
+			designerResult = await performDesignerValidation(designerData, job.request.siteUrl, {
+				block: cmsOgImageBlockFromEnv(env),
+				// null: the run read no published pages for it, so there is no evidence to block on.
+				linkedCollections: enhancedResult?.analysis?.content?.stats?.cmsLinkedCollections ?? null
+			});
+			await logCmsOgWouldBlock(designerResult?.categories, job.correlationId, (event) => emitTelemetry(env, event));
+		}
 
 		await advance(65, 'Merging validation result sets');
 		const merged = mergeReviewResults(job.request.siteUrl, designerResult, enhancedResult);
@@ -2138,14 +2146,15 @@ function withRenderingCategory(result: any, rendering: RenderingAnalysisResult):
 	return { ...result, categories, summary: { ...(result?.summary ?? {}), ...summarizeSummaryFromCategories(categories) } };
 }
 
-async function handleDesignerValidation(request: Request): Promise<Response> {
+async function handleDesignerValidation(request: Request, env?: unknown): Promise<Response> {
 	try {
 		const body = (await request.json()) as { designerData: DesignerData; siteUrl?: string };
 		if (!body.designerData) {
 			return jsonResponse({ error: 'Missing required field: designerData' }, 400, request);
 		}
 
-		const result = await performDesignerValidation(body.designerData, body.siteUrl);
+		// No published crawl on this route: the CMS Open Graph finding stays a warning.
+		const result = await performDesignerValidation(body.designerData, body.siteUrl, { block: cmsOgImageBlockFromEnv(env), linkedCollections: null });
 		return jsonResponse(result, 200, request);
 	} catch (error) {
 		return jsonResponse(
@@ -2186,9 +2195,10 @@ async function handleEnhancedValidation(request: Request, env?: unknown): Promis
 
 async function performDesignerValidation(
 	designerData: DesignerData,
-	siteUrl?: string
+	siteUrl?: string,
+	cmsOgImage?: CmsOgImageContext
 ): Promise<{ url: string | null; success: boolean; timestamp: string; categories: any[]; summary: any }> {
-	const result = await validateDesignerData(designerData);
+	const result = await validateDesignerData(designerData, cmsOgImage);
 	return {
 		url: siteUrl || null,
 		success: true,
