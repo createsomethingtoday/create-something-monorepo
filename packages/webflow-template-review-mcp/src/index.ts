@@ -40,6 +40,11 @@ async function main() {
         })
       : null;
 
+  // stderr only: stdout is the MCP stdio channel. Never print the key.
+  if (!process.env.VALIDATOR_READ_KEY?.trim()) {
+    console.error('[webflow-template-review-mcp] warning: VALIDATOR_READ_KEY is not set. Stored Validator result lookups are sent without a read key and will be refused once the Validator enforces its access check.');
+  }
+
   const reviewComments = buildReviewCommentsClient(process.env.REVIEW_COMMENTS_URL, process.env.REVIEW_COMMENTS_API_KEY);
 
   const server = new McpServer({

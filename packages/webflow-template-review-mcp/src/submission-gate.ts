@@ -20,12 +20,15 @@ export type SubmissionGateStatus =
   | 'partial' // the latest stored run did not cover the full template
   | 'no_result' // no stored run for this site
   | 'site_mismatch' // the Validator script on the page names a different site
+  | 'read_refused' // the Validator refused the lookup (HTTP 401 or 403): the read key is missing or wrong
   | 'unavailable'; // the page or the result could not be read
 
 export interface SubmissionGateReport {
   status: SubmissionGateStatus;
   /** One sentence for the reviewer. */
   summary: string;
+  /** Set when the result lookup was sent without a read key. The read still ran. */
+  warnings?: string[];
   siteId?: string;
   lastPublishedAt?: string;
   validatorRunAt?: string;
@@ -87,8 +90,19 @@ function parseJson(body: string): unknown {
   }
 }
 
+export const READ_KEY_UNSET_WARNING =
+  'The Validator read key (VALIDATOR_READ_KEY) is not configured, so the stored-result lookup was sent without a key. The Validator will refuse this read once its access check is enforced.';
+
 /** Reads the published home page and the stored Validator result, and compares them. Never throws. */
 export async function readSubmissionGateStatus(publishedUrl: string, config: SubmissionGateConfig = {}): Promise<SubmissionGateReport> {
+  let keylessLookup = false;
+  const report = await readGate(publishedUrl, config, () => {
+    keylessLookup = true;
+  });
+  return keylessLookup ? { ...report, warnings: [READ_KEY_UNSET_WARNING] } : report;
+}
+
+async function readGate(publishedUrl: string, config: SubmissionGateConfig, onKeylessLookup: () => void): Promise<SubmissionGateReport> {
   const settings = { timeoutMs: config.timeoutMs ?? 12_000, fetcher: config.fetcher ?? fetch };
   try {
     const page = await get(new URL('/', publishedUrl).href, 'text/html', settings);
@@ -110,7 +124,17 @@ export async function readSubmissionGateStatus(publishedUrl: string, config: Sub
 
     const lookup = new URL(config.validatorResultUrl ?? DEFAULT_VALIDATOR_RESULT_URL);
     lookup.searchParams.set('siteId', siteId);
-    const response = await get(lookup.href, 'application/json', settings, config.validatorReadKey ? { 'X-Validator-Read-Key': config.validatorReadKey } : {});
+    const readKey = config.validatorReadKey?.trim();
+    if (!readKey) onKeylessLookup();
+    const response = await get(lookup.href, 'application/json', settings, readKey ? { 'X-Validator-Read-Key': readKey } : {});
+    if (response.status === 401 || response.status === 403) {
+      return {
+        status: 'read_refused',
+        summary: `The Validator refused the stored-result lookup (HTTP ${response.status}): the read key is ${readKey ? 'wrong' : 'missing'}. The gate status is not known, and this is not a missing result.`,
+        siteId,
+        lastPublishedAt
+      };
+    }
     const data = record(parseJson(response.body));
     if (response.status === 404 || data.status === 'missing') {
       return { status: 'no_result', summary: 'No stored Validator result exists for this site.', siteId, lastPublishedAt };
