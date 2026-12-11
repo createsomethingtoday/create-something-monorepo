@@ -32,12 +32,14 @@ export interface TemplateChatStrings {
   previewLabel: string;
   deckLabel: (count: number, title?: string) => string;
 
-  /** Turn progress. */
+  /** Turn progress: one line naming the work in hand. */
   progressPhases: Record<
     'preparing' | 'understanding' | 'searching' | 'curating' | 'presenting',
-    { title: string; detail: string }
+    { title: string }
   >;
-  progressSteps: [string, string, string, string];
+  /** Shown on the progress line while reply text is arriving. */
+  progressWriting: string;
+  /** Added under the progress line when a turn runs long. */
   progressSlowDetail: string;
   progressSlowAnnouncement: string;
 
@@ -93,29 +95,17 @@ export const DEFAULT_TEMPLATE_CHAT_STRINGS: TemplateChatStrings = {
     title ? `${title} — ${count} templates` : `${count} template recommendations`,
 
   progressPhases: {
-    preparing: {
-      title: 'Preparing a secure search',
-      detail: 'Connecting securely to the template catalog.',
-    },
-    understanding: {
-      title: 'Understanding your request',
-      detail: 'Identifying the requirements that matter most.',
-    },
-    searching: {
-      title: 'Searching the template catalog',
-      detail: 'Checking the template catalog for strong matches.',
-    },
-    curating: {
-      title: 'Curating the strongest matches',
-      detail: 'Comparing fit, style, and useful features.',
-    },
-    presenting: {
-      title: 'Preparing your recommendations',
-      detail: 'Organizing the strongest matches for review.',
-    },
+    // The first two phases run before the finder knows whether it will search,
+    // so they name only what is certain.
+    preparing: { title: 'Connecting' },
+    understanding: { title: 'Working on your request' },
+    searching: { title: 'Searching the template catalog' },
+    curating: { title: 'Choosing templates to show' },
+    // Cards are already on screen in this phase; only the closing note is left.
+    presenting: { title: 'Finishing up' },
   },
-  progressSteps: ['Preparing search', 'Searching catalog', 'Comparing matches', 'Presenting results'],
-  progressSlowDetail: 'Still working — this is taking a little longer than usual.',
+  progressWriting: 'Writing the answer',
+  progressSlowDetail: 'Still working. This is taking a little longer than usual.',
   progressSlowAnnouncement: 'This is taking longer than usual.',
 
   receiptStopped: 'Search stopped',
@@ -145,11 +135,8 @@ export const DEFAULT_TEMPLATE_CHAT_STRINGS: TemplateChatStrings = {
   previewOf: (name) => `Live preview of ${name}`,
 };
 
-export type TemplateChatStringsOverride = Partial<
-  Omit<TemplateChatStrings, 'progressPhases' | 'progressSteps'>
-> & {
+export type TemplateChatStringsOverride = Partial<Omit<TemplateChatStrings, 'progressPhases'>> & {
   progressPhases?: Partial<TemplateChatStrings['progressPhases']>;
-  progressSteps?: TemplateChatStrings['progressSteps'];
 };
 
 /** Merges caller overrides over the defaults, one level deep for phases. */
@@ -161,7 +148,6 @@ export function resolveTemplateChatStrings(
     ...DEFAULT_TEMPLATE_CHAT_STRINGS,
     ...override,
     progressPhases: { ...DEFAULT_TEMPLATE_CHAT_STRINGS.progressPhases, ...override.progressPhases },
-    progressSteps: override.progressSteps ?? DEFAULT_TEMPLATE_CHAT_STRINGS.progressSteps,
   };
 }
 
