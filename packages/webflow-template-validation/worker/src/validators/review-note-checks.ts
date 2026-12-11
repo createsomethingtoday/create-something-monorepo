@@ -236,7 +236,7 @@ const CHECKS: Record<ReviewNoteCheckId, Check> = {
 	'cms-collection-over-item-limit': {
 		message: (n) => `${n} CMS collection(s) show more than ${COLLECTION_ITEM_LIMIT} items`,
 		description: `A main content collection ships with 3 to ${COLLECTION_ITEM_LIMIT} items (guideline cms-and-ecommerce-09). The count is the number of different items linked on the published site, so the collection holds at least this many.`,
-		howToFix: `Reduce the collection to ${COLLECTION_ITEM_LIMIT} items or fewer. A helper collection, for example categories, tags or schedule entries, can hold more: ignore this warning for it.`
+		howToFix: `Reduce this collection to ${COLLECTION_ITEM_LIMIT} items or fewer. If it is a helper collection (for example tags, categories, authors or schedule entries), give its URL slug a name that says so, for example tags or categories. If you change the Collection URL after you publish your site, set 301 redirects from the old URLs to the new ones.`
 	},
 	'changelog-future-date': {
 		message: () => 'The Changelog page shows a date in the future',
@@ -528,16 +528,23 @@ export function uncheckedInternalTargets(audits: ReviewerPageAudit[], limit: num
 	return [...targets].sort().slice(0, limit);
 }
 
+/** The finding blocks only when the worker variable `CMS_ITEM_COUNT_BLOCK` is "on". With each other value, or no value, it is a warning. */
+export function cmsItemCountBlockFromEnv(env: unknown): boolean {
+	return (env as { CMS_ITEM_COUNT_BLOCK?: unknown } | null | undefined)?.CMS_ITEM_COUNT_BLOCK === 'on';
+}
+
 export interface ReviewNoteContext {
 	/** Utility paths the site answered with HTTP 404 (known only on a full-site run). */
 	missingPaths?: string[];
 	/** Internal link targets the site answered with HTTP 404. */
 	notFoundTargets?: string[];
+	/** The worker variable `CMS_ITEM_COUNT_BLOCK` is "on": cms-collection-over-item-limit is an error. Only the worker sets it. */
+	cmsItemCountBlock?: boolean;
 	/** Day the run was made. A date later than the next day counts as a future date. */
 	now?: Date;
 }
 
-/** One issue per check, listing every page that shows the finding. A check in BLOCKING is an error; the others are warnings. */
+/** One issue per check, listing every page that shows the finding. A check in BLOCKING is an error; the others are warnings. `cms-collection-over-item-limit` is an error only when `context.cmsItemCountBlock` is true. */
 export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: ReviewNoteContext = {}): ValidationIssue[] {
 	const pages = audits.filter((audit) => audit.notes).map((audit) => ({ ...audit, notes: audit.notes! }));
 	if (pages.length === 0) return [];
@@ -666,11 +673,17 @@ export function generateReviewNoteIssues(audits: ReviewerPageAudit[], context: R
 			{
 				id,
 				category: check.category ?? CATEGORY,
-				severity: BLOCKING.has(id) ? ('error' as const) : ('warning' as const),
+				severity: BLOCKING.has(id) || (id === 'cms-collection-over-item-limit' && context.cmsItemCountBlock === true) ? ('error' as const) : ('warning' as const),
 				message: check.message(failing.length),
 				description: check.description,
 				howToFix: check.howToFix,
-				details: { pages: failing }
+				details: {
+					pages: failing,
+					// Shadow data: with the variable off, mark the finding that the variable would make an error.
+					...(id === 'cms-collection-over-item-limit' && context.cmsItemCountBlock !== true
+						? { wouldBlock: true, collections: [...new Set(failing.map((entry) => new URL(entry.url).pathname.split('/')[1]))].sort() }
+						: {})
+				}
 			}
 		];
 	});
