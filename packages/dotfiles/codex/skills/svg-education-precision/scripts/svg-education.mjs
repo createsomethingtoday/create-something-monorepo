@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -508,7 +508,8 @@ export function run(argv) {
   }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const entryPath = process.argv[1];
+const isMain = entryPath && existsSync(entryPath) && realpathSync(entryPath) === validatorPath;
 if (isMain) {
   process.exitCode = run(process.argv.slice(2));
 }

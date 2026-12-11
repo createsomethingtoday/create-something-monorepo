@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -165,6 +165,18 @@ test('line baselines must fit the declared text box before geometry handoff', (t
   label.lineHeight = -20;
   save();
   assert.equal(runCli('handoff', source).status, 1, 'a negative line advance cannot clear the gate');
+});
+
+test('an installed skill symlink runs the CLI and propagates geometry holds', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'svg-installed-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const installed = path.join(dir, 'svg-education-precision');
+  symlinkSync(path.dirname(path.dirname(CLI)), installed, 'dir');
+  const result = spawnSync(process.execPath, [
+    path.join(installed, 'scripts', 'svg-education.mjs'), 'handoff', path.join(FIXTURES, 'text-overflow.json')
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.equal(readReport(result).status, 'hold');
 });
 
 test('handoff freshly binds exact input and validator bytes, holds errors, rejects invalid input', (t) => {
