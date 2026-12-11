@@ -268,7 +268,7 @@ interface BridgeUsageEventCounters {
 	rotate: number;
 	submit: number;
 	latestLookup: number;
-	/** Reply gate answers computed under REPLY_GATE_POLICY=shadow. Absent on records stored before 2.29.0. */
+	/** Reply gate answers computed under REPLY_GATE_POLICY=shadow. Absent on records stored before 2.37.0. */
 	replyGateShadow: number;
 }
 
