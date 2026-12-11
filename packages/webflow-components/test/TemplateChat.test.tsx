@@ -113,9 +113,8 @@ test('agent progress maps protocol status and page actions to factual user-facin
   progress = reduceAgentProgress(progress, { type: 'page_action', payload: action });
 
   assert.deepEqual(getAgentProgressView(progress), {
-    activeIndex: 1,
     title: 'Searching the template catalog',
-    detail: 'Checking the template catalog for strong matches.',
+    detail: null,
     receipt: 'Page update requested · Portfolio & Agency · One Page · Free only · 2 highlights requested',
     announcement: 'Searching the template catalog. Page update requested · Portfolio & Agency · One Page · Free only · 2 highlights requested.',
   });
@@ -165,9 +164,8 @@ test('slow progress stays actionable and retry starts from truthful preparation'
   progress = reduceAgentProgress(progress, { type: 'slow' });
 
   assert.deepEqual(getAgentProgressView(progress), {
-    activeIndex: 1,
     title: 'Searching the template catalog',
-    detail: 'Still working — this is taking a little longer than usual.',
+    detail: 'Still working. This is taking a little longer than usual.',
     receipt: null,
     announcement: 'Searching the template catalog. This is taking longer than usual.',
   });
@@ -201,7 +199,7 @@ test('completed, stopped, and failed turns have distinct durable receipts', () =
   );
 });
 
-test('agent progress renders an accessible four-stage work surface with loading structure', () => {
+test('a running search shows one status line and its page receipt, and no placeholders', () => {
   let progress = createAgentProgressState();
   progress = reduceAgentProgress(progress, { type: 'connected' });
   progress = reduceAgentProgress(progress, { type: 'agent_status', status: 'searching' });
@@ -217,35 +215,83 @@ test('agent progress renders an accessible four-stage work surface with loading 
   assert.match(html, /aria-label="Template search activity"/);
   assert.match(html, /class="tmchat-sr-only" role="status"/);
   assert.match(html, /aria-live="polite"/);
-  assert.match(html, /Preparing search/);
-  assert.match(html, /data-state="current"[^>]*>[^<]*<[^>]*>Searching catalog/s);
-  assert.match(html, /Comparing matches/);
-  assert.match(html, /Presenting results/);
-  assert.match(html, /Page update requested · Food &amp; Drink · Highlight requested/);
-  assert.equal((html.match(/tmchat-progress-skeleton-card/g) ?? []).length, 4);
+  assert.match(html, /class="tmchat-progress-title">Searching the template catalog</);
+  // The note keeps the receipt's wording: a request, not a claim of progress.
+  assert.match(html, /class="tmchat-progress-note"[^>]*>Page update requested · Food &amp; Drink · Highlight requested</);
+  // The step track read as a row of tabs. Placeholder cards guessed a count
+  // and a layout the finder does not know until the cards arrive.
+  assert.doesNotMatch(html, /tmchat-progress-steps|data-state=|skeleton|tmchat-grid|tmchat-progress-results/);
 });
 
-test('agent progress uses Webflow-neutral surfaces with blue reserved for current state', () => {
-  const html = renderToStaticMarkup(<TemplateChat defaultOpen enableAnalytics={false} />);
+test('the status line stays in place for the whole turn and names what is true', () => {
+  const title = (state: ReturnType<typeof createAgentProgressState>, writing = false) =>
+    getAgentProgressView(state, undefined, writing).title;
+
+  // Before the finder knows whether it will search, it claims no search.
+  let progress = createAgentProgressState();
+  assert.equal(title(progress), 'Connecting');
+  progress = reduceAgentProgress(progress, { type: 'connected' });
+  assert.equal(title(progress), 'Working on your request');
+
+  // Streaming text is named as such: a phase title under it would be stale.
+  // Its caret is the live signal then, so the dot is marked to hold still.
+  assert.equal(title(progress, true), 'Writing the answer');
+  const html = renderToStaticMarkup(<AgentProgress progress={progress} writing />);
+  assert.match(html, /class="tmchat-progress"[^>]*data-writing="true"/);
+  assert.match(html, /role="status" aria-live="polite" aria-atomic="true">Writing the answer\.</);
+  assert.match(html, /class="tmchat-progress-title">Writing the answer</);
+  assert.doesNotMatch(renderToStaticMarkup(<AgentProgress progress={progress} />), /data-writing/);
+
+  progress = reduceAgentProgress(progress, { type: 'agent_status', status: 'searching' });
+  assert.equal(title(progress), 'Searching the template catalog');
+  progress = reduceAgentProgress(progress, { type: 'agent_status', status: 'curating' });
+  assert.equal(title(progress), 'Choosing templates to show');
+
+  // After cards land the line holds on one title through the closing note.
+  progress = reduceAgentProgress(progress, { type: 'display', resultCount: 3 });
+  assert.equal(title(progress), 'Finishing up');
+  assert.equal(title(progress, true), 'Finishing up');
+});
+
+test('a slow turn adds its note on a line of its own', () => {
+  let progress = reduceAgentProgress(createAgentProgressState(), { type: 'connected' });
+  progress = reduceAgentProgress(progress, { type: 'slow' });
+  const html = renderToStaticMarkup(<AgentProgress progress={progress} />);
 
   assert.match(
     html,
-    /\.tmchat-progress\s*\{[^}]*border: 1px solid #e0e0e0; border-radius: 8px;[^}]*background: #fff;/s,
+    /<\/div><div class="tmchat-progress-note slow" aria-hidden="true">Still working\. This is taking a little longer than usual\.<\/div>/,
   );
+  // Ink, so a long wait looks different from a normal one.
+  const css = renderToStaticMarkup(<TemplateChat defaultOpen enableAnalytics={false} />);
+  assert.match(css, /\.tmchat-progress-note\.slow \{ color: var\(--tmchat-fg\); \}/);
+});
+
+test('the progress line is the live twin of the settled receipt', () => {
+  const html = renderToStaticMarkup(<TemplateChat defaultOpen enableAnalytics={false} />);
+  const rule = (selector: string) =>
+    html.match(new RegExp(`\\.${selector}\\s*\\{[^}]*\\}`, 's'))?.[0] ?? '';
+
+  // No card around it: the reply is plain text and so is its progress.
+  const surface = rule('tmchat-progress');
+  assert.ok(surface, 'the progress rule exists');
+  assert.doesNotMatch(surface, /border|background|padding/);
+
+  // Same caption type, colour, gap and dot as .tmchat-turn-status.
+  const receipt = rule('tmchat-turn-status');
+  for (const shared of ['font-size: 12px', 'line-height: 1.4']) {
+    assert.ok(surface.includes(shared) && receipt.includes(shared), `both use ${shared}`);
+  }
+  assert.match(surface, /color: var\(--tmchat-fg2\)/);
+  assert.match(receipt, /color: var\(--tmchat-fg2\)/);
+  assert.match(rule('tmchat-progress-line'), /gap: 8px; font-weight: 500;/);
+  assert.match(receipt, /gap: 8px;/);
   assert.match(
-    html,
-    /\.tmchat-progress-mark\s*\{[^}]*background: #f0f0f0; color: var\(--tmchat-accent, #146ef5\);/s,
+    rule('tmchat-progress-dot'),
+    /width: 6px; height: 6px; border-radius: 50%;\s*background: var\(--tmchat-accent, #146ef5\);/,
   );
-  assert.match(html, /\.tmchat-progress-steps li\s*\{[^}]*color: #6b6b6b;/s);
-  assert.match(
-    html,
-    /\.tmchat-progress-receipt\s*\{[^}]*border-top: 1px solid #e0e0e0;[^}]*color: #5a5a5a;/s,
-  );
-  assert.match(
-    html,
-    /\.tmchat-progress-skeleton-card\s*\{[^}]*aspect-ratio: 150 \/ 199;[^}]*#f0f0f0 20%, #f8f8f8 40%, #f0f0f0 60%/s,
-  );
-  assert.doesNotMatch(html, /\.tmchat-progress\s*\{[^}]*linear-gradient/s);
+  assert.match(html, /\.tmchat-turn-status::before \{[^}]*width: 6px; height: 6px; border-radius: 50%; background: var\(--tmchat-accent\);/s);
+  assert.doesNotMatch(html, /tmchat-progress-steps|tmchat-progress-mark|tmchat-progress-skeleton|tmchat-progress-results/);
 });
 
 test('every recommendation layout explains fit and labels the contextual refinement handoff', () => {
