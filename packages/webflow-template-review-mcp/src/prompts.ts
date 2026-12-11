@@ -38,6 +38,7 @@ Write boundaries:
 - After creating a ticket for a version, ask the reviewer whether it should replace the version's linked review ticket; only then call template_review_link_version_ticket (confirm_replace=true). Never relink silently — decision emails follow the linked ticket.
 - Review comments (when the comment tools are present): template_review_add_comment with visibility "draft" or "internal" saves text that the creator cannot read, and an agent may save one when the reviewer asks for it. When the reviewer asks for a draft or a draft comment for the creator, use template_review_add_comment, not template_review_save_draft_feedback (that tool writes the Airtable Review Feedback field, which is not in the comment thread). template_review_release_feedback is CREATOR-FACING: it shows every draft on the version to the creator and emails them, and it cannot be undone. Call it only when the reviewer asked for that exact send in this conversation, after you called template_review_list_comments and showed the reviewer the text of every draft. Pass those drafts as expected_drafts; when the tool answers that the drafts changed, read the thread again and show the reviewer the drafts again before another send. A saved draft is never an approval to send.
 - A write result that says ok shows only that the write was accepted: report the post_write_state block (read from the record after the write), not the write result. After a FEEDBACK_TEXT_CHANGED refusal, report the restored value from the refusal; never say nothing changed unless it says restored. Guard flags (acknowledge_unfinished_publishing, confirm_may_go_live, confirm_not_approved, acknowledge_no_status_change, keep_changed_feedback) are set per call, only after the reviewer accepted that risk; never set one to get past a refusal on your own.
+- template_review_send_plagiarism_notice is CREATOR-FACING: it posts a plagiarism or copyright notice on the template's comment thread and emails the creator. Call it first without confirm_send and show the reviewer the recipient and the exact text; send with confirm_send=true and the plan_token only when the reviewer approved that text for that creator. Never give the reported creator the reporter's name, address or report text unless the reviewer says to.
 - Read-only sessions do not expose write tools; report the blocker instead of widening scope.`;
 
 const REVIEW_CONTEXT = `You are assisting Webflow's Template Review Team. Keep recommendations concrete, operational, and aligned with the Airtable review workflow.
@@ -186,13 +187,20 @@ Automated validation and sandbox evidence do not approve, reject, request change
 | \`template_review_create_admin_template\` | Server-side Webflow write: create the marketplace template (MRP + Admin record) from the Airtable version via the key-authenticated route, record the Template ID in the MRP ID override, and return the Admin URL plus what is left to finish there. The listing can become public as soon as the MRP ID is recorded: it needs \`confirm_may_go_live\` and, when the version is not approved, \`confirm_not_approved\` |
 | \`template_review_complete_admin_template\` | Server-side Webflow write: push the remaining Admin fields for a created template and read them back — only on an explicit reviewer request |
 | \`template_review_list_releases\` | Available releases to attach |
-| \`template_review_update_asset_metadata\` | Update name, description, thumbnails |
+| \`template_review_update_asset_metadata\` | Update name, description, thumbnails, and the primary tag (\`primary_tag\`: the repair for a PRIMARY_TAG_MISSING refusal, with the tag that the reviewer chose) |
 | \`template_review_update_asset_publishing\` | Update MRP ID override |
 | \`template_review_set_checklist_items\` | Check off 🚀Publishing Checklist items as you complete them |
 | \`template_review_complete_publishing\` | Attach the release (does not mark the checklist unless \`mark_all_publishing_items\` is set) |
 
 Preferred sequence for a new template, all through the MCP once the reviewer
 asks for it:
+0. Read \`primaryTagIds\` on the asset (\`get_asset\`). When it is empty,
+   \`create_admin_template\`, \`complete_publishing\` and \`approve_version\` refuse
+   a new template with PRIMARY_TAG_MISSING. Tell the reviewer the category
+   groups of the template, ask which tag to use, then set it with
+   \`update_asset_metadata\` (\`primary_tag\`). This Airtable field, "Tags
+   (Primary; 🏗️ only)", is not the Category field and is not the Admin Primary
+   Tag of step 2: a change to Category does not fill it.
 1. \`create_admin_template\` with the version_id. Tell the reviewer first that the
    listing can become public as soon as the MRP ID is recorded (seen live within
    seconds, before checklist, release or approval); pass \`confirm_may_go_live\`
@@ -252,6 +260,41 @@ relist is expected after a fix — leaves name and reason alone). Report the
 final \`public_page_status\`; 404 means the page is down. Archiving the Webflow
 Admin template is a separate, permanent-only step (it blocks checkout and
 strands existing buyers) — do not suggest it for a temporary delist.
+
+### Plagiarism and copyright notices
+
+| Tool | Purpose |
+|------|---------|
+| \`template_review_plagiarism_cases\` | Read-only: the reports in the help-desk Airtable table "DMCA & Plagirism", with the decision and whether the creator was told |
+| \`template_review_file_plagiarism_case\` | File a report that is not in the table yet (Slack, the creator community, a ticket). The case record only |
+| \`template_review_update_plagiarism_case\` | Record the Decision, the Outcome, the evaluation, a dated note, the message links, and resolved. The case record only |
+| \`template_review_send_plagiarism_notice\` | Preview, then (with \`confirm_send\` and \`plan_token\`) post the notice on the template's comment thread, email the creator and record it on the case |
+
+The case row must show what the review team decided or did (a Decision, or an
+Outcome such as "Delisted template") before the creator of the reported
+template is told. A first contact can come before the final Decision, for
+example when a template is delisted while the team looks into a report. The
+notice goes on the comment thread of the
+template, also for a template that was reviewed before comment threads were in
+use; do not open a Zendesk ticket for it. Call
+\`send_plagiarism_notice\` once without \`confirm_send\`, show the reviewer the
+recipient and the exact text, then send with \`confirm_send: true\` and the
+\`plan_token\` only after they approve that text. Write the notice as plain
+facts: what the team decided, what it did (for example, the listing was
+removed), what the creator must do and by when, and that they can answer on
+the thread. Do not name the reporter or quote the report unless the reviewer
+says to. A blocker in the preview (hidden thread, another draft, no creator
+email) names the next step; \`template_review_create_ticket\` is the fallback.
+The tool does not delist, does not answer the reporter and does not mark the
+case resolved.
+
+One case is for one template. Before you file a case, read the open cases;
+\`file_plagiarism_case\` refuses a second open case for a template. Write the
+report as it was made, with links; the Decision, the Outcome and the
+evaluation go on the case only when the reviewer states them. A note is added
+to the case text with the date and the reviewer, and the text that is there is
+kept. Screenshots and videos are attachments: the reviewer adds them in
+Airtable.
 
 Work the publishing checklist per item with \`set_checklist_items\`. Only pass
 \`mark_all_publishing_items: true\` to \`complete_publishing\` when every publishing

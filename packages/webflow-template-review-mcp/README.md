@@ -656,6 +656,19 @@ The Marketplace Creators community (Bettermode) has a response queue in another 
 
 The three write tools need the `template-review:write` scope and a directory account listed in `COMMUNITY_QUEUE_ADMIN_ACCOUNT_IDS`. Other reviewers can read.
 
+### Plagiarism and copyright notices
+
+Reports about a Marketplace template arrive in the help-desk Airtable base (Asset Operations Scratch, table "DMCA & Plagirism"): the public report form and the help-desk triage write there, and the review team records its Decision on the case. These tools read that table and send the creator of the reported template a notice on the template's review comment thread, so no Zendesk ticket is needed.
+
+- `template_review_plagiarism_cases` (read-only; `state` is `open`, `needs_notice` or `all`; `case_id` reads one case in full)
+- `template_review_file_plagiarism_case` (the case record only: files a report that arrived outside the public form; links the template through the synced template table, found by the asset name; refuses a second open case for a template unless `allow_duplicate: true`)
+- `template_review_update_plagiarism_case` (the case record only: Decision, Outcome, the evaluation fields, a dated note that is added to the "Offense" text, the message links, and resolved; a Decision or an Outcome that is already set is replaced only with `confirm_overwrite: true`)
+- `template_review_send_plagiarism_notice` (CREATOR-FACING: a call without `confirm_send` is a preview that writes nothing; the send needs `confirm_send: true` and the preview's `plan_token`)
+
+The send posts one comment on a version of the asset (the newest by default), releases only that comment and asks the comments service for the email with `kind: "policy_notice"`. It then writes "Message link (Offender)" on the case and, when the case has no Outcome, "Notified Creator(s)". A repeated call posts nothing twice. It refuses when the case has neither a Decision nor an Outcome (a first contact can come before the final Decision, for example for a template that is delisted while the team looks into a report), the case does not link the template, the version is in a "(No Notification)" status, another draft waits on the thread, the asset has no creator email, the case links more than one template (make one case for each template), or the case already records a message. `allow_repeat: true` plans one more notice with a new preview; the `plan_token` of a send that was made never posts again.
+
+The case tools need an Airtable token with read and write access to records in the Asset Operations Scratch base. Set `PLAGIARISM_CASES_API_KEY` (Worker secret via `wrangler secret put`) to a token that is limited to that base, with the scopes `data.records:read` and `data.records:write`. When it is not set, the tools use `AIRTABLE_API_KEY`, which then needs that access. `PLAGIARISM_CASES_BASE_ID`, `PLAGIARISM_CASES_TABLE_ID` and `PLAGIARISM_TEMPLATES_TABLE_ID` point the tools at other tables. Attachments (screenshots, a video) are added in Airtable; the tools do not upload files. Without the review comments service (`REVIEW_COMMENTS_URL`, `REVIEW_COMMENTS_API_KEY`) the send fails closed.
+
 ### Read answers that say what "empty" means
 
 `template_review_list_comments` and `template_review_get_ticket_thread` say when an empty answer is not proof of no feedback: `thread_status` (`no_ticket_linked`, `zendesk_not_configured`, `read`), `review_comments_status` (`read_empty`, `no_reviewer_email`, `error`, `read`) and an `empty_note`. In queue rows with the `changes_requested` filter, `changesRequestedKind` is `changes_requested` or `response_to_review`, taken from the status of the row. There is no field for the time at which feedback was released and no reliable signal that the creator replied since the feedback, so the queue has neither; `post_write_state.feedback.released_at` and the comment thread hold the release time.

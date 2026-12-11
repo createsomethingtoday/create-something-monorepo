@@ -1,0 +1,37 @@
+# Creator Verification Worker
+# Stripe Identity check for template creators at submission (contract v1).
+# Target: the Webflow Hosting account (*.webflow-inc.workers.dev).
+# Not deployed from this repository by CI. A person deploys it after review.
+
+name = "creator-verification"
+# account_id = "<WEBFLOW_HOSTING_ACCOUNT_ID>"  # Placeholder: no other worker in this repo uses the Webflow Hosting account, so its id is not recorded here. Set it from the account dashboard before the first deploy.
+main = "src/worker.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[observability]
+enabled = true
+
+# Create the database, then put its id here:
+#   wrangler d1 create creator-verification
+# Apply migrations:
+#   wrangler d1 migrations apply creator-verification --remote
+[[d1_databases]]
+binding = "DB"
+database_name = "creator-verification"
+database_id = "<D1_DATABASE_ID>"
+migrations_dir = "migrations"
+
+[vars]
+# The switch. "off": nothing is enforced. "test": enforced only for TEST_ALLOWLIST. "live": enforced for everyone.
+MODE = "off"
+# Comma-separated primary emails. Used only when MODE is "test".
+TEST_ALLOWLIST = ""
+# Comma-separated hosts that a return_url may use (https only, exact host match).
+RETURN_URL_HOSTS = ""
+
+# Secrets (a person sets them from 1Password with `wrangler secret put`; never in code, PR, log or chat):
+# - STRIPE_SECRET_KEY        restricted key: Identity read and write, verified outputs read
+# - STRIPE_WEBHOOK_SECRET
+# - CREATOR_VERIFICATION_KEY

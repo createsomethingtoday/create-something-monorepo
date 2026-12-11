@@ -347,6 +347,8 @@ export interface ThumbnailWarning {
 /**
  * An element that the page moved with the scroll between the two segments of
  * one image (fixed, sticky, or moved by script), so it can show twice.
+ * `moved_elements` of a result lists what the joined capture found, also for
+ * an image that then used a single frame.
  */
 export interface MovedElement {
   /** Top edge in the joined region, page pixels from the region start. */
@@ -363,6 +365,29 @@ export interface MovedElement {
 
 export const PINNED_SAME_PICTURE_MAX_DIFFERENCE = 30;
 export const PINNED_FLAT_MAX_CONTRAST = 8;
+/**
+ * The single frame is used when the luminance spread of its lower half is at
+ * least this share of the spread in the joined capture. A lower value means
+ * that content which the page shows only after a scroll is not in the frame.
+ */
+export const SINGLE_FRAME_MIN_LOWER_SHARE = 0.6;
+
+/** A moved element whose second copy is not flat colour: it can be seen twice. */
+const movedElementShows = (element: MovedElement): boolean =>
+  element.contrast === null || element.contrast > PINNED_FLAT_MAX_CONTRAST;
+
+/**
+ * True when the joined capture of a region can show an element twice. The
+ * capture then tries one frame of the whole region in place of two segments.
+ */
+export function joinedCaptureCanRepeat(moved: MovedElement[]): boolean {
+  return moved.some(movedElementShows);
+}
+
+/** True when the single frame keeps the content of the lower half of the joined capture. */
+export function singleFrameKeepsContent(joinedLowerSpread: number, singleLowerSpread: number): boolean {
+  return singleLowerSpread >= joinedLowerSpread * SINGLE_FRAME_MIN_LOWER_SHARE;
+}
 
 /**
  * Pinned-element warning for one file. A moved element counts when its second
@@ -371,11 +396,7 @@ export const PINNED_FLAT_MAX_CONTRAST = 8;
  * pinned place = "possible".
  */
 export function pinnedWarningsForFile(layout: ThumbnailLayout, moved: MovedElement[]): ThumbnailWarning[] {
-  const visible = moved.filter(
-    (element) =>
-      element.regionTop < layout.sourceHeight - 20 &&
-      (element.contrast === null || element.contrast > PINNED_FLAT_MAX_CONTRAST),
-  );
+  const visible = moved.filter((element) => element.regionTop < layout.sourceHeight - 20 && movedElementShows(element));
   if (visible.length === 0) return [];
   const repeats = visible.filter(
     (element) => element.difference !== null && element.difference <= PINNED_SAME_PICTURE_MAX_DIFFERENCE,
@@ -414,7 +435,13 @@ export interface ThumbnailOptionsResult {
   final_url: string;
   page_title: string | null;
   capture: {
+    /** The default: two window captures joined. `frames` gives the method of each image. */
     method: 'joined';
+    /**
+     * 'single' = one frame of the whole region, used when the joined capture
+     * showed an element twice. Absent in a result made before this field.
+     */
+    frames?: Record<ThumbnailKind, 'joined' | 'single'>;
     window: string;
     load_state: 'networkidle' | 'timeout';
     page_height_px: number;
