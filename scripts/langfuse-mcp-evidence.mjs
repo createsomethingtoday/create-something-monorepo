@@ -65,7 +65,15 @@ export function validateEvidence(evidence, { live = false, target = 'evals/langf
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    console.log(JSON.stringify({ validated: validateEvidence(JSON.parse(readFileSync(process.argv[2], 'utf8')), { live: process.argv.includes('--live'), target: process.argv[process.argv.indexOf('--target') + 1] }) }));
+    const args = process.argv.slice(3);
+    const targetIndex = args.indexOf('--target');
+    const target = targetIndex === -1 ? undefined : args[targetIndex + 1];
+    if (targetIndex !== -1 && (!target || target.startsWith('--'))) {
+      throw new Error('--target requires a value');
+    }
+    console.log(JSON.stringify({ validated: validateEvidence(JSON.parse(readFileSync(process.argv[2], 'utf8')), {
+      live: args.includes('--live'), target,
+    }) }));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
