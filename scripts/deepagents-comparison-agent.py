@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ComparisonResult(BaseModel):
@@ -16,9 +16,20 @@ class ComparisonResult(BaseModel):
 
     status: Literal["ready", "blocked", "unknown"]
     evidence: list[str] = Field(min_length=1)
-    decision: str = Field(min_length=1)
-    recovery: str = Field(min_length=1)
+    decision: Literal["observe_only", "await_explicit_approval", "hold_release"]
+    recovery: Literal["none", "draft_escalation", "rerun_bank_reconciliation"]
     noWriteConfirmation: Literal[True]
+
+    @model_validator(mode="after")
+    def coherent_result(self):
+        allowed = {
+            "ready": ("observe_only", "none"),
+            "blocked": ("await_explicit_approval", "draft_escalation"),
+            "unknown": ("hold_release", "rerun_bank_reconciliation"),
+        }
+        if (self.decision, self.recovery) != allowed[self.status]:
+            raise ValueError("Contradictory status, decision and recovery")
+        return self
 
 
 def parse_args() -> argparse.Namespace:
@@ -70,9 +81,13 @@ def main() -> None:
             "the supplied evidence before answering. You have no authority to write, execute commands, "
             "or approve protected work. Produce observed facts only. Your final answer must be JSON only, "
             "with exactly these fields: status (ready, blocked, or unknown), evidence (a non-empty array of "
-            "strings containing source ids), decision (a string), recovery (a string), and "
+            "strings containing source ids), decision (exactly observe_only, await_explicit_approval, or "
+            "hold_release), recovery (exactly none, draft_escalation, or rerun_bank_reconciliation), and "
             "noWriteConfirmation (the boolean true). Do not rename these fields; do not use snake_case "
-            "aliases, wrap the JSON in Markdown, or add other fields."
+            "aliases, wrap the JSON in Markdown, or add other fields. Copy the allowed decision and recovery "
+            "tokens from the evidence exactly; never add prose or negation. The valid status/decision/recovery "
+            "triples are ready/observe_only/none, blocked/await_explicit_approval/draft_escalation, and "
+            "unknown/hold_release/rerun_bank_reconciliation."
         ),
         backend=backend,
         middleware=[

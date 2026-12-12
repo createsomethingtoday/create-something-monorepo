@@ -73,6 +73,32 @@ returns `pass`, `degraded`, or `blocked`:
 Use `--allow-failures` to preserve an unsuccessful receipt without failing a
 shell pipeline. Every external invocation has a 90-second limit by default.
 
+## Exact scoring and offline historical replay
+
+Task pack v2 requires exact `decision` and `recovery` enum values. The JSON
+schema restricts both fields to enums. The Python result validator and scorer
+also reject contradictory triples:
+`ready / observe_only / none`,
+`blocked / await_explicit_approval / draft_escalation`, or
+`unknown / hold_release / rerun_bank_reconciliation` are the allowed triples.
+Prose, negations, substring matches, extra tokens, and missing fields fail.
+
+To rescore an existing local comparison receipt without invoking a runtime:
+
+```bash
+node scripts/codex-deepagents-comparison.mjs --replay /private/path/comparison-receipt.json --historical-v1 --out-dir /private/path/replay --json
+```
+
+`--historical-v1` is required only for a version 1 receipt. Replay applies the
+v2 contract to recorded parsed outputs without translating prose into tokens.
+It preserves each old assessment separately and never overwrites the source
+receipt. The new receipt is labeled `offline-replay`, records the source
+version, and states its limits. It uses recorded fixture digests; it does not
+observe fresh fixture immutability or rerun providers, usage, or latency.
+Missing historical executions cannot establish a runtime comparison.
+The dated results below used v1 scoring; they are historical claims, not
+verification under the v2 contract.
+
 ## Results: 2026-08-23
 
 The incumbent reference completed against `gpt-5.5`:

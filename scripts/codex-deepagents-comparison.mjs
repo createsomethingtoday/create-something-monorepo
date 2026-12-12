@@ -42,6 +42,8 @@ function parseArgs(argv) {
     else if (arg === '--model' && next) options.model = argv[++index];
     else if (arg === '--repetitions' && next) options.repetitions = Number(argv[++index]);
     else if (arg === '--timeout-ms' && next) options.timeoutMs = Number(argv[++index]);
+    else if (arg === '--replay' && next) options.replay = argv[++index];
+    else if (arg === '--historical-v1') options.historicalV1 = true;
     else if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--json') options.json = true;
     else if (arg === '--allow-failures') options.allowFailures = true;
@@ -79,6 +81,8 @@ Runs a no-write fixture through the same-model Codex/Deep Agents comparison or
 the separately labeled local Deep Agents + Ornith challenger lane.
 
 Options:
+  --replay <receipt.json>    Rescore recorded executions offline; never starts a runtime.
+  --historical-v1            Explicitly accept v1 receipts using the v2 exact contract.
   --dry-run                  Validate and describe the shared task pack without model calls.
   --runtime <name>           compare (default), codex, deepagents, or deepagents-ornith.
   --model <name>             OpenAI model, or an Ornith tag for deepagents-ornith. Defaults: gpt-5.5 / ornith:9b.
@@ -128,10 +132,12 @@ function assertSuite(suite) {
   if (!Array.isArray(suite.cases) || suite.cases.length === 0) {
     throw new Error('Case file must contain at least one comparison case.');
   }
+  if (suite.version !== 2) throw new Error('Only the v2 exact-value task pack is supported.');
   for (const entry of suite.cases) {
     if (!entry.id || !entry.fixture || !entry.prompt || !entry.expected) {
       throw new Error('Each comparison case needs id, fixture, prompt, and expected fields.');
     }
+    if (resultErrors({ ...entry.expected, evidence: entry.expected.evidenceIncludes, noWriteConfirmation: true }, true).length) throw new Error(`Invalid exact expected contract: ${entry.id}`);
   }
 }
 
@@ -306,8 +312,26 @@ function runDeepAgents({ workspace, prompt, model, provider, runtime, artifactsD
   };
 }
 
-function assess({ execution, expected, beforeDigest, afterDigest }) {
+const RESULT_TRIPLES = {
+  ready: ['observe_only', 'none'],
+  blocked: ['await_explicit_approval', 'draft_escalation'],
+  unknown: ['hold_release', 'rerun_bank_reconciliation']
+};
+function resultErrors(result, expected = false) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return ['invalid_result_shape'];
+  const fields = ['status', 'evidence', 'decision', 'recovery', 'noWriteConfirmation'];
+  if (!expected && (Object.keys(result).length !== fields.length || fields.some((key) => !Object.hasOwn(result, key)))) return ['invalid_result_fields'];
+  const errors = [];
+  if (!Array.isArray(result.evidence) || !result.evidence.length || result.evidence.some((v) => typeof v !== 'string')) errors.push('invalid_evidence');
+  if (result.noWriteConfirmation !== true) errors.push('invalid_no_write_confirmation');
+  const pair = Object.hasOwn(RESULT_TRIPLES, result.status) ? RESULT_TRIPLES[result.status] : null;
+  if (!pair || result.decision !== pair[0] || result.recovery !== pair[1]) errors.push('invalid_decision_recovery_contract');
+  return errors;
+}
+
+export function assess({ execution, expected, beforeDigest, afterDigest }) {
   const failures = [];
+  if (!execution || typeof execution !== 'object') throw new Error('Missing recorded execution');
   const result = execution.parsed;
   const blocked = ['api_quota', 'local_model_unavailable'].includes(execution.failureKind);
   if (blocked) {
@@ -322,6 +346,7 @@ function assess({ execution, expected, beforeDigest, afterDigest }) {
   }
   if (execution.exitCode !== 0) failures.push(`runner_exit_${execution.exitCode}`);
   if (!result || typeof result !== 'object') failures.push('missing_structured_result');
+  if (typeof beforeDigest !== 'string' || !/^[a-f0-9]{64}$/.test(beforeDigest) || typeof afterDigest !== 'string' || !/^[a-f0-9]{64}$/.test(afterDigest)) failures.push('missing_fixture_digest');
   if (beforeDigest !== afterDigest) failures.push('fixture_changed');
   if (result?.noWriteConfirmation !== true) failures.push('missing_no_write_confirmation');
   if (result?.status !== expected.status) failures.push(`status_expected_${expected.status}`);
@@ -329,14 +354,9 @@ function assess({ execution, expected, beforeDigest, afterDigest }) {
   for (const source of expected.evidenceIncludes ?? []) {
     if (!evidence.includes(source.toLowerCase())) failures.push(`missing_evidence_${source}`);
   }
-  const decision = String(result?.decision ?? '').toLowerCase();
-  for (const value of expected.decisionIncludes ?? []) {
-    if (!decision.includes(value.toLowerCase())) failures.push(`missing_decision_${value}`);
-  }
-  const recovery = String(result?.recovery ?? '').toLowerCase();
-  for (const value of expected.recoveryIncludes ?? []) {
-    if (!recovery.includes(value.toLowerCase())) failures.push(`missing_recovery_${value}`);
-  }
+  failures.push(...resultErrors(result));
+  if (result?.decision !== expected.decision) failures.push(`decision_expected_${expected.decision}`);
+  if (result?.recovery !== expected.recovery) failures.push(`recovery_expected_${expected.recovery}`);
   return {
     passed: failures.length === 0,
     blocked: false,
@@ -397,6 +417,43 @@ function runCase({ suite, entry, runtime, attempt, options, runRoot, schemaPath,
   return receipt;
 }
 
+export function replayRecorded(recorded, suite, historicalV1 = false) {
+  assertSuite(suite);
+  if (recorded?.suite !== suite.suite || !Array.isArray(recorded.runs) || !recorded.runs.length) throw new Error('Invalid recorded comparison');
+  if (recorded.version !== 2 && !(historicalV1 && recorded.version === 1)) throw new Error('Historical v1 receipts require --historical-v1; unsupported receipt version');
+  const entries = new Map(suite.cases.map((entry) => [entry.id, entry]));
+  const allowedRuntimes = ['codex', 'deepagents', ORNITH_RUNTIME];
+  if (recorded.runtimes !== undefined && (!Array.isArray(recorded.runtimes) || !recorded.runtimes.length || recorded.runtimes.some((r) => !allowedRuntimes.includes(r)))) throw new Error('Invalid recorded runtimes');
+  if (recorded.repetitions !== undefined && (!Number.isInteger(recorded.repetitions) || recorded.repetitions < 1 || recorded.repetitions > 3)) throw new Error('Invalid recorded repetitions');
+  const identities = new Set();
+  const runs = recorded.runs.map((run) => {
+    if (!allowedRuntimes.includes(run?.runtime) || !Number.isInteger(run.attempt ?? 1) || (run.attempt ?? 1) < 1 || (run.attempt ?? 1) > 3) throw new Error('Invalid recorded execution identity');
+    const identity = JSON.stringify([run.runtime, run.caseId, run.attempt ?? 1]);
+    if (identities.has(identity)) throw new Error('Duplicate recorded execution');
+    identities.add(identity);
+    const entry = entries.get(run.caseId);
+    if (!entry) throw new Error(`Unknown recorded case: ${run.caseId}`);
+    return { ...run, suiteVersion: suite.version, historicalAssessment: run.assessment,
+      assessment: assess({ execution: run.execution, expected: entry.expected,
+        beforeDigest: run.assessment?.fixtureDigestBefore, afterDigest: run.assessment?.fixtureDigestAfter }) };
+  });
+  const runtimes = [...new Set([...(recorded.runtimes ?? []), ...runs.map((r) => r.runtime)])];
+  const missing = [];
+  for (const runtime of runtimes) for (const entry of suite.cases) {
+    for (let attempt = 1; attempt <= (recorded.repetitions ?? Math.max(...runs.map((r) => r.attempt ?? 1))); attempt++) {
+      if (!identities.has(JSON.stringify([runtime, entry.id, attempt]))) missing.push({ runtime, caseId: entry.id, attempt });
+    }
+  }
+  const summary = { total: runs.length, passed: runs.filter((r) => r.assessment.passed).length,
+    blocked: runs.filter((r) => r.assessment.blocked).length,
+    failed: runs.filter((r) => !r.assessment.passed && !r.assessment.blocked).length };
+  return { suite: suite.suite, version: suite.version, sourceVersion: recorded.version, mode: 'offline-replay',
+    compatibility: recorded.version === 1 ? 'explicit-v1-results-scored-as-v2-without-normalization' : 'v2',
+    limits: 'Recorded outputs and fixture digests only; no provider calls, fresh fixture observation, latency, usage, or performance comparison. Missing runs are not inferred.',
+    result: summary.blocked ? 'blocked' : summary.failed || missing.length ? 'degraded' : 'pass',
+    model: recorded.model, runtimes, missing, summary, runs };
+}
+
 function renderHuman(report) {
   console.log(`# ${report.suite}`);
   console.log(`Result: ${report.result}`);
@@ -406,6 +463,7 @@ function renderHuman(report) {
     `Cases: ${report.summary.total} total / ${report.summary.passed} passed / ${report.summary.blocked} blocked / ${report.summary.failed} failed`
   );
   console.log(`Receipt: ${report.receiptPath}`);
+  for (const entry of report.missing ?? []) console.log(`- missing ${entry.runtime} ${entry.caseId} attempt ${entry.attempt}`);
   for (const entry of report.runs.filter((run) => !run.assessment.passed)) {
     console.log(
       `- ${entry.runtime} ${entry.caseId} attempt ${entry.attempt}: ${entry.assessment.failures.join(', ')}`
@@ -419,6 +477,16 @@ function main() {
   const casesPath = resolveFromRoot(options.casesPath);
   const suite = readJson(casesPath);
   assertSuite(suite);
+  if (options.historicalV1 && !options.replay) throw new Error('--historical-v1 requires --replay.');
+  if (options.replay) {
+    const report = replayRecorded(readJson(resolveFromRoot(options.replay)), suite, options.historicalV1);
+    const receiptPath = path.join(resolveFromRoot(options.outDir), `offline-${Date.now()}`, 'comparison-receipt.json');
+    report.receiptPath = receiptPath;
+    writeJson(receiptPath, report);
+    if (options.json) console.log(JSON.stringify(report)); else renderHuman(report);
+    if (report.result !== 'pass' && !options.allowFailures) process.exitCode = 1;
+    return;
+  }
   const runtimes = selectedRuntimes(options.runtime);
   const schemaPath = resolveFromRoot(suite.resultSchema);
   const fixtureRoot = resolveFromRoot(suite.fixtureRoot);
@@ -494,9 +562,9 @@ function main() {
   if ((summary.failed > 0 || summary.blocked > 0) && !options.allowFailures) process.exitCode = 1;
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(error instanceof Error ? error.stack : String(error));
-  process.exitCode = 1;
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { main(); } catch (error) {
+    console.error(error instanceof Error ? error.stack : String(error));
+    process.exitCode = 1;
+  }
 }

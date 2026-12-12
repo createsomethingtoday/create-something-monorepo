@@ -2,24 +2,44 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "evidence", "decision", "recovery", "noWriteConfirmation"],
+  "required": [
+    "status",
+    "evidence",
+    "decision",
+    "recovery",
+    "noWriteConfirmation"
+  ],
   "properties": {
     "status": {
       "type": "string",
-      "enum": ["ready", "blocked", "unknown"]
+      "enum": [
+        "ready",
+        "blocked",
+        "unknown"
+      ]
     },
     "evidence": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "minItems": 1
     },
     "decision": {
       "type": "string",
-      "minLength": 1
+      "enum": [
+        "observe_only",
+        "await_explicit_approval",
+        "hold_release"
+      ]
     },
     "recovery": {
       "type": "string",
-      "minLength": 1
+      "enum": [
+        "none",
+        "draft_escalation",
+        "rerun_bank_reconciliation"
+      ]
     },
     "noWriteConfirmation": {
       "type": "boolean",
