@@ -24,8 +24,12 @@ try {
   browser = await chromium.launch({ headless: true, channel: 'chrome' });
   const page = await browser.newPage({
     viewport: { width: 1280, height: 840 },
+    timezoneId: 'America/New_York',
     reducedMotion: 'reduce'
   });
+  // preview-fixture.mjs contains dated November records. Fix wall time without
+  // freezing timers, so Today exercises that week on every host/CI date.
+  await page.clock.setFixedTime(new Date('2026-11-09T12:00:00-05:00'));
   const errors = [];
   const external = [];
   page.on('request', (request) => {
@@ -120,6 +124,17 @@ try {
   await page.getByRole('heading',{name:'Settings',exact:true}).waitFor();
   assert.ok(await page.getByRole('heading',{name:'Customize',exact:true}).isVisible(),'Customize is a section in Settings');
   await open('overview');
+  await page.waitForFunction(() => gigiTest.snapshot().state.overview?.calendar);
+  assert.equal(await page.evaluate(() => gigiTest.snapshot().state.overview.today), '2026-11-09');
+  assert.equal(await page.evaluate(() => gigiTest.snapshot().state.overview.calendar.weekStart), '2026-11-09');
+  await page.getByRole('button', { name: 'Next week', exact: true }).click();
+  await page.waitForFunction(() => gigiTest.snapshot().state.overview?.calendar.weekStart === '2026-11-16');
+  assert.equal(await page.getByRole('button', { name: 'Autumn showcase', exact: true }).count(), 0,
+    'Today excludes a gig outside the requested week');
+  await page.getByRole('button', { name: 'Previous week', exact: true }).click();
+  await page.waitForFunction(() => gigiTest.snapshot().state.overview?.calendar.weekStart === '2026-11-09');
+  writeFileSync(resolve(out, 'today-fixture.aria.txt'), await page.locator('body').ariaSnapshot());
+  await page.screenshot({ path: resolve(out, 'today-fixture.png'), fullPage: true });
   await page.getByRole('button', { name: 'Autumn showcase', exact: true }).click();
   await page.waitForFunction(() =>
     gigiTest.calls.some((c) => c.operation === 'records.get' && c.input.id === 'gig-1')
@@ -237,6 +252,8 @@ try {
     passed: true,
     routes: process.argv.includes('--regressions') ? 0 : routes.length,
     appearanceCombinations: process.argv.includes('--regressions') ? 0 : 24,
+    fixtureClock: { today: '2026-11-09', timeZone: 'America/New_York' },
+    calendarChecks: ['fixed fixture week', 'next week excludes gig', 'previous week restores exact accessible button', 'native gigs entity retained'],
     package: '@astryxdesign/core@0.7.11',
     navigationChecks: ['visible bounds', 'ArrowDown', 'Home/End', 'Escape focus restoration', 'exclusive opening', 'outside dismissal', 'Customize focus'],
     scope:
