@@ -13,6 +13,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { runClaude } from "./claude-cli.mjs";
+import { validateDraftVerdicts } from "./verdicts.mjs";
 import { pool } from "./eval.mjs";
 import { dataPath, readJsonl, resolveEval } from "./registry.mjs";
 
@@ -141,7 +142,7 @@ export async function judge(registry, arm, flags) {
       const issues = json(labelFile);
       const draft = json(join(armDir, id, "draft.json"));
       delete draft.mode; // the judge must not learn the arm
-      const text = !Array.isArray(draft.findings) && typeof draft.text === "string";
+      const text = !Object.hasOwn(draft, "findings") && typeof draft.text === "string";
       let out = { matches: [], draft_findings: [] };
       // A text draft with no reviewer issue has nothing to match: no model call.
       if (!text || issues.length) {
@@ -150,12 +151,14 @@ export async function judge(registry, arm, flags) {
         cost += answer.cost;
       }
       if (!Array.isArray(out.matches) || !Array.isArray(out.draft_findings)) throw new Error("the judge answer has the wrong shape");
+      validateDraftVerdicts(draft, out.draft_findings, { requireReason: true });
       const by = new Map(out.matches.map((m) => [m.id, m]));
       const human = issues.map((issue) => ({ ...issue, match: by.get(issue.id)?.match ?? "missed", matched_by: by.get(issue.id)?.matched_by ?? [] }));
       writeFileSync(join(armDir, id, "judgment.json"), JSON.stringify({ human_issues: human, draft_findings: text ? [] : out.draft_findings, judge_model: model, judge_cost_usd: cost }, null, 2));
       total += cost;
       console.log(`  judged ${id}: ${human.length} reviewer issues, ${text ? "text draft" : `${out.draft_findings.length} draft findings`}`);
     } catch (error) {
+      rmSync(join(armDir, id, "judgment.json"), { force: true });
       failed++;
       console.log(`  ERROR ${id}: ${error.message.split("\n")[0]}`);
     }

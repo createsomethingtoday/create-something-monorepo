@@ -12,6 +12,7 @@
 //   runs/<arm>/<id>/judgment.json    human_issues (blocking, class, match, matched_by), draft_findings (verdict)
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { validateDraftVerdicts } from "../lib/verdicts.mjs";
 import { Eval, mean, ratio } from "../lib/eval.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
@@ -65,7 +66,20 @@ export class ReviewReplay extends Eval {
       cost.push(run.total_cost_usd ?? null);
       if (run.check_exit != null) { count.checkRun++; if (run.check_exit === 0) count.checkPass++; }
       if (run.is_error || !existsSync(join(dir, "draft.json"))) { this.recorder.error("the run wrote no draft", id); continue; }
-      const draft = json(join(dir, "draft.json"));
+      let draft;
+      // Validate before any scoring: bad historical judgments must never lower an error bar.
+      let judgment = null;
+      try {
+        draft = json(join(dir, "draft.json"));
+        if (existsSync(join(dir, "judgment.json"))) {
+          judgment = json(join(dir, "judgment.json"));
+          validateDraftVerdicts(draft, judgment.draft_findings);
+          if (!Array.isArray(judgment.human_issues)) throw new Error("reviewer issues must be a list");
+        }
+      } catch (error) {
+        this.recorder.error(`invalid judgment: ${error.message}`, id);
+        continue;
+      }
       const key = json(join(keyDir, `${id}.json`));
       const approved = key.decision_class === "approved";
       count.drafts++;
@@ -88,8 +102,7 @@ export class ReviewReplay extends Eval {
       if (["approve", "request_changes", "reject"].includes(provisional)) { count.prov++; if ((provisional === "approve") === approved) count.provSame++; }
 
       const row = { decision, reviewer: key.decision_class, same_decision: sameDecision };
-      if (existsSync(join(dir, "judgment.json"))) {
-        const judgment = json(join(dir, "judgment.json"));
+      if (judgment) {
         count.judged++;
         const severity = new Map((draft.findings ?? []).map((f) => [f.id, f.severity]));
         if (hasFindings) { count.findingsJudged++; unsupported.push(judgment.draft_findings.filter((f) => f.verdict === "unsupported").length); }
