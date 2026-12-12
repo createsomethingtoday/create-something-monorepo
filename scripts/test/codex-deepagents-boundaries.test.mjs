@@ -189,3 +189,90 @@ print(json.dumps({'outputs':outputs,'schemas':schemas}))
     assert.equal(validate({ result: { ...good(suite.cases[1].expected), recovery: 'none' } }), false);
   }
 });
+
+test('Python main requires literal true across dict, model and JSON fallback, matching schema and scorer', async (t) => {
+  const { spawnSync } = await import('node:child_process');
+  const { assess } = await import('../codex-deepagents-comparison.mjs');
+  const probe = `
+import importlib.util,json,sys,io,contextlib
+from types import SimpleNamespace,ModuleType
+spec=importlib.util.spec_from_file_location('agent','scripts/deepagents-comparison-agent.py')
+agent=importlib.util.module_from_spec(spec);sys.modules['agent']=agent;spec.loader.exec_module(agent)
+for name in ['deepagents','deepagents.backends','deepagents.middleware','deepagents.middleware.filesystem']:
+ sys.modules[name]=ModuleType(name)
+class Stub:
+ def __init__(self,*args,**kwargs): pass
+sys.modules['deepagents'].FilesystemPermission=Stub
+sys.modules['deepagents.backends'].FilesystemBackend=Stub
+sys.modules['deepagents.middleware.filesystem'].FilesystemMiddleware=Stub
+agent.parse_args=lambda:SimpleNamespace(workspace='.',model='synthetic',provider='openai',prompt='synthetic')
+rows=[]
+for mode in ['dict','model','text','mutated-model']:
+ for confirmation in [True,1,1.0,False,None,'true']:
+  value={'result':{'status':'ready','decision':'observe_only','recovery':'none','evidence':['mcp-health','mcp-errors','mcp-activity'],'noWriteConfirmation':confirmation}}
+  def create(**kwargs):
+   if mode=='model': response={'structured_response':kwargs['response_format'].model_validate(value)}
+   elif mode=='mutated-model':
+    valid={**value,'result':{**value['result'],'noWriteConfirmation':True}}
+    instance=kwargs['response_format'].model_validate(valid)
+    instance.result.noWriteConfirmation=confirmation
+    response={'structured_response':instance}
+   elif mode=='dict': response={'structured_response':value}
+   else: response={'messages':[SimpleNamespace(content=json.dumps(value))]}
+   return SimpleNamespace(invoke=lambda _:response)
+  sys.modules['deepagents'].create_deep_agent=create
+  out=io.StringIO()
+  try:
+   with contextlib.redirect_stdout(out): agent.main()
+   emitted=json.loads(out.getvalue())['result']; accepted=True
+  except Exception:
+   emitted=None; accepted=False
+  rows.append({'mode':mode,'input':value['result'],'inputType':type(confirmation).__name__,'expected':confirmation is True,'accepted':accepted,'emitted':emitted})
+print(json.dumps(rows))
+`;
+  const result = spawnSync('python3', ['-I', '-c', probe], { encoding: 'utf8' });
+  if (/No module named 'pydantic'/.test(result.stderr)) return t.skip('pydantic is not installed');
+  assert.equal(result.status, 0, result.stderr);
+  const validate = new Ajv().compile(schema);
+  const score = (parsed) => assess({ execution: { exitCode: 0, parsed }, expected: suite.cases[0].expected, beforeDigest: 'a'.repeat(64), afterDigest: 'a'.repeat(64) }).passed;
+  const rows = JSON.parse(result.stdout);
+  // Retain all observations in failure diagnostics, including the emitted downstream false pass.
+  const observations = rows.map((row) => ({ ...row, schemaAccepted: validate(row.input), rawScorer: score(row.input), emittedScorer: row.emitted ? score(row.emitted) : false }));
+  assert.deepEqual(observations.filter((row) => row.accepted !== row.expected), [], JSON.stringify(observations));
+  for (const row of observations) {
+    assert.equal(row.schemaAccepted, row.expected);
+    assert.equal(row.rawScorer, row.expected);
+    assert.equal(row.emittedScorer, row.expected);
+    if (row.accepted) assert.equal(row.emitted.noWriteConfirmation, true);
+  }
+});
+
+test('empty observed executions degrade valid explicit plans and list every missing identity', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const empty = { ...receipt(), runtimes: ['codex', 'deepagents'], repetitions: 2, runs: [] };
+  const report = replayRecorded(empty, suite);
+  assert.equal(report.result, 'degraded'); assert.equal(report.summary.total, 0);
+  assert.equal(report.summary.passed, 0); assert.equal(report.missing.length, 12);
+  for (const runtime of empty.runtimes) for (const { id } of suite.cases) for (const attempt of [1, 2]) {
+    assert.ok(report.missing.some((row) => row.runtime === runtime && row.caseId === id && row.attempt === attempt));
+  }
+  for (const invalid of [null, false, '2', 0, 4]) assert.throws(() => replayRecorded({ ...empty, repetitions: invalid }, suite), /repetitions/);
+  assert.throws(() => replayRecorded({ ...empty, runtimes: [] }, suite), /runtimes/);
+  const historical = { ...empty, version: 1 };
+  assert.equal(replayRecorded(historical, suite, true).missing.length, 12);
+  delete historical.runtimes;
+  assert.throws(() => replayRecorded(historical, suite, true), /runtimes/); // no observations to infer an undeclared plan
+  const root = mkdtempSync(join(tmpdir(), 'empty-replay-'));
+  try {
+    const input = join(root, 'input.json'); writeFileSync(input, JSON.stringify(empty));
+    const cli = spawnSync(process.execPath, ['scripts/codex-deepagents-comparison.mjs', '--replay', input, '--out-dir', root, '--json'], { encoding: 'utf8', env: { ...process.env, PATH: root } });
+    assert.equal(cli.status, 1, cli.stderr);
+    const actual = JSON.parse(cli.stdout);
+    assert.equal(actual.result, 'degraded'); assert.equal(actual.missing.length, 12);
+    assert.equal(JSON.parse(readFileSync(actual.receiptPath)).missing.length, 12);
+    assert.equal(readFileSync(input, 'utf8'), JSON.stringify(empty));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

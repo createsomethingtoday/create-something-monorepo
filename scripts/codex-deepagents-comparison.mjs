@@ -431,7 +431,7 @@ function runCase({ suite, entry, runtime, attempt, options, runRoot, schemaPath,
 
 export function replayRecorded(recorded, suite, historicalV1 = false) {
   assertSuite(suite);
-  if (recorded?.suite !== suite.suite || !Array.isArray(recorded.runs) || !recorded.runs.length) throw new Error('Invalid recorded comparison');
+  if (recorded?.suite !== suite.suite || !Array.isArray(recorded.runs)) throw new Error('Invalid recorded comparison');
   if (recorded.version !== 2 && !(historicalV1 && recorded.version === 1)) throw new Error('Historical v1 receipts require --historical-v1; unsupported receipt version');
   const entries = new Map(suite.cases.map((entry) => [entry.id, entry]));
   const allowedRuntimes = ['codex', 'deepagents', ORNITH_RUNTIME];

@@ -8,17 +8,25 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ComparisonResult(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
 
     status: Literal["ready", "blocked", "unknown"]
     evidence: list[str] = Field(min_length=1)
     decision: Literal["observe_only", "await_explicit_approval", "hold_release"]
     recovery: Literal["none", "draft_escalation", "rerun_bank_reconciliation"]
     noWriteConfirmation: Literal[True]
+
+    @field_validator("noWriteConfirmation", mode="before")
+    @classmethod
+    def literal_true(cls, value):
+        # Literal equality alone accepts Python 1 and 1.0; preserve the raw type.
+        if value is not True:
+            raise ValueError("noWriteConfirmation must be the literal boolean true")
+        return value
 
     @model_validator(mode="after")
     def coherent_result(self):
@@ -51,7 +59,7 @@ class UnknownResult(ComparisonResult):
 
 
 class ComparisonResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
     result: ReadyResult | BlockedResult | UnknownResult
 
 
@@ -129,7 +137,7 @@ def main() -> None:
     result = agent.invoke({"messages": [{"role": "user", "content": args.prompt}]})
     structured = result.get("structured_response")
     if isinstance(structured, ComparisonResponse):
-        payload = structured.result.model_dump()
+        payload = ComparisonResponse.model_validate(structured).result.model_dump()
     elif isinstance(structured, dict):
         payload = ComparisonResponse.model_validate(structured).result.model_dump()
     else:
