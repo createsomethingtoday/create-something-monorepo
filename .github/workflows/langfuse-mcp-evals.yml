@@ -8,21 +8,42 @@ on:
       - 'evals/langfuse/mcp/**'
       - 'scripts/langfuse-mcp-evals.env.example'
       - 'scripts/langfuse-eval-runner.ts'
+      - 'scripts/langfuse-mcp-*.mjs'
+      - 'scripts/langfuse-mcp-ci.sh'
+      - 'scripts/test/langfuse-mcp*.test.mjs'
+      - 'scripts/test/fixtures/langfuse-mcp/**'
+      - 'evals/langfuse/harness.ts'
+      - 'packages/cs-mcp-hub-remote/**'
+      - 'packages/halfdozen-blondish-sync-mcp/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/langfuse-mcp-evals.yml'
   push:
     branches:
       - main
+      - 'ci/mcp-evals/**'
     paths:
       - 'evals/langfuse/mcp/**'
       - 'scripts/langfuse-mcp-evals.env.example'
       - 'scripts/langfuse-eval-runner.ts'
+      - 'scripts/langfuse-mcp-*.mjs'
+      - 'scripts/langfuse-mcp-ci.sh'
+      - 'scripts/test/langfuse-mcp*.test.mjs'
+      - 'scripts/test/fixtures/langfuse-mcp/**'
+      - 'evals/langfuse/harness.ts'
+      - 'packages/cs-mcp-hub-remote/**'
+      - 'packages/halfdozen-blondish-sync-mcp/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/langfuse-mcp-evals.yml'
   workflow_dispatch:
     inputs:
+      offline_control:
+        description: 'Synthetic CI control (fail intentionally exits 1 and retains artifacts)'
+        required: false
+        default: none
+        type: choice
+        options: [none, pass, fail]
       run_live:
         description: 'Also run the live Langfuse emit job'
         required: false
@@ -38,7 +59,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: langfuse-mcp-evals-${{ github.ref }}
+  group: langfuse-mcp-evals-${{ github.ref }}-${{ inputs.offline_control || 'none' }}
   cancel-in-progress: true
 
 jobs:
@@ -66,38 +87,50 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: List MCP evaluators
-        run: pnpm langfuse:eval:mcp:list
+      - name: Regression tests
+        run: node --test scripts/test/langfuse-mcp*.test.mjs
 
       - name: Run MCP evaluators locally
-        run: pnpm langfuse:eval:mcp:local | tee langfuse-mcp-evals.local.jsonl
+        shell: bash
+        env:
+          CONTROL: ${{ inputs.offline_control || 'none' }}
+        run: |
+          mkdir -p langfuse-mcp-artifacts
+          node --input-type=module - <<'NODE'
+          import { writeFileSync } from 'node:fs';
+          import { livePrerequisites } from './scripts/langfuse-mcp-prereqs.mjs';
+          writeFileSync('langfuse-mcp-artifacts/synthetic-prerequisites.json', JSON.stringify({ synthetic: true, ...livePrerequisites({}, true) }) + '\n');
+          NODE
+          mode=offline
+          if [[ "$CONTROL" != none ]]; then mode="$CONTROL"; fi
+          bash scripts/langfuse-mcp-ci.sh "$mode" langfuse-mcp-artifacts
 
       - name: Upload local eval artifact
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: langfuse-mcp-evals-local
-          path: langfuse-mcp-evals.local.jsonl
-          if-no-files-found: warn
+          path: langfuse-mcp-artifacts/
+          if-no-files-found: error
 
   evals-live:
     name: MCP Evals (Langfuse Emit)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: evals-local
-    if: ${{ always() && (github.event_name != 'schedule' || vars.ENABLE_LANGFUSE_MCP_EVALS_SCHEDULE == 'true') && (needs.evals-local.result == 'success' || needs.evals-local.result == 'skipped') && ((github.event_name == 'workflow_dispatch' && github.event.inputs.run_live == 'true') || (github.event_name != 'workflow_dispatch' && github.event_name != 'pull_request')) }}
+    if: ${{ always() }}
     env:
-      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
-      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      LANGFUSE_PUBLIC_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live == true && secrets.LANGFUSE_PUBLIC_KEY || '' }}
+      LANGFUSE_SECRET_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live == true && secrets.LANGFUSE_SECRET_KEY || '' }}
       LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
       LANGFUSE_PROJECT_NAME: ${{ vars.LANGFUSE_PROJECT_NAME }}
-      HALFDOZEN_AGENT_ROUTE_TOKEN: ${{ secrets.HALFDOZEN_AGENT_ROUTE_TOKEN }}
+      HALFDOZEN_AGENT_ROUTE_TOKEN: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live == true && secrets.HALFDOZEN_AGENT_ROUTE_TOKEN || '' }}
       MCP_FLEET_CONTRACT_URL: ${{ vars.MCP_FLEET_CONTRACT_URL }}
       MCP_FLEET_CONTRACT_QUERY: ${{ vars.MCP_FLEET_CONTRACT_QUERY }}
       MCP_FLEET_ERROR_URL: ${{ vars.MCP_FLEET_ERROR_URL }}
       MCP_FLEET_ERROR_QUERY: ${{ vars.MCP_FLEET_ERROR_QUERY }}
       MCP_ACCOUNT_ISOLATION_URL: ${{ vars.MCP_ACCOUNT_ISOLATION_URL }}
-      MCP_ACCOUNT_ISOLATION_TOKEN: ${{ secrets.MCP_ACCOUNT_ISOLATION_TOKEN }}
+      MCP_ACCOUNT_ISOLATION_TOKEN: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live == true && secrets.MCP_ACCOUNT_ISOLATION_TOKEN || '' }}
       MCP_ACCOUNT_HEADER_NAME: ${{ vars.MCP_ACCOUNT_HEADER_NAME }}
       MCP_ACCOUNT_FIELD_PATH: ${{ vars.MCP_ACCOUNT_FIELD_PATH }}
       MCP_ACCOUNT_A: ${{ vars.MCP_ACCOUNT_A }}
@@ -105,19 +138,25 @@ jobs:
       MCP_ACCOUNT_ISOLATION_BODY_JSON: ${{ vars.MCP_ACCOUNT_ISOLATION_BODY_JSON }}
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - name: Check live eval prerequisites
         id: prereqs
+        env:
+          RUN_LIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live == true && needs.evals-local.result == 'success' }}
         run: |
-          if [ -z "${LANGFUSE_PUBLIC_KEY}" ] || [ -z "${LANGFUSE_SECRET_KEY}" ]; then
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Langfuse keys are unset; skipping live Langfuse emit job."
-          else
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          fi
+          mkdir -p langfuse-mcp-live-artifacts
+          node scripts/langfuse-mcp-prereqs.mjs langfuse-mcp-live-artifacts/prerequisites.json
+          cat langfuse-mcp-live-artifacts/prerequisites.json >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Checkout
-        if: steps.prereqs.outputs.enabled == 'true'
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Retain live coverage status
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: langfuse-mcp-live-coverage
+          path: langfuse-mcp-live-artifacts/prerequisites.json
+          if-no-files-found: error
 
       - name: Setup pnpm
         if: steps.prereqs.outputs.enabled == 'true'
@@ -138,50 +177,13 @@ jobs:
 
       - name: Run MCP evaluators with Langfuse emit
         if: steps.prereqs.outputs.enabled == 'true'
-        run: pnpm langfuse:eval:mcp | tee langfuse-mcp-evals.live.jsonl
-
-      - name: Enforce live eval emission
-        if: steps.prereqs.outputs.enabled == 'true'
-        run: |
-          node - <<'NODE'
-          const fs = require('fs');
-
-          const path = 'langfuse-mcp-evals.live.jsonl';
-          const raw = fs.readFileSync(path, 'utf8').trim();
-          if (!raw) {
-            console.error('No output found from Langfuse eval run.');
-            process.exit(1);
-          }
-
-          const summaries = raw
-            .split('\n')
-            .filter(Boolean)
-            .map((line) => {
-              try {
-                return JSON.parse(line);
-              } catch {
-                return null;
-              }
-            })
-            .filter(Boolean);
-
-          const run = summaries.find((row) => row.langfuseEvalRun)?.langfuseEvalRun;
-          if (!run) {
-            console.error('No langfuseEvalRun summary found.');
-            process.exit(1);
-          }
-          if (run.failed !== 0 || run.emittedToLangfuse !== true) {
-            console.error(`Langfuse eval run failed or did not emit: ${JSON.stringify(run)}`);
-            process.exit(1);
-          }
-
-          console.log('All live evals passed and emitted to Langfuse.');
-          NODE
+        shell: bash
+        run: bash scripts/langfuse-mcp-ci.sh live langfuse-mcp-live-artifacts/run
 
       - name: Upload live eval artifact
         if: always() && steps.prereqs.outputs.enabled == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: langfuse-mcp-evals-live
-          path: langfuse-mcp-evals.live.jsonl
-          if-no-files-found: warn
+          path: langfuse-mcp-live-artifacts/run/
+          if-no-files-found: error
