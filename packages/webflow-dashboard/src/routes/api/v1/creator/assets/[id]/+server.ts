@@ -77,6 +77,8 @@ export const PATCH: RequestHandler = creatorApiRoute('write:assets', async (even
 				'Another asset already has this name.',
 				context
 			);
+		case 'reply_gate_hold':
+			return creatorApiRequestError(409, 'REPLY_GATE_HOLD', result.hold.message, context);
 		case 'unchanged':
 			return creatorApiJson(
 				{
