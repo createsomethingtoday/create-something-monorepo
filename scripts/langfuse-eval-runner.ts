@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { expectedManifest } from './langfuse-mcp-manifest.mjs';
 import { classifyCases } from './langfuse-mcp-evidence.mjs';
 import { waitForLangfuseEvals } from '../evals/langfuse/harness.js';
 
@@ -60,14 +61,15 @@ console.log = captureCases(console.log);
 console.error = captureCases(console.error);
 const target = resolve(process.cwd(), targetArg);
 const discovered = await collectEvalFiles(target);
-const offlineFiles = new Set([
-  'evals/langfuse/mcp/hub-intent-routing-quality.eval.ts',
-  'evals/langfuse/mcp/halfdozen-blondish-sync-mcp.eval.ts',
-  'scripts/test/fixtures/langfuse-mcp/pass.eval.ts',
-  'scripts/test/fixtures/langfuse-mcp/fail.eval.ts',
-  'scripts/test/fixtures/langfuse-mcp/network.eval.ts',
-].map((path) => resolve(path)));
+const plan = offline ? expectedManifest(targetArg) : null;
+const offlineFiles = new Set(plan?.selected.map((entry) => resolve(entry.file)) ?? []);
 const files = offline ? discovered.filter((file) => offlineFiles.has(file)) : discovered;
+if (plan) {
+  const expected = [...plan.selected, ...plan.excluded].map((entry) => resolve(entry.file));
+  if (discovered.length !== expected.length || discovered.some((file) => !expected.includes(file))) {
+    throw new Error('Discovered MCP evaluators differ from committed manifest');
+  }
+}
 const excluded = discovered.filter((file) => !files.includes(file)).map((file) => ({
   file: file.replace(`${process.cwd()}/`, ''), status: 'live_disabled',
   reason: 'Live provider execution disabled by explicit offline mode; prerequisites not probed',

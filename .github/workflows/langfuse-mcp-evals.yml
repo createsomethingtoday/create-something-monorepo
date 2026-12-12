@@ -88,7 +88,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Regression tests
-        run: node --test scripts/test/langfuse-mcp*.test.mjs
+        run: |
+          node --test scripts/test/langfuse-mcp*.test.mjs
+          node --import tsx --test packages/cs-mcp-hub-remote/test/mcp-eval-offline-boundary.test.ts
 
       - name: Run MCP evaluators locally
         shell: bash

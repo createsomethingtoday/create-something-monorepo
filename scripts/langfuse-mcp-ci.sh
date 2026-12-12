@@ -20,7 +20,7 @@ runner_status="${statuses[0]}"
 tee_status="${statuses[1]}"
 validate_flags=()
 if [[ "$mode" == live ]]; then validate_flags=(--live); fi
-node scripts/langfuse-mcp-evidence.mjs "$out/evidence.json" ${validate_flags[@]+"${validate_flags[@]}"} > "$out/validation.log" 2>&1
+node scripts/langfuse-mcp-evidence.mjs "$out/evidence.json" --target "$target" ${validate_flags[@]+"${validate_flags[@]}"} > "$out/validation.log" 2>&1
 validation_status=$?
 printf '{"runnerExit":%s,"teeExit":%s,"validationExit":%s}\n' "$runner_status" "$tee_status" "$validation_status" > "$out/status.json"
 cat "$out/status.json" "$out/validation.log"

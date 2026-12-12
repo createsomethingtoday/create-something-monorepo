@@ -19,8 +19,8 @@ for (const mode of ['fail', 'pass']) test(`CI entrypoint retains ${mode} control
     assert.equal(evidence.suites[0].failed, mode === 'fail' ? 1 : 0);
     assert.equal(evidence.suites[0].emittedToLangfuse, false);
     assert.match(readFileSync(join(out, 'runner.log'), 'utf8'), /offline-(fail|pass)-control/);
-    if (mode === 'pass') validateEvidence(evidence);
-    else assert.throws(() => validateEvidence(evidence), /actual evaluator failure/);
+    if (mode === 'pass') validateEvidence(evidence, { target: `scripts/test/fixtures/langfuse-mcp/${mode}.eval.ts` });
+    else assert.throws(() => validateEvidence(evidence, { target: `scripts/test/fixtures/langfuse-mcp/${mode}.eval.ts` }), /actual evaluator failure/);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 

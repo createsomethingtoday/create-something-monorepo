@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkIsolatedHealth } from './isolated-health.js';
 import { Eval, type Score } from '../harness.js';
 import { summarizeTelemetryPayload } from '../../../packages/halfdozen-blondish-sync-mcp/src/telemetry-summary.js';
 import type { SyncResult } from '../../../packages/halfdozen-blondish-sync-mcp/src/types.js';
@@ -44,12 +45,12 @@ function booleanScore(name: string, value: boolean, metadata?: Record<string, un
   };
 }
 
-function evaluateRuntimeTelemetry(): BlondishSyncOutput {
+async function evaluateRuntimeTelemetry(): Promise<BlondishSyncOutput> {
   const packageJson = repoFile('packages/halfdozen-blondish-sync-mcp/package.json');
   const langfuseSource = repoFile('packages/halfdozen-blondish-sync-mcp/src/langfuse.ts');
   const configSource = repoFile('packages/halfdozen-blondish-sync-mcp/src/config.ts');
   const mcpSource = repoFile('packages/halfdozen-blondish-sync-mcp/src/mcp.ts');
-  const indexSource = repoFile('packages/halfdozen-blondish-sync-mcp/src/index.ts');
+  const healthChecks = await checkIsolatedHealth();
   const wrangler = repoFile('packages/halfdozen-blondish-sync-mcp/wrangler.toml');
   const c3Wrangler = repoFile('packages/halfdozen-blondish-sync-mcp/wrangler.c3-management.toml');
   const lightswitchWrangler = repoFile('packages/halfdozen-blondish-sync-mcp/wrangler.lightswitch.toml');
@@ -62,7 +63,7 @@ function evaluateRuntimeTelemetry(): BlondishSyncOutput {
       package_has_langfuse_dependency: packageJson.includes('"langfuse"'),
       helper_uses_langfuse_logger: langfuseSource.includes('new Langfuse') && langfuseSource.includes('.span('),
       all_tools_wrapped: tracedToolCalls === EXPECTED_TOOLS.length,
-      health_exposes_langfuse_state: indexSource.includes('langfuseHealth(env)'),
+      ...healthChecks,
       runtime_config_drives_tool_prefix: configSource.includes('SYNC_TOOL_PREFIX') && mcpSource.includes('toolNames(runtime.toolPrefix)'),
       wrangler_sets_project_name: wrangler.includes('LANGFUSE_PROJECT_NAME'),
       c3_worker_configured: c3Wrangler.includes('halfdozen-c3-management-sync-mcp') && c3Wrangler.includes('c3_management_sync'),
