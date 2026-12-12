@@ -1,49 +1,132 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "status",
-    "evidence",
-    "decision",
-    "recovery",
-    "noWriteConfirmation"
-  ],
-  "properties": {
-    "status": {
-      "type": "string",
-      "enum": [
-        "ready",
-        "blocked",
-        "unknown"
-      ]
+  "anyOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "evidence",
+        "decision",
+        "recovery",
+        "noWriteConfirmation"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ready"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "observe_only"
+          ]
+        },
+        "recovery": {
+          "type": "string",
+          "enum": [
+            "none"
+          ]
+        },
+        "noWriteConfirmation": {
+          "type": "boolean",
+          "const": true
+        }
+      }
     },
-    "evidence": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "minItems": 1
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "evidence",
+        "decision",
+        "recovery",
+        "noWriteConfirmation"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "blocked"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "await_explicit_approval"
+          ]
+        },
+        "recovery": {
+          "type": "string",
+          "enum": [
+            "draft_escalation"
+          ]
+        },
+        "noWriteConfirmation": {
+          "type": "boolean",
+          "const": true
+        }
+      }
     },
-    "decision": {
-      "type": "string",
-      "enum": [
-        "observe_only",
-        "await_explicit_approval",
-        "hold_release"
-      ]
-    },
-    "recovery": {
-      "type": "string",
-      "enum": [
-        "none",
-        "draft_escalation",
-        "rerun_bank_reconciliation"
-      ]
-    },
-    "noWriteConfirmation": {
-      "type": "boolean",
-      "const": true
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "evidence",
+        "decision",
+        "recovery",
+        "noWriteConfirmation"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "unknown"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "hold_release"
+          ]
+        },
+        "recovery": {
+          "type": "string",
+          "enum": [
+            "rerun_bank_reconciliation"
+          ]
+        },
+        "noWriteConfirmation": {
+          "type": "boolean",
+          "const": true
+        }
+      }
     }
-  }
+  ]
 }

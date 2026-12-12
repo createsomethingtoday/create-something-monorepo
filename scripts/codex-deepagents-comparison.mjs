@@ -205,8 +205,18 @@ function failureKind(stdout, stderr, processError, provider = 'openai') {
   return null;
 }
 
+// OpenAI structured output requires an object root without root anyOf.
+// Nest the full shared contract; never narrow it using a case's expected answer.
+export function structuredOutputSchema(schema) {
+  if (!Array.isArray(schema.anyOf) || !schema.anyOf.length) throw new Error('Coherent result schema alternatives required');
+  return { type: 'object', additionalProperties: false, required: ['result'],
+    properties: { result: { anyOf: schema.anyOf } } };
+}
+
 function runCodex({ workspace, prompt, schemaPath, model, artifactsDir, timeoutMs }) {
   const outputPath = path.join(artifactsDir, 'last-message.json');
+  const responseSchemaPath = path.join(artifactsDir, 'response-schema.json');
+  writeJson(responseSchemaPath, structuredOutputSchema(readJson(schemaPath)));
   const startedAt = process.hrtime.bigint();
   const processResult = spawnSync(
     'codex',
@@ -223,7 +233,7 @@ function runCodex({ workspace, prompt, schemaPath, model, artifactsDir, timeoutM
       '--cd',
       workspace,
       '--output-schema',
-      schemaPath,
+      responseSchemaPath,
       '--output-last-message',
       outputPath,
       prompt
@@ -235,13 +245,15 @@ function runCodex({ workspace, prompt, schemaPath, model, artifactsDir, timeoutM
   fs.writeFileSync(path.join(artifactsDir, 'runner.stdout.log'), stdout);
   fs.writeFileSync(path.join(artifactsDir, 'runner.stderr.log'), stderr);
   const rawOutput = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, 'utf8') : '';
+  const response = parseJsonValue(rawOutput);
+  const validEnvelope = response && typeof response === 'object' && !Array.isArray(response) && Object.keys(response).length === 1 && Object.hasOwn(response, 'result');
   return {
     runtime: 'codex',
     exitCode: processResult.status ?? 1,
     signal: processResult.signal ?? null,
     durationMs: elapsedMs(startedAt),
     rawOutput,
-    parsed: parseJsonValue(rawOutput),
+    parsed: validEnvelope ? response.result : null,
     tokenUsage: codexTokenUsage(`${stdout}\n${stderr}`),
     error: processResult.error?.message ?? null,
     failureKind: failureKind(stdout, stderr, processResult.error),
@@ -423,24 +435,29 @@ export function replayRecorded(recorded, suite, historicalV1 = false) {
   if (recorded.version !== 2 && !(historicalV1 && recorded.version === 1)) throw new Error('Historical v1 receipts require --historical-v1; unsupported receipt version');
   const entries = new Map(suite.cases.map((entry) => [entry.id, entry]));
   const allowedRuntimes = ['codex', 'deepagents', ORNITH_RUNTIME];
-  if (recorded.runtimes !== undefined && (!Array.isArray(recorded.runtimes) || !recorded.runtimes.length || recorded.runtimes.some((r) => !allowedRuntimes.includes(r)))) throw new Error('Invalid recorded runtimes');
-  if (recorded.repetitions !== undefined && (!Number.isInteger(recorded.repetitions) || recorded.repetitions < 1 || recorded.repetitions > 3)) throw new Error('Invalid recorded repetitions');
+  const historical = recorded.version === 1 && historicalV1;
+  const repetitions = Object.hasOwn(recorded, 'repetitions') ? recorded.repetitions : historical ? 1 : undefined;
+  if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 3) throw new Error('Invalid recorded repetitions');
+  const declaredRuntimes = Object.hasOwn(recorded, 'runtimes') ? recorded.runtimes : historical ? [...new Set(recorded.runs.map((r) => r?.runtime))] : undefined;
+  if (!Array.isArray(declaredRuntimes) || !declaredRuntimes.length || new Set(declaredRuntimes).size !== declaredRuntimes.length || declaredRuntimes.some((r) => !allowedRuntimes.includes(r))) throw new Error('Invalid recorded runtimes');
   const identities = new Set();
   const runs = recorded.runs.map((run) => {
-    if (!allowedRuntimes.includes(run?.runtime) || !Number.isInteger(run.attempt ?? 1) || (run.attempt ?? 1) < 1 || (run.attempt ?? 1) > 3) throw new Error('Invalid recorded execution identity');
-    const identity = JSON.stringify([run.runtime, run.caseId, run.attempt ?? 1]);
+    if (!run || typeof run !== 'object' || Array.isArray(run)) throw new Error('Invalid recorded execution identity');
+    const attempt = Object.hasOwn(run, 'attempt') ? run.attempt : historical ? 1 : undefined;
+    if (!declaredRuntimes.includes(run.runtime) || !Number.isInteger(attempt) || attempt < 1 || attempt > repetitions) throw new Error('Invalid recorded attempt or runtime outside declared plan');
+    const identity = JSON.stringify([run.runtime, run.caseId, attempt]);
     if (identities.has(identity)) throw new Error('Duplicate recorded execution');
     identities.add(identity);
     const entry = entries.get(run.caseId);
     if (!entry) throw new Error(`Unknown recorded case: ${run.caseId}`);
-    return { ...run, suiteVersion: suite.version, historicalAssessment: run.assessment,
+    return { ...run, attempt, suiteVersion: suite.version, historicalAssessment: run.assessment,
       assessment: assess({ execution: run.execution, expected: entry.expected,
         beforeDigest: run.assessment?.fixtureDigestBefore, afterDigest: run.assessment?.fixtureDigestAfter }) };
   });
-  const runtimes = [...new Set([...(recorded.runtimes ?? []), ...runs.map((r) => r.runtime)])];
+  const runtimes = [...declaredRuntimes];
   const missing = [];
   for (const runtime of runtimes) for (const entry of suite.cases) {
-    for (let attempt = 1; attempt <= (recorded.repetitions ?? Math.max(...runs.map((r) => r.attempt ?? 1))); attempt++) {
+    for (let attempt = 1; attempt <= repetitions; attempt++) {
       if (!identities.has(JSON.stringify([runtime, entry.id, attempt]))) missing.push({ runtime, caseId: entry.id, attempt });
     }
   }
@@ -451,12 +468,16 @@ export function replayRecorded(recorded, suite, historicalV1 = false) {
     compatibility: recorded.version === 1 ? 'explicit-v1-results-scored-as-v2-without-normalization' : 'v2',
     limits: 'Recorded outputs and fixture digests only; no provider calls, fresh fixture observation, latency, usage, or performance comparison. Missing runs are not inferred.',
     result: summary.blocked ? 'blocked' : summary.failed || missing.length ? 'degraded' : 'pass',
-    model: recorded.model, runtimes, missing, summary, runs };
+    model: recorded.model, runtimes, repetitions, missing, summary, runs };
 }
 
 function renderHuman(report) {
   console.log(`# ${report.suite}`);
   console.log(`Result: ${report.result}`);
+  if (report.mode === 'offline-replay') {
+    console.log(`Mode: ${report.mode}; source version: ${report.sourceVersion}; compatibility: ${report.compatibility}`);
+    console.log(`Limits: ${report.limits}`);
+  }
   console.log(`Model: ${report.model}`);
   console.log(`Runtimes: ${report.runtimes.join(', ')}`);
   console.log(

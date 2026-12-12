@@ -76,12 +76,19 @@ shell pipeline. Every external invocation has a 90-second limit by default.
 ## Exact scoring and offline historical replay
 
 Task pack v2 requires exact `decision` and `recovery` enum values. The JSON
-schema restricts both fields to enums. The Python result validator and scorer
-also reject contradictory triples:
+schema permits only three coherent alternatives. The Python result validator
+and scorer enforce the same triples:
 `ready / observe_only / none`,
 `blocked / await_explicit_approval / draft_escalation`, or
 `unknown / hold_release / rerun_bank_reconciliation` are the allowed triples.
 Prose, negations, substring matches, extra tokens, and missing fields fail.
+For structured generation, both consumers use a root object containing `result`,
+whose nested alternatives encode the triples. This avoids unsupported root-level
+`anyOf` while keeping every alternative available for every case, following the
+[Structured Outputs schema constraints](https://developers.openai.com/api/docs/guides/structured-outputs). Codex unwraps
+that object into the existing flat scored receipt; Python uses the matching
+`ComparisonResponse` union and emits the same flat runner result. No schema is
+narrowed using a case's expected answer.
 
 To rescore an existing local comparison receipt without invoking a runtime:
 
@@ -95,6 +102,13 @@ It preserves each old assessment separately and never overwrites the source
 receipt. The new receipt is labeled `offline-replay`, records the source
 version, and states its limits. It uses recorded fixture digests; it does not
 observe fresh fixture immutability or rerun providers, usage, or latency.
+A v2 receipt must declare unique runtimes and integer `repetitions` from 1 to 3;
+every execution must have an integer `attempt` in that declared range. Unknown
+or duplicate execution identities and extra attempts error. Missing declared
+executions degrade with an explicit missing list. Execution order does not matter.
+Only an explicitly flagged v1 receipt may omit metadata: absent `attempt` and
+`repetitions` default to 1, and absent runtimes are inferred from observations.
+Explicit nulls, booleans, strings, and out-of-range values never default or coerce.
 Missing historical executions cannot establish a runtime comparison.
 The dated results below used v1 scoring; they are historical claims, not
 verification under the v2 contract.
