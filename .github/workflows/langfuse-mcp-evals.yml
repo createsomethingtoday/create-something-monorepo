@@ -16,6 +16,8 @@ on:
       - 'evals/langfuse/delivery.ts'
       - 'evals/promptfoo/hub/**'
       - 'scripts/langfuse-offline.mjs'
+      - 'scripts/langfuse-linux-*.mjs'
+      - 'scripts/langfuse-mcp-offline-job.sh'
       - 'scripts/test/langfuse-cre2755.test.mjs'
       - 'packages/observability/**'
       - 'packages/webflow-site-analyzer-mcp/**'
@@ -42,6 +44,8 @@ on:
       - 'evals/langfuse/delivery.ts'
       - 'evals/promptfoo/hub/**'
       - 'scripts/langfuse-offline.mjs'
+      - 'scripts/langfuse-linux-*.mjs'
+      - 'scripts/langfuse-mcp-offline-job.sh'
       - 'scripts/test/langfuse-cre2755.test.mjs'
       - 'packages/observability/**'
       - 'packages/webflow-site-analyzer-mcp/**'
@@ -89,6 +93,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -102,39 +108,81 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Build shared telemetry dependency
-        run: pnpm --filter @create-something/mcp-core build
-
-      - name: Regression tests
-        run: |
-          node --test scripts/test/langfuse-mcp*.test.mjs
-          node --import tsx --test packages/mcp-core/test/telemetry-*.test.ts
-          node --import tsx --test packages/cs-mcp-hub-remote/test/*.test.ts
-
-      - name: Run MCP evaluators locally
+      - name: Run offline regressions and evals with OS network isolation
+        id: controls
         shell: bash
         env:
           CONTROL: ${{ inputs.offline_control || 'none' }}
         run: |
-          mkdir -p langfuse-mcp-artifacts
-          node --input-type=module - <<'NODE'
-          import { writeFileSync } from 'node:fs';
-          import { livePrerequisites } from './scripts/langfuse-mcp-prereqs.mjs';
-          writeFileSync('langfuse-mcp-artifacts/synthetic-prerequisites.json', JSON.stringify({ synthetic: true, ...livePrerequisites({}, true) }) + '\n');
-          NODE
-          mode=offline
-          if [[ "$CONTROL" != none ]]; then mode="$CONTROL"; fi
-          bash scripts/langfuse-mcp-ci.sh "$mode" langfuse-mcp-artifacts
+          out=langfuse-mcp-artifacts
+          /usr/bin/mkdir -p "$out"
+          printf '{"isolationAndControlsExit":1}\n' > "$out/isolation-status.json"
+          runner_uid="$(/usr/bin/id -u)"
+          runner_gid="$(/usr/bin/id -g)"
+          host_netns="$(/usr/bin/readlink /proc/self/ns/net)"
+          node_bin="$(command -v node)"
+          [[ "$runner_uid" =~ ^[1-9][0-9]*$ && "$runner_gid" =~ ^[1-9][0-9]*$ && "$node_bin" == /* ]] || exit 1
+          set +e
+          /usr/bin/sudo -n -- /usr/bin/unshare --net --mount --pid --fork --mount-proc --propagation private -- /usr/bin/setpriv \
+            --reuid="$runner_uid" --regid="$runner_gid" --clear-groups \
+            --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
+            /usr/bin/env -i PATH="$PATH" LANGFUSE_DELIVERY_MODE=off \
+            LANGFUSE_OFFLINE_HOST_NETNS="$host_netns" LANGFUSE_OFFLINE_HOST_UID="$runner_uid" \
+            "$node_bin" scripts/langfuse-linux-entry.mjs "$out" -- /bin/bash scripts/langfuse-mcp-offline-job.sh "$out" "$CONTROL"
+          status=$?
+          set -e
+          [[ -d "$out" && ! -L "$out" && ! -d "$out/isolation-status.json" ]] || exit 1
+          status_file="$(/usr/bin/mktemp)"
+          printf '{"isolationAndControlsExit":%s}\n' "$status" > "$status_file"
+          /usr/bin/mv -fT -- "$status_file" "$out/isolation-status.json"
+          echo 'fixed_status_safe=true' >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Check offline artifact safety
+        id: safety
+        if: always()
+        shell: bash
+        run: |
+          out="$(/usr/bin/mktemp -d)"
+          /usr/bin/mkdir -p "$out"
+          printf '{"isolationAndControlsExit":1}\n' > "$out/isolation-status.json"
+          runner_uid="$(/usr/bin/id -u)"
+          runner_gid="$(/usr/bin/id -g)"
+          host_netns="$(/usr/bin/readlink /proc/self/ns/net)"
+          node_bin="$(command -v node)"
+          [[ "$runner_uid" =~ ^[1-9][0-9]*$ && "$runner_gid" =~ ^[1-9][0-9]*$ && "$node_bin" == /* ]] || exit 1
+          set +e
+          /usr/bin/sudo -n -- /usr/bin/unshare --net --mount --pid --fork --mount-proc --propagation private -- /usr/bin/setpriv \
+            --reuid="$runner_uid" --regid="$runner_gid" --clear-groups \
+            --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
+            /usr/bin/env -i PATH="$PATH" LANGFUSE_DELIVERY_MODE=off \
+            LANGFUSE_OFFLINE_HOST_NETNS="$host_netns" LANGFUSE_OFFLINE_HOST_UID="$runner_uid" \
+            "$node_bin" scripts/langfuse-linux-entry.mjs "$out" -- "$node_bin" scripts/langfuse-mcp-synthetic-safety.mjs langfuse-mcp-artifacts
+          status=$?
+          set -e
+          [[ -d "$out" && ! -L "$out" && ! -d "$out/isolation-status.json" ]] || exit 1
+          status_file="$(/usr/bin/mktemp)"
+          printf '{"isolationAndControlsExit":%s}\n' "$status" > "$status_file"
+          /usr/bin/mv -fT -- "$status_file" "$out/isolation-status.json"
+          echo 'fixed_status_safe=true' >> "$GITHUB_OUTPUT"
+          exit "$status"
 
       - name: Upload local eval artifact
-        if: always()
+        if: always() && steps.safety.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: langfuse-mcp-evals-local
           path: langfuse-mcp-artifacts/
           if-no-files-found: error
+
+      - name: Retain fixed isolation failure status
+        if: always() && steps.controls.outputs.fixed_status_safe == 'true' && steps.safety.outcome != 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: langfuse-isolation-failure-status
+          path: langfuse-mcp-artifacts/isolation-status.json
+          if-no-files-found: warn
 
   evals-live:
     name: MCP Evals (Langfuse Emit)

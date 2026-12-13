@@ -1,3 +1,4 @@
+import { proveLinuxNetworkIsolation } from './langfuse-linux-isolation.mjs';
 import { langfuseBindingFromEnv, verifyLangfuseBinding } from '../packages/mcp-core/src/langfuse-binding.js';
 import { statSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
@@ -54,6 +55,7 @@ if (offline && process.env.LANGFUSE_OFFLINE_SANDBOX !== '1') {
 process.env.LANGFUSE_EVAL_MODE = offline ? 'offline' : 'live';
 if (offline) {
   if (!(process as any).permission || (process as any).permission.has('child') || (process as any).permission.has('worker')) throw new Error('Offline process isolation required');
+  if (process.platform === 'linux') await proveLinuxNetworkIsolation();
   if (process.platform === 'darwin') {
     // A loopback socket cannot reach a provider; EPERM/EACCES establishes the
     // OS denial independently of the JavaScript transport guards below.

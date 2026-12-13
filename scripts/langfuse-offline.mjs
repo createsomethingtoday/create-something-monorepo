@@ -1,3 +1,4 @@
+import { assertLinuxIsolation, LINUX_ISOLATION_READS } from './langfuse-linux-isolation.mjs';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -7,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 // in the runner provide clear diagnostics; they are not the security boundary.
 export async function runIsolated(args) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  if (process.platform === 'linux') assertLinuxIsolation();
   const evidenceIndex = args.indexOf('--evidence');
   const evidence = evidenceIndex >= 0 ? args[evidenceIndex + 1] : undefined;
   if (evidenceIndex >= 0 && (!evidence || evidence.startsWith('--'))) throw new Error('Evidence path required');
@@ -37,7 +39,7 @@ export async function runIsolated(args) {
     sourcemap: false, logLevel: 'silent', plugins: [{ name: 'current-workspace-bindings', setup(api) {
       api.onResolve({ filter: /^@create-something\/mcp-core\/langfuse-binding$/ }, () => ({ path: resolve(root, 'packages/mcp-core/src/langfuse-binding.ts') }));
     } }] });
-  const nodeArgs = ['--permission', ...[...read, output].map(path => '--allow-fs-read=' + path),
+  const nodeArgs = ['--permission', ...[...read, output, ...(process.platform === 'linux' ? LINUX_ISOLATION_READS : [])].map(path => '--allow-fs-read=' + path),
     ...(evidence ? ['--allow-fs-write=' + resolve(evidence)] : []),
     resolve(output, 'scripts/langfuse-eval-runner.js'), ...args];
   const env = { PATH: process.env.PATH, LANGFUSE_EVAL_MODE: 'offline', LANGFUSE_OFFLINE_SANDBOX: '1', LANGFUSE_OFFLINE_BUILD_DIR: output, LANGFUSE_OFFLINE_DISCOVERED: JSON.stringify(discovered) };
@@ -46,7 +48,10 @@ export async function runIsolated(args) {
     command = '/usr/bin/sandbox-exec';
     parameters = ['-p', '(version 1) (allow default) (deny network*) (deny file-read* (regex #"/([.]env[^/]*|[.]dev[.]vars|[.]ssh|[.]aws|[.]config/infisical)(/|$)"))', process.execPath, ...nodeArgs];
   } else if (process.platform === 'linux') {
-    command = 'unshare'; parameters = ['--user', '--map-root-user', '--net', process.execPath, ...nodeArgs];
+    // Verified kernel restrictions are inherited by every child; no nested root
+    // or user namespace operation is needed or permitted.
+    assertLinuxIsolation();
+    command = process.execPath; parameters = nodeArgs;
   } else throw new Error('Offline OS isolation unavailable');
   const result = spawnSync(command, parameters, { cwd: root, env, stdio: 'inherit' });
   if (result.error || result.signal) return 1;

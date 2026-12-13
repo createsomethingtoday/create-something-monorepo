@@ -37,7 +37,8 @@ test('synthetic job has no credential, provider, publication or deployment capab
   assert.deepEqual(job.env, { LANGFUSE_DELIVERY_MODE: 'off' });
   const raw = readFileSync('.github/workflows/langfuse-mcp-synthetic.yml', 'utf8');
   assert.doesNotMatch(raw, /secrets\.|vars\.|id-token:|--live|publish|deploy/i);
-  assert.match(raw, /unshare --user --map-root-user --net/);
+  assert.match(raw, /sudo -n -- \/usr\/bin\/unshare --net --mount --pid --fork --mount-proc --propagation private -- \/usr\/bin\/setpriv/);
+  assert.doesNotMatch(raw, /--map-root-user|sysctl|apparmor/i);
   assert.match(raw, /--frozen-lockfile --ignore-scripts/);
   assert.equal(job.steps.find(step => step.name === 'Checkout reviewed revision').with['persist-credentials'], false);
   assert.equal(job.steps.find(step => step.name === 'Retain sanitized synthetic evidence').if, "always() && steps.safety.outcome == 'success'");

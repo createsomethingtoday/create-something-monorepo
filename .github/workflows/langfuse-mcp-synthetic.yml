@@ -36,19 +36,61 @@ jobs:
       - name: Install dependencies without lifecycle execution
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run synthetic controls with OS network isolation
+        id: controls
         shell: bash
         run: |
-          mkdir -p langfuse-synthetic-artifacts
+          out=langfuse-synthetic-artifacts
+          /usr/bin/mkdir -p "$out"
+          printf '{"isolationAndControlsExit":1}\n' > "$out/isolation-status.json"
+          runner_uid="$(/usr/bin/id -u)"
+          runner_gid="$(/usr/bin/id -g)"
+          host_netns="$(/usr/bin/readlink /proc/self/ns/net)"
+          node_bin="$(command -v node)"
+          [[ "$runner_uid" =~ ^[1-9][0-9]*$ && "$runner_gid" =~ ^[1-9][0-9]*$ && "$node_bin" == /* ]] || exit 1
           set +e
-          unshare --user --map-root-user --net bash scripts/langfuse-mcp-synthetic-ci.sh langfuse-synthetic-artifacts
+          /usr/bin/sudo -n -- /usr/bin/unshare --net --mount --pid --fork --mount-proc --propagation private -- /usr/bin/setpriv \
+            --reuid="$runner_uid" --regid="$runner_gid" --clear-groups \
+            --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
+            /usr/bin/env -i PATH="$PATH" LANGFUSE_DELIVERY_MODE=off \
+            LANGFUSE_OFFLINE_HOST_NETNS="$host_netns" LANGFUSE_OFFLINE_HOST_UID="$runner_uid" \
+            "$node_bin" scripts/langfuse-linux-entry.mjs "$out" -- /bin/bash scripts/langfuse-mcp-synthetic-ci.sh "$out"
           status=$?
           set -e
-          printf '{"isolationAndControlsExit":%s}\n' "$status" > langfuse-synthetic-artifacts/isolation-status.json
+          [[ -d "$out" && ! -L "$out" && ! -d "$out/isolation-status.json" ]] || exit 1
+          status_file="$(/usr/bin/mktemp)"
+          printf '{"isolationAndControlsExit":%s}\n' "$status" > "$status_file"
+          /usr/bin/mv -fT -- "$status_file" "$out/isolation-status.json"
+          echo 'fixed_status_safe=true' >> "$GITHUB_OUTPUT"
           exit "$status"
       - name: Check public artifact safety
         id: safety
         if: always()
-        run: node scripts/langfuse-mcp-synthetic-safety.mjs langfuse-synthetic-artifacts
+        shell: bash
+        run: |
+          out="$(/usr/bin/mktemp -d)"
+          /usr/bin/mkdir -p "$out"
+          printf '{"isolationAndControlsExit":1}\n' > "$out/isolation-status.json"
+          runner_uid="$(/usr/bin/id -u)"
+          runner_gid="$(/usr/bin/id -g)"
+          host_netns="$(/usr/bin/readlink /proc/self/ns/net)"
+          node_bin="$(command -v node)"
+          [[ "$runner_uid" =~ ^[1-9][0-9]*$ && "$runner_gid" =~ ^[1-9][0-9]*$ && "$node_bin" == /* ]] || exit 1
+          set +e
+          /usr/bin/sudo -n -- /usr/bin/unshare --net --mount --pid --fork --mount-proc --propagation private -- /usr/bin/setpriv \
+            --reuid="$runner_uid" --regid="$runner_gid" --clear-groups \
+            --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
+            /usr/bin/env -i PATH="$PATH" LANGFUSE_DELIVERY_MODE=off \
+            LANGFUSE_OFFLINE_HOST_NETNS="$host_netns" LANGFUSE_OFFLINE_HOST_UID="$runner_uid" \
+            "$node_bin" scripts/langfuse-linux-entry.mjs "$out" -- "$node_bin" scripts/langfuse-mcp-synthetic-safety.mjs langfuse-synthetic-artifacts
+          status=$?
+          set -e
+          [[ -d "$out" && ! -L "$out" && ! -d "$out/isolation-status.json" ]] || exit 1
+          status_file="$(/usr/bin/mktemp)"
+          printf '{"isolationAndControlsExit":%s}\n' "$status" > "$status_file"
+          /usr/bin/mv -fT -- "$status_file" "$out/isolation-status.json"
+          echo 'fixed_status_safe=true' >> "$GITHUB_OUTPUT"
+          exit "$status"
+
       - name: Retain sanitized synthetic evidence
         if: always() && steps.safety.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -56,3 +98,11 @@ jobs:
           name: langfuse-mcp-synthetic
           path: langfuse-synthetic-artifacts/
           if-no-files-found: error
+
+      - name: Retain fixed isolation failure status
+        if: always() && steps.controls.outputs.fixed_status_safe == 'true' && steps.safety.outcome != 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: langfuse-isolation-failure-status
+          path: langfuse-synthetic-artifacts/isolation-status.json
+          if-no-files-found: warn
