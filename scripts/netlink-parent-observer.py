@@ -152,7 +152,7 @@ def _observe(io):
             if handle in handles:
                 refuse('descriptor')
             handles.append(handle)
-            if handle.get_inheritable() or handle.family != 16 or handle.proto != 0 or handle.type != 1:
+            if handle.get_inheritable() or handle.family != socket.AF_NETLINK or handle.proto != socket.NETLINK_ROUTE or handle.type != socket.SOCK_RAW:
                 refuse('descriptor')
             handle.bind((0, 0))
             local = handle.getsockname()

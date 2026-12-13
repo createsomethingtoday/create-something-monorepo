@@ -10,8 +10,13 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 
+# Linux fixture constants on hosts without AF_NETLINK; never a production fallback.
+NETLINK_FAMILY = getattr(socket, 'AF_NETLINK', 16)
+NETLINK_PROTOCOL = getattr(socket, 'NETLINK_ROUTE', 0)
+
+
 class Handle:
-    family, proto, type = 16, 0, 1
+    family, proto, type = NETLINK_FAMILY, NETLINK_PROTOCOL, socket.SOCK_RAW
     def __init__(self, io, index):
         self.io, self.index, self.closed = io, index, False
     def get_inheritable(self): return False
@@ -43,6 +48,10 @@ class Tests(unittest.TestCase):
         self.poison = patch.object(socket, 'socket', side_effect=AssertionError('REAL_SOCKET_FORBIDDEN'))
         self.poison.start()
         self.addCleanup(self.poison.stop)
+        for name, value in [('AF_NETLINK', NETLINK_FAMILY), ('NETLINK_ROUTE', NETLINK_PROTOCOL)]:
+            constant = patch.object(socket, name, value, create=True)
+            constant.start()
+            self.addCleanup(constant.stop)
     def observe(self, io):
         result = m._observe(io)
         self.assertNotIn('SYNTHETIC_PRIVATE_', str(result))
@@ -168,7 +177,7 @@ class FixedTransportTests(unittest.TestCase):
     def test_allocation_cloexec_and_partial_failure_cleanup(self):
         io=m._LinuxIO(); trace=[]
         class Native:
-            family, proto, type = 16, 0, 1
+            family, proto, type = NETLINK_FAMILY, NETLINK_PROTOCOL, socket.SOCK_RAW
             def setblocking(self,value):trace.append(('blocking',value))
             def get_inheritable(self):return False
             def close(self):trace.append(('close',))
@@ -188,6 +197,82 @@ class FixedTransportTests(unittest.TestCase):
         handle=object()
         with patch.object(select_module:=m.select,'select',return_value=([handle],[],[])) as select:
             self.assertTrue(m._LinuxIO.ready(handle,0.25));select.assert_called_once_with([handle],[],[handle],0.25)
+
+
+
+class SocketTypeTests(unittest.TestCase):
+    def setUp(self):
+        Tests.setUp(self)  # Poison real factory and supply Linux fixture constants.
+
+    def test_raw_shape_positive(self):
+        for endian in ['<', '>']:
+            io = IO()
+            io.endian = endian
+            result = m._observe(io)
+            self.assertEqual(Handle.type, socket.SOCK_RAW)
+            self.assertTrue(result['ok'])
+            self.assertTrue(result['cleanupOk'])
+            self.assertEqual(len(io.sent), 2)
+            self.assertEqual(io.closed, [1, 0])
+            self.assertTrue(all(handle.closed for handle in io.handles))
+
+    def test_invalid_socket_types_stop_before_bind_send(self):
+        # Python exposes the base type, not the creation-time CLOEXEC mask.
+        for kind in [socket.SOCK_STREAM, socket.SOCK_DGRAM, -1, None, socket.SOCK_RAW | 0x80000]:
+            with patch.object(Handle, 'type', kind):
+                io = IO()
+                result = m._observe(io)
+            self.assertEqual(result, dict(scope='parent_shadow', ok=False, reason='descriptor', cleanupOk=True))
+            self.assertEqual(io.sent, [])
+            self.assertFalse(any(call[0] == 'bind' for call in io.calls))
+            self.assertEqual(io.closed, [0])
+            self.assertTrue(all(handle.closed for handle in io.handles))
+
+    def test_second_invalid_type_cleanup(self):
+        for kind in [socket.SOCK_STREAM, socket.SOCK_DGRAM]:
+            io = IO()
+            original = io.open
+            def invalid_second():
+                handle = original()
+                if handle.index == 1:
+                    handle.type = kind
+                return handle
+            io.open = invalid_second
+            result = m._observe(io)
+            self.assertFalse(result['ok'])
+            self.assertEqual(result['reason'], 'descriptor')
+            self.assertEqual(len(io.sent), 1)  # No send on the invalid second handle.
+            self.assertEqual(sum(call[0] == 'bind' for call in io.calls), 1)
+            self.assertEqual(io.closed, [1, 0])
+            self.assertTrue(all(handle.closed for handle in io.handles))
+
+    def test_related_descriptor_shape_refusals(self):
+        for attribute, value in [('family', socket.AF_INET), ('proto', 99)]:
+            with patch.object(Handle, attribute, value):
+                io = IO()
+                result = m._observe(io)
+            self.assertEqual(result['reason'], 'descriptor')
+            self.assertEqual(io.sent, [])
+            self.assertEqual(io.closed, [0])
+        with patch.object(Handle, 'get_inheritable', return_value=True):
+            io = IO()
+            result = m._observe(io)
+        self.assertEqual(result['reason'], 'descriptor')
+        self.assertEqual(io.sent, [])
+        self.assertEqual(io.closed, [0])
+
+    def test_invalid_type_close_failure_is_visible(self):
+        original = Handle.close
+        def close_then_fail(handle):
+            original(handle)
+            raise RuntimeError('SYNTHETIC_PRIVATE_CANARY')
+        with patch.object(Handle, 'type', socket.SOCK_STREAM), patch.object(Handle, 'close', close_then_fail):
+            io = IO()
+            result = m._observe(io)
+        self.assertEqual(result, dict(scope='parent_shadow', ok=False, reason='descriptor', cleanupOk=False))
+        self.assertEqual(io.sent, [])
+        self.assertEqual(io.closed, [0])
+        self.assertNotIn('SYNTHETIC_PRIVATE_', str(result))
 
 
 if __name__ == '__main__': unittest.main()
