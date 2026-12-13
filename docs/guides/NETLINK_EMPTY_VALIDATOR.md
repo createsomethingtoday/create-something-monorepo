@@ -1,0 +1,23 @@
+# Offline netlink empty-response validator
+
+`scripts/netlink-empty-validator.mjs` is a standalone transport-independent first slice for CRE-2755. It is deliberately disconnected from runtime, CI, launchers and proc isolation. It opens no socket, performs no IO, reads no clock/environment, and changes no permissions. No Linux kernel or routing evidence is obtained by this module.
+
+Run its synthetic fixtures explicitly with existing Node 22.23.4:
+
+```sh
+node --test scripts/test/netlink-empty-validator.test.mjs
+```
+
+`buildRouteDumpRequests({byteOrder, ipv4:{sequence,portId}, ipv6:{sequence,portId}})` constructs exactly two Linux UAPI byte messages, ordered AF_INET then AF_INET6. Byte order must explicitly be `le` or `be`; sequence and local socket port IDs must be distinct positive uint32 values. The requests are RTM_GETROUTE/REQUEST|DUMP with zero filters, table UNSPEC and no attributes, covering all tables. Request bytes are checked against that canonical form when validating a transcript; metadata alone cannot assert all-table coverage.
+
+`validateEmptyRouteTranscript({byteOrder,requests,events})` consumes supplied bytes and transport metadata. Each datagram event has `{family,sender:{family,portId,groups,length,padding},flags,ancillary,bytes}`. Sender metadata must describe a kernel AF_NETLINK unicast envelope (port0/groups0/address length12/padding0); header port must instead match the request's local port ID, and sequence must match. These values are caller-supplied fixtures here: checking them does NOT authenticate a kernel sender. A future trusted transport must obtain them from actual recvmsg, with separate source/launch review.
+
+Both ordered families must finish with exact multipart NLMSG_DONE, a four-byte zero status, and no extension or extra messages. Empty input, missing/duplicate/out-of-order completion, flags, filtered/interrupted dumps, truncation, error/ACK/overrun/unknown records and every route fail. A route in a custom table, IPv6 local/reject route or proc-like sentinel never passes. Well-framed RTM_NEWROUTE is rejected immediately; there is no route-attribute interpretation or positive route-row schema. Malformed route frames also fail.
+
+Only fixed `{ok,reason}` results are returned; request-construction errors use one fixed message. No input bytes, sender values, addresses, counts, paths or raw exceptions enter diagnostics. Ordinary byte views are copied; shared memory, extra properties and accessors are refused. Input is bounded to32 events,64KiB per datagram,16 datagrams/1MiB per family. An empty accepted dump necessarily has only one completion datagram per family, so the later per-family bounds are defensive; event/datagram bounds are exercised directly. Timeouts and EOF are explicit error events, not wall-clock measurements. Actual deadlines, socket closure and OS provenance remain transport responsibilities and are NOT implemented or proven here.
+
+The synthetic fixtures construct request/reply bytes independently from the module builder, including both byte orders. They establish codec behavior only. The test filename intentionally does not match the existing Langfuse CI glob. No runtime/CI/package wiring is added.
+
+The existing `ipv4_empty`/102 refusal remains unchanged. No boolean, transcript, saved receipt, environment flag, nonce, stdin record or same-PID exec can opt it out. Restricted-child evidence trust remains unresolved: final Node cannot acquire subprocess/addon/worker or broader filesystem permissions to call a helper. The independent design review holds the all-launch wrapper/sealed-image design; this slice implements neither. A trusted supervisor-owned inherited-namespace claim would require an explicit acceptance amendment, trusted parent invocation/result ownership and actual descendant checks; it is not a standalone self-attestation.
+
+Next independent review must assess request bytes/all-table coverage, strict framing/order/provenance metadata, complete paired-empty acceptance, every populated/error/unknown negative, fixed diagnostics and lack of production imports. Only a later separately scoped task may add a shadow transport using existing installed tools after privilege drop in an authorized isolated namespace. Actual kernel sender authentication, tool compatibility, privilege/namespace checks, no-mutator assumption, child provenance, descriptor closure, scanner/tee/artifact gates and reversible cutover need their own evidence. No host route query or permission expansion is an acceptable shortcut. Rollback of this slice removes its standalone module/tests/doc; existing runtime/proc refusal needs no switch or restoration.
