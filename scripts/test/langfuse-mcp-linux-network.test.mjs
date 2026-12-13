@@ -27,7 +27,7 @@ for(const [name,patch]of [
 
 test('route diagnostics distinguish bad headers, malformed rows and real route records without data',()=>{
   for(const [patch,kind]of [
-    [{routes:'Iface-untrusted\n'},'ipv4_header'],
+    [{routes:'Iface-untrusted\n'},'ipv4_header_columns'],
     [{routes:ipv4Header+'\nSYNTHETIC_PRIVATE_ROUTE\n'},'ipv4_format'],
     [{routes:ipv4Header+'\n'+ipv4Route},'ipv4_route_present'],
     [{ipv6Routes:'SYNTHETIC_PRIVATE_ROUTE\n'},'ipv6_format'],

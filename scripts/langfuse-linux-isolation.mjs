@@ -18,7 +18,7 @@ const stages = ['platform', 'setup_identity', 'setup_namespace', 'setup_path',
 export const LINUX_STAGE_CODES = Object.freeze(Object.fromEntries([
   ['target_reserved_exit', 79], ...stages.map((stage, index) => [stage, index + 80]),
 ]));
-const kinds = new Set(['rejected', 'permission', 'node_permission', 'missing', 'timeout', 'unavailable', 'invalid', 'conflict', 'interface_format', 'ipv4_header', 'ipv4_format', 'ipv4_route_present', 'ipv6_format', 'ipv6_route_present']);
+const kinds = new Set(['rejected', 'permission', 'node_permission', 'missing', 'timeout', 'unavailable', 'invalid', 'conflict', 'interface_format', 'ipv4_header', 'ipv4_empty', 'ipv4_header_blank', 'ipv4_header_columns', 'ipv4_header_order', 'ipv4_header_fields', 'ipv4_format', 'ipv4_route_present', 'ipv6_format', 'ipv6_route_present']);
 const phases = new Set(['entry', 'parent', 'descendant', 'probe', 'receipt', 'target', 'evaluator']);
 export class LinuxIsolationFailure extends Error {
   constructor(stage, kind = 'rejected') {
@@ -80,7 +80,17 @@ function validateNetworkTables({ devices, routes, ipv6Routes }) {
 
   const v4 = lines(routes, 'routes', 'ipv4_format');
   const header = 'Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT';
-  if (!v4.length || columns(v4[0]).join(' ') !== header) reject('routes', 'ipv4_header');
+  // Diagnostics refine refusals only; no alternative header or empty read is
+  // accepted, and no table content is carried into the fixed error record.
+  if (!v4.length) reject('routes', 'ipv4_empty');
+  if (!v4[0].trim()) reject('routes', 'ipv4_header_blank');
+  const names = columns(v4[0]);
+  const expected = header.split(' ');
+  if (names.length !== expected.length) reject('routes', 'ipv4_header_columns');
+  if (names.join(' ') !== header) {
+    const reordered = new Set(names).size === expected.length && names.every(name => expected.includes(name));
+    reject('routes', reordered ? 'ipv4_header_order' : 'ipv4_header_fields');
+  }
   for (const route of v4.slice(1)) {
     const fields = columns(route);
     if (fields.length !== 11 || !/^[a-zA-Z0-9_.:*\-]+$/.test(fields[0])
