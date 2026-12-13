@@ -87,7 +87,7 @@ test('both Linux workflow entrypoints drop privilege before any repository comma
   const normal=parse(readFileSync('.github/workflows/langfuse-mcp-evals.yml','utf8'));
   for(const job of [workflow.jobs.synthetic,normal.jobs['evals-local']]){
     const run=job.steps.find(step=>step.name.includes('with OS network isolation')).run;
-    const drop=run.indexOf('/usr/bin/setpriv');const code=run.indexOf('scripts/langfuse-linux-entry.mjs');
+    const drop=run.indexOf('/usr/bin/setpriv');const code=run.indexOf(run.includes('scripts/langfuse-synthetic-linux-entry.mjs')?'scripts/langfuse-synthetic-linux-entry.mjs':'scripts/langfuse-linux-entry.mjs');
     assert.ok(drop>=0&&drop<code);assert.match(run,/--mount --pid --fork --mount-proc --propagation private/);
     assert.match(run,/\/usr\/bin\/env -i/);assert.doesNotMatch(run,/sudo[^\n]*scripts\//);
     assert.ok(run.includes('isolationAndControlsExit'));
@@ -119,7 +119,7 @@ test('no connected repository-owned safety scanner remains outside the namespace
   const normal=parse(readFileSync('.github/workflows/langfuse-mcp-evals.yml','utf8'));
   for(const [job,artifact] of [[workflow.jobs.synthetic,'langfuse-synthetic-artifacts'],[normal.jobs['evals-local'],'langfuse-mcp-artifacts']]){
     const safety=job.steps.find(step=>step.id==='safety');assert.match(safety.run,/sudo -n -- \/usr\/bin\/unshare/);
-    assert.ok(safety.run.indexOf('/usr/bin/setpriv')<safety.run.indexOf('scripts/langfuse-mcp-synthetic-safety.mjs'));
+    assert.ok(safety.run.indexOf('/usr/bin/setpriv')<safety.run.indexOf(safety.run.includes('scripts/langfuse-synthetic-linux-entry.mjs')?'scripts/langfuse-synthetic-linux-entry.mjs':'scripts/langfuse-mcp-synthetic-safety.mjs'));
     const fixed=job.steps.find(step=>step.name==='Retain fixed isolation failure status');
     assert.equal(fixed.with.path,artifact+'/isolation-status.json');assert.equal(fixed.if,"always() && steps.controls.outputs.fixed_status_safe == 'true' && steps.safety.outcome != 'success'");
   }

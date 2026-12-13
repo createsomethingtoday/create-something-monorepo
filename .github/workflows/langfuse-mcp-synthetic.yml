@@ -52,8 +52,8 @@ jobs:
             --reuid="$runner_uid" --regid="$runner_gid" --clear-groups \
             --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
             /usr/bin/env -i PATH="$PATH" LANGFUSE_DELIVERY_MODE=off \
-            LANGFUSE_OFFLINE_HOST_NETNS="$host_netns" LANGFUSE_OFFLINE_HOST_UID="$runner_uid" \
-            "$node_bin" scripts/langfuse-linux-entry.mjs "$out" -- /bin/bash scripts/langfuse-mcp-synthetic-ci.sh "$out"
+            LANGFUSE_OFFLINE_HOST_NETNS="$host_netns" LANGFUSE_OFFLINE_HOST_UID="$runner_uid" LANGFUSE_OFFLINE_HOST_GID="$runner_gid" \
+            "$node_bin" scripts/langfuse-synthetic-linux-entry.mjs controls "$out"
           status=$?
           set -e
           [[ -d "$out" && ! -L "$out" && ! -d "$out/isolation-status.json" ]] || exit 1
@@ -71,7 +71,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          out="$(/usr/bin/mktemp -d)"
+          out="$(/usr/bin/mktemp -d /tmp/cre2755-scanner.XXXXXXXXXX)"
           /usr/bin/mkdir -p "$out"
           printf '{"isolationAndControlsExit":1,"isolationStageCode":0}\n' > "$out/isolation-status.json"
           runner_uid="$(/usr/bin/id -u)"
@@ -84,8 +84,8 @@ jobs:
             --reuid="$runner_uid" --regid="$runner_gid" --clear-groups \
             --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
             /usr/bin/env -i PATH="$PATH" LANGFUSE_DELIVERY_MODE=off \
-            LANGFUSE_OFFLINE_HOST_NETNS="$host_netns" LANGFUSE_OFFLINE_HOST_UID="$runner_uid" \
-            "$node_bin" scripts/langfuse-linux-entry.mjs "$out" -- "$node_bin" scripts/langfuse-mcp-synthetic-safety.mjs langfuse-synthetic-artifacts
+            LANGFUSE_OFFLINE_HOST_NETNS="$host_netns" LANGFUSE_OFFLINE_HOST_UID="$runner_uid" LANGFUSE_OFFLINE_HOST_GID="$runner_gid" \
+            "$node_bin" scripts/langfuse-synthetic-linux-entry.mjs scanner "$out"
           status=$?
           set -e
           [[ -d "$out" && ! -L "$out" && ! -d "$out/isolation-status.json" ]] || exit 1
