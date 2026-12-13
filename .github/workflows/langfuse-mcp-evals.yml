@@ -30,7 +30,6 @@ on:
   push:
     branches:
       - main
-      - 'ci/mcp-evals/**'
     paths:
       - 'evals/langfuse/mcp/**'
       - 'scripts/langfuse-mcp-evals.env.example'
@@ -139,7 +138,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: evals-local
-    if: ${{ always() }}
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
     env:
       LANGFUSE_PUBLIC_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live == true && secrets.LANGFUSE_PUBLIC_KEY || '' }}
       LANGFUSE_SECRET_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live == true && secrets.LANGFUSE_SECRET_KEY || '' }}
