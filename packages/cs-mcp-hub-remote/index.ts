@@ -1,4 +1,4 @@
-import { langfuseBindingFromEnv, verifyLangfuseBinding, metadataOnlyClient } from '@create-something/mcp-core/langfuse-binding';
+import { langfuseBindingFromEnv, verifyLangfuseBinding, containLangfuseTransport, metadataOnlyClient } from '@create-something/mcp-core/langfuse-binding';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
 import { Langfuse } from 'langfuse';
@@ -5069,8 +5069,8 @@ async function getLangfuseClient(env: Env): Promise<Langfuse | null> {
   if (!binding) return null;
   try {
     await verifyLangfuseBinding(binding);
-    return metadataOnlyClient(new Langfuse({ publicKey: binding.publicKey, secretKey: binding.secretKey,
-      baseUrl: binding.host, flushAt: 1, flushInterval: 250 }));
+    return metadataOnlyClient(containLangfuseTransport(new Langfuse({ publicKey: binding.publicKey, secretKey: binding.secretKey,
+      baseUrl: binding.host, flushAt: 1, flushInterval: 250 })));
   } catch { console.warn('Langfuse binding verification failed; tracing disabled'); return null; }
 }
 

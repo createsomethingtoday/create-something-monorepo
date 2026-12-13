@@ -1,4 +1,4 @@
-import { langfuseBindingFromEnv, resolveLangfuseBinding, verifyLangfuseBinding, type LangfuseBindingConfig } from '@create-something/mcp-core/langfuse-binding';
+import { langfuseBindingFromEnv, containLangfuseTransport, resolveLangfuseBinding, verifyLangfuseBinding, type LangfuseBindingConfig } from '@create-something/mcp-core/langfuse-binding';
 import { metadataOnlyClient } from './privacy.js';
 import { Langfuse, type LangfuseTraceClient } from 'langfuse';
 import type { AITaskType, AtlasMetadata } from './atlas.js';
@@ -144,8 +144,8 @@ export async function initLangfuse(config: LangfuseConfig = {}): Promise<Langfus
   try {
     await verifyLangfuseBinding(binding);
     if (generation !== initialization) return null;
-    client = metadataOnlyClient(new Langfuse({ publicKey: binding.publicKey, secretKey: binding.secretKey,
-      baseUrl: binding.host, flushAt: config.flushAt ?? 1, flushInterval: config.flushInterval ?? 250 }), () => generation === initialization && enabled);
+    client = metadataOnlyClient(containLangfuseTransport(new Langfuse({ publicKey: binding.publicKey, secretKey: binding.secretKey,
+      baseUrl: binding.host, flushAt: config.flushAt ?? 1, flushInterval: config.flushInterval ?? 250 }), () => generation === initialization && enabled), () => generation === initialization && enabled);
     enabled = true;
     return client;
   } catch { console.warn('[langfuse] binding verification failed; tracing disabled'); return null; }

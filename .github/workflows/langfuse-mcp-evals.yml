@@ -98,17 +98,20 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: '22'
+          node-version: '22.23.4'
           cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build shared telemetry dependency
+        run: pnpm --filter @create-something/mcp-core build
+
       - name: Regression tests
         run: |
           node --test scripts/test/langfuse-mcp*.test.mjs
           node --import tsx --test packages/mcp-core/test/telemetry-*.test.ts
-          node --import tsx --test packages/cs-mcp-hub-remote/test/mcp-eval-offline-boundary.test.ts
+          node --import tsx --test packages/cs-mcp-hub-remote/test/*.test.ts
 
       - name: Run MCP evaluators locally
         shell: bash
@@ -194,7 +197,7 @@ jobs:
         if: steps.prereqs.outputs.enabled == 'true'
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: '22'
+          node-version: '22.23.4'
           cache: 'pnpm'
 
       - name: Install dependencies

@@ -1,3 +1,4 @@
+import type { Langfuse } from 'langfuse';
 /** One explicit destination contract for runtime and evaluation telemetry. */
 export interface LangfuseBindingConfig {
   host?: string;
@@ -75,4 +76,40 @@ export function metadataOnlyClient<T extends object>(value: T, allowed: () => bo
       return result && typeof result === 'object' ? metadataOnlyClient(result, allowed) : result;
     };
   } });
+}
+
+/** Keep SDK-owned loggers from ever receiving provider error bodies/causes.
+ * This wraps only this exporter's transport; process logging is untouched.
+ */
+export function containLangfuseTransport<T extends Pick<Langfuse, 'fetch'>>(
+  client: T, allowed: () => boolean = () => true,
+): T {
+  const send = client.fetch.bind(client);
+  const response = (status: number, value: unknown): Awaited<ReturnType<Langfuse['fetch']>> => {
+    const text = JSON.stringify(value);
+    return { status, json: async () => JSON.parse(text), text: async () => text,
+      arrayBuffer: async () => new TextEncoder().encode(text).buffer };
+  };
+  client.fetch = async (url, options) => {
+    if (!allowed()) return response(410, { error: 'langfuse_exporter_revoked' });
+    try {
+      const result = await send(url, options);
+      if (!allowed() || result.status < 200 || result.status >= 400) {
+        // Discard without parsing a remote error body, including non-JSON bodies.
+        const body = (result as { body?: { cancel(): Promise<void> } }).body;
+        void body?.cancel().catch(() => {});
+        return response(allowed() ? result.status : 410, { error: 'langfuse_exporter_http_error' });
+      }
+      const value = await result.json();
+      if (result.status === 207) {
+        if (!Array.isArray(value?.errors)) throw new Error();
+        if (value.errors.length) return response(207, { successes: [], errors: [{ error: 'langfuse_exporter_partial_error' }] });
+      }
+      return response(result.status, value);
+    } catch {
+      // The SDK logs transport exceptions with their causes. Never retain one.
+      throw new Error('Langfuse exporter transport failed');
+    }
+  };
+  return client;
 }

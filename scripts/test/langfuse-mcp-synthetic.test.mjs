@@ -10,7 +10,8 @@ const branch = 'ci/mcp-evals/cre-2755-synthetic';
 const workflow = parse(readFileSync('.github/workflows/langfuse-mcp-synthetic.yml', 'utf8'));
 function matches(value, patterns) { let allowed = false; for (const pattern of patterns) if (matchesGlob(value, pattern.startsWith('!') ? pattern.slice(1) : pattern)) allowed = !pattern.startsWith('!'); return allowed; }
 test('proposed synthetic branch can trigger only the dedicated synthetic workflow', () => {
-  const changed = [...execFileSync('git', ['diff', '--name-only', '1545eabc6a1cc150decd1fce2cf7fca1a7b4ea29'], { encoding: 'utf8' }).trim().split('\n'), '.github/workflows/langfuse-mcp-synthetic.yml'];
+  // Conservatively audit every tracked path; this works in a depth-one CI checkout.
+  const changed = [...execFileSync('git', ['ls-files'], { encoding: 'utf8', maxBuffer: 16_000_000 }).trim().split('\n'), '.github/workflows/langfuse-mcp-synthetic.yml'];
   const matched = [];
   for (const file of readdirSync('.github/workflows').filter(file => /\.ya?ml$/.test(file))) {
     const row = parse(readFileSync('.github/workflows/' + file, 'utf8')); let push = row.on?.push;

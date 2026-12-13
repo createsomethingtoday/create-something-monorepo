@@ -15,6 +15,8 @@ const TELEMETRY_ENABLED = parseBoolean(process.env.MCP_TELEMETRY_ENABLED, true);
 const TELEMETRY_PATH = normalizeString(process.env.MCP_TELEMETRY_PATH);
 
 let langfuseInitialized = false;
+let tracingGeneration = 0;
+let langfuseInitialization: Promise<boolean> = Promise.resolve(false);
 
 export type ToolTraceContext = {
   traceId: string;
@@ -23,13 +25,14 @@ export type ToolTraceContext = {
   accountId: string;
   startedAtMs: number;
   inputSummary: unknown;
+  tracingGeneration: number;
 };
 
 function parseBoolean(value: string | undefined, fallback: boolean): boolean {
   if (!value) return fallback;
   const normalized = value.trim().toLowerCase();
   if (normalized === 'true') return true;
-  if (normalized === 'false') return false;
+  if (['false', 'off', '0'].includes(normalized)) return false;
   return fallback;
 }
 
@@ -162,35 +165,33 @@ function inferAiTaskType(toolName: string): AITaskType {
   }
 }
 
-export function initMcpTracing(): void {
+export function initMcpTracing(): Promise<boolean> {
+  const generation = ++tracingGeneration;
+  langfuseInitialized = false;
   const langfuseEnabled = parseBoolean(process.env.LANGFUSE_ENABLED, true);
   const publicKey = normalizeString(process.env.LANGFUSE_PUBLIC_KEY);
   const secretKey = normalizeString(process.env.LANGFUSE_SECRET_KEY);
 
-  if (!langfuseEnabled || !publicKey || !secretKey) return;
-
-
-  try {
-    void initLangfuse({
-      publicKey,
-      secretKey,
-      projectName: process.env.LANGFUSE_PROJECT_NAME,
-      projectId: process.env.LANGFUSE_PROJECT_ID,
-      deliveryMode: process.env.LANGFUSE_DELIVERY_MODE,
-      host:
-        normalizeString(process.env.LANGFUSE_BASE_URL) ??
-        normalizeString(process.env.LANGFUSE_HOST) ??
-        undefined,
-      enabled: true,
-    });
-    langfuseInitialized = true;
-  } catch (error) {
-    console.warn(
-      '[telemetry] failed to initialize Langfuse tracing:',
-      'telemetry_operation_failed',
-    );
-    langfuseInitialized = false;
-  }
+  // Always enter the shared initializer: its synchronous preamble revokes old
+  // handles, including when this configuration is missing, disabled or pending.
+  langfuseInitialization = initLangfuse({
+    publicKey: publicKey ?? undefined,
+    secretKey: secretKey ?? undefined,
+    projectName: process.env.LANGFUSE_PROJECT_NAME,
+    projectId: process.env.LANGFUSE_PROJECT_ID,
+    deliveryMode: process.env.LANGFUSE_DELIVERY_MODE,
+    host: normalizeString(process.env.LANGFUSE_BASE_URL) ?? normalizeString(process.env.LANGFUSE_HOST) ?? undefined,
+    enabled: langfuseEnabled && Boolean(publicKey && secretKey),
+  }).then((client) => {
+    if (generation !== tracingGeneration) return false;
+    langfuseInitialized = Boolean(client);
+    return langfuseInitialized;
+  }).catch(() => {
+    if (generation === tracingGeneration) langfuseInitialized = false;
+    console.warn('[telemetry] failed to initialize Langfuse tracing: telemetry_operation_failed');
+    return false;
+  });
+  return langfuseInitialization;
 }
 
 export function beginToolTrace(
@@ -205,6 +206,7 @@ export function beginToolTrace(
     accountId: resolveAccountId(input, extra),
     startedAtMs: Date.now(),
     inputSummary: summarizeObject(input),
+    tracingGeneration,
   };
 
   emitTelemetry({
@@ -230,7 +232,7 @@ export async function endToolTraceSuccess(
     output: outputSummary,
   });
 
-  if (!langfuseInitialized) return;
+  if (!(await langfuseInitialization) || context.tracingGeneration !== tracingGeneration || !langfuseInitialized) return;
 
   const aiTaskType = inferAiTaskType(context.toolName);
   try {
@@ -272,7 +274,7 @@ export async function endToolTraceError(
     error: errorMessage,
   });
 
-  if (!langfuseInitialized) return;
+  if (!(await langfuseInitialization) || context.tracingGeneration !== tracingGeneration || !langfuseInitialized) return;
 
   const aiTaskType = inferAiTaskType(context.toolName);
   try {
@@ -302,7 +304,9 @@ export async function endToolTraceError(
 }
 
 export async function shutdownMcpTracing(): Promise<void> {
-  if (!langfuseInitialized) return;
+  tracingGeneration++;
+  langfuseInitialized = false;
+  langfuseInitialization = Promise.resolve(false);
   try {
     await shutdownLangfuse();
   } catch (error) {
