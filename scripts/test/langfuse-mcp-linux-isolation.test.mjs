@@ -19,14 +19,14 @@ import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { validateLinuxIsolation, proveLinuxNetworkIsolation } from '../langfuse-linux-isolation.mjs';
+import { validateLinuxIsolation, proveLinuxNetworkIsolation, LINUX_STAGE_CODES } from '../langfuse-linux-isolation.mjs';
 import { runLinuxEntry } from '../langfuse-linux-entry.mjs';
 import { checkSyntheticArtifacts } from '../langfuse-mcp-synthetic-safety.mjs';
-const baseFixture = () => ({ uid: 1001, euid: 1001, gid: 1001, egid: 1001, namespace: 'net:[202]',
-  status: 'Uid:\t1001\t1001\t1001\t1001\nGid:\t1001\t1001\t1001\t1001\nGroups:\t\nNoNewPrivs:\t1\n' + ['CapInh','CapPrm','CapEff','CapBnd','CapAmb'].map(key => key+':\t0000000000000000').join('\n'),
+const baseFixture = () => ({ pid: 2, uid: 1001, euid: 1001, gid: 1001, egid: 1001, namespace: 'net:[202]',
+  status: 'Pid:\t2\nUid:\t1001\t1001\t1001\t1001\nGid:\t1001\t1001\t1001\t1001\nGroups:\t\nNoNewPrivs:\t1\n' + ['CapInh','CapPrm','CapEff','CapBnd','CapAmb'].map(key => key+':\t0000000000000000').join('\n'),
   devices: 'Inter-| Receive | Transmit\n face |bytes |bytes\n lo: 0 0 0 0\n',
   routes: 'Iface\tDestination\tGateway\tFlags\n' });
-const fixture = () => { const snapshot=baseFixture();return {...snapshot,initStatus:snapshot.status,initNamespace:snapshot.namespace}; };
+const fixture = () => { const snapshot=baseFixture();return {...snapshot,initStatus:snapshot.status.replace('Pid:\t2','Pid:\t1'),initNamespace:snapshot.namespace}; };
 const expected = { hostNamespace: 'net:[101]', expectedUid: 1001, requireHostSeparation: true };
 test('synthetic kernel fixture accepts only separated, unprivileged, capability-free network state', () => {
   const proof = validateLinuxIsolation(fixture(), expected);
@@ -78,7 +78,7 @@ for(const scenario of ['proof','descendant','descendant-uid','descendant-ns','de
       if(args.includes('--probe'))return scenario==='spawn'?{status:null,error:Error('synthetic-untrusted-diagnostic')}:{status:0,stdout:JSON.stringify({...proof(),capabilitiesDropped:scenario!=='descendant',uid:scenario==='descendant-uid'?0:1001,namespace:scenario==='descendant-ns'?'net:[101]':'net:[202]',groupsCleared:scenario!=='descendant-groups',noNewPrivileges:scenario!=='descendant-nnp'})};
       targetCalls++;return {status:0};
     }});
-    assert.equal(code,1);assert.equal(targetCalls,0);
+    assert.ok(Object.values(LINUX_STAGE_CODES).includes(code));assert.equal(targetCalls,0);
     const text=readFileSync(join(dir,'linux-isolation.json'),'utf8');assert.match(text,/isolation_failed/);assert.doesNotMatch(text,/synthetic-untrusted-diagnostic/);
     assert.equal(existsSync(join(dir,'linux-command-status.json')),false);
   }finally{restoreEnv();}
@@ -97,7 +97,7 @@ test('both Linux workflow entrypoints drop privilege before any repository comma
 });
 test('actual entry with missing setup identity refuses execution and retains only a sanitized failure receipt',()=>scratch(async dir=>{
   const result=spawnSync(process.execPath,['scripts/langfuse-linux-entry.mjs',dir,'--',process.execPath,'-e','console.log("must-not-run")'],{encoding:'utf8',env:{PATH:process.env.PATH}});
-  assert.equal(result.status,1);assert.doesNotMatch(result.stdout,/must-not-run/);assert.equal(JSON.parse(readFileSync(join(dir,'linux-isolation.json'))).status,'isolation_failed');
+  assert.equal(result.status,LINUX_STAGE_CODES.setup_identity);assert.doesNotMatch(result.stdout,/must-not-run/);assert.equal(JSON.parse(readFileSync(join(dir,'linux-isolation.json'))).status,'isolation_failed');
 }));
 test('actual Linux kernel proof and real descendant inherit zero privilege and no route', {skip:process.platform!=='linux'?'Requires an existing Linux namespace; unavailable on this Mac':false},async()=>{
   const parent=await proveLinuxNetworkIsolation();

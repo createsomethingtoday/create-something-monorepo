@@ -118,7 +118,7 @@ jobs:
         run: |
           out=langfuse-mcp-artifacts
           /usr/bin/mkdir -p "$out"
-          printf '{"isolationAndControlsExit":1}\n' > "$out/isolation-status.json"
+          printf '{"isolationAndControlsExit":1,"isolationStageCode":0}\n' > "$out/isolation-status.json"
           runner_uid="$(/usr/bin/id -u)"
           runner_gid="$(/usr/bin/id -g)"
           host_netns="$(/usr/bin/readlink /proc/self/ns/net)"
@@ -134,8 +134,12 @@ jobs:
           status=$?
           set -e
           [[ -d "$out" && ! -L "$out" && ! -d "$out/isolation-status.json" ]] || exit 1
+          stage_code=0
+          case "$status" in
+            79|8[0-9]|9[0-9]|10[0-9]|11[0-3]) stage_code="$status" ;;
+          esac
           status_file="$(/usr/bin/mktemp)"
-          printf '{"isolationAndControlsExit":%s}\n' "$status" > "$status_file"
+          printf '{"isolationAndControlsExit":%s,"isolationStageCode":%s}\n' "$status" "$stage_code" > "$status_file"
           /usr/bin/mv -fT -- "$status_file" "$out/isolation-status.json"
           echo 'fixed_status_safe=true' >> "$GITHUB_OUTPUT"
           exit "$status"
@@ -146,7 +150,7 @@ jobs:
         run: |
           out="$(/usr/bin/mktemp -d)"
           /usr/bin/mkdir -p "$out"
-          printf '{"isolationAndControlsExit":1}\n' > "$out/isolation-status.json"
+          printf '{"isolationAndControlsExit":1,"isolationStageCode":0}\n' > "$out/isolation-status.json"
           runner_uid="$(/usr/bin/id -u)"
           runner_gid="$(/usr/bin/id -g)"
           host_netns="$(/usr/bin/readlink /proc/self/ns/net)"
@@ -162,8 +166,12 @@ jobs:
           status=$?
           set -e
           [[ -d "$out" && ! -L "$out" && ! -d "$out/isolation-status.json" ]] || exit 1
+          stage_code=0
+          case "$status" in
+            79|8[0-9]|9[0-9]|10[0-9]|11[0-3]) stage_code="$status" ;;
+          esac
           status_file="$(/usr/bin/mktemp)"
-          printf '{"isolationAndControlsExit":%s}\n' "$status" > "$status_file"
+          printf '{"isolationAndControlsExit":%s,"isolationStageCode":%s}\n' "$status" "$stage_code" > "$status_file"
           /usr/bin/mv -fT -- "$status_file" "$out/isolation-status.json"
           echo 'fixed_status_safe=true' >> "$GITHUB_OUTPUT"
           exit "$status"

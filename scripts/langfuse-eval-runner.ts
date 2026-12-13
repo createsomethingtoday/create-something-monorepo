@@ -1,4 +1,4 @@
-import { proveLinuxNetworkIsolation } from './langfuse-linux-isolation.mjs';
+import { proveLinuxNetworkIsolation, LinuxIsolationFailure, linuxDiagnostic } from './langfuse-linux-isolation.mjs';
 import { langfuseBindingFromEnv, verifyLangfuseBinding } from '../packages/mcp-core/src/langfuse-binding.js';
 import { statSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
@@ -160,13 +160,15 @@ if (failed > 0 || results.length !== files.length) {
 }
 
 }
-try { await main(); } catch {
+try { await main(); } catch (error) {
   // Retain only an error code; import/transport errors can contain credentials.
   const args = process.argv.slice(2);
   const index = args.indexOf('--evidence');
   if (index >= 0 && args[index + 1] && !args[index + 1].startsWith('--')) {
     try { writeFileSync(args[index + 1], JSON.stringify({ version: 1, mode: args.includes('--live') ? 'live' : 'offline', failed: true, reason: 'runner_setup_or_import_failed' }) + '\n', { flag: 'wx' }); } catch { /* Shell status receipt remains available if storage failed. */ }
   }
+  const diagnostic = error instanceof LinuxIsolationFailure ? linuxDiagnostic(error, 'evaluator') : undefined;
+  if (diagnostic) console.error(JSON.stringify(diagnostic));
   console.error(JSON.stringify({ langfuseEvalError: 'runner_setup_or_import_failed' }));
-  process.exitCode = 1;
+  process.exitCode = diagnostic?.stageCode ?? 1;
 }

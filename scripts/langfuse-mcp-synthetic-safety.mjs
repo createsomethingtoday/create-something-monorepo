@@ -1,3 +1,4 @@
+import { LINUX_STAGE_CODES } from './langfuse-linux-isolation.mjs';
 import { readdirSync, lstatSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,6 +16,13 @@ export function checkSyntheticArtifacts(directory, { complete = false } = {}) {
       if (bytes > 16_000_000) fail('artifact_budget_exceeded');
       // These checks supplement the credential-free job and OS IO boundary.
       if (/(?:sk|pk)-lf-[A-Za-z0-9_-]+|Bearer\s+[A-Za-z0-9._-]{8,}|Authorization["']?\s*[:=]\s*["']?Basic\s+|SYNTHETIC_PRIVATE_|private-marker|private-fixture/i.test(text)) fail('artifact_sensitive_content_denied');
+      if (name === 'isolation-status.json') {
+        let row; try { row = JSON.parse(text); } catch { fail('isolation_status_schema'); }
+        if (!Number.isSafeInteger(row.isolationAndControlsExit) || row.isolationAndControlsExit < 0 || row.isolationAndControlsExit > 255
+          || Object.keys(row).some(key => !['isolationAndControlsExit', 'isolationStageCode'].includes(key))
+          || (row.isolationStageCode !== undefined && row.isolationStageCode !== 0 && !Object.values(LINUX_STAGE_CODES).includes(row.isolationStageCode))
+          || (row.isolationStageCode !== undefined && row.isolationStageCode !== 0 && row.isolationStageCode !== row.isolationAndControlsExit)) fail('isolation_status_schema');
+      }
       if (/"emittedToLangfuse"\s*:\s*true/.test(text)) fail('artifact_live_emission_denied');
     }
   }
