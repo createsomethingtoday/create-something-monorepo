@@ -205,7 +205,7 @@ function latencyScore(output: PublicMcpOutput, input: PublicMcpInput): Score {
   };
 }
 
-void Eval<PublicMcpInput, PublicMcpOutput>('create-something-public-mcp-trust', {
+void Eval<PublicMcpInput, PublicMcpOutput>('CREATE SOMETHING', {
   experimentName: 'public_mcp_trust_cards',
   data: PUBLIC_MCP_CASES,
   task: async (input): Promise<PublicMcpOutput> => {

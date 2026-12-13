@@ -1,7 +1,9 @@
+import { langfuseBindingFromEnv, resolveLangfuseBinding, verifyLangfuseBinding, type LangfuseBindingConfig } from '@create-something/mcp-core/langfuse-binding';
+import { metadataOnlyClient } from './privacy.js';
 import { Langfuse, type LangfuseTraceClient } from 'langfuse';
 import type { AITaskType, AtlasMetadata } from './atlas.js';
 
-export interface LangfuseConfig {
+export interface LangfuseConfig extends LangfuseBindingConfig {
   publicKey?: string;
   secretKey?: string;
   host?: string;
@@ -62,24 +64,6 @@ let enabled = true;
 function optionalEnv(name: string): string | undefined {
   const value = process.env[name]?.trim();
   return value && value.length > 0 ? value : undefined;
-}
-
-function endpointBaseUrl(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    return new URL(value).origin;
-  } catch {
-    return undefined;
-  }
-}
-
-function defaultHost(): string {
-  return (
-    optionalEnv('LANGFUSE_BASE_URL') ??
-    optionalEnv('LANGFUSE_HOST') ??
-    endpointBaseUrl(optionalEnv('LANGFUSE_MCP_ENDPOINT')) ??
-    'https://us.cloud.langfuse.com'
-  );
 }
 
 function extractMcpErrorText(result: Record<string, unknown>): string | undefined {
@@ -145,31 +129,26 @@ function governanceTags(traceContext: GovernanceTraceContext | undefined): strin
   ].filter((value): value is string => Boolean(value));
 }
 
-export function initLangfuse(config: LangfuseConfig = {}): Langfuse | null {
-  enabled = config.enabled ?? true;
-  if (!enabled) return null;
-  if (client) return client;
-
-  const publicKey = config.publicKey ?? optionalEnv('LANGFUSE_PUBLIC_KEY');
-  const secretKey = config.secretKey ?? optionalEnv('LANGFUSE_SECRET_KEY');
-  if (!publicKey || !secretKey) {
-    console.warn('[langfuse] Missing LANGFUSE_PUBLIC_KEY or LANGFUSE_SECRET_KEY. Tracing disabled.');
-    enabled = false;
-    return null;
-  }
-
-  client = new Langfuse({
-    publicKey,
-    secretKey,
-    baseUrl: config.host ?? defaultHost(),
-    flushAt: config.flushAt ?? 1,
-    flushInterval: config.flushInterval ?? 250,
-    environment:
-      config.environment ?? optionalEnv('LANGFUSE_TRACING_ENVIRONMENT') ?? optionalEnv('ENVIRONMENT'),
-    release: config.release ?? optionalEnv('LANGFUSE_RELEASE'),
-  });
-
-  return client;
+let initialization = 0;
+export async function initLangfuse(config: LangfuseConfig = {}): Promise<Langfuse | null> {
+  const generation = ++initialization;
+  client = null;
+  enabled = false;
+  if (config.enabled === false) return null;
+  const fromEnv = langfuseBindingFromEnv(process.env);
+  if ((process.env.LANGFUSE_BASE_URL && process.env.LANGFUSE_HOST
+    && process.env.LANGFUSE_BASE_URL.replace(/\/$/, '') !== process.env.LANGFUSE_HOST.replace(/\/$/, ''))
+    || (process.env.LANGFUSE_PROJECT && process.env.LANGFUSE_PROJECT !== process.env.LANGFUSE_PROJECT_NAME)) return null;
+  const binding = resolveLangfuseBinding({ ...fromEnv, ...Object.fromEntries(Object.entries(config).filter(([, value]) => value !== undefined)) });
+  if (!binding) return null;
+  try {
+    await verifyLangfuseBinding(binding);
+    if (generation !== initialization) return null;
+    client = metadataOnlyClient(new Langfuse({ publicKey: binding.publicKey, secretKey: binding.secretKey,
+      baseUrl: binding.host, flushAt: config.flushAt ?? 1, flushInterval: config.flushInterval ?? 250 }), () => generation === initialization && enabled);
+    enabled = true;
+    return client;
+  } catch { console.warn('[langfuse] binding verification failed; tracing disabled'); return null; }
 }
 
 export function getLangfuseClient(): Langfuse | null {
@@ -185,8 +164,11 @@ export async function flush(): Promise<void> {
 }
 
 export async function shutdownLangfuse(): Promise<void> {
-  await client?.shutdownAsync();
+  initialization++;
+  const previous = client;
   client = null;
+  enabled = false;
+  await previous?.shutdownAsync();
 }
 
 export function createLangfuseTrace(options: {
@@ -255,7 +237,7 @@ export async function emitToolInvocation(event: ToolInvocationEvent): Promise<vo
 
     await client.flushAsync();
   } catch (err) {
-    console.warn('[langfuse] emitToolInvocation failed:', err);
+    console.warn('[langfuse] emitToolInvocation failed');
   }
 }
 

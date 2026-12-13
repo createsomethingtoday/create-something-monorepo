@@ -84,7 +84,7 @@ function structuredErrorScore(output: ErrorPathOutput): Score {
   };
 }
 
-void Eval<ErrorPathInput, ErrorPathOutput>('create-something-mcp-fleet', {
+void Eval<ErrorPathInput, ErrorPathOutput>('CREATE SOMETHING', {
   experimentName: 'fleet_error_path_tracing',
   data: ERROR_PATH_CASES,
   task: async (input): Promise<ErrorPathOutput> => {

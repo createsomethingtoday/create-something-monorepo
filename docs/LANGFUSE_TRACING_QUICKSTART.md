@@ -1,3 +1,5 @@
+> CRE-2755: the verified binding, offline checks and reversible cutover contract are in [LANGFUSE_VERIFIED_DELIVERY.md](guides/LANGFUSE_VERIFIED_DELIVERY.md). Historical smoke entrypoints below are preserved but blocked; their former defaults and trigger-only results are not delivery evidence.
+
 # Langfuse Tracing Quickstart (Node)
 
 This repo now includes a small smoke script and a thin wrapper module to help you start tracing OpenAI calls with Langfuse.

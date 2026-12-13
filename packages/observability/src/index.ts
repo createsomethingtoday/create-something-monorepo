@@ -1,3 +1,5 @@
+import { initLangfuse, getLangfuseClient, shutdownLangfuse } from './langfuse.js';
+import type { LangfuseBindingConfig } from '@create-something/mcp-core/langfuse-binding';
 /**
  * @create-something/observability
  * 
@@ -15,7 +17,7 @@ export * from './atlas.js';
 // Configuration
 // =============================================================================
 
-export interface ObservabilityConfig {
+export interface ObservabilityConfig extends LangfuseBindingConfig {
   publicKey?: string;
   secretKey?: string;
   host?: string;
@@ -24,58 +26,16 @@ export interface ObservabilityConfig {
   flushInterval?: number;
 }
 
-let langfuseClient: Langfuse | null = null;
 let config: ObservabilityConfig = {
   enabled: true,
   flushAt: 10,
   flushInterval: 5000
 };
 
-function endpointBaseUrl(value: string | undefined): string | undefined {
-  if (!value?.trim()) return undefined;
-  try {
-    return new URL(value.trim()).origin;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Initialize the observability client.
- * Call once at application startup.
- */
-export function initObservability(options: ObservabilityConfig = {}): Langfuse | null {
-  config = { ...config, ...options };
-
-  // Check for required keys
-  const publicKey = options.publicKey || process.env.LANGFUSE_PUBLIC_KEY;
-  const secretKey = options.secretKey || process.env.LANGFUSE_SECRET_KEY;
-  const host =
-    options.host ||
-    process.env.LANGFUSE_BASE_URL ||
-    process.env.LANGFUSE_HOST ||
-    endpointBaseUrl(process.env.LANGFUSE_MCP_ENDPOINT) ||
-    'https://us.cloud.langfuse.com';
-
-  if (!publicKey || !secretKey) {
-    console.warn('[observability] Missing LANGFUSE_PUBLIC_KEY or LANGFUSE_SECRET_KEY. Tracing disabled.');
-    config.enabled = false;
-    return null;
-  }
-
-  if (!config.enabled) {
-    return null;
-  }
-
-  langfuseClient = new Langfuse({
-    publicKey,
-    secretKey,
-    baseUrl: host,
-    flushAt: config.flushAt,
-    flushInterval: config.flushInterval
-  });
-
-  return langfuseClient;
+/** Initialize only after the explicit project binding is verified. */
+export async function initObservability(options: ObservabilityConfig = {}): Promise<Langfuse | null> {
+  config = { ...options, enabled: options.enabled !== false };
+  return initLangfuse(options);
 }
 
 /**
@@ -83,7 +43,7 @@ export function initObservability(options: ObservabilityConfig = {}): Langfuse |
  * Returns null if not initialized or disabled.
  */
 export function getClient(): Langfuse | null {
-  return langfuseClient;
+  return getLangfuseClient();
 }
 
 /**
@@ -91,10 +51,7 @@ export function getClient(): Langfuse | null {
  * Call before application exit to flush pending events.
  */
 export async function shutdownObservability(): Promise<void> {
-  if (langfuseClient) {
-    await langfuseClient.shutdownAsync();
-    langfuseClient = null;
-  }
+  await shutdownLangfuse();
 }
 
 // =============================================================================
@@ -131,6 +88,7 @@ export interface TraceHandle {
 export function createTrace(options: TraceOptions): TraceHandle {
   const traceId = crypto.randomUUID();
 
+  const langfuseClient = getLangfuseClient();
   if (!langfuseClient || !config.enabled) {
     return { id: traceId, trace: null };
   }

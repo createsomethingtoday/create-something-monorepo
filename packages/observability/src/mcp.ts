@@ -122,32 +122,8 @@ function governanceTags(traceContext: GovernanceTraceContext | undefined): strin
  * });
  */
 export function createInstrumentedMcpServer(config: McpServerConfig) {
-  // Initialize Langfuse observability
-  initObservability({
-    publicKey: config.publicKey,
-    secretKey: config.secretKey,
-    host: config.host,
-    enabled: config.enabled
-  });
-
-  // Initialize Langfuse when configured or env keys are present.
-  const publicKey = config.langfuse?.publicKey || process.env.LANGFUSE_PUBLIC_KEY;
-  const secretKey = config.langfuse?.secretKey || process.env.LANGFUSE_SECRET_KEY;
-  if (publicKey && secretKey) {
-    initLangfuse({
-      publicKey,
-      secretKey,
-      host: config.langfuse?.host || process.env.LANGFUSE_BASE_URL || process.env.LANGFUSE_HOST,
-      projectName:
-        config.langfuse?.projectName ||
-        process.env.LANGFUSE_PROJECT_NAME ||
-        process.env.LANGFUSE_PROJECT ||
-        config.serverName,
-      environment: config.langfuse?.environment,
-      release: config.langfuse?.release,
-      enabled: config.langfuse?.enabled ?? true,
-    });
-  }
+  // One initialization path; invalid/missing binding disables tracing.
+  const initialized = initObservability({ ...config, ...(config.langfuse ?? {}) });
 
   const serverName = config.serverName;
   const serverVersion = config.serverVersion || '1.0.0';
@@ -162,6 +138,7 @@ export function createInstrumentedMcpServer(config: McpServerConfig) {
     handler: InstrumentedToolHandler,
     toolMetadata?: Record<string, ToolMetadata>
   ): Promise<CallToolResult> {
+    await initialized;
     const { name, arguments: args } = request.params;
     const safeArgs = (args || {}) as Record<string, unknown>;
 

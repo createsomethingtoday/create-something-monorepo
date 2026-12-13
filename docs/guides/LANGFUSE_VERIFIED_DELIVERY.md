@@ -1,0 +1,56 @@
+# Verified Langfuse delivery (CRE-2755)
+
+This change prepares a local, reversible cutover. It does not establish live account ownership, ingestion, hosted CI acceptance, or production permission. Historical entrypoint paths remain; there is no automatic fallback to their former exporters.
+
+## Destination contract
+
+All scoped runtime and MCP evaluation paths use `packages/mcp-core/src/langfuse-binding.ts`:
+
+- `LANGFUSE_DELIVERY_MODE=verified` explicitly enables the new path. Absent, `off`, `disabled` and unknown modes emit nothing.
+- Require `LANGFUSE_BASE_URL`, `LANGFUSE_PROJECT_ID`, `LANGFUSE_PROJECT_NAME`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`. The URL must be an explicit HTTPS origin, without credentials, path, query or fragment.
+- `LANGFUSE_HOST` remains a compatibility alias; conflicting hosts fail closed. `LANGFUSE_PROJECT` cannot disagree with the canonical name. Never derive a host from `LANGFUSE_MCP_ENDPOINT`.
+- Credential-authenticated `/api/public/projects` readback must return exactly the intended project ID and name before emission. A project name in trace metadata is not a credential binding.
+- Initializers in shared observability now return promises. Await `initObservability`, `initLangfuse` and `registerOpenAIAgentsLangfuseTracing` before depending on tracing. The MCP wrapper awaits its initialization. Invalid reinitialization invalidates previously exposed handles.
+
+The generic SDK wrapper emits only bounded identifiers, timing fields, level, model and numeric score values. Inputs, outputs, arbitrary metadata, user/session identity, error text and comments are stripped, including later handle updates. MCP-core emits invocation metadata and stable error codes. Bearer tokens never become telemetry identity. Webflow local telemetry records payload kinds and stable error codes.
+
+## Inventory and ownership
+
+| Surface | Runtime or entrypoint | Treatment |
+| --- | --- | --- |
+| Remote CREATE SOMETHING Hub | `packages/cs-mcp-hub-remote/index.ts` | Explicit binding verified before each metadata-only SDK client; no global credential reuse |
+| Local Hub | `packages/cs-mcp-hub` | No independent Langfuse exporter found; remote Hub owns the active exporter |
+| Shared observability | `packages/observability/src/{index,langfuse,mcp,openai-agents}.ts` | Single verified initialization path; emitting SDK handles strip payloads and revoke on rollback |
+| Shared telemetry | `packages/mcp-core/src/telemetry.ts` | Per-server binding, project verification, metadata-only OTLP, sanitized metering errors |
+| Webflow analyzer | `packages/webflow-site-analyzer-mcp/src/{mcp-tracing,worker,observability}.ts` | Binding passed through worker compatibility environment; bearer fallback removed; summaries/errors minimized |
+| Webflow template review | `packages/webflow-template-review-mcp` | No independent Langfuse constructor found; auth and client execution untouched |
+| Playbook | `packages/playbook-mcp/worker/index.ts` | Canonical binding into MCP-core; native Agents tracing stays disabled because key presence does not install a verified sanitized processor |
+| Bettermode | `packages/bettermode-creator-mcp/worker/index.ts` | Canonical binding into MCP-core; health does not claim delivery from key presence |
+| MCP evals | `evals/langfuse/{harness,delivery}.ts`, `scripts/langfuse-eval-runner.ts` | Explicit score contracts, complete manifest, bound readback receipts |
+| Promptfoo Hub | `evals/promptfoo/hub/assertions` | Four assertions retained and reused; skipped/missing configuration fails |
+| Root aliases | `package.json` `langfuse:eval*` | All `:local` aliases explicitly offline; unknown/retired targets fail before import |
+| Historical smoke paths | `scripts/langfuse-{openai,mcp-telemetry,playbook-mcp}-smoke.ts` | Files and aliases preserved but visibly blocked before secret/provider work; trigger-only/raw-payload paths cannot certify delivery |
+| Dify evaluations | `evals/langfuse/dify`, `langfuse:eval:dify*` | Historical, not an active provider path; runner refuses unmanifested targets |
+| Client-specific sync exporters | `packages/halfdozen-blondish-sync-mcp` | Protected client source unchanged; retained source/HTTP health checks are offline compatibility evidence, not verified delivery acceptance |
+| Ink/operator quality aliases | `ink:langfuse-quality`, `operator:langfuse-quality` | Client/Ink integration outside this cutover; inventoried, never invoked |
+
+## Local isolation and evidence
+
+`pnpm langfuse:eval:mcp:local` first compiles the committed offline matrix with the installed esbuild. Evaluation runs as a separate process with an allowlist of environment variables, exact public source-file reads, one evidence write path, and no Node subprocess or worker permission. macOS additionally denies all networking with Seatbelt; Linux requires a new user/network namespace using `unshare` and fails if unavailable. There is no insecure fallback. macOS verifies an OS-level loopback denial before installing JavaScript guards; this is a local socket probe, not a provider request. Direct fetch/socket/datagram guards and explicit Infisical denial give deterministic failures.
+
+Compilation is outside the evaluator capability boundary and executes no task. Bundled artifacts contain source code, not source maps, credentials or client responses. The evaluator cannot read ignored `.env` files even under the repository root. Synthetic controls prove secret-file denial, environment scrubbing, secret resolver denial, subprocess/worker denial and transport denial. Linux namespace behavior still requires its own hosted re-test.
+
+The manifest binds file, suite, case count, named score set and minimum thresholds. Every current minimum is explicitly 1. Empty cases, missing scorers, duplicate names, null/non-finite values, fractions below threshold and missing configuration fail. Synthetic Hub controls reuse all four Promptfoo assertions: missing session, management-only listing, direct-proxy denial and structured discovery. Positive and negative fixtures execute locally; they are not live Hub security certification.
+
+`bash scripts/langfuse-mcp-ci.sh offline <new-directory>` retains structured evidence, sanitized runner output, validation output and all pipeline exit statuses. Existing receipts are not overwritten. A failing runner or tee remains failing. Import/setup failures retain a stable failure receipt. CI always publishes excluded live coverage; live execution requires manual dispatch, successful local checks and the explicit destination switch/configuration. Pushes and schedules do not silently emit live telemetry.
+
+Delivery checks actual readbacks for project ID/name, trace ID/name/session, observation ID/name/trace and every score ID/name/value/data type/trace subject. Readback uses four finite attempts with 0/100/300/600 ms delays and five-second request timeouts. A successful submission or client construction alone cannot set `emittedToLangfuse`. The evidence validator additionally requires matching configured destination and unique complete proof sets. Offline fabricated proofs prove validator behavior only; live API compatibility and account acceptance remain untested.
+
+## Promotion, rollback and retirement
+
+1. Fresh Sol retest the exact implementation revision against the private BRIEF and synthetic evidence. Do not substitute builder conclusions for independent checks.
+2. Separately authorize live account inspection and a synthetic canary; obtain the intended project ID/name/HTTPS host through the owning account. No credentials belong in source or retained evidence.
+3. Verify hosted offline checks on the exact revision, including Linux isolation and retained intentional-failure artifacts. If namespace permissions are unavailable, repair the execution environment; do not weaken isolation.
+4. Set explicit bindings only on the authorized runtime/eval canary, then enable `verified`. Verify project, trace, observation and complete score readbacks before widening the cutover. No actual provider verification was run during implementation.
+5. Roll back by setting `LANGFUSE_DELIVERY_MODE=off` (or removing it). Invalid/missing bindings fail closed; business tool results and the existing MCP metering path continue. Re-run the binding rollback and revoked-handle tests. Do not restore bearer identity or raw-payload defaults.
+6. Retain existing scripts, aliases and Promptfoo assertions through one independently accepted cutover checkpoint and an operator-approved observation period. Retire duplicate/blocked paths only in a separately reviewed change with caller inventory and rollback evidence. Client exporters require their own authorized migration.

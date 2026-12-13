@@ -3761,6 +3761,9 @@ importers:
 
   packages/observability:
     dependencies:
+      '@create-something/mcp-core':
+        specifier: workspace:*
+        version: link:../mcp-core
       langfuse:
         specifier: ^3.0.0
         version: 3.38.6

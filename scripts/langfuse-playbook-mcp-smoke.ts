@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import './langfuse-legacy-guard.js';
 
 const DEFAULT_QUERY =
   'Langfuse production smoke check: route should execute a minimal scenario and return a structured result.';

@@ -62,6 +62,7 @@ function parseInfisicalSecretValue(raw: string): string | undefined {
 }
 
 export function readOptionalEnvOrInfisicalSecret(name: string, options: InfisicalLookupOptions = {}): string | undefined {
+  if (process.env.LANGFUSE_EVAL_MODE === 'offline') throw new Error('Secret resolution disabled for offline MCP evaluations');
   const envValue = readOptionalEnv(name);
   if (envValue) return envValue;
 

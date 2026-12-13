@@ -1,3 +1,4 @@
+import { langfuseBindingFromEnv } from '@create-something/mcp-core/langfuse-binding';
 /**
  * Playbook MCP — Cloudflare Worker
  *
@@ -51,6 +52,9 @@ interface Env {
   LANGFUSE_ORG_NAME?: string;
   LANGFUSE_APP_URL?: string;
   LANGFUSE_HOST?: string;
+  LANGFUSE_BASE_URL?: string;
+  LANGFUSE_PROJECT_ID?: string;
+  LANGFUSE_DELIVERY_MODE?: string;
   LANGFUSE_ENABLED?: string;
   LANGFUSE_ALERT_WEBHOOK_SECRET?: string;
   HALFDOZEN_AGENT_ROUTE_TOKEN?: string;
@@ -89,7 +93,6 @@ const HALFDOZEN_FLEET_WATCHDOG_CRON_ROUTE = 'cron:clients/halfdozen/agents/fleet
 const MCP_REGISTRY_SWEEP_ROUTE = '/create-something/agents/mcp-registry-sweep/run';
 const LANGFUSE_ALERT_WEBHOOK_ROUTE = '/webhooks/langfuse/alerts';
 const SLACK_TIMESTAMP_TOLERANCE_SECONDS = 300;
-const DEFAULT_LANGFUSE_PROJECT_NAME = 'CREATE SOMETHING';
 const RESEND_EMAIL_API_URL = 'https://api.resend.com/emails';
 const DEFAULT_NOTIFY_EMAIL_FROM = 'CREATE SOMETHING Ops <notifications@createsomething.io>';
 const DEFAULT_NOTIFY_EMAIL_TO = ['micah@createsomething.io'] as const;
@@ -1761,15 +1764,10 @@ async function recordNotificationTestEvidence(
   }
 }
 
-function resolveLangfuseProjectName(env: { LANGFUSE_PROJECT_NAME?: string }): string {
-  const configured = env.LANGFUSE_PROJECT_NAME?.trim();
-  return configured && configured.length > 0 ? configured : DEFAULT_LANGFUSE_PROJECT_NAME;
-}
-
-function isLangfuseRouteTracingEnabled(env: Env): boolean {
-  const enabled = env.LANGFUSE_ENABLED?.trim().toLowerCase();
-  if (enabled === 'false' || enabled === '0' || enabled === 'off') return false;
-  return Boolean(env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY);
+function isLangfuseRouteTracingEnabled(_env: Env): boolean {
+  // The native Agents exporter sends raw spans to another provider; key presence
+  // does not prove a verified, sanitized Langfuse processor is installed.
+  return false;
 }
 
 function parseSlackCommandFields(rawBody: string): SlackCommandFields {
@@ -1929,10 +1927,8 @@ export class PlaybookMCP extends McpAgent<Env> {
         'playbook',
         () => this.env.MCP_ACCOUNT_ID?.trim() || 'operator',
         {
-          publicKey: (this.env as any).LANGFUSE_PUBLIC_KEY,
-          secretKey: (this.env as any).LANGFUSE_SECRET_KEY,
-          projectName: resolveLangfuseProjectName(this.env),
-          host: (this.env as any).LANGFUSE_HOST
+          ...langfuseBindingFromEnv(this.env as unknown as Record<string, string | undefined>),
+          enabled: this.env.LANGFUSE_ENABLED !== 'false',
         }
       );
     }

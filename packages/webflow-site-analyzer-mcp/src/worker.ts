@@ -34,6 +34,8 @@ interface Env {
   LANGFUSE_PUBLIC_KEY?: string;
   LANGFUSE_SECRET_KEY?: string;
   LANGFUSE_HOST?: string;
+  LANGFUSE_PROJECT_ID?: string;
+  LANGFUSE_DELIVERY_MODE?: string;
   LANGFUSE_BASE_URL?: string;
   LANGFUSE_PROJECT_NAME?: string;
   ENVIRONMENT?: string;
@@ -62,6 +64,8 @@ function injectLegacyNonBrowserSecrets(env: Env): void {
     | 'WEBFLOW_OPENAI_API_KEY'
     | 'LANGFUSE_PUBLIC_KEY'
     | 'LANGFUSE_SECRET_KEY'
+    | 'LANGFUSE_PROJECT_ID'
+    | 'LANGFUSE_DELIVERY_MODE'
     | 'LANGFUSE_HOST'
     | 'LANGFUSE_BASE_URL'
     | 'LANGFUSE_PROJECT_NAME'
@@ -71,6 +75,8 @@ function injectLegacyNonBrowserSecrets(env: Env): void {
     'WEBFLOW_OPENAI_API_KEY',
     'LANGFUSE_PUBLIC_KEY',
     'LANGFUSE_SECRET_KEY',
+    'LANGFUSE_PROJECT_ID',
+    'LANGFUSE_DELIVERY_MODE',
     'LANGFUSE_HOST',
     'LANGFUSE_BASE_URL',
     'LANGFUSE_PROJECT_NAME',

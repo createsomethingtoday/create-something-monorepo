@@ -1,3 +1,4 @@
+import { langfuseBindingFromEnv } from '@create-something/mcp-core/langfuse-binding';
 /**
  * Bettermode Marketplace Creator MCP — Cloudflare Worker
  *
@@ -49,6 +50,10 @@ interface Env extends McpEnv {
   LANGFUSE_PROJECT_NAME?: string;
   LANGFUSE_HOST?: string;
   CREATOR_AGENT?: CreatorAgentBinding;
+  LANGFUSE_BASE_URL?: string;
+  LANGFUSE_PROJECT_ID?: string;
+  LANGFUSE_DELIVERY_MODE?: string;
+  LANGFUSE_ENABLED?: string;
 }
 
 const SERVER_NAME = 'bettermode-marketplace-creator';
@@ -80,10 +85,8 @@ export class BettermodeCreatorMcp extends McpAgent<Env> {
         SERVER_NAME,
         () => this.env.MCP_ACCOUNT_ID?.trim() || 'operator',
         {
-          publicKey: this.env.LANGFUSE_PUBLIC_KEY,
-          secretKey: this.env.LANGFUSE_SECRET_KEY,
-          projectName: this.env.LANGFUSE_PROJECT_NAME?.trim() || SERVER_NAME,
-          host: this.env.LANGFUSE_HOST,
+          ...langfuseBindingFromEnv(this.env as unknown as Record<string, string | undefined>),
+          enabled: this.env.LANGFUSE_ENABLED !== 'false',
         },
       );
     }
@@ -197,7 +200,8 @@ export default {
             bearer_required: !!env.MCP_BEARER_TOKEN,
             telemetry: {
               d1: !!env.TELEMETRY_DB,
-              langfuse: Boolean(env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY),
+              langfuse: false, // Health never claims verified delivery from key presence alone
+              langfuse_binding_required: true,
             },
           },
           null,

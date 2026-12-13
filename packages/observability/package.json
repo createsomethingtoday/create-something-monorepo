@@ -47,7 +47,8 @@
     "dev": "tsup --watch",
     "lint": "pnpm run typecheck",
     "test": "node --import tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prebuild": "pnpm --filter @create-something/mcp-core build"
   },
   "keywords": [
     "observability",
@@ -65,7 +66,8 @@
   },
   "dependencies": {
     "langfuse": "^3.0.0",
-    "zod": "^4.3.6"
+    "zod": "^4.3.6",
+    "@create-something/mcp-core": "workspace:*"
   },
   "peerDependencies": {
     "@modelcontextprotocol/sdk": ">=1.0.0"

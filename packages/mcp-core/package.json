@@ -1,7 +1,7 @@
 {
   "name": "@create-something/mcp-core",
   "version": "0.1.0",
-  "description": "Multi-account MCP abstractions — AccountContext, AuthProvider, InsightEmitter. The primitive is always relative.",
+  "description": "Multi-account MCP abstractions \u2014 AccountContext, AuthProvider, InsightEmitter. The primitive is always relative.",
   "type": "module",
   "createSomething": {
     "agentLegibilityContract": true,
@@ -37,6 +37,10 @@
     "./insight/*": {
       "types": "./dist/insight/*.d.ts",
       "default": "./dist/insight/*.js"
+    },
+    "./langfuse-binding": {
+      "types": "./dist/langfuse-binding.d.ts",
+      "default": "./dist/langfuse-binding.js"
     }
   },
   "scripts": {

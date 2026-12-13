@@ -282,13 +282,13 @@ class LangfuseAgentsTraceProcessor implements TracingProcessor {
  *
  * This is safe to call multiple times (idempotent).
  */
-export function registerOpenAIAgentsLangfuseTracing(
+export async function registerOpenAIAgentsLangfuseTracing(
   options: OpenAIAgentsLangfuseTracingConfig = {}
-): boolean {
+): Promise<boolean> {
   const enabled = options.enabled ?? true;
   if (!enabled) return false;
 
-  initLangfuse({
+  await initLangfuse({
     ...(options.langfuse ?? {}),
     projectName: options.projectName ?? options.langfuse?.projectName
   });

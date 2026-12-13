@@ -76,12 +76,6 @@ function readHeaderValue(headers: unknown, headerName: string): string | null {
   return null;
 }
 
-function parseBearerToken(value: string | null): string | null {
-  if (!value) return null;
-  if (!value.toLowerCase().startsWith('bearer ')) return null;
-  return normalizeString(value.slice(7));
-}
-
 function resolveAccountId(args: Record<string, unknown>, extra: unknown): string {
   const fromArgs =
     normalizeString(args.account_id) ??
@@ -101,58 +95,15 @@ function resolveAccountId(args: Record<string, unknown>, extra: unknown): string
     readHeaderValue(requestInfoRequest?.headers, 'x-account-id');
   if (fromHeaders) return fromHeaders;
 
-  const fromAuthorization =
-    parseBearerToken(readHeaderValue(requestInfo?.headers, 'authorization')) ??
-    parseBearerToken(readHeaderValue(requestInfoRequest?.headers, 'authorization'));
-  if (fromAuthorization) return fromAuthorization;
-
   return 'operator';
 }
 
-function resolveRequestId(extra: unknown): string {
-  const extraRecord = asRecord(extra);
-  const meta = asRecord(extraRecord?._meta);
-
-  const fromMeta =
-    normalizeString(meta?.requestId) ??
-    normalizeString(meta?.request_id) ??
-    normalizeString(meta?.correlationId) ??
-    normalizeString(meta?.correlation_id);
-
-  return fromMeta || randomUUID();
+function resolveRequestId(_extra: unknown): string {
+  return randomUUID();
 }
 
-function summarizeObject(value: unknown, depth = 0): unknown {
-  if (depth > 2) return '[max_depth]';
-  if (value == null) return value;
-  if (typeof value === 'string') {
-    return value.length > 500 ? `${value.slice(0, 500)}...` : value;
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') return value;
-
-  if (Array.isArray(value)) {
-    const sampled = value.slice(0, 5).map((item) => summarizeObject(item, depth + 1));
-    return {
-      length: value.length,
-      sample: sampled,
-    };
-  }
-
-  const record = asRecord(value);
-  if (!record) return String(value);
-
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(record).slice(0, 20)) {
-    if (key === 'screenshot' && typeof item === 'string') {
-      out.screenshotBase64Bytes = item.length;
-      continue;
-    }
-    out[key] = summarizeObject(item, depth + 1);
-  }
-  if (Object.keys(record).length > 20) {
-    out.__truncatedKeys = Object.keys(record).length - 20;
-  }
-  return out;
+function summarizeObject(value: unknown): unknown {
+  return { kind: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value };
 }
 
 function telemetryEventBase(ctx: ToolTraceContext) {
@@ -162,7 +113,7 @@ function telemetryEventBase(ctx: ToolTraceContext) {
     serverName: SERVER_NAME,
     serverVersion: SERVER_VERSION,
     toolName: ctx.toolName,
-    accountId: ctx.accountId,
+
   };
 }
 
@@ -180,7 +131,7 @@ function emitTelemetry(event: Record<string, unknown>): void {
     appendFile(TELEMETRY_PATH, `${payload}\n`).catch((error) => {
       console.warn(
         `[telemetry] failed to append telemetry event to ${TELEMETRY_PATH}:`,
-        error instanceof Error ? error.message : String(error),
+        'telemetry_operation_failed',
       );
     });
   }
@@ -218,16 +169,14 @@ export function initMcpTracing(): void {
 
   if (!langfuseEnabled || !publicKey || !secretKey) return;
 
-  const projectName =
-    normalizeString(process.env.LANGFUSE_PROJECT_NAME) ??
-    normalizeString(process.env.LANGFUSE_PROJECT) ??
-    SERVER_NAME;
 
   try {
-    initLangfuse({
+    void initLangfuse({
       publicKey,
       secretKey,
-      projectName,
+      projectName: process.env.LANGFUSE_PROJECT_NAME,
+      projectId: process.env.LANGFUSE_PROJECT_ID,
+      deliveryMode: process.env.LANGFUSE_DELIVERY_MODE,
       host:
         normalizeString(process.env.LANGFUSE_BASE_URL) ??
         normalizeString(process.env.LANGFUSE_HOST) ??
@@ -238,7 +187,7 @@ export function initMcpTracing(): void {
   } catch (error) {
     console.warn(
       '[telemetry] failed to initialize Langfuse tracing:',
-      error instanceof Error ? error.message : String(error),
+      'telemetry_operation_failed',
     );
     langfuseInitialized = false;
   }
@@ -304,7 +253,7 @@ export async function endToolTraceSuccess(
   } catch (error) {
     console.warn(
       `[telemetry] langfuse emit failed for ${context.toolName}:`,
-      error instanceof Error ? error.message : String(error),
+      'telemetry_operation_failed',
     );
   }
 }
@@ -314,7 +263,7 @@ export async function endToolTraceError(
   error: unknown,
 ): Promise<void> {
   const durationMs = Date.now() - context.startedAtMs;
-  const errorMessage = error instanceof Error ? error.message : String(error);
+  const errorMessage = 'tool_exception';
 
   emitTelemetry({
     event: 'tool_error',
@@ -347,7 +296,7 @@ export async function endToolTraceError(
   } catch (error) {
     console.warn(
       `[telemetry] langfuse emit failed for ${context.toolName}:`,
-      error instanceof Error ? error.message : String(error),
+      'telemetry_operation_failed',
     );
   }
 }
@@ -359,7 +308,7 @@ export async function shutdownMcpTracing(): Promise<void> {
   } catch (error) {
     console.warn(
       '[telemetry] langfuse shutdown failed:',
-      error instanceof Error ? error.message : String(error),
+      'telemetry_operation_failed',
     );
   }
 }

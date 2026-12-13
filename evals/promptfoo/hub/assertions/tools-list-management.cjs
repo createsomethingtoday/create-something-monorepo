@@ -12,6 +12,7 @@ module.exports = (output) => {
   }
 
   const names = tools.map((tool) => tool && tool.name).filter((name) => typeof name === 'string');
+  if (names.length !== tools.length || new Set(names).size !== names.length) return fail('Invalid tool identities');
   const hasCoreBrokerTools = names.includes('hub_search_proxy_tools') && names.includes('hub_execute_proxy_tool');
   const onlyHubTools = names.every((name) => name.startsWith('hub_'));
 

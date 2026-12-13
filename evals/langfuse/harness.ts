@@ -1,4 +1,6 @@
-import { Langfuse } from 'langfuse';
+import { langfuseBindingFromEnv } from '../../packages/mcp-core/src/langfuse-binding.js';
+import { MCP_MANIFEST } from '../../scripts/langfuse-mcp-manifest.mjs';
+import { createDelivery, startCase, type Receipt } from './delivery.js';
 
 export type Score = {
   name: string;
@@ -25,6 +27,7 @@ type EvalOptions<TInput, TOutput> = {
   task: (input: TInput, hooks?: unknown) => Promise<TOutput> | TOutput;
   scores?: Array<(args: EvalScoreArgs<TInput, TOutput>) => Score | Promise<Score>>;
   metadata?: Record<string, unknown>;
+  requiredScores?: Record<string, number>;
 };
 
 type EvalRunResult = {
@@ -38,89 +41,37 @@ type EvalRunResult = {
 
 const activeRuns: Array<Promise<EvalRunResult>> = [];
 
-function optionalEnv(name: string): string | undefined {
-  const value = process.env[name]?.trim();
-  return value && value.length > 0 ? value : undefined;
-}
-
-function endpointBaseUrl(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    return new URL(value).origin;
-  } catch {
-    return undefined;
-  }
-}
-
-function langfuseHost(): string {
-  return (
-    optionalEnv('LANGFUSE_BASE_URL') ??
-    optionalEnv('LANGFUSE_HOST') ??
-    endpointBaseUrl(optionalEnv('LANGFUSE_MCP_ENDPOINT')) ??
-    'https://us.cloud.langfuse.com'
-  );
-}
-
-function createLangfuseClient(): Langfuse | null {
-  const publicKey = optionalEnv('LANGFUSE_PUBLIC_KEY');
-  const secretKey = optionalEnv('LANGFUSE_SECRET_KEY');
-
-  if (!publicKey || !secretKey) {
-    return null;
-  }
-
-  return new Langfuse({
-    publicKey,
-    secretKey,
-    baseUrl: langfuseHost(),
-    flushAt: 1,
-    flushInterval: 250,
-  });
-}
-
 function numericScore(value: number | boolean | null): number | null {
   if (value === null) return null;
   if (typeof value === 'boolean') return value ? 1 : 0;
   return Number.isFinite(value) ? value : null;
 }
 
-function scoreFailed(score: Score): boolean {
-  const value = numericScore(score.score);
-  return value !== null && value <= 0;
-}
-
-function scoreSkipped(score: Score): boolean {
-  return numericScore(score.score) === null;
-}
-
 async function runEval<TInput, TOutput>(
   projectName: string,
   options: EvalOptions<TInput, TOutput>,
 ): Promise<EvalRunResult> {
-  const client = createLangfuseClient();
+  const offline = process.env.LANGFUSE_EVAL_MODE === 'offline';
+  const binding = offline ? null : langfuseBindingFromEnv(process.env);
+  if (!offline && !binding) throw new Error('Explicit verified Langfuse project binding required');
+  if (binding && projectName !== binding.projectName) throw new Error('Evaluation project mismatch');
+  const deliver = binding ? createDelivery(binding) : null;
+  const contract = MCP_MANIFEST.find((entry: { experimentName: string }) => entry.experimentName === options.experimentName);
+  const required = contract?.thresholds ?? options.requiredScores;
+  if (!required || !Object.keys(required).length || Object.values(required).some(value => !Number.isFinite(value))) {
+    throw new Error('Explicit score thresholds required');
+  }
   const data = typeof options.data === 'function' ? await options.data() : options.data;
   const runName = `${options.experimentName}-${new Date().toISOString()}`;
-  let failed = 0;
+  const receipts: Receipt[] = [];
+  let failed = data.length ? 0 : 1;
   let skipped = 0;
 
   for (const [index, item] of data.entries()) {
-    const trace = client?.trace({
-      name: `${projectName}:${options.experimentName}`,
-      sessionId: runName,
-      input: item.input,
-      metadata: {
-        projectName,
-        experimentName: options.experimentName,
-        evalCaseIndex: index,
-        evalCaseMetadata: item.metadata,
-        ...options.metadata,
-      },
-      tags: ['eval', 'langfuse', projectName, options.experimentName],
-    });
-
+    const receipt = startCase();
+    receipts.push(receipt);
     try {
       const output = await options.task(item.input);
-      trace?.update({ output });
 
       const scores: Score[] = [];
       for (const scorer of options.scores ?? []) {
@@ -138,15 +89,14 @@ async function runEval<TInput, TOutput>(
           continue;
         }
 
-        trace?.score({
-          name: score.name,
-          value,
-          comment: score.metadata ? JSON.stringify(score.metadata) : undefined,
-          dataType: typeof score.score === 'boolean' ? 'BOOLEAN' : 'NUMERIC',
-        });
+        receipt.scores.push({ name: score.name, value, boolean: typeof score.score === 'boolean' });
       }
 
-      const caseFailed = scores.some(scoreFailed);
+      const names = scores.map(score => score.name);
+      const caseFailed = names.length !== Object.keys(required).length || new Set(names).size !== names.length
+        || !Object.keys(required).every(name => names.includes(name))
+        || scores.some(score => numericScore(score.score) === null || !(score.name in required)
+          || Number(score.score) < required[score.name]);
       if (caseFailed) failed += 1;
 
       console.log(
@@ -154,27 +104,17 @@ async function runEval<TInput, TOutput>(
           eval: options.experimentName,
           case: index + 1,
           ok: !caseFailed,
-          scores,
+          scores: scores.map(({ name, score }) => ({
+            name: Object.hasOwn(required, name) ? name : 'invalid_score_name', score: typeof score === 'boolean' ? score : numericScore(score),
+            ...(name === 'configured_for_live_run' && score === 0
+              ? { metadata: { reason: 'Missing provider prerequisites' } } : {}),
+          })),
         }),
       );
-    } catch (error) {
+    } catch {
       failed += 1;
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      trace?.update({
-        output: { error: errorMessage },
-        metadata: {
-          projectName,
-          experimentName: options.experimentName,
-          evalCaseIndex: index,
-          error: true,
-        },
-      });
-      trace?.score({
-        name: 'eval_exception',
-        value: 0,
-        comment: errorMessage,
-        dataType: 'NUMERIC',
-      });
+      const errorMessage = 'Evaluation task or scorer failed';
+      receipt.scores.push({ name: 'eval_exception', value: 0 });
       console.error(
         JSON.stringify({
           eval: options.experimentName,
@@ -186,7 +126,21 @@ async function runEval<TInput, TOutput>(
     }
   }
 
-  await client?.shutdownAsync();
+  let emittedToLangfuse = false;
+  if (deliver) {
+    emittedToLangfuse = receipts.length > 0;
+    for (const receipt of receipts) {
+      const proof = await deliver(projectName + ':' + options.experimentName, runName, receipt);
+      const confirmed = Boolean(proof);
+      if (proof) console.log(JSON.stringify({ langfuseDeliveryProof: { case: receipts.indexOf(receipt) + 1, eval: options.experimentName, ...proof } }));
+      console.log(JSON.stringify({ traceId: receipt.id, confirmed, scoresVerified: confirmed ? receipt.scores.length : 0 }));
+      if (!confirmed) emittedToLangfuse = false;
+    }
+    if (!emittedToLangfuse) {
+      console.error('Langfuse trace and score readback incomplete');
+      process.exitCode = 1;
+    }
+  }
 
   return {
     projectName,
@@ -194,7 +148,7 @@ async function runEval<TInput, TOutput>(
     total: data.length,
     failed,
     skipped,
-    emittedToLangfuse: Boolean(client),
+    emittedToLangfuse,
   };
 }
 
@@ -204,7 +158,7 @@ export function Eval<TInput, TOutput>(
 ): void {
   const run = runEval(projectName, options)
     .then((summary) => {
-      console.log(JSON.stringify({ langfuseEvalSummary: summary }, null, 2));
+      console.log(JSON.stringify({ langfuseEvalSummary: summary }));
       if (summary.failed > 0) {
         process.exitCode = 1;
       }
@@ -212,7 +166,7 @@ export function Eval<TInput, TOutput>(
     })
     .catch((error) => {
       process.exitCode = 1;
-      console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+      console.error('Evaluation setup or delivery failed');
       return {
         projectName,
         experimentName: options.experimentName,

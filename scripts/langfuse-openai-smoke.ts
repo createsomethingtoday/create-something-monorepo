@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import './langfuse-legacy-guard.js';
 
 import { observeOpenAI } from 'langfuse';
 import { OpenAI } from 'openai';

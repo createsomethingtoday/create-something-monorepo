@@ -64,7 +64,7 @@ function readPositiveIntEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-void Eval<HubInput, HubOutput>('create-something-mcp-fleet', {
+void Eval<HubInput, HubOutput>('CREATE SOMETHING', {
   experimentName: 'hub_coverage_matrix',
   data: HUB_CASES,
   task: async (input): Promise<HubOutput> => {

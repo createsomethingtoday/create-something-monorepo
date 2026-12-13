@@ -4,9 +4,9 @@ function passOnSkip(output) {
   }
 
   return {
-    pass: true,
-    score: 1,
-    reason: `Skipped live Hub check: ${output.reason || 'missing live configuration'}`,
+    pass: false,
+    score: 0,
+    reason: `Unavailable live Hub check: ${output.reason || 'missing live configuration'}`,
   };
 }
 

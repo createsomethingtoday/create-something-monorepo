@@ -1,3 +1,4 @@
+import { langfuseBindingFromEnv, verifyLangfuseBinding, metadataOnlyClient } from '@create-something/mcp-core/langfuse-binding';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
 import { Langfuse } from 'langfuse';
@@ -5062,50 +5063,23 @@ function getCurrentPeriod(): string {
   return `${year}-${month}`;
 }
 
-function getLangfuseClient(env: Env): Langfuse | null {
-  const rawEnabled = readEnvString(env, 'LANGFUSE_ENABLED');
-  if (rawEnabled && rawEnabled.trim().toLowerCase() === 'false') {
-    return null;
-  }
-
-  const publicKey = readEnvString(env, 'LANGFUSE_PUBLIC_KEY')?.trim();
-  const secretKey = readEnvString(env, 'LANGFUSE_SECRET_KEY')?.trim();
-  if (!publicKey || !secretKey) return null;
-
-  const projectName =
-    readEnvString(env, 'LANGFUSE_PROJECT_NAME')?.trim() || DEFAULT_LANGFUSE_PROJECT_NAME;
-  const host =
-    readEnvString(env, 'LANGFUSE_BASE_URL')?.trim() ||
-    readEnvString(env, 'LANGFUSE_HOST')?.trim() ||
-    'https://us.cloud.langfuse.com';
-  const environment =
-    readEnvString(env, 'LANGFUSE_TRACING_ENVIRONMENT')?.trim() || 'production';
-  const release =
-    readEnvString(env, 'LANGFUSE_RELEASE')?.trim() || env.CF_VERSION_METADATA?.id || HUB_VERSION;
-  const nextKey = `${publicKey}::${secretKey}::${host}::${projectName}::${environment}::${release}`;
-
-  if (!langfuseClient || langfuseClientKey !== nextKey) {
-    langfuseClient = new Langfuse({
-      publicKey,
-      secretKey,
-      baseUrl: host,
-      flushAt: 1,
-      flushInterval: 250,
-      environment,
-      release,
-    });
-    langfuseClientKey = nextKey;
-  }
-
-  return langfuseClient;
+async function getLangfuseClient(env: Env): Promise<Langfuse | null> {
+  if (readEnvString(env, 'LANGFUSE_ENABLED') === 'false') return null;
+  const binding = langfuseBindingFromEnv(env as unknown as Record<string, string | undefined>);
+  if (!binding) return null;
+  try {
+    await verifyLangfuseBinding(binding);
+    return metadataOnlyClient(new Langfuse({ publicKey: binding.publicKey, secretKey: binding.secretKey,
+      baseUrl: binding.host, flushAt: 1, flushInterval: 250 }));
+  } catch { console.warn('Langfuse binding verification failed; tracing disabled'); return null; }
 }
 
 async function flushLangfuse(client: Langfuse): Promise<void> {
   try {
-    await client.flushAsync();
+    await client.shutdownAsync();
   } catch (error) {
     console.warn(
-      `[${HUB_NAME}] langfuse flush failed: ${error instanceof Error ? error.message : String(error)}`,
+      'Langfuse flush failed',
     );
   }
 }
@@ -5119,7 +5093,7 @@ function enqueueWithWaitUntil(task: Promise<void>, executionCtx?: WaitUntilConte
 }
 
 async function emitHubInvocationToLangfuse(env: Env, log: HubInvocationLog): Promise<void> {
-  const client = getLangfuseClient(env);
+  const client = await getLangfuseClient(env);
   if (!client) return;
   const metadata = asRecord(log.metadata);
   try {
@@ -5168,13 +5142,13 @@ async function emitHubInvocationToLangfuse(env: Env, log: HubInvocationLog): Pro
     await flushLangfuse(client);
   } catch (error) {
     console.warn(
-      `[${HUB_NAME}] langfuse hub emit failed: ${error instanceof Error ? error.message : String(error)}`,
+      'Langfuse hub emit failed',
     );
   }
 }
 
 async function emitHubRouteToLangfuse(env: Env, log: HubRouteLog): Promise<void> {
-  const client = getLangfuseClient(env);
+  const client = await getLangfuseClient(env);
   if (!client) return;
   const metadata = asRecord(log.metadata);
   try {
@@ -5228,7 +5202,7 @@ async function emitHubRouteToLangfuse(env: Env, log: HubRouteLog): Promise<void>
     await flushLangfuse(client);
   } catch (error) {
     console.warn(
-      `[${HUB_NAME}] langfuse route emit failed: ${error instanceof Error ? error.message : String(error)}`,
+      'Langfuse route emit failed',
     );
   }
 }

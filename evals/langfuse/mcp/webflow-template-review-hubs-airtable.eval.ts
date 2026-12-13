@@ -203,7 +203,7 @@ function latencyScore(output: ReviewerHubOutput): Score {
   };
 }
 
-void Eval<ReviewerHubInput, ReviewerHubOutput>('create-something-mcp-fleet', {
+void Eval<ReviewerHubInput, ReviewerHubOutput>('CREATE SOMETHING', {
   experimentName: 'webflow_template_review_hubs_airtable',
   data: REVIEWER_HUB_CASES,
   task: async (input): Promise<ReviewerHubOutput> => {

@@ -248,7 +248,7 @@ function avoidsDisallowedRouteScore(output: IntentRoutingOutput): Score {
   };
 }
 
-void Eval<IntentRoutingInput, IntentRoutingOutput>('create-something-mcp-fleet', {
+void Eval<IntentRoutingInput, IntentRoutingOutput>('CREATE SOMETHING', {
   experimentName: 'hub_intent_routing_quality',
   data: INTENT_ROUTING_CASES,
   task: async (input): Promise<IntentRoutingOutput> => {

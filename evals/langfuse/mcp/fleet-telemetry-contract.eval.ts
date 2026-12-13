@@ -115,7 +115,7 @@ function latencyScore(output: ContractOutput): Score {
   };
 }
 
-void Eval<ContractInput, ContractOutput>('create-something-mcp-fleet', {
+void Eval<ContractInput, ContractOutput>('CREATE SOMETHING', {
   experimentName: 'fleet_telemetry_contract',
   data: TELEMETRY_CONTRACT_CASES,
   task: async (input): Promise<ContractOutput> => {

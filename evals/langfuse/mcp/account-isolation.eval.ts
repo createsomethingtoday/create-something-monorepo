@@ -523,7 +523,7 @@ async function runHubConnectionStatusMode(input: HubAccountIsolationInput): Prom
   };
 }
 
-void Eval<AccountIsolationInput, AccountIsolationOutput>('create-something-mcp-fleet', {
+void Eval<AccountIsolationInput, AccountIsolationOutput>('CREATE SOMETHING', {
   experimentName: 'account_isolation',
   data: ACCOUNT_ISOLATION_CASES,
   task: async (input): Promise<AccountIsolationOutput> => {

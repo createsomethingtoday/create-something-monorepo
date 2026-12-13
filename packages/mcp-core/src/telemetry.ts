@@ -26,7 +26,7 @@
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { Langfuse } from 'langfuse';
+import { resolveLangfuseBinding, verifyLangfuseBinding, langfuseAuthorization, type LangfuseBindingConfig } from './langfuse-binding.js';
 import type { D1Database } from './stores/d1.js';
 
 // =============================================================================
@@ -86,7 +86,7 @@ export interface ActivityResult {
   }>;
 }
 
-export interface LangfuseTelemetryOptions {
+export interface LangfuseTelemetryOptions extends LangfuseBindingConfig {
   publicKey?: string;
   secretKey?: string;
   host?: string;
@@ -98,7 +98,7 @@ export interface LangfuseTelemetryOptions {
    *
    * Defaults to false for compatibility. Opt in when the caller must keep
    * its invocation alive until trace delivery settles. This adds exporter
-   * latency, including its timeout/retry budget; delivery failures remain
+   * latency, including its timeout; delivery failures remain
    * best-effort and never replace the tool result or error.
    */
   awaitFlush?: boolean;
@@ -108,73 +108,73 @@ export interface LangfuseTelemetryOptions {
 // Langfuse (optional)
 // =============================================================================
 
-let langfuseClient: Langfuse | null = null;
-
-function initLangfuseTelemetry(options: LangfuseTelemetryOptions, serverName: string): boolean {
-  if (options.enabled === false) return false;
-  if (langfuseClient) return true;
-
-  const publicKey = options.publicKey?.trim();
-  const secretKey = options.secretKey?.trim();
-  if (!publicKey || !secretKey) return false;
-
-  langfuseClient = new Langfuse({
-    publicKey,
-    secretKey,
-    baseUrl: options.host || 'https://us.cloud.langfuse.com',
-    flushAt: 1,
-    flushInterval: 250,
-  });
-
-  return true;
+function initLangfuseTelemetry(options: LangfuseTelemetryOptions) {
+  if (options.enabled === false) return null;
+  return resolveLangfuseBinding(options);
 }
 
-async function emitLangfuseInvocation(args: {
+function stringAttribute(key: string, stringValue: string) {
+  return { key, value: { stringValue } };
+}
+
+// Export only invocation metadata. Tool payloads and error text may contain credentials.
+async function emitLangfuseInvocation(client: NonNullable<ReturnType<typeof initLangfuseTelemetry>>, args: {
   serverName: string;
   toolName: string;
   accountId: string;
-  input: unknown;
-  output: unknown;
   durationMs: number;
   success: boolean;
-  error?: string;
+  error?: 'tool_error' | 'tool_exception';
   projectName?: string;
   environment?: string;
 }): Promise<void> {
-  if (!langfuseClient) return;
-
-  const trace = langfuseClient.trace({
-    name: `mcp:${args.serverName}:${args.toolName}`,
-    userId: args.accountId,
-    input: args.input,
-    output: args.output,
-    metadata: {
-      server: args.serverName,
-      tool: args.toolName,
-      accountId: args.accountId,
-      durationMs: args.durationMs,
-      success: args.success,
-      error: args.error,
-      projectName: args.projectName,
-    },
-    tags: ['mcp', args.serverName, args.toolName, args.success ? 'success' : 'error'],
-    environment: args.environment,
-  });
-
-  trace.span({
+  await verifyLangfuseBinding(client);
+  const end = Date.now();
+  const name = `mcp:${args.serverName}:${args.toolName}`;
+  const tags = ['mcp', args.serverName, args.toolName, args.success ? 'success' : 'error'];
+  const span = {
+    traceId: crypto.randomUUID().replaceAll('-', ''),
+    spanId: crypto.randomUUID().replaceAll('-', '').slice(0, 16),
     name: `execute:${args.toolName}`,
-    input: args.input,
-    output: args.output,
-    metadata: {
-      durationMs: args.durationMs,
-      success: args.success,
-      error: args.error,
-    },
-    level: args.success ? 'DEFAULT' : 'ERROR',
-    statusMessage: args.error,
-  }).end();
+    kind: 1,
+    startTimeUnixNano: String(end - Math.max(0, args.durationMs)) + '000000',
+    endTimeUnixNano: String(end) + '000000',
+    attributes: [
+      stringAttribute('langfuse.trace.name', name),
+      stringAttribute('user.id', args.accountId),
+      stringAttribute('langfuse.observation.type', 'tool'),
+      stringAttribute('langfuse.trace.metadata.server', args.serverName),
+      stringAttribute('langfuse.trace.metadata.tool', args.toolName),
+      stringAttribute('langfuse.trace.metadata.accountId', args.accountId),
+      stringAttribute('langfuse.trace.metadata.projectName', client.projectName),
+      { key: 'langfuse.trace.metadata.durationMs', value: { intValue: String(args.durationMs) } },
+      { key: 'langfuse.trace.metadata.success', value: { boolValue: args.success } },
+      { key: 'langfuse.trace.tags', value: { arrayValue: { values: tags.map(stringValue => ({ stringValue })) } } },
+      ...(args.environment ? [stringAttribute('langfuse.environment', args.environment)] : []),
+      ...(args.error ? [stringAttribute('langfuse.trace.metadata.error', args.error)] : []),
+    ],
+    status: { code: args.success ? 1 : 2, message: args.error },
+  };
 
-  await langfuseClient.flushAsync();
+  const response = await fetch(client.host + '/api/public/otel/v1/traces', {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
+    headers: {
+      'Content-Type': 'application/json',
+      'x-langfuse-ingestion-version': '4',
+      Authorization: langfuseAuthorization(client),
+    },
+    body: JSON.stringify({ resourceSpans: [{
+      resource: { attributes: [stringAttribute('service.name', args.serverName)] },
+      scopeSpans: [{ scope: { name: '@create-something/mcp-core' }, spans: [span] }],
+    }] }),
+  });
+  if (!response.ok) throw new Error(`OTLP HTTP ${response.status}`);
+  const body = await response.text();
+  if (body && Number(JSON.parse(body)?.partialSuccess?.rejectedSpans ?? 0) > 0) {
+    throw new Error('OTLP rejected span');
+  }
 }
 
 // =============================================================================
@@ -250,12 +250,6 @@ function readHeaderValue(headers: unknown, name: string): string | null {
   return null;
 }
 
-function parseBearerAccountId(authorizationHeader: string | null): string | null {
-  if (!authorizationHeader) return null;
-  if (!authorizationHeader.toLowerCase().startsWith('bearer ')) return null;
-  return normalizeString(authorizationHeader.slice(7));
-}
-
 function inferAccountIdFromHandlerArgs(handlerArgs: unknown[]): string | null {
   const params = asRecord(handlerArgs[0]);
   if (params) {
@@ -277,14 +271,8 @@ function inferAccountIdFromHandlerArgs(handlerArgs: unknown[]): string | null {
     readHeaderValue(requestInfo.headers, 'x-account-id') ??
     readHeaderValue(requestInfoRequest?.headers, 'x-mcp-account-id') ??
     readHeaderValue(requestInfoRequest?.headers, 'x-account-id');
-  if (fromHeaders) return fromHeaders;
-
-  const fromAuthorization =
-    parseBearerAccountId(readHeaderValue(requestInfo.headers, 'authorization')) ??
-    parseBearerAccountId(readHeaderValue(requestInfoRequest?.headers, 'authorization'));
-  if (fromAuthorization) return fromAuthorization;
-
-  return null;
+  // Authorization carries a credential, never an account identifier.
+  return fromHeaders;
 }
 
 function extractToolErrorMessage(result: Record<string, unknown>): string | undefined {
@@ -344,9 +332,7 @@ export async function recordInvocation(
   error?: unknown,
 ): Promise<void> {
   const period = getCurrentPeriod();
-  const errorMessage = error
-    ? (error instanceof Error ? error.message : String(error)).slice(0, 500)
-    : null;
+  const errorMessage = error ? 'tool_error' : null;
 
   // Upsert aggregate run count
   await db
@@ -531,20 +517,22 @@ export function enableTelemetry(
     publicKey: langfuseOptions?.publicKey,
     secretKey: langfuseOptions?.secretKey,
     host: langfuseOptions?.host,
-    projectName: langfuseOptions?.projectName || serverName,
+    projectName: langfuseOptions?.projectName,
+    projectId: langfuseOptions?.projectId,
+    deliveryMode: langfuseOptions?.deliveryMode,
     environment: langfuseOptions?.environment,
     enabled: langfuseOptions?.enabled,
     awaitFlush: langfuseOptions?.awaitFlush,
   };
   const awaitLangfuseFlush = resolvedLangfuseOptions.awaitFlush === true;
-  const langfuseEnabled = initLangfuseTelemetry(resolvedLangfuseOptions, serverName);
+  const langfuseClient = initLangfuseTelemetry(resolvedLangfuseOptions);
 
   const resolveInvocationAccountId = (handlerArgs: unknown[]): string => {
     let configuredAccountId: string | null = null;
     try {
       configuredAccountId = normalizeString(resolveAccount());
     } catch (error) {
-      console.warn('[telemetry] getAccountId threw, using fallback resolution:', error);
+      console.warn('[telemetry] account resolver failed');
     }
 
     const inferredAccountId = inferAccountIdFromHandlerArgs(handlerArgs);
@@ -579,48 +567,43 @@ export function enableTelemetry(
 
       if (db) {
         recordInvocation(db, serverName, accountId, toolName, durationMs, success, toolError)
-          .catch((e: unknown) => console.warn(`[telemetry] metering failed for ${toolName}:`, e));
+          .catch((e: unknown) => console.warn('[telemetry] metering failed'));
       }
 
-      if (langfuseEnabled) {
-        const emit = emitLangfuseInvocation({
+      if (langfuseClient) {
+        const emit = emitLangfuseInvocation(langfuseClient, {
           serverName,
           toolName,
           accountId,
-          input: handlerArgs[0],
-          output: result,
           durationMs,
           success,
-          error: toolError,
+          error: success ? undefined : 'tool_error',
           projectName: resolvedLangfuseOptions.projectName,
           environment: resolvedLangfuseOptions.environment,
-        }).catch((e: unknown) => console.warn(`[telemetry] langfuse emit failed for ${toolName}:`, e));
+        }).catch(() => console.warn(`[telemetry] langfuse emit failed for ${toolName}`));
         if (awaitLangfuseFlush) await emit;
       }
 
       return result;
     } catch (error) {
       const durationMs = Date.now() - start;
-      const errorMessage = error instanceof Error ? error.message : String(error);
 
       if (db) {
         recordInvocation(db, serverName, accountId, toolName, durationMs, false, error)
-          .catch((e: unknown) => console.warn(`[telemetry] metering failed for ${toolName}:`, e));
+          .catch((e: unknown) => console.warn('[telemetry] metering failed'));
       }
 
-      if (langfuseEnabled) {
-        const emit = emitLangfuseInvocation({
+      if (langfuseClient) {
+        const emit = emitLangfuseInvocation(langfuseClient, {
           serverName,
           toolName,
           accountId,
-          input: handlerArgs[0],
-          output: { error: errorMessage },
           durationMs,
           success: false,
-          error: errorMessage,
+          error: 'tool_exception',
           projectName: resolvedLangfuseOptions.projectName,
           environment: resolvedLangfuseOptions.environment,
-        }).catch((e: unknown) => console.warn(`[telemetry] langfuse emit failed for ${toolName}:`, e));
+        }).catch(() => console.warn(`[telemetry] langfuse emit failed for ${toolName}`));
         if (awaitLangfuseFlush) await emit;
       }
 
@@ -705,7 +688,7 @@ function registerTelemetryResources(
           contents: [{
             uri: 'telemetry://usage',
             mimeType: 'application/json',
-            text: JSON.stringify({ error: String(error), serverName }),
+            text: JSON.stringify({ error: 'telemetry_operation_failed', serverName }),
           }],
         };
       }
@@ -738,7 +721,7 @@ function registerTelemetryResources(
             text: JSON.stringify({
               serverName,
               status: 'unhealthy',
-              error: String(error),
+              error: 'telemetry_operation_failed',
               checkedAt: new Date().toISOString(),
             }),
           }],
@@ -770,7 +753,7 @@ function registerTelemetryResources(
           contents: [{
             uri: 'telemetry://activity',
             mimeType: 'application/json',
-            text: JSON.stringify({ error: String(error), serverName }),
+            text: JSON.stringify({ error: 'telemetry_operation_failed', serverName }),
           }],
         };
       }

@@ -342,7 +342,7 @@ async function executeHubTool(input: ExaEvalInput): Promise<ExaEvalOutput> {
   }
 }
 
-void Eval<ExaEvalInput, ExaEvalOutput>('create-something-mcp-fleet', {
+void Eval<ExaEvalInput, ExaEvalOutput>('CREATE SOMETHING', {
   experimentName: 'exa_workload_latency',
   data: EXA_CASES,
   task: executeHubTool,
