@@ -1,3 +1,4 @@
+import { ipv4Header, devices } from './fixtures/langfuse-linux-proc.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,8 +25,7 @@ import { runLinuxEntry } from '../langfuse-linux-entry.mjs';
 import { checkSyntheticArtifacts } from '../langfuse-mcp-synthetic-safety.mjs';
 const baseFixture = () => ({ pid: 2, uid: 1001, euid: 1001, gid: 1001, egid: 1001, namespace: 'net:[202]',
   status: 'Pid:\t2\nUid:\t1001\t1001\t1001\t1001\nGid:\t1001\t1001\t1001\t1001\nGroups:\t\nNoNewPrivs:\t1\n' + ['CapInh','CapPrm','CapEff','CapBnd','CapAmb'].map(key => key+':\t0000000000000000').join('\n'),
-  devices: 'Inter-| Receive | Transmit\n face |bytes |bytes\n lo: 0 0 0 0\n',
-  routes: 'Iface\tDestination\tGateway\tFlags\n' });
+  devices, routes: ipv4Header.padEnd(127)+'\n', ipv6Routes: '' });
 const fixture = () => { const snapshot=baseFixture();return {...snapshot,initStatus:snapshot.status.replace('Pid:\t2','Pid:\t1'),initNamespace:snapshot.namespace}; };
 const expected = { hostNamespace: 'net:[101]', expectedUid: 1001, requireHostSeparation: true };
 test('synthetic kernel fixture accepts only separated, unprivileged, capability-free network state', () => {
