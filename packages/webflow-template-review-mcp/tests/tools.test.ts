@@ -1624,7 +1624,7 @@ test('prepare_admin_template_fill generates read-only admin form data and fill-o
     description: 'A bold editorial agency template.',
     extDetailPageUrl: '/templates/html/komanica-website-template',
     extCategory: 'Design',
-    extMainTag: 'Agency',
+    extMainTag: 'Portfolio',
     type: 'CMS',
     cost: '9900',
   });
@@ -1656,7 +1656,7 @@ test('admin fill keeps the Primary Tag as the subcategory name is written', () =
   assert.equal(tagFor({ categoryNames: ['Software & SaaS'] }), 'Software & SaaS');
   assert.equal(tagFor({ categoryNames: ['Food & Drink Restaurant'] }), 'Restaurant');
   assert.equal(tagFor({ categoryNames: ['Business Consulting & Coaching'] }), 'Consulting & Coaching');
-  assert.equal(tagFor({ categoryNames: ['Creative Agency'] }), 'Agency');
+  assert.equal(tagFor({ categoryNames: ['Creative Agency'] }), 'Creative Agency');
   // A slug has no casing or "&", so title case is the fallback.
   assert.equal(tagFor({ categoryNames: [], categoryCmsSlugs: ['software-saas-websites'] }), 'Software Saas');
 });
@@ -1887,7 +1887,7 @@ test('prepare_admin_template_verify builds a read-only compare script from the M
     description: 'A bold editorial agency template.',
     extDetailPageUrl: '/templates/html/komanica-website-template',
     extCategory: 'Design',
-    extMainTag: 'Agency',
+    extMainTag: 'Portfolio',
     type: 'CMS',
     cost: 9900,
   });
