@@ -17,6 +17,8 @@ import {
   CONFIRMED_VERSION_FIELDS,
   DEFAULT_AIRTABLE_BASE_ID,
   DELIST_ASSET_FIELD_IDS,
+  CREATOR_PRIMARY_EMAIL_FIELD,
+  CREATOR_TABLE_NAME,
   FEATURED_ASSET_FIELDS,
   FEATURED_ASSET_FIELD_IDS,
   FEATURED_VOTE_FIELDS,
@@ -29,6 +31,7 @@ import {
   QUALITY_RATING_OPTIONS,
   REVIEW_STATUS_OPTIONS,
   TABLE_IDS,
+  TAG_FIELD_IDS,
   isTemplateLikeAsset,
 } from './schema.js';
 import { parseSelectChoices, readAirtableError, readCachedSelectChoices, refusedSelectChoices, storeSelectChoices, type SelectChoicesResult } from './select-choices.js';
@@ -512,6 +515,8 @@ export interface TemplateReviewAsset extends TemplateReviewQueueItem {
   /** Creator contact for outbound Zendesk tickets: 👀 Override when set, else the 🎨Creator rollup. */
   creatorEmail?: string;
   creatorName?: string;
+  /** Record id of the linked 🎨Creator (first link), for the identity gate. */
+  creatorRecordId?: string;
   uid?: string;
   description?: string;
   descriptionShort?: string;
@@ -613,6 +618,8 @@ export interface TemplateReviewContext {
   currentReviewer?: CollaboratorRef | null;
   asset?: TemplateReviewAsset | null;
   version: TemplateReviewVersion;
+  /** Identity-pass status line, added by the get_review_context tool. */
+  identityVerification?: { status: string; line: string; mode: string; service?: Record<string, unknown> };
 }
 
 export interface TemplateReviewMetricsWindow {
@@ -756,6 +763,13 @@ export interface TemplateAssetMetadataUpdateInput {
   thumbnail_image_url?: string | null;
   thumbnail_image_secondary_urls?: string[];
   carousel_image_urls?: string[];
+  /** A Tags record id that resolvePrimaryTag returned. Never a name: the name is checked first. */
+  primary_tag_id?: string;
+}
+
+export interface PrimaryTag {
+  id: string;
+  name: string;
 }
 
 export interface TemplateAssetPublishingUpdateInput {
@@ -1120,6 +1134,10 @@ function checklistEditError(failure: { code: string; message: string; details?: 
   return new AirtableClientError(failure.code, failure.message, status, { ...context, ...(failure.details ?? {}) });
 }
 
+function normalizeTagName(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 function mapAsset(record: AirtableRecord): TemplateReviewAsset {
   const fields = record.fields;
   return {
@@ -1159,6 +1177,7 @@ function mapAsset(record: AirtableRecord): TemplateReviewAsset {
     priceString: firstString(fields[CONFIRMED_ASSET_FIELDS.priceString]),
     creatorEmail: firstString(fields[CONFIRMED_ASSET_FIELDS.creatorEmailOverride]) ?? firstString(fields[CONFIRMED_ASSET_FIELDS.creatorEmail]),
     creatorName: firstString(fields[CONFIRMED_ASSET_FIELDS.creatorName]),
+    creatorRecordId: stringArray(fields[FEATURED_ASSET_FIELDS.creatorLink])[0],
   };
 }
 
@@ -2367,6 +2386,20 @@ export class AirtableClient {
     return groupedResults.filter((result) => result.versions.length > 0);
   }
 
+  /**
+   * The linked creator record for the identity gate: its Airtable createdTime and its primary email.
+   * Null when the asset has no creator link or the record is gone.
+   */
+  async getCreatorRecord(creatorRecordId: string | undefined): Promise<{ createdTime?: string; emails?: string[] } | null> {
+    if (!creatorRecordId) return null;
+    const record = await this.getRecord(encodeURIComponent(CREATOR_TABLE_NAME), creatorRecordId);
+    if (!record) return null;
+    // "📧Email" may be one string, a comma-joined string, or an array (rollup). Raw values; the gate normalizes.
+    const raw = record.fields[CREATOR_PRIMARY_EMAIL_FIELD];
+    const emails = typeof raw === 'string' ? [raw] : stringArray(raw);
+    return { createdTime: record.createdTime, emails };
+  }
+
   async getAssetById(assetId: string): Promise<TemplateReviewAsset | null> {
     const record = await this.getRecord(TABLE_IDS.assets, assetId);
     if (!record || !isTemplateLikeAsset(record.fields)) return null;
@@ -2835,6 +2868,39 @@ export class AirtableClient {
     };
   }
 
+  /**
+   * Check a reviewer's primary tag choice against the Tags table. Read only. The value is a tag name
+   * (case and spacing ignored) or a Tags record id; it must be one Active tag for templates. There is
+   * no nearest-match guess: a value that is not a tag is refused with the list of valid names.
+   */
+  async resolvePrimaryTag(value: string): Promise<PrimaryTag> {
+    const records = await this.listRecords({
+      tableId: TABLE_IDS.tags,
+      fieldIds: [TAG_FIELD_IDS.name, TAG_FIELD_IDS.type, TAG_FIELD_IDS.status],
+      returnFieldsByFieldId: true,
+    });
+    const tags = records
+      .filter((record) => (
+        String(record.fields[TAG_FIELD_IDS.status] ?? '') === 'Active'
+        && [record.fields[TAG_FIELD_IDS.type]].flat().join(' ').includes('Template')
+      ))
+      .map((record) => ({ id: record.id, name: String(record.fields[TAG_FIELD_IDS.name] ?? '').trim() }))
+      .filter((tag) => tag.name);
+
+    const wanted = normalizeTagName(value);
+    const match = wanted
+      ? tags.find((tag) => tag.id === value.trim() || normalizeTagName(tag.name) === wanted)
+      : undefined;
+    if (match) return match;
+
+    throw new AirtableClientError(
+      'PRIMARY_TAG_UNKNOWN',
+      `"${value}" is not an Active template tag in the Airtable Tags table. Nothing was written. Use one of the names in valid_tags.`,
+      400,
+      { value, valid_tags: tags.map((tag) => tag.name).sort((a, b) => a.localeCompare(b)) },
+    );
+  }
+
   async updateAssetMetadata(assetId: string, input: TemplateAssetMetadataUpdateInput): Promise<TemplateReviewAsset> {
     const fields: Record<string, unknown> = {};
     if (input.template_name !== undefined) fields[CONFIRMED_ASSET_FIELDS.name] = input.template_name;
@@ -2855,6 +2921,7 @@ export class AirtableClient {
         url,
       }));
     }
+    if (input.primary_tag_id !== undefined) fields[CONFIRMED_ASSET_FIELDS.primaryTag] = [input.primary_tag_id];
 
     if (Object.keys(fields).length === 0) {
       throw new AirtableClientError('NO_MUTATION_FIELDS', 'No confirmed asset metadata fields were provided.', 400);

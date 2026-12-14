@@ -82,6 +82,8 @@ export const groups = {
     'app_review_get_field_map',
     'app_review_get_review_context',
     'app_review_list_comments',
+    'app_review_comment_metrics',
+    'app_review_search_comments',
     'app_review_get_ticket_thread',
     'app_review_search_tickets',
     'app_review_list_exceptions',

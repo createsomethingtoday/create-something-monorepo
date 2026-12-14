@@ -1,5 +1,4 @@
 import React from 'react';
-import { UiIcon } from '../primitives/UiIcon';
 import type { AgentStatus, PageActionPayload } from './templateChatProtocol';
 import {
   DEFAULT_TEMPLATE_CHAT_STRINGS,
@@ -96,9 +95,10 @@ export function reduceAgentProgress(
 }
 
 export interface AgentProgressView {
-  activeIndex: number;
   title: string;
-  detail: string;
+  /** Extra line for a turn that runs long; null while the turn is on pace. */
+  detail: string | null;
+  /** What the finder asked the page to change this turn; null when nothing. */
   receipt: string | null;
   announcement: string;
 }
@@ -136,30 +136,28 @@ export function summarizePageAction(
   return null;
 }
 
-/** Which of the four visible steps each phase is working on. */
-const PHASE_STEP_INDEX: Record<AgentProgressPhase, number> = {
-  preparing: 0,
-  understanding: 0,
-  searching: 1,
-  curating: 2,
-  presenting: 3,
-};
-
+/**
+ * `writing` is true while reply text is arriving. The line then names that,
+ * because a phase title under text that is already streaming would be stale.
+ */
 export function getAgentProgressView(
   state: AgentProgressState,
   strings: TemplateChatStrings = DEFAULT_TEMPLATE_CHAT_STRINGS,
+  writing = false,
 ): AgentProgressView {
-  const phase = strings.progressPhases[state.phase];
-  const detail = state.slow ? strings.progressSlowDetail : phase.detail;
+  // After cards are shown, the closing note is the "finishing up" the phase
+  // already names, so the line holds still instead of flipping per sentence.
+  const title = writing && state.phase !== 'presenting'
+    ? strings.progressWriting
+    : strings.progressPhases[state.phase].title;
   const receipt = summarizePageAction(state.pageAction, strings);
 
   return {
-    activeIndex: PHASE_STEP_INDEX[state.phase],
-    title: phase.title,
-    detail,
+    title,
+    detail: state.slow ? strings.progressSlowDetail : null,
     receipt,
     announcement: [
-      `${phase.title}.`,
+      `${title}.`,
       state.slow ? strings.progressSlowAnnouncement : '',
       receipt ? `${receipt}.` : '',
     ].filter(Boolean).join(' '),
@@ -181,49 +179,44 @@ export function getAgentOutcomeReceipt(
   return [result, receipt].filter(Boolean).join(' · ');
 }
 
+/**
+ * The live form of the turn receipt: one caption line in the reply's own flow,
+ * in the place and the type the receipt will take, so the reader always knows
+ * where to look. It names the work in hand and settles into the receipt.
+ *
+ * There are no placeholders. The finder does not know how many templates a
+ * search will return, or in which layout, until they arrive, so a card
+ * placeholder would have to guess both, and a shapeless one reads as a
+ * rendering fault. The result cards bring their own entrance.
+ */
 export function AgentProgress({
   progress,
   strings = DEFAULT_TEMPLATE_CHAT_STRINGS,
+  writing = false,
 }: {
   progress: AgentProgressState;
   strings?: TemplateChatStrings;
+  writing?: boolean;
 }): React.ReactElement {
-  const view = getAgentProgressView(progress, strings);
-  const steps = strings.progressSteps;
+  const view = getAgentProgressView(progress, strings, writing);
 
   return (
     <div
       className="tmchat-progress"
       data-phase={progress.phase}
       data-slow={progress.slow || undefined}
+      data-writing={writing || undefined}
       aria-label="Template search activity"
     >
       <span className="tmchat-sr-only" role="status" aria-live="polite" aria-atomic="true">
         {view.announcement}
       </span>
-      <div className="tmchat-progress-current">
-        <span className="tmchat-progress-mark" aria-hidden="true"><UiIcon name="sparkles" size={15} /></span>
-        <span>
-          <strong>{view.title}</strong>
-          <span className="tmchat-progress-detail">{view.detail}</span>
-        </span>
-        <span className="tmchat-dots" aria-hidden="true"><span /><span /><span /></span>
+      <div className="tmchat-progress-line" aria-hidden="true">
+        <span className="tmchat-progress-dot" />
+        <span key={view.title} className="tmchat-progress-title">{view.title}</span>
       </div>
-      <ol className="tmchat-progress-steps" aria-hidden="true">
-        {steps.map((label, index) => {
-          const state = index < view.activeIndex ? 'complete' : index === view.activeIndex ? 'current' : 'upcoming';
-          return (
-            <li key={label} data-state={state}>
-              <span>{label}</span>
-              <span className="tmchat-progress-stepmark" aria-hidden="true">{state === 'complete' ? '✓' : ''}</span>
-            </li>
-          );
-        })}
-      </ol>
-      {view.receipt ? <div className="tmchat-progress-receipt">{view.receipt}</div> : null}
-      <div className="tmchat-progress-preview" aria-hidden="true">
-        {steps.map((label) => <span key={label} className="tmchat-progress-skeleton-card" />)}
-      </div>
+      {view.detail ? <div className="tmchat-progress-note slow" aria-hidden="true">{view.detail}</div> : null}
+      {view.receipt ? <div className="tmchat-progress-note" aria-hidden="true">{view.receipt}</div> : null}
     </div>
   );
 }

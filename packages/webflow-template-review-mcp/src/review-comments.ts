@@ -49,6 +49,13 @@ export interface ExpectedDraft {
 export type ReviewOutcome = 'changes_requested' | 'approved' | 'rejected';
 
 /**
+ * What a release email is about. Absent: review feedback. `policy_notice`: a
+ * notice outside a review round, such as a plagiarism notice on a published
+ * template; the service then sends its notice email, not the feedback email.
+ */
+export type NoticeKind = 'policy_notice';
+
+/**
  * Who the Worker emails when a release makes feedback visible. Built from the
  * review record, never from tool input. The Worker adds the link itself.
  */
@@ -59,6 +66,7 @@ export interface ReleaseNotice {
   assetType?: string;
   versionNumber?: number;
   outcome?: ReviewOutcome;
+  kind?: NoticeKind;
 }
 
 /** What happened to the email: sent, not needed, or failed (retry by releasing again). */
@@ -157,6 +165,7 @@ export function buildReleaseNotice(input: {
   assetType: string;
   versionNumber?: number | null;
   outcome?: ReviewOutcome;
+  kind?: NoticeKind;
 }): ReleaseNotice | undefined {
   const recipientEmail = (input.email ?? '')
     .split(/[,;\s]+/)
@@ -173,6 +182,7 @@ export function buildReleaseNotice(input: {
       ? { versionNumber: input.versionNumber as number }
       : {}),
     ...(input.outcome ? { outcome: input.outcome } : {}),
+    ...(input.kind ? { kind: input.kind } : {}),
   };
 }
 

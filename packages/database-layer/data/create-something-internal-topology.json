@@ -4,7 +4,7 @@
   "atlasCanvasId": "create-something-internal-operating-topology",
   "rootNodeId": "substrate:create-something:root",
   "coverage": {
-    "generatedAt": "2026-12-04T14:58:05.317Z",
+    "generatedAt": "2026-12-10T18:54:40.858Z",
     "rootPath": ".",
     "packageCount": 264,
     "appCount": 16,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { AirtableClient, AirtableClientError, findFeedbackTextChange } from '../src/airtable.js';
-import { CONFIRMED_ASSET_FIELDS, CONFIRMED_VERSION_FIELDS, CONFIRMED_WRITE_FIELD_IDS, FEATURED_ASSET_FIELDS, FEATURED_ASSET_FIELD_IDS, METRICS_ASSET_FIELD_IDS, TABLE_IDS } from '../src/schema.js';
+import { CONFIRMED_ASSET_FIELDS, CONFIRMED_VERSION_FIELDS, CONFIRMED_WRITE_FIELD_IDS, FEATURED_ASSET_FIELDS, FEATURED_ASSET_FIELD_IDS, METRICS_ASSET_FIELD_IDS, TABLE_IDS, TAG_FIELD_IDS } from '../src/schema.js';
 
 const ericReviewer = {
   id: 'usr_eric',
@@ -462,6 +462,98 @@ test('updateAssetMetadata maps legacy description input onto the current long-ht
 
   assert.equal(asset.description, '<p>Updated description</p>');
   assert.equal(asset.descriptionLongHtml, '<p>Updated description</p>');
+});
+
+// ---- Primary tag: the reviewer's choice is checked against the Tags table before any write ----
+
+/** A Tags table read keyed by field id, as the client asks for it. */
+function tagRecord(id: string, name: string, overrides: { type?: unknown; status?: unknown } = {}) {
+  return {
+    id,
+    createdTime: '2026-03-17T00:00:00.000Z',
+    fields: {
+      [TAG_FIELD_IDS.name]: name,
+      [TAG_FIELD_IDS.type]: 'type' in overrides ? overrides.type : ['Template🏗️'],
+      [TAG_FIELD_IDS.status]: 'status' in overrides ? overrides.status : 'Active',
+    },
+  };
+}
+
+function primaryTagClient(calls: Array<{ method: string; url: URL; body?: unknown }>) {
+  return new AirtableClient({
+    apiKey: 'test',
+    fetchFn: async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      if (url.pathname.endsWith(`/${TABLE_IDS.tags}`)) {
+        return jsonResponse({
+          records: [
+            tagRecord('rec_tag_tech', 'Technology'),
+            tagRecord('rec_tag_food', 'Food & Drink'),
+            tagRecord('rec_tag_both', 'Blog', { type: ['Library📚', 'Template🏗️'] }),
+            tagRecord('rec_tag_library', 'DevLink', { type: ['Library📚'] }),
+            tagRecord('rec_tag_archived', 'Soccer', { status: 'Archived' }),
+          ],
+        });
+      }
+      if (method === 'PATCH' && url.pathname.endsWith(`/${TABLE_IDS.assets}/rec_asset_tag`)) {
+        const fields = (JSON.parse(String(init?.body)) as { fields: Record<string, unknown> }).fields;
+        return jsonResponse({
+          id: 'rec_asset_tag',
+          createdTime: '2026-03-17T00:00:00.000Z',
+          fields: { [CONFIRMED_ASSET_FIELDS.type]: 'Template🏗️', [CONFIRMED_ASSET_FIELDS.name]: 'Northwind', ...fields },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url.toString()}`);
+    },
+  });
+}
+
+test('resolvePrimaryTag finds one Active template tag by name (case and spacing ignored) or by record id, and reads only', async () => {
+  const calls: Array<{ method: string; url: URL; body?: unknown }> = [];
+  const client = primaryTagClient(calls);
+
+  assert.deepEqual(await client.resolvePrimaryTag('  technology '), { id: 'rec_tag_tech', name: 'Technology' });
+  assert.deepEqual(await client.resolvePrimaryTag('food  &  drink'), { id: 'rec_tag_food', name: 'Food & Drink' });
+  assert.deepEqual(await client.resolvePrimaryTag('rec_tag_both'), { id: 'rec_tag_both', name: 'Blog' });
+
+  assert.ok(calls.length > 0);
+  for (const call of calls) {
+    assert.equal(call.method, 'GET');
+    assert.equal(call.url.searchParams.get('returnFieldsByFieldId'), 'true');
+  }
+});
+
+test('resolvePrimaryTag refuses a name that is not an Active template tag and lists the valid names', async () => {
+  const calls: Array<{ method: string; url: URL; body?: unknown }> = [];
+  const client = primaryTagClient(calls);
+
+  for (const value of ['Software And Saas', 'DevLink', 'Soccer', 'rec_tag_library', '   ']) {
+    await assert.rejects(
+      () => client.resolvePrimaryTag(value),
+      (error: unknown) => {
+        assert.ok(error instanceof AirtableClientError, value);
+        assert.equal(error.code, 'PRIMARY_TAG_UNKNOWN', value);
+        assert.equal(error.status, 400, value);
+        assert.deepEqual((error.details as { valid_tags: string[] }).valid_tags, ['Blog', 'Food & Drink', 'Technology'], value);
+        assert.match(error.message, /Nothing was written/, value);
+        return true;
+      },
+    );
+  }
+  assert.ok(calls.every((call) => call.method === 'GET'));
+});
+
+test('updateAssetMetadata writes the primary tag as one linked Tags record', async () => {
+  const calls: Array<{ method: string; url: URL; body?: unknown }> = [];
+  const client = primaryTagClient(calls);
+
+  const asset = await client.updateAssetMetadata('rec_asset_tag', { primary_tag_id: 'rec_tag_tech' });
+
+  assert.deepEqual(calls.map((call) => call.method), ['PATCH']);
+  assert.deepEqual(calls[0]?.body, { fields: { [CONFIRMED_ASSET_FIELDS.primaryTag]: ['rec_tag_tech'] } });
+  assert.deepEqual(asset.primaryTagIds, ['rec_tag_tech']);
 });
 
 test('listAssetQueueDetailed applies queue filters on versions before hydrating assets', async () => {

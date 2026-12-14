@@ -4,6 +4,8 @@ on:
     paths:
       - 'packages/dotfiles/codex/jev/**'
       - 'packages/dotfiles/codex/skills/jev-coding-assist/**'
+      - 'packages/dotfiles/codex/skills/svg-education-precision/**'
+      - 'scripts/test/svg-education-precision.test.mjs'
       - 'scripts/test/agent-skills-effectiveness.test.mjs'
       - '.github/workflows/dotfiles-jev.yml'
   push:
@@ -11,6 +13,8 @@ on:
     paths:
       - 'packages/dotfiles/codex/jev/**'
       - 'packages/dotfiles/codex/skills/jev-coding-assist/**'
+      - 'packages/dotfiles/codex/skills/svg-education-precision/**'
+      - 'scripts/test/svg-education-precision.test.mjs'
       - 'scripts/test/agent-skills-effectiveness.test.mjs'
       - '.github/workflows/dotfiles-jev.yml'
 permissions:

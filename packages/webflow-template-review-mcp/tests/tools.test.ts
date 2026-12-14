@@ -3634,3 +3634,101 @@ test('the PRIMARY_TAG_MISSING refusal is listed in the three guarded tool descri
     assert.match(descriptions.get(name) ?? '', /Tags \(Primary; 🏗️ only\)/, name);
   }
 });
+
+// ---- Primary tag repair path: the reviewer's agent sets the tag through update_asset_metadata ----
+
+function primaryTagToolClient(options: { resolve: (value: string) => Promise<{ id: string; name: string }>; calls: unknown[] }) {
+  return {
+    resolvePrimaryTag: async (value: string) => {
+      options.calls.push(['resolve', value]);
+      return options.resolve(value);
+    },
+    updateAssetMetadata: async (assetId: string, input: unknown) => {
+      options.calls.push(['update', assetId, input]);
+      return { assetId, primaryTagIds: [(input as { primary_tag_id?: string }).primary_tag_id] };
+    },
+  } as unknown as AirtableClient;
+}
+
+async function runUpdateAssetMetadata(client: AirtableClient, args: Record<string, unknown>) {
+  const { server, handlers } = createServerHarness();
+  registerTools(server, () => client, () => reviewer);
+  return parsePayload((await handlers.get('template_review_update_asset_metadata')?.({ asset_id: 'rec_asset_1', ...args }))!);
+}
+
+test('update_asset_metadata sets the primary tag: it checks the name first, then writes the Tags record id', async () => {
+  const calls: unknown[] = [];
+  const client = primaryTagToolClient({ calls, resolve: async () => ({ id: 'rec_tag_tech', name: 'Technology' }) });
+
+  const payload = await runUpdateAssetMetadata(client, { primary_tag: 'technology' });
+
+  assert.equal(payload.ok, true, JSON.stringify(payload.error));
+  assert.deepEqual(calls, [
+    ['resolve', 'technology'],
+    ['update', 'rec_asset_1', { primary_tag_id: 'rec_tag_tech' }],
+  ]);
+  assert.deepEqual(payload.data?.primary_tag, { id: 'rec_tag_tech', name: 'Technology' });
+});
+
+test('update_asset_metadata writes nothing when the primary tag is not a valid tag, and it does not look up a tag that was not sent', async () => {
+  const calls: unknown[] = [];
+  const refusing = primaryTagToolClient({
+    calls,
+    resolve: async (value) => {
+      throw new AirtableClientError('PRIMARY_TAG_UNKNOWN', `"${value}" is not a tag. Nothing was written.`, 400, { value, valid_tags: ['Technology'] });
+    },
+  });
+
+  // Another field in the same call must not be written when the tag is refused.
+  const refused = await runUpdateAssetMetadata(refusing, { primary_tag: 'Software And Saas', template_name: 'Northwind' });
+  assert.equal(refused.ok, false);
+  assert.equal((refused.error as { code?: string }).code, 'PRIMARY_TAG_UNKNOWN');
+  assert.deepEqual((refused.error as { details?: { valid_tags?: string[] } }).details?.valid_tags, ['Technology']);
+  assert.deepEqual(calls, [['resolve', 'Software And Saas']]);
+
+  calls.length = 0;
+  const other = await runUpdateAssetMetadata(refusing, { template_name: 'Northwind' });
+  assert.equal(other.ok, true, JSON.stringify(other.error));
+  assert.deepEqual(calls, [['update', 'rec_asset_1', { template_name: 'Northwind' }]]);
+  assert.equal(other.data && 'primary_tag' in other.data, false);
+});
+
+test('the PRIMARY_TAG_MISSING refusal names the repair tool and carries the asset id and the category groups', async () => {
+  const asset = {
+    assetId: 'rec_asset_1',
+    marketplaceStatus: 'Draft',
+    primaryTagIds: [],
+    categoryNames: ['Software & SaaS', 'Startup'],
+    categoryGroupDisplayNames: ['Technology'],
+  };
+  const payload = await runApprove(approveClient({ asset, version: { publishingChecklist: '[x] one' } }));
+
+  const error = payload.error as { code?: string; message?: string; details?: { repair?: Record<string, unknown> } };
+  assert.equal(error.code, 'PRIMARY_TAG_MISSING');
+  assert.match(error.message ?? '', /template_review_update_asset_metadata/);
+  assert.match(error.message ?? '', /primary_tag/);
+  assert.deepEqual(error.details?.repair, {
+    tool: 'template_review_update_asset_metadata',
+    asset_id: 'rec_asset_1',
+    argument: 'primary_tag',
+    category_groups: ['Technology'],
+    categories: ['Software & SaaS', 'Startup'],
+  });
+});
+
+test('the repair tool and the three guarded tools name each other in their descriptions', () => {
+  const descriptions = new Map<string, string>();
+  const server = {
+    registerTool() {},
+    tool(name: string, ...args: unknown[]) {
+      if (typeof args[0] === 'string') descriptions.set(name, args[0]);
+    },
+  } as unknown as McpServer;
+  registerTools(server, () => ({}) as AirtableClient, () => reviewer);
+  for (const name of ['template_review_create_admin_template', 'template_review_approve_version', 'template_review_complete_publishing']) {
+    assert.match(descriptions.get(name) ?? '', /template_review_update_asset_metadata/, name);
+  }
+  const repair = descriptions.get('template_review_update_asset_metadata') ?? '';
+  assert.match(repair, /PRIMARY_TAG_MISSING/);
+  assert.match(repair, /Tags \(Primary; 🏗️ only\)/);
+});

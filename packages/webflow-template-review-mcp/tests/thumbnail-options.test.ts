@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 
 import { PublishedSiteScreenshotError } from '../src/published-site-screenshots.js';
 import { captureThumbnailOptions, withThumbnailRunLimit, type ThumbnailBrowser, type ThumbnailBrowserPage, type ThumbnailBrowserRequest } from '../src/thumbnail-options-capture.js';
@@ -9,11 +9,14 @@ import {
   checkThumbnailFile,
   hoverStartCandidates,
   isAllowedNavigation,
+  joinedCaptureCanRepeat,
   normalizeThumbnailOptionsInput,
   pickSiteColours,
   pinnedWarningsForFile,
   readWebpInfo,
   runThumbnailOptions,
+  SINGLE_FRAME_MIN_LOWER_SHARE,
+  singleFrameKeepsContent,
   THUMBNAIL_HEIGHT,
   THUMBNAIL_MAX_BYTES,
   THUMBNAIL_OPTION_SETTINGS,
@@ -279,6 +282,129 @@ test('without a browser binding the tool fails closed, and a bad address never r
     (error: unknown) => error instanceof PublishedSiteScreenshotError && error.code === 'HOST_NOT_ALLOWED',
   );
   assert.equal(called, false);
+});
+
+// ---------- single frame in place of a joined capture ----------
+
+test('a single frame is tried only for an element that can be seen twice, and kept only when the lower half keeps its content', () => {
+  assert.equal(joinedCaptureCanRepeat([]), false);
+  assert.equal(joinedCaptureCanRepeat([moved({ contrast: 3 })]), false);
+  assert.equal(joinedCaptureCanRepeat([moved({ contrast: 3 }), moved({})]), true);
+  assert.equal(joinedCaptureCanRepeat([moved({ contrast: null })]), true);
+  assert.equal(singleFrameKeepsContent(40, 40 * SINGLE_FRAME_MIN_LOWER_SHARE), true);
+  assert.equal(singleFrameKeepsContent(40, 40 * SINGLE_FRAME_MIN_LOWER_SHARE - 1), false);
+  assert.equal(singleFrameKeepsContent(0, 0), true);
+});
+
+interface ScriptedCapture {
+  /** Kinds where the page moves an element between the two segments. */
+  movedIn: Array<'main' | 'hover'>;
+  /** Luminance spread of the lower half of the single frame (the joined capture has 40). */
+  singleLowerSpread: number;
+}
+
+/** A browser that answers the page scripts of the capture by their text. Region starts: main 0, hover 2100. */
+function scriptedBrowser(scripted: ScriptedCapture) {
+  const log = { siteShots: [] as Array<Parameters<ThumbnailBrowserPage['screenshot']>[0]>, barsShown: 0, used: [] as string[], scrollTop: 0 };
+  const argsOf = (script: string): Record<string, unknown> => JSON.parse(script.slice(script.lastIndexOf(')(') + 2, -1)) as Record<string, unknown>;
+  const base = (): ThumbnailBrowserPage => ({
+    setViewport: async () => undefined,
+    setRequestInterception: async () => undefined,
+    on: (() => undefined) as ThumbnailBrowserPage['on'],
+    mainFrame: () => ({}),
+    goto: async () => undefined,
+    setContent: async () => undefined,
+    evaluate: async () => undefined,
+    screenshot: async () => '',
+    bringToFront: async () => undefined,
+    url: () => 'https://example-template.webflow.io/',
+    title: async () => 'Example',
+    close: async () => undefined,
+  });
+  const compose: ThumbnailBrowserPage = {
+    ...base(),
+    evaluate: async (script) => {
+      if (script.includes('__compareMoved(')) return [{ difference: 5, contrast: 50 }];
+      if (script.includes('__contrast(')) {
+        return script.includes('"kind":"single"') ? { all: 40, top: 40, lower: scripted.singleLowerSpread } : { all: 40, top: 40, lower: 40 };
+      }
+      if (script.includes('__use(')) log.used.push(script);
+      return true;
+    },
+  };
+  const site: ThumbnailBrowserPage = {
+    ...base(),
+    evaluate: async (script) => {
+      if (script.includes('htmlBytes')) return { pageHeight: 9000, htmlBytes: 1000, tops: [0, 2100, 4200], painted: [{ rgb: [255, 255, 255], area: 1, controls: 0 }] };
+      if (script.includes('w-webflow-badge')) return [];
+      if (script.includes('pendingImages')) return { images: 0, pendingImages: 0, fontsFailed: 0 };
+      if (script.includes("behavior: 'instant'")) return (log.scrollTop = argsOf(script).top as number);
+      if (script.includes('removeProperty')) log.barsShown += 1;
+      if (script.includes('el.__tmb =')) {
+        const kind = log.scrollTop < 2100 ? 'main' : 'hover';
+        if (argsOf(script).phase !== 1 || !scripted.movedIn.includes(kind)) return [];
+        return [{ tag: 'div', before: { left: 0, top: 200, width: 700, height: 600 }, after: { left: 0, top: 200, width: 700, height: 600 } }];
+      }
+      return true;
+    },
+    screenshot: async (options) => {
+      log.siteShots.push(options);
+      return 'AAAA';
+    },
+  };
+  const pages = [compose, site];
+  const browser: ThumbnailBrowser = { newPage: async () => pages.shift() as ThumbnailBrowserPage };
+  return { browser, log };
+}
+
+/** Runs a capture with the waits of the capture skipped. */
+async function captureScripted(t: TestContext, browser: ThumbnailBrowser) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let settled = false;
+  const run = captureThumbnailOptions(browser, { url: 'https://example-template.webflow.io/', hostname: 'example-template.webflow.io', inlineImages: false }, 'off').finally(() => {
+    settled = true;
+  });
+  run.catch(() => undefined);
+  while (!settled) {
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(5000);
+  }
+  return run;
+}
+
+const pinnedCodes = (result: ThumbnailOptionsResult, kind: 'main' | 'hover'): string[] =>
+  result.files.filter((file) => file.kind === kind).flatMap((file) => file.warnings.map((warning) => warning.code)).filter((code) => code.startsWith('PINNED_'));
+
+test('a page that moves an element with the scroll gets one frame for the image, and no pinned warning', async (t) => {
+  const { browser, log } = scriptedBrowser({ movedIn: ['main', 'hover'], singleLowerSpread: 38 });
+  const result = await captureScripted(t, browser);
+  assert.deepEqual(result.capture.frames, { main: 'single', hover: 'single' });
+  // One frame of the whole region for each image, drawn below the window, from the region start.
+  const frames = log.siteShots.filter((shot) => shot.clip);
+  assert.deepEqual(frames.map((shot) => shot.clip), [
+    { x: 0, y: 0, width: 1440, height: 2100 },
+    { x: 0, y: 2100, width: 1440, height: 2100 },
+  ]);
+  assert.ok(frames.every((shot) => shot.captureBeyondViewport === true));
+  // The frame from the page top has the top bars in their place; lower frames keep them hidden.
+  assert.equal(log.barsShown, 1);
+  assert.equal(log.used.length, 2);
+  assert.deepEqual(pinnedCodes(result, 'main'), []);
+  assert.deepEqual(pinnedCodes(result, 'hover'), []);
+  // The result still says what the joined capture found.
+  assert.equal(result.moved_elements.main.length, 1);
+  assert.equal(result.capture.segments.count, 6);
+});
+
+test('a single frame that lost the content of the lower half is not used: the joined image stays, with its warning', async (t) => {
+  const { browser, log } = scriptedBrowser({ movedIn: ['main'], singleLowerSpread: 5 });
+  const result = await captureScripted(t, browser);
+  assert.deepEqual(result.capture.frames, { main: 'joined', hover: 'joined' });
+  assert.equal(log.used.length, 0);
+  assert.deepEqual(pinnedCodes(result, 'main'), ['PINNED_ELEMENT_REPEATS', 'PINNED_ELEMENT_REPEATS', 'PINNED_ELEMENT_REPEATS']);
+  // The image with no moved element has no trial frame.
+  assert.equal(log.siteShots.filter((shot) => shot.clip).length, 1);
+  assert.deepEqual(pinnedCodes(result, 'hover'), []);
 });
 
 // ---------- redirect and time limit in the capture ----------

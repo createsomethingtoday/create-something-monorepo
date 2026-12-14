@@ -23,12 +23,13 @@ test('the challenge mount is not announced as a status region', () => {
   assert.match(html, /<div class="tmchat-turnstile"><\/div>/);
 });
 
-test('progress steps and the disabled composer meet AA contrast', () => {
+test('the progress line and the disabled composer meet AA contrast', () => {
   const html = renderToStaticMarkup(<TemplateChat defaultOpen enableAnalytics={false} />);
 
-  // 11px text at 58% opacity measured under 3:1.
-  assert.doesNotMatch(html, /data-state="upcoming"\] \{ opacity/);
-  assert.match(html, /li\[data-state="upcoming"\] \{ color: #6e6e6e; \}/);
+  // Progress text takes the secondary token (#5a5a5a on white) at full
+  // opacity. Dimmed 11px step labels once measured under 3:1.
+  assert.match(html, /\.tmchat-progress\s*\{[^}]*color: var\(--tmchat-fg2\);/s);
+  assert.doesNotMatch(html, /\.tmchat-progress(-line|-title|-note)?\s*\{[^}]*opacity/s);
   // White on #a9c6f7 measured ~1.7:1 and read as broken rather than unavailable.
   assert.doesNotMatch(html, /\.tmchat-send:disabled \{ background: #a9c6f7/);
   assert.match(html, /\.tmchat-send:disabled \{ background: #f0f0f0; color: #5a5a5a/);

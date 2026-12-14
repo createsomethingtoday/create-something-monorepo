@@ -10,6 +10,7 @@ import { registerResources } from './resources.js';
 import { registerTools } from './tools.js';
 import { parseZendeskGroupId, ZendeskClient } from './zendesk.js';
 import { validationConfigFromEnv } from './validation.js';
+import { buildPlagiarismCaseStore } from './plagiarism-notices.js';
 import { buildReviewCommentsClient } from './review-comments.js';
 
 function requireEnv(name: string): string {
@@ -61,6 +62,14 @@ async function main() {
       getZendeskClient: () => zendesk,
       getReviewCommentsClient: () => reviewComments,
       decisionFeedbackByAutomation: process.env.REVIEW_COMMENTS_DECISIONS === 'airtable',
+      getPlagiarismCaseStore: () =>
+        buildPlagiarismCaseStore({
+          apiKey,
+          casesApiKey: process.env.PLAGIARISM_CASES_API_KEY,
+          baseId: process.env.PLAGIARISM_CASES_BASE_ID,
+          tableId: process.env.PLAGIARISM_CASES_TABLE_ID,
+          templatesTableId: process.env.PLAGIARISM_TEMPLATES_TABLE_ID,
+        }),
     },
   );
   registerPrompts(server);

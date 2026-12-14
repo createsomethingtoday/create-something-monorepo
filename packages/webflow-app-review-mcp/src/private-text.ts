@@ -57,7 +57,11 @@ function hasText(value: unknown): value is string {
  */
 function isOutsideComment(record: Record<string, unknown>): boolean {
   if (!Object.keys(record).some((key) => COMMENT_TEXT_KEY.test(plainKey(key)))) return false;
-  if ('authorRole' in record) return !(typeof record.authorRole === 'string' && record.authorRole.trim().toLowerCase() === 'reviewer');
+  const roleKey = Object.keys(record).find((key) => plainKey(key) === 'authorrole');
+  if (roleKey !== undefined) {
+    const role = record[roleKey];
+    return !(typeof role === 'string' && role.trim().toLowerCase() === 'reviewer');
+  }
   if (!('author' in record)) return false;
   if (record.isPublic === false) return true;
   const author = record.author;
@@ -76,6 +80,8 @@ const COMMENT_TEXT_KEY = /body|html|plain|content|text|comment|message|descripti
 const COMMENT_KEPT_KEYS = new Set([
   'id', 'createdat', 'editedat', 'releasedat', 'ispublic', 'visibility', 'resolution', 'author', 'authorrole', 'authoremail',
   'parentid', 'assetref', 'versionref', 'rubricref', 'attachments',
+  // The compact row of app_review_search_comments: ids, the kind and the send time hold no text of the author.
+  'versionid', 'assetid', 'kind', 'sentat',
 ]);
 
 /** One record of the Admin listing check (`{ field, message }`). The server writes it, so it is not private text. */

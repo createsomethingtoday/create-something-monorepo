@@ -5,6 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { AirtableClient } from '../src/airtable.js';
 import { COMMUNITY_QUEUE_WRITE_TOOL_NAMES } from '../src/community-queue.js';
+import { PLAGIARISM_NOTICE_WRITE_TOOL_NAMES, type PlagiarismCaseStore } from '../src/plagiarism-notices.js';
 import { REVIEW_WORKFLOW, SERVER_INSTRUCTIONS } from '../src/prompts.js';
 import type { ReviewCommentsClient } from '../src/review-comments.js';
 import type { ReviewerProfile } from '../src/reviewer-directory.js';
@@ -49,6 +50,7 @@ export const groups = {
     'template_review_delist_template',
     'template_review_relist_template',
     ...COMMUNITY_QUEUE_WRITE_TOOL_NAMES.filter((tool) => tool.endsWith('_send')),
+    ...PLAGIARISM_NOTICE_WRITE_TOOL_NAMES,
   ],
 };
 
@@ -76,6 +78,7 @@ export function createServer(accessName: keyof typeof access, backend: Backend):
       communityQueue: { getBinding: () => backend.stub('community') as never },
       getZendeskClient: () => backend.stub('zendesk') as ZendeskClient,
       getReviewCommentsClient: () => backend.stub('comments') as ReviewCommentsClient,
+      getPlagiarismCaseStore: () => backend.stub('plagiarism') as PlagiarismCaseStore,
     },
     toolAccess,
   );
