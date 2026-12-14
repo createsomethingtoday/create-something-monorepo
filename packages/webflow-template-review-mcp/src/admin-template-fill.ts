@@ -158,7 +158,18 @@ function tagFromCategoryName(value: string): string | undefined {
   // The tag keeps the name as written ("&", casing). No name is forced to another tag.
   const written = value.replace(/\s+/g, ' ').trim();
   if (!normalize(written)) return undefined;
+  // An Admin category at the start of the name is cut off: "Technology Startup" gives "Startup".
+  for (const category of WEBFLOW_ADMIN_TEMPLATE_CATEGORIES) {
+    const prefix = categoryPrefixPattern(category);
+    if (prefix.test(written)) return written.replace(prefix, '').trim() || undefined;
+  }
   return written.replace(/\b(websites?|templates?)\b/gi, ' ').replace(/\s+/g, ' ').trim() || undefined;
+}
+
+/** Matches an Admin category at the start of a name, with "&" or "and", then a separator. */
+function categoryPrefixPattern(category: string): RegExp {
+  const words = category.split(/\s+/).map((word) => (word === '&' ? '(?:&|and)' : word));
+  return new RegExp(`^${words.join('[^a-z0-9]+')}[^a-z0-9]+`, 'i');
 }
 
 function tagFromCategorySlug(value: string): string | undefined {

@@ -80,18 +80,22 @@ test('primary tag: "Creative Agency" stays "Creative Agency"', () => {
   assert.equal(derivePrimaryTag(['Creative Agency'], [], []), 'Creative Agency');
 });
 
-test('primary tag: "Design Portfolio" stays "Design Portfolio"', () => {
-  assert.equal(fillFor({ categoryNames: ['Design Portfolio'] }).extMainTag, 'Design Portfolio');
+test('primary tag: the Admin category prefix is cut, and Portfolio is not forced', () => {
+  assert.equal(fillFor({ categoryNames: ['Design Portfolio'] }).extMainTag, 'Portfolio');
+  assert.equal(fillFor({ categoryNames: ['Technology Startup'] }).extMainTag, 'Startup');
+  assert.equal(derivePrimaryTag(['Design Studio'], [], []), 'Studio');
+  assert.equal(derivePrimaryTag(['Portfolio Showcase'], [], []), 'Portfolio Showcase');
 });
 
 test('primary tag: Agency does not win over an earlier candidate', () => {
-  assert.equal(derivePrimaryTag(['Design Portfolio', 'Creative Agency'], [], []), 'Design Portfolio');
+  assert.equal(derivePrimaryTag(['Design Portfolio', 'Creative Agency'], [], []), 'Portfolio');
   assert.equal(derivePrimaryTag(['Software & SaaS', 'Creative Agency'], [], []), 'Software & SaaS');
   assert.equal(derivePrimaryTag(['Agency'], [], []), 'Agency');
 });
 
-test('primary tag: a name that starts with an Admin category keeps its full name', () => {
-  assert.equal(derivePrimaryTag(['Food & Drink Restaurant'], [], []), 'Food & Drink Restaurant');
+test('primary tag: a name that starts with an Admin category loses that prefix', () => {
+  assert.equal(derivePrimaryTag(['Food & Drink Restaurant'], [], []), 'Restaurant');
+  assert.equal(derivePrimaryTag(['Food and Drink Restaurant'], [], []), 'Restaurant');
 });
 
 test('primary tag: the 60 character limit still applies', () => {
