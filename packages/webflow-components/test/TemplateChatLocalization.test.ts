@@ -23,7 +23,7 @@ import {
 test('overrides replace copy without losing the untouched defaults', () => {
   const strings = resolveTemplateChatStrings({
     tryAgain: 'Nochmal versuchen',
-    progressPhases: { searching: { title: 'Katalog durchsuchen', detail: 'Suche läuft.' } },
+    progressPhases: { searching: { title: 'Katalog durchsuchen' } },
   });
 
   assert.equal(strings.tryAgain, 'Nochmal versuchen');

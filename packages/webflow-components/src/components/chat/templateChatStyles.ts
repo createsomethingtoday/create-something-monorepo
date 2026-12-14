@@ -268,47 +268,31 @@ export const CHAT_STYLES = `
 .tmchat-chip:hover { border-color: var(--tmchat-fg); color: var(--tmchat-fg); }
 .tmchat-chip:active { background: var(--tmchat-surface); }
 .tmchat-typing { align-self: flex-start; color: var(--tmchat-fg2); font-size: 13px; display: inline-flex; align-items: baseline; gap: 6px; }
+/* ── Turn progress: the live form of the receipt ────────────────────────────
+   One caption line in the reply's own flow, with no surface of its own, in the
+   same place for the whole turn. It takes the receipt's type, dot and gap
+   (.tmchat-turn-status), so it settles into the receipt when the turn ends. */
 .tmchat-progress {
-  align-self: stretch; padding: 16px; border: 1px solid #e0e0e0; border-radius: 8px;
-  background: #fff; color: var(--tmchat-fg);
+  align-self: flex-start; display: grid; gap: 2px;
+  color: var(--tmchat-fg2); font-size: 12px; line-height: 1.4;
   animation: tmchat-rise 280ms var(--tmchat-ease) both;
 }
-.tmchat-progress-current { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; }
-.tmchat-progress-current strong { display: block; color: var(--tmchat-fg); font-size: 14px; font-weight: 600; line-height: 1.35; }
-.tmchat-progress-detail { display: block; margin-top: 2px; color: var(--tmchat-fg2); font-size: 13px; line-height: 1.4; }
-.tmchat-progress-mark {
-  width: 32px; height: 32px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
-  background: #f0f0f0; color: var(--tmchat-accent, #146ef5);
+.tmchat-progress-line { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+.tmchat-progress-dot {
+  flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--tmchat-accent, #146ef5);
+  animation: tmchat-progress-pulse 1.4s ease-in-out infinite;
 }
-/* Four steps as one segmented track: ink for done, blue for the step in hand. */
-.tmchat-progress-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 16px 0 0; padding: 0; list-style: none; }
-.tmchat-progress-steps li {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 4px;
-  padding-top: 8px; border-top: 2px solid #e0e0e0;
-  color: #6b6b6b; font-size: 11px; line-height: 1.3;
-  transition: border-color 320ms var(--tmchat-ease), color 320ms var(--tmchat-ease);
-}
-.tmchat-progress-steps li[data-state="current"] { color: var(--tmchat-accent, #146ef5); font-weight: 600; border-top-color: var(--tmchat-accent, #146ef5); }
-.tmchat-progress-steps li[data-state="complete"] { color: #5a5a5a; border-top-color: #080808; }
-.tmchat-progress-steps li[data-state="upcoming"] { color: #6e6e6e; }
-.tmchat-progress-stepmark { color: #080808; text-align: center; }
-.tmchat-progress-stepmark:empty { display: none; }
-.tmchat-progress-receipt {
-  margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #e0e0e0;
-  color: #5a5a5a; font-size: 12px; font-weight: 500;
-}
-/* Placeholders keep the template card's portrait thumbnail shape, so results
-   land where the reader is already looking. */
-.tmchat-progress-preview { display: grid; grid-template-columns: repeat(4, minmax(0, 132px)); gap: 8px; margin-top: 16px; }
-.tmchat-progress-skeleton-card {
-  aspect-ratio: 150 / 199; border-radius: 4px;
-  background: linear-gradient(100deg, #f0f0f0 20%, #f8f8f8 40%, #f0f0f0 60%);
-  background-size: 200% 100%; animation: tmchat-progress-shimmer 1.4s linear infinite;
-}
-.tmchat-progress-skeleton-card:nth-child(2) { animation-delay: 120ms; }
-.tmchat-progress-skeleton-card:nth-child(3) { animation-delay: 240ms; }
-.tmchat-progress-skeleton-card:nth-child(4) { animation-delay: 360ms; }
-@keyframes tmchat-progress-shimmer { to { background-position-x: -200%; } }
+@keyframes tmchat-progress-pulse { 50% { opacity: 0.6; } }
+/* While text streams, its caret is the live signal and the dot holds still. */
+.tmchat-progress[data-writing] .tmchat-progress-dot { animation: none; }
+/* The title is keyed by its text, so each new step arrives with one short rise. */
+.tmchat-progress-title { animation: tmchat-progress-swap 240ms var(--tmchat-ease) both; }
+@keyframes tmchat-progress-swap { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* Notes under the line (a slow turn, a page update) align with the title. The
+   slow note is ink, so a long wait looks different from a normal one. */
+.tmchat-progress-note { padding-left: 14px; }
+.tmchat-progress-note.slow { color: var(--tmchat-fg); }
 .tmchat-dots { display: inline-flex; gap: 3px; }
 .tmchat-dots span {
   width: 4px; height: 4px; border-radius: 50%; background: var(--tmchat-fg2);
@@ -461,7 +445,6 @@ export const CHAT_STYLES = `
   .tmchat-send { width: 44px; height: 44px; }
   .tmchat-hint { display: none; }
   .tmchat-msg.assistant.tmchat-welcome { font-size: 18px; }
-  .tmchat-progress-steps li span:first-child { overflow: hidden; text-overflow: ellipsis; }
   .tmchat-grid:not(.single), .tmchat-panel.immersive .tmchat-grid:not(.single) {
     grid-template-columns: none; grid-auto-flow: column;
     grid-auto-columns: min(76vw, 280px); justify-content: start;
@@ -488,12 +471,13 @@ export const CHAT_STYLES = `
 }
 @media (prefers-reduced-motion: reduce) {
   .tmchat-panel.entering, .tmchat-backdrop, .tmchat-dots span, .tmchat-caret, .tmchat-launcher,
-  .tmchat-msg, .tmchat-display, .tmchat-typing, .tmchat-turn-row, .tmchat-progress, .tmchat-progress-skeleton-card,
+  .tmchat-msg, .tmchat-display, .tmchat-typing, .tmchat-turn-row, .tmchat-progress,
+  .tmchat-progress-dot, .tmchat-progress-title,
   .tmchat-followups .tmchat-chip, .tmchat-starters .tmchat-chip, .tmchat-empty-mark, .tmchat-intro-copy, .tmchat-iconbtn.armed,
   .tmchat-jump, .tmchat-grid > div, .tmchat-strip > div, .tmchat-preview,
   .tmchat-preview.closing { animation: none; }
   .tmchat-panel, .tmchat-chip, .tmchat-chip.tmchat-starter svg, .tmchat-send, .tmchat-launcher, .tmchat-devicebtn, .tmchat-undo,
-  .tmchat-composer, .tmchat-counter, .tmchat-intro-toggle::after, .tmchat-progress-steps li,
+  .tmchat-composer, .tmchat-counter, .tmchat-intro-toggle::after,
   .tmchat-preview-back, .tmchat-preview-cta { transition: none; }
   .tmchat-launcher:hover, .tmchat-chip.tmchat-starter:hover svg, .tmchat-send:active:not(:disabled) { transform: none; }
 }

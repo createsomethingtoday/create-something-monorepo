@@ -24,30 +24,17 @@ otherwise preserve it as the structured source brief for Image2.
 4. Reuse a current graph, Atlas artifact, policy, receipt, or data source when
    one owns the facts. Do not move the source of truth into the renderer.
 
-## Tier ownership
-
-| Tier       | Ownership                                                                                 |
-| ---------- | ----------------------------------------------------------------------------------------- |
-| Database   | Versioned JSON spec, source facts, stable IDs, layout boxes, and declared relationships   |
-| Automation | Deterministic compilation, geometry validation, SVG rendering, and browser checks         |
-| Judgment   | Teaching clarity, brand quality, direct-SVG versus Image2 route, and publication approval |
-
 ## Public interface
 
-From the repo root:
+From the repo root, use the maintained CLI for a structured spec.
 
-```bash
+```sh
 pnpm agent:svg-education validate path/to/spec.json
 pnpm agent:svg-education build path/to/spec.json path/to/output.svg
 pnpm agent:svg-education check path/to/spec.json path/to/output.svg
 ```
 
-- `validate` reports structural, canvas, text-fit, and collision failures.
-- `build` validates and writes deterministic SVG markup.
-- `check` runs the same gate and optionally writes a review artifact.
-
-Treat any nonzero exit as a failed artifact. Do not continue to visual review
-until the report is clean.
+For a geometry handoff, `pnpm agent:svg-education handoff path/to/spec.json` returns a current receipt. When a separate read-only Codex handoff is requested, use `handoff-codex` in place of `handoff`. Reuse a trusted result for the same input and validator. Read [handoff details](./references/spec.md#geometry-handoff) when integrating another caller or recovering from failure.
 
 ## Required loop
 
@@ -73,20 +60,7 @@ until the report is clean.
 
 ## Validation contract
 
-The deterministic gate must fail on:
-
-- `INVALID_CANVAS`
-- `INVALID_ELEMENT_ID`
-- `DUPLICATE_ID`
-- `INVALID_ELEMENT_BOUNDS`
-- `UNKNOWN_RELATIONSHIP_TARGET`
-- `INVALID_CONTAINMENT`
-- `ELEMENT_OUT_OF_BOUNDS`
-- `TEXT_OVERFLOW`
-- `ELEMENT_COLLISION`
-
-Errors must name actionable element IDs. Fix the spec or source copy rather than
-editing generated SVG markup by hand.
+`validate` checks INVALID_CANVAS, INVALID_ELEMENT_ID, DUPLICATE_ID, INVALID_ELEMENT_BOUNDS, UNKNOWN_RELATIONSHIP_TARGET, INVALID_CONTAINMENT, ELEMENT_OUT_OF_BOUNDS, TEXT_OVERFLOW, and ELEMENT_COLLISION. Use its element IDs to fix the source spec or copy. A failure holds visual review. `build` writes deterministic markup. `check` can write the review SVG.
 
 ## Browser review
 

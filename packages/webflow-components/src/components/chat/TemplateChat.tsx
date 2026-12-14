@@ -532,7 +532,9 @@ const TemplateChatSurface: React.FC<TemplateChatProps> = ({
       top: scrollRef.current.scrollHeight,
       behavior: streaming || prefersReducedMotion() ? 'auto' : 'smooth',
     });
-  }, [messages, streaming, open, followups]);
+    // The progress line can gain a note (a slow turn, a page update) without a
+    // new message, so it is part of what the view follows.
+  }, [messages, streaming, open, followups, turnProgress]);
 
   const focusOpenRef = useRef(open);
   useEffect(() => {
@@ -1382,7 +1384,7 @@ const TemplateChatSurface: React.FC<TemplateChatProps> = ({
             </div>
           ) : null}
           {streaming ? (
-            <AgentProgress progress={turnProgress} strings={strings} />
+            <AgentProgress progress={turnProgress} strings={strings} writing={!working} />
           ) : null}
           {!streaming && turnReceipt ? (
             <div className="tmchat-turn-row">
