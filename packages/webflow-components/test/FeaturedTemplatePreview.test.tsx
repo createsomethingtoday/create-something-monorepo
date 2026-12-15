@@ -7,8 +7,11 @@ import {
   deepActiveElement,
   resolveFeaturedPreviewViewport,
   shouldResetFeaturedPreviewLoad,
+  type FeaturedTemplatePreviewCreator,
   type FeaturedTemplatePreviewItem,
+  type FeaturedTemplatePreviewPage,
 } from '../src/components/marketplace/FeaturedTemplatePreview';
+import { safeCreatorUrl, safePreviewPageUrl } from '../src/components/marketplace/templateUrlSafety';
 
 const featuredItem: FeaturedTemplatePreviewItem = {
   id: 'template-1',
@@ -434,4 +437,174 @@ test('starts in the loading state and does not show the load-limit state early',
   assert.match(html, /<div class="tmfeatured-loading">/);
   assert.match(html, /Loading live preview/);
   assert.doesNotMatch(html, /did not load in time/);
+});
+
+const previewPages: FeaturedTemplatePreviewPage[] = [
+  { name: 'Home', path: '/', thumbnailUrl: 'https://cdn.example.com/pages/home.jpg' },
+  { name: 'Pricing', path: '/pricing' },
+];
+
+const previewCreator: FeaturedTemplatePreviewCreator = {
+  name: 'Studio North',
+  avatarUrl: 'https://cdn.example.com/creators/studio-north.webp',
+  profileUrl: 'https://webflow.com/templates/designers/studio-north',
+  templateCount: 23,
+  positioning: 'Clean, responsive designs for software teams.',
+  websiteUrl: 'https://www.studionorth.example/',
+  supportUrl: 'https://studionorth.example/support',
+  supportText: 'Template questions and setup help come from the creator.',
+  picks: [
+    {
+      name: 'Avoora',
+      url: 'https://webflow.com/templates/html/avoora-website-template',
+      thumbnailUrl: 'https://cdn.example.com/templates/avoora.webp',
+      priceLabel: '$79 USD',
+      note: 'For creative agencies and digital studios.',
+    },
+    { name: 'Everglow', url: 'https://webflow.com/templates/html/everglow-website-template' },
+  ],
+};
+
+function renderSidePanel(props: Partial<React.ComponentProps<typeof FeaturedTemplatePreview>> = {}): string {
+  return renderToStaticMarkup(
+    <FeaturedTemplatePreview
+      item={featuredItem}
+      index={0}
+      total={2}
+      hasPrevious={false}
+      hasNext
+      onClose={() => undefined}
+      onNavigate={() => undefined}
+      {...props}
+    />,
+  );
+}
+
+test('shows no view switch until the host passes pages or a creator', () => {
+  const html = renderSidePanel();
+
+  assert.doesNotMatch(html, /class="tmfeatured-tabbar"/);
+  assert.match(html, /Template details/);
+});
+
+test('offers the Pages and Creator views beside Details and opens on Details', () => {
+  const html = renderSidePanel({ pages: previewPages, creator: previewCreator });
+
+  assert.match(html, /role="group" aria-label="Side panel view"/);
+  assert.match(html, /aria-pressed="true">Details</);
+  assert.match(html, /aria-pressed="false">Pages<span class="tmfeatured-tab-count">2<\/span></);
+  assert.match(html, /aria-pressed="false">Creator</);
+  assert.match(html, /Template details/);
+  assert.doesNotMatch(html, /Picked by the creator/);
+});
+
+test('offers only the views that have data', () => {
+  const html = renderSidePanel({ creator: previewCreator });
+
+  assert.match(html, />Creator</);
+  assert.doesNotMatch(html, />Pages</);
+});
+
+test('lists the pages of the preview site and marks the page in the frame', () => {
+  const html = renderSidePanel({
+    pages: previewPages,
+    utilityPages: [{ name: 'Style guide', path: '/style-guide' }],
+    initialSideView: 'pages',
+  });
+
+  assert.match(html, /aria-pressed="true">Pages</);
+  assert.match(html, />2 pages</);
+  assert.match(html, /Viewing <strong>Home<\/strong>/);
+  assert.match(html, /aria-current="page"><img class="tmfeatured-page-thumb" src="https:\/\/cdn\.example\.com\/pages\/home\.jpg"/);
+  assert.match(html, /<span class="tmfeatured-page-thumb" aria-hidden="true"><\/span><span class="tmfeatured-page-name">Pricing</);
+  assert.match(html, />Utility pages</);
+  assert.match(html, />Style guide</);
+  assert.match(html, /<iframe[^>]+src="https:\/\/leadcraft-template\.webflow\.io\/"/);
+  assert.doesNotMatch(html, /Template details/);
+});
+
+test('drops a page that leaves the preview site, and the Pages view with it', () => {
+  const unsafePages = [
+    { name: 'Other host', path: 'https://evil.example/' },
+    { name: 'Protocol relative', path: '//evil.example/' },
+    { name: 'Backslash', path: '/\\evil.example/' },
+    { name: 'Script', path: 'javascript:alert(1)' },
+    { name: 'Relative', path: 'pricing' },
+  ];
+  const html = renderSidePanel({ pages: unsafePages, initialSideView: 'pages' });
+
+  assert.doesNotMatch(html, /evil\.example/);
+  assert.doesNotMatch(html, /javascript:/i);
+  assert.doesNotMatch(html, /class="tmfeatured-tabbar"/);
+  assert.match(html, /Template details/);
+
+  const base = 'https://leadcraft-template.webflow.io/';
+  assert.equal(safePreviewPageUrl(base, '/pricing'), 'https://leadcraft-template.webflow.io/pricing');
+  assert.equal(safePreviewPageUrl(base, '/'), base);
+  for (const page of unsafePages) assert.equal(safePreviewPageUrl(base, page.path), null, page.name);
+  assert.equal(safePreviewPageUrl(base, '/\t/evil.example/'), null);
+  assert.equal(safePreviewPageUrl(null, '/pricing'), null);
+});
+
+test('shows the creator, the storefront fields and the picked templates as full-row links', () => {
+  const html = renderSidePanel({ pages: previewPages, creator: previewCreator, initialSideView: 'creator' });
+
+  assert.match(html, /aria-pressed="true">Creator</);
+  assert.match(html, /<h2[^>]*>Studio North<\/h2>/);
+  assert.match(html, /href="https:\/\/webflow\.com\/templates\/designers\/studio-north"[^>]*aria-label="All 23 templates by Studio North \(opens in a new tab\)"/);
+  assert.match(html, /Clean, responsive designs for software teams\./);
+  assert.match(html, /href="https:\/\/www\.studionorth\.example\/"[^>]*>studionorth\.example /);
+  assert.match(html, />Picked by the creator</);
+  assert.match(html, /class="tmfeatured-pick" href="https:\/\/webflow\.com\/templates\/html\/avoora-website-template" target="_blank" rel="noopener noreferrer" aria-label="Avoora, \$79 USD \(opens in a new tab\)"/);
+  assert.match(html, /class="tmfeatured-pick-price">\$79 USD</);
+  assert.match(html, /aria-label="Everglow \(opens in a new tab\)"><span class="tmfeatured-pick-thumb" aria-hidden="true">/);
+  assert.match(html, /href="https:\/\/studionorth\.example\/support"[^>]*aria-label="Contact Studio North \(opens in a new tab\)"/);
+  assert.match(html, /Template questions and setup help come from the creator\./);
+  assert.doesNotMatch(html, /Template details/);
+});
+
+test('shows each creator link only when its field is safe', () => {
+  const html = renderSidePanel({
+    creator: {
+      name: 'Studio North',
+      profileUrl: 'https://profiles.example.com/studio-north',
+      websiteUrl: 'http://studionorth.example/',
+      supportUrl: 'javascript:alert(1)',
+      supportText: 'Write to us.',
+      picks: [
+        { name: 'Off Marketplace', url: 'https://store.example.com/template' },
+        { name: 'Script', url: 'javascript:alert(2)' },
+      ],
+    },
+    initialSideView: 'creator',
+  });
+
+  assert.match(html, /<h2[^>]*>Studio North<\/h2>/);
+  assert.doesNotMatch(html, /example\.com|studionorth\.example|javascript:/i);
+  assert.doesNotMatch(html, />Website<|Picked by the creator|>Support<|Write to us/);
+
+  assert.equal(safeCreatorUrl('https://studionorth.example/'), 'https://studionorth.example/');
+  assert.equal(safeCreatorUrl('https://user:secret@studionorth.example/'), null);
+  assert.equal(safeCreatorUrl('studionorth.example'), null);
+  assert.equal(safeCreatorUrl('mailto:help@studionorth.example'), null);
+  assert.equal(safeCreatorUrl('mailto:help@studionorth.example', { allowMailto: true }), 'mailto:help@studionorth.example');
+  assert.equal(safeCreatorUrl('mailto:help@studionorth.example?cc=other@x.example', { allowMailto: true }), null);
+});
+
+test('names the website by the host of its own link, and offers email support without a new tab', () => {
+  const html = renderSidePanel({
+    creator: { name: 'Studio North', websiteUrl: 'https://studionorth.example/webflow.com', supportUrl: 'mailto:help@studionorth.example' },
+    initialSideView: 'creator',
+  });
+
+  assert.match(html, />studionorth\.example </);
+  assert.match(html, /<a class="tmfeatured-action" data-compact="true" href="mailto:help@studionorth\.example">Email Studio North<\/a>/);
+  assert.doesNotMatch(html, /All templates|target="_blank"[^>]*>Email/);
+});
+
+test('falls back to Details when the opening view has no data', () => {
+  const html = renderSidePanel({ pages: previewPages, initialSideView: 'creator' });
+
+  assert.match(html, /aria-pressed="true">Details</);
+  assert.match(html, /Template details/);
 });
