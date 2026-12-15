@@ -589,6 +589,11 @@ test('shows each creator link only when its field is safe', () => {
   assert.equal(safeCreatorUrl('mailto:help@studionorth.example'), null);
   assert.equal(safeCreatorUrl('mailto:help@studionorth.example', { allowMailto: true }), 'mailto:help@studionorth.example');
   assert.equal(safeCreatorUrl('mailto:help@studionorth.example?cc=other@x.example', { allowMailto: true }), null);
+  // An escaped "?" must not become a header after the address is decoded.
+  assert.equal(safeCreatorUrl('mailto:help@studionorth.example%3Fbcc=other%2540evil.example', { allowMailto: true }), null);
+  assert.equal(safeCreatorUrl('mailto:help%3Fbcc=other@studionorth.example', { allowMailto: true }), 'mailto:help%3Fbcc%3Dother@studionorth.example');
+  assert.equal(safeCreatorUrl('mailto:first%23tag@studionorth.example', { allowMailto: true }), 'mailto:first%23tag@studionorth.example');
+  assert.equal(safeCreatorUrl('mailto:help@studionorth.example,other@evil.example', { allowMailto: true }), null);
 });
 
 test('names the website by the host of its own link, and offers email support without a new tab', () => {

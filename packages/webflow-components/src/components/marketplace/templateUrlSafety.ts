@@ -110,8 +110,8 @@ export function safePreviewPageUrl(
 
 /**
  * Returns a creator's own link (storefront portfolio or support link). The
- * rule is the storefront service's rule: absolute HTTPS with no embedded
- * credentials or, for support, a mailto with one plain address and no headers.
+ * rule is absolute HTTPS with no embedded credentials or, for support, a
+ * mailto with one plain address and no headers.
  */
 export function safeCreatorUrl(
   value: string | null | undefined,
@@ -132,5 +132,11 @@ export function safeCreatorUrl(
   } catch {
     return null;
   }
-  return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(address) ? `mailto:${address}` : null;
+  const at = address.lastIndexOf('@');
+  const local = address.slice(0, at);
+  const domain = address.slice(at + 1);
+  // The domain is a host name, so it cannot hold "?" headers. The local part
+  // is escaped again, so a decoded "?", "&" or "#" stays part of the address.
+  if (at < 1 || /[\s@,;<>]/.test(local) || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(domain)) return null;
+  return `mailto:${encodeURIComponent(local)}@${domain}`;
 }

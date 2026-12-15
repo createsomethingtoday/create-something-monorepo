@@ -622,7 +622,9 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(review);
     return () => observer?.disconnect();
-  }, [item.id, reviewOpen]);
+    // The review is in the document only in the Details view, so each return
+    // to that view measures the new element.
+  }, [item.id, reviewOpen, activeView]);
 
   const device: FeaturedTemplatePreviewDevice = chosenDevice ?? (mediumWindow ? 'tablet' : 'desktop');
 
