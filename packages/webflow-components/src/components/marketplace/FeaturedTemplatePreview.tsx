@@ -542,6 +542,9 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   ];
   const activeView = sideViews.some((view) => view.id === sideView) ? sideView : 'details';
   const choosePage = (url: string) => {
+    // A page change mounts a new frame. A new attempt gives that frame its own
+    // key, so the load markers of an earlier visit to the page cannot apply.
+    if (url !== frameUrl) setAttempt((current) => current + 1);
     setPageUrl(url);
     // Small windows: the page list is below the frame, so go back up to it.
     dialogRef.current?.querySelector('.tmfeatured-body')?.scrollTo({ top: 0 });
