@@ -4,7 +4,10 @@ import { applyHostInert } from './modalIsolation';
 import { marketplacePrimaryLabel } from './templateDetailOffer';
 import {
   PREVIEW_IFRAME_SANDBOX,
+  safeCreatorUrl,
+  safeImageUrl,
   safeMarketplaceUrl,
+  safePreviewPageUrl,
   safePreviewUrl,
 } from './templateUrlSafety';
 
@@ -34,6 +37,46 @@ export interface FeaturedTemplatePreviewItem {
   styles?: FeaturedTemplatePreviewTerm[];
 }
 
+/** The views of the side panel. Pages and Creator show only when the host passes their data. */
+export type FeaturedTemplatePreviewSideView = 'details' | 'pages' | 'creator';
+
+/** One page of the published template site. */
+export interface FeaturedTemplatePreviewPage {
+  name: string;
+  /** Path on the preview site, for example "/pricing". A page on another origin is dropped. */
+  path: string;
+  thumbnailUrl?: string | null;
+}
+
+/** A template the creator picked for their storefront. */
+export interface FeaturedTemplatePreviewCreatorPick {
+  name: string;
+  /** Marketplace detail page of the template. */
+  url: string;
+  thumbnailUrl?: string | null;
+  priceLabel?: string | null;
+  note?: string | null;
+}
+
+/**
+ * Creator identity plus the creator's published storefront fields. Each part
+ * of the Creator view shows only when its field has a safe value.
+ */
+export interface FeaturedTemplatePreviewCreator {
+  name: string;
+  avatarUrl?: string | null;
+  /** Marketplace profile of the creator. */
+  profileUrl?: string | null;
+  templateCount?: number | null;
+  positioning?: string | null;
+  /** The creator's own site (storefront portfolio link). HTTPS only. */
+  websiteUrl?: string | null;
+  /** Storefront support link: HTTPS, or mailto with one plain address. */
+  supportUrl?: string | null;
+  supportText?: string | null;
+  picks?: FeaturedTemplatePreviewCreatorPick[];
+}
+
 export interface FeaturedTemplatePreviewProps {
   item: FeaturedTemplatePreviewItem;
   index: number;
@@ -46,6 +89,14 @@ export interface FeaturedTemplatePreviewProps {
   onNavigate: (direction: -1 | 1) => void;
   onPrimaryAction?: () => void;
   onOpenSite?: () => void;
+  /** Pages of the template. With at least one safe page the side panel offers the Pages view. */
+  pages?: FeaturedTemplatePreviewPage[];
+  /** Utility pages (style guide, 404), shown apart from the page thumbnails. */
+  utilityPages?: FeaturedTemplatePreviewPage[];
+  /** Creator identity and storefront fields. With a name the side panel offers the Creator view. */
+  creator?: FeaturedTemplatePreviewCreator | null;
+  /** The view the side panel opens with. A view without data falls back to Details. */
+  initialSideView?: FeaturedTemplatePreviewSideView;
 }
 
 export function shouldResetFeaturedPreviewLoad(previousItemId: string, nextItemId: string): boolean {
@@ -220,6 +271,47 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
 .tmfeatured-detail-row dt { color: #4a4a4a; font-size: 13px; line-height: 1.4; }
 .tmfeatured-detail-row dd { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; color: #080808; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .tmfeatured-detail-pill { min-height: 24px; padding: 2px 8px; border: 1px solid #e6e6e6; border-radius: 4px; background: #f7f7f7; font-size: 12px; font-weight: 600; line-height: 18px; }
+/* Side panel views (Details, Pages, Creator). The switch reuses the device switch buttons. */
+.tmfeatured-tabbar { position: sticky; top: -16px; z-index: 2; margin: -16px -24px 16px; padding: 12px 24px; border-bottom: 1px solid #ececec; background: #fff; }
+.tmfeatured-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 3px; border-radius: 7px; background: #f2f2f2; }
+.tmfeatured-tabs .tmfeatured-device { min-width: 0; }
+.tmfeatured-tabbar + .tmfeatured-details { margin-top: 0; }
+.tmfeatured-tab-count { color: #5f5f5f; font-variant-numeric: tabular-nums; }
+/* The head row names the page in the frame on a desktop and on a phone. */
+.tmfeatured-pages-head { align-items: baseline; padding-top: 8px; }
+.tmfeatured-pages-viewing { overflow: hidden; min-width: 0; margin: 0; color: #4a4a4a; font-size: 13px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.tmfeatured-pages-viewing strong { color: #080808; font-weight: 600; }
+.tmfeatured-pages-cue { display: none; margin: 8px 0 0; color: #4a4a4a; font-size: 13px; line-height: 1.4; }
+.tmfeatured-pages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; margin: 0; padding: 0; list-style: none; }
+.tmfeatured-pages-utility { position: sticky; bottom: 0; z-index: 1; margin: 10px -24px 0; padding: 12px 24px 12px; border-top: 1px solid #ececec; background: #fff; }
+.tmfeatured-pages-utility-label { margin: 0 0 8px; color: #4a4a4a; font-size: 13px; font-weight: 400; line-height: 1.4; }
+.tmfeatured-page { display: grid; width: 100%; gap: 6px; padding: 0; border: 0; color: #080808; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.tmfeatured-page:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; }
+.tmfeatured-page-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; background: #f2f2f2; box-shadow: 0 0 0 1px #d8d8d8; object-fit: cover; object-position: top; }
+.tmfeatured-page:hover .tmfeatured-page-thumb { box-shadow: 0 0 0 1px #b8b8b8; }
+.tmfeatured-page[aria-current="page"] .tmfeatured-page-thumb { box-shadow: 0 0 0 2px #080808; }
+.tmfeatured-page-name { overflow: hidden; color: #3b3b3b; font-size: 13px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.tmfeatured-page[aria-current="page"] .tmfeatured-page-name { color: #080808; }
+.tmfeatured-utility { display: flex; flex-wrap: wrap; gap: 8px; }
+.tmfeatured-action[aria-current="page"] { border-color: #080808; }
+.tmfeatured-creator-name { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.tmfeatured-creator-avatar { width: 32px; height: 32px; flex: 0 0 auto; border-radius: 4px; box-shadow: 0 0 0 1px #d8d8d8; object-fit: cover; }
+.tmfeatured-detail-link { color: #080808; text-decoration: underline; text-underline-offset: 3px; }
+.tmfeatured-picks { display: grid; margin: 0; padding: 0; border-top: 1px solid #ececec; list-style: none; }
+/* The divider is on the list item, so the link can be 8 px wider than the content on each side. */
+.tmfeatured-picks li { border-bottom: 1px solid #ececec; }
+.tmfeatured-pick { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: 12px; margin: 0 -8px; padding: 10px 8px; border-radius: 4px; color: #080808; text-decoration: none; }
+/* The full row is one link: the grey of the view switch track on hover, the grey of the stage on press. */
+.tmfeatured-pick:hover { background: #f2f2f2; }
+.tmfeatured-pick:active { background: #e9e9e9; }
+.tmfeatured-pick-body { display: block; min-width: 0; }
+.tmfeatured-pick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tmfeatured-pick:hover .tmfeatured-pick-name { text-decoration-thickness: 2px; }
+.tmfeatured-pick:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; }
+.tmfeatured-pick-thumb { display: block; width: 96px; aspect-ratio: 16 / 10; border-radius: 4px; background: #f2f2f2; box-shadow: 0 0 0 1px #d8d8d8; object-fit: cover; object-position: top; }
+.tmfeatured-pick-name { display: block; font-size: 13px; font-weight: 600; line-height: 1.4; text-decoration: underline; text-underline-offset: 3px; }
+.tmfeatured-pick-note { display: block; margin-top: 2px; color: #4a4a4a; font-size: 13px; line-height: 1.4; }
+.tmfeatured-pick-price { font-size: 13px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
 @media (min-width: 992px) and (max-width: 1139px) {
   .tmfeatured-pager-label:not([data-keep="true"]) { display: none; }
   .tmfeatured-pager .tmfeatured-button { min-width: 40px; }
@@ -232,6 +324,9 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
   .tmfeatured-body { display: block; overflow: auto; }
   .tmfeatured-stage { height: max(360px, calc((100vh - 128px) * .64)); height: max(360px, calc((100dvh - 128px) * .64)); }
   .tmfeatured-side { overflow: visible; padding: 16px 16px 20px; border-top: 1px solid #dedede; border-left: 0; }
+  .tmfeatured-tabbar { top: 0; margin: -16px -16px 16px; padding: 12px 16px; }
+  .tmfeatured-pages { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .tmfeatured-pages-utility { position: static; margin: 16px 0 0; padding: 12px 0 0; }
   .tmfeatured-button,
   .tmfeatured-action,
   .tmfeatured-action[data-compact="true"] { min-height: 44px; }
@@ -247,6 +342,18 @@ const FEATURED_TEMPLATE_PREVIEW_STYLES = `
   .tmfeatured-pager { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .tmfeatured-caption { min-height: 60px; }
   .tmfeatured-toolbar .tmfeatured-action[data-primary="true"] { min-width: 0; }
+  /* On a phone the Pages view is one strip that fits above the bottom bar. */
+  .tmfeatured-tabbar { margin-bottom: 12px; padding: 8px 16px; }
+  .tmfeatured-pages-head { margin-bottom: 8px; padding-top: 0; }
+  .tmfeatured-pages-wrap { position: relative; }
+  .tmfeatured-pages-wrap::after { content: ""; position: absolute; top: 0; right: -16px; bottom: 0; width: 28px; background: linear-gradient(to right, rgba(255,255,255,0), #fff); pointer-events: none; }
+  .tmfeatured-pages-scroller { display: flex; gap: 12px; margin: 0 -16px; padding: 2px 16px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-left: 16px; scrollbar-width: none; }
+  .tmfeatured-pages-scroller::-webkit-scrollbar { display: none; }
+  .tmfeatured-pages { display: flex; flex: 0 0 auto; gap: 10px; }
+  .tmfeatured-pages li { flex: 0 0 132px; scroll-snap-align: start; }
+  .tmfeatured-pages-utility { flex: 0 0 auto; margin: 0; padding: 0 16px 0 12px; border-top: 0; border-left: 1px solid #ececec; }
+  .tmfeatured-utility { flex-wrap: nowrap; }
+  .tmfeatured-pages-cue { display: block; margin-top: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tmfeatured-loading-bar::after { width: 100%; animation: none; opacity: .5; }
@@ -273,6 +380,71 @@ const DEVICE_LABELS: Record<FeaturedTemplatePreviewViewportMode, string> = {
   fit: 'Your screen',
 };
 
+interface ResolvedPreviewPage {
+  name: string;
+  url: string;
+  thumbnailUrl: string | null;
+}
+
+/** Keeps the pages that resolve to the preview site's own origin, once each. */
+function resolvePreviewPages(
+  previewUrl: string | null,
+  pages: FeaturedTemplatePreviewPage[] | undefined,
+): ResolvedPreviewPage[] {
+  const seen = new Set<string>();
+  const resolved: ResolvedPreviewPage[] = [];
+  for (const page of pages ?? []) {
+    const name = page.name?.trim();
+    const url = safePreviewPageUrl(previewUrl, page.path);
+    if (!name || !url || seen.has(url)) continue;
+    seen.add(url);
+    resolved.push({ name, url, thumbnailUrl: safeImageUrl(page.thumbnailUrl) });
+  }
+  return resolved;
+}
+
+function countLabel(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** Copies only safe values, so an unsafe link is left out and never rendered. */
+function resolvePreviewCreator(creator: FeaturedTemplatePreviewCreator | null | undefined) {
+  const name = creator?.name?.trim();
+  if (!creator || !name) return null;
+  const websiteHref = safeCreatorUrl(creator.websiteUrl);
+  const supportHref = safeCreatorUrl(creator.supportUrl, { allowMailto: true });
+  const templateCount =
+    typeof creator.templateCount === 'number' && creator.templateCount > 0 ? creator.templateCount : null;
+  const seen = new Set<string>();
+  return {
+    name,
+    avatarUrl: safeImageUrl(creator.avatarUrl),
+    profileUrl: safeMarketplaceUrl(creator.profileUrl),
+    allTemplatesLabel: templateCount ? `All ${countLabel(templateCount, 'template')}` : 'All templates',
+    positioning: creator.positioning?.trim() || null,
+    // The label is the host of the link itself, so it cannot name another site.
+    website: websiteHref
+      ? { href: websiteHref, label: new URL(websiteHref).hostname.replace(/^www\./, '') }
+      : null,
+    support: supportHref
+      ? { href: supportHref, email: supportHref.startsWith('mailto:'), text: creator.supportText?.trim() || null }
+      : null,
+    picks: (creator.picks ?? []).flatMap((pick) => {
+      const pickName = pick.name?.trim();
+      const url = safeMarketplaceUrl(pick.url);
+      if (!pickName || !url || seen.has(url)) return [];
+      seen.add(url);
+      return [{
+        name: pickName,
+        url,
+        thumbnailUrl: safeImageUrl(pick.thumbnailUrl),
+        priceLabel: pick.priceLabel?.trim() || null,
+        note: pick.note?.trim() || null,
+      }];
+    }),
+  };
+}
+
 const NEW_TAB_MARK = <span className="tmfeatured-action-new-tab" aria-hidden="true">↗</span>;
 
 export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = ({
@@ -287,7 +459,20 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
   onNavigate,
   onPrimaryAction,
   onOpenSite,
+  pages,
+  utilityPages,
+  creator = null,
+  initialSideView = 'details',
 }) => {
+  // The view of the side panel, and the page of the preview site in the frame
+  // (null is the template's own preview address).
+  const [sideView, setSideView] = useState<FeaturedTemplatePreviewSideView>(initialSideView);
+  const [pageUrl, setPageUrl] = useState<string | null>(null);
+  const pagesTitleId = useId();
+  const utilityTitleId = useId();
+  const creatorTitleId = useId();
+  const picksTitleId = useId();
+  const supportTitleId = useId();
   const [chosenDevice, setDevice] = useState<FeaturedTemplatePreviewDevice | null>(null);
   const [mediumWindow, setMediumWindow] = useState(false);
   const [moreBelow, setMoreBelow] = useState(false);
@@ -340,8 +525,31 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
     setAttempt(0);
     setLoadedKey(null);
     setSlowKey(null);
+    setPageUrl(null);
+    setSideView('details');
   }
-  const frameKey = `${item.id}:${attempt}`;
+  // The frame shows the chosen page of the same preview site.
+  const sitePages = resolvePreviewPages(previewUrl, pages);
+  const siteUtilityPages = sitePages.length ? resolvePreviewPages(previewUrl, utilityPages) : [];
+  const allSitePages = [...sitePages, ...siteUtilityPages];
+  const frameUrl = allSitePages.find((page) => page.url === pageUrl)?.url ?? previewUrl;
+  const currentPage = allSitePages.find((page) => page.url === frameUrl) ?? null;
+  const creatorView = resolvePreviewCreator(creator);
+  const sideViews: Array<{ id: FeaturedTemplatePreviewSideView; label: string; count?: number }> = [
+    { id: 'details', label: 'Details' },
+    ...(sitePages.length ? [{ id: 'pages' as const, label: 'Pages', count: sitePages.length }] : []),
+    ...(creatorView ? [{ id: 'creator' as const, label: 'Creator' }] : []),
+  ];
+  const activeView = sideViews.some((view) => view.id === sideView) ? sideView : 'details';
+  const choosePage = (url: string) => {
+    // A page change mounts a new frame. A new attempt gives that frame its own
+    // key, so the load markers of an earlier visit to the page cannot apply.
+    if (url !== frameUrl) setAttempt((current) => current + 1);
+    setPageUrl(url);
+    // Small windows: the page list is below the frame, so go back up to it.
+    dialogRef.current?.querySelector('.tmfeatured-body')?.scrollTo({ top: 0 });
+  };
+  const frameKey = frameUrl && frameUrl !== previewUrl ? `${item.id}:${attempt}:${frameUrl}` : `${item.id}:${attempt}`;
   const previewLoaded = loadedKey === frameKey;
   const previewSlow = slowKey === frameKey && !previewLoaded;
 
@@ -402,7 +610,7 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
       side.removeEventListener('scroll', update);
       observer?.disconnect();
     };
-  }, [item.id]);
+  }, [item.id, activeView]);
 
   // A review far longer than usual is shown in part, with the whole text one
   // press away, so the template details stay in view. The text is never cut
@@ -417,7 +625,9 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(review);
     return () => observer?.disconnect();
-  }, [item.id, reviewOpen]);
+    // The review is in the document only in the Details view, so each return
+    // to that view measures the new element.
+  }, [item.id, reviewOpen, activeView]);
 
   const device: FeaturedTemplatePreviewDevice = chosenDevice ?? (mediumWindow ? 'tablet' : 'desktop');
 
@@ -518,7 +728,7 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
     <a
       className="tmfeatured-action tmfeatured-action-open-site"
       data-compact={compact ? 'true' : undefined}
-      href={previewUrl}
+      href={frameUrl ?? previewUrl}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`Open ${item.name} live preview (opens in a new tab)`}
@@ -656,7 +866,7 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                       ref={frameRef}
                       className="tmfeatured-frame"
                       data-preview-device={viewportMode}
-                      src={previewUrl}
+                      src={frameUrl ?? previewUrl}
                       sandbox={PREVIEW_IFRAME_SANDBOX}
                       referrerPolicy="no-referrer"
                       tabIndex={-1}
@@ -694,7 +904,190 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
           </div>
 
           <aside ref={sideRef} className="tmfeatured-side" data-more={moreBelow ? 'true' : undefined}>
-            {reviewerFeedback ? (
+            {sideViews.length > 1 ? (
+              <div className="tmfeatured-tabbar">
+                <div className="tmfeatured-tabs" role="group" aria-label="Side panel view">
+                  {sideViews.map((view) => (
+                    <button
+                      key={view.id}
+                      type="button"
+                      className="tmfeatured-device"
+                      aria-pressed={activeView === view.id}
+                      onClick={() => setSideView(view.id)}
+                    >
+                      {view.label}
+                      {view.count ? <span className="tmfeatured-tab-count">{view.count}</span> : null}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {activeView === 'pages' ? (
+              <section className="tmfeatured-details" aria-labelledby={pagesTitleId}>
+                <div className="tmfeatured-details-head tmfeatured-pages-head">
+                  <h2 id={pagesTitleId} className="tmfeatured-details-heading">{countLabel(sitePages.length, 'page')}</h2>
+                  {currentPage ? (
+                    <p className="tmfeatured-pages-viewing">Viewing <strong>{currentPage.name}</strong></p>
+                  ) : null}
+                </div>
+                <div className="tmfeatured-pages-wrap">
+                  {/* Desktop: a grid with the utility pages fixed at the panel's lower edge. Phone: one strip. */}
+                  <div className="tmfeatured-pages-scroller">
+                    <ul className="tmfeatured-pages">
+                      {sitePages.map((page) => (
+                        <li key={page.url}>
+                          <button
+                            type="button"
+                            className="tmfeatured-page"
+                            aria-current={page.url === frameUrl ? 'page' : undefined}
+                            onClick={() => choosePage(page.url)}
+                          >
+                            {page.thumbnailUrl ? (
+                              <img className="tmfeatured-page-thumb" src={page.thumbnailUrl} alt="" loading="lazy" />
+                            ) : (
+                              <span className="tmfeatured-page-thumb" aria-hidden="true" />
+                            )}
+                            <span className="tmfeatured-page-name">{page.name}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {siteUtilityPages.length ? (
+                      <div className="tmfeatured-pages-utility">
+                        <h3 id={utilityTitleId} className="tmfeatured-pages-utility-label">Utility pages</h3>
+                        <div className="tmfeatured-utility" role="group" aria-labelledby={utilityTitleId}>
+                          {siteUtilityPages.map((page) => (
+                            <button
+                              key={page.url}
+                              type="button"
+                              className="tmfeatured-action"
+                              data-compact="true"
+                              aria-current={page.url === frameUrl ? 'page' : undefined}
+                              onClick={() => choosePage(page.url)}
+                            >
+                              {page.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+                {sitePages.length > 2 || siteUtilityPages.length ? (
+                  <p className="tmfeatured-pages-cue">
+                    Swipe to see all {countLabel(sitePages.length, 'page')}
+                    {siteUtilityPages.length ? ` and ${countLabel(siteUtilityPages.length, 'utility page')}` : ''}.
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+            {activeView === 'creator' && creatorView ? (
+              <>
+                <section className="tmfeatured-details" aria-labelledby={creatorTitleId}>
+                  <div className="tmfeatured-details-head">
+                    <div className="tmfeatured-creator-name">
+                      {creatorView.avatarUrl ? (
+                        <img className="tmfeatured-creator-avatar" src={creatorView.avatarUrl} alt="" />
+                      ) : null}
+                      <h2 id={creatorTitleId} className="tmfeatured-details-heading">{creatorView.name}</h2>
+                    </div>
+                    {creatorView.profileUrl ? (
+                      <a
+                        className="tmfeatured-action"
+                        data-compact="true"
+                        href={creatorView.profileUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`${creatorView.allTemplatesLabel} by ${creatorView.name} (opens in a new tab)`}
+                      >
+                        {creatorView.allTemplatesLabel} {NEW_TAB_MARK}
+                      </a>
+                    ) : null}
+                  </div>
+                  {creatorView.positioning ? (
+                    <p className="tmfeatured-details-summary">{creatorView.positioning}</p>
+                  ) : null}
+                  {creatorView.website ? (
+                    <dl className="tmfeatured-detail-list">
+                      <div className="tmfeatured-detail-row">
+                        <dt>Website</dt>
+                        <dd>
+                          <a
+                            className="tmfeatured-detail-link"
+                            href={creatorView.website.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${creatorView.website.label}, website of ${creatorView.name} (opens in a new tab)`}
+                          >
+                            {creatorView.website.label} {NEW_TAB_MARK}
+                          </a>
+                        </dd>
+                      </div>
+                    </dl>
+                  ) : null}
+                </section>
+                {creatorView.picks.length ? (
+                  <section className="tmfeatured-details" aria-labelledby={picksTitleId}>
+                    <div className="tmfeatured-details-head">
+                      <h2 id={picksTitleId} className="tmfeatured-details-heading">Picked by the creator</h2>
+                    </div>
+                    <ul className="tmfeatured-picks">
+                      {creatorView.picks.map((pick) => (
+                        <li key={pick.url}>
+                          <a
+                            className="tmfeatured-pick"
+                            href={pick.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${[pick.name, pick.priceLabel].filter(Boolean).join(', ')} (opens in a new tab)`}
+                          >
+                            {pick.thumbnailUrl ? (
+                              <img className="tmfeatured-pick-thumb" src={pick.thumbnailUrl} alt="" loading="lazy" />
+                            ) : (
+                              <span className="tmfeatured-pick-thumb" aria-hidden="true" />
+                            )}
+                            <span className="tmfeatured-pick-body">
+                              <span className="tmfeatured-pick-head">
+                                <span className="tmfeatured-pick-name">{pick.name} {NEW_TAB_MARK}</span>
+                                {pick.priceLabel ? <span className="tmfeatured-pick-price">{pick.priceLabel}</span> : null}
+                              </span>
+                              {pick.note ? <span className="tmfeatured-pick-note">{pick.note}</span> : null}
+                            </span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+                {creatorView.support ? (
+                  <section className="tmfeatured-details" aria-labelledby={supportTitleId}>
+                    <div className="tmfeatured-details-head">
+                      <h2 id={supportTitleId} className="tmfeatured-details-heading">Support</h2>
+                      {creatorView.support.email ? (
+                        <a className="tmfeatured-action" data-compact="true" href={creatorView.support.href}>
+                          Email {creatorView.name}
+                        </a>
+                      ) : (
+                        <a
+                          className="tmfeatured-action"
+                          data-compact="true"
+                          href={creatorView.support.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Contact ${creatorView.name} (opens in a new tab)`}
+                        >
+                          Contact {creatorView.name} {NEW_TAB_MARK}
+                        </a>
+                      )}
+                    </div>
+                    {creatorView.support.text ? (
+                      <p className="tmfeatured-details-summary">{creatorView.support.text}</p>
+                    ) : null}
+                  </section>
+                ) : null}
+              </>
+            ) : null}
+            {activeView === 'details' && reviewerFeedback ? (
               <section className="tmfeatured-feedback" aria-labelledby={feedbackTitleId}>
                 <p className="tmfeatured-feedback-kicker">
                   <span className="tmfeatured-feedback-mark" aria-hidden="true">✓</span>
@@ -714,7 +1107,7 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                 ) : null}
               </section>
             ) : null}
-            {hasDetails || detailUrl ? (
+            {activeView === 'details' && (hasDetails || detailUrl) ? (
               <section className="tmfeatured-details" aria-labelledby={detailsTitleId}>
                 <div className="tmfeatured-details-head">
                   <h2 id={detailsTitleId} className="tmfeatured-details-heading">Template details</h2>
@@ -745,7 +1138,8 @@ export const FeaturedTemplatePreview: React.FC<FeaturedTemplatePreviewProps> = (
                 ) : null}
               </section>
             ) : null}
-            <div className="tmfeatured-side-end" aria-hidden="true" />
+            {/* In the Pages view the utility pages are the panel's lower edge. */}
+            {activeView === 'pages' ? null : <div className="tmfeatured-side-end" aria-hidden="true" />}
           </aside>
         </div>
         <p className="tmfeatured-sr" aria-live="polite">

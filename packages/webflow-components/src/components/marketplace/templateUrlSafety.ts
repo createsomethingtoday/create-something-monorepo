@@ -85,3 +85,58 @@ export function safeImageUrl(value: string | null | undefined): string | null {
   const url = parseHttpsUrl(value);
   return url ? url.toString() : null;
 }
+
+/**
+ * Returns one page of a published template site. The page must stay on the
+ * site's own origin, so a page list cannot point the preview frame at another
+ * host. `previewUrl` is a value `safePreviewUrl` returned.
+ */
+export function safePreviewPageUrl(
+  previewUrl: string | null | undefined,
+  path: string | null | undefined,
+): string | null {
+  if (!previewUrl || typeof path !== 'string') return null;
+  const trimmed = path.trim();
+  // One leading slash only: a browser reads "//host" and "/\host" as another origin.
+  if (!/^\/(?![/\\])/.test(trimmed)) return null;
+  try {
+    const base = new URL(previewUrl);
+    const url = new URL(trimmed, base);
+    return url.origin === base.origin ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns a creator's own link (storefront portfolio or support link). The
+ * rule is absolute HTTPS with no embedded credentials or, for support, a
+ * mailto with one plain address and no headers.
+ */
+export function safeCreatorUrl(
+  value: string | null | undefined,
+  options: { allowMailto?: boolean } = {},
+): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol === 'https:') return url.username || url.password ? null : url.toString();
+  if (!options.allowMailto || url.protocol !== 'mailto:' || url.search) return null;
+  let address: string;
+  try {
+    address = decodeURIComponent(url.pathname);
+  } catch {
+    return null;
+  }
+  const at = address.lastIndexOf('@');
+  const local = address.slice(0, at);
+  const domain = address.slice(at + 1);
+  // The domain is a host name, so it cannot hold "?" headers. The local part
+  // is escaped again, so a decoded "?", "&" or "#" stays part of the address.
+  if (at < 1 || /[\s@,;<>]/.test(local) || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(domain)) return null;
+  return `mailto:${encodeURIComponent(local)}@${domain}`;
+}
