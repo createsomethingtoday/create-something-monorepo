@@ -221,6 +221,50 @@ assert.deepEqual(Array.from(reads, (entry) => entry.id), ['unrecognized']);
 const writes = sandbox.describeUnapprovedGsapScript("el.innerHTML += '<b>x</b>';");
 assert.deepEqual(Array.from(writes, (entry) => entry.id), ['markup']);
 
+// A script that only reads the page address is not told that it changes it.
+const addressRead = run(`gsap.from('.material-card', { opacity: 0, y: 16, stagger: 0.05 });
+const initialFilters = new URLSearchParams(location.search);
+const keyword = (initialFilters.get('q') || '').toLowerCase();
+const active = initialFilters.getAll('filter');
+const cards = document.querySelectorAll('.material-card');
+const inputs = document.querySelectorAll('[data-filter]');
+function matches(card) {
+  const name = card.getAttribute('data-name').toLowerCase();
+  const tags = card.getAttribute('data-tags').split(',');
+  return name.includes(keyword) && active.every((tag) => tags.includes(tag));
+}
+function apply() {
+  cards.forEach((card) => {
+    card.hidden = !matches(card);
+  });
+}
+inputs.forEach((input) => {
+  input.checked = active.includes(input.value);
+  input.addEventListener('change', apply);
+});
+apply();`);
+assert.equal(addressRead.passed, false, 'a filter script that reads the page address stays flagged');
+assert.deepEqual(ids(addressRead), ['url-read']);
+const [urlRead] = mixed(addressRead)[0].guidance;
+assert.equal(urlRead.reason, 'It reads the page address.');
+assert.equal(urlRead.line, 'const initialFilters = new URLSearchParams(location.search);');
+const urlIds = (script) => Array.from(sandbox.describeUnapprovedGsapScript(script), (entry) => entry.id);
+assert.deepEqual(urlIds("if (window.location.pathname === '/materials' || location.hash == '#a') start();"), ['url-read']);
+// A write to the page address, a link or a source is still a write.
+for (const write of [
+  "window.location.href = '/thanks';",
+  "location = '/thanks';",
+  "location.hash += 'x';",
+  "location.assign('/thanks');",
+  'document.location.replace(next);',
+  'location.reload();',
+  'link.href = next;'
+]) {
+  assert.deepEqual(urlIds(write), ['url-write'], write);
+}
+// A script that does both gets both entries.
+assert.deepEqual(urlIds("const next = '/sample' + location.search;\nlocation.href = next;"), ['url-write', 'url-read']);
+
 // Scripts that pass carry no guidance.
 const valid = run(`gsap.to('.hero', { opacity: 1, duration: 1 });`);
 assert.equal(valid.passed, true);

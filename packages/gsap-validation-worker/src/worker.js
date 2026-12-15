@@ -1095,9 +1095,17 @@ var GSAP_GUIDANCE_RULES = [
   },
   {
     id: "url-write",
-    pattern: /\.(?:src|href|srcdoc|action)\s*\+?=(?!=)|\blocation\b/,
+    pattern: /\.(?:src|href|srcdoc|action)\s*\+?=(?!=)|\blocation\s*\+?=(?!=)|\blocation\.[\w$]+\s*\+?=(?!=)|\blocation\.(?:assign|replace|reload)\s*\(/,
     reason: "It changes a link, a source, or the page address.",
     fix: "Set links and sources in the Designer."
+  },
+  {
+    // Any other use of `location` is a read. Together with "url-write" this
+    // names the same lines as before; only the words differ.
+    id: "url-read",
+    pattern: /\blocation\b(?!\s*\+?=(?!=)|\.[\w$]+\s*\+?=(?!=)|\.(?:assign|replace|reload)\s*\()/,
+    reason: "It reads the page address.",
+    fix: "Remove it. Custom code in a template can only animate with GSAP."
   },
   {
     id: "non-gsap-animation",
