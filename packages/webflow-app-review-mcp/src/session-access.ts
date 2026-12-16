@@ -123,6 +123,8 @@ type ToolRegistration = Parameters<typeof registerTools>;
 
 export interface SessionDeps {
   env: { maskCredentialsForReviewers?: string; fallbackActor?: string };
+  /** True when the Airtable automation sends the decision feedback (REVIEW_COMMENTS_DECISIONS=airtable). */
+  decisionFeedbackByAutomation?: boolean;
   getClient: ToolRegistration[1];
   getZendesk: ToolRegistration[3];
   getReviewComments: ToolRegistration[4];
@@ -186,6 +188,7 @@ export function registerSession(server: McpServer, props: SessionProps | undefin
       audit: deps.audit,
       proposals: options.proposalsEnabled ? deps.proposals : null,
       sessionTool,
+      decisionFeedbackByAutomation: deps.decisionFeedbackByAutomation,
     },
   );
   registerPrompts(server, profile);
