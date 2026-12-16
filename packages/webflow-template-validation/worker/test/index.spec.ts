@@ -3991,6 +3991,146 @@ describe('validation start: Template CLI version and rate limit', () => {
 	});
 });
 
+describe('requests through the Marketplace Validator Gateway', () => {
+	const WORKER_BASE = 'https://validation-worker.createsomething.workers.dev';
+	const GATEWAY_BASE = 'https://webflow-asset-dashboard.webflow.io/tools/validator';
+	const KEY = 'gateway-test-key-0001';
+	// The one address that Cloudflare sets on each request from another Worker.
+	const GATEWAY_ADDRESS = '2a06:98c0:3600::103';
+	const CREATOR_A = '203.0.113.50';
+	const CREATOR_B = '2001:db8::b';
+	const gatewayEnv = { VALIDATOR_GATEWAY_KEY: KEY, VALIDATOR_GATEWAY_PUBLIC_BASE: `${GATEWAY_BASE}/` };
+
+	/** A counter store stand-in: one counter for each name, limit of 10 starts, and a record of the names. */
+	function startCounters() {
+		const counts = new Map<string, number>();
+		const REVIEW_JOBS_DO = {
+			idFromName: (name: string) => name,
+			get: (name: string) => ({
+				fetch: async () => {
+					counts.set(name, (counts.get(name) ?? 0) + 1);
+					return new Response(JSON.stringify({ limited: (counts.get(name) ?? 0) > 10 }), {
+						headers: { 'Content-Type': 'application/json' }
+					});
+				}
+			})
+		};
+		return { counts, REVIEW_JOBS_DO };
+	}
+	const counterName = async (address: string) => `start-limit:${await sha256ForTest(address)}`;
+
+	// No designerData: a request that passes the checks stops at 400 and starts no job.
+	const start = (headers: Record<string, string>) =>
+		new Request(`${WORKER_BASE}/app-validator/review/start`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': GATEWAY_ADDRESS, ...headers },
+			body: JSON.stringify({ siteUrl: 'https://example.webflow.io' })
+		});
+	const fromGateway = (creatorAddress: string, key = KEY) => ({
+		'X-Validator-Gateway-Key': key,
+		'X-Validator-Gateway-Client-Address': creatorAddress
+	});
+
+	it('counts starts for each creator address, not for the address of the gateway', async () => {
+		const { counts, REVIEW_JOBS_DO } = startCounters();
+		const env = { ...gatewayEnv, REVIEW_JOBS_DO } as any;
+		for (let i = 0; i < 10; i += 1) {
+			expect((await worker.fetch(start(fromGateway(CREATOR_A)), env, createExecutionContext())).status).toBe(400);
+		}
+		const eleventh = await worker.fetch(start(fromGateway(CREATOR_A)), env, createExecutionContext());
+		expect(eleventh.status).toBe(429);
+		expect(((await eleventh.json()) as { reason: string }).reason).toBe('rate_limited');
+
+		// A second creator behind the same gateway is not limited by the first one.
+		expect((await worker.fetch(start(fromGateway(CREATOR_B)), env, createExecutionContext())).status).toBe(400);
+		expect(Object.fromEntries(counts)).toEqual({
+			[await counterName(CREATOR_A)]: 11,
+			[await counterName(CREATOR_B)]: 1
+		});
+	});
+
+	it('ignores the gateway headers with a wrong key, and with no key set on the worker', async () => {
+		const wrongKey = startCounters();
+		await worker.fetch(start(fromGateway(CREATOR_A, 'not-the-key')), { ...gatewayEnv, REVIEW_JOBS_DO: wrongKey.REVIEW_JOBS_DO } as any, createExecutionContext());
+		expect([...wrongKey.counts.keys()]).toEqual([await counterName(GATEWAY_ADDRESS)]);
+
+		const noSecret = startCounters();
+		await worker.fetch(start(fromGateway(CREATOR_A)), { REVIEW_JOBS_DO: noSecret.REVIEW_JOBS_DO } as any, createExecutionContext());
+		expect([...noSecret.counts.keys()]).toEqual([await counterName(GATEWAY_ADDRESS)]);
+	});
+
+	it('uses the request address when the gateway sends no usable creator address', async () => {
+		const { counts, REVIEW_JOBS_DO } = startCounters();
+		const env = { ...gatewayEnv, REVIEW_JOBS_DO } as any;
+		await worker.fetch(start(fromGateway('203.0.113.50, 198.51.100.1')), env, createExecutionContext());
+		await worker.fetch(start({ 'X-Validator-Gateway-Key': KEY }), env, createExecutionContext());
+		expect(Object.fromEntries(counts)).toEqual({ [await counterName(GATEWAY_ADDRESS)]: 2 });
+	});
+
+	it('names the gateway address in the update message for an old Template CLI', async () => {
+		const old = { 'X-Template-Cli-Version': '0.1.0' };
+		const viaGateway = await worker.fetch(start({ ...old, ...fromGateway(CREATOR_A) }), gatewayEnv as any, createExecutionContext());
+		expect(viaGateway.status).toBe(426);
+		expect(((await viaGateway.json()) as { error: string }).error).toContain(`npm install -g ${GATEWAY_BASE}/cli/wf-template-validate.tgz`);
+
+		const direct = await worker.fetch(start(old), gatewayEnv as any, createExecutionContext());
+		expect(((await direct.json()) as { error: string }).error).toContain(`npm install -g ${WORKER_BASE}/cli/wf-template-validate.tgz`);
+	});
+
+	it('gives run links on the gateway address to a gateway request, and on the worker address to a direct request', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('<html><head><title>Home</title></head><body><h1>Home</h1></body></html>', { headers: { 'content-type': 'text/html' } }))
+		);
+		const startedRun = async (headers: Record<string, string>) => {
+			const ctx = createExecutionContext();
+			const response = await worker.fetch(
+				new Request(`${WORKER_BASE}/app-validator/review/start`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': GATEWAY_ADDRESS, ...headers },
+					body: JSON.stringify({
+						siteUrl: 'https://gateway-links.webflow.io',
+						pageSlugs: [],
+						designerData: { variables: { collections: [] }, styles: [], components: [], pages: [], assets: [] },
+						checks: ['designer']
+					})
+				}),
+				gatewayEnv as any,
+				ctx
+			);
+			expect(response.status).toBe(202);
+			const body = (await response.json()) as { jobId: string; statusUrl: string; eventsUrl: string };
+			// Let the run end, so no work stays open after the test.
+			await Promise.all((ctx.waitUntil as unknown as { mock: { calls: [Promise<unknown>][] } }).mock.calls.map(([work]) => work));
+			return body;
+		};
+
+		const viaGateway = await startedRun(fromGateway(CREATOR_A));
+		expect(viaGateway.statusUrl).toBe(`${GATEWAY_BASE}/app-validator/review/${viaGateway.jobId}/status`);
+		expect(viaGateway.eventsUrl).toBe(`${GATEWAY_BASE}/app-validator/review/${viaGateway.jobId}/events`);
+
+		const direct = await startedRun({});
+		expect(direct.statusUrl).toBe(`${WORKER_BASE}/app-validator/review/${direct.jobId}/status`);
+		expect(direct.eventsUrl).toBe(`${WORKER_BASE}/app-validator/review/${direct.jobId}/events`);
+	});
+
+	it('keeps the bridge script on the worker address for a gateway request', async () => {
+		const response = await worker.fetch(
+			new Request(`${WORKER_BASE}/app-validator/snippet/install`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Origin: 'https://designer.webflow-ext.com', ...fromGateway(CREATOR_A) },
+				body: JSON.stringify({ siteId: 'site_gateway_bridge', siteName: 'Gateway Bridge', installTarget: 'head', mode: 'manual-fallback' })
+			}),
+			gatewayEnv as any,
+			createExecutionContext()
+		);
+		expect(response.status).toBe(200);
+		const { snippet } = (await response.json()) as { snippet: string };
+		expect(snippet).toContain(`<script src="${WORKER_BASE}/app-validator/snippet/review.js"></script>`);
+		expect(snippet).not.toContain('webflow-asset-dashboard.webflow.io');
+	});
+});
+
 describe('stored runs route (read-only)', () => {
 	const BASE = 'https://validation-worker.createsomething.workers.dev/app-validator/submission/runs';
 	const TOKEN = 'test-admin-token';
