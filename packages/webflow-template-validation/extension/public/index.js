@@ -12,7 +12,7 @@
   }
 
   // src/utils.ts
-  var EXTENSION_VERSION = "1.3.15";
+  var EXTENSION_VERSION = "1.3.16";
   function filterRetiredAccessibilityIssues(issues) {
     return issues.filter((issue) => issue.id !== "color-contrast-violations");
   }
@@ -1026,8 +1026,8 @@
   }
 
   // src/index.ts
-  var WORKER_API_BASE = "https://validation-worker.createsomething.workers.dev";
-  var APP_VALIDATOR_BASE = "https://validation-worker.createsomething.workers.dev";
+  var WORKER_API_BASE = "https://webflow-asset-dashboard.webflow.io/tools/validator";
+  var APP_VALIDATOR_BASE = "https://webflow-asset-dashboard.webflow.io/tools/validator";
   var REVIEW_START_URL = `${APP_VALIDATOR_BASE}/app-validator/review/start`;
   var LEGACY_VALIDATE_URL = `${WORKER_API_BASE}/validate`;
   var NETWORK_TIMEOUT_MS = 3e4;

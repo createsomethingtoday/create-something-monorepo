@@ -57,8 +57,9 @@ import {
 } from '../../shared/designer-enhancements';
 
 // API Configuration
-const WORKER_API_BASE = 'https://validation-worker.createsomething.workers.dev';
-const APP_VALIDATOR_BASE = 'https://validation-worker.createsomething.workers.dev';
+// The Marketplace Validator Gateway on Webflow Cloud. It passes each request to the validation worker.
+const WORKER_API_BASE = 'https://webflow-asset-dashboard.webflow.io/tools/validator';
+const APP_VALIDATOR_BASE = 'https://webflow-asset-dashboard.webflow.io/tools/validator';
 const REVIEW_START_URL = `${APP_VALIDATOR_BASE}/app-validator/review/start`;
 const LEGACY_VALIDATE_URL = `${WORKER_API_BASE}/validate`;
 const NETWORK_TIMEOUT_MS = 30000;

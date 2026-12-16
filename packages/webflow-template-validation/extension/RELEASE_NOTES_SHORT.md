@@ -1,9 +1,9 @@
-# Webflow Way Validator v1.3.15
+# Webflow Way Validator v1.3.16
 
 ## Changes/Fixes
 
-- The submitted run now holds the Custom Code & Site Settings findings (font loading, schema markup, HTML Embed, external script, external stylesheet).
+- The App sends its requests to a Webflow address. No change to checks, findings or the score.
 
 ## Worker pairing
 
-No Worker change.
+The Worker and the Marketplace Validator Gateway must have the shared gateway key before this version is released.

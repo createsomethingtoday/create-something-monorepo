@@ -1,5 +1,14 @@
 # Webflow Way Validator - Release Notes
 
+## Version 1.3.16 - Webflow address for Validator requests
+
+- The App sends its requests to a Webflow address, `webflow-asset-dashboard.webflow.io/tools/validator`. This is the Marketplace Validator Gateway on Webflow Cloud. It passes each request to the same Worker.
+- No change to checks, findings, the score or the data sent to the Worker.
+- The Validator script (the bridge snippet) keeps its address.
+- Worker pairing: the Worker and the gateway must have the shared gateway key before this version is released. Without the key, all creators share one limit of 10 run starts each minute.
+
+---
+
 ## Version 1.3.15 - Custom code findings in the submitted run
 
 - The report and the submitted run now hold the "Custom Code & Site Settings" category from the Worker. Before this version the App dropped it, so a custom-code error (font loading, schema markup, HTML Embed, external script, external stylesheet) showed in the Worker result and the CLI, and not in the run that the App submitted.
