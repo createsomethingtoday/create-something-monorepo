@@ -1483,9 +1483,65 @@ describe('setVersionZendeskTicket', () => {
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(0);
     const result = await client.setVersionZendeskTicket('recAppVersion', '1200001', '1188879');
     const patch = calls.find((c) => c.method === 'PATCH');
-    expect(patch?.body).toEqual({ records: [{ id: 'recAppVersion', fields: { [FIELD_IDS.versions.zendeskTicketId]: '1200001' } }] });
-    expect(patch?.url).toContain('returnFieldsByFieldId=true');
+    expect(patch?.body).toEqual({ returnFieldsByFieldId: true, records: [{ id: 'recAppVersion', fields: { [FIELD_IDS.versions.zendeskTicketId]: '1200001' } }] });
+    expect(patch?.url).not.toContain('returnFieldsByFieldId');
     expect(result.previousTicketId).toBe('1188879');
+  });
+});
+
+describe('write responses keyed by field id', () => {
+  // Airtable reads returnFieldsByFieldId from the body of a POST or PATCH. With the option in the
+  // query string only, it answers with fields keyed by field name. This fake does the same.
+  function airtableLikeFetch(stored: { id: string; createdTime?: string; fields: Record<string, unknown> }) {
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { returnFieldsByFieldId?: boolean; records: Array<{ fields: Record<string, unknown> }> };
+      const fields = { ...stored.fields, ...body.records[0]?.fields };
+      const byName = Object.fromEntries(Object.values(fields).map((value, index) => [`Field name ${index}`, value]));
+      return jsonResponse({ records: [{ ...stored, fields: body.returnFieldsByFieldId === true ? fields : byName }] });
+    });
+  }
+
+  it('returns the full version after a review update', async () => {
+    const reviewer = { id: 'usrReviewer', email: 'reviewer@example.com', name: 'Reviewer' };
+    const fetchFn = airtableLikeFetch(versionRecord('recVersion', reviewer));
+    const client = new AirtableClient({ apiKey: 'token', fetchFn: fetchFn as unknown as typeof fetch });
+
+    const updated = await client.updateVersionReview('recVersion', {
+      review_status: '❌Rejected',
+      rejection_reason: 'Other',
+      rejection_feedback: 'Not ready.',
+    });
+
+    expect(updated).toMatchObject({
+      versionId: 'recVersion',
+      assetId: 'recAsset',
+      versionNumber: 3,
+      reviewType: 'New Asset',
+      reviewStatus: '❌Rejected',
+      rejectionReason: 'Other',
+      rejectionFeedback: 'Not ready.',
+      reviewer: { id: 'usrReviewer' },
+    });
+    const url = new URL(String(fetchFn.mock.calls[0]?.[0]));
+    expect(url.searchParams.has('returnFieldsByFieldId')).toBe(false);
+  });
+
+  it('does not report a written app asset as out of scope', async () => {
+    const fetchFn = airtableLikeFetch(assetRecord('recAsset'));
+    const client = new AirtableClient({ apiKey: 'token', fetchFn: fetchFn as unknown as typeof fetch });
+
+    const updated = await client.updateAssetMetadata('recAsset', { app_name: 'Renamed App' });
+
+    expect(updated).toMatchObject({ assetId: 'recAsset', appName: 'Renamed App', marketplaceStatus: '1️⃣Upcoming🆕' });
+  });
+
+  it('returns the created exception item with its fields', async () => {
+    const fetchFn = airtableLikeFetch({ id: 'recException', fields: {} });
+    const client = new AirtableClient({ apiKey: 'token', fetchFn: fetchFn as unknown as typeof fetch });
+
+    const created = await client.createExceptionItem({ item: 'Missing source maps', asset_version_id: 'recVersion', asset_id: 'recAsset' });
+
+    expect(created).toMatchObject({ exceptionItemId: 'recException', item: 'Missing source maps', assetVersionId: 'recVersion', assetId: 'recAsset' });
   });
 });
 
