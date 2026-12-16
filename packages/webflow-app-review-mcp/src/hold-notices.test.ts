@@ -456,6 +456,23 @@ describe('hold notices', () => {
       expect(store.records.get('recV5')?.draftId).toBeUndefined();
     });
 
+    it('keeps the draft id when the release fails with a service error, and removes the draft when the hold ends', async () => {
+      const store = memoryHoldNotices({ recV5: { ticketId: null, noticeAt: null, reminders: 0, pendingSince: NOW.toISOString() } });
+      const c = commentRoute();
+      c.release.mockRejectedValueOnce(new ReviewCommentsClientError('REVIEW_COMMENTS_UNREACHABLE', 'down', 503));
+      const versions: Record<string, AppReviewVersion> = { recV5: noTicket() };
+      const d = deps({ store, comments: c.route, versions });
+
+      const first = await sendPendingHoldReminders(d);
+      expect(first.errors).toHaveLength(1);
+      expect(store.records.get('recV5')).toMatchObject({ noticeAt: null, draftId: 'c1' });
+
+      versions.recV5 = noTicket({ reviewStatus: '🆕Ready for Review', holdReason: undefined });
+      await sendPendingHoldReminders(d);
+      expect(c.remove).toHaveBeenCalledWith('c1', 'marketplace-bot@webflow.com');
+      expect(c.saved.size).toBe(0);
+    });
+
     it('sends the reminder on the route of the notice', async () => {
       const noticeAt = new Date(NOW.getTime() - 8 * DAY).toISOString();
       const store = memoryHoldNotices({ recV5: { ticketId: null, noticeAt, reminders: 0, route: 'comments' } });

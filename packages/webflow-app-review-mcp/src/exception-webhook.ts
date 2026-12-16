@@ -1119,7 +1119,7 @@ async function sendDeveloperHoldNoticeComment(
       result.actions.push(`hold-notice ${ctx.id} pending: no app record for the comment thread`);
       return;
     }
-    const { outcome, commentId } = await postHoldComment(route, {
+    const { outcome } = await postHoldComment(route, {
       version,
       asset,
       body: renderHoldNoticeMarkdown({
@@ -1128,10 +1128,10 @@ async function sendDeveloperHoldNoticeComment(
         creatorName: ctx.creatorName,
       }),
       requestKey: holdNoticeRequestKey(ctx.id, pending.pendingSince),
+      // The draft id is saved before the release, so the draft is removed if the hold ends before it can go out.
+      onDraft: (draftId) => holdNotices.put(ctx.id, { ...pending, draftId }),
     });
     if (outcome === 'blocked') {
-      // The draft id is kept so the draft is removed if the hold ends before it can go out.
-      await holdNotices.put(ctx.id, { ...pending, draftId: commentId });
       result.actions.push(`hold-notice ${ctx.id} pending: the comment thread holds other drafts`);
       return;
     }

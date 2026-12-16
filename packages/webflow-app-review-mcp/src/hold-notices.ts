@@ -235,6 +235,12 @@ export async function postHoldComment(
     asset: Pick<AppReviewAsset, 'assetId' | 'appName' | 'creatorEmail' | 'creatorName'>;
     body: string;
     requestKey: string;
+    /**
+     * Runs once the message exists as a draft, before the release. The caller
+     * saves the draft id here, so the draft can be removed later also when the
+     * release fails with a service error.
+     */
+    onDraft?: (commentId: string) => Promise<void>;
   },
 ): Promise<HoldCommentResult> {
   const { version, asset } = input;
@@ -246,6 +252,7 @@ export async function postHoldComment(
   });
   const commentId = comment.id;
   if (comment.visibility === 'released') return { outcome: 'sent', commentId };
+  await input.onDraft?.(commentId);
   const notice = buildReleaseNotice({
     email: asset.creatorEmail,
     name: asset.creatorName,
@@ -386,14 +393,14 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
         // No ticket: the version is on comment routing. `asset` is null for a record that is not an app.
         if (!ticketId && deps.comments && asset) {
           const pendingSince = notice.pendingSince ?? now.toISOString();
-          const { outcome, commentId } = await postHoldComment(deps.comments, {
+          const { outcome } = await postHoldComment(deps.comments, {
             version,
             asset,
             body: renderHoldNoticeMarkdown(copy),
             requestKey: holdNoticeRequestKey(versionId, pendingSince),
+            onDraft: (draftId) => deps.store.put(versionId, { ...notice, pendingSince, draftId }),
           });
           if (outcome === 'blocked') {
-            await deps.store.put(versionId, { ...notice, pendingSince, draftId: commentId });
             log(`hold-notice ${versionId} waits: the comment thread holds other drafts`);
             result.skipped.push(versionId);
             continue;
@@ -449,14 +456,14 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
           result.skipped.push(versionId);
           continue;
         }
-        const { outcome, commentId } = await postHoldComment(deps.comments, {
+        const { outcome } = await postHoldComment(deps.comments, {
           version,
           asset,
           body: renderHoldReminderMarkdown({ ...copy, daysOnHold }),
           requestKey: holdReminderRequestKey(versionId, notice.noticeAt, nth),
+          onDraft: (draftId) => deps.store.put(versionId, { ...notice, draftId }),
         });
         if (outcome === 'blocked') {
-          await deps.store.put(versionId, { ...notice, draftId: commentId });
           log(`hold-reminder ${versionId} waits: the comment thread holds other drafts`);
           result.skipped.push(versionId);
           continue;
