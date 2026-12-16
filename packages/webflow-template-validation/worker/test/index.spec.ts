@@ -3456,6 +3456,16 @@ describe('OAuth site-access evidence', () => {
 
 		const accepted = await submit(await completedRun('run-binding.webflow.io'));
 		expect(accepted.status).toBe(200);
+
+		// A run with the CLI's `--preview-link` is a full run. The link must be for this site.
+		const token = '0123456789abcdef0123456789abcdef';
+		const withLink = await submit(await completedRun('run-binding.webflow.io', { options: { previewUrl: `https://preview.webflow.com/preview/run-binding?preview=${token}` } }));
+		expect(withLink.status).toBe(200);
+		const otherSite = await submit(await completedRun('run-binding.webflow.io', { options: { previewUrl: `https://preview.webflow.com/preview/some-clean-site?preview=${token}` } }));
+		expect(otherSite.status).toBe(409);
+		const payload = (await otherSite.json()) as { reason: string; error: string };
+		expect(payload.reason).toBe('run_not_usable');
+		expect(payload.error).toContain('for another site');
 	});
 
 	it('records a run only when it checked every published page that the worker reads from the site', async () => {
