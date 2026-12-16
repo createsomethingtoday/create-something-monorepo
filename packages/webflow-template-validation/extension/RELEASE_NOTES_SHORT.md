@@ -6,4 +6,7 @@
 
 ## Worker pairing
 
-The Worker and the Marketplace Validator Gateway must have the shared gateway key before this version is released.
+Release this version only when both of these are true:
+
+- The Worker and the Marketplace Validator Gateway have the shared gateway key.
+- The gateway forwards the two routes that start a run (`/app-validator/review/start` and `/validate`). Since 2026-12-16 it answers 404 for them. While that is so, this version cannot start a run.

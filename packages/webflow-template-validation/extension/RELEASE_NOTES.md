@@ -5,7 +5,9 @@
 - The App sends its requests to a Webflow address, `webflow-asset-dashboard.webflow.io/tools/validator`. This is the Marketplace Validator Gateway on Webflow Cloud. It passes each request to the same Worker.
 - No change to checks, findings, the score or the data sent to the Worker.
 - The Validator script (the bridge snippet) keeps its address.
-- Worker pairing: the Worker and the gateway must have the shared gateway key before this version is released. Without the key, all creators share one limit of 10 run starts each minute.
+- Worker pairing: release this version only when both of these are true.
+  - The Worker and the gateway have the shared gateway key. Without the key, all creators share one limit of 10 run starts each minute.
+  - The gateway forwards the two routes that start a run, `/app-validator/review/start` and `/validate`. Since 2026-12-16 the gateway answers 404 for them. While that is so, this version cannot start a run.
 
 ---
 
