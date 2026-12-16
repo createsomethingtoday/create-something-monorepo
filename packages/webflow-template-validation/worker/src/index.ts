@@ -54,6 +54,7 @@ import {
 	ValidationSubmitResponse
 } from './types';
 import { READ_KEY_HEADER, SITE_TOKEN_HEADER, describeLatestCaller, parseLatestAccessPolicy, readKeyMatches } from './latest-access';
+import { readRequestSource } from './gateway';
 import { normalizePublishedHost, verifyOauthSiteAccess } from './utils/oauth-site-evidence';
 import { readLastPublishedAt } from '../../shared/published-freshness';
 import { parseCategories } from './reply-gate-categories';
@@ -565,7 +566,7 @@ export default {
 
 			if (url.pathname === '/app-validator/review/start') {
 				if (request.method !== 'POST') return methodNotAllowed(request);
-				const outdatedCli = outdatedCliResponse(request, correlationId, { required: false });
+				const outdatedCli = await outdatedCliResponse(request, env, correlationId, { required: false });
 				if (outdatedCli) return outdatedCli;
 				if (await validationStartRateLimited(request, env)) return rateLimitedStartResponse(request, correlationId);
 				return await handleReviewStart(request, env, ctx, correlationId);
@@ -773,11 +774,12 @@ async function handleReviewStart(
 
 	ctx.waitUntil(runReviewJob(jobId, env));
 
-	const origin = new URL(request.url).origin;
+	// A client that came through the gateway gets links on the gateway, so it stays on that address.
+	const { linkBase } = await readRequestSource(request, env);
 	const response: ReviewStartResponse = {
 		jobId,
-		statusUrl: `${origin}/app-validator/review/${jobId}/status`,
-		eventsUrl: `${origin}/app-validator/review/${jobId}/events`,
+		statusUrl: `${linkBase}/app-validator/review/${jobId}/status`,
+		eventsUrl: `${linkBase}/app-validator/review/${jobId}/events`,
 		startedAt: now
 	};
 
@@ -1160,7 +1162,7 @@ async function handleValidationSubmit(
 	const evidenceAccessToken = evidenceInput?.accessToken?.trim();
 	if (evidenceAccessToken) {
 		// Only the Template CLI sends this evidence, so it must name a current version.
-		const outdatedCli = outdatedCliResponse(request, correlationId, { required: true });
+		const outdatedCli = await outdatedCliResponse(request, env, correlationId, { required: true });
 		if (outdatedCli) return outdatedCli;
 	}
 
@@ -1178,7 +1180,7 @@ async function handleValidationSubmit(
 	const clientTimings = sanitizeRunTimings(body.validationResults.timings);
 	const payloadHash =
 		(await hashTelemetryValue(JSON.stringify(sanitizedResults))) || `inline_${siteId}`;
-	const clientHash = await getRequestClientHash(request);
+	const clientHash = await getRequestClientHash(request, env);
 	const limitConfig = getSubmissionLimitConfig(env);
 	const currentState = await getSubmissionState(env, siteId);
 	const currentWindow = pruneSubmissionAttempts(
@@ -3949,9 +3951,9 @@ function detectSubmissionAnomalies(attempts: SubmissionAttemptRecord[]): string[
 	return reasons;
 }
 
-async function getRequestClientHash(request: Request): Promise<string | null> {
+async function getRequestClientHash(request: Request, env: unknown): Promise<string | null> {
 	const forwardedFor =
-		request.headers.get('CF-Connecting-IP') ||
+		(await readRequestSource(request, env)).clientAddress ||
 		request.headers.get('X-Forwarded-For') ||
 		request.headers.get('True-Client-IP');
 	return await hashTelemetryValue(forwardedFor);
@@ -4181,6 +4183,8 @@ function generateBridgeToken(): string {
 	return `wfbt_${raw}`;
 }
 
+// Always this worker's own host, also for a gateway request. The submission form, the GSAP worker
+// and the Template Review MCP accept the bridge script by this host; change them first.
 function getReviewSnippetUrl(request: Request): string {
 	return `${new URL(request.url).origin}${REVIEW_SNIPPET_ASSET_PATH}`;
 }
@@ -4264,12 +4268,17 @@ function jsonResponse(
  * minimum. With `required`, a request that names no version (or a malformed
  * one) gets it too. Null when the request may continue.
  */
-function outdatedCliResponse(request: Request, correlationId: string, options: { required: boolean }): Response | null {
+async function outdatedCliResponse(
+	request: Request,
+	env: unknown,
+	correlationId: string,
+	options: { required: boolean }
+): Promise<Response | null> {
 	const sent = request.headers.get(TEMPLATE_CLI_VERSION_HEADER)?.trim();
 	if (!sent && !options.required) return null;
 	const order = sent ? compareVersions(sent, MIN_TEMPLATE_CLI_VERSION) : null;
 	if (order !== null && order >= 0) return null;
-	const installUrl = `${new URL(request.url).origin}${TEMPLATE_CLI_PACKAGE_PATH}`;
+	const installUrl = `${(await readRequestSource(request, env)).linkBase}${TEMPLATE_CLI_PACKAGE_PATH}`;
 	return jsonResponse(
 		{
 			error: `This Template CLI version is too old. Update it, then run again: npm install -g ${installUrl}`,
@@ -4286,10 +4295,11 @@ function outdatedCliResponse(request: Request, correlationId: string, options: {
  * True when this network address started too many validation runs in the last
  * minute. Each run can start a browser session, and these routes need no
  * login. Requests with no client address (a service binding) are not limited,
- * and a failure of the counter never blocks a run.
+ * and a failure of the counter never blocks a run. For a request through the
+ * gateway, the address is the creator's address (see src/gateway.ts).
  */
 async function validationStartRateLimited(request: Request, env: unknown): Promise<boolean> {
-	const address = request.headers.get('CF-Connecting-IP');
+	const address = (await readRequestSource(request, env)).clientAddress;
 	const ns = getDurableNamespace(env);
 	if (!address || !ns) return false;
 	try {

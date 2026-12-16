@@ -100,7 +100,11 @@
 	// (the secret THUMBNAIL_DASHBOARD_ROUTE_KEY, at least 32 bytes; a wrangler secret, not set here). With each other value,
 	// or with no secret, the route answers as an unknown path. To turn it off with no code change: deploy with
 	// `--var THUMBNAIL_DASHBOARD_ROUTE:off`.
-	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on", "THUMBNAIL_DASHBOARD_ROUTE": "on", "VALIDATOR_LATEST_ACCESS_POLICY": "shadow", "REPLY_GATE_POLICY": "off", "REPLY_GATE_UNTAGGED": "all" },
+	// VALIDATOR_GATEWAY_PUBLIC_BASE: the Webflow address of the Marketplace Validator Gateway for this worker (see src/gateway.ts).
+	// A request with the gateway key (the secret VALIDATOR_GATEWAY_KEY, a comma list while a key is rotated; a wrangler secret, not set here)
+	// gets its links on this address, and the creator's address from the gateway is its client address. With no secret, the worker
+	// ignores the gateway headers. To stop it with no code change: delete the secret.
+	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on", "THUMBNAIL_DASHBOARD_ROUTE": "on", "VALIDATOR_LATEST_ACCESS_POLICY": "shadow", "REPLY_GATE_POLICY": "off", "REPLY_GATE_UNTAGGED": "all", "VALIDATOR_GATEWAY_PUBLIC_BASE": "https://webflow-asset-dashboard.webflow.io/tools/validator" },
 
 	/**
 	 * Dev environment: `wrangler deploy --env dev` (pnpm run deploy:dev).
