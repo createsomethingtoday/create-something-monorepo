@@ -20,7 +20,8 @@ export const DAILY_SNAPSHOT_CRON = '30 18 * * *';
 
 async function call(env: Env, method: string, path: string, fetchImpl: typeof fetch): Promise<any> {
   if (!env.CRON_SECRET) throw new Error('CRON_SECRET is not configured');
-  const response = await fetchImpl(new URL(path, env.DASHBOARD_URL), {
+  // The base can have a path (the Webflow Cloud app is mounted at /app): it is kept, not replaced.
+  const response = await fetchImpl(new URL(env.DASHBOARD_URL.replace(/\/+$/, '') + path), {
     method,
     headers: { authorization: `Bearer ${env.CRON_SECRET}` },
     // Insights publication pages through ~11k Airtable rows at 5 req/s (about a minute).

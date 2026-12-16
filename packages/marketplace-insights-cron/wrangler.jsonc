@@ -26,6 +26,33 @@
     // The git-integrated Pages project in this account. (webflow-dashboard-2v4.pages.dev
     // is a stale direct-upload copy in another account and has no /api/cron/insights.)
     "DASHBOARD_URL": "https://webflow-dashboard.pages.dev"
-  }
+  },
   // Secret (wrangler secret put): CRON_SECRET = the dashboard's SCHEDULER_CRON_SECRET.
+
+  // A second Worker for the Asset Dashboard on Webflow Cloud: `wrangler deploy --env webflow-cloud`.
+  // The trend rows of the daily snapshot go to the database of the app that takes the call, so each
+  // app needs its own daily call while both are live. The weekly publication writes to Airtable and
+  // stays with the first Worker (one publisher).
+  // The app at this address is the Astro port in the repository webflow/wf-asset-dashboard-source,
+  // not apps/webflow-dashboard-cloud of this repository. Its snapshot route is the same code as the
+  // Pages route: it accepts SCHEDULER_CRON_SECRET or CRON_SECRET and returns marketplace.success.
+  // Secret (wrangler secret put --env webflow-cloud): CRON_SECRET = that app's SCHEDULER_CRON_SECRET.
+  "env": {
+    "webflow-cloud": {
+      "name": "marketplace-insights-cron-webflow-cloud",
+      "triggers": {
+        "crons": [
+          // Daily 18:30 UTC: trend snapshots (/api/cron/snapshot). Idempotent per day.
+          "30 18 * * *"
+        ]
+      },
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1
+      },
+      "vars": {
+        "DASHBOARD_URL": "https://webflow-asset-dashboard.webflow.io/app"
+      }
+    }
+  }
 }
