@@ -65,3 +65,26 @@ test('the weekly publication crons fire on Tuesday, after the window closes on M
   assert.equal(weekly.length, 2);
   for (const cron of weekly) assert.equal(cloudflareWeekday(cron.split(' ')[4]), 'TUE', cron);
 });
+
+test('keeps the path of a dashboard that is mounted under a path', async () => {
+  const seen: string[] = [];
+  const fetchImpl = (async (url: URL, init?: RequestInit) => {
+    seen.push(`${init?.method} ${url}`);
+    return Response.json({ success: true, captured: 1, date: '2026-12-16', marketplace: { success: true, leaderboard: { captured: 50 } } });
+  }) as typeof fetch;
+  await captureSnapshot({ ...env, DASHBOARD_URL: 'https://cloud.test/app' }, fetchImpl);
+  await captureSnapshot({ ...env, DASHBOARD_URL: 'https://cloud.test/app/' }, fetchImpl);
+  await captureSnapshot({ ...env, DASHBOARD_URL: 'https://dashboard.test/' }, fetchImpl);
+  assert.deepEqual(seen, ['GET https://cloud.test/app/api/cron/snapshot', 'GET https://cloud.test/app/api/cron/snapshot', 'GET https://dashboard.test/api/cron/snapshot']);
+});
+
+test('the Webflow Cloud environment runs the daily snapshot only, against the app under /app', () => {
+  const text = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  const config = JSON.parse(text);
+  const cloud = config.env['webflow-cloud'];
+  assert.equal(cloud.name, 'marketplace-insights-cron-webflow-cloud');
+  assert.deepEqual(cloud.triggers.crons, [DAILY_SNAPSHOT_CRON]);
+  assert.equal(cloud.vars.DASHBOARD_URL, 'https://webflow-asset-dashboard.webflow.io/app');
+  // The weekly publication stays with the first Worker: one publisher.
+  assert.equal(config.triggers.crons.length, 3);
+});
