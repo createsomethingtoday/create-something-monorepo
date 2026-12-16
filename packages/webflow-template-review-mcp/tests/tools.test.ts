@@ -2089,7 +2089,8 @@ test('complete_admin_template PUTs the Admin fields to the recorded Template ID 
     displayName: 'Komanica',
     description: 'A bold editorial agency template.',
     price: { value: 9900, unit: 'USD' },
-    templateMetadata: { type: 'CMS', extDetailPageUrl: '/templates/html/komanica-website-template' },
+    // As the live route answers: extCategory is a key with a null value, extMainTag is absent.
+    templateMetadata: { type: 'CMS', extDetailPageUrl: '/templates/html/komanica-website-template', extCategory: null },
     thumbnailImage: { url: 'https://cdn.prod.website-files.com/template-assets/6ac54eddbb8a7def85e05871/thumbnails/1_thumb.png' },
   };
   const { calls, fetchFn } = mrpRouteStub(stored);

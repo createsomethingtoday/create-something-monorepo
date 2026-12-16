@@ -756,7 +756,8 @@ function compareAdminFields(sent: MrpTemplateUpdateFields, stored: Record<string
       if (stored === null) {
         return { field, sent: value, stored: null, status: 'unverifiable' as const };
       }
-      if ((LEGACY_TEMPLATE_ONLY_FIELDS as readonly string[]).includes(field) && storedValue === undefined) {
+      // The read-back holds extCategory as a key with a null value; null is not a stored value.
+      if ((LEGACY_TEMPLATE_ONLY_FIELDS as readonly string[]).includes(field) && (storedValue === undefined || storedValue === null)) {
         return { field, sent: value, stored: null, status: 'sent_template_only' as const };
       }
       if (field === 'name') {
