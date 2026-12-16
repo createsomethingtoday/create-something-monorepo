@@ -47,7 +47,7 @@ async function main() {
       : null;
 
   registerResources(server, () => client);
-  registerTools(server, () => client, () => null, () => zendesk, undefined, undefined, undefined, { proposals: createMemoryProposalStore(), audit: createMemoryAuditStore() });
+  registerTools(server, () => client, () => null, () => zendesk, undefined, undefined, undefined, { proposals: createMemoryProposalStore(), audit: createMemoryAuditStore(), decisionFeedbackByAutomation: process.env.REVIEW_COMMENTS_DECISIONS === 'airtable' });
   registerPrompts(server);
 
   const transport = new StdioServerTransport();
