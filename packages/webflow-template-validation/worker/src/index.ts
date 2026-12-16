@@ -411,7 +411,7 @@ async function deleteStoredState(storage: DurableObjectStorage): Promise<void> {
 
 // Thumbnail option jobs for creators: reached only through this entrypoint (service binding), never by URL.
 export { ThumbnailJobsApi } from './thumbnail-jobs';
-import { handleThumbnailObjectRequest, runThumbnailObjectAlarm, workerThumbnailDeps, workerThumbnailFormRoute } from './thumbnail-jobs';
+import { handleThumbnailObjectRequest, runThumbnailObjectAlarm, workerThumbnailDashboardRoute, workerThumbnailDeps, workerThumbnailFormRoute } from './thumbnail-jobs';
 
 export class ReviewJobsDurableObject {
 	private readonly state: DurableObjectState;
@@ -554,6 +554,10 @@ export default {
 			// The submission form's route to the thumbnail jobs. Null unless the route is on and the key is right.
 			const thumbnailFormRoute = await workerThumbnailFormRoute(request, env);
 			if (thumbnailFormRoute) return thumbnailFormRoute;
+
+			// The Webflow Cloud dashboard's route to the thumbnail jobs. Null unless the route is on and the key is right.
+			const thumbnailDashboardRoute = await workerThumbnailDashboardRoute(request, env);
+			if (thumbnailDashboardRoute) return thumbnailDashboardRoute;
 
 			const reviewStatusMatch = url.pathname.match(/^\/app-validator\/review\/([^/]+)\/status$/);
 			const reviewCancelMatch = url.pathname.match(/^\/app-validator\/review\/([^/]+)\/cancel$/);

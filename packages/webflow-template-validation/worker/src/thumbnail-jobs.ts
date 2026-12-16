@@ -25,10 +25,12 @@ import {
 } from './thumbnail-jobs-engine';
 
 import { handleThumbnailFormRoute, isThumbnailFormRouteRequest } from './thumbnail-form-route';
+import { handleThumbnailDashboardRoute, isThumbnailDashboardRouteRequest } from './thumbnail-dashboard-route';
 import { type CaptureConnection } from '../../../webflow-template-review-mcp/src/capture-network-policy';
 
 export * from './thumbnail-jobs-engine';
 export * from './thumbnail-form-route';
+export * from './thumbnail-dashboard-route';
 
 /** This Worker's browser is the hosted one: it answers through the service's own proxy. The capture policy must be told so; it cannot find it out. */
 export const HOSTED_BROWSER: CaptureConnection = 'hosted-proxy';
@@ -184,6 +186,26 @@ export async function workerThumbnailFormRoute(request: Request, env: unknown): 
 		call: deps.call,
 		log: (line) => console.log(line),
 		siteHash: (host) => (deps.hashKey ? thumbnailOwnerHash(`site:${host}`, deps.hashKey) : Promise.resolve(host)),
+		start: (input) => startThumbnailJob(env, input, deps),
+		replay: (input) => findThumbnailJobByAttempt(env, input, deps),
+		status: (input) => readThumbnailJob(input, deps),
+		file: (input) => readThumbnailJobFile(input, deps)
+	});
+}
+
+/**
+ * The route for the Asset Dashboard on Webflow Cloud (src/thumbnail-dashboard-route.ts).
+ * Returns null for every request that is not a right call of that route; the
+ * Worker then answers as it does for a path it does not know.
+ */
+export async function workerThumbnailDashboardRoute(request: Request, env: unknown): Promise<Response | null> {
+	// The cheap checks first: a request for another path costs no hash and no object call.
+	if (!isThumbnailDashboardRouteRequest(request, env)) return null;
+	const deps = workerThumbnailDeps(env, await thumbnailHashKey(env));
+	return handleThumbnailDashboardRoute(request, env, {
+		now: deps.now,
+		call: deps.call,
+		log: (line) => console.log(line),
 		start: (input) => startThumbnailJob(env, input, deps),
 		replay: (input) => findThumbnailJobByAttempt(env, input, deps),
 		status: (input) => readThumbnailJob(input, deps),
