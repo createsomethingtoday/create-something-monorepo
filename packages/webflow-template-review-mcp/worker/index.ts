@@ -4,6 +4,7 @@ import { enableTelemetry } from '@create-something/mcp-core';
 
 import { misconfiguredResponse } from '../src/auth.js';
 import { deploymentInfo, type VersionMetadataBinding } from '../src/deployment-info.js';
+import { invocationMetadata } from '../src/invocation-metadata.js';
 import { AirtableClient } from '../src/airtable.js';
 import {
   cloudflareAccessServePath,
@@ -72,8 +73,10 @@ interface Env {
   REVIEWER_DIRECTORY_JSON?: string;
   REVIEWER_AUTH_EMAIL_ALIASES_JSON?: string;
   FEATURED_COORDINATOR_ACCOUNT_IDS?: string;
-  /** Account IDs that may run template_review_mrp_route_check (owner-only). Unset: nobody. */
+  /** Account IDs that may run every step of template_review_mrp_route_check (owner-only). Unset: nobody. */
   MRP_ROUTE_CHECK_ACCOUNT_IDS?: string;
+  /** Account IDs that may run only the "fingerprint" step of template_review_mrp_route_check. Unset: nobody extra. */
+  MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS?: string;
   /** Identity-pass approval gate. Mode off | shadow | enforce (default off). */
   IDENTITY_GATE_MODE?: string;
   /** ISO date. Profiles made on or after it are gated. No value: the gate never applies. */
@@ -157,6 +160,8 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
         this.env.TELEMETRY_DB as unknown as Parameters<typeof enableTelemetry>[1],
         'webflow-template-review-mcp',
         () => this.props?.accountId ?? this.env.MCP_ACCOUNT_ID?.trim() ?? 'operator',
+        undefined,
+        { invocationMetadata: (info) => invocationMetadata(info, deploymentInfo(this.env.CF_VERSION_METADATA).version_id) },
       );
     }
 
@@ -206,7 +211,7 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
         marketplaceAdmin: {
           apiKey: this.env.MARKETPLACE_ADMIN_API_KEY,
         },
-        mrpRouteCheck: { accountIds: this.env.MRP_ROUTE_CHECK_ACCOUNT_IDS },
+        mrpRouteCheck: { accountIds: this.env.MRP_ROUTE_CHECK_ACCOUNT_IDS, fingerprintAccountIds: this.env.MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS },
         identityGate: {
           settings: parseIdentityGateSettings(this.env),
           verifier: createHttpIdentityVerifier({ baseUrl: this.env.CREATOR_VERIFICATION_URL, secret: this.env.CREATOR_VERIFICATION_KEY }),

@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { AirtableClient } from '../src/airtable.js';
 import type { ReviewerProfile } from '../src/reviewer-directory.js';
+import { invocationMetadata } from '../src/invocation-metadata.js';
 import { registerTools, WRITE_TOOL_NAMES } from '../src/tools.js';
 
 type ToolResult = { content: Array<{ type?: string; text?: string }>; isError?: boolean };
@@ -37,7 +38,7 @@ const expectedCreate = {
 
 type Call = { method: string; headers: Record<string, string>; body: Record<string, unknown> };
 
-function setup(options: { accountIds?: string; apiKey?: string | undefined; reviewer?: ReviewerProfile; respond?: (call: Call, index: number) => { status: number; body: unknown } } = {}) {
+function setup(options: { accountIds?: string; fingerprintAccountIds?: string; apiKey?: string | undefined; reviewer?: ReviewerProfile; respond?: (call: Call, index: number) => { status: number; body: unknown } } = {}) {
   const handlers = new Map<string, ToolHandler>();
   const server = {
     registerTool(name: string, _config: unknown, handler: ToolHandler) {
@@ -58,14 +59,16 @@ function setup(options: { accountIds?: string; apiKey?: string | undefined; revi
   }) as typeof fetch;
   registerTools(server, () => ({}) as AirtableClient, () => options.reviewer ?? owner, {
     marketplaceAdmin: { apiKey: 'apiKey' in options ? options.apiKey : KEY, fetchFn },
-    mrpRouteCheck: { accountIds: 'accountIds' in options ? options.accountIds : 'acct_test_owner' },
+    mrpRouteCheck: { accountIds: 'accountIds' in options ? options.accountIds : 'acct_test_owner', fingerprintAccountIds: options.fingerprintAccountIds },
+    getDeployment: () => ({ version_id: 'version-test', tag: null, deployed_at: null, note: '' }),
   });
-  const run = async (args: Record<string, unknown>) => {
-    const result = await handlers.get(TOOL)!(args);
+  const call = async (tool: string, args: Record<string, unknown>) => {
+    const result = await handlers.get(tool)!(args);
     const text = result.content.map((item) => item.text ?? '').join('');
-    return { text, payload: JSON.parse(text) as { ok: boolean; data?: Record<string, any>; error?: { code: string; message: string } } };
+    return { result, text, payload: JSON.parse(text) as { ok: boolean; data?: Record<string, any>; error?: { code: string; message: string; details?: Record<string, any> } } };
   };
-  return { run, calls };
+  const run = (args: Record<string, unknown>) => call(TOOL, args);
+  return { run, call, calls };
 }
 
 const stored = (overrides: Record<string, unknown> = {}) => ({ _id: MRP_ID, name: 'zz test', displayName: 'zz test', visibility: 'PRIVATE', status: 'DRAFT', ...overrides });
@@ -192,13 +195,96 @@ test('archive: a malformed mrp_id is refused without a fetch', async () => {
 });
 
 test('account gate: an empty or missing list refuses everybody, an unlisted account is refused; no fetch', async () => {
-  for (const options of [{ accountIds: '' }, { accountIds: undefined }, { accountIds: ' , ' }, { accountIds: 'acct_other' }]) {
+  for (const options of [{ accountIds: '' }, { accountIds: undefined }, { accountIds: ' , ' }, { accountIds: 'acct_other' }, { accountIds: '', fingerprintAccountIds: ' , ' }, { accountIds: '', fingerprintAccountIds: 'acct_other' }]) {
     const { run, calls } = setup(options);
     const { payload } = await run({ step: 'fingerprint', ...baseArgs });
     assert.equal(payload.error?.code, 'MRP_ROUTE_CHECK_NOT_ALLOWED', JSON.stringify(options));
     assert.match(payload.error?.message ?? '', /Nothing was sent/);
     assert.equal(calls.length, 0);
   }
+});
+
+test('account gate: the fingerprint list admits the fingerprint step only; create and archive stay refused', async () => {
+  const { run, calls } = setup({ accountIds: '', fingerprintAccountIds: ' acct_test_owner ', respond: () => ({ status: 400, body: { msg: 'extCategory is not valid' } }) });
+  const fingerprint = await run({ step: 'fingerprint', ...baseArgs });
+  assert.equal(fingerprint.payload.ok, true);
+  assert.equal(fingerprint.payload.data?.http_status, 400);
+  assert.equal(calls.length, 1);
+
+  for (const args of [{ step: 'create', ...baseArgs, confirm_route_write: true }, { step: 'archive', mrp_id: MRP_ID, confirm_route_write: true }]) {
+    const { payload } = await run(args);
+    assert.equal(payload.error?.code, 'MRP_ROUTE_CHECK_NOT_ALLOWED', args.step);
+    assert.match(payload.error?.message ?? '', /Nothing was sent/);
+    assert.deepEqual(payload.error?.details, {
+      step: args.step,
+      acting_account: 'acct_test_owner',
+      allow_list_variables: ['MRP_ROUTE_CHECK_ACCOUNT_IDS'],
+      allow_list_size: 0,
+      worker_version: 'version-test',
+    });
+  }
+  assert.equal(calls.length, 1);
+});
+
+test('account gate: a refused fingerprint reports the account, both variables, the list size and the Worker version', async () => {
+  const { run, calls } = setup({ accountIds: 'acct_a, acct_b', fingerprintAccountIds: 'acct_b,acct_c' });
+  const { payload } = await run({ step: 'fingerprint', ...baseArgs });
+  assert.equal(payload.error?.code, 'MRP_ROUTE_CHECK_NOT_ALLOWED');
+  assert.match(payload.error?.message ?? '', /MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS or MRP_ROUTE_CHECK_ACCOUNT_IDS/);
+  assert.deepEqual(payload.error?.details, {
+    step: 'fingerprint',
+    acting_account: 'acct_test_owner',
+    allow_list_variables: ['MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS', 'MRP_ROUTE_CHECK_ACCOUNT_IDS'],
+    allow_list_size: 3,
+    worker_version: 'version-test',
+  });
+  assert.equal(JSON.stringify(payload).includes('acct_a'), false, 'the refusal gives the list size, not the listed accounts');
+  assert.equal(calls.length, 0);
+});
+
+test('health gives the size of each allow-list, not the accounts', async () => {
+  const handlers = new Map<string, ToolHandler>();
+  const server = {
+    registerTool(name: string, _config: unknown, handler: ToolHandler) {
+      handlers.set(name, handler);
+    },
+    tool(name: string, ...args: unknown[]) {
+      handlers.set(name, args.at(-1) as ToolHandler);
+    },
+  } as unknown as McpServer;
+  registerTools(server, () => ({ healthCheck: async () => ({ ok: true }) }) as unknown as AirtableClient, () => owner, {
+    mrpRouteCheck: { accountIds: '', fingerprintAccountIds: 'acct_test_owner' },
+  });
+  const result = await handlers.get('template_review_health')!({});
+  const text = result.content.map((item) => item.text ?? '').join('');
+  assert.deepEqual(JSON.parse(text).data.mrp_route_check, { fingerprint_allow_list_size: 1, write_allow_list_size: 0 });
+  assert.equal(text.includes('acct_test_owner'), false);
+});
+
+test('call log metadata: Worker version on each row; step, route status and refusal code for the route check', async () => {
+  const sent = setup({ respond: () => ({ status: 400, body: { msg: 'extCategory is not valid' } }) });
+  const ok = await sent.run({ step: 'fingerprint', ...baseArgs });
+  assert.deepEqual(invocationMetadata({ toolName: TOOL, args: { step: 'fingerprint', ...baseArgs }, result: ok.result }, 'version-test'), {
+    worker_version: 'version-test',
+    step: 'fingerprint',
+    http_status: 400,
+  });
+
+  const refused = setup({ accountIds: '' });
+  const no = await refused.run({ step: 'fingerprint', ...baseArgs });
+  assert.deepEqual(invocationMetadata({ toolName: TOOL, args: { step: 'fingerprint', ...baseArgs }, result: no.result }, 'version-test'), {
+    worker_version: 'version-test',
+    step: 'fingerprint',
+    http_status: null,
+    error_code: 'MRP_ROUTE_CHECK_NOT_ALLOWED',
+  });
+
+  const unknownStep = invocationMetadata({ toolName: TOOL, args: { step: 'not-a-step', ...baseArgs } }, null);
+  assert.deepEqual(unknownStep, { worker_version: null, step: null, http_status: null });
+  assert.equal(JSON.stringify(unknownStep).includes('zz-test-site'), false, 'no argument value other than the step');
+  assert.deepEqual(invocationMetadata({ toolName: 'template_review_get_asset', args: { asset_id: 'recAnyValue' }, result: ok.result }, 'version-test'), {
+    worker_version: 'version-test',
+  });
 });
 
 test('name, site_slug and email guards refuse before any fetch', async () => {

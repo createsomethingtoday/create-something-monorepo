@@ -129,6 +129,8 @@ export type {
   RunCountRow,
   ToolInvocationRow,
   LangfuseTelemetryOptions,
+  InvocationMetadataFn,
+  TelemetryOptions,
 } from './telemetry.js';
 
 // =============================================================================

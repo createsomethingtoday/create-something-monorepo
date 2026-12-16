@@ -26,8 +26,13 @@ OAUTH_ALLOWED_EMAILS = "eric.unger@webflow.com,mariana.segura@webflow.com,micah@
 REVIEWER_AUTH_EMAIL_ALIASES_JSON = '{"acct_wf_micah":["micah@createsomething.io"]}'
 # Featured-batch finalization grant (template_review_set_featured_flag), merged over the directory.
 FEATURED_COORDINATOR_ACCOUNT_IDS = "acct_wf_micah"
-# Owner-only MRP route check (template_review_mrp_route_check). Empty: the tool refuses everybody. Not set in dev.
+# Owner-only MRP route check (template_review_mrp_route_check). Not set in dev.
+# MRP_ROUTE_CHECK_ACCOUNT_IDS admits every step (create and archive WRITE a record). Keep it empty here: each
+# `wrangler deploy` sets the live value to this one, so a dashboard grant lasts only until the next deploy.
 MRP_ROUTE_CHECK_ACCOUNT_IDS = ""
+# MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS admits the "fingerprint" step only (a create that the route must refuse with
+# 400; it writes nothing on a current route). Standing owner value, so a deployment check needs no grant.
+MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS = "acct_wf_micah"
 # Identity-pass approval gate (src/identity-gate.ts). Mode off: nothing is checked. No start date: the gate
 # never applies. The shared secret is a Worker secret (CREATOR_VERIFICATION_KEY), never a var.
 IDENTITY_GATE_MODE = "off"
