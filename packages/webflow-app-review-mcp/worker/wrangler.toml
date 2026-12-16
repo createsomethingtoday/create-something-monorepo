@@ -38,6 +38,11 @@ EXCEPTION_SLACK_CHANNEL_ID = "C0BN54FQU84"
 # from micah@webflow.com to the support-admin integration user (Zendesk user
 # 1507275866202, "Zendesk Support Admin") — same identity the Zendesk MCP uses.
 ZENDESK_API_EMAIL = "support-admin@webflow.com"
+# Hold notices on the review comment thread (12/15/2026). Not set here: a held
+# version with no Zendesk ticket then waits for a ticket, as before. Set
+# HOLD_NOTICE_ACTOR_EMAIL (the address the comment is recorded under; the
+# developer never sees it) at the app cutover to comment routing. It also needs
+# REVIEW_COMMENTS_URL and REVIEW_COMMENTS_API_KEY. Deploys replace vars.
 ZENDESK_SUBDOMAIN = "webflow2579"
 # Marketplace Review Team group. app_review_search_tickets scopes here by default and
 # app_review_update_ticket_status refuses tickets in any other group (Programs Support

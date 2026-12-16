@@ -12,6 +12,7 @@ import {
   type WebhookLegStateStore,
 } from './exception-webhook.js';
 import type { HoldNoticeRecord, HoldNoticeStore } from './hold-notices.js';
+import { ReviewCommentsClientError } from './review-comments.js';
 import { FIELD_IDS, TABLE_IDS } from './schema.js';
 import { SlackClient } from './slack.js';
 import { DEFAULT_MARKETPLACE_GROUP_ID, ZendeskClient } from './zendesk.js';
@@ -196,7 +197,7 @@ function buildFetchStub(options: {
 function buildDeps(
   fetchFn: typeof fetch,
   store: WebhookLegStateStore,
-  extras: Partial<Pick<ExceptionWebhookProcessorDeps, 'zendesk' | 'holdNotices' | 'ticketAccountCc'>> = {},
+  extras: Partial<Pick<ExceptionWebhookProcessorDeps, 'zendesk' | 'holdNotices' | 'holdComments' | 'ticketAccountCc'>> = {},
 ): ExceptionWebhookProcessorDeps {
   return {
     airtable: new AirtableClient({ apiKey: 'at-token', fetchFn }),
@@ -936,6 +937,81 @@ describe('processExceptionWebhookPayloads', () => {
     expect(result.actions).toContain('hold-notice recVersion1 pending: no ticket yet');
     expect(holdNotices.records.get('recVersion1')).toMatchObject({ ticketId: null, noticeAt: null, reminders: 0 });
     expect(holdNotices.records.get('recVersion1')?.pendingSince).toBeTruthy();
+  });
+
+  it('sends the hold notice on the comment thread for a version with no ticket when the comment route is on', async () => {
+    const holdPayload: AirtableWebhookPayload = {
+      actionMetadata: { source: 'client' },
+      changedTablesById: {
+        [TABLE_IDS.assetVersions]: {
+          changedRecordsById: {
+            recVersion1: { current: { cellValuesByFieldId: { [V.holdReason]: { id: 'sel', name: 'Pending Exception Decision' } } } },
+          },
+        },
+      },
+    };
+    const run = async (release: ReturnType<typeof vi.fn>) => {
+      const { fetchFn, zendeskCalls } = buildFetchStub({
+        payloadsByWebhook: { achVersions: [holdPayload] },
+        versionResponse: () =>
+          versionRecordResponse({ [V.exceptionSlackTs]: undefined, [V.zendeskTicketId]: undefined, [V.versionNumber]: 6, [V.creatorName]: 'Flowout' }),
+      });
+      const holdNotices = memoryHoldNotices();
+      const add = vi.fn(async (_version: string, _actor: string, input: { body: string }) => ({ id: 'c1', editedAt: null, visibility: 'draft', body: input.body }));
+      const zendesk = new ZendeskClient({ subdomain: 'x', email: 'e', apiToken: 't', fetchFn: fetchFn as unknown as typeof fetch });
+      const deps = buildDeps(fetchFn as unknown as typeof fetch, memoryStore(baseState()), {
+        zendesk,
+        holdNotices,
+        holdComments: { comments: { add, release } as never, actorEmail: 'marketplace-bot@webflow.com' },
+      });
+      vi.spyOn(deps.airtable, 'getVersionById').mockResolvedValue({ versionId: 'recVersion1', assetId: 'recAsset1', versionNumber: 6 } as never);
+      vi.spyOn(deps.airtable, 'getAssetById').mockResolvedValue({ assetId: 'recAsset1', appName: 'Awesome Popups', creatorEmail: 'dev@example.com' } as never);
+      const result = await processExceptionWebhookPayloads(deps);
+      return { result, holdNotices, add, zendeskCalls };
+    };
+
+    const sent = await run(vi.fn().mockResolvedValue({ released: 1 }));
+    expect(sent.result.errors).toEqual([]);
+    expect(sent.result.actions).toContain('hold-notice recVersion1 comment thread');
+    expect(sent.zendeskCalls).toHaveLength(0);
+    expect(sent.add).toHaveBeenCalledWith(
+      'recVersion1',
+      'marketplace-bot@webflow.com',
+      expect.objectContaining({ assetRef: 'recAsset1', visibility: 'draft', body: expect.stringMatching(/^Hi Flowout,[\s\S]*We received Awesome Popups v6/) }),
+    );
+    expect(sent.holdNotices.records.get('recVersion1')).toMatchObject({ ticketId: null, reminders: 0, route: 'comments' });
+    expect(sent.holdNotices.records.get('recVersion1')?.noticeAt).toBeTruthy();
+
+    // Other drafts on the version: the draft id is kept, and a later change of the hold reason removes the draft.
+    const conflict = Object.assign(new ReviewCommentsClientError('REVIEW_COMMENTS_REQUEST_FAILED', 'the drafts on this version changed', 409));
+    const blocked = await run(vi.fn().mockRejectedValue(conflict));
+    expect(blocked.result.errors).toEqual([]);
+    expect(blocked.holdNotices.records.get('recVersion1')).toMatchObject({ noticeAt: null, draftId: 'c1' });
+
+    const cleared: AirtableWebhookPayload = {
+      actionMetadata: { source: 'client' },
+      changedTablesById: {
+        [TABLE_IDS.assetVersions]: { changedRecordsById: { recVersion1: { current: { cellValuesByFieldId: { [V.holdReason]: null } } } } },
+      },
+    };
+    const stub = buildFetchStub({ payloadsByWebhook: { achVersions: [cleared] } });
+    const remove = vi.fn().mockResolvedValue({ deleted: 'c1' });
+    const after = await processExceptionWebhookPayloads(
+      buildDeps(stub.fetchFn as unknown as typeof fetch, memoryStore(baseState()), {
+        holdNotices: blocked.holdNotices,
+        holdComments: { comments: { remove } as never, actorEmail: 'marketplace-bot@webflow.com' },
+      }),
+    );
+    expect(after.errors).toEqual([]);
+    expect(remove).toHaveBeenCalledWith('c1', 'marketplace-bot@webflow.com');
+    expect(after.actions).toContain('hold-notice recVersion1 waiting draft removed');
+    expect(blocked.holdNotices.records.get('recVersion1')?.draftId).toBeUndefined();
+
+    // A failed send keeps the pending record for the sweep and does not fail the payload.
+    const failed = await run(vi.fn().mockRejectedValue(Object.assign(new Error('down'), { code: 'REVIEW_COMMENTS_UNREACHABLE' })));
+    expect(failed.result.errors).toEqual(['hold-notice recVersion1 comment failed: REVIEW_COMMENTS_UNREACHABLE']);
+    expect(failed.holdNotices.records.get('recVersion1')).toMatchObject({ ticketId: null, noticeAt: null });
+    expect(failed.holdNotices.records.get('recVersion1')?.pendingSince).toBeTruthy();
   });
 
   it('skips processing and marks a pending sweep when another run holds the lock', async () => {
