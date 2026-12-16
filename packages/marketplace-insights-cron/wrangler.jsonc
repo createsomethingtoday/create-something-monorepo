@@ -33,6 +33,9 @@
   // The trend rows of the daily snapshot go to the database of the app that takes the call, so each
   // app needs its own daily call while both are live. The weekly publication writes to Airtable and
   // stays with the first Worker (one publisher).
+  // The app at this address is the Astro port in the repository webflow/wf-asset-dashboard-source,
+  // not apps/webflow-dashboard-cloud of this repository. Its snapshot route is the same code as the
+  // Pages route: it accepts SCHEDULER_CRON_SECRET or CRON_SECRET and returns marketplace.success.
   // Secret (wrangler secret put --env webflow-cloud): CRON_SECRET = that app's SCHEDULER_CRON_SECRET.
   "env": {
     "webflow-cloud": {
