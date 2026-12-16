@@ -9,6 +9,7 @@
   },
   "scripts": {
     "audit:schema": "node --import tsx scripts/audit-airtable-schema.ts",
+    "mrp:populate-template-metadata": "node --import tsx scripts/populate-template-mrp-metadata.ts",
     "calibration:phase1": "node --import tsx scripts/calibrate-phase1.ts",
     "calibration:phase1:compare": "node --import tsx scripts/compare-phase1.ts",
     "calibration:visual-quality": "node --import tsx scripts/calibrate-visual-quality.ts",
