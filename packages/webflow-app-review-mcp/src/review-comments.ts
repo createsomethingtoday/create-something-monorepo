@@ -28,6 +28,41 @@ export interface ReviewComment {
   rubricRef: string | null;
   createdAt: string;
   editedAt: string | null;
+  /** The uploaded videos of the comment. Absent when the service has no video store. */
+  videos?: ReviewVideo[];
+}
+
+/** One uploaded video. A video is on at most one comment and has the visibility of that comment. */
+export interface ReviewVideo {
+  id: string;
+  assetRef: string;
+  versionRef: string;
+  /** Null until a comment takes the video. */
+  commentId: string | null;
+  authorEmail: string;
+  authorRole: 'creator' | 'reviewer' | 'system';
+  /** The file name, type and size. Null until the file is complete. */
+  name: string | null;
+  contentType: string | null;
+  sizeBytes: number | null;
+  status: 'pending' | 'uploading' | 'ready';
+  createdAt: string;
+  uploadedAt: string | null;
+  /** Plays the video until `urlExpiresAt`. Null until the file is complete. Read the comment again for a new link. */
+  url: string | null;
+  urlExpiresAt: string | null;
+}
+
+/** An open upload: the video (no file yet) and the signed page where a person sends its file from a browser. */
+export interface VideoUpload {
+  video: ReviewVideo;
+  upload: {
+    url: string;
+    expiresAt: string;
+    maxBytes: number;
+    partBytes: number;
+    types: string[];
+  };
 }
 
 export interface NewReviewComment {
@@ -38,6 +73,8 @@ export interface NewReviewComment {
   rubricRef?: string;
   /** One key for one save. A repeat with the same key returns the first comment and writes nothing. */
   requestKey?: string;
+  /** Complete uploads of the same author on the same version. The comment takes them. */
+  videoIds?: string[];
 }
 
 /** One draft as the reviewer read it: its id and its last edit time (null when never edited). */
@@ -280,8 +317,18 @@ export class ReviewCommentsClientError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+/**
+ * True when the whole text is one signed video link of the service at `baseUrl`: the upload page or the play address.
+ * A caller that hides credentials in its answers uses this to know which links the service made for its reader.
+ */
+export function isVideoLink(text: string, baseUrl: string): boolean {
+  const origin = baseUrl.replace(/\/+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${origin}/(?:upload|videos)/[A-Za-z0-9-]{1,64}\\?exp=\\d{1,16}&sig=[A-Za-z0-9_-]{16,128}$`).test(text);
+}
+
 export class ReviewCommentsClient {
-  private readonly baseUrl: string;
+  /** Where the service is, with no slash at the end. */
+  readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly config: ReviewCommentsConfig) {
@@ -308,8 +355,9 @@ export class ReviewCommentsClient {
     return this.request('POST', `/v1/versions/${encodeURIComponent(versionRef)}/comments`, actorEmail, input);
   }
 
-  edit(commentId: string, actorEmail: string, body: string): Promise<ReviewComment> {
-    return this.request('PATCH', `/v1/comments/${encodeURIComponent(commentId)}`, actorEmail, { body });
+  /** With `videoIds`, the list becomes the whole set of videos on the comment; without it the videos stay as they are. */
+  edit(commentId: string, actorEmail: string, body: string, videoIds?: string[]): Promise<ReviewComment> {
+    return this.request('PATCH', `/v1/comments/${encodeURIComponent(commentId)}`, actorEmail, { body, ...(videoIds ? { videoIds } : {}) });
   }
 
   remove(commentId: string, actorEmail: string): Promise<{ deleted: string }> {
@@ -356,6 +404,16 @@ export class ReviewCommentsClient {
 
   resolve(commentId: string, actorEmail: string, resolution: CommentResolution): Promise<ReviewComment> {
     return this.request('POST', `/v1/comments/${encodeURIComponent(commentId)}/resolution`, actorEmail, { resolution });
+  }
+
+  /** Opens a video upload on a version. The service refuses it (403) in a review program without video upload. */
+  openVideoUpload(versionRef: string, actorEmail: string, assetRef: string): Promise<VideoUpload> {
+    return this.request('POST', `/v1/versions/${encodeURIComponent(versionRef)}/videos`, actorEmail, { assetRef });
+  }
+
+  /** One video: its state, and a play link when the file is complete. */
+  getVideo(videoId: string, actorEmail: string): Promise<ReviewVideo> {
+    return this.request('GET', `/v1/videos/${encodeURIComponent(videoId)}`, actorEmail);
   }
 
   private async request<T>(method: string, path: string, actorEmail: string, body?: unknown): Promise<T> {

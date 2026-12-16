@@ -49,6 +49,7 @@ import {
   type ReviewEvent,
   type ReviewCommentsClient,
   type ReviewOutcome,
+  isVideoLink,
   splitCommentBody,
 } from './review-comments.js';
 import {
@@ -306,6 +307,39 @@ function commentKind(comment: ReviewComment): CommentKind {
 }
 
 /** One comment for a list: short keys, no nulls, the body cut to `bodyChars`. */
+/**
+ * `masked` with the upload and play links of the comments service put back as `original` has them. The mask reads a
+ * signature as a credential, and these links are made for the reviewer who reads the answer. Only a value that is one
+ * such link and nothing more goes back: a link inside a text stays masked, and so does every other signed link.
+ */
+function keepVideoLinks<T extends TextResult>(original: T, masked: T, serviceUrl: string | undefined): T {
+  if (!serviceUrl || !Array.isArray(original.content) || !Array.isArray(masked.content)) return masked;
+  const before = original.content;
+  const content = masked.content.map((item, index) => {
+    const source = before[index]?.text;
+    if (item.type !== 'text' || typeof item.text !== 'string' || typeof source !== 'string' || item.text === source) return item;
+    try {
+      const restored = restoreVideoLinks(JSON.parse(source), JSON.parse(item.text), serviceUrl);
+      return { ...item, text: JSON.stringify(restored, null, item.text.includes('\n') ? 2 : undefined) };
+    } catch {
+      // Text that is not JSON has no values to compare.
+      return item;
+    }
+  });
+  return { ...masked, content };
+}
+
+/** Walks the answer before and after the mask, value by value. */
+function restoreVideoLinks(before: unknown, after: unknown, serviceUrl: string): unknown {
+  if (typeof before === 'string') return typeof after === 'string' && isVideoLink(before, serviceUrl) ? before : after;
+  if (Array.isArray(before)) {
+    return Array.isArray(after) && after.length === before.length ? after.map((child, index) => restoreVideoLinks(before[index], child, serviceUrl)) : after;
+  }
+  if (before === null || typeof before !== 'object' || after === null || typeof after !== 'object' || Array.isArray(after)) return after;
+  const source = before as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(after).map(([key, child]) => [key, Object.hasOwn(source, key) ? restoreVideoLinks(source[key], child, serviceUrl) : child]));
+}
+
 function compactComment(comment: ReviewComment, bodyChars: number): Record<string, unknown> {
   const cut = comment.body.length > bodyChars;
   return {
@@ -903,7 +937,8 @@ export function registerTools(
           }
           // A bot never gets text that a developer wrote only for the review team: it gets a flag (private-text.ts). The mask reads the rest.
           const visible = isBotProfile(profile) ? withholdToolResult(result) : result;
-          const clean = maskToolResult(visible);
+          // The mask cuts the signature of a link. A reviewer gets the video links of the comments service whole; a bot does not.
+          const clean = isBotProfile(profile) ? maskToolResult(visible) : keepVideoLinks(visible, maskToolResult(visible), getReviewComments()?.baseUrl);
           // A console script that the mask would change holds a credential: no script is returned at all.
           if (isScript && JSON.stringify(clean) !== JSON.stringify(visible)) {
             return maskToolResult(asError(new AirtableClientError('SCRIPT_HOLDS_CREDENTIAL', 'The console script holds text that looks like a credential, so no script is returned. A person prepares this script from the reviewer endpoint.', 400)));
@@ -1485,10 +1520,11 @@ export function registerTools(
 
   if (reviewComments) {
     const commentIdSchema = z.string().min(1).max(64);
+    const videoIdsSchema = z.array(commentIdSchema).max(3);
 
     tool(
       'app_review_list_comments',
-      'Read-only: every review comment on an app version (drafts, internal notes, released feedback, and developer replies), oldest first, plus decision_summary: the quality rating, improvement areas and next-step text the service sends to the developer with the feedback (null when none is set), plus events: what the service told the developer about the review outside the comments, such as review_started, each with its time and whether the email was sent. Needs a signed-in reviewer. An empty comments list means the comments service was read and holds no review comment for this version (an empty_note in the result says so); it does not mean no feedback was sent, because feedback can be in the Review Feedback field (app_review_get_version) or the linked Zendesk ticket (app_review_get_ticket_thread).',
+      'Read-only: every review comment on an app version (drafts, internal notes, released feedback, and developer replies), oldest first, each with videos: its uploaded video files, with a play link (url) that ends at urlExpiresAt, plus decision_summary: the quality rating, improvement areas and next-step text the service sends to the developer with the feedback (null when none is set), plus events: what the service told the developer about the review outside the comments, such as review_started, each with its time and whether the email was sent. Needs a signed-in reviewer. An empty comments list means the comments service was read and holds no review comment for this version (an empty_note in the result says so); it does not mean no feedback was sent, because feedback can be in the Review Feedback field (app_review_get_version) or the linked Zendesk ticket (app_review_get_ticket_thread).',
       { version_id: z.string().min(1) },
       async ({ version_id }) => {
         try {
@@ -1608,8 +1644,9 @@ export function registerTools(
         parent_id: commentIdSchema.optional().describe('Reply to this comment on the same version.'),
         rubric_ref: commentIdSchema.optional().describe('Guideline or checklist item this comment is about.'),
         request_key: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional().describe('One key for one save (8 to 64 letters, digits, hyphens or underscores). Send the same key when you repeat a save whose answer was lost: the first comment comes back and nothing is written twice.'),
+        video_ids: videoIdsSchema.optional().describe('Uploaded videos to put on the comment (at most 3): ids from app_review_create_video_upload whose status is "ready". A video link (Loom, YouTube, Google Drive) goes in the body instead.'),
       },
-      async ({ version_id, body, visibility, parent_id, rubric_ref, request_key }) => {
+      async ({ version_id, body, visibility, parent_id, rubric_ref, request_key, video_ids }) => {
         try {
           const actorEmail = requireReviewerEmail(getReviewer);
           const version = await requireAppVersion(getClient(), version_id);
@@ -1621,6 +1658,7 @@ export function registerTools(
             ...(parent_id ? { parentId: parent_id } : {}),
             ...(rubric_ref ? { rubricRef: rubric_ref } : {}),
             ...(request_key ? { requestKey: request_key } : {}),
+            ...(video_ids?.length ? { videoIds: video_ids } : {}),
           });
           return asSuccess({ comment });
         } catch (error) {
@@ -1631,11 +1669,19 @@ export function registerTools(
 
     tool(
       'app_review_edit_comment',
-      'Reviewer write: replace the text of your own draft or internal comment. Released comments cannot be edited.',
-      { comment_id: commentIdSchema, body: z.string().min(1).max(20_000) },
-      async ({ comment_id, body }) => {
+      'Reviewer write: replace the text of your own draft or internal comment. Released comments cannot be edited. With video_ids, the list becomes the whole set of uploaded videos on the comment.',
+      {
+        comment_id: commentIdSchema,
+        body: z.string().min(1).max(20_000),
+        video_ids: videoIdsSchema.optional().describe('The whole set of uploaded videos for the comment (at most 3). Omit it to keep the videos as they are; [] removes them and deletes their files.'),
+      },
+      async ({ comment_id, body, video_ids }) => {
         try {
-          return asSuccess({ comment: await reviewComments.edit(comment_id, requireReviewerEmail(getReviewer), body.trim()) });
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const comment = video_ids
+            ? await reviewComments.edit(comment_id, actorEmail, body.trim(), video_ids)
+            : await reviewComments.edit(comment_id, actorEmail, body.trim());
+          return asSuccess({ comment });
         } catch (error) {
           return asError(error);
         }
@@ -1649,6 +1695,43 @@ export function registerTools(
       async ({ comment_id }) => {
         try {
           return asSuccess(await reviewComments.remove(comment_id, requireReviewerEmail(getReviewer)));
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    tool(
+      'app_review_create_video_upload',
+      'Reviewer write: open one video upload on an app version, for a recording that shows the developer what the reviewer did. Returns video_id and upload_url. upload_url is a page where a person chooses one video file (MP4, WebM or MOV, at most max_bytes) and sends it; the link ends at expires_at and is the only permission the page needs, so give it to the reviewer and to nobody else. An agent cannot send the file. When app_review_get_video shows status "ready", pass video_id in video_ids of app_review_add_comment or app_review_edit_comment. The developer sees the video only after its comment is released; a video on an internal note stays with the review team. An upload that no comment takes within 24 hours can be removed. For a recording on Loom, YouTube or Google Drive, put its link in the comment body: no upload is necessary.',
+      { version_id: z.string().min(1) },
+      async ({ version_id }) => {
+        try {
+          const actorEmail = requireReviewerEmail(getReviewer);
+          const version = await requireAppVersion(getClient(), version_id);
+          const { video, upload } = await reviewComments.openVideoUpload(version_id, actorEmail, requireVersionAssetId(version));
+          return asSuccess({
+            version_id,
+            video_id: video.id,
+            status: video.status,
+            upload_url: upload.url,
+            expires_at: upload.expiresAt,
+            max_bytes: upload.maxBytes,
+            types: upload.types,
+          });
+        } catch (error) {
+          return asError(error);
+        }
+      },
+    );
+
+    tool(
+      'app_review_get_video',
+      'Read-only: one uploaded review video. status is "pending" (no file yet), "uploading" or "ready". When ready, url plays the file until urlExpiresAt (read again for a new link), and name, contentType and sizeBytes describe the file. commentId is null until a comment takes the video. Needs a signed-in reviewer.',
+      { video_id: commentIdSchema },
+      async ({ video_id }) => {
+        try {
+          return asSuccess({ video: await reviewComments.getVideo(video_id, requireReviewerEmail(getReviewer)) });
         } catch (error) {
           return asError(error);
         }

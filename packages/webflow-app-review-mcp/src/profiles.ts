@@ -50,6 +50,7 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   app_review_list_comments: 'read',
   app_review_comment_metrics: 'read',
   app_review_search_comments: 'read',
+  app_review_get_video: 'read',
   app_review_get_ticket_thread: 'read',
   app_review_search_tickets: 'read',
   app_review_list_exceptions: 'read',
@@ -101,6 +102,7 @@ export const TOOL_CLASS: Record<string, ToolClass> = {
   app_review_edit_comment: 'comment-write',
   app_review_delete_comment: 'comment-write',
   app_review_resolve_comment: 'comment-write',
+  app_review_create_video_upload: 'comment-write',
 
   app_review_set_live_listing: 'listing-write',
   // No bot profile calls a listing write. bot-decide can put this one step in a proposal line (PROPOSAL_ACTIONS).
