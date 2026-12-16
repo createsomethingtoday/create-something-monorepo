@@ -18,7 +18,7 @@ import {
 } from '../../shared/designer-enhancements';
 import { normalizePagePath } from '../../shared/page-slugs';
 import { validateContent } from './validators/content-validator';
-import { checkUnusedStylesByPreviewLink, unusedStylesPolicyFromEnv } from './validators/designer-unused-styles';
+import { checkUnusedStylesByPreviewLink, parsePreviewLink, unusedStylesPolicyFromEnv } from './validators/designer-unused-styles';
 import { validateAccessibility } from './validators/accessibility-validator';
 import { validateDesignerData } from './validators/designer-validator';
 import { variableShareBlockFromEnv } from './validators/variable-share';
@@ -4381,7 +4381,9 @@ async function serverResultForCliRecord(
 	const excluded = Array.isArray(options.excludePageSlugs) ? options.excludePageSlugs : [];
 	// Only these options may be present, each at its full-run value. An option that limits the
 	// run (maxPages today, or one added later) makes the run not recordable.
-	const knownOptions = ['skipAssets', 'skipContent', 'skipAccessibility', 'skipPerformance', 'excludePageSlugs', 'pageScope', 'currentPageSlug', 'contentChecks'];
+	// `previewUrl` (CLI `--preview-link`) does not limit the run: it gives the unused styles
+	// check the Designer's list in place of the published pages.
+	const knownOptions = ['skipAssets', 'skipContent', 'skipAccessibility', 'skipPerformance', 'excludePageSlugs', 'pageScope', 'currentPageSlug', 'contentChecks', 'previewUrl'];
 	const fullScope =
 		['designer', 'assets', 'content', 'accessibility'].every((check) => checks.includes(check)) &&
 		Object.keys(options).every((key) => knownOptions.includes(key)) &&
@@ -4394,6 +4396,12 @@ async function serverResultForCliRecord(
 		excluded.every((slug) => STYLE_GUIDE_EXCLUDED_SLUGS.includes(String(slug)));
 	if (!fullScope) {
 		return { ok: false, error: `The validation run did not include every check on every page. ${again}` };
+	}
+
+	// A preview link for another site would put that site's Designer data in this site's record.
+	const previewLink = parsePreviewLink(options.previewUrl);
+	if (previewLink && !publishedHosts.includes(`${previewLink.siteSlug}.webflow.io`)) {
+		return { ok: false, error: 'The preview link of the validation run is for another site. Run `wf-template-validate validate` again with the preview link of this site, or without `--preview-link`.' };
 	}
 
 	// The run must have checked every published page. The list comes from the worker's own
