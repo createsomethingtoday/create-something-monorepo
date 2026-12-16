@@ -20,7 +20,7 @@ test('the public manifest declares the complete release and support boundary', a
 
   assert.deepEqual(validateReleaseManifest(manifest), []);
   assert.equal(manifest.name, CANONICAL_PACKAGE_NAME);
-  assert.equal(manifest.version, '0.5.0');
+  assert.equal(manifest.version, '0.5.1');
   const api = await import('../dist/index.js');
   assert.equal(api.WORKFLOW_COMPILER_PACKAGE_VERSION, manifest.version);
   assert.deepEqual(manifest.engines, { node: '>=20' });

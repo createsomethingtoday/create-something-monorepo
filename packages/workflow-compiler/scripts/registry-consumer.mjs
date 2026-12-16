@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 const version = process.argv[2];
 if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version ?? ''))
-  throw new Error('Supply one exact public version: npm run release:registry -- 0.5.0');
+  throw new Error('Supply one exact public version: npm run release:registry -- 0.5.1');
 const packageName = '@createsomething/workflow-compiler';
 const root = await mkdtemp(join(tmpdir(), 'workflow-registry-consumer-'));
 function run(command, args, ok = true) {

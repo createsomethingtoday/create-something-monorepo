@@ -31,7 +31,7 @@ import type {
 } from './types.js';
 
 export const WORKFLOW_COMPILER_VERSION = 'workflow-compiler-v0.1';
-export const WORKFLOW_COMPILER_PACKAGE_VERSION = '0.5.0';
+export const WORKFLOW_COMPILER_PACKAGE_VERSION = '0.5.1';
 
 const REQUIRED_RECEIPT_FIELDS = ['workflow_id', 'action_id', 'correlation_id', 'outcome'];
 

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +31,8 @@ try {
   const packReport = JSON.parse(packed.stdout);
   assert.equal(packReport[0].name, PACKAGE_NAME);
   const tarball = join(artifacts, packReport[0].filename);
+  const observed = process.env.COMPILER_ASSURANCE_OUTPUT;
+  const before = observed ? await readFile(tarball) : null;
   run('npm', [
     'install',
     '--prefix',
@@ -80,6 +82,10 @@ process.stdout.write(JSON.stringify({ artifacts: receipt.fileCount, adapterDispo
   );
   const proof = JSON.parse(run(process.execPath, [consumerCheck], { cwd: consumer }).stdout);
 
+  if (observed) {
+    assert.deepEqual(await readFile(tarball), before);
+    await writeFile(observed, before, { flag: 'wx' });
+  }
   process.stdout.write(
     `${JSON.stringify({
       ok: true,
