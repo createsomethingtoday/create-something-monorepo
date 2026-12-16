@@ -4,6 +4,7 @@ import {
 	THUMBNAIL_DASHBOARD_ROUTE_PATH,
 	THUMBNAIL_DASHBOARD_ROUTE_SETTINGS,
 	THUMBNAIL_JOB_SETTINGS,
+	findThumbnailJobByAttempt,
 	handleThumbnailDashboardRoute,
 	handleThumbnailObjectRequest,
 	isThumbnailDashboardRouteRequest,
@@ -79,6 +80,7 @@ function world() {
 			starts.push(input);
 			return startThumbnailJob(env, input, jobDeps);
 		},
+		replay: (input) => findThumbnailJobByAttempt(env, input, jobDeps),
 		status: (input) => readThumbnailJob(input, jobDeps),
 		file: (input) => readThumbnailJobFile(input, jobDeps)
 	});
@@ -248,6 +250,25 @@ describe('what a caller with the key can do', () => {
 		const second = await jobOf(await w.call(body));
 		expect(second.jobId).toBe(first.jobId);
 		expect(allowance(w)).toBe(1);
+		// The job service is asked one time: the repeat is answered from the earlier start.
+		expect(w.starts.length).toBe(1);
+	});
+
+	it('gives the run of an earlier start also when the allowance is full, and for no other account', async () => {
+		const w = world();
+		const body = startBody();
+		const first = await jobOf(await w.call(body));
+		const store = w.stores.get('thumbnail-dashboard-route-limit')!;
+		const places = store.get('tj:route') as Array<Record<string, unknown>>;
+		store.set('tj:route', Array.from({ length: THUMBNAIL_DASHBOARD_ROUTE_SETTINGS.startsPerWindow }, (_, index) => ({ ...places[0], id: `place-${index}` })));
+		const repeat = await w.call(body);
+		expect(repeat!.status).toBe(202);
+		expect((await jobOf(repeat)).jobId).toBe(first.jobId);
+		// The same attempt id from another account is a new start: it has no earlier run, and the allowance is full.
+		expect(await codeOf(await w.call({ ...body, ownerKey: OTHER_OWNER }))).toEqual([429, 'UNAVAILABLE']);
+		// A new press of the same account is a new start also.
+		expect(await codeOf(await w.call(startBody()))).toEqual([429, 'UNAVAILABLE']);
+		expect(w.starts.length).toBe(1);
 	});
 
 	it('reads a run and its files for the account that started it, and for no other account', async () => {

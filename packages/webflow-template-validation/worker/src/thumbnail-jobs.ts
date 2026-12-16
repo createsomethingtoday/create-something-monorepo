@@ -207,6 +207,7 @@ export async function workerThumbnailDashboardRoute(request: Request, env: unkno
 		call: deps.call,
 		log: (line) => console.log(line),
 		start: (input) => startThumbnailJob(env, input, deps),
+		replay: (input) => findThumbnailJobByAttempt(env, input, deps),
 		status: (input) => readThumbnailJob(input, deps),
 		file: (input) => readThumbnailJobFile(input, deps)
 	});

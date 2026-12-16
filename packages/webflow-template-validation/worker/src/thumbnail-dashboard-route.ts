@@ -30,7 +30,9 @@
  *
  * Counts. A start takes one place of the route's allowance (120 in an hour for
  * all accounts) only when the run is admitted; a start that is refused, or
- * that repeats an earlier one, gives the place back.
+ * that repeats an earlier one, gives the place back. A repeat of an admitted
+ * start is answered before the allowance is asked, so it is answered also when
+ * the allowance is full.
  *
  * Off unless THUMBNAIL_DASHBOARD_ROUTE is "on" and THUMBNAIL_DASHBOARD_ROUTE_KEY
  * holds at least 32 bytes.
@@ -130,6 +132,8 @@ export interface ThumbnailDashboardRouteDeps {
 	call: ThumbnailObjectCall;
 	log: (line: string) => void;
 	start(input: { source: 'dashboard'; ownerKey: string; publishedUrl: string; attemptId?: string }): Promise<ThumbnailJobStartResult>;
+	/** The run of an earlier start with this attempt id, if there is one. It changes nothing and takes no count. */
+	replay(input: { ownerKey: string; attemptId: string }): Promise<ThumbnailJobView | null>;
 	status(input: { jobId: string; ownerKey: string }): Promise<ThumbnailJobView | null>;
 	file(input: { jobId: string; ownerKey: string; name: string }): Promise<ArrayBuffer | null>;
 }
@@ -247,6 +251,13 @@ export async function handleThumbnailDashboardRoute(request: Request, env: unkno
 		const bytes = await deps.file({ jobId, ownerKey, name });
 		if (!bytes) return json({ ok: false, code: 'EXPIRED', message: 'These options are no longer stored.' }, 404);
 		return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+	}
+
+	// A repeat of an earlier start (the answer was lost, the page asks again) gets its run before the
+	// allowance is asked: a full allowance must not stop a creator from reading a run that exists.
+	if (attempt) {
+		const earlier = await deps.replay({ ownerKey, attemptId: attempt }).catch(() => null);
+		if (earlier) return json({ ok: true, job: earlier }, 202);
 	}
 
 	// A start. One place of the route's allowance is held while the run is admitted, and given back when it is not.
