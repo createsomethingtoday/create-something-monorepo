@@ -12,6 +12,7 @@ import {
   type WebhookLegStateStore,
 } from './exception-webhook.js';
 import type { HoldNoticeRecord, HoldNoticeStore } from './hold-notices.js';
+import { ReviewCommentsClientError } from './review-comments.js';
 import { FIELD_IDS, TABLE_IDS } from './schema.js';
 import { SlackClient } from './slack.js';
 import { DEFAULT_MARKETPLACE_GROUP_ID, ZendeskClient } from './zendesk.js';
@@ -980,6 +981,31 @@ describe('processExceptionWebhookPayloads', () => {
     );
     expect(sent.holdNotices.records.get('recVersion1')).toMatchObject({ ticketId: null, reminders: 0, route: 'comments' });
     expect(sent.holdNotices.records.get('recVersion1')?.noticeAt).toBeTruthy();
+
+    // Other drafts on the version: the draft id is kept, and a later change of the hold reason removes the draft.
+    const conflict = Object.assign(new ReviewCommentsClientError('REVIEW_COMMENTS_REQUEST_FAILED', 'the drafts on this version changed', 409));
+    const blocked = await run(vi.fn().mockRejectedValue(conflict));
+    expect(blocked.result.errors).toEqual([]);
+    expect(blocked.holdNotices.records.get('recVersion1')).toMatchObject({ noticeAt: null, draftId: 'c1' });
+
+    const cleared: AirtableWebhookPayload = {
+      actionMetadata: { source: 'client' },
+      changedTablesById: {
+        [TABLE_IDS.assetVersions]: { changedRecordsById: { recVersion1: { current: { cellValuesByFieldId: { [V.holdReason]: null } } } } },
+      },
+    };
+    const stub = buildFetchStub({ payloadsByWebhook: { achVersions: [cleared] } });
+    const remove = vi.fn().mockResolvedValue({ deleted: 'c1' });
+    const after = await processExceptionWebhookPayloads(
+      buildDeps(stub.fetchFn as unknown as typeof fetch, memoryStore(baseState()), {
+        holdNotices: blocked.holdNotices,
+        holdComments: { comments: { remove } as never, actorEmail: 'marketplace-bot@webflow.com' },
+      }),
+    );
+    expect(after.errors).toEqual([]);
+    expect(remove).toHaveBeenCalledWith('c1', 'marketplace-bot@webflow.com');
+    expect(after.actions).toContain('hold-notice recVersion1 waiting draft removed');
+    expect(blocked.holdNotices.records.get('recVersion1')?.draftId).toBeUndefined();
 
     // A failed send keeps the pending record for the sweep and does not fail the payload.
     const failed = await run(vi.fn().mockRejectedValue(Object.assign(new Error('down'), { code: 'REVIEW_COMMENTS_UNREACHABLE' })));

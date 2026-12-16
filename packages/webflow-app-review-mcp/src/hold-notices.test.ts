@@ -51,7 +51,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-09-16T21:00:00.000Z');
 
 /** A comment route whose service keeps drafts in memory. `otherDrafts` makes a release answer 409. */
-function commentRoute(options: { otherDrafts?: boolean } = {}) {
+function commentRoute(options: { otherDrafts?: boolean; emailFails?: boolean } = {}) {
   const saved = new Map<string, ReviewComment>();
   const add = vi.fn(async (versionRef: string, authorEmail: string, input: { assetRef: string; body: string; requestKey?: string }) => {
     const key = input.requestKey ?? String(saved.size);
@@ -80,10 +80,26 @@ function commentRoute(options: { otherDrafts?: boolean } = {}) {
     for (const comment of saved.values()) {
       if (expected?.some((draft) => draft.id === comment.id)) comment.visibility = 'released';
     }
-    return { released: expected?.length ?? 0, notification: { status: 'sent' as const, sent: 1 } };
+    return {
+      released: expected?.length ?? 0,
+      notification: options.emailFails
+        ? { status: 'failed' as const, sent: 0, pending: 1, error: 'Knock returned HTTP 500' }
+        : { status: 'sent' as const, sent: 1 },
+    };
   });
-  const route: HoldCommentRoute = { comments: { add, release } as unknown as Pick<ReviewCommentsClient, 'add' | 'release'>, actorEmail: 'marketplace-bot@webflow.com' };
-  return { route, add, release, saved };
+  const remove = vi.fn(async (id: string) => {
+    for (const [key, comment] of saved) {
+      if (comment.id !== id) continue;
+      if (comment.visibility === 'released') throw new ReviewCommentsClientError('REVIEW_COMMENTS_REQUEST_FAILED', 'comment was released while deleting', 409);
+      saved.delete(key);
+    }
+    return { deleted: id };
+  });
+  const route: HoldCommentRoute = {
+    comments: { add, release, remove } as unknown as HoldCommentRoute['comments'],
+    actorEmail: 'marketplace-bot@webflow.com',
+  };
+  return { route, add, release, remove, saved, options };
 }
 
 function deps(options: {
@@ -343,7 +359,7 @@ describe('hold notices', () => {
       expect(first.noticed).toEqual([]);
       expect(first.skipped).toEqual(['recV5']);
       expect(first.errors).toEqual([]);
-      expect(store.records.get('recV5')).toMatchObject({ noticeAt: null, pendingSince });
+      expect(store.records.get('recV5')).toMatchObject({ noticeAt: null, pendingSince, draftId: 'c1' });
       expect(d.slack.postMessage).not.toHaveBeenCalled();
 
       // The reviewer released their feedback, and the notice with it: the same key answers the released comment.
@@ -353,6 +369,61 @@ describe('hold notices', () => {
       expect(second.noticed).toEqual(['recV5']);
       expect(blocked.saved.size).toBe(1);
       expect(blocked.release).not.toHaveBeenCalled();
+      expect(store.records.get('recV5')?.draftId).toBeUndefined();
+    });
+
+    it('removes a notice that still waits as a draft when the hold ends, so a later release cannot send it', async () => {
+      const store = memoryHoldNotices({ recV5: { ticketId: null, noticeAt: null, reminders: 0, pendingSince: NOW.toISOString() } });
+      const blocked = commentRoute({ otherDrafts: true });
+      const versions: Record<string, AppReviewVersion> = { recV5: noTicket() };
+      const d = deps({ store, comments: blocked.route, versions });
+      await sendPendingHoldReminders(d);
+      expect(blocked.saved.size).toBe(1);
+
+      versions.recV5 = noTicket({ reviewStatus: '🆕Ready for Review', holdReason: undefined });
+      const result = await sendPendingHoldReminders(d);
+
+      expect(result.closed).toEqual(['recV5']);
+      expect(blocked.remove).toHaveBeenCalledWith('c1', 'marketplace-bot@webflow.com');
+      expect(blocked.saved.size).toBe(0);
+      expect(store.records.get('recV5')).toMatchObject({ closedAt: NOW.toISOString() });
+      expect(store.records.get('recV5')?.draftId).toBeUndefined();
+    });
+
+    it('repeats the send of a failed email on the next sweep and writes no second comment', async () => {
+      const pendingSince = new Date(NOW.getTime() - 60 * 60 * 1000).toISOString();
+      const store = memoryHoldNotices({ recV5: { ticketId: null, noticeAt: null, reminders: 0, pendingSince } });
+      const c = commentRoute({ emailFails: true });
+      const d = deps({ store, comments: c.route, versions: { recV5: noTicket() } });
+
+      expect((await sendPendingHoldReminders(d)).noticed).toEqual(['recV5']);
+      expect(store.records.get('recV5')).toMatchObject({ noticeAt: NOW.toISOString(), route: 'comments', emailPending: true });
+
+      // Still failing: the email stays owed.
+      await sendPendingHoldReminders(d);
+      expect(c.release).toHaveBeenLastCalledWith('recV5', 'marketplace-bot@webflow.com', undefined, []);
+      expect(store.records.get('recV5')?.emailPending).toBe(true);
+
+      c.options.emailFails = false;
+      await sendPendingHoldReminders(d);
+      expect(store.records.get('recV5')?.emailPending).toBeUndefined();
+      expect(c.add).toHaveBeenCalledTimes(1);
+
+      // No call once nothing is owed.
+      c.release.mockClear();
+      await sendPendingHoldReminders(d);
+      expect(c.release).not.toHaveBeenCalled();
+    });
+
+    it('stops the email retry after the service has dropped the email', async () => {
+      const store = memoryHoldNotices({
+        recV5: { ticketId: null, noticeAt: new Date(NOW.getTime() - 2 * DAY).toISOString(), reminders: 0, route: 'comments', emailPending: true },
+      });
+      const c = commentRoute({ emailFails: true });
+      const d = deps({ store, comments: c.route, versions: { recV5: noTicket() } });
+      await sendPendingHoldReminders(d);
+      expect(c.release).not.toHaveBeenCalled();
+      expect(store.records.get('recV5')?.emailPending).toBeUndefined();
     });
 
     it('keeps a version with a ticket on the ticket route, also with the comment route on', async () => {

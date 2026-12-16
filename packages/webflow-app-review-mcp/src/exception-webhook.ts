@@ -33,6 +33,7 @@ import {
   type VersionExceptionWebhookContext,
 } from './airtable.js';
 import {
+  discardHoldDraft,
   holdNoticeRequestKey,
   postHoldComment,
   renderHoldNoticeMarkdown,
@@ -955,6 +956,7 @@ async function handleVersionHold(
   checkpoint: PayloadStepCheckpoint,
   stepPrefix: string,
 ): Promise<void> {
+  if (holdReason !== 'Pending Exception Decision') await discardWaitingHoldDraft(deps, versionId, result);
   if (!holdReason) return;
   const ctx = await checkpoint.run(`${stepPrefix}:version-context`, () =>
     deps.airtable.getVersionExceptionWebhookContext(versionId),
@@ -1071,6 +1073,31 @@ async function sendDeveloperHoldNotice(
 }
 
 /**
+ * The hold reason left "Pending Exception Decision". A notice or reminder of
+ * ours that still waits on the thread as a draft is out of date now: remove it,
+ * so the reviewer's next release cannot send it. Best effort; the sweep does
+ * the same when it closes the record.
+ */
+async function discardWaitingHoldDraft(
+  deps: ExceptionWebhookProcessorDeps,
+  versionId: string,
+  result: ProcessResult,
+): Promise<void> {
+  if (!deps.holdNotices || !deps.holdComments) return;
+  try {
+    const record = await deps.holdNotices.get(versionId);
+    if (!record?.draftId || record.closedAt) return;
+    await discardHoldDraft(deps.holdComments, record.draftId);
+    const { draftId: _draftId, ...rest } = record;
+    await deps.holdNotices.put(versionId, rest);
+    result.actions.push(`hold-notice ${versionId} waiting draft removed`);
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    result.errors.push(`hold-notice ${versionId} draft removal failed: ${typeof code === 'string' ? code : 'UNKNOWN'}`);
+  }
+}
+
+/**
  * The notice for a version on comment routing (no Zendesk ticket). The pending
  * record already exists, so a failure here never drops the notice: the sweep
  * completes it. That is why an error is reported and not thrown; the same
@@ -1092,7 +1119,7 @@ async function sendDeveloperHoldNoticeComment(
       result.actions.push(`hold-notice ${ctx.id} pending: no app record for the comment thread`);
       return;
     }
-    const outcome = await postHoldComment(route, {
+    const { outcome, commentId } = await postHoldComment(route, {
       version,
       asset,
       body: renderHoldNoticeMarkdown({
@@ -1103,11 +1130,20 @@ async function sendDeveloperHoldNoticeComment(
       requestKey: holdNoticeRequestKey(ctx.id, pending.pendingSince),
     });
     if (outcome === 'blocked') {
+      // The draft id is kept so the draft is removed if the hold ends before it can go out.
+      await holdNotices.put(ctx.id, { ...pending, draftId: commentId });
       result.actions.push(`hold-notice ${ctx.id} pending: the comment thread holds other drafts`);
       return;
     }
-    await holdNotices.put(ctx.id, { ticketId: null, noticeAt: new Date().toISOString(), reminders: 0, route: 'comments' });
-    result.actions.push(`hold-notice ${ctx.id} comment thread`);
+    await holdNotices.put(ctx.id, {
+      ticketId: null,
+      noticeAt: new Date().toISOString(),
+      reminders: 0,
+      route: 'comments',
+      // The sweep repeats the send of an email the service could not deliver.
+      ...(outcome === 'email_failed' ? { emailPending: true } : {}),
+    });
+    result.actions.push(`hold-notice ${ctx.id} comment thread${outcome === 'email_failed' ? ' (email owed)' : ''}`);
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
     result.errors.push(`hold-notice ${ctx.id} comment failed: ${typeof code === 'string' ? code : 'UNKNOWN'}`);

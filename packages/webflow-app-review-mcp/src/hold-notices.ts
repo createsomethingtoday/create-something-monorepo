@@ -51,6 +51,14 @@ export interface HoldNoticeRecord {
   closedAt?: string;
   /** `comments`: the notice went on the review comment thread. Absent: the Zendesk ticket. */
   route?: 'comments';
+  /**
+   * Comment route: a notice or reminder of ours that waits on the thread as a
+   * draft, because the version held other drafts. Removed when the hold ends,
+   * so a later release of the reviewer's feedback cannot send it out of date.
+   */
+  draftId?: string;
+  /** Comment route: the message is released but its email failed; the sweep repeats the send. */
+  emailPending?: boolean;
 }
 
 export interface HoldNoticeStore {
@@ -170,9 +178,12 @@ export function renderHoldReminderMarkdown(input: HoldNoticeCopyInput & { daysOn
  * developer never sees that address; the dashboard shows "Webflow review team".
  */
 export interface HoldCommentRoute {
-  comments: Pick<ReviewCommentsClient, 'add' | 'release'>;
+  comments: Pick<ReviewCommentsClient, 'add' | 'release' | 'remove'>;
   actorEmail: string;
 }
+
+/** The comments service keeps an unsent email for this long; after that it drops it. */
+const EMAIL_RETRY_WINDOW_MS = DAY_MS;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -207,7 +218,16 @@ export function holdReminderRequestKey(versionId: string, noticeAt: string, nth:
  * progress). A release sends every draft on a version, so nothing is released;
  * our draft stays and the next sweep tries again. If the reviewer releases
  * first, the message goes out with their feedback and the next sweep sees it.
+ * The caller records `commentId` so the draft is removed if the hold ends first.
+ *
+ * `email_failed`: the message is released, but the service could not send the
+ * email. The caller records that; `retryHoldEmail` repeats the send.
  */
+export interface HoldCommentResult {
+  outcome: 'sent' | 'blocked' | 'email_failed';
+  commentId: string;
+}
+
 export async function postHoldComment(
   route: HoldCommentRoute,
   input: {
@@ -216,7 +236,7 @@ export async function postHoldComment(
     body: string;
     requestKey: string;
   },
-): Promise<'sent' | 'blocked'> {
+): Promise<HoldCommentResult> {
   const { version, asset } = input;
   const comment = await route.comments.add(version.versionId, route.actorEmail, {
     assetRef: asset.assetId,
@@ -224,7 +244,8 @@ export async function postHoldComment(
     visibility: 'draft',
     requestKey: input.requestKey,
   });
-  if (comment.visibility === 'released') return 'sent';
+  const commentId = comment.id;
+  if (comment.visibility === 'released') return { outcome: 'sent', commentId };
   const notice = buildReleaseNotice({
     email: asset.creatorEmail,
     name: asset.creatorName,
@@ -235,14 +256,40 @@ export async function postHoldComment(
     kind: 'policy_notice',
   });
   try {
-    await route.comments.release(version.versionId, route.actorEmail, notice, [
-      { id: comment.id, editedAt: comment.editedAt },
+    const { notification } = await route.comments.release(version.versionId, route.actorEmail, notice, [
+      { id: commentId, editedAt: comment.editedAt },
     ]);
+    return { outcome: notification?.status === 'failed' ? 'email_failed' : 'sent', commentId };
   } catch (error) {
-    if (error instanceof ReviewCommentsClientError && error.status === 409) return 'blocked';
+    if (error instanceof ReviewCommentsClientError && error.status === 409) return { outcome: 'blocked', commentId };
     throw error;
   }
-  return 'sent';
+}
+
+/**
+ * Repeats the send of an email the service still owes for the version. A
+ * release that expects no drafts releases nothing and only delivers what is
+ * queued. False: the email is still owed (the send failed again, or the version
+ * holds drafts and the service refused the call).
+ */
+export async function retryHoldEmail(route: HoldCommentRoute, versionId: string): Promise<boolean> {
+  try {
+    const { notification } = await route.comments.release(versionId, route.actorEmail, undefined, []);
+    return notification?.status !== 'failed';
+  } catch (error) {
+    if (error instanceof ReviewCommentsClientError && error.status === 409) return false;
+    throw error;
+  }
+}
+
+/** Removes a message of ours that still waits as a draft. One that is already released, or gone, stays as it is. */
+export async function discardHoldDraft(route: HoldCommentRoute, draftId: string): Promise<void> {
+  try {
+    await route.comments.remove(draftId, route.actorEmail);
+  } catch (error) {
+    if (error instanceof ReviewCommentsClientError && (error.status === 409 || error.status === 404)) return;
+    throw error;
+  }
 }
 
 // --- Reminder sweep (worker cron) ---------------------------------------------
@@ -297,7 +344,10 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
         version.reviewStatus === '⏸️On Hold' &&
         version.holdReason === 'Pending Exception Decision';
       if (!stillHeld) {
-        await deps.store.put(versionId, { ...notice, closedAt: now.toISOString() });
+        // A message that never went out is now out of date: take it off the thread before the record closes.
+        const { draftId, emailPending: _emailPending, ...kept } = notice;
+        if (draftId && deps.comments) await discardHoldDraft(deps.comments, draftId);
+        await deps.store.put(versionId, { ...kept, closedAt: now.toISOString() });
         result.closed.push(versionId);
         continue;
       }
@@ -333,20 +383,27 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
         // No ticket: the version is on comment routing. `asset` is null for a record that is not an app.
         if (!ticketId && deps.comments && asset) {
           const pendingSince = notice.pendingSince ?? now.toISOString();
-          const outcome = await postHoldComment(deps.comments, {
+          const { outcome, commentId } = await postHoldComment(deps.comments, {
             version,
             asset,
             body: renderHoldNoticeMarkdown(copy),
             requestKey: holdNoticeRequestKey(versionId, pendingSince),
           });
           if (outcome === 'blocked') {
-            if (!notice.pendingSince) await deps.store.put(versionId, { ...notice, pendingSince });
+            await deps.store.put(versionId, { ...notice, pendingSince, draftId: commentId });
             log(`hold-notice ${versionId} waits: the comment thread holds other drafts`);
             result.skipped.push(versionId);
             continue;
           }
-          const { pendingSince: _pendingSince, ...rest } = notice;
-          await deps.store.put(versionId, { ...rest, ticketId: null, noticeAt: now.toISOString(), reminders: 0, route: 'comments' });
+          const { pendingSince: _pendingSince, draftId: _draftId, ...rest } = notice;
+          await deps.store.put(versionId, {
+            ...rest,
+            ticketId: null,
+            noticeAt: now.toISOString(),
+            reminders: 0,
+            route: 'comments',
+            ...(outcome === 'email_failed' ? { emailPending: true } : {}),
+          });
           await deps.slack.postMessage({
             channel: deps.exceptionChannelId,
             text: [
@@ -363,6 +420,18 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
       }
 
       const sinceIso = notice.lastReminderAt ?? notice.noticeAt;
+
+      // The last message is on the thread but its email failed: repeat the send while the service still keeps it.
+      if (notice.emailPending) {
+        const inWindow = now.getTime() - new Date(sinceIso).getTime() < EMAIL_RETRY_WINDOW_MS;
+        const owed = inWindow && deps.comments ? !(await retryHoldEmail(deps.comments, versionId)) : false;
+        if (!owed) {
+          const { emailPending: _emailPending, ...rest } = notice;
+          await deps.store.put(versionId, rest);
+          log(`hold-email ${versionId} ${inWindow ? 'sent on retry' : 'dropped: past the retry window'}`);
+        }
+      }
+
       if (daysBetween(sinceIso, now) < HOLD_REMINDER_INTERVAL_DAYS) {
         result.skipped.push(versionId);
         continue;
@@ -371,22 +440,25 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
       const daysOnHold = daysBetween(notice.noticeAt, now);
       const nth = notice.reminders + 1;
       let where: string;
+      let emailFailed = false;
       if (notice.route === 'comments') {
         if (!deps.comments || !asset) {
           result.skipped.push(versionId);
           continue;
         }
-        const outcome = await postHoldComment(deps.comments, {
+        const { outcome, commentId } = await postHoldComment(deps.comments, {
           version,
           asset,
           body: renderHoldReminderMarkdown({ ...copy, daysOnHold }),
           requestKey: holdReminderRequestKey(versionId, notice.noticeAt, nth),
         });
         if (outcome === 'blocked') {
+          await deps.store.put(versionId, { ...notice, draftId: commentId });
           log(`hold-reminder ${versionId} waits: the comment thread holds other drafts`);
           result.skipped.push(versionId);
           continue;
         }
+        emailFailed = outcome === 'email_failed';
         where = 'its review comment thread';
       } else {
         const ticketId = version.zendeskTicketId ?? notice.ticketId;
@@ -408,7 +480,13 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
           link,
         ].join('\n'),
       });
-      await deps.store.put(versionId, { ...notice, reminders: nth, lastReminderAt: now.toISOString() });
+      const { draftId: _draftId, emailPending: _emailPending, ...sent } = notice;
+      await deps.store.put(versionId, {
+        ...sent,
+        reminders: nth,
+        lastReminderAt: now.toISOString(),
+        ...(emailFailed ? { emailPending: true } : {}),
+      });
       result.reminded.push(versionId);
     } catch (error) {
       result.errors.push(`${versionId}: ${String(error)}`);
