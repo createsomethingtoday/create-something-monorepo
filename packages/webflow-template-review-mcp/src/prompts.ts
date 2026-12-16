@@ -90,6 +90,20 @@ Every review follows these phases:
 
 **Always check \`get_review_context\` before writing.** It tells you exactly what you can do: \`canAssign\`, \`canReview\`, \`canPublish\`.
 
+### Price points
+
+The price of a paid template depends on two things: the layout count and CMS use. The submission form offers only these prices:
+
+| Layout count | No CMS | With CMS |
+|------|-------------|------|
+| One-page | $29, $39 | $39, $49, $59 |
+| Multi-page | $39, $49 | $59, $79, $99 |
+| Multi-layout | $69, $89 | $99, $129, $169 |
+
+**$29 is a valid price** for a one-page template with no CMS. Do not report $29 as a pricing error on that template. A price is out of band only when it is not in the cell for the template's layout count and CMS use. There are no custom prices.
+
+\`template_review_get_asset\` gives the price and the type (Basic, CMS, Ecommerce). It does not give the layout count: that is field \`fldwMFHxXU7e5uaz7\` (Layout Count) on the Airtable asset record. Read the layout count before you call a price wrong. If you cannot read it, report the price as not checked. Source of the table: \`PRICING_TIERS\` in the submission form (\`lib/intake/constants.ts\`).
+
 ## Phase 4 — Automated Analysis
 
 | Tool | What it does | When |
