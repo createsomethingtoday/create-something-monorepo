@@ -32,7 +32,13 @@ import {
   type FetchFn,
   type VersionExceptionWebhookContext,
 } from './airtable.js';
-import { renderHoldNoticeMarkdown, type HoldNoticeStore } from './hold-notices.js';
+import {
+  holdNoticeRequestKey,
+  postHoldComment,
+  renderHoldNoticeMarkdown,
+  type HoldCommentRoute,
+  type HoldNoticeStore,
+} from './hold-notices.js';
 import { FIELD_IDS, TABLE_IDS } from './schema.js';
 import { SlackClient } from './slack.js';
 import { ensureTicketAccountCc } from './ticket-account-cc.js';
@@ -446,6 +452,11 @@ export interface ExceptionWebhookProcessorDeps {
    */
   zendesk?: ZendeskClient | null;
   holdNotices?: HoldNoticeStore | null;
+  /**
+   * Comment route for the hold notice of a version with no Zendesk ticket
+   * (12/15/2026). Omit and such a version waits for a ticket, as before.
+   */
+  holdComments?: HoldCommentRoute | null;
   /**
    * Review-ticket CC for the creator's Webflow account email (CRE-2567).
    * Omit to leave tickets as the Zap created them.
@@ -1015,7 +1026,7 @@ async function sendDeveloperHoldNotice(
   checkpoint: PayloadStepCheckpoint,
   stepPrefix: string,
 ): Promise<void> {
-  if (!deps.zendesk || !deps.holdNotices) return; // not configured — internal-only hold, as before
+  if (!deps.holdNotices || (!deps.zendesk && !deps.holdComments)) return; // not configured — internal-only hold, as before
   const holdNotices = deps.holdNotices;
   const existing = await holdNotices.get(ctx.id);
   const live = existing && !existing.closedAt ? existing : null;
@@ -1024,16 +1035,22 @@ async function sendDeveloperHoldNotice(
     return;
   }
   if (!ctx.zendeskTicketId) {
-    // The Zap writes the ticket ID back after the hold fires; leave a pending
+    // Ticket route: the Zap writes the ticket ID back after the hold fires. Comment
+    // route: the thread can hold a reviewer's drafts. In both cases leave a pending
     // record for the sweep to complete instead of dropping the notice.
     if (!live) {
       await checkpoint.run(`${stepPrefix}:hold-dev-notice-pending`, () =>
         holdNotices.put(ctx.id, { ticketId: null, noticeAt: null, reminders: 0, pendingSince: new Date().toISOString() }),
       );
     }
+    if (deps.holdComments) {
+      await sendDeveloperHoldNoticeComment(deps.holdComments, deps, holdNotices, ctx, result);
+      return;
+    }
     result.actions.push(`hold-notice ${ctx.id} pending: no ticket yet`);
     return;
   }
+  if (!deps.zendesk) return;
 
   // Version records are named "<App> v<N>"; avoid "Awesome Popups v5 v5".
   const appName = (ctx.name ?? ctx.id).replace(/\s+v\d+$/i, '');
@@ -1051,6 +1068,50 @@ async function sendDeveloperHoldNotice(
     holdNotices.put(ctx.id, { ticketId, noticeAt: new Date().toISOString(), reminders: 0 }),
   );
   result.actions.push(`hold-notice ${ctx.id} ticket ${ticketId}`);
+}
+
+/**
+ * The notice for a version on comment routing (no Zendesk ticket). The pending
+ * record already exists, so a failure here never drops the notice: the sweep
+ * completes it. That is why an error is reported and not thrown; the same
+ * payload can carry exception changes that must not retry with it.
+ */
+async function sendDeveloperHoldNoticeComment(
+  route: HoldCommentRoute,
+  deps: ExceptionWebhookProcessorDeps,
+  holdNotices: HoldNoticeStore,
+  ctx: VersionExceptionWebhookContext,
+  result: ProcessResult,
+): Promise<void> {
+  try {
+    const pending = await holdNotices.get(ctx.id);
+    const version = await deps.airtable.getVersionById(ctx.id);
+    // getAssetById answers null for a record that is not an app: templates share the versions table.
+    const asset = version?.assetId ? await deps.airtable.getAssetById(version.assetId) : null;
+    if (!pending?.pendingSince || !version || !asset) {
+      result.actions.push(`hold-notice ${ctx.id} pending: no app record for the comment thread`);
+      return;
+    }
+    const outcome = await postHoldComment(route, {
+      version,
+      asset,
+      body: renderHoldNoticeMarkdown({
+        appName: asset.appName ?? (ctx.name ?? ctx.id).replace(/\s+v\d+$/i, ''),
+        versionNumber: ctx.versionNumber,
+        creatorName: ctx.creatorName,
+      }),
+      requestKey: holdNoticeRequestKey(ctx.id, pending.pendingSince),
+    });
+    if (outcome === 'blocked') {
+      result.actions.push(`hold-notice ${ctx.id} pending: the comment thread holds other drafts`);
+      return;
+    }
+    await holdNotices.put(ctx.id, { ticketId: null, noticeAt: new Date().toISOString(), reminders: 0, route: 'comments' });
+    result.actions.push(`hold-notice ${ctx.id} comment thread`);
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    result.errors.push(`hold-notice ${ctx.id} comment failed: ${typeof code === 'string' ? code : 'UNKNOWN'}`);
+  }
 }
 
 async function handleExceptionItemStatus(

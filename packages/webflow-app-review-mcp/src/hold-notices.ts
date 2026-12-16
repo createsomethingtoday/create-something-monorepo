@@ -17,9 +17,17 @@
  * Both messages are creator-facing: plain language, greeting and sign-off,
  * no internal vocabulary (exception, Airtable, blocker, ⚖️). They render
  * through the same escape-first markdown path as review emails.
+ *
+ * Two routes (12/15/2026). A version with a Zendesk ticket keeps the ticket
+ * route. A version with no ticket is on comment routing: the same text goes on
+ * the version's review comment thread, which the developer reads in the Asset
+ * Dashboard, and the comments service sends its notice email. The comment
+ * route is off until the worker has an actor address for it (HoldCommentRoute).
+ * A record keeps the route of its notice, so reminders follow it.
  */
 
-import type { AirtableClient } from './airtable.js';
+import type { AirtableClient, AppReviewAsset, AppReviewVersion } from './airtable.js';
+import { buildReleaseNotice, ReviewCommentsClientError, type ReviewCommentsClient } from './review-comments.js';
 import type { SlackClient } from './slack.js';
 import { renderCreatorFacingHtml, type ZendeskClient } from './zendesk.js';
 
@@ -41,6 +49,8 @@ export interface HoldNoticeRecord {
   pendingSince?: string;
   /** Set by the sweep when the version left the hold; closed records are never touched again. */
   closedAt?: string;
+  /** `comments`: the notice went on the review comment thread. Absent: the Zendesk ticket. */
+  route?: 'comments';
 }
 
 export interface HoldNoticeStore {
@@ -152,10 +162,96 @@ export function renderHoldReminderMarkdown(input: HoldNoticeCopyInput & { daysOn
   ].join('\n');
 }
 
+// --- Comment route -------------------------------------------------------------
+
+/**
+ * How the worker writes on a review comment thread with no reviewer session:
+ * the comments client and the address the comment is recorded under. The
+ * developer never sees that address; the dashboard shows "Webflow review team".
+ */
+export interface HoldCommentRoute {
+  comments: Pick<ReviewCommentsClient, 'add' | 'release'>;
+  actorEmail: string;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Null unless the comments client and a valid actor address are both present. */
+export function buildHoldCommentRoute(
+  comments: ReviewCommentsClient | null,
+  actorEmail: string | undefined,
+): HoldCommentRoute | null {
+  const email = actorEmail?.trim().toLowerCase() ?? '';
+  if (!comments || !EMAIL_PATTERN.test(email)) return null;
+  return { comments, actorEmail: email };
+}
+
+function epochSeconds(iso: string): number {
+  return Math.floor(new Date(iso).getTime() / 1000);
+}
+
+/** One key for one hold: a repeat of the send returns the first comment and writes nothing. */
+export function holdNoticeRequestKey(versionId: string, pendingSince: string): string {
+  return `hold-notice-${versionId}-${epochSeconds(pendingSince)}`;
+}
+
+export function holdReminderRequestKey(versionId: string, noticeAt: string, nth: number): string {
+  return `hold-remind-${versionId}-${epochSeconds(noticeAt)}-${nth}`;
+}
+
+/**
+ * Puts one message on the version's comment thread and releases it to the
+ * developer, with the notice email when the asset has a usable address.
+ *
+ * `blocked`: the version holds other drafts (a reviewer's feedback in
+ * progress). A release sends every draft on a version, so nothing is released;
+ * our draft stays and the next sweep tries again. If the reviewer releases
+ * first, the message goes out with their feedback and the next sweep sees it.
+ */
+export async function postHoldComment(
+  route: HoldCommentRoute,
+  input: {
+    version: Pick<AppReviewVersion, 'versionId' | 'versionNumber'>;
+    asset: Pick<AppReviewAsset, 'assetId' | 'appName' | 'creatorEmail' | 'creatorName'>;
+    body: string;
+    requestKey: string;
+  },
+): Promise<'sent' | 'blocked'> {
+  const { version, asset } = input;
+  const comment = await route.comments.add(version.versionId, route.actorEmail, {
+    assetRef: asset.assetId,
+    body: input.body,
+    visibility: 'draft',
+    requestKey: input.requestKey,
+  });
+  if (comment.visibility === 'released') return 'sent';
+  const notice = buildReleaseNotice({
+    email: asset.creatorEmail,
+    name: asset.creatorName,
+    assetName: asset.appName,
+    assetType: 'App',
+    versionNumber: version.versionNumber,
+    // Not review feedback: the service sends its notice email, not "new review feedback".
+    kind: 'policy_notice',
+  });
+  try {
+    await route.comments.release(version.versionId, route.actorEmail, notice, [
+      { id: comment.id, editedAt: comment.editedAt },
+    ]);
+  } catch (error) {
+    if (error instanceof ReviewCommentsClientError && error.status === 409) return 'blocked';
+    throw error;
+  }
+  return 'sent';
+}
+
 // --- Reminder sweep (worker cron) ---------------------------------------------
 
 export interface HoldReminderDeps {
-  zendesk: ZendeskClient;
+  /** Null: the ticket route is off. */
+  zendesk: ZendeskClient | null;
+  /** Null or absent: the comment route is off. */
+  comments?: HoldCommentRoute | null;
   slack: SlackClient;
   airtable: AirtableClient;
   store: HoldNoticeStore;
@@ -182,8 +278,8 @@ function daysBetween(fromIso: string, to: Date): number {
 /**
  * Walk recorded hold notices. A version that left the hold is closed out
  * silently; a version still held past the interval (since the notice or the
- * last reminder) gets one public ticket reminder plus a channel nudge so the
- * decision-makers see the clock too.
+ * last reminder) gets one public reminder, on the route its notice took, plus
+ * a channel nudge so the decision-makers see the clock too.
  */
 export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<HoldReminderResult> {
   const now = (deps.now ?? (() => new Date()))();
@@ -212,28 +308,57 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
       const copy = { appName, versionNumber: version.versionNumber ?? null, creatorName: null };
       const link = `<${deps.versionViewUrlBase}${versionId}|Open Asset Version>`;
 
-      // Pending: the hold fired before the ticket existed. Complete the notice now.
+      // Pending: the hold fired before the ticket existed, or the comment thread
+      // could not take the notice then. Complete the notice now.
       if (notice.noticeAt === null) {
         const ticketId = version.zendeskTicketId ?? notice.ticketId;
-        if (!ticketId) {
-          result.skipped.push(versionId);
+        if (ticketId && deps.zendesk) {
+          await deps.zendesk.addTicketComment(ticketId, {
+            htmlBody: renderCreatorFacingHtml(renderHoldNoticeMarkdown(copy)),
+            isPublic: true,
+          });
+          const { pendingSince: _pendingSince, ...rest } = notice;
+          await deps.store.put(versionId, { ...rest, ticketId, noticeAt: now.toISOString(), reminders: 0 });
+          await deps.slack.postMessage({
+            channel: deps.exceptionChannelId,
+            text: [
+              `:mailbox_with_mail: Developer hold notice sent — \`${versionLabelText}\` on Zendesk ticket ${ticketId}.`,
+              `The ticket ID landed on the version after the hold fired, so the notice went out on the sweep${notice.pendingSince ? ` (${Math.round((now.getTime() - new Date(notice.pendingSince).getTime()) / 60000)} min late)` : ''}.`,
+              link,
+            ].join('\n'),
+          });
+          result.noticed.push(versionId);
           continue;
         }
-        await deps.zendesk.addTicketComment(ticketId, {
-          htmlBody: renderCreatorFacingHtml(renderHoldNoticeMarkdown(copy)),
-          isPublic: true,
-        });
-        const { pendingSince: _pendingSince, ...rest } = notice;
-        await deps.store.put(versionId, { ...rest, ticketId, noticeAt: now.toISOString(), reminders: 0 });
-        await deps.slack.postMessage({
-          channel: deps.exceptionChannelId,
-          text: [
-            `:mailbox_with_mail: Developer hold notice sent — \`${versionLabelText}\` on Zendesk ticket ${ticketId}.`,
-            `The ticket ID landed on the version after the hold fired, so the notice went out on the sweep${notice.pendingSince ? ` (${Math.round((now.getTime() - new Date(notice.pendingSince).getTime()) / 60000)} min late)` : ''}.`,
-            link,
-          ].join('\n'),
-        });
-        result.noticed.push(versionId);
+        // No ticket: the version is on comment routing. `asset` is null for a record that is not an app.
+        if (!ticketId && deps.comments && asset) {
+          const pendingSince = notice.pendingSince ?? now.toISOString();
+          const outcome = await postHoldComment(deps.comments, {
+            version,
+            asset,
+            body: renderHoldNoticeMarkdown(copy),
+            requestKey: holdNoticeRequestKey(versionId, pendingSince),
+          });
+          if (outcome === 'blocked') {
+            if (!notice.pendingSince) await deps.store.put(versionId, { ...notice, pendingSince });
+            log(`hold-notice ${versionId} waits: the comment thread holds other drafts`);
+            result.skipped.push(versionId);
+            continue;
+          }
+          const { pendingSince: _pendingSince, ...rest } = notice;
+          await deps.store.put(versionId, { ...rest, ticketId: null, noticeAt: now.toISOString(), reminders: 0, route: 'comments' });
+          await deps.slack.postMessage({
+            channel: deps.exceptionChannelId,
+            text: [
+              `:mailbox_with_mail: Developer hold notice sent — \`${versionLabelText}\` on its review comment thread.`,
+              'The notice could not go out when the hold fired, so it went out on the sweep.',
+              link,
+            ].join('\n'),
+          });
+          result.noticed.push(versionId);
+          continue;
+        }
+        result.skipped.push(versionId);
         continue;
       }
 
@@ -244,22 +369,42 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
       }
 
       const daysOnHold = daysBetween(notice.noticeAt, now);
-      const ticketId = version.zendeskTicketId ?? notice.ticketId;
-      if (!ticketId) {
-        result.skipped.push(versionId);
-        continue;
-      }
-
-      await deps.zendesk.addTicketComment(ticketId, {
-        htmlBody: renderCreatorFacingHtml(renderHoldReminderMarkdown({ ...copy, daysOnHold })),
-        isPublic: true,
-      });
       const nth = notice.reminders + 1;
+      let where: string;
+      if (notice.route === 'comments') {
+        if (!deps.comments || !asset) {
+          result.skipped.push(versionId);
+          continue;
+        }
+        const outcome = await postHoldComment(deps.comments, {
+          version,
+          asset,
+          body: renderHoldReminderMarkdown({ ...copy, daysOnHold }),
+          requestKey: holdReminderRequestKey(versionId, notice.noticeAt, nth),
+        });
+        if (outcome === 'blocked') {
+          log(`hold-reminder ${versionId} waits: the comment thread holds other drafts`);
+          result.skipped.push(versionId);
+          continue;
+        }
+        where = 'its review comment thread';
+      } else {
+        const ticketId = version.zendeskTicketId ?? notice.ticketId;
+        if (!ticketId || !deps.zendesk) {
+          result.skipped.push(versionId);
+          continue;
+        }
+        await deps.zendesk.addTicketComment(ticketId, {
+          htmlBody: renderCreatorFacingHtml(renderHoldReminderMarkdown({ ...copy, daysOnHold })),
+          isPublic: true,
+        });
+        where = `Zendesk ticket ${ticketId}`;
+      }
       await deps.slack.postMessage({
         channel: deps.exceptionChannelId,
         text: [
           `:hourglass_flowing_sand: *Still on hold ${daysOnHold} days* — \`${versionLabelText}\``,
-          `Developer reminded on Zendesk ticket ${ticketId} (reminder ${nth}). The hold clears when every ⚖️ row on this app is decided or resolved in resubmission.`,
+          `Developer reminded on ${where} (reminder ${nth}). The hold clears when every ⚖️ row on this app is decided or resolved in resubmission.`,
           link,
         ].join('\n'),
       });

@@ -16,7 +16,7 @@ import {
   type WebhookApiConfig,
   type WebhookLegStateStore,
 } from '../src/exception-webhook.js';
-import { createD1HoldNoticeStore, sendPendingHoldReminders } from '../src/hold-notices.js';
+import { buildHoldCommentRoute, createD1HoldNoticeStore, sendPendingHoldReminders } from '../src/hold-notices.js';
 import { SlackClient } from '../src/slack.js';
 import {
   cloudflareAccessServePath,
@@ -77,6 +77,11 @@ interface Env {
   MARKETPLACE_ZENDESK_GROUP_ID?: string;
   /** Kill switch for developer-facing hold notices + 7-day reminders ("1" disables). */
   HOLD_NOTICES_DISABLED?: string;
+  /**
+   * Address the worker's hold notices are recorded under on a review comment thread. Set = a held
+   * version with no Zendesk ticket gets its notice and reminders there. Unset = such a version waits for a ticket.
+   */
+  HOLD_NOTICE_ACTOR_EMAIL?: string;
   /** Kill switch for the Webflow account email CC on review tickets, CRE-2567 ("1" disables). */
   TICKET_ACCOUNT_CC_DISABLED?: string;
   /** Review comments service (repo webflow/marketplace-review-comments). Both unset = the comment tools are not registered. */
@@ -156,6 +161,13 @@ function buildZendesk(env: Env): ZendeskClient | null {
 
 function holdNoticesEnabled(env: Env): boolean {
   return env.HOLD_NOTICES_DISABLED?.trim() !== '1';
+}
+
+function holdCommentRoute(env: Env) {
+  return buildHoldCommentRoute(
+    buildReviewCommentsClient(env.REVIEW_COMMENTS_URL, env.REVIEW_COMMENTS_API_KEY),
+    env.HOLD_NOTICE_ACTOR_EMAIL,
+  );
 }
 
 function ticketAccountCcEnabled(env: Env): boolean {
@@ -273,6 +285,7 @@ function buildWebhookLeg(env: Env): WebhookLeg | { missing: string[] } {
 
   const zendesk = holdNoticesEnabled(env) ? buildZendesk(env) : null;
   const holdNotices = holdNoticesEnabled(env) ? createD1HoldNoticeStore(env.TELEMETRY_DB!) : null;
+  const holdComments = holdNoticesEnabled(env) ? holdCommentRoute(env) : null;
   const ticketCcZendesk = ticketAccountCcEnabled(env) ? buildZendesk(env) : null;
 
   return {
@@ -288,6 +301,7 @@ function buildWebhookLeg(env: Env): WebhookLeg | { missing: string[] } {
       kb,
       zendesk,
       holdNotices,
+      holdComments,
       ticketAccountCc: ticketCcZendesk ? { zendesk: ticketCcZendesk } : null,
       logger: (message) => console.log(message),
     },
@@ -489,6 +503,7 @@ export default {
             holdNotices: {
               enabled: holdNoticesEnabled(env),
               zendeskConfigured: buildZendesk(env) !== null,
+              commentRouteConfigured: holdCommentRoute(env) !== null,
               reminderIntervalDays: 7,
             },
             ticketAccountCc: {
@@ -533,9 +548,10 @@ export default {
         await processExceptionWebhookPayloads(leg.deps);
 
         // Developer-facing reminders for holds whose notice we sent (7-day pacing).
-        if (leg.deps.zendesk && leg.deps.holdNotices) {
+        if (leg.deps.holdNotices && (leg.deps.zendesk || leg.deps.holdComments)) {
           const reminders = await sendPendingHoldReminders({
-            zendesk: leg.deps.zendesk,
+            zendesk: leg.deps.zendesk ?? null,
+            comments: leg.deps.holdComments,
             slack: leg.deps.slack,
             airtable: leg.deps.airtable,
             store: leg.deps.holdNotices,
