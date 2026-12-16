@@ -96,7 +96,11 @@
 	// THUMBNAIL_FORM_ROUTE "on": the route for the submission form answers a caller that has the key
 	// (the secret THUMBNAIL_FORM_ROUTE_KEY). With each other value the route answers as an unknown path.
 	// To turn it off with no code change: deploy with `--var THUMBNAIL_FORM_ROUTE:off`.
-	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on", "VALIDATOR_LATEST_ACCESS_POLICY": "shadow", "REPLY_GATE_POLICY": "off", "REPLY_GATE_UNTAGGED": "all" },
+	// THUMBNAIL_DASHBOARD_ROUTE "on": the route for the Asset Dashboard on Webflow Cloud answers a caller that has the key
+	// (the secret THUMBNAIL_DASHBOARD_ROUTE_KEY, at least 32 bytes; a wrangler secret, not set here). With each other value,
+	// or with no secret, the route answers as an unknown path. To turn it off with no code change: deploy with
+	// `--var THUMBNAIL_DASHBOARD_ROUTE:off`.
+	"vars": { "VARIABLE_SHARE_BLOCK": "on", "UNUSED_STYLES_EXPIRED_LINK_POLICY": "block", "UNUSED_STYLES_KEEP_COMMENT_LIMIT": "2", "ALT_TEXT_DESIGNER_BLOCK": "on", "THUMBNAIL_JOBS": "on", "THUMBNAIL_FORM_ROUTE": "on", "THUMBNAIL_DASHBOARD_ROUTE": "on", "VALIDATOR_LATEST_ACCESS_POLICY": "shadow", "REPLY_GATE_POLICY": "off", "REPLY_GATE_UNTAGGED": "all" },
 
 	/**
 	 * Dev environment: `wrangler deploy --env dev` (pnpm run deploy:dev).

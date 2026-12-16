@@ -4,7 +4,8 @@
  * Why it exists. The form runs on Webflow Cloud, on another account, so it
  * cannot use the service binding that the dashboard uses. This route gives the
  * form the same three calls (start, status, file) over HTTPS, behind a shared
- * secret. The dashboard has no route: it keeps the service binding.
+ * secret. The dashboard on Cloudflare Pages keeps the service binding. The
+ * dashboard on Webflow Cloud has its own route: thumbnail-dashboard-route.ts.
  *
  * What a request must carry.
  * - Header `X-Thumbnail-Route-Key`: the route key. It is not the secret; it is
