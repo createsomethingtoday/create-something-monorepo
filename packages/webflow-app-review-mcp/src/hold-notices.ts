@@ -363,11 +363,14 @@ export async function sendPendingHoldReminders(deps: HoldReminderDeps): Promise<
       if (notice.noticeAt === null) {
         const ticketId = version.zendeskTicketId ?? notice.ticketId;
         if (ticketId && deps.zendesk) {
+          // A ticket appeared while our notice waited on the thread as a draft: the ticket takes the
+          // notice, so remove the draft first, or a later release would send the notice a second time.
+          if (notice.draftId && deps.comments) await discardHoldDraft(deps.comments, notice.draftId);
           await deps.zendesk.addTicketComment(ticketId, {
             htmlBody: renderCreatorFacingHtml(renderHoldNoticeMarkdown(copy)),
             isPublic: true,
           });
-          const { pendingSince: _pendingSince, ...rest } = notice;
+          const { pendingSince: _pendingSince, draftId: _draftId, ...rest } = notice;
           await deps.store.put(versionId, { ...rest, ticketId, noticeAt: now.toISOString(), reminders: 0 });
           await deps.slack.postMessage({
             channel: deps.exceptionChannelId,

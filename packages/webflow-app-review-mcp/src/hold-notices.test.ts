@@ -437,6 +437,25 @@ describe('hold notices', () => {
       expect(store.records.get('recV5')?.route).toBeUndefined();
     });
 
+    it('removes its waiting draft when a ticket appears and the ticket takes the notice', async () => {
+      const store = memoryHoldNotices({ recV5: { ticketId: null, noticeAt: null, reminders: 0, pendingSince: NOW.toISOString() } });
+      const blocked = commentRoute({ otherDrafts: true });
+      const versions: Record<string, AppReviewVersion> = { recV5: noTicket() };
+      const d = deps({ store, comments: blocked.route, versions });
+      await sendPendingHoldReminders(d);
+      expect(store.records.get('recV5')?.draftId).toBe('c1');
+
+      versions.recV5 = heldVersion();
+      const result = await sendPendingHoldReminders(d);
+
+      expect(result.noticed).toEqual(['recV5']);
+      expect(d.zendesk.addTicketComment).toHaveBeenCalledTimes(1);
+      expect(blocked.remove).toHaveBeenCalledWith('c1', 'marketplace-bot@webflow.com');
+      expect(blocked.saved.size).toBe(0);
+      expect(store.records.get('recV5')).toMatchObject({ ticketId: '1178490', noticeAt: NOW.toISOString() });
+      expect(store.records.get('recV5')?.draftId).toBeUndefined();
+    });
+
     it('sends the reminder on the route of the notice', async () => {
       const noticeAt = new Date(NOW.getTime() - 8 * DAY).toISOString();
       const store = memoryHoldNotices({ recV5: { ticketId: null, noticeAt, reminders: 0, route: 'comments' } });
