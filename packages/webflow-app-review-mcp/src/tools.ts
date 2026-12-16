@@ -795,6 +795,12 @@ export function registerTools(
      * so under a bot profile its call is recorded first, counts toward the rate limit and passes the mask, like every other tool.
      */
     sessionTool?: { description: string; handler: ToolCallback<Record<never, never>> };
+    /**
+     * True when the Airtable automation "Review Status Trigger" sends the decision feedback
+     * (REVIEW_COMMENTS_DECISIONS=airtable). The decision tools then save the status and send nothing:
+     * one sender per decision. Unset = this MCP posts and releases the feedback, as before.
+     */
+    decisionFeedbackByAutomation?: boolean;
     now?: () => number;
   } = {},
 ): void {
@@ -941,6 +947,15 @@ export function registerTools(
 
   // Null until the comments Worker URL and key are set; every comment behaviour below is then off.
   const reviewComments = getReviewComments();
+  /** One sender per decision: this MCP, or the Airtable automation when it is switched on. */
+  const sendDecisionFeedback: typeof releaseFeedbackAfterDecision = (...args) =>
+    options.decisionFeedbackByAutomation
+      ? Promise.resolve({
+          ok: true,
+          handled_by: 'airtable_automation',
+          note: 'The review status is saved. The Airtable automation sends the feedback to the developer: for a version with no Zendesk ticket it posts the feedback to the review thread, releases the drafts and sends the email; for a version with a Zendesk ticket it posts on the ticket.',
+        })
+      : releaseFeedbackAfterDecision(...args);
 
   // No direct `server.tool` for the session tool: a bot's call to it has a call record and a place in the rate limit too.
   if (options.sessionTool) {
@@ -1414,7 +1429,7 @@ export function registerTools(
           ...(reviewComments
             ? {
                 review_comments: actorEmail
-                  ? await releaseFeedbackAfterDecision('app_review_request_changes', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'changes_requested'), expected_drafts)
+                  ? await sendDecisionFeedback('app_review_request_changes', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'changes_requested'), expected_drafts)
                   : SILENT_DECISION_RESULT,
               }
             : {}),
@@ -2037,7 +2052,7 @@ export function registerTools(
         return asSuccess({
           updated_version: updated,
           ...(reviewComments && actorEmail
-            ? { review_comments: await releaseFeedbackAfterDecision('app_review_approve_version', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'approved'), expected_drafts) }
+            ? { review_comments: await sendDecisionFeedback('app_review_approve_version', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'approved'), expected_drafts) }
             : {}),
         });
       } catch (error) {
@@ -2072,7 +2087,7 @@ export function registerTools(
         return asSuccess({
           updated_version: updated,
           ...(reviewComments && actorEmail
-            ? { review_comments: await releaseFeedbackAfterDecision('app_review_reject_version', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'rejected'), expected_drafts) }
+            ? { review_comments: await sendDecisionFeedback('app_review_reject_version', reviewComments, version_id, assetId, actorEmail, review_feedback, appReleaseNotice(asset, version, 'rejected'), expected_drafts) }
             : {}),
         });
       } catch (error) {

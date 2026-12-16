@@ -73,6 +73,8 @@ function setup(
     comments?: ReturnType<typeof createComments> | null;
     email?: string | null;
     zendesk?: Partial<ZendeskClient> | null;
+    /** The Airtable automation sends the decision feedback (REVIEW_COMMENTS_DECISIONS=airtable). */
+    automation?: boolean;
   } = {},
 ) {
   const names: string[] = [];
@@ -94,6 +96,9 @@ function setup(
     () => (email ? { email } : null),
     () => (options.zendesk ?? null) as ZendeskClient | null,
     () => comments as unknown as ReviewCommentsClient | null,
+    undefined,
+    undefined,
+    options.automation ? { decisionFeedbackByAutomation: true } : {},
   );
 
   const run = async (name: string, args: Record<string, unknown>) => {
@@ -489,6 +494,31 @@ describe('decisions release feedback', () => {
       error: { code: 'REVIEW_COMMENTS_UNREACHABLE', status: 503 },
       next_step: expect.stringContaining('Do not repeat the decision'),
     });
+  });
+
+  it('saves the status and sends nothing when the Airtable automation is the sender', async () => {
+    for (const [tool, args, status] of [
+      ['app_review_request_changes', { version_id: VERSION, review_feedback: 'Fix the install URL' }, '📤Changes Requested'],
+      ['app_review_approve_version', { version_id: VERSION }, '✅Approved'],
+      ['app_review_reject_version', { version_id: VERSION, rejection_reason: 'App issue', review_feedback: 'The bundle does not load' }, '❌Rejected'],
+    ] as const) {
+      const { run, comments, airtable } = setup({ automation: true });
+      const result = await run(tool, args);
+
+      expect(result.ok).toBe(true);
+      expect(airtable.updateVersionReview).toHaveBeenCalledWith(VERSION, expect.objectContaining({ review_status: status }));
+      expect(comments!.add).not.toHaveBeenCalled();
+      expect(comments!.release).not.toHaveBeenCalled();
+      expect(result.data.review_comments).toMatchObject({ ok: true, handled_by: 'airtable_automation' });
+    }
+  });
+
+  it('keeps an explicit release as a send when the Airtable automation is the sender', async () => {
+    const { run, comments } = setup({ automation: true });
+    const result = await run('app_review_release_feedback', { version_id: VERSION, expected_drafts: [] });
+
+    expect(result.ok).toBe(true);
+    expect(comments!.release).toHaveBeenCalledTimes(1);
   });
 
   it('leaves decisions unchanged when the comments service is not configured', async () => {

@@ -88,6 +88,11 @@ interface Env {
   REVIEW_COMMENTS_URL?: string;
   /** This MCP's reviewer key for that Worker, scope "app" (secret via `wrangler secret put`). */
   REVIEW_COMMENTS_API_KEY?: string;
+  /**
+   * "airtable" = the Airtable automation "Review Status Trigger" sends the decision feedback, and the decision
+   * tools of this MCP save the status only. Unset = this MCP posts and releases the feedback itself.
+   */
+  REVIEW_COMMENTS_DECISIONS?: string;
   /** Marketplace admin key for the live listing route (secret via `wrangler secret put`). Unset = the live listing tools are off. */
   MARKETPLACE_ADMIN_API_KEY?: string;
   /** Service binding to the webflow-docs-index Worker. Unset = the docs search uses the docs site answer only. */
@@ -135,6 +140,7 @@ export class WebflowAppReviewMCP extends McpAgent<Env, unknown, RequestProps> {
       },
       getZendesk: () => buildZendesk(this.env),
       getReviewComments: () => reviewComments,
+      decisionFeedbackByAutomation: this.env.REVIEW_COMMENTS_DECISIONS === 'airtable',
       getLiveListing: () => ({ apiKey: this.env.MARKETPLACE_ADMIN_API_KEY }),
       getDeveloperDocs: () => ({ index: this.env.DOCS_INDEX ?? null }),
       telemetry: db ? (server, actor) => enableTelemetry(server, db, 'webflow-app-review-mcp', actor) : null,
