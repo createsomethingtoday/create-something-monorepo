@@ -9,7 +9,11 @@ import {
   ReviewCommentsClientError,
   type ReviewComment,
   type ReviewCommentsClient,
+  type ReviewVideo,
 } from './review-comments.js';
+import { createMemoryAuditStore } from './audit.js';
+import { WITHHELD_PREFIX, withholdPrivateText } from './private-text.js';
+import type { AccessProfile } from './profiles.js';
 import { registerTools } from './tools.js';
 import type { ZendeskClient } from './zendesk.js';
 
@@ -34,6 +38,28 @@ function comment(overrides: Partial<ReviewComment> = {}): ReviewComment {
     rubricRef: null,
     createdAt: '2026-11-13T00:00:00.000Z',
     editedAt: null,
+    ...overrides,
+  };
+}
+
+const UPLOAD_URL = 'https://comments.test/upload/video-1?exp=1797500000000&sig=Zq3vK8sT1nR5wY7aB9cD2eF4gH6jL0mN_pQ-xU1iO3k';
+
+function video(overrides: Partial<ReviewVideo> = {}): ReviewVideo {
+  return {
+    id: 'video-1',
+    assetRef: ASSET,
+    versionRef: VERSION,
+    commentId: null,
+    authorEmail: REVIEWER_EMAIL,
+    authorRole: 'reviewer',
+    name: null,
+    contentType: null,
+    sizeBytes: null,
+    status: 'pending',
+    createdAt: '2026-12-16T00:00:00.000Z',
+    uploadedAt: null,
+    url: null,
+    urlExpiresAt: null,
     ...overrides,
   };
 }
@@ -64,6 +90,11 @@ function createComments() {
     remove: vi.fn().mockResolvedValue({ deleted: 'comment-1' }),
     release: vi.fn().mockResolvedValue({ released: 2 }),
     resolve: vi.fn().mockResolvedValue(comment({ resolution: 'resolved' })),
+    openVideoUpload: vi.fn().mockResolvedValue({
+      video: video(),
+      upload: { url: UPLOAD_URL, expiresAt: '2026-12-16T01:00:00.000Z', maxBytes: 95_000_000, partBytes: 5_242_880, types: ['video/mp4', 'video/webm', 'video/quicktime'] },
+    }),
+    getVideo: vi.fn().mockResolvedValue(video()),
   };
 }
 
@@ -75,6 +106,8 @@ function setup(
     zendesk?: Partial<ZendeskClient> | null;
     /** The Airtable automation sends the decision feedback (REVIEW_COMMENTS_DECISIONS=airtable). */
     automation?: boolean;
+    profile?: AccessProfile;
+    maskCredentialsForReviewers?: boolean;
   } = {},
 ) {
   const names: string[] = [];
@@ -98,7 +131,11 @@ function setup(
     () => comments as unknown as ReviewCommentsClient | null,
     undefined,
     undefined,
-    options.automation ? { decisionFeedbackByAutomation: true } : {},
+    {
+      ...(options.automation ? { decisionFeedbackByAutomation: true } : {}),
+      ...(options.profile ? { profile: options.profile, audit: createMemoryAuditStore() } : {}),
+      ...(options.maskCredentialsForReviewers ? { maskCredentialsForReviewers: true } : {}),
+    },
   );
 
   const run = async (name: string, args: Record<string, unknown>) => {
@@ -117,6 +154,8 @@ const COMMENT_TOOLS = [
   'app_review_delete_comment',
   'app_review_release_feedback',
   'app_review_resolve_comment',
+  'app_review_create_video_upload',
+  'app_review_get_video',
 ];
 
 describe('registration', () => {
@@ -181,6 +220,8 @@ describe('comment tools', () => {
       ['app_review_delete_comment', { comment_id: 'comment-1' }],
       ['app_review_release_feedback', { version_id: VERSION, expected_drafts: [] }],
       ['app_review_resolve_comment', { comment_id: 'comment-1', resolution: 'resolved' }],
+      ['app_review_create_video_upload', { version_id: VERSION }],
+      ['app_review_get_video', { video_id: 'video-1' }],
     ] as const) {
       expect((await run(tool, args)).error.code).toBe('REVIEWER_EMAIL_UNAVAILABLE');
     }
@@ -670,5 +711,116 @@ describe('ticket thread', () => {
     const { run } = setup({ comments: null });
     const result = await run('app_review_get_ticket_thread', { version_id: VERSION, include_internal_notes: false, limit: 20 });
     expect(result.error.code).toBe('ZENDESK_NOT_CONFIGURED');
+  });
+});
+
+describe('review videos', () => {
+  it('opens an upload on the asset of the version record and returns the page link', async () => {
+    const { run, comments, airtable } = setup();
+    const result = await run('app_review_create_video_upload', { version_id: VERSION });
+
+    expect(airtable.getAssetById).toHaveBeenCalledWith(ASSET);
+    expect(comments!.openVideoUpload).toHaveBeenCalledWith(VERSION, REVIEWER_EMAIL, ASSET);
+    expect(result.data).toEqual({
+      version_id: VERSION,
+      video_id: 'video-1',
+      status: 'pending',
+      upload_url: UPLOAD_URL,
+      expires_at: '2026-12-16T01:00:00.000Z',
+      max_bytes: 95_000_000,
+      types: ['video/mp4', 'video/webm', 'video/quicktime'],
+    });
+  });
+
+  it('opens no upload on a version outside app-review scope', async () => {
+    const airtable = createAirtable();
+    airtable.getAssetById.mockResolvedValue(null);
+    const { run, comments } = setup({ airtable });
+
+    expect((await run('app_review_create_video_upload', { version_id: VERSION })).error.code).toBe('ASSET_NOT_FOUND_OR_OUT_OF_SCOPE');
+    expect(comments!.openVideoUpload).not.toHaveBeenCalled();
+  });
+
+  it('reads one video as the reviewer and passes a refusal of the service through', async () => {
+    const { run, comments } = setup();
+    const ready = video({ status: 'ready', name: 'install-flow.mp4', contentType: 'video/mp4', sizeBytes: 5_880_106, url: 'https://comments.test/videos/video-1?exp=1&sig=a' });
+    comments!.getVideo.mockResolvedValue(ready);
+
+    expect((await run('app_review_get_video', { video_id: 'video-1' })).data.video).toEqual(ready);
+    expect(comments!.getVideo).toHaveBeenCalledWith('video-1', REVIEWER_EMAIL);
+
+    comments!.getVideo.mockRejectedValue(new ReviewCommentsClientError('REVIEW_COMMENTS_REQUEST_FAILED', 'video not found', 404));
+    expect((await run('app_review_get_video', { video_id: 'video-2' })).error).toMatchObject({ status: 404, message: 'video not found' });
+  });
+
+  it('puts the videos on a new comment only when ids are given', async () => {
+    const { run, comments } = setup();
+    await run('app_review_add_comment', { version_id: VERSION, body: 'See the recording.', visibility: 'draft', video_ids: ['video-1'] });
+    await run('app_review_add_comment', { version_id: VERSION, body: 'No recording.', visibility: 'draft', video_ids: [] });
+
+    expect(comments!.add).toHaveBeenNthCalledWith(1, VERSION, REVIEWER_EMAIL, { assetRef: ASSET, body: 'See the recording.', visibility: 'draft', videoIds: ['video-1'] });
+    expect(comments!.add).toHaveBeenNthCalledWith(2, VERSION, REVIEWER_EMAIL, { assetRef: ASSET, body: 'No recording.', visibility: 'draft' });
+  });
+
+  it('leaves the videos of a comment alone on an edit with no video_ids, and passes an empty list as a removal', async () => {
+    const { run, comments } = setup();
+    await run('app_review_edit_comment', { comment_id: 'comment-1', body: 'text' });
+    await run('app_review_edit_comment', { comment_id: 'comment-1', body: 'text', video_ids: [] });
+    await run('app_review_edit_comment', { comment_id: 'comment-1', body: 'text', video_ids: ['video-1', 'video-2'] });
+
+    expect(comments!.edit.mock.calls).toEqual([
+      ['comment-1', REVIEWER_EMAIL, 'text'],
+      ['comment-1', REVIEWER_EMAIL, 'text', []],
+      ['comment-1', REVIEWER_EMAIL, 'text', ['video-1', 'video-2']],
+    ]);
+  });
+
+  it('gives a reviewer the video links whole when reviewer answers pass the credentials mask, and no other signed link', async () => {
+    const PLAY_URL = UPLOAD_URL.replace('/upload/', '/videos/');
+    const OTHER = 'https://files.example.com/build.zip?sig=Zq3vK8sT1nR5wY7aB9cD2eF4gH6jL0mN';
+    const { run, comments } = setup({ comments: { ...createComments(), baseUrl: 'https://comments.test' }, maskCredentialsForReviewers: true });
+    comments!.listVersion.mockResolvedValue([
+      { ...comment({ body: `Build: ${OTHER} and a changed copy of the play link: ${PLAY_URL}x` }), videos: [video({ status: 'ready', url: PLAY_URL, name: OTHER })] },
+    ]);
+
+    expect((await run('app_review_create_video_upload', { version_id: VERSION })).data.upload_url).toBe(UPLOAD_URL);
+    const listed = (await run('app_review_list_comments', { version_id: VERSION })).data.comments[0];
+    expect(listed.videos[0].url).toBe(PLAY_URL);
+    // A link inside a text stays masked, and so does a signed link of another host under any key.
+    expect(listed.body).toBe('Build: https://files.example.com/build.zip?sig=[masked] and a changed copy of the play link: https://comments.test/videos/video-1?exp=1797500000000&sig=[masked]');
+    expect(listed.videos[0].name).toBe('https://files.example.com/build.zip?sig=[masked]');
+  });
+
+  it('cuts the signature of a video link for a reviewer when the address of the service is not known', async () => {
+    const { run } = setup({ maskCredentialsForReviewers: true });
+    expect((await run('app_review_create_video_upload', { version_id: VERSION })).data.upload_url).toBe('https://comments.test/upload/video-1?exp=1797500000000&sig=[masked]');
+  });
+
+  it('gives a bot no signature of a video link and no upload tool', async () => {
+    const { run, names, comments } = setup({ profile: 'bot-read' });
+    comments!.getVideo.mockResolvedValue(video({ status: 'ready', url: UPLOAD_URL.replace('/upload/', '/videos/') }));
+
+    expect(names).toContain('app_review_get_video');
+    expect(names).not.toContain('app_review_create_video_upload');
+    expect((await run('app_review_get_video', { video_id: 'video-1' })).data.video.url).toBe('https://comments.test/videos/video-1?exp=1797500000000&sig=[masked]');
+  });
+
+  it('gives a bot the video of a reviewer and no file name or link of a video that a developer sent', () => {
+    const fromReviewer = video({ status: 'ready', name: 'steps.mp4', contentType: 'video/mp4', url: 'https://comments.test/videos/video-1?exp=1&sig=a' });
+    const fromDeveloper = video({ id: 'video-9', authorRole: 'creator', authorEmail: 'dev@example.com', status: 'ready', name: 'login with password.mov', contentType: 'video/quicktime', url: 'https://comments.test/videos/video-9?exp=1&sig=b' });
+    const out = withholdPrivateText({
+      comments: [
+        { ...comment({ visibility: 'released' }), videos: [fromReviewer] },
+        { ...comment({ id: 'comment-2', authorRole: 'creator', visibility: 'released', body: 'See my recording.' }), videos: [fromDeveloper] },
+      ],
+      video: fromDeveloper,
+    });
+
+    expect(out.comments[0]!.videos).toEqual([fromReviewer]);
+    for (const hidden of [out.comments[1]!.videos[0]!, out.video]) {
+      expect(hidden.name!.startsWith(WITHHELD_PREFIX)).toBe(true);
+      expect(hidden.url!.startsWith(WITHHELD_PREFIX)).toBe(true);
+      expect(JSON.stringify(hidden)).not.toContain('sig=b');
+    }
   });
 });

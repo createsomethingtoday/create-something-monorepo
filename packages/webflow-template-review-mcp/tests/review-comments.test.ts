@@ -477,6 +477,33 @@ test('the HTTP client sends the reviewer key, actor, and JSON body', async () =>
   assert.equal((requests[2].init.headers as Record<string, string>)['Content-Type'], 'application/json');
 });
 
+test('the HTTP client sends video ids on a save and reads and opens videos', async () => {
+  const requests: Array<{ url: string; init: RequestInit }> = [];
+  const client = new ReviewCommentsClient({
+    baseUrl: 'https://comments.test',
+    apiKey: 'test-key',
+    fetch: (async (url: string, init: RequestInit) => {
+      requests.push({ url, init });
+      return Response.json({ success: true, data: {} });
+    }) as unknown as typeof fetch,
+  });
+
+  await client.add(VERSION_ID, 'reviewer@example.com', { assetRef: 'recASSET', body: 'text', visibility: 'draft', videoIds: ['v-1'] });
+  await client.edit('c-1', 'reviewer@example.com', 'text', []);
+  await client.openVideoUpload(VERSION_ID, 'reviewer@example.com', 'recASSET');
+  await client.getVideo('v 1', 'reviewer@example.com');
+
+  assert.equal(requests[0].init.body, JSON.stringify({ assetRef: 'recASSET', body: 'text', visibility: 'draft', videoIds: ['v-1'] }));
+  // An empty list is sent: it removes the videos of the comment. An absent list (the test above) sends no key.
+  assert.equal(requests[1].init.body, JSON.stringify({ body: 'text', videoIds: [] }));
+  assert.equal(requests[2].url, `https://comments.test/v1/versions/${VERSION_ID}/videos`);
+  assert.equal(requests[2].init.method, 'POST');
+  assert.equal(requests[2].init.body, JSON.stringify({ assetRef: 'recASSET' }));
+  assert.equal(requests[3].url, 'https://comments.test/v1/videos/v%201');
+  assert.equal(requests[3].init.method, 'GET');
+  assert.equal(requests[3].init.body, undefined);
+});
+
 test('the HTTP client maps service and network failures to typed errors', async () => {
   const refused = new ReviewCommentsClient({
     baseUrl: 'https://comments.test',
