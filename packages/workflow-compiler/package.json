@@ -1,6 +1,6 @@
 {
   "name": "@createsomething/workflow-compiler",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Compile versioned operating workflows into deterministic, governed artifacts and provider-neutral execution plans.",
   "type": "module",
   "createSomething": {
