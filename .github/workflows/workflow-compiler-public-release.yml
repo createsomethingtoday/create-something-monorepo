@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/workflow-compiler-public-release.yml'
       - 'packages/workflow-compiler/**'
+      - 'scripts/assurance-npm-shadow/**'
       - 'pnpm-lock.yaml'
   workflow_dispatch:
     inputs:
@@ -51,7 +52,19 @@ jobs:
           npm --prefix packages/workflow-compiler run check
           npm --prefix packages/workflow-compiler test
           npm --prefix packages/workflow-compiler run test:acceptance
-          npm --prefix packages/workflow-compiler run release:consumer
+          COMPILER_ASSURANCE_OUTPUT="$RUNNER_TEMP/compiler.tgz" npm --prefix packages/workflow-compiler run release:consumer
+
+      - name: Set up the offline archive verifier after consumer checks
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+
+      - name: Check archive and inventory verifier regressions
+        run: node --test scripts/assurance-npm-shadow/npm-artifact.test.mjs scripts/assurance-npm-shadow/compiler-inventory.test.mjs
+
+      - name: Inspect the exact consumer tarball without release authority
+        run: node scripts/assurance-npm-shadow/observe-compiler.mjs "$RUNNER_TEMP/compiler.tgz"
 
   publish:
     name: Stage workflow compiler through npm trusted publishing

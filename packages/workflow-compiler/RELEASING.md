@@ -86,7 +86,7 @@ After maintainer approval, dispatch this workflow with operation `verify` and
 the exact released version. It runs an isolated actual-npm installation on
 Node 22 and 24, registry signature/attestation checks, both starter loops,
 negative parser and tamper cases, and signed runtime-manifest verification.
-Locally run `npm run release:registry -- 0.5.0` after that version is public.
+Locally run `npm run release:registry -- 0.5.1` after that version is public.
 Staging uses operation `stage` (the default); verification never publishes.
 The candidate README must pin its own version before packing so the immutable
 release does not instruct builders to install an older package. Do not report

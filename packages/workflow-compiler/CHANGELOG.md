@@ -6,6 +6,8 @@ artifact schemas.
 
 ## Unreleased
 
+## 0.5.1
+
 - Reject runtime manifests derived from compiled decision policies that disagree
   with interaction, approval, or tool contracts.
 
