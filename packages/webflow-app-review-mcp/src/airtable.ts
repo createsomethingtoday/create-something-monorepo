@@ -1381,10 +1381,11 @@ export class AirtableClient {
   ): Promise<AirtableRecord> {
     assertScopedTable(tableId);
     const query = new URLSearchParams();
-    query.set('returnFieldsByFieldId', 'true');
     query.set('typecast', 'true');
 
-    const payload = JSON.stringify({ records: [{ fields }] });
+    // Airtable reads returnFieldsByFieldId from the body of a write. In the query string it has no
+    // effect: the response comes back keyed by field name and the record mappers find no field.
+    const payload = JSON.stringify({ returnFieldsByFieldId: true, records: [{ fields }] });
     const data = await this.requestJson<AirtableListResponse>(
       `/${encodeURIComponent(tableId)}`,
       { method: 'POST', body: payload },
@@ -1404,10 +1405,10 @@ export class AirtableClient {
   ): Promise<AirtableRecord> {
     assertScopedTable(tableId);
     const query = new URLSearchParams();
-    query.set('returnFieldsByFieldId', 'true');
     query.set('typecast', 'true');
 
-    const payload = JSON.stringify({ records: [{ id: recordId, fields }] });
+    // In the body, not the query string: see createRecord.
+    const payload = JSON.stringify({ returnFieldsByFieldId: true, records: [{ id: recordId, fields }] });
     const data = await this.requestJson<AirtableListResponse>(
       `/${encodeURIComponent(tableId)}`,
       { method: 'PATCH', body: payload },
