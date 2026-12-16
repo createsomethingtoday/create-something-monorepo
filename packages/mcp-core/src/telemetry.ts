@@ -50,6 +50,39 @@ export interface ToolInvocationRow {
   duration_ms: number | null;
   error_message: string | null;
   created_at: string;
+  /** Optional per-call context, a JSON object as text. Present only in a database that has the column. */
+  metadata_json?: string | null;
+}
+
+/**
+ * Optional per-call context for the invocation log, set by the server that opts in. The returned object goes to
+ * the nullable `metadata_json` column as JSON (the column that the hub remote also writes). Do not return
+ * argument values that can hold secrets or personal data.
+ */
+export type InvocationMetadataFn = (info: {
+  toolName: string;
+  /** First handler argument (the tool arguments), as the handler received it. */
+  args: unknown;
+  /** Handler result. Absent when the handler threw. */
+  result?: unknown;
+  success: boolean;
+}) => Record<string, unknown> | null | undefined;
+
+export interface TelemetryOptions {
+  invocationMetadata?: InvocationMetadataFn;
+}
+
+const MAX_METADATA_JSON_LENGTH = 4000;
+
+/** JSON text for `metadata_json`, or null: nothing to record, not serializable, or too long to keep as valid JSON. */
+function serializeMetadata(metadata: Record<string, unknown> | null | undefined): string | null {
+  if (!metadata || Object.keys(metadata).length === 0) return null;
+  try {
+    const serialized = JSON.stringify(metadata);
+    return serialized.length > MAX_METADATA_JSON_LENGTH ? null : serialized;
+  } catch {
+    return null;
+  }
 }
 
 export interface UsageResult {
@@ -342,6 +375,7 @@ export async function recordInvocation(
   durationMs: number,
   success: boolean,
   error?: unknown,
+  metadata?: Record<string, unknown> | null,
 ): Promise<void> {
   const period = getCurrentPeriod();
   const errorMessage = error
@@ -360,7 +394,23 @@ export async function recordInvocation(
     .bind(serverName, accountId, period)
     .run();
 
-  // Log individual invocation
+  // Log individual invocation. Metadata needs the `metadata_json` column; a database without it still gets the
+  // row, without the metadata.
+  const metadataJson = serializeMetadata(metadata);
+  if (metadataJson) {
+    try {
+      await db
+        .prepare(
+          `INSERT INTO mcp_tool_invocations (server_name, account_id, tool_name, success, duration_ms, error_message, metadata_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(serverName, accountId, toolName, success ? 1 : 0, durationMs, errorMessage, metadataJson)
+        .run();
+      return;
+    } catch (insertError) {
+      console.warn(`[telemetry] metadata insert failed for ${toolName}, writing the row without metadata:`, insertError);
+    }
+  }
   await db
     .prepare(
       `INSERT INTO mcp_tool_invocations (server_name, account_id, tool_name, success, duration_ms, error_message)
@@ -518,6 +568,8 @@ export async function cleanupOldInvocations(
  * @param db            - Optional D1 database with telemetry tables (run migration first)
  * @param serverName    - MCP server name (stored with each record)
  * @param getAccountId  - Optional function to resolve account ID (defaults to 'operator')
+ * @param langfuseOptions - Optional Langfuse settings
+ * @param options       - Optional: `invocationMetadata` adds per-call context to the `metadata_json` column (opt-in)
  */
 export function enableTelemetry(
   server: McpServer,
@@ -525,8 +577,18 @@ export function enableTelemetry(
   serverName: string,
   getAccountId?: () => string,
   langfuseOptions?: LangfuseTelemetryOptions,
+  options?: TelemetryOptions,
 ): void {
   const resolveAccount = getAccountId || (() => 'operator');
+  const resolveMetadata = (info: Parameters<InvocationMetadataFn>[0]): Record<string, unknown> | null => {
+    if (!options?.invocationMetadata) return null;
+    try {
+      return options.invocationMetadata(info) ?? null;
+    } catch (error) {
+      console.warn(`[telemetry] invocationMetadata threw for ${info.toolName}:`, error);
+      return null;
+    }
+  };
   const resolvedLangfuseOptions: LangfuseTelemetryOptions = {
     publicKey: langfuseOptions?.publicKey,
     secretKey: langfuseOptions?.secretKey,
@@ -578,7 +640,7 @@ export function enableTelemetry(
         classification.errorMessage ?? (success ? undefined : `Tool "${toolName}" returned isError=true`);
 
       if (db) {
-        recordInvocation(db, serverName, accountId, toolName, durationMs, success, toolError)
+        recordInvocation(db, serverName, accountId, toolName, durationMs, success, toolError, resolveMetadata({ toolName, args: handlerArgs[0], result, success }))
           .catch((e: unknown) => console.warn(`[telemetry] metering failed for ${toolName}:`, e));
       }
 
@@ -604,7 +666,7 @@ export function enableTelemetry(
       const errorMessage = error instanceof Error ? error.message : String(error);
 
       if (db) {
-        recordInvocation(db, serverName, accountId, toolName, durationMs, false, error)
+        recordInvocation(db, serverName, accountId, toolName, durationMs, false, error, resolveMetadata({ toolName, args: handlerArgs[0], success: false }))
           .catch((e: unknown) => console.warn(`[telemetry] metering failed for ${toolName}:`, e));
       }
 
@@ -790,6 +852,11 @@ function registerTelemetryResources(
  *
  * Or programmatically:
  *   await db.prepare(TELEMETRY_MIGRATION).run();
+ *
+ * `metadata_json` is the opt-in per-call context column (TelemetryOptions.invocationMetadata). CREATE TABLE IF NOT
+ * EXISTS does not change an existing table: a database made without the column needs
+ * `ALTER TABLE mcp_tool_invocations ADD COLUMN metadata_json TEXT` before it can hold the metadata. Without the
+ * column the rows are still written, without the metadata. The shared `cs-telemetry` database has the column.
  */
 export const TELEMETRY_MIGRATION = `
 -- MCP Telemetry: Aggregate run counts per server/account/month
@@ -811,7 +878,8 @@ CREATE TABLE IF NOT EXISTS mcp_tool_invocations (
   success INTEGER NOT NULL DEFAULT 1,
   duration_ms INTEGER,
   error_message TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  metadata_json TEXT
 );
 
 -- Indexes for health queries

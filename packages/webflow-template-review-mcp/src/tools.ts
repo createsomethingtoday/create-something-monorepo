@@ -214,6 +214,16 @@ function asSuccess(data: unknown) {
   return jsonContent({ ok: true, data });
 }
 
+/**
+ * Allow-lists of template_review_mrp_route_check. `write` admits every step; `fingerprint` is the accounts that may
+ * run the fingerprint step, which includes the write accounts.
+ */
+function mrpRouteCheckAllowLists(config: ToolRuntimeConfig['mrpRouteCheck']): { fingerprint: string[]; write: string[] } {
+  const parse = (value: string | undefined) => (value ?? '').split(',').map((entry) => entry.trim()).filter(Boolean);
+  const write = parse(config?.accountIds);
+  return { fingerprint: [...new Set([...parse(config?.fingerprintAccountIds), ...write])], write };
+}
+
 /** Compares reject_reason with the live choices before a write. Throws on an unknown value; returns the check to report otherwise. */
 async function checkRejectReasonBeforeWrite(client: AirtableClient, rejectReason: string): Promise<RejectReasonCheck> {
   const check = checkRejectReason(await client.readSelectChoices(), rejectReason);
@@ -606,8 +616,10 @@ export interface ToolRuntimeConfig extends ValidationToolConfig {
   marketplaceAdmin?: MarketplaceAdminConfig;
   /** Owner-only MRP route check (template_review_mrp_route_check). */
   mrpRouteCheck?: {
-    /** Comma-separated reviewer account IDs allowed to run it (MRP_ROUTE_CHECK_ACCOUNT_IDS). Empty or absent: nobody. */
+    /** Comma-separated reviewer account IDs allowed to run every step (MRP_ROUTE_CHECK_ACCOUNT_IDS). Empty or absent: nobody. */
     accountIds?: string;
+    /** Comma-separated reviewer account IDs allowed to run the "fingerprint" step only (MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS). Empty or absent: nobody extra. */
+    fingerprintAccountIds?: string;
   };
   screenshotCapture?: ScreenshotCaptureConfig;
   /** Identity-pass approval gate. Absent: mode off, nothing is checked. */
@@ -1152,10 +1164,16 @@ export function registerTools(
     content: [{ type: 'text' as const, text: REVIEW_WORKFLOW }],
   }));
 
-  server.tool('template_review_health', 'Runtime health check for Webflow Template Review MCP and Airtable connectivity. The result includes deployment: the Cloudflare version id of the running Worker, its deploy tag (the short git commit, with a -dirty suffix for an override deploy from an uncommitted tree; empty when the deploy was made outside `pnpm run deploy`) and its deploy time; it is null-filled with a note when the runtime has no version metadata (a local run).', {}, async () => {
+  server.tool('template_review_health', 'Runtime health check for Webflow Template Review MCP and Airtable connectivity. The result includes deployment: the Cloudflare version id of the running Worker, its deploy tag (the short git commit, with a -dirty suffix for an override deploy from an uncommitted tree; empty when the deploy was made outside `pnpm run deploy`) and its deploy time; it is null-filled with a note when the runtime has no version metadata (a local run). mrp_route_check gives the number of accounts on each allow-list of template_review_mrp_route_check (fingerprint; create and archive), not the accounts: 0 means the step refuses everybody.', {}, async () => {
     try {
       const health = await getClient().healthCheck();
-      return asSuccess({ ...health, ...(runtimeConfig.getDeployment ? { deployment: runtimeConfig.getDeployment() } : {}), auth: 'Bearer token required at worker boundary.' });
+      const routeCheckLists = mrpRouteCheckAllowLists(runtimeConfig.mrpRouteCheck);
+      return asSuccess({
+        ...health,
+        ...(runtimeConfig.getDeployment ? { deployment: runtimeConfig.getDeployment() } : {}),
+        mrp_route_check: { fingerprint_allow_list_size: routeCheckLists.fingerprint.length, write_allow_list_size: routeCheckLists.write.length },
+        auth: 'Bearer token required at worker boundary.',
+      });
     } catch (error) {
       return asError(error);
     }
@@ -1728,7 +1746,7 @@ export function registerTools(
 
   server.tool(
     'template_review_mrp_route_check',
-    'OWNER-ONLY validation of the key-authenticated Marketplace MRP route (/admin/api/mrp/airtable) on throwaway "zz" records. NOT a reviewer tool: it is not part of any review, approval or publishing flow. The server holds the route key, so no chat or bot ever sees it. Steps: "fingerprint" sends a create with an invalid category and no thumbnail; a current route answers 400 naming extCategory and writes nothing (a 404 "Site not found" means the old code is still deployed). "create" sends a valid DRAFT, PRIVATE record (WRITES a record) and needs confirm_route_write=true. "archive" first reads the stored record and refuses unless its name starts with "zz" and its visibility is PRIVATE, then sends status ARCHIVED (WRITES) and reads the record back; it needs confirm_route_write=true. Guards, all checked before anything is sent, each with its own error code: (1) the acting account must be listed in MRP_ROUTE_CHECK_ACCOUNT_IDS (unset or empty: refused for everybody); (2) name must start with "zz" (case-sensitive), site_slug must start with "zz-", support_email must be an email; (3) create and archive need confirm_route_write=true; (4) archive needs mrp_id and the read-back check. Parameters: step; name, site_slug, support_email (fingerprint and create); mrp_id, 24 hex characters (archive); confirm_route_write (default false). Every HTTP answer, including 400 and 404, comes back as data with http_status and body. The tool cannot read Template-only fields, so a 200 on archive does not prove the Template "Archived?" box: that needs a human Admin read.',
+    'OWNER-ONLY validation of the key-authenticated Marketplace MRP route (/admin/api/mrp/airtable) on throwaway "zz" records. NOT a reviewer tool: it is not part of any review, approval or publishing flow. The server holds the route key, so no chat or bot ever sees it. Steps: "fingerprint" sends a create with an invalid category and no thumbnail; a current route answers 400 naming extCategory and writes nothing (a 404 "Site not found" means the old code is still deployed). "create" sends a valid DRAFT, PRIVATE record (WRITES a record) and needs confirm_route_write=true. "archive" first reads the stored record and refuses unless its name starts with "zz" and its visibility is PRIVATE, then sends status ARCHIVED (WRITES) and reads the record back; it needs confirm_route_write=true. Guards, all checked before anything is sent, each with its own error code: (1) the acting account must be on the allow-list of the step: create and archive need MRP_ROUTE_CHECK_ACCOUNT_IDS; fingerprint accepts MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS or MRP_ROUTE_CHECK_ACCOUNT_IDS (a list that is unset or empty admits nobody). A refusal (MRP_ROUTE_CHECK_NOT_ALLOWED) gives, in details, the acting account, the variable names, the number of accounts on the list and the Worker version, so the cause can be read from the answer; (2) name must start with "zz" (case-sensitive), site_slug must start with "zz-", support_email must be an email; (3) create and archive need confirm_route_write=true; (4) archive needs mrp_id and the read-back check. Parameters: step; name, site_slug, support_email (fingerprint and create); mrp_id, 24 hex characters (archive); confirm_route_write (default false). Every HTTP answer, including 400 and 404, comes back as data with http_status and body. The tool cannot read Template-only fields, so a 200 on archive does not prove the Template "Archived?" box: that needs a human Admin read.',
     {
       step: z.enum(['fingerprint', 'create', 'archive']),
       name: z.string().optional().describe('Record name. Must start with "zz". Fingerprint and create.'),
@@ -1742,9 +1760,17 @@ export function registerTools(
         new AirtableClientError(code, `${message} Nothing was sent.`, status, details);
       try {
         const reviewer = requireResolvedReviewer(getReviewer);
-        const allowed = (runtimeConfig.mrpRouteCheck?.accountIds ?? '').split(',').map((entry) => entry.trim()).filter(Boolean);
+        const lists = mrpRouteCheckAllowLists(runtimeConfig.mrpRouteCheck);
+        const allowed = step === 'fingerprint' ? lists.fingerprint : lists.write;
         if (!allowed.includes(reviewer.accountId)) {
-          throw refuse('MRP_ROUTE_CHECK_NOT_ALLOWED', 'This tool is restricted to the owner accounts listed in MRP_ROUTE_CHECK_ACCOUNT_IDS.', 403);
+          const variables = step === 'fingerprint' ? ['MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS', 'MRP_ROUTE_CHECK_ACCOUNT_IDS'] : ['MRP_ROUTE_CHECK_ACCOUNT_IDS'];
+          throw refuse('MRP_ROUTE_CHECK_NOT_ALLOWED', `The "${step}" step is restricted to the owner accounts listed in ${variables.join(' or ')}.`, 403, {
+            step,
+            acting_account: reviewer.accountId,
+            allow_list_variables: variables,
+            allow_list_size: allowed.length,
+            worker_version: runtimeConfig.getDeployment?.().version_id ?? null,
+          });
         }
 
         let request;
