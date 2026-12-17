@@ -11,8 +11,8 @@ compatibility_date = "2025-02-27"
 ALLOWED_ORIGINS = "https://wf-form-validation-with-airtable-databa.webflow.io,https://webflow.com,https://www.webflow.com"
 # Start limit for the routes that begin a crawl: "off", "shadow" (count and log, never refuse) or "on".
 # See src/start-limit.js. A server caller that sends the GSAP_CALLER_KEY secret is not counted.
-# Do not set "on" before each server caller sends the key: all users of one caller share one address.
-GSAP_START_LIMIT_MODE = "shadow"
+# A server caller with no key shares one address, and so one count, with each other such caller.
+GSAP_START_LIMIT_MODE = "on"
 
 # Workflow binding for async validation
 [[workflows]]

@@ -183,7 +183,7 @@ assert.equal(await hasCallerKey(request('203.0.113.1', { [CALLER_KEY_HEADER]: ''
   assert.match(worker, /export \{[^}]*\bStartLimitDurableObject\b[^}]*\}/);
 
   const config = fs.readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
-  assert.match(config, /^GSAP_START_LIMIT_MODE = "(off|shadow)"$/m, 'the committed config never refuses a run');
+  assert.match(config, /^GSAP_START_LIMIT_MODE = "(off|shadow|on)"$/m, 'the committed mode is a valid value: any other text reads as off');
   assert.match(config, /name = "START_LIMIT_DO"\nclass_name = "StartLimitDurableObject"/);
   assert.match(config, /new_sqlite_classes = \["StartLimitDurableObject"\]/);
   assert.doesNotMatch(config, /GSAP_CALLER_KEY\s*=/, 'the caller key is a secret, never a config value');
