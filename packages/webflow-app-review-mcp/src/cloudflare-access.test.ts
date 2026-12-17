@@ -80,7 +80,8 @@ describe('Cloudflare Access boundary', () => {
     expect(wranglerConfig).toMatch(/CF_ACCESS_TEAM_DOMAIN = "https:\/\/webflow\.cloudflareaccess\.com"/);
     // Access app provisioned 2026-07 (app-review-mcp-access.wf.app). Deploys replace
     // [vars] wholesale — an empty AUD here would ship 503 MISCONFIGURED to /access/*.
-    expect(wranglerConfig).toMatch(/CF_ACCESS_AUD = "[0-9a-f]{64}"/);
+    // One audience for each Access application in front of /access/*, separated by commas.
+    expect(wranglerConfig).toMatch(/CF_ACCESS_AUD = "[0-9a-f]{64}(,[0-9a-f]{64})*"/);
     expect(wranglerConfig).toMatch(/OAUTH_ALLOWED_EMAILS = "pablo\.miranda@webflow\.com,shea\.sisco@webflow\.com,micah@webflow\.com,micah@createsomething\.io"/);
   });
 
