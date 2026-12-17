@@ -127,7 +127,7 @@ It does not prove:
 ## Open policy items
 
 - **Self-registered OAuth client.** `login` uses dynamic client registration on Webflow's production auth server, under the name "Webflow Template Validate CLI". There is no documented way to delete a registered client and no documented DCR policy. Before creators use this, the MCP owners should decide between a Webflow-issued client id (`WEBFLOW_MCP_CLIENT_ID`) and per-install registration.
-- **Shared production workers.** `validate` calls the production validation worker and the GSAP crawl worker with no authentication. The validation worker limits one network address to 10 validation starts per minute (a strict count in a Durable Object). The GSAP crawl worker has no such limit.
+- **Shared production workers.** `validate` calls the production validation worker and the GSAP crawl worker with no authentication. The validation worker limits one network address to 10 validation starts per minute (a strict count in a Durable Object). The GSAP crawl worker has the same limit in its code, behind the variable `GSAP_START_LIMIT_MODE` (`off`, `shadow`, `on`). The committed value is `off`. A server caller that sends the caller key is not counted, because many people reach the worker through one server address.
 - **Token as evidence.** The record step sends the creator's access token to the validation worker so it can verify site access. That needs Security review before external use.
 - **Consent scope.** The consent screen is the "Webflow MCP Bridge App" with a fixed scope list that includes write scopes. The CLI only reads, but the token can write.
 

@@ -43,3 +43,21 @@ test('without a preview link the request and the caveat are as before', async ()
   assert.equal('previewUrl' in bodies[0].options, false);
   assert.match(result.caveats[0], /Unused styles are not checked/);
 });
+
+test('the caller key goes to the GSAP worker only, and only when it is set', async () => {
+  const seen: Array<{ url: string; key: string | null }> = [];
+  const fetcher = (async (url: unknown, init?: { headers?: Record<string, string> }) => {
+    seen.push({ url: String(url), key: new Headers(init?.headers).get('X-Gsap-Caller-Key') });
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  const urls = { webflowValidationWorkerUrl: 'https://w.example/validate', gsapValidationWorkerUrl: 'https://g.example/validateGsap' };
+
+  await runPublishedSiteValidation({ published_url: SITE }, { ...urls, gsapCallerKey: 'caller-key-for-test', fetcher });
+  assert.equal(seen.find((call) => call.url === urls.gsapValidationWorkerUrl)?.key, 'caller-key-for-test');
+  assert.equal(seen.filter((call) => call.url !== urls.gsapValidationWorkerUrl).every((call) => call.key === null), true);
+  assert.equal(seen.some((call) => call.url === urls.webflowValidationWorkerUrl), true);
+
+  seen.length = 0;
+  await runPublishedSiteValidation({ published_url: SITE }, { ...urls, fetcher });
+  assert.equal(seen.find((call) => call.url === urls.gsapValidationWorkerUrl)?.key, null);
+});

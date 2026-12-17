@@ -9,9 +9,21 @@ compatibility_date = "2025-02-27"
 
 [vars]
 ALLOWED_ORIGINS = "https://wf-form-validation-with-airtable-databa.webflow.io,https://webflow.com,https://www.webflow.com"
+# Start limit for the routes that begin a crawl: "off", "shadow" (count and log, never refuse) or "on".
+# See src/start-limit.js. A server caller that sends the GSAP_CALLER_KEY secret is not counted.
+GSAP_START_LIMIT_MODE = "off"
 
 # Workflow binding for async validation
 [[workflows]]
 name = "gsap-validation-workflow"
 binding = "GSAP_WORKFLOW"
 class_name = "GsapValidationWorkflow"
+
+# One object for each network address counts validation starts (src/start-limit.js).
+[[durable_objects.bindings]]
+name = "START_LIMIT_DO"
+class_name = "StartLimitDurableObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["StartLimitDurableObject"]
