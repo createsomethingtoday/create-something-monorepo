@@ -120,7 +120,7 @@ export const REGISTRY_CATALOG_ENTRIES = [
   {
     "name": "Webflow App Review",
     "slug": "webflow-app-review",
-    "url": "https://webflow-app-review-mcp.createsomething.workers.dev",
+    "url": "https://app-review-mcp-access.wf.app",
     "description": "Webflow App Review MCP for app asset, version, and governance database workflows",
     "category": "create-something",
     "transports": [
@@ -128,7 +128,7 @@ export const REGISTRY_CATALOG_ENTRIES = [
       "sse"
     ],
     "requiresAuth": true,
-    "authType": "bearer"
+    "authType": "oauth"
   },
   {
     "name": "Webflow Reviewer Exceptions",

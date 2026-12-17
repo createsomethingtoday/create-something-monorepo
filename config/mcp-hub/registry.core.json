@@ -1029,8 +1029,7 @@
     },
     "webflow-app-review-mcp": {
       "transport": "http",
-      "url": "https://webflow-app-review-mcp.createsomething.workers.dev/mcp",
-      "bearer_token_env_var": "WEBFLOW_APP_REVIEW_MCP_API_KEY",
+      "url": "https://app-review-mcp-access.wf.app/mcp",
       "description": "Webflow App Review MCP for app asset, version, and governance database workflows",
       "tags": [
         "webflow",
@@ -1045,7 +1044,7 @@
         "slug": "webflow-app-review",
         "category": "create-something",
         "requiresAuth": true,
-        "authType": "bearer",
+        "authType": "oauth",
         "transports": [
           "http",
           "sse"
@@ -1053,7 +1052,7 @@
       },
       "catalog_exposure_mode": "direct",
       "estimated_tool_count": 31,
-      "exposure_exception_reason": "Existing Webflow reviewer clients depend on direct MCP tool names; this surface is limited to one governed Airtable review domain and protected by bearer and Cloudflare Access boundaries.",
+      "exposure_exception_reason": "Existing Webflow reviewer clients depend on direct MCP tool names; this surface is limited to one governed Airtable review domain and protected by the Cloudflare Access boundary with Okta sign-in.",
       "exposure_review_owner": "CRE-1867"
     },
     "zendesk-mcp": {

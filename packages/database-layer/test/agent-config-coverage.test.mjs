@@ -15,8 +15,8 @@ test('agent config coverage maps Dify agents and MCP intake configs', () => {
   assert.equal(coverage.id, 'substrate:create-something:agent-config-coverage:dify-mcp');
   assert.equal(coverage.topologyId, 'substrate:create-something:topology:internal');
   assert.equal(coverage.records.filter((record) => record.kind === 'dify_agent').length, 16);
-  assert.equal(coverage.records.filter((record) => record.kind === 'dify_mcp_intake').length, 24);
-  assert.equal(coverage.records.length, 40);
+  assert.equal(coverage.records.filter((record) => record.kind === 'dify_mcp_intake').length, 23);
+  assert.equal(coverage.records.length, 39);
 });
 
 test('agent config coverage captures server refs, tool counts, smoke status, and eval status', () => {
@@ -37,13 +37,13 @@ test('agent config coverage captures server refs, tool counts, smoke status, and
 });
 
 test('agent config coverage maps MCP intake artifacts without secret values', () => {
-  const webflow = recordByPath('config/dify-mcp-intake/webflow-app-review.json');
+  const intake = recordByPath('config/dify-mcp-intake/spotify.json');
 
-  assert.equal(webflow?.kind, 'dify_mcp_intake');
-  assert.ok(webflow?.serverRefs.some((server) => server.serverId === 'webflow-app-review'));
-  assert.ok(Number(webflow?.toolCount) >= 20);
-  assert.ok(Number(webflow?.secretRefCount) > 0);
-  assert.equal(JSON.stringify(webflow).includes('MCP_BEARER_TOKEN='), false);
+  assert.equal(intake?.kind, 'dify_mcp_intake');
+  assert.ok(intake?.serverRefs.some((server) => server.serverId === 'spotify'));
+  assert.ok(Number(intake?.toolCount) >= 20);
+  assert.ok(Number(intake?.secretRefCount) > 0);
+  assert.equal(JSON.stringify(intake).includes('MCP_BEARER_TOKEN='), false);
 });
 
 test('agent config coverage creates Substrate records, receipts, and review actions', () => {
