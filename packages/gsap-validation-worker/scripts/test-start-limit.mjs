@@ -172,7 +172,7 @@ assert.equal(await hasCallerKey(request('203.0.113.1', { [CALLER_KEY_HEADER]: ''
 }
 
 // The worker must call the limiter after it reads the body and before any route does work,
-// export the object class, and the config must bind it with the limit off.
+// export the object class, and the config must bind it with a mode that never refuses a run.
 {
   const worker = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
   const parse = worker.indexOf('requestData = await request.json();');
@@ -183,7 +183,7 @@ assert.equal(await hasCallerKey(request('203.0.113.1', { [CALLER_KEY_HEADER]: ''
   assert.match(worker, /export \{[^}]*\bStartLimitDurableObject\b[^}]*\}/);
 
   const config = fs.readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
-  assert.match(config, /^GSAP_START_LIMIT_MODE = "off"$/m, 'the committed config keeps the limit off');
+  assert.match(config, /^GSAP_START_LIMIT_MODE = "(off|shadow)"$/m, 'the committed config never refuses a run');
   assert.match(config, /name = "START_LIMIT_DO"\nclass_name = "StartLimitDurableObject"/);
   assert.match(config, /new_sqlite_classes = \["StartLimitDurableObject"\]/);
   assert.doesNotMatch(config, /GSAP_CALLER_KEY\s*=/, 'the caller key is a secret, never a config value');
