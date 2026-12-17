@@ -15,16 +15,19 @@ export interface ValidationToolConfig {
   validatorResultUrl?: string;
   /** Shared read key (the validation worker's VALIDATOR_READ_KEY). Optional until the worker enforces the access check. */
   validatorReadKey?: string;
+  /** Shared caller key (the GSAP worker's GSAP_CALLER_KEY). Sent only to the GSAP worker, so its start limit does not count reviewer runs, which all leave from one address. Not set = no key is sent. */
+  gsapCallerKey?: string;
   timeoutMs?: number;
   fetcher?: typeof fetch;
 }
 
 /** The validation settings both entry points (stdio and Workers) read from their environment. One place, so neither forgets one. */
-export function validationConfigFromEnv(env: Record<string, string | undefined>): Pick<ValidationToolConfig, 'webflowValidationWorkerUrl' | 'gsapValidationWorkerUrl' | 'validatorReadKey' | 'timeoutMs'> {
+export function validationConfigFromEnv(env: Record<string, string | undefined>): Pick<ValidationToolConfig, 'webflowValidationWorkerUrl' | 'gsapValidationWorkerUrl' | 'validatorReadKey' | 'gsapCallerKey' | 'timeoutMs'> {
   return {
     webflowValidationWorkerUrl: env.WEBFLOW_TEMPLATE_VALIDATION_WORKER_URL,
     gsapValidationWorkerUrl: env.GSAP_VALIDATION_WORKER_URL,
     validatorReadKey: env.VALIDATOR_READ_KEY,
+    gsapCallerKey: env.GSAP_CALLER_KEY,
     timeoutMs: env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS ? Number(env.TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS) : undefined,
   };
 }
@@ -185,6 +188,7 @@ async function postJson(
   payload: JsonRecord,
   timeoutMs: number,
   fetcher: typeof fetch,
+  extraHeaders: Record<string, string> = {},
 ): Promise<JsonRecord> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -193,6 +197,7 @@ async function postJson(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...extraHeaders,
       },
       body: JSON.stringify(payload),
       signal: controller.signal,
@@ -367,7 +372,7 @@ async function runGsapValidation(
   publishedUrl: string,
   maxPages: number,
   includeRaw: boolean,
-  config: Required<Pick<ValidationToolConfig, 'gsapValidationWorkerUrl' | 'timeoutMs' | 'fetcher'>>,
+  config: Required<Pick<ValidationToolConfig, 'gsapValidationWorkerUrl' | 'timeoutMs' | 'fetcher'>> & Pick<ValidationToolConfig, 'gsapCallerKey'>,
 ) {
   const data = await postJson(
     config.gsapValidationWorkerUrl,
@@ -378,6 +383,7 @@ async function runGsapValidation(
     },
     config.timeoutMs,
     config.fetcher,
+    config.gsapCallerKey ? { 'X-Gsap-Caller-Key': config.gsapCallerKey } : {},
   );
 
   return summarizeGsapValidation(data, includeRaw);
@@ -461,6 +467,7 @@ export async function runPublishedSiteValidation(input: PublishedSiteValidationI
         }
         results[check] = await runGsapValidation(publishedUrl, maxPages, includeRaw, {
           gsapValidationWorkerUrl,
+          gsapCallerKey: config.gsapCallerKey,
           timeoutMs,
           fetcher,
         });

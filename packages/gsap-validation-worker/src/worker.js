@@ -8,6 +8,7 @@ var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require
 });
 
 import { analyseSvgStyles, findProhibitedMarketplaceCustomCode } from "./font-custom-code-policy.js";
+import { StartLimitDurableObject, rateLimitedResponse, startRateLimited } from "./start-limit.js";
 
 // cloudflare-worker/lib/shared-validator.js
 var IX2_REJECTION_MESSAGE = "Legacy Webflow IX2 interactions detected. As of May 1, 2026, Marketplace templates submitted with IX2 interactions are rejected. Rebuild interactions with Webflow Interactions powered by GSAP (IX3), publish again, and rerun validation.";
@@ -2362,6 +2363,9 @@ var worker_default = {
           }
         });
       }
+      if (await startRateLimited(request, env, path, requestData)) {
+        return rateLimitedResponse(corsHeaders);
+      }
       if (path === "/validateGsap" || path === "/api/gsapValidation") {
         return await handleGsapValidation(requestData, env, ctx, corsHeaders);
       }
@@ -2828,6 +2832,7 @@ async function handleGsapValidation(requestData, env, ctx, corsHeaders) {
 __name(handleGsapValidation, "handleGsapValidation");
 export {
   GsapValidationWorkflow,
+  StartLimitDurableObject,
   worker_default as default
 };
 //# sourceMappingURL=worker.js.map

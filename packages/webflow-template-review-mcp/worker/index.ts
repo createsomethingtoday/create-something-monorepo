@@ -100,6 +100,8 @@ interface Env {
   GSAP_VALIDATION_WORKER_URL?: string;
   /** Secret. The validation worker's VALIDATOR_READ_KEY, for the latest-result lookup. Unset = no key is sent. */
   VALIDATOR_READ_KEY?: string;
+  /** Secret. The GSAP worker's GSAP_CALLER_KEY, so its start limit does not count reviewer runs. Unset = no key is sent. */
+  GSAP_CALLER_KEY?: string;
   TEMPLATE_REVIEW_VALIDATION_TIMEOUT_MS?: string;
   E2B_API_KEY?: string;
   E2B_BROWSER_TEMPLATE?: string;
