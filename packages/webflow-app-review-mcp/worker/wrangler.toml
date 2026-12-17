@@ -20,6 +20,9 @@ AIRTABLE_GOVERNANCE_BASE_ID = "app1Q0o9xw2Zny7gw"
 AIRTABLE_GOVERNANCE_FINDINGS_TABLE_ID = "tblIH1LQ8H3b2piNi"
 OAUTH_ALLOWED_EMAIL_DOMAIN = "webflow.com"
 OAUTH_ALLOWED_EMAILS = "pablo.miranda@webflow.com,shea.sisco@webflow.com,micah@webflow.com,micah@createsomething.io"
+# The shared-token paths (/mcp and /sse) answer 404. People and bots use the Cloudflare Access paths (/access/...).
+# The README go-live list needs this before the first bot service token. Remove the line to turn the paths on again.
+LEGACY_TOKEN_PATHS = "off"
 CF_ACCESS_TEAM_DOMAIN = "https://webflow.cloudflareaccess.com"
 # Dedicated App Review Access application audience (provisioned 2026-07;
 # app-review-mcp-access.wf.app -> /access/mcp). Deploys replace vars: keep the
