@@ -59,7 +59,7 @@ export async function collectDesignerData(params: {
 
 	onProgress?.('MCP get_site');
 	const site = (await call(
-		'data_sites_tool',
+		'data_sites_read_tool',
 		{ actions: [{ label: 'site', get_site: { site_id: siteId } }] },
 		'A template validation command line client reads site details so the validator report can name the template site it reviewed.'
 	)) as McpSite;
@@ -69,7 +69,7 @@ export async function collectDesignerData(params: {
 	for (let offset = 0; offset < 10_000; offset += PAGE_LIMIT) {
 		onProgress?.(`MCP list_pages offset ${offset}`);
 		const page = (await call(
-			'data_pages_tool',
+			'data_pages_read_tool',
 			{ actions: [{ label: 'pages', list_pages: { site_id: siteId, limit: PAGE_LIMIT, offset } }] },
 			'A template validation command line client lists every page on the template site to check page settings and search metadata.'
 		)) as { pages?: DataApiPage[]; pagination?: { total?: number } };

@@ -5,7 +5,7 @@ These checks run against the site **as it exists in the Designer**, using the of
 ## Setup
 
 1. If the MCP exposes a guide/discovery tool (e.g. `webflow_guide_tool`, `get_more_tools`), call it **once** at session start to learn the current tool surface. Tool names below are indicative — match by capability, since names vary across MCP versions.
-2. Resolve the site: list sites (`data_sites_tool` or equivalent) and confirm with the creator which site is the template.
+2. Resolve the site: list sites (`data_sites_read_tool` or equivalent) and confirm with the creator which site is the template.
 3. Never publish, delete, or restructure without the creator's explicit ask. Preflight is read-and-report; fixes happen as separate, explicit edits.
 
 ## Check groups
