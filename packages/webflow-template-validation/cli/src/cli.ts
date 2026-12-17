@@ -215,7 +215,7 @@ async function runSites(json: boolean): Promise<number> {
 	try {
 		const client = await connect();
 		const result = await client.callTool(
-			'data_sites_tool',
+			'data_sites_read_tool',
 			{ actions: [{ label: 'sites', list_sites: { detail: 'summary' } }] },
 			{
 				agentId: newAgentId(),

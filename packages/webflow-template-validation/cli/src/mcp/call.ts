@@ -28,7 +28,7 @@ async function main(): Promise<void> {
 	const callTool = (name: string, args: Record<string, unknown>, context: string) => client.callTool(name, args, { agentId: AGENT_ID, context });
 
 	const sites = await callTool(
-		"data_sites_tool",
+		"data_sites_read_tool",
 		{ actions: [{ label: "sites", list_sites: { detail: "summary" } }] },
 		"A template validation command line client lists the authorized workspace sites so it can choose a template site to inspect for design data.",
 	);
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
 	console.log(`  first site: ${String(site.displayName ?? site.name ?? "")} (${String(site.id)})`);
 
 	const pages = await callTool(
-		"data_pages_tool",
+		"data_pages_read_tool",
 		{ actions: [{ label: "pages", list_pages: { site_id: site.id, limit: 1 } }] },
 		"A template validation command line client lists pages on the chosen site to get a page identifier required by the style query.",
 	);

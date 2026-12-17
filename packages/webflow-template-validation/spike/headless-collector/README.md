@@ -33,8 +33,8 @@ cd packages/webflow-template-validation
 
 Calls, in order (all read-only):
 
-1. `data_sites_tool` `get_site` for `siteInfo`.
-2. `data_pages_tool` `list_pages`, `limit: 100`, `offset` paging until `pagination.total`.
+1. `data_sites_read_tool` `get_site` for `siteInfo`.
+2. `data_pages_read_tool` `list_pages`, `limit: 100`, `offset` paging until `pagination.total`.
 3. `data_style_tool` `get_styles` with `query: 'all'`, `include_properties: true`, `include_breakpoints: ['medium','small','tiny']` (the bounded, non-base breakpoints from `defaultMediaQueries`, the same set the extension reads). `breakpointProperties` keeps only `width`, `min-width`, `max-width` (the extension's `BREAKPOINT_PROPERTY_WHITELIST`, imported, not copied) with string or number values.
 4. `data_variable_tool` `get_variable_collections`, then `get_variables` once per collection.
 5. `data_component_tool` `get_all_components` with `includeInstanceCount`, then one `query_components` call with `isLibrary` and `isCodeComponent` queries. `keywords` is required and all keywords must match, so the collector sends one query per vowel (`a`, `e`, `i`, `o`, `u`) per flag, `limit: 200`, and unions the ids. `query_components` has no offset; a query with more than 200 matches is reported in `notes`.
