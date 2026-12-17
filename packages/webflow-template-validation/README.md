@@ -88,7 +88,7 @@ accepts an optional `evidence` object:
 
 The worker calls Webflow's MCP server (`https://mcp.webflow.com/mcp`, or
 `VALIDATOR_MCP_SERVER_URL` when set) as an MCP client: `initialize`, then
-`data_sites_tool` `get_site` for the submitted `siteId`. Verification passes
+`data_sites_read_tool` `get_site` for the submitted `siteId`. Verification passes
 only when the returned site id equals the submitted `siteId`. On failure the
 worker responds `403 { error: "oauth_site_access evidence could not be
 verified", correlationId }` and stores nothing. On success the stored result,

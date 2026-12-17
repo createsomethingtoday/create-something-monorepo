@@ -1,7 +1,7 @@
 /**
  * OAuth site-access evidence: proves a command-line client can read a site by
  * calling Webflow's MCP server with the client's OAuth token. The worker acts
- * as an MCP client (initialize, then data_sites_tool get_site) and accepts the
+ * as an MCP client (initialize, then data_sites_read_tool get_site) and accepts the
  * evidence only when the returned site id equals the submitted site id.
  *
  * The raw token is used for the outbound requests only. It is never logged,
@@ -126,7 +126,7 @@ export async function verifyOauthSiteAccess(
 		await notified.body?.cancel().catch(() => undefined);
 
 		const result = await request(2, 'tools/call', {
-			name: 'data_sites_tool',
+			name: 'data_sites_read_tool',
 			arguments: {
 				actions: [{ label: 'site', get_site: { site_id: siteId } }],
 				session_id: 'start',
@@ -150,7 +150,7 @@ export async function verifyOauthSiteAccess(
 			const pages: DataApiPageLike[] = [];
 			for (let call = 0; call < PAGE_LIST_MAX_CALLS; call += 1) {
 				const listed = await request(3 + call, 'tools/call', {
-					name: 'data_pages_tool',
+					name: 'data_pages_read_tool',
 					arguments: {
 						actions: [{ label: 'pages', list_pages: { site_id: siteId, limit: PAGE_LIST_LIMIT, offset: pages.length } }],
 						session_id: mcpSession,

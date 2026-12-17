@@ -3233,7 +3233,7 @@ describe('OAuth site-access evidence', () => {
 			const result =
 				body.method === 'initialize'
 					? { protocolVersion: options.protocolVersion ?? '2025-06-18', capabilities: {}, serverInfo: { name: 'mock', version: '0' } }
-					: body.params?.name === 'data_pages_tool'
+					: body.params?.name === 'data_pages_read_tool'
 						? options.pages === 'error'
 							? { isError: true, content: [{ type: 'text', text: 'pages unavailable' }] }
 							: {
@@ -3379,13 +3379,13 @@ describe('OAuth site-access evidence', () => {
 			'tools/call'
 		]);
 		// The worker reads the page list itself, to check that the run covered every page.
-		expect(calls[3].body.params.name).toBe('data_pages_tool');
+		expect(calls[3].body.params.name).toBe('data_pages_read_tool');
 		expect(calls[0].headers.get('Authorization')).toBe(`Bearer ${accessToken}`);
 		expect(calls[0].headers.get('MCP-Protocol-Version')).toBe('2025-06-18');
 		expect(calls[0].headers.get('Accept')).toBe('application/json, text/event-stream');
 		expect(calls[2].headers.get('Mcp-Session-Id')).toBe('mock-session');
 		const toolArgs = calls[2].body.params.arguments;
-		expect(calls[2].body.params.name).toBe('data_sites_tool');
+		expect(calls[2].body.params.name).toBe('data_sites_read_tool');
 		expect(toolArgs.actions).toEqual([{ label: 'site', get_site: { site_id: 'site_oauth_evidence' } }]);
 		expect(toolArgs.session_id).toBe('start');
 		expect(toolArgs.agent_id).toMatch(/^validation-worker\|evidence\|[a-f0-9]+$/);
@@ -3669,8 +3669,8 @@ describe('OAuth site-access evidence', () => {
 			const ok = await latest(BY_SITE, env, { 'X-Site-Access-Token': SITE_TOKEN });
 			expect(ok.status).toBe(200);
 			// Access only: the site is read, the page list is not.
-			expect(calls.some((call) => call.body?.params?.name === 'data_sites_tool')).toBe(true);
-			expect(calls.some((call) => call.body?.params?.name === 'data_pages_tool')).toBe(false);
+			expect(calls.some((call) => call.body?.params?.name === 'data_sites_read_tool')).toBe(true);
+			expect(calls.some((call) => call.body?.params?.name === 'data_pages_read_tool')).toBe(false);
 			expect(await ok.text()).not.toContain(SITE_TOKEN);
 			mockMcpServer({ id: 'site_someone_else', workspaceId: 'ws_other', shortName: 'other-site', customDomains: [] });
 			const other = await latest(BY_SITE, env, { 'X-Site-Access-Token': SITE_TOKEN });

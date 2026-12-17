@@ -74,8 +74,8 @@ The Streamable HTTP JSON-RPC client is about 60 lines over `fetch`, with no SDK 
 
 1. `initialize`, then `notifications/initialized`
 2. `tools/list` (follows `nextCursor`) and prints all tool names
-3. `data_sites_tool` with `actions: [{ label, list_sites: { detail: "summary" } }]` and `session_id: "start"`. It captures the issued `ses_...` value and sends it on all later calls.
-4. `data_pages_tool` with `list_pages` (limit 1) on the first site
+3. `data_sites_read_tool` with `actions: [{ label, list_sites: { detail: "summary" } }]` and `session_id: "start"`. It captures the issued `ses_...` value and sends it on all later calls.
+4. `data_pages_read_tool` with `list_pages` (limit 1) on the first site
 5. `data_style_tool` with `siteId`, `pageId`, and `query_styles.queries: [{ name_path: ["button"], include_properties: true }]`. It prints the style count and the union of property names only.
 
 The argument shapes (an `actions` array, each item has `label` plus one action key) come from the tool input schemas that the same server exposes through the claude.ai Webflow connector. Every call sends `agent_id` `cli|webflow-template-validate|<6 hex>` and a 15 to 25 word third-person `context`.

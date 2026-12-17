@@ -24,8 +24,8 @@ function fakeClient(elementPayload: (pageId: string) => unknown) {
 	const answer = (name: string, args: Record<string, unknown>): unknown => {
 		const action = (args.actions as Array<Record<string, any>>)[0];
 		const wrap = (result: unknown) => ({ label: action.label, action: Object.keys(action).find((k) => k !== 'label'), result });
-		if (name === 'data_sites_tool') return wrap({ id: 'site-1', displayName: 'Fixture Site', shortName: 'fixture-site' });
-		if (name === 'data_pages_tool') return wrap({ pages: PAGES, pagination: { total: PAGES.length } });
+		if (name === 'data_sites_read_tool') return wrap({ id: 'site-1', displayName: 'Fixture Site', shortName: 'fixture-site' });
+		if (name === 'data_pages_read_tool') return wrap({ pages: PAGES, pagination: { total: PAGES.length } });
 		if (name === 'data_style_tool' || name === 'data_variable_tool' || name === 'data_component_tool') return wrap([]);
 		if (name === 'data_element_tool') {
 			elementPages.push(String(args.pageId));
