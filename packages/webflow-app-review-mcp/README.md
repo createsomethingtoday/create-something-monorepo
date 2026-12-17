@@ -17,13 +17,13 @@ Remote MCP server for Webflow App Review workflows and the Airtable-backed Webfl
 
 ## Auth
 
-The Worker has two deliberately separate authentication surfaces:
+The Worker has one live authentication surface:
 
-- `/mcp` and `/sse` retain the shared bearer boundary for existing Hub and
-  Dify integrations. `MCP_API_KEY` remains required for these paths.
 - `/access/mcp` and `/access/sse` are reserved for the Webflow-owned Cloud
   adapter. Cloudflare Access Managed OAuth sends users through Webflow Okta,
   then adds a signed `Cf-Access-Jwt-Assertion` for the origin request.
+- `/mcp` and `/sse` are the legacy shared bearer paths. They are off
+  (`LEGACY_TOKEN_PATHS = "off"`) and answer `404`.
 
 The Access assertion is verified against the exact
 `https://webflow.cloudflareaccess.com` issuer, the dedicated App Review Access
@@ -32,10 +32,8 @@ applies the App Review email allowlist and maps a known email to the canonical
 account in `REVIEWER_DIRECTORY_JSON`. It does not trust an opaque Managed OAuth
 bearer or an unsigned forwarded-email header.
 
-The dedicated audience is intentionally empty until the Webflow Cloud hostname
-and Okta-backed Access application are provisioned. Until then,
-`/access/mcp` fails closed with `503 MISCONFIGURED`; the existing `/mcp` route
-continues to provide the rollback path.
+If the Access audience is not set, `/access/mcp` fails closed with
+`503 MISCONFIGURED`.
 
 ## Access profiles
 
@@ -349,17 +347,11 @@ Exception read paths:
 - `app_review_governance_finding_capture`
 - `governance_database_finding_capture`
 
-## Dify Governance Database Access
+## Governance Database Access
 
-For Dify cards whose job is direct access to the governance database, register this MCP server once:
+The neutral `governance_database_*` tools are for callers that do not act as a specific reviewer. Do not register Airtable API URLs, base IDs, or table IDs as MCP servers. The table `tblIH1LQ8H3b2piNi` is accessed through this MCP, not as a standalone MCP endpoint.
 
-- Server ID: `webflow-app-review`
-- URL: `https://webflow-app-review-mcp.createsomething.workers.dev/mcp`
-- Auth: bearer token from Infisical `prod:/webflow-app-review-mcp:MCP_BEARER_TOKEN`
-
-Enable the neutral `governance_database_*` tools for the governance database workflow. Do not register Airtable API URLs, base IDs, or table IDs as MCP servers in Dify. The table `tblIH1LQ8H3b2piNi` is accessed through this MCP, not as a standalone MCP endpoint.
-
-The older `app_review_*_governance_finding` tools remain for backward compatibility with app-review hubs, but the neutral tools are preferred when the caller is not acting as a specific reviewer.
+The older `app_review_*_governance_finding` tools remain for backward compatibility with app-review hubs.
 
 ## Governance Findings Table
 

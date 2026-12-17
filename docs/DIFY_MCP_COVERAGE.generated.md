@@ -8,12 +8,12 @@ Brokered, local, dormant, and non-HTTP servers are summarized but excluded from 
 
 ## Summary
 
-- MCP registry servers: 1041
-- Dify-direct candidates: 43
+- MCP registry servers: 1042
+- Dify-direct candidates: 44
 - Dify inventory status: `partial`
 - Dify MCP server cards in inventory: 17
 - Dify agents in inventory: 15
-- Dify MCP intake artifacts: 24
+- Dify MCP intake artifacts: 23
 
 ## Candidate Status
 
@@ -22,9 +22,9 @@ Brokered, local, dormant, and non-HTTP servers are summarized but excluded from 
 | `ready` | 5 | Mapped to a Dify server and published agent with smoke/eval gates. |
 | `agent-needs-gates` | 0 | Published agent exists but smoke/eval evidence is incomplete. |
 | `agent-draft` | 0 | Agent exists but is not published yet. |
-| `intake-ready` | 21 | Repo has a Dify Studio intake artifact, but the server card and discovered tools are not codified yet. |
+| `intake-ready` | 20 | Repo has a Dify Studio intake artifact, but the server card and discovered tools are not codified yet. |
 | `server-only` | 0 | Dify MCP server exists but no Dify agent uses it yet. |
-| `missing-dify-server` | 17 | No Dify MCP server card is codified for this registry server. |
+| `missing-dify-server` | 19 | No Dify MCP server card is codified for this registry server. |
 
 ## Excluded From Direct Dify Coverage
 
@@ -39,6 +39,7 @@ Brokered, local, dormant, and non-HTTP servers are summarized but excluded from 
 
 | MCP Registry Server | Status | Dify Server Card | Intake Artifact | Dify Agents | Published Agents | Est. Tools | Exposure | Next Action |
 | --- | --- | --- | --- | --- | --- | ---: | --- | --- |
+| `abundance-healthcare-mcp` | `missing-dify-server` | - | - | - | - | 6 | `direct` | Run pnpm dify:mcp:intake -- --registry-server-id abundance-healthcare-mcp --write. |
 | `abundance-staff-mcp` | `missing-dify-server` | - | - | - | - | 1 | `direct` | Run pnpm dify:mcp:intake -- --registry-server-id abundance-staff-mcp --write. |
 | `bettermode-creator` | `missing-dify-server` | - | - | - | - | 4 | `direct` | Run pnpm dify:mcp:intake -- --registry-server-id bettermode-creator --write. |
 | `halfdozen-agent-analyzer-telemetry` | `missing-dify-server` | - | - | - | - | 11 | `direct` | Run pnpm dify:mcp:intake -- --registry-server-id halfdozen-agent-analyzer-telemetry --write. |
@@ -56,6 +57,7 @@ Brokered, local, dormant, and non-HTTP servers are summarized but excluded from 
 | `notion-halfdozen-phase-3` | `missing-dify-server` | - | - | - | - | 0 | `direct` | Run pnpm dify:mcp:intake -- --registry-server-id notion-halfdozen-phase-3 --write. |
 | `notion-halfdozen-system-studio` | `missing-dify-server` | - | - | - | - | 0 | `direct` | Run pnpm dify:mcp:intake -- --registry-server-id notion-halfdozen-system-studio --write. |
 | `notion-halfdozen-three-six-zero` | `missing-dify-server` | - | - | - | - | 0 | `direct` | Run pnpm dify:mcp:intake -- --registry-server-id notion-halfdozen-three-six-zero --write. |
+| `webflow-app-review-mcp` | `missing-dify-server` | - | - | - | - | 31 | `direct` | Run pnpm dify:mcp:intake -- --registry-server-id webflow-app-review-mcp --write. |
 | `cs-telemetry` | `intake-ready` | - | `config/dify-mcp-intake/cs-telemetry.json` | - | - | 10 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
 | `gmail-notion-mcp` | `intake-ready` | - | `config/dify-mcp-intake/gmail-notion-mcp.json` | - | - | 0 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
 | `half-dozen-youtube-sync` | `intake-ready` | - | `config/dify-mcp-intake/youtube-sync.json` | - | - | 0 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
@@ -72,12 +74,11 @@ Brokered, local, dormant, and non-HTTP servers are summarized but excluded from 
 | `slack-create-something` | `intake-ready` | - | `config/dify-mcp-intake/slack-create-something.json` | - | - | 0 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
 | `spotify-mcp` | `intake-ready` | - | `config/dify-mcp-intake/spotify.json` | - | - | 29 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
 | `substrate-mcp` | `intake-ready` | - | `config/dify-mcp-intake/substrate.json` | - | - | 0 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
-| `webflow-app-review-mcp` | `intake-ready` | - | `config/dify-mcp-intake/webflow-app-review.json` | - | - | 31 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
 | `webflow-local` | `intake-ready` | - | `config/dify-mcp-intake/webflow-local.json` | - | - | 10 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
 | `webflow-reviewer-exceptions-mcp` | `intake-ready` | - | `config/dify-mcp-intake/webflow-reviewer-exceptions.json` | - | - | 7 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
 | `webflow-template-review-mcp` | `intake-ready` | - | `config/dify-mcp-intake/webflow-template-review.json` | - | - | 0 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
 | `zendesk-mcp` | `intake-ready` | - | `config/dify-mcp-intake/webflow-zendesk.json` | - | - | 10 | `direct` | Register the Dify MCP server card from the intake artifact, discover tools, then codify inventory. |
-| `abundance-jobs-mcp` | `ready` | `abundance-jobs` | - | `abundance-hub` | `abundance-hub` | 4 | `direct` | Keep smoke/eval evidence current. |
+| `abundance-jobs-mcp` | `ready` | `abundance-jobs` | - | `abundance-hub` | `abundance-hub` | 7 | `direct` | Keep smoke/eval evidence current. |
 | `create-something` | `ready` | `create-something` | - | `create-something-guide-agent` | `create-something-guide-agent` | 5 | `direct` | Keep smoke/eval evidence current. |
 | `playbook` | `ready` | `playbook` | - | `create-something-guide-agent` | `create-something-guide-agent` | 14 | `direct` | Keep smoke/eval evidence current. |
 | `three-tier-framework` | `ready` | `three-tier-framework` | - | `create-something-guide-agent` | `create-something-guide-agent` | 6 | `direct` | Keep smoke/eval evidence current. |
@@ -103,7 +104,6 @@ Brokered, local, dormant, and non-HTTP servers are summarized but excluded from 
 | `slack-create-something` | `config/dify-mcp-intake/slack-create-something.json` | `https://mcp.slack.com/mcp` | Slack MCP for CREATE SOMETHING workspace |
 | `spotify-mcp` | `config/dify-mcp-intake/spotify.json` | `https://spotify-mcp.createsomething.workers.dev/mcp` | CREATE SOMETHING governed Spotify MCP wrapper over RapidAPI with D1 and Langfuse telemetry |
 | `substrate-mcp` | `config/dify-mcp-intake/substrate.json` | `https://substrate.mcp.createsomething.agency/mcp` | Substrate execution/storage MCP |
-| `webflow-app-review-mcp` | `config/dify-mcp-intake/webflow-app-review.json` | `https://webflow-app-review-mcp.createsomething.workers.dev/mcp` | Webflow App Review MCP for app asset, version, and governance database workflows |
 | `webflow-local` | `config/dify-mcp-intake/webflow-local.json` | `https://webflow-mcp.createsomething.workers.dev/mcp` | Remote Webflow Marketplace MCP for plagiarism and framework analysis; kept as webflow-local for existing Hub bundle compatibility |
 | `webflow-reviewer-exceptions-mcp` | `config/dify-mcp-intake/webflow-reviewer-exceptions.json` | `https://webflow-reviewer-exceptions-mcp.createsomething.workers.dev/mcp` | Standalone read/write reviewer exception memory MCP for template-review agents and Dify external knowledge retrieval |
 | `webflow-template-review-mcp` | `config/dify-mcp-intake/webflow-template-review.json` | `https://webflow-template-review-mcp.createsomething.workers.dev/mcp` | Webflow Template Review MCP for template asset and version workflows |
@@ -113,6 +113,7 @@ Brokered, local, dormant, and non-HTTP servers are summarized but excluded from 
 
 | MCP Registry Server | URL | Description |
 | --- | --- | --- |
+| `abundance-healthcare-mcp` | `https://abundance-healthcare-mcp.createsomething.workers.dev/mcp` | NPG healthcare coverage MCP backed by complete nationwide NPPES Family Nurse Practitioner snapshots, with exact-NPI public registry contact reads and an explicitly confirmed, bounded Exa professional-enrichment fallback. |
 | `abundance-staff-mcp` | `https://abundance-staff-mcp.createsomething.workers.dev/mcp` | Abundance Staff MCP for NPG staff/operator headcount and private staffing context. Token-bearing access stays in Infisical and is excluded from public delivery artifacts. |
 | `bettermode-creator` | `https://bettermode-creator.mcp.createsomething.agency/mcp` | Bettermode Marketplace Creator drafting MCP — read-only Bettermode + Airtable + community queue helpers consumed by the Dify drafter agent. |
 | `halfdozen-agent-analyzer-telemetry` | `https://halfdozen-agent-analyzer-telemetry-mcp.half-dozen.workers.dev/mcp` | Append-only telemetry MCP for Half Dozen native Notion AGENT ANALYZER eval runs. |
@@ -130,3 +131,4 @@ Brokered, local, dormant, and non-HTTP servers are summarized but excluded from 
 | `notion-halfdozen-phase-3` | `https://phase-3-notion.mcp.workway.co/mcp` | Half Dozen Notion MCP for Phase 3 |
 | `notion-halfdozen-system-studio` | `https://system-studio-notion.mcp.workway.co/mcp` | Half Dozen Notion MCP for System Studio |
 | `notion-halfdozen-three-six-zero` | `https://three-six-zero-notion.mcp.workway.co/mcp` | Half Dozen Notion MCP for Three Six Zero |
+| `webflow-app-review-mcp` | `https://app-review-mcp-access.wf.app/mcp` | Webflow App Review MCP for app asset, version, and governance database workflows |
