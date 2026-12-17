@@ -68,6 +68,8 @@
 	// - TEMPLATE_VIEWS_STATS_API_KEY (beacon /stats bearer key; Infisical prod WEBFLOW_TEMPLATE_VIEWS_STATS_API_KEY)
 	// Optional vars/secrets:
 	// - ADMIN_EMAILS (comma-separated allowlist for admin-only API reads)
+	// - GSAP_CALLER_KEY (shared caller key of the GSAP validation worker; with it the worker does not count the starts of this
+	//   app with the starts of each other server caller; unset = no key is sent)
 	// - CSRF_TRUSTED_ORIGINS (comma-separated extra trusted origins for cookie-authenticated API mutations)
 	// - KNOCK_API_KEY (production Knock secret key; enables Knock delivery of login codes)
 	// - KNOCK_LOGIN_ENABLED ("true" to send login codes via Knock instead of the Airtable Gmail automation)

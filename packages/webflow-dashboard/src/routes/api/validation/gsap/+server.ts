@@ -24,6 +24,8 @@ interface ValidationRequest {
 
 const WORKER_URL = 'https://gsap-validation-worker.createsomething.workers.dev/crawlWebsite';
 const WORKER_TIMEOUT_MS = 30_000;
+/** Header for the shared caller key of the GSAP validation worker. */
+const CALLER_KEY_HEADER = 'X-Gsap-Caller-Key';
 
 export const POST: RequestHandler = async ({ request, locals, platform }) => {
 	const debugLogs = platform?.env?.DEBUG_LOGS === 'true';
@@ -54,13 +56,18 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 		const abortController = new AbortController();
 		const timeoutId = setTimeout(() => abortController.abort(), WORKER_TIMEOUT_MS);
 
+		// The worker counts starts by network address, and each server caller arrives from one shared
+		// address. With the key, the worker does not count the users of this app together.
+		const callerKey = platform?.env?.GSAP_CALLER_KEY?.trim();
+
 		// Call the external GSAP validation worker
 		let response: Response;
 		try {
 			response = await fetch(WORKER_URL, {
 				method: 'POST',
 				headers: {
-					'Content-Type': 'application/json'
+					'Content-Type': 'application/json',
+					...(callerKey ? { [CALLER_KEY_HEADER]: callerKey } : {})
 				},
 				body: JSON.stringify({
 					url,
