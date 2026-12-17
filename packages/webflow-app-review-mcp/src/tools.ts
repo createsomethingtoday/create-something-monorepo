@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import type { AdminListingAction, AdminListingField } from './admin-listing.js';
 import { ADMIN_LISTING_FIELDS, AdminListingError, buildAdminListingBundle } from './admin-listing.js';
 import type { AirtableClient, AppReviewVersion, CollaboratorRef } from './airtable.js';
-import { AirtableClientError, assertReviewerAssignmentReadOnly, compareExceptionItems } from './airtable.js';
+import { AirtableClientError, assertReviewerAssignmentReadOnly, compareExceptionItems, queueStatusSet } from './airtable.js';
 import type { DeveloperDocsConfig } from './developer-docs.js';
 import { DOCS_SEARCH_MODES, searchDeveloperDocs } from './developer-docs.js';
 import type { LiveListing, LiveListingConfig } from './live-listing.js';
@@ -247,13 +247,13 @@ async function requireAppVersion(client: AirtableClient, versionId: string): Pro
   return (await requireAppVersionWithAsset(client, versionId)).version;
 }
 
-/** Review comments are attributed by email, so the session must carry the reviewer's. */
-function requireReviewerEmail(getReviewer: ReviewerFactory): string {
+/** Review comments are attributed by email, so the session must carry the reviewer's. The "mine" queue filter reads the same email. */
+function requireReviewerEmail(getReviewer: ReviewerFactory, subject = 'Review comments need'): string {
   const email = getReviewer()?.email?.trim();
   if (!email) {
     throw new AirtableClientError(
       'REVIEWER_EMAIL_UNAVAILABLE',
-      'Review comments need a signed-in reviewer. Connect through the Cloudflare Access endpoint (/access/mcp); the shared bearer route carries no reviewer identity.',
+      `${subject} a signed-in reviewer. Connect through the Cloudflare Access endpoint (/access/mcp); the shared bearer route carries no reviewer identity.`,
       503,
     );
   }
@@ -1016,25 +1016,33 @@ export function registerTools(
 
   tool(
     'app_review_list_queue',
-    'List apps-only review queue with neutral status, assignment, and sorting filters.',
+    'List apps-only review queue with neutral status, assignment, and sorting filters. A read by ready_to_review, in_review, changes_requested or on_hold reads only the versions with those statuses. A read with another status, or with no status, scans all app assets and is slow. For the work of one reviewer, send one call with statuses and assigned "mine", not one call for each status.',
     {
       status: z.enum(APP_REVIEW_QUEUE_STATUS_OPTIONS).optional(),
-      assigned: z.enum(['any', 'assigned', 'unassigned']).optional(),
+      statuses: z.array(z.enum(APP_REVIEW_QUEUE_STATUS_OPTIONS)).min(1).max(APP_REVIEW_QUEUE_STATUS_OPTIONS.length).optional()
+        .describe('Several statuses in one read. With status, the two make one set.'),
+      assigned: z.enum(['any', 'assigned', 'unassigned', 'mine']).optional()
+        .describe('"mine" = the latest version is assigned to the signed-in reviewer.'),
       sort: z.enum(APP_REVIEW_QUEUE_SORT_OPTIONS).optional(),
       limit: z.number().int().min(1).max(500).optional(),
     },
-    async ({ limit, status, assigned, sort }) => {
+    async ({ limit, status, statuses, assigned, sort }) => {
       try {
+        const mine = assigned === 'mine';
         const queue = await getClient().listAssetQueueDetailed({
           limit: limit ?? 100,
           status,
-          assigned: assigned ?? 'any',
+          ...(statuses ? { statuses } : {}),
+          assigned: mine ? 'assigned' : assigned ?? 'any',
+          ...(mine ? { reviewerEmail: requireReviewerEmail(getReviewer, 'The "mine" filter needs') } : {}),
           sort: sort ?? 'submissionDatetime_desc',
         });
+        const statusesApplied = queueStatusSet({ status, statuses });
         return asSuccess({
           count: queue.items.length,
           sortApplied: queue.sortApplied,
-          statusApplied: status ?? null,
+          statusApplied: statusesApplied.length === 1 ? statusesApplied[0] : null,
+          statusesApplied,
           assignedApplied: assigned ?? 'any',
           records: queue.items,
         });

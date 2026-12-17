@@ -421,7 +421,11 @@ export type AppReviewQueueSort = 'submissionDatetime_desc' | 'submissionDatetime
 export interface AppReviewQueueQuery {
   limit?: number;
   status?: AppReviewQueueStatus;
+  /** Several statuses in one read. With `status`, the two make one set. */
+  statuses?: AppReviewQueueStatus[];
   assigned?: AppReviewQueueAssignmentFilter;
+  /** Only the apps whose latest version has this reviewer. */
+  reviewerEmail?: string;
   sort?: AppReviewQueueSort;
 }
 
@@ -1046,17 +1050,48 @@ function buildGovernanceFindingFields(input: GovernanceFindingWriteInput): Recor
   return fields;
 }
 
+// The words that put an Airtable status name into a queue status. The first row with a word in the name wins.
+// One table for the two readers: normalizeStatusValue (in memory) and the Airtable filter of a queue read by status.
+const QUEUE_STATUS_KEYWORDS: ReadonlyArray<readonly [AppReviewQueueStatus, readonly string[]]> = [
+  ['ready_to_review', ['ready']],
+  ['in_review', ['training check', 'in review', 'admin feedback review', 'managed feedback review', 'admin approval review', 'admin rejection review']],
+  ['changes_requested', ['changes requested', 'response to review']],
+  ['approved', ['approved']],
+  ['rejected', ['rejected']],
+  ['on_hold', ['on hold']],
+  ['archived', ['archived']],
+];
+
+const QUEUE_STATUS_PATTERNS = QUEUE_STATUS_KEYWORDS.map(
+  ([status, keywords]) => [status, new RegExp(keywords.join('|'), 'i')] as const,
+);
+
 export function normalizeStatusValue(candidate: string): AppReviewQueueStatus | null {
-  if (/ready/i.test(candidate)) return 'ready_to_review';
-  if (/training check|in review|admin feedback review|managed feedback review|admin approval review|admin rejection review/i.test(candidate)) {
-    return 'in_review';
+  for (const [status, pattern] of QUEUE_STATUS_PATTERNS) {
+    if (pattern.test(candidate)) return status;
   }
-  if (/changes requested|response to review/i.test(candidate)) return 'changes_requested';
-  if (/approved/i.test(candidate)) return 'approved';
-  if (/rejected/i.test(candidate)) return 'rejected';
-  if (/on hold/i.test(candidate)) return 'on_hold';
-  if (/archived/i.test(candidate)) return 'archived';
   return null;
+}
+
+// The queue statuses that Airtable filters. Few versions have one (work in progress), so a queue read by these
+// statuses asks Airtable for those versions only. The other statuses cover most of the table: a read by them
+// scans all app assets.
+const PREFILTER_QUEUE_STATUSES: ReadonlySet<AppReviewQueueStatus> = new Set(['ready_to_review', 'in_review', 'changes_requested', 'on_hold']);
+
+/**
+ * Airtable formula: true when one of the fields holds a word of one of the statuses. It is never narrower than
+ * normalizeStatusValue for these statuses (same words, no order rule), so the in-memory test stays the authority.
+ * The `&` makes one string of the fields; a lookup field is an array without it.
+ */
+function buildStatusKeywordFormula(fieldIds: readonly string[], statuses: readonly AppReviewQueueStatus[]): string {
+  const keywords = QUEUE_STATUS_KEYWORDS.filter(([status]) => statuses.includes(status)).flatMap(([, words]) => words);
+  const haystack = `LOWER(${fieldIds.map((fieldId) => `{${fieldId}}`).join(" & '|' & ")} & '')`;
+  return `OR(${keywords.map((keyword) => `FIND('${escapeFormulaValue(keyword)}', ${haystack}) > 0`).join(',')})`;
+}
+
+/** The statuses of a queue read: `status` and `statuses` as one set. Empty = no status filter. */
+export function queueStatusSet(query: Pick<AppReviewQueueQuery, 'status' | 'statuses'>): AppReviewQueueStatus[] {
+  return [...new Set([...(query.status ? [query.status] : []), ...(query.statuses ?? [])])];
 }
 
 function normalizeQueueStatus(asset: AppReviewAsset, version?: AppReviewVersion | null): AppReviewQueueStatus | null {
@@ -1600,21 +1635,67 @@ export class AirtableClient {
       .map((record) => mapQueueRecord(record));
   }
 
+  /**
+   * The app assets that can be in a queue read by PREFILTER_QUEUE_STATUSES, without a scan of all app assets.
+   * The result holds each asset that the full scan would keep, and others: the caller applies the exact rule.
+   */
+  private async listAssetQueueCandidates(statuses: readonly AppReviewQueueStatus[]): Promise<AppReviewQueueItem[]> {
+    // 1. The versions (apps and templates) whose own status can be one of the statuses.
+    const versionRecords = await this.listRecords({
+      tableId: TABLE_IDS.assetVersions,
+      fieldIds: [FIELD_IDS.versions.assetLink, FIELD_IDS.versions.assetRecordIdRollup],
+      filterByFormula: buildStatusKeywordFormula([FIELD_IDS.versions.reviewStatus], statuses),
+    });
+    // 2. The app assets whose own status fields can decide: normalizeQueueStatus reads them when the latest version has no usable status.
+    const assetRecords = await this.listRecords({
+      tableId: TABLE_IDS.assets,
+      fieldIds: ASSET_QUEUE_FIELD_IDS,
+      filterByFormula: `AND(${APP_SCOPE_FORMULA},${buildStatusKeywordFormula(
+        [FIELD_IDS.assets.latestReviewStatus, FIELD_IDS.assets.openReviewStatus, FIELD_IDS.assets.marketplaceStatus],
+        statuses,
+      )})`,
+    });
+
+    // 3. The assets of step 1 that step 2 did not return. The app scope stays in the formula, so no template comes back.
+    const found = new Set(assetRecords.map((record) => record.id));
+    const missing = [...new Set(versionRecords.flatMap((record) => mapVersionRecord(record).assetId ?? []))].filter((id) => !found.has(id));
+    const chunkSize = 50;
+    for (let index = 0; index < missing.length; index += chunkSize) {
+      const chunk = missing.slice(index, index + chunkSize);
+      assetRecords.push(...await this.listRecords({
+        tableId: TABLE_IDS.assets,
+        fieldIds: ASSET_QUEUE_FIELD_IDS,
+        filterByFormula: `AND(${APP_SCOPE_FORMULA},OR(${chunk.map((id) => `RECORD_ID() = '${escapeFormulaValue(id)}'`).join(',')}))`,
+      }));
+    }
+
+    // A fixed order, so rows with the same sort key come in the same order on each read.
+    return assetRecords
+      .filter((record) => isAppLikeAsset(record.fields))
+      .map((record) => mapQueueRecord(record))
+      .sort((left, right) => left.assetId.localeCompare(right.assetId));
+  }
+
   async listAssetQueueDetailed(query: AppReviewQueueQuery = {}): Promise<{
     sortApplied: AppReviewQueueSort;
     items: AppReviewQueueItem[];
   }> {
     const limit = query.limit ?? 100;
     const sort = query.sort ?? 'submissionDatetime_desc';
-    const needsPostFilterCompleteness = Boolean(query.status || query.assigned !== undefined);
-    const queue = await this.listAssetQueue(needsPostFilterCompleteness ? undefined : limit);
+    const statuses = queueStatusSet(query);
+    const reviewerEmail = query.reviewerEmail?.trim().toLowerCase();
+    const needsPostFilterCompleteness = Boolean(statuses.length > 0 || reviewerEmail || query.assigned !== undefined);
+    const queue = statuses.length > 0 && statuses.every((status) => PREFILTER_QUEUE_STATUSES.has(status))
+      ? await this.listAssetQueueCandidates(statuses)
+      : await this.listAssetQueue(needsPostFilterCompleteness ? undefined : limit);
     const latestVersions = await this.listLatestVersionsForAssets(queue.map((item) => item.assetId));
     const items = queue.map((item) => toQueueItem(item, latestVersions.get(item.assetId) ?? null));
 
     const filtered = items.filter((item) => {
-      if (query.status && item.normalizedStatus !== query.status) return false;
+      if (statuses.length > 0 && !(item.normalizedStatus && statuses.includes(item.normalizedStatus))) return false;
       if (query.assigned === 'assigned' && item.isUnassigned) return false;
       if (query.assigned === 'unassigned' && !item.isUnassigned) return false;
+      if (reviewerEmail && item.reviewer?.email?.trim().toLowerCase() !== reviewerEmail) return false;
       return true;
     });
 

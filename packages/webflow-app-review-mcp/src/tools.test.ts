@@ -77,6 +77,47 @@ describe('registerTools', () => {
       sort: 'submissionDatetime_desc',
     });
     expect(parsePayload(result!).data?.count).toBe(1);
+    expect(parsePayload(result!).data).toMatchObject({ statusApplied: 'in_review', statusesApplied: ['in_review'], assignedApplied: 'assigned' });
+  });
+
+  it('reads the work of the signed-in reviewer in one queue call', async () => {
+    const { server, handlers } = createServerHarness();
+    const client = {
+      listAssetQueueDetailed: vi.fn().mockResolvedValue({ sortApplied: 'submissionDatetime_desc', items: [] }),
+    } as unknown as AirtableClient;
+
+    registerTools(server, () => client, () => ({ email: 'reviewer.one@example.com' }));
+
+    const result = await handlers.get('app_review_list_queue')?.({
+      statuses: ['changes_requested', 'in_review'],
+      assigned: 'mine',
+      limit: 200,
+    });
+
+    expect(client.listAssetQueueDetailed).toHaveBeenCalledWith({
+      limit: 200,
+      statuses: ['changes_requested', 'in_review'],
+      assigned: 'assigned',
+      reviewerEmail: 'reviewer.one@example.com',
+      sort: 'submissionDatetime_desc',
+    });
+    expect(parsePayload(result!).data).toMatchObject({
+      statusApplied: null,
+      statusesApplied: ['changes_requested', 'in_review'],
+      assignedApplied: 'mine',
+    });
+  });
+
+  it('refuses the "mine" queue filter when the session has no reviewer', async () => {
+    const { server, handlers } = createServerHarness();
+    const client = { listAssetQueueDetailed: vi.fn() } as unknown as AirtableClient;
+
+    registerTools(server, () => client);
+
+    const result = await handlers.get('app_review_list_queue')?.({ assigned: 'mine' });
+
+    expect(JSON.parse(result!.content[0]!.text)).toMatchObject({ ok: false, error: { code: 'REVIEWER_EMAIL_UNAVAILABLE' } });
+    expect(client.listAssetQueueDetailed).not.toHaveBeenCalled();
   });
 
   it('aggregates submission counts through app_review_queue_stats', async () => {

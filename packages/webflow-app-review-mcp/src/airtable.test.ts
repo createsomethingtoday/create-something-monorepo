@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AirtableClient, AirtableClientError, assertScopedTable, compareExceptionItems, findRawHtmlTag, type CollaboratorRef } from './airtable.js';
-import { FIELD_IDS, GOVERNANCE_FINDING_FIELD_NAMES, TABLE_IDS } from './schema.js';
+import { AirtableClient, AirtableClientError, assertScopedTable, compareExceptionItems, findRawHtmlTag, normalizeStatusValue, type AppReviewQueueStatus, type CollaboratorRef } from './airtable.js';
+import { FIELD_IDS, GOVERNANCE_FINDING_FIELD_NAMES, REVIEW_STATUS_OPTIONS, TABLE_IDS } from './schema.js';
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -1349,6 +1349,277 @@ describe('AirtableClient app review context and queue helpers', () => {
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0]?.isAssigned).toBe(true);
+  });
+});
+
+describe('AirtableClient queue read by status', () => {
+  type Row = { id: string; createdTime?: string; fields: Record<string, unknown> };
+
+  const me = { id: 'usr_one', email: 'reviewer.one@example.com', name: 'Reviewer One' };
+  const other = { id: 'usr_two', email: 'reviewer.two@example.com', name: 'Reviewer Two' };
+  const APP_SCOPE = `OR({${FIELD_IDS.assets.capabilities}} != '', {${FIELD_IDS.assets.clientId}} != '', {${FIELD_IDS.assets.visibility}} != '')`;
+  const PREFILTERED: AppReviewQueueStatus[] = ['ready_to_review', 'in_review', 'changes_requested', 'on_hold'];
+
+  /** An app asset. `latest` and `open` are the two status lookups of the asset: Airtable sends a lookup as an array. */
+  function app(id: string, latest?: string, open: string[] = latest ? [latest] : []): Row {
+    return {
+      id,
+      fields: {
+        [FIELD_IDS.assets.name]: `App ${id}`,
+        [FIELD_IDS.assets.capabilities]: 'Data Client v2',
+        [FIELD_IDS.assets.marketplaceStatus]: '1️⃣Upcoming🆕',
+        ...(latest ? { [FIELD_IDS.assets.latestReviewStatus]: [latest] } : {}),
+        ...(open.length > 0 ? { [FIELD_IDS.assets.openReviewStatus]: open } : {}),
+      },
+    };
+  }
+
+  /** An asset with no app field: a template. */
+  function template(id: string, latest: string): Row {
+    return {
+      id,
+      fields: {
+        [FIELD_IDS.assets.name]: `Template ${id}`,
+        [FIELD_IDS.assets.latestReviewStatus]: [latest],
+        [FIELD_IDS.assets.openReviewStatus]: [latest],
+      },
+    };
+  }
+
+  let submitted = 0;
+  /** A version. Each one has its own submission time, so the sort order has no ties. */
+  function version(id: string, assetId: string, versionNumber: number, status: string, reviewer?: CollaboratorRef, linked = true): Row {
+    submitted += 1;
+    return {
+      id,
+      createdTime: '2026-01-01T00:00:00.000Z',
+      fields: {
+        ...(linked ? { [FIELD_IDS.versions.assetLink]: [assetId] } : {}),
+        [FIELD_IDS.versions.assetRecordIdRollup]: assetId,
+        [FIELD_IDS.versions.versionNumber]: versionNumber,
+        [FIELD_IDS.versions.reviewStatus]: status,
+        [FIELD_IDS.versions.submissionDatetime]: new Date(Date.UTC(2026, 1, 1) + submitted * 3_600_000).toISOString(),
+        ...(reviewer ? { [FIELD_IDS.versions.reviewer]: reviewer } : {}),
+      },
+    };
+  }
+
+  /**
+   * An Airtable stand-in for the list endpoint of the two tables: it applies the formula, sends only the
+   * fields in the request and sends pages of 100. It knows the formula shapes of the queue reads and
+   * fails on another one.
+   */
+  function fakeAirtable(assets: Row[], versions: Row[]) {
+    const requests: Array<{ table: 'assets' | 'versions'; formula: string }> = [];
+    const text = (value: unknown): string =>
+      Array.isArray(value) ? value.map(text).join(', ') : typeof value === 'string' ? value : '';
+    const isApp = (row: Row) =>
+      [FIELD_IDS.assets.capabilities, FIELD_IDS.assets.clientId, FIELD_IDS.assets.visibility].some((fieldId) => text(row.fields[fieldId]) !== '');
+
+    function matches(row: Row, formula: string): boolean {
+      if (formula === APP_SCOPE) return isApp(row);
+      const scoped = `AND(${APP_SCOPE},`;
+      if (formula.startsWith(scoped)) return isApp(row) && matches(row, formula.slice(scoped.length, -1));
+      const inner = /^OR\((.*)\)$/.exec(formula)?.[1];
+      if (inner === undefined) throw new Error(`Unexpected formula: ${formula}`);
+      const ids = [...inner.matchAll(/RECORD_ID\(\) = '([^']+)'/g)].map((match) => match[1]);
+      if (ids.length > 0) return ids.includes(row.id);
+      const equals = [...inner.matchAll(/\{(fld\w+)\} = '([^']+)'/g)];
+      if (equals.length > 0) return equals.some(([, fieldId, value]) => text(row.fields[fieldId]) === value);
+      const finds = [...inner.matchAll(/FIND\('([^']+)', LOWER\((.*?) & ''\)\) > 0/g)];
+      if (finds.length === 0) throw new Error(`Unexpected formula: ${formula}`);
+      return finds.some(([, keyword, fields]) =>
+        [...fields.matchAll(/\{(fld\w+)\}/g)]
+          .map(([, fieldId]) => text(row.fields[fieldId]))
+          .join('|')
+          .toLowerCase()
+          .includes(keyword));
+    }
+
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const table = url.pathname.endsWith(`/${TABLE_IDS.assets}`)
+        ? 'assets'
+        : url.pathname.endsWith(`/${TABLE_IDS.assetVersions}`) ? 'versions' : null;
+      if (!table) return new Response('not found', { status: 404 });
+      const formula = url.searchParams.get('filterByFormula') ?? '';
+      requests.push({ table, formula });
+      const fieldIds = url.searchParams.getAll('fields[]');
+      const rows = (table === 'assets' ? assets : versions).filter((row) => formula === '' || matches(row, formula));
+      const start = Number(url.searchParams.get('offset') ?? 0);
+      return jsonResponse({
+        records: rows.slice(start, start + 100).map((row) => ({
+          id: row.id,
+          createdTime: row.createdTime,
+          fields: Object.fromEntries(Object.entries(row.fields).filter(([fieldId]) => fieldIds.includes(fieldId))),
+        })),
+        ...(start + 100 < rows.length ? { offset: String(start + 100) } : {}),
+      });
+    });
+
+    return { client: new AirtableClient({ apiKey: 'token', fetchFn }), requests };
+  }
+
+  function fixture() {
+    const assets: Row[] = [
+      // The latest version decides, and the asset lookups agree.
+      app('recAppReady', '🆕Ready for Review'),
+      app('recAppTraining', 'Training Check'),
+      app('recAppResponse', '🔁Response to Review'),
+      app('recAppHold', '⏸️On Hold'),
+      // An older version is open and the latest version is approved: the app is not in an open queue.
+      app('recAppOldOpen', '✅Approved', ['📤Changes Requested']),
+      // The latest version has an error status, which gives no queue status. The asset lookup decides.
+      app('recAppError', '🚨Error: Review Not Started', ['⏸️On Hold']),
+      // No version: the asset lookup decides.
+      app('recAppNoVersion', '🆕Ready for Review'),
+      // The asset lookups show an older version, and the version with the highest number is in review.
+      app('recAppLinkOrder', '❌Rejected (No Notification)', ['❌Rejected (No Notification)']),
+      // The version has the asset id only in the rollup field.
+      app('recAppRollupOnly', '✅Approved', []),
+      app('recAppApproved', '✅Approved', []),
+      template('recTemplateReady', '🆕Ready for Review'),
+    ];
+    const versions: Row[] = [
+      version('recV-ready-1', 'recAppReady', 1, '✅Approved', other),
+      version('recV-ready-2', 'recAppReady', 2, '🆕Ready for Review', me),
+      version('recV-training-1', 'recAppTraining', 1, 'Training Check', me),
+      version('recV-response-1', 'recAppResponse', 1, '🔁Response to Review', me),
+      version('recV-hold-1', 'recAppHold', 1, '⏸️On Hold', other),
+      version('recV-oldopen-1', 'recAppOldOpen', 1, '📤Changes Requested', me),
+      version('recV-oldopen-2', 'recAppOldOpen', 2, '✅Approved', me),
+      version('recV-error-1', 'recAppError', 1, '🚨Error: Review Not Started', other),
+      version('recV-linkorder-3', 'recAppLinkOrder', 3, '🏃🏾In Review', other),
+      version('recV-linkorder-2', 'recAppLinkOrder', 2, '❌Rejected (No Notification)', other),
+      version('recV-rollup-1', 'recAppRollupOnly', 1, '🆕Ready for Review', undefined, false),
+      version('recV-approved-1', 'recAppApproved', 1, '✅Approved', me),
+      version('recV-template-1', 'recTemplateReady', 1, '🆕Ready for Review', me),
+    ];
+    return { assets, versions };
+  }
+
+  const ids = (items: Array<{ assetId: string }>) => items.map((item) => item.assetId).sort();
+
+  it('returns the rows of the full scan for each filtered status and for the four in one read', async () => {
+    const { assets, versions } = fixture();
+    const fullScan = (await fakeAirtable(assets, versions).client.listAssetQueueDetailed({ limit: 500 })).items;
+    const rowsOf = (statuses: AppReviewQueueStatus[]) =>
+      fullScan.filter((item) => item.normalizedStatus && statuses.includes(item.normalizedStatus));
+
+    for (const status of PREFILTERED) {
+      const { client, requests } = fakeAirtable(assets, versions);
+      const result = await client.listAssetQueueDetailed({ status, assigned: 'any', limit: 500 });
+      expect(result.items).toEqual(rowsOf([status]));
+      expect(requests.some((request) => request.formula === APP_SCOPE)).toBe(false);
+    }
+
+    const { client, requests } = fakeAirtable(assets, versions);
+    const all = await client.listAssetQueueDetailed({ statuses: PREFILTERED, limit: 500 });
+    expect(all.items).toEqual(rowsOf(PREFILTERED));
+    expect(requests.some((request) => request.formula === APP_SCOPE)).toBe(false);
+
+    // The fixture has each case in the result that it belongs to.
+    expect(ids(rowsOf(['ready_to_review']))).toEqual(['recAppNoVersion', 'recAppReady', 'recAppRollupOnly']);
+    expect(ids(rowsOf(['in_review']))).toEqual(['recAppLinkOrder', 'recAppTraining']);
+    expect(ids(rowsOf(['changes_requested']))).toEqual(['recAppResponse']);
+    expect(ids(rowsOf(['on_hold']))).toEqual(['recAppError', 'recAppHold']);
+  });
+
+  it('sends the status words to Airtable for the version field and for the three asset status fields', async () => {
+    const { assets, versions } = fixture();
+    const { client, requests } = fakeAirtable(assets, versions);
+    await client.listAssetQueueDetailed({ status: 'on_hold' });
+
+    expect(requests[0]).toEqual({
+      table: 'versions',
+      formula: `OR(FIND('on hold', LOWER({${FIELD_IDS.versions.reviewStatus}} & '')) > 0)`,
+    });
+    expect(requests[1]).toEqual({
+      table: 'assets',
+      formula: `AND(${APP_SCOPE},OR(FIND('on hold', LOWER({${FIELD_IDS.assets.latestReviewStatus}} & '|' & {${FIELD_IDS.assets.openReviewStatus}} & '|' & {${FIELD_IDS.assets.marketplaceStatus}} & '')) > 0))`,
+    });
+  });
+
+  it('scans all app assets for a status that most of the table has', async () => {
+    const { assets, versions } = fixture();
+    const { client, requests } = fakeAirtable(assets, versions);
+    const result = await client.listAssetQueueDetailed({ status: 'approved', limit: 500 });
+
+    expect(ids(result.items)).toEqual(['recAppApproved', 'recAppOldOpen']);
+    expect(requests[0]).toEqual({ table: 'assets', formula: APP_SCOPE });
+    expect(requests.some((request) => request.formula.includes('FIND('))).toBe(false);
+
+    const mixed = fakeAirtable(assets, versions);
+    await mixed.client.listAssetQueueDetailed({ statuses: ['in_review', 'approved'], limit: 500 });
+    expect(mixed.requests[0]).toEqual({ table: 'assets', formula: APP_SCOPE });
+  });
+
+  it('keeps only the apps of one reviewer', async () => {
+    const { assets, versions } = fixture();
+    const { client } = fakeAirtable(assets, versions);
+    const result = await client.listAssetQueueDetailed({
+      statuses: PREFILTERED,
+      reviewerEmail: ' Reviewer.One@Example.com ',
+      limit: 500,
+    });
+
+    expect(ids(result.items)).toEqual(['recAppReady', 'recAppResponse', 'recAppTraining']);
+  });
+
+  it('asks for the assets of the matching versions in groups of 50 and gets no template back', async () => {
+    const assets: Row[] = [app('recAppReady', '❌Rejected (No Notification)', [])];
+    const versions: Row[] = [version('recV-app', 'recAppReady', 1, '🆕Ready for Review', me)];
+    for (let index = 0; index < 120; index += 1) {
+      assets.push(template(`recTemplate${index}`, '🆕Ready for Review'));
+      versions.push(version(`recV-template-${index}`, `recTemplate${index}`, 1, '🆕Ready for Review', other));
+    }
+    const { client, requests } = fakeAirtable(assets, versions);
+    const result = await client.listAssetQueueDetailed({ status: 'ready_to_review', limit: 500 });
+
+    expect(ids(result.items)).toEqual(['recAppReady']);
+    // 121 versions: two pages. 121 assets that the asset read did not return: three groups.
+    expect(requests.filter((request) => request.table === 'versions' && request.formula.includes('FIND('))).toHaveLength(2);
+    const groups = requests.filter((request) => request.formula.includes('RECORD_ID()'));
+    expect(groups.map((request) => request.formula.match(/RECORD_ID\(\)/g)?.length)).toEqual([50, 50, 21]);
+    expect(groups.every((request) => request.table === 'assets' && request.formula.startsWith(`AND(${APP_SCOPE},`))).toBe(true);
+  });
+});
+
+describe('normalizeStatusValue', () => {
+  it('gives each Airtable review status its queue status', () => {
+    const expected: Record<(typeof REVIEW_STATUS_OPTIONS)[number], AppReviewQueueStatus | null> = {
+      '🆕Ready for Review': 'ready_to_review',
+      '🏃🏾In Review': 'in_review',
+      'Training Check': 'in_review',
+      '👀Admin Feedback Review': 'in_review',
+      '👀Managed Feedback Review': 'in_review',
+      '📤Changes Requested': 'changes_requested',
+      '📤Changes Requested (No Notification)': 'changes_requested',
+      '🔁Response to Review': 'changes_requested',
+      '👀Admin Approval Review': 'in_review',
+      '✅Approved': 'approved',
+      '✅Approved (No Notification)': 'approved',
+      '⏸️On Hold': 'on_hold',
+      '👀Admin Rejection Review': 'in_review',
+      '❌Rejected': 'rejected',
+      '❌Rejected (No Notification)': 'rejected',
+      '🚨Error: Reason Missing': null,
+      '🚨Error: Release Missing': null,
+      '🚨Error: Feedback Missing': null,
+      '🚨Error: Review Not Started': null,
+      '🚨Error: Field Missing (Email, Type, etc.)': null,
+      '🚨Error: Publishing Checklist Incomplete': null,
+      '☠️Archived': 'archived',
+      '☠️Archived (Auto)': 'archived',
+    };
+
+    for (const status of REVIEW_STATUS_OPTIONS) {
+      expect([status, normalizeStatusValue(status)]).toEqual([status, expected[status]]);
+    }
+    expect(normalizeStatusValue('5️⃣Rejected❌')).toBe('rejected');
+    expect(normalizeStatusValue('1️⃣Upcoming🆕')).toBeNull();
+    // The first match in the order of the table wins, as before.
+    expect(normalizeStatusValue('Ready (in review)')).toBe('ready_to_review');
   });
 });
 
