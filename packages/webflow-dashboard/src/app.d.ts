@@ -21,6 +21,8 @@ declare global {
 				TEMPLATE_VIEWS_STATS_API_KEY?: string;
 				ENVIRONMENT?: string;
 				DEBUG_LOGS?: string;
+				/** Shared caller key of the GSAP validation worker (header X-Gsap-Caller-Key). Unset = no key is sent. */
+				GSAP_CALLER_KEY?: string;
 				DEBUG_AIRTABLE?: string;
 				KNOCK_API_KEY?: string;
 				KNOCK_LOGIN_WORKFLOW_KEY?: string;
