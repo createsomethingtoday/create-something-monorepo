@@ -24,7 +24,9 @@ CF_ACCESS_TEAM_DOMAIN = "https://webflow.cloudflareaccess.com"
 # Dedicated App Review Access application audience (provisioned 2026-07;
 # app-review-mcp-access.wf.app -> /access/mcp). Deploys replace vars: keep the
 # real value here or /access/* fails closed with 503 MISCONFIGURED.
-CF_ACCESS_AUD = "3b4a38c7c99ec7127bcbb99d9c8aae7b0011a51370bff31b7085385e1a2807ba"
+# A comma-separated list: the first audience is the wf.app address, the second is the
+# workers.dev front address for clients that do not accept a wf.app host (2026-12-17).
+CF_ACCESS_AUD = "3b4a38c7c99ec7127bcbb99d9c8aae7b0011a51370bff31b7085385e1a2807ba,1cd3e508f0e9f5df943d1409c69d18d3e418190ddd5f713931f95f39e258fb1a"
 # Exception webhook leg (docs/exception-transparency-loop.md). Secrets (set
 # via wrangler secret put, survive deploys): SLACK_BOT_TOKEN (required),
 # AIRTABLE_WEBHOOK_API_KEY (optional — PAT with webhook:manage; falls back to

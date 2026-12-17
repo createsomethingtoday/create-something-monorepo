@@ -80,7 +80,8 @@ describe('Cloudflare Access boundary', () => {
     expect(wranglerConfig).toMatch(/CF_ACCESS_TEAM_DOMAIN = "https:\/\/webflow\.cloudflareaccess\.com"/);
     // Access app provisioned 2026-07 (app-review-mcp-access.wf.app). Deploys replace
     // [vars] wholesale — an empty AUD here would ship 503 MISCONFIGURED to /access/*.
-    expect(wranglerConfig).toMatch(/CF_ACCESS_AUD = "[0-9a-f]{64}"/);
+    // One audience for each Access application in front of /access/*, separated by commas.
+    expect(wranglerConfig).toMatch(/CF_ACCESS_AUD = "[0-9a-f]{64}(,[0-9a-f]{64})*"/);
     expect(wranglerConfig).toMatch(/OAUTH_ALLOWED_EMAILS = "pablo\.miranda@webflow\.com,shea\.sisco@webflow\.com,micah@webflow\.com,micah@createsomething\.io"/);
   });
 
@@ -167,6 +168,26 @@ describe('Cloudflare Access boundary', () => {
       email: 'pablo.miranda@webflow.com',
       name: 'Pablo Miranda',
     });
+  });
+
+  it('accepts each audience of a comma-separated list and no other audience', async () => {
+    const { jwks, sign } = await signer();
+    const resolve = async (assertion: string) => resolveCloudflareAccessRequest({
+      request: new Request('https://app-review.example.test/access/mcp', {
+        headers: { 'Cf-Access-Jwt-Assertion': assertion },
+      }),
+      teamDomain: TEAM_DOMAIN,
+      audience: ` ${POLICY_AUD}, second-access-application ,`,
+      allowedDomain: 'webflow.com',
+      allowedEmails: parseAllowedEmails('pablo.miranda@webflow.com'),
+      directory,
+      jwks,
+    });
+
+    expect(await resolve(await sign({}))).toMatchObject({ ok: true });
+    expect(await resolve(await sign({ audience: 'second-access-application' }))).toMatchObject({ ok: true });
+    expect(await resolve(await sign({ audience: 'another-access-application' }))).toMatchObject({ ok: false, status: 401 });
+    expect(await resolve(await sign({ audience: `${POLICY_AUD}, second-access-application` }))).toMatchObject({ ok: false, status: 401 });
   });
 
   it('rejects assertions outside the exact issuer, audience, algorithm, lifetime, and app-token boundary', async () => {
