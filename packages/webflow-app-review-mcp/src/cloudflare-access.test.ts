@@ -169,6 +169,26 @@ describe('Cloudflare Access boundary', () => {
     });
   });
 
+  it('accepts each audience of a comma-separated list and no other audience', async () => {
+    const { jwks, sign } = await signer();
+    const resolve = async (assertion: string) => resolveCloudflareAccessRequest({
+      request: new Request('https://app-review.example.test/access/mcp', {
+        headers: { 'Cf-Access-Jwt-Assertion': assertion },
+      }),
+      teamDomain: TEAM_DOMAIN,
+      audience: ` ${POLICY_AUD}, second-access-application ,`,
+      allowedDomain: 'webflow.com',
+      allowedEmails: parseAllowedEmails('pablo.miranda@webflow.com'),
+      directory,
+      jwks,
+    });
+
+    expect(await resolve(await sign({}))).toMatchObject({ ok: true });
+    expect(await resolve(await sign({ audience: 'second-access-application' }))).toMatchObject({ ok: true });
+    expect(await resolve(await sign({ audience: 'another-access-application' }))).toMatchObject({ ok: false, status: 401 });
+    expect(await resolve(await sign({ audience: `${POLICY_AUD}, second-access-application` }))).toMatchObject({ ok: false, status: 401 });
+  });
+
   it('rejects assertions outside the exact issuer, audience, algorithm, lifetime, and app-token boundary', async () => {
     const { jwks, sign } = await signer();
     const now = Math.floor(Date.now() / 1000);

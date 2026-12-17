@@ -195,8 +195,9 @@ export async function resolveCloudflareAccessRequest(input: {
   jwks?: JWTVerifyGetKey;
 }): Promise<CloudflareAccessRequestResult> {
   const teamDomain = normalizeTeamDomain(input.teamDomain);
-  const audience = input.audience.trim();
-  if (!teamDomain || !audience) {
+  // One Access application audience, or several separated by commas (one for each address in front of this endpoint).
+  const audience = input.audience.split(',').map((value) => value.trim()).filter(Boolean);
+  if (!teamDomain || audience.length === 0) {
     return {
       ok: false,
       status: 500,
