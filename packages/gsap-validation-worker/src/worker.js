@@ -1066,17 +1066,17 @@ var NON_GSAP_BEHAVIOR_PATTERN = new RegExp([
 // `blocking: true` means each match of `pattern` fails the script by itself;
 // a pattern in `blocking` means only that part of the rule does. See
 // findBlockingGsapBehavior.
-// A jQuery setter is a call with an argument: `.text(value)`, `.html(value)`,
-// also when the argument starts on the next line. `.text()` and `.html()`
-// with no argument are reads.
+// A jQuery setter is a call with an argument: `.text(value)`, `.html(value)`.
+// `.text()` and `.html()` with no argument are reads. When the "(" ends a
+// line, the argument or the ")" is on the next executable line; see ruleMatchText.
 var GSAP_GUIDANCE_RULES = [
   {
     // A write through innerHTML or jQuery .html() blocks: it is the same
     // count-up, or text the script builds itself. Creating elements another
     // way (createElement, insertAdjacent*, outerHTML, document.write) stays advisory.
     id: "markup",
-    blocking: /\.innerHTML\s*\+?=(?!=)|\.html\s*\(\s*(?:[^)\s]|$)/,
-    pattern: /createElement\s*\(|\.(?:innerHTML|outerHTML)\s*\+?=(?!=)|\.html\s*\(\s*(?:[^)\s]|$)|insertAdjacent(?:HTML|Element|Text)\s*\(|document\.write(?:ln)?\s*\(/,
+    blocking: /\.innerHTML\s*\+?=(?!=)|\.html\s*\(\s*[^)\s]/,
+    pattern: /createElement\s*\(|\.(?:innerHTML|outerHTML)\s*\+?=(?!=)|\.html\s*\(\s*[^)\s]|insertAdjacent(?:HTML|Element|Text)\s*\(|document\.write(?:ln)?\s*\(/,
     reason: "It creates or writes HTML.",
     fix: "Build the elements in the Designer and animate them with GSAP. For a counter, let GSAP write the value: gsap.from(el, { textContent: 0, snap: { textContent: 1 } })."
   },
@@ -1098,7 +1098,7 @@ var GSAP_GUIDANCE_RULES = [
     // value (see `fix`), so the script fails however much of it is GSAP.
     id: "text-write",
     blocking: true,
-    pattern: /\.(?:textContent|innerText)\s*\+?=(?!=)|\.text\s*\(\s*(?:[^)\s]|$)/,
+    pattern: /\.(?:textContent|innerText)\s*\+?=(?!=)|\.text\s*\(\s*[^)\s]/,
     reason: "It writes text into the page.",
     fix: "Let GSAP write the value. For a counter, tween textContent and round it with snap: gsap.from(el, { textContent: 0, snap: { textContent: 1 } })."
   },
@@ -1295,11 +1295,27 @@ function executableLines(script) {
   return textLines.map((line, index) => ({ text: line.trim(), match: (matchLines[index] || "").trim() })).filter((line) => line.match);
 }
 __name(executableLines, "executableLines");
+// The text a rule reads for one line. A jQuery `.text(` or `.html(` call whose
+// "(" ends the line is read with the next executable line, so a rule sees the
+// first argument (a write) or the ")" (a read). Comment-only lines between the
+// two are not in `lines`.
+var GSAP_GUIDANCE_OPEN_JQUERY_CALL_PATTERN = /\.(?:text|html)\s*\($/;
+function ruleMatchText(lines, index) {
+  const current = lines[index].match;
+  if (!GSAP_GUIDANCE_OPEN_JQUERY_CALL_PATTERN.test(current) || index + 1 >= lines.length) return current;
+  return current + lines[index + 1].match;
+}
+__name(ruleMatchText, "ruleMatchText");
+// The first line a pattern matches, or undefined.
+function findRuleLine(lines, pattern) {
+  return lines.find((candidate, index) => pattern.test(ruleMatchText(lines, index)));
+}
+__name(findRuleLine, "findRuleLine");
 function describeUnapprovedGsapScript(script) {
   const lines = executableLines(script);
   const guidance = [];
   for (const rule of GSAP_GUIDANCE_RULES) {
-    const line = lines.find((candidate) => rule.pattern.test(candidate.match));
+    const line = findRuleLine(lines, rule.pattern);
     if (!line) continue;
     guidance.push({ id: rule.id, reason: rule.reason, fix: rule.fix, line: truncateScript(line.text, GSAP_GUIDANCE_LINE_MAX) });
     if (guidance.length >= GSAP_GUIDANCE_MAX) return guidance;
@@ -1339,8 +1355,7 @@ function findBlockingGsapBehavior(script) {
   const findings = [];
   for (const rule of GSAP_GUIDANCE_RULES) {
     if (!rule.blocking) continue;
-    const pattern = rule.blocking === true ? rule.pattern : rule.blocking;
-    const line = lines.find((candidate) => pattern.test(candidate.match));
+    const line = findRuleLine(lines, rule.blocking === true ? rule.pattern : rule.blocking);
     if (line) findings.push({ id: rule.id, reason: rule.reason, fix: rule.fix, line: truncateScript(line.text, GSAP_GUIDANCE_LINE_MAX) });
   }
   return findings;

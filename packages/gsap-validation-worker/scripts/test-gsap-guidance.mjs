@@ -194,6 +194,10 @@ for (const [write, id] of [
 // outerHTML on the right of an assignment or in a comparison is a read.
 for (const read of [
   'const label = $(element).text();',
+  // The ")" of a getter on the next line, also with a comment between.
+  'const label = $(element).text(\n        );',
+  'const saved = $(element).html(\n          // no argument: a read\n        ).trim();',
+  'const label = $(element).text( /* a read */\n          /* still\n             a read */ );',
   'const saved = $(element).html();',
   'const saved = element.innerHTML;',
   'if (element.innerHTML === "") return;',
@@ -235,6 +239,11 @@ assert.deepEqual(afterRegex("const step = index++ / 2; // a / el.textContent = s
 assert.deepEqual(afterRegex("const part = range.in / 2; // a / el.innerHTML = part;"), []);
 // A comment after a pattern is still a comment.
 assert.deepEqual(afterRegex("const ok = /x/.test(name); // el.textContent = name;"), []);
+
+// A call that is open at the end of the script has no argument to read.
+assert.deepEqual(afterRegex('$(el).text('), []);
+// The argument of a setter can start after a comment line.
+assert.deepEqual(afterRegex('$(el).html(\n  // the new value\n  value\n);'), [['markup', '$(el).html(']]);
 
 // Only these writes block. Each other rule, and the other ways to create
 // elements in the markup rule, stay advisory.
