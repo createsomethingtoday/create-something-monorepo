@@ -119,6 +119,8 @@ try {
   await page.locator('[data-nav-menu="Platform"] [data-page="settings"]:not([data-nav-target])').click();
   await page.getByRole('heading',{name:'Settings',exact:true}).waitFor();
   assert.ok(await page.getByRole('heading',{name:'Customize',exact:true}).isVisible(),'Customize is a section in Settings');
+  // Today only shows the selected week. Open the week containing the synthetic gig.
+  await page.clock.setFixedTime(new Date('2026-11-12T12:00:00Z'));
   await open('overview');
   await page.getByRole('button', { name: 'Autumn showcase', exact: true }).click();
   await page.waitForFunction(() =>

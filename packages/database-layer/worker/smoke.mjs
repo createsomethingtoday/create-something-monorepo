@@ -223,8 +223,8 @@ assert.equal(workflowQueueResponse.status, 200);
 const workflowQueueBody = await workflowQueueResponse.json();
 assert.equal(workflowQueueBody.actions.length, 5);
 assert.ok(workflowQueueBody.summary.totalActions > workflowQueueBody.actions.length);
-assert.ok(workflowQueueBody.summary.bySource.find((entry) => entry.value === 'agent_config').count >= 40);
-assert.ok(workflowQueueBody.summary.bySource.find((entry) => entry.value === 'runtime_binding').count >= 99);
+assert.equal(workflowQueueBody.summary.bySource.find((entry) => entry.value === 'agent_config').count, databaseLayerWorkerState.agentConfigCoverage.records.length);
+assert.equal(workflowQueueBody.summary.bySource.find((entry) => entry.value === 'runtime_binding').count, databaseLayerWorkerState.runtimeBindingCoverage.records.length);
 
 const workflowQueueToolResponse = await worker.fetch(
   new Request('https://database-layer.local/api/substrate/mcp/tools/database_layer_get_workflow_queue/call', {
@@ -258,7 +258,7 @@ assert.equal(receiptsBody.receipts.length, 1);
 assert.equal(receiptsBody.receipts[0].recordId, 'substrate:create-something:root');
 assert.equal(receiptsBody.receipts[0].sourceKind, 'atlas');
 assert.equal(receiptsBody.receipts[0].type, 'proof');
-assert.ok(receiptsBody.summary.bySource.find((entry) => entry.value === 'runtime_binding').count >= 99);
+assert.equal(receiptsBody.summary.bySource.find((entry) => entry.value === 'runtime_binding').count, databaseLayerWorkerState.runtimeBindingCoverage.records.length);
 
 const readinessResource = resourcesBody.resources.find((resource) =>
   resource.uri.endsWith(`${first.slug}/readiness`)

@@ -1,6 +1,6 @@
 {
   "id": "substrate:create-something:management-surface:internal",
-  "generatedAt": "2026-12-10T18:54:42.390Z",
+  "generatedAt": "2026-12-18T15:44:19.852Z",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
   "sourceReadinessId": "substrate:create-something:operating-slice-readiness:internal",
@@ -1469,6 +1469,20 @@
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-creator-storefront-packages-creator-storefront",
       "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-creator-storefront-packages-creator-storefront",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-package-create-something-creator-verification-worker-packages-creator-verification-worker",
+      "kind": "topology_record",
+      "title": "@create-something/creator-verification-worker",
+      "recordId": "substrate:create-something:package:create-something-creator-verification-worker-packages-creator-verification-worker",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-package-create-something-creator-verification-worker-packages-creator-verification-worker",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-package-create-something-creator-verification-worker-packages-creator-verification-worker",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -3984,7 +3998,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-agency-meta-maintenance-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "apps/agency-meta-maintenance/wrangler.jsonc",
+      "title": "agency-meta-maintenance",
       "recordId": "substrate:create-something:worker:apps-agency-meta-maintenance-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-agency-meta-maintenance-wrangler-jsonc",
@@ -3998,7 +4012,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "apps/bettermode-marketplace-creator-agent/wrangler.jsonc",
+      "title": "bettermode-marketplace-creator-agent",
       "recordId": "substrate:create-something:worker:apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-bettermode-marketplace-creator-agent-wrangler-jsonc",
@@ -4012,7 +4026,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-create-something-scheduler-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "apps/create-something-scheduler/wrangler.jsonc",
+      "title": "create-something-scheduler",
       "recordId": "substrate:create-something:worker:apps-create-something-scheduler-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-create-something-scheduler-wrangler-jsonc",
@@ -4024,9 +4038,65 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-create-something-scheduler-wrangler-monitor-jsonc",
+      "kind": "topology_record",
+      "title": "create-something-scheduler-monitor",
+      "recordId": "substrate:create-something:worker:apps-create-something-scheduler-wrangler-monitor-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-create-something-scheduler-wrangler-monitor-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-apps-create-something-scheduler-wrangler-monitor-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-create-something-scheduler-wrangler-monitor-test-jsonc",
+      "kind": "topology_record",
+      "title": "create-something-scheduler-monitor-test",
+      "recordId": "substrate:create-something:worker:apps-create-something-scheduler-wrangler-monitor-test-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-create-something-scheduler-wrangler-monitor-test-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-apps-create-something-scheduler-wrangler-monitor-test-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-create-something-scheduler-wrangler-test-jsonc",
+      "kind": "topology_record",
+      "title": "create-something-scheduler-test",
+      "recordId": "substrate:create-something:worker:apps-create-something-scheduler-wrangler-test-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-create-something-scheduler-wrangler-test-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-apps-create-something-scheduler-wrangler-test-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-custom-crm-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "create-something-custom-crm",
+      "recordId": "substrate:create-something:worker:apps-custom-crm-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-custom-crm-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-apps-custom-crm-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-guard-performance-lab-wrangler-toml",
       "kind": "topology_record",
-      "title": "apps/guard-performance-lab/wrangler.toml",
+      "title": "guard-performance-lab",
       "recordId": "substrate:create-something:worker:apps-guard-performance-lab-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-guard-performance-lab-wrangler-toml",
@@ -4040,7 +4110,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-marketplace-template-submission-cloud-wrangler-json",
       "kind": "topology_record",
-      "title": "apps/marketplace-template-submission-cloud/wrangler.json",
+      "title": "marketplace-template-submission-cloud",
       "recordId": "substrate:create-something:worker:apps-marketplace-template-submission-cloud-wrangler-json",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-marketplace-template-submission-cloud-wrangler-json",
@@ -4054,7 +4124,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-webflow-dashboard-cloud-wrangler-json",
       "kind": "topology_record",
-      "title": "apps/webflow-dashboard-cloud/wrangler.json",
+      "title": "webflow-dashboard-cloud",
       "recordId": "substrate:create-something:worker:apps-webflow-dashboard-cloud-wrangler-json",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-webflow-dashboard-cloud-wrangler-json",
@@ -4068,7 +4138,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-apps-webflow-marketplace-category-cloud-wrangler-json",
       "kind": "topology_record",
-      "title": "apps/webflow-marketplace-category-cloud/wrangler.json",
+      "title": "webflow-marketplace-category-cloud",
       "recordId": "substrate:create-something:worker:apps-webflow-marketplace-category-cloud-wrangler-json",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-apps-webflow-marketplace-category-cloud-wrangler-json",
@@ -4082,7 +4152,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-a2a-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/a2a/wrangler.jsonc",
+      "title": "cs-a2a",
       "recordId": "substrate:create-something:worker:packages-a2a-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-a2a-wrangler-jsonc",
@@ -4096,7 +4166,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-abundance-healthcare-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "abundance-healthcare-mcp worker",
+      "title": "abundance-healthcare-mcp",
       "recordId": "substrate:create-something:worker:packages-abundance-healthcare-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-abundance-healthcare-mcp-worker-wrangler-toml",
@@ -4110,7 +4180,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-abundance-jobs-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "abundance-jobs-mcp worker",
+      "title": "abundance-jobs-mcp",
       "recordId": "substrate:create-something:worker:packages-abundance-jobs-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-abundance-jobs-mcp-worker-wrangler-toml",
@@ -4124,7 +4194,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-clients-cato-supply-insights-cms-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/agency/clients/cato-supply-insights-cms/wrangler.toml",
+      "title": "cato-supply-insights-cms",
       "recordId": "substrate:create-something:worker:packages-agency-clients-cato-supply-insights-cms-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-clients-cato-supply-insights-cms-wrangler-toml",
@@ -4138,7 +4208,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-clients-cato-supply-insights-review-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/agency/clients/cato-supply-insights-review/wrangler.toml",
+      "title": "cato-supply-insights-review",
       "recordId": "substrate:create-something:worker:packages-agency-clients-cato-supply-insights-review-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-clients-cato-supply-insights-review-wrangler-toml",
@@ -4152,7 +4222,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-clients-jandjhomehealth-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/agency/clients/jandjhomehealth/wrangler.toml",
+      "title": "jandjhomehealth",
       "recordId": "substrate:create-something:worker:packages-agency-clients-jandjhomehealth-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-clients-jandjhomehealth-wrangler-toml",
@@ -4166,7 +4236,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-clients-outerfields-mcp-remote-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/agency/clients/outerfields/mcp-remote/wrangler.toml",
+      "title": "outerfields-pcn-mcp",
       "recordId": "substrate:create-something:worker:packages-agency-clients-outerfields-mcp-remote-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-clients-outerfields-mcp-remote-wrangler-toml",
@@ -4180,7 +4250,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-clients-outerfields-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/agency/clients/outerfields/wrangler.jsonc",
+      "title": "outerfields-pcn",
       "recordId": "substrate:create-something:worker:packages-agency-clients-outerfields-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-clients-outerfields-wrangler-jsonc",
@@ -4194,7 +4264,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-clients-outerfields-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/agency/clients/outerfields/wrangler.toml",
+      "title": "outerfields-pcn",
       "recordId": "substrate:create-something:worker:packages-agency-clients-outerfields-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-clients-outerfields-wrangler-toml",
@@ -4208,7 +4278,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-clients-the-stack-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/agency/clients/the-stack/wrangler.jsonc",
+      "title": "the-stack-client",
       "recordId": "substrate:create-something:worker:packages-agency-clients-the-stack-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-clients-the-stack-wrangler-jsonc",
@@ -4222,7 +4292,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-workers-dental-agent-router-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/agency/workers/dental-agent-router/wrangler.toml",
+      "title": "dental-agent-router",
       "recordId": "substrate:create-something:worker:packages-agency-workers-dental-agent-router-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-workers-dental-agent-router-wrangler-toml",
@@ -4236,7 +4306,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-workers-social-poster-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/agency/workers/social-poster/wrangler.toml",
+      "title": "social-poster",
       "recordId": "substrate:create-something:worker:packages-agency-workers-social-poster-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-workers-social-poster-wrangler-toml",
@@ -4250,7 +4320,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-agency-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/agency/wrangler.jsonc",
+      "title": "create-something-agency",
       "recordId": "substrate:create-something:worker:packages-agency-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-agency-wrangler-jsonc",
@@ -4264,7 +4334,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-airtable-primary-tags-worker-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/airtable-primary-tags-worker/wrangler.jsonc",
+      "title": "airtable-primary-tags",
       "recordId": "substrate:create-something:worker:packages-airtable-primary-tags-worker-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-airtable-primary-tags-worker-wrangler-jsonc",
@@ -4278,7 +4348,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-app-governance-db-dashboard-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/app-governance-db/dashboard/wrangler.toml",
+      "title": "app-governance-dashboard",
       "recordId": "substrate:create-something:worker:packages-app-governance-db-dashboard-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-app-governance-db-dashboard-wrangler-toml",
@@ -4292,7 +4362,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-app-governance-db-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "app-governance-db worker",
+      "title": "app-governance-db",
       "recordId": "substrate:create-something:worker:packages-app-governance-db-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-app-governance-db-worker-wrangler-toml",
@@ -4306,7 +4376,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-bettermode-creator-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "bettermode-creator-mcp worker",
+      "title": "bettermode-creator-mcp",
       "recordId": "substrate:create-something:worker:packages-bettermode-creator-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-bettermode-creator-mcp-worker-wrangler-toml",
@@ -4320,7 +4390,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-calm-operator-ink-bridge-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/calm-operator-ink-bridge/wrangler.toml",
+      "title": "calm-operator-ink-bridge",
       "recordId": "substrate:create-something:worker:packages-calm-operator-ink-bridge-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-calm-operator-ink-bridge-wrangler-toml",
@@ -4334,7 +4404,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-check-asset-name-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/check-asset-name-worker/wrangler.toml",
+      "title": "check-asset-name",
       "recordId": "substrate:create-something:worker:packages-check-asset-name-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-check-asset-name-worker-wrangler-toml",
@@ -4348,7 +4418,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-clearway-workers-notifier-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/clearway/workers/notifier/wrangler.toml",
+      "title": "court-reserve-notifier",
       "recordId": "substrate:create-something:worker:packages-clearway-workers-notifier-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-clearway-workers-notifier-wrangler-toml",
@@ -4362,7 +4432,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-clearway-workers-realtime-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/clearway/workers/realtime/wrangler.toml",
+      "title": "court-reserve-realtime",
       "recordId": "substrate:create-something:worker:packages-clearway-workers-realtime-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-clearway-workers-realtime-wrangler-toml",
@@ -4376,7 +4446,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-clearway-workers-router-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/clearway/workers/router/wrangler.toml",
+      "title": "court-reserve-router",
       "recordId": "substrate:create-something:worker:packages-clearway-workers-router-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-clearway-workers-router-wrangler-toml",
@@ -4390,7 +4460,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-clearway-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/clearway/wrangler.toml",
+      "title": "clearway",
       "recordId": "substrate:create-something:worker:packages-clearway-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-clearway-wrangler-toml",
@@ -4402,9 +4472,23 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-client-workspace-cloudflare-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "client-workspace",
+      "recordId": "substrate:create-something:worker:packages-client-workspace-cloudflare-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-client-workspace-cloudflare-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-client-workspace-cloudflare-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-codebase-vector-database-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/codebase-vector-database/wrangler.toml",
+      "title": "codebase-vector-database",
       "recordId": "substrate:create-something:worker:packages-codebase-vector-database-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-codebase-vector-database-wrangler-toml",
@@ -4418,7 +4502,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-composio-toolkit-mcp-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/composio-toolkit-mcp/wrangler.toml",
+      "title": "composio-toolkit-mcp",
       "recordId": "substrate:create-something:worker:packages-composio-toolkit-mcp-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-composio-toolkit-mcp-wrangler-toml",
@@ -4432,7 +4516,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-concierge-chat-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/concierge-chat/wrangler.toml",
+      "title": "abundance-concierge-chat",
       "recordId": "substrate:create-something:worker:packages-concierge-chat-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-concierge-chat-wrangler-toml",
@@ -4446,7 +4530,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-create-something-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "create-something-mcp worker",
+      "title": "create-something-mcp",
       "recordId": "substrate:create-something:worker:packages-create-something-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-create-something-mcp-worker-wrangler-toml",
@@ -4460,7 +4544,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-creator-storefront-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/creator-storefront/wrangler.toml",
+      "title": "creator-storefront",
       "recordId": "substrate:create-something:worker:packages-creator-storefront-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-creator-storefront-wrangler-toml",
@@ -4472,9 +4556,23 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-creator-verification-worker-wrangler-toml",
+      "kind": "topology_record",
+      "title": "creator-verification",
+      "recordId": "substrate:create-something:worker:packages-creator-verification-worker-wrangler-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-creator-verification-worker-wrangler-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-creator-verification-worker-wrangler-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-cs-mcp-hub-notion-bridge-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/cs-mcp-hub-notion-bridge/wrangler.toml",
+      "title": "cs-mcp-hub-notion-bridge",
       "recordId": "substrate:create-something:worker:packages-cs-mcp-hub-notion-bridge-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-cs-mcp-hub-notion-bridge-wrangler-toml",
@@ -4486,9 +4584,23 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-cs-mcp-hub-remote-wrangler-team-hubs-toml",
+      "kind": "topology_record",
+      "title": "cs-hub-template",
+      "recordId": "substrate:create-something:worker:packages-cs-mcp-hub-remote-wrangler-team-hubs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-cs-mcp-hub-remote-wrangler-team-hubs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-cs-mcp-hub-remote-wrangler-team-hubs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-cs-mcp-hub-remote-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/cs-mcp-hub-remote/wrangler.toml",
+      "title": "cs-mcp-hub-remote",
       "recordId": "substrate:create-something:worker:packages-cs-mcp-hub-remote-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-cs-mcp-hub-remote-wrangler-toml",
@@ -4502,7 +4614,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-cs-telemetry-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "cs-telemetry-mcp worker",
+      "title": "cs-telemetry-mcp",
       "recordId": "substrate:create-something:worker:packages-cs-telemetry-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-cs-telemetry-mcp-worker-wrangler-toml",
@@ -4514,9 +4626,23 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-database-layer-contracts-agent-commercial-v1-d1-preview-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "create-something-agent-commercial-preview",
+      "recordId": "substrate:create-something:worker:packages-database-layer-contracts-agent-commercial-v1-d1-preview-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-database-layer-contracts-agent-commercial-v1-d1-preview-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-database-layer-contracts-agent-commercial-v1-d1-preview-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-database-layer-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "database-layer worker",
+      "title": "create-something-database-layer",
       "recordId": "substrate:create-something:worker:packages-database-layer-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-database-layer-worker-wrangler-toml",
@@ -4530,7 +4656,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/exception-decisions-mcp/wrangler.jsonc",
+      "title": "exception-decisions-mcp",
       "recordId": "substrate:create-something:worker:packages-exception-decisions-mcp-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-jsonc",
@@ -4542,9 +4668,37 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-webflow-hosting-jsonc",
+      "kind": "topology_record",
+      "title": "exception-decisions-mcp",
+      "recordId": "substrate:create-something:worker:packages-exception-decisions-mcp-wrangler-webflow-hosting-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-webflow-hosting-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-exception-decisions-mcp-wrangler-webflow-hosting-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-dev-toml",
+      "kind": "topology_record",
+      "title": "gigi-connector-dev",
+      "recordId": "substrate:create-something:worker:packages-gigi-integrations-worker-wrangler-dev-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-dev-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-dev-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "gigi-integrations worker",
+      "title": "gigi-connector",
       "recordId": "substrate:create-something:worker:packages-gigi-integrations-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-gigi-integrations-worker-wrangler-toml",
@@ -4558,7 +4712,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-github-actions-runner-broker-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/github-actions-runner-broker/wrangler.jsonc",
+      "title": "github-actions-runner-broker",
       "recordId": "substrate:create-something:worker:packages-github-actions-runner-broker-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-github-actions-runner-broker-wrangler-jsonc",
@@ -4572,7 +4726,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-gmail-notion-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "gmail-notion-mcp worker",
+      "title": "gmail-notion-mcp",
       "recordId": "substrate:create-something:worker:packages-gmail-notion-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-gmail-notion-mcp-worker-wrangler-toml",
@@ -4586,7 +4740,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-goldin-coordinator-isolated-app-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/goldin-coordinator/isolated-app/wrangler.jsonc",
+      "title": "goldin-coordination-test",
       "recordId": "substrate:create-something:worker:packages-goldin-coordinator-isolated-app-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-goldin-coordinator-isolated-app-wrangler-jsonc",
@@ -4600,7 +4754,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-goldin-coordinator-production-app-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/goldin-coordinator/production-app/wrangler.jsonc",
+      "title": "goldin-operations",
       "recordId": "substrate:create-something:worker:packages-goldin-coordinator-production-app-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-goldin-coordinator-production-app-wrangler-jsonc",
@@ -4614,7 +4768,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-goldin-coordinator-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/goldin-coordinator/wrangler.jsonc",
+      "title": "goldin-coordinator-pilot",
       "recordId": "substrate:create-something:worker:packages-goldin-coordinator-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-goldin-coordinator-wrangler-jsonc",
@@ -4626,9 +4780,23 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-goldin-coordinator-wrangler-synthetic-jsonc",
+      "kind": "topology_record",
+      "title": "goldin-coordinator-synthetic-20261022",
+      "recordId": "substrate:create-something:worker:packages-goldin-coordinator-wrangler-synthetic-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-goldin-coordinator-wrangler-synthetic-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-goldin-coordinator-wrangler-synthetic-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-gsap-validation-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/gsap-validation-worker/wrangler.toml",
+      "title": "gsap-validation-worker",
       "recordId": "substrate:create-something:worker:packages-gsap-validation-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-gsap-validation-worker-wrangler-toml",
@@ -4642,7 +4810,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-half-dozen-youtube-sync-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "half-dozen-youtube-sync worker",
+      "title": "halfdozen-youtube-sync-mcp",
       "recordId": "substrate:create-something:worker:packages-half-dozen-youtube-sync-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-half-dozen-youtube-sync-worker-wrangler-toml",
@@ -4656,7 +4824,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-agent-analyzer-telemetry-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "halfdozen-agent-analyzer-telemetry-mcp worker",
+      "title": "halfdozen-agent-analyzer-telemetry-mcp",
       "recordId": "substrate:create-something:worker:packages-halfdozen-agent-analyzer-telemetry-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-agent-analyzer-telemetry-mcp-worker-wrangler-toml",
@@ -4668,9 +4836,51 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-c3-management-toml",
+      "kind": "topology_record",
+      "title": "halfdozen-c3-management-sync-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-blondish-sync-mcp-wrangler-c3-management-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-c3-management-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-c3-management-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-cracked-toml",
+      "kind": "topology_record",
+      "title": "halfdozen-cracked-sync-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-blondish-sync-mcp-wrangler-cracked-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-cracked-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-cracked-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-lightswitch-toml",
+      "kind": "topology_record",
+      "title": "halfdozen-lightswitch-sync-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-blondish-sync-mcp-wrangler-lightswitch-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-lightswitch-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-lightswitch-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/halfdozen-blondish-sync-mcp/wrangler.toml",
+      "title": "halfdozen-blondish-sync-mcp",
       "recordId": "substrate:create-something:worker:packages-halfdozen-blondish-sync-mcp-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-blondish-sync-mcp-wrangler-toml",
@@ -4684,7 +4894,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-dm-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "halfdozen-dm-mcp worker",
+      "title": "halfdozen-dm-mcp",
       "recordId": "substrate:create-something:worker:packages-halfdozen-dm-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-dm-mcp-worker-wrangler-toml",
@@ -4698,7 +4908,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-gmail-sync-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "halfdozen-gmail-sync worker",
+      "title": "halfdozen-gmail-sync-mcp",
       "recordId": "substrate:create-something:worker:packages-halfdozen-gmail-sync-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-gmail-sync-worker-wrangler-toml",
@@ -4710,9 +4920,303 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-blondish-cs-toml",
+      "kind": "topology_record",
+      "title": "blondish-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-blondish-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-blondish-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-blondish-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-blondish-toml",
+      "kind": "topology_record",
+      "title": "blondish-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-blondish-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-blondish-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-blondish-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-c3-management-cs-toml",
+      "kind": "topology_record",
+      "title": "c3-management-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-c3-management-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-c3-management-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-c3-management-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-c3-management-toml",
+      "kind": "topology_record",
+      "title": "c3-management-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-c3-management-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-c3-management-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-c3-management-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cracked-cs-toml",
+      "kind": "topology_record",
+      "title": "cracked-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-cracked-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cracked-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cracked-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cracked-toml",
+      "kind": "topology_record",
+      "title": "cracked-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-cracked-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cracked-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cracked-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cs-toml",
+      "kind": "topology_record",
+      "title": "halfdozen-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-fanpad-cs-toml",
+      "kind": "topology_record",
+      "title": "fanpad-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-fanpad-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-fanpad-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-fanpad-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-fanpad-toml",
+      "kind": "topology_record",
+      "title": "fanpad-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-fanpad-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-fanpad-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-fanpad-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-juice-labs-cs-toml",
+      "kind": "topology_record",
+      "title": "juice-labs-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-juice-labs-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-juice-labs-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-juice-labs-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-juice-labs-toml",
+      "kind": "topology_record",
+      "title": "juice-labs-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-juice-labs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-juice-labs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-juice-labs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-kk-management-cs-toml",
+      "kind": "topology_record",
+      "title": "kk-management-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-kk-management-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-kk-management-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-kk-management-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-kk-management-toml",
+      "kind": "topology_record",
+      "title": "kk-management-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-kk-management-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-kk-management-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-kk-management-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-lightswitch-cs-toml",
+      "kind": "topology_record",
+      "title": "lightswitch-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-lightswitch-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-lightswitch-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-lightswitch-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-lightswitch-toml",
+      "kind": "topology_record",
+      "title": "lightswitch-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-lightswitch-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-lightswitch-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-lightswitch-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-phase-3-cs-toml",
+      "kind": "topology_record",
+      "title": "phase-3-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-phase-3-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-phase-3-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-phase-3-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-phase-3-toml",
+      "kind": "topology_record",
+      "title": "phase-3-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-phase-3-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-phase-3-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-phase-3-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-system-studio-cs-toml",
+      "kind": "topology_record",
+      "title": "system-studio-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-system-studio-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-system-studio-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-system-studio-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-system-studio-toml",
+      "kind": "topology_record",
+      "title": "system-studio-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-system-studio-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-system-studio-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-system-studio-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-three-six-zero-cs-toml",
+      "kind": "topology_record",
+      "title": "three-six-zero-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-three-six-zero-cs-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-three-six-zero-cs-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-three-six-zero-cs-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-three-six-zero-toml",
+      "kind": "topology_record",
+      "title": "three-six-zero-notion-mcp",
+      "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-three-six-zero-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-three-six-zero-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-three-six-zero-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "halfdozen-notion-mcp worker",
+      "title": "halfdozen-notion-mcp",
       "recordId": "substrate:create-something:worker:packages-halfdozen-notion-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-notion-mcp-worker-wrangler-toml",
@@ -4726,7 +5230,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-operator-notion-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "halfdozen-operator-notion-mcp worker",
+      "title": "halfdozen-operator-notion-mcp",
       "recordId": "substrate:create-something:worker:packages-halfdozen-operator-notion-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-operator-notion-mcp-worker-wrangler-toml",
@@ -4740,7 +5244,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-telemetry-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "halfdozen-telemetry-mcp worker",
+      "title": "halfdozen-telemetry-mcp",
       "recordId": "substrate:create-something:worker:packages-halfdozen-telemetry-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-telemetry-mcp-worker-wrangler-toml",
@@ -4754,7 +5258,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-transcript-monitor-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/halfdozen-transcript-monitor/wrangler.jsonc",
+      "title": "halfdozen-transcript-monitor",
       "recordId": "substrate:create-something:worker:packages-halfdozen-transcript-monitor-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-transcript-monitor-wrangler-jsonc",
@@ -4768,7 +5272,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-zoom-sync-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "halfdozen-zoom-sync worker",
+      "title": "halfdozen-zoom-sync-mcp",
       "recordId": "substrate:create-something:worker:packages-halfdozen-zoom-sync-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-zoom-sync-worker-wrangler-toml",
@@ -4782,7 +5286,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-halfdozen-zoom-transcript-sync-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/halfdozen-zoom-transcript-sync/wrangler.toml",
+      "title": "halfdozen-zoom-transcript-sync",
       "recordId": "substrate:create-something:worker:packages-halfdozen-zoom-transcript-sync-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-halfdozen-zoom-transcript-sync-wrangler-toml",
@@ -4796,7 +5300,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-hydra-db-recall-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "hydra-db-recall-mcp worker",
+      "title": "hydra-db-recall-mcp",
       "recordId": "substrate:create-something:worker:packages-hydra-db-recall-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-hydra-db-recall-mcp-worker-wrangler-toml",
@@ -4810,7 +5314,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-identity-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/identity-worker/wrangler.toml",
+      "title": "identity-worker",
       "recordId": "substrate:create-something:worker:packages-identity-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-identity-worker-wrangler-toml",
@@ -4824,7 +5328,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-interaction-atlas-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "interaction-atlas-mcp worker",
+      "title": "interaction-atlas-mcp",
       "recordId": "substrate:create-something:worker:packages-interaction-atlas-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-interaction-atlas-mcp-worker-wrangler-toml",
@@ -4836,9 +5340,37 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-io-newsletter-owner-wrangler-jsonc",
+      "kind": "topology_record",
+      "title": "cs-newsletter-owner-staging",
+      "recordId": "substrate:create-something:worker:packages-io-newsletter-owner-wrangler-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-io-newsletter-owner-wrangler-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-io-newsletter-owner-wrangler-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-io-newsletter-owner-wrangler-production-jsonc",
+      "kind": "topology_record",
+      "title": "cs-newsletter-owner-production",
+      "recordId": "substrate:create-something:worker:packages-io-newsletter-owner-wrangler-production-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-io-newsletter-owner-wrangler-production-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-io-newsletter-owner-wrangler-production-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-io-workers-bundle-scanner-api-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/io/workers/bundle-scanner-api/wrangler.toml",
+      "title": "bundle-scanner-api",
       "recordId": "substrate:create-something:worker:packages-io-workers-bundle-scanner-api-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-io-workers-bundle-scanner-api-wrangler-toml",
@@ -4852,7 +5384,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-io-workers-webflow-validation-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/io/workers/webflow-validation/wrangler.toml",
+      "title": "webflow-validation",
       "recordId": "substrate:create-something:worker:packages-io-workers-webflow-validation-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-io-workers-webflow-validation-wrangler-toml",
@@ -4866,7 +5398,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-io-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/io/wrangler.jsonc",
+      "title": "create-something-io",
       "recordId": "substrate:create-something:worker:packages-io-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-io-wrangler-jsonc",
@@ -4880,7 +5412,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-landing-page-filter-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/landing-page-filter/wrangler.toml",
+      "title": "landing-page-filter",
       "recordId": "substrate:create-something:worker:packages-landing-page-filter-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-landing-page-filter-wrangler-toml",
@@ -4894,7 +5426,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-lms-starter-pcn-workshop-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/lms/starter/pcn-workshop/wrangler.jsonc",
+      "title": "my-pcn-workshop-starter",
       "recordId": "substrate:create-something:worker:packages-lms-starter-pcn-workshop-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-lms-starter-pcn-workshop-wrangler-jsonc",
@@ -4908,7 +5440,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-lms-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/lms/wrangler.toml",
+      "title": "createsomething-lms",
       "recordId": "substrate:create-something:worker:packages-lms-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-lms-wrangler-toml",
@@ -4922,7 +5454,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-loom-mcp-remote-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/loom-mcp-remote/wrangler.toml",
+      "title": "loom-mcp-remote",
       "recordId": "substrate:create-something:worker:packages-loom-mcp-remote-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-loom-mcp-remote-wrangler-toml",
@@ -4936,7 +5468,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-ltd-workers-arena-curator-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/ltd/workers/arena-curator/wrangler.toml",
+      "title": "arena-curator",
       "recordId": "substrate:create-something:worker:packages-ltd-workers-arena-curator-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-ltd-workers-arena-curator-wrangler-toml",
@@ -4950,7 +5482,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-ltd-workers-arena-sync-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/ltd/workers/arena-sync/wrangler.toml",
+      "title": "arena-sync",
       "recordId": "substrate:create-something:worker:packages-ltd-workers-arena-sync-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-ltd-workers-arena-sync-wrangler-toml",
@@ -4964,7 +5496,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-ltd-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/ltd/wrangler.jsonc",
+      "title": "createsomething-ltd",
       "recordId": "substrate:create-something:worker:packages-ltd-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-ltd-wrangler-jsonc",
@@ -4978,7 +5510,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-mapping-canvas-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/mapping-canvas/wrangler.jsonc",
+      "title": "create-something-mapping-canvas",
       "recordId": "substrate:create-something:worker:packages-mapping-canvas-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-mapping-canvas-wrangler-jsonc",
@@ -4992,7 +5524,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-marketplace-experts-middleware-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/marketplace-experts-middleware/wrangler.jsonc",
+      "title": "marketplace-experts-middleware",
       "recordId": "substrate:create-something:worker:packages-marketplace-experts-middleware-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-marketplace-experts-middleware-wrangler-jsonc",
@@ -5006,7 +5538,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/marketplace-featured-notifier/wrangler.jsonc",
+      "title": "marketplace-featured-notifier",
       "recordId": "substrate:create-something:worker:packages-marketplace-featured-notifier-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-marketplace-featured-notifier-wrangler-jsonc",
@@ -5020,7 +5552,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-marketplace-insights-cron-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/marketplace-insights-cron/wrangler.jsonc",
+      "title": "marketplace-insights-cron",
       "recordId": "substrate:create-something:worker:packages-marketplace-insights-cron-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-marketplace-insights-cron-wrangler-jsonc",
@@ -5034,7 +5566,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-maverick-admin-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/maverick-admin/wrangler.toml",
+      "title": "maverick-admin",
       "recordId": "substrate:create-something:worker:packages-maverick-admin-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-maverick-admin-wrangler-toml",
@@ -5048,7 +5580,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-maverick-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/maverick/wrangler.toml",
+      "title": "maverick-x",
       "recordId": "substrate:create-something:worker:packages-maverick-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-maverick-wrangler-toml",
@@ -5062,7 +5594,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-meetings-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "meetings-mcp worker",
+      "title": "meetings-mcp",
       "recordId": "substrate:create-something:worker:packages-meetings-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-meetings-mcp-worker-wrangler-toml",
@@ -5076,7 +5608,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-meetings-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/meetings/wrangler.toml",
+      "title": "create-something-meetings",
       "recordId": "substrate:create-something:worker:packages-meetings-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-meetings-wrangler-toml",
@@ -5090,7 +5622,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-notion-agent-workers-scheduler-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/notion-agent/workers/scheduler/wrangler.toml",
+      "title": "notion-agent-scheduler",
       "recordId": "substrate:create-something:worker:packages-notion-agent-workers-scheduler-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-notion-agent-workers-scheduler-wrangler-toml",
@@ -5104,7 +5636,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-notion-agent-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/notion-agent/wrangler.toml",
+      "title": "notion-agent",
       "recordId": "substrate:create-something:worker:packages-notion-agent-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-notion-agent-wrangler-toml",
@@ -5118,7 +5650,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-notion-sync-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "notion-sync-mcp worker",
+      "title": "notion-sync-mcp-worker",
       "recordId": "substrate:create-something:worker:packages-notion-sync-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-notion-sync-mcp-worker-wrangler-toml",
@@ -5132,7 +5664,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-offer-savings-app-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "offer-savings-app worker",
+      "title": "offer-savings-agent",
       "recordId": "substrate:create-something:worker:packages-offer-savings-app-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-offer-savings-app-worker-wrangler-toml",
@@ -5146,7 +5678,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-ona-agents-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/ona-agents/wrangler.toml",
+      "title": "ona-agent-chat",
       "recordId": "substrate:create-something:worker:packages-ona-agents-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-ona-agents-wrangler-toml",
@@ -5160,7 +5692,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-operator-chat-agent-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/operator-chat-agent/wrangler.jsonc",
+      "title": "create-something-operator-chat-agent",
       "recordId": "substrate:create-something:worker:packages-operator-chat-agent-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-operator-chat-agent-wrangler-jsonc",
@@ -5174,7 +5706,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-owned-agent-runtime-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/owned-agent-runtime/wrangler.jsonc",
+      "title": "create-something-agent-runtime",
       "recordId": "substrate:create-something:worker:packages-owned-agent-runtime-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-owned-agent-runtime-wrangler-jsonc",
@@ -5188,7 +5720,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-playbook-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "playbook-mcp worker",
+      "title": "playbook-mcp",
       "recordId": "substrate:create-something:worker:packages-playbook-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-playbook-mcp-worker-wrangler-toml",
@@ -5202,7 +5734,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-private-pcn-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/private-pcn/wrangler.jsonc",
+      "title": "cs-private-pcn",
       "recordId": "substrate:create-something:worker:packages-private-pcn-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-private-pcn-wrangler-jsonc",
@@ -5214,9 +5746,23 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-private-pcn-wrangler-retention-jsonc",
+      "kind": "topology_record",
+      "title": "cs-private-pcn-retention",
+      "recordId": "substrate:create-something:worker:packages-private-pcn-wrangler-retention-jsonc",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-private-pcn-wrangler-retention-jsonc",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-private-pcn-wrangler-retention-jsonc",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-quickbooks-notion-mcp-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/quickbooks-notion-mcp/wrangler.toml",
+      "title": "quickbooks-notion-mcp",
       "recordId": "substrate:create-something:worker:packages-quickbooks-notion-mcp-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-quickbooks-notion-mcp-wrangler-toml",
@@ -5230,7 +5776,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-relay-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/relay/wrangler.jsonc",
+      "title": "relay",
       "recordId": "substrate:create-something:worker:packages-relay-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-relay-wrangler-jsonc",
@@ -5244,7 +5790,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-scanner-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/scanner-worker/wrangler.toml",
+      "title": "scanner-worker",
       "recordId": "substrate:create-something:worker:packages-scanner-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-scanner-worker-wrangler-toml",
@@ -5258,7 +5804,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-schedule-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "schedule-mcp worker",
+      "title": "schedule-mcp",
       "recordId": "substrate:create-something:worker:packages-schedule-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-schedule-mcp-worker-wrangler-toml",
@@ -5272,7 +5818,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-schedule-mcp-workers-notifier-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/schedule-mcp/workers/notifier/wrangler.toml",
+      "title": "schedule-notifier",
       "recordId": "substrate:create-something:worker:packages-schedule-mcp-workers-notifier-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-schedule-mcp-workers-notifier-wrangler-toml",
@@ -5286,7 +5832,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-search-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/search/wrangler.toml",
+      "title": "unified-search",
       "recordId": "substrate:create-something:worker:packages-search-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-search-wrangler-toml",
@@ -5300,7 +5846,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-social-agent-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/social-agent/wrangler.toml",
+      "title": "social-agent",
       "recordId": "substrate:create-something:worker:packages-social-agent-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-social-agent-wrangler-toml",
@@ -5314,7 +5860,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-space-workers-agentic-executor-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/space/workers/agentic-executor/wrangler.toml",
+      "title": "agentic-executor",
       "recordId": "substrate:create-something:worker:packages-space-workers-agentic-executor-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-space-workers-agentic-executor-wrangler-toml",
@@ -5328,7 +5874,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-space-workers-motion-extractor-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/space/workers/motion-extractor/wrangler.toml",
+      "title": "motion-extractor",
       "recordId": "substrate:create-something:worker:packages-space-workers-motion-extractor-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-space-workers-motion-extractor-wrangler-toml",
@@ -5342,7 +5888,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-space-workers-nba-proxy-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/space/workers/nba-proxy/wrangler.toml",
+      "title": "nba-proxy",
       "recordId": "substrate:create-something:worker:packages-space-workers-nba-proxy-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-space-workers-nba-proxy-wrangler-toml",
@@ -5356,7 +5902,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-space-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/space/wrangler.jsonc",
+      "title": "create-something-space",
       "recordId": "substrate:create-something:worker:packages-space-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-space-wrangler-jsonc",
@@ -5370,7 +5916,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-spotify-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "spotify-mcp worker",
+      "title": "spotify-mcp",
       "recordId": "substrate:create-something:worker:packages-spotify-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-spotify-mcp-worker-wrangler-toml",
@@ -5384,7 +5930,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-substrate-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "substrate-mcp worker",
+      "title": "substrate-mcp",
       "recordId": "substrate:create-something:worker:packages-substrate-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-substrate-mcp-worker-wrangler-toml",
@@ -5398,7 +5944,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-template-form-uploads-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/template-form-uploads-worker/wrangler.toml",
+      "title": "template-form-uploads",
       "recordId": "substrate:create-something:worker:packages-template-form-uploads-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-template-form-uploads-worker-wrangler-toml",
@@ -5412,7 +5958,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-tend-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/tend/wrangler.toml",
+      "title": "tend",
       "recordId": "substrate:create-something:worker:packages-tend-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-tend-wrangler-toml",
@@ -5426,7 +5972,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-three-tier-framework-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "three-tier-framework-mcp worker",
+      "title": "three-tier-framework-mcp",
       "recordId": "substrate:create-something:worker:packages-three-tier-framework-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-three-tier-framework-mcp-worker-wrangler-toml",
@@ -5440,7 +5986,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-walkthrough-system-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/walkthrough-system/wrangler.jsonc",
+      "title": "create-something-walkthroughs",
       "recordId": "substrate:create-something:worker:packages-walkthrough-system-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-walkthrough-system-wrangler-jsonc",
@@ -5454,7 +6000,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-app-review-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "webflow-app-review-mcp worker",
+      "title": "webflow-app-review-mcp",
       "recordId": "substrate:create-something:worker:packages-webflow-app-review-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-app-review-mcp-worker-wrangler-toml",
@@ -5468,7 +6014,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-app-review-portal-wrangler-json",
       "kind": "topology_record",
-      "title": "packages/webflow-app-review-portal/wrangler.json",
+      "title": "webflow-app-review-portal",
       "recordId": "substrate:create-something:worker:packages-webflow-app-review-portal-wrangler-json",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-app-review-portal-wrangler-json",
@@ -5482,7 +6028,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-apps-admin-dashboard-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-apps-admin/dashboard/wrangler.toml",
+      "title": "webflow-apps-audit",
       "recordId": "substrate:create-something:worker:packages-webflow-apps-admin-dashboard-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-apps-admin-dashboard-wrangler-toml",
@@ -5496,7 +6042,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-apps-admin-workers-audit-agent-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-apps-admin/workers/audit-agent/wrangler.toml",
+      "title": "webflow-apps-audit-agent",
       "recordId": "substrate:create-something:worker:packages-webflow-apps-admin-workers-audit-agent-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-apps-admin-workers-audit-agent-wrangler-toml",
@@ -5510,7 +6056,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-automation-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "webflow-automation worker",
+      "title": "webflow-onboarding-sync",
       "recordId": "substrate:create-something:worker:packages-webflow-automation-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-automation-worker-wrangler-toml",
@@ -5524,7 +6070,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-dashboard/workers/sla-notifications/wrangler.toml",
+      "title": "webflow-sla-notifications",
       "recordId": "substrate:create-something:worker:packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-dashboard-workers-sla-notifications-wrangler-toml",
@@ -5538,7 +6084,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-dashboard-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/webflow-dashboard/wrangler.jsonc",
+      "title": "webflow-dashboard",
       "recordId": "substrate:create-something:worker:packages-webflow-dashboard-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-dashboard-wrangler-jsonc",
@@ -5550,9 +6096,23 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-docs-index-eval-wrangler-embed-toml",
+      "kind": "topology_record",
+      "title": "webflow-docs-index-embed-proxy",
+      "recordId": "substrate:create-something:worker:packages-webflow-docs-index-eval-wrangler-embed-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-docs-index-eval-wrangler-embed-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-docs-index-eval-wrangler-embed-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-docs-index-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-docs-index/wrangler.toml",
+      "title": "webflow-docs-index",
       "recordId": "substrate:create-something:worker:packages-webflow-docs-index-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-docs-index-wrangler-toml",
@@ -5566,7 +6126,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-marketplace-sync-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-marketplace-sync/wrangler.toml",
+      "title": "webflow-marketplace-sync",
       "recordId": "substrate:create-something:worker:packages-webflow-marketplace-sync-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-marketplace-sync-wrangler-toml",
@@ -5580,7 +6140,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "webflow-mcp worker",
+      "title": "webflow-mcp",
       "recordId": "substrate:create-something:worker:packages-webflow-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-mcp-worker-wrangler-toml",
@@ -5594,7 +6154,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-review-workers-orchestrator-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-review/workers/orchestrator/wrangler.toml",
+      "title": "webflow-review-orchestrator",
       "recordId": "substrate:create-something:worker:packages-webflow-review-workers-orchestrator-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-review-workers-orchestrator-wrangler-toml",
@@ -5608,7 +6168,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-review-workers-queue-consumer-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-review/workers/queue-consumer/wrangler.toml",
+      "title": "webflow-review-queue-consumer",
       "recordId": "substrate:create-something:worker:packages-webflow-review-workers-queue-consumer-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-review-workers-queue-consumer-wrangler-toml",
@@ -5622,7 +6182,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-reviewer-exceptions-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "webflow-reviewer-exceptions-mcp worker",
+      "title": "webflow-reviewer-exceptions-mcp",
       "recordId": "substrate:create-something:worker:packages-webflow-reviewer-exceptions-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-reviewer-exceptions-mcp-worker-wrangler-toml",
@@ -5636,7 +6196,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-scope-watcher-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-scope-watcher/wrangler.toml",
+      "title": "webflow-scope-watcher",
       "recordId": "substrate:create-something:worker:packages-webflow-scope-watcher-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-scope-watcher-wrangler-toml",
@@ -5650,7 +6210,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-site-analyzer-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "webflow-site-analyzer-mcp worker",
+      "title": "webflow-site-analyzer-mcp",
       "recordId": "substrate:create-something:worker:packages-webflow-site-analyzer-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-site-analyzer-mcp-worker-wrangler-toml",
@@ -5664,7 +6224,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-site-analyzer-mcp-workers-remote-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/webflow-site-analyzer-mcp/workers/remote/wrangler.jsonc",
+      "title": "webflow-site-analyzer-mcp-remote",
       "recordId": "substrate:create-something:worker:packages-webflow-site-analyzer-mcp-workers-remote-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-site-analyzer-mcp-workers-remote-wrangler-jsonc",
@@ -5678,7 +6238,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-site-analyzer-mcp-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-site-analyzer-mcp/wrangler.toml",
+      "title": "webflow-site-analyzer-mcp",
       "recordId": "substrate:create-something:worker:packages-webflow-site-analyzer-mcp-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-site-analyzer-mcp-wrangler-toml",
@@ -5692,7 +6252,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-agent-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-template-agent/wrangler.toml",
+      "title": "webflow-template-agent",
       "recordId": "substrate:create-something:worker:packages-webflow-template-agent-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-agent-wrangler-toml",
@@ -5706,7 +6266,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-analyzer-cloudflare-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "packages/webflow-template-analyzer/cloudflare/wrangler.jsonc",
+      "title": "webflow-template-analyzer",
       "recordId": "substrate:create-something:worker:packages-webflow-template-analyzer-cloudflare-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-analyzer-cloudflare-wrangler-jsonc",
@@ -5718,9 +6278,23 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-review-mcp-worker-wrangler-access-toml",
+      "kind": "topology_record",
+      "title": "webflow-template-review-mcp-access",
+      "recordId": "substrate:create-something:worker:packages-webflow-template-review-mcp-worker-wrangler-access-toml",
+      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-review-mcp-worker-wrangler-access-toml",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-worker-packages-webflow-template-review-mcp-worker-wrangler-access-toml",
+      "agentCommand": "databaseLayer.topology.records.get",
+      "access": [
+        "read"
+      ],
+      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
+    },
+    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-review-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "webflow-template-review-mcp worker",
+      "title": "webflow-template-review-mcp",
       "recordId": "substrate:create-something:worker:packages-webflow-template-review-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-review-mcp-worker-wrangler-toml",
@@ -5734,7 +6308,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-search-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-template-search/wrangler.toml",
+      "title": "webflow-template-search",
       "recordId": "substrate:create-something:worker:packages-webflow-template-search-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-search-wrangler-toml",
@@ -5748,7 +6322,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-validation-worker-wrangler-jsonc",
       "kind": "topology_record",
-      "title": "webflow-template-validation worker",
+      "title": "validation-worker",
       "recordId": "substrate:create-something:worker:packages-webflow-template-validation-worker-wrangler-jsonc",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-validation-worker-wrangler-jsonc",
@@ -5762,7 +6336,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-webflow-template-views-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/webflow-template-views/wrangler.toml",
+      "title": "webflow-template-views",
       "recordId": "substrate:create-something:worker:packages-webflow-template-views-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-webflow-template-views-wrangler-toml",
@@ -5776,7 +6350,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-wf-search-category-wrangler-toml",
       "kind": "topology_record",
-      "title": "packages/wf-search-category/wrangler.toml",
+      "title": "wf-search-category",
       "recordId": "substrate:create-something:worker:packages-wf-search-category-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-wf-search-category-wrangler-toml",
@@ -5790,7 +6364,7 @@
     {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-worker-packages-zendesk-mcp-worker-wrangler-toml",
       "kind": "topology_record",
-      "title": "zendesk-mcp worker",
+      "title": "zendesk-mcp",
       "recordId": "substrate:create-something:worker:packages-zendesk-mcp-worker-wrangler-toml",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
       "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-worker-packages-zendesk-mcp-worker-wrangler-toml",
@@ -6908,13 +7482,13 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
-      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-agent-specialist-runbooks-md",
       "kind": "topology_record",
-      "title": "AI_NATIVE_SDLC.md",
-      "recordId": "substrate:create-something:guide:docs-guides-ai-native-sdlc-md",
+      "title": "AGENT_SPECIALIST_RUNBOOKS.md",
+      "recordId": "substrate:create-something:guide:docs-guides-agent-specialist-runbooks-md",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
-      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
-      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-agent-specialist-runbooks-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-agent-specialist-runbooks-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -6922,13 +7496,13 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
-      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-antigravity-mcp-enablement-md",
+      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
       "kind": "topology_record",
-      "title": "ANTIGRAVITY_MCP_ENABLEMENT.md",
-      "recordId": "substrate:create-something:guide:docs-guides-antigravity-mcp-enablement-md",
+      "title": "AI_NATIVE_SDLC.md",
+      "recordId": "substrate:create-something:guide:docs-guides-ai-native-sdlc-md",
       "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
-      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-antigravity-mcp-enablement-md",
-      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-antigravity-mcp-enablement-md",
+      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
+      "mcpUri": "substrate://topology/internal/records/substrate-create-something-guide-docs-guides-ai-native-sdlc-md",
       "agentCommand": "databaseLayer.topology.records.get",
       "access": [
         "read"
@@ -8504,20 +9078,6 @@
       "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
     },
     {
-      "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-mcp-config-config-dify-mcp-intake-webflow-app-review-json",
-      "kind": "topology_record",
-      "title": "webflow-app-review",
-      "recordId": "substrate:create-something:mcp-config:config-dify-mcp-intake-webflow-app-review-json",
-      "sourcePath": "packages/database-layer/data/create-something-internal-topology.json",
-      "apiPath": "/api/substrate/topology/internal/records/substrate-create-something-mcp-config-config-dify-mcp-intake-webflow-app-review-json",
-      "mcpUri": "substrate://topology/internal/records/substrate-create-something-mcp-config-config-dify-mcp-intake-webflow-app-review-json",
-      "agentCommand": "databaseLayer.topology.records.get",
-      "access": [
-        "read"
-      ],
-      "policy": "Read-only management resource; safe for API, MCP, and agent inspection."
-    },
-    {
       "id": "substrate:create-something:management-resource:topology_record:substrate-create-something-mcp-config-config-dify-mcp-intake-webflow-local-json",
       "kind": "topology_record",
       "title": "webflow-local",
@@ -9013,6 +9573,37 @@
       "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
     },
     {
+      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "kind": "slice",
+      "title": "Database worker Atlas coverage",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "agentCommand": "databaseLayer.operatingSlices.get",
+      "access": [
+        "read",
+        "propose"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
+      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "kind": "readiness",
+      "title": "Database worker Atlas coverage readiness",
+      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
+      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
+      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
+      "agentCommand": "databaseLayer.operatingSlices.readiness",
+      "access": [
+        "read",
+        "approve",
+        "receipt"
+      ],
+      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
+    },
+    {
       "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
       "kind": "slice",
       "title": "Judgment MCP Atlas coverage",
@@ -9066,37 +9657,6 @@
       "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
       "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-database-mcp/readiness",
       "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-mcp-surface-database-mcp/readiness",
-      "agentCommand": "databaseLayer.operatingSlices.readiness",
-      "access": [
-        "read",
-        "approve",
-        "receipt"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
-      "id": "substrate:create-something:management-resource:slice:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "kind": "slice",
-      "title": "Database worker Atlas coverage",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-review.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "agentCommand": "databaseLayer.operatingSlices.get",
-      "access": [
-        "read",
-        "propose"
-      ],
-      "policy": "Proposal and approval records are local review state until an owning production workflow promotes them."
-    },
-    {
-      "id": "substrate:create-something:management-resource:readiness:substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "kind": "readiness",
-      "title": "Database worker Atlas coverage readiness",
-      "recordId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "sourcePath": "packages/database-layer/data/create-something-operating-slice-readiness.json",
-      "apiPath": "/api/substrate/operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
-      "mcpUri": "substrate://operating-slices/substrate-create-something-operating-slice-substrate-create-something-atlas-coverage-group-database-surface-database-worker/readiness",
       "agentCommand": "databaseLayer.operatingSlices.readiness",
       "access": [
         "read",
