@@ -116,24 +116,202 @@ export function hashId(hash: string): string {
   }
 }
 
-/** Section to open for a URL hash: a section id, or the section holding a block id. */
-export function sectionForHash(doc: GuidelinesDocument, hash: string): string | null {
-  const id = hashId(hash);
-  if (!id) return null;
-  const direct = doc.sections.find((s) => s.id === id);
-  if (direct) return direct.id;
-  return doc.sections.find((s) => s.blocks.some((b) => b.id === id))?.id ?? null;
-}
-
 /** Room left for webflow.com's sticky nav when returning to the top of the guidelines. */
 export const SECTION_SCROLL_OFFSET = 96;
 
 /**
- * Where to scroll after a section change: back to the top of the guidelines when
- * that top has scrolled above the nav, so a newly opened section starts at its
- * beginning. Null when the top is already in view.
+ * Where to scroll when a search or a filter gives new results: back to the top
+ * of the guidelines when that top has scrolled above the nav, so the results
+ * start at their beginning. Null when the top is already in view.
  */
 export function sectionScrollTarget(guidelinesTop: number, scrollY: number, offset = SECTION_SCROLL_OFFSET): number | null {
   if (guidelinesTop >= offset) return null;
   return Math.max(0, Math.round(scrollY + guidelinesTop - offset));
+}
+
+// ---------------------------------------------------------------------------
+// One document: the guidelines prepared one time for rendering, search and
+// filters. Sanitizing and grouping happen here, not per keystroke.
+// ---------------------------------------------------------------------------
+
+export type RequirementTag = 'Required' | 'Conditional';
+
+/** The tag for a CMS requirement level. Only the two known levels get a tag. */
+export function requirementTag(level: string | null | undefined): RequirementTag | null {
+  const value = (level ?? '').trim().toLowerCase();
+  if (value === 'required') return 'Required';
+  if (value === 'conditional') return 'Conditional';
+  return null;
+}
+
+export interface PreparedBlock {
+  id: string;
+  kind: GuidelineKind;
+  /** Sanitized inner HTML. A heading holds its text, escaped. */
+  html: string;
+  text: string;
+  /** Lower-case text with single spaces, for matching. */
+  search: string;
+  level: RequirementTag | null;
+  validator: boolean;
+  /** Position in a numbered list (1-based), so a filtered list keeps its numbers. */
+  number?: number;
+}
+
+export type PreparedNode =
+  | { type: 'heading'; level: 2 | 3 | 4; block: PreparedBlock }
+  | { type: 'paragraph'; block: PreparedBlock }
+  | { type: 'note'; block: PreparedBlock; collapsible: boolean }
+  | { type: 'list'; ordered: boolean; items: PreparedBlock[] };
+
+export interface PreparedSection {
+  id: string;
+  name: string;
+  search: string;
+  /** Block id of the heading that opens the section, when the CMS has one. */
+  titleId: string | null;
+  nodes: PreparedNode[];
+  /** Level 3 headings, for the index. */
+  subheadings: Array<{ id: string; text: string }>;
+}
+
+export interface PreparedGuidelines {
+  version: string;
+  sections: PreparedSection[];
+  sectionIds: Set<string>;
+  sectionOfBlock: Map<string, string>;
+  /** Blocks marked Required, and blocks the Validator checks: the counts on the filters. */
+  counts: { required: number; validator: number };
+}
+
+/** A quote block longer than this shows its first lines with a control that opens the rest. */
+export const NOTE_COLLAPSE_LENGTH = 260;
+
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const searchText = (text: string) => text.replace(/[\s\u00a0]+/g, ' ').trim().toLowerCase();
+
+function prepareBlock(block: GuidelineBlock, html: string, number?: number): PreparedBlock {
+  const text = block.text.replace(/\u00a0/g, ' ').trim();
+  return {
+    id: block.id,
+    kind: block.kind,
+    html,
+    text,
+    search: searchText(text),
+    level: requirementTag(block.requirementLevel),
+    validator: Array.isArray(block.validatorChecks) && block.validatorChecks.length > 0,
+    ...(number === undefined ? {} : { number }),
+  };
+}
+
+export function prepareGuidelines(doc: GuidelinesDocument): PreparedGuidelines {
+  const sectionOfBlock = new Map<string, string>();
+  const counts = { required: 0, validator: 0 };
+  const count = (block: PreparedBlock) => {
+    if (block.level === 'Required') counts.required += 1;
+    if (block.validator) counts.validator += 1;
+    return block;
+  };
+  const sections = doc.sections.map((section): PreparedSection => {
+    const nodes: PreparedNode[] = [];
+    const subheadings: PreparedSection['subheadings'] = [];
+    let titleId: string | null = null;
+    for (const group of groupGuidelineBlocks(section.blocks)) {
+      if (group.type === 'heading') {
+        const block = prepareBlock(group.block, escapeHtml(group.block.text.trim()));
+        if (group.level === 2 && nodes.length === 0) titleId = block.id;
+        if (group.level === 3) subheadings.push({ id: block.id, text: block.text });
+        nodes.push({ type: 'heading', level: group.level, block });
+      } else if (group.type === 'html') {
+        const block = count(prepareBlock(group.block, sanitizeGuidelineHtml(blockInnerHtml(group.block))));
+        if (group.tag === 'blockquote') nodes.push({ type: 'note', block, collapsible: block.text.length > NOTE_COLLAPSE_LENGTH });
+        else nodes.push({ type: 'paragraph', block });
+      } else {
+        nodes.push({
+          type: 'list',
+          ordered: group.ordered,
+          items: group.blocks.map((item, index) =>
+            count(prepareBlock(item, sanitizeGuidelineHtml(listItemInnerHtml(item)), group.ordered ? index + 1 : undefined)),
+          ),
+        });
+      }
+    }
+    for (const block of section.blocks) sectionOfBlock.set(block.id, section.id);
+    return { id: section.id, name: section.name, search: searchText(section.name), titleId, nodes, subheadings };
+  });
+  return { version: doc.version, sections, sectionIds: new Set(sections.map((s) => s.id)), sectionOfBlock, counts };
+}
+
+export interface GuidelineFilter {
+  /** Lower-case words; a block must hold all of them. */
+  terms: string[];
+  /** Only blocks marked Required. A Conditional rule is not in this set. */
+  required: boolean;
+  /** Only blocks the Validator checks. */
+  validator: boolean;
+}
+
+export interface GuidelineFilterResult {
+  /** Ids of the blocks that stay in view, with the headings above them. */
+  visible: Set<string>;
+  /** Result count for each section that has one. Headings are not counted. */
+  perSection: Map<string, number>;
+  total: number;
+}
+
+/** Words of a search query. A query shorter than 2 characters does not filter. */
+export function searchTerms(query: string): string[] {
+  const clean = searchText(query);
+  if (clean.length < 2) return [];
+  return Array.from(new Set(clean.split(' '))).slice(0, 8);
+}
+
+const holdsAll = (text: string, terms: string[]) => terms.every((term) => text.includes(term));
+
+/**
+ * Blocks that pass the filter. A heading that matches the words keeps all the
+ * blocks below it; a block that matches keeps the headings above it.
+ */
+export function filterGuidelines(prepared: PreparedGuidelines, filter: GuidelineFilter): GuidelineFilterResult {
+  const visible = new Set<string>();
+  const perSection = new Map<string, number>();
+  const hasTerms = filter.terms.length > 0;
+  let total = 0;
+  for (const section of prepared.sections) {
+    const sectionMatch = hasTerms && holdsAll(section.search, filter.terms);
+    const trail: Array<{ id: string; match: boolean } | null> = [null, null, null];
+    let count = 0;
+    for (const node of section.nodes) {
+      if (node.type === 'heading') {
+        const slot = node.level - 2;
+        trail[slot] = { id: node.block.id, match: hasTerms && holdsAll(node.block.search, filter.terms) };
+        for (let deeper = slot + 1; deeper < trail.length; deeper += 1) trail[deeper] = null;
+        continue;
+      }
+      const headingMatch = sectionMatch || trail.some((entry) => entry?.match);
+      for (const block of node.type === 'list' ? node.items : [node.block]) {
+        if (filter.required && block.level !== 'Required') continue;
+        if (filter.validator && !block.validator) continue;
+        if (hasTerms && !headingMatch && !holdsAll(block.search, filter.terms)) continue;
+        visible.add(block.id);
+        for (const entry of trail) if (entry) visible.add(entry.id);
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      perSection.set(section.id, count);
+      total += count;
+    }
+  }
+  return { visible, perSection, total };
+}
+
+/** Wraps the search words in <mark>, in the text of sanitized HTML only (not in tags or entities). */
+export function highlightHtml(html: string, terms: string[]): string {
+  if (terms.length === 0) return html;
+  const words = [...terms].sort((a, b) => b.length - a.length).map((term) => escapeHtml(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const pattern = new RegExp(`(${words.join('|')})`, 'gi');
+  return html.replace(/<[^>]*>|&[a-z0-9#]+;|[^<&]+/gi, (part) =>
+    part.startsWith('<') || part.startsWith('&') ? part : part.replace(pattern, '<mark>$1</mark>'),
+  );
 }

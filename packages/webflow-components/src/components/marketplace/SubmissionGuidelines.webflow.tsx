@@ -5,7 +5,7 @@ import { SubmissionGuidelines } from './SubmissionGuidelines';
 export default declareComponent(SubmissionGuidelines, {
   name: 'Submission Guidelines',
   description:
-    'Template submission guidelines from the Marketplace CMS (Submission Guidelines collection), with a section menu and linkable rules.',
+    'Template submission guidelines from the Marketplace CMS (Submission Guidelines collection) as one document, with a section index, search and a link to each rule.',
   group: 'Marketplace',
   props: {
     apiBase: props.Text({
@@ -16,12 +16,17 @@ export default declareComponent(SubmissionGuidelines, {
     defaultSection: props.Text({
       name: 'Default Section',
       defaultValue: '',
-      tooltip: 'Section id to open first, for example "required-pages". Empty opens the first section.',
+      tooltip: 'Section id to scroll to on load when the URL has no hash, for example "required-pages". Empty leaves the page at the first section.',
     }),
     syncUrlHash: props.Boolean({
       name: 'Sync URL Hash',
       defaultValue: true,
-      tooltip: 'Keep the open section in the URL so sections and single rules can be linked.',
+      tooltip: 'Keep the section in view in the URL so sections and single rules can be linked.',
+    }),
+    showRuleTags: props.Boolean({
+      name: 'Show Rule Tags',
+      defaultValue: true,
+      tooltip: 'Show the Required, Conditional and Validator tags from the CMS, and the filters that use them.',
     }),
   },
 });
