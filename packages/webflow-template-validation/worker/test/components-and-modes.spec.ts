@@ -182,7 +182,7 @@ describe('Components: library and code components', () => {
 		expect(naming?.message).toMatch(/^1 components/);
 	});
 
-	it('reports code components as info only, never warning or error', async () => {
+	it('reports code components as an error that fails the category', async () => {
 		const components = await category(
 			baseDesignerData({
 				components: [
@@ -195,17 +195,20 @@ describe('Components: library and code components', () => {
 		);
 
 		const codeIssue = components.issues.find((i) => i.id === 'components.code-components-present');
-		expect(codeIssue?.severity).toBe('info');
+		expect(codeIssue?.severity).toBe('error');
+		expect(codeIssue?.howToFix).toMatch(/Delete each listed code component/);
 		expect(codeIssue?.details).toEqual({ names: ['Pricing Slider', 'Map Embed'] });
 
 		const libraryIssue = components.issues.find((i) => i.id === 'components.library-components-present');
 		expect(libraryIssue?.severity).toBe('info');
 		expect(libraryIssue?.details).toEqual({ names: ['Map Embed'], libraries: ['Maps Kit'] });
 
-		expect(components.issues.filter((i) => i.severity !== 'info')).toEqual([]);
-		// Informational disclosure must not suppress the "excellent" result.
-		expect(components.issues.some((i) => i.id === 'components.excellent')).toBe(true);
-		expect(components.passed).toBe(true);
+		expect(components.issues.filter((i) => i.severity !== 'info').map((i) => i.id)).toEqual([
+			'components.code-components-present'
+		]);
+		// A blocking finding must not show the "excellent" result.
+		expect(components.issues.some((i) => i.id === 'components.excellent')).toBe(false);
+		expect(components.passed).toBe(false);
 		expect(components.stats).toMatchObject({ codeComponents: 2, libraryComponents: 1 });
 	});
 
@@ -239,7 +242,9 @@ describe('Components: library and code components', () => {
 		expect(components.issues.find((i) => i.id === 'components.code-components-present')?.details).toEqual({
 			names: ['vendor_map-embed']
 		});
-		expect(components.issues.filter((i) => i.severity === 'error')).toEqual([]);
+		expect(components.issues.filter((i) => i.severity === 'error').map((i) => i.id)).toEqual([
+			'components.code-components-present'
+		]);
 	});
 });
 

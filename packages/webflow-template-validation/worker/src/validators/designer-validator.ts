@@ -331,8 +331,8 @@ function validateComponents(components: DesignerData['components']): CategoryRes
   let ctaComponents = 0;
   const invalidNames: string[] = [];
   // Designer API 2.2+ metadata. Library components were authored by the library
-  // publisher, not the template creator. Policy on code/library components in
-  // templates is a reviewer decision, so they are disclosed as info only.
+  // publisher, not the template creator. Library components are disclosed as
+  // info only. Code components are an error (see below).
   const codeComponentNames: string[] = [];
   const libraryComponentNames: string[] = [];
   const libraryNames = new Set<string>();
@@ -422,23 +422,26 @@ function validateComponents(components: DesignerData['components']): CategoryRes
     });
   }
 
+  // A Marketplace template cannot hold a code component: Webflow refuses to make a
+  // template from such a site. Checked before "excellent" so that result is not shown.
+  if (codeComponentNames.length > 0) {
+    issues.push({
+      id: 'components.code-components-present',
+      category: 'Components',
+      severity: 'error',
+      message: `${codeComponentNames.length} code component${codeComponentNames.length === 1 ? '' : 's'} found. A Marketplace template cannot contain code components.`,
+      description: 'Webflow cannot make a Marketplace template from a site that has a code component, also when the component is not used on a page.',
+      howToFix: 'Delete each listed code component in the Components panel, and uninstall a library that supplies one. Build the element with native Webflow elements. Then run the Validator again.',
+      details: { names: codeComponentNames.slice(0, 10) }
+    });
+  }
+
   if (issues.length === 0) {
     issues.push({
       id: 'components.excellent',
       category: 'Components',
       severity: 'info',
       message: 'Excellent component usage! Following component-first approach.'
-    });
-  }
-
-  // Disclosure only — added after the "excellent" check so it never changes that outcome.
-  if (codeComponentNames.length > 0) {
-    issues.push({
-      id: 'components.code-components-present',
-      category: 'Components',
-      severity: 'info',
-      message: `${codeComponentNames.length} code component${codeComponentNames.length === 1 ? '' : 's'} found. Reviewers decide whether code components are acceptable in this template.`,
-      details: { names: codeComponentNames.slice(0, 10) }
     });
   }
 
