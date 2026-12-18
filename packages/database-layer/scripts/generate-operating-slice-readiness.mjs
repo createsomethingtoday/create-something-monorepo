@@ -1,3 +1,4 @@
+import { isRuntimeConfigPath } from './runtime-binding-parser.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -39,12 +40,13 @@ function isWorkerPackageNode(node) {
 }
 
 function isWranglerNode(node) {
-  return /\/wrangler\.(toml|json|jsonc)$/.test(node?.path ?? '');
+  return isRuntimeConfigPath(node?.path ?? '');
 }
 
 function buildWorkerRuntimeReadiness(slice, topologyNodesById, runtimeRecordsById) {
-  const records = slice.recordIds.map((recordId) => runtimeRecordsById.get(recordId)).filter(Boolean);
   const topologyNodes = slice.recordIds.map((recordId) => topologyNodesById.get(recordId)).filter(Boolean);
+  const nodes = new Set(topologyNodes.map(node => node.atlasNodeId));
+  const records = [...runtimeRecordsById.values()].filter(record => nodes.has(record.atlasNodeId));
   const bindings = records.flatMap((record) => record.bindings ?? []);
 
   return {

@@ -680,3 +680,31 @@ TypeSafe Noul/Choice/Score measurements and separates inference from versioned d
 policies. Use `@create-something/database-layer/judgment-data/v2` for new shared
 integrations. Its CLI supports offline request compilation, capture and recomposition;
 all decisions remain advisory and synthetic tests do not prove business effectiveness.
+
+## Execution inventory
+
+From a bootstrapped Git checkout run these commands in packages/database-layer.
+
+```sh
+node scripts/execution-inventory.mjs > /tmp/execution-declarations.json
+node scripts/execution-inventory.mjs --snapshot "$PRIVATE_SNAPSHOT" > "$PRIVATE_REPORT"
+```
+
+The first command reads tracked Wrangler files and scheduled GitHub Actions from the working tree. The checkout SHA describes HEAD and each declaration includes a SHA-256 of its source. Named environments describe explicit values only. One Atlas node represents each file. Environment records share its Atlas ID and retain distinct record IDs, receipts and actions. The existing Cloudflare runtime coverage API, MCP resource and agent command expose the configuration records after a local refresh. The GitHub inventory and private comparisons remain local.
+
+The optional snapshot is a private JSON file with an ISO timestamp in `observedAt`, an `accounts` object mapping short account aliases to account IDs and a `rows` array. Collect all pages from the authorized accounts. Use metadata only. Each row identifies an account alias, kind, owning script and resource.
+
+| Kind | Resource | Additional fields |
+| --- | --- | --- |
+| worker | Script name | From the worker list |
+| cron | Cron expression | One per scheduled trigger |
+| workflow | Registered workflow name | Use its executing script |
+| queue-producer, queue-consumer | Queue name | One per associated script |
+| dead-letter | Dead-letter queue name | sourceQueue is the originating queue |
+| service, durable_object | Target service or class | binding is the binding name, targetScript is the external script if present |
+
+Never commit the snapshot, report, raw settings, secrets, prompts or account identifiers. A config without an explicit account stays account-unverified even if the name matches. Multiple candidates stay ambiguous. Declared-only and observed-only apply to this input, including any missing pages or external repositories. A match describes resource identity only. Check deployed version, trigger health and actual receipts separately.
+
+Ownership identifies the responsible component unless a source explicitly names an operator. Add reviewed recovery or escalation evidence in scripts/execution-owners.mjs. Null values are unresolved. A log, artifact or queue binding alone cannot establish that a human was alerted. No inventory entry authorizes replay, deletion or deployment.
+
+Use `pnpm refresh` for tracked coverage and downstream projections. Run `pnpm agent-wiki:check` to verify generated guidance. Keep private observations separate from this refresh.

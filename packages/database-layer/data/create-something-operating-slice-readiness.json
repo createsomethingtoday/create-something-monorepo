@@ -1,6 +1,6 @@
 {
   "id": "substrate:create-something:operating-slice-readiness:internal",
-  "generatedAt": "2026-12-10T18:54:41.219Z",
+  "generatedAt": "2026-12-18T15:44:18.292Z",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
   "sourceReviewId": "substrate:create-something:operating-slice-review:internal",
@@ -13,20 +13,20 @@
       "tier": "Automation",
       "surface": "worker",
       "owner": "CREATE SOMETHING",
-      "recordCount": 162,
-      "mappedRecordCount": 162,
+      "recordCount": 202,
+      "mappedRecordCount": 202,
       "missingRecordIds": [],
       "gates": [
         {
           "id": "topology_records_exist",
           "status": "pass",
-          "summary": "162/162 slice records exist in the internal topology.",
+          "summary": "202/202 slice records exist in the internal topology.",
           "evidence": "packages/database-layer/data/create-something-internal-topology.json"
         },
         {
           "id": "topology_records_mapped",
           "status": "pass",
-          "summary": "162/162 slice records are mapped.",
+          "summary": "202/202 slice records are mapped.",
           "evidence": "packages/database-layer/data/create-something-internal-topology.json"
         },
         {
@@ -50,7 +50,7 @@
         {
           "id": "cloudflare_runtime_configs_joined",
           "status": "pass",
-          "summary": "130/130 Wrangler config node(s) join to runtime binding coverage.",
+          "summary": "170/170 Wrangler config node(s) join to runtime binding coverage.",
           "evidence": "packages/database-layer/data/create-something-runtime-binding-coverage.json"
         },
         {
@@ -69,25 +69,27 @@
       "nextAction": "Review runtime ownership and bind approved worker slices to production workflow checks before Cloudflare mutation.",
       "workerRuntime": {
         "runtime": "cloudflare",
-        "runtimeConfigRecords": 130,
+        "runtimeConfigRecords": 180,
         "workerPackageRecords": 32,
-        "bindingRefs": 707,
-        "routeRefs": 26,
+        "bindingRefs": 1122,
+        "routeRefs": 54,
         "bindingKinds": {
           "assets": 10,
-          "d1": 102,
-          "durable_object": 50,
-          "kv": 39,
-          "queue": 16,
-          "r2": 24,
-          "route": 26,
-          "var": 437,
-          "vectorize": 3
+          "d1": 137,
+          "durable_object": 84,
+          "kv": 45,
+          "queue": 20,
+          "r2": 28,
+          "route": 54,
+          "service": 13,
+          "var": 727,
+          "vectorize": 3,
+          "workflow": 1
         },
-        "workersWithD1": 85,
-        "workersWithDurableObjects": 44,
-        "workersWithQueues": 10,
-        "workersWithR2": 24,
+        "workersWithD1": 120,
+        "workersWithDurableObjects": 78,
+        "workersWithQueues": 12,
+        "workersWithR2": 28,
         "secretHandling": "Readiness uses binding names, route refs, and environment variable keys from repo config. It does not capture secret values."
       }
     },
@@ -353,20 +355,20 @@
       "tier": "Automation",
       "surface": "config",
       "owner": "CREATE SOMETHING",
-      "recordCount": 24,
-      "mappedRecordCount": 24,
+      "recordCount": 23,
+      "mappedRecordCount": 23,
       "missingRecordIds": [],
       "gates": [
         {
           "id": "topology_records_exist",
           "status": "pass",
-          "summary": "24/24 slice records exist in the internal topology.",
+          "summary": "23/23 slice records exist in the internal topology.",
           "evidence": "packages/database-layer/data/create-something-internal-topology.json"
         },
         {
           "id": "topology_records_mapped",
           "status": "pass",
-          "summary": "24/24 slice records are mapped.",
+          "summary": "23/23 slice records are mapped.",
           "evidence": "packages/database-layer/data/create-something-internal-topology.json"
         },
         {
@@ -649,6 +651,82 @@
       }
     },
     {
+      "sliceId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
+      "title": "Database worker Atlas coverage",
+      "status": "review_ready",
+      "productionStatus": "approval_required",
+      "tier": "Database",
+      "surface": "worker",
+      "owner": "CREATE SOMETHING",
+      "recordCount": 11,
+      "mappedRecordCount": 11,
+      "missingRecordIds": [],
+      "gates": [
+        {
+          "id": "topology_records_exist",
+          "status": "pass",
+          "summary": "11/11 slice records exist in the internal topology.",
+          "evidence": "packages/database-layer/data/create-something-internal-topology.json"
+        },
+        {
+          "id": "topology_records_mapped",
+          "status": "pass",
+          "summary": "11/11 slice records are mapped.",
+          "evidence": "packages/database-layer/data/create-something-internal-topology.json"
+        },
+        {
+          "id": "validation_commands_declared",
+          "status": "pass",
+          "summary": "2 validation command(s) are attached to the slice.",
+          "evidence": "packages/database-layer/data/create-something-operating-slice-review.json"
+        },
+        {
+          "id": "evidence_paths_declared",
+          "status": "pass",
+          "summary": "11 evidence path(s) are attached to the slice.",
+          "evidence": "packages/database-layer/data/create-something-operating-slice-review.json"
+        },
+        {
+          "id": "approval_boundary_declared",
+          "status": "pass",
+          "summary": "Production mutation remains approval-gated.",
+          "evidence": "packages/database-layer/data/create-something-operating-slice-review.json"
+        },
+        {
+          "id": "cloudflare_runtime_configs_joined",
+          "status": "pass",
+          "summary": "0/0 Wrangler config node(s) join to runtime binding coverage.",
+          "evidence": "packages/database-layer/data/create-something-runtime-binding-coverage.json"
+        },
+        {
+          "id": "secret_values_not_captured",
+          "status": "pass",
+          "summary": "Runtime readiness records binding names, routes, and variable keys only.",
+          "evidence": "packages/database-layer/scripts/generate-runtime-binding-coverage.mjs"
+        }
+      ],
+      "validationCommands": [
+        "pnpm --filter @create-something/database-layer runtime-bindings:generate",
+        "pnpm --filter @create-something/database-layer test"
+      ],
+      "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
+      "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
+      "nextAction": "Review runtime ownership and bind approved worker slices to production workflow checks before Cloudflare mutation.",
+      "workerRuntime": {
+        "runtime": "cloudflare",
+        "runtimeConfigRecords": 0,
+        "workerPackageRecords": 11,
+        "bindingRefs": 0,
+        "routeRefs": 0,
+        "bindingKinds": {},
+        "workersWithD1": 0,
+        "workersWithDurableObjects": 0,
+        "workersWithQueues": 0,
+        "workersWithR2": 0,
+        "secretHandling": "Readiness uses binding names, route refs, and environment variable keys from repo config. It does not capture secret values."
+      }
+    },
+    {
       "sliceId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-mcp-surface-judgment-mcp",
       "title": "Judgment MCP Atlas coverage",
       "status": "review_ready",
@@ -749,82 +827,6 @@
       "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
       "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
       "nextAction": "Review tool risk, agent ownership, and MCP evidence before enabling production workflow use."
-    },
-    {
-      "sliceId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-worker",
-      "title": "Database worker Atlas coverage",
-      "status": "review_ready",
-      "productionStatus": "approval_required",
-      "tier": "Database",
-      "surface": "worker",
-      "owner": "CREATE SOMETHING",
-      "recordCount": 10,
-      "mappedRecordCount": 10,
-      "missingRecordIds": [],
-      "gates": [
-        {
-          "id": "topology_records_exist",
-          "status": "pass",
-          "summary": "10/10 slice records exist in the internal topology.",
-          "evidence": "packages/database-layer/data/create-something-internal-topology.json"
-        },
-        {
-          "id": "topology_records_mapped",
-          "status": "pass",
-          "summary": "10/10 slice records are mapped.",
-          "evidence": "packages/database-layer/data/create-something-internal-topology.json"
-        },
-        {
-          "id": "validation_commands_declared",
-          "status": "pass",
-          "summary": "2 validation command(s) are attached to the slice.",
-          "evidence": "packages/database-layer/data/create-something-operating-slice-review.json"
-        },
-        {
-          "id": "evidence_paths_declared",
-          "status": "pass",
-          "summary": "10 evidence path(s) are attached to the slice.",
-          "evidence": "packages/database-layer/data/create-something-operating-slice-review.json"
-        },
-        {
-          "id": "approval_boundary_declared",
-          "status": "pass",
-          "summary": "Production mutation remains approval-gated.",
-          "evidence": "packages/database-layer/data/create-something-operating-slice-review.json"
-        },
-        {
-          "id": "cloudflare_runtime_configs_joined",
-          "status": "pass",
-          "summary": "0/0 Wrangler config node(s) join to runtime binding coverage.",
-          "evidence": "packages/database-layer/data/create-something-runtime-binding-coverage.json"
-        },
-        {
-          "id": "secret_values_not_captured",
-          "status": "pass",
-          "summary": "Runtime readiness records binding names, routes, and variable keys only.",
-          "evidence": "packages/database-layer/scripts/generate-runtime-binding-coverage.mjs"
-        }
-      ],
-      "validationCommands": [
-        "pnpm --filter @create-something/database-layer runtime-bindings:generate",
-        "pnpm --filter @create-something/database-layer test"
-      ],
-      "promotionBoundary": "Local coverage only. Production Atlas write-back, Cloudflare mutation, Dify Studio changes, client communication, and third-party writes require explicit operator approval and the owning promotion workflow.",
-      "rollbackNote": "Rollback is local-first: regenerate coverage artifacts from repo truth or revert the approved production write through its owning workflow. Do not delete external state from this artifact alone.",
-      "nextAction": "Review runtime ownership and bind approved worker slices to production workflow checks before Cloudflare mutation.",
-      "workerRuntime": {
-        "runtime": "cloudflare",
-        "runtimeConfigRecords": 0,
-        "workerPackageRecords": 10,
-        "bindingRefs": 0,
-        "routeRefs": 0,
-        "bindingKinds": {},
-        "workersWithD1": 0,
-        "workersWithDurableObjects": 0,
-        "workersWithQueues": 0,
-        "workersWithR2": 0,
-        "secretHandling": "Readiness uses binding names, route refs, and environment variable keys from repo config. It does not capture secret values."
-      }
     },
     {
       "sliceId": "substrate:create-something:operating-slice:substrate-create-something-atlas-coverage-group-database-surface-database-package",

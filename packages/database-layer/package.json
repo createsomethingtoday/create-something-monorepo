@@ -96,7 +96,8 @@
     "ontology:export": "node scripts/ontology.mjs export",
     "ontology:plan": "node scripts/ontology.mjs plan",
     "ontology:verify:engine": "node scripts/verify-ontology-engine.mjs",
-    "judgment:test": "pnpm build && node --test test/judgment-*.test.mjs"
+    "judgment:test": "pnpm build && node --test test/judgment-*.test.mjs",
+    "execution:inventory": "node scripts/execution-inventory.mjs"
   },
   "dependencies": {
     "@create-something/canvas-kernel": "workspace:*"
@@ -105,9 +106,12 @@
     "@types/node": "24.10.9",
     "@x402/core": "2.22.0",
     "@x402/evm": "2.22.0",
+    "jsonc-parser": "3.3.1",
+    "smol-toml": "1.7.1",
     "tsx": "^4.21.0",
     "typescript": "^5.7.0",
-    "viem": "2.55.13"
+    "viem": "2.55.13",
+    "yaml": "2.9.0"
   },
   "engines": {
     "node": ">=20.0.0"

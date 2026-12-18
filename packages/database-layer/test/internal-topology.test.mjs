@@ -70,7 +70,7 @@ test('internal topology maps managed client overlays when coverage exists', () =
 
 test('internal topology maps Cloudflare worker configs when runtime coverage exists', () => {
   const workerConfigNodes = topology.nodes.filter(
-    (node) => node.surface === 'worker' && /wrangler\.(toml|json|jsonc)$/.test(node.path)
+    (node) => node.surface === 'worker' && /\/wrangler(?:\.[^/]+)?\.(toml|json|jsonc)$/.test(node.path)
   );
 
   assert.equal(workerConfigNodes.length, topology.coverage.workerCount);
@@ -85,7 +85,8 @@ test('internal topology maps Dify and MCP config files when agent coverage exist
 
   assert.equal(configNodes.length, topology.coverage.configCount);
   assert.equal(configNodes.filter((node) => node.surface === 'agent').length, 16);
-  assert.equal(configNodes.filter((node) => node.surface === 'config').length, 24);
+  const coverage = JSON.parse(fs.readFileSync(path.join(packageRoot, 'data', 'create-something-agent-config-coverage.json'), 'utf8'));
+  assert.deepEqual(configNodes.map(node => node.path).sort(), coverage.records.map(record => record.configPath).sort());
   assert.ok(configNodes.every((node) => node.status === 'mapped'));
 });
 
@@ -123,4 +124,8 @@ test('internal topology includes direct repo truth paths for current proof surfa
   assert.equal(nodeByPath('packages/substrate-mcp/worker/wrangler.toml')?.surface, 'worker');
   assert.equal(nodeByPath('docs/CREATE_SOMETHING_DATABASE_LAYER.md')?.surface, 'doc');
   assert.equal(nodeByPath('packages/agency/clients/outerfields')?.surface, 'client');
+});
+
+test('local bootstrap caches cannot become operating packages', () => {
+  assert.deepEqual(topology.nodes.filter(node => node.path.split('/').includes('.cache')).map(node => node.path), []);
 });

@@ -505,9 +505,10 @@ export function createDatabaseLayerManagementApi(state: DatabaseLayerManagementA
     action: DatabaseLayerWorkflowAction,
     sourceKind: string,
     sourcePath: string,
-    apiPath?: string
+    apiPath?: string,
+    contextKey = action.recordId
   ) {
-    const record = topologyNodeByKey.get(action.recordId);
+    const record = topologyNodeByKey.get(contextKey);
     return {
       ...action,
       sourceKind,
@@ -548,17 +549,19 @@ export function createDatabaseLayerManagementApi(state: DatabaseLayerManagementA
           `/api/substrate/client-overlays/${slug(action.recordId)}`
         )
       );
-    const runtimeActions = coverageRecords(state.runtimeBindingCoverage)
-      .map((record) => record.reviewAction)
-      .filter((action): action is DatabaseLayerWorkflowAction => Boolean(action) && typeof action === 'object')
-      .map((action) =>
-        actionWithContext(
-          action,
-          'runtime_binding',
-          'packages/database-layer/data/create-something-runtime-binding-coverage.json',
-          action.recordId ? `/api/substrate/topology/internal/records/${slug(action.recordId)}/context` : undefined
-        )
+    const runtimeActions = coverageRecords(state.runtimeBindingCoverage).flatMap((binding) => {
+      if (!binding.reviewAction || typeof binding.reviewAction !== 'object') return [];
+      const action = binding.reviewAction as DatabaseLayerWorkflowAction;
+      // Named environments share a physical Worker but keep distinct review identities.
+      const review = actionWithContext(
+        action,
+        'runtime_binding',
+        'packages/database-layer/data/create-something-runtime-binding-coverage.json',
+        undefined,
+        stringField(binding, 'atlasNodeId') ?? action.recordId
       );
+      return [{ ...review, apiPath: review.recordContextApiPath }];
+    });
     const agentConfigActions = coverageRecords(state.agentConfigCoverage)
       .map((record) => record.reviewAction)
       .filter((action): action is DatabaseLayerWorkflowAction => Boolean(action) && typeof action === 'object')
