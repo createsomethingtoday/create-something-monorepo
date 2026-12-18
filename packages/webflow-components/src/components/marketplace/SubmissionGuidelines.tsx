@@ -472,7 +472,9 @@ const SectionView = memo(function SectionView({ section, visible, shown, first, 
         </div>
       );
     }
-    const open = !node.collapsible || openNotes.has(block.id) || targetId === block.id || terms.length > 0;
+    // A linked note and a note in search results show in full, so the toggle has no effect there.
+    const forced = targetId === block.id || terms.length > 0;
+    const open = !node.collapsible || forced || openNotes.has(block.id);
     return (
       <div key={block.id} id={block.id} className="sguide-block sguide-note" data-block="" data-tagged={targetId === block.id ? '' : undefined} data-active={picked(block)} hidden={!shows(block.id)} {...target(targetId === block.id)}>
         <CopyLink id={block.id} label={`Copy link to note: ${excerpt(block.text)}`} copied={copied} onCopy={onCopy} />
@@ -481,7 +483,7 @@ const SectionView = memo(function SectionView({ section, visible, shown, first, 
           <Icon name="info" />
           <div className="sguide-note-main">
             <div id={`${block.id}-text`} className="sguide-body sguide-note-text" data-clamped={open ? undefined : ''} dangerouslySetInnerHTML={marked(block)} />
-            {node.collapsible ? (
+            {node.collapsible && !forced ? (
               <button type="button" className="sguide-note-toggle" aria-expanded={open} aria-controls={`${block.id}-text`} onClick={() => onToggleNote(block.id)}>
                 {open ? 'Show less' : 'Show full note'}
                 <Icon name="chevron" size={14} />
