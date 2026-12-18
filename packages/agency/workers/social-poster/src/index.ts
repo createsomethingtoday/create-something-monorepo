@@ -5,7 +5,7 @@
  *
  * - Cron trigger: Every 15 minutes, check for pending posts
  * - Queue consumer: Process posts from queue, call LinkedIn API
- * - Retry logic: Exponential backoff, max 3 retries
+ * - Retry only before provider submission; ambiguous deliveries require reconciliation
  */
 
 interface Env {
@@ -65,11 +65,13 @@ const ORGANIZATIONS: Record<string, { name: string; adminUrl: string }> = {
 async function sendOrgPostReminder(
 	apiKey: string,
 	organizationId: string,
-	postContent: string
+	postContent: string,
+	postId: string
 ): Promise<void> {
 	const org = ORGANIZATIONS[organizationId];
 	const orgName = org?.name || `Organization ${organizationId}`;
-	const adminUrl = org?.adminUrl || `https://www.linkedin.com/company/${organizationId}/admin/feed/`;
+	const adminUrl =
+		org?.adminUrl || `https://www.linkedin.com/company/${organizationId}/admin/feed/`;
 
 	const escapedContent = postContent
 		.replace(/&/g, '&amp;')
@@ -135,29 +137,26 @@ async function sendOrgPostReminder(
 </body>
 </html>`;
 
-	try {
-		const response = await fetch(RESEND_API, {
-			method: 'POST',
-			headers: {
-				Authorization: `Bearer ${apiKey}`,
-				'Content-Type': 'application/json',
-			},
-			body: JSON.stringify({
-				from: FROM_ADDRESS,
-				to: NOTIFY_EMAIL,
-				subject: `${orgName} — Post Ready`,
-				html,
-			}),
-		});
+	const response = await fetch(RESEND_API, {
+		method: 'POST',
+		headers: {
+			Authorization: `Bearer ${apiKey}`,
+			'Idempotency-Key': `social-reminder/${postId}`,
+			'Content-Type': 'application/json'
+		},
+		body: JSON.stringify({
+			from: FROM_ADDRESS,
+			to: NOTIFY_EMAIL,
+			subject: `${orgName} — Post Ready`,
+			html
+		})
+	});
 
-		if (!response.ok) {
-			console.warn('[Queue] Failed to send org post reminder:', await response.text());
-		} else {
-			console.log(`[Queue] Org post reminder sent for ${orgName}`);
-		}
-	} catch (err) {
-		console.warn('[Queue] Error sending reminder:', err);
+	if (!response.ok) {
+		throw new Error(`Reminder rejected or uncertain: HTTP ${response.status}`);
 	}
+	const receipt = (await response.json()) as { id?: string };
+	if (typeof receipt.id !== 'string' || !receipt.id) throw new Error('Missing reminder receipt');
 }
 
 export default {
@@ -173,7 +172,7 @@ export default {
 		const posts = await env.DB.prepare(
 			`SELECT id, platform, content, metadata
 			 FROM social_posts
-			 WHERE status = 'pending' AND scheduled_for <= ?
+			 WHERE status = 'pending' AND platform = 'linkedin' AND scheduled_for <= ?
 			 ORDER BY scheduled_for ASC
 			 LIMIT 10`
 		)
@@ -189,6 +188,14 @@ export default {
 
 		// Queue each post
 		for (const post of posts.results) {
+			// Claim before queue publication. A lost publication receipt stays visibly queued;
+			// cron must never reset a row another consumer may already have claimed.
+			const claim = await env.DB.prepare(
+				`UPDATE social_posts SET status = 'queued', error = 'Queue publication in progress; reconcile if no delivery' WHERE id = ? AND status = 'pending' AND scheduled_for <= ?`
+			)
+				.bind(post.id, now)
+				.run();
+			if (claim.meta.changes !== 1) continue;
 			const metadata = post.metadata ? JSON.parse(post.metadata) : undefined;
 
 			await env.POSTING_QUEUE.send({
@@ -197,11 +204,6 @@ export default {
 				content: post.content,
 				metadata
 			});
-
-			// Mark as queued
-			await env.DB.prepare(`UPDATE social_posts SET status = 'queued' WHERE id = ?`)
-				.bind(post.id)
-				.run();
 
 			console.log(`[Cron] Queued post ${post.id}`);
 		}
@@ -216,22 +218,52 @@ export default {
 
 			console.log(`[Queue] Processing post ${postId}`);
 
+			let claimed = false;
+			let sendStarted = false;
+			const owner = `Delivery in progress or interrupted; reconcile before resetting: ${crypto.randomUUID()}`;
 			try {
+				const row = await env.DB.prepare(`SELECT * FROM social_posts WHERE id = ?`)
+					.bind(postId)
+					.first<PostRow>();
+				if (
+					!row ||
+					platform !== 'linkedin' ||
+					row.status !== 'queued' ||
+					row.platform !== platform ||
+					row.content !== content ||
+					JSON.stringify(row.metadata ? JSON.parse(row.metadata) : {}) !==
+						JSON.stringify(metadata ?? {})
+				) {
+					msg.ack();
+					continue;
+				}
+				const claim = await env.DB.prepare(
+					`UPDATE social_posts SET status = 'sending', error = ? WHERE id = ? AND status = 'queued' AND platform = ? AND content = ? AND metadata IS ? AND scheduled_for <= ?`
+				)
+					.bind(owner, postId, platform, content, row.metadata, Date.now())
+					.run();
+				if (claim.meta.changes !== 1) {
+					msg.ack();
+					continue;
+				}
+				claimed = true;
 				// Organization posts: send reminder instead of posting (until scopes approved)
 				if (metadata?.organizationId) {
 					if (!env.RESEND_API_KEY) {
 						throw new Error('RESEND_API_KEY not configured for org post reminders');
 					}
 
-					await sendOrgPostReminder(env.RESEND_API_KEY, metadata.organizationId, content);
+					sendStarted = true;
+					await sendOrgPostReminder(env.RESEND_API_KEY, metadata.organizationId, content, postId);
 
 					// Mark as reminded (not posted - manual action required)
-					await env.DB.prepare(
-						`UPDATE social_posts SET status = 'reminded', posted_at = ? WHERE id = ?`
+					const receiptWrite = await env.DB.prepare(
+						`UPDATE social_posts SET status = 'reminded', posted_at = ?, error = NULL WHERE id = ? AND status = 'sending' AND error = ?`
 					)
-						.bind(Date.now(), postId)
+						.bind(Date.now(), postId, owner)
 						.run();
 
+					if (receiptWrite.meta.changes !== 1) throw new Error('Reminder receipt ownership lost');
 					console.log(`[Queue] Sent reminder for org post ${postId}`);
 					msg.ack();
 					continue;
@@ -258,13 +290,14 @@ export default {
 				});
 
 				if (!userResponse.ok) {
-					throw new Error(`Failed to get user info: ${await userResponse.text()}`);
+					throw new Error(`Failed to get user info: HTTP ${userResponse.status}`);
 				}
 
 				const userInfo = (await userResponse.json()) as { sub: string };
 				const author = `urn:li:person:${userInfo.sub}`;
 
 				// Post to LinkedIn
+				sendStarted = true;
 				const postResponse = await fetch(`${LINKEDIN_API}/ugcPosts`, {
 					method: 'POST',
 					headers: {
@@ -286,69 +319,86 @@ export default {
 				});
 
 				if (!postResponse.ok) {
-					throw new Error(`LinkedIn post failed: ${await postResponse.text()}`);
+					throw new Error(`LinkedIn post failed: HTTP ${postResponse.status}`);
 				}
 
 				const result = (await postResponse.json()) as { id: string };
+				if (typeof result.id !== 'string' || !result.id)
+					throw new Error('Missing LinkedIn receipt');
 				const linkedInPostId = result.id;
 				const postUrl = `https://www.linkedin.com/feed/update/${linkedInPostId}`;
 
 				console.log(`[Queue] Posted successfully: ${postUrl}`);
 
+				// Update D1 with success
+				const receiptWrite = await env.DB.prepare(
+					`UPDATE social_posts
+					 SET status = 'posted', post_id = ?, post_url = ?, posted_at = ?, error = NULL
+					 WHERE id = ? AND status = 'sending' AND error = ?`
+				)
+					.bind(linkedInPostId, postUrl, Date.now(), postId, owner)
+					.run();
+				if (receiptWrite.meta.changes !== 1) throw new Error('Post receipt ownership lost');
 				// Add comment with link if needed (best practice: links in comments)
 				if (metadata?.commentLink) {
 					try {
-						await fetch(`${LINKEDIN_API}/socialActions/${linkedInPostId}/comments`, {
-							method: 'POST',
-							headers: {
-								Authorization: `Bearer ${token.access_token}`,
-								'Content-Type': 'application/json',
-								'X-Restli-Protocol-Version': '2.0.0'
-							},
-							body: JSON.stringify({
-								actor: author, // Same author as the post (person or organization)
-								message: { text: metadata.commentLink }
-							})
-						});
+						const comment = await fetch(
+							`${LINKEDIN_API}/socialActions/${linkedInPostId}/comments`,
+							{
+								method: 'POST',
+								headers: {
+									Authorization: `Bearer ${token.access_token}`,
+									'Content-Type': 'application/json',
+									'X-Restli-Protocol-Version': '2.0.0'
+								},
+								body: JSON.stringify({
+									actor: author, // Same author as the post (person or organization)
+									message: { text: metadata.commentLink }
+								})
+							}
+						);
+						if (!comment.ok) throw new Error('Comment rejected');
 						console.log(`[Queue] Added comment with link`);
-					} catch (commentError) {
+					} catch {
 						// Non-fatal: log but don't fail the post
-						console.warn(`[Queue] Failed to add comment: ${commentError}`);
+						console.warn('[Queue] Comment delivery uncertain; do not replay the primary post');
 					}
 				}
 
-				// Update D1 with success
-				await env.DB.prepare(
-					`UPDATE social_posts
-					 SET status = 'posted', post_id = ?, post_url = ?, posted_at = ?
-					 WHERE id = ?`
-				)
-					.bind(linkedInPostId, postUrl, Date.now(), postId)
-					.run();
-
 				msg.ack();
 			} catch (error) {
-				const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+				const detail = error instanceof Error ? error.message : 'Unknown error';
+				const permanent =
+					detail.includes('token expired') ||
+					detail.includes('No LinkedIn access token') ||
+					detail.includes('not configured');
+				const errorMessage = sendStarted
+					? 'Provider delivery or receipt uncertain'
+					: permanent
+						? 'Delivery configuration requires operator attention'
+						: 'Preflight failed before provider submission';
 				console.error(`[Queue] Error processing post ${postId}: ${errorMessage}`);
 
-				// Update D1 with error
-				await env.DB.prepare(`UPDATE social_posts SET status = 'failed', error = ? WHERE id = ?`)
-					.bind(errorMessage, postId)
-					.run();
-
-				// Retry if not a permanent error
-				const isPermanentError =
-					errorMessage.includes('expired') ||
-					errorMessage.includes('No LinkedIn access token') ||
-					errorMessage.includes('401');
-
-				if (isPermanentError) {
-					console.log(`[Queue] Permanent error, not retrying: ${errorMessage}`);
-					msg.ack(); // Don't retry permanent errors
-				} else {
-					console.log(`[Queue] Transient error, will retry`);
+				if (!claimed) {
 					msg.retry();
+					continue;
 				}
+				// No retry after entering a side-effecting request: timeouts, HTTP failures,
+				// malformed receipts and receipt writes may all hide an accepted delivery.
+				await env.DB.prepare(
+					`UPDATE social_posts SET status = ?, error = ? WHERE id = ? AND status = 'sending' AND error = ?`
+				)
+					.bind(
+						sendStarted ? 'held' : permanent || msg.attempts >= 3 ? 'failed' : 'queued',
+						sendStarted
+							? `Delivery uncertain; manual reconciliation required: ${errorMessage}`
+							: errorMessage,
+						postId,
+						owner
+					)
+					.run();
+				if (sendStarted || permanent || msg.attempts >= 3) msg.ack();
+				else msg.retry();
 			}
 		}
 	}
