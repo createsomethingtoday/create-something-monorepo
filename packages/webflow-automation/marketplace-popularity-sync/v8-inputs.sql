@@ -18,7 +18,8 @@
 -- One more difference from V7: a site does not count in the sites or conversion
 -- inputs when its workspace got the template through a creator fulfillment link
 -- (see fulfillment_link_orders and site_cohorts). The purchases term already
--- leaves these orders out for the same reason.
+-- leaves these orders out for the same reason. The source of site-plan
+-- conversions also differs from V7 (see first_site_plans).
 --
 -- V7 model notes (unchanged):
 -- 1. Recent paid demand is the primary signal, using 90-day and 365-day purchase ranks.
@@ -174,13 +175,18 @@ site_cohorts as (
       )
 ),
 
+-- First day with a site plan for each site. V7 reads
+-- analytics.webflow.report__plan_object_daily; this dataset reads the
+-- subscription item mart. The mart holds rows with a future record_date, so
+-- only days before today count.
 first_site_plans as (
     select
-        d.site_id,
-        min(d.date_day) as first_conversion_date
-    from analytics.webflow.report__plan_object_daily d
-    where d.plan_object_type = 'site_plan'
-      and d.is_active
+        site_id,
+        min(record_date) as first_conversion_date
+    from prod.mart.mart_subscription_item_daily
+    where plan_object_tier like 'site_plan%'
+      and record_date < current_date
+      and site_id is not null
     group by 1
 ),
 

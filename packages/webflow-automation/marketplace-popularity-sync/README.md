@@ -100,6 +100,9 @@ connection:
   📋 Fulfillment-link Sales (display only: lifetime fulfillment-link orders,
   which never reach `report__template_sales`). **Never** map anything to
   🖌️Popularity Score.
+- The dataset SQL can change in Fivetran with no commit here. Before you paste
+  `v8-inputs.sql` into the dataset, compare it with the live SQL (the dataset's
+  Activity tab shows each change) and bring this file in line first.
 - `SOURCE=airtable` (the `run.sh` default) → `sync.mjs --source airtable` reads those
   fields, adds `100 × dead × 0.10 × percent_rank(beacon 28d sessions)`, and
   writes 🖌️Popularity Score only. Refuses to write if fewer than 5,000 assets
