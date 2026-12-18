@@ -1062,14 +1062,23 @@ var NON_GSAP_BEHAVIOR_PATTERN = new RegExp([
 // Why a script with GSAP in it was still flagged, in words a creator can act
 // on: what the script does besides GSAP, the first line that does it, and the
 // Designer or GSAP way to get the same result. A rule is advisory unless it
-// has `blocking: true`: an advisory rule never changes whether a script passes.
-// A blocking rule fails the script by itself; see findBlockingGsapBehavior.
+// has `blocking`: an advisory rule never changes whether a script passes.
+// `blocking: true` means each match of `pattern` fails the script by itself;
+// a pattern in `blocking` means only that part of the rule does. See
+// findBlockingGsapBehavior.
+// A jQuery setter is a call with an argument: `.text(value)`, `.html(value)`,
+// also when the argument starts on the next line. `.text()` and `.html()`
+// with no argument are reads.
 var GSAP_GUIDANCE_RULES = [
   {
+    // A write through innerHTML or jQuery .html() blocks: it is the same
+    // count-up, or text the script builds itself. Creating elements another
+    // way (createElement, insertAdjacent*, outerHTML, document.write) stays advisory.
     id: "markup",
-    pattern: /createElement\s*\(|\.(?:innerHTML|outerHTML)\s*\+?=(?!=)|insertAdjacent(?:HTML|Element|Text)\s*\(|document\.write(?:ln)?\s*\(/,
+    blocking: /\.innerHTML\s*\+?=(?!=)|\.html\s*\(\s*(?:[^)\s]|$)/,
+    pattern: /createElement\s*\(|\.(?:innerHTML|outerHTML)\s*\+?=(?!=)|\.html\s*\(\s*(?:[^)\s]|$)|insertAdjacent(?:HTML|Element|Text)\s*\(|document\.write(?:ln)?\s*\(/,
     reason: "It creates or writes HTML.",
-    fix: "Build the elements in the Designer and animate them with GSAP."
+    fix: "Build the elements in the Designer and animate them with GSAP. For a counter, let GSAP write the value: gsap.from(el, { textContent: 0, snap: { textContent: 1 } })."
   },
   {
     id: "network-or-storage",
@@ -1089,7 +1098,7 @@ var GSAP_GUIDANCE_RULES = [
     // value (see `fix`), so the script fails however much of it is GSAP.
     id: "text-write",
     blocking: true,
-    pattern: /\.(?:textContent|innerText)\s*\+?=(?!=)/,
+    pattern: /\.(?:textContent|innerText)\s*\+?=(?!=)|\.text\s*\(\s*(?:[^)\s]|$)/,
     reason: "It writes text into the page.",
     fix: "Let GSAP write the value. For a counter, tween textContent and round it with snap: gsap.from(el, { textContent: 0, snap: { textContent: 1 } })."
   },
@@ -1276,15 +1285,18 @@ __name(describeUnapprovedGsapScript, "describeUnapprovedGsapScript");
 // The share-of-GSAP count in findUnacceptedCode passes a script when enough of
 // it is GSAP, so it passed a count-up that writes its own text when the tween
 // and ScrollTrigger settings around the write were long enough (three templates
-// in review, 2026-12-18). A blocking rule does not depend on that share: one executable
-// line that matches fails the script. Comments and the contents of strings are
-// not read. Returns one guidance entry for each blocking rule that matched.
+// in review, 2026-12-18). A blocking rule does not depend on that share: one
+// executable line that matches fails the script. Comments and the contents of
+// strings are not read. Returns one guidance entry for each blocking rule that
+// matched. What blocks: an assignment to textContent, innerText or innerHTML,
+// and a jQuery .text() or .html() call with an argument.
 function findBlockingGsapBehavior(script) {
   const lines = executableLines(script);
   const findings = [];
   for (const rule of GSAP_GUIDANCE_RULES) {
     if (!rule.blocking) continue;
-    const line = lines.find((candidate) => rule.pattern.test(candidate.match));
+    const pattern = rule.blocking === true ? rule.pattern : rule.blocking;
+    const line = lines.find((candidate) => pattern.test(candidate.match));
     if (line) findings.push({ id: rule.id, reason: rule.reason, fix: rule.fix, line: truncateScript(line.text, GSAP_GUIDANCE_LINE_MAX) });
   }
   return findings;

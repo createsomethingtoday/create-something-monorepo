@@ -7,8 +7,9 @@ import { analyseSvgStyles, findProhibitedMarketplaceCustomCode } from '../src/fo
 // must come back with guidance a creator can act on: what the script does
 // besides GSAP, the line that does it, and the Designer or GSAP way to do the
 // same thing. Guidance is advisory: it must never change pass or fail. The
-// one exception is a rule with `blocking: true` (a text write): it fails a
-// script that the share-of-GSAP count passes.
+// one exception is a rule with `blocking` (a write of text or HTML: textContent,
+// innerText, innerHTML, jQuery .text() and .html()): it fails a script that
+// the share-of-GSAP count passes.
 
 const source = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
 const start = source.indexOf('var IX2_REJECTION_MESSAGE');
@@ -168,8 +169,48 @@ assert.equal(notAWriteResult.details.flaggedCode.length, 0);
 // check does not replace it.
 assert.deepEqual(Array.from(sandbox.findBlockingGsapBehavior(countUp), (entry) => entry.id), ['text-write']);
 assert.deepEqual(Array.from(sandbox.findBlockingGsapBehavior(gsapOnlyCountUp)), []);
-// Only the text write blocks. Each other rule stays advisory.
-assert.deepEqual(Array.from(sandbox.findBlockingGsapBehavior("el.innerHTML = '<b>x</b>';\nsetTimeout(run, 100);\nbox.classList.add('on');\nel.style.color = 'red';")), []);
+
+// The same count-up through innerHTML, jQuery .text() and jQuery .html() fails too.
+const ownWrite = 'element.textContent = counter.value.toFixed(0);';
+for (const [write, id] of [
+  ['element.innerHTML = counter.value.toFixed(0);', 'markup'],
+  ["element.innerHTML += '<b>' + counter.value.toFixed(0) + '</b>';", 'markup'],
+  ['$(element).text(counter.value.toFixed(0));', 'text-write'],
+  ['jQuery(element).text(function () { return counter.value.toFixed(0); });', 'text-write'],
+  ['$(element).html(counter.value.toFixed(0));', 'markup'],
+  ["$(element).text('');", 'text-write'],
+  // The argument starts on the next line.
+  ['$(element).text(\n          counter.value.toFixed(0)\n        );', 'text-write']
+]) {
+  const script = denseCountUp.replace(ownWrite, write);
+  assert.ok(script.includes(write), `fixture: ${write}`);
+  const result = run(script);
+  assert.equal(result.passed, false, write);
+  assert.deepEqual(ids(result), [id], write);
+  assert.equal(mixed(result)[0].guidance[0].line, write.split('\n')[0].trim(), write);
+  assert.match(mixed(result)[0].guidance[0].fix, /snap: \{ textContent: 1 \}/, write);
+}
+// A read is not a write: a jQuery getter has no argument, and innerHTML or
+// outerHTML on the right of an assignment or in a comparison is a read.
+for (const read of [
+  'const label = $(element).text();',
+  'const saved = $(element).html();',
+  'const saved = element.innerHTML;',
+  'if (element.innerHTML === "") return;',
+  "const note = '$(el).text(value) and el.innerHTML = value';",
+  '// $(element).html(counter.value);'
+]) {
+  const script = denseCountUp.replace(ownWrite, read);
+  assert.ok(script.includes(read), `fixture: ${read}`);
+  const result = run(script);
+  assert.equal(result.passed, true, read);
+  assert.equal(result.details.flaggedCode.length, 0, read);
+}
+// Only these writes block. Each other rule, and the other ways to create
+// elements in the markup rule, stay advisory.
+assert.deepEqual(Array.from(sandbox.findBlockingGsapBehavior("const node = document.createElement('span');\nel.insertAdjacentHTML('beforeend', '<b>x</b>');\nel.outerHTML = '<b>x</b>';\nsetTimeout(run, 100);\nbox.classList.add('on');\nel.style.color = 'red';\nconst body = await response.text();")), []);
+// A script the count already flags names a jQuery write in its guidance.
+assert.deepEqual(Array.from(sandbox.describeUnapprovedGsapScript('$(el).text(value);\n$(el).html(value);'), (entry) => entry.id), ['markup', 'text-write']);
 
 // A one-time gsap.set with values read from the page: no motion.
 const staticMask = `/*
