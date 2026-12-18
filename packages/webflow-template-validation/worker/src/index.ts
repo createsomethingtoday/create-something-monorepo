@@ -62,7 +62,7 @@ import { compareVersions } from './version-compare';
 import { STORED_CATEGORY_LIMIT, buildAnswer, evaluateReplyGate, parseMinRuleset, parsePolicy, parseUntagged, type ReplyGateAnswer } from './reply-gate';
 
 const REVIEW_SNIPPET_VERSION = '0.3.0';
-const WORKER_VERSION = '2.37.0';
+const WORKER_VERSION = '2.38.0';
 
 /**
  * Oldest Template CLI that may record a result. Part of the rules run inside
