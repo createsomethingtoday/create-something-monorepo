@@ -44,7 +44,7 @@ async function start() {
 
   mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
   const secretName =
-    process.env.CODEX_PRESENCE_OPENAI_SECRET_NAME?.trim() || 'WEBFLOW_OPENAI_API_KEY';
+    process.env.CODEX_PRESENCE_OPENAI_SECRET_NAME?.trim() || 'OPENAI_API_KEY_PERSONAL';
   const pairingToken = randomBytes(32).toString('base64url');
   const installUrl = `${publicOrigin}/?service=${encodeURIComponent(publicOrigin)}&token=${encodeURIComponent(pairingToken)}`;
 
@@ -173,7 +173,7 @@ async function daemon() {
 
 function loadInfisicalSecret(secretName) {
   const environment = process.env.CODEX_PRESENCE_INFISICAL_ENV?.trim() || 'prod';
-  const secretPath = process.env.CODEX_PRESENCE_INFISICAL_PATH?.trim() || '/';
+  const secretPath = process.env.CODEX_PRESENCE_INFISICAL_PATH?.trim() || '/canon-slack';
   const result = spawnSync(
     infisicalBinary,
     [
