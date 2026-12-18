@@ -15,6 +15,12 @@
 -- and FULFILLMENT_LINK_SALES -> 📋 Fulfillment-link Sales.
 -- Do NOT map popularity_score — sync.mjs owns 🖌️Popularity Score.
 --
+-- One more difference from V7: a site does not count in the sites or conversion
+-- inputs when its workspace got the template through a creator fulfillment link
+-- (see fulfillment_link_orders and site_cohorts). The purchases term already
+-- leaves these orders out for the same reason. The source of site-plan
+-- conversions also differs from V7 (see first_site_plans).
+--
 -- V7 model notes (unchanged):
 -- 1. Recent paid demand is the primary signal, using 90-day and 365-day purchase ranks.
 -- 2. Lifetime demand remains available as a front-end tiebreaker, not the main score.
@@ -130,6 +136,26 @@ purchase_metrics as (
     group by 1
 ),
 
+-- Delivered orders through creator fulfillment links: the buyer paid the creator
+-- on another platform (or got the link at no cost) and Webflow only delivered the
+-- template. One row for each order; customer_id is the workspace that owns the
+-- template through the link.
+fulfillment_link_orders as (
+    select
+        o.customer_id as workspace_id,
+        p.resource_id as template_id
+    from analytics.webflow.marketplace_orders o
+    join analytics.webflow.marketplace_products p
+        on o.marketplace_product_id = p.document_id
+    where p.resource_type = 'Template'
+      and o.status = 'delivered'
+      and o.template_fulfillment_code_id is not null
+),
+
+-- A link costs the creator nothing to make and the user nothing to use, so a
+-- site in a workspace that owns the template through a link is not an
+-- independent usage signal. Such sites stay out of every site input (sites
+-- created, matured sites, conversions), first use and later uses alike.
 site_cohorts as (
     select
         s.site_id,
@@ -141,15 +167,26 @@ site_cohorts as (
     where s.is_not_orphaned_site
       and not s.was_deleted
       and not s.is_preview
+      and not exists (
+          select 1
+          from fulfillment_link_orders flo
+          where flo.workspace_id = s.workspace_id
+            and flo.template_id = s.template_of
+      )
 ),
 
+-- First day with a site plan for each site. V7 reads
+-- analytics.webflow.report__plan_object_daily; this dataset reads the
+-- subscription item mart. The mart holds rows with a future record_date, so
+-- only days before today count.
 first_site_plans as (
     select
-        d.site_id,
-        min(d.date_day) as first_conversion_date
-    from analytics.webflow.report__plan_object_daily d
-    where d.plan_object_type = 'site_plan'
-      and d.is_active
+        site_id,
+        min(record_date) as first_conversion_date
+    from prod.mart.mart_subscription_item_daily
+    where plan_object_tier like 'site_plan%'
+      and record_date < current_date
+      and site_id is not null
     group by 1
 ),
 
@@ -262,20 +299,14 @@ template_popularity as (
     cross join params p
 ),
 
--- Sales through creator fulfillment links: the buyer paid the creator on another
--- platform and Webflow only delivered the template, so these orders never reach
--- report__template_sales and are absent from cumulative_purchases/revenue.
--- Display only; not a popularity input.
+-- Sales through creator fulfillment links never reach report__template_sales and
+-- are absent from cumulative_purchases/revenue. Display only; not a popularity
+-- input.
 fulfillment_metrics as (
     select
-        p.resource_id as fulfillment_template_id,
+        template_id as fulfillment_template_id,
         count(*) as fulfillment_link_sales
-    from analytics.webflow.marketplace_orders o
-    join analytics.webflow.marketplace_products p
-        on o.marketplace_product_id = p.document_id
-    where p.resource_type = 'Template'
-      and o.status = 'delivered'
-      and o.template_fulfillment_code_id is not null
+    from fulfillment_link_orders
     group by 1
 )
 
