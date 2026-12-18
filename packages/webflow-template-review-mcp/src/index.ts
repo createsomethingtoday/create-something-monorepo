@@ -11,6 +11,7 @@ import { registerTools } from './tools.js';
 import { parseZendeskGroupId, ZendeskClient } from './zendesk.js';
 import { validationConfigFromEnv } from './validation.js';
 import { buildPlagiarismCaseStore } from './plagiarism-notices.js';
+import { buildCreatorBanReader } from './plagiarism-standing.js';
 import { buildReviewCommentsClient } from './review-comments.js';
 
 function requireEnv(name: string): string {
@@ -70,6 +71,8 @@ async function main() {
           tableId: process.env.PLAGIARISM_CASES_TABLE_ID,
           templatesTableId: process.env.PLAGIARISM_TEMPLATES_TABLE_ID,
         }),
+      getCreatorBans: () => buildCreatorBanReader({ apiKey }),
+      plagiarismRepeatRuleFrom: process.env.PLAGIARISM_REPEAT_RULE_FROM,
     },
   );
   registerPrompts(server);

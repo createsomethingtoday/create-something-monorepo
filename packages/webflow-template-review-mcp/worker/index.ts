@@ -32,6 +32,7 @@ import {
 import { registerTools } from '../src/tools.js';
 import { parseZendeskGroupId, ZendeskClient } from '../src/zendesk.js';
 import { buildPlagiarismCaseStore } from '../src/plagiarism-notices.js';
+import { buildCreatorBanReader } from '../src/plagiarism-standing.js';
 import { buildReviewCommentsClient } from '../src/review-comments.js';
 import { handleThumbnailProxyRequest, THUMBNAIL_PROXY_PATH } from '../src/thumbnail-proxy.js';
 import {
@@ -134,6 +135,11 @@ interface Env {
   PLAGIARISM_CASES_TABLE_ID?: string;
   /** Synced template table that a case links, in the same base; unset = "🏗️Templates Sync". */
   PLAGIARISM_TEMPLATES_TABLE_ID?: string;
+  /**
+   * The date the plagiarism repeat rule took effect (YYYY-MM-DD). Unset = the rule is not in effect: a creator's
+   * standing informs the reviewer and reports no action as due.
+   */
+  PLAGIARISM_REPEAT_RULE_FROM?: string;
   /** cms:write site token for the Marketplace site (secret) — enables delist/relist. Infisical dev /webflow/template-marketplace TEMPLATE_MARKETPLACE. */
   MARKETPLACE_CMS_TOKEN?: string;
 }
@@ -232,6 +238,8 @@ export class WebflowTemplateReviewMCP extends McpAgent<Env, unknown, RequestProp
             tableId: this.env.PLAGIARISM_CASES_TABLE_ID,
             templatesTableId: this.env.PLAGIARISM_TEMPLATES_TABLE_ID,
           }),
+        getCreatorBans: () => buildCreatorBanReader({ apiKey: this.env.AIRTABLE_API_KEY }),
+        plagiarismRepeatRuleFrom: this.env.PLAGIARISM_REPEAT_RULE_FROM,
         ...(this.env.BROWSER
           ? {
               screenshotCapture: {

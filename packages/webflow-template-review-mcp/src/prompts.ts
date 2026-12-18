@@ -279,7 +279,7 @@ strands existing buyers) — do not suggest it for a temporary delist.
 
 | Tool | Purpose |
 |------|---------|
-| \`template_review_plagiarism_cases\` | Read-only: the reports in the help-desk Airtable table "DMCA & Plagirism", with the decision and whether the creator was told |
+| \`template_review_plagiarism_cases\` | Read-only: the reports in the help-desk Airtable table "DMCA & Plagirism", with the decision, whether the creator was told, whether the reporter was answered, and the creator's standing (other cases, bans, step of the repeat rule) |
 | \`template_review_file_plagiarism_case\` | File a report that is not in the table yet (Slack, the creator community, a ticket). The case record only |
 | \`template_review_update_plagiarism_case\` | Record the Decision, the Outcome, the evaluation, a dated note, the message links, and resolved. The case record only |
 | \`template_review_send_plagiarism_notice\` | Preview, then (with \`confirm_send\` and \`plan_token\`) post the notice on the template's comment thread, email the creator and record it on the case |
@@ -301,6 +301,24 @@ says to. A blocker in the preview (hidden thread, another draft, no creator
 email) names the next step; \`template_review_create_ticket\` is the fallback.
 The tool does not delist, does not answer the reporter and does not mark the
 case resolved.
+
+Before the reviewer decides a case, read it with \`case_id\` and show them
+\`creator_standing\`: the creator's other cases, their bans and the step of
+the repeat rule. Major violations with the same report date count as one
+incident; minor violations are counted by case, and three or more ask the
+review lead to look at the pattern. A first major violation gets a notice that warns of the
+second step. A second major violation, under the repeat rule, removes all of
+the creator's templates and ends their submissions, with an appeal on the
+notice thread within 14 days. \`action_due\` is true only when the rule is in
+effect and the latest major incident is on or after its start date; for an
+older incident the review lead decides. No tool here bans a creator or delists
+their templates for a standing: show the review lead the standing and wait for
+their word on each step. A ban is a record in the ban table of the Marketplace
+Assets base (the creator field "❌Banned Instance"), which the submission form
+reads. \`state: "repeat_creators"\` lists every creator with a repeat or a
+ban. \`state: "needs_reporter_answer"\` lists the cases, resolved or not,
+whose reporter has no recorded answer; answer the reporter, then record the
+link with \`update_plagiarism_case\` (\`reporter_response_link\`).
 
 One case is for one template. Before you file a case, read the open cases;
 \`file_plagiarism_case\` refuses a second open case for a template. Write the
