@@ -25,6 +25,15 @@ import {
   type ReviewComment,
   type ReviewCommentsClient,
 } from './review-comments.js';
+import {
+  creatorStanding,
+  readCreatorBans,
+  repeatCreators,
+  reporterAnswerState,
+  sameName,
+  standingOptions,
+  type CreatorStandingConfig,
+} from './plagiarism-standing.js';
 import type { ReviewerProfile } from './reviewer-directory.js';
 import { DEFAULT_AIRTABLE_BASE_ID, TABLE_IDS } from './schema.js';
 
@@ -393,7 +402,7 @@ export function buildPlagiarismCaseStore(options: PlagiarismCaseStoreBuildOption
   return apiKey ? new AirtablePlagiarismCaseStore({ ...storeOptions, apiKey }) : null;
 }
 
-export interface PlagiarismNoticeConfig {
+export interface PlagiarismNoticeConfig extends CreatorStandingConfig {
   /** Returns null when no Airtable key is set; the tools then fail closed. */
   getCaseStore?: () => PlagiarismCaseStore | null;
   /** Returns null when the review comments service is not configured; the send then fails closed. */
@@ -463,6 +472,7 @@ export function describeCase(entry: PlagiarismCase, options: { full?: boolean; t
     resolved: entry.resolved,
     offender_notice: offenderNoticeState(entry),
     offender_message_link: entry.offenderMessageLink,
+    reporter_answer: reporterAnswerState(entry),
     reporter_response_link: entry.reporterResponseLink,
     owner: entry.owner,
     offending_url: entry.offendingUrl,
@@ -473,9 +483,7 @@ export function describeCase(entry: PlagiarismCase, options: { full?: boolean; t
   };
 }
 
-export function sameName(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
-}
+export { sameName };
 
 /** The dashboard hides a round in a "(No Notification)" status, so a notice there would reach nobody. */
 function isSilentStatus(status: string | undefined): boolean {
@@ -530,37 +538,75 @@ export function registerPlagiarismNoticeTools(
 
   server.tool(
     'template_review_plagiarism_cases',
-    'Read-only: plagiarism and copyright reports about Marketplace templates, newest first, from the help-desk Airtable table "DMCA & Plagirism" (base Asset Operations Scratch; the public report form and the help-desk triage write there). Each case gives the reported template, the creator, the review team\'s decision and outcome, and offender_notice: needed (no message to the creator is recorded, and a violation is decided or the template was delisted or the creator banned), sent, awaiting_decision, or not_required. state "needs_notice" lists open cases that wait for a notice; "open" (default) lists cases not marked resolved; "all" lists every case. Pass case_id to read one case in full, with the reporter\'s address. Never give a reporter\'s address or the text of a report to the reported creator. To file a report that is not in the table yet, use template_review_file_plagiarism_case; to record the decision, the evaluation or a note, use template_review_update_plagiarism_case; to notify the creator, use template_review_send_plagiarism_notice. Requires a mapped reviewer identity.',
+    'Read-only: plagiarism and copyright reports about Marketplace templates, newest first, from the help-desk Airtable table "DMCA & Plagirism" (base Asset Operations Scratch; the public report form and the help-desk triage write there). Each case gives the reported template, the creator, the review team\'s decision and outcome, offender_notice: needed (no message to the creator is recorded, and a violation is decided or the template was delisted or the creator banned), sent, awaiting_decision, or not_required, and reporter_answer: needed (the team decided or acted, the case holds the reporter\'s address, and no answer to the reporter is recorded), sent, awaiting_decision, or no_address. state "needs_notice" lists open cases that wait for a notice; "needs_reporter_answer" lists every case, resolved or not, whose reporter has no recorded answer; "open" (default) lists cases not marked resolved; "all" lists every case. state "repeat_creators" lists creators, not cases: each creator with two or more major incidents, three or more minor violations, or a ban, with the step of the repeat rule and action_due. creator limits a case list to one creator and adds that creator\'s standing. Pass case_id to read one case in full, with the reporter\'s address and creator_standing for each creator of the case: the creator\'s other cases, their bans (from the ban table of the Marketplace Assets base, which the submission form enforces) and the step of the repeat rule. Read creator_standing before a Decision is recorded. A standing reads only: action_due says what the rule asks for, and a person takes each action. Never give a reporter\'s address or the text of a report to the reported creator. To file a report that is not in the table yet, use template_review_file_plagiarism_case; to record the decision, the evaluation or a note, use template_review_update_plagiarism_case; to notify the creator, use template_review_send_plagiarism_notice. Requires a mapped reviewer identity.',
     {
       case_id: recordIdSchema.optional().describe('One case, read in full.'),
-      state: z.enum(['needs_notice', 'open', 'all']).default('open'),
+      state: z.enum(['needs_notice', 'needs_reporter_answer', 'repeat_creators', 'open', 'all']).default('open'),
+      creator: z.string().min(1).max(200).optional().describe('A creator name as the case holds it. Limits a case list to this creator, in every state but "repeat_creators".'),
       limit: z.number().int().min(1).max(100).default(25),
       text_chars: z.number().int().min(80).max(20_000).default(400).describe('Longest offense or reference text in a list answer.'),
     },
-    async ({ case_id, state, limit, text_chars }) => {
+    async ({ case_id, state, creator, limit, text_chars }) => {
       try {
         requireReviewer(getReviewer);
         const store = requireStore(config);
         if (case_id) {
           const entry = await store.get(case_id);
           if (!entry) throw new PlagiarismNoticeError('PLAGIARISM_CASE_NOT_FOUND', 'No plagiarism case has this record id.', 404, { case_id });
-          return jsonContent({ ok: true, data: describeCase(entry, { full: true }) });
+          const [cases, bans] = await Promise.all([store.list(), readCreatorBans(config)]);
+          return jsonContent({
+            ok: true,
+            data: {
+              ...describeCase(entry, { full: true }),
+              creator_standing: entry.violatingCreators.map((name) => creatorStanding(name, cases, standingOptions(config, bans))),
+            },
+          });
         }
         const all = await store.list();
         const open = all.filter((entry) => !entry.resolved);
         const needsNotice = open.filter((entry) => offenderNoticeState(entry) === 'needed');
-        const selected = state === 'all' ? all : state === 'needs_notice' ? needsNotice : open;
+        const needsReporterAnswer = all.filter((entry) => reporterAnswerState(entry) === 'needed');
+        const totals = {
+          all: all.length,
+          open: open.length,
+          needs_notice: needsNotice.length,
+          needs_reporter_answer: needsReporterAnswer.length,
+          awaiting_decision: open.filter((entry) => offenderNoticeState(entry) === 'awaiting_decision').length,
+        };
+        if (state === 'repeat_creators' || creator) {
+          const options = standingOptions(config, await readCreatorBans(config));
+          if (state === 'repeat_creators') {
+            const standings = repeatCreators(all, options);
+            return jsonContent({
+              ok: true,
+              state,
+              count: standings.length,
+              returned: Math.min(standings.length, limit),
+              totals: { ...totals, repeat_creators: standings.length, creator_action_due: standings.filter((standing) => standing.repeat_rule.action_due).length },
+              data: standings.slice(0, limit),
+            });
+          }
+          const name = creator as string;
+          const pool = state === 'all' ? all : state === 'needs_notice' ? needsNotice : state === 'needs_reporter_answer' ? needsReporterAnswer : open;
+          const selected = pool.filter((entry) => entry.violatingCreators.some((other) => sameName(other, name)));
+          return jsonContent({
+            ok: true,
+            state,
+            creator: name,
+            count: selected.length,
+            returned: Math.min(selected.length, limit),
+            totals,
+            creator_standing: creatorStanding(name, all, options),
+            data: selected.slice(0, limit).map((entry) => describeCase(entry, { textChars: text_chars })),
+          });
+        }
+        const selected = state === 'all' ? all : state === 'needs_notice' ? needsNotice : state === 'needs_reporter_answer' ? needsReporterAnswer : open;
         return jsonContent({
           ok: true,
           state,
           count: selected.length,
           returned: Math.min(selected.length, limit),
-          totals: {
-            all: all.length,
-            open: open.length,
-            needs_notice: needsNotice.length,
-            awaiting_decision: open.filter((entry) => offenderNoticeState(entry) === 'awaiting_decision').length,
-          },
+          totals,
           data: selected.slice(0, limit).map((entry) => describeCase(entry, { textChars: text_chars })),
         });
       } catch (error) {

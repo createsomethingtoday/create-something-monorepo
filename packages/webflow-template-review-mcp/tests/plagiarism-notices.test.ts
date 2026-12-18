@@ -327,7 +327,7 @@ test('the case list filters by state and leaves out the reporter address', async
   const { handlers } = setup({ cases });
   const open = payload(await handlers.get(CASES)!({ state: 'open', limit: 25, text_chars: 400 }));
   assert.equal(open.count, 3);
-  assert.deepEqual(open.totals, { all: 4, open: 3, needs_notice: 1, awaiting_decision: 1 });
+  assert.deepEqual(open.totals, { all: 4, open: 3, needs_notice: 1, needs_reporter_answer: 3, awaiting_decision: 1 });
   assert.deepEqual(open.data.map((entry: Answer) => entry.offender_notice), ['needed', 'awaiting_decision', 'sent']);
   assert.equal('reporter_email' in open.data[0], false);
 
