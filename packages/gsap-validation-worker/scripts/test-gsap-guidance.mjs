@@ -6,7 +6,9 @@ import { analyseSvgStyles, findProhibitedMarketplaceCustomCode } from '../src/fo
 // A script that uses GSAP but fails "Mixed GSAP usage with unapproved code"
 // must come back with guidance a creator can act on: what the script does
 // besides GSAP, the line that does it, and the Designer or GSAP way to do the
-// same thing. Guidance is advisory: it must never change pass or fail.
+// same thing. Guidance is advisory: it must never change pass or fail. The
+// one exception is a rule with `blocking: true` (a text write): it fails a
+// script that the share-of-GSAP count passes.
 
 const source = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
 const start = source.indexOf('var IX2_REJECTION_MESSAGE');
@@ -84,6 +86,90 @@ gsap.utils.toArray('[count-up]').forEach((el) => {
   });
 });`;
 assert.equal(run(gsapOnlyCountUp).passed, true, 'the GSAP-only count-up named in the guidance must pass');
+
+// A text write fails the script whatever share of the script is GSAP. With
+// long tween and ScrollTrigger settings around the write, the count passed
+// these two count-ups.
+const denseCountUp = `document.addEventListener('DOMContentLoaded', function() {
+  if (typeof gsap === 'undefined') return;
+  gsap.registerPlugin(ScrollTrigger);
+  const counters = document.querySelectorAll('[data-count]');
+  if (!counters.length) return;
+  counters.forEach(function(element) {
+    const target = parseFloat(element.getAttribute('data-count'));
+    if (isNaN(target)) return;
+    const counter = { value: 0 };
+    gsap.to(counter, {
+      value: target,
+      duration: 2,
+      ease: "power2.out",
+      scrollTrigger: {
+        trigger: element,
+        start: "top 85%",
+        once: true
+      },
+      onUpdate: function() {
+        element.textContent = counter.value.toFixed(0);
+      }
+    });
+  });
+});`;
+const denseResult = run(denseCountUp);
+assert.equal(denseResult.passed, false, 'a count-up that writes its own text fails, however much of the script is GSAP');
+assert.equal(denseResult.details.validGsapUsage.length, 0);
+assert.deepEqual(ids(denseResult), ['text-write']);
+assert.equal(mixed(denseResult)[0].guidance[0].line, 'element.textContent = counter.value.toFixed(0);');
+assert.deepEqual(Array.from(mixed(denseResult)[0].flaggedCode), ['element.textContent = counter.value.toFixed(0);']);
+assert.match(mixed(denseResult)[0].guidance[0].fix, /snap: \{ textContent: 1 \}/);
+
+// The tween already writes innerText; the extra write in onUpdate is the script's own.
+const tweenPlusWrite = `gsap.registerPlugin(ScrollTrigger);
+document.querySelectorAll(".counter").forEach(counter => {
+  const targetValue = Number(counter.getAttribute("data-target"));
+  gsap.fromTo(counter,
+    { innerText: 0 },
+    {
+      innerText: targetValue,
+      duration: 2,
+      ease: "power1.out",
+      snap: { innerText: 1 },
+      scrollTrigger: {
+        trigger: counter,
+        start: "top 80%",
+        once: true
+      },
+      onUpdate: function () {
+        counter.innerText = Math.floor(counter.innerText);
+      }
+    }
+  );
+});`;
+const tweenPlusWriteResult = run(tweenPlusWrite);
+assert.equal(tweenPlusWriteResult.passed, false);
+assert.deepEqual(ids(tweenPlusWriteResult), ['text-write']);
+assert.equal(mixed(tweenPlusWriteResult)[0].guidance[0].line, 'counter.innerText = Math.floor(counter.innerText);');
+// The same script with no write of its own: GSAP writes the value, so it passes.
+const tweenOnly = tweenPlusWrite.replace(/,\s*onUpdate: function \(\) \{[^}]*\}/, '');
+assert.ok(!tweenOnly.includes('onUpdate'), 'fixture: the write is removed');
+assert.equal(run(tweenOnly).passed, true, 'the tween with snap and no write of its own passes');
+
+// A blocking rule reads executable code only: a text write in a comment or
+// inside a string does not fail a script, and a read of the text is not a write.
+const notAWrite = denseCountUp.replace(
+  'element.textContent = counter.value.toFixed(0);',
+  "// element.textContent = counter.value.toFixed(0);\n        const label = element.textContent.trim(); const note = 'el.textContent = value';"
+);
+assert.ok(notAWrite.includes('const note'), 'fixture: the write is replaced');
+const notAWriteResult = run(notAWrite);
+assert.equal(notAWriteResult.passed, true, 'a comment, a string and a read are not a text write');
+assert.equal(notAWriteResult.details.flaggedCode.length, 0);
+
+// A script the count already flags keeps its full guidance: the blocking
+// check does not replace it.
+assert.deepEqual(Array.from(sandbox.findBlockingGsapBehavior(countUp), (entry) => entry.id), ['text-write']);
+assert.deepEqual(Array.from(sandbox.findBlockingGsapBehavior(gsapOnlyCountUp)), []);
+// Only the text write blocks. Each other rule stays advisory.
+assert.deepEqual(Array.from(sandbox.findBlockingGsapBehavior("el.innerHTML = '<b>x</b>';\nsetTimeout(run, 100);\nbox.classList.add('on');\nel.style.color = 'red';")), []);
 
 // A one-time gsap.set with values read from the page: no motion.
 const staticMask = `/*

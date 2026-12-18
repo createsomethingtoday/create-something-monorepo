@@ -764,7 +764,19 @@ function validateGsapUsage(html, pageUrl, customPatterns = []) {
         }
       }
       const unacceptedCode = findUnacceptedCode(script, acceptedPatterns);
-      if (unacceptedCode.length === 0) {
+      // Checked only when the count passes, so a script the count already
+      // flags keeps the same finding and guidance as before.
+      const blockingBehavior = unacceptedCode.length === 0 ? findBlockingGsapBehavior(script) : [];
+      if (blockingBehavior.length > 0) {
+        // Same message as the count's finding, so each caller shows it the
+        // same way. The guidance names only what failed the script.
+        results.flaggedCode.push({
+          scriptIndex: index,
+          message: "Mixed GSAP usage with unapproved code",
+          flaggedCode: blockingBehavior.map((entry) => entry.line),
+          guidance: blockingBehavior
+        });
+      } else if (unacceptedCode.length === 0) {
         results.validGsapUsage.push({
           scriptIndex: index,
           message: "Valid GSAP usage detected"
@@ -1049,8 +1061,9 @@ var NON_GSAP_BEHAVIOR_PATTERN = new RegExp([
 ].join("|"));
 // Why a script with GSAP in it was still flagged, in words a creator can act
 // on: what the script does besides GSAP, the first line that does it, and the
-// Designer or GSAP way to get the same result. Advisory only: it never changes
-// whether a script passes.
+// Designer or GSAP way to get the same result. A rule is advisory unless it
+// has `blocking: true`: an advisory rule never changes whether a script passes.
+// A blocking rule fails the script by itself; see findBlockingGsapBehavior.
 var GSAP_GUIDANCE_RULES = [
   {
     id: "markup",
@@ -1071,7 +1084,11 @@ var GSAP_GUIDANCE_RULES = [
     fix: "Use a GSAP timeline, a tween delay, or gsap.delayedCall."
   },
   {
+    // A script that writes the text itself is custom code with GSAP as its
+    // clock: a count-up that sets the number in onUpdate. GSAP can write the
+    // value (see `fix`), so the script fails however much of it is GSAP.
     id: "text-write",
+    blocking: true,
     pattern: /\.(?:textContent|innerText)\s*\+?=(?!=)/,
     reason: "It writes text into the page.",
     fix: "Let GSAP write the value. For a counter, tween textContent and round it with snap: gsap.from(el, { textContent: 0, snap: { textContent: 1 } })."
@@ -1123,9 +1140,9 @@ var GSAP_GUIDANCE_MAX = 4;
 // the same line with the contents of string and template literals blanked, so
 // a rule never fires on words inside a message or a code example. Short
 // identifier-like literals ('style', 'resize', 'aria-expanded') are kept in
-// `match` because rules read them as arguments. Used for guidance only, never
-// for the pass or fail decision; a regex literal that contains a quote or a
-// comment marker can be misread.
+// `match` because rules read them as arguments. Used for guidance and for the
+// blocking rules. Limit: a regex literal that contains a quote or a comment
+// marker can be misread, and a rule can then miss code on that line.
 function executableLines(script) {
   const source = String(script || "");
   let text = "";
@@ -1256,6 +1273,23 @@ function describeUnapprovedGsapScript(script) {
   return guidance;
 }
 __name(describeUnapprovedGsapScript, "describeUnapprovedGsapScript");
+// The share-of-GSAP count in findUnacceptedCode passes a script when enough of
+// it is GSAP, so it passed a count-up that writes its own text when the tween
+// and ScrollTrigger settings around the write were long enough (three templates
+// in review, 2026-12-18). A blocking rule does not depend on that share: one executable
+// line that matches fails the script. Comments and the contents of strings are
+// not read. Returns one guidance entry for each blocking rule that matched.
+function findBlockingGsapBehavior(script) {
+  const lines = executableLines(script);
+  const findings = [];
+  for (const rule of GSAP_GUIDANCE_RULES) {
+    if (!rule.blocking) continue;
+    const line = lines.find((candidate) => rule.pattern.test(candidate.match));
+    if (line) findings.push({ id: rule.id, reason: rule.reason, fix: rule.fix, line: truncateScript(line.text, GSAP_GUIDANCE_LINE_MAX) });
+  }
+  return findings;
+}
+__name(findBlockingGsapBehavior, "findBlockingGsapBehavior");
 var GSAP_WIRING_LISTENER_EVENTS = "DOMContentLoaded|load|click|resize|mouseenter|mouseleave|pointerenter|pointerleave";
 var GSAP_WIRING_CALLBACK = String.raw`(?:\(?[\w$\s,]*\)?\s*=>|function\s*[\w$]*\s*\([\w$\s,]*\))`;
 // Tween vars GSAP treats as data. A key outside this list could name a
