@@ -1,5 +1,7 @@
 # Webflow Way Validator (MVP)
 
+> **Frozen copy.** Since commit `b5e10da1b`, the source of this package is in a private repository of its owner. Do not change this copy and do not deploy from it: the validation worker, the CLI package that it serves and the Designer App are released from the source. It stays in this repository until its removal. The check "Frozen copy" fails on a pull request that changes a frozen path.
+
 Monorepo home: `packages/webflow-template-validation/`.
 
 This package now preserves the validator's three surfaces together:

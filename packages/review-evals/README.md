@@ -1,6 +1,6 @@
 # Review evals
 
-> **Frozen copy.** Since commit `de71dea04`, the source of this package is in a private repository of its owner. Do not change this copy and do not deploy from it. It stays in this repository until its removal. The check "Review MCP frozen copy" fails on a pull request that changes a frozen path.
+> **Frozen copy.** Since commit `de71dea04`, the source of this package is in a private repository of its owner. Do not change this copy and do not deploy from it. It stays in this repository until its removal. The check "Frozen copy" fails on a pull request that changes a frozen path.
 
 One eval harness for the Template Review MCP and the App Review MCP. The pattern is that of
 [openai/evals](https://github.com/openai/evals): a registry in YAML, samples in JSONL, eval classes, and
