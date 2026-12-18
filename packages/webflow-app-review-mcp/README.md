@@ -1,5 +1,7 @@
 # Webflow App Review MCP
 
+> **Frozen copy.** Since commit `de71dea04`, the source of this package is in a private repository of its owner. Do not change this copy and do not deploy from it. It stays in this repository until its removal. The check "Review MCP frozen copy" fails on a pull request that changes a frozen path.
+
 Remote MCP server for Webflow App Review workflows and the Airtable-backed Webflow Governance & Transparency database.
 
 ## Scope

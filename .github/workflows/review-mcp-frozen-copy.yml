@@ -1,0 +1,20 @@
+name: Review MCP frozen copy
+# The Template Review MCP, the App Review MCP and their eval harness are frozen copies in this repository.
+# Their source is in a private repository of their owner. This check fails when a pull request changes a
+# frozen path, so that the change goes to the source instead. It is not a required check: the owner can
+# merge a deliberate sync of the files that packages/webflow-template-validation builds from.
+on:
+  pull_request:
+    paths:
+      - 'packages/review-evals/**'
+      - 'packages/webflow-template-review-mcp/**'
+      - 'packages/webflow-app-review-mcp/**'
+      - '!packages/*/README.md'
+permissions: {}
+jobs:
+  frozen:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::This pull request changes a frozen copy (packages/webflow-template-review-mcp, packages/webflow-app-review-mcp or packages/review-evals). Make the change in the source repository of the package. The README of each package has the notice."
+          exit 1
