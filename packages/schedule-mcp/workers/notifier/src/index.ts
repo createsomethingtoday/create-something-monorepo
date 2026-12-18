@@ -19,7 +19,7 @@ interface Env {
 
 interface NotificationMessage {
   notification_id: string;
-  phone: string;  // kept for log compatibility — delivery goes to email
+  phone: string; // kept for log compatibility — delivery goes to email
   email: string;
   message: string;
   member_id: string;
@@ -31,17 +31,24 @@ interface NotificationMessage {
 // =============================================================================
 
 async function handleFetch(request: Request, env: Env): Promise<Response> {
-  return new Response(JSON.stringify({
-    name: 'schedule-notifier',
-    version: '1.1.0',
-    description: 'Email notification worker for Schedule MCP (via Resend)',
-    triggers: {
-      cron: '*/5 * * * * (reminder scanner)',
-      queue: 'schedule-notifications (email delivery via Resend)',
+  return new Response(
+    JSON.stringify(
+      {
+        name: 'schedule-notifier',
+        version: '1.1.0',
+        description: 'Email notification worker for Schedule MCP (via Resend)',
+        triggers: {
+          cron: '*/5 * * * * (reminder scanner)',
+          queue: 'schedule-notifications (email delivery via Resend)',
+        },
+      },
+      null,
+      2,
+    ),
+    {
+      headers: { 'Content-Type': 'application/json' },
     },
-  }, null, 2), {
-    headers: { 'Content-Type': 'application/json' },
-  });
+  );
 }
 
 // =============================================================================
@@ -56,23 +63,24 @@ async function handleScheduled(env: Env): Promise<void> {
 
   // 2. Scan for upcoming event reminders
   await scanForReminders(env, nowSeconds);
+  await processPendingNotifications(env, nowSeconds);
 }
 
 /**
  * Pick up notifications written by the MCP tools (status = 'pending')
- * and enqueue them for SMS delivery.
+ * and enqueue them for email delivery.
  */
 async function processPendingNotifications(env: Env, nowSeconds: number): Promise<void> {
-  const pending = await env.DB
-    .prepare(
-      `SELECT nl.*, m.email as member_email
+  const pending = await env.DB.prepare(
+    `SELECT nl.*, m.email as member_email
        FROM notification_log nl
        JOIN members m ON m.id = nl.member_id
        WHERE nl.status = 'pending'
+         AND m.email IS NOT NULL AND trim(m.email) != ''
          AND (nl.scheduled_for IS NULL OR nl.scheduled_for <= ?)
        ORDER BY nl.created_at ASC
        LIMIT 50`,
-    )
+  )
     .bind(nowSeconds)
     .all<{
       id: string;
@@ -93,6 +101,14 @@ async function processPendingNotifications(env: Env, nowSeconds: number): Promis
       continue;
     }
 
+    // Claim before enqueueing. A crash or ambiguous queue response stays visible
+    // as queued; never automatically re-enqueue uncertain submissions.
+    const claimed = await env.DB.prepare(
+      `UPDATE notification_log SET status = 'queued', error_message = 'enqueue:claimed' WHERE id = ? AND status = 'pending'`,
+    )
+      .bind(row.id)
+      .run();
+    if (claimed.meta.changes !== 1) continue;
     messages.push({
       body: {
         notification_id: row.id,
@@ -103,12 +119,6 @@ async function processPendingNotifications(env: Env, nowSeconds: number): Promis
         trigger_type: row.trigger_type,
       },
     });
-
-    // Mark as queued
-    await env.DB
-      .prepare(`UPDATE notification_log SET status = 'queued' WHERE id = ?`)
-      .bind(row.id)
-      .run();
   }
 
   if (messages.length > 0) {
@@ -123,22 +133,20 @@ async function processPendingNotifications(env: Env, nowSeconds: number): Promis
  */
 async function scanForReminders(env: Env, nowSeconds: number): Promise<void> {
   // Get all members with reminders enabled and email set
-  const members = await env.DB
-    .prepare(
-      `SELECT m.id, m.name, m.email, m.phone, np.reminder_minutes_1, np.reminder_minutes_2, np.reminder_minutes_3
+  const members = await env.DB.prepare(
+    `SELECT m.id, m.name, m.email, m.phone, np.reminder_minutes_1, np.reminder_minutes_2, np.reminder_minutes_3
        FROM members m
        JOIN notification_preferences np ON np.member_id = m.id
        WHERE np.reminders_enabled = 1 AND np.sms_enabled = 1 AND m.email IS NOT NULL`,
-    )
-    .all<{
-      id: string;
-      name: string;
-      email: string;
-      phone: string | null;
-      reminder_minutes_1: number;
-      reminder_minutes_2: number;
-      reminder_minutes_3: number;
-    }>();
+  ).all<{
+    id: string;
+    name: string;
+    email: string;
+    phone: string | null;
+    reminder_minutes_1: number;
+    reminder_minutes_2: number;
+    reminder_minutes_3: number;
+  }>();
 
   if (members.results.length === 0) return;
 
@@ -151,21 +159,20 @@ async function scanForReminders(env: Env, nowSeconds: number): Promise<void> {
     ].filter((m) => m > 0);
 
     for (const minutesBefore of windows) {
-      const windowStart = nowSeconds + (minutesBefore * 60) - 150; // 2.5 min tolerance
-      const windowEnd = nowSeconds + (minutesBefore * 60) + 150;
+      const windowStart = nowSeconds + minutesBefore * 60 - 150; // 2.5 min tolerance
+      const windowEnd = nowSeconds + minutesBefore * 60 + 150;
 
       // Find events starting within this reminder window
       // that this member is a participant of (or owns the calendar)
-      const events = await env.DB
-        .prepare(
-          `SELECT DISTINCT e.id, e.title, e.start_time, e.calendar_id, c.name as calendar_name
+      const events = await env.DB.prepare(
+        `SELECT DISTINCT e.id, e.title, e.start_time, e.calendar_id, c.name as calendar_name
            FROM events e
            JOIN calendars c ON c.id = e.calendar_id
            LEFT JOIN event_participants ep ON ep.event_id = e.id
            WHERE e.start_time >= ? AND e.start_time <= ?
              AND e.status != 'cancelled'
              AND (c.owner_id = ? OR ep.member_id = ?)`,
-        )
+      )
         .bind(windowStart, windowEnd, member.id, member.id)
         .all<{
           id: string;
@@ -176,18 +183,10 @@ async function scanForReminders(env: Env, nowSeconds: number): Promise<void> {
         }>();
 
       for (const event of events.results) {
-        // Dedup key: member + event + window
-        const dedupKey = `reminder:${member.id}:${event.id}:${minutesBefore}`;
-
-        // Check if already sent
-        const existing = await env.DB
-          .prepare(
-            `SELECT id FROM notification_log WHERE dedup_key = ? AND status != 'failed' LIMIT 1`,
-          )
-          .bind(dedupKey)
-          .first<{ id: string }>();
-
-        if (existing) continue;
+        // Bind new reminders to the exact occurrence. Respect pre-upgrade keys
+        // when scanning to avoid duplicating a reminder already delivered.
+        const legacyKey = `reminder:${member.id}:${event.id}:${minutesBefore}`;
+        const dedupKey = `${legacyKey}:${event.start_time}`;
 
         // Format the reminder message
         const timeStr = formatTime(event.start_time);
@@ -196,73 +195,110 @@ async function scanForReminders(env: Env, nowSeconds: number): Promise<void> {
 
         // Create notification log entry
         const notifId = crypto.randomUUID();
-        await env.DB
-          .prepare(
-            `INSERT INTO notification_log
+        await env.DB.prepare(
+          `INSERT INTO notification_log
                (id, member_id, event_id, trigger_type, phone, message, status, dedup_key, created_at)
-             VALUES (?, ?, ?, 'reminder', ?, ?, 'queued', ?, ?)`,
+             SELECT ?, ?, ?, 'reminder', ?, ?, 'pending', ?, ?
+             WHERE NOT EXISTS (SELECT 1 FROM notification_log WHERE dedup_key IN (?, ?))`,
+        )
+          .bind(
+            notifId,
+            member.id,
+            event.id,
+            member.phone ?? '',
+            message,
+            dedupKey,
+            nowSeconds,
+            dedupKey,
+            legacyKey,
           )
-          .bind(notifId, member.id, event.id, member.phone ?? '', message, dedupKey, nowSeconds)
           .run();
-
-        // Enqueue for email delivery
-        await env.NOTIFICATION_QUEUE.send({
-          notification_id: notifId,
-          phone: member.phone ?? '',
-          email: member.email,
-          message,
-          member_id: member.id,
-          trigger_type: 'reminder',
-        } satisfies NotificationMessage);
       }
     }
   }
 }
 
 // =============================================================================
-// Queue Handler — SMS Delivery via Twilio
+// Queue Handler — Email Delivery via Resend
 // =============================================================================
 
-async function handleQueue(
-  batch: MessageBatch<NotificationMessage>,
-  env: Env,
-): Promise<void> {
+async function handleQueue(batch: MessageBatch<NotificationMessage>, env: Env): Promise<void> {
   for (const msg of batch.messages) {
-    const { notification_id, email, message } = msg.body;
+    const { notification_id, email, message, member_id, trigger_type } = msg.body;
+
+    // Durable one-way claim: redelivery cannot cross the provider boundary twice.
+    // A claimed row with no receipt is held for operator reconciliation.
+    const claimed = await env.DB.prepare(
+      `UPDATE notification_log SET error_message = 'delivery:held:claim_without_receipt'
+       WHERE id = ? AND status = 'queued'
+       AND (error_message IS NULL OR error_message = 'enqueue:claimed' OR error_message = 'delivery:safe_retry')
+       AND message = ? AND member_id = ? AND trigger_type = ? AND member_id IN (SELECT id FROM members WHERE email = ?)
+       AND (scheduled_for IS NULL OR scheduled_for <= unixepoch())
+       AND (trigger_type != 'reminder' OR (
+         EXISTS (
+           SELECT 1 FROM events e
+           JOIN calendars c ON c.id = e.calendar_id
+           JOIN notification_preferences p ON p.member_id = notification_log.member_id
+           WHERE e.id = notification_log.event_id AND e.status != 'cancelled'
+             AND e.start_time > unixepoch() AND p.reminders_enabled = 1 AND p.sms_enabled = 1
+             AND (c.owner_id = p.member_id OR EXISTS (
+               SELECT 1 FROM event_participants ep WHERE ep.event_id = e.id AND ep.member_id = p.member_id
+             ))
+             AND notification_log.dedup_key IN (
+               'reminder:' || p.member_id || ':' || e.id || ':' || p.reminder_minutes_1 || ':' || e.start_time,
+               'reminder:' || p.member_id || ':' || e.id || ':' || p.reminder_minutes_2 || ':' || e.start_time,
+               'reminder:' || p.member_id || ':' || e.id || ':' || p.reminder_minutes_3 || ':' || e.start_time
+             )
+         ) AND id = (
+         SELECT original.id FROM notification_log original
+         WHERE original.dedup_key = notification_log.dedup_key ORDER BY original.created_at, original.id LIMIT 1
+       ) AND NOT EXISTS (
+         SELECT 1 FROM notification_log other
+         WHERE other.dedup_key = notification_log.dedup_key AND other.id != notification_log.id
+         AND (other.status IN ('sent', 'failed') OR other.error_message LIKE 'delivery:held:%')
+       )))`,
+    )
+      .bind(notification_id, message, member_id, trigger_type, email)
+      .run();
+    if (claimed.meta.changes !== 1) {
+      msg.ack();
+      continue;
+    }
 
     try {
-      await sendNotificationEmail(env, email, message);
-
-      // Mark as sent
-      await env.DB
-        .prepare(
-          `UPDATE notification_log SET status = 'sent', sent_at = ? WHERE id = ?`,
-        )
-        .bind(Math.floor(Date.now() / 1000), notification_id)
-        .run();
-
-      msg.ack();
-      console.log(`[notifier] Email sent to ${email} (${notification_id})`);
+      await sendNotificationEmail(env, email, message, notification_id);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-
-      // Check if transient
-      if (isTransientError(error)) {
-        console.error(`[notifier] Transient error for ${notification_id}: ${errorMessage}`);
+      const detail =
+        error instanceof SafeRetryError
+          ? 'rate_limit_retry_exhausted'
+          : error instanceof Error && /^(provider_|RESEND_API_KEY)/.test(error.message)
+            ? error.message
+            : 'provider_outcome_unknown';
+      if (error instanceof SafeRetryError && msg.attempts < 4) {
+        await env.DB.prepare(
+          `UPDATE notification_log SET error_message = 'delivery:safe_retry' WHERE id = ? AND status = 'queued' AND error_message = 'delivery:held:claim_without_receipt'`,
+        )
+          .bind(notification_id)
+          .run();
         msg.retry();
       } else {
-        // Permanent failure — ack and log
-        await env.DB
-          .prepare(
-            `UPDATE notification_log SET status = 'failed', error_message = ? WHERE id = ?`,
-          )
-          .bind(errorMessage, notification_id)
+        await env.DB.prepare(
+          `UPDATE notification_log SET status = 'failed', error_message = ? WHERE id = ? AND status = 'queued' AND error_message = 'delivery:held:claim_without_receipt'`,
+        )
+          .bind(`delivery:held:${detail}`, notification_id)
           .run();
-
         msg.ack();
-        console.error(`[notifier] Permanent failure for ${notification_id}: ${errorMessage}`);
       }
+      continue;
     }
+    // Receipt persistence is deliberately outside the send catch. If it fails,
+    // the durable claim remains held and a redelivery cannot resend the email.
+    await env.DB.prepare(
+      `UPDATE notification_log SET status = 'sent', sent_at = ?, error_message = NULL WHERE id = ? AND status = 'queued' AND error_message = 'delivery:held:claim_without_receipt'`,
+    )
+      .bind(Math.floor(Date.now() / 1000), notification_id)
+      .run();
+    msg.ack();
   }
 }
 
@@ -270,7 +306,12 @@ async function handleQueue(
  * Send notification email via Resend API.
  * Uses the same pattern as identity-worker/src/services/email.ts.
  */
-async function sendNotificationEmail(env: Env, to: string, body: string): Promise<void> {
+async function sendNotificationEmail(
+  env: Env,
+  to: string,
+  body: string,
+  notificationId: string,
+): Promise<void> {
   if (!env.RESEND_API_KEY) {
     throw new Error('RESEND_API_KEY not configured');
   }
@@ -305,6 +346,7 @@ async function sendNotificationEmail(env: Env, to: string, body: string): Promis
     headers: {
       Authorization: `Bearer ${env.RESEND_API_KEY}`,
       'Content-Type': 'application/json',
+      'Idempotency-Key': `schedule-notification/${notificationId}`,
     },
     body: JSON.stringify({
       from: 'Schedule <noreply@createsomething.io>',
@@ -315,22 +357,18 @@ async function sendNotificationEmail(env: Env, to: string, body: string): Promis
   });
 
   if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(`Resend API error (${response.status}): ${errorBody}`);
+    if (response.status === 429) throw new SafeRetryError('provider_rate_limit');
+    throw new Error(`provider_rejected_http_${response.status}`);
   }
+  const receipt = (await response.json()) as { id?: unknown };
+  if (typeof receipt.id !== 'string' || !receipt.id) throw new Error('provider_receipt_invalid');
 }
 
 // =============================================================================
 // Helpers
 // =============================================================================
 
-function isTransientError(error: unknown): boolean {
-  if (error instanceof Error) {
-    const msg = error.message.toLowerCase();
-    return msg.includes('timeout') || msg.includes('network') || msg.includes('429') || msg.includes('503');
-  }
-  return false;
-}
+class SafeRetryError extends Error {}
 
 function formatTime(unixSeconds: number): string {
   const d = new Date(unixSeconds * 1000);
