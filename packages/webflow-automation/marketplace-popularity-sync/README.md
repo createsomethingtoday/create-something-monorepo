@@ -44,6 +44,14 @@ and 13 templates into the top 100; beacon-only moves the median 143 and 5 into
 the top 100. Ship beacon first; decide orders with whoever owns Marketplace
 ranking policy.
 
+### Sites in a workspace that got the template through a fulfillment link
+
+`v8-inputs.sql` leaves these sites out of the sites and conversion inputs, for
+the same reason: a link costs nothing to make or to use, so such a site is not
+an independent usage signal. `v7.sql` still counts them, so the
+`SOURCE=snowflake` rollback path brings them back. The live scores change only
+when the Fivetran dataset SQL is updated to match this file.
+
 ## Running
 
 ```bash
@@ -84,7 +92,7 @@ The daily job reads inputs that Fivetran writes with its own Snowflake
 connection:
 
 - Fivetran dataset **"Template popularity inputs (V8)"** = `v8-inputs.sql`
-  (V7 minus the dead viewer term), activation to 👛Assets, key
+  (V7 minus the dead viewer term and minus fulfillment-link sites), activation to 👛Assets, key
   `TEMPLATE_ID` → 👀ℹ️MRP ID (Override), update-only, daily 05:00 UTC. Maps
   `SCORE_EX_VIEWS` → 🖌️Score ex-views, `DEAD_INVENTORY_MULTIPLIER` →
   🖌️Dead Inventory Multiplier, plus 📋 Unique Viewers / Cumulative Purchases /
