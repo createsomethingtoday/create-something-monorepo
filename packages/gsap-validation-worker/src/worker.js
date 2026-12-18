@@ -1149,9 +1149,32 @@ var GSAP_GUIDANCE_MAX = 4;
 // the same line with the contents of string and template literals blanked, so
 // a rule never fires on words inside a message or a code example. Short
 // identifier-like literals ('style', 'resize', 'aria-expanded') are kept in
-// `match` because rules read them as arguments. Used for guidance and for the
-// blocking rules. Limit: a regex literal that contains a quote or a comment
-// marker can be misread, and a rule can then miss code on that line.
+// `match` because rules read them as arguments. The contents of a regex
+// literal are blanked in `match` too: pattern text is not code, and a quote
+// or a comment marker inside a pattern must not change how the rest is read.
+// Used for guidance and for the blocking rules. Limit: where a "/" can be a
+// division or the start of a pattern, the code before it decides (see
+// startsRegexLiteral). A wrong guess misreads the rest of that one line only:
+// a pattern never continues past the end of its line.
+var REGEX_LITERAL_PRECEDING_KEYWORDS = /* @__PURE__ */ new Set(["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "do", "else", "instanceof", "yield", "await"]);
+// True when a "/" at this point starts a regex literal: at the start of the
+// script, after an operator or an opening bracket, or after a keyword that
+// takes an expression. After a name, a number, ")" or "]", a closing quote,
+// "++" or "--", or a property with a keyword's name (`range.in / 2`), it is a
+// division.
+function startsRegexLiteral(codeBefore) {
+  let end = codeBefore.length - 1;
+  while (end >= 0 && /\s/.test(codeBefore[end])) end--;
+  if (end < 0) return true;
+  const previous = codeBefore[end];
+  if (previous === ")" || previous === "]" || previous === "'" || previous === '"' || previous === "`") return false;
+  if ((previous === "+" || previous === "-") && codeBefore[end - 1] === previous) return false;
+  if (!/[\w$]/.test(previous)) return true;
+  let start = end;
+  while (start > 0 && /[\w$]/.test(codeBefore[start - 1])) start--;
+  return codeBefore[start - 1] !== "." && REGEX_LITERAL_PRECEDING_KEYWORDS.has(codeBefore.slice(start, end + 1));
+}
+__name(startsRegexLiteral, "startsRegexLiteral");
 function executableLines(script) {
   const source = String(script || "");
   let text = "";
@@ -1200,6 +1223,27 @@ function executableLines(script) {
       if (char === "/" && next === "*") {
         state = "block-comment";
         index++;
+        continue;
+      }
+      if (char === "/" && startsRegexLiteral(match)) {
+        // A regex literal: to its closing "/" on the same line. A "/" inside
+        // a character class does not close it. `text` keeps the pattern;
+        // `match` gets blanks. The flags after it are read as code.
+        let close = index + 1;
+        let inClass = false;
+        while (close < source.length && source[close] !== "\n") {
+          const current = source[close];
+          if (current === "\\") close++;
+          else if (current === "[") inClass = true;
+          else if (current === "]") inClass = false;
+          else if (current === "/" && !inClass) break;
+          close++;
+        }
+        const closed = source[close] === "/";
+        const stop = Math.min(closed ? close : close - 1, source.length - 1);
+        text += source.slice(index, stop + 1);
+        match += closed ? `/${" ".repeat(stop - index - 1)}/` : " ".repeat(stop - index + 1);
+        index = stop;
         continue;
       }
       if (interpolations.length > 0) {

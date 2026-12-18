@@ -206,6 +206,36 @@ for (const read of [
   assert.equal(result.passed, true, read);
   assert.equal(result.details.flaggedCode.length, 0, read);
 }
+// The text of a regex literal is not code: a pattern that names a write does
+// not fail a script, and a quote or a comment marker inside a pattern does not
+// hide the code after it.
+for (const read of [
+  "const label = element.textContent.replace(/\\.textContent =/g, '');",
+  "const clean = element.textContent.replace(/el\\.innerHTML = |\\$\\(el\\)\\.text\\(v\\)/, '');",
+  "const parts = element.textContent.split(/['\"]/); const size = parts.length / 2;",
+  "if (/^\\/\\/.textContent = /.test(element.textContent)) return;"
+]) {
+  const script = denseCountUp.replace(ownWrite, read);
+  assert.ok(script.includes(read), `fixture: ${read}`);
+  const result = run(script);
+  assert.equal(result.passed, true, read);
+  assert.equal(result.details.flaggedCode.length, 0, read);
+}
+const afterRegex = (code) => Array.from(sandbox.findBlockingGsapBehavior(code), (entry) => [entry.id, entry.line]);
+// A write after a pattern on the same line is still read.
+assert.deepEqual(afterRegex("const ok = /['\"]/.test(name); el.textContent = name;"), [['text-write', "const ok = /['\"]/.test(name); el.textContent = name;"]]);
+assert.deepEqual(afterRegex("const ok = /[/]\\/\\//.test(name); el.innerHTML = name;"), [['markup', "const ok = /[/]\\/\\//.test(name); el.innerHTML = name;"]]);
+assert.deepEqual(afterRegex("return /x/.test(name) ? el.textContent = name : null;"), [['text-write', "return /x/.test(name) ? el.textContent = name : null;"]]);
+// A division is not a pattern: the code after it is still read.
+assert.deepEqual(afterRegex("const half = total / 2; el.textContent = half; const third = total / 3;"), [['text-write', "const half = total / 2; el.textContent = half; const third = total / 3;"]]);
+assert.deepEqual(afterRegex("const ratio = (a + b) / items[0] / 'x'.length; $(el).text(ratio / 2);"), [['text-write', "const ratio = (a + b) / items[0] / 'x'.length; $(el).text(ratio / 2);"]]);
+// A division after "++" or after a property with a keyword's name does not
+// start a pattern, so a comment with a "/" in it stays a comment.
+assert.deepEqual(afterRegex("const step = index++ / 2; // a / el.textContent = step;"), []);
+assert.deepEqual(afterRegex("const part = range.in / 2; // a / el.innerHTML = part;"), []);
+// A comment after a pattern is still a comment.
+assert.deepEqual(afterRegex("const ok = /x/.test(name); // el.textContent = name;"), []);
+
 // Only these writes block. Each other rule, and the other ways to create
 // elements in the markup rule, stay advisory.
 assert.deepEqual(Array.from(sandbox.findBlockingGsapBehavior("const node = document.createElement('span');\nel.insertAdjacentHTML('beforeend', '<b>x</b>');\nel.outerHTML = '<b>x</b>';\nsetTimeout(run, 100);\nbox.classList.add('on');\nel.style.color = 'red';\nconst body = await response.text();")), []);
