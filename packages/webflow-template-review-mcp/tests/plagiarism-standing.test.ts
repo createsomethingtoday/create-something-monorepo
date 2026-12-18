@@ -191,10 +191,13 @@ test('the ban reader reads by field id and takes creator names from the creators
   assert.match(urls[1], /^\/v0\/appMoIgXMTTTNIc3p\/tbljt0plqxdMARZXb\?filterByFormula=OR\(RECORD_ID\(\)='recCREATOR0000001',RECORD_ID\(\)='recCREATOR0000002'\)&fields\[\]=Name$/);
 });
 
-function setup(options: { cases: PlagiarismCase[]; bans?: CreatorBan[] | 'fails' | 'none'; ruleFrom?: string | null }) {
+function setup(options: { cases: PlagiarismCase[]; bans?: CreatorBan[] | 'fails' | 'none'; ruleFrom?: string | null; listFails?: { now: boolean } }) {
   const cases = options.cases;
   const store: PlagiarismCaseStore = {
-    list: async () => cases,
+    list: async () => {
+      if (options.listFails?.now) throw new Error('Airtable returned HTTP 503 for the plagiarism case table.');
+      return cases;
+    },
     get: async (caseId) => cases.find((entry) => entry.caseId === caseId) ?? null,
     recordOffenderNotice: async () => {
       throw new Error('not used');
@@ -302,4 +305,26 @@ test('a Major decision on the update returns the standing and the next steps of 
   const { handlers: minor } = setup({ cases: [fourth] });
   const minorAnswer = payload(await minor.get(UPDATE)!({ case_id: fourth.caseId, decision: MINOR, confirm_overwrite: false }));
   assert.equal('creator_standing' in minorAnswer, false);
+});
+
+test('a standing that cannot be read does not make a written decision look failed', async () => {
+  const entry = plagiarismCase();
+  const listFails = { now: true };
+  const { handlers } = setup({ cases: [entry], listFails });
+  const update = async () => handlers.get(UPDATE)!({ case_id: entry.caseId, decision: MAJOR, confirm_overwrite: false });
+
+  const written = await update();
+  assert.equal(written.isError, undefined);
+  const answer = payload(written);
+  assert.equal(answer.updated, true);
+  assert.equal(answer.case.decision, MAJOR);
+  assert.equal(answer.creator_standing, null);
+  assert.match(answer.creator_standing_warning, /case record was written/);
+
+  // The same call again writes nothing and now gives the standing.
+  listFails.now = false;
+  const again = payload(await update());
+  assert.equal(again.updated, false);
+  assert.equal(again.creator_standing[0].repeat_rule.step, 'first_major');
+  assert.match(again.repeat_rule_next_steps[0], /First major violation/);
 });

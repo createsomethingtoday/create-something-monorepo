@@ -63,7 +63,18 @@ type AssetReader = Pick<AirtableClient, 'getAssetById'>;
  */
 async function majorDecisionStanding(store: PlagiarismCaseStore, config: CreatorStandingConfig, entry: PlagiarismCase) {
   if (entry.decision !== 'Major violation') return {};
-  const [cases, bans] = await Promise.all([store.list(), readCreatorBans(config)]);
+  let cases: PlagiarismCase[];
+  let bans: Awaited<ReturnType<typeof readCreatorBans>>;
+  try {
+    [cases, bans] = await Promise.all([store.list(), readCreatorBans(config)]);
+  } catch {
+    // The case write is done. A failed read here must not make it look failed.
+    return {
+      creator_standing: null,
+      creator_standing_warning:
+        'The case record was written. The creator standing was not read, because the case list did not answer. Read it with template_review_plagiarism_cases (case_id) before the next step.',
+    };
+  }
   const standing = entry.violatingCreators.map((name) => creatorStanding(name, cases, standingOptions(config, bans)));
   return {
     creator_standing: standing,
@@ -264,6 +275,8 @@ export function registerPlagiarismCaseTools(
             note: noteIsThere ? 'This note is on the case already, and no other value differs. Nothing was written.' : 'The case already holds these values. Nothing was written.',
             case_url: store.caseUrl(entry.caseId),
             case: describeCase(entry, { full: true }),
+            // A repeated call after a standing that was not read still gets the standing.
+            ...(input.decision ? await majorDecisionStanding(store, config, entry) : {}),
           });
         }
 
