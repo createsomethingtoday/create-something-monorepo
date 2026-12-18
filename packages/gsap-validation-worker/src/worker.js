@@ -764,7 +764,19 @@ function validateGsapUsage(html, pageUrl, customPatterns = []) {
         }
       }
       const unacceptedCode = findUnacceptedCode(script, acceptedPatterns);
-      if (unacceptedCode.length === 0) {
+      // Checked only when the count passes, so a script the count already
+      // flags keeps the same finding and guidance as before.
+      const blockingBehavior = unacceptedCode.length === 0 ? findBlockingGsapBehavior(script) : [];
+      if (blockingBehavior.length > 0) {
+        // Same message as the count's finding, so each caller shows it the
+        // same way. The guidance names only what failed the script.
+        results.flaggedCode.push({
+          scriptIndex: index,
+          message: "Mixed GSAP usage with unapproved code",
+          flaggedCode: blockingBehavior.map((entry) => entry.line),
+          guidance: blockingBehavior
+        });
+      } else if (unacceptedCode.length === 0) {
         results.validGsapUsage.push({
           scriptIndex: index,
           message: "Valid GSAP usage detected"
@@ -1049,14 +1061,24 @@ var NON_GSAP_BEHAVIOR_PATTERN = new RegExp([
 ].join("|"));
 // Why a script with GSAP in it was still flagged, in words a creator can act
 // on: what the script does besides GSAP, the first line that does it, and the
-// Designer or GSAP way to get the same result. Advisory only: it never changes
-// whether a script passes.
+// Designer or GSAP way to get the same result. A rule is advisory unless it
+// has `blocking`: an advisory rule never changes whether a script passes.
+// `blocking: true` means each match of `pattern` fails the script by itself;
+// a pattern in `blocking` means only that part of the rule does. See
+// findBlockingGsapBehavior.
+// A jQuery setter is a call with an argument: `.text(value)`, `.html(value)`.
+// `.text()` and `.html()` with no argument are reads. When the "(" ends a
+// line, the argument or the ")" is on the next executable line; see ruleMatchText.
 var GSAP_GUIDANCE_RULES = [
   {
+    // A write through innerHTML or jQuery .html() blocks: it is the same
+    // count-up, or text the script builds itself. Creating elements another
+    // way (createElement, insertAdjacent*, outerHTML, document.write) stays advisory.
     id: "markup",
-    pattern: /createElement\s*\(|\.(?:innerHTML|outerHTML)\s*\+?=(?!=)|insertAdjacent(?:HTML|Element|Text)\s*\(|document\.write(?:ln)?\s*\(/,
+    blocking: /\.innerHTML\s*\+?=(?!=)|\.html\s*\(\s*[^)\s]/,
+    pattern: /createElement\s*\(|\.(?:innerHTML|outerHTML)\s*\+?=(?!=)|\.html\s*\(\s*[^)\s]|insertAdjacent(?:HTML|Element|Text)\s*\(|document\.write(?:ln)?\s*\(/,
     reason: "It creates or writes HTML.",
-    fix: "Build the elements in the Designer and animate them with GSAP."
+    fix: "Build the elements in the Designer and animate them with GSAP. For a counter, let GSAP write the value: gsap.from(el, { textContent: 0, snap: { textContent: 1 } })."
   },
   {
     id: "network-or-storage",
@@ -1071,8 +1093,12 @@ var GSAP_GUIDANCE_RULES = [
     fix: "Use a GSAP timeline, a tween delay, or gsap.delayedCall."
   },
   {
+    // A script that writes the text itself is custom code with GSAP as its
+    // clock: a count-up that sets the number in onUpdate. GSAP can write the
+    // value (see `fix`), so the script fails however much of it is GSAP.
     id: "text-write",
-    pattern: /\.(?:textContent|innerText)\s*\+?=(?!=)/,
+    blocking: true,
+    pattern: /\.(?:textContent|innerText)\s*\+?=(?!=)|\.text\s*\(\s*[^)\s]/,
     reason: "It writes text into the page.",
     fix: "Let GSAP write the value. For a counter, tween textContent and round it with snap: gsap.from(el, { textContent: 0, snap: { textContent: 1 } })."
   },
@@ -1123,9 +1149,32 @@ var GSAP_GUIDANCE_MAX = 4;
 // the same line with the contents of string and template literals blanked, so
 // a rule never fires on words inside a message or a code example. Short
 // identifier-like literals ('style', 'resize', 'aria-expanded') are kept in
-// `match` because rules read them as arguments. Used for guidance only, never
-// for the pass or fail decision; a regex literal that contains a quote or a
-// comment marker can be misread.
+// `match` because rules read them as arguments. The contents of a regex
+// literal are blanked in `match` too: pattern text is not code, and a quote
+// or a comment marker inside a pattern must not change how the rest is read.
+// Used for guidance and for the blocking rules. Limit: where a "/" can be a
+// division or the start of a pattern, the code before it decides (see
+// startsRegexLiteral). A wrong guess misreads the rest of that one line only:
+// a pattern never continues past the end of its line.
+var REGEX_LITERAL_PRECEDING_KEYWORDS = /* @__PURE__ */ new Set(["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "do", "else", "instanceof", "yield", "await"]);
+// True when a "/" at this point starts a regex literal: at the start of the
+// script, after an operator or an opening bracket, or after a keyword that
+// takes an expression. After a name, a number, ")" or "]", a closing quote,
+// "++" or "--", or a property with a keyword's name (`range.in / 2`), it is a
+// division.
+function startsRegexLiteral(codeBefore) {
+  let end = codeBefore.length - 1;
+  while (end >= 0 && /\s/.test(codeBefore[end])) end--;
+  if (end < 0) return true;
+  const previous = codeBefore[end];
+  if (previous === ")" || previous === "]" || previous === "'" || previous === '"' || previous === "`") return false;
+  if ((previous === "+" || previous === "-") && codeBefore[end - 1] === previous) return false;
+  if (!/[\w$]/.test(previous)) return true;
+  let start = end;
+  while (start > 0 && /[\w$]/.test(codeBefore[start - 1])) start--;
+  return codeBefore[start - 1] !== "." && REGEX_LITERAL_PRECEDING_KEYWORDS.has(codeBefore.slice(start, end + 1));
+}
+__name(startsRegexLiteral, "startsRegexLiteral");
 function executableLines(script) {
   const source = String(script || "");
   let text = "";
@@ -1174,6 +1223,27 @@ function executableLines(script) {
       if (char === "/" && next === "*") {
         state = "block-comment";
         index++;
+        continue;
+      }
+      if (char === "/" && startsRegexLiteral(match)) {
+        // A regex literal: to its closing "/" on the same line. A "/" inside
+        // a character class does not close it. `text` keeps the pattern;
+        // `match` gets blanks. The flags after it are read as code.
+        let close = index + 1;
+        let inClass = false;
+        while (close < source.length && source[close] !== "\n") {
+          const current = source[close];
+          if (current === "\\") close++;
+          else if (current === "[") inClass = true;
+          else if (current === "]") inClass = false;
+          else if (current === "/" && !inClass) break;
+          close++;
+        }
+        const closed = source[close] === "/";
+        const stop = Math.min(closed ? close : close - 1, source.length - 1);
+        text += source.slice(index, stop + 1);
+        match += closed ? `/${" ".repeat(stop - index - 1)}/` : " ".repeat(stop - index + 1);
+        index = stop;
         continue;
       }
       if (interpolations.length > 0) {
@@ -1225,11 +1295,27 @@ function executableLines(script) {
   return textLines.map((line, index) => ({ text: line.trim(), match: (matchLines[index] || "").trim() })).filter((line) => line.match);
 }
 __name(executableLines, "executableLines");
+// The text a rule reads for one line. A jQuery `.text(` or `.html(` call whose
+// "(" ends the line is read with the next executable line, so a rule sees the
+// first argument (a write) or the ")" (a read). Comment-only lines between the
+// two are not in `lines`.
+var GSAP_GUIDANCE_OPEN_JQUERY_CALL_PATTERN = /\.(?:text|html)\s*\($/;
+function ruleMatchText(lines, index) {
+  const current = lines[index].match;
+  if (!GSAP_GUIDANCE_OPEN_JQUERY_CALL_PATTERN.test(current) || index + 1 >= lines.length) return current;
+  return current + lines[index + 1].match;
+}
+__name(ruleMatchText, "ruleMatchText");
+// The first line a pattern matches, or undefined.
+function findRuleLine(lines, pattern) {
+  return lines.find((candidate, index) => pattern.test(ruleMatchText(lines, index)));
+}
+__name(findRuleLine, "findRuleLine");
 function describeUnapprovedGsapScript(script) {
   const lines = executableLines(script);
   const guidance = [];
   for (const rule of GSAP_GUIDANCE_RULES) {
-    const line = lines.find((candidate) => rule.pattern.test(candidate.match));
+    const line = findRuleLine(lines, rule.pattern);
     if (!line) continue;
     guidance.push({ id: rule.id, reason: rule.reason, fix: rule.fix, line: truncateScript(line.text, GSAP_GUIDANCE_LINE_MAX) });
     if (guidance.length >= GSAP_GUIDANCE_MAX) return guidance;
@@ -1256,6 +1342,25 @@ function describeUnapprovedGsapScript(script) {
   return guidance;
 }
 __name(describeUnapprovedGsapScript, "describeUnapprovedGsapScript");
+// The share-of-GSAP count in findUnacceptedCode passes a script when enough of
+// it is GSAP, so it passed a count-up that writes its own text when the tween
+// and ScrollTrigger settings around the write were long enough (three templates
+// in review, 2026-12-18). A blocking rule does not depend on that share: one
+// executable line that matches fails the script. Comments and the contents of
+// strings are not read. Returns one guidance entry for each blocking rule that
+// matched. What blocks: an assignment to textContent, innerText or innerHTML,
+// and a jQuery .text() or .html() call with an argument.
+function findBlockingGsapBehavior(script) {
+  const lines = executableLines(script);
+  const findings = [];
+  for (const rule of GSAP_GUIDANCE_RULES) {
+    if (!rule.blocking) continue;
+    const line = findRuleLine(lines, rule.blocking === true ? rule.pattern : rule.blocking);
+    if (line) findings.push({ id: rule.id, reason: rule.reason, fix: rule.fix, line: truncateScript(line.text, GSAP_GUIDANCE_LINE_MAX) });
+  }
+  return findings;
+}
+__name(findBlockingGsapBehavior, "findBlockingGsapBehavior");
 var GSAP_WIRING_LISTENER_EVENTS = "DOMContentLoaded|load|click|resize|mouseenter|mouseleave|pointerenter|pointerleave";
 var GSAP_WIRING_CALLBACK = String.raw`(?:\(?[\w$\s,]*\)?\s*=>|function\s*[\w$]*\s*\([\w$\s,]*\))`;
 // Tween vars GSAP treats as data. A key outside this list could name a
