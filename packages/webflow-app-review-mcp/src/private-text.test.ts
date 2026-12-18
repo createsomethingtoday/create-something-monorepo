@@ -49,6 +49,25 @@ describe('withholdPrivateText', () => {
     }
   });
 
+  it('withholds the scopes text of the asset, which the developer writes for the review team', () => {
+    expect(PRIVATE_TEXT_KEYS).toContain(FIELD_IDS.assets.scopesText);
+    const text = '### Justification\n- sites:read: lists the sites. Test login: demo / tulip';
+    for (const key of ['scopesText', FIELD_IDS.assets.scopesText]) {
+      const out = withholdPrivateText({ asset: { [key]: text } }) as { asset: Record<string, string> };
+      expect(out.asset[key].startsWith(WITHHELD_PREFIX)).toBe(true);
+      expect(out.asset[key]).not.toContain('tulip');
+    }
+  });
+
+  it('keeps the review checklist, the documentation URL and the field id of the scopes field', () => {
+    const record = {
+      reviewChecklist: '## Network\n[ ] No hardcoded API keys, tokens, passwords, or secrets as string literals',
+      asset: { documentationUrl: 'https://docs.example.test/webflow' },
+      readOnly: { scopes_text: FIELD_IDS.assets.scopesText, review_checklist: FIELD_IDS.versions.reviewChecklist },
+    };
+    expect(withholdPrivateText(record)).toEqual(record);
+  });
+
   it('keeps text that the review team writes and published listing text', () => {
     const record = {
       hold_notes: 'Waits for Legal.',

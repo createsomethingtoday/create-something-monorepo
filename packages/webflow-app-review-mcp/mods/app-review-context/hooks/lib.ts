@@ -55,6 +55,7 @@ export function parseContext(payload: unknown, fetchedAt: number): ContextSnapsh
     ['privacy', 'privacyPolicyUrl'],
     ['terms', 'termsAndConditionsUrl'],
     ['support', 'supportEmailOrUrl'],
+    ['docs', 'documentationUrl'],
     ['demo video', 'demoVideoUrl'],
     ['install', 'installUrl'],
     ['listing', 'previewSiteUrl'],

@@ -115,6 +115,15 @@ describe('schema helpers', () => {
     expect(APP_REVIEW_FIELD_MAP.versions.readOnly.resolved_exception_items).toBe(FIELD_IDS.versions.resolvedExceptionItems);
   });
 
+  it('exposes the documentation URL, the scopes text and the review checklist as read-only fields', () => {
+    expect(APP_REVIEW_FIELD_MAP.assets.readOnly.documentation_url).toBe('fldCwzgU513G7wTju');
+    expect(APP_REVIEW_FIELD_MAP.assets.readOnly.scopes_text).toBe('fldlFsAqNvG8uAftq');
+    expect(APP_REVIEW_FIELD_MAP.versions.readOnly.review_checklist).toBe('fldcMEsQc8wuPtobe');
+    expect(APP_REVIEW_FIELD_MAP.assets.writable).not.toHaveProperty('documentation_url');
+    expect(APP_REVIEW_FIELD_MAP.assets.writable).not.toHaveProperty('scopes_text');
+    expect(APP_REVIEW_FIELD_MAP.versions.writable).not.toHaveProperty('review_checklist');
+  });
+
   it('exposes the eleven Preflight fields as read-only on assets and versions', () => {
     const keys = [
       'preflight_receipt',
