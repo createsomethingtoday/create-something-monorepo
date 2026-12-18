@@ -580,8 +580,8 @@ test('management API exposes workflow queue actions across API, MCP, and agents'
   assert.equal(direct.body.filters.source, 'agent_config');
   assert.equal(direct.body.actions.length, 5);
   assert.ok(direct.body.summary.totalActions > direct.body.actions.length);
-  assert.ok(direct.body.summary.bySource.find((entry) => entry.value === 'agent_config').count >= 40);
-  assert.ok(direct.body.summary.bySource.find((entry) => entry.value === 'runtime_binding').count >= 99);
+  assert.equal(direct.body.summary.bySource.find((entry) => entry.value === 'agent_config').count, agentConfigCoverage.records.length);
+  assert.equal(direct.body.summary.bySource.find((entry) => entry.value === 'runtime_binding').count, runtimeBindingCoverage.records.length);
   assert.ok(direct.body.summary.bySource.find((entry) => entry.value === 'operating_slice').count >= 22);
   assert.ok(direct.body.summary.byState.find((entry) => entry.value === 'wait').count > 0);
   assert.equal(direct.body.actions.every((action) => action.state === 'wait'), true);
@@ -631,8 +631,8 @@ test('management API exposes receipt ledger proof across API, MCP, and agents', 
   assert.equal(direct.body.receipts[0].type, 'proof');
   assert.equal(direct.body.receipts[0].sourceKind, 'atlas');
   assert.ok(direct.body.receipts[0].recordContextApiPath.endsWith('/context'));
-  assert.ok(direct.body.summary.bySource.find((entry) => entry.value === 'runtime_binding').count >= 99);
-  assert.ok(direct.body.summary.bySource.find((entry) => entry.value === 'agent_config').count >= 40);
+  assert.equal(direct.body.summary.bySource.find((entry) => entry.value === 'runtime_binding').count, runtimeBindingCoverage.records.length);
+  assert.equal(direct.body.summary.bySource.find((entry) => entry.value === 'agent_config').count, agentConfigCoverage.records.length);
   assert.ok(direct.body.summary.bySource.find((entry) => entry.value === 'atlas').count >= topology.nodes.length);
   assert.ok(direct.body.endpoints.workflowQueue.endsWith('/workflow/queue'));
 
@@ -662,7 +662,7 @@ test('management API reads slice detail and readiness by stable slug', () => {
   const sliceResponse = api.handle('GET', first.apiPath);
   const readinessResponse = api.handle('GET', first.readinessApiPath);
   const expectedRuntimeConfigRecords = runtimeBindingCoverage.records.filter((record) =>
-    operatingSliceReview.slices[0].recordIds.includes(record.recordId)
+    topology.nodes.some(node => node.atlasNodeId === record.atlasNodeId && operatingSliceReview.slices[0].recordIds.includes(node.id))
   ).length;
 
   assert.equal(sliceResponse.status, 200);

@@ -1,14 +1,14 @@
 {
   "id": "substrate:create-something:performance-contract:internal",
-  "generatedAt": "2026-12-10T18:54:42.436Z",
+  "generatedAt": "2026-12-18T15:44:19.961Z",
   "topologyId": "substrate:create-something:topology:internal",
   "atlasCanvasId": "create-something-internal-operating-topology",
   "runtime": "substrate",
   "baseline": "obsidian_like_operator_speed",
   "summary": {
-    "topologyRecords": 595,
-    "topologyEdges": 1236,
-    "managementResources": 665,
+    "topologyRecords": 635,
+    "topologyEdges": 1286,
+    "managementResources": 705,
     "managementOperations": 29,
     "workerCacheControl": "public, max-age=15",
     "generatedArtifactCount": 15

@@ -758,15 +758,37 @@ export type DatabaseLayerRuntimeBindingKind =
   | 'route'
   | 'var'
   | 'vectorize'
+  | 'workflow'
+  | 'service'
   | 'unknown';
+
+export type DatabaseLayerRuntimeTrigger = { kind: 'cron'; schedule: string };
+
+export type DatabaseLayerRuntimeServiceDependency = { binding: string; service: string; environment?: string; entrypoint?: string };
 
 export type DatabaseLayerRuntimeBindingRef = {
   kind: DatabaseLayerRuntimeBindingKind;
   name: string;
   target?: string;
+  role?: 'producer' | 'consumer';
+  deadLetterQueue?: string;
+  scriptName?: string;
+  environment?: string;
+  entrypoint?: string;
+  workflowClassName?: string;
 };
 
 export type DatabaseLayerCloudflareRuntimeRecord = {
+  executionOwner?: {
+    owner: string | null;
+    ownerKind: 'component' | 'person' | null;
+    evidence: string | null;
+    policyEvidence?: string;
+    classification: string;
+    alertDestination: string | null;
+    replayPolicy: string | null;
+  };
+  configSha256?: string;
   recordId: string;
   atlasNodeId: string;
   configPath: string;
@@ -776,6 +798,9 @@ export type DatabaseLayerCloudflareRuntimeRecord = {
   compatibilityDate?: string;
   pagesBuildOutputDir?: string;
   format: 'toml' | 'json' | 'jsonc';
+  environment?: string;
+  triggers?: DatabaseLayerRuntimeTrigger[];
+  serviceDependencies?: DatabaseLayerRuntimeServiceDependency[];
   bindings: DatabaseLayerRuntimeBindingRef[];
   routes: string[];
   sourceRecord: DatabaseLayerSourceRecord;

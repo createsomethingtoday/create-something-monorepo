@@ -32,7 +32,7 @@ test('worker operating slice joins topology records to Cloudflare runtime covera
   const worker = readiness.items.find((item) => item.title === 'Automation worker Atlas coverage');
   const workerReview = review.slices.find((slice) => slice.title === 'Automation worker Atlas coverage');
   const expectedRuntimeRecords = runtimeBindingCoverage.records.filter((record) =>
-    workerReview?.recordIds.includes(record.recordId)
+    topology.nodes.some(node => node.atlasNodeId === record.atlasNodeId && workerReview?.recordIds.includes(node.id))
   );
   // The repository inventory grows; verify the join against source records,
   // rather than freezing the number of worker packages at a past snapshot.
@@ -72,4 +72,13 @@ test('worker operating slice carries passing local readiness gates', () => {
   assert.equal(gates.get('topology_records_mapped'), 'pass');
   assert.equal(gates.get('cloudflare_runtime_configs_joined'), 'pass');
   assert.equal(gates.get('secret_values_not_captured'), 'pass');
+});
+
+test('all runtime declarations including named environments join the worker slice', () => {
+  const ids = new Set(review.slices.find(s=>s.title==='Automation worker Atlas coverage').recordIds);
+  assert.deepEqual(runtimeBindingCoverage.records.filter(r=>!topology.nodes.some(node=>node.atlasNodeId===r.atlasNodeId && ids.has(node.id))).map(r=>r.recordId), []);
+  for (const record of runtimeBindingCoverage.records) {
+    assert.ok(record.executionOwner?.evidence);
+    assert.match(record.configSha256, /^[a-f0-9]{64}$/);
+  }
 });

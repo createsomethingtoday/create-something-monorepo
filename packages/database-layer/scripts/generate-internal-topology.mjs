@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -20,9 +21,10 @@ const coveredAtlasPaths = new Set(atlasCoverage?.records.map((record) => record.
 const coveredClientPackagePaths = new Set(
   clientOverlayCoverage?.overlays.flatMap((overlay) => overlay.packages.map((pkg) => pkg.path)) ?? []
 );
-const coveredWorkerConfigPaths = new Set(runtimeBindingCoverage?.records.map((record) => record.configPath) ?? []);
+
 
 const ignoreDirs = new Set([
+  '.cache',
   '.git',
   '.next',
   '.open-next',
@@ -191,8 +193,12 @@ function clientSlug(relativePath) {
 }
 
 function collectPackageNodes() {
-  return walkFiles(repoRoot, (_fullPath, name) => name === 'package.json')
-    .filter((filePath) => !relative(filePath).includes('/node_modules/'))
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'package.json', '*/package.json'], {
+    cwd: repoRoot, encoding: 'utf8'
+  }).split('\0');
+  return tracked.filter(file => file && !file.split('/').some(part => ignoreDirs.has(part)))
+    .sort((a, b) => a.localeCompare(b))
+    .map(file => path.join(repoRoot, file))
     .map((filePath) => {
       const dir = relative(path.dirname(filePath));
       const manifest = readJson(filePath);
@@ -233,37 +239,22 @@ function collectPackageNodes() {
     });
 }
 
-function collectWorkerNodes(packageEntries) {
-  const workerPaths = new Set();
-  for (const { node } of packageEntries) {
-    for (const candidate of ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc', 'worker/wrangler.toml', 'worker/wrangler.json', 'worker/wrangler.jsonc', 'dashboard/wrangler.toml', 'dashboard/wrangler.json', 'dashboard/wrangler.jsonc']) {
-      const candidatePath = `${node.path}/${candidate}`;
-      if (exists(candidatePath)) workerPaths.add(candidatePath);
-    }
-  }
-
-  return [...workerPaths].sort().map((workerPath) => {
-    const id = stableId('worker', workerPath);
-    return {
-      id,
-      atlasNodeId: atlasNodeId(id),
-      title: path.basename(path.dirname(workerPath)) === 'worker'
-        ? `${path.basename(path.dirname(path.dirname(workerPath)))} worker`
-        : workerPath,
-      path: workerPath,
-      tier: 'Automation',
-      surface: 'worker',
-      owner: 'CREATE SOMETHING',
-      status: coveredAtlasPaths.has(workerPath)
-        ? 'mapped'
-        : coveredWorkerConfigPaths.has(workerPath)
-        ? 'mapped'
-        : 'needs_substrate',
-      summary: `Cloudflare runtime configuration at ${workerPath}.`,
-      tags: ['worker', 'cloudflare', 'runtime'],
-      runtime: 'cloudflare'
-    };
-  });
+function collectWorkerNodes() {
+  if (!runtimeBindingCoverage?.records.length) throw new Error('Generate runtime binding coverage first');
+  // One physical configuration per node. Named environments join via atlasNodeId.
+  return runtimeBindingCoverage.records.filter(record => record.environment === undefined).map(record => ({
+    id: record.recordId,
+    atlasNodeId: record.atlasNodeId,
+    title: [record.name ?? record.configPath, record.environment].filter(Boolean).join(' / '),
+    path: record.configPath,
+    tier: 'Automation',
+    surface: 'worker',
+    owner: record.executionOwner?.owner ?? record.configPath,
+    status: 'mapped',
+    summary: record.sourceRecord.summary,
+    tags: ['worker', 'cloudflare', 'runtime', ...(record.environment ? [record.environment] : [])],
+    runtime: 'cloudflare'
+  }));
 }
 
 function collectDocNodes() {
@@ -500,7 +491,7 @@ function operationalKnowledgeEdges(docNodes, targetCandidates, fallbackTargets) 
 function buildTopology() {
   const packageEntries = collectPackageNodes();
   const packageNodes = packageEntries.map(({ node }) => node);
-  const workerNodes = collectWorkerNodes(packageEntries);
+  const workerNodes = collectWorkerNodes();
   const docNodes = collectDocNodes();
   const configNodes = collectConfigNodes();
   const rootNode = {
@@ -517,7 +508,7 @@ function buildTopology() {
     tags: ['root', 'atlas', 'substrate', 'topology']
   };
   const nodes = [rootNode, ...packageNodes, ...workerNodes, ...docNodes, ...configNodes];
-  const nodeByPath = new Map(nodes.map((node) => [node.path, node]));
+
   const nodeByPackageName = new Map(
     packageNodes.filter((node) => node.packageName).map((node) => [node.packageName, node])
   );
@@ -557,10 +548,14 @@ function buildTopology() {
       );
     }
 
-    for (const candidate of ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc', 'worker/wrangler.toml', 'worker/wrangler.json', 'dashboard/wrangler.toml']) {
-      const worker = nodeByPath.get(`${node.path}/${candidate}`);
-      if (worker) edges.push(makeEdge(node.id, worker.id, 'runs', `${candidate} configures runtime for ${node.path}.`));
-    }
+  }
+
+  // A named config or environment belongs to the nearest tracked package.
+  // Keep standalone configurations attached to the root without guessing a package.
+  const byDepth = [...packageNodes].sort((a, b) => b.path.length - a.path.length);
+  for (const worker of workerNodes) {
+    const parent = byDepth.find(node => worker.path.startsWith(node.path + '/'));
+    if (parent) edges.push(makeEdge(parent.id, worker.id, 'runs', worker.path + ' configures runtime for ' + parent.path + '.'));
   }
 
   for (const doc of docNodes) {
