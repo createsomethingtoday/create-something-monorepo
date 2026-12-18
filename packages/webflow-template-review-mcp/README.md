@@ -1,5 +1,7 @@
 # Webflow Template Review MCP
 
+> **Frozen copy.** Since commit `de71dea04`, the source of this package is in a private repository of its owner. Do not change this copy and do not deploy from it. It stays in this repository because `packages/webflow-template-validation` builds from six of its source files: `capture-network-policy.ts`, `published-site-screenshots.ts`, `screenshot-gallery.ts`, `screenshot-view.ts`, `thumbnail-options-capture.ts` and `thumbnail-options.ts` in `src/`. The check "Review MCP frozen copy" fails on a pull request that changes a frozen path.
+
 Remote MCP server for Webflow Template Review workflows, scoped to Airtable `Assets` + `Asset Versions`.
 
 ## Scope
