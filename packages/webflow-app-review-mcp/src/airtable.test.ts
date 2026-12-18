@@ -1053,6 +1053,56 @@ describe('AirtableClient app review context and queue helpers', () => {
     expect(fromAsset.preflight).toMatchObject({ source: 'asset', receipt: 'wfpre_asset', installUrlStatus: 'pass' });
   });
 
+  it('returns the review checklist, the documentation URL and the scopes text in review context only', async () => {
+    const { client } = createClient();
+    const empty = await client.getReviewContext('rec-version-self');
+    expect(empty.reviewChecklist).toBeNull();
+    expect(empty.asset?.documentationUrl).toBeUndefined();
+    expect(empty.asset?.scopesText).toBeUndefined();
+
+    const checklist = '## Authentication + Permissions\n[x] The app must authenticate via OAuth 2\n[ ] Requested scopes match the functionality described in the listing';
+    const scopesText = '### Scopes\n- **CMS**: Read and write access\n\n### Justification\n- cms:write: edits CMS items when the person asks.';
+    const withChecklist = () => {
+      const base = versionRecord('rec-version-checklist', null);
+      return { ...base, fields: { ...base.fields, [FIELD_IDS.versions.reviewChecklist]: checklist } };
+    };
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}/rec-version-checklist`)) {
+        return jsonResponse(withChecklist());
+      }
+      if (url.pathname.endsWith(`/${TABLE_IDS.assets}/recAsset`)) {
+        return jsonResponse(assetRecord('recAsset', {
+          [FIELD_IDS.assets.documentationUrl]: 'https://docs.example.test/webflow',
+          [FIELD_IDS.assets.scopesText]: scopesText,
+        }));
+      }
+      // A write answers with the whole record, the checklist included.
+      if (url.pathname.endsWith(`/${TABLE_IDS.assetVersions}`) && init?.method === 'PATCH') {
+        return jsonResponse({ records: [withChecklist()] });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    const fieldClient = new AirtableClient({ apiKey: 'token', fetchFn });
+
+    const context = await fieldClient.getReviewContext('rec-version-checklist');
+    expect(context.reviewChecklist).toBe(checklist);
+    expect(context.asset?.documentationUrl).toBe('https://docs.example.test/webflow');
+    expect(context.asset?.scopesText).toBe(scopesText);
+    // The checklist is long: it is in the context one time, and not on the version record.
+    expect(context.version).not.toHaveProperty('reviewChecklist');
+    expect(JSON.stringify(context).split('The app must authenticate via OAuth 2').length - 1).toBe(1);
+
+    const version = await fieldClient.getVersionById('rec-version-checklist');
+    expect(JSON.stringify(version)).not.toContain('The app must authenticate via OAuth 2');
+    const written = await fieldClient.updateVersionReview('rec-version-checklist', { review_feedback: 'A draft.' });
+    expect(JSON.stringify(written)).not.toContain('The app must authenticate via OAuth 2');
+
+    const asset = await fieldClient.getAssetById('recAsset');
+    expect(asset?.documentationUrl).toBe('https://docs.example.test/webflow');
+    expect(asset?.scopesText).toBe(scopesText);
+  });
+
   it('surfaces the backend declaration snapshot on the version and the live declaration on the asset', async () => {
     const { client } = createClient();
     const empty = await client.getReviewContext('rec-version-self');

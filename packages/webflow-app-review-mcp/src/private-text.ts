@@ -8,6 +8,8 @@ import type { TextResult } from './credentials-mask.js';
  *
  * Two places hold such text:
  * - the notes field of the asset (the mapped key `notes` and the Airtable field id of that field);
+ * - the scopes field of the asset (the mapped key `scopesText` and the Airtable field id of that field):
+ *   the developer's reason for each scope, written on the submission form for the review team;
  * - a comment whose author is not on the review team: a Zendesk comment whose author role is not
  *   `agent` or `admin`, and a review comment whose author role is not `reviewer`. The file names and
  *   the addresses of its attachments go too. A comment with no readable author counts.
@@ -18,7 +20,7 @@ import type { TextResult } from './credentials-mask.js';
  * team writes, and URLs. The credentials mask reads all of them. The credentials field is masked
  * whole by key in the credentials mask.
  */
-export const PRIVATE_TEXT_KEYS: readonly string[] = ['notes', FIELD_IDS.assets.notes];
+export const PRIVATE_TEXT_KEYS: readonly string[] = ['notes', FIELD_IDS.assets.notes, 'scopesText', FIELD_IDS.assets.scopesText];
 
 const PRIVATE_KEY_SET = new Set(PRIVATE_TEXT_KEYS.map((key) => key.toLowerCase()));
 // Airtable field names can carry an emoji prefix and characters that show nothing.

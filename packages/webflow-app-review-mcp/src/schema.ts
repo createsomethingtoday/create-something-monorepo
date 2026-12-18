@@ -42,6 +42,13 @@ export const FIELD_IDS = {
     termsAndConditionsUrl: 'fldEmM7EFEPoMqHOa',
     websiteUrl: 'fld3OtovhDTyDO0uZ',
     supportEmailOrUrl: 'fldRq4MBDoxMhpiwH',
+    documentationUrl: 'fldCwzgU513G7wTju',
+    /**
+     * ⚙️Scope(s): the scopes the developer selected on the submission form and the developer's
+     * reason for each. Read-only here. The developer writes it for the review team only, so a bot
+     * profile gets a flag in its place (private-text.ts).
+     */
+    scopesText: 'fldlFsAqNvG8uAftq',
     /** Linked 🎨Creator's email (rollup) and the 👀 Override that wins when set — requester for outbound tickets. */
     creatorEmail: 'fldHhxmfSNMp117SP',
     creatorEmailOverride: 'fldjCdCvHOy7dVwss',
@@ -118,6 +125,11 @@ export const FIELD_IDS = {
     extensionVersionId: 'fld7OTRT3A9ado4MF',
     /** Reverse of ⚖️Exceptions.✔️Resolved in Version — rows THIS resubmission fixed (9/16/2026). */
     resolvedExceptionItems: 'fldNi85OKGFEg8vQg',
+    /**
+     * 📝Review Checklist: the review team's checklist for this version, with the reviewer's ticks.
+     * Read-only here. Long, so only the review context returns it (not version lists or write results).
+     */
+    reviewChecklist: 'fldcMEsQc8wuPtobe',
     // Preflight evidence, written 1:1 by the Marketplace submission form webhook. Read-only here.
     preflightReceipt: 'fldsC51z2wJrWCfKj',
     preflightBundleSha: 'fldytGQ5duG6i5n4i',
@@ -683,6 +695,8 @@ export const APP_REVIEW_FIELD_MAP = {
       workspace_dashboard_url: FIELD_IDS.assets.workspaceDashboardUrl,
       app_id: FIELD_IDS.assets.appId,
       install_url_formula: FIELD_IDS.assets.installUrlFormula,
+      documentation_url: FIELD_IDS.assets.documentationUrl,
+      scopes_text: FIELD_IDS.assets.scopesText,
       ...preflightReadOnlyFields('assets'),
     },
   },
@@ -722,6 +736,7 @@ export const APP_REVIEW_FIELD_MAP = {
       is_partnership_app: FIELD_IDS.versions.partnershipApp,
       admin_app_id: FIELD_IDS.versions.adminAppId,
       extension_version_id: FIELD_IDS.versions.extensionVersionId,
+      review_checklist: FIELD_IDS.versions.reviewChecklist,
       ...preflightReadOnlyFields('versions'),
       ...backendDeclarationReadOnlyFields('versions'),
     },

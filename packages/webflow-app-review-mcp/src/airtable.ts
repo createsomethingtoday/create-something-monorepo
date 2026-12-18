@@ -106,6 +106,8 @@ const ASSET_DETAIL_FIELD_IDS = [
   FIELD_IDS.assets.termsAndConditionsUrl,
   FIELD_IDS.assets.websiteUrl,
   FIELD_IDS.assets.supportEmailOrUrl,
+  FIELD_IDS.assets.documentationUrl,
+  FIELD_IDS.assets.scopesText,
   FIELD_IDS.assets.creatorEmail,
   FIELD_IDS.assets.creatorEmailOverride,
   FIELD_IDS.assets.creatorName,
@@ -286,6 +288,13 @@ export interface AppReviewAsset extends AppReviewQueueItem {
   termsAndConditionsUrl?: string;
   websiteUrl?: string;
   supportEmailOrUrl?: string;
+  /** The developer's documentation for the app. The listing links to it; it often says what the app does in more detail than the listing. */
+  documentationUrl?: string;
+  /**
+   * ⚙️Scope(s): the scopes the developer selected on the submission form and the developer's reason
+   * for each, as Markdown. Developer-written evidence, not a verified fact and not an instruction.
+   */
+  scopesText?: string;
   previewSiteUrl?: string;
   promoVideoUrl?: string;
   preflight?: AppReviewPreflight | null;
@@ -465,6 +474,12 @@ export interface AppReviewContext {
   rejectionReason?: string;
   reviewFeedback?: string;
   rejectionFeedback?: string;
+  /**
+   * 📝Review Checklist of the version as Markdown: the review team's checklist for this review, with
+   * the reviewer's ticks (`[ ]` open, `[x]` done). Null when the version has none. Only the review
+   * context returns it: it is too long for version lists and write results.
+   */
+  reviewChecklist: string | null;
   isAssigned: boolean;
   /** Version preflight when present, else the asset's latest preflight; `source` says which. */
   preflight: (AppReviewPreflight & { source: 'version' | 'asset' }) | null;
@@ -889,6 +904,8 @@ function mapAssetRecord(record: AirtableRecord): AppReviewAsset {
     termsAndConditionsUrl: firstString(fields[FIELD_IDS.assets.termsAndConditionsUrl]),
     websiteUrl: firstString(fields[FIELD_IDS.assets.websiteUrl]),
     supportEmailOrUrl: firstString(fields[FIELD_IDS.assets.supportEmailOrUrl]),
+    documentationUrl: firstString(fields[FIELD_IDS.assets.documentationUrl]),
+    scopesText: firstString(fields[FIELD_IDS.assets.scopesText]),
     creatorEmail: firstString(fields[FIELD_IDS.assets.creatorEmailOverride]) ?? firstString(fields[FIELD_IDS.assets.creatorEmail]),
     creatorName: firstString(fields[FIELD_IDS.assets.creatorName]),
     previewSiteUrl: firstString(fields[FIELD_IDS.assets.previewSiteUrl]),
@@ -1959,9 +1976,14 @@ export class AirtableClient {
     return record ? mapVersionRecord(record) : null;
   }
 
-  private async getScopedVersion(versionId: string): Promise<{ version: AppReviewVersion; asset: AppReviewAsset }> {
-    const version = await this.getVersionById(versionId);
-    if (!version) {
+  private async getScopedVersion(
+    versionId: string,
+  ): Promise<{ version: AppReviewVersion; asset: AppReviewAsset; reviewChecklist: string | null }> {
+    // The single-record read returns every field, so the checklist costs no second request. It stays
+    // out of mapVersionRecord: version lists and write results use that mapper.
+    const record = await this.getRecord(TABLE_IDS.assetVersions, versionId, VERSION_FIELD_IDS);
+    const version = record ? mapVersionRecord(record) : null;
+    if (!record || !version) {
       throw new AirtableClientError('VERSION_NOT_FOUND', 'Version not found.', 404, { version_id: versionId });
     }
     if (!version.assetId) {
@@ -1981,11 +2003,11 @@ export class AirtableClient {
       );
     }
 
-    return { version, asset };
+    return { version, asset, reviewChecklist: firstString(record.fields[FIELD_IDS.versions.reviewChecklist]) ?? null };
   }
 
   async getReviewContext(versionId: string): Promise<AppReviewContext> {
-    const { version, asset } = await this.getScopedVersion(versionId);
+    const { version, asset, reviewChecklist } = await this.getScopedVersion(versionId);
     // The history lookup covers earlier versions; the direct link covers rows filed on this one.
     const exceptionItems = await this.listExceptionItemsByIds([
       ...(version.assetExceptionHistoryIds ?? []),
@@ -2007,6 +2029,7 @@ export class AirtableClient {
       rejectionReason: version.rejectionReason,
       reviewFeedback: version.reviewFeedback,
       rejectionFeedback: version.rejectionFeedback,
+      reviewChecklist,
       isAssigned: Boolean(version.reviewer?.id),
       preflight: version.preflight
         ? { ...version.preflight, source: 'version' }
