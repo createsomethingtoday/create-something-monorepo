@@ -1183,3 +1183,18 @@ test('Worker wrapper keeps write-shaped requests approval-gated', async () => {
   assert.equal(response.headers['cache-control'], 'no-store');
   assert.equal(body.error, 'approval_required');
 });
+
+test('named runtime review actions retain environment identity and open the physical Worker context', () => {
+  const queue = api.handle('GET', '/api/substrate/workflow/queue?source=runtime_binding&limit=250');
+  const environments = runtimeBindingCoverage.records.filter((record) => record.environment);
+  assert.ok(environments.length > 0);
+  for (const binding of environments) {
+    const action = queue.body.actions.find((item) => item.id === binding.reviewAction.id);
+    assert.equal(action.recordId, binding.recordId);
+    const context = api.handle('GET', action.apiPath);
+    assert.equal(context.status, 200, action.apiPath);
+    assert.equal(context.body.record.atlasNodeId, binding.atlasNodeId);
+    assert.equal(action.record.id, context.body.record.id);
+    assert.equal(action.recordContextApiPath, action.apiPath);
+  }
+});
