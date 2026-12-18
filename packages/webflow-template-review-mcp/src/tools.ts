@@ -62,6 +62,7 @@ import {
 } from './community-queue.js';
 import { PLAGIARISM_CASE_WRITE_TOOL_NAMES, registerPlagiarismCaseTools } from './plagiarism-case-tools.js';
 import { PLAGIARISM_NOTICE_WRITE_TOOL_NAMES, registerPlagiarismNoticeTools, type PlagiarismCaseStore } from './plagiarism-notices.js';
+import type { CreatorBanReader } from './plagiarism-standing.js';
 import { COMPREHENSIVE_REVIEW_LANE_IDS, EVIDENCE_LABELS, formatComprehensiveAgentReviewFeedback } from './comprehensive-review-feedback.js';
 import { COMPREHENSIVE_REVIEW_CONTRACT } from './comprehensive-review-contract.js';
 import { RUBRIC_DIMENSIONS } from './comprehensive-review-contract.js';
@@ -662,6 +663,13 @@ export interface ToolRuntimeConfig extends ValidationToolConfig {
    * plagiarism tools then fail closed with PLAGIARISM_CASES_NOT_CONFIGURED.
    */
   getPlagiarismCaseStore?: () => PlagiarismCaseStore | null;
+  /**
+   * The creator ban table of the Marketplace Assets base, for a creator's standing on a plagiarism case.
+   * Returns null when no Airtable key is set; a standing then says the bans were not read.
+   */
+  getCreatorBans?: () => CreatorBanReader | null;
+  /** The date the plagiarism repeat rule took effect (YYYY-MM-DD). Unset: a standing informs and starts no action. */
+  plagiarismRepeatRuleFrom?: string | null;
 }
 
 /**
@@ -1154,11 +1162,13 @@ export function registerTools(
   }
 
   registerCommunityQueueTools(server, getReviewer, runtimeConfig.communityQueue ?? {});
+  const creatorStandingConfig = { getCreatorBans: runtimeConfig.getCreatorBans, repeatRuleFrom: runtimeConfig.plagiarismRepeatRuleFrom };
   registerPlagiarismNoticeTools(server, getClient, getReviewer, {
     getCaseStore: runtimeConfig.getPlagiarismCaseStore,
     getReviewComments: () => reviewComments,
+    ...creatorStandingConfig,
   });
-  registerPlagiarismCaseTools(server, getClient, getReviewer, { getCaseStore: runtimeConfig.getPlagiarismCaseStore });
+  registerPlagiarismCaseTools(server, getClient, getReviewer, { getCaseStore: runtimeConfig.getPlagiarismCaseStore, ...creatorStandingConfig });
 
   server.tool('template_review_workflow', 'Reviewer onboarding guide — call this FIRST to learn the complete review workflow, tool sequence, analyzer interpretation, and decision criteria. No parameters needed.', {}, async () => ({
     content: [{ type: 'text' as const, text: REVIEW_WORKFLOW }],

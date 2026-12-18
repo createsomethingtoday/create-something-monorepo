@@ -21,9 +21,11 @@ import {
   requireReviewer,
   requireStore,
   sameName,
+  type PlagiarismCase,
   type PlagiarismCaseStore,
   type PlagiarismCaseWrite,
 } from './plagiarism-notices.js';
+import { creatorStanding, readCreatorBans, REPEAT_RULE, standingOptions, type CreatorStandingConfig } from './plagiarism-standing.js';
 import type { ReviewerProfile } from './reviewer-directory.js';
 
 /** Tools that change a case record. Neither reaches a creator. */
@@ -46,7 +48,7 @@ const IMPACTS = ['Little/no harm', 'Moderate harm', 'Significant harm', 'Commerc
 
 const MAX_TEXT_CHARS = 20_000;
 
-export interface PlagiarismCaseToolsConfig {
+export interface PlagiarismCaseToolsConfig extends CreatorStandingConfig {
   /** Returns null when no Airtable key is set; the tools then fail closed. */
   getCaseStore?: () => PlagiarismCaseStore | null;
   /** The clock, for the date of a filed case and of a note. */
@@ -54,6 +56,37 @@ export interface PlagiarismCaseToolsConfig {
 }
 
 type AssetReader = Pick<AirtableClient, 'getAssetById'>;
+
+/**
+ * What a reviewer must see when a case gets the Decision "Major violation": where each creator of the case stands
+ * and what the repeat rule asks for. Nothing here acts on a creator.
+ */
+async function majorDecisionStanding(store: PlagiarismCaseStore, config: CreatorStandingConfig, entry: PlagiarismCase) {
+  if (entry.decision !== 'Major violation') return {};
+  let cases: PlagiarismCase[];
+  let bans: Awaited<ReturnType<typeof readCreatorBans>>;
+  try {
+    [cases, bans] = await Promise.all([store.list(), readCreatorBans(config)]);
+  } catch {
+    // The case write is done. A failed read here must not make it look failed.
+    return {
+      creator_standing: null,
+      creator_standing_warning:
+        'The case record was written. The creator standing was not read, because the case list did not answer. Read it with template_review_plagiarism_cases (case_id) before the next step.',
+    };
+  }
+  const standing = entry.violatingCreators.map((name) => creatorStanding(name, cases, standingOptions(config, bans)));
+  return {
+    creator_standing: standing,
+    repeat_rule_next_steps: standing.map((item) =>
+      item.repeat_rule.action_due
+        ? `${item.creator}: action due. ${REPEAT_RULE.second_major} Show the review lead this standing first; each step needs the review lead's approval.`
+        : item.repeat_rule.step === 'second_major'
+          ? `${item.creator}: second major violation, and no action is due from the rule. ${item.repeat_rule.notes.join(' ')}`
+          : `${item.creator}: ${REPEAT_RULE.first_major}`,
+    ),
+  };
+}
 
 /** True when the text holds the block as a whole paragraph: at the start or after a blank line, and up to the end or a blank line. */
 export function hasParagraph(text: string, block: string): boolean {
@@ -173,6 +206,7 @@ export function registerPlagiarismCaseTools(
           asset_id: asset.assetId,
           linked_template_row: row,
           case: describeCase(created, { full: true }),
+          ...(await majorDecisionStanding(store, config, created)),
           next_steps: [
             'Screenshots and a video are attachments: add them on the case in Airtable.',
             'Record the decision, the evaluation and notes with template_review_update_plagiarism_case.',
@@ -187,7 +221,7 @@ export function registerPlagiarismCaseTools(
 
   server.tool(
     'template_review_update_plagiarism_case',
-    'Reviewer write (case record only): record the review team\'s work on a plagiarism or copyright case in "DMCA & Plagirism": the Decision, the Outcome, the evaluation (protectable, extent, transformation, importance, impact), a dated note, the links to the messages, and resolved. Nothing reaches the creator or the reporter, and the listing is not changed. A note is added to the end of the "Offense" text with the date and the reviewer; the text that is there is kept, and the same note is not added twice. Only the fields you pass are written. A Decision or an Outcome that is already on the case is replaced only with confirm_overwrite=true; null clears one. Set the Decision and the evaluation only when the reviewer states them: do not infer a decision from the evidence. Read the case first with template_review_plagiarism_cases (case_id).',
+    'Reviewer write (case record only): record the review team\'s work on a plagiarism or copyright case in "DMCA & Plagirism": the Decision, the Outcome, the evaluation (protectable, extent, transformation, importance, impact), a dated note, the links to the messages, and resolved. Nothing reaches the creator or the reporter, and the listing is not changed. A note is added to the end of the "Offense" text with the date and the reviewer; the text that is there is kept, and the same note is not added twice. Only the fields you pass are written. A Decision or an Outcome that is already on the case is replaced only with confirm_overwrite=true; null clears one. Set the Decision and the evaluation only when the reviewer states them: do not infer a decision from the evidence. Read the case first with template_review_plagiarism_cases (case_id): its creator_standing shows the other cases and the bans of the creator. When the Decision becomes "Major violation", the answer gives creator_standing and repeat_rule_next_steps: a first major violation needs a notice that warns of the second step; a second one, under the repeat rule, costs the creator every template and their submissions. This tool takes none of those steps.',
     {
       case_id: recordIdSchema.describe('Record id of the case (template_review_plagiarism_cases).'),
       note: z.string().min(1).max(MAX_TEXT_CHARS).optional().describe('A finding, a step that was taken, or what is open. Plain text.'),
@@ -241,6 +275,8 @@ export function registerPlagiarismCaseTools(
             note: noteIsThere ? 'This note is on the case already, and no other value differs. Nothing was written.' : 'The case already holds these values. Nothing was written.',
             case_url: store.caseUrl(entry.caseId),
             case: describeCase(entry, { full: true }),
+            // A repeated call after a standing that was not read still gets the standing.
+            ...(input.decision ? await majorDecisionStanding(store, config, entry) : {}),
           });
         }
 
@@ -253,6 +289,7 @@ export function registerPlagiarismCaseTools(
           before: { decision: entry.decision, outcome: entry.outcome, resolved: entry.resolved, evaluation: entry.evaluation },
           case_url: store.caseUrl(updated.caseId),
           case: describeCase(updated, { full: true }),
+          ...(write.decision ? await majorDecisionStanding(store, config, updated) : {}),
         });
       } catch (error) {
         return asError(error);

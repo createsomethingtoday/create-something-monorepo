@@ -33,6 +33,10 @@ MRP_ROUTE_CHECK_ACCOUNT_IDS = ""
 # MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS admits the "fingerprint" step only (a create that the route must refuse with
 # 400; it writes nothing on a current route). Standing owner value, so a deployment check needs no grant.
 MRP_ROUTE_FINGERPRINT_ACCOUNT_IDS = "acct_wf_micah"
+# The date the plagiarism repeat rule took effect (src/plagiarism-standing.ts). A second major incident on or
+# after this date is reported as due for action; an older one is left to the review lead. Empty: the rule is
+# not in effect. Not set in dev.
+PLAGIARISM_REPEAT_RULE_FROM = "2026-12-18"
 # Identity-pass approval gate (src/identity-gate.ts). Mode off: nothing is checked. No start date: the gate
 # never applies. The shared secret is a Worker secret (CREATOR_VERIFICATION_KEY), never a var.
 IDENTITY_GATE_MODE = "off"
