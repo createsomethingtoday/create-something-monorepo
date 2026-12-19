@@ -1,8 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
-import type { Paper } from '@create-something/canon/types';
-import { getPlatform } from '@create-something/canon/platform';
-import { isFileBasedExperiment, getFileBasedExperiment } from '$lib/config/fileBasedExperiments';
+import { getFileBasedExperiment } from '$lib/config/fileBasedExperiments';
 import { transformExperimentToPaper } from '@create-something/canon';
 
 // Load all experiment content markdown files at build time
@@ -54,84 +52,25 @@ const FILE_BASED_WITH_ROUTES = new Set([
 	'text-revelation'
 ]);
 
-export const load: PageServerLoad = async ({ params, platform }) => {
+export const load: PageServerLoad = async ({ params }) => {
 	const { slug } = params;
 
 	// Redirect cross-property experiments to their canonical location
-	if (CROSS_PROPERTY_REDIRECTS[slug]) {
+	if (Object.hasOwn(CROSS_PROPERTY_REDIRECTS, slug)) {
 		throw redirect(301, CROSS_PROPERTY_REDIRECTS[slug]);
 	}
 
-	// Handle file-based experiments
-	if (isFileBasedExperiment(slug)) {
-		// If this experiment has a dedicated route, let SvelteKit handle it there
-		if (FILE_BASED_WITH_ROUTES.has(slug)) {
-			throw error(404, 'Not found');
-		}
-
-		// Otherwise, serve the experiment from config
-		const experiment = getFileBasedExperiment(slug);
-		if (!experiment) {
-			throw error(404, 'Experiment not found');
-		}
-
-		const paper = transformExperimentToPaper(experiment);
-		const content = getExperimentContent(slug);
-		return {
-			paper: content ? { ...paper, content } : paper,
-			relatedPapers: [] // File-based experiments don't have DB-based related papers
-		};
+	// Webflow Cloud owns journal documents. Pages only serves registered
+	// experiments here, with dedicated interactive routes handled separately.
+	const experiment = getFileBasedExperiment(slug);
+	if (!experiment || FILE_BASED_WITH_ROUTES.has(slug)) {
+		throw error(404, 'Experiment not found');
 	}
 
-	try {
-		// getPlatform() abstracts D1/SQLite - same code works on Cloudflare or Mac Mini
-		const { DB } = await getPlatform(platform);
-
-		const paperResult = await DB.prepare(
-			`
-        SELECT
-          id, title, category, content, html_content, reading_time,
-          difficulty_level, technical_focus, published_on, excerpt_short,
-          excerpt_long, slug, featured, published, is_hidden, archived,
-          date, excerpt, description, created_at, updated_at, published_at,
-          ascii_art, ascii_thumbnail, prerequisites, resource_downloads,
-          video_walkthrough_url, interactive_demo_url, pathway, "order"
-        FROM papers
-        WHERE (slug = ? OR (slug IS NULL AND id = ?)) AND published = 1 AND is_hidden = 0 AND archived = 0
-        LIMIT 1
-      `
-		)
-			.bind(slug, slug)
-			.first<Paper>();
-
-		if (!paperResult) {
-			throw error(404, 'Experiment not found');
-		}
-
-		paperResult.slug = paperResult.slug || paperResult.id;
-
-		const relatedResult = await DB.prepare(
-			`
-        SELECT id, title, category, reading_time, excerpt_short,
-          slug, ascii_art, ascii_thumbnail, published_at, date, difficulty_level
-        FROM papers
-        WHERE category = ? AND id != ? AND published = 1 AND is_hidden = 0 AND archived = 0
-        ORDER BY RANDOM()
-        LIMIT 4
-      `
-		)
-			.bind(paperResult.category, paperResult.id)
-			.all<Paper>();
-
-		return {
-			paper: paperResult,
-			relatedPapers: relatedResult.results || []
-		};
-	} catch (err) {
-		if (err && typeof err === 'object' && 'status' in err) {
-			throw err;
-		}
-		console.error('Error fetching experiment:', err);
-		throw error(500, 'Failed to load experiment');
-	}
+	const paper = transformExperimentToPaper(experiment);
+	const content = getExperimentContent(slug);
+	return {
+		paper: content ? { ...paper, content } : paper,
+		relatedPapers: []
+	};
 };
