@@ -2,6 +2,7 @@ import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { getAirtableClient, type AssetUpdateData } from '$lib/server/airtable';
+import { replyGateHoldResponse, replyGateUrlChangeHold } from '$lib/server/reply-gate';
 import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
 import {
@@ -146,6 +147,17 @@ function assertNotApp(asset: { type?: string | null }): void {
   if (isAppAssetType(asset.type)) throw error(409, APP_UPDATE_GUIDANCE);
 }
 
+async function replyGateHoldForUrlChange(
+  env: App.Platform['env'],
+  airtable: ReturnType<typeof getAirtableClient>,
+  assetId: string,
+  currentUrl: string | null | undefined,
+  nextUrl: string | undefined
+): Promise<Response | null> {
+  const hold = await replyGateUrlChangeHold(env, airtable, assetId, currentUrl, nextUrl);
+  return hold ? replyGateHoldResponse(hold) : null;
+}
+
 // GET - Fetch single asset
 export const GET: RequestHandler = async ({ params, locals, platform }) => {
   if (!locals.user?.email) {
@@ -198,6 +210,15 @@ export const PATCH: RequestHandler = async ({ params, request, locals, platform 
   const body = normalizeAssetUpdateBody((await request.json()) as AssetUpdateData);
   validateAssetUpdateBody(body);
   const { assetVersionChanges: _assetVersionChanges, ...updateBody } = body;
+
+  const patchHold = await replyGateHoldForUrlChange(
+    platform.env,
+    airtable,
+    params.id,
+    existingAsset.websiteUrl,
+    updateBody.websiteUrl
+  );
+  if (patchHold) return patchHold;
 
   // Check name uniqueness if name is being changed
   if (updateBody.name) {
@@ -255,6 +276,15 @@ export const PUT: RequestHandler = async ({ params, request, locals, platform, u
     delete updateBody.carouselImages;
     assetVersionChanges = withoutCarouselImagesChange(sentVersionChanges);
   }
+
+  const putHold = await replyGateHoldForUrlChange(
+    platform.env,
+    airtable,
+    params.id,
+    originalAsset.websiteUrl,
+    updateBody.websiteUrl
+  );
+  if (putHold) return putHold;
 
   // Check name uniqueness if name is being changed
   if (updateBody.name) {

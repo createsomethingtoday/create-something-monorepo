@@ -6,6 +6,8 @@ import {
 	isReviewCommentsEnabled,
 	ReviewCommentsError
 } from '$lib/server/review-comments';
+import { checkReplyGate } from '$lib/server/reply-gate';
+import { isAppAssetType } from '$lib/utils/asset-actions';
 import { visibleThread } from '$lib/utils/review-decision-summary';
 import { creatorReviewStatusLabel, isSilencedReviewStatus } from '$lib/utils/review-status';
 
@@ -52,7 +54,7 @@ async function requireContext(
 		throw error(404, 'Review comments are not enabled for this asset');
 	}
 
-	return { email: locals.user.email, db: platform.env.DB, airtable, comments };
+	return { email: locals.user.email, db: platform.env.DB, airtable, comments, asset };
 }
 
 function rethrow(err: unknown): never {
@@ -122,7 +124,7 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 	if (typeof body?.versionId !== 'string') throw error(400, 'versionId is required');
 	if (body.parentId != null && typeof body.parentId !== 'string') throw error(400, 'Invalid parentId');
 
-	const { email, db, airtable, comments } = await requireContext(
+	const { email, db, airtable, comments, asset } = await requireContext(
 		locals,
 		platform,
 		params.id,
@@ -185,6 +187,24 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 		// as a reply on the Zendesk ticket does. Only the newest round: an older
 		// one is superseded, and reopening it would put a dead item in the queue.
 		// The reply is stored either way.
+		// Reply gate: the Validator must pass again before the round goes back to the queue.
+		// A creator reply in a restored conversation is gated like any reply to Changes Requested.
+		// With the policy off (the default) this is a no-op. On a hold, the reply stays saved and
+		// the round status stays as it is.
+		// The gate checks a template's published site, so an App listing is not gated: its reply
+		// returns the review to the queue as before.
+		const gateReply = async () =>
+			isAppAssetType(asset?.type)
+				? undefined
+				: (
+				await checkReplyGate(platform?.env, {
+					assetId: params.id,
+					websiteUrl: asset?.websiteUrl ?? '',
+					expectedSiteId: round.firstSubmittedSiteId,
+					categories: round.requestedCategories
+				})
+			).hold;
+		let gate: Awaited<ReturnType<typeof gateReply>>;
 		let responded = false;
 		if (grant) {
 			// The comment is already saved. A failed follow-up read must not ask the owner to send it again.
@@ -196,10 +216,13 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 					currentGrant?.statusModifiedAt === grant.statusModifiedAt &&
 					currentGrant.releasedThrough === grant.releasedThrough
 				) {
-					responded = await airtable.markRoundResponded(round.id, {
-						rawStatus: SUPPORT_STATUS,
-						statusModifiedAt: grant.statusModifiedAt
-					});
+					gate = await gateReply();
+					if (!gate) {
+						responded = await airtable.markRoundResponded(round.id, {
+							rawStatus: SUPPORT_STATUS,
+							statusModifiedAt: grant.statusModifiedAt
+						});
+					}
 				}
 			} catch {
 				console.error(
@@ -208,13 +231,15 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
 				);
 			}
 		} else if (round.id === rounds[0]?.id && round.rawStatus.trim() === CHANGES_REQUESTED) {
-			responded = await airtable.markRoundResponded(round.id);
+			gate = await gateReply();
+			if (!gate) responded = await airtable.markRoundResponded(round.id);
 		}
 
 		return json(
 			{
 				comment,
-				version: toCreatorRound(grant ? { ...round, rawStatus: CHANGES_REQUESTED } : round, responded)
+				version: toCreatorRound(grant ? { ...round, rawStatus: CHANGES_REQUESTED } : round, responded),
+				...(gate ? { gate: { status: gate.status, reason: gate.reason, blocking: gate.blocking, message: gate.message } } : {})
 			},
 			{ status: 201 }
 		);
