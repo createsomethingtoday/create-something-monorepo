@@ -61,6 +61,7 @@ export async function syncTranscriptToNotion(
   journal: WriteJournal,
   existingPageHint?: { pageId: string; pageUrl: string | null } | null,
   allowReplacement = false,
+  onManagedWork?: (page: string, token: string) => void,
 ): Promise<NotionWriteResult> {
   const cutoff = rolloutCutoff(env);
   if (resolveWriteMode(env) === 'hub') throw new Error('Inline projection requires direct Notion transport');
@@ -136,7 +137,10 @@ export async function syncTranscriptToNotion(
     update: (id, block) => notion.updateBlock(id, block),
     archive: id => notion.archiveBlock(id),
   }, journal, pageId, parsedTranscript, plan, undefined, gate
-    ? (version, generation, writing) => gate.prepare(gateToken(version, generation), writing) : undefined, initialShell);
+    ? async (version, generation, writing) => {
+      const token = gateToken(version, generation); onManagedWork?.(pageId, token);
+      await gate.prepare(token, writing);
+    } : undefined, initialShell);
   const projection = gate ? await env.DB.prepare('SELECT generation FROM transcript_inline_projection WHERE page_id = ? AND version = ? AND phase = ?')
     .bind(pageId, plan.version, 'complete').first<{ generation: number }>() : null;
   if (gate && !projection) throw Error('Missing complete readiness projection');
@@ -203,6 +207,11 @@ export async function invalidateNotionReadiness(env: Env, pageId: string, journa
   if (env.NOTION_TRANSCRIPT_GATE_ENABLED !== 'true'
     && !await env.DB.prepare('SELECT page_id FROM transcript_gate_intent WHERE page_id = ?').bind(pageId).first()) return;
   await new Gate(env.DB, createNotionTransport(env, await ownedMutationRetryGuard(env, journal)), journal, pageId).invalidate();
+}
+
+export async function failNotionReadiness(env: Env, pageId: string, token: string, journal: WriteJournal): Promise<void> {
+  const guard = await ownedMutationRetryGuard(env, journal, token.split(':')[0]);
+  await new Gate(env.DB, createNotionTransport(env, guard), journal, pageId).fail(token);
 }
 
 export async function publishNotionReadiness(env: Env, write: NotionWriteResult, journal: WriteJournal): Promise<void> {

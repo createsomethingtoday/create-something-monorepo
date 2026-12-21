@@ -18,6 +18,8 @@ test('actual local Worker/D1 readiness gate with intercepted providers only', { 
         creations++;
         assert.match(value(page.properties['Transcript Version']), /^[a-f0-9]{64}:1$/);
         assert.equal(value(page.properties['Transcript Ready Version']), '');
+        assert.equal(page.properties['Transcript Status'].select, null);
+        assert.equal(value(page.properties['Transcript Status Reason']), '');
       };
       sim.onAppend = () => {
         bodyWrites++;
@@ -27,6 +29,9 @@ test('actual local Worker/D1 readiness gate with intercepted providers only', { 
         const ready = value(properties['Transcript Ready Version']);
         if (!ready) return;
         publications++;
+        assert.equal(properties['Transcript Status'].select.name, 'Version Ready');
+        assert.equal(value(properties['Transcript Status Reason']), '');
+        assert.ok(properties['Transcript Retrieval Index'].url);
         const state = await runtime.state(key);
         assert.equal(state.ready_version, state.version);
         assert.equal(ready, `${state.version}:1`);
@@ -74,6 +79,30 @@ test('actual local Worker/D1 readiness gate with intercepted providers only', { 
       await runtime.delivery(message); sim.onSourceRead = null;
       assert.equal((await runtime.state(key)).ready_version, null); assert.equal(value(page.properties['Transcript Ready Version']), '');
       await runtime.delivery(message); await retrieveVerified(runtime, key);
+    });
+    await t.test('HAL-7 only terminal managed verification failure projects attention and recovers', async () => {
+      for (const attempt of [1, 3]) {
+        const at = sim.sourceReads + 2;
+        sim.onSourceRead = (_, count) => { if (count === at) throw Error('synthetic verification failure with private source URL'); };
+        await runtime.delivery(message, attempt); sim.onSourceRead = null;
+        assert.equal(page.properties['Transcript Status'].select?.name ?? null, attempt === 3 ? 'Needs Attention' : null);
+        assert.equal(value(page.properties['Transcript Ready Version']), '');
+        assert.equal(page.properties['Transcript Retrieval Index'].url, null);
+        assert.ok(!value(page.properties['Transcript Status Reason']).includes('private source URL'));
+      }
+      await runtime.delivery(message);
+      assert.equal(page.properties['Transcript Status'].select.name, 'Version Ready');
+      assert.equal(value(page.properties['Transcript Status Reason']), '');
+      const at = sim.sourceReads + 2;
+      sim.onSourceRead = (_, count) => { if (count === at) throw Error('original verification failure'); };
+      sim.onPagePatch = () => { throw Error('Notion unavailable'); };
+      await runtime.delivery(message, 3); sim.onSourceRead = null; sim.onPagePatch = null;
+      const ledger = await runtime.db.prepare('SELECT status, last_error FROM transcript_sync_ledger WHERE dedup_key = ?').bind(message.dedupKey).first();
+      assert.equal(ledger.status, 'failed'); assert.match(ledger.last_error, /Zoom transcript download failed/);
+      // Recovery must wait for a receipt for the reserved ambiguous property PATCH.
+      const intent = await runtime.db.prepare('SELECT pending FROM transcript_gate_intent WHERE page_id = ?').bind(page.id).first();
+      assert.ok(intent.pending); Object.assign(page.properties, JSON.parse(intent.pending).properties);
+      await runtime.delivery(message);
     });
     await t.test('disappeared source clears managed readiness without touching human properties', async () => {
       sim.recordings.clear(); await runtime.cron();
