@@ -19,7 +19,7 @@ import {
   markLedgerSynced,
   releaseLock,
 } from './db';
-import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness } from './notion';
+import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness, failNotionReadiness, failExistingWritingReadiness } from './notion';
 import type { Env, SyncRunSummary, TranscriptQueueMessage, TranscriptCandidate } from './types';
 import { downloadTranscript, inspectMeetingRecordings, listTranscriptCandidates, parseTranscript, selectCanonicalRendition } from './zoom';
 
@@ -146,7 +146,7 @@ export default {
 
     for (const message of batch.messages) {
       try {
-        const outcome = await processTranscriptMessage(env, message.body);
+        const outcome = await processTranscriptMessage(env, message.body, message.attempts >= 3);
         if (outcome === 'processed' && message.body.runId) {
           await incrementRunCounter(env.DB, message.body.runId, 'synced_count');
         }
@@ -282,7 +282,7 @@ async function executeDiscoveryRun(env: Env, trigger: string): Promise<SyncRunSu
   }
 }
 
-async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessage): Promise<'processed' | 'excluded'> {
+async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessage, terminal = false): Promise<'processed' | 'excluded'> {
   const cutoff = rolloutCutoff(env);
   if (payload.rolloutCutoff !== cutoff) return 'excluded';
   const ledger = await getLedgerByDedupKey(env.DB, payload.dedupKey);
@@ -317,6 +317,7 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
   if (!selected || selected.selected_key !== payload.dedupKey) return 'excluded';
   const lease = await claimIngestion(env.DB, key, payload.dedupKey);
   let gatePage = priorPage;
+  let failedWork: { page: string; token: string } | undefined;
   try {
     // Claim clears readiness before download, parse, or writes can fail.
     const rawTranscript = await downloadTranscript(env, current);
@@ -326,7 +327,8 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
     const plan = await publicationPlan(parsedTranscript, priorProjection, payload.replay === true);
     await lease.begin(plan.version);
     const canonicalPage = await getCanonicalMeetingPage(env.DB, current.canonicalMeetingKey, current.meetingDate);
-    const notionWrite = await syncTranscriptToNotion(env, current, parsedTranscript, plan, lease, canonicalPage, payload.replay === true);
+    const notionWrite = await syncTranscriptToNotion(env, current, parsedTranscript, plan, lease, canonicalPage, payload.replay === true,
+      (page, token) => { gatePage = page; failedWork = { page, token }; });
     gatePage = notionWrite.pageId;
     if (!notionWrite.indexBlockId) throw new Error('Missing verified index receipt');
     // Detect edits made while the write was running before publishing readiness.
@@ -339,7 +341,14 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
   } catch (error) {
     if (!(error instanceof InlineContinuation)) {
       await lease.invalidateReady();
-      if (gatePage) await invalidateNotionReadiness(env, gatePage, lease);
+      try {
+        if (gatePage) await invalidateNotionReadiness(env, gatePage, lease);
+        if (terminal && failedWork) await failNotionReadiness(env, failedWork.page, failedWork.token, lease);
+        else if (terminal) await failExistingWritingReadiness(env, current, gatePage, lease);
+      } catch (projectionError) {
+        // The queue/ledger retains the original failure independently of Notion.
+        console.error('Transcript failure status could not be verified; inspect ledger and pending gate intent', projectionError);
+      }
     }
     throw error;
   } finally {
