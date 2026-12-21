@@ -102,8 +102,9 @@ export class Gate {
     if (!propertyText(p[GATE_FIELDS.current])) return; // Unmanaged/manual pages keep their existing workflow.
     await this.patch({ [GATE_FIELDS.status]: { select: null }, [GATE_FIELDS.reason]: rich(''), [GATE_FIELDS.ready]: rich(''), [GATE_FIELDS.index]: { url: null } });
   }
-  async fail(token: string): Promise<void> {
+  async fail(token: string, assertProjection?: () => Promise<void>): Promise<void> {
     const assertCurrent = async () => {
+      await assertProjection?.();
       await this.journal.assertOwner();
       const p = (await this.transport.getPage(this.page)).properties;
       if (!token || propertyText(p[GATE_FIELDS.current]) !== token) throw Error('Failure generation changed');

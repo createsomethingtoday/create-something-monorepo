@@ -19,7 +19,7 @@ import {
   markLedgerSynced,
   releaseLock,
 } from './db';
-import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness, failNotionReadiness } from './notion';
+import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness, failNotionReadiness, failExistingWritingReadiness } from './notion';
 import type { Env, SyncRunSummary, TranscriptQueueMessage, TranscriptCandidate } from './types';
 import { downloadTranscript, inspectMeetingRecordings, listTranscriptCandidates, parseTranscript, selectCanonicalRendition } from './zoom';
 
@@ -344,6 +344,7 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
       try {
         if (gatePage) await invalidateNotionReadiness(env, gatePage, lease);
         if (terminal && failedWork) await failNotionReadiness(env, failedWork.page, failedWork.token, lease);
+        else if (terminal && gatePage) await failExistingWritingReadiness(env, current, gatePage, lease);
       } catch (projectionError) {
         // The queue/ledger retains the original failure independently of Notion.
         console.error('Transcript failure status could not be verified; inspect ledger and pending gate intent', projectionError);

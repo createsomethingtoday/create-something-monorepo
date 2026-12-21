@@ -214,6 +214,43 @@ export async function failNotionReadiness(env: Env, pageId: string, token: strin
   await new Gate(env.DB, createNotionTransport(env, guard), journal, pageId).fail(token);
 }
 
+// Recover only an already-bound interrupted projection, never infer management
+// from a page title or from gate admission being enabled.
+export async function failExistingWritingReadiness(env: Env, candidate: TranscriptCandidate, pageId: string, journal: WriteJournal): Promise<void> {
+  const fence = journal.projectionFence?.();
+  if (!fence) return;
+  const load = () => env.DB.prepare(`SELECT p.version, p.generation FROM transcript_inline_projection p
+    JOIN transcript_ingestion i ON i.page_id = p.page_id AND i.version = p.version
+    JOIN transcript_sync_ledger l ON l.dedup_key = i.selected_key AND l.notion_page_id = p.page_id
+    JOIN transcript_gate_intent g ON g.page_id = p.page_id
+    WHERE p.page_id = ? AND p.phase = 'writing' AND i.meeting_key = ? AND i.selected_key = ?
+      AND i.owner = ? AND i.expires_at > ? AND l.canonical_meeting_key = ? AND l.meeting_date = ?
+      AND l.source_url IS ? AND l.transcript_download_url = ?`)
+    .bind(pageId, fence.key, fence.selected, fence.owner, new Date().toISOString(), candidate.canonicalMeetingKey,
+      candidate.meetingDate, candidate.sourceUrl, candidate.transcriptDownloadUrl).first<{ version: string; generation: number }>();
+  await journal.assertOwner();
+  const snapshot = await load();
+  if (!snapshot) return;
+  const token = gateToken(snapshot.version, snapshot.generation);
+  const owned = await ownedMutationRetryGuard(env, journal, snapshot.version);
+  if (!owned) return;
+  const assertProjection = async () => {
+    await journal.assertOwner();
+    const row = await load();
+    if (!row || gateToken(row.version, row.generation) !== token) throw Error('Interrupted failure projection changed');
+  };
+  const transport = createNotionTransport(env, async () => { await assertPage(); return owned(); });
+  const assertPage = async () => {
+    await assertProjection();
+    const page = await transport.getPage(pageId), summary = toPageSummary(page);
+    if (page.archived || page.in_trash || !atOrAfter(summary.createdTime, rolloutCutoff(env))
+      || !isMatchingMeetingPageHint(summary, candidate) || summary.sourceUrl !== candidate.sourceUrl
+      || propertyText(page.properties[GATE_FIELDS.current]) !== token) throw Error('Interrupted failure page ownership changed');
+  };
+  await assertPage();
+  await new Gate(env.DB, transport, journal, pageId).fail(token, assertPage);
+}
+
 export async function publishNotionReadiness(env: Env, write: NotionWriteResult, journal: WriteJournal): Promise<void> {
   if (!write.gateVersion || !write.indexBlockId) return;
   const fence = journal.projectionFence?.();

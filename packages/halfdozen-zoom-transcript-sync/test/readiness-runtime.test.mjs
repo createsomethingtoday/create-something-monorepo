@@ -104,6 +104,52 @@ test('actual local Worker/D1 readiness gate with intercepted providers only', { 
       assert.ok(intent.pending); Object.assign(page.properties, JSON.parse(intent.pending).properties);
       await runtime.delivery(message);
     });
+    await t.test('terminal pre-callback failure reports only verified existing managed writing work', async () => {
+      await runtime.db.prepare("UPDATE transcript_inline_projection SET phase = 'writing' WHERE page_id = ?").bind(page.id).run();
+      sim.onSourceRead = () => { throw Error('synthetic source unavailable'); };
+      try {
+        await runtime.delivery(message, 1);
+        assert.equal(page.properties['Transcript Status'].select, null);
+        await runtime.delivery(message, 3);
+        assert.equal(page.properties['Transcript Status'].select?.name, 'Needs Attention');
+        assert.match(value(page.properties['Transcript Status Reason']), /Review the sync failure ledger/);
+        assert.equal(value(page.properties['Transcript Ready Version']), '');
+        assert.equal(page.properties['Transcript Retrieval Index'].url, null);
+        const saved = structuredClone(page.properties);
+        const projection = await runtime.db.prepare('SELECT generation FROM transcript_inline_projection WHERE page_id = ?').bind(page.id).first();
+        for (const scenario of ['unmanaged', 'stale', 'exempt', 'lease-lost', 'source-replaced']) {
+          page.properties = structuredClone(saved);
+          page.properties['Transcript Status'] = { select: null };
+          page.properties['Transcript Status Reason'] = { rich_text: [] };
+          if (scenario === 'unmanaged') page.properties['Transcript Version'] = { rich_text: [] };
+          if (scenario === 'stale') await runtime.db.prepare('UPDATE transcript_inline_projection SET generation = generation + 1 WHERE page_id = ?').bind(page.id).run();
+          if (scenario === 'exempt') {
+            page.properties['Transcript Status'] = { select: { name: 'Not Applicable' } };
+            page.properties['Transcript Status Reason'] = { rich_text: [{ text: { content: 'human exemption' } }] };
+          }
+          sim.onSourceRead = async () => {
+            if (scenario === 'lease-lost') await runtime.db.prepare("UPDATE transcript_ingestion SET expires_at = '2000' WHERE meeting_key = ?").bind(key).run();
+            if (scenario === 'source-replaced') await runtime.db.prepare("UPDATE transcript_ingestion SET selected_key = 'synthetic-successor' WHERE meeting_key = ?").bind(key).run();
+            throw Error('synthetic source unavailable');
+          };
+          await runtime.delivery(message, 3);
+          assert.notEqual(page.properties['Transcript Status'].select?.name, 'Needs Attention', scenario);
+          if (scenario === 'exempt') {
+            assert.equal(page.properties['Transcript Status'].select.name, 'Not Applicable');
+            assert.equal(value(page.properties['Transcript Status Reason']), 'human exemption');
+          }
+          assert.equal(page.properties.Reviewed.checkbox, true);
+          assert.deepEqual(page.properties.Contacts.relation, [{ id: 'operator-owned-contact' }]);
+          await runtime.db.prepare('UPDATE transcript_inline_projection SET generation = ? WHERE page_id = ?').bind(projection.generation, page.id).run();
+          await runtime.db.prepare('UPDATE transcript_ingestion SET selected_key = ? WHERE meeting_key = ?').bind(message.dedupKey, key).run();
+        }
+        page.properties = saved;
+      } finally {
+        sim.onSourceRead = null;
+        await runtime.db.prepare("UPDATE transcript_inline_projection SET phase = 'complete' WHERE page_id = ?").bind(page.id).run();
+        await runtime.delivery(message);
+      }
+    });
     await t.test('disappeared source clears managed readiness without touching human properties', async () => {
       sim.recordings.clear(); await runtime.cron();
       assert.equal(value(page.properties['Transcript Ready Version']), ''); assert.equal((await runtime.state(key)).ready_version, null);
