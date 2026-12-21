@@ -214,14 +214,31 @@ export async function failNotionReadiness(env: Env, pageId: string, token: strin
   await new Gate(env.DB, createNotionTransport(env, guard), journal, pageId).fail(token);
 }
 
-// Recover only an already-bound interrupted projection, never infer management
+// Recover only a creation-bound interrupted projection, never infer management
 // from a page title or from gate admission being enabled.
-export async function failExistingWritingReadiness(env: Env, candidate: TranscriptCandidate, pageId: string, journal: WriteJournal): Promise<void> {
+export async function failExistingWritingReadiness(env: Env, candidate: TranscriptCandidate, pageId: string | undefined, journal: WriteJournal): Promise<void> {
   const fence = journal.projectionFence?.();
   if (!fence) return;
+  // First publications have no successful ledger binding. A unique, journaled
+  // creation receipt supplies identity instead; discovery matches never suffice.
+  const prefix = creationPrefix(`meeting-page:${candidate.canonicalMeetingKey}:${candidate.meetingDate}`, candidate.sourceUrl);
+  const creation = async () => {
+    const intent = await creationEntry(env, prefix);
+    if (!intent || intent.matches !== 1) return null;
+    const bindingPrefix = intent.operation_key + ':page:';
+    const binding = await env.DB.prepare('SELECT operation_key, COUNT(*) OVER () AS matches FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ?')
+      .bind(bindingPrefix, bindingPrefix + '~').first<{ operation_key: string; matches: number }>();
+    if (!binding || binding.matches !== 1) return null;
+    const target = binding.operation_key.slice(bindingPrefix.length);
+    return target ? { target, receipt: binding.operation_key } : null;
+  };
+  await journal.assertOwner();
+  const proof = await creation();
+  if (!proof || (pageId && pageId !== proof.target)) return;
+  pageId = proof.target;
   const load = () => env.DB.prepare(`SELECT p.version, p.generation FROM transcript_inline_projection p
-    JOIN transcript_ingestion i ON i.page_id = p.page_id AND i.version = p.version
-    JOIN transcript_sync_ledger l ON l.dedup_key = i.selected_key AND l.notion_page_id = p.page_id
+    JOIN transcript_ingestion i ON (i.page_id IS NULL OR i.page_id = p.page_id) AND i.version = p.version
+    JOIN transcript_sync_ledger l ON l.dedup_key = i.selected_key AND (l.notion_page_id IS NULL OR l.notion_page_id = p.page_id)
     JOIN transcript_gate_intent g ON g.page_id = p.page_id
     WHERE p.page_id = ? AND p.phase = 'writing' AND i.meeting_key = ? AND i.selected_key = ?
       AND i.owner = ? AND i.expires_at > ? AND l.canonical_meeting_key = ? AND l.meeting_date = ?
@@ -236,14 +253,17 @@ export async function failExistingWritingReadiness(env: Env, candidate: Transcri
   if (!owned) return;
   const assertProjection = async () => {
     await journal.assertOwner();
-    const row = await load();
-    if (!row || gateToken(row.version, row.generation) !== token) throw Error('Interrupted failure projection changed');
+    const row = await load(), currentProof = await creation();
+    if (!row || gateToken(row.version, row.generation) !== token
+      || currentProof?.receipt !== proof.receipt) throw Error('Interrupted failure projection changed');
   };
   const transport = createNotionTransport(env, async () => { await assertPage(); return owned(); });
   const assertPage = async () => {
     await assertProjection();
     const page = await transport.getPage(pageId), summary = toPageSummary(page);
-    if (page.archived || page.in_trash || !atOrAfter(summary.createdTime, rolloutCutoff(env))
+    if (page.id !== pageId || page.archived || page.in_trash
+      || page.parent?.database_id?.replaceAll('-', '') !== env.NOTION_DATABASE_ID.replaceAll('-', '')
+      || !atOrAfter(summary.createdTime, rolloutCutoff(env))
       || !isMatchingMeetingPageHint(summary, candidate) || summary.sourceUrl !== candidate.sourceUrl
       || propertyText(page.properties[GATE_FIELDS.current]) !== token) throw Error('Interrupted failure page ownership changed');
   };

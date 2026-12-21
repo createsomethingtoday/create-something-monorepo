@@ -158,3 +158,65 @@ test('actual local Worker/D1 readiness gate with intercepted providers only', { 
     assert.equal(sim.deniedNetwork.length, 0);
   } finally { await runtime.dispose(); }
 });
+
+test('interrupted first publication terminal failure uses durable creation identity', { timeout: 90_000 }, async () => {
+  const sim = new ProviderSimulator(), r = await startRuntime(sim, { NOTION_TRANSCRIPT_GATE_ENABLED: 'true' });
+  try {
+    sim.addRecording('first', new Date(Date.now() - 600_000).toISOString(), syntheticVtt(478));
+    await r.cron();
+    for (let i = 0; i < 100 && !sim.queued.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const message = sim.queued.find(x => x.meetingUuid === 'first'); assert.ok(message);
+    await r.worker.queue('synthetic-sync', [{ id: sim.id(), timestamp: new Date(), attempts: 1, body: message }]);
+    const page = [...sim.pages.values()].find(x => x.parent.database_id); assert.ok(page);
+    const projection = await r.db.prepare('SELECT * FROM transcript_inline_projection WHERE page_id = ?').bind(page.id).first();
+    assert.equal(projection.phase, 'writing');
+    const ledger = await r.db.prepare('SELECT notion_page_id FROM transcript_sync_ledger WHERE dedup_key = ?').bind(message.dedupKey).first();
+    assert.equal(ledger.notion_page_id, null);
+    sim.onSourceRead = () => { throw Error('synthetic download unavailable'); };
+    await r.delivery(message, 3);
+    assert.equal(page.properties['Transcript Status'].select?.name, 'Needs Attention');
+    assert.match(value(page.properties['Transcript Status Reason']), /Review the sync failure ledger/);
+    assert.equal(value(page.properties['Transcript Ready Version']), '');
+    assert.equal(page.properties['Transcript Retrieval Index'].url, null);
+    const key = JSON.stringify([message.canonicalMeetingKey, message.meetingDate]);
+    const receipts = (await r.db.prepare("SELECT * FROM transcript_write_journal WHERE operation_key LIKE 'meeting-create-v1:%'").all()).results;
+    const binding = receipts.find(row => row.operation_key.endsWith(':page:' + page.id)); assert.ok(binding);
+    const saved = structuredClone(page.properties);
+    for (const scenario of ['retryable', 'missing', 'conflicting', 'replacement', 'lease-lost', 'exempt', 'pending']) {
+      page.properties = structuredClone(saved);
+      page.properties['Transcript Status'] = { select: null };
+      page.properties['Transcript Status Reason'] = { rich_text: [] };
+      page.properties.Reviewed = { checkbox: true };
+      if (scenario === 'missing') await r.db.prepare('DELETE FROM transcript_write_journal WHERE operation_key = ?').bind(binding.operation_key).run();
+      if (scenario === 'conflicting') await r.db.prepare('INSERT INTO transcript_write_journal VALUES (?, ?)').bind(binding.operation_key + '-conflict', new Date().toISOString()).run();
+      if (scenario === 'replacement') await r.db.prepare("UPDATE transcript_ingestion SET page_id = 'synthetic-other-page' WHERE meeting_key = ?").bind(key).run();
+      if (scenario === 'exempt') {
+        page.properties['Transcript Status'] = { select: { name: 'Not Applicable' } };
+        page.properties['Transcript Status Reason'] = { rich_text: [{ text: { content: 'human exemption' } }] };
+      }
+      const pending = JSON.stringify({ key: 'synthetic-pending-gate', properties: { 'Transcript Version': { rich_text: [{ text: { content: 'synthetic-other-version' } }] } } });
+      if (scenario === 'pending') {
+        await r.db.prepare('UPDATE transcript_gate_intent SET pending = ? WHERE page_id = ?').bind(pending, page.id).run();
+        await r.db.prepare('INSERT INTO transcript_write_journal VALUES (?, ?)').bind('synthetic-pending-gate', new Date().toISOString()).run();
+      }
+      sim.onSourceRead = async () => {
+        if (scenario === 'lease-lost') await r.db.prepare("UPDATE transcript_ingestion SET expires_at = '2000' WHERE meeting_key = ?").bind(key).run();
+        throw Error('synthetic download unavailable');
+      };
+      await r.delivery(message, scenario === 'retryable' ? 1 : 3);
+      assert.notEqual(page.properties['Transcript Status'].select?.name, 'Needs Attention', scenario);
+      assert.equal(page.properties.Reviewed.checkbox, true);
+      if (scenario === 'exempt') assert.equal(value(page.properties['Transcript Status Reason']), 'human exemption');
+      if (scenario === 'pending') {
+        const row = await r.db.prepare('SELECT pending FROM transcript_gate_intent WHERE page_id = ?').bind(page.id).first();
+        assert.equal(row.pending, pending);
+        // Isolated fixture teardown only; no provider request was released.
+        await r.db.prepare('UPDATE transcript_gate_intent SET pending = NULL WHERE page_id = ?').bind(page.id).run();
+      }
+      await r.db.prepare('INSERT OR IGNORE INTO transcript_write_journal VALUES (?, ?)').bind(binding.operation_key, binding.reserved_at).run();
+      await r.db.prepare('DELETE FROM transcript_write_journal WHERE operation_key = ?').bind(binding.operation_key + '-conflict').run();
+      await r.db.prepare('UPDATE transcript_ingestion SET page_id = NULL WHERE meeting_key = ?').bind(key).run();
+    }
+    assert.equal(sim.deniedNetwork.length, 0);
+  } finally { await r.dispose(); }
+});
