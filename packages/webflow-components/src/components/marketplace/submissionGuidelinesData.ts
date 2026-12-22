@@ -158,10 +158,24 @@ export interface PreparedBlock {
   number?: number;
 }
 
+/** A dated note ("Updated December 20, 2026. ..."): its first sentence is the headline. */
+export interface PreparedUpdate extends PreparedBlock {
+  /** For the time element, for example "2026-12-20". */
+  isoDate: string;
+  /** For the reader, for example "Dec 20, 2026". */
+  date: string;
+  titleHtml: string;
+  /** The text after the headline. Empty when the note is one sentence. */
+  restHtml: string;
+  /** The headline opens a list: its colon shows when the text below it shows. */
+  colon: boolean;
+}
+
 export type PreparedNode =
   | { type: 'heading'; level: 2 | 3 | 4; block: PreparedBlock }
   | { type: 'paragraph'; block: PreparedBlock }
   | { type: 'note'; block: PreparedBlock; collapsible: boolean }
+  | { type: 'updates'; items: PreparedUpdate[] }
   | { type: 'list'; ordered: boolean; items: PreparedBlock[] };
 
 export interface PreparedSection {
@@ -204,6 +218,42 @@ function prepareBlock(block: GuidelineBlock, html: string, number?: number): Pre
   };
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const UPDATE_LEAD = /^(?:<(?:strong|b)>)?\s*Updated\s+([A-Z][a-z]+)\s+(\d{1,2}),\s+(\d{4})\s*[.:]?\s*(?:<\/(?:strong|b)>)?\s*[.:]?\s*/;
+
+/** Splits a note after its first sentence, or after a colon that opens a list. Marks inside a tag or a link do not count. */
+function splitHeadline(html: string): Pick<PreparedUpdate, 'titleHtml' | 'restHtml' | 'colon'> {
+  let depth = 0;
+  for (let i = 0; i < html.length; i += 1) {
+    if (html[i] === '<') {
+      const end = html.indexOf('>', i);
+      if (end < 0) break;
+      if (html[i + 1] === '/') depth -= 1;
+      else if (!/^<br\b/i.test(html.slice(i, end))) depth += 1;
+      i = end;
+    } else if (depth === 0 && (/^[.!?]\s+[A-Z<“"]/.test(html.slice(i, i + 12)) || /^:\s/.test(html.slice(i, i + 2)))) {
+      const keep = html[i] === '!' || html[i] === '?' ? i + 1 : i;
+      return { titleHtml: html.slice(0, keep), restHtml: html.slice(i + 1).trim(), colon: html[i] === ':' };
+    }
+  }
+  return { titleHtml: html.replace(/\.\s*$/, ''), restHtml: '', colon: false };
+}
+
+/** Null when the note does not start with "Updated <month> <day>, <year>": it stays a plain note. */
+export function prepareUpdate(block: PreparedBlock): PreparedUpdate | null {
+  const html = block.html.replace(/&nbsp;|\u00a0/g, ' ').trim();
+  const lead = UPDATE_LEAD.exec(html);
+  const month = lead ? MONTHS.indexOf(lead[1]) : -1;
+  if (!lead || month < 0 || lead[0].length === html.length) return null;
+  const [, name, day, year] = lead;
+  return {
+    ...block,
+    isoDate: `${year}-${String(month + 1).padStart(2, '0')}-${day.padStart(2, '0')}`,
+    date: `${name.slice(0, 3)} ${Number(day)}, ${year}`,
+    ...splitHeadline(html.slice(lead[0].length)),
+  };
+}
+
 export function prepareGuidelines(doc: GuidelinesDocument): PreparedGuidelines {
   const sectionOfBlock = new Map<string, string>();
   const counts = { required: 0, validator: 0 };
@@ -224,7 +274,11 @@ export function prepareGuidelines(doc: GuidelinesDocument): PreparedGuidelines {
         nodes.push({ type: 'heading', level: group.level, block });
       } else if (group.type === 'html') {
         const block = count(prepareBlock(group.block, sanitizeGuidelineHtml(blockInnerHtml(group.block))));
-        if (group.tag === 'blockquote') nodes.push({ type: 'note', block, collapsible: block.text.length > NOTE_COLLAPSE_LENGTH });
+        const update = group.tag === 'blockquote' ? prepareUpdate(block) : null;
+        const last = nodes[nodes.length - 1];
+        if (update && last?.type === 'updates') last.items.push(update);
+        else if (update) nodes.push({ type: 'updates', items: [update] });
+        else if (group.tag === 'blockquote') nodes.push({ type: 'note', block, collapsible: block.text.length > NOTE_COLLAPSE_LENGTH });
         else nodes.push({ type: 'paragraph', block });
       } else {
         nodes.push({
@@ -289,7 +343,7 @@ export function filterGuidelines(prepared: PreparedGuidelines, filter: Guideline
         continue;
       }
       const headingMatch = sectionMatch || trail.some((entry) => entry?.match);
-      for (const block of node.type === 'list' ? node.items : [node.block]) {
+      for (const block of node.type === 'list' || node.type === 'updates' ? node.items : [node.block]) {
         if (filter.required && block.level !== 'Required') continue;
         if (filter.validator && !block.validator) continue;
         if (hasTerms && !headingMatch && !holdsAll(block.search, filter.terms)) continue;

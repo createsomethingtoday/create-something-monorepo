@@ -187,3 +187,54 @@ test('reads a URL hash as an id and a malformed escape as no id', () => {
   assert.equal(hashId(''), '');
   assert.equal(hashId('#100%'), '');
 });
+
+const note = (id: string, html: string) => block(id, 'quote', `<blockquote>${html}</blockquote>`);
+const withNotes = (...notes: GuidelineBlock[]): GuidelinesDocument => ({
+  version: 'notes',
+  sections: [{ ...DOC.sections[0], blocks: [DOC.sections[0].blocks[0], ...notes, ...DOC.sections[0].blocks.slice(1)] }],
+});
+const updatesOf = (doc: GuidelinesDocument) =>
+  prepareGuidelines(doc).sections[0].nodes.flatMap((node) => (node.type === 'updates' ? [node.items] : []));
+
+test('groups dated notes into one list and uses the first sentence as the headline', () => {
+  const [items, ...others] = updatesOf(
+    withNotes(
+      note('n-1', '<strong>Updated December 20, 2026.</strong> One account at webflow.io. See <a href="#start-here-03">the rule. Now</a>.'),
+      note('n-2', '<strong>Updated December 8, 2026.</strong> The Validator blocks more issues: a dead link, an empty page.'),
+      note('n-3', '<strong>Updated May 1, 2026.</strong>&nbsp;One sentence only.'),
+    ),
+  );
+  assert.equal(others.length, 0);
+  assert.deepEqual(
+    items.map(({ isoDate, date, titleHtml, restHtml, colon }) => ({ isoDate, date, titleHtml, restHtml, colon })),
+    [
+      { isoDate: '2026-12-20', date: 'Dec 20, 2026', titleHtml: 'One account at webflow.io', restHtml: 'See <a href="#start-here-03">the rule. Now</a>.', colon: false },
+      { isoDate: '2026-12-08', date: 'Dec 8, 2026', titleHtml: 'The Validator blocks more issues', restHtml: 'a dead link, an empty page.', colon: true },
+      { isoDate: '2026-05-01', date: 'May 1, 2026', titleHtml: 'One sentence only', restHtml: '', colon: false },
+    ],
+  );
+});
+
+test('keeps a quote with no date, or with an unknown month, as a plain note', () => {
+  const doc = withNotes(note('n-1', 'GSAP is the default from May 1, 2026'), note('n-2', '<strong>Updated Smarch 1, 2026.</strong> Text.'));
+  assert.equal(updatesOf(doc).length, 0);
+  assert.equal((render({ initialDocument: doc }).match(/class="sguide-note-box"/g) ?? []).length, 2);
+});
+
+test('shows the newest three updates, folds the older ones and keeps each id in the page', () => {
+  const notes = [5, 4, 3, 2, 1].map((day) => note(`n-${day}`, `<strong>Updated December ${day}, 2026.</strong> Change ${day}. More text.`));
+  const html = render({ initialDocument: withNotes(...notes) });
+  const rows = html.match(/<li id="n-\d"[^>]*>/g) ?? [];
+  assert.equal(rows.length, 5);
+  assert.deepEqual(rows.map((row) => / hidden=""/.test(row)), [false, false, false, true, true]);
+  assert.match(html, /Show 2 earlier updates/);
+  assert.match(html, /<time class="sguide-update-date" dateTime="2026-12-05">Dec 5, 2026<\/time>/);
+  assert.doesNotMatch(render({ initialDocument: withNotes(...notes.slice(0, 3)) }), /earlier update/);
+});
+
+test('finds each update in a search', () => {
+  const prepared = prepareGuidelines(withNotes(note('n-1', '<strong>Updated December 20, 2026.</strong> Payouts. Uses zebra.')));
+  const found = filterGuidelines(prepared, { terms: searchTerms('zebra'), required: false, validator: false });
+  assert.equal(found.total, 1);
+  assert.equal(found.visible.has('n-1'), true);
+});

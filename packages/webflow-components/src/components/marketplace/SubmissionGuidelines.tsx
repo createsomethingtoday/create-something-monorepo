@@ -14,6 +14,7 @@ import {
   type PreparedGuidelines,
   type PreparedNode,
   type PreparedSection,
+  type PreparedUpdate,
 } from './submissionGuidelinesData';
 
 export interface SubmissionGuidelinesProps {
@@ -199,6 +200,28 @@ const STYLES = `
 .sguide-note-toggle:hover { color: var(--sguide-accent); }
 .sguide-note-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 
+.sguide-updates { margin-bottom: 40px; }
+.sguide-updates-title { margin: 0 0 8px; color: var(--sguide-grey); font-size: 14px; font-weight: 500; line-height: 20px; }
+.sguide-updates-list { margin: 0; padding: 0; list-style: none; }
+.sguide-update-row { border-top: 1px solid var(--sguide-line); }
+.sguide-updates-list::after { content: ""; display: block; max-width: var(--sguide-measure); border-top: 1px solid var(--sguide-line); }
+.sguide-update-head { display: grid; grid-template-columns: 96px minmax(0, 1fr) 16px; column-gap: 16px; align-items: start; padding: 11px 0; border-radius: 4px; font-size: 15px; line-height: 22px; list-style: none; }
+.sguide-update-head::-webkit-details-marker { display: none; }
+summary.sguide-update-head { cursor: pointer; }
+.sguide-update-date { color: var(--sguide-grey); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sguide-update-title { font-weight: 500; text-wrap: pretty; }
+.sguide-update-head > svg { margin-top: 3px; color: var(--sguide-grey); }
+@media (hover: hover) and (pointer: fine) {
+  .sguide-update-row:not([open]) > summary:hover .sguide-update-title, .sguide-update-row:not([data-forced]) > summary:hover > svg { color: var(--sguide-accent); }
+}
+.sguide-update-row[open] .sguide-update-title[data-colon]::after { content: ":"; }
+.sguide-update-row[open] > .sguide-update-head > svg { transform: rotate(180deg); }
+.sguide-update-row[data-forced] > summary { cursor: default; }
+.sguide-update-row[data-forced] > summary > svg { visibility: hidden; }
+.sguide-update-text { padding: 0 32px 16px 112px; font-size: 15px; line-height: 1.55; }
+.sguide-update > .sguide-link { margin-top: 8px; }
+.sguide-updates-more { margin: 8px 0 0 -6px; }
+
 .sguide-results { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 32px; padding-bottom: 16px; border-bottom: 1px solid var(--sguide-line); }
 .sguide-results:focus { outline: none; }
 .sguide-results p { margin: 0; }
@@ -294,6 +317,13 @@ const STYLES = `
   .sguide-note-box { padding-right: 46px; }
   .sguide-note-text[data-clamped] { -webkit-line-clamp: 3; }
   .sguide-note-toggle { min-width: 44px; min-height: 44px; margin: -4px 0 -12px -6px; }
+  .sguide-update-head { grid-template-columns: minmax(0, 1fr) 16px; row-gap: 2px; padding: 12px 0; }
+  .sguide-update-date { grid-row: 1; }
+  .sguide-update-title { grid-column: 1; grid-row: 2; }
+  .sguide-update-head > svg { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
+  .sguide-update-text { padding: 0 32px 16px 0; }
+  .sguide-update > .sguide-link { display: none; }
+  .sguide-updates-more { min-height: 44px; }
   .sguide-copied { right: calc(100% + 2px); bottom: auto; top: 50%; transform: translateY(-50%); }
 }
 
@@ -410,6 +440,91 @@ function RuleTags({ block, showTags, linked }: { block: PreparedBlock; showTags:
   );
 }
 
+/** The newest updates stay in view. The older ones open with one control, so the list does not grow with each update. */
+const UPDATES_IN_VIEW = 3;
+
+interface UpdatesProps {
+  items: PreparedUpdate[];
+  shows: (id: string) => boolean;
+  filtered: boolean;
+  terms: string[];
+  targetId: string | null;
+  pickedId: string | null;
+  copied: CopyState | null;
+  openNotes: ReadonlySet<string>;
+  onCopy: (id: string) => void;
+  onToggleNote: (id: string) => void;
+}
+
+function Updates({ items, shows, filtered, terms, targetId, pickedId, copied, openNotes, onCopy, onToggleNote }: UpdatesProps) {
+  const [all, setAll] = useState(false);
+  const titleId = useId();
+  const marked = (html: string) => ({ __html: terms.length > 0 ? highlightHtml(html, terms) : html });
+  const older = items.length - UPDATES_IN_VIEW;
+  const showAll = all || filtered || items.slice(UPDATES_IN_VIEW).some((item) => item.id === targetId);
+  return (
+    <div className="sguide-updates" hidden={!items.some((item) => shows(item.id))}>
+      <p className="sguide-updates-title" id={titleId}>
+        Recent updates
+      </p>
+      <ul className="sguide-updates-list" role="list" aria-labelledby={titleId}>
+        {items.map((item, index) => {
+          const on = targetId === item.id;
+          // A linked update and an update in search results show in full.
+          const forced = on || terms.length > 0;
+          const head = (
+            <>
+              <time className="sguide-update-date" dateTime={item.isoDate}>
+                {item.date}
+              </time>
+              <span className="sguide-update-title sguide-body" data-colon={item.colon ? '' : undefined} dangerouslySetInnerHTML={marked(item.titleHtml)} />
+            </>
+          );
+          return (
+            <li key={item.id} id={item.id} className="sguide-block sguide-update" data-block="" data-tagged={on ? '' : undefined} data-active={pickedId === item.id ? '' : undefined} hidden={!shows(item.id) || (index >= UPDATES_IN_VIEW && !showAll)} {...(on ? { 'data-target': '', 'aria-current': 'true' as const } : {})}>
+              <CopyLink id={item.id} label={`Copy link to update: ${item.date}`} copied={copied} onCopy={onCopy} />
+              <RuleTags block={item} showTags={false} linked={on ? 'Linked update' : undefined} />
+              {item.restHtml ? (
+                // Native details: the browser's find reaches the closed text and opens it.
+                <details
+                  className="sguide-update-row"
+                  open={forced || openNotes.has(item.id)}
+                  data-forced={forced ? '' : undefined}
+                  onToggle={(event) => {
+                    if (!forced && event.currentTarget.open !== openNotes.has(item.id)) onToggleNote(item.id);
+                  }}
+                >
+                  <summary
+                    className="sguide-update-head"
+                    onClick={(event) => {
+                      // Keep a forced row open, but let a link in the headline work.
+                      if (forced && !(event.target as Element).closest('a')) event.preventDefault();
+                    }}
+                  >
+                    {head}
+                    <Icon name="chevron" />
+                  </summary>
+                  <div className="sguide-update-text sguide-body" dangerouslySetInnerHTML={marked(item.restHtml)} />
+                </details>
+              ) : (
+                <div className="sguide-update-row">
+                  <div className="sguide-update-head">{head}</div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {older > 0 && !filtered ? (
+        <button type="button" className="sguide-note-toggle sguide-updates-more" aria-expanded={showAll} onClick={() => setAll(!showAll)}>
+          {showAll ? 'Show fewer updates' : `Show ${plural(older, 'earlier update')}`}
+          <Icon name="chevron" size={14} />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 interface SectionViewProps {
   section: PreparedSection;
   /** Null when no filter is on. */
@@ -460,6 +575,11 @@ const SectionView = memo(function SectionView({ section, visible, shown, first, 
             </li>
           ))}
         </List>
+      );
+    }
+    if (node.type === 'updates') {
+      return (
+        <Updates key={`${node.items[0].id}-updates`} items={node.items} shows={shows} filtered={visible !== null} terms={terms} targetId={targetId} pickedId={pickedId} copied={copied} openNotes={openNotes} onCopy={onCopy} onToggleNote={onToggleNote} />
       );
     }
     const { block } = node;
