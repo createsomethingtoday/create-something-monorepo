@@ -238,3 +238,11 @@ test('finds each update in a search', () => {
   assert.equal(found.total, 1);
   assert.equal(found.visible.has('n-1'), true);
 });
+
+test('links to the Markdown version, also before the rules load and with no scripts', () => {
+  const url = 'https://templates.webflow.com/templates-api/api/templates/guidelines?format=md';
+  assert.match(render(), /<button type="button"[^>]*>.*?Copy as Markdown<\/button>/);
+  assert.ok(render().includes(`<a href="${url}" target="_blank"`));
+  const loading = renderToStaticMarkup(<SubmissionGuidelines />);
+  assert.ok(/<noscript>.*<\/noscript>/.exec(loading)?.[0].includes(`<a href="${url}">Read all the submission guidelines as Markdown</a>`));
+});

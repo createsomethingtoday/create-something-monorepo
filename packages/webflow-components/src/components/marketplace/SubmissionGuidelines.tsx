@@ -1,8 +1,12 @@
 import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { registerMarketplaceAgentTools } from './webMcp';
+import { createGuidelinesAgentTools } from './guidelinesAgentTools';
 import {
   DEFAULT_GUIDELINES_API_BASE,
   fetchGuidelines,
+  fetchGuidelinesMarkdown,
   filterGuidelines,
+  guidelinesMarkdownUrl,
   hashId,
   highlightHtml,
   prepareGuidelines,
@@ -16,6 +20,7 @@ import {
   type PreparedSection,
   type PreparedUpdate,
 } from './submissionGuidelinesData';
+import { emitTemplateComponentEvent } from './templateTelemetry';
 
 export interface SubmissionGuidelinesProps {
   /** templates-api base (no trailing slash). Worker origins are rewritten to it. */
@@ -32,6 +37,8 @@ export interface SubmissionGuidelinesProps {
   initialDocument?: GuidelinesDocument;
   /** Show the Required, Conditional and Validator tags, and the filters that use them. */
   showRuleTags?: boolean;
+  /** Offer read-only WebMCP tools (search, read as Markdown) to AI agents in the browser. */
+  agentTools?: boolean;
 }
 
 // webflow.com's fixed nav: 65 px, and 69 px in the phone and tablet layout.
@@ -99,6 +106,11 @@ const STYLES = `
 .sguide-status { margin: 0; color: var(--sguide-grey); font-size: 13px; line-height: 18px; }
 .sguide-status span { display: block; margin-top: 10px; }
 .sguide-nav { flex: 1 1 auto; min-height: 0; margin-top: 16px; overflow-y: auto; scrollbar-width: thin; }
+.sguide-markdown { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--sguide-line); font-size: 14px; line-height: 20px; }
+.sguide-markdown button, .sguide-markdown a { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--sguide-grey); text-decoration: none; cursor: pointer; }
+.sguide-markdown button:hover, .sguide-markdown a:hover { background: var(--sguide-tint); color: var(--sguide-ink); }
+.sguide-markdown :focus-visible { outline-offset: -2px; }
+.sguide-noscript { grid-column: 1 / -1; margin: 0 0 24px; }
 .sguide-toc, .sguide-toc-sub { margin: 0; padding: 0; list-style: none; }
 .sguide-toc { border-left: 1px solid var(--sguide-line); }
 .sguide-toc-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-left: -1px; padding: 5px 8px 5px 15px; border-left: 2px solid transparent; border-radius: 0 4px 4px 0; color: var(--sguide-grey); font-size: 15px; line-height: 1.35; text-decoration: none; }
@@ -288,6 +300,9 @@ summary.sguide-update-head { cursor: pointer; }
   .sguide-btn.sguide-show { display: inline-flex; height: 44px; margin-top: 10px; }
   .sguide-nav { margin-top: 12px; overscroll-behavior: contain; }
   .sguide-side[data-open="sections"] .sguide-nav { margin-top: 0; }
+  .sguide-markdown { font-size: 15px; }
+  .sguide-side[data-open="search"] .sguide-markdown { display: none; }
+  .sguide-markdown button, .sguide-markdown a { min-height: 44px; }
   .sguide-toc-link { min-height: 48px; padding: 10px 12px 10px 15px; font-size: 16px; }
   .sguide-toc-sub .sguide-toc-link { min-height: 44px; padding: 8px 12px 8px 29px; font-size: 15px; }
   .sguide-btn { height: 44px; font-size: 15px; }
@@ -343,6 +358,7 @@ const ICONS = {
   search: 'M7 12.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11ZM14.5 14.5l-3.6-3.6',
   close: 'M3.5 3.5l9 9M12.5 3.5l-9 9',
   link: 'M6.8 9.2a3 3 0 0 0 4.3 0l2.1-2.1a3 3 0 0 0-4.3-4.3l-.9.9M9.2 6.8a3 3 0 0 0-4.3 0L2.8 8.9a3 3 0 0 0 4.3 4.3l.9-.9',
+  copy: 'M6 5.5h7.5V14H6ZM10 5.5V2H2.5v8.5H6',
   check: 'M3 8.5l3.2 3.2L13 4.8',
   chevron: 'M3.5 6 8 10.5 12.5 6',
   list: 'M2.5 4h11M2.5 8h11M2.5 12h7',
@@ -701,6 +717,7 @@ export function SubmissionGuidelines({
   syncUrlHash = true,
   initialDocument,
   showRuleTags = true,
+  agentTools = true,
 }: SubmissionGuidelinesProps) {
   const [doc, setDoc] = useState<GuidelinesDocument | null>(initialDocument ?? null);
   const [failed, setFailed] = useState(false);
@@ -732,6 +749,7 @@ export function SubmissionGuidelines({
   const [panel, setPanel] = useState<Panel>('closed');
   const panelOpen = panel !== 'closed';
   const [copied, setCopied] = useState<CopyState | null>(null);
+  const [markdownCopy, setMarkdownCopy] = useState<'busy' | 'ok' | 'failed' | null>(null);
   const [jump, setJump] = useState<Jump | null>(null);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -750,6 +768,9 @@ export function SubmissionGuidelines({
   const restore = useRef<{ id: string; top: number } | null>(null);
   const focusSearch = useRef(false);
   const copyTimer = useRef(0);
+  const markdownTimer = useRef(0);
+  const docRef = useRef(doc);
+  docRef.current = doc;
   const remeasure = useRef<() => void>(() => undefined);
   const latest = useRef({ prepared, result, query, wantRequired, wantValidator, filterActive });
   latest.current = { prepared, result, query, wantRequired, wantValidator, filterActive };
@@ -787,6 +808,32 @@ export function SubmissionGuidelines({
     // defaultSection only sets the first index mark; a change of it must not fetch again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiBase, initialDocument, attempt]);
+
+  // WebMCP: an agent in the visitor's browser can search and read the rules. The tools register before
+  // the rules arrive, because an agent can ask as soon as the page opens.
+  useEffect(() => {
+    // In the Designer the script runs outside the canvas: the tools would belong to the Designer page.
+    if (!agentTools || ownView() !== window) return undefined;
+    const controller = new AbortController();
+    const report = (event: string, info: Record<string, unknown>) => {
+      try {
+        emitTemplateComponentEvent('guidelines-agent-tools', event, info);
+      } catch {
+        // Analytics must not break the page.
+      }
+    };
+    const { api, registered } = registerMarketplaceAgentTools(
+      createGuidelinesAgentTools({
+        apiBase,
+        pageUrl: `${window.location.origin}${window.location.pathname}`,
+        loadDocument: async () => docRef.current ?? fetchGuidelines(apiBase),
+        onToolCall: (info) => report('tool_call', info),
+      }),
+      controller.signal,
+    );
+    if (registered > 0) report('registered', { api, tool_count: registered });
+    return () => controller.abort();
+  }, [agentTools, apiBase, ownView]);
 
   /** Brings a section, heading or rule into view below the fixed nav. A rule keeps some context above it. */
   const align = useCallback(
@@ -1087,7 +1134,36 @@ export function SubmissionGuidelines({
     else if (box.bottom > frameBox.bottom) nav.scrollTop += box.bottom - frameBox.bottom + 8;
   }, [activeId, activeSub, panel]);
 
-  useEffect(() => () => ownView().clearTimeout(copyTimer.current), [ownView]);
+  useEffect(
+    () => () => {
+      ownView().clearTimeout(copyTimer.current);
+      ownView().clearTimeout(markdownTimer.current);
+    },
+    [ownView],
+  );
+
+  const copyMarkdown = useCallback(async () => {
+    const view = ownView() as Window & typeof globalThis;
+    view.clearTimeout(markdownTimer.current);
+    setMarkdownCopy('busy');
+    const text = fetchGuidelinesMarkdown(apiBase);
+    let ok = false;
+    try {
+      // Safari only allows a copy that starts in the click, so the clipboard gets the promise, not the text.
+      if (typeof view.ClipboardItem === 'function' && view.navigator.clipboard?.write) {
+        const blob = text.then((value) => new Blob([value], { type: 'text/plain' }));
+        await view.navigator.clipboard.write([new view.ClipboardItem({ 'text/plain': blob })]);
+      } else {
+        await view.navigator.clipboard.writeText(await text);
+      }
+      ok = true;
+    } catch {
+      const value = await text.catch(() => '');
+      ok = Boolean(value && rootRef.current && legacyCopy(rootRef.current, value));
+    }
+    setMarkdownCopy(ok ? 'ok' : 'failed');
+    markdownTimer.current = view.setTimeout(() => setMarkdownCopy(null), 2400);
+  }, [apiBase, ownView]);
 
   const copyLink = useCallback(
     async (id: string) => {
@@ -1183,6 +1259,11 @@ export function SubmissionGuidelines({
         <span className="sguide-vh" role="status">
           Loading the submission guidelines…
         </span>
+        <noscript>
+          <p className="sguide-noscript">
+            The rules on this page load with JavaScript. <a href={guidelinesMarkdownUrl(apiBase)}>Read all the submission guidelines as Markdown</a>.
+          </p>
+        </noscript>
         <Skeleton />
       </div>
     );
@@ -1354,6 +1435,15 @@ export function SubmissionGuidelines({
               })}
             </ol>
           </nav>
+          <div className="sguide-markdown">
+            <button type="button" onClick={markdownCopy === 'busy' ? undefined : copyMarkdown} aria-disabled={markdownCopy === 'busy'}>
+              <Icon name={markdownCopy === 'ok' ? 'check' : 'copy'} />
+              {markdownCopy === 'ok' ? 'Copied' : markdownCopy === 'failed' ? 'Could not copy' : 'Copy as Markdown'}
+            </button>
+            <a href={guidelinesMarkdownUrl(apiBase)} target="_blank" rel="noopener noreferrer" type="text/markdown" aria-label="View as Markdown (opens in a new tab)">
+              View
+            </a>
+          </div>
         </div>
       </div>
       <div className="sguide-doc" onClick={onDocClick}>
@@ -1401,6 +1491,7 @@ export function SubmissionGuidelines({
       </div>
       <div className="sguide-vh" role="status" aria-live="polite">
         {copied ? (copied.ok ? 'Link copied' : 'Could not copy. The link is in the address bar.') : ''}
+        {markdownCopy === 'ok' ? 'Guidelines copied as Markdown' : markdownCopy === 'failed' ? 'Could not copy the guidelines' : ''}
       </div>
     </div>
   );

@@ -49,6 +49,20 @@ export async function fetchGuidelines(apiBase: string, fetchImpl: typeof fetch =
   return { version: String(data.version ?? ''), sections: data.sections };
 }
 
+/** The guidelines as Markdown: the full document, or one section. */
+export function guidelinesMarkdownUrl(apiBase?: string, section = ''): string {
+  return `${resolveGuidelinesApiBase(apiBase)}/api/templates/guidelines?format=md${section ? `&section=${encodeURIComponent(section)}` : ''}`;
+}
+
+export async function fetchGuidelinesMarkdown(apiBase: string, section = '', fetchImpl: typeof fetch = fetch): Promise<string> {
+  const response = await fetchImpl(guidelinesMarkdownUrl(apiBase, section), { headers: { Accept: 'text/markdown' } });
+  if (!response.ok) throw new Error(`Guidelines request failed (${response.status})`);
+  const text = await response.text();
+  // An API that does not know format=md answers with JSON.
+  if (!text.startsWith('# ')) throw new Error('Guidelines response is not Markdown');
+  return text;
+}
+
 const ALLOWED_TAGS = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'a', 'ul', 'ol', 'li', 'blockquote', 'code', 'span']);
 
 /**

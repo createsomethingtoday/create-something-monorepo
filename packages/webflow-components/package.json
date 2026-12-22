@@ -1,6 +1,6 @@
 {
   "name": "@create-something/webflow-components",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Canon-first React code components library for Webflow",
   "private": true,
   "type": "module",

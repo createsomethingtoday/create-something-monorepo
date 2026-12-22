@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GUIDELINES_COLLECTION_ID, buildGuidelinesDocument, handleGuidelines } from '../src/guidelines.js';
+import { htmlToMarkdown } from '../src/guidelinesMarkdown.js';
 import { callWorker, createTestEnv } from './support/worker.js';
 
 const SCHEMA = {
@@ -195,6 +196,71 @@ describe('GET /api/templates/guidelines', () => {
     } finally {
       close();
     }
+  });
+});
+
+describe('htmlToMarkdown', () => {
+  it('keeps bold, links and nested lists, and escapes literal tags', () => {
+    expect(htmlToMarkdown('<ul><li><strong>Style Guide Page </strong>must be at /style-guide</li></ul>')).toBe('**Style Guide Page** must be at /style-guide');
+    expect(htmlToMarkdown('<p>See <a href="#start-here-34">the rule</a> or <a href="/x" target="_blank">x</a><a href="javascript:alert(1)">y</a>.</p>')).toBe(
+      'See [the rule](https://webflow.com/templates/submission-guidelines#start-here-34) or [x](https://webflow.com/x)y.',
+    );
+    expect(htmlToMarkdown('<ul><li>Styles<strong> </strong>for<br><ul role="list"><li>Colors<ul><li>Red</li></ul></li><li>Type</li></ul></li></ul>')).toBe(
+      'Styles for\n- Colors\n  - Red\n- Type',
+    );
+    expect(htmlToMarkdown('<ul><li>Steps<ol><li>One</li><li>Two</li></ol></li></ul>')).toBe('Steps\n1. One\n2. Two');
+    expect(htmlToMarkdown('<p>One&nbsp;&lt;h1&gt; &amp; 2 * 3</p>')).toBe('One \\<h1> & 2 \\* 3');
+  });
+});
+
+describe('GET /api/templates/guidelines?format=md', () => {
+  const get = async (query: string, headers: Record<string, string> = {}) => {
+    const { env, close } = createTestEnv();
+    env.WEBFLOW_API_TOKEN = 'wf-token';
+    mockWebflow();
+    try {
+      const response = await callWorker(new Request(`https://worker.test/api/templates/guidelines${query}`, { headers }), env);
+      return { response, body: await response.text() };
+    } finally {
+      close();
+    }
+  };
+
+  it('serves the live rules as Markdown with ids, levels and Validator checks', async () => {
+    const { response, body } = await get('?format=md');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('text/markdown; charset=utf-8');
+    expect(response.headers.get('Cache-Control')).toContain('public');
+    expect(response.headers.get('Link')).toBe('<https://webflow.com/templates/submission-guidelines>; rel="canonical"');
+    expect(body).toMatch(/^# Webflow template submission guidelines\n/);
+    expect(body).toContain('- [Required Pages](https://templates.webflow.com/templates-api/api/templates/guidelines?format=md&section=required-pages)');
+    expect(body).toContain('## Required Pages [required-pages-01]');
+    expect(body).toContain('- Licenses & Changelog need **noindex** [required-pages-02; Required; Validator: utility-page-indexable, seo.home-title-format]');
+    expect(body).not.toContain('draft-rule');
+  });
+
+  it('serves one section, and names the sections when the id is unknown', async () => {
+    const one = await get('?format=md&section=start-here');
+    expect(one.body).toContain('Welcome. [start-here-02]');
+    expect(one.body).not.toContain('required-pages-01');
+    expect(one.body).toContain('This is one section.');
+
+    const unknown = await get('?format=md&section=nope');
+    expect(unknown.response.status).toBe(404);
+    expect(unknown.response.headers.get('Cache-Control')).toBe('no-store');
+    expect(unknown.body).toContain('&section=start-here)');
+  });
+
+  it('keeps JSON at the plain URL for every Accept header', async () => {
+    const { response } = await get('', { Accept: 'text/markdown, text/html, */*' });
+    expect(response.headers.get('Content-Type')).toContain('application/json');
+  });
+
+  it('requires the admin token for the staged preview', async () => {
+    expect((await get('?format=md&source=staged')).response.status).toBe(401);
+    const staged = await get('?format=md&source=staged', { Authorization: 'Bearer sync-token' });
+    expect(staged.response.headers.get('Cache-Control')).toBe('no-store');
+    expect(staged.body).toContain('Draft [draft-rule; Draft]');
   });
 });
 

@@ -64,11 +64,19 @@ export function jsonResponse(
   });
 }
 
-export function textResponse(request: Request, env: Env, body: string, contentType: string, status = 200): Response {
+export function textResponse(
+  request: Request,
+  env: Env,
+  body: string,
+  contentType: string,
+  status = 200,
+  headers: HeadersInit = {},
+): Response {
   return new Response(body, {
     status,
     headers: withCorsHeaders(request, env, {
       'Content-Type': contentType,
+      ...headers,
     }),
   });
 }
