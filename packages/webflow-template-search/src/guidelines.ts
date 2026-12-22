@@ -1,4 +1,5 @@
-import { jsonResponse } from './http.js';
+import { decodeEntities, formatGuidelinesMarkdown, GUIDELINES_PAGE_URL, unknownSectionMarkdown } from './guidelinesMarkdown.js';
+import { jsonResponse, textResponse } from './http.js';
 import type { Env } from './types.js';
 import { fetchWebflowPageWithRetry } from './webflow.js';
 
@@ -80,16 +81,6 @@ function optionNames(schema: CollectionSchema, slug: string): Map<string, string
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
-
-function decodeEntities(value: string): string {
-  return value
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
 }
 
 /**
@@ -286,6 +277,22 @@ export async function handleGuidelines(
   const source: GuidelinesSource = url.searchParams.get('source') === 'staged' ? 'staged' : 'live';
   const sectionId = url.searchParams.get('section');
   const refresh = url.searchParams.get('refresh') === '1';
+  // Markdown has its own URL. The Accept header does not select it: a cache that
+  // keys on the URL alone could then give Markdown to the page, which needs JSON.
+  const markdown = url.searchParams.get('format') === 'md';
+
+  const send = (doc: GuidelinesDocument, headers: Record<string, string>): Response => {
+    const filtered = filterSection(doc, sectionId);
+    if (!markdown) return jsonResponse(request, env, filtered, 200, headers);
+    const type = 'text/markdown; charset=utf-8';
+    if (sectionId && filtered.sections.length === 0) {
+      return textResponse(request, env, unknownSectionMarkdown(sectionId, doc.sections), type, 404, { 'Cache-Control': 'no-store' });
+    }
+    return textResponse(request, env, formatGuidelinesMarkdown(filtered, doc.sections), type, 200, {
+      ...headers,
+      Link: `<${GUIDELINES_PAGE_URL}>; rel="canonical"`,
+    });
+  };
 
   if (source === 'staged' || refresh) {
     const denied = isAdmin();
@@ -295,15 +302,14 @@ export async function handleGuidelines(
   if (source === 'staged') {
     try {
       const { doc } = await fetchGuidelinesDocument(env, 'staged');
-      return jsonResponse(request, env, filterSection(doc, sectionId), 200, { 'Cache-Control': 'no-store' });
+      return send(doc, { 'Cache-Control': 'no-store' });
     } catch (error) {
       console.error(JSON.stringify({ event: 'guidelines_fetch_failed', source, error: String(error) }));
       return jsonResponse(request, env, { error: 'guidelines_unavailable' }, 503, { 'Cache-Control': 'no-store' });
     }
   }
 
-  const respond = (doc: GuidelinesDocument, status: string) =>
-    jsonResponse(request, env, filterSection(doc, sectionId), 200, { ...PUBLIC_CACHE_HEADERS, 'x-guidelines-cache': status });
+  const respond = (doc: GuidelinesDocument, status: string) => send(doc, { ...PUBLIC_CACHE_HEADERS, 'x-guidelines-cache': status });
 
   const cached = refresh ? null : await readCached(cache);
   const at = now();

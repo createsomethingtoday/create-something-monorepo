@@ -28,5 +28,10 @@ export default declareComponent(SubmissionGuidelines, {
       defaultValue: true,
       tooltip: 'Show the Required, Conditional and Validator tags from the CMS, and the filters that use them.',
     }),
+    agentTools: props.Boolean({
+      name: 'Agent Tools',
+      defaultValue: true,
+      tooltip: 'Offer read-only WebMCP tools to AI agents in the visitor\'s browser: search the rules, and read them as Markdown. No effect in browsers without WebMCP.',
+    }),
   },
 });
