@@ -494,7 +494,13 @@ function Updates({ items, shows, filtered, terms, targetId, pickedId, copied, op
                     if (!forced && event.currentTarget.open !== openNotes.has(item.id)) onToggleNote(item.id);
                   }}
                 >
-                  <summary className="sguide-update-head" onClick={forced ? (event) => event.preventDefault() : undefined}>
+                  <summary
+                    className="sguide-update-head"
+                    onClick={(event) => {
+                      // Keep a forced row open, but let a link in the headline work.
+                      if (forced && !(event.target as Element).closest('a')) event.preventDefault();
+                    }}
+                  >
                     {head}
                     <Icon name="chevron" />
                   </summary>
