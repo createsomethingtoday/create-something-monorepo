@@ -336,7 +336,7 @@ export function GradingRubric({
 
   return (
     <div className="grubric" ref={rootRef}>
-      <style>{STYLES}</style>
+      <style dangerouslySetInnerHTML={{ __html: STYLES }} />
       {title || showLevels ? (
         <div className="grubric-hero">
           <div className="grubric-wrap">
