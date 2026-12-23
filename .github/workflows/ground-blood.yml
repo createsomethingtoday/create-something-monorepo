@@ -74,6 +74,7 @@ jobs:
         working-directory: packages/ground/blood
         run: |
           blood --version
+          blood pkg fetch
           blood check
           blood test
 
