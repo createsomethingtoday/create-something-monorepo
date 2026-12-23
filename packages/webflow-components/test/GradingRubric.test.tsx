@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { GradingRubric, rubricHashId } from '../src/components/marketplace/GradingRubric';
+import { RUBRIC_GROUPS, RUBRIC_LEVELS, rubricCriterionIds } from '../src/components/marketplace/gradingRubricContent';
+
+const count = (html: string, part: string) => html.split(part).length - 1;
+
+test('rubric content has ten criteria with unique ids and three levels each', () => {
+  const ids = rubricCriterionIds();
+  assert.equal(ids.length, 10);
+  assert.equal(new Set(ids).size, 10);
+  for (const group of RUBRIC_GROUPS) {
+    for (const criterion of group.criteria) {
+      for (const level of RUBRIC_LEVELS) {
+        assert.ok(criterion.levels[level.key].length > 0, `${criterion.id} ${level.key}`);
+      }
+    }
+  }
+  assert.deepEqual(RUBRIC_LEVELS.filter((level) => level.standard).map((level) => level.key), ['good']);
+});
+
+test('rubric text has the corrected words and current guideline links', () => {
+  const text = JSON.stringify(RUBRIC_GROUPS);
+  assert.ok(!text.includes('Gesalt'));
+  assert.ok(!text.includes('pagespeed insights'));
+  assert.ok(!text.includes('submission_content-tab-item'));
+  assert.ok(!/[<>]/.test(text), 'no markup in a text run');
+  assert.ok(text.includes('https://webflow.com/templates/submission-guidelines#design-systems-07'));
+  assert.ok(text.includes('https://webflow.com/templates/submission-guidelines#layout-and-content'));
+});
+
+test('server render shows every criterion with its id and marks Good as the standard', () => {
+  const html = renderToStaticMarkup(<GradingRubric />);
+  for (const id of rubricCriterionIds()) assert.ok(html.includes(`<section class="grubric-crit" id="${id}"`), id);
+  // One tag in the header and one per criterion.
+  assert.equal(count(html, '<span class="grubric-tag">The standard</span>'), 11);
+  assert.equal(count(html, '<h1>'), 1);
+  assert.ok(html.includes('https://webflow.com/templates/featured'));
+  assert.ok(!html.includes('Linked criterion'));
+});
+
+test('heading, levels and examples can be turned off', () => {
+  const html = renderToStaticMarkup(<GradingRubric heading="  " showLevels={false} showExamples={false} />);
+  assert.equal(count(html, '<h1>'), 0);
+  assert.ok(!html.includes('grubric-hero"'));
+  assert.ok(!html.includes('https://webflow.com/templates/featured'));
+  assert.equal(count(html, '<span class="grubric-tag">The standard</span>'), 10);
+});
+
+test('rubricHashId accepts only a criterion id', () => {
+  assert.equal(rubricHashId('#typography'), 'typography');
+  assert.equal(rubricHashId('site-optimization'), 'site-optimization');
+  assert.equal(rubricHashId('#required-pages'), null);
+  assert.equal(rubricHashId('#%E0%A4%A'), null);
+  assert.equal(rubricHashId(''), null);
+});
