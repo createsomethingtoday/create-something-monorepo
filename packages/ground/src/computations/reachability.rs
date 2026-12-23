@@ -825,24 +825,28 @@ fn extract_require_path(line: &str) -> Option<String> {
     Some(content[..end].to_string())
 }
 
-/// Remove `name/..` pairs, so that an import through a parent directory
-/// equals the path of its target in the module set.
-fn normalize(path: &Path) -> PathBuf {
+/// The path of a relative import from `dir`. A `..` of the import removes the
+/// last directory name, so the result equals the path of the target in the
+/// module set. The parts of `dir` stay as they are: the module paths have them too.
+fn join_import(dir: &Path, import_path: &str) -> PathBuf {
     use std::path::Component;
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        let after_name = matches!(out.components().next_back(), Some(Component::Normal(_)));
-        if component == Component::ParentDir && after_name {
-            out.pop();
-        } else {
-            out.push(component.as_os_str());
+    let mut out = dir.to_path_buf();
+    for component in Path::new(import_path).components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) =>
+            {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
         }
     }
     out
 }
 
 fn resolve_path(dir: &Path, import_path: &str) -> Option<PathBuf> {
-    let base = dir.join(import_path);
+    let base = join_import(dir, import_path);
     
     // Try various extensions
     let extensions = [
@@ -860,7 +864,7 @@ fn resolve_path(dir: &Path, import_path: &str) -> Option<PathBuf> {
         };
         
         if with_ext.exists() {
-            return Some(normalize(&with_ext));
+            return Some(with_ext);
         }
     }
     

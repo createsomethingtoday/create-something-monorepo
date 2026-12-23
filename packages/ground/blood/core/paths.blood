@@ -18,12 +18,17 @@ pub fn clean(path: str) -> str {
 
 pub fn equal(a: str, b: str) -> bool { clean(a) == clean(b) }
 
-// The clean path with each `name/..` pair removed.
-pub fn normal(path: str) -> str {
-    let absolute = path.starts_with("/")
+// The path of the relative import `rel` from `dir`. A `..` of the import removes the last
+// directory name. The parts of `dir` stay as they are.
+pub fn onto(dir: str, rel: str) -> str {
+    if rel.starts_with("/") { return clean(rel) }
+    let absolute = dir.starts_with("/")
     let out: Vec<str> = []
-    for part in std.text.split(clean(path), "/") {
-        if part == "" { continue }
+    for part in std.text.split(clean(dir), "/") {
+        if part != "" { out.push(part.clone()) }
+    }
+    for part in std.text.split(rel, "/") {
+        if part == "" || part == "." { continue }
         let after_name = out.len() > 0 && out[out.len() - 1] != ".." && out[out.len() - 1] != "."
         if part == ".." && after_name {
             let _ = out.pop() ?? ""
