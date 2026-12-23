@@ -376,13 +376,21 @@ export const RUBRIC_GROUPS: RubricGroup[] = [
         "levels": {
           "satisfactory": [
             [
-              "SEO score of 51-70 on <a href=\"https://pagespeed.web.dev/\">PageSpeed Insights"
+              "SEO score of 51-70 on ",
+              {
+                "text": "PageSpeed Insights",
+                "href": "https://pagespeed.web.dev/"
+              }
             ],
             [
-              "</a>Performance score of 51-70 on <a href=\"https://pagespeed.web.dev/\">PageSpeed Insights"
+              "Performance score of 51-70 on ",
+              {
+                "text": "PageSpeed Insights",
+                "href": "https://pagespeed.web.dev/"
+              }
             ],
             [
-              "</a>Best practices score of 51-70 on ",
+              "Best practices score of 51-70 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
@@ -391,13 +399,21 @@ export const RUBRIC_GROUPS: RubricGroup[] = [
           ],
           "good": [
             [
-              "SEO score of 70-90 on <a href=\"https://pagespeed.web.dev/\">PageSpeed Insights"
+              "SEO score of 70-90 on ",
+              {
+                "text": "PageSpeed Insights",
+                "href": "https://pagespeed.web.dev/"
+              }
             ],
             [
-              "</a>Performance score of 51-70 on<a href=\"https://pagespeed.web.dev/\"> PageSpeed Insights"
+              "Performance score of 51-70 on ",
+              {
+                "text": "PageSpeed Insights",
+                "href": "https://pagespeed.web.dev/"
+              }
             ],
             [
-              "</a>Best practices score of 51-70 on ",
+              "Best practices score of 51-70 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
@@ -406,13 +422,21 @@ export const RUBRIC_GROUPS: RubricGroup[] = [
           ],
           "exceptional": [
             [
-              "SEO score of 90-100 on <a href=\"https://pagespeed.web.dev/\">PageSpeed Insights"
+              "SEO score of 90-100 on ",
+              {
+                "text": "PageSpeed Insights",
+                "href": "https://pagespeed.web.dev/"
+              }
             ],
             [
-              "</a>Performance score of 70-90 on <a href=\"https://pagespeed.web.dev/\">PageSpeed Insights"
+              "Performance score of 70-90 on ",
+              {
+                "text": "PageSpeed Insights",
+                "href": "https://pagespeed.web.dev/"
+              }
             ],
             [
-              "</a>Best practices score of 70-90 on ",
+              "Best practices score of 70-90 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
@@ -427,10 +451,14 @@ export const RUBRIC_GROUPS: RubricGroup[] = [
         "levels": {
           "satisfactory": [
             [
-              "Accessibility score of 51-70 on <a href=\"https://pagespeed.web.dev/\">PageSpeed Insights"
+              "Accessibility score of 51-70 on ",
+              {
+                "text": "PageSpeed Insights",
+                "href": "https://pagespeed.web.dev/"
+              }
             ],
             [
-              "</a>Resource for designers: ",
+              "Resource for designers: ",
               {
                 "text": "Webflow accessibility checklist",
                 "href": "https://webflow.com/accessibility/checklist"
@@ -439,10 +467,14 @@ export const RUBRIC_GROUPS: RubricGroup[] = [
           ],
           "good": [
             [
-              "Accessibility score of 70-90 on <a href=\"https://pagespeed.web.dev/\">PageSpeed Insights"
+              "Accessibility score of 70-90 on ",
+              {
+                "text": "PageSpeed Insights",
+                "href": "https://pagespeed.web.dev/"
+              }
             ],
             [
-              "</a>Resource for designers: ",
+              "Resource for designers: ",
               {
                 "text": "Webflow accessibility checklist",
                 "href": "https://webflow.com/accessibility/checklist"

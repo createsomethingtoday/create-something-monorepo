@@ -26,6 +26,7 @@ test('rubric text has the corrected words and current guideline links', () => {
   assert.ok(!text.includes('Gesalt'));
   assert.ok(!text.includes('pagespeed insights'));
   assert.ok(!text.includes('submission_content-tab-item'));
+  assert.ok(!/[<>]/.test(text), 'no markup in a text run');
   assert.ok(text.includes('https://webflow.com/templates/submission-guidelines#design-systems-07'));
   assert.ok(text.includes('https://webflow.com/templates/submission-guidelines#layout-and-content'));
 });
