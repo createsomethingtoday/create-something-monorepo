@@ -372,7 +372,8 @@ pub fn suggest_extraction_name(a: str, b: str) -> str {
 
 // The pairs of functions with the same name in two different files and a similarity of
 // `threshold` or more. A function with fewer lines than `min_lines` is left out.
-pub fn analyze(files: Vec<FileFunctions>, threshold: f64, o: Options) -> Report {
+// `.None` when the clock reaches `deadline` (milliseconds; 0 is no limit) before the end.
+pub fn analyze(files: Vec<FileFunctions>, threshold: f64, o: Options, deadline: u64) -> Option<Report> needs { ground_core.host.Host } {
     let all: Vec<Entry> = []
     for f in 0..files.len() {
         for function in files[f].functions {
@@ -404,6 +405,7 @@ pub fn analyze(files: Vec<FileFunctions>, threshold: f64, o: Options) -> Report 
     let out: Vec<Duplicate> = []
     let intra: Vec<Intra> = []
     for i in 0..all.len() {
+        if deadline != 0 && ground_core.host.Host.now_ms() >= deadline { return .None }
         if focused && !focus[all[i].file] { continue }
         let group = groups[group_of.lookup(all[i].name) ?? 0]
         // The candidates in rising order, each one time: the name group, then the file group
@@ -423,6 +425,7 @@ pub fn analyze(files: Vec<FileFunctions>, threshold: f64, o: Options) -> Report 
             candidates = group.clone()
         }
         for j in candidates {
+            if deadline != 0 && ground_core.host.Host.now_ms() >= deadline { return .None }
             let skip = if focused { i == j || (focus[all[j].file] && j < i) } else { j <= i }
             if skip { continue }
             let same_file = all[i].file == all[j].file
@@ -441,9 +444,9 @@ pub fn analyze(files: Vec<FileFunctions>, threshold: f64, o: Options) -> Report 
             }
         }
     }
-    Report { duplicates: out, intra: intra, total_functions: all.len() }
+    .Some(Report { duplicates: out, intra: intra, total_functions: all.len() })
 }
 
-pub fn duplicates(files: Vec<FileFunctions>, threshold: f64, min_lines: Option<u64>) -> Report {
-    analyze(files, threshold, Options { min_lines: min_lines, intra: false, intra_threshold: 0.85, focus: .None })
+pub fn duplicates(files: Vec<FileFunctions>, threshold: f64, min_lines: Option<u64>) -> Report needs { ground_core.host.Host } {
+    analyze(files, threshold, Options { min_lines: min_lines, intra: false, intra_threshold: 0.85, focus: .None }, 0) ?? Report { duplicates: [], intra: [], total_functions: 0 }
 }

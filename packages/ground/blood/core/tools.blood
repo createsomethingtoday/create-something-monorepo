@@ -428,7 +428,7 @@ fn duplicate_functions(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> 
         }
     }
     let options = ground_core.functions.Options { min_lines: .Some(min_lines), intra: detect_intra, intra_threshold: intra_threshold, focus: if focused { .Some(analyzed_focus) } else { .None } }
-    let report = ground_core.functions.analyze(analyzed, threshold, options)
+    let report = ground_core.functions.analyze(analyzed, threshold, options, deadline) ?? return timed_out(mut d, scan)
     if ground_core.host.Host.now_ms() >= deadline { return timed_out(mut d, scan) }
 
     let package_of: Map<str, str> = Map.new()

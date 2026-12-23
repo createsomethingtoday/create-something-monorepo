@@ -68,13 +68,12 @@ Each other command prints that it is not in the Blood build, with exit code 2.
 
 Result on 2026-12-22: 405 file pairs, 0 differences in records, printed text and claims.
 
-### One known difference: a Rust defect
+### A Rust defect, fixed after 0.6.0-blood.0
 
-The Rust engine 0.5.4 refuses some valid duplicate claims as "Evidence is stale" when no file
-changed (48 of 405 pairs in the run above). It reads its own numbers back from JSON one step
-off and then compares the structure score for exact equality. The Blood engine reads the number
-exactly and makes the claim. With the `float_roundtrip` feature of `serde_json` the Rust engine
-gives the same answers as the Blood engine on all 405 pairs.
+The Rust engine up to 0.6.0-blood.0 refuses some valid duplicate claims as "Evidence is stale"
+when no file changed (48 of 405 pairs in the run above). It reads its own numbers back from JSON
+one step off and then compares the structure score for exact equality. The Rust build now uses
+the `float_roundtrip` feature of `serde_json` and gives the same answers as the Blood engine.
 
 ## Slice 2: count uses, dead-code claim
 
@@ -117,9 +116,8 @@ Commands: `check connections <module>`, `claim orphan <module> <reason>`.
 
 The port keeps these rules of the Rust engine as they are:
 
-- The registry holds the resolved absolute path of the module, and the claim looks for the path
-  as the caller gives it. Thus `claim orphan` with a relative path finds no evidence, also
-  directly after `check connections` with the same relative path.
+- The registry holds the resolved absolute path of the module. `claim orphan` resolves the path
+  that the caller gives before it looks for the evidence (both engines, after 0.6.0-blood.0).
 - An import is matched by the file name only, not by the directory. Two files with the same
   name in different directories count as one module.
 - A script in `package.json` refers to a module without its extension only by the bare name

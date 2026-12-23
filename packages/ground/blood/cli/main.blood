@@ -419,7 +419,7 @@ fn functions_of(paths: Vec<str>, printed: str) -> Vec<ground_core.functions.File
     out
 }
 
-fn find_duplicate_functions(o: FunctionOptions) -> ClaimResult needs { std.sys.Fs, std.os.Libc, ground_core.syntax.Parser } fails { Failure } {
+fn find_duplicate_functions(o: FunctionOptions) -> ClaimResult needs { std.sys.Fs, std.os.Libc, ground_core.syntax.Parser, ground_core.host.Host } fails { Failure } {
     let out = "Finding duplicate functions in ${o.path}\n  Threshold: ${percent(o.threshold, 0)}%\n"
     if o.exclude_tests { out.push("  Excluding test files\n") }
     if o.min_lines is .Some(min) { out.push("  Min function lines: ${min}\n") }
@@ -1031,7 +1031,9 @@ fn orphan_blocked(reason: str, module: str) -> ClaimResult {
 fn orphan_claim(db_path: str, module: str, reason: str) -> Claimed needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.connectivity.Tree } fails { Failure } {
     let db = open_registry(db_path)?
     defer bsqlite.Database.close(move db)
-    let found = try { ground_cli.registry.connectivity(mut db, module)? } catch {
+    // The evidence is recorded under the resolved path of the module.
+    let recorded = try { std.sys.Fs.resolve(module)? } catch { std.sys.IoError { .. } => module.clone() }
+    let found = try { ground_cli.registry.connectivity(mut db, recorded)? } catch {
         ground_cli.registry.RegistryError { message } => return Claimed { ok: false, reason: "Registry error: ${message}" }
     }
     let .Some(stored) = found else { return rejected(ground_core.claims.no_connectivity_evidence(module)) }

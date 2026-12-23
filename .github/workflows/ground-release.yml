@@ -443,6 +443,11 @@ jobs:
         run: |
           version=$(node -p "require('./packages/ground/npm/package.json').version")
           source_sha=$(git rev-parse HEAD)
+          # A new version is not visible on the registry at once: wait for it (5 minutes at most).
+          for attempt in $(seq 1 30); do
+            if npm view "@createsomething/ground-mcp@${version}" version >/dev/null 2>&1; then break; fi
+            sleep 10
+          done
           node packages/ground/npm/pilot/smoke-published-consumer.mjs \
             "@createsomething/ground-mcp@${version}" \
             "${{ matrix.name }}" \

@@ -1,8 +1,8 @@
 namespace ground_core.reachability
 
 // The modules of a directory that an entry point can reach through relative imports. The rules
-// are those of the Rust engine: imports are read line by line, and a path is compared part by
-// part with `..` kept, so an import through a parent directory does not reach its target.
+// are those of the Rust engine: imports are read line by line, and a `..` of an import removes
+// the last directory name of the importing file before the compare with the module paths.
 
 pub struct Entry { path: str, kind: str, description: str }
 
@@ -190,7 +190,7 @@ fn require_path(line: str) -> Option<str> {
 
 // The file of a relative import: the path itself, with an extension, or its index file.
 fn resolve(dir: str, import: str) -> Option<str> needs { ground_core.connectivity.Tree } {
-    let base = raw_join(dir, import)
+    let base = ground_core.paths.onto(dir, import)
     for end in ["", ".ts", ".tsx", ".js", ".jsx", ".svelte"] {
         let path = "${base}${end}"
         if kind(path) != 0u8 { return .Some(path) }
