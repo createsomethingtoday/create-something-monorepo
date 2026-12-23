@@ -106,8 +106,10 @@ const STYLES = `
 .sguide-status { margin: 0; color: var(--sguide-grey); font-size: 13px; line-height: 18px; }
 .sguide-status span { display: block; margin-top: 10px; }
 .sguide-nav { flex: 1 1 auto; min-height: 0; margin-top: 16px; overflow-y: auto; scrollbar-width: thin; }
-.sguide-markdown { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--sguide-line); font-size: 14px; line-height: 20px; }
-.sguide-markdown button, .sguide-markdown a { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--sguide-grey); text-decoration: none; cursor: pointer; }
+.sguide-markdown { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 32px; padding: 8px 8px 8px 16px; border: 1px solid var(--sguide-line); border-radius: 8px; color: var(--sguide-grey); font-size: 14px; line-height: 20px; }
+.sguide-doc > .sguide-markdown { max-width: var(--sguide-measure); }
+.sguide-markdown-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.sguide-markdown button, .sguide-markdown a { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--sguide-ink); font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; }
 .sguide-markdown button:hover, .sguide-markdown a:hover { background: var(--sguide-tint); color: var(--sguide-ink); }
 .sguide-markdown :focus-visible { outline-offset: -2px; }
 .sguide-noscript { grid-column: 1 / -1; margin: 0 0 24px; }
@@ -300,8 +302,8 @@ summary.sguide-update-head { cursor: pointer; }
   .sguide-btn.sguide-show { display: inline-flex; height: 44px; margin-top: 10px; }
   .sguide-nav { margin-top: 12px; overscroll-behavior: contain; }
   .sguide-side[data-open="sections"] .sguide-nav { margin-top: 0; }
-  .sguide-markdown { font-size: 15px; }
-  .sguide-side[data-open="search"] .sguide-markdown { display: none; }
+  .sguide-markdown { padding-left: 12px; font-size: 15px; }
+  .sguide-markdown-actions { margin-left: -8px; }
   .sguide-markdown button, .sguide-markdown a { min-height: 44px; }
   .sguide-toc-link { min-height: 48px; padding: 10px 12px 10px 15px; font-size: 16px; }
   .sguide-toc-sub .sguide-toc-link { min-height: 44px; padding: 8px 12px 8px 29px; font-size: 15px; }
@@ -1435,18 +1437,23 @@ export function SubmissionGuidelines({
               })}
             </ol>
           </nav>
-          <div className="sguide-markdown">
-            <button type="button" onClick={markdownCopy === 'busy' ? undefined : copyMarkdown} aria-disabled={markdownCopy === 'busy'}>
-              <Icon name={markdownCopy === 'ok' ? 'check' : 'copy'} />
-              {markdownCopy === 'ok' ? 'Copied' : markdownCopy === 'failed' ? 'Could not copy' : 'Copy as Markdown'}
-            </button>
-            <a href={guidelinesMarkdownUrl(apiBase)} target="_blank" rel="noopener noreferrer" type="text/markdown" aria-label="View as Markdown (opens in a new tab)">
-              View
-            </a>
-          </div>
         </div>
       </div>
       <div className="sguide-doc" onClick={onDocClick}>
+        {filterActive ? null : (
+          <div className="sguide-markdown">
+            <span>Working with an AI agent? Give it the guidelines.</span>
+            <span className="sguide-markdown-actions">
+              <button type="button" onClick={markdownCopy === 'busy' ? undefined : copyMarkdown} aria-disabled={markdownCopy === 'busy'}>
+                <Icon name={markdownCopy === 'ok' ? 'check' : 'copy'} />
+                {markdownCopy === 'ok' ? 'Copied' : markdownCopy === 'failed' ? 'Could not copy' : 'Copy as Markdown'}
+              </button>
+              <a href={guidelinesMarkdownUrl(apiBase)} target="_blank" rel="noopener noreferrer" type="text/markdown" aria-label="View as Markdown (opens in a new tab)">
+                View as Markdown
+              </a>
+            </span>
+          </div>
+        )}
         {filterActive && total > 0 ? (
           <div className="sguide-results" ref={resultsRef}>
             <p>

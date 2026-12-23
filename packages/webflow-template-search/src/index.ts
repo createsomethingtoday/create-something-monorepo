@@ -16,6 +16,7 @@ import {
   updateTemplateImagesFromWebflow,
 } from './db.js';
 import { corsPreflight, jsonResponse, textResponse, withCorsHeaders } from './http.js';
+import { handleGradingRubric } from './gradingRubric.js';
 import { handleGuidelines } from './guidelines.js';
 import { popularShuffleFor } from './popular-shuffle.js';
 import { validMaxPrice, parseSearchParams } from './query.js';
@@ -626,6 +627,11 @@ export default {
       if (url.pathname === '/api/templates/guidelines' && request.method === 'GET') {
         // Template submission guidelines from the Marketplace CMS (see guidelines.ts).
         return await handleGuidelines(request, env, ctx, () => validateAdminToken(request, env));
+      }
+
+      if (url.pathname === '/api/templates/grading-rubric' && request.method === 'GET') {
+        // Template grading rubric as Markdown (see gradingRubric.ts).
+        return handleGradingRubric(request, env);
       }
 
       if (url.pathname === '/api/templates/telemetry' && request.method === 'POST') {
