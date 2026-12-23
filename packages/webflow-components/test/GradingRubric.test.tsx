@@ -33,6 +33,7 @@ test('rubric text has the corrected words and current guideline links', () => {
 
 test('server render shows every criterion with its id and marks Good as the standard', () => {
   const html = renderToStaticMarkup(<GradingRubric />);
+  assert.ok(!/<style>[^<]*&(quot|gt|amp|#x27);/.test(html), 'style text is not escaped');
   for (const id of rubricCriterionIds()) assert.ok(html.includes(`<section class="grubric-crit" id="${id}"`), id);
   // One tag in the header and one per criterion.
   assert.equal(count(html, '<span class="grubric-tag">The standard</span>'), 11);
