@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createRubricAgentTools } from './gradingRubricAgentTools';
+import { RUBRIC_MARKDOWN_URL, rubricMarkdown } from './gradingRubricMarkdown';
+import { registerMarketplaceAgentTools } from './webMcp';
 import { RUBRIC_GROUPS, RUBRIC_LEVELS, type RubricLevel, type RubricParagraph } from './gradingRubricContent';
 
 export interface GradingRubricProps {
@@ -10,6 +13,10 @@ export interface GradingRubricProps {
   showExamples?: boolean;
   /** Read a criterion from the URL hash on load and write it when a link is copied. */
   syncUrlHash?: boolean;
+  /** Offer the rubric to AI agents in the browser as a read-only WebMCP tool. */
+  agentTools?: boolean;
+  /** Address of the Markdown version, for the "View as Markdown" link. Empty hides the link. */
+  markdownUrl?: string;
 }
 
 const NAV_HEIGHT = 65;
@@ -70,6 +77,11 @@ const STYLES = `
 .grubric-index a[aria-current] { border-left-color: var(--grubric-accent); color: var(--grubric-ink); font-weight: 600; }
 
 .grubric-main { max-width: 860px; min-width: 0; padding-bottom: 96px; }
+.grubric-agent { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-top: 48px; padding: 8px 8px 8px 16px; border: 1px solid var(--grubric-line); border-radius: 8px; color: var(--grubric-grey); font-size: 14px; line-height: 20px; }
+.grubric-agent-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.grubric-agent button, .grubric-agent a { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--grubric-ink); font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; }
+.grubric-agent button:hover, .grubric-agent a:hover { background: #f3f3f3; }
+.grubric-agent + .grubric-group[data-first] { padding-top: 32px; }
 .grubric-group h2 { padding: 56px 0 20px; font-size: 32px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
 .grubric-group[data-first] { padding-top: 48px; }
 .grubric-crit { position: relative; padding: 28px 0 40px; border-top: 1px solid var(--grubric-line); }
@@ -124,6 +136,9 @@ const STYLES = `
   .grubric-list a { display: flex; align-items: center; min-height: 44px; font-size: 16px; text-decoration: none; }
   .grubric-list a[aria-current] { color: var(--grubric-accent); font-weight: 600; }
   .grubric-main { max-width: none; padding-bottom: 64px; }
+  .grubric-agent { margin-top: 24px; padding-left: 12px; font-size: 15px; }
+  .grubric-agent-actions { margin-left: -8px; }
+  .grubric-agent button, .grubric-agent a { min-height: 44px; }
   .grubric-group h2 { padding: 48px 0 20px; font-size: 26px; }
   .grubric-group[data-first] { padding-top: 32px; }
   .grubric-crit { padding: 24px 0 28px; }
@@ -147,6 +162,11 @@ const LINK_ICON = (
     />
   </svg>
 );
+const COPY_ICON = (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M6 5.5h7.5V14H6ZM10 5.5V2H2.5v8.5H6" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+  </svg>
+);
 const CHEVRON_ICON = (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -157,6 +177,24 @@ const ARROW_ICON = (
     <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+/** Copy for a page with no async clipboard (an insecure origin, an old browser). */
+function legacyCopy(host: HTMLElement, text: string): boolean {
+  const field = host.ownerDocument.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
+  host.appendChild(field);
+  field.select();
+  let ok = false;
+  try {
+    ok = host.ownerDocument.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  field.remove();
+  return ok;
+}
 
 /** The criterion id in a URL hash, or null when the hash names no criterion. */
 export function rubricHashId(hash: string): string | null {
@@ -198,11 +236,15 @@ export function GradingRubric({
   showLevels = true,
   showExamples = true,
   syncUrlHash = true,
+  agentTools = true,
+  markdownUrl = RUBRIC_MARKDOWN_URL,
 }: GradingRubricProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [linkedId, setLinkedId] = useState<string | null>(null);
   const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null);
   const [open, setOpen] = useState(false);
+  const [markdownCopy, setMarkdownCopy] = useState<'ok' | 'failed' | null>(null);
+  const markdownTimer = useRef(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const pickRef = useRef<HTMLButtonElement | null>(null);
   const copyTimer = useRef(0);
@@ -299,7 +341,37 @@ export function GradingRubric({
     return () => view.removeEventListener('keydown', onKey);
   }, [open, ownView]);
 
-  useEffect(() => () => ownView().clearTimeout(copyTimer.current), [ownView]);
+  useEffect(
+    () => () => {
+      ownView().clearTimeout(copyTimer.current);
+      ownView().clearTimeout(markdownTimer.current);
+    },
+    [ownView],
+  );
+
+  // WebMCP: an agent in the visitor's browser can read the rubric as Markdown.
+  useEffect(() => {
+    // In the Designer the script runs outside the canvas: the tool would belong to the Designer page.
+    if (!agentTools || ownView() !== window) return undefined;
+    const controller = new AbortController();
+    registerMarketplaceAgentTools(createRubricAgentTools(), controller.signal);
+    return () => controller.abort();
+  }, [agentTools, ownView]);
+
+  const copyMarkdown = useCallback(async () => {
+    const view = ownView();
+    const text = rubricMarkdown();
+    let ok = false;
+    try {
+      await view.navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      ok = Boolean(rootRef.current && legacyCopy(rootRef.current, text));
+    }
+    setMarkdownCopy(ok ? 'ok' : 'failed');
+    view.clearTimeout(markdownTimer.current);
+    markdownTimer.current = view.setTimeout(() => setMarkdownCopy(null), 2400);
+  }, [ownView]);
 
   const onJump = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
@@ -396,6 +468,20 @@ export function GradingRubric({
         </nav>
 
         <div className="grubric-main">
+          <div className="grubric-agent">
+            <span>Working with an AI agent? Give it the rubric.</span>
+            <span className="grubric-agent-actions">
+              <button type="button" onClick={() => void copyMarkdown()}>
+                {COPY_ICON}
+                <span aria-live="polite">{markdownCopy === 'ok' ? 'Copied' : markdownCopy === 'failed' ? 'Could not copy' : 'Copy as Markdown'}</span>
+              </button>
+              {markdownUrl.trim() ? (
+                <a href={markdownUrl.trim()} target="_blank" rel="noopener noreferrer" type="text/markdown" aria-label="View as Markdown (opens in a new tab)">
+                  View as Markdown
+                </a>
+              ) : null}
+            </span>
+          </div>
           {RUBRIC_GROUPS.map((group, groupIndex) => (
             <div className="grubric-group" key={group.id} data-first={groupIndex === 0 ? '' : undefined}>
               <h2 className={groupIndex === 0 ? 'grubric-vh' : undefined}>{group.name}</h2>

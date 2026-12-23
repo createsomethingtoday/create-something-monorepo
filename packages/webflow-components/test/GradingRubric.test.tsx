@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GradingRubric, rubricHashId } from '../src/components/marketplace/GradingRubric';
+import { createRubricAgentTools } from '../src/components/marketplace/gradingRubricAgentTools';
+import { RUBRIC_MARKDOWN_URL, rubricMarkdown } from '../src/components/marketplace/gradingRubricMarkdown';
 import { RUBRIC_GROUPS, RUBRIC_LEVELS, rubricCriterionIds } from '../src/components/marketplace/gradingRubricContent';
 
 const count = (html: string, part: string) => html.split(part).length - 1;
@@ -56,4 +58,31 @@ test('rubricHashId accepts only a criterion id', () => {
   assert.equal(rubricHashId('#required-pages'), null);
   assert.equal(rubricHashId('#%E0%A4%A'), null);
   assert.equal(rubricHashId(''), null);
+});
+
+test('rubric as Markdown: full document, one criterion, and the agent tool', async () => {
+  const full = rubricMarkdown();
+  assert.ok(full.startsWith('# Webflow template grading rubric\n'));
+  assert.equal(full.match(/^### .+ \[[a-z-]+\]$/gm)?.length, 10);
+  assert.equal(full.match(/^\*\*Good \(the standard\)\*\*$/gm)?.length, 10);
+  assert.ok(full.includes('[PageSpeed Insights](https://pagespeed.web.dev/)'));
+  assert.ok(!/<\/?(a|br|p)\b/i.test(full));
+
+  const one = rubricMarkdown('typography');
+  assert.ok(one.includes('## Typography [typography]'));
+  assert.ok(!one.includes('[accessibility]'));
+
+  const [tool] = createRubricAgentTools();
+  assert.equal(tool.name, 'get_template_grading_rubric');
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.equal(await tool.execute({}), full);
+  assert.equal(await tool.execute({ criterion: 'typography' }), one);
+  await assert.rejects(() => tool.execute({ criterion: 'nope' }), /Unknown criterion/);
+});
+
+test('the Markdown link follows the markdownUrl prop', () => {
+  assert.ok(renderToStaticMarkup(<GradingRubric />).includes(`href="${RUBRIC_MARKDOWN_URL}"`));
+  const html = renderToStaticMarkup(<GradingRubric markdownUrl="" />);
+  assert.ok(html.includes('Copy as Markdown'));
+  assert.ok(!html.includes('View as Markdown'));
 });
