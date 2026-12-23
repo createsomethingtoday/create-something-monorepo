@@ -243,6 +243,9 @@ test('links to the Markdown version, also before the rules load and with no scri
   const url = 'https://templates.webflow.com/templates-api/api/templates/guidelines?format=md';
   assert.match(render(), /<button type="button"[^>]*>.*?Copy as Markdown<\/button>/);
   assert.ok(render().includes(`<a href="${url}" target="_blank"`));
+  // The row is at the top of the rules, where every width shows it, and one time only.
+  assert.equal(render().split('class="sguide-markdown"').length, 2);
+  assert.ok(/<div class="sguide-doc"><div class="sguide-markdown"><span>Working with an AI agent\?/.test(render()));
   const loading = renderToStaticMarkup(<SubmissionGuidelines />);
   assert.ok(/<noscript>.*<\/noscript>/.exec(loading)?.[0].includes(`<a href="${url}">Read all the submission guidelines as Markdown</a>`));
 });
