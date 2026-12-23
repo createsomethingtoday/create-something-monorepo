@@ -18,6 +18,23 @@ pub fn clean(path: str) -> str {
 
 pub fn equal(a: str, b: str) -> bool { clean(a) == clean(b) }
 
+// The clean path with each `name/..` pair removed.
+pub fn normal(path: str) -> str {
+    let absolute = path.starts_with("/")
+    let out: Vec<str> = []
+    for part in std.text.split(clean(path), "/") {
+        if part == "" { continue }
+        let after_name = out.len() > 0 && out[out.len() - 1] != ".." && out[out.len() - 1] != "."
+        if part == ".." && after_name {
+            let _ = out.pop() ?? ""
+        } else {
+            out.push(part.clone())
+        }
+    }
+    let joined = std.text.join(out, "/")
+    if absolute { "/${joined}" } else { joined }
+}
+
 // The directory of a path. `.None` for the root and for the empty path.
 pub fn parent(path: str) -> Option<str> {
     let c = clean(path)

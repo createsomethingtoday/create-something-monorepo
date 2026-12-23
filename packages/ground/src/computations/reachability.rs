@@ -825,6 +825,22 @@ fn extract_require_path(line: &str) -> Option<String> {
     Some(content[..end].to_string())
 }
 
+/// Remove `name/..` pairs, so that an import through a parent directory
+/// equals the path of its target in the module set.
+fn normalize(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        let after_name = matches!(out.components().next_back(), Some(Component::Normal(_)));
+        if component == Component::ParentDir && after_name {
+            out.pop();
+        } else {
+            out.push(component.as_os_str());
+        }
+    }
+    out
+}
+
 fn resolve_path(dir: &Path, import_path: &str) -> Option<PathBuf> {
     let base = dir.join(import_path);
     
@@ -844,7 +860,7 @@ fn resolve_path(dir: &Path, import_path: &str) -> Option<PathBuf> {
         };
         
         if with_ext.exists() {
-            return Some(with_ext);
+            return Some(normalize(&with_ext));
         }
     }
     

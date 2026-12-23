@@ -1,8 +1,8 @@
 namespace ground_core.reachability
 
 // The modules of a directory that an entry point can reach through relative imports. The rules
-// are those of the Rust engine: imports are read line by line, and a path is compared part by
-// part with `..` kept, so an import through a parent directory does not reach its target.
+// are those of the Rust engine: imports are read line by line, and the path of an import has
+// each `name/..` pair removed before it is compared with the module paths.
 
 pub struct Entry { path: str, kind: str, description: str }
 
@@ -206,7 +206,7 @@ fn add_import(dir: str, found: Option<str>, mut out: Vec<str>) needs { ground_co
     let path = found ?? return
     if !path.starts_with(".") { return }
     let resolved = resolve(dir, path) ?? return
-    let clean = ground_core.paths.clean(resolved)
+    let clean = ground_core.paths.normal(resolved)
     if !out.contains(clean) { out.push(clean) }
 }
 

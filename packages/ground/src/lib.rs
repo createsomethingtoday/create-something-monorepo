@@ -250,7 +250,10 @@ impl VerifiedTriad {
         module_path: impl AsRef<Path>,
         reason: impl Into<String>,
     ) -> Result<ConnectivityClaim, VerifiedTriadError> {
-        let evidence = self.registry.get_connectivity(module_path.as_ref())?
+        // The evidence is recorded under the resolved path of the module.
+        let recorded_path = module_path.as_ref().canonicalize()
+            .unwrap_or_else(|_| module_path.as_ref().to_path_buf());
+        let evidence = self.registry.get_connectivity(&recorded_path)?
             .ok_or_else(|| ClaimRejected::NoEvidence {
                 claim_type: "disconnection".to_string(),
                 suggestion: format!("Run: ground check connections {:?}", module_path.as_ref()),
