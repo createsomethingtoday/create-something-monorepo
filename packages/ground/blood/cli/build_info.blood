@@ -1,7 +1,7 @@
 namespace ground_cli.build
 
 // `tools/build.sh` writes this file again with the commit and the target of the build.
-pub const VERSION: str = "0.6.0-blood.1"
+pub const VERSION: str = "0.6.0"
 pub const ENGINE: str = "blood"
 pub const SOURCE_SHA: str = "unknown"
 pub const TARGET_TRIPLE: str = "unknown"
