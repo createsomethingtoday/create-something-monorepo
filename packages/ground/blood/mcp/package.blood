@@ -1,0 +1,9 @@
+/// The `ground-mcp` program: the program root for the server in `ground_cli`.
+Package {
+    name: "ground_mcp"
+    version: "0.1.0"
+    entry: "ground_mcp.main"
+    // No C symbols: this only admits `std.os.Libc`, as `ground_cli` does.
+    ffi: Ffi { symbols: [] }
+    deps: [Dep { name: "ground_cli", source: .Path { path: "../cli" }, caps: [.Clock, .Fs, .Stdio, .Env, .Process, .Random], allow_ffi: true }, Dep { name: "ground_ts", source: .Path { path: "../ts" }, allow_ffi: true }]
+}

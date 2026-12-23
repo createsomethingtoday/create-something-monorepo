@@ -1,0 +1,74 @@
+namespace ground_core.syntax
+
+// The door to the parser. `table` gives 32 bytes for each node in document order, or `.None`
+// when there is no tree; `kind` gives the name of a node kind. `ground_ts` gives the real one.
+pub service Parser {
+    fn table(lang: u32, source: str) -> Option<Vec<u8>>
+    fn kind(lang: u32, symbol: u32) -> str
+    // The name of a field of a node. "" when the node has no field.
+    fn field(lang: u32, id: u32) -> str
+}
+
+pub const TYPESCRIPT: u32 = 0
+pub const TSX: u32 = 1
+pub const JAVASCRIPT: u32 = 2
+pub const RUST: u32 = 3
+pub const PYTHON: u32 = 4
+
+pub struct Node {
+    kind: str
+    named: bool
+    depth: u64
+    start: u64
+    end: u64
+    children: u64
+    named_children: u64
+}
+
+fn u16_at(t: [u8], i: u64) -> u32 { t[i].to_u32() + t[i + 1].to_u32() * 256 }
+fn u32_at(t: [u8], i: u64) -> u64 {
+    t[i].to_u64() + t[i + 1].to_u64() * 256 + t[i + 2].to_u64() * 65536 + t[i + 3].to_u64() * 16777216
+}
+
+// The nodes of `source` in document order, each with its depth.
+pub fn parse(lang: u32, source: str) -> Option<Vec<Node>> needs { Parser } {
+    let got = Parser.table(lang, source)
+    let .Some(table) = got else { return .None }
+    let names: Map<u32, str> = Map.new()
+    let out: Vec<Node> = Vec.with_capacity(table.len() / 32)
+    let i: u64 = 0
+    while i + 32 <= table.len() {
+        let symbol = u16_at(table, i)
+        if !names.contains(symbol) { names.insert(symbol, Parser.kind(lang, symbol)) }
+        out.push(Node {
+            kind: names.lookup(symbol) ?? ""
+            named: u16_at(table, i + 2) % 2 == 1
+            depth: u32_at(table, i + 8)
+            start: u32_at(table, i + 12)
+            end: u32_at(table, i + 16)
+            children: u32_at(table, i + 20)
+            named_children: u32_at(table, i + 24)
+        })
+        i = i + 32
+    }
+    .Some(out)
+}
+
+fn lower(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        b.push_byte(if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c })
+    }
+    b.to_str() ?? ""
+}
+
+// The language that the AST similarity uses for a file extension.
+pub fn language_for_similarity(extension: str) -> Option<u32> {
+    let e = lower(extension)
+    if e == "ts" || e == "tsx" { return .Some(TYPESCRIPT) }
+    if e == "js" || e == "jsx" || e == "mjs" { return .Some(JAVASCRIPT) }
+    if e == "rs" { return .Some(RUST) }
+    if e == "py" { return .Some(PYTHON) }
+    .None
+}

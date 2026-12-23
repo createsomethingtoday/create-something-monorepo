@@ -1,0 +1,105 @@
+namespace ground_core
+
+fn node(kind: str, depth: u64, start: u64, end: u64, named_children: u64) -> ground_core.syntax.Node {
+    ground_core.syntax.Node { kind: kind.clone(), named: true, depth, start, end, children: 0, named_children }
+}
+
+test "words split at white space, and the overlap is a Jaccard ratio" {
+    let w = ground_core.tokens.words("a  b\tc\nd\u{a0}e")
+    assert w.len() == 5
+    assert ground_core.tokens.overlap("", "") == 0.0
+    assert ground_core.tokens.overlap("a b", "a b") == 1.0
+    assert ground_core.tokens.overlap("a b c", "b c d") == 0.5
+}
+
+test "a fingerprint counts kinds, depths, signatures and control flow" {
+    let source = "function f(a, b) { return a }"
+    let nodes: Vec<ground_core.syntax.Node> = [
+        node("program", 0, 0, 29, 1),
+        node("function_declaration", 1, 0, 29, 3),
+        node("identifier", 2, 9, 10, 0),
+        node("formal_parameters", 2, 10, 16, 2),
+        node("identifier", 3, 11, 12, 0),
+        node("statement_block", 2, 17, 29, 1),
+        node("return_statement", 3, 19, 27, 1),
+    ]
+    let fp = ground_core.fingerprint.of_tree(nodes, source)
+    assert fp.node_count == 7
+    assert fp.depth_histogram.len() == 4
+    assert fp.depth_histogram[2] == 3
+    assert fp.signatures.len() == 1
+    assert fp.signatures[0] == "f(2 params)"
+    assert fp.control_flow.len() == 1
+    assert ground_core.fingerprint.compare(fp, fp) == 1.0
+}
+
+test "time text has 0, 3, 6 or 9 digits of the second" {
+    assert ground_core.clock.rfc3339(0, true) == "1970-01-01T00:00:00Z"
+    assert ground_core.clock.rfc3339(1797993252108874000, true) == "2026-12-23T02:34:12.108874Z"
+    assert ground_core.clock.rfc3339(1797993252108874000, false) == "2026-12-23T02:34:12.108874+00:00"
+    assert ground_core.clock.rfc3339(951782400500000000, true) == "2000-02-29T00:00:00.500Z"
+    assert ground_core.clock.rfc3339(1000000001, true) == "1970-01-01T00:00:01.000000001Z"
+}
+
+fn sample(similarity: f64, ast: Option<f64>) -> ground_core.evidence.Similarity {
+    ground_core.evidence.Similarity {
+        id: "9912e581-4af8-4b7f-af50-65de9077bac6", file_a: "a.ts", file_b: "b \"x\".ts"
+        similarity, token_overlap: 0.7647058823529411, line_similarity: 0.6000000238418579
+        ast_similarity: ast, hash_a: "aa", hash_b: "bb", computed_at: "2026-12-23T02:34:12.108874Z"
+    }
+}
+
+test "an evidence record is the JSON text of the Rust engine, and reads back the same" {
+    let e = sample(0.8011764789328856, .Some(1.0))
+    let json = ground_core.evidence.to_json(e)
+    assert json == "{\"id\":\"9912e581-4af8-4b7f-af50-65de9077bac6\",\"file_a\":\"a.ts\",\"file_b\":\"b \\\"x\\\".ts\",\"similarity\":0.8011764789328856,\"token_overlap\":0.7647058823529411,\"line_similarity\":0.6000000238418579,\"ast_similarity\":1.0,\"hash_a\":\"aa\",\"hash_b\":\"bb\",\"computed_at\":\"2026-12-23T02:34:12.108874Z\"}"
+    let back = ground_core.evidence.from_json(json)?
+    assert back.similarity == e.similarity
+    assert back.ast_similarity is .Some(_)
+    assert back.file_b == e.file_b
+    let none = ground_core.evidence.from_json(ground_core.evidence.to_json(sample(0.0, .None)))?
+    assert none.ast_similarity.is_none()
+    assert none.similarity == 0.0
+    // A number that a parser without exact rounding reads one step off.
+    let hard = ground_core.evidence.from_json(ground_core.evidence.to_json(sample(0.5, .Some(0.9992867546065141))))?
+    assert (hard.ast_similarity ?? 0.0) == 0.9992867546065141
+}
+
+fn scores(similarity: f64, ast: Option<f64>) -> ground_core.similarity.Scores {
+    ground_core.similarity.Scores { similarity, token_overlap: 0.7647058823529411, line_similarity: 0.6000000238418579, ast_similarity: ast }
+}
+
+fn decide(stored: Option<ground_core.evidence.Similarity>, now: ground_core.similarity.Scores, hash_a: str, hash_b: str) -> str {
+    try {
+        let current = ground_core.claims.Current { scores: now, hash_a: hash_a.clone(), hash_b: hash_b.clone() }
+        let ask = ground_core.claims.Request { file_a: "a.ts", file_b: "b.ts", reason: "same", claim_id: "claim-1", claimed_at: "t" }
+        let c = ground_core.claims.dry_violation(stored, current, ask)?
+        "claim ${c.id()} from ${c.evidence_id}"
+    } catch { e => e.text() }
+}
+
+test "no evidence, no claim" {
+    assert decide(.None, scores(0.9, .None), "aa", "bb") == "No evidence found for DRY violation. Run: ground compare \"a.ts\" \"b.ts\""
+}
+
+test "evidence above the threshold gives the claim, in one file order or the other" {
+    assert decide(.Some(sample(0.9, .Some(1.0))), scores(0.9, .Some(1.0)), "aa", "bb") == "claim claim-1 from 9912e581-4af8-4b7f-af50-65de9077bac6"
+    assert decide(.Some(sample(0.9, .Some(1.0))), scores(0.9, .Some(1.0)), "bb", "aa") == "claim claim-1 from 9912e581-4af8-4b7f-af50-65de9077bac6"
+}
+
+test "a changed file or a changed result makes the evidence stale" {
+    let stale = "Evidence is stale: content or current-engine computation changed for \"a.ts\" or \"b.ts\". Recompute the evidence before making this claim"
+    assert decide(.Some(sample(0.9, .Some(1.0))), scores(0.9, .Some(1.0)), "aa", "cc") == stale
+    assert decide(.Some(sample(0.9, .Some(1.0))), scores(0.85, .Some(1.0)), "aa", "bb") == stale
+    assert decide(.Some(sample(0.9, .Some(1.0))), scores(0.9, .None), "aa", "bb") == stale
+    assert decide(.Some(sample(0.9, .Some(1.0))), scores(0.9, .Some(0.99)), "aa", "bb") == stale
+}
+
+test "evidence below the threshold refuses the claim" {
+    assert decide(.Some(sample(0.17211085000393933, .None)), scores(0.17211085000393933, .None), "aa", "bb") == "Evidence below threshold: 0.17 < 0.80"
+    assert decide(.Some(sample(0.7999, .None)), scores(0.7999, .None), "aa", "bb") == "Evidence below threshold: 0.80 < 0.80"
+}
+
+test "content hash is SHA-256 in hex" {
+    assert ground_core.similarity.content_hash("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

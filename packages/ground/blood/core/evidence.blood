@@ -1,0 +1,304 @@
+namespace ground_core.evidence
+
+// The record of one similarity computation. Its JSON text is the same as the Rust Ground
+// writes, so each engine can read the registry of the other.
+
+pub struct Similarity {
+    id: str
+    file_a: str
+    file_b: str
+    similarity: f64
+    token_overlap: f64
+    line_similarity: f64
+    ast_similarity: Option<f64>
+    hash_a: str
+    hash_b: str
+    computed_at: str
+}
+
+pub struct BadRecord { message: str }
+
+fn put_f64(mut out: std.bytes.Bytes, x: f64) {
+    let s = ""
+    std.text.push_f64_shortest(mut s, x)
+    out.push_str(s)
+}
+
+fn put_field(mut out: std.bytes.Bytes, name: str, first: bool) {
+    if !first { out.push_str(",") }
+    std.json.push_str(mut out, name)
+    out.push_str(":")
+}
+
+pub fn to_json(e: Similarity) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    put_field(mut out, "id", true)
+    std.json.push_str(mut out, e.id)
+    put_field(mut out, "file_a", false)
+    std.json.push_str(mut out, e.file_a)
+    put_field(mut out, "file_b", false)
+    std.json.push_str(mut out, e.file_b)
+    put_field(mut out, "similarity", false)
+    put_f64(mut out, e.similarity)
+    put_field(mut out, "token_overlap", false)
+    put_f64(mut out, e.token_overlap)
+    put_field(mut out, "line_similarity", false)
+    put_f64(mut out, e.line_similarity)
+    put_field(mut out, "ast_similarity", false)
+    if e.ast_similarity is .Some(a) { put_f64(mut out, a) } else { out.push_str("null") }
+    put_field(mut out, "hash_a", false)
+    std.json.push_str(mut out, e.hash_a)
+    put_field(mut out, "hash_b", false)
+    std.json.push_str(mut out, e.hash_b)
+    put_field(mut out, "computed_at", false)
+    std.json.push_str(mut out, e.computed_at)
+    out.push_str("}")
+    out.to_str() ?? ""
+}
+
+pub fn from_json(text: str) -> Similarity fails { BadRecord } {
+    try {
+        let c = std.json.Cursor.new(text)
+        Similarity {
+            id: c.field("id")?.as_str()?
+            file_a: c.field("file_a")?.as_str()?
+            file_b: c.field("file_b")?.as_str()?
+            similarity: c.field("similarity")?.as_f64()?
+            token_overlap: c.field("token_overlap")?.as_f64()?
+            line_similarity: c.field("line_similarity")?.as_f64()?
+            ast_similarity: c.opt_f64("ast_similarity")?
+            hash_a: c.field("hash_a")?.as_str()?
+            hash_b: c.field("hash_b")?.as_str()?
+            computed_at: c.field("computed_at")?.as_str()?
+        }
+    } catch {
+        std.json.Bad { .. } => fail BadRecord { message: "the evidence record is not valid JSON of a similarity computation" }
+    }
+}
+
+// The record of one use count. `locations` is in the order of the search.
+pub struct Usage {
+    id: str
+    symbol: str
+    search_path: str
+    locations: Vec<ground_core.usage.Location>
+    counts: ground_core.usage.Counts
+    computed_at: str
+}
+
+fn put_u64(mut out: std.bytes.Bytes, x: u64) { out.push_str("${x}") }
+
+pub fn usage_to_json(e: Usage) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    put_field(mut out, "id", true)
+    std.json.push_str(mut out, e.id)
+    put_field(mut out, "symbol", false)
+    std.json.push_str(mut out, e.symbol)
+    put_field(mut out, "search_path", false)
+    std.json.push_str(mut out, e.search_path)
+    put_field(mut out, "usage_count", false)
+    put_u64(mut out, e.counts.total)
+    put_field(mut out, "definition_count", false)
+    put_u64(mut out, e.counts.definitions)
+    put_field(mut out, "actual_usage_count", false)
+    put_u64(mut out, e.counts.usages)
+    put_field(mut out, "type_only_count", false)
+    put_u64(mut out, e.counts.type_only)
+    put_field(mut out, "locations", false)
+    out.push_str("[")
+    let first = true
+    for l in e.locations {
+        if !first { out.push_str(",") }
+        first = false
+        out.push_str("{")
+        put_field(mut out, "file", true)
+        std.json.push_str(mut out, l.file)
+        put_field(mut out, "line", false)
+        put_u64(mut out, l.line)
+        put_field(mut out, "column", false)
+        put_u64(mut out, l.column)
+        put_field(mut out, "context", false)
+        std.json.push_str(mut out, l.context)
+        put_field(mut out, "is_definition", false)
+        out.push_str(if l.kind == ground_core.usage.Kind.Definition { "true" } else { "false" })
+        put_field(mut out, "usage_type", false)
+        std.json.push_str(mut out, l.kind.name())
+        out.push_str("}")
+    }
+    out.push_str("]")
+    put_field(mut out, "computed_at", false)
+    std.json.push_str(mut out, e.computed_at)
+    out.push_str("}")
+    out.to_str() ?? ""
+}
+
+fn kind_of(name: str) -> Option<ground_core.usage.Kind> {
+    if name == "Definition" { return .Some(ground_core.usage.Kind.Definition) }
+    if name == "TypeOnly" { return .Some(ground_core.usage.Kind.TypeOnly) }
+    if name == "Usage" { return .Some(ground_core.usage.Kind.Usage) }
+    .None
+}
+
+pub fn usage_from_json(text: str) -> Usage fails { BadRecord } {
+    try {
+        let c = std.json.Cursor.new(text)
+        let locations: Vec<ground_core.usage.Location> = []
+        let list = c.field("locations")?
+        while list.next_elem()? is .Some(l) {
+            let .Some(kind) = kind_of(l.str_or("usage_type", "Usage")?) else {
+                fail BadRecord { message: "the use count record has a usage type that is not known" }
+            }
+            locations.push(ground_core.usage.Location {
+                file: l.field("file")?.as_str()?
+                line: l.field("line")?.as_u64()?
+                column: l.field("column")?.as_u64()?
+                context: l.field("context")?.as_str()?
+                kind: kind
+            })
+        }
+        Usage {
+            id: c.field("id")?.as_str()?
+            symbol: c.field("symbol")?.as_str()?
+            search_path: c.field("search_path")?.as_str()?
+            locations: locations
+            counts: ground_core.usage.Counts {
+                total: c.field("usage_count")?.as_u64()?
+                definitions: c.field("definition_count")?.as_u64()?
+                usages: c.field("actual_usage_count")?.as_u64()?
+                type_only: c.u64_or("type_only_count", 0)?
+            }
+            computed_at: c.field("computed_at")?.as_str()?
+        }
+    } catch {
+        std.json.Bad { .. } => fail BadRecord { message: "the evidence record is not valid JSON of a use count" },
+        _ => ?
+    }
+}
+
+// The record of one connectivity analysis. `module_path` is absolute, with links resolved.
+pub struct Connectivity {
+    id: str
+    module_path: str
+    connections: ground_core.connectivity.Connections
+    computed_at: str
+}
+
+fn put_list(mut out: std.bytes.Bytes, items: Vec<str>) {
+    out.push_str("[")
+    let first = true
+    for item in items {
+        if !first { out.push_str(",") }
+        first = false
+        std.json.push_str(mut out, item)
+    }
+    out.push_str("]")
+}
+
+pub fn connectivity_to_json(e: Connectivity) -> str {
+    let c = e.connections
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    put_field(mut out, "id", true)
+    std.json.push_str(mut out, e.id)
+    put_field(mut out, "module_path", false)
+    std.json.push_str(mut out, e.module_path)
+    put_field(mut out, "is_connected", false)
+    out.push_str(if c.total() > 0 { "true" } else { "false" })
+    put_field(mut out, "incoming_connections", false)
+    put_u64(mut out, c.imported_by.len())
+    put_field(mut out, "outgoing_connections", false)
+    put_u64(mut out, c.imports.len())
+    put_field(mut out, "imported_by", false)
+    put_list(mut out, c.imported_by)
+    put_field(mut out, "imports", false)
+    put_list(mut out, c.imports)
+    put_field(mut out, "architectural", false)
+    if c.architecture is .Some(a) {
+        out.push_str("{")
+        put_field(mut out, "architecture_type", true)
+        std.json.push_str(mut out, a.kind)
+        put_field(mut out, "routes", false)
+        put_list(mut out, a.routes)
+        put_field(mut out, "crons", false)
+        put_list(mut out, a.crons)
+        put_field(mut out, "bindings", false)
+        out.push_str("[")
+        let first = true
+        for b in a.bindings {
+            if !first { out.push_str(",") }
+            first = false
+            out.push_str("{")
+            put_field(mut out, "binding_type", true)
+            std.json.push_str(mut out, b.kind)
+            put_field(mut out, "name", false)
+            std.json.push_str(mut out, b.name)
+            put_field(mut out, "resource_id", false)
+            if b.resource is .Some(r) { std.json.push_str(mut out, r) } else { out.push_str("null") }
+            out.push_str("}")
+        }
+        out.push_str("]")
+        put_field(mut out, "service_bindings", false)
+        put_list(mut out, a.service_bindings)
+        put_field(mut out, "custom_domains", false)
+        put_list(mut out, a.custom_domains)
+        put_field(mut out, "total_connections", false)
+        put_u64(mut out, a.total)
+        out.push_str("}")
+    } else {
+        out.push_str("null")
+    }
+    put_field(mut out, "computed_at", false)
+    std.json.push_str(mut out, e.computed_at)
+    out.push_str("}")
+    out.to_str() ?? ""
+}
+
+fn text_list(c: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    let list = c.field(key)?
+    while list.next_elem()? is .Some(item) { out.push(item.as_str()?) }
+    out
+}
+
+fn architecture_from(a: std.json.Cursor) -> ground_core.connectivity.Architecture fails { std.json.Bad } {
+    let bindings: Vec<ground_core.connectivity.Binding> = []
+    let list = a.field("bindings")?
+    while list.next_elem()? is .Some(b) {
+        bindings.push(ground_core.connectivity.Binding {
+            kind: b.field("binding_type")?.as_str()?
+            name: b.field("name")?.as_str()?
+            resource: b.opt_str("resource_id")?
+        })
+    }
+    ground_core.connectivity.Architecture {
+        kind: a.field("architecture_type")?.as_str()?
+        routes: text_list(a, "routes")?
+        crons: text_list(a, "crons")?
+        bindings: bindings
+        service_bindings: text_list(a, "service_bindings")?
+        custom_domains: text_list(a, "custom_domains")?
+        total: a.field("total_connections")?.as_u64()?
+    }
+}
+
+pub fn connectivity_from_json(text: str) -> Connectivity fails { BadRecord } {
+    try {
+        let c = std.json.Cursor.new(text)
+        let architecture: Option<ground_core.connectivity.Architecture> = Option.None
+        if c.opt_field("architectural")? is .Some(a) { architecture = .Some(architecture_from(a)?) }
+        Connectivity {
+            id: c.field("id")?.as_str()?
+            module_path: c.field("module_path")?.as_str()?
+            connections: ground_core.connectivity.Connections {
+                imported_by: text_list(c, "imported_by")?
+                imports: text_list(c, "imports")?
+                architecture: architecture
+            }
+            computed_at: c.field("computed_at")?.as_str()?
+        }
+    } catch {
+        std.json.Bad { .. } => fail BadRecord { message: "the evidence record is not valid JSON of a connectivity analysis" }
+    }
+}

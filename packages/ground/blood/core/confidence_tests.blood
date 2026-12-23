@@ -1,0 +1,20 @@
+namespace ground_core.confidence_tests
+
+fn shown(t: bool, c: bool, f: bool) -> str { std.json.encode(ground_core.confidence.orphan(t, c, f).score) }
+
+test "orphan scores are those of the Rust engine" {
+    assert shown(false, false, false) == "0.5628414774137778"
+    assert shown(false, false, true) == "0.22316824259411203"
+    assert shown(false, true, false) == "0.32141036836664855"
+    assert shown(false, true, true) == "0.09558280090050318"
+    assert shown(true, false, false) == "0.27942856863040344"
+    assert shown(true, false, true) == "0.07963637612143894"
+    assert shown(true, true, false) == "0.12484829804186681"
+    assert shown(true, true, true) == "0.030849545188665808"
+}
+
+test "explanation" {
+    let s = ground_core.confidence.orphan(true, true, true)
+    assert s.explanation == "Confidence: 3% - skip. Evidence for: No other modules import this, Doesn't import anything (likely standalone). Evidence against: Framework convention entry point, Test files are entry points by convention, Config files are loaded by tooling"
+    assert ground_core.confidence.orphan(false, false, false).action == "investigate"
+}

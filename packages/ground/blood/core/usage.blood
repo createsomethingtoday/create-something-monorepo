@@ -1,0 +1,231 @@
+namespace ground_core.usage
+
+// The use count of a symbol (the Rams level): each line that has the symbol as a word, and what
+// kind of use the line is. The rules are those of the Rust engine, line for line.
+
+@derive(Copy, Eq)
+pub enum Kind { Definition, Usage, TypeOnly }
+
+pub fn Kind.name(k: Kind) -> str {
+    match k { Kind.Definition => "Definition", Kind.Usage => "Usage", Kind.TypeOnly => "TypeOnly" }
+}
+
+pub struct Location {
+    file: str
+    line: u64
+    column: u64
+    context: str
+    kind: Kind
+}
+
+pub fn Location.same(a: Location, b: Location) -> bool {
+    a.file == b.file && a.line == b.line && a.column == b.column && a.context == b.context && a.kind == b.kind
+}
+
+@derive(Copy)
+pub struct Counts { total: u64, definitions: u64, usages: u64, type_only: u64 }
+
+pub fn counts(locations: Vec<Location>) -> Counts {
+    let c = Counts { total: locations.len(), definitions: 0, usages: 0, type_only: 0 }
+    for l in locations {
+        match l.kind {
+            Kind.Definition => { c.definitions = c.definitions + 1 },
+            Kind.Usage => { c.usages = c.usages + 1 },
+            Kind.TypeOnly => { c.type_only = c.type_only + 1 },
+        }
+    }
+    c
+}
+
+// A directory entry with this name is not searched.
+pub fn skips_name(name: str) -> bool {
+    name.starts_with(".") || name == "node_modules" || name == "target" || name == "dist"
+}
+
+// The extension of the file name of `path`: the text after the last dot, when the dot is not
+// the first character of the name. "" when there is none.
+pub fn extension(path: str) -> str {
+    let n = path.len()
+    let start: u64 = 0
+    for i in 0..n {
+        if path.byte(i) == 47u8 { start = i + 1 }
+    }
+    let dot: u64 = n
+    for i in start..n {
+        if path.byte(i) == 46u8 { dot = i }
+    }
+    if dot == n || dot == start { return "" }
+    path[dot + 1..n].clone()
+}
+
+// Only a file with one of these extensions is searched.
+pub fn is_code_file(path: str) -> bool {
+    let e = extension(path)
+    e == "ts" || e == "tsx" || e == "js" || e == "jsx" || e == "svelte" || e == "rs" || e == "py" || e == "go"
+}
+
+// The path of an entry `name` in the directory `dir`.
+pub fn join(dir: str, name: str) -> str {
+    if dir == "" { return name.clone() }
+    let out = dir.clone()
+    if !dir.ends_with("/") { out.push("/") }
+    out.push(name)
+    out
+}
+
+pub fn trim(s: str) -> str {
+    let n = s.len()
+    let a: u64 = 0
+    while a < n {
+        let d = std.text.decode_char(s, a)
+        if !ground_core.tokens.is_space(d.c) { break }
+        a = a + d.len
+    }
+    let b = n
+    while b > a {
+        let p = b - 1
+        while p > a && !s.is_char_boundary(p) { p = p - 1 }
+        let d = std.text.decode_char(s, p)
+        if !ground_core.tokens.is_space(d.c) { break }
+        b = p
+    }
+    s[a..b].clone()
+}
+
+// The character with index `index`, counted in characters. A space when there is none.
+fn char_at(line: str, index: u64, ascii: bool) -> u32 {
+    if ascii {
+        return if index < line.len() { line.byte(index).to_u32() } else { 32 }
+    }
+    let at: u64 = 0
+    let seen: u64 = 0
+    while at < line.len() {
+        let d = std.text.decode_char(line, at)
+        if seen == index { return d.c }
+        seen = seen + 1
+        at = at + d.len
+    }
+    32
+}
+
+fn is_ascii(line: str) -> bool {
+    for i in 0..line.len() {
+        if line.byte(i) >= 128u8 { return false }
+    }
+    true
+}
+
+fn word_char(c: u32) -> bool {
+    if c < 128 { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+    std.text.is_alphanumeric(std.text.Char(c))
+}
+
+// True when the line has the symbol with no letter or digit directly before or after it. The
+// Rust engine finds the neighbor by character count at a byte position; this does the same.
+pub fn contains_symbol(line: str, symbol: str) -> bool {
+    let ascii = is_ascii(line)
+    let n = line.len()
+    let start: u64 = 0
+    while start <= n {
+        let pos = line.find_from(symbol, start) ?? n + 1
+        if pos > n { return false }
+        let before_ok = pos == 0 || !word_char(char_at(line, pos - 1, ascii))
+        let after = pos + symbol.len()
+        let after_ok = after >= n || !word_char(char_at(line, after, ascii))
+        if before_ok && after_ok { return true }
+        start = pos + 1
+        while start < n && !line.is_char_boundary(start) { start = start + 1 }
+    }
+    false
+}
+
+fn starts_with_any(text: str, patterns: Vec<str>) -> bool {
+    for p in patterns {
+        if text.starts_with(p) { return true }
+    }
+    false
+}
+
+fn is_definition_line(trimmed: str, s: str) -> bool {
+    let patterns: Vec<str> = [
+        "export function ${s}", "export const ${s}", "export let ${s}", "export class ${s}",
+        "export interface ${s}", "export type ${s}", "export enum ${s}", "export { ${s}",
+        "export default ${s}", "function ${s}", "const ${s} =", "let ${s} =", "var ${s} =",
+        "class ${s}", "interface ${s}", "type ${s} =", "enum ${s}", "export async function ${s}",
+        "async function ${s}", "${s}: function", "${s}(",
+        "pub fn ${s}", "fn ${s}", "pub struct ${s}", "struct ${s}", "pub enum ${s}", "enum ${s}",
+        "pub type ${s}", "type ${s}", "pub trait ${s}", "trait ${s}", "pub const ${s}",
+        "const ${s}", "pub static ${s}", "static ${s}",
+        "def ${s}(", "class ${s}:", "class ${s}(", "${s} =",
+    ]
+    starts_with_any(trimmed, patterns)
+}
+
+fn last_byte(text: str, c: u8) -> Option<u64> {
+    let i = text.len()
+    while i > 0 {
+        i = i - 1
+        if text.byte(i) == c { return .Some(i) }
+    }
+    .None
+}
+
+fn is_type_only(trimmed: str, s: str) -> bool {
+    if trimmed.starts_with("import type") && trimmed.contains(s) { return true }
+    if trimmed.starts_with("import") && trimmed.contains("type ${s}") { return true }
+    let generic: Vec<str> = [
+        "<${s}>", "<${s},", "<${s} ", ", ${s}>", ", ${s},", "extends ${s}>", "extends ${s},", "extends ${s} ",
+    ]
+    for p in generic {
+        if trimmed.contains(p) { return true }
+    }
+    let annotation: Vec<str> = [": ${s}", ": ${s}[", ": ${s} |", ": ${s} &", ": ${s} =", "| ${s}", "& ${s}"]
+    for p in annotation {
+        let pos = trimmed.find(p) ?? trimmed.len() + 1
+        if pos <= trimmed.len() {
+            // Not a type when a "?" comes before it with no ":" after that "?".
+            let before: view str = trimmed[0..pos]
+            let question = last_byte(before, 63u8)
+            if question.is_none() { return true }
+            if last_byte(before, 58u8) is .Some(colon) {
+                if colon > (question ?? 0) { return true }
+            }
+        }
+    }
+    if trimmed.contains("as ${s}") { return true }
+    if (trimmed.contains("implements") || trimmed.contains("extends")) && trimmed.contains(s) {
+        if !trimmed.contains("${s}(") { return true }
+    }
+    if trimmed.contains("satisfies ${s}") { return true }
+    trimmed.contains("-> ${s}") || trimmed.contains(": ${s}") || trimmed.contains("impl ${s}") || trimmed.contains("where ${s}")
+}
+
+pub fn classify(line: str, symbol: str) -> Kind {
+    let trimmed = trim(line)
+    if is_definition_line(trimmed, symbol) { return Kind.Definition }
+    if is_type_only(trimmed, symbol) { return Kind.TypeOnly }
+    Kind.Usage
+}
+
+// Adds a location for each line of `content` that has the symbol. `file` is the path to record.
+pub fn scan(symbol: str, file: str, content: str, mut out: Vec<Location>) {
+    let n = content.len()
+    let start: u64 = 0
+    let number: u64 = 1
+    while start < n {
+        let end = content.find_from("\n", start) ?? n
+        let stop = if end > start && end < n && content.byte(end - 1) == 13u8 { end - 1 } else { end }
+        let line: view str = content[start..stop]
+        if contains_symbol(line, symbol) {
+            out.push(Location {
+                file: file.clone()
+                line: number
+                column: line.find(symbol) ?? 0
+                context: trim(line)
+                kind: classify(line, symbol)
+            })
+        }
+        number = number + 1
+        start = end + 1
+    }
+}

@@ -1,0 +1,24 @@
+namespace ground_core.json_tests
+
+test "writer gives serde_json pretty form" {
+    let d = ground_core.json.new()
+    let o = d.object()
+    d.put_text(o, "b", "x\"y\n\u{1}é")
+    d.put_float(o, "a", 0.85)
+    d.put_float(o, "one", 1.0)
+    let e = d.array([])
+    d.put(o, "empty", e)
+    let l = d.texts(["p", "q"])
+    d.put(o, "list", l)
+    let n = d.object()
+    d.put(o, "none", n)
+    assert d.show(o, false) == "{\"a\":0.85,\"b\":\"x\\\"y\\n\\u0001é\",\"empty\":[],\"list\":[\"p\",\"q\"],\"none\":{},\"one\":1.0}"
+    assert d.show(o, true) == "{\n  \"a\": 0.85,\n  \"b\": \"x\\\"y\\n\\u0001é\",\n  \"empty\": [],\n  \"list\": [\n    \"p\",\n    \"q\"\n  ],\n  \"none\": {},\n  \"one\": 1.0\n}"
+}
+
+test "graft copies a read value" {
+    let src = ground_core.json.parse("{\"k\":[1,true,null,\"s\"]}", false) ?? return
+    let d = ground_core.json.new()
+    let id = d.graft(src, src.root)
+    assert d.show(id, false) == "{\"k\":[1,true,null,\"s\"]}"
+}

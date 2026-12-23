@@ -1,0 +1,148 @@
+namespace ground_cli.registry
+
+// The verification registry: the SQLite file that holds each computed evidence record. The
+// tables and the columns are those of the Rust Ground, so the two engines share one file.
+
+pub struct RegistryError { message: str }
+
+const SCHEMA: str = r#"
+CREATE TABLE IF NOT EXISTS similarity_evidence (
+    id TEXT PRIMARY KEY,
+    file_a TEXT NOT NULL,
+    file_b TEXT NOT NULL,
+    similarity REAL NOT NULL,
+    token_overlap REAL NOT NULL,
+    line_similarity REAL NOT NULL,
+    hash_a TEXT NOT NULL,
+    hash_b TEXT NOT NULL,
+    computed_at TEXT NOT NULL,
+    evidence_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_similarity_files ON similarity_evidence(file_a, file_b);
+CREATE TABLE IF NOT EXISTS usage_evidence (
+    id TEXT PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    search_path TEXT NOT NULL,
+    usage_count INTEGER NOT NULL,
+    computed_at TEXT NOT NULL,
+    evidence_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_symbol ON usage_evidence(symbol);
+CREATE TABLE IF NOT EXISTS connectivity_evidence (
+    id TEXT PRIMARY KEY,
+    module_path TEXT NOT NULL,
+    is_connected INTEGER NOT NULL,
+    incoming_connections INTEGER NOT NULL,
+    outgoing_connections INTEGER NOT NULL,
+    computed_at TEXT NOT NULL,
+    evidence_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_connectivity_module ON connectivity_evidence(module_path);
+"#
+
+fn wrap(e: bsqlite.Error) -> RegistryError {
+    RegistryError { message: "Database error: ${std.text.show(e)}" }
+}
+
+// Opens the registry file and makes its tables when they are not there.
+pub fn open(path: str) -> bsqlite.Database needs { std.sys.Fs } fails { RegistryError } {
+    // The text of SQLite for a file that cannot be opened, as the Rust engine prints it.
+    let db = try { bsqlite.Database.open_rw(path)? } catch {
+        bsqlite.Error.Io => fail RegistryError { message: "Database error: unable to open database file" },
+        e => fail wrap(e),
+    }
+    let made = try db.exec(SCHEMA)
+    if made is .Err(e) {
+        bsqlite.Database.close(move db)
+        fail wrap(e)
+    }
+    db
+}
+
+pub fn record_similarity(mut db: bsqlite.Database, evidence: ground_core.evidence.Similarity, computed_at: str) needs { std.sys.Fs } fails { RegistryError } {
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(evidence.id),
+        bsqlite.OwnedVal.text(evidence.file_a),
+        bsqlite.OwnedVal.text(evidence.file_b),
+        bsqlite.OwnedVal.Real(evidence.similarity),
+        bsqlite.OwnedVal.Real(evidence.token_overlap),
+        bsqlite.OwnedVal.Real(evidence.line_similarity),
+        bsqlite.OwnedVal.text(evidence.hash_a),
+        bsqlite.OwnedVal.text(evidence.hash_b),
+        bsqlite.OwnedVal.text(computed_at),
+        bsqlite.OwnedVal.text(ground_core.evidence.to_json(evidence)),
+    ]
+    try {
+        let _ = db.exec_params("INSERT OR REPLACE INTO similarity_evidence (id, file_a, file_b, similarity, token_overlap, line_similarity, hash_a, hash_b, computed_at, evidence_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", params.view_of())?
+    } catch { e => fail wrap(e) }
+}
+
+// The newest evidence for a pair of files, in one order or the other.
+pub fn similarity(mut db: bsqlite.Database, file_a: str, file_b: str) -> Option<ground_core.evidence.Similarity> needs { std.sys.Fs } fails { RegistryError } {
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(file_a), bsqlite.OwnedVal.text(file_b)]
+    let rows = try {
+        db.query_params("SELECT evidence_json FROM similarity_evidence WHERE (file_a = ?1 AND file_b = ?2) OR (file_a = ?2 AND file_b = ?1) ORDER BY computed_at DESC LIMIT 1", params.view_of())?
+    } catch { e => fail wrap(e) }
+    let .Some(cell) = rows.cell(0, 0) else { return .None }
+    let .Some(json) = cell.as_str() else { return .None }
+    try { .Some(ground_core.evidence.from_json(json)?) } catch {
+        ground_core.evidence.BadRecord { message } => fail RegistryError { message: "Serialization error: ${message}" }
+    }
+}
+
+pub fn record_usage(mut db: bsqlite.Database, evidence: ground_core.evidence.Usage, computed_at: str) needs { std.sys.Fs } fails { RegistryError } {
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(evidence.id),
+        bsqlite.OwnedVal.text(evidence.symbol),
+        bsqlite.OwnedVal.text(evidence.search_path),
+        bsqlite.OwnedVal.Int(evidence.counts.total.to_i64()),
+        bsqlite.OwnedVal.text(computed_at),
+        bsqlite.OwnedVal.text(ground_core.evidence.usage_to_json(evidence)),
+    ]
+    try {
+        let _ = db.exec_params("INSERT OR REPLACE INTO usage_evidence (id, symbol, search_path, usage_count, computed_at, evidence_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params.view_of())?
+    } catch { e => fail wrap(e) }
+}
+
+// The newest use count for a symbol.
+pub fn usage(mut db: bsqlite.Database, symbol: str) -> Option<ground_core.evidence.Usage> needs { std.sys.Fs } fails { RegistryError } {
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(symbol)]
+    let rows = try {
+        db.query_params("SELECT evidence_json FROM usage_evidence WHERE symbol = ?1 ORDER BY computed_at DESC LIMIT 1", params.view_of())?
+    } catch { e => fail wrap(e) }
+    let .Some(cell) = rows.cell(0, 0) else { return .None }
+    let .Some(json) = cell.as_str() else { return .None }
+    try { .Some(ground_core.evidence.usage_from_json(json)?) } catch {
+        ground_core.evidence.BadRecord { message } => fail RegistryError { message: "Serialization error: ${message}" }
+    }
+}
+
+pub fn record_connectivity(mut db: bsqlite.Database, evidence: ground_core.evidence.Connectivity, computed_at: str) needs { std.sys.Fs } fails { RegistryError } {
+    let c = evidence.connections
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(evidence.id),
+        bsqlite.OwnedVal.text(evidence.module_path),
+        bsqlite.OwnedVal.Int(if c.total() > 0 { 1 } else { 0 }),
+        bsqlite.OwnedVal.Int(c.imported_by.len().to_i64()),
+        bsqlite.OwnedVal.Int(c.imports.len().to_i64()),
+        bsqlite.OwnedVal.text(computed_at),
+        bsqlite.OwnedVal.text(ground_core.evidence.connectivity_to_json(evidence)),
+    ]
+    try {
+        let _ = db.exec_params("INSERT OR REPLACE INTO connectivity_evidence (id, module_path, is_connected, incoming_connections, outgoing_connections, computed_at, evidence_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params.view_of())?
+    } catch { e => fail wrap(e) }
+}
+
+// The newest connectivity analysis with this module path. The registry holds the resolved
+// absolute path, so a path in a different form finds no record, as in the Rust engine.
+pub fn connectivity(mut db: bsqlite.Database, module_path: str) -> Option<ground_core.evidence.Connectivity> needs { std.sys.Fs } fails { RegistryError } {
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(module_path)]
+    let rows = try {
+        db.query_params("SELECT evidence_json FROM connectivity_evidence WHERE module_path = ?1 ORDER BY computed_at DESC LIMIT 1", params.view_of())?
+    } catch { e => fail wrap(e) }
+    let .Some(cell) = rows.cell(0, 0) else { return .None }
+    let .Some(json) = cell.as_str() else { return .None }
+    try { .Some(ground_core.evidence.connectivity_from_json(json)?) } catch {
+        ground_core.evidence.BadRecord { message } => fail RegistryError { message: "Serialization error: ${message}" }
+    }
+}

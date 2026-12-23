@@ -1,0 +1,127 @@
+namespace ground_core.graph
+
+// A bounded store of derived data for one process: the facts of each parsed file, and graphs.
+// A record is used only for the same path and the same bytes, and a graph only for the same
+// files, bytes and resolution inputs. Nothing goes to disk. The limits and the rules to keep or
+// remove a record are those of the Rust engine. `payload_bytes` is an estimate of the text held.
+
+pub const MAX_BYTES: u64 = 16777216
+pub const MAX_ENTRIES: u64 = 512
+
+pub struct Cache {
+    enabled: bool
+    facts: Map<str, ground_core.imports.Facts>
+    graphs: Map<str, Graph>
+    sizes: Map<str, u64>
+    // The keys, oldest first.
+    order: Vec<str>
+    // The graph used last. A file record does not remove it. "" when there is none.
+    retained: str = ""
+    payload_bytes: u64 = 0
+    parse_hits: u64 = 0
+    graph_hits: u64 = 0
+    misses: u64 = 0
+    evictions: u64 = 0
+}
+
+pub fn new_cache(enabled: bool) -> Cache {
+    Cache { enabled, facts: Map.new(), graphs: Map.new(), sizes: Map.new(), order: [] }
+}
+
+fn forget(mut c: Cache, key: str) {
+    let size = c.sizes.remove(key) ?? 0
+    c.payload_bytes = c.payload_bytes - size
+    let _ = c.facts.remove(key)
+    let _ = c.graphs.remove(key)
+    let kept: Vec<str> = []
+    for k in c.order {
+        if k != key { kept.push(k.clone()) }
+    }
+    c.order = kept
+}
+
+// Makes room for a record of `bytes`. False when the record must not be kept.
+fn admit(mut c: Cache, key: str, bytes: u64, graph: bool) -> bool {
+    if bytes > MAX_BYTES { return false }
+    if !graph && c.retained != "" {
+        let held = c.sizes.lookup(c.retained) ?? 0
+        if c.sizes.contains(c.retained) && (key == c.retained || held + bytes > MAX_BYTES) { return false }
+    }
+    if c.sizes.contains(key) { forget(mut c, key) }
+    while c.order.len() >= MAX_ENTRIES || c.payload_bytes + bytes > MAX_BYTES {
+        let victim = ""
+        let found = false
+        for k in c.order {
+            if graph || k != c.retained {
+                victim = k.clone()
+                found = true
+                break
+            }
+        }
+        if !found { return false }
+        forget(mut c, victim)
+        c.evictions = c.evictions + 1
+        if c.retained == victim { c.retained = "" }
+    }
+    c.payload_bytes = c.payload_bytes + bytes
+    c.sizes.insert(key.clone(), bytes)
+    c.order.push(key.clone())
+    if graph { c.retained = key.clone() }
+    true
+}
+
+fn facts_size(f: ground_core.imports.Facts) -> u64 {
+    let n: u64 = 16
+    for e in f.exports { n = n + 24 + e.name.len() + (e.source ?? "").len() }
+    for i in f.imports {
+        n = n + 24 + i.source.len()
+        for s in i.symbols { n = n + 8 + s.len() }
+    }
+    for e in f.edges { n = n + 24 + e.source.len() + e.imported.len() + e.exported.len() }
+    n
+}
+
+fn graph_size(g: Graph) -> u64 {
+    let n: u64 = 64 + g.root.len()
+    for f in g.files {
+        n = n + 32 + f.path.len()
+        for e in f.exports { n = n + 24 + e.name.len() + (e.source ?? "").len() }
+        for i in f.imports { n = n + 24 + i.name.len() + i.from_module.len() }
+        for e in f.edges { n = n + 24 + e.source.len() + e.imported.len() + e.exported.len() }
+    }
+    for i in 0..g.specs.len() { n = n + 16 + g.specs[i].len() + g.targets[i].len() }
+    for a in g.aliases { n = n + 16 + a.pattern.len() + a.target.len() }
+    n
+}
+
+// The facts of one file. A record is kept only when all parts of the file were read.
+pub fn file_facts(mut c: Cache, path: str, source: str) -> ground_core.imports.Facts needs { ground_core.environment.Paths, ground_core.syntax.Parser } {
+    let extension = ground_core.paths.extension(path)
+    if !c.enabled { return ground_core.imports.facts(extension, source) }
+    let canonical = ground_core.environment.Paths.resolve(path) ?? path.clone()
+    let key = ground_core.similarity.content_hash("facts-v1\n${canonical}\n${source}")
+    if c.facts.lookup(key) is .Some(found) {
+        c.parse_hits = c.parse_hits + 1
+        return found
+    }
+    c.misses = c.misses + 1
+    let facts = ground_core.imports.facts(extension, source)
+    if facts.ok_exports && facts.ok_imports {
+        if admit(mut c, key, facts_size(facts), false) { c.facts.insert(key, facts.clone()) }
+    }
+    facts
+}
+
+fn held_graph(mut c: Cache, key: str) -> Option<Graph> {
+    if c.graphs.lookup(key) is .Some(found) {
+        c.graph_hits = c.graph_hits + 1
+        c.retained = key.clone()
+        return .Some(found)
+    }
+    c.misses = c.misses + 1
+    .None
+}
+
+fn keep_graph(mut c: Cache, key: str, g: Graph) {
+    if admit(mut c, key, graph_size(g), true) { c.graphs.insert(key.clone(), g.clone()) }
+}

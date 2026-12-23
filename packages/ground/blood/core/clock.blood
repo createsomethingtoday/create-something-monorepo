@@ -1,0 +1,48 @@
+namespace ground_core.clock
+
+fn pad(mut s: str, v: i64, width: u64) {
+    let digits = ""
+    std.text.push_i64(mut digits, v)
+    for _ in digits.len()..width { s.push("0") }
+    s.push(digits)
+}
+
+// A UTC time as RFC 3339 text with 0, 3, 6 or 9 digits of the second, as chrono writes it.
+// `zulu` ends the text with "Z"; if not, with "+00:00".
+pub fn rfc3339(unix_ns: i64, zulu: bool) -> str {
+    let ns_per_day: i64 = 86400000000000
+    let days = if unix_ns >= 0 { unix_ns / ns_per_day } else { (unix_ns - (ns_per_day - 1)) / ns_per_day }
+    let rest = unix_ns - days * ns_per_day
+    // Civil date from the day count (Howard Hinnant's algorithm).
+    let z = days + 719468
+    let era = if z >= 0 { z / 146097 } else { (z - 146096) / 146097 }
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
+    let secs = rest / 1000000000
+    let frac = rest % 1000000000
+    let s = ""
+    pad(mut s, year, 4)
+    s.push("-")
+    pad(mut s, month, 2)
+    s.push("-")
+    pad(mut s, day, 2)
+    s.push("T")
+    pad(mut s, secs / 3600, 2)
+    s.push(":")
+    pad(mut s, (secs / 60) % 60, 2)
+    s.push(":")
+    pad(mut s, secs % 60, 2)
+    if frac != 0 {
+        s.push(".")
+        if frac % 1000000 == 0 { pad(mut s, frac / 1000000, 3) }
+        else if frac % 1000 == 0 { pad(mut s, frac / 1000, 6) }
+        else { pad(mut s, frac, 9) }
+    }
+    s.push(if zulu { "Z" } else { "+00:00" })
+    s
+}

@@ -1,0 +1,64 @@
+namespace ground_core.tokens
+
+// The token overlap of Ground: the Jaccard similarity of the sets of words between white space.
+
+pub fn is_space(cp: u32) -> bool {
+    (cp >= 9 && cp <= 13) || cp == 32 || cp == 0x85 || cp == 0xA0 || cp == 0x1680
+        || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x2028 || cp == 0x2029 || cp == 0x202F
+        || cp == 0x205F || cp == 0x3000
+}
+
+// The different words of `text`, split at Unicode white space.
+pub fn words(text: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let n = text.len()
+    let i: u64 = 0
+    let start: u64 = 0
+    while i < n {
+        let b = text.byte(i).to_u32()
+        let size: u64 = if b < 0x80 { 1 } else if b < 0xE0 { 2 } else if b < 0xF0 { 3 } else { 4 }
+        let cp: u32 = if size == 1 { b } else if size == 2 && i + 1 < n {
+            (b % 32) * 64 + text.byte(i + 1).to_u32() % 64
+        } else if size == 3 && i + 2 < n {
+            (b % 16) * 4096 + (text.byte(i + 1).to_u32() % 64) * 64 + text.byte(i + 2).to_u32() % 64
+        } else { 0x10000 }
+        if is_space(cp) {
+            if i > start { let _ = out.insert(text[start..i].clone()) }
+            start = i + size
+        }
+        i = i + size
+    }
+    if n > start { let _ = out.insert(text[start..n].clone()) }
+    out
+}
+
+// The words of `text` in order, split at Unicode white space.
+pub fn fields(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = text.len()
+    let i: u64 = 0
+    let start: u64 = 0
+    while i < n {
+        let d = std.text.decode_char(text, i)
+        if is_space(d.c) {
+            if i > start { out.push(text[start..i].clone()) }
+            start = i + d.len
+        }
+        i = i + d.len
+    }
+    if n > start { out.push(text[start..n].clone()) }
+    out
+}
+
+// Items in both sets, divided by items in one or the other. 0 when both are empty.
+pub fn jaccard(a: Set<str>, b: Set<str>) -> f64 {
+    let both: u64 = 0
+    for x in a.items_view() {
+        if b.contains(x) { both = both + 1 }
+    }
+    let either = a.len() + b.len() - both
+    if either == 0 { return 0.0 }
+    both.to_f64() / either.to_f64()
+}
+
+pub fn overlap(a: str, b: str) -> f64 { jaccard(words(a), words(b)) }

@@ -1,0 +1,2036 @@
+namespace ground_core.tools
+
+// The tool handlers of the Rust engine (`ground::mcp`): each takes the arguments of a tool call
+// as a JSON document and gives a JSON result. The CLI commands `analyze`, `diff` and
+// `find orphans` and the MCP server call them.
+
+pub struct Outcome { ok: bool, doc: ground_core.json.Doc, error: str }
+
+struct Stop { message: str }
+
+fn stop(message: str) -> Stop { Stop { message: message.clone() } }
+
+pub fn refused(message: str) -> Outcome { Outcome { ok: false, doc: ground_core.json.new(), error: message.clone() } }
+
+// ---- arguments
+
+pub fn arg(a: ground_core.json.Doc, name: str) -> Option<u64> {
+    if a.kind(a.root) != ground_core.json.OBJECT { return .None }
+    a.get(a.root, name)
+}
+
+pub fn arg_str(a: ground_core.json.Doc, name: str) -> Option<str> {
+    let id = arg(a, name) ?? return .None
+    a.string(id)
+}
+
+pub fn arg_bool(a: ground_core.json.Doc, name: str, default: bool) -> bool {
+    let id = arg(a, name) ?? return default
+    if a.kind(id) == ground_core.json.BOOL { a.raw(id) == "true" } else { default }
+}
+
+fn as_u64(a: ground_core.json.Doc, id: u64) -> Option<u64> {
+    if a.kind(id) != ground_core.json.NUMBER { return .None }
+    let raw = a.raw(id)
+    for i in 0..raw.len() {
+        if raw.byte(i) < 48u8 || raw.byte(i) > 57u8 { return .None }
+    }
+    let n = try { std.text.parse_u64(raw)? } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(n)
+}
+
+pub fn arg_u64(a: ground_core.json.Doc, name: str) -> Option<u64> {
+    let id = arg(a, name) ?? return .None
+    as_u64(a, id)
+}
+
+fn arg_strs(a: ground_core.json.Doc, name: str) -> Option<Vec<str>> {
+    let id = arg(a, name) ?? return .None
+    if a.kind(id) != ground_core.json.ARRAY { return .None }
+    let out: Vec<str> = []
+    for item in a.items(id) {
+        if a.string(item) is .Some(s) { out.push(s) }
+    }
+    .Some(out)
+}
+
+fn workers(a: ground_core.json.Doc) -> u64 fails { Stop } {
+    let id = arg(a, "workers") ?? return 0
+    let n = as_u64(a, id) ?? 5
+    if n > 4 { fail stop("workers must be an integer from 0 to 4 (0 = automatic)") }
+    n
+}
+
+fn timeout_ms(a: ground_core.json.Doc) -> u64 { arg_u64(a, "timeout_ms") ?? 120000 }
+
+fn similarity_argument(a: ground_core.json.Doc, name: str) -> Option<f64> fails { Stop } {
+    let id = arg(a, name) ?? return .None
+    let wrong = stop("${name} must be a number between 0.0 and 1.0; got ${a.show(id, false)}")
+    if a.kind(id) != ground_core.json.NUMBER { fail wrong }
+    let x = try { std.num.parse_f64(a.raw(id))? } catch { std.Malformed { .. } => fail wrong }
+    if !(x >= 0.0 && x <= 1.0) { fail wrong }
+    .Some(x)
+}
+
+fn requested_checks(a: ground_core.json.Doc, defaults: Vec<str>, allowed: Vec<str>) -> Vec<str> fails { Stop } {
+    let id = arg(a, "checks") ?? return defaults.clone()
+    if a.kind(id) != ground_core.json.ARRAY || a.items(id).len() == 0 { fail stop("checks must be a non-empty array of check names") }
+    let checks: Vec<str> = []
+    for item in a.items(id) {
+        let check = a.string(item) ?? fail stop("check names must be strings")
+        if !allowed.contains(check) { fail stop("Unknown check '${check}'; supported checks: ${std.text.join(allowed, ", ")}") }
+        if !checks.contains(check) { checks.push(check) }
+    }
+    checks
+}
+
+// ---- paths and files
+
+fn kind(path: str) -> u8 needs { ground_core.connectivity.Tree } { ground_core.connectivity.Tree.kind(path) }
+fn is_dir(path: str) -> bool needs { ground_core.connectivity.Tree } { kind(path) == ground_core.connectivity.DIR }
+fn is_file(path: str) -> bool needs { ground_core.connectivity.Tree } { kind(path) == ground_core.connectivity.FILE }
+fn exists(path: str) -> bool needs { ground_core.host.Host } { ground_core.host.Host.entry_kind(path) != ground_core.host.NONE && true }
+
+fn canonical_or(path: str) -> str needs { ground_core.environment.Paths } { ground_core.environment.Paths.resolve(path) ?? path.clone() }
+
+fn has_marker(dir: str) -> bool needs { ground_core.connectivity.Tree } {
+    kind(ground_core.paths.join(dir, ".ground.yml")) != 0u8 || kind(ground_core.paths.join(dir, "pnpm-workspace.yaml")) != 0u8
+}
+
+// The project directories below the usual places of the home directory.
+fn workspace_candidates() -> Vec<str> needs { ground_core.connectivity.Tree, ground_core.host.Host } {
+    let out: Vec<str> = []
+    let home = ground_core.host.Host.home()
+    if home == "" { return out }
+    for place in ["Documents", "Projects", "Code", "dev", "src", "repos", "Documents/Github", "Documents/GitHub"] {
+        let search = ground_core.paths.join(home, place)
+        if kind(search) == 0u8 { continue }
+        for name in ground_core.connectivity.Tree.list(search) {
+            let path = ground_core.paths.join(search, name)
+            if !is_dir(path) { continue }
+            if has_marker(path) { out.push(path.clone()) }
+            for sub in ground_core.connectivity.Tree.list(path) {
+                let sub_path = ground_core.paths.join(path, sub)
+                if is_dir(sub_path) && has_marker(sub_path) { out.push(sub_path) }
+            }
+        }
+    }
+    out
+}
+
+// An absolute path for `path`: in the working directory, or in a project of the home directory
+// that has it.
+pub fn resolve_path(path: str) -> str needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } {
+    if path.starts_with("/") { return path.clone() }
+    let here = raw_join(ground_core.host.Host.cwd(), path)
+    if kind(here) != 0u8 { return canonical_or(here) }
+    for root in workspace_candidates() {
+        let full = raw_join(root, path)
+        if kind(full) != 0u8 { return canonical_or(full) }
+    }
+    here
+}
+
+// `child` in `dir` with no change to the text of `child`, as `PathBuf::join` gives it.
+fn raw_join(dir: str, child: str) -> str {
+    if child.starts_with("/") { return child.clone() }
+    if dir.ends_with("/") { "${dir}${child}" } else { "${dir}/${child}" }
+}
+
+pub fn supports_duplicates(extension: str) -> bool {
+    extension == "ts" || extension == "tsx" || extension == "js" || extension == "jsx" || extension == "mjs" || extension == "svelte"
+}
+
+pub fn is_source(extension: str) -> bool {
+    supports_duplicates(extension) || extension == "rs" || extension == "py" || extension == "go"
+}
+
+fn sorted_names(names: Vec<str>) -> Vec<str> {
+    let out = names.clone()
+    out.sort()
+    out
+}
+
+// The source files below `dir`. False when a part of the tree cannot be read.
+fn collect_inner(dir: str, mut files: Vec<str>, mut visited: Vec<str>) -> bool needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } {
+    let canonical = ground_core.environment.Paths.resolve(dir) ?? return false
+    if visited.contains(canonical) { return true }
+    visited.push(canonical)
+    let names = ground_core.host.Host.entries(dir) ?? return false
+    let complete = true
+    for name in sorted_names(names) {
+        if name.starts_with(".") || name == "node_modules" || name == "target" || name == "dist" || name == "build" { continue }
+        let path = raw_join(dir, name)
+        let entry = ground_core.host.Host.entry_kind(path)
+        if entry == ground_core.host.NONE {
+            complete = false
+            continue
+        }
+        let link = entry == ground_core.host.LINK
+        let followed = kind(path)
+        if link && followed == 0u8 {
+            complete = false
+        } else if entry == ground_core.host.DIR || (link && followed == ground_core.connectivity.DIR) {
+            if !collect_inner(path, mut files, mut visited) { complete = false }
+        } else if entry == ground_core.host.FILE || (link && followed == ground_core.connectivity.FILE) {
+            if supports_duplicates(ground_core.paths.extension(path)) { files.push(path) }
+        }
+    }
+    complete
+}
+
+struct Collected { files: Vec<str>, complete: bool }
+
+fn collect_files(dir: str) -> Collected needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } {
+    let files: Vec<str> = []
+    let visited: Vec<str> = []
+    let complete = collect_inner(dir, mut files, mut visited)
+    Collected { files: ground_core.paths.sorted(files), complete: complete }
+}
+
+// A name for the package of a path: from the nearest `package.json`, or from the path.
+fn package_name(path: str) -> str needs { ground_core.connectivity.Tree } {
+    let start = if is_file(path) { ground_core.paths.parent(path) ?? path.clone() } else { path.clone() }
+    for dir in ground_core.paths.ancestors(start) {
+        let content = ground_core.connectivity.Tree.text(raw_join(dir, "package.json")) ?? continue
+        let manifest = try { ground_core.json.parse(content, false)? } catch { ground_core.json.Bad { .. } => continue }
+        if manifest.string_at(manifest.root, "name") is .Some(name) { return name }
+    }
+    for marker in ["packages/", "apps/"] {
+        let at = path.find(marker) ?? continue
+        let after = path[at + marker.len()..].clone()
+        let end = after.find("/") ?? continue
+        return after[0..end].clone()
+    }
+    let name = ground_core.paths.file_name(path)
+    if name == "" { "unknown" } else { name }
+}
+
+fn monorepo_packages(base: str) -> Vec<str> needs { ground_core.connectivity.Tree } {
+    let out: Vec<str> = []
+    for package in ground_core.monorepo.package_paths(base) {
+        let source = raw_join(package, "src")
+        let library = raw_join(package, "lib")
+        out.push(if is_dir(source) { source } else if is_dir(library) { library } else { package.clone() })
+    }
+    if out.len() == 0 { out.push(base.clone()) }
+    out
+}
+
+fn canonicalize_parent(path: str) -> str needs { ground_core.environment.Paths } {
+    let parent = ground_core.paths.parent(path) ?? return path.clone()
+    let name = ground_core.paths.file_name(path)
+    if name == "" { return path.clone() }
+    let real = ground_core.environment.Paths.resolve(parent) ?? return path.clone()
+    raw_join(real, name)
+}
+
+fn percent(x: f64) -> str {
+    let s = ""
+    std.text.push_f64_ties_even(mut s, x * 100.0, 1u8)
+    s
+}
+
+fn load_config(dir: str) -> ground_core.config.Config needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Stop } {
+    try { ground_core.config.load_for_path(dir)? } catch {
+        ground_core.config.Bad { message } => fail stop("Invalid Ground configuration: ${message}"),
+    }
+}
+
+// ---- duplicate functions
+
+struct Unsupported { path: str, reason: str }
+
+struct Scan {
+    directories: Vec<str>
+    files: Vec<str>
+    packages: Vec<str>
+    discovered: u64
+    unsupported: Vec<Unsupported>
+    timeout_ms: u64
+    started: u64
+}
+
+fn unsupported_list(mut d: ground_core.json.Doc, list: Vec<Unsupported>) -> u64 {
+    let items: Vec<u64> = []
+    for u in list {
+        let o = d.object()
+        d.put_text(o, "path", u.path)
+        d.put_text(o, "reason", u.reason)
+        items.push(o)
+    }
+    d.array(items)
+}
+
+// The result with no finding: a timeout, a failure, or no file to check.
+fn bare(mut d: ground_core.json.Doc, s: Scan, status: str, message: str) -> u64 needs { ground_core.host.Host } {
+    let o = d.object()
+    d.put_text(o, "verification_status", status)
+    let dirs = d.texts(s.directories)
+    d.put(o, "directories", dirs)
+    d.put_count(o, "packages_scanned", s.directories.len())
+    d.put_count(o, "files_checked", 0)
+    d.put_count(o, "files_discovered", s.discovered)
+    let none = d.array([])
+    d.put(o, "file_list", none)
+    let unsupported = unsupported_list(mut d, s.unsupported)
+    d.put(o, "unsupported_files", unsupported)
+    d.put_count(o, "timeout_ms", s.timeout_ms)
+    d.put_count(o, "elapsed_ms", ground_core.host.Host.now_ms() - s.started)
+    d.put_count(o, "functions_found", 0)
+    let a = d.array([])
+    d.put(o, "duplicates", a)
+    let b = d.array([])
+    d.put(o, "cross_package_duplicates", b)
+    d.put_text(o, "message", message)
+    o
+}
+
+fn stopped(mut d: ground_core.json.Doc, s: Scan, status: str, message: str) -> u64 needs { ground_core.host.Host } {
+    let o = bare(mut d, s, status, message)
+    d.put_count(o, "files_selected", s.files.len())
+    d.put_bool(o, "scan_complete", false)
+    o
+}
+
+fn timed_out(mut d: ground_core.json.Doc, s: Scan) -> u64 needs { ground_core.host.Host } {
+    stopped(mut d, s, "TIMEOUT", "Duplicate analysis timed out after ${s.timeout_ms} ms before a complete result was available.")
+}
+
+fn duplicate_functions(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Stop } {
+    let _workers = workers(a)?
+    let timeout = timeout_ms(a)
+    let started = ground_core.host.Host.now_ms()
+    let deadline = started + timeout
+    let exclude_tests = arg_bool(a, "exclude_tests", false)
+    let cross_package = arg_bool(a, "cross_package", false)
+    let directory = arg_str(a, "directory")
+
+    let config = ground_core.config.default()
+    if arg_str(a, "config") is .Some(path) {
+        config = try { ground_core.config.load(path, 0)? } catch {
+            ground_core.config.Bad { message } => fail stop("Invalid Ground configuration: ${message}"),
+        }
+    } else if directory is .Some(dir) {
+        config = load_config(dir)?
+    }
+
+    let threshold = similarity_argument(a, "threshold")? ?? config.threshold()
+    let min_lines = arg_u64(a, "min_lines") ?? config.min_lines
+
+    let directories: Vec<str> = []
+    if cross_package {
+        let dir = directory ?? fail stop("cross_package=true requires 'directory' to specify the monorepo root. Example: { \"cross_package\": true, \"directory\": \"/path/to/monorepo\" }")
+        let base = resolve_path(dir)
+        directories = monorepo_packages(base)
+        if directories.len() == 1 && directories[0] == base {
+            fail stop("No packages found in ${base}. Expected packages/ or apps/ subdirectory. Make sure 'directory' points to the monorepo root.")
+        }
+    } else if arg_strs(a, "directories") is .Some(dirs) {
+        for dir in dirs { directories.push(resolve_path(dir)) }
+    } else if directory is .Some(dir) {
+        directories.push(resolve_path(dir))
+    } else {
+        fail stop("Missing: directory, directories, or cross_package=true")
+    }
+    if directories.len() == 0 { fail stop("No directories found to analyze") }
+
+    let detect_intra = arg_bool(a, "detect_intra_file", false)
+    let intra_threshold = similarity_argument(a, "intra_file_threshold")? ?? 0.85
+    let requested_focus = arg_strs(a, "focus_files")
+    let focused = if requested_focus is .None { false } else { true }
+
+    let scan = Scan { directories: directories.clone(), files: [], packages: [], discovered: 0, unsupported: [], timeout_ms: timeout, started: started }
+    let complete = true
+    for dir in directories {
+        let package = package_name(dir)
+        let found: Vec<str> = []
+        if is_file(dir) {
+            let extension = ground_core.paths.extension(dir)
+            if supports_duplicates(extension) {
+                found.push(dir.clone())
+            } else if is_source(extension) {
+                scan.discovered = scan.discovered + 1
+                scan.unsupported.push(Unsupported { path: dir.clone(), reason: "unsupported_language" })
+                continue
+            }
+        } else {
+            let collected = collect_files(dir)
+            if !collected.complete { complete = false }
+            found = collected.files
+        }
+        scan.discovered = scan.discovered + found.len()
+        for file in found {
+            if !focused && scan.files.len() >= 500 { continue }
+            scan.files.push(file.clone())
+            scan.packages.push(package.clone())
+        }
+    }
+
+    let focus: Option<Vec<bool>> = .None
+    if requested_focus is .Some(requested) {
+        let wanted: Vec<str> = []
+        for file in requested { wanted.push(canonicalize_parent(file)) }
+        let flags: Vec<bool> = []
+        for file in scan.files { flags.push(wanted.contains(canonicalize_parent(file))) }
+        focus = .Some(flags)
+    }
+    let cross_scan = directories.len() > 1
+
+    if started >= deadline { return timed_out(mut d, scan) }
+
+    if scan.files.len() == 0 {
+        let status = if scan.unsupported.len() > 0 { "UNSUPPORTED" } else if complete { "NOT_APPLICABLE" } else { "FAIL" }
+        let message = if status == "UNSUPPORTED" { "UNSUPPORTED: the requested source file language has no duplicate-function analyzer." }
+            else if complete { "NOT_APPLICABLE: no TypeScript/JavaScript files found" }
+            else { "FAIL: one or more source directories could not be discovered." }
+        let o = bare(mut d, scan, status, message)
+        d.put_bool(o, "found", true)
+        d.put_bool(o, "scan_complete", complete && scan.discovered == 0)
+        return o
+    }
+
+    // The functions of each file that is not left out.
+    let analyzed: Vec<ground_core.functions.FileFunctions> = []
+    let analyzed_packages: Vec<str> = []
+    let analyzed_focus: Vec<bool> = []
+    let skipped: u64 = 0
+    for i in 0..scan.files.len() {
+        let path = scan.files[i]
+        if exclude_tests && ground_core.functions.is_test_file(path) {
+            skipped = skipped + 1
+            continue
+        }
+        analyzed.push(ground_core.functions.FileFunctions { path: path.clone(), functions: [] })
+        analyzed_packages.push(scan.packages[i].clone())
+        if focus is .Some(flags) { analyzed_focus.push(flags[i]) }
+    }
+    for i in 0..analyzed.len() {
+        if ground_core.host.Host.now_ms() >= deadline { return timed_out(mut d, scan) }
+        let path = analyzed[i].path.clone()
+        let got = ground_core.host.Host.read(path)
+        let problem = got.error.clone()
+        if problem == "" {
+            analyzed[i].functions = try { ground_core.functions.extract(ground_core.paths.extension(path), got.text)? } catch {
+                ground_core.functions.ParseError { message } => {
+                    problem = "Parse error in ${path}: ${message}"
+                    []
+                }
+            }
+        } else {
+            problem = "IO error: ${problem}"
+        }
+        if problem != "" {
+            return stopped(mut d, scan, "FAIL", "FAIL: source files could not be analyzed; duplicate analysis is incomplete: ${problem}")
+        }
+    }
+    let options = ground_core.functions.Options { min_lines: .Some(min_lines), intra: detect_intra, intra_threshold: intra_threshold, focus: if focused { .Some(analyzed_focus) } else { .None } }
+    let report = ground_core.functions.analyze(analyzed, threshold, options)
+    if ground_core.host.Host.now_ms() >= deadline { return timed_out(mut d, scan) }
+
+    let package_of: Map<str, str> = Map.new()
+    for i in 0..analyzed.len() { package_of.insert(analyzed[i].path.clone(), analyzed_packages[i].clone()) }
+
+    let same: Vec<u64> = []
+    let cross: Vec<u64> = []
+    let ignored: u64 = 0
+    for dup in report.duplicates {
+        if config.ignores_function(dup.function_name) || config.ignores_pair(dup.file_a, dup.file_b) {
+            ignored = ignored + 1
+            continue
+        }
+        let package_a = package_of.lookup(dup.file_a) ?? "unknown"
+        let package_b = package_of.lookup(dup.file_b) ?? "unknown"
+        let o = d.object()
+        d.put_text(o, "function", dup.function_name)
+        d.put_text(o, "similarity", "${percent(dup.similarity)}%")
+        d.put_text(o, "file_a", dup.file_a)
+        d.put_text(o, "file_b", dup.file_b)
+        d.put_text(o, "package_a", package_a)
+        d.put_text(o, "package_b", package_b)
+        d.put_text(o, "lines_a", "${dup.start_a}-${dup.end_a}")
+        d.put_text(o, "lines_b", "${dup.start_b}-${dup.end_b}")
+        if package_a != package_b { cross.push(o) } else { same.push(o) }
+    }
+    let intra: Vec<u64> = []
+    for dup in report.intra {
+        if config.ignores_function(dup.name_a) || config.ignores_function(dup.name_b) {
+            ignored = ignored + 1
+            continue
+        }
+        let o = d.object()
+        d.put_text(o, "function_a", dup.name_a)
+        d.put_text(o, "function_b", dup.name_b)
+        d.put_text(o, "similarity", "${percent(dup.similarity)}%")
+        d.put_text(o, "file", dup.file)
+        d.put_text(o, "package", package_of.lookup(dup.file) ?? "unknown")
+        d.put_text(o, "lines_a", "${dup.start_a}-${dup.end_a}")
+        d.put_text(o, "lines_b", "${dup.start_b}-${dup.end_b}")
+        d.put_text(o, "suggested_extraction", dup.suggested)
+        intra.push(o)
+    }
+
+    let inter_count = same.len() + cross.len()
+    let total = inter_count + intra.len()
+    let message = "No duplicate functions found."
+    if total > 0 {
+        let parts: Vec<str> = []
+        if cross_scan && cross.len() > 0 { parts.push("${cross.len()} cross-package duplicate(s) (prime candidates for shared package)") }
+        if same.len() > 0 { parts.push("${same.len()} same-package duplicate(s)") }
+        if intra.len() > 0 { parts.push("${intra.len()} intra-file duplicate(s) (same file, different names - higher bug risk)") }
+        message = "Found ${std.text.join(parts, ", ")}. Consider consolidating."
+    }
+    let accounted = analyzed.len() + skipped
+    let scan_complete = complete && scan.files.len() == scan.discovered && accounted == scan.files.len()
+    if !complete {
+        message.push(" Scan incomplete: one or more source directories could not be discovered.")
+    } else if scan.files.len() < scan.discovered {
+        message.push(" Scan incomplete: checked the bounded first ${scan.files.len()} of ${scan.discovered} discovered files.")
+    }
+
+    let o = d.object()
+    d.put_text(o, "verification_status", if scan_complete && total == 0 { "PASS" } else { "FAIL" })
+    d.put_bool(o, "found", true)
+    let dirs = d.texts(directories)
+    d.put(o, "directories", dirs)
+    d.put_count(o, "packages_scanned", directories.len())
+    d.put_count(o, "files_checked", analyzed.len())
+    d.put_count(o, "files_discovered", scan.discovered)
+    let names: Vec<str> = []
+    for f in analyzed { names.push(f.path.clone()) }
+    let list = d.texts(names)
+    d.put(o, "file_list", list)
+    let unsupported = unsupported_list(mut d, scan.unsupported)
+    d.put(o, "unsupported_files", unsupported)
+    d.put_bool(o, "scan_complete", scan_complete)
+    d.put_count(o, "timeout_ms", timeout)
+    d.put_count(o, "elapsed_ms", ground_core.host.Host.now_ms() - started)
+    d.put_count(o, "functions_found", report.total_functions)
+    d.put_count(o, "duplicate_count", inter_count)
+    d.put_count(o, "cross_package_count", cross.len())
+    d.put_count(o, "same_package_count", same.len())
+    d.put_count(o, "intra_file_count", intra.len())
+    let same_list = d.array(same)
+    d.put(o, "duplicates", same_list)
+    let cross_list = d.array(cross)
+    d.put(o, "cross_package_duplicates", cross_list)
+    let intra_list = d.array(intra)
+    d.put(o, "intra_file_duplicates", intra_list)
+    d.put_text(o, "message", message)
+    if ignored > 0 {
+        d.put_count(o, "ignored_by_config", ignored)
+        d.put_bool(o, "config_applied", true)
+    }
+    if config.functions.len() > 0 {
+        let patterns = d.texts(config.functions)
+        d.put(o, "ignored_functions", patterns)
+    }
+    if skipped > 0 { d.put_count(o, "skipped_test_files", skipped) }
+    o
+}
+
+pub fn find_duplicate_functions(a: ground_core.json.Doc) -> Outcome needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } {
+    let d = ground_core.json.new()
+    let root = try { duplicate_functions(a, mut d)? } catch { Stop { message } => return refused(message) }
+    d.root = root
+    Outcome { ok: true, doc: d, error: "" }
+}
+
+// ---- environment
+
+fn runtime_word(r: ground_core.environment.Runtime) -> str {
+    match r {
+        .Node => "node",
+        .Workers => "workers",
+        .Unknown => "unknown",
+    }
+}
+
+fn environment(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Stop } {
+    let entry_point = arg_str(a, "entry_point") ?? fail stop("Missing required parameter: entry_point")
+    let evidence = try { ground_core.environment.analyze(entry_point)? } catch {
+        ground_core.environment.Stopped { missing, path } => {
+            if missing { fail stop("Environment check failed: File not found: ${path}") }
+            let got = ground_core.host.Host.read(path)
+            fail stop("Environment check failed: IO error: ${if got.error == "" { "cannot read ${path}" } else { got.error }}")
+        }
+    }
+    let word = runtime_word(evidence.runtime)
+    let warnings: Vec<u64> = []
+    for w in evidence.warnings {
+        let o = d.object()
+        d.put_text(o, "severity", "error")
+        d.put_text(o, "message", w.message)
+        d.put_text(o, "api", w.api)
+        let names: Vec<str> = []
+        for file in w.chain {
+            let name = ground_core.paths.file_name(file)
+            names.push(if name == "" { "?" } else { name })
+        }
+        let chain = d.texts(names)
+        d.put(o, "import_chain", chain)
+        d.put_text(o, "suggestion", w.suggestion)
+        warnings.push(o)
+    }
+    let uses: Vec<u64> = []
+    for u in evidence.uses {
+        let o = d.object()
+        d.put_text(o, "api", u.api)
+        d.put_text(o, "description", u.about)
+        d.put_text(o, "file", evidence.modules[u.module])
+        d.put_count(o, "line", u.line)
+        d.put_text(o, "environment", runtime_word(u.runtime))
+        uses.push(o)
+    }
+    let safe = evidence.safe()
+    let o = d.object()
+    d.put_text(o, "entry_point", evidence.entry)
+    d.put_text(o, "detected_environment", word)
+    d.put_count(o, "reachable_modules", evidence.modules.len())
+    d.put_count(o, "api_usages_count", uses.len())
+    let use_list = d.array(uses)
+    d.put(o, "api_usages", use_list)
+    d.put_bool(o, "is_safe", safe)
+    d.put_count(o, "warnings_count", warnings.len())
+    let warning_list = d.array(warnings)
+    d.put(o, "warnings", warning_list)
+    d.put_text(o, "message", if safe { "Environment check passed. Entry point is ${word} with ${evidence.modules.len()} reachable modules." }
+        else { "Environment issues detected! ${evidence.warnings.len()} warning(s) found. ${word} entry point reaches ${evidence.uses.len()} APIs." })
+    o
+}
+
+// The environment check of one entry point. The caller adds `evidence_id`.
+pub fn check_environment(a: ground_core.json.Doc) -> Outcome needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    let d = ground_core.json.new()
+    let root = try { environment(a, mut d)? } catch { Stop { message } => return refused(message) }
+    d.root = root
+    Outcome { ok: true, doc: d, error: "" }
+}
+
+// ---- orphans
+
+fn relative_to(directory: str, path: str) -> str { ground_core.paths.strip_prefix(path, directory) ?? path.clone() }
+
+fn orphans(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Stop } {
+    let directory = arg_str(a, "directory") ?? fail stop("Missing required parameter: directory")
+    let include_tests = arg_bool(a, "include_tests", false)
+    let config = load_config(directory)?
+    let collected = collect_files(directory)
+    let files: Vec<str> = []
+    let ignored: u64 = 0
+    for f in collected.files {
+        if config.ignores_path(relative_to(directory, f)) {
+            ignored = ignored + 1
+            continue
+        }
+        let name = ground_core.paths.file_name(f)
+        if !include_tests && (name.contains(".test.") || name.contains(".spec.") || f.contains("__tests__")) { continue }
+        if name.ends_with(".d.ts") || name == "index.ts" || name == "index.js" || name.starts_with("+") { continue }
+        files.push(f.clone())
+    }
+    let reachability = ground_core.reachability.analyze(directory, config)
+
+    // The entry points in the order of their relative path, kind and source.
+    let keys: Vec<str> = []
+    let by_key: Map<str, u64> = Map.new()
+    for i in 0..reachability.entries.len() {
+        let e = reachability.entries[i]
+        let key = "${relative_to(directory, e.path)}\u{0}${e.kind}\u{0}${e.description}"
+        by_key.insert(key.clone(), i)
+        keys.push(key)
+    }
+    keys.sort()
+    let evidence: Vec<u64> = []
+    for key in keys {
+        let e = reachability.entries[by_key.lookup(key) ?? 0]
+        let o = d.object()
+        d.put_text(o, "path", e.path)
+        d.put_text(o, "relative_path", relative_to(directory, e.path))
+        d.put_text(o, "entry_point_type", e.kind)
+        d.put_text(o, "source", e.description)
+        evidence.push(o)
+    }
+
+    let found: Vec<u64> = []
+    let connected: u64 = 0
+    let errors: u64 = 0
+    for file in files {
+        let reached = reachability.reached.lookup(ground_core.paths.clean(file)) ?? {
+            errors = errors + 1
+            continue
+        }
+        if reached {
+            connected = connected + 1
+            continue
+        }
+        let real = ground_core.environment.Paths.resolve(file) ?? {
+            errors = errors + 1
+            continue
+        }
+        let content = ground_core.connectivity.Tree.text(real) ?? {
+            errors = errors + 1
+            continue
+        }
+        let connections = ground_core.connectivity.analyze(real, content)
+        let architectural = if connections.architecture is .None { false } else { true }
+        if connections.total() == 0 && !architectural {
+            let o = d.object()
+            d.put_text(o, "path", file)
+            d.put_text(o, "relative_path", relative_to(directory, file))
+            found.push(o)
+        } else {
+            connected = connected + 1
+        }
+    }
+
+    let o = d.object()
+    d.put_text(o, "directory", directory)
+    d.put_count(o, "files_scanned", files.len())
+    d.put_count(o, "orphan_count", found.len())
+    d.put_text(o, "message", if found.len() == 0 { "No orphaned modules found. ${connected} modules are connected." } else { "Found ${found.len()} orphaned modules (nothing imports them)." })
+    let list = d.array(found)
+    d.put(o, "orphans", list)
+    d.put_count(o, "connected_count", connected)
+    d.put_count(o, "error_count", errors)
+    d.put_bool(o, "scan_complete", collected.complete && errors == 0)
+    let evidence_list = d.array(evidence)
+    d.put(o, "entry_point_evidence", evidence_list)
+    if ignored > 0 {
+        d.put_count(o, "paths_ignored_by_config", ignored)
+        d.put_bool(o, "config_applied", true)
+    }
+    o
+}
+
+pub fn find_orphans(a: ground_core.json.Doc) -> Outcome needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    let d = ground_core.json.new()
+    let root = try { orphans(a, mut d)? } catch { Stop { message } => return refused(message) }
+    d.root = root
+    Outcome { ok: true, doc: d, error: "" }
+}
+
+// ---- analyze
+
+// The value at `name` of an object of `from`, in `d`. A null when there is none.
+fn carry(mut d: ground_core.json.Doc, from: ground_core.json.Doc, object: u64, name: str) -> u64 {
+    let id = from.get(object, name) ?? return d.null()
+    d.graft(from, id)
+}
+
+fn status_of(from: ground_core.json.Doc, object: u64) -> str {
+    let s = from.string_at(object, "verification_status") ?? "FAIL"
+    if s == "PASS" || s == "NOT_APPLICABLE" || s == "UNSUPPORTED" || s == "TIMEOUT" { s } else { "FAIL" }
+}
+
+struct Totals { issues: u64, fixable: u64 }
+
+// The duplicate findings of a duplicate result in the form of `analyze`.
+fn structured_duplicates(mut d: ground_core.json.Doc, from: ground_core.json.Doc, list_name: str, kind_name: str, mut items: Vec<u64>, mut totals: Totals) {
+    let list = from.get(from.root, list_name) ?? return
+    for dup in from.items(list) {
+        let name = from.string_at(dup, "function") ?? ""
+        let file_a = from.string_at(dup, "file_a") ?? ""
+        let file_b = from.string_at(dup, "file_b") ?? ""
+        let package_a = from.string_at(dup, "package_a") ?? "unknown"
+        let package_b = from.string_at(dup, "package_b") ?? "unknown"
+        let similarity = 0.8
+        if from.string_at(dup, "similarity") is .Some(text) {
+            let number = text.clone()
+            while number.ends_with("%") { number = number[0..number.len() - 1].clone() }
+            similarity = (std.num.parse_f64(number) ?? 80.0) / 100.0
+        }
+        let same_package = package_a == package_b
+        let confidence = similarity + (if same_package { 0.02 } else { 0.0 })
+        if confidence > 0.99 { confidence = 0.99 }
+        let svelte = std.text.ascii_lower_str(ground_core.paths.extension(file_a)) == "svelte" || std.text.ascii_lower_str(ground_core.paths.extension(file_b)) == "svelte"
+        let in_test = ground_core.functions.is_test_file(file_a) || ground_core.functions.is_test_file(file_b)
+        let rationale = if svelte { "${percent(similarity)}% similar. Svelte component scripts require review because extracted helpers may close over component state or runes; no automatic consolidation target or import rewrite is proposed." }
+            else if in_test { "${percent(similarity)}% similar. Test and fixture duplicates require review because intentional isolation is common; no automatic consolidation target is proposed." }
+            else { "${percent(similarity)}% similar, ${if same_package { "same-package" } else { "cross-package" }} duplicate. Review required: Ground has not produced a validated patch with a resolved destination export and import rewrites." }
+        totals.issues = totals.issues + 1
+        let o = d.object()
+        d.put_text(o, "type", kind_name)
+        d.put_text(o, "function", name)
+        d.put_float(o, "similarity", similarity)
+        let files = d.texts([file_a.clone(), file_b.clone()])
+        d.put(o, "files", files)
+        let packages = d.texts([package_a, package_b])
+        d.put(o, "packages", packages)
+        d.put_float(o, "confidence", confidence)
+        d.put_bool(o, "safe_to_auto_fix", false)
+        let fix = d.object()
+        d.put_text(fix, "action", "consolidate")
+        let sources = d.texts([file_a, file_b])
+        d.put(fix, "source_files", sources)
+        d.put_null(fix, "target")
+        d.put_text(fix, "function_name", name)
+        let imports = d.array([])
+        d.put(fix, "imports_to_update", imports)
+        d.put_text(fix, "rationale", rationale)
+        d.put(o, "fix", fix)
+        items.push(o)
+    }
+}
+
+// The outcome of a report for the exit code: an incomplete check counts before a finding.
+pub fn analysis_outcome(d: ground_core.json.Doc, report: u64) -> str {
+    let checks_id = d.get(report, "checks_run") ?? return "INCOMPLETE"
+    let checks = d.items(checks_id)
+    if d.kind(checks_id) != ground_core.json.ARRAY || checks.len() == 0 { return "INCOMPLETE" }
+    let coverage = d.get(report, "coverage") ?? (d.get(report, "check_coverage") ?? return "INCOMPLETE")
+    let applicable = false
+    let findings = false
+    for check_id in checks {
+        let check = d.string(check_id) ?? return "INCOMPLETE"
+        let result = d.get(coverage, check) ?? return "INCOMPLETE"
+        let status = d.string_at(result, "status") ?? return "INCOMPLETE"
+        if status == "NOT_APPLICABLE" {
+            let reason = d.string_at(result, "reason") ?? ""
+            if reason == "batch_requires_explicit_module" || reason == "no_entry_points_provided" { return "INCOMPLETE" }
+        } else if status == "PASS" || status == "FAIL" {
+            let complete = d.get(result, "scan_complete") ?? return "INCOMPLETE"
+            if d.kind(complete) != ground_core.json.BOOL || d.raw(complete) != "true" { return "INCOMPLETE" }
+            applicable = true
+            if status == "FAIL" { findings = true }
+        } else {
+            return "INCOMPLETE"
+        }
+    }
+    if findings { "FINDINGS" } else if applicable { "CLEAN" } else { "NOT_APPLICABLE" }
+}
+
+fn aggregate(statuses: Vec<str>) -> str {
+    for s in ["TIMEOUT", "FAIL", "UNSUPPORTED", "PASS"] {
+        if statuses.contains(s) { return s.clone() }
+    }
+    "NOT_APPLICABLE"
+}
+
+fn batch(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Stop } {
+    let worker_count = workers(a)?
+    let directory = arg_str(a, "directory") ?? fail stop("Missing required parameter: directory")
+    let checks = requested_checks(a, ["duplicates", "orphans"], ["duplicates", "dead_exports", "orphans", "environment"])?
+    let timeout = timeout_ms(a)
+    let cross_package = arg_bool(a, "cross_package", false)
+    let entry_points = arg_strs(a, "entry_points") ?? []
+    let config = load_config(directory)?
+    let framework = ground_core.framework.detect(directory)
+
+    let results = d.object()
+    d.put_text(results, "directory", directory)
+    let checks_run = d.texts(checks)
+    d.put(results, "checks_run", checks_run)
+    let fw = d.object()
+    d.put_text(fw, "detected", framework.primary)
+    d.put_float(fw, "confidence", framework.confidence)
+    let evidence = d.texts(framework.evidence)
+    d.put(fw, "evidence", evidence)
+    d.put(results, "framework", fw)
+    let findings = d.object()
+    let coverage = d.object()
+    let totals = Totals { issues: 0, fixable: 0 }
+    let statuses: Vec<str> = []
+
+    let duplicates: Vec<u64> = []
+    if checks.contains("duplicates") {
+        let sub = ground_core.json.new()
+        let sub_args = sub.object()
+        sub.put_text(sub_args, "directory", directory)
+        sub.put_bool(sub_args, "cross_package", cross_package)
+        sub.put_float(sub_args, "threshold", config.threshold())
+        sub.put_count(sub_args, "timeout_ms", timeout)
+        sub.put_count(sub_args, "workers", worker_count)
+        sub.root = sub_args
+        let got = find_duplicate_functions(sub)
+        let c = d.object()
+        if got.ok {
+            let from = got.doc
+            let status = status_of(from, from.root)
+            statuses.push(status.clone())
+            d.put_text(c, "status", status)
+            for name in ["files_discovered", "files_checked", "scan_complete", "timeout_ms"] {
+                let v = carry(mut d, from, from.root, name)
+                d.put(c, name, v)
+            }
+            structured_duplicates(mut d, from, "duplicates", "duplicate_function", mut duplicates, mut totals)
+            structured_duplicates(mut d, from, "cross_package_duplicates", "cross_package_duplicate", mut duplicates, mut totals)
+        } else {
+            statuses.push("FAIL")
+            d.put_text(c, "status", "FAIL")
+            d.put_count(c, "files_discovered", 0)
+            d.put_count(c, "files_checked", 0)
+            d.put_bool(c, "scan_complete", false)
+            d.put_count(c, "timeout_ms", timeout)
+        }
+        d.put(coverage, "duplicates", c)
+    }
+    let duplicate_list = d.array(duplicates)
+    d.put(findings, "duplicates", duplicate_list)
+    let dead = d.array([])
+    d.put(findings, "dead_exports", dead)
+
+    if checks.contains("dead_exports") {
+        let c = d.object()
+        d.put_text(c, "status", "NOT_APPLICABLE")
+        d.put_text(c, "reason", "batch_requires_explicit_module")
+        d.put(coverage, "dead_exports", c)
+        statuses.push("NOT_APPLICABLE")
+    }
+
+    let orphan_items: Vec<u64> = []
+    if checks.contains("orphans") {
+        let sub = ground_core.json.new()
+        let sub_args = sub.object()
+        sub.put_text(sub_args, "directory", directory)
+        sub.put_bool(sub_args, "include_tests", false)
+        sub.root = sub_args
+        let got = find_orphans(sub)
+        let c = d.object()
+        if got.ok {
+            let from = got.doc
+            let status = "FAIL"
+            if from.get(from.root, "orphans") is .Some(list) {
+                for item in from.items(list) {
+                    let path = from.string_at(item, "path") ?? ""
+                    let name = ground_core.paths.file_name(path)
+                    let is_test = name.contains(".test.") || name.contains(".spec.") || path.contains("__tests__")
+                    let is_config = name.ends_with(".config.ts") || name.ends_with(".config.js") || name == "tsconfig.json" || name == "vite.config.ts" || name == "vitest.config.ts"
+                    let confidence = ground_core.confidence.orphan(is_test, is_config, framework.is_implicit_entry(path))
+                    if confidence.score < 0.3 { continue }
+                    totals.issues = totals.issues + 1
+                    if confidence.safe_to_auto_fix { totals.fixable = totals.fixable + 1 }
+                    let o = d.object()
+                    d.put_text(o, "type", "orphan_module")
+                    d.put_text(o, "path", path)
+                    d.put_float(o, "confidence", confidence.score)
+                    d.put_bool(o, "safe_to_auto_fix", confidence.safe_to_auto_fix)
+                    d.put_text(o, "recommended_action", confidence.action)
+                    let factors: Vec<u64> = []
+                    for f in confidence.factors {
+                        let fo = d.object()
+                        d.put_text(fo, "name", f.name)
+                        d.put_text(fo, "description", f.description)
+                        d.put_float(fo, "weight", f.weight)
+                        factors.push(fo)
+                    }
+                    let factor_list = d.array(factors)
+                    d.put(o, "factors", factor_list)
+                    let fix = d.object()
+                    d.put_text(fix, "action", "review_or_delete")
+                    d.put_text(fix, "module_path", path)
+                    d.put_text(fix, "rationale", confidence.explanation)
+                    d.put(o, "fix", fix)
+                    orphan_items.push(o)
+                }
+                status = if orphan_items.len() == 0 { "PASS" } else { "FAIL" }
+            }
+            let complete = false
+            if from.get(from.root, "scan_complete") is .Some(flag) { complete = from.raw(flag) == "true" }
+            if !complete { status = "FAIL" }
+            statuses.push(status.clone())
+            d.put_text(c, "status", status)
+            for name in ["files_scanned", "error_count", "scan_complete", "entry_point_evidence"] {
+                let v = carry(mut d, from, from.root, name)
+                d.put(c, name, v)
+            }
+        } else {
+            statuses.push("FAIL")
+            d.put_text(c, "status", "FAIL")
+        }
+        d.put(coverage, "orphans", c)
+    }
+    let orphan_list = d.array(orphan_items)
+    d.put(findings, "orphans", orphan_list)
+
+    let issues: Vec<u64> = []
+    if checks.contains("environment") && entry_points.len() == 0 {
+        let c = d.object()
+        d.put_text(c, "status", "NOT_APPLICABLE")
+        d.put_text(c, "reason", "no_entry_points_provided")
+        d.put(coverage, "environment", c)
+        statuses.push("NOT_APPLICABLE")
+    } else if checks.contains("environment") {
+        let checked: Vec<u64> = []
+        let failed = false
+        let complete = true
+        for entry in entry_points {
+            let resolved = if entry.starts_with("/") { entry.clone() }
+                else if is_dir(directory) { raw_join(directory, entry) }
+                else { raw_join(ground_core.paths.parent(directory) ?? ".", entry) }
+            let sub = ground_core.json.new()
+            let sub_args = sub.object()
+            sub.put_text(sub_args, "entry_point", resolved)
+            sub.root = sub_args
+            let got = check_environment(sub)
+            let item = d.object()
+            d.put_text(item, "requested", entry)
+            if got.ok {
+                let from = got.doc
+                let safe = false
+                if from.get(from.root, "is_safe") is .Some(flag) { safe = from.raw(flag) == "true" }
+                let v = carry(mut d, from, from.root, "entry_point")
+                d.put(item, "resolved", v)
+                d.put_text(item, "status", if safe { "PASS" } else { "FAIL" })
+                if !safe {
+                    if from.get(from.root, "warnings") is .Some(warnings) {
+                        for warning in from.items(warnings) {
+                            failed = true
+                            totals.issues = totals.issues + 1
+                            let o = d.object()
+                            d.put_text(o, "type", "environment_issue")
+                            d.put_text(o, "entry_point", entry)
+                            for name in ["severity", "message", "api", "import_chain"] {
+                                let v2 = carry(mut d, from, warning, name)
+                                d.put(o, name, v2)
+                            }
+                            d.put_float(o, "confidence", 0.95)
+                            d.put_bool(o, "safe_to_auto_fix", false)
+                            let fix = d.object()
+                            d.put_text(fix, "action", "isolate_api")
+                            let suggestion = carry(mut d, from, warning, "suggestion")
+                            d.put(fix, "suggestion", suggestion)
+                            d.put_text(fix, "rationale", "Environment-specific API detected in wrong context")
+                            d.put(o, "fix", fix)
+                            issues.push(o)
+                        }
+                    }
+                }
+            } else {
+                failed = true
+                complete = false
+                d.put_text(item, "resolved", resolved)
+                d.put_text(item, "status", "FAIL")
+                d.put_text(item, "error", got.error)
+            }
+            checked.push(item)
+        }
+        let c = d.object()
+        d.put_text(c, "status", if failed { "FAIL" } else { "PASS" })
+        let checked_list = d.array(checked)
+        d.put(c, "entry_points", checked_list)
+        d.put_bool(c, "scan_complete", complete)
+        d.put(coverage, "environment", c)
+        statuses.push(if failed { "FAIL" } else { "PASS" })
+    }
+    let environment_list = d.array(issues)
+    d.put(findings, "environment_issues", environment_list)
+
+    d.put(results, "findings", findings)
+    d.put(results, "coverage", coverage)
+    let summary = d.object()
+    d.put_count(summary, "total_issues", totals.issues)
+    d.put_count(summary, "auto_fixable", totals.fixable)
+    d.put_count(summary, "needs_review", totals.issues - totals.fixable)
+    d.put(results, "summary", summary)
+
+    let status = aggregate(statuses)
+    let message = if status == "PASS" { "PASS: no issues found in completed checks." }
+        else if status == "FAIL" && totals.issues > 0 { "FAIL: found ${totals.issues} issue(s): ${totals.fixable} auto-fixable, ${totals.issues - totals.fixable} need review." }
+        else if status == "FAIL" { "FAIL: Ground could not complete every requested check." }
+        else if status == "UNSUPPORTED" { "UNSUPPORTED: one or more requested checks cannot analyze the relevant source." }
+        else if status == "TIMEOUT" { "TIMEOUT: duplicate analysis did not complete before its deadline." }
+        else { "NOT_APPLICABLE: the requested checks need more specific inputs." }
+    d.put_text(results, "verification_status", status)
+    d.put_text(results, "message", message)
+    d.put_text(results, "outcome", analysis_outcome(d, results))
+    results
+}
+
+pub fn analyze(a: ground_core.json.Doc) -> Outcome needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } {
+    let d = ground_core.json.new()
+    let root = try { batch(a, mut d)? } catch { Stop { message } => return refused(message) }
+    d.root = root
+    Outcome { ok: true, doc: d, error: "" }
+}
+
+// ---- diff
+
+fn git(dir: str, args: Vec<str>) -> ground_core.host.Run needs { ground_core.host.Host } { ground_core.host.Host.run("git", args, dir) }
+
+// The lines of a command output that are not empty.
+fn output_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in std.text.split(text, "\n") {
+        let l = if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }
+        if l != "" { out.push(l) }
+    }
+    out
+}
+
+// The files changed since the merge base with `base`, then the files not yet in git.
+fn changed_files(repo: str, base: str) -> Vec<str> needs { ground_core.host.Host } fails { Stop } {
+    let hint = ". Make sure '${base}' is a valid git ref."
+    let merge_args: Vec<str> = ["merge-base", base.clone(), "HEAD"]
+    let merge = git(repo, merge_args)
+    if !merge.started { fail stop("Failed to get changed files from git: Failed to run git merge-base: ${merge.error}${hint}") }
+    let from = if merge.ok { std.text.trim(merge.out) } else { base.clone() }
+    let diff_args: Vec<str> = ["diff", "--name-only", from]
+    let changed = git(repo, diff_args)
+    if !changed.started { fail stop("Failed to get changed files from git: Failed to run git diff: ${changed.error}${hint}") }
+    if !changed.ok { fail stop("Failed to get changed files from git: git diff failed: ${changed.err}${hint}") }
+    let files: Vec<str> = []
+    for line in output_lines(changed.out) { files.push(raw_join(repo, line)) }
+    let others = git(repo, ["ls-files", "--others", "--exclude-standard"])
+    if !others.started { fail stop("Failed to get changed files from git: Failed to run git ls-files: ${others.error}${hint}") }
+    if others.ok {
+        for line in output_lines(others.out) { files.push(raw_join(repo, line)) }
+    }
+    files
+}
+
+// A file is new when git cannot show it at `base`.
+fn is_new_since(repo: str, file: str, base: str) -> bool needs { ground_core.host.Host } {
+    let relative = ground_core.paths.strip_prefix(file, repo) ?? file.clone()
+    let args: Vec<str> = ["show", "${base}:${relative}"]
+    let shown = git(repo, args)
+    !shown.started || !shown.ok
+}
+
+fn coverage(mut d: ground_core.json.Doc, status: str, analyzed: Vec<str>, unsupported: Vec<Unsupported>, excluded: Vec<Unsupported>, timeout: Option<u64>, complete: bool) -> u64 {
+    let o = d.object()
+    d.put_text(o, "status", status)
+    let a = d.texts(analyzed)
+    d.put(o, "analyzed_changed_files", a)
+    let u = unsupported_list(mut d, unsupported)
+    d.put(o, "unsupported_changed_files", u)
+    let e = unsupported_list(mut d, excluded)
+    d.put(o, "excluded_changed_files", e)
+    if timeout is .Some(ms) { d.put_count(o, "timeout_ms", ms) }
+    d.put_bool(o, "scan_complete", complete)
+    o
+}
+
+fn is_true(from: ground_core.json.Doc, object: u64, name: str) -> bool {
+    let id = from.get(object, name) ?? return false
+    from.kind(id) == ground_core.json.BOOL && from.raw(id) == "true"
+}
+
+// The duplicate findings of a duplicate result that have a changed file.
+fn changed_duplicates(mut d: ground_core.json.Doc, from: ground_core.json.Doc, list_name: str, kind_name: str, cross: bool, wanted: Map<str, bool>, mut issues: Vec<u64>) needs { ground_core.environment.Paths } {
+    let list = from.get(from.root, list_name) ?? return
+    if from.kind(list) != ground_core.json.ARRAY { return }
+    for dup in from.items(list) {
+        let file_a = from.string_at(dup, "file_a") ?? ""
+        let file_b = from.string_at(dup, "file_b") ?? ""
+        if !wanted.contains(canonicalize_parent(file_a)) && !wanted.contains(canonicalize_parent(file_b)) { continue }
+        let o = d.object()
+        d.put_text(o, "type", kind_name)
+        let name = carry(mut d, from, dup, "function")
+        d.put(o, "function", name)
+        let similarity = carry(mut d, from, dup, "similarity")
+        d.put(o, "similarity", similarity)
+        let files = d.texts([file_a, file_b])
+        d.put(o, "files", files)
+        if cross {
+            let package_a = carry(mut d, from, dup, "package_a")
+            let package_b = carry(mut d, from, dup, "package_b")
+            let packages = d.array([package_a, package_b])
+            d.put(o, "packages", packages)
+        }
+        d.put_text(o, "introduced_by", "current_branch")
+        issues.push(o)
+    }
+}
+
+fn noted(path: str, reason: str) -> Unsupported { Unsupported { path: path.clone(), reason: reason.clone() } }
+
+fn copies(list: Vec<Unsupported>) -> Vec<Unsupported> {
+    let out: Vec<Unsupported> = []
+    for u in list { out.push(noted(u.path, u.reason)) }
+    out
+}
+
+fn diff_report(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Stop } {
+    let worker_count = workers(a)?
+    let directory = arg_str(a, "directory") ?? fail stop("Missing required parameter: directory")
+    let base = arg_str(a, "base") ?? "main"
+    let checks = requested_checks(a, ["duplicates"], ["duplicates", "orphans"])?
+    let cross_package = arg_bool(a, "cross_package", false)
+    let timeout = timeout_ms(a)
+
+    let root = canonical_or(directory)
+    let top = git(directory, ["rev-parse", "--show-toplevel"])
+    if !top.started { fail stop("Failed to find git repository: Failed to run git rev-parse: ${top.error}") }
+    if !top.ok { fail stop("Failed to find git repository: ${std.text.trim(top.err)}") }
+    let repo = std.text.trim(top.out)
+    let changed = changed_files(repo, base)?
+    let config = load_config(directory)?
+
+    let report = d.object()
+    d.put_text(report, "base", base)
+    let checks_run = d.texts(checks)
+    d.put(report, "checks_run", checks_run)
+    let check_coverage = d.object()
+    d.put(report, "check_coverage", check_coverage)
+    d.put_count(report, "discovered_changed_files", changed.len())
+
+    if changed.len() == 0 {
+        for check in checks {
+            let c = coverage(mut d, "NOT_APPLICABLE", [], [], [], .None, true)
+            d.put(check_coverage, check, c)
+        }
+        d.put_text(report, "verification_status", "NOT_APPLICABLE")
+        d.put_text(report, "outcome", "NOT_APPLICABLE")
+        d.put_count(report, "changed_files", 0)
+        let none = d.array([])
+        d.put(report, "changed_file_list", none)
+        d.put_count(report, "analyzable_changed_files", 0)
+        d.put_count(report, "excluded_changed_file_count", 0)
+        let no_excluded = d.array([])
+        d.put(report, "excluded_changed_files", no_excluded)
+        d.put_bool(report, "excluded_changed_files_truncated", false)
+        let no_counts = d.object()
+        d.put(report, "excluded_reason_counts", no_counts)
+        let no_issues = d.array([])
+        d.put(report, "new_issues", no_issues)
+        d.put_count(report, "total_new_issues", 0)
+        d.put_text(report, "message", "No files changed since '${base}'. Nothing to analyze.")
+        return report
+    }
+
+    // Each file gets a class, so that a clean result does not hide a file that was not checked.
+    let relevant: Vec<str> = []
+    let excluded: Vec<Unsupported> = []
+    let unsupported: Vec<Unsupported> = []
+    for file in changed {
+        let reason = ""
+        if !ground_core.paths.starts_with(file, root) {
+            reason = "outside_analysis_root"
+        } else {
+            let extension = ground_core.paths.extension(file)
+            if !supports_duplicates(extension) {
+                reason = if is_source(extension) { "unsupported_by_requested_checks" } else { "unsupported_extension" }
+            } else if config.ignores_path(relative_to(root, file)) {
+                reason = "ignored_by_config"
+            }
+        }
+        if reason == "" {
+            relevant.push(file.clone())
+            continue
+        }
+        if reason == "unsupported_by_requested_checks" { unsupported.push(noted(file, "unsupported_language")) }
+        excluded.push(noted(file, reason))
+    }
+
+    let issues: Vec<u64> = []
+    let statuses: Vec<str> = []
+
+    if checks.contains("duplicates") {
+        let status = if relevant.len() > 0 { "FAIL" } else if unsupported.len() == 0 { "NOT_APPLICABLE" } else { "UNSUPPORTED" }
+        let complete = status == "NOT_APPLICABLE"
+        let analyzed: Vec<str> = []
+        let left_out: Vec<Unsupported> = []
+        if relevant.len() > 0 {
+            let args = ground_core.json.new()
+            let o = args.object()
+            args.put_text(o, "directory", directory)
+            args.put_bool(o, "cross_package", cross_package)
+            args.put_float(o, "threshold", config.threshold())
+            args.put_count(o, "timeout_ms", timeout)
+            args.put_count(o, "workers", worker_count)
+            let focus = args.texts(relevant)
+            args.put(o, "focus_files", focus)
+            args.root = o
+            let result = find_duplicate_functions(args)
+            if result.ok {
+                let from = result.doc
+                status = status_of(from, from.root)
+                complete = is_true(from, from.root, "scan_complete")
+                let wanted: Map<str, bool> = Map.new()
+                for file in relevant { wanted.insert(canonicalize_parent(file), true) }
+                let scanned: Map<str, bool> = Map.new()
+                if from.get(from.root, "file_list") is .Some(list) {
+                    if from.kind(list) == ground_core.json.ARRAY {
+                        for id in from.items(list) {
+                            if from.string(id) is .Some(file) { scanned.insert(canonicalize_parent(file), true) }
+                        }
+                    }
+                }
+                for file in relevant {
+                    if scanned.contains(canonicalize_parent(file)) { analyzed.push(file.clone()) } else { left_out.push(noted(file, "duplicate_analysis_incomplete")) }
+                }
+                if status == "PASS" && left_out.len() > 0 { status = "FAIL" }
+                status = aggregate([status, if unsupported.len() == 0 { "NOT_APPLICABLE" } else { "UNSUPPORTED" }])
+                complete = complete && left_out.len() == 0 && unsupported.len() == 0
+                changed_duplicates(mut d, from, "duplicates", "duplicate_function", false, wanted, mut issues)
+                changed_duplicates(mut d, from, "cross_package_duplicates", "cross_package_duplicate", true, wanted, mut issues)
+            } else {
+                status = "FAIL"
+                for file in relevant { left_out.push(noted(file, "duplicate_analysis_failed")) }
+            }
+        }
+        let c = coverage(mut d, status, analyzed, copies(unsupported), left_out, .Some(timeout), complete)
+        d.put(check_coverage, "duplicates", c)
+        statuses.push(status)
+    }
+
+    if checks.contains("orphans") {
+        let analyzed: Vec<str> = []
+        let left_out: Vec<Unsupported> = []
+        let attempted = false
+        let found = false
+        let failed = false
+        for file in relevant {
+            let real = ground_core.environment.Paths.resolve(file) ?? {
+                failed = true
+                left_out.push(noted(file, "file_unavailable"))
+                continue
+            }
+            if !is_new_since(repo, file, base) {
+                left_out.push(noted(file, "existing_file_not_checked_for_orphans"))
+                continue
+            }
+            if config.is_manual_entry(root, file) {
+                left_out.push(noted(file, "manual_entry_point"))
+                continue
+            }
+            attempted = true
+            let content = ground_core.connectivity.Tree.text(real) ?? {
+                failed = true
+                left_out.push(noted(file, "orphan_analysis_failed"))
+                continue
+            }
+            let connections = ground_core.connectivity.analyze(real, content)
+            analyzed.push(file.clone())
+            let architectural = if connections.architecture is .None { false } else { true }
+            if connections.total() == 0 && !architectural {
+                found = true
+                let o = d.object()
+                d.put_text(o, "type", "orphan_module")
+                d.put_text(o, "path", file)
+                d.put_text(o, "introduced_by", "current_branch")
+                d.put_bool(o, "is_new_file", true)
+                issues.push(o)
+            }
+        }
+        let own = if failed || found { "FAIL" } else if attempted { "PASS" } else { "NOT_APPLICABLE" }
+        let status = aggregate([own, if unsupported.len() == 0 { "NOT_APPLICABLE" } else { "UNSUPPORTED" }])
+        let c = coverage(mut d, status, analyzed, copies(unsupported), left_out, .None, !failed && unsupported.len() == 0)
+        d.put(check_coverage, "orphans", c)
+        statuses.push(status)
+    }
+
+    let note = if excluded.len() == 0 { "" } else { " ${excluded.len()} changed file(s) were excluded by the current language or ignore policy." }
+    let status = aggregate(statuses)
+    let counts = d.object()
+    for reason in ["outside_analysis_root", "unsupported_by_requested_checks", "unsupported_extension", "ignored_by_config"] {
+        let n: u64 = 0
+        for e in excluded { if e.reason == reason { n = n + 1 } }
+        if n > 0 { d.put_count(counts, reason, n) }
+    }
+    let details: Vec<Unsupported> = []
+    for e in excluded {
+        if details.len() == 100 { break }
+        details.push(noted(e.path, e.reason))
+    }
+    let message = if status == "PASS" { "PASS: no new issues introduced since '${base}'. ${relevant.len()} analyzable changed file(s) are clean.${note}" }
+        else if status == "FAIL" && issues.len() > 0 { "FAIL: found ${issues.len()} new issue(s) in ${relevant.len()} analyzable changed file(s) since '${base}'.${note}" }
+        else if status == "FAIL" { "FAIL: Ground could not complete every requested check since '${base}'; inspect check_coverage for the affected paths.${note}" }
+        else if status == "UNSUPPORTED" { "UNSUPPORTED: relevant changed source files cannot be analyzed by the requested checks since '${base}'.${note}" }
+        else if status == "TIMEOUT" { "TIMEOUT: Ground stopped before duplicate analysis completed since '${base}'; inspect check_coverage before treating the diff as clean.${note}" }
+        else { "NOT_APPLICABLE: no requested check applies to changed files since '${base}'.${note}" }
+
+    d.put_text(report, "verification_status", status)
+    d.put_count(report, "changed_files", relevant.len())
+    let list = d.texts(relevant)
+    d.put(report, "changed_file_list", list)
+    d.put_count(report, "analyzable_changed_files", relevant.len())
+    d.put_count(report, "excluded_changed_file_count", excluded.len())
+    let detail_list = unsupported_list(mut d, details)
+    d.put(report, "excluded_changed_files", detail_list)
+    d.put_bool(report, "excluded_changed_files_truncated", excluded.len() > 100)
+    d.put(report, "excluded_reason_counts", counts)
+    let new_issues = d.array(issues)
+    d.put(report, "new_issues", new_issues)
+    d.put_count(report, "total_new_issues", issues.len())
+    d.put_text(report, "message", message)
+    d.put_text(report, "outcome", analysis_outcome(d, report))
+    report
+}
+
+pub fn diff(a: ground_core.json.Doc) -> Outcome needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } {
+    let d = ground_core.json.new()
+    let root = try { diff_report(a, mut d)? } catch { Stop { message } => return refused(message) }
+    d.root = root
+    Outcome { ok: true, doc: d, error: "" }
+}
+
+// ---- the other tools of the MCP server that need no registry
+
+fn fixed(x: f64, decimals: u8) -> str {
+    let s = ""
+    std.text.push_f64_ties_even(mut s, x, decimals)
+    s
+}
+
+fn arg_f64(a: ground_core.json.Doc, name: str) -> Option<f64> {
+    let id = arg(a, name) ?? return .None
+    if a.kind(id) != ground_core.json.NUMBER { return .None }
+    try { .Some(std.num.parse_f64(a.raw(id))?) } catch { std.Malformed { .. } => .None }
+}
+
+fn field_str(a: ground_core.json.Doc, object: u64, name: str) -> Option<str> {
+    if a.kind(object) != ground_core.json.OBJECT { return .None }
+    let id = a.get(object, name) ?? return .None
+    a.string(id)
+}
+
+fn suggest_fix(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.connectivity.Tree } fails { Stop } {
+    let file_a = arg_str(a, "file_a") ?? fail stop("Missing: file_a")
+    let file_b = arg_str(a, "file_b") ?? fail stop("Missing: file_b")
+    let similarity = arg_f64(a, "similarity") ?? 0.8
+    let root = d.object()
+    d.put_bool(root, "has_suggestion", false)
+    if ground_core.monorepo.in_workspace(file_a) || ground_core.monorepo.in_workspace(file_b) {
+        d.put_text(root, "linear_command", ground_core.monorepo.linear_command(file_a, file_b, similarity, fixed(similarity * 100.0, 0u8)))
+        d.put_text(root, "message", "No specific pattern matched, but here's a Linear command.")
+        d.put_bool(root, "monorepo", true)
+    } else {
+        d.put_bool(root, "monorepo", false)
+        d.put_text(root, "message", "Not in CREATE SOMETHING monorepo. Run from the monorepo root for specific suggestions.")
+    }
+    root
+}
+
+fn count_scannable(dir: str, start: u64, max: u64) -> u64 needs { ground_core.connectivity.Tree, ground_core.host.Host } {
+    let count = start
+    if count >= max { return count }
+    let names = ground_core.host.Host.entries(dir) ?? return count
+    for name in names {
+        if count >= max { return count }
+        if name.starts_with(".") || name == "node_modules" || name == "target" || name == "dist" || name == "build" { continue }
+        let path = raw_join(dir, name)
+        if is_dir(path) { count = count_scannable(path, count, max) }
+        else if is_file(path) {
+            let ext = ground_core.paths.extension(path)
+            if ext == "ts" || ext == "tsx" || ext == "js" || ext == "jsx" || ext == "svelte" { count = count + 1 }
+        }
+    }
+    count
+}
+
+fn at_of(s: str, needle: str) -> Option<u64> {
+    try { .Some(s.find(needle)?) } catch { std.NotFound { .. } => .None }
+}
+
+fn suggested_scope(module: str) -> str {
+    if at_of(module, "/packages/") is .Some(at) {
+        let rest = module[at + 10..module.len()].clone()
+        if at_of(rest, "/") is .Some(slash) { return "packages/${rest[0..slash]}/src" }
+    }
+    if at_of(module, "/apps/") is .Some(at) {
+        let rest = module[at + 6..module.len()].clone()
+        if at_of(rest, "/") is .Some(slash) { return "apps/${rest[0..slash]}/src" }
+    }
+    if at_of(module, "/src/") is .Some(at) { return module[0..at + 4].clone() }
+    "packages/your-package/src"
+}
+
+// The exports of `module` that no file below `scope` imports. The message of a failure is in
+// the words of the Rust engine.
+pub fn unused_exports(module: str, scope: str, mut cache: ground_core.graph.Cache) -> ground_core.graph.Report needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { ground_core.graph.Bad } {
+    let read = ground_core.host.Host.read(module)
+    if read.error != "" { fail ground_core.graph.Bad { message: "Parse error in ${module}: Failed to read file: ${read.error}" } }
+    let exports = try { ground_core.imports.exports(ground_core.paths.extension(module), read.text)? } catch {
+        ground_core.imports.Bad { message } => fail ground_core.graph.Bad { message: "Parse error in ${module}: ${message}" }
+    }
+    if ground_core.host.Host.entries(scope) is .None {
+        let why = if kind(scope) == 0u8 { "No such file or directory (os error 2)" } else if is_file(scope) { "Not a directory (os error 20)" } else { "Permission denied (os error 13)" }
+        fail ground_core.graph.Bad { message: "IO error: ${why}" }
+    }
+    try { ground_core.graph.unused(module, exports, scope, mut cache)? } catch {
+        ground_core.graph.Bad { message } => fail ground_core.graph.Bad { message: "Parse error in ${scope}: ${message}" }
+    }
+}
+
+fn dead_exports(a: ground_core.json.Doc, mut d: ground_core.json.Doc, mut cache: ground_core.graph.Cache) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Stop } {
+    let module = arg_str(a, "module_path") ?? fail stop("Missing required parameter: module_path")
+    let scope = arg_str(a, "search_scope") ?? "."
+    let force = arg_bool(a, "force", false)
+    if !force && (scope == "." || (scope.ends_with("/") && !scope.contains("/src"))) {
+        if count_scannable(scope, 0, 500) >= 500 {
+            fail stop("search_scope '${scope}' is too broad (500+ files). This would take too long.\n\nOptions:\n1. Use a narrower scope: \"${suggested_scope(module)}\"\n2. Pass force=true to scan anyway (may take minutes)\n3. Use ground_analyze for repo-wide disconnection analysis\n\nFor finding ALL dead code across a repo, use:\n- ground_analyze with checks=[\"dead_exports\", \"orphans\"] on each package\n- ground_diff to find NEW issues since last commit")
+        }
+    }
+    let report = try { unused_exports(module, scope, mut cache)? } catch {
+        ground_core.graph.Bad { message } => fail stop("Failed to find dead exports: ${message}")
+    }
+    let root = d.object()
+    d.put_text(root, "module_path", module)
+    d.put_text(root, "search_scope", scope)
+    d.put_count(root, "total_exports", report.total)
+    d.put_count(root, "dead_export_count", report.dead.len())
+    let items: Vec<u64> = []
+    for dead in report.dead {
+        let item = d.object()
+        d.put_text(item, "name", dead.name)
+        d.put_text(item, "file", module)
+        d.put_count(item, "line", dead.line)
+        d.put_text(item, "context", dead.context)
+        items.push(item)
+    }
+    let list = d.array(items)
+    d.put(root, "dead_exports", list)
+    d.put_bool(root, "all_used", report.dead.len() == 0)
+    d.put_bool(root, "safe_to_auto_fix", false)
+    d.put_text(root, "scope_limitation", "Candidates are limited to the scanned scope. Review public API, external consumers and dynamic loading before removal.")
+    d.put_text(root, "message", if report.dead.len() == 0 { "All ${report.total} export(s) from ${module} are used somewhere in ${scope}." } else { "Found ${report.dead.len()} unused export(s) out of ${report.total} total in ${module}." })
+    root
+}
+
+fn has_any_text(path: str, patterns: Vec<str>) -> bool needs { ground_core.host.Host } {
+    if !exists(path) { return false }
+    let read = ground_core.host.Host.read(path)
+    if read.error != "" { return false }
+    for p in patterns {
+        if read.text.contains(p) { return true }
+    }
+    false
+}
+
+fn function_exists(path: str, name: str) -> bool needs { ground_core.host.Host } {
+    let patterns: Vec<str> = ["function ${name}", "const ${name} =", "let ${name} =", "export function ${name}", "export const ${name} =", "async function ${name}", "export async function ${name}"]
+    has_any_text(path, patterns)
+}
+
+fn export_exists(path: str, name: str) -> bool needs { ground_core.host.Host } {
+    let patterns: Vec<str> = ["export { ${name}", "export {${name}", "export const ${name}", "export function ${name}", "export type ${name}", "export interface ${name}", "export default ${name}"]
+    has_any_text(path, patterns)
+}
+
+fn verify_fix(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Stop } {
+    let fix_type = arg_str(a, "fix_type") ?? fail stop("Missing required parameter: fix_type")
+    let details = arg(a, "details") ?? fail stop("Missing required parameter: details")
+    let root = d.object()
+    d.put_text(root, "fix_type", fix_type)
+    if fix_type == "duplicate_removed" {
+        let missing = stop("Missing function_name, file_a, or file_b")
+        let name = field_str(a, details, "function_name") ?? fail missing
+        let file_a = field_str(a, details, "file_a") ?? fail missing
+        let file_b = field_str(a, details, "file_b") ?? fail missing
+        let in_a = function_exists(file_a, name)
+        let in_b = function_exists(file_b, name)
+        let verified = !in_a || !in_b
+        d.put_bool(root, "verified", verified)
+        d.put_text(root, "function_name", name)
+        d.put_bool(root, "file_a_has_function", in_a)
+        d.put_bool(root, "file_b_has_function", in_b)
+        d.put_text(root, "message", if verified { "Verified: '${name}' is no longer duplicated" } else { "Not verified: '${name}' still exists in both files" })
+        return root
+    }
+    if fix_type == "dead_export_removed" {
+        let name = field_str(a, details, "export_name") ?? fail stop("Missing export_name")
+        let module = field_str(a, details, "module_path") ?? fail stop("Missing module_path")
+        let still = export_exists(module, name)
+        d.put_bool(root, "verified", !still)
+        d.put_text(root, "export_name", name)
+        d.put_text(root, "module_path", module)
+        d.put_bool(root, "export_still_exists", still)
+        d.put_text(root, "message", if !still { "Verified: '${name}' export has been removed" } else { "Not verified: '${name}' export still exists" })
+        return root
+    }
+    if fix_type == "orphan_connected" {
+        let module = field_str(a, details, "module_path") ?? fail stop("Missing module_path")
+        let resolved = ground_core.environment.Paths.resolve(module) ?? fail stop("Failed to check connections: File not found: ${module}")
+        let read = ground_core.host.Host.read(resolved)
+        if read.error != "" { fail stop("Failed to check connections: IO error: ${read.error}") }
+        let total = ground_core.connectivity.analyze(resolved, read.text).total()
+        d.put_bool(root, "verified", total > 0)
+        d.put_text(root, "module_path", module)
+        d.put_count(root, "connections", total)
+        d.put_text(root, "message", if total > 0 { "Verified: module now has ${total} connection(s)" } else { "Not verified: module is still orphaned" })
+        return root
+    }
+    if fix_type == "function_extracted" {
+        let missing = stop("Missing function_name or target_module")
+        let name = field_str(a, details, "function_name") ?? fail missing
+        let target = field_str(a, details, "target_module") ?? fail missing
+        let found = function_exists(target, name)
+        d.put_bool(root, "verified", found)
+        d.put_text(root, "function_name", name)
+        d.put_text(root, "target_module", target)
+        d.put_bool(root, "function_in_target", found)
+        d.put_text(root, "message", if found { "Verified: '${name}' has been extracted to ${target}" } else { "Not verified: '${name}' not found in target module" })
+        return root
+    }
+    fail stop("Unknown fix_type: ${fix_type}")
+}
+
+fn status_word(ratio: f64) -> str { if ratio >= 90.0 { "healthy" } else if ratio >= 70.0 { "warning" } else { "critical" } }
+
+fn find_drift(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Stop } {
+    let directory = arg_str(a, "directory") ?? "."
+    let category = arg_str(a, "category") ?? "all"
+    let below = arg_f64(a, "below_threshold")
+    let extensions: Option<Vec<str>> = .None
+    if arg_str(a, "extensions") is .Some(text) {
+        let list: Vec<str> = []
+        for part in std.text.split(text, ",") { list.push(ground_core.usage.trim(part)) }
+        extensions = .Some(list)
+    }
+    let report = try { ground_core.patterns.analyze(directory, extensions)? } catch {
+        ground_core.styles.Stopped { message } => fail stop("Pattern analysis failed: ${message}")
+    }
+    let count: u64 = 0
+    let shown: Vec<u64> = []
+    for v in report.violations {
+        if category != "all" && v.category != category { continue }
+        count = count + 1
+        if shown.len() == 20 { continue }
+        let item = d.object()
+        d.put_text(item, "category", v.category)
+        d.put_count(item, "line", v.line)
+        d.put_text(item, "property", v.property)
+        d.put_text(item, "value", v.value)
+        d.put_text(item, "message", v.message)
+        if v.suggestion is .Some(text) { d.put_text(item, "suggestion", text) } else { d.put_null(item, "suggestion") }
+        shown.push(item)
+    }
+    let files_below: Vec<u64> = []
+    if below is .Some(threshold) {
+        for e in report.evidence {
+            if !(e.ratio() < threshold && e.total > 0) { continue }
+            let item = d.object()
+            d.put_text(item, "file", e.file)
+            d.put_text(item, "adoption_ratio", "${fixed(e.ratio(), 1u8)}%")
+            d.put_count(item, "violations", e.violations.len())
+            files_below.push(item)
+        }
+    }
+    let worst: Vec<u64> = []
+    for w in report.worst {
+        if worst.len() == 5 { break }
+        let item = d.object()
+        d.put_text(item, "file", w.file)
+        d.put_text(item, "adoption_ratio", "${fixed(w.ratio, 1u8)}%")
+        worst.push(item)
+    }
+    let overall = fixed(report.ratio, 1u8)
+    let what = if category == "all" { "design system" } else { category.clone() }
+    let root = d.object()
+    d.put_bool(root, "drift_detected", count > 0)
+    d.put_count(root, "violations_count", count)
+    d.put_text(root, "overall_adoption_ratio", "${overall}%")
+    d.put_text(root, "health_status", status_word(report.ratio))
+    d.put_count(root, "files_analyzed", report.files)
+    d.put_text(root, "category_filter", category)
+    let shown_list = d.array(shown)
+    d.put(root, "violations", shown_list)
+    let below_list = d.array(files_below)
+    d.put(root, "files_below_threshold", below_list)
+    let worst_list = d.array(worst)
+    d.put(root, "worst_files", worst_list)
+    d.put_text(root, "message", if count == 0 { "No ${what} drift detected. Overall adoption: ${overall}%" } else { "Found ${count} ${what} violations. Overall adoption: ${overall}%" })
+    root
+}
+
+fn adoption_ratio(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Stop } {
+    let directory = arg_str(a, "directory") ?? "."
+    let worst_count = arg_u64(a, "worst_count") ?? 10
+    let report = try { ground_core.patterns.analyze(directory, .None)? } catch {
+        ground_core.styles.Stopped { message } => fail stop("Adoption ratio calculation failed: ${message}")
+    }
+    let status = status_word(report.ratio)
+    let icon = if status == "healthy" { "✅" } else if status == "warning" { "⚠️" } else { "❌" }
+    let overall = fixed(report.ratio, 1u8)
+    let root = d.object()
+    d.put_text(root, "overall_adoption_ratio", "${overall}%")
+    d.put_text(root, "health_status", status)
+    d.put_count(root, "files_analyzed", report.files)
+    // In the order of the names; the Rust engine gives the order of a hash map.
+    let categories: Vec<u64> = []
+    for c in report.summary {
+        let item = d.object()
+        d.put_text(item, "category", c.name)
+        d.put_text(item, "adoption_ratio", "${fixed(c.ratio(), 1u8)}%")
+        d.put_count(item, "compliant", c.compliant)
+        d.put_count(item, "total", c.total)
+        d.put_text(item, "status", status_word(c.ratio()))
+        categories.push(item)
+    }
+    let category_list = d.array(categories)
+    d.put(root, "category_breakdown", category_list)
+    let worst: Vec<u64> = []
+    for w in report.worst {
+        if worst.len() >= worst_count { break }
+        let item = d.object()
+        d.put_text(item, "file", w.file)
+        d.put_text(item, "adoption_ratio", "${fixed(w.ratio, 1u8)}%")
+        d.put_text(item, "status", status_word(w.ratio))
+        worst.push(item)
+    }
+    let worst_list = d.array(worst)
+    d.put(root, "worst_files", worst_list)
+    let thresholds = d.object()
+    d.put_text(thresholds, "healthy", "90%+")
+    d.put_text(thresholds, "warning", "70-89%")
+    d.put_text(thresholds, "critical", "<70%")
+    d.put(root, "thresholds", thresholds)
+    d.put_text(root, "message", "${icon} Overall adoption: ${overall}% (${status})")
+    root
+}
+
+fn suggest_pattern(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.syntax.Parser } fails { Stop } {
+    let file = arg_str(a, "file") ?? fail stop("Missing: file")
+    let with_similar = if arg_str(a, "codebase_root") is .Some(_root) { true } else { false }
+    let s = try { ground_core.patterns.suggest(file, with_similar)? } catch {
+        ground_core.styles.Stopped { message } => fail stop("Pattern analysis failed: ${message}")
+    }
+    let mappings: Vec<u64> = []
+    for m in s.mappings {
+        let item = d.object()
+        d.put_text(item, "from_value", m.from_value)
+        d.put_text(item, "to_token", m.to_token)
+        d.put_text(item, "confidence", "${fixed(m.confidence * 100.0, 0u8)}%")
+        let lines: Vec<u64> = []
+        for line in m.lines { lines.push(d.count(line)) }
+        let line_list = d.array(lines)
+        d.put(item, "lines", line_list)
+        d.put_text(item, "reason", m.reason)
+        mappings.push(item)
+    }
+    let similar: Vec<u64> = []
+    for f in s.similar {
+        let item = d.object()
+        d.put_text(item, "file", f.file)
+        d.put_text(item, "similarity", "${fixed(f.similarity * 100.0, 0u8)}%")
+        let tokens = d.texts(f.tokens)
+        d.put(item, "tokens_you_could_use", tokens)
+        similar.push(item)
+    }
+    let root = d.object()
+    d.put_text(root, "file", file)
+    d.put_count(root, "violations_count", s.violations)
+    let count = mappings.len()
+    let mapping_list = d.array(mappings)
+    d.put(root, "token_mappings", mapping_list)
+    let similar_list = d.array(similar)
+    d.put(root, "similar_files", similar_list)
+    d.put_text(root, "recommendation", s.recommendation)
+    d.put_text(root, "message", if s.violations == 0 { "No violations found - file is Canon compliant" } else { "Found ${s.violations} violations with ${count} token mappings" })
+    root
+}
+
+fn mine_patterns(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Stop } {
+    let directory = arg_str(a, "directory") ?? "."
+    let min = arg_u64(a, "min_occurrences") ?? 3
+    let report = try { ground_core.patterns.mine(directory, min)? } catch {
+        ground_core.styles.Stopped { message } => fail stop("Pattern mining failed: ${message}")
+    }
+    let root = d.object()
+    d.put_count(root, "files_analyzed", report.files)
+    d.put_count(root, "discovered_patterns_count", report.patterns.len())
+    let patterns: Vec<u64> = []
+    for p in report.patterns {
+        if patterns.len() == 20 { break }
+        let item = d.object()
+        d.put_text(item, "category", p.category)
+        d.put_text(item, "property", p.property)
+        d.put_text(item, "value", p.value)
+        d.put_count(item, "occurrences", p.occurrences)
+        d.put_bool(item, "should_tokenize", p.tokenize)
+        let sample: Vec<str> = []
+        for f in p.files {
+            if sample.len() == 3 { break }
+            sample.push(f.clone())
+        }
+        let files = d.texts(sample)
+        d.put(item, "files_sample", files)
+        patterns.push(item)
+    }
+    let pattern_list = d.array(patterns)
+    d.put(root, "discovered_patterns", pattern_list)
+    let clusters: Vec<u64> = []
+    for c in report.clusters {
+        if clusters.len() == 10 { break }
+        let item = d.object()
+        d.put_text(item, "category", c.category)
+        d.put_text(item, "representative", c.representative)
+        d.put_count(item, "total_occurrences", c.total)
+        d.put_count(item, "variant_count", c.values.len())
+        clusters.push(item)
+    }
+    let cluster_list = d.array(clusters)
+    d.put(root, "value_clusters", cluster_list)
+    let suggestions: Vec<u64> = []
+    for s in report.suggestions {
+        if suggestions.len() == 10 { break }
+        let item = d.object()
+        d.put_text(item, "name", s.name)
+        d.put_text(item, "value", s.value)
+        d.put_text(item, "category", s.category)
+        d.put_count(item, "occurrences", s.occurrences)
+        d.put_count(item, "impact_files", s.impact_files)
+        d.put_text(item, "confidence", "${fixed(s.confidence * 100.0, 0u8)}%")
+        suggestions.push(item)
+    }
+    let suggestion_list = d.array(suggestions)
+    d.put(root, "suggested_tokens", suggestion_list)
+    d.put_text(root, "message", if report.patterns.len() == 0 { "No patterns found with ${min} or more occurrences" } else { "Found ${report.patterns.len()} patterns, ${report.suggestions.len()} suggested tokens" })
+    root
+}
+
+fn explain(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Stop } {
+    let file = arg_str(a, "file") ?? fail stop("Missing required argument: file")
+    let cut = file.rfind("/") ?? 0
+    let dir = if file == "/" || file == "" { "." } else if cut == 0 { if file.starts_with("/") { "/" } else { "" } } else { file[0..cut].clone() }
+    let registry = try { ground_core.patterns.registry(dir)? } catch { ground_core.patterns.Bad { .. } => ground_core.patterns.empty() }
+    let context = registry.context_of(file)
+    let ignored = registry.ignores(file)
+    let drift = registry.drift_of(file)
+    let root = d.object()
+    d.put_text(root, "file", file)
+    d.put_bool(root, "ignored", ignored)
+    let status = "standard_analysis"
+    let message = "File has no special context - standard analysis applies"
+    if drift is .Some(index) {
+        let k = registry.known_drift[index]
+        let item = d.object()
+        d.put_text(item, "issue", k.issue)
+        d.put_text(item, "status", k.status)
+        d.put_text(item, "priority", k.priority)
+        d.put_text(item, "reason", k.reason)
+        d.put(root, "known_drift", item)
+        status = "known_drift"
+        message = "File has known drift: ${k.issue}"
+    } else { d.put_null(root, "known_drift") }
+    if ignored {
+        status = "path_ignored"
+        message = "File matches an ignore_paths pattern"
+    }
+    if context is .Some(index) {
+        let c = registry.contexts[index]
+        let item = d.object()
+        d.put_text(item, "name", c.name)
+        d.put_text(item, "reason", c.reason)
+        let paths = d.texts(c.paths)
+        d.put(item, "matched_paths", paths)
+        d.put(root, "context", item)
+        status = "context_excluded"
+        message = "File has context '${c.name}': ${c.reason}"
+    } else { d.put_null(root, "context") }
+    d.put_text(root, "status", status)
+    d.put_text(root, "message", message)
+    root
+}
+
+// ---- the symbol graph tools
+
+// Builds the graph of `directory` into `graphs` (one graph at most) for `query_dead`.
+// `build_time_ms` changes from run to run.
+pub fn build_graph(a: ground_core.json.Doc, mut graphs: Vec<ground_core.graph.Graph>, mut cache: ground_core.graph.Cache) -> Outcome needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } {
+    let directory = arg_str(a, "directory") ?? return refused("Missing required parameter: directory")
+    if kind(directory) == 0u8 { return refused("Directory not found: ${directory}") }
+    let start = ground_core.host.Host.now_ms()
+    let g = try { ground_core.graph.build(directory, mut cache)? } catch {
+        ground_core.graph.Bad { message } => return refused("Failed to build graph: ${message}")
+    }
+    let elapsed = ground_core.host.Host.now_ms() - start
+    let exports: u64 = 0
+    let imports: u64 = 0
+    let names: Map<str, bool> = Map.new()
+    let unique: u64 = 0
+    for f in g.files {
+        if f.ok_exports {
+            exports = exports + f.exports.len()
+            for e in f.exports {
+                if !names.contains(e.name) {
+                    names.insert(e.name.clone(), true)
+                    unique = unique + 1
+                }
+            }
+        }
+        if f.ok_imports { imports = imports + f.imports.len() }
+    }
+    let d = ground_core.json.new()
+    let root = d.object()
+    d.put_bool(root, "success", true)
+    d.put_text(root, "directory", directory)
+    let stats = d.object()
+    d.put_count(stats, "files", g.files.len())
+    d.put_count(stats, "exports", exports)
+    d.put_count(stats, "imports", imports)
+    d.put_count(stats, "unique_symbols", unique)
+    d.put_count(stats, "parse_errors", g.parse_errors)
+    d.put(root, "stats", stats)
+    let aliases: Vec<u64> = []
+    for alias in g.aliases {
+        let item = d.object()
+        d.put_text(item, "pattern", alias.pattern)
+        d.put_text(item, "target", alias.target)
+        aliases.push(item)
+    }
+    let alias_count = aliases.len()
+    let alias_list = d.array(aliases)
+    d.put(root, "path_aliases", alias_list)
+    d.put_count(root, "build_time_ms", elapsed)
+    let tail = if alias_count == 0 { "" } else { ", ${alias_count} path alias(es)" }
+    d.put_text(root, "message", "Graph built successfully. ${g.files.len()} files, ${exports} exports, ${imports} imports${tail}. Ready for ground_query_dead.")
+    d.root = root
+    while graphs.len() > 0 { let _ = try graphs.pop() }
+    graphs.push(g)
+    Outcome { ok: true, doc: d, error: "" }
+}
+
+fn framework_root(dir: str) -> str needs { ground_core.host.Host } {
+    let configs: Vec<str> = ["svelte.config.js", "svelte.config.ts", "next.config.js", "next.config.mjs", "next.config.ts", "vite.config.js", "vite.config.ts", "remix.config.js", "wrangler.toml", "wrangler.json"]
+    let current = dir.clone()
+    loop {
+        for name in configs {
+            if exists(raw_join(current, name)) { return current }
+        }
+        let package = raw_join(current, "package.json")
+        if exists(package) {
+            let read = ground_core.host.Host.read(package)
+            if read.error == "" && (read.text.contains("\"@sveltejs/kit\"") || read.text.contains("\"next\"") || read.text.contains("\"@remix-run/")) { return current }
+        }
+        current = ground_core.monorepo.parent(current) ?? break
+    }
+    dir.clone()
+}
+
+// An import of `name` in a file of the graph that the rules bind to `target`.
+fn imported(g: ground_core.graph.Graph, name: str, target: str) -> bool needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    for f in g.files {
+        if !f.ok_imports { continue }
+        for i in f.imports {
+            if i.name == name && ground_core.graph.resolves_to(g, i.from_module, target, f.path) { return true }
+        }
+    }
+    false
+}
+
+// An import of `name` goes to a file that exports it again from `original`.
+fn used_through_reexport(g: ground_core.graph.Graph, name: str, original: str) -> bool needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    for f in g.files {
+        if !f.ok_exports { continue }
+        let sources: Vec<str> = []
+        for e in f.exports {
+            if e.name == name && e.is_reexport {
+                if e.source is .Some(source) { sources.push(source.clone()) }
+            }
+        }
+        if sources.len() == 0 || !imported(g, name, f.path) { continue }
+        for source in sources {
+            if ground_core.graph.resolves_to(g, source, original, f.path) { return true }
+        }
+    }
+    false
+}
+
+const CONVENTIONS: str = " load GET POST PUT PATCH DELETE OPTIONS HEAD handle handleError handleFetch prerender trailingSlash csr ssr entries actions fallback getServerSideProps getStaticProps getStaticPaths generateMetadata generateStaticParams "
+
+// The unused exports of the graph that `build_graph` made. `query_time_ms` changes from run to
+// run; the files are in the order of the graph (the Rust engine gives the order of a hash map).
+pub fn query_dead(a: ground_core.json.Doc, graphs: Vec<ground_core.graph.Graph>) -> Outcome needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    if graphs.len() == 0 { return refused("No graph built. Run ground_build_graph first to build the symbol graph.") }
+    let g = graphs[0]
+    let raw = arg_bool(a, "raw", false)
+    let detection = ground_core.framework.detect(framework_root(g.root))
+    let d = ground_core.json.new()
+    let root = d.object()
+    d.put_text(root, "framework", detection.primary)
+    let filtered: u64 = 0
+    let dead: u64 = 0
+    if arg_str(a, "file") is .Some(file) {
+        let items: Vec<u64> = []
+        for f in g.files {
+            if f.path != file || !f.ok_exports { continue }
+            for e in f.exports {
+                if e.is_reexport || imported(g, e.name, file) { continue }
+                if !raw && CONVENTIONS.contains(" ${e.name} ") && detection.is_implicit_entry(file) {
+                    filtered = filtered + 1
+                    continue
+                }
+                let item = d.object()
+                d.put_text(item, "name", e.name)
+                d.put_text(item, "file", file)
+                d.put_count(item, "line", e.line)
+                d.put_text(item, "context", "export ${e.name}")
+                items.push(item)
+            }
+        }
+        dead = items.len()
+        d.put_text(root, "file", file)
+        d.put_count(root, "dead_export_count", dead)
+        let list = d.array(items)
+        d.put(root, "dead_exports", list)
+        d.put_text(root, "message", if dead == 0 { "All exports in ${file} are used." } else { "Found ${dead} dead export(s) in ${file}." })
+        if filtered > 0 {
+            d.put_count(root, "filtered_framework_exports", filtered)
+            d.put_text(root, "note", "Framework convention exports (load, GET, etc.) were filtered. Use raw=true to see all.")
+        }
+        d.root = root
+        return Outcome { ok: true, doc: d, error: "" }
+    }
+    let start = ground_core.host.Host.now_ms()
+    let total: u64 = 0
+    let by_file: Vec<u64> = []
+    for f in g.files {
+        if !f.ok_exports { continue }
+        let items: Vec<u64> = []
+        for e in f.exports {
+            if e.is_reexport { continue }
+            total = total + 1
+            if imported(g, e.name, f.path) || used_through_reexport(g, e.name, f.path) { continue }
+            if !raw && CONVENTIONS.contains(" ${e.name} ") && detection.is_implicit_entry(f.path) {
+                filtered = filtered + 1
+                continue
+            }
+            let item = d.object()
+            d.put_text(item, "name", e.name)
+            d.put_count(item, "line", e.line)
+            items.push(item)
+        }
+        if items.len() == 0 { continue }
+        dead = dead + items.len()
+        let entry = d.object()
+        d.put_text(entry, "file", f.path)
+        let list = d.array(items)
+        d.put(entry, "dead_exports", list)
+        by_file.push(entry)
+    }
+    d.put_count(root, "total_exports", total)
+    d.put_count(root, "dead_export_count", dead)
+    d.put_count(root, "files_with_dead_exports", by_file.len())
+    d.put_count(root, "files_analyzed", g.files.len())
+    d.put_count(root, "query_time_ms", ground_core.host.Host.now_ms() - start)
+    let files = by_file.len()
+    let file_list = d.array(by_file)
+    d.put(root, "by_file", file_list)
+    d.put_text(root, "message", if dead == 0 { "No dead exports found across ${g.files.len()} files (excluding ${filtered} framework conventions)." } else { "Found ${dead} dead export(s) across ${files} file(s). ${filtered} framework convention exports filtered." })
+    if filtered > 0 {
+        d.put_count(root, "filtered_framework_exports", filtered)
+        d.put_text(root, "note", "Framework exports (load, GET, handle, etc.) were filtered. Use raw=true to see all.")
+    }
+    d.root = root
+    Outcome { ok: true, doc: d, error: "" }
+}
+
+// The tools of the MCP server that need no registry and keep no state. `.None` for a name
+// that is not one of them.
+pub fn call(name: str, a: ground_core.json.Doc, mut cache: ground_core.graph.Cache) -> Option<Outcome> needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } {
+    if name == "ground_find_duplicate_functions" { return .Some(find_duplicate_functions(a)) }
+    if name == "ground_check_environment" { return .Some(check_environment(a)) }
+    if name == "ground_find_orphans" { return .Some(find_orphans(a)) }
+    if name == "ground_analyze" { return .Some(analyze(a)) }
+    if name == "ground_diff" { return .Some(diff(a)) }
+    let known: Vec<str> = ["ground_suggest_fix", "ground_find_dead_exports", "ground_verify_fix", "ground_find_drift", "ground_adoption_ratio", "ground_suggest_pattern", "ground_mine_patterns", "ground_explain"]
+    if !known.contains(name) { return .None }
+    let d = ground_core.json.new()
+    let root = try {
+        if name == "ground_suggest_fix" { suggest_fix(a, mut d)? }
+        else if name == "ground_find_dead_exports" { dead_exports(a, mut d, mut cache)? }
+        else if name == "ground_verify_fix" { verify_fix(a, mut d)? }
+        else if name == "ground_find_drift" { find_drift(a, mut d)? }
+        else if name == "ground_adoption_ratio" { adoption_ratio(a, mut d)? }
+        else if name == "ground_suggest_pattern" { suggest_pattern(a, mut d)? }
+        else if name == "ground_mine_patterns" { mine_patterns(a, mut d)? }
+        else { explain(a, mut d)? }
+    } catch { Stop { message } => return .Some(refused(message)) }
+    d.root = root
+    .Some(Outcome { ok: true, doc: d, error: "" })
+}

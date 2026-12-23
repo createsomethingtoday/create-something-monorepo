@@ -1,0 +1,235 @@
+namespace ground_core.imports
+
+// The imports, the exports and the export edges of a TypeScript, JavaScript or Svelte file, read
+// from the syntax tree. The rules are those of the Rust engine.
+
+pub struct Import {
+    // The imported names. A default import gives its local name. A namespace import gives none.
+    symbols: Vec<str>
+    source: str
+    is_type_only: bool
+    line: u64
+}
+
+pub struct Export {
+    name: str
+    is_reexport: bool
+    // The module of a re-export.
+    source: Option<str>
+    line: u64
+}
+
+// One exported name. An empty `source` is a binding of the file itself.
+pub struct Edge { source: str, imported: str, exported: str }
+
+pub struct Bad { message: str }
+
+// What one file gives. A part that cannot be read has `false` and no items.
+pub struct Facts {
+    ok_exports: bool
+    exports: Vec<Export>
+    ok_imports: bool
+    imports: Vec<Import>
+    edges: Vec<Edge>
+}
+
+struct Parsed { tree: ground_core.tree.Tree, source: str }
+
+// The tree of a file. `.None` for a Svelte file with no script of the wanted kind.
+fn parsed(extension: str, source: str, module_only: bool, what: str, none: str) -> Option<Parsed> needs { ground_core.syntax.Parser } fails { Bad } {
+    let text = source.clone()
+    let lang = ground_core.syntax.JAVASCRIPT
+    if extension == "svelte" {
+        let scripts = try { ground_core.functions.svelte_scripts(source, module_only)? } catch {
+            ground_core.functions.ParseError { message } => fail Bad { message: message }
+        }
+        let .Some(script) = scripts else { return .None }
+        text = script
+        lang = ground_core.syntax.TYPESCRIPT
+    } else if extension == "tsx" {
+        lang = ground_core.syntax.TSX
+    } else if extension == "ts" {
+        lang = ground_core.syntax.TYPESCRIPT
+    }
+    let tree = ground_core.tree.typescript(lang, text) ?? fail Bad { message: none.clone() }
+    if tree.has_error() { fail Bad { message: "Syntax errors prevent complete ${what} analysis" } }
+    .Some(Parsed { tree: tree, source: text })
+}
+
+fn quote(c: u8) -> bool { c == 34u8 || c == 39u8 }
+
+fn unquoted(text: str) -> str {
+    let a: u64 = 0
+    let b = text.len()
+    while a < b && quote(text.byte(a)) { a = a + 1 }
+    while b > a && quote(text.byte(b - 1)) { b = b - 1 }
+    text[a..b].clone()
+}
+
+// The name of an import or export specifier: its `name` field, or its first identifier.
+fn specifier_name(t: ground_core.tree.Tree, source: str, i: u64) -> Option<str> {
+    if t.field(i, "name") is .Some(n) { return .Some(t.text(source, n)) }
+    for c in t.children(i) {
+        if t.nodes[c].kind == "identifier" { return .Some(t.text(source, c)) }
+    }
+    .None
+}
+
+fn import_of(t: ground_core.tree.Tree, source: str, i: u64) -> Option<Import> {
+    let symbols: Vec<str> = []
+    let from = ""
+    let type_only = false
+    for c in t.children(i) {
+        let kind = t.nodes[c].kind.clone()
+        if kind == "import_clause" {
+            if t.text(source, c).starts_with("type") { type_only = true }
+            for inner in t.children(c) {
+                if t.nodes[inner].kind == "named_imports" {
+                    for s in t.children(inner) {
+                        if t.nodes[s].kind != "import_specifier" { continue }
+                        if specifier_name(t, source, s) is .Some(name) { symbols.push(name) }
+                    }
+                } else if t.nodes[inner].kind == "identifier" {
+                    symbols.push(t.text(source, inner))
+                }
+            }
+        } else if kind == "string" || kind == "string_fragment" {
+            from = unquoted(t.text(source, c))
+        }
+    }
+    if from == "" {
+        if t.field(i, "source") is .Some(s) { from = unquoted(t.text(source, s)) }
+    }
+    if from == "" { return .None }
+    .Some(Import { symbols: symbols, source: from, is_type_only: type_only, line: t.nodes[i].row + 1 })
+}
+
+fn imports_in(p: Parsed) -> Vec<Import> {
+    let out: Vec<Import> = []
+    for i in 0..p.tree.nodes.len() {
+        if p.tree.nodes[i].kind != "import_statement" { continue }
+        let .Some(found) = import_of(p.tree, p.source, i) else { continue }
+        out.push(found)
+    }
+    out
+}
+
+fn declares(kind: str) -> bool {
+    kind == "function_declaration" || kind == "generator_function_declaration" || kind == "class_declaration"
+        || kind == "interface_declaration" || kind == "type_alias_declaration" || kind == "enum_declaration"
+}
+
+// The exports of one export statement.
+fn statement_exports(t: ground_core.tree.Tree, source: str, i: u64, mut out: Vec<Export>) {
+    let line = t.nodes[i].row + 1
+    let from: Option<str> = .None
+    let re = false
+    if t.field(i, "source") is .Some(s) {
+        from = .Some(unquoted(t.text(source, s)))
+        re = true
+    }
+    for c in t.children(i) {
+        let kind = t.nodes[c].kind.clone()
+        if kind == "export_clause" {
+            for s in t.children(c) {
+                if t.nodes[s].kind != "export_specifier" { continue }
+                let .Some(name) = specifier_name(t, source, s) else { continue }
+                out.push(Export { name: name, is_reexport: re, source: from.clone(), line: line })
+            }
+        } else if declares(kind) {
+            if t.field(c, "name") is .Some(n) {
+                out.push(Export { name: t.text(source, n), is_reexport: false, source: .None, line: line })
+            }
+        } else if kind == "lexical_declaration" {
+            for d in t.children(c) {
+                if t.nodes[d].kind != "variable_declarator" { continue }
+                if t.field(d, "name") is .Some(n) {
+                    out.push(Export { name: t.text(source, n), is_reexport: false, source: .None, line: line })
+                }
+            }
+        }
+    }
+}
+
+fn exports_in(p: Parsed) -> Vec<Export> {
+    let out: Vec<Export> = []
+    for i in 0..p.tree.nodes.len() {
+        if p.tree.nodes[i].kind == "export_statement" { statement_exports(p.tree, p.source, i, mut out) }
+    }
+    out
+}
+
+// The export edges of the top-level export statements.
+fn edges_in(p: Parsed) -> Vec<Edge> {
+    let t = p.tree
+    let out: Vec<Edge> = []
+    for i in t.children(0) {
+        if !t.nodes[i].named || t.nodes[i].kind != "export_statement" { continue }
+        let from = ""
+        if t.field(i, "source") is .Some(s) { from = unquoted(t.text(p.source, s)) }
+        let has_clause = false
+        for c in t.children(i) {
+            if t.nodes[c].kind == "export_clause" { has_clause = true }
+        }
+        if from == "" && !has_clause {
+            let own: Vec<Export> = []
+            statement_exports(t, p.source, i, mut own)
+            for e in own { out.push(Edge { source: "", imported: e.name.clone(), exported: e.name.clone() }) }
+        }
+        for c in t.children(i) {
+            if t.nodes[c].kind == "*" {
+                out.push(Edge { source: from.clone(), imported: "*", exported: "*" })
+            } else if t.nodes[c].kind == "export_clause" {
+                for s in t.children(c) {
+                    if !t.nodes[s].named { continue }
+                    let .Some(n) = t.field(s, "name") else { continue }
+                    let alias = t.field(s, "alias") ?? n
+                    out.push(Edge { source: from.clone(), imported: t.text(p.source, n), exported: t.text(p.source, alias) })
+                }
+            }
+        }
+    }
+    out
+}
+
+// The exports of a file. A Svelte file gives the exports of its module scripts only.
+pub fn exports(extension: str, source: str) -> Vec<Export> needs { ground_core.syntax.Parser } fails { Bad } {
+    let .Some(p) = parsed(extension, source, true, "export", "Failed to parse file")? else { return [] }
+    exports_in(p)
+}
+
+pub fn imports(extension: str, source: str) -> Vec<Import> needs { ground_core.syntax.Parser } fails { Bad } {
+    let .Some(p) = parsed(extension, source, false, "import", "Failed to parse file")? else { return [] }
+    imports_in(p)
+}
+
+pub fn edges(extension: str, source: str) -> Vec<Edge> needs { ground_core.syntax.Parser } fails { Bad } {
+    let .Some(p) = parsed(extension, source, true, "barrel", "Cannot parse barrel")? else { return [] }
+    edges_in(p)
+}
+
+// All the parts of one file, with one parse for a file that is not a Svelte file.
+pub fn facts(extension: str, source: str) -> Facts needs { ground_core.syntax.Parser } {
+    let out = Facts { ok_exports: false, exports: [], ok_imports: false, imports: [], edges: [] }
+    if extension == "svelte" {
+        try {
+            out.exports = exports(extension, source)?
+            out.edges = edges(extension, source)?
+            out.ok_exports = true
+        } catch { Bad { .. } => {} }
+        try {
+            out.imports = imports(extension, source)?
+            out.ok_imports = true
+        } catch { Bad { .. } => {} }
+        return out
+    }
+    try {
+        let .Some(p) = parsed(extension, source, false, "export", "Failed to parse file")? else { return out }
+        out.exports = exports_in(p)
+        out.imports = imports_in(p)
+        out.edges = edges_in(p)
+        out.ok_exports = true
+        out.ok_imports = true
+    } catch { Bad { .. } => {} }
+    out
+}

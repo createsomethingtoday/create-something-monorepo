@@ -1,0 +1,85 @@
+namespace ground_core.usage_tests
+
+// The expected values are those of the Rust engine for the same text.
+
+fn found(content: str) -> Vec<ground_core.usage.Location> {
+    let out: Vec<ground_core.usage.Location> = []
+    ground_core.usage.scan("deadFn", "a.ts", content, mut out)
+    out
+}
+
+test "a symbol is found only as a word" {
+    assert ground_core.usage.contains_symbol("deadFn()", "deadFn")
+    assert ground_core.usage.contains_symbol("x = _deadFn", "deadFn")
+    assert !ground_core.usage.contains_symbol("xdeadFn deadFn2", "deadFn")
+    assert !ground_core.usage.contains_symbol("nothing", "deadFn")
+}
+
+test "after a character of more than one byte, the neighbor check is that of the Rust engine" {
+    // The Rust engine counts characters at a byte position, so it does not find these.
+    assert !ground_core.usage.contains_symbol("café deadFn", "deadFn")
+    assert !ground_core.usage.contains_symbol("éééé adeadFn; deadFn", "deadFn")
+}
+
+test "each line is a definition, a type-only use or a use" {
+    let l = found("export function deadFn() {}\r\nconst x: deadFn = 1\n  let y = cond ? deadFn : 2;\nxdeadFn deadFn2 _deadFn\n")
+    assert l.len() == 4
+    assert l[0].kind == ground_core.usage.Kind.Definition && l[0].line == 1 && l[0].column == 16
+    assert l[0].context == "export function deadFn() {}"
+    assert l[1].kind == ground_core.usage.Kind.TypeOnly && l[1].column == 9
+    assert l[2].kind == ground_core.usage.Kind.Usage && l[2].line == 3 && l[2].column == 17
+    assert l[2].context == "let y = cond ? deadFn : 2;"
+    assert l[3].kind == ground_core.usage.Kind.Usage && l[3].column == 1
+    let c = ground_core.usage.counts(l)
+    assert c.total == 4 && c.definitions == 1 && c.type_only == 1 && c.usages == 2
+}
+
+test "only code files are searched, and some directory names are not" {
+    assert ground_core.usage.is_code_file("src/a.ts") && ground_core.usage.is_code_file("a.b.svelte")
+    assert !ground_core.usage.is_code_file("a.md") && !ground_core.usage.is_code_file(".ts") && !ground_core.usage.is_code_file("src.ts/readme")
+    assert ground_core.usage.skips_name(".git") && ground_core.usage.skips_name("node_modules") && !ground_core.usage.skips_name("src")
+    assert ground_core.usage.join(".", "a.ts") == "./a.ts" && ground_core.usage.join("src/", "a.ts") == "src/a.ts"
+}
+
+fn record(content: str) -> ground_core.evidence.Usage {
+    let l = found(content)
+    let c = ground_core.usage.counts(l)
+    ground_core.evidence.Usage { id: "id-1", symbol: "deadFn", search_path: "src", locations: l, counts: c, computed_at: "2026-12-23T02:53:11.428005Z" }
+}
+
+test "the use count record has the JSON text of the Rust engine" {
+    let json = ground_core.evidence.usage_to_json(record("export function deadFn() {}\n"))
+    assert json == "{\"id\":\"id-1\",\"symbol\":\"deadFn\",\"search_path\":\"src\",\"usage_count\":1,\"definition_count\":1,\"actual_usage_count\":0,\"type_only_count\":0,\"locations\":[{\"file\":\"a.ts\",\"line\":1,\"column\":16,\"context\":\"export function deadFn() {}\",\"is_definition\":true,\"usage_type\":\"Definition\"}],\"computed_at\":\"2026-12-23T02:53:11.428005Z\"}"
+    let back = try { ground_core.evidence.usage_from_json(json)? } catch { _ => record("") }
+    assert ground_core.evidence.usage_to_json(back) == json
+}
+
+fn decide(stored: ground_core.evidence.Usage, now: str) -> str {
+    try {
+        let ask = ground_core.claims.ClaimRequest { reason: "not used", claim_id: "claim-1", claimed_at: "t" }
+        let c = ground_core.claims.no_existence(stored, found(now), ask)?
+        "claim ${c.id()} for ${c.symbol} with ${c.usage_count} uses"
+    } catch { e => e.text() }
+}
+
+test "a symbol with only a definition can be claimed as dead code" {
+    let text = "export function deadFn() {}\n"
+    assert decide(record(text), text) == "claim claim-1 for deadFn with 0 uses"
+    assert decide(record(""), "") == "claim claim-1 for deadFn with 0 uses"
+}
+
+test "a use refuses the dead-code claim" {
+    // A line that starts with `deadFn(` is a definition for the Rust engine, so the use is in an assignment.
+    let text = "export function deadFn() {}\nlet x = deadFn()\n"
+    assert decide(record(text), text) == "Evidence contradicts claim: 'deadFn' has 1 actual usages (plus 1 definitions), which meets the minimum of 1"
+}
+
+test "a changed search result makes the use count stale" {
+    let stale = "Evidence is stale: search results changed for 'deadFn' under \"src\". Recompute the evidence before making this claim"
+    assert decide(record(""), "export function deadFn() {}\n") == stale
+    assert decide(record("export function deadFn() {}\n"), "\nexport function deadFn() {}\n") == stale
+}
+
+test "no use count, no dead-code claim" {
+    assert ground_core.claims.no_usage_evidence("deadFn").text() == "No evidence found for existence. Run: ground count uses deadFn"
+}

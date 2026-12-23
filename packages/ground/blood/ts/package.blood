@@ -1,0 +1,22 @@
+/// tree-sitter for Ground: the C parsers and one flat-table call. The only package with C code.
+Package {
+    name: "ground_ts"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "ground_core", source: .Path { path: "../core" } }]
+    ffi: Ffi {
+        symbols: ["gts_*"]
+        common: Link {
+            c_sources: [
+                "c/gts_shim.c", "c/gts_runtime.c",
+                "c/gts_typescript_parser.c", "c/gts_typescript_scanner.c",
+                "c/gts_tsx_parser.c", "c/gts_tsx_scanner.c",
+                "c/gts_javascript_parser.c", "c/gts_javascript_scanner.c",
+                "c/gts_rust_parser.c", "c/gts_rust_scanner.c",
+                "c/gts_python_parser.c", "c/gts_python_scanner.c"
+            ]
+            include_dirs: ["vendor/runtime/include", "vendor/runtime/src", "vendor/typescript/typescript/src"]
+            c_flags: ["-O2", "-std=c11", "-w"]
+        }
+    }
+}

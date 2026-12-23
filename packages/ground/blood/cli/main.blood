@@ -1,0 +1,1165 @@
+namespace ground_cli
+
+// The `ground` command. This file reads the arguments, the files and the registry, and prints.
+// Each decision is in `ground_core`.
+
+// `out` is the text that the command printed before it failed.
+struct Failure { message: str, code: u8, out: str = "" }
+
+struct Args {
+    db: str
+    words: Vec<str>
+    version: bool
+    help: bool
+}
+
+fn parse_args(raw: Vec<str>) -> Args fails { Failure } {
+    let out = Args { db: ".ground/registry.db", words: [], version: false, help: false }
+    let i: u64 = 0
+    let command_seen = false
+    while i < raw.len() {
+        let a = raw[i].clone()
+        if a == "--db" {
+            if i + 1 >= raw.len() { fail Failure { message: "error: a value is required for '--db <DB>' but none was supplied", code: 2 } }
+            out.db = raw[i + 1].clone()
+            i = i + 2
+        } else if a.starts_with("--db=") {
+            out.db = a[5..a.len()].clone()
+            i = i + 1
+        } else if a == "--cache" || a == "--no-cache" {
+            i = i + 1
+        } else if !command_seen && (a == "--version" || a == "-V") {
+            out.version = true
+            i = i + 1
+        } else if a == "--help" || a == "-h" {
+            out.help = true
+            i = i + 1
+        } else {
+            command_seen = true
+            out.words.push(move a)
+            i = i + 1
+        }
+    }
+    out
+}
+
+const HELP: str = r#"Grounded claims for code. You can't claim something until you've checked it.
+
+Usage: ground [OPTIONS] <COMMAND>
+
+Commands in the Blood build:
+  build-info  Print immutable build provenance for this Ground binary
+  init        Initialize ground in current directory
+  compare     Compare two files for similarity
+  count       Count uses of a symbol
+  check       Check connections of a module, or the environment safety of an entry point
+  find        Find problems in your code (duplicates, duplicate-functions, dead-code, dead-exports)
+  suggest     Suggest how to fix a duplication
+  claim       Make a claim (only works if you've checked first)
+  status      Show what's been checked
+
+Options:
+      --cache     Accepted; the Blood build has no process-local cache yet
+      --no-cache  Accepted
+      --db <DB>   Path to registry database [default: .ground/registry.db]
+  -h, --help      Print help
+  -V, --version   Print version
+"#
+
+fn percent(x: f64, decimals: u8) -> str {
+    let s = ""
+    std.text.push_f64_ties_even(mut s, x * 100.0, decimals)
+    s
+}
+
+fn read_source(path: str) -> str needs { std.sys.Fs } fails { Failure } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        _ => fail Failure { message: "Error: Computation error: File not found: ${path}", code: 1 }
+    }
+}
+
+fn registry_failure(e: ground_cli.registry.RegistryError) -> Failure {
+    Failure { message: "Error: Registry error: ${e.message}", code: 1 }
+}
+
+fn open_registry(db_path: str) -> bsqlite.Database needs { std.sys.Fs } fails { Failure } {
+    let parent = std.path.parent(db_path) ?? ""
+    if parent != "" {
+        try { std.sys.Fs.make_dir_all(parent)? } catch {
+            _ => fail Failure { message: "Error: IO error: cannot create ${parent}", code: 1 }
+        }
+    }
+    try { ground_cli.registry.open(db_path)? } catch {
+        ground_cli.registry.RegistryError { message } => fail Failure { message: "Error: Registry error: ${message}", code: 1 }
+    }
+}
+
+fn compute(file_a: str, file_b: str) -> ground_core.claims.Current needs { std.sys.Fs, ground_core.syntax.Parser } fails { Failure } {
+    let a = read_source(file_a)?
+    let b = read_source(file_b)?
+    let extension = std.path.extension(file_a) ?? ""
+    ground_core.claims.Current {
+        scores: ground_core.similarity.scores(a, b, extension)
+        hash_a: ground_core.similarity.content_hash(a)
+        hash_b: ground_core.similarity.content_hash(b)
+    }
+}
+
+fn new_id() -> str needs { std.sys.Random } fails { Failure } {
+    try { std.Uuid.v4()?.text() } catch {
+        _ => fail Failure { message: "Error: no random numbers for an id", code: 1 }
+    }
+}
+
+fn build_info(json: bool) -> str {
+    if json {
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"name\":\"ground\",\"version\":")
+        std.json.push_str(mut out, ground_cli.build.VERSION)
+        out.push_str(",\"source_sha\":")
+        std.json.push_str(mut out, ground_cli.build.SOURCE_SHA)
+        out.push_str(",\"target_triple\":")
+        std.json.push_str(mut out, ground_cli.build.TARGET_TRIPLE)
+        out.push_str(",\"receipt_schema_version\":")
+        std.json.push_str(mut out, ground_cli.build.RECEIPT_SCHEMA_VERSION)
+        out.push_str(",\"engine\":")
+        std.json.push_str(mut out, ground_cli.build.ENGINE)
+        out.push_str("}\n")
+        return out.to_str() ?? ""
+    }
+    "Ground ${ground_cli.build.VERSION}\n  Source SHA: ${ground_cli.build.SOURCE_SHA}\n  Target: ${ground_cli.build.TARGET_TRIPLE}\n  Receipt schema: ${ground_cli.build.RECEIPT_SCHEMA_VERSION}\n  Engine: ${ground_cli.build.ENGINE}\n"
+}
+
+// Computes the similarity of two files and records it.
+fn measure_similarity(db_path: str, file_a: str, file_b: str) -> ground_core.evidence.Similarity needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } fails { Failure } {
+    let db = open_registry(db_path)?
+    defer bsqlite.Database.close(move db)
+    record_pair(mut db, file_a, file_b)?
+}
+
+fn record_pair(mut db: bsqlite.Database, file_a: str, file_b: str) -> ground_core.evidence.Similarity needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } fails { Failure } {
+    let c = compute(file_a, file_b)?
+    let now = std.time.wall_ns()
+    let evidence = ground_core.evidence.Similarity {
+        id: new_id()?
+        file_a: file_a.clone()
+        file_b: file_b.clone()
+        similarity: c.scores.similarity
+        token_overlap: c.scores.token_overlap
+        line_similarity: c.scores.line_similarity
+        ast_similarity: c.scores.ast_similarity
+        hash_a: c.hash_a.clone()
+        hash_b: c.hash_b.clone()
+        computed_at: ground_core.clock.rfc3339(now, true)
+    }
+    try { ground_cli.registry.record_similarity(mut db, evidence, ground_core.clock.rfc3339(now, false))? } catch {
+        ground_cli.registry.RegistryError { message } => fail Failure { message: "Error: Registry error: ${message}", code: 1 }
+    }
+    evidence
+}
+
+fn compare(db_path: str, file_a: str, file_b: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } fails { Failure } {
+    let evidence = measure_similarity(db_path, file_a, file_b)?
+    let out = "Compared ${file_a} ↔ ${file_b}\n\n"
+    out.push("  Similarity:  ${percent(evidence.similarity, 1)}%\n")
+    if evidence.ast_similarity is .Some(ast) { out.push("  Structure:   ${percent(ast, 1)}%\n") }
+    out.push("  Evidence ID: ${evidence.id}\n\n")
+    let threshold = percent(ground_core.claims.DRY_SIMILARITY, 0)
+    if evidence.similarity >= ground_core.claims.DRY_SIMILARITY {
+        out.push("  This looks like a duplicate (${threshold}%+ threshold).\n")
+        out.push("  You can now run: ground claim duplicate ${file_a} ${file_b} \"reason\"\n")
+    } else {
+        out.push("  Not similar enough to be a duplicate (below ${threshold}%).\n")
+    }
+    out
+}
+
+fn suggest(db_path: str, file_a: str, file_b: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser, ground_core.connectivity.Tree } fails { Failure } {
+    let evidence = measure_similarity(db_path, file_a, file_b)?
+    let out = "Suggestion for ${file_a} ↔ ${file_b}\n\n  Similarity: ${percent(evidence.similarity, 1)}%\n\n"
+    if ground_core.monorepo.in_workspace(file_a) || ground_core.monorepo.in_workspace(file_b) {
+        // The Rust engine has no specific suggestion for a pattern: it gives the task command.
+        out.push("  No specific suggestion for this pattern.\n")
+        out.push("  To create a task: ${ground_core.monorepo.linear_command(file_a, file_b, evidence.similarity, percent(evidence.similarity, 0))}\n")
+    } else {
+        out.push("  Not in a recognized monorepo.\n  Run from the monorepo root for specific suggestions.\n")
+    }
+    out
+}
+
+struct ClaimResult { text: str, code: u8 }
+
+struct DuplicateOptions { path: str, threshold: f64, extensions: Vec<str>, max_files: u64, smart: bool, monorepo: bool }
+
+fn bad_value(value: str, option: str, why: str) -> Failure {
+    Failure { message: "error: invalid value '${value}' for '${option}': ${why}\n\nFor more information, try '--help'.", code: 2 }
+}
+
+fn duplicate_options(w: Vec<str>) -> DuplicateOptions fails { Failure } {
+    let out = DuplicateOptions { path: ".", threshold: 0.75, extensions: [], max_files: 500, smart: false, monorepo: false }
+    let extensions = "ts,tsx,js,jsx,svelte,rs"
+    let paths: u64 = 0
+    let i: u64 = 2
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        if a == "-s" || a == "--smart" { out.smart = true; continue }
+        if a == "--linear" { continue }
+        if a == "-m" || a == "--monorepo" { out.monorepo = true; continue }
+        let name = ""
+        let value = ""
+        for option in ["--threshold", "--extensions", "--max-files"] {
+            if a == option {
+                value = next_value(w, i, option, ["-s", "--smart", "--linear", "-m", "--monorepo", "--threshold", "--extensions", "--max-files"])?
+                name = option.clone()
+                i = i + 1
+            } else if a.starts_with("${option}=") {
+                name = option.clone()
+                value = a[option.len() + 1..a.len()].clone()
+            }
+        }
+        if name == "--threshold" {
+            out.threshold = threshold_value(value)?
+        } else if name == "--extensions" {
+            extensions = value
+        } else if name == "--max-files" {
+            out.max_files = count_value(value, "--max-files <MAX_FILES>")?
+        } else if a.starts_with("-") {
+            fail usage("unexpected argument '${a}' found")
+        } else {
+            if paths == 1 { fail usage("unexpected argument '${a}' found") }
+            out.path = a
+            paths = 1
+        }
+    }
+    for part in std.text.split(extensions, ",") { out.extensions.push(ground_core.usage.trim(part)) }
+    out
+}
+
+fn doctor(w: Vec<str>) -> ClaimResult needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Failure } {
+    let given = "."
+    let json = false
+    let expected: Option<str> = .None
+    let paths: u64 = 0
+    let i: u64 = 1
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        if a == "--json" { json = true }
+        else if a == "--expected-source-sha" {
+            expected = .Some(next_value(w, i, "--expected-source-sha", ["--json", "--expected-source-sha"])?)
+            i = i + 1
+        } else if a.starts_with("--expected-source-sha=") { expected = .Some(a[22..a.len()].clone()) }
+        else if a.starts_with("-") || paths == 1 { fail usage("unexpected argument '${a}' found") }
+        else {
+            given = a
+            paths = 1
+        }
+    }
+    let directory = ground_core.environment.Paths.resolve(given) ?? fail Failure { message: "Error: doctor target ${given} is unavailable: No such file or directory (os error 2); provide an existing repository or package directory", code: 1 }
+    if ground_core.connectivity.Tree.kind(directory) != ground_core.connectivity.DIR { fail Failure { message: "Error: doctor target ${directory} must be a directory", code: 1 } }
+    if expected is .Some(sha) {
+        let hex = sha.len() == 40
+        for k in 0..sha.len() {
+            let c = sha.byte(k)
+            if !((c >= 48u8 && c <= 57u8) || (c >= 97u8 && c <= 102u8) || (c >= 65u8 && c <= 70u8)) { hex = false }
+        }
+        if !hex { fail Failure { message: "Error: --expected-source-sha must be a 40-character hexadecimal commit SHA", code: 1 } }
+        if std.text.ascii_lower_str(sha) != std.text.ascii_lower_str(ground_cli.build.SOURCE_SHA) {
+            fail Failure { message: "Error: Ground source SHA mismatch: expected ${sha}, binary reports ${ground_cli.build.SOURCE_SHA}; select or rebuild the intended binary", code: 1 }
+        }
+    }
+    let config = try { ground_core.config.load_for_path(directory)? } catch {
+        ground_core.config.Bad { message } => fail Failure { message: "Error: ${message}", code: 1 },
+    }
+    let hash = ground_core.similarity.content_hash(config.policy_json())
+    let workspace = ground_core.monorepo.workspace(directory)
+    if !json {
+        let out = "Ground doctor: PASS\n  Version: ${ground_cli.build.VERSION}\n  Policy SHA-256: ${hash}\n"
+        if workspace is .Some(found) { out.push("  Workspace packages: ${found.packages}\n  Workspace dependencies: ${found.dependencies}\n") }
+        return ClaimResult { text: out, code: 0 }
+    }
+    let d = ground_core.json.new()
+    let root = d.object()
+    d.put_text(root, "verification_status", "PASS")
+    let build = d.object()
+    d.put_text(build, "name", "ground")
+    d.put_text(build, "version", ground_cli.build.VERSION)
+    d.put_text(build, "source_sha", ground_cli.build.SOURCE_SHA)
+    d.put_text(build, "target_triple", ground_cli.build.TARGET_TRIPLE)
+    d.put_text(build, "receipt_schema_version", ground_cli.build.RECEIPT_SCHEMA_VERSION)
+    d.put_text(build, "engine", ground_cli.build.ENGINE)
+    d.put(root, "build", build)
+    let provenance = d.object()
+    if expected is .Some(sha) {
+        d.put_text(provenance, "expected_source_sha", sha)
+        d.put_bool(provenance, "source_sha_matches", true)
+    } else {
+        d.put_null(provenance, "expected_source_sha")
+        d.put_null(provenance, "source_sha_matches")
+    }
+    d.put_bool(provenance, "attestation_verified", false)
+    d.put(root, "provenance", provenance)
+    let policy = d.object()
+    if config.source == "" { d.put_null(policy, "source") } else { d.put_text(policy, "source", config.source) }
+    d.put_text(policy, "sha256", hash)
+    d.put_text(policy, "version", "1")
+    d.put(root, "policy", policy)
+    if workspace is .Some(found) {
+        let item = d.object()
+        d.put_text(item, "root", found.root)
+        d.put_bool(item, "is_create_something", found.create_something)
+        d.put_count(item, "packages", found.packages)
+        d.put_count(item, "dependencies", found.dependencies)
+        d.put(root, "workspace", item)
+    } else {
+        d.put_null(root, "workspace")
+    }
+    ClaimResult { text: "${d.show(root, true)}\n", code: 0 }
+}
+
+struct FunctionOptions { path: str, threshold: f64, max_files: u64, exclude_tests: bool, min_lines: Option<u64> }
+
+fn count_value(value: str, option: str) -> u64 fails { Failure } {
+    try { std.text.parse_u64(value)? } catch {
+        std.Malformed { .. } => fail bad_value(value, option, "invalid digit found in string"),
+        std.Overflow { .. } => fail bad_value(value, option, "number too large to fit in target type"),
+    }
+}
+
+fn threshold_value(value: str) -> f64 fails { Failure } {
+    let why = "similarity threshold must be a finite number between 0.0 and 1.0"
+    let t = try { std.num.parse_f64(value)? } catch { std.Malformed { .. } => fail bad_value(value, "--threshold <THRESHOLD>", why) }
+    if !(t >= 0.0 && t <= 1.0) { fail bad_value(value, "--threshold <THRESHOLD>", why) }
+    t
+}
+
+// The value of `option` at `w[i]`, with the errors that the Rust build gives for a value that starts with a hyphen.
+fn next_value(w: Vec<str>, i: u64, option: str, known: Vec<str>) -> str fails { Failure } {
+    let label = std.text.replace(std.text.ascii_upper_str(option[2..option.len()].clone()), "-", "_")
+    let missing = usage("a value is required for '${option} <${label}>' but none was supplied")
+    if i >= w.len() { fail missing }
+    let value = w[i].clone()
+    if value.starts_with("-") {
+        for k in known {
+            if k == value { fail missing }
+        }
+        fail usage("unexpected argument '${value}' found")
+    }
+    value
+}
+
+fn function_options(w: Vec<str>) -> FunctionOptions fails { Failure } {
+    let out = FunctionOptions { path: ".", threshold: 0.8, max_files: 200, exclude_tests: false, min_lines: .None }
+    let paths: u64 = 0
+    let i: u64 = 2
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        if a == "--exclude-tests" { out.exclude_tests = true; continue }
+        let name = ""
+        let value = ""
+        for option in ["--threshold", "--max-files", "--min-lines"] {
+            if a == option {
+                value = next_value(w, i, option, ["--exclude-tests", "--threshold", "--max-files", "--min-lines"])?
+                name = option.clone()
+                i = i + 1
+            } else if a.starts_with("${option}=") {
+                name = option.clone()
+                value = a[option.len() + 1..a.len()].clone()
+            }
+        }
+        if name == "--threshold" { out.threshold = threshold_value(value)? }
+        else if name == "--max-files" { out.max_files = count_value(value, "--max-files <MAX_FILES>")? }
+        else if name == "--min-lines" { out.min_lines = .Some(count_value(value, "--min-lines <MIN_LINES>")?) }
+        else if a.starts_with("-") || paths == 1 { fail usage("unexpected argument '${a}' found") }
+        else {
+            out.path = a
+            paths = 1
+        }
+    }
+    out
+}
+
+struct Sized { path: str, len: u64 }
+
+// The files below `dir` with one of the extensions and at least `min` bytes, in the order of the OS.
+fn collect_files(dir: str, extensions: Vec<str>, min: u64, mut out: Vec<Sized>) needs { std.sys.Fs, std.os.Libc } {
+    let entries = try { entries_of(dir)? } catch { std.os.Errno { .. } => return }
+    for entry in entries {
+        let name = entry.name
+        if name.starts_with(".") || name == "node_modules" || name == "target" || name == "dist" || name == "build" || name == "__pycache__" { continue }
+        let path = ground_core.usage.join(dir, name)
+        let info = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? } catch { std.sys.IoError { .. } => continue }
+        if info.kind is .Dir {
+            collect_files(path, extensions, min, mut out)
+        } else if info.kind is .File {
+            let extension = ground_core.usage.extension(path)
+            let wanted = false
+            for e in extensions {
+                if e == extension { wanted = true }
+            }
+            if wanted && info.len >= min { out.push(Sized { path: path, len: info.len }) }
+        }
+    }
+}
+
+// The functions of each file. A file that cannot be read or parsed stops the analysis.
+fn functions_of(paths: Vec<str>, printed: str) -> Vec<ground_core.functions.FileFunctions> needs { std.sys.Fs, ground_core.syntax.Parser } fails { Failure } {
+    let out: Vec<ground_core.functions.FileFunctions> = []
+    for path in paths {
+        let content = try { read_code(path)? } catch {
+            Failure { message, .. } => fail Failure { message: std.text.replace(message, "Computation error: ", ""), code: 1, out: printed.clone() }
+        }
+        let functions = try { ground_core.functions.extract(ground_core.usage.extension(path), content)? } catch {
+            ground_core.functions.ParseError { message } => fail Failure { message: "Error: Parse error in ${path}: ${message}", code: 1, out: printed.clone() }
+        }
+        out.push(ground_core.functions.FileFunctions { path: path.clone(), functions: functions })
+    }
+    out
+}
+
+fn find_duplicate_functions(o: FunctionOptions) -> ClaimResult needs { std.sys.Fs, std.os.Libc, ground_core.syntax.Parser } fails { Failure } {
+    let out = "Finding duplicate functions in ${o.path}\n  Threshold: ${percent(o.threshold, 0)}%\n"
+    if o.exclude_tests { out.push("  Excluding test files\n") }
+    if o.min_lines is .Some(min) { out.push("  Min function lines: ${min}\n") }
+    out.push("\n")
+    let files: Vec<Sized> = []
+    collect_files(o.path, ["ts", "tsx", "js", "jsx"], 100, mut files)
+    let checked = if files.len() > o.max_files { o.max_files } else { files.len() }
+    out.push("Checking ${checked} files...\n\n")
+    let paths: Vec<str> = []
+    for i in 0..checked {
+        if !(o.exclude_tests && ground_core.functions.is_test_file(files[i].path)) { paths.push(files[i].path.clone()) }
+    }
+    let report = ground_core.functions.duplicates(functions_of(paths, out)?, o.threshold, o.min_lines)
+    if report.duplicates.len() == 0 {
+        out.push("No duplicate functions found.\n")
+        return ClaimResult { text: out, code: 0 }
+    }
+    out.push("Found ${report.duplicates.len()} duplicate functions:\n\n")
+    // One entry for each function name, with the files of its pairs, in the order found.
+    let names: Vec<str> = []
+    for d in report.duplicates {
+        let known = false
+        for name in names {
+            if name == d.function_name { known = true }
+        }
+        if !known { names.push(d.function_name.clone()) }
+    }
+    for n in 0..names.len() {
+        let listed: Vec<str> = []
+        let first = true
+        for d in report.duplicates {
+            if d.function_name != names[n] { continue }
+            if first {
+                out.push("${n + 1}. Function '${names[n]}' (${percent(d.similarity, 0)}% similar)\n")
+                first = false
+            }
+            for file in [d.file_a.clone(), d.file_b.clone()] {
+                let known = false
+                for l in listed {
+                    if l == file { known = true }
+                }
+                if !known { listed.push(file.clone()) }
+            }
+        }
+        for file in listed { out.push("   ${file}\n") }
+        out.push("\n")
+    }
+    out.push("Consider extracting these to a shared module.\n")
+    ClaimResult { text: out, code: 1 }
+}
+
+fn short(text: str, max: u64) -> str {
+    if text.len() <= max { text.clone() } else { "${text[0..max - 3]}..." }
+}
+
+fn find_dead_exports(w: Vec<str>) -> ClaimResult needs { std.sys.Fs, std.os.Libc, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Failure } {
+    let module = ""
+    let scope = "."
+    let given = false
+    let i: u64 = 2
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        if a == "--scope" {
+            scope = next_value(w, i, "--scope", ["--scope"])?
+            i = i + 1
+        } else if a.starts_with("--scope=") {
+            scope = a[8..a.len()].clone()
+        } else if a.starts_with("-") || given {
+            fail usage("unexpected argument '${a}' found")
+        } else {
+            module = a
+            given = true
+        }
+    }
+    if !given { fail usage("the following required arguments were not provided:\n  <MODULE>") }
+    let out = "Finding dead exports in ${module}\n  Search scope: ${scope}\n\n"
+    let content = try { std.sys.Fs.read_text(module)? } catch {
+        std.sys.IoError { kind, path: at } => fail Failure { message: "Error: Parse error in ${module}: Failed to read file: ${io_text(std.sys.IoError { kind: kind, path: at })}", code: 1, out: out.clone() },
+        std.Malformed { .. } => fail Failure { message: "Error: Parse error in ${module}: Failed to read file: stream did not contain valid UTF-8", code: 1, out: out.clone() },
+    }
+    let exports = try { ground_core.imports.exports(ground_core.paths.extension(module), content)? } catch {
+        ground_core.imports.Bad { message } => fail Failure { message: "Error: Parse error in ${module}: ${message}", code: 1, out: out.clone() }
+    }
+    try { let _ = entries_of(scope)? } catch {
+        std.os.Errno { code } => fail Failure { message: "Error: IO error: ${std.os.Errno { code: code }.message()} (os error ${code})", code: 1, out: out.clone() }
+    }
+    let cache = ground_core.graph.new_cache(false)
+    let report = try { ground_core.graph.unused(module, exports, scope, mut cache)? } catch {
+        ground_core.graph.Bad { message } => fail Failure { message: "Error: Parse error in ${scope}: ${message}", code: 1, out: out.clone() }
+    }
+    out.push("Found ${report.total} exports in module\n\n")
+    if report.dead.len() == 0 {
+        out.push("✓ All exports are used somewhere in the codebase.\n")
+        return ClaimResult { text: out, code: 0 }
+    }
+    out.push("⚠ Found ${report.dead.len()} unused exports:\n\n")
+    for n in 0..report.dead.len() {
+        out.push("  ${n + 1}. '${report.dead[n].name}' (line ${report.dead[n].line})\n     ${short(report.dead[n].context, 60)}\n")
+    }
+    out.push("\nThese exports are not imported anywhere in ${scope}.\n")
+    out.push("Review public API, external consumers, and dynamic loading before removal; this result is limited to the search scope.\n")
+    ClaimResult { text: out, code: 1 }
+}
+
+struct Finding { a: str, b: str, similarity: f64 }
+
+fn find_duplicates(db_path: str, o: DuplicateOptions) -> ClaimResult needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser, ground_core.connectivity.Tree } fails { Failure } {
+    let out = "Finding duplicates in ${o.path}\n"
+    if o.monorepo {
+        out = "┌────────────────────────────────────────────────────────┐\n│  Ground · Find Duplicates                              │\n│  CREATE SOMETHING Monorepo Mode                        │\n└────────────────────────────────────────────────────────┘\n\n"
+        if ground_core.monorepo.workspace(o.path) is .Some(found) { out.push("📦 Monorepo: ${found.packages} packages\n") }
+    }
+    out.push("  Threshold: ${percent(o.threshold, 0)}%\n  Extensions: ${std.text.join(o.extensions, ", ")}\n\n")
+    let files: Vec<Sized> = []
+    collect_files(o.path, o.extensions, 100, mut files)
+    let total = files.len()
+    if total > o.max_files {
+        out.push("Found ${total} files, checking first ${o.max_files}\n")
+    } else {
+        out.push("Found ${total} files\n")
+    }
+    if total == 0 {
+        out.push("No files to check.\n")
+        return ClaimResult { text: out, code: 0 }
+    }
+    // Only files of almost the same size are compared: each group holds one step of 100 bytes.
+    let sizes: Vec<u64> = []
+    let groups: Vec<Vec<u64>> = []
+    let checked = if total > o.max_files { o.max_files } else { total }
+    for i in 0..checked {
+        let bucket = files[i].len / 100 * 100
+        let at = sizes.len()
+        for g in 0..sizes.len() {
+            if sizes[g] == bucket { at = g }
+        }
+        if at == sizes.len() {
+            sizes.push(bucket)
+            groups.push([])
+        }
+        groups[at].push(i)
+    }
+    let pairs: u64 = 0
+    for group in groups { pairs = pairs + group.len() * (group.len() - 1) / 2 }
+    out.push("Comparing ${pairs} pairs...\n\n")
+    let db = open_registry(db_path)?
+    defer bsqlite.Database.close(move db)
+    let config = ground_core.exceptions.config(ground_core.connectivity.Tree.text(".ground/config.toml"))
+    let found: Vec<Finding> = []
+    let accepted: u64 = 0
+    for group in groups {
+        for i in 0..group.len() {
+            for j in i + 1..group.len() {
+                let a = files[group[i]].path.clone()
+                let b = files[group[j]].path.clone()
+                // A pair that cannot be read is left out.
+                let evidence = try { record_pair(mut db, a, b)? } catch { Failure { .. } => continue }
+                let threshold = if o.smart { ground_core.exceptions.smart_threshold(a, b, o.threshold) } else { o.threshold }
+                if evidence.similarity < threshold { continue }
+                let side_a = ground_core.exceptions.Side { path: a.clone(), content: ground_core.connectivity.Tree.text(a) ?? "" }
+                let side_b = ground_core.exceptions.Side { path: b.clone(), content: ground_core.connectivity.Tree.text(b) ?? "" }
+                if ground_core.exceptions.accepted(config, side_a, side_b) {
+                    accepted = accepted + 1
+                } else {
+                    found.push(Finding { a: a, b: b, similarity: evidence.similarity })
+                }
+            }
+        }
+    }
+    if found.len() == 0 {
+        out.push("No duplicates found.\n")
+    } else {
+        out.push("Found ${found.len()} duplicates:\n\n")
+        // The highest similarity first, then the order found.
+        let order: Vec<u64> = []
+        for k in 0..found.len() {
+            order.push(k)
+            let at = k
+            while at > 0 && found[order[at - 1]].similarity < found[k].similarity {
+                order[at] = order[at - 1]
+                at = at - 1
+            }
+            order[at] = k
+        }
+        for n in 0..order.len() {
+            let f = found[order[n]]
+            out.push("${n + 1}. ${percent(f.similarity, 1)}% similar\n   ${f.a} ↔ ${f.b}\n\n")
+        }
+    }
+    if accepted > 0 { out.push("${accepted} findings filtered (config exceptions)\n") }
+    ClaimResult { text: out, code: if found.len() > 0 { 1 } else { 0 } }
+}
+
+fn blocked(reason: str, file_a: str, file_b: str) -> ClaimResult {
+    ClaimResult {
+        text: "✗ Claim blocked\n\n  ${reason}\n\n  You need to compare the files first:\n  ground compare ${file_a} ${file_b}\n"
+        code: 1
+    }
+}
+
+struct Pair { a: str, b: str }
+
+fn claim_duplicate(db_path: str, files: Pair, reason: str) -> ClaimResult needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } fails { Failure } {
+    let db = open_registry(db_path)?
+    defer bsqlite.Database.close(move db)
+    let stored = try { ground_cli.registry.similarity(mut db, files.a, files.b)? } catch {
+        ground_cli.registry.RegistryError { message } => return blocked("Registry error: ${message}", files.a, files.b)
+    }
+    if stored.is_none() {
+        let none = ground_core.claims.Rejected.NoEvidence {
+            claim_type: "DRY violation"
+            suggestion: "Run: ground compare ${ground_core.claims.quoted(files.a)} ${ground_core.claims.quoted(files.b)}"
+        }
+        return blocked("Claim rejected: ${none.text()}", files.a, files.b)
+    }
+    let c = try { compute(files.a, files.b)? } catch {
+        Failure { message, .. } => return blocked(message["Error: ".len()..message.len()].clone(), files.a, files.b)
+    }
+    let id = new_id()?
+    let at = ground_core.clock.rfc3339(std.time.wall_ns(), true)
+    let claim = try {
+        let ask = ground_core.claims.Request { file_a: files.a.clone(), file_b: files.b.clone(), reason: reason.clone(), claim_id: id, claimed_at: at }
+        ground_core.claims.dry_violation(stored, c, ask)?
+    } catch {
+        e => return blocked("Claim rejected: ${e.text()}", files.a, files.b)
+    }
+    ClaimResult {
+        text: "✓ Claim recorded (grounded in evidence)\n\n  Files: ${files.a} ↔ ${files.b}\n  Similarity: ${percent(claim.similarity, 1)}%\n  Reason: ${claim.reason}\n  Claim ID: ${claim.id()}\n"
+        code: 0
+    }
+}
+
+fn io_text(e: std.sys.IoError) -> str {
+    match e.kind {
+        std.sys.IoKind.NotFound => "No such file or directory (os error 2)",
+        std.sys.IoKind.Denied => "Permission denied (os error 13)",
+        std.sys.IoKind.IsDir => "Is a directory (os error 21)",
+        std.sys.IoKind.NotDir => "Not a directory (os error 20)",
+        _ => "cannot read ${e.path}",
+    }
+}
+
+fn io_failure(e: std.sys.IoError) -> Failure {
+    Failure { message: "Error: Computation error: IO error: ${io_text(e)}", code: 1 }
+}
+
+// The text of a file, with the error text of the Rust engine when it cannot be read.
+fn read_code(path: str) -> str needs { std.sys.Fs } fails { Failure } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, path: at } => fail io_failure(std.sys.IoError { kind: kind, path: at }),
+        std.Malformed { .. } => fail Failure { message: "Error: Computation error: IO error: stream did not contain valid UTF-8", code: 1 },
+    }
+}
+
+fn search_file(symbol: str, path: str, mut out: Vec<ground_core.usage.Location>) needs { std.sys.Fs } fails { Failure } {
+    if !ground_core.usage.is_code_file(path) { return }
+    ground_core.usage.scan(symbol, path, read_code(path)?, mut out)
+}
+
+// The kind of the file at `path`, with links followed. `Other` when there is no file.
+fn kind_at(path: str) -> std.sys.FileKind needs { std.sys.Fs } {
+    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind } catch {
+        std.sys.IoError { .. } => std.sys.FileKind.Other
+    }
+}
+
+// The entries of a directory in the order of the OS, as the Rust engine reads them.
+fn entries_of(dir: str) -> Vec<std.sys.DirEntry> needs { std.os.Libc } fails { std.os.Errno } {
+    let d = std.os.DirFd.open_dir(dir)?
+    defer d.close_quiet()
+    d.list_dir()?
+}
+
+// The real file tree for `ground_core`.
+layer FileTree: ground_core.connectivity.Tree needs { std.sys.Fs, std.os.Libc } {
+    fn text(path: str) -> Option<str> {
+        try { .Some(std.sys.Fs.read_text(path)?) } catch {
+            std.sys.IoError { .. } => .None,
+            std.Malformed { .. } => .None,
+        }
+    }
+    fn kind(path: str) -> u8 {
+        let kind = kind_at(path)
+        if kind is .File { ground_core.connectivity.FILE } else if kind is .Dir { ground_core.connectivity.DIR } else { 0u8 }
+    }
+    fn list(dir: str) -> Vec<str> {
+        let names: Vec<str> = []
+        let entries = try { entries_of(dir)? } catch { std.os.Errno { .. } => return names }
+        for entry in entries { names.push(entry.name.clone()) }
+        names
+    }
+}
+
+fn search_directory(symbol: str, dir: str, mut out: Vec<ground_core.usage.Location>) needs { std.sys.Fs, std.os.Libc } fails { Failure } {
+    let entries = try { entries_of(dir)? } catch {
+        std.os.Errno { .. } => fail Failure { message: "Error: Computation error: IO error: cannot read ${dir}", code: 1 }
+    }
+    for entry in entries {
+        if ground_core.usage.skips_name(entry.name) { continue }
+        let path = ground_core.usage.join(dir, entry.name)
+        let kind = if entry.kind is .Symlink { kind_at(path) } else { entry.kind }
+        if kind is .Dir { search_directory(symbol, path, mut out)? }
+        else if kind is .File { search_file(symbol, path, mut out)? }
+    }
+}
+
+fn search(symbol: str, path: str) -> Vec<ground_core.usage.Location> needs { std.sys.Fs, std.os.Libc } fails { Failure } {
+    let out: Vec<ground_core.usage.Location> = []
+    let kind = kind_at(path)
+    if kind is .File { search_file(symbol, path, mut out)? }
+    else if kind is .Dir { search_directory(symbol, path, mut out)? }
+    else { fail Failure { message: "Error: Computation error: File not found: ${path}", code: 1 } }
+    out
+}
+
+// Counts the uses of a symbol and records the count.
+fn measure_uses(db_path: str, symbol: str, path: str) -> ground_core.evidence.Usage needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random } fails { Failure } {
+    let db = open_registry(db_path)?
+    defer bsqlite.Database.close(move db)
+    let locations = search(symbol, path)?
+    let now = std.time.wall_ns()
+    let counts = ground_core.usage.counts(locations)
+    let evidence = ground_core.evidence.Usage {
+        id: new_id()?
+        symbol: symbol.clone()
+        search_path: path.clone()
+        locations: locations
+        counts: counts
+        computed_at: ground_core.clock.rfc3339(now, true)
+    }
+    try { ground_cli.registry.record_usage(mut db, evidence, ground_core.clock.rfc3339(now, false))? } catch {
+        ground_cli.registry.RegistryError { message } => fail Failure { message: "Error: Registry error: ${message}", code: 1 }
+    }
+    evidence
+}
+
+fn count_uses(db_path: str, symbol: str, path: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random } fails { Failure } {
+    let evidence = measure_uses(db_path, symbol, path)?
+    let counts = evidence.counts
+    let out = "Counted uses of '${symbol}'\n\n  Found: ${counts.total} uses\n  Evidence ID: ${evidence.id}\n"
+    if counts.total > 0 {
+        out.push("\n  Locations:\n")
+        let shown: u64 = 0
+        for l in evidence.locations {
+            if shown == 5 { break }
+            out.push("    ${l.file}:${l.line}\n")
+            shown = shown + 1
+        }
+        if counts.total > 5 { out.push("    ... and ${counts.total - 5} more\n") }
+    } else {
+        out.push("\n  This looks like dead code.\n  You can now run: ground claim dead-code ${symbol} \"reason\"\n")
+    }
+    out
+}
+
+fn find_dead_code(db_path: str, symbol: str, path: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random } fails { Failure } {
+    let evidence = measure_uses(db_path, symbol, path)?
+    if evidence.counts.total == 0 {
+        return "Found dead code: '${symbol}'\n  No uses found in ${path}\n  Evidence ID: ${evidence.id}\n"
+    }
+    "'${symbol}' is not dead code\n  Found ${evidence.counts.total} uses\n"
+}
+
+layer RealPaths: ground_core.environment.Paths needs { std.sys.Fs } {
+    fn resolve(path: str) -> Option<str> {
+        if kind_at(path) is .Other { return .None }
+        try { .Some(std.sys.Fs.resolve(path)?) } catch { std.sys.IoError { .. } => .None }
+    }
+}
+
+// The real machine for the tool handlers of `ground_core`.
+layer RealHost: ground_core.host.Host needs { std.sys.Fs, std.os.Libc, std.sys.FsSys, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    fn read(path: str) -> ground_core.host.Read {
+        try { ground_core.host.Read { text: std.sys.Fs.read_text(path)? } } catch {
+            std.sys.IoError { kind, path: at } => ground_core.host.Read { text: "", error: io_text(std.sys.IoError { kind: kind, path: at }) },
+            std.Malformed { .. } => ground_core.host.Read { text: "", error: "stream did not contain valid UTF-8" },
+        }
+    }
+    fn entries(dir: str) -> Option<Vec<str>> {
+        let names: Vec<str> = []
+        let entries = try { entries_of(dir)? } catch { std.os.Errno { .. } => return .None }
+        for entry in entries { names.push(entry.name.clone()) }
+        .Some(names)
+    }
+    fn entry_kind(path: str) -> u8 {
+        let info = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return ground_core.host.NONE }
+        if info.kind is .File { ground_core.host.FILE } else if info.kind is .Dir { ground_core.host.DIR } else if info.kind is .Symlink { ground_core.host.LINK } else { ground_core.host.NONE }
+    }
+    fn cwd() -> str { try { std.sys.cwd()? } catch { std.sys.IoError { .. } => "." } }
+    fn home() -> str { std.sys.Env.var_non_empty("HOME") ?? "" }
+    fn now_ms() -> u64 { std.sys.Clock.now() / 1000000 }
+    fn run(program: str, args: Vec<str>, dir: str) -> ground_core.host.Run {
+        let cmd = std.sys.command(program)
+        for a in args { std.sys.arg(mut cmd, a) }
+        std.sys.in_dir(mut cmd, dir)
+        cmd.stdout = .Capture
+        cmd.stderr = .Capture
+        let output = try { std.sys.Process.run_status(cmd)? } catch {
+            std.sys.IoError { kind, path: at } => return ground_core.host.Run { started: false, ok: false, out: "", err: "", error: io_text(std.sys.IoError { kind: kind, path: at }) },
+        }
+        let ok = if output.status is .Code { code } { code == 0u8 } else { false }
+        ground_core.host.Run { started: true, ok: ok, out: output.stdout, err: output.stderr }
+    }
+}
+
+struct AnalysisOptions { directory: str, checks: Vec<str>, entry_points: Vec<str>, cross_package: bool, timeout_ms: u64, workers: u64, advisory: bool, base: str }
+
+// The options of `analyze` (and of `diff`, which also has `--base`).
+fn analysis_options(w: Vec<str>, diff: bool) -> AnalysisOptions fails { Failure } {
+    let out = AnalysisOptions { directory: ".", checks: [], entry_points: [], cross_package: false, timeout_ms: 120000, workers: 0, advisory: false, base: "main" }
+    let known: Vec<str> = ["--checks", "--cross-package", "--timeout-ms", "--workers", "--advisory", if diff { "--base" } else { "--entry-points" }]
+    let paths: u64 = 0
+    let i: u64 = 1
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        if a == "--cross-package" { out.cross_package = true; continue }
+        if a == "--advisory" { out.advisory = true; continue }
+        let name = ""
+        let value = ""
+        for option in ["--checks", "--timeout-ms", "--workers", if diff { "--base" } else { "--entry-points" }] {
+            if a == option {
+                value = next_value(w, i, option, known)?
+                name = option.clone()
+                i = i + 1
+            } else if a.starts_with("${option}=") {
+                name = option.clone()
+                value = a[option.len() + 1..a.len()].clone()
+            }
+        }
+        if name == "--checks" {
+            for check in std.text.split(value, ",") { out.checks.push(check.clone()) }
+        } else if name == "--entry-points" { out.entry_points.push(value) }
+        else if name == "--base" { out.base = value }
+        else if name == "--timeout-ms" { out.timeout_ms = count_value(value, "--timeout-ms <TIMEOUT_MS>")? }
+        else if name == "--workers" {
+            let n = try { std.text.parse_u64(value)? } catch {
+                std.Malformed { .. } => fail bad_value(value, "--workers <WORKERS>", "invalid digit found in string"),
+                std.Overflow { .. } => fail bad_value(value, "--workers <WORKERS>", "${value} is not in 0..=4"),
+            }
+            if n > 4 { fail bad_value(value, "--workers <WORKERS>", "${value} is not in 0..=4") }
+            out.workers = n
+        }
+        else if a.starts_with("-") || paths == 1 { fail usage("unexpected argument '${a}' found") }
+        else {
+            out.directory = a
+            paths = 1
+        }
+    }
+    out
+}
+
+// The exit code of a report: 0 clean, 1 findings, 3 not applicable, 2 for all other outcomes.
+fn outcome_code(doc: ground_core.json.Doc) -> u8 {
+    let outcome = ground_core.tools.analysis_outcome(doc, doc.root)
+    if outcome == "CLEAN" { 0u8 } else if outcome == "FINDINGS" { 1u8 } else if outcome == "NOT_APPLICABLE" { 3u8 } else { 2u8 }
+}
+
+fn analyze(db_path: str, o: AnalysisOptions, defaults: Vec<str>, diff: bool) -> ClaimResult needs { std.sys.Fs, ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Failure } {
+    let db = try { open_registry(db_path)? } catch { Failure { message, .. } => fail Failure { message: message, code: 2 } }
+    db.close()
+    let args = ground_core.json.new()
+    let root = args.object()
+    args.put_text(root, "directory", o.directory)
+    let checks = args.texts(if o.checks.len() == 0 { defaults } else { o.checks })
+    args.put(root, "checks", checks)
+    if diff {
+        args.put_text(root, "base", o.base)
+    } else {
+        let entries = args.texts(o.entry_points)
+        args.put(root, "entry_points", entries)
+    }
+    args.put_bool(root, "cross_package", o.cross_package)
+    args.put_count(root, "timeout_ms", o.timeout_ms)
+    args.put_count(root, "workers", o.workers)
+    args.root = root
+    let result = if diff { ground_core.tools.diff(args) } else { ground_core.tools.analyze(args) }
+    if !result.ok { fail Failure { message: "Error: ${result.error}", code: 2 } }
+    ClaimResult { text: "${result.doc.show(result.doc.root, true)}\n", code: if o.advisory { 0u8 } else { outcome_code(result.doc) } }
+}
+
+fn environment_safety(entry_point: str) -> ClaimResult needs { std.sys.Fs, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Failure } {
+    let evidence = try { ground_core.environment.analyze(entry_point)? } catch {
+        ground_core.environment.Stopped { missing, path } => {
+            if missing { fail Failure { message: "Error: File not found: ${path}", code: 1 } }
+            // Read the file again for the error text of the OS.
+            try { read_code(path)? } catch {
+                Failure { message, .. } => fail Failure { message: std.text.replace(message, "Computation error: ", ""), code: 1 }
+            }
+            fail Failure { message: "Error: IO error: cannot read ${path}", code: 1 }
+        }
+    }
+    let out = "Environment Safety Check for ${entry_point}\n\n  Detected environment: ${evidence.runtime.name()}\n  Reachable modules: ${evidence.modules.len()}\n  Environment-specific APIs found: ${evidence.uses.len()}\n\n"
+    if evidence.warnings.len() == 0 {
+        out.push("  ✓ No environment safety issues detected.\n")
+        return ClaimResult { text: out, code: 0 }
+    }
+    out.push("  ⚠ ${evidence.warnings.len()} warning(s) found:\n\n")
+    let number: u64 = 0
+    for w in evidence.warnings {
+        number = number + 1
+        out.push("  ${number}. ✗ ${w.message}\n\n     Import chain:\n")
+        for j in 0..w.chain.len() {
+            out.push(if j == 0 { "     " } else { "       → " })
+            out.push("${ground_core.connectivity.file_name(w.chain[j])}\n")
+        }
+        out.push("\n     ${std.text.replace(w.suggestion, "\n", "\n     ")}\n\n")
+    }
+    ClaimResult { text: out, code: 1 }
+}
+
+fn dead_blocked(reason: str, symbol: str) -> ClaimResult {
+    ClaimResult {
+        text: "✗ Claim blocked\n\n  ${reason}\n\n  You need to count uses first:\n  ground count uses ${symbol}\n"
+        code: 1
+    }
+}
+
+// The result of a claim. With `ok`: the ids and the count. Without: the reason, and
+// `no_evidence` when the reason is that no check was recorded.
+struct Claimed { ok: bool, reason: str = "", no_evidence: bool = false, id: str = "", evidence_id: str = "", count: u64 = 0, subject: str = "", why: str = "" }
+
+fn rejected(e: ground_core.claims.Rejected) -> Claimed {
+    let none = if e is .NoEvidence { .. } { true } else { false }
+    Claimed { ok: false, reason: "Claim rejected: ${e.text()}", no_evidence: none }
+}
+
+fn dead_code_claim(db_path: str, symbol: str, reason: str) -> Claimed needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random } fails { Failure } {
+    let db = open_registry(db_path)?
+    defer bsqlite.Database.close(move db)
+    let found = try { ground_cli.registry.usage(mut db, symbol)? } catch {
+        ground_cli.registry.RegistryError { message } => return Claimed { ok: false, reason: "Registry error: ${message}" }
+    }
+    let .Some(stored) = found else { return rejected(ground_core.claims.no_usage_evidence(symbol)) }
+    let now = try { search(symbol, stored.search_path)? } catch {
+        Failure { message, .. } => return Claimed { ok: false, reason: message["Error: ".len()..message.len()].clone() }
+    }
+    let id = new_id()?
+    let at = ground_core.clock.rfc3339(std.time.wall_ns(), true)
+    let claim = try {
+        ground_core.claims.no_existence(stored, now, ground_core.claims.ClaimRequest { reason: reason.clone(), claim_id: id, claimed_at: at })?
+    } catch {
+        e => return rejected(e)
+    }
+    Claimed { ok: true, id: claim.id(), evidence_id: claim.evidence_id.clone(), count: claim.usage_count, subject: claim.symbol.clone(), why: claim.reason.clone() }
+}
+
+fn claim_dead_code(db_path: str, symbol: str, reason: str) -> ClaimResult needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random } fails { Failure } {
+    let c = dead_code_claim(db_path, symbol, reason)?
+    if !c.ok { return dead_blocked(c.reason, symbol) }
+    ClaimResult {
+        text: "✓ Claim recorded (grounded in evidence)\n\n  Symbol: ${c.subject}\n  Uses found: ${c.count}\n  Reason: ${c.why}\n  Claim ID: ${c.id}\n"
+        code: 0
+    }
+}
+
+// The analysis of a module. Gives the resolved path and the connections.
+fn connections_of(module: str) -> ground_core.evidence.Connectivity needs { std.sys.Fs, ground_core.connectivity.Tree } fails { Failure } {
+    let resolved = try { std.sys.Fs.resolve(module)? } catch {
+        std.sys.IoError { .. } => fail Failure { message: "Error: Computation error: File not found: ${module}", code: 1 }
+    }
+    if kind_at(resolved) is .Other { fail Failure { message: "Error: Computation error: File not found: ${module}", code: 1 } }
+    let content = read_code(resolved)?
+    ground_core.evidence.Connectivity {
+        id: ""
+        module_path: resolved.clone()
+        connections: ground_core.connectivity.analyze(resolved, content)
+        computed_at: ""
+    }
+}
+
+// Analyzes the connections of a module and records them.
+fn measure_connections(db_path: str, module: str) -> ground_core.evidence.Connectivity needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.connectivity.Tree } fails { Failure } {
+    let db = open_registry(db_path)?
+    defer bsqlite.Database.close(move db)
+    let evidence = connections_of(module)?
+    let now = std.time.wall_ns()
+    evidence.id = new_id()?
+    evidence.computed_at = ground_core.clock.rfc3339(now, true)
+    try { ground_cli.registry.record_connectivity(mut db, evidence, ground_core.clock.rfc3339(now, false))? } catch {
+        ground_cli.registry.RegistryError { message } => fail Failure { message: "Error: Registry error: ${message}", code: 1 }
+    }
+    evidence
+}
+
+fn check_connections(db_path: str, module: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.connectivity.Tree } fails { Failure } {
+    let evidence = measure_connections(db_path, module)?
+    let c = evidence.connections
+    let out = "Checked connections for ${module}\n\n  Incoming: ${c.imported_by.len()} (files that import this)\n  Outgoing: ${c.imports.len()} (files this imports)\n  Evidence ID: ${evidence.id}\n"
+    if c.architecture is .Some(a) {
+        out.push("\n  This is a ${a.kind} with:\n")
+        if a.routes.len() > 0 { out.push("    Routes: ${std.text.join(a.routes, ", ")}\n") }
+        if a.crons.len() > 0 { out.push("    Crons: ${std.text.join(a.crons, ", ")}\n") }
+        if a.bindings.len() > 0 { out.push("    Bindings: ${a.bindings.len()}\n") }
+    }
+    if c.total() == 0 {
+        out.push("\n  This looks orphaned (nothing connects to it).\n  You can now run: ground claim orphan ${module} \"reason\"\n")
+    }
+    out
+}
+
+fn orphan_blocked(reason: str, module: str) -> ClaimResult {
+    ClaimResult {
+        text: "✗ Claim blocked\n\n  ${reason}\n\n  You need to check connections first:\n  ground check connections ${module}\n"
+        code: 1
+    }
+}
+
+fn orphan_claim(db_path: str, module: str, reason: str) -> Claimed needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.connectivity.Tree } fails { Failure } {
+    let db = open_registry(db_path)?
+    defer bsqlite.Database.close(move db)
+    let found = try { ground_cli.registry.connectivity(mut db, module)? } catch {
+        ground_cli.registry.RegistryError { message } => return Claimed { ok: false, reason: "Registry error: ${message}" }
+    }
+    let .Some(stored) = found else { return rejected(ground_core.claims.no_connectivity_evidence(module)) }
+    let now = try { connections_of(module)? } catch {
+        Failure { message, .. } => return Claimed { ok: false, reason: message["Error: ".len()..message.len()].clone() }
+    }
+    let id = new_id()?
+    let at = ground_core.clock.rfc3339(std.time.wall_ns(), true)
+    let claim = try {
+        ground_core.claims.no_connection(stored, now.connections, module, ground_core.claims.ClaimRequest { reason: reason.clone(), claim_id: id, claimed_at: at })?
+    } catch {
+        e => return rejected(e)
+    }
+    Claimed { ok: true, id: claim.id(), evidence_id: claim.evidence_id.clone(), count: claim.connection_count, subject: claim.module_path.clone(), why: claim.reason.clone() }
+}
+
+fn claim_orphan(db_path: str, module: str, reason: str) -> ClaimResult needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.connectivity.Tree } fails { Failure } {
+    let c = orphan_claim(db_path, module, reason)?
+    if !c.ok { return orphan_blocked(c.reason, module) }
+    ClaimResult {
+        text: "✓ Claim recorded (grounded in evidence)\n\n  Module: ${c.subject}\n  Connections: ${c.count}\n  Reason: ${c.why}\n  Claim ID: ${c.id}\n"
+        code: 0
+    }
+}
+
+fn status(db_path: str) -> str needs { std.sys.Fs } fails { Failure } {
+    let db = open_registry(db_path)?
+    bsqlite.Database.close(move db)
+    "Ground Status\n\n  Registry: ${db_path}\n\n  Thresholds:\n    Duplicate similarity: ${percent(ground_core.claims.DRY_SIMILARITY, 0)}%\n    Min uses for \"alive\": ${ground_core.claims.RAMS_MIN_USAGE}\n    Min connections: ${ground_core.claims.HEIDEGGER_MIN_CONNECTIONS}\n"
+}
+
+fn init(db_path: str) -> str needs { std.sys.Fs } fails { Failure } {
+    try { std.sys.Fs.make_dir_all(".ground")? } catch {
+        _ => fail Failure { message: "Error: IO error: cannot create .ground", code: 1 }
+    }
+    let db = open_registry(db_path)?
+    bsqlite.Database.close(move db)
+    "✓ Ground initialized\n\nNext steps:\n  ground compare file_a.ts file_b.ts     Compare two files\n  ground find duplicates ./src           Find all duplicates\n  ground claim duplicate a.ts b.ts \"...\" Make a grounded claim\n"
+}
+
+fn usage(text: str) -> Failure { Failure { message: "error: ${text}\n\nFor more information, try '--help'.", code: 2 } }
+
+fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, std.os.Libc, ground_core.connectivity.Tree, ground_core.environment.Paths, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } fails { Failure } {
+    let args = parse_args(raw)?
+    if args.version { return ClaimResult { text: "ground ${ground_cli.build.VERSION}\n", code: 0 } }
+    if args.help || args.words.len() == 0 { return ClaimResult { text: HELP, code: if args.help { 0 } else { 2 } } }
+    let w = args.words
+    let command = w[0].clone()
+    if command == "doctor" { return doctor(w)? }
+    if command == "build-info" {
+        return ClaimResult { text: build_info(w.len() > 1 && w[1] == "--json"), code: 0 }
+    }
+    if command == "init" { return ClaimResult { text: init(args.db)?, code: 0 } }
+    if command == "status" { return ClaimResult { text: status(args.db)?, code: 0 } }
+    if command == "compare" {
+        if w.len() != 3 { fail usage("usage: ground compare <FILE_A> <FILE_B>") }
+        return ClaimResult { text: compare(args.db, w[1], w[2])?, code: 0 }
+    }
+    if command == "claim" && w.len() > 1 && w[1] == "duplicate" {
+        if w.len() != 5 { fail usage("usage: ground claim duplicate <FILE_A> <FILE_B> <REASON>") }
+        return claim_duplicate(args.db, Pair { a: w[2].clone(), b: w[3].clone() }, w[4])?
+    }
+    if command == "count" && w.len() > 1 && w[1] == "uses" {
+        if w.len() != 3 && w.len() != 4 { fail usage("usage: ground count uses <SYMBOL> [PATH]") }
+        let path = if w.len() == 4 { w[3].clone() } else { "." }
+        return ClaimResult { text: count_uses(args.db, w[2], path)?, code: 0 }
+    }
+    if command == "check" && w.len() > 1 && w[1] == "connections" {
+        if w.len() != 3 { fail usage("usage: ground check connections <MODULE>") }
+        return ClaimResult { text: check_connections(args.db, w[2])?, code: 0 }
+    }
+    if command == "check" && w.len() > 1 && w[1] == "environment-safety" {
+        if w.len() != 3 { fail usage("usage: ground check environment-safety <ENTRY_POINT>") }
+        return environment_safety(w[2])?
+    }
+    if command == "find" && w.len() > 1 && w[1] == "dead-code" {
+        if w.len() != 3 && w.len() != 4 { fail usage("usage: ground find dead-code <SYMBOL> [PATH]") }
+        let path = if w.len() == 4 { w[3].clone() } else { "." }
+        return ClaimResult { text: find_dead_code(args.db, w[2], path)?, code: 0 }
+    }
+    if command == "find" && w.len() > 1 && w[1] == "duplicates" {
+        return find_duplicates(args.db, duplicate_options(w)?)?
+    }
+    if command == "find" && w.len() > 1 && w[1] == "patterns" { return find_patterns(w)? }
+    if command == "find" && w.len() > 1 && w[1] == "drift" { return find_drift(w)? }
+    if command == "find" && w.len() > 1 && w[1] == "adoption-ratio" { return find_adoption_ratio(w)? }
+    if command == "find" && w.len() > 1 && w[1] == "explain" { return find_explain(w)? }
+    if command == "find" && w.len() > 1 && w[1] == "specificity" { return find_specificity(w)? }
+    if command == "find" && w.len() > 1 && w[1] == "animations" { return find_animations(w)? }
+    if command == "find" && w.len() > 1 && w[1] == "custom-properties" { return find_custom_properties(w)? }
+    if command == "find" && w.len() > 1 && w[1] == "dead-exports" { return find_dead_exports(w)? }
+    if command == "find" && w.len() > 1 && w[1] == "duplicate-functions" {
+        return find_duplicate_functions(function_options(w)?)?
+    }
+    if command == "find" && w.len() > 1 && w[1] == "orphans" {
+        if w.len() > 3 { fail usage("unexpected argument '${w[3]}' found") }
+        let o = AnalysisOptions { directory: if w.len() == 3 { w[2].clone() } else { "." }, checks: ["orphans"], entry_points: [], cross_package: false, timeout_ms: 120000, workers: 0, advisory: true, base: "main" }
+        return analyze(args.db, o, ["orphans"], false)?
+    }
+    if command == "analyze" { return analyze(args.db, analysis_options(w, false)?, ["duplicates", "orphans"], false)? }
+    if command == "diff" { return analyze(args.db, analysis_options(w, true)?, ["duplicates"], true)? }
+    if command == "suggest" {
+        if w.len() != 3 { fail usage("usage: ground suggest <FILE_A> <FILE_B>") }
+        return ClaimResult { text: suggest(args.db, w[1], w[2])?, code: 0 }
+    }
+    if command == "claim" && w.len() > 1 && w[1] == "orphan" {
+        if w.len() != 4 { fail usage("usage: ground claim orphan <MODULE> <REASON>") }
+        return claim_orphan(args.db, w[2], w[3])?
+    }
+    if command == "claim" && w.len() > 1 && w[1] == "dead-code" {
+        if w.len() != 4 { fail usage("usage: ground claim dead-code <SYMBOL> <REASON>") }
+        return claim_dead_code(args.db, w[2], w[3])?
+    }
+    fail Failure { message: "error: 'ground ${std.text.join(w, " ")}' is not in the Blood build yet; use the Rust build for this command", code: 2 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, ground_ts.Abi, ground_ts.TreeSitter, FileTree, RealPaths, RealHost } {
+        let result = try { run(std.os.args())? } catch {
+            Failure { message, code, out } => {
+                if out != "" { let _ = try std.sys.Stdio.write_out(out) }
+                std.sys.Stdio.eprintln(message)
+                return code
+            }
+        }
+        // A closed pipe on standard output is a failure of the command.
+        let wrote = try std.sys.Stdio.write_out(result.text)
+        if wrote.is_err() { return 1 }
+        result.code
+    }
+}

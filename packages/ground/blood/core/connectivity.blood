@@ -1,0 +1,750 @@
+namespace ground_core.connectivity
+
+// The connections of a module (the Heidegger level): the files it imports, the files that import
+// it, and the connections that a deployment file gives it. The rules are those of the Rust
+// engine, line for line. All paths are absolute, with links resolved.
+
+// The door to the file tree. `ground_cli` gives the real one.
+pub service Tree {
+    // The text of a file. `.None` when there is no file, or it is not UTF-8.
+    fn text(path: str) -> Option<str>
+    // 1 for a file, 2 for a directory, 0 for all other cases. Links are followed.
+    fn kind(path: str) -> u8
+    // The entry names of a directory in the order of the OS. Empty when it cannot be read.
+    fn list(dir: str) -> Vec<str>
+}
+
+pub const FILE: u8 = 1u8
+pub const DIR: u8 = 2u8
+
+pub struct Binding {
+    kind: str
+    name: str
+    resource: Option<str>
+}
+
+// The connections from a deployment file. For an extension or a package entry, `routes` holds
+// the text of each entry point.
+pub struct Architecture {
+    kind: str
+    routes: Vec<str>
+    crons: Vec<str>
+    bindings: Vec<Binding>
+    service_bindings: Vec<str>
+    custom_domains: Vec<str>
+    total: u64
+}
+
+pub struct Connections {
+    imported_by: Vec<str>
+    imports: Vec<str>
+    architecture: Option<Architecture>
+}
+
+pub fn Connections.architecture_total(c: Connections) -> u64 {
+    if c.architecture is .Some(a) { a.total } else { 0 }
+}
+
+pub fn Connections.total(c: Connections) -> u64 { c.imported_by.len() + c.imports.len() + c.architecture_total() }
+
+fn same_list(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+fn same_option(a: Option<str>, b: Option<str>) -> bool {
+    if a is .Some(x) {
+        if b is .Some(y) { x == y } else { false }
+    } else { b.is_none() }
+}
+
+fn same_architecture(a: Architecture, b: Architecture) -> bool {
+    if a.kind != b.kind || a.total != b.total || a.bindings.len() != b.bindings.len() { return false }
+    for i in 0..a.bindings.len() {
+        let x = a.bindings[i]
+        let y = b.bindings[i]
+        if x.kind != y.kind || x.name != y.name || !same_option(x.resource, y.resource) { return false }
+    }
+    same_list(a.routes, b.routes) && same_list(a.crons, b.crons)
+        && same_list(a.service_bindings, b.service_bindings) && same_list(a.custom_domains, b.custom_domains)
+}
+
+pub fn Connections.same(a: Connections, b: Connections) -> bool {
+    if !same_list(a.imported_by, b.imported_by) || !same_list(a.imports, b.imports) { return false }
+    if a.architecture is .Some(x) {
+        if b.architecture is .Some(y) { same_architecture(x, y) } else { false }
+    } else { b.architecture.is_none() }
+}
+
+// ---- paths
+
+// The directory of a path. `.None` for the root.
+pub fn parent(path: str) -> Option<str> {
+    if path == "/" || path == "" { return .None }
+    let cut = path.rfind("/") ?? path.len()
+    if cut == path.len() { return .Some("") }
+    if cut == 0 { return .Some("/") }
+    .Some(path[0..cut].clone())
+}
+
+pub fn file_name(path: str) -> str {
+    let cut = path.rfind("/") ?? path.len()
+    if cut == path.len() { return path.clone() }
+    path[cut + 1..path.len()].clone()
+}
+
+// A file name without its extension. A name that only starts with a dot has no extension.
+pub fn stem(name: str) -> str {
+    let dot = name.rfind(".") ?? 0
+    if dot == 0 { return name.clone() }
+    name[0..dot].clone()
+}
+
+// `child` in the directory `dir`. An absolute `child` stays as it is.
+pub fn join(dir: str, child: str) -> str {
+    if child.starts_with("/") { return child.clone() }
+    ground_core.usage.join(dir, child)
+}
+
+// The path of `path` from the directory `dir`. `.None` when it is not in `dir`.
+fn relative_to(path: str, dir: str) -> Option<str> {
+    let prefix = if dir.ends_with("/") { dir.clone() } else { "${dir}/" }
+    if !path.starts_with(prefix) { return .None }
+    .Some(path[prefix.len()..path.len()].clone())
+}
+
+fn exists(path: str) -> bool needs { Tree } { Tree.kind(path) != 0u8 }
+
+// The directory to start an upward search from.
+fn start_dir(module: str) -> Option<str> needs { Tree } {
+    if Tree.kind(module) == FILE { parent(module) } else { .Some(module.clone()) }
+}
+
+// ---- text
+
+// The lines of a text, without the line ends.
+pub fn lines(content: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = content.len()
+    let start: u64 = 0
+    while start < n {
+        let end = content.find_from("\n", start) ?? n
+        let stop = if end > start && end < n && content.byte(end - 1) == 13u8 { end - 1 } else { end }
+        out.push(content[start..stop].clone())
+        start = end + 1
+    }
+    out
+}
+
+fn after(text: str, from: u64) -> str { text[from..text.len()].clone() }
+
+// The text from `text[0]`, which is a quote, to the next same quote.
+fn quoted_from(text: str, quote: str) -> Option<str> {
+    let start = (text.find(quote) ?? text.len()) + 1
+    if start > text.len() { return .None }
+    let rest = after(text, start)
+    let end = rest.find(quote) ?? rest.len() + 1
+    if end > rest.len() { return .None }
+    .Some(rest[0..end].clone())
+}
+
+fn strip_leading(text: str, prefix: str) -> str {
+    let i: u64 = 0
+    while text[i..text.len()].starts_with(prefix) { i = i + prefix.len() }
+    after(text, i)
+}
+
+fn strip_trailing(text: str, suffix: str) -> str {
+    let n = text.len()
+    while n >= suffix.len() && text[0..n].ends_with(suffix) { n = n - suffix.len() }
+    text[0..n].clone()
+}
+
+fn last_segment(text: str) -> str {
+    let cut = text.rfind("/") ?? text.len()
+    if cut == text.len() { text.clone() } else { after(text, cut + 1) }
+}
+
+// ---- imports of the module
+
+fn import_path(line: str) -> Option<str> {
+    let from = line.find("from") ?? line.len()
+    if from == line.len() { return .None }
+    let rest = after(line, from + 4)
+    quoted_from(rest, if rest.contains("'") { "'" } else { "\"" })
+}
+
+fn require_path(line: str) -> Option<str> {
+    let at = line.find("require(") ?? line.len()
+    if at == line.len() { return .None }
+    let rest = after(line, at + 8)
+    quoted_from(rest, if rest.starts_with("'") { "'" } else { "\"" })
+}
+
+// The relative imports in the text of the module, each joined to the directory of the module.
+pub fn imports_of(module: str, content: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let dir = parent(module)
+    for raw in lines(content) {
+        let line = ground_core.usage.trim(raw)
+        if line.starts_with("import") && line.contains("from") {
+            if import_path(line) is .Some(path) {
+                if path.starts_with(".") {
+                    if dir is .Some(d) { out.push(join(d, path)) }
+                }
+            }
+        }
+        if line.contains("require(") {
+            if require_path(line) is .Some(path) {
+                if path.starts_with(".") {
+                    if dir is .Some(d) { out.push(join(d, path)) }
+                }
+            }
+        }
+    }
+    out
+}
+
+// ---- files that import the module
+
+fn import_path_strict(line: str) -> Option<str> {
+    // The text between the first "from" and the next "from".
+    let first = line.find("from") ?? line.len()
+    if first == line.len() { return .None }
+    let rest = after(line, first + 4)
+    let next = rest.find("from") ?? rest.len()
+    let text = ground_core.usage.trim(rest[0..next])
+    let quote = if text.starts_with("'") { "'" } else if text.starts_with("\"") { "\"" } else if text.starts_with("`") { "`" } else { return .None }
+    quoted_from(text, quote)
+}
+
+fn require_path_strict(line: str) -> Option<str> {
+    let at = line.find("require(") ?? line.len()
+    if at == line.len() { return .None }
+    let rest = after(line, at + 8)
+    let quote = if rest.starts_with("'") { "'" } else if rest.starts_with("\"") { "\"" } else { return .None }
+    quoted_from(rest, quote)
+}
+
+fn letter(c: u32) -> bool {
+    if c < 128 { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+    std.text.is_alphabetic(std.text.Char(c))
+}
+
+fn letter_or_digit(c: u32) -> bool {
+    if c < 128 { return (c >= 48 && c <= 57) || letter(c) }
+    std.text.is_alphanumeric(std.text.Char(c))
+}
+
+// True when `name` is an identifier. `dollar` permits "$" in each position.
+fn identifier(name: str, dollar: bool) -> bool {
+    if name.len() == 0 { return false }
+    let at: u64 = 0
+    while at < name.len() {
+        let d = std.text.decode_char(name, at)
+        let ok = d.c == 95 || (dollar && d.c == 36) || (if at == 0 { letter(d.c) } else { letter_or_digit(d.c) })
+        if !ok { return false }
+        at = at + d.len
+    }
+    true
+}
+
+fn action_end(c: u32) -> bool {
+    c == 61 || c == 124 || c == 125 || c == 32 || c == 9 || c == 10 || c == 13 || c == 47 || c == 62
+}
+
+// True when a line of the text has the Svelte directive `use:name`.
+fn uses_action(content: str, name: str) -> bool {
+    for raw in lines(content) {
+        let line = ground_core.usage.trim(raw)
+        let start: u64 = 0
+        while start <= line.len() {
+            let pos = line.find_from("use:", start) ?? line.len()
+            if pos == line.len() { break }
+            let before: view str = line[0..pos]
+            if before.contains("//") || before.contains("/*") {
+                start = pos + 4
+                continue
+            }
+            let end = pos + 4
+            while end < line.len() {
+                let d = std.text.decode_char(line, end)
+                if action_end(d.c) { break }
+                end = end + d.len
+            }
+            let action: view str = line[pos + 4..end]
+            if identifier(action, true) && action == name { return true }
+            start = end
+        }
+    }
+    false
+}
+
+fn builtin_store(name: str) -> bool {
+    name == "app" || name == "page" || name == "navigating" || name == "enhanced" || name == "headlessState"
+}
+
+// True when a line outside a script block has the Svelte store subscription `$name`.
+fn subscribes(content: str, name: str) -> bool {
+    let in_script = false
+    for raw in lines(content) {
+        let line = ground_core.usage.trim(raw)
+        if line.contains("<script") { in_script = true; continue }
+        if line.contains("</script>") { in_script = false; continue }
+        if in_script { continue }
+        if line.starts_with("//") || line.starts_with("/*") || line.starts_with("*") { continue }
+        let start: u64 = 0
+        while start <= line.len() {
+            let pos = line.find_from("$", start) ?? line.len()
+            if pos == line.len() { break }
+            if pos > 0 && line.byte(pos - 1) == 92u8 {
+                start = pos + 1
+                continue
+            }
+            let end = pos + 1
+            while end < line.len() {
+                let d = std.text.decode_char(line, end)
+                if !letter_or_digit(d.c) && d.c != 95 && d.c != 36 { break }
+                end = end + d.len
+            }
+            let store: view str = line[pos + 1..end]
+            if identifier(store, false) && !store.contains("$") && !builtin_store(store) && store == name { return true }
+            start = end
+        }
+    }
+    false
+}
+
+// True when the text imports a module with the name `name` (a file name without extension).
+pub fn imports_module(content: str, name: str) -> bool {
+    if !content.contains(name) { return false }
+    for raw in lines(content) {
+        let line = ground_core.usage.trim(raw)
+        let import_line = line.contains("import") || line.contains("export") || line.contains("require")
+            || (line.starts_with("}") && line.contains("from"))
+        if !import_line { continue }
+        let found: Option<str> = if line.contains("from") { import_path_strict(line) }
+            else if line.contains("require(") { require_path_strict(line) }
+            else { Option.None }
+        let .Some(path) = found else { continue }
+        let last = last_segment(path)
+        if last == name || last == "${name}.js" || last == "${name}.ts" || last == "${name}.tsx"
+            || last == "${name}.jsx" || last == "${name}.mjs" { return true }
+        if (last == "index" || last == "index.js" || last == "index.ts") && path.contains("/${name}") { return true }
+    }
+    uses_action(content, name) || subscribes(content, name)
+}
+
+fn skips_name(name: str) -> bool { ground_core.usage.skips_name(name) || name == "build" }
+
+fn importer_extension(path: str) -> bool {
+    let e = ground_core.usage.extension(path)
+    e == "ts" || e == "tsx" || e == "js" || e == "jsx" || e == "mjs" || e == "svelte"
+}
+
+fn find_importers(module: str, name: str, dir: str, mut out: Vec<str>) needs { Tree } {
+    for entry in Tree.list(dir) {
+        if skips_name(entry) { continue }
+        let path = join(dir, entry)
+        let kind = Tree.kind(path)
+        if kind == DIR { find_importers(module, name, path, mut out) }
+        else if kind == FILE && path != module && importer_extension(path) {
+            if Tree.text(path) is .Some(content) {
+                if imports_module(content, name) { out.push(path) }
+            }
+        }
+    }
+}
+
+// The first directory above the module that has a project file.
+pub fn project_root(module: str) -> str needs { Tree } {
+    let first = parent(module) ?? module.clone()
+    let current = first.clone()
+    let markers: Vec<str> = ["package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "yarn.lock", "package-lock.json", "Cargo.toml", "pyproject.toml", "go.mod", ".git"]
+    while true {
+        for marker in markers {
+            if exists(join(current, marker)) { return current }
+        }
+        let .Some(up) = parent(current) else { return first }
+        current = up
+    }
+    first
+}
+
+// ---- Cloudflare Worker: wrangler.toml
+
+fn find_wrangler(module: str) -> Option<str> needs { Tree } {
+    let current = start_dir(module)?
+    while true {
+        let path = join(current, "wrangler.toml")
+        if exists(path) { return .Some(path) }
+        if exists(join(current, "wrangler.jsonc")) { return .None }
+        if exists(join(current, "pnpm-workspace.yaml")) { break }
+        current = parent(current)?
+    }
+    .None
+}
+
+fn binding(doc: ground_core.toml.Doc, item: ground_core.toml.Val, kind: str, resource_key: str) -> Option<Binding> {
+    let .Table { id } = item else { return .None }
+    .Some(Binding { kind: kind.clone(), name: doc.text(id, "binding") ?? "unknown", resource: doc.text(id, resource_key) })
+}
+
+pub fn worker(text: str) -> Option<Architecture> {
+    let doc = try { ground_core.toml.parse(text)? } catch { ground_core.toml.Bad { .. } => return .None }
+    let root = ground_core.toml.ROOT
+    let a = Architecture { kind: "cloudflare-worker", routes: [], crons: [], bindings: [], service_bindings: [], custom_domains: [], total: 0 }
+    if doc.text(root, "route") is .Some(route) { a.routes.push(route) }
+    for r in doc.items(root, "routes") {
+        match r {
+            .Str { value } => { a.routes.push(value.clone()) },
+            .Table { id } => { if doc.text(id, "pattern") is .Some(pattern) { a.routes.push(pattern) } },
+            _ => {},
+        }
+    }
+    for d in doc.items(root, "custom_domains") {
+        if d is .Str { value } { a.custom_domains.push(value.clone()) }
+    }
+    if doc.table(root, "triggers") is .Some(triggers) {
+        for c in doc.items(triggers, "crons") {
+            if c is .Str { value } { a.crons.push(value.clone()) }
+        }
+    }
+    for item in doc.items(root, "kv_namespaces") {
+        if binding(doc, item, "kv", "id") is .Some(b) { a.bindings.push(b) }
+    }
+    for item in doc.items(root, "d1_databases") {
+        if binding(doc, item, "d1", "database_id") is .Some(b) { a.bindings.push(b) }
+    }
+    for item in doc.items(root, "r2_buckets") {
+        if binding(doc, item, "r2", "bucket_name") is .Some(b) { a.bindings.push(b) }
+    }
+    for item in doc.items(root, "services") {
+        if item is .Table { id } {
+            let name = doc.text(id, "binding") ?? "unknown"
+            let service = doc.text(id, "service") ?? name.clone()
+            a.service_bindings.push(service.clone())
+            a.bindings.push(Binding { kind: "service", name: name, resource: .Some(service) })
+        }
+    }
+    if doc.table(root, "durable_objects") is .Some(durable) {
+        for item in doc.items(durable, "bindings") {
+            if item is .Table { id } {
+                a.bindings.push(Binding { kind: "durable_object", name: doc.text(id, "name") ?? "unknown", resource: doc.text(id, "class_name") })
+            }
+        }
+    }
+    if doc.table(root, "queues") is .Some(queues) {
+        for item in doc.items(queues, "producers") {
+            if binding(doc, item, "queue_producer", "queue") is .Some(b) { a.bindings.push(b) }
+        }
+        for item in doc.items(queues, "consumers") {
+            if item is .Table { id } {
+                let queue = doc.text(id, "queue") ?? "unknown"
+                a.bindings.push(Binding { kind: "queue_consumer", name: queue.clone(), resource: .Some(queue) })
+            }
+        }
+    }
+    for item in doc.items(root, "tail_consumers") {
+        if item is .Table { id } {
+            a.bindings.push(Binding { kind: "tail", name: "tail", resource: .Some(doc.text(id, "service") ?? "unknown") })
+        }
+    }
+    a.total = a.routes.len() + a.crons.len() + a.bindings.len() + a.custom_domains.len()
+    if a.total == 0 { return .None }
+    .Some(a)
+}
+
+// ---- JSON values
+
+fn field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    let i = keys.len()
+    while i > 0 {
+        i = i - 1
+        if keys[i] == key { return .Some(values[i].clone()) }
+    }
+    .None
+}
+
+fn text_field(v: std.json.Value, key: str) -> Option<str> {
+    if field(v, key) is .Some(.Str { value }) { .Some(value) } else { .None }
+}
+
+fn list_field(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if field(v, key) is .Some(.List { items }) {
+        for i in 0..items.len() { out.push(items[i].clone()) }
+    }
+    out
+}
+
+// The keys of an object in byte order, each one time, as the Rust engine reads them.
+fn sorted_keys(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let seen = false
+            for o in out {
+                if o == keys[i] { seen = true }
+            }
+            if !seen { out.push(keys[i].clone()) }
+        }
+    }
+    out.sort()
+    out
+}
+
+fn entry_architecture(kind: str, move entries: Vec<str>) -> Option<Architecture> {
+    if entries.len() == 0 { return .None }
+    .Some(Architecture { kind: kind.clone(), routes: entries, crons: [], bindings: [], service_bindings: [], custom_domains: [], total: 1 })
+}
+
+// ---- browser extension: manifest.json
+
+fn find_manifest(module: str) -> Option<str> needs { Tree } {
+    let current = start_dir(module)?
+    while true {
+        let path = join(current, "manifest.json")
+        if exists(path) {
+            if Tree.text(path) is .Some(content) {
+                if content.contains("manifest_version") { return .Some(path) }
+            }
+        }
+        if exists(join(current, "pnpm-workspace.yaml")) || (exists(join(current, "package.json")) && !exists(path)) { break }
+        current = parent(current)?
+    }
+    .None
+}
+
+fn extension_entry_matches(entry: str, relative: str, name: str) -> bool {
+    strip_leading(entry, "./") == std.text.replace(relative, "\\", "/") || last_segment(entry) == name
+}
+
+fn script_src(line: str) -> Option<str> {
+    let at = line.find("src=") ?? line.len()
+    if at == line.len() { return .None }
+    let rest = after(line, at + 4)
+    let quote = if rest.starts_with("\"") { "\"" } else if rest.starts_with("'") { "'" } else { return .None }
+    quoted_from(rest, quote)
+}
+
+// A module as a manifest names it: its file name, and its path from the manifest.
+struct Named { name: str, relative: str }
+
+// The entry text when the HTML file `html` in `dir` has a script tag for the module.
+fn html_reference(dir: str, html: str, module: Named) -> Option<str> needs { Tree } {
+    let name = module.name
+    let relative = module.relative
+    let content = Tree.text(join(dir, html))?
+    for line in lines(content) {
+        if line.contains("<script") && line.contains("src=") {
+            if script_src(line) is .Some(src) {
+                let normal = strip_leading(src, "./")
+                if normal == name || normal == relative || last_segment(src) == name {
+                    return .Some("${html} → <script src=\"${src}\">")
+                }
+            }
+        }
+    }
+    .None
+}
+
+fn extension(module: str) -> Option<Architecture> needs { Tree } {
+    let manifest = find_manifest(module)?
+    let dir = parent(manifest)?
+    let content = Tree.text(manifest)?
+    let json = try { std.json.Value.parse(content)? } catch { std.json.Bad { .. } => return .None }
+    if field(json, "manifest_version").is_none() { return .None }
+    let name = file_name(module)
+    let relative = relative_to(module, dir)?
+    let named = Named { name: name.clone(), relative: relative.clone() }
+    let entries: Vec<str> = []
+    if field(json, "background") is .Some(background) {
+        if text_field(background, "service_worker") is .Some(sw) {
+            if extension_entry_matches(sw, relative, name) { entries.push("background.service_worker: ${sw}") }
+        }
+        for script in list_field(background, "scripts") {
+            if script is .Str { value } {
+                if extension_entry_matches(value, relative, name) { entries.push("background.scripts[]: ${value}") }
+            }
+        }
+    }
+    let actions: Vec<str> = ["action", "browser_action", "page_action"]
+    for key in actions {
+        if field(json, key) is .Some(action) {
+            if text_field(action, "default_popup") is .Some(popup) {
+                if html_reference(dir, popup, named) is .Some(e) { entries.push(e) }
+            }
+        }
+    }
+    let scripts = list_field(json, "content_scripts")
+    for i in 0..scripts.len() {
+        for script in list_field(scripts[i], "js") {
+            if script is .Str { value } {
+                if extension_entry_matches(value, relative, name) { entries.push("content_scripts[${i}].js: ${value}") }
+            }
+        }
+    }
+    if text_field(json, "options_page") is .Some(page) {
+        if html_reference(dir, page, named) is .Some(e) { entries.push(e) }
+        else if extension_entry_matches(page, relative, name) { entries.push("options_page: ${page}") }
+    }
+    if field(json, "options_ui") is .Some(ui) {
+        if text_field(ui, "page") is .Some(page) {
+            if html_reference(dir, page, named) is .Some(e) { entries.push(e) }
+        }
+    }
+    if text_field(json, "devtools_page") is .Some(page) {
+        if html_reference(dir, page, named) is .Some(e) { entries.push(e) }
+    }
+    if field(json, "sandbox") is .Some(sandbox) {
+        for page in list_field(sandbox, "pages") {
+            if page is .Str { value } {
+                if html_reference(dir, value, named) is .Some(e) { entries.push(e) }
+            }
+        }
+    }
+    for set in list_field(json, "web_accessible_resources") {
+        for resource in list_field(set, "resources") {
+            if resource is .Str { value } {
+                if extension_entry_matches(value, relative, name) { entries.push("web_accessible_resources[].resources: ${value}") }
+            }
+        }
+    }
+    entry_architecture("browser-extension", entries)
+}
+
+// ---- package entry: package.json
+
+fn find_package(module: str) -> Option<str> needs { Tree } {
+    let current = start_dir(module)?
+    while true {
+        let path = join(current, "package.json")
+        if exists(path) { return .Some(path) }
+        if exists(join(current, "pnpm-workspace.yaml")) || exists(join(current, "lerna.json")) { break }
+        current = parent(current)?
+    }
+    .None
+}
+
+// The file name without extension of a path in package.json, as `Path::file_stem` gives it.
+fn package_stem(path: str) -> str {
+    let p = path.clone()
+    while p.len() > 1 && (p.ends_with("/") || p.ends_with("/.")) {
+        p = if p.ends_with("/") { p[0..p.len() - 1].clone() } else { p[0..p.len() - 2].clone() }
+    }
+    let name = last_segment(p)
+    if name == ".." || name == "." || name == "/" { return "" }
+    stem(name)
+}
+
+pub fn package_path_matches(path: str, relative: str, module_stem: str) -> bool {
+    let normal = strip_leading(path, "./")
+    let rel = std.text.replace(relative, "\\", "/")
+    if normal == rel { return true }
+    if normal.starts_with("dist/") {
+        let dist = strip_trailing(strip_trailing(strip_trailing(strip_leading(normal, "dist/"), ".js"), ".cjs"), ".mjs")
+        if dist == module_stem || rel.ends_with("${dist}.ts") || rel.ends_with("${dist}.tsx") || rel == "src/${dist}.ts" { return true }
+    }
+    package_stem(path) == module_stem
+}
+
+fn split_command(command: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..command.len() + 1 {
+        let c = if i < command.len() { command.byte(i) } else { 32u8 }
+        if c == 32u8 || c == 38u8 || c == 124u8 || c == 59u8 {
+            if i > start { out.push(command[start..i].clone()) }
+            start = i + 1
+        }
+    }
+    out
+}
+
+pub fn script_references(command: str, name: str, relative: str) -> bool {
+    let first_dot = name.find(".") ?? name.len()
+    let before_dot: view str = name[0..first_dot]
+    let suffixes: Vec<str> = [".js", ".ts", ".mjs", ".cjs"]
+    for part in split_command(command) {
+        let normal = strip_leading(part, "./")
+        if normal == name || normal == relative || normal == std.text.replace(relative, "\\", "/") { return true }
+        if normal.ends_with(name) { return true }
+        for suffix in suffixes {
+            if name.ends_with(suffix) {
+                if normal == name[0..name.len() - suffix.len()] { return true }
+                break
+            }
+        }
+        if normal == before_dot { return true }
+    }
+    false
+}
+
+fn exports(v: std.json.Value, relative: str, module_stem: str, prefix: str, mut entries: Vec<str>) {
+    match v {
+        .Str { value } => { if package_path_matches(value, relative, module_stem) { entries.push("${prefix}: ${value}") } },
+        .Object { .. } => {
+            for key in sorted_keys(v) {
+                let next = if key.starts_with(".") { "exports[${key}]" } else { "${prefix}.${key}" }
+                if field(v, key) is .Some(inner) { exports(inner, relative, module_stem, next, mut entries) }
+            }
+        },
+        _ => {},
+    }
+}
+
+fn package_entry(module: str) -> Option<Architecture> needs { Tree } {
+    let package = find_package(module)?
+    let content = Tree.text(package)?
+    let json = try { std.json.Value.parse(content)? } catch { std.json.Bad { .. } => return .None }
+    let name = file_name(module)
+    let module_stem = stem(name)
+    let relative = relative_to(module, parent(package)?)?
+    let entries: Vec<str> = []
+    if text_field(json, "main") is .Some(main) {
+        if package_path_matches(main, relative, module_stem) { entries.push("main: ${main}") }
+    }
+    if field(json, "bin") is .Some(bin) {
+        if bin is .Str { value } {
+            if package_path_matches(value, relative, module_stem) { entries.push("bin: ${value}") }
+        } else {
+            for key in sorted_keys(bin) {
+                if text_field(bin, key) is .Some(path) {
+                    if package_path_matches(path, relative, module_stem) { entries.push("bin.${key}: ${path}") }
+                }
+            }
+        }
+    }
+    if field(json, "exports") is .Some(e) { exports(e, relative, module_stem, "exports", mut entries) }
+    if field(json, "scripts") is .Some(scripts) {
+        for key in sorted_keys(scripts) {
+            if text_field(scripts, key) is .Some(command) {
+                if script_references(command, name, relative) { entries.push("scripts.${key}: ${command}") }
+            }
+        }
+    }
+    entry_architecture("package-entry", entries)
+}
+
+fn architecture(module: str) -> Option<Architecture> needs { Tree } {
+    if find_wrangler(module) is .Some(path) {
+        if Tree.text(path) is .Some(text) {
+            if worker(text) is .Some(a) { return .Some(a) }
+        }
+    }
+    if extension(module) is .Some(a) { return .Some(a) }
+    package_entry(module)
+}
+
+// The connections of the module at `module` (an absolute path with links resolved), with the
+// text `content`.
+pub fn analyze(module: str, content: str) -> Connections needs { Tree } {
+    let imported_by: Vec<str> = []
+    find_importers(module, stem(file_name(module)), project_root(module), mut imported_by)
+    Connections { imported_by: imported_by, imports: imports_of(module, content), architecture: architecture(module) }
+}

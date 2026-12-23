@@ -1,0 +1,455 @@
+namespace ground_core.json
+
+// A reader for JSON (`package.json`) and JSON5 (`tsconfig.json`). A document is a list of nodes;
+// a value is the index of its node. The keys of an object are given in byte order and the last
+// of two equal keys is kept, as `serde_json` of the Rust engine does.
+
+@derive(Copy)
+pub struct Bad { at: u64 }
+
+pub const NULL: u8 = 0u8
+pub const BOOL: u8 = 1u8
+pub const NUMBER: u8 = 2u8
+pub const STRING: u8 = 3u8
+pub const ARRAY: u8 = 4u8
+pub const OBJECT: u8 = 5u8
+
+// `text` is the value of a string, or a boolean or a number as written.
+// `source` is the text of a scalar in the document it came from, when a reader keeps it.
+struct Node { kind: u8, text: str, keys: Vec<str>, kids: Vec<u64>, source: str = "", sourced: bool = false }
+
+// `ordered` makes the writer keep the keys of each object in the order of their first `put`.
+pub struct Doc { priv nodes: Vec<Node>, root: u64, ordered: bool = false }
+
+struct P { src: str, at: u64, five: bool }
+
+fn peek(p: P) -> u8 { if p.at < p.src.len() { p.src.byte(p.at) } else { 0u8 } }
+fn peek_at(p: P, offset: u64) -> u8 { if p.at + offset < p.src.len() { p.src.byte(p.at + offset) } else { 0u8 } }
+fn bad(p: P) -> Bad { Bad { at: p.at } }
+fn digit(c: u8) -> bool { c >= 48u8 && c <= 57u8 }
+
+fn word(p: P, w: str) -> bool {
+    if p.at + w.len() > p.src.len() { return false }
+    for i in 0..w.len() {
+        if p.src.byte(p.at + i) != w.byte(i) { return false }
+    }
+    true
+}
+
+// White space. JSON5 also has comments, more space characters and a byte order mark.
+fn skip(mut p: P) fails { Bad } {
+    while p.at < p.src.len() {
+        let c = peek(p)
+        if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 { p.at = p.at + 1; continue }
+        if !p.five { break }
+        if c == 11u8 || c == 12u8 { p.at = p.at + 1; continue }
+        if c == 239u8 && peek_at(p, 1) == 187u8 && peek_at(p, 2) == 191u8 { p.at = p.at + 3; continue }
+        if c == 194u8 && peek_at(p, 1) == 160u8 { p.at = p.at + 2; continue }
+        if c == 47u8 && peek_at(p, 1) == 47u8 {
+            while p.at < p.src.len() && peek(p) != 10u8 && peek(p) != 13u8 { p.at = p.at + 1 }
+            continue
+        }
+        if c == 47u8 && peek_at(p, 1) == 42u8 {
+            let end = p.src.find_from("*/", p.at + 2) ?? fail bad(p)
+            p.at = end + 2
+            continue
+        }
+        break
+    }
+}
+
+fn hex(c: u8) -> Option<u32> {
+    if digit(c) { return .Some(c.to_u32() - 48u32) }
+    if c >= 97u8 && c <= 102u8 { return .Some(c.to_u32() - 87u32) }
+    if c >= 65u8 && c <= 70u8 { return .Some(c.to_u32() - 55u32) }
+    .None
+}
+
+fn hex_run(mut p: P, count: u64) -> u32 fails { Bad } {
+    let v: u32 = 0u32
+    for i in 0..count {
+        let h = hex(peek(p)) ?? fail bad(p)
+        v = v * 16u32 + h
+        p.at = p.at + 1
+    }
+    v
+}
+
+fn string(mut p: P) -> str fails { Bad } {
+    let quote = peek(p)
+    p.at = p.at + 1
+    let b = std.bytes.Bytes.new()
+    let from = p.at
+    loop {
+        if p.at >= p.src.len() { fail bad(p) }
+        let c = peek(p)
+        if c == quote { break }
+        if c != 92u8 {
+            if c < 32u8 && (!p.five || c == 10u8 || c == 13u8) { fail bad(p) }
+            p.at = p.at + 1
+            continue
+        }
+        b.push_str_range(p.src, from, p.at - from)
+        p.at = p.at + 1
+        if p.at >= p.src.len() { fail bad(p) }
+        let e = peek(p)
+        p.at = p.at + 1
+        from = p.at
+        if e == 34u8 || e == 92u8 || e == 47u8 { b.push_byte(e) }
+        else if e == 98u8 { b.push_byte(8u8) }
+        else if e == 102u8 { b.push_byte(12u8) }
+        else if e == 110u8 { b.push_byte(10u8) }
+        else if e == 114u8 { b.push_byte(13u8) }
+        else if e == 116u8 { b.push_byte(9u8) }
+        else if e == 117u8 {
+            let unit = hex_run(mut p, 4)?
+            if unit >= 56320u32 && unit <= 57343u32 { fail bad(p) }
+            if unit >= 55296u32 && unit <= 56319u32 {
+                if !(peek(p) == 92u8 && peek_at(p, 1) == 117u8) { fail bad(p) }
+                p.at = p.at + 2
+                let low = hex_run(mut p, 4)?
+                if !(low >= 56320u32 && low <= 57343u32) { fail bad(p) }
+                unit = 65536u32 + (unit - 55296u32) * 1024u32 + (low - 56320u32)
+            }
+            let _ = b.push_scalar(unit)
+            from = p.at
+        }
+        else if !p.five { fail bad(p) }
+        else if e == 118u8 { b.push_byte(11u8) }
+        else if e == 48u8 { b.push_byte(0u8) }
+        else if e == 120u8 {
+            let _ = b.push_scalar(hex_run(mut p, 2)?)
+            from = p.at
+        }
+        else if e == 13u8 {
+            if peek(p) == 10u8 { p.at = p.at + 1 }
+            from = p.at
+        }
+        else if e == 10u8 { from = p.at }
+        // Any other character stands for itself.
+        else { from = p.at - 1 }
+    }
+    b.push_str_range(p.src, from, p.at - from)
+    p.at = p.at + 1
+    try { b.to_str()? } catch { std.Malformed { .. } => fail bad(p) }
+}
+
+fn digits(mut p: P) -> u64 {
+    let n: u64 = 0
+    while digit(peek(p)) {
+        p.at = p.at + 1
+        n = n + 1
+    }
+    n
+}
+
+fn number(mut p: P) -> str fails { Bad } {
+    let start = p.at
+    if peek(p) == 45u8 || (p.five && peek(p) == 43u8) { p.at = p.at + 1 }
+    if p.five && word(p, "Infinity") {
+        p.at = p.at + 8
+        return p.src[start..p.at].clone()
+    }
+    if p.five && word(p, "NaN") {
+        p.at = p.at + 3
+        return p.src[start..p.at].clone()
+    }
+    if p.five && peek(p) == 48u8 && (peek_at(p, 1) == 120u8 || peek_at(p, 1) == 88u8) {
+        p.at = p.at + 2
+        let n: u64 = 0
+        while hex(peek(p)) is .Some(_h) {
+            p.at = p.at + 1
+            n = n + 1
+        }
+        if n == 0 { fail bad(p) }
+        return p.src[start..p.at].clone()
+    }
+    let whole: u64 = 0
+    if peek(p) == 48u8 {
+        p.at = p.at + 1
+        whole = 1
+        if digit(peek(p)) { fail bad(p) }
+    } else {
+        whole = digits(mut p)
+    }
+    if whole == 0 && !(p.five && peek(p) == 46u8) { fail bad(p) }
+    if peek(p) == 46u8 {
+        p.at = p.at + 1
+        let part = digits(mut p)
+        if part == 0 && (!p.five || whole == 0) { fail bad(p) }
+    }
+    if peek(p) == 101u8 || peek(p) == 69u8 {
+        p.at = p.at + 1
+        if peek(p) == 43u8 || peek(p) == 45u8 { p.at = p.at + 1 }
+        if digits(mut p) == 0 { fail bad(p) }
+    }
+    p.src[start..p.at].clone()
+}
+
+fn name_byte(c: u8) -> bool {
+    (c >= 97u8 && c <= 122u8) || (c >= 65u8 && c <= 90u8) || digit(c) || c == 95u8 || c == 36u8 || c >= 128u8
+}
+
+fn key(mut p: P) -> str fails { Bad } {
+    let c = peek(p)
+    if c == 34u8 || (p.five && c == 39u8) { return string(mut p)? }
+    if !p.five || !name_byte(c) || digit(c) { fail bad(p) }
+    let start = p.at
+    while name_byte(peek(p)) { p.at = p.at + 1 }
+    p.src[start..p.at].clone()
+}
+
+fn leaf(mut nodes: Vec<Node>, kind: u8, text: str) -> u64 {
+    nodes.push(Node { kind: kind, text: text.clone(), keys: [], kids: [] })
+    nodes.len() - 1
+}
+
+fn value(mut p: P, mut nodes: Vec<Node>, depth: u64) -> u64 fails { Bad } {
+    if depth > 127 { fail bad(p) }
+    skip(mut p)?
+    if p.at >= p.src.len() { fail bad(p) }
+    let c = peek(p)
+    if c == 123u8 || c == 91u8 {
+        let object = c == 123u8
+        let close: u8 = if object { 125u8 } else { 93u8 }
+        p.at = p.at + 1
+        let keys: Vec<str> = []
+        let kids: Vec<u64> = []
+        skip(mut p)?
+        if peek(p) == close {
+            p.at = p.at + 1
+        } else {
+            loop {
+                if object {
+                    skip(mut p)?
+                    keys.push(key(mut p)?)
+                    skip(mut p)?
+                    if peek(p) != 58u8 { fail bad(p) }
+                    p.at = p.at + 1
+                }
+                kids.push(value(mut p, mut nodes, depth + 1)?)
+                skip(mut p)?
+                let d = peek(p)
+                if d == close {
+                    p.at = p.at + 1
+                    break
+                }
+                if d != 44u8 { fail bad(p) }
+                p.at = p.at + 1
+                skip(mut p)?
+                if p.five && peek(p) == close {
+                    p.at = p.at + 1
+                    break
+                }
+            }
+        }
+        nodes.push(Node { kind: if object { OBJECT } else { ARRAY }, text: "", keys: keys, kids: kids })
+        return nodes.len() - 1
+    }
+    if c == 34u8 || (p.five && c == 39u8) { return leaf(mut nodes, STRING, string(mut p)?) }
+    for w in ["true", "false", "null"] {
+        if word(p, w) {
+            p.at = p.at + w.len()
+            return leaf(mut nodes, if w == "null" { NULL } else { BOOL }, w)
+        }
+    }
+    leaf(mut nodes, NUMBER, number(mut p)?)
+}
+
+// The document of `text`. `five` takes JSON5: comments, a comma after the last item, strings in
+// single quotes, keys with no quotes and more number forms.
+pub fn parse(text: str, five: bool) -> Doc fails { Bad } {
+    let p = P { src: text.clone(), at: 0, five: five }
+    let nodes: Vec<Node> = []
+    let root = value(mut p, mut nodes, 0)?
+    skip(mut p)?
+    if p.at < p.src.len() { fail bad(p) }
+    Doc { nodes: nodes, root: root }
+}
+
+pub fn Doc.kind(d: Doc, id: u64) -> u8 { d.nodes[id].kind }
+
+// The value of a string. `.None` for all other kinds.
+pub fn Doc.string(d: Doc, id: u64) -> Option<str> {
+    if d.nodes[id].kind == STRING { .Some(d.nodes[id].text.clone()) } else { .None }
+}
+
+// The value at `name` of an object.
+pub fn Doc.get(d: Doc, id: u64, name: str) -> Option<u64> {
+    if d.nodes[id].kind != OBJECT { return .None }
+    let found: Option<u64> = .None
+    for i in 0..d.nodes[id].keys.len() {
+        if d.nodes[id].keys[i] == name { found = .Some(d.nodes[id].kids[i]) }
+    }
+    found
+}
+
+// The string at `name` of an object.
+pub fn Doc.string_at(d: Doc, id: u64, name: str) -> Option<str> {
+    let at = d.get(id, name) ?? return .None
+    d.string(at)
+}
+
+// The items of an array. Empty for all other kinds.
+pub fn Doc.items(d: Doc, id: u64) -> Vec<u64> {
+    if d.nodes[id].kind == ARRAY { d.nodes[id].kids.clone() } else { [] }
+}
+
+// The keys of an object in byte order, each one time.
+pub fn Doc.keys(d: Doc, id: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if d.nodes[id].kind != OBJECT { return out }
+    for k in d.nodes[id].keys {
+        if !out.contains(k) { out.push(k.clone()) }
+    }
+    out.sort()
+    out
+}
+
+pub fn Doc.set_source(mut d: Doc, id: u64, source: str) {
+    d.nodes[id].source = source.clone()
+    d.nodes[id].sourced = true
+}
+
+// The text of a scalar as its document has it. Without one, the text of the value.
+pub fn Doc.source(d: Doc, id: u64) -> str {
+    if d.nodes[id].sourced { d.nodes[id].source.clone() } else { d.nodes[id].text.clone() }
+}
+
+// The keys of an object in the order of the document, each one time.
+pub fn Doc.keys_in_order(d: Doc, id: u64) -> Vec<str> {
+    if d.nodes[id].kind != OBJECT { return [] }
+    first_keys(d, id)
+}
+
+// ---- A builder and a writer --------------------------------------------------------------
+
+pub fn new() -> Doc { Doc { nodes: [], root: 0 } }
+
+pub fn Doc.null(mut d: Doc) -> u64 { leaf(mut d.nodes, NULL, "null") }
+pub fn Doc.bool(mut d: Doc, b: bool) -> u64 { leaf(mut d.nodes, BOOL, if b { "true" } else { "false" }) }
+pub fn Doc.text(mut d: Doc, s: str) -> u64 { leaf(mut d.nodes, STRING, s) }
+pub fn Doc.count(mut d: Doc, n: u64) -> u64 { leaf(mut d.nodes, NUMBER, "${n}") }
+// A float in the shortest text that reads back as the same value, as `serde_json` writes it.
+pub fn Doc.float(mut d: Doc, x: f64) -> u64 { leaf(mut d.nodes, NUMBER, std.json.encode(x)) }
+// A number as written.
+pub fn Doc.number(mut d: Doc, text: str) -> u64 { leaf(mut d.nodes, NUMBER, text) }
+
+pub fn Doc.array(mut d: Doc, items: Vec<u64>) -> u64 {
+    d.nodes.push(Node { kind: ARRAY, text: "", keys: [], kids: items.clone() })
+    d.nodes.len() - 1
+}
+
+pub fn Doc.texts(mut d: Doc, items: Vec<str>) -> u64 {
+    let kids: Vec<u64> = []
+    for s in items { kids.push(d.text(s)) }
+    d.array(kids)
+}
+
+pub fn Doc.object(mut d: Doc) -> u64 {
+    d.nodes.push(Node { kind: OBJECT, text: "", keys: [], kids: [] })
+    d.nodes.len() - 1
+}
+
+pub fn Doc.put(mut d: Doc, object: u64, name: str, value: u64) {
+    d.nodes[object].keys.push(name.clone())
+    d.nodes[object].kids.push(value)
+}
+
+pub fn Doc.put_text(mut d: Doc, object: u64, name: str, s: str) { let v = d.text(s); d.put(object, name, v) }
+pub fn Doc.put_count(mut d: Doc, object: u64, name: str, n: u64) { let v = d.count(n); d.put(object, name, v) }
+pub fn Doc.put_bool(mut d: Doc, object: u64, name: str, b: bool) { let v = d.bool(b); d.put(object, name, v) }
+pub fn Doc.put_float(mut d: Doc, object: u64, name: str, x: f64) { let v = d.float(x); d.put(object, name, v) }
+pub fn Doc.put_null(mut d: Doc, object: u64, name: str) { let v = d.null(); d.put(object, name, v) }
+
+pub fn Doc.push(mut d: Doc, array: u64, value: u64) { d.nodes[array].kids.push(value) }
+
+// The text of a boolean or a number as written. Empty for other kinds.
+pub fn Doc.raw(d: Doc, id: u64) -> str {
+    let k = d.nodes[id].kind
+    if k == BOOL || k == NUMBER { d.nodes[id].text.clone() } else { "" }
+}
+
+// A copy of the value `id` of `from` in `d`.
+pub fn Doc.graft(mut d: Doc, from: Doc, id: u64) -> u64 {
+    let k = from.nodes[id].kind
+    if k != ARRAY && k != OBJECT { return leaf(mut d.nodes, k, from.nodes[id].text) }
+    let kids: Vec<u64> = []
+    for kid in from.nodes[id].kids { kids.push(d.graft(from, kid)) }
+    d.nodes.push(Node { kind: k, text: "", keys: from.nodes[id].keys.clone(), kids: kids })
+    d.nodes.len() - 1
+}
+
+const HEX: str = "0123456789abcdef"
+
+fn quote(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(34u8)
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 32u8 && c != 34u8 && c != 92u8 { continue }
+        out.push_str_range(s, from, i - from)
+        from = i + 1
+        out.push_byte(92u8)
+        if c == 34u8 { out.push_byte(34u8) }
+        else if c == 92u8 { out.push_byte(92u8) }
+        else if c == 8u8 { out.push_byte(98u8) }
+        else if c == 12u8 { out.push_byte(102u8) }
+        else if c == 10u8 { out.push_byte(110u8) }
+        else if c == 13u8 { out.push_byte(114u8) }
+        else if c == 9u8 { out.push_byte(116u8) }
+        else {
+            out.push_str("u00")
+            out.push_byte(HEX.byte((c / 16u8).to_u64()))
+            out.push_byte(HEX.byte((c % 16u8).to_u64()))
+        }
+    }
+    out.push_str_range(s, from, s.len() - from)
+    out.push_byte(34u8)
+}
+
+fn indent(mut out: std.bytes.Bytes, depth: u64) {
+    out.push_byte(10u8)
+    for _i in 0..depth { out.push_str("  ") }
+}
+
+fn first_keys(d: Doc, id: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in d.nodes[id].keys {
+        if !out.contains(k) { out.push(k.clone()) }
+    }
+    out
+}
+
+fn write(d: Doc, id: u64, mut out: std.bytes.Bytes, pretty: bool, depth: u64) {
+    let k = d.nodes[id].kind
+    if k == STRING { quote(mut out, d.nodes[id].text); return }
+    if k != ARRAY && k != OBJECT { out.push_str(d.nodes[id].text); return }
+    let object = k == OBJECT
+    let names: Vec<str> = if !object { [] } else if d.ordered { first_keys(d, id) } else { d.keys(id) }
+    let count = if object { names.len() } else { d.nodes[id].kids.len() }
+    out.push_byte(if object { 123u8 } else { 91u8 })
+    for i in 0..count {
+        if i > 0 { out.push_byte(44u8) }
+        if pretty { indent(mut out, depth + 1) }
+        if object {
+            quote(mut out, names[i])
+            out.push_byte(58u8)
+            if pretty { out.push_byte(32u8) }
+            let kid = d.get(id, names[i]) ?? continue
+            write(d, kid, mut out, pretty, depth + 1)
+        } else {
+            write(d, d.nodes[id].kids[i], mut out, pretty, depth + 1)
+        }
+    }
+    if pretty && count > 0 { indent(mut out, depth) }
+    out.push_byte(if object { 125u8 } else { 93u8 })
+}
+
+// The text of the value `id`: keys in byte order; `pretty` gives one item on each line with two
+// spaces for each level, as `serde_json::to_string_pretty` does.
+pub fn Doc.show(d: Doc, id: u64, pretty: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    write(d, id, mut out, pretty, 0)
+    out.to_str() ?? ""
+}

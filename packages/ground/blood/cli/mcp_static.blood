@@ -1,0 +1,743 @@
+namespace ground_cli.mcp_static
+
+// The fixed answers of the MCP server, byte for byte as the Rust server gives them: the tool
+// list, the resource list, the prompt list, the prompt texts and the page of the duplicate
+// explorer. In a prompt text, PATH_MARK stands for the path argument.
+
+pub const PATH_MARK: str = "@@PATH@@"
+
+pub const TOOLS: str = r#"{"tools":[{"_meta":{"ui":{"resourceUri":"ui://ground/duplicate-explorer"}},"description":"Compare two files for similarity. You need to do this before you can claim they're duplicates.","inputSchema":{"properties":{"file_a":{"description":"Path to first file","type":"string"},"file_b":{"description":"Path to second file","type":"string"}},"required":["file_a","file_b"],"type":"object"},"name":"ground_compare"},{"description":"Count how many times a symbol is used. You need to do this before you can claim it's dead code. Distinguishes between runtime usages and type-only usages (TypeScript generics, type annotations, etc.). Type-only usages count as valid usage for types/interfaces.","inputSchema":{"properties":{"search_path":{"description":"Path to search in (default: current directory)","type":"string"},"symbol":{"description":"Symbol to search for","type":"string"}},"required":["symbol"],"type":"object"},"name":"ground_count_uses"},{"description":"Check if a module is connected to other code. Understands Cloudflare Workers (routes, crons, bindings). You need to do this before you can claim it's orphaned.","inputSchema":{"properties":{"module_path":{"description":"Path to the module to check","type":"string"}},"required":["module_path"],"type":"object"},"name":"ground_check_connections"},{"_meta":{"ui":{"resourceUri":"ui://ground/duplicate-explorer"}},"description":"Find duplicate functions across files AND within files. Catches inter-file duplicates (same name, different files) and intra-file duplicates (different names, similar implementation in same file). Research shows same-file clones have ~18% higher bug propagation risk. Supports cross-package detection in monorepos. Loads .ground.yml for ignore patterns.","inputSchema":{"properties":{"config":{"description":"Path to .ground.yml config file. If not provided, looks in directory/.ground.yml","type":"string"},"cross_package":{"description":"Auto-detect packages in a monorepo (looks for packages/*/src). Default: false","type":"boolean"},"detect_intra_file":{"description":"Detect similar functions with different names WITHIN the same file. Catches duplicative logic that traditional same-name detection misses. Default: false","type":"boolean"},"directories":{"description":"Multiple directories to analyze for cross-package duplicates","items":{"type":"string"},"type":"array"},"directory":{"description":"Directory to analyze (single directory)","type":"string"},"exclude_tests":{"description":"Exclude test files (*.test.ts, *.spec.ts, __tests__/*). Default: false","type":"boolean"},"intra_file_threshold":{"description":"Similarity threshold for intra-file detection (0.0-1.0, default: 0.85). Higher than cross-file to reduce false positives since we're comparing different-named functions.","type":"number"},"min_lines":{"description":"Minimum function lines to analyze. Filters out trivial 1-3 line functions. Default: no minimum","type":"number"},"threshold":{"description":"How similar functions need to be (0.0-1.0, default: 0.8)","maximum":1,"minimum":0,"type":"number"},"timeout_ms":{"description":"Maximum duplicate-analysis time in milliseconds. Defaults to 120000. A timeout returns verification_status TIMEOUT with explicit coverage.","minimum":0,"type":"number"},"workers":{"description":"Duplicate file parsing workers. 0 (default) selects available CPUs up to four; 1 forces serial. Does not change coverage or comparison semantics.","maximum":4,"minimum":0,"type":"integer"}},"required":[],"type":"object"},"name":"ground_find_duplicate_functions"},{"description":"Claim that code is dead (unused). Blocked if you haven't counted uses first, or if it's actually used.","inputSchema":{"properties":{"reason":{"description":"Why you're claiming this","type":"string"},"symbol":{"description":"Symbol that's dead","type":"string"}},"required":["symbol","reason"],"type":"object"},"name":"ground_claim_dead_code"},{"description":"Claim that a module is orphaned (nothing connects to it). Blocked if you haven't checked connections first, or if it's actually connected.","inputSchema":{"properties":{"module_path":{"description":"Path to the module","type":"string"},"reason":{"description":"Why you're claiming this","type":"string"}},"required":["module_path","reason"],"type":"object"},"name":"ground_claim_orphan"},{"_meta":{"ui":{"resourceUri":"ui://ground/duplicate-explorer"}},"description":"Get suggestions for fixing a duplication. Works best in the CREATE SOMETHING monorepo - suggests where to move shared code and gives you a beads command.","inputSchema":{"properties":{"file_a":{"description":"Path to first file","type":"string"},"file_b":{"description":"Path to second file","type":"string"},"similarity":{"description":"How similar the files are (0.0-1.0)","type":"number"}},"required":["file_a","file_b","similarity"],"type":"object"},"name":"ground_suggest_fix"},{"description":"Check for environment safety issues. Detects Workers-only APIs (caches, env.KV) reachable from Node.js entry points, or Node.js APIs in Workers code. Traces the import chain to show exactly how problematic APIs are reached.","inputSchema":{"properties":{"entry_point":{"description":"Path to the entry point (CLI script, Worker index.ts, etc.)","type":"string"}},"required":["entry_point"],"type":"object"},"name":"ground_check_environment"},{"description":"Find orphaned modules in a directory. Scans all TypeScript/JavaScript files and identifies those with no incoming connections (nothing imports them) and no architectural connections (not a Worker entry point, not a package.json bin entry).","inputSchema":{"properties":{"directory":{"description":"Directory to scan for orphaned modules","type":"string"},"include_tests":{"description":"Include test files in scan (default: false)","type":"boolean"}},"required":["directory"],"type":"object"},"name":"ground_find_orphans"},{"description":"Find exports in a module that are never imported elsewhere in the codebase. Helps identify unused API surface.","inputSchema":{"properties":{"force":{"description":"Allow scanning large directories (500+ files). Default: false. For repo-wide analysis, use ground_build_graph instead.","type":"boolean"},"module_path":{"description":"Path to the module to scan for dead exports","type":"string"},"search_scope":{"description":"Directory to search for imports (default: current directory). Use narrow scope for speed.","type":"string"}},"required":["module_path"],"type":"object"},"name":"ground_find_dead_exports"},{"description":"Build a symbol graph of all imports/exports in a directory. Use this first for repo-wide dead export analysis - much faster than find_dead_exports with broad scope.","inputSchema":{"properties":{"directory":{"description":"Root directory to build the graph from","type":"string"}},"required":["directory"],"type":"object"},"name":"ground_build_graph"},{"description":"Query the symbol graph for dead exports. Run ground_build_graph first. Automatically filters out framework conventions (SvelteKit load/GET/POST, hooks, etc.) unless raw=true.","inputSchema":{"properties":{"file":{"description":"Optional: specific file to check. If omitted, checks all files in the graph.","type":"string"},"raw":{"description":"If true, return ALL dead exports including framework conventions. Default: false (filtered).","type":"boolean"}},"required":[],"type":"object"},"name":"ground_query_dead"},{"description":"Batch analysis: returns duplicates, dead exports, orphans, and environment issues in one call. Reduces agent round-trips. Each finding includes confidence scores and structured fix actions.","inputSchema":{"properties":{"checks":{"description":"Which checks to run. Default: duplicates and orphans. Explicit arrays must be non-empty; dead_exports requires an explicit module via ground_find_dead_exports.","items":{"enum":["duplicates","dead_exports","orphans","environment"],"type":"string"},"minItems":1,"type":"array"},"cross_package":{"description":"Scan across packages in monorepo. Default: false","type":"boolean"},"directory":{"description":"Directory to analyze","type":"string"},"entry_points":{"description":"Entry points for environment check (e.g., Worker index.ts files)","items":{"type":"string"},"type":"array"},"timeout_ms":{"description":"Maximum duplicate-analysis time in milliseconds. Defaults to 120000. A timeout is reported as TIMEOUT, not clean.","minimum":0,"type":"number"},"workers":{"description":"Duplicate file parsing workers. 0 (default) selects available CPUs up to four; 1 forces serial. Does not change coverage or comparison semantics.","maximum":4,"minimum":0,"type":"integer"}},"required":["directory"],"type":"object"},"name":"ground_analyze"},{"description":"Incremental analysis: only report NEW issues since a baseline. Compares against git base branch or saved baseline. Agents shouldn't re-process known issues.","inputSchema":{"properties":{"base":{"description":"Git base ref to compare against (e.g., 'main', 'origin/main', 'HEAD~5'). Default: 'main'","type":"string"},"checks":{"description":"Which checks to run. Default: ['duplicates']. Explicit arrays must be non-empty.","items":{"enum":["duplicates","orphans"],"type":"string"},"minItems":1,"type":"array"},"cross_package":{"description":"Scan across packages in monorepo. Default: false","type":"boolean"},"directory":{"description":"Directory to analyze","type":"string"},"timeout_ms":{"description":"Maximum duplicate-analysis time in milliseconds. Defaults to 120000. A timeout is reported as TIMEOUT, not clean.","minimum":0,"type":"number"},"workers":{"description":"Duplicate file parsing workers. 0 (default) selects available CPUs up to four; 1 forces serial. Does not change coverage or comparison semantics.","maximum":4,"minimum":0,"type":"integer"}},"required":["directory"],"type":"object"},"name":"ground_diff"},{"description":"Verify that a fix was applied correctly. Checks if the claimed issue no longer exists without re-running full analysis.","inputSchema":{"properties":{"details":{"description":"Fix-specific details","properties":{"export_name":{"type":"string"},"file_a":{"type":"string"},"file_b":{"type":"string"},"function_name":{"type":"string"},"module_path":{"type":"string"},"target_module":{"type":"string"}},"type":"object"},"fix_type":{"description":"Type of fix to verify","enum":["duplicate_removed","dead_export_removed","orphan_connected","function_extracted"],"type":"string"}},"required":["fix_type","details"],"type":"object"},"name":"ground_verify_fix"},{"description":"Find design system drift (violations of Canon design tokens). Detects hardcoded colors, spacing, typography, and Svelte 4 patterns that should use design tokens. Use 'extensions' to filter by file type for accurate CSS-only analysis.","inputSchema":{"properties":{"below_threshold":{"description":"Only show files with adoption ratio below this percentage (0-100)","type":"number"},"category":{"description":"Category to check (default: all)","enum":["all","colors","spacing","typography","svelte"],"type":"string"},"directory":{"description":"Directory to analyze (default: current directory)","type":"string"},"extensions":{"description":"Comma-separated file extensions to analyze (e.g., 'css' or 'css,svelte'). Default: all supported types","type":"string"}},"required":[],"type":"object"},"name":"ground_find_drift"},{"description":"Calculate Canon design token adoption ratio. Shows overall health and per-category breakdown. Thresholds: 90%+ healthy, 70-89% warning, <70% critical.","inputSchema":{"properties":{"directory":{"description":"Directory to analyze (default: current directory)","type":"string"},"worst_count":{"description":"Number of worst-offending files to show (default: 10)","type":"number"}},"required":[],"type":"object"},"name":"ground_adoption_ratio"},{"description":"Suggest Canon design tokens to replace hardcoded values. Given a file with violations, suggests which tokens to use.","inputSchema":{"properties":{"file":{"description":"Path to the file with violations","type":"string"}},"required":["file"],"type":"object"},"name":"ground_suggest_pattern"},{"description":"Mine patterns to discover implicit design tokens. Analyzes CSS values across Svelte files to find repeated patterns that should become Canon tokens.","inputSchema":{"properties":{"directory":{"description":"Directory to analyze (default: current directory)","type":"string"},"min_occurrences":{"description":"Minimum occurrences to consider a pattern (default: 3)","type":"number"}},"required":[],"type":"object"},"name":"ground_mine_patterns"},{"description":"Explain why a file has a special context (AI-native traceability). Returns context name, reason, and matched patterns for files excluded from violation checks.","inputSchema":{"properties":{"file":{"description":"Path to the file to explain","type":"string"}},"required":["file"],"type":"object"},"name":"ground_explain"},{"description":"Analyze desire paths - what tools agents tried to use that don't exist. Reveals opportunities for new tool development based on actual agent behavior patterns. Returns unknown tool attempts, failure patterns, and suggestions for new tools.","inputSchema":{"properties":{"days":{"description":"Only analyze entries from the last N days (default: all time)","type":"number"}},"required":[],"type":"object"},"name":"ground_desire_paths"}]}"#
+
+pub const RESOURCES: str = r#"{"resources":[{"description":"Interactive visualization of duplicate functions with similarity scores and refactoring suggestions","mimeType":"text/html","name":"Duplicate Explorer","uri":"ui://ground/duplicate-explorer"}]}"#
+
+pub const PROMPTS: str = r#"{"prompts":[{"arguments":[{"description":"Directory path to analyze for refactoring (e.g., 'src/' or 'packages/mylib')","name":"path","required":true}],"description":"Plan a safe refactoring sequence. Analyzes duplicates, dead exports, and orphans to determine optimal removal order with risk assessment.","name":"refactor_planning"},{"arguments":[{"description":"Directory path to assess (e.g., 'src/' or '.')","name":"path","required":true}],"description":"Calculate a composite health score for a codebase directory. Combines orphan%, duplicate%, and dead export% into a single score with actionable recommendations.","name":"architecture_health_score"},{"arguments":[{"description":"Entry point or directory to scan for Workers compatibility (e.g., 'src/index.ts')","name":"path","required":true}],"description":"Scan for Node.js APIs and patterns that break in Cloudflare Workers (V8 isolates). Suggests Workers-compatible alternatives.","name":"workers_safety_review"}]}"#
+
+pub const REFACTOR_PLANNING: str = r#"You are planning a safe refactoring sequence for the codebase at `@@PATH@@`. Use Ground tools in this exact order to build a complete picture before making any changes.
+
+## Step 1: Find Duplicate Functions (highest risk — 18% higher bug correlation)
+Use `ground_find_duplicate_functions` on the target path. Duplicates are the #1 source of inconsistent behavior during refactoring. Start here because:
+- Removing one copy of a duplicate while missing another causes silent bugs.
+- Duplicates often have subtle differences that reveal which version is canonical.
+
+## Step 2: Find Dead Exports
+Use `ground_find_dead_exports` on each module in the target path. Findings are unused-export candidates within the supplied search scope, not proof that removal is safe. Check public package exports, external consumers, dynamic loading, and scan completeness before proposing removal. Reviewed internal candidates can help:
+- Reduce bundle size and API surface.
+- Simplify the dependency graph for later steps.
+
+## Step 3: Find Orphans
+Use `ground_find_orphans` in the target path. Orphaned files have no incoming imports — they're either entry points or dead code. Cross-reference with your build config.
+
+## Step 4: Check Connections
+For each file you plan to modify, use `ground_check_connections` to understand its dependency graph. A file with 20 dependents needs more careful refactoring than one with 2.
+
+## Step 5: Build the Refactoring Plan
+Based on the analysis, produce a plan with:
+- **Safe removals** (dead exports, confirmed orphans): Do these first.
+- **Consolidations** (duplicates): Merge into canonical locations, update imports.
+- **Risky changes** (high-connectivity modules): Do these last, with tests.
+
+For each change, specify:
+1. File path and action (remove, merge, rename).
+2. Risk level (LOW/MEDIUM/HIGH) based on connection count.
+3. Suggested test to verify after the change.
+
+## Step 6: Verify with ground_analyze
+Run `ground_analyze` on the target path to confirm the health score improves after your planned changes."#
+
+pub const ARCHITECTURE_HEALTH_SCORE: str = r#"Calculate a composite architecture health score for `@@PATH@@`. Use Ground tools to gather metrics, then compute the score.
+
+## Data Collection
+
+Run these Ground tools to gather raw metrics:
+
+1. **`ground_analyze`** on the path — gives overall summary including file count, function count.
+2. **`ground_find_orphans`** — count orphaned files vs total files = orphan%.
+3. **`ground_find_duplicate_functions`** — count duplicate groups vs total functions = duplicate%.
+4. **`ground_find_dead_exports`** on key modules — count dead exports vs total exports = dead%.
+
+## Score Calculation
+
+Compute the health score (0-10) using this formula:
+
+```
+health = 10 - (orphan_penalty + duplicate_penalty + dead_export_penalty)
+
+Where:
+  orphan_penalty    = min(3, orphan% × 10)       # 30%+ orphans = max 3 point penalty
+  duplicate_penalty = min(4, duplicate% × 20)     # 20%+ duplicates = max 4 point penalty
+  dead_export_penalty = min(3, dead_export% × 10) # 30%+ dead = max 3 point penalty
+```
+
+Duplicates are weighted heaviest because they correlate with 18% higher bug rates.
+
+## Output Format
+
+Present results as:
+
+### Health Score: X.X / 10
+
+| Metric | Value | Penalty | Recommendation |
+|--------|-------|---------|----------------|
+| Orphan files | X/Y (Z%) | -N | [specific action] |
+| Duplicate functions | X groups | -N | [specific action] |
+| Dead exports | X/Y (Z%) | -N | [specific action] |
+
+### Score Interpretation
+- **9-10**: Excellent — minimal maintenance debt.
+- **7-8**: Good — some cleanup opportunities.
+- **5-6**: Fair — refactoring recommended this sprint.
+- **3-4**: Poor — technical debt actively slowing development.
+- **0-2**: Critical — immediate intervention needed.
+
+### Top 3 Recommendations
+[Ordered by impact: what to fix first, second, third, with specific file paths.]"#
+
+pub const WORKERS_SAFETY_REVIEW: str = r#"Scan `@@PATH@@` for Node.js APIs and patterns that will break in Cloudflare Workers (V8 isolates). Use Ground tools to analyze the code.
+
+## Step 1: Check Environment
+Use `ground_check_environment` with the target path as entry point. This detects:
+- Node.js built-in module usage (`fs`, `path`, `crypto`, `child_process`, etc.)
+- Global objects not available in Workers (`process`, `Buffer`, `__dirname`, `__filename`)
+- Dynamic `require()` calls
+
+## Step 2: Analyze Dependencies
+Use `ground_check_connections` to trace what the entry point imports. For each dependency:
+- Flag any that import Node.js built-ins.
+- Check if Workers-compatible alternatives exist.
+
+## Step 3: Common Breaking Patterns
+
+Flag these specific patterns with recommended fixes:
+
+| Node.js Pattern | Workers Alternative |
+|----------------|---------------------|
+| `fs.readFile()` | Workers KV, R2, or D1 |
+| `path.join()` | String concatenation or URL API |
+| `crypto.randomBytes()` | `crypto.getRandomValues()` |
+| `Buffer.from()` | `Uint8Array` or `TextEncoder` |
+| `process.env` | `env` binding parameter |
+| `setTimeout` (long) | Durable Objects alarms |
+| `child_process` | No equivalent — redesign needed |
+| `net`/`dgram` | `fetch()` or WebSocket |
+| `stream.Readable` | `ReadableStream` (Web Streams API) |
+| `__dirname` | Not available — use URL resolution |
+
+## Step 4: Report
+
+For each finding, provide:
+1. **File and line** where the incompatible API is used.
+2. **Severity**: CRITICAL (will crash), WARNING (may fail), INFO (suboptimal).
+3. **Fix**: The specific Workers-compatible replacement.
+4. **Effort**: LOW (drop-in replacement), MEDIUM (minor refactor), HIGH (architectural change).
+
+Summarize with a compatibility score: what percentage of the codebase is Workers-ready."#
+
+pub const DUPLICATE_EXPLORER: str = r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ground Duplicate Explorer</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      --glass-bg: rgba(255, 255, 255, 0.05);
+      --glass-border: rgba(255, 255, 255, 0.1);
+      --glass-hover: rgba(255, 255, 255, 0.1);
+      --text-primary: rgba(255, 255, 255, 0.95);
+      --text-secondary: rgba(255, 255, 255, 0.6);
+      --text-muted: rgba(255, 255, 255, 0.4);
+      --similarity-high: #22c55e;
+      --similarity-medium: #f97316;
+      --similarity-low: #6b7280;
+      --accent: #3b82f6;
+      --warning: #ef4444;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Fira Code', monospace, sans-serif;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--glass-border);
+    }
+
+    .header h1 {
+      font-size: 20px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .header h1::before {
+      content: '';
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      background: var(--accent);
+      border-radius: 2px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .control-group label {
+      color: var(--text-secondary);
+    }
+
+    input[type="range"] {
+      width: 100px;
+      accent-color: var(--accent);
+    }
+
+    .threshold-value {
+      font-family: 'Fira Code', monospace;
+      background: var(--glass-bg);
+      padding: 2px 8px;
+      border-radius: 4px;
+      min-width: 45px;
+      text-align: center;
+    }
+
+    .btn {
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      color: var(--text-primary);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover {
+      background: var(--glass-hover);
+    }
+
+    .btn-primary {
+      background: rgba(59, 130, 246, 0.2);
+      border-color: rgba(59, 130, 246, 0.3);
+      color: #60a5fa;
+    }
+
+    .btn-primary:hover {
+      background: rgba(59, 130, 246, 0.3);
+    }
+
+    .stats-bar {
+      display: flex;
+      gap: 24px;
+      margin-bottom: 20px;
+      font-size: 13px;
+    }
+
+    .stat {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stat-value {
+      font-weight: 600;
+      font-size: 18px;
+    }
+
+    .stat-label {
+      color: var(--text-secondary);
+    }
+
+    .duplicates-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .duplicate-card {
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      overflow: hidden;
+      transition: all 0.2s ease;
+    }
+
+    .duplicate-card:hover {
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .duplicate-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 16px;
+      background: rgba(0, 0, 0, 0.2);
+      cursor: pointer;
+    }
+
+    .duplicate-info {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .similarity-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    .similarity-badge.high {
+      background: rgba(34, 197, 94, 0.2);
+      color: var(--similarity-high);
+    }
+
+    .similarity-badge.medium {
+      background: rgba(249, 115, 22, 0.2);
+      color: var(--similarity-medium);
+    }
+
+    .similarity-badge.low {
+      background: rgba(107, 114, 128, 0.2);
+      color: var(--similarity-low);
+    }
+
+    .function-name {
+      font-family: 'Fira Code', monospace;
+      font-size: 14px;
+    }
+
+    .file-count {
+      color: var(--text-secondary);
+      font-size: 12px;
+    }
+
+    .duplicate-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .duplicate-body {
+      display: none;
+      padding: 16px;
+      border-top: 1px solid var(--glass-border);
+    }
+
+    .duplicate-card.expanded .duplicate-body {
+      display: block;
+    }
+
+    .files-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+
+    .file-card {
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--glass-border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+
+    .file-path {
+      font-family: 'Fira Code', monospace;
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+      word-break: break-all;
+    }
+
+    .file-lines {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .code-preview {
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 4px;
+      padding: 8px;
+      font-family: 'Fira Code', monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      max-height: 150px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      color: var(--text-secondary);
+    }
+
+    .duplicate-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 16px;
+      background: rgba(0, 0, 0, 0.1);
+      border-top: 1px solid var(--glass-border);
+    }
+
+    .footer-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 200px;
+      color: var(--text-secondary);
+    }
+
+    .loading::after {
+      content: '';
+      width: 24px;
+      height: 24px;
+      border: 2px solid var(--glass-border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin-left: 12px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-secondary);
+    }
+
+    .empty-state h2 {
+      font-size: 18px;
+      margin-bottom: 8px;
+      color: var(--similarity-high);
+    }
+
+    .expand-icon {
+      transition: transform 0.2s ease;
+    }
+
+    .duplicate-card.expanded .expand-icon {
+      transform: rotate(180deg);
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Ground Duplicate Explorer</h1>
+    <div class="controls">
+      <div class="control-group">
+        <label>Threshold:</label>
+        <input type="range" id="threshold" min="50" max="100" value="80">
+        <span class="threshold-value" id="threshold-value">80%</span>
+      </div>
+      <button class="btn btn-primary" onclick="analyze()">Analyze</button>
+      <button class="btn" onclick="refresh()">Refresh</button>
+    </div>
+  </div>
+
+  <div class="stats-bar">
+    <div class="stat">
+      <span class="stat-value" id="total-duplicates">0</span>
+      <span class="stat-label">Duplicate Groups</span>
+    </div>
+    <div class="stat">
+      <span class="stat-value" id="total-files">0</span>
+      <span class="stat-label">Files Affected</span>
+    </div>
+    <div class="stat">
+      <span class="stat-value" id="avg-similarity">0%</span>
+      <span class="stat-label">Avg Similarity</span>
+    </div>
+  </div>
+
+  <div class="duplicates-list" id="duplicates-list">
+    <div class="loading">Loading duplicates</div>
+  </div>
+
+  <script type="module">
+    // MCP Apps SDK integration
+    class McpApp {
+      constructor() {
+        this.messageId = 0;
+        this.pendingRequests = new Map();
+        this.ontoolresult = null;
+        
+        window.addEventListener('message', (event) => {
+          this.handleMessage(event.data);
+        });
+      }
+
+      async connect() {
+        return new Promise((resolve) => {
+          parent.postMessage({ type: 'mcp-app-connect' }, '*');
+          resolve();
+        });
+      }
+
+      handleMessage(data) {
+        if (data.type === 'tool-result' && this.ontoolresult) {
+          this.ontoolresult(data.result);
+        }
+        
+        if (data.id && this.pendingRequests.has(data.id)) {
+          const { resolve, reject } = this.pendingRequests.get(data.id);
+          this.pendingRequests.delete(data.id);
+          
+          if (data.error) {
+            reject(new Error(data.error.message));
+          } else {
+            resolve(data.result);
+          }
+        }
+      }
+
+      async callServerTool(request) {
+        const id = ++this.messageId;
+        
+        return new Promise((resolve, reject) => {
+          this.pendingRequests.set(id, { resolve, reject });
+          
+          parent.postMessage({
+            jsonrpc: '2.0',
+            id,
+            method: 'tools/call',
+            params: {
+              name: request.name,
+              arguments: request.arguments
+            }
+          }, '*');
+        });
+      }
+
+      async updateModelContext(context) {
+        parent.postMessage({
+          type: 'update-context',
+          context
+        }, '*');
+      }
+    }
+
+    const app = new McpApp();
+    let duplicates = [];
+
+    async function init() {
+      await app.connect();
+      
+      app.ontoolresult = (result) => {
+        if (result && result.duplicates) {
+          renderDuplicates(result.duplicates);
+        }
+      };
+
+      await refresh();
+    }
+
+    window.refresh = async function() {
+      const threshold = document.getElementById('threshold').value / 100;
+      
+      try {
+        document.getElementById('duplicates-list').innerHTML = '<div class="loading">Scanning for duplicates</div>';
+        
+        const result = await app.callServerTool({
+          name: 'ground_find_duplicate_functions',
+          arguments: {
+            threshold: threshold,
+            exclude_tests: true
+          }
+        });
+        
+        // Parse the result
+        const parsed = typeof result === 'string' ? JSON.parse(result) : result;
+        const data = parsed.content?.[0]?.text ? JSON.parse(parsed.content[0].text) : parsed;
+        
+        duplicates = data.duplicates || data.groups || [];
+        renderDuplicates(duplicates);
+        updateStats();
+      } catch (error) {
+        console.error('Failed to find duplicates:', error);
+        renderDuplicates([]);
+      }
+    };
+
+    window.analyze = async function() {
+      await refresh();
+      
+      await app.updateModelContext({
+        content: [{ type: 'text', text: `User analyzed duplicates with ${document.getElementById('threshold').value}% threshold` }]
+      });
+    };
+
+    function renderDuplicates(dupes) {
+      const list = document.getElementById('duplicates-list');
+      
+      if (!dupes || dupes.length === 0) {
+        list.innerHTML = `
+          <div class="empty-state">
+            <h2>No Duplicates Found</h2>
+            <p>Your codebase is clean! No function duplicates detected above the threshold.</p>
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = dupes.map((dup, index) => {
+        const similarity = dup.similarity || dup.score || 0.8;
+        const similarityClass = similarity >= 0.9 ? 'high' : similarity >= 0.7 ? 'medium' : 'low';
+        const similarityPct = Math.round(similarity * 100);
+        const funcName = dup.function_name || dup.name || 'Unknown function';
+        const files = dup.files || dup.locations || [];
+        
+        return `
+          <div class="duplicate-card" data-index="${index}">
+            <div class="duplicate-header" onclick="toggleCard(${index})">
+              <div class="duplicate-info">
+                <span class="similarity-badge ${similarityClass}">
+                  ${similarityPct}%
+                </span>
+                <span class="function-name">${escapeHtml(funcName)}</span>
+                <span class="file-count">${files.length} files</span>
+              </div>
+              <div class="duplicate-actions">
+                <span class="expand-icon">▼</span>
+              </div>
+            </div>
+            <div class="duplicate-body">
+              <div class="files-grid">
+                ${files.slice(0, 2).map(file => `
+                  <div class="file-card">
+                    <div class="file-path">${escapeHtml(file.path || file.file || file)}</div>
+                    ${file.lines ? `<div class="file-lines">Lines ${file.lines.start}-${file.lines.end}</div>` : ''}
+                    ${file.preview ? `<div class="code-preview">${escapeHtml(file.preview)}</div>` : ''}
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="duplicate-footer">
+              <span class="file-count">${files.length > 2 ? `+${files.length - 2} more files` : ''}</span>
+              <div class="footer-actions">
+                <button class="btn" onclick="compare(${index})">Compare</button>
+                <button class="btn btn-primary" onclick="getSuggestion(${index})">Suggest Fix</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.toggleCard = function(index) {
+      const card = document.querySelector(`[data-index="${index}"]`);
+      card.classList.toggle('expanded');
+    };
+
+    window.compare = async function(index) {
+      const dup = duplicates[index];
+      const files = dup.files || dup.locations || [];
+      
+      if (files.length >= 2) {
+        try {
+          await app.callServerTool({
+            name: 'ground_compare',
+            arguments: {
+              file_a: files[0].path || files[0].file || files[0],
+              file_b: files[1].path || files[1].file || files[1]
+            }
+          });
+          
+          await app.updateModelContext({
+            content: [{ type: 'text', text: `User compared files: ${files[0].path || files[0]} vs ${files[1].path || files[1]}` }]
+          });
+        } catch (error) {
+          console.error('Compare failed:', error);
+        }
+      }
+    };
+
+    window.getSuggestion = async function(index) {
+      const dup = duplicates[index];
+      const files = dup.files || dup.locations || [];
+      const similarity = dup.similarity || dup.score || 0.8;
+      
+      if (files.length >= 2) {
+        try {
+          const result = await app.callServerTool({
+            name: 'ground_suggest_fix',
+            arguments: {
+              file_a: files[0].path || files[0].file || files[0],
+              file_b: files[1].path || files[1].file || files[1],
+              similarity: similarity
+            }
+          });
+          
+          await app.updateModelContext({
+            content: [{ type: 'text', text: `User requested fix suggestion for duplicate: ${dup.function_name || dup.name}` }]
+          });
+        } catch (error) {
+          console.error('Get suggestion failed:', error);
+        }
+      }
+    };
+
+    function updateStats() {
+      const totalDuplicates = duplicates.length;
+      const totalFiles = new Set(duplicates.flatMap(d => (d.files || d.locations || []).map(f => f.path || f.file || f))).size;
+      const avgSimilarity = duplicates.length > 0 
+        ? Math.round(duplicates.reduce((sum, d) => sum + (d.similarity || d.score || 0.8), 0) / duplicates.length * 100)
+        : 0;
+
+      document.getElementById('total-duplicates').textContent = totalDuplicates;
+      document.getElementById('total-files').textContent = totalFiles;
+      document.getElementById('avg-similarity').textContent = avgSimilarity + '%';
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text || '';
+      return div.innerHTML;
+    }
+
+    // Threshold slider update
+    document.getElementById('threshold').addEventListener('input', (e) => {
+      document.getElementById('threshold-value').textContent = e.target.value + '%';
+    });
+
+    // Make functions globally available
+    window.refresh = refresh;
+    window.analyze = analyze;
+
+    // Initialize on load
+    init();
+  </script>
+</body>
+</html>
+"#

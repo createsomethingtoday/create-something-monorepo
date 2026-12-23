@@ -1,0 +1,281 @@
+namespace ground_core.monorepo
+
+// The pnpm workspace that holds a file, and the task command for a duplicate. The rules are
+// those of the Rust engine. Paths are used as given: a relative path is not made absolute, so
+// the search stops at the first part of the path.
+
+fn without_end_slashes(path: str) -> str {
+    let n = path.len()
+    while n > 1 && path.byte(n - 1) == 47u8 { n = n - 1 }
+    path[0..n].clone()
+}
+
+// The directory of a path as given. `.None` for the root and for the empty path.
+pub fn parent(path: str) -> Option<str> {
+    let p = without_end_slashes(path)
+    if p == "" || p == "/" { return .None }
+    let cut = p.rfind("/") ?? p.len()
+    if cut == p.len() { return .Some("") }
+    if cut == 0 { return .Some("/") }
+    .Some(without_end_slashes(p[0..cut].clone()))
+}
+
+// The last part of a path. `none` when the path has no file name.
+pub fn file_name_or(path: str, none: str) -> str {
+    let p = without_end_slashes(path)
+    let cut = p.rfind("/") ?? p.len()
+    let name = if cut == p.len() { p.clone() } else { p[cut + 1..p.len()].clone() }
+    if name == "" || name == ".." || name == "/" { return none.clone() }
+    name
+}
+
+pub fn file_name(path: str) -> str { file_name_or(path, "unknown") }
+
+fn has_workspace_file(dir: str) -> bool needs { ground_core.connectivity.Tree } {
+    ground_core.connectivity.Tree.kind(ground_core.usage.join(dir, "pnpm-workspace.yaml")) != 0u8
+}
+
+// True when `start`, or a directory above it in the path as given, has a `pnpm-workspace.yaml`.
+pub fn in_workspace(start: str) -> bool needs { ground_core.connectivity.Tree } {
+    let current = start.clone()
+    if ground_core.connectivity.Tree.kind(start) == ground_core.connectivity.FILE {
+        current = parent(start) ?? return false
+    }
+    while parent(current) is .Some(above) {
+        if has_workspace_file(current) { return true }
+        current = above.clone()
+    }
+    has_workspace_file(current)
+}
+
+fn shell_quote(value: str) -> str { "\"${std.text.replace(value, "\"", "\\\"")}\"" }
+
+// `percent` is the similarity as a whole number of percent.
+pub fn linear_command(file_a: str, file_b: str, similarity: f64, percent: str) -> str {
+    let priority = if similarity > 0.95 { "urgent" } else if similarity > 0.85 { "high" } else { "normal" }
+    let title = "DRY violation: ${file_name(file_a)} vs ${file_name(file_b)} (${percent}% similar)"
+    "pnpm linear:create -- --title ${shell_quote(title)} --label \"refactor\" --label \"dry\" --label \"ground-detected\" --priority ${shell_quote(priority)}"
+}
+
+// ---- workspace packages
+
+fn plain_scalar(raw: str) -> Option<str> {
+    let text = raw.clone()
+    let cut = text.find(" #") ?? text.len()
+    text = ground_core.usage.trim(text[0..cut])
+    if text == "" || text == "~" || text == "null" || text == "true" || text == "false" { return .None }
+    let number = true
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if !((c >= 48u8 && c <= 57u8) || c == 46u8 || c == 45u8 || c == 43u8) { number = false }
+    }
+    if number { .None } else { .Some(text) }
+}
+
+// The string of one YAML list item. `.None` for a value that is not a string.
+fn scalar(raw: str) -> Option<str> {
+    if raw.starts_with("'") {
+        let out = ""
+        let i: u64 = 1
+        while i < raw.len() {
+            if raw.byte(i) == 39u8 {
+                if i + 1 < raw.len() && raw.byte(i + 1) == 39u8 {
+                    out.push("'")
+                    i = i + 2
+                    continue
+                }
+                return .Some(out)
+            }
+            let start = i
+            i = i + 1
+            while i < raw.len() && raw.byte(i) != 39u8 { i = i + 1 }
+            out.push(raw[start..i].clone())
+        }
+        return .None
+    }
+    if raw.starts_with("\"") {
+        let end = raw.find_from("\"", 1) ?? return .None
+        return .Some(std.text.replace(raw[1..end].clone(), "\\\\", "\\"))
+    }
+    plain_scalar(raw)
+}
+
+// The `packages` list of a `pnpm-workspace.yaml`. This reader knows a block list and a list in
+// brackets on one line.
+pub fn workspace_patterns(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let lines = std.text.split(std.text.replace(text, "\r", ""), "\n")
+    let i: u64 = 0
+    while i < lines.len() && !lines[i].starts_with("packages:") { i = i + 1 }
+    if i >= lines.len() { return out }
+    let rest = ground_core.usage.trim(lines[i][9..lines[i].len()])
+    if rest.starts_with("[") {
+        let end = rest.find("]") ?? rest.len()
+        for item in std.text.split(rest[1..end].clone(), ",") {
+            if scalar(ground_core.usage.trim(item)) is .Some(value) { out.push(value) }
+        }
+        return out
+    }
+    if rest != "" && !rest.starts_with("#") { return out }
+    i = i + 1
+    while i < lines.len() {
+        let t = ground_core.usage.trim(lines[i])
+        i = i + 1
+        if t == "" || t.starts_with("#") { continue }
+        if !t.starts_with("-") { break }
+        if scalar(ground_core.usage.trim(t[1..t.len()])) is .Some(value) { out.push(value) }
+    }
+    out
+}
+
+fn special(part: str) -> bool { part.contains("*") || part.contains("?") || part.contains("[") }
+
+fn is_dir(path: str) -> bool needs { ground_core.connectivity.Tree } {
+    ground_core.connectivity.Tree.kind(path) == ground_core.connectivity.DIR
+}
+
+fn sorted_names(dir: str) -> Vec<str> needs { ground_core.connectivity.Tree } {
+    let names = ground_core.connectivity.Tree.list(dir)
+    names.sort()
+    names
+}
+
+fn below(path: str, name: str) -> str { if path == "." { name.clone() } else { ground_core.paths.join(path, name) } }
+
+// `dir` and each directory in it.
+fn all_dirs(dir: str, depth: u64, mut out: Vec<str>) needs { ground_core.connectivity.Tree } {
+    out.push(dir.clone())
+    if depth > 40 { return }
+    for name in sorted_names(dir) {
+        let path = below(dir, name)
+        if is_dir(path) { all_dirs(path, depth + 1, mut out) }
+    }
+}
+
+// The paths that a pattern gives, as the `glob` crate walks them: part by part, names in order.
+pub fn expand(pattern: str) -> Vec<str> needs { ground_core.connectivity.Tree } {
+    let parts: Vec<str> = []
+    for part in std.text.split(pattern, "/") { parts.push(part.clone()) }
+    while parts.len() > 0 && parts[parts.len() - 1] == "" { let _ = parts.pop() ?? "" }
+    let first: u64 = 0
+    let todo: Vec<str> = ["."]
+    if pattern.starts_with("/") {
+        todo = ["/"]
+        while first < parts.len() && parts[first] == "" { first = first + 1 }
+    }
+    for idx in first..parts.len() {
+        let part = parts[idx].clone()
+        let last = idx + 1 == parts.len()
+        let next: Vec<str> = []
+        for path in todo {
+            if part == "**" {
+                all_dirs(path, 0, mut next)
+            } else if !special(part) {
+                let found = below(path, part)
+                if (last && ground_core.connectivity.Tree.kind(found) != 0u8) || is_dir(found) { next.push(found) }
+            } else if is_dir(path) {
+                let matcher = try { ground_core.glob.compile(part)? } catch { ground_core.glob.Bad { .. } => return [] }
+                for name in sorted_names(path) {
+                    if !matcher.matches(name) { continue }
+                    let found = below(path, name)
+                    if last || is_dir(found) { next.push(found) }
+                }
+            }
+        }
+        todo = next
+    }
+    todo
+}
+
+// The package directories of the pnpm workspace at `root`, in order. A pattern with `!` in
+// front takes packages out.
+pub fn package_paths(root: str) -> Vec<str> needs { ground_core.connectivity.Tree } {
+    let none: Vec<str> = []
+    let text = ground_core.connectivity.Tree.text(ground_core.paths.join(root, "pnpm-workspace.yaml")) ?? return none
+    let included: Vec<str> = []
+    let excluded: Vec<ground_core.glob.Pattern> = []
+    for pattern in workspace_patterns(text) {
+        if pattern.starts_with("!") {
+            try { excluded.push(ground_core.glob.compile(pattern[1..pattern.len()])?) } catch { ground_core.glob.Bad { .. } => {} }
+            continue
+        }
+        for candidate in expand(ground_core.paths.join(root, pattern)) {
+            if is_dir(candidate) && ground_core.connectivity.Tree.kind(ground_core.paths.join(candidate, "package.json")) == ground_core.connectivity.FILE {
+                included.push(candidate.clone())
+            }
+        }
+    }
+    let out: Vec<str> = []
+    for path in ground_core.paths.sorted(included) {
+        let relative = ground_core.paths.strip_prefix(path, root) ?? path.clone()
+        let out_of = false
+        for e in excluded {
+            if e.matches(relative) { out_of = true }
+        }
+        if !out_of { out.push(path.clone()) }
+    }
+    out
+}
+
+pub struct Workspace { root: str, create_something: bool, packages: u64, dependencies: u64 }
+
+fn manifest(dir: str) -> Option<ground_core.json.Doc> needs { ground_core.connectivity.Tree } {
+    let text = ground_core.connectivity.Tree.text(ground_core.paths.join(dir, "package.json")) ?? return .None
+    try { .Some(ground_core.json.parse(text, false)?) } catch { ground_core.json.Bad { .. } => .None }
+}
+
+fn name_of(doc: Option<ground_core.json.Doc>) -> Option<str> {
+    if doc is .Some(d) {
+        if d.kind(d.root) == ground_core.json.OBJECT { return d.string_at(d.root, "name") }
+    }
+    .None
+}
+
+// The pnpm workspace that holds the directory `start`: its packages and the dependencies
+// between them. `.None` when no directory at or above `start` has a `pnpm-workspace.yaml`.
+pub fn workspace(start: str) -> Option<Workspace> needs { ground_core.connectivity.Tree } {
+    let current = start.clone()
+    if ground_core.connectivity.Tree.kind(start) == ground_core.connectivity.FILE {
+        current = parent(start) ?? return .None
+    }
+    let root = ""
+    let found = false
+    while !found {
+        if has_workspace_file(current) {
+            root = current.clone()
+            found = true
+        } else {
+            current = parent(current) ?? return .None
+        }
+    }
+    let dirs: Vec<str> = []
+    let names: Vec<str> = []
+    let known: Map<str, bool> = Map.new()
+    for path in package_paths(root) {
+        let short = file_name_or(path, "")
+        if short.starts_with(".") { continue }
+        let name = name_of(manifest(path)) ?? "@create-something/${short}"
+        known.insert(name.clone(), true)
+        dirs.push(path.clone())
+        names.push(name)
+    }
+    let pairs: Map<str, bool> = Map.new()
+    let count: u64 = 0
+    for i in 0..dirs.len() {
+        let d = manifest(dirs[i]) ?? continue
+        if d.kind(d.root) != ground_core.json.OBJECT { continue }
+        for section in ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] {
+            let entries = d.get(d.root, section) ?? continue
+            if d.kind(entries) != ground_core.json.OBJECT { continue }
+            for dependency in d.keys(entries) {
+                if !known.contains(dependency) { continue }
+                let pair = "${names[i]}\n${dependency}"
+                if pairs.contains(pair) { continue }
+                pairs.insert(pair, true)
+                count = count + 1
+            }
+        }
+    }
+    let top = name_of(manifest(root)) ?? ""
+    .Some(Workspace { root: root, create_something: top == "@create-something/monorepo", packages: dirs.len(), dependencies: count })
+}

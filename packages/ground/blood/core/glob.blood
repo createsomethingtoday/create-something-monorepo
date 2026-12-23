@@ -1,0 +1,149 @@
+namespace ground_core.glob
+
+// Path patterns with `*`, `**`, `?` and `[...]`, as the `glob` crate of the Rust engine reads
+// them with its default options: `*` and `?` also match `/`, and a leading dot is not special.
+
+@derive(Copy)
+// `why`: 0 for more than two `*`, 1 for a `**` that is not a full part, 2 for a bad `[...]`.
+pub struct Bad { at: u64, why: u8 = 0u8 }
+
+@derive(Copy)
+struct Spec { low: std.text.Char, high: std.text.Char }
+
+enum Token {
+    Char { c: std.text.Char }
+    AnyChar
+    AnySequence
+    AnyRecursive
+    Within { specs: Vec<Spec> }
+    Except { specs: Vec<Spec> }
+}
+
+pub struct Pattern { priv tokens: Vec<Token> }
+
+fn chars_of(text: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let d = std.text.decode_char(text, i)
+        out.push(d.c)
+        i = i + d.len
+    }
+    out
+}
+
+fn specs_of(chars: Vec<std.text.Char>, from: u64, to: u64) -> Vec<Spec> {
+    let out: Vec<Spec> = []
+    let i = from
+    while i < to {
+        if i + 3 <= to && chars[i + 1] == std.text.Char(45u32) {
+            out.push(Spec { low: chars[i], high: chars[i + 2] })
+            i = i + 3
+        } else {
+            out.push(Spec { low: chars[i], high: chars[i] })
+            i = i + 1
+        }
+    }
+    out
+}
+
+fn position(chars: Vec<std.text.Char>, from: u64, c: std.text.Char) -> Option<u64> {
+    for i in from..chars.len() {
+        if chars[i] == c { return .Some(i - from) }
+    }
+    .None
+}
+
+pub fn compile(pattern: str) -> Pattern fails { Bad } {
+    let chars = chars_of(pattern)
+    let n = chars.len()
+    let tokens: Vec<Token> = []
+    let i: u64 = 0
+    while i < n {
+        let c = chars[i]
+        if c == std.text.Char(63u32) {
+            tokens.push(Token.AnyChar)
+            i = i + 1
+        } else if c == std.text.Char(42u32) {
+            let old = i
+            while i < n && chars[i] == std.text.Char(42u32) { i = i + 1 }
+            let count = i - old
+            if count > 2 { fail Bad { at: old } }
+            if count == 2 {
+                // `**` is a whole part of the path.
+                if !(i == 2 || chars[i - count - 1] == std.text.Char(47u32)) { fail Bad { at: old, why: 1u8 } }
+                if i < n && chars[i] == std.text.Char(47u32) { i = i + 1 } else if i != n { fail Bad { at: old, why: 1u8 } }
+                let last = tokens.len()
+                if !(last > 1 && tokens[last - 1] is .AnyRecursive) { tokens.push(Token.AnyRecursive) }
+            } else {
+                tokens.push(Token.AnySequence)
+            }
+        } else if c == std.text.Char(91u32) {
+            let made = false
+            if i + 4 <= n && chars[i + 1] == std.text.Char(33u32) {
+                if position(chars, i + 3, std.text.Char(93u32)) is .Some(j) {
+                    tokens.push(Token.Except { specs: specs_of(chars, i + 2, i + 3 + j) })
+                    i = i + j + 4
+                    made = true
+                }
+            } else if i + 3 <= n && chars[i + 1] != std.text.Char(33u32) {
+                if position(chars, i + 2, std.text.Char(93u32)) is .Some(j) {
+                    tokens.push(Token.Within { specs: specs_of(chars, i + 1, i + 2 + j) })
+                    i = i + j + 3
+                    made = true
+                }
+            }
+            if !made { fail Bad { at: i, why: 2u8 } }
+        } else {
+            tokens.push(Token.Char { c: c })
+            i = i + 1
+        }
+    }
+    Pattern { tokens: tokens }
+}
+
+fn within(specs: Vec<Spec>, c: std.text.Char) -> bool {
+    for s in specs {
+        if c >= s.low && c <= s.high { return true }
+    }
+    false
+}
+
+const MATCH: u8 = 0u8
+const SUB_NO: u8 = 1u8
+const ALL_NO: u8 = 2u8
+
+fn from(p: Pattern, start_after_separator: bool, file: Vec<std.text.Char>, start: u64, first: u64) -> u8 {
+    let after_separator = start_after_separator
+    let at = start
+    for ti in first..p.tokens.len() {
+        let sequence = p.tokens[ti] is .AnySequence
+        let recursive = p.tokens[ti] is .AnyRecursive
+        if sequence || recursive {
+            let empty = from(p, after_separator, file, at, ti + 1)
+            if empty != SUB_NO { return empty }
+            while at < file.len() {
+                after_separator = file[at] == std.text.Char(47u32)
+                at = at + 1
+                if recursive && !after_separator { continue }
+                let rest = from(p, after_separator, file, at, ti + 1)
+                if rest != SUB_NO { return rest }
+            }
+        } else {
+            if at >= file.len() { return ALL_NO }
+            let c = file[at]
+            at = at + 1
+            let ok = match p.tokens[ti] {
+                .Char { c: want } => c == want,
+                .Within { specs } => within(specs, c),
+                .Except { specs } => !within(specs, c),
+                _ => true,
+            }
+            if !ok { return SUB_NO }
+            after_separator = c == std.text.Char(47u32)
+        }
+    }
+    if at == file.len() { MATCH } else { SUB_NO }
+}
+
+pub fn Pattern.matches(p: Pattern, path: str) -> bool { from(p, true, chars_of(path), 0, 0) == MATCH }

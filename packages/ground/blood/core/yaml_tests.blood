@@ -1,0 +1,31 @@
+namespace ground_core.yaml_tests
+
+fn show(text: str) -> str {
+    let d = try { ground_core.yaml.parse(text)? } catch { ground_core.yaml.Bad { line } => return "bad ${line}" }
+    d.show(d.root, false)
+}
+
+test "maps, lists and scalars" {
+    assert show("# c\nversion: \"1\"\nignore:\n  functions:\n    - getCapabilities   # why\n    - 'a''b'\nthresholds:\n  duplicate_similarity: 85\n  on: true\n") == "{\"ignore\":{\"functions\":[\"getCapabilities\",\"a'b\"]},\"thresholds\":{\"duplicate_similarity\":85,\"on\":true},\"version\":\"1\"}"
+}
+
+test "lists at the indent of the key, nested lists and flow lists" {
+    assert show("a:\n- x\n- y\nb:\n  - [p, \"q, r\"]\n  - - s\n    - t\nc: []\nd:\n") == "{\"a\":[\"x\",\"y\"],\"b\":[[\"p\",\"q, r\"],[\"s\",\"t\"]],\"c\":[],\"d\":null}"
+}
+
+test "maps in a list" {
+    assert show("- name: x\n  n: 1\n- name: y\n") == "[{\"n\":1,\"name\":\"x\"},{\"name\":\"y\"}]"
+}
+
+test "refused forms" {
+    assert show("a: &x 1\n") == "bad 1"
+    assert show("a: 1\n   b: 2\n") == "bad 2"
+    assert show("") == "null"
+}
+
+test "block scalars and flow maps" {
+    assert show("a: |\n  one\n  # two\n\n  three\nb: 2\n") == "{\"a\":\"one\\n# two\\n\\nthree\\n\",\"b\":2}"
+    assert show("a: >-\n  one\n  two\n\n  three\n") == "{\"a\":\"one two\\nthree\"}"
+    assert show("- { name: \"--x\", n: 1, list: [a, b] }\n") == "[{\"list\":[\"a\",\"b\"],\"n\":1,\"name\":\"--x\"}]"
+    assert show("pairs:\n  - [\"a\",\n     \"b\"]\n") == "{\"pairs\":[[\"a\",\"b\"]]}"
+}

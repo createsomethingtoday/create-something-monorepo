@@ -1,0 +1,19 @@
+namespace ground_core.diff
+
+test "lines keep their ends" {
+    let v = lines("a\nb\r\nc\rd")
+    assert v.len() == 4
+    assert v[0] == "a\n"
+    assert v[1] == "b\r\n"
+    assert v[2] == "c\r"
+    assert v[3] == "d"
+    assert lines("").len() == 0
+}
+
+test "ratio of equal and different text" {
+    assert line_ratio("", "") == 1.0
+    assert line_ratio("a\nb\n", "a\nb\n") == 1.0
+    assert line_ratio("a\n", "b\n") == 0.0
+    // 3 of 5 lines equal on each side: 2 * 3 / 10 as a 32-bit number
+    assert line_ratio("1\n2\n3\n4\n5\n", "1\nx\n3\ny\n5\n") == 0.6000000238418579
+}

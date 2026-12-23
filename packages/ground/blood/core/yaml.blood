@@ -1,0 +1,402 @@
+namespace ground_core.yaml
+
+// A reader for the YAML of the Ground configuration files: block maps, block lists, flow lists
+// and flow maps (also on more than one line), block scalars (`|`, `>`), plain and quoted
+// scalars and comments. The result is a JSON document. A plain scalar is a null, a boolean or a
+// number when it reads as one (YAML 1.2 core, as `serde_yaml` does); a quoted one is a string.
+// Anchors, tags and plain scalars on more than one line are refused.
+
+@derive(Copy)
+pub struct Bad { line: u64 }
+
+// `block` is the text of the block scalar that starts on the line.
+struct Line { indent: u64, text: str, number: u64, block: str = "" }
+
+fn space(c: u8) -> bool { c == 32u8 || c == 9u8 }
+
+fn trim(s: str) -> str {
+    let from: u64 = 0
+    let to = s.len()
+    while from < to && space(s.byte(from)) { from = from + 1 }
+    while to > from && (space(s.byte(to - 1)) || s.byte(to - 1) == 13u8) { to = to - 1 }
+    s[from..to].clone()
+}
+
+// The offset where a comment starts: a `#` at the start or after a space, not in quotes.
+fn comment_at(s: str) -> u64 {
+    let quote: u8 = 0u8
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if quote != 0u8 {
+            if c == 92u8 && quote == 34u8 { continue }
+            if c == quote && !(i > 0 && s.byte(i - 1) == 92u8 && quote == 34u8) { quote = 0u8 }
+            continue
+        }
+        if (c == 34u8 || c == 39u8) && (i == 0 || space(s.byte(i - 1)) || s.byte(i - 1) == 91u8 || s.byte(i - 1) == 44u8) { quote = c; continue }
+        if c == 35u8 && (i == 0 || space(s.byte(i - 1))) { return i }
+    }
+    s.len()
+}
+
+// The text after the dashes and the key of a line: where its value starts.
+fn value_part(body: str) -> str {
+    let s = body.clone()
+    while s == "-" || s.starts_with("- ") { s = trim(s[1..].clone()) }
+    if key_of(s) is .Some(k) { return k.rest }
+    s
+}
+
+// How many flow brackets of `s` are open at its end. Quoted text does not count.
+fn open_brackets(s: str) -> i64 {
+    let depth: i64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 34u8 || c == 39u8 {
+            i = quote_end(s, i) ?? return depth + 1
+            continue
+        }
+        if c == 91u8 || c == 123u8 { depth = depth + 1 }
+        if c == 93u8 || c == 125u8 { depth = depth - 1 }
+        i = i + 1
+    }
+    depth
+}
+
+fn is_block_start(value: str) -> bool {
+    if !value.starts_with("|") && !value.starts_with(">") { return false }
+    for i in 1..value.len() {
+        let c = value.byte(i)
+        if c != 45u8 && c != 43u8 && !(c >= 49u8 && c <= 57u8) { return false }
+    }
+    true
+}
+
+// The text of a block scalar from its raw lines.
+fn block_text(header: str, raw: Vec<str>) -> str {
+    let indent: u64 = 0
+    let found = false
+    for line in raw {
+        if trim(line) == "" { continue }
+        let n: u64 = 0
+        while n < line.len() && line.byte(n) == 32u8 { n = n + 1 }
+        if !found || n < indent { indent = n }
+        found = true
+    }
+    let rows: Vec<str> = []
+    for line in raw {
+        let row = if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }
+        rows.push(if row.len() >= indent { row[indent..].clone() } else { "" })
+    }
+    while rows.len() > 0 && rows[rows.len() - 1] == "" { let _ = try rows.pop() }
+    let out = ""
+    let folded = header.starts_with(">")
+    let empty: u64 = 0
+    let before_deep = false
+    for row in rows {
+        if row == "" {
+            empty = empty + 1
+            continue
+        }
+        let deep = row.starts_with(" ")
+        if out != "" {
+            if !folded { for _k in 0..empty + 1 { out.push("\n") } }
+            else if empty > 0 { for _k in 0..empty { out.push("\n") } }
+            else if deep || before_deep { out.push("\n") }
+            else { out.push(" ") }
+        }
+        out.push(row)
+        empty = 0
+        before_deep = deep
+    }
+    if !header.contains("-") && rows.len() > 0 { out.push("\n") }
+    out
+}
+
+fn lines_of(text: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let raws = std.text.split(text, "\n")
+    let i: u64 = 0
+    while i < raws.len() {
+        let raw = raws[i].clone()
+        i = i + 1
+        let indent: u64 = 0
+        while indent < raw.len() && raw.byte(indent) == 32u8 { indent = indent + 1 }
+        let body = trim(raw[indent..comment_at(raw)].clone())
+        if body == "" || (indent == 0 && (body == "---" || body == "...")) { continue }
+        let line = Line { indent: indent, text: body.clone(), number: i }
+        let value = value_part(body)
+        if is_block_start(value) {
+            // The lines with more indent than the key are the text.
+            let dashes: u64 = 0
+            let rest = body.clone()
+            while rest == "-" || rest.starts_with("- ") {
+                let next = trim(rest[1..].clone())
+                dashes = dashes + (rest.len() - next.len())
+                rest = next
+            }
+            let parent = indent + dashes
+            let rows: Vec<str> = []
+            while i < raws.len() {
+                let next = raws[i].clone()
+                let n: u64 = 0
+                while n < next.len() && next.byte(n) == 32u8 { n = n + 1 }
+                if trim(next) != "" && n <= parent { break }
+                rows.push(next)
+                i = i + 1
+            }
+            line.block = block_text(value, rows)
+        } else if (value.starts_with("[") || value.starts_with("{")) && open_brackets(value) > 0 {
+            // A flow collection goes on to the line where its last bracket closes.
+            let joined = body.clone()
+            let open = open_brackets(value)
+            while open > 0 && i < raws.len() {
+                let next = raws[i].clone()
+                i = i + 1
+                let more = trim(next[0..comment_at(next)].clone())
+                if more == "" { continue }
+                joined = "${joined} ${more}"
+                open = open_brackets(value_part(joined))
+            }
+            line.text = joined
+        }
+        out.push(line)
+    }
+    out
+}
+
+fn digit(c: u8) -> bool { c >= 48u8 && c <= 57u8 }
+
+fn is_integer(s: str) -> bool {
+    let i: u64 = if s.starts_with("-") || s.starts_with("+") { 1 } else { 0 }
+    if i >= s.len() { return false }
+    for k in i..s.len() {
+        if !digit(s.byte(k)) { return false }
+    }
+    true
+}
+
+fn is_float(s: str) -> bool {
+    let dots: u64 = 0
+    let digits: u64 = 0
+    let i: u64 = if s.starts_with("-") || s.starts_with("+") { 1 } else { 0 }
+    for k in i..s.len() {
+        let c = s.byte(k)
+        if c == 46u8 { dots = dots + 1 } else if digit(c) { digits = digits + 1 } else { return false }
+    }
+    dots == 1 && digits > 0
+}
+
+fn double_quoted(s: str, line: u64) -> str fails { Bad } {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 1
+    while i + 1 < s.len() {
+        let c = s.byte(i)
+        if c != 92u8 { out.push_byte(c); i = i + 1; continue }
+        let e = s.byte(i + 1)
+        if e == 110u8 { out.push_byte(10u8) }
+        else if e == 116u8 { out.push_byte(9u8) }
+        else if e == 114u8 { out.push_byte(13u8) }
+        else if e == 48u8 { out.push_byte(0u8) }
+        else if e == 34u8 || e == 92u8 || e == 47u8 || e == 32u8 { out.push_byte(e) }
+        else { fail Bad { line: line } }
+        i = i + 2
+    }
+    out.to_str() ?? fail Bad { line: line }
+}
+
+// The end of the quoted text that starts at `from`: the offset after the closing quote.
+fn quote_end(s: str, from: u64) -> Option<u64> {
+    let q = s.byte(from)
+    let i = from + 1
+    while i < s.len() {
+        let c = s.byte(i)
+        if q == 34u8 && c == 92u8 { i = i + 2; continue }
+        if c == q {
+            if q == 39u8 && i + 1 < s.len() && s.byte(i + 1) == 39u8 { i = i + 2; continue }
+            return .Some(i + 1)
+        }
+        i = i + 1
+    }
+    .None
+}
+
+fn scalar(mut d: ground_core.json.Doc, raw: str, line: u64) -> u64 fails { Bad } {
+    let s = trim(raw)
+    if s.starts_with("\"") {
+        if (quote_end(s, 0) ?? 0) != s.len() { fail Bad { line: line } }
+        return d.text(double_quoted(s, line)?)
+    }
+    if s.starts_with("'") {
+        if (quote_end(s, 0) ?? 0) != s.len() { fail Bad { line: line } }
+        return d.text(std.text.replace(s[1..s.len() - 1].clone(), "''", "'"))
+    }
+    if s.starts_with("[") || s.starts_with("{") { return flow(mut d, s, line)? }
+    if s.starts_with("|") || s.starts_with(">") || s.starts_with("&") || s.starts_with("*") || s.starts_with("!") { fail Bad { line: line } }
+    let id = if s == "" || s == "~" || s == "null" || s == "Null" || s == "NULL" { d.null() }
+        else if s == "true" || s == "True" || s == "TRUE" { d.bool(true) }
+        else if s == "false" || s == "False" || s == "FALSE" { d.bool(false) }
+        else if is_integer(s) { d.number(if s.starts_with("+") { s[1..].clone() } else { s }) }
+        else if is_float(s) { d.number(s) }
+        else { return d.text(s) }
+    // `serde_yaml` gives the text of the document when it reads the scalar as a string.
+    d.set_source(id, s)
+    id
+}
+
+// A flow list `[a, "b", [c]]` or a flow map `{ a: 1, b: [c] }`.
+fn flow(mut d: ground_core.json.Doc, s: str, line: u64) -> u64 fails { Bad } {
+    let map = s.starts_with("{")
+    if !s.ends_with(if map { "}" } else { "]" }) { fail Bad { line: line } }
+    let items: Vec<u64> = []
+    let object = if map { d.object() } else { 0 }
+    let i: u64 = 1
+    let end = s.len() - 1
+    let from = i
+    let depth: u64 = 0
+    while i <= end {
+        let c: u8 = if i < end { s.byte(i) } else { 44u8 }
+        if i < end && (c == 34u8 || c == 39u8) {
+            i = quote_end(s, i) ?? fail Bad { line: line }
+            continue
+        }
+        if i < end && (c == 91u8 || c == 123u8) { depth = depth + 1 }
+        if i < end && (c == 93u8 || c == 125u8) {
+            if depth == 0 { fail Bad { line: line } }
+            depth = depth - 1
+        }
+        if c == 44u8 && depth == 0 {
+            let part = trim(s[from..i].clone())
+            if part == "" {
+                if i < end { fail Bad { line: line } }
+            } else if map {
+                let key = flow_key(part) ?? Key { name: part, rest: "" }
+                let value = scalar(mut d, key.rest, line)?
+                d.put(object, key.name, value)
+            } else {
+                items.push(scalar(mut d, part, line)?)
+            }
+            from = i + 1
+        }
+        i = i + 1
+    }
+    if depth != 0 { fail Bad { line: line } }
+    if map { object } else { d.array(items) }
+}
+
+// The key of a flow map entry. A quoted key can have its `:` with no space after it.
+fn flow_key(s: str) -> Option<Key> {
+    if s.starts_with("\"") || s.starts_with("'") {
+        let at = quote_end(s, 0) ?? return .None
+        let after = trim(s[at..].clone())
+        if !after.starts_with(":") { return .None }
+        let name = s[0..at].clone()
+        let plain = if name.starts_with("'") { std.text.replace(name[1..name.len() - 1].clone(), "''", "'") } else { name[1..name.len() - 1].clone() }
+        return .Some(Key { name: plain, rest: trim(after[1..].clone()) })
+    }
+    key_of(s)
+}
+
+struct Key { name: str, rest: str }
+
+// The key of a `key: value` line. `.None` when the line is not one.
+fn key_of(s: str) -> Option<Key> {
+    if s.starts_with("[") || s.starts_with("{") { return .None }
+    let at: u64 = 0
+    if s.starts_with("\"") || s.starts_with("'") {
+        at = quote_end(s, 0) ?? return .None
+    } else {
+        loop {
+            if at >= s.len() { return .None }
+            if s.byte(at) == 58u8 && (at + 1 == s.len() || space(s.byte(at + 1))) { break }
+            at = at + 1
+        }
+    }
+    if at >= s.len() || s.byte(at) != 58u8 { return .None }
+    if at + 1 < s.len() && !space(s.byte(at + 1)) { return .None }
+    let name = trim(s[0..at].clone())
+    let plain = if name.starts_with("'") && name.len() >= 2 { std.text.replace(name[1..name.len() - 1].clone(), "''", "'") }
+        else if name.starts_with("\"") && name.len() >= 2 { name[1..name.len() - 1].clone() }
+        else { name }
+    .Some(Key { name: plain, rest: trim(s[at + 1..].clone()) })
+}
+
+fn has_key(s: str) -> bool { if key_of(s) is .None { false } else { true } }
+
+fn is_item(s: str) -> bool { s == "-" || s.starts_with("- ") }
+
+struct At { i: u64 }
+
+fn node(mut d: ground_core.json.Doc, mut lines: Vec<Line>, mut at: At, indent: u64, depth: u64) -> u64 fails { Bad } {
+    let first = lines[at.i].number
+    if depth > 64 { fail Bad { line: first } }
+    if is_item(lines[at.i].text) {
+        let items: Vec<u64> = []
+        while at.i < lines.len() && lines[at.i].indent == indent && is_item(lines[at.i].text) {
+            let text = lines[at.i].text.clone()
+            let rest = trim(text[1..].clone())
+            if rest == "" {
+                at.i = at.i + 1
+                if at.i < lines.len() && lines[at.i].indent > indent {
+                    items.push(node(mut d, mut lines, mut at, lines[at.i].indent, depth + 1)?)
+                } else {
+                    let empty = d.null()
+                    d.set_source(empty, "")
+                    items.push(empty)
+                }
+            } else if is_item(rest) || has_key(rest) {
+                // The item starts a list or a map on the line of its dash.
+                let inner = indent + (text.len() - rest.len())
+                lines[at.i].indent = inner
+                lines[at.i].text = rest
+                items.push(node(mut d, mut lines, mut at, inner, depth + 1)?)
+            } else {
+                items.push(if is_block_start(rest) { d.text(lines[at.i].block) } else { scalar(mut d, rest, lines[at.i].number)? })
+                at.i = at.i + 1
+            }
+        }
+        if at.i < lines.len() && lines[at.i].indent > indent { fail Bad { line: lines[at.i].number } }
+        return d.array(items)
+    }
+    if key_of(lines[at.i].text) is .None {
+        let id = scalar(mut d, lines[at.i].text, first)?
+        at.i = at.i + 1
+        return id
+    }
+    let object = d.object()
+    while at.i < lines.len() && lines[at.i].indent == indent {
+        let line = lines[at.i].number
+        let key = key_of(lines[at.i].text) ?? fail Bad { line: line }
+        at.i = at.i + 1
+        let value: u64 = 0
+        if key.rest != "" {
+            value = if is_block_start(key.rest) { d.text(lines[at.i - 1].block) } else { scalar(mut d, key.rest, line)? }
+            if at.i < lines.len() && lines[at.i].indent > indent { fail Bad { line: lines[at.i].number } }
+        } else if at.i < lines.len() && lines[at.i].indent > indent {
+            value = node(mut d, mut lines, mut at, lines[at.i].indent, depth + 1)?
+        } else if at.i < lines.len() && lines[at.i].indent == indent && is_item(lines[at.i].text) {
+            value = node(mut d, mut lines, mut at, indent, depth + 1)?
+        } else {
+            value = d.null()
+            d.set_source(value, "")
+        }
+        d.put(object, key.name, value)
+    }
+    if at.i < lines.len() && lines[at.i].indent > indent { fail Bad { line: lines[at.i].number } }
+    object
+}
+
+// The document of `text`. An empty text gives a null.
+pub fn parse(text: str) -> ground_core.json.Doc fails { Bad } {
+    let d = ground_core.json.new()
+    let lines = lines_of(text)
+    if lines.len() == 0 {
+        d.root = d.null()
+        return d
+    }
+    let at = At { i: 0 }
+    let root = node(mut d, mut lines, mut at, lines[0].indent, 0)?
+    if at.i < lines.len() { fail Bad { line: lines[at.i].number } }
+    d.root = root
+    d
+}

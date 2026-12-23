@@ -1,0 +1,281 @@
+namespace ground_core.reachability
+
+// The modules of a directory that an entry point can reach through relative imports. The rules
+// are those of the Rust engine: imports are read line by line, and a path is compared part by
+// part with `..` kept, so an import through a parent directory does not reach its target.
+
+pub struct Entry { path: str, kind: str, description: str }
+
+pub struct Report {
+    entries: Vec<Entry>
+    // The clean path of each module: true when an entry point reaches it or it is one.
+    reached: Map<str, bool>
+}
+
+struct Found { path: str, name: str, in_venv: bool }
+
+fn kind(path: str) -> u8 needs { ground_core.connectivity.Tree } { ground_core.connectivity.Tree.kind(path) }
+
+fn raw_join(dir: str, child: str) -> str {
+    if child.starts_with("/") { return child.clone() }
+    if dir == "" { return child.clone() }
+    if dir.ends_with("/") { "${dir}${child}" } else { "${dir}/${child}" }
+}
+
+// All files below `dir`, with links followed. Hidden entries and build directories are left out.
+fn walk(dir: str, in_venv: bool, mut out: Vec<Found>) needs { ground_core.connectivity.Tree } {
+    for name in ground_core.connectivity.Tree.list(dir) {
+        if name.starts_with(".") || name == "node_modules" || name == "dist" || name == "build" || name == "target" { continue }
+        let path = raw_join(dir, name)
+        let k = kind(path)
+        if k == ground_core.connectivity.DIR {
+            walk(path, in_venv || name == "venv", mut out)
+        } else if k == ground_core.connectivity.FILE {
+            out.push(Found { path: path, name: name.clone(), in_venv: in_venv })
+        }
+    }
+}
+
+fn is_module(path: str) -> bool {
+    let e = ground_core.paths.extension(path)
+    e == "ts" || e == "tsx" || e == "js" || e == "jsx" || e == "mjs" || e == "svelte"
+}
+
+fn entry(path: str, kind_name: str, description: str) -> Entry {
+    Entry { path: path.clone(), kind: kind_name.clone(), description: description.clone() }
+}
+
+fn detect(path: str, name: str) -> Option<Entry> {
+    let parent = ground_core.paths.file_name(ground_core.paths.parent(path) ?? "")
+    for config in ["svelte.config.js", "svelte.config.ts", "vite.config.js", "vite.config.ts", "vite.config.mjs", "next.config.js", "next.config.ts", "next.config.mjs", "remix.config.js"] {
+        if name == config { return .Some(entry(path, "framework config", "Framework config: ${path}")) }
+    }
+    if name == "+page.svelte" || name == "+page.ts" { return .Some(entry(path, "SvelteKit page", "SvelteKit page: ${path}")) }
+    if name == "+page.server.ts" || name == "+server.ts" { return .Some(entry(path, "SvelteKit server", "SvelteKit server: ${path}")) }
+    if name == "+layout.svelte" || name == "+layout.ts" || name == "+layout.server.ts" { return .Some(entry(path, "SvelteKit layout", "SvelteKit layout: ${path}")) }
+    if name == "hooks.server.ts" || name == "hooks.client.ts" { return .Some(entry(path, "SvelteKit hooks", "SvelteKit hooks: ${path}")) }
+    if name.ends_with(".test.ts") || name.ends_with(".spec.ts") || name.ends_with(".test.js") || name.ends_with(".spec.js") || parent == "__tests__" {
+        return .Some(entry(path, "test file", "Test file: ${path}"))
+    }
+    if parent == "scripts" || parent == "bin" { return .Some(entry(path, "script", "Script: ${path}")) }
+    .None
+}
+
+fn exports_entries(doc: ground_core.json.Doc, id: u64, dir: str, mut out: Vec<Entry>) needs { ground_core.connectivity.Tree } {
+    if doc.string(id) is .Some(s) {
+        let trimmed = s.clone()
+        while trimmed.starts_with("./") { trimmed = trimmed[2..].clone() }
+        let path = raw_join(dir, trimmed)
+        if kind(path) != 0u8 { out.push(entry(path, "package.json exports", "package.json exports: ${s}")) }
+        return
+    }
+    if doc.kind(id) != ground_core.json.OBJECT { return }
+    for key in doc.keys(id) {
+        let value = doc.get(id, key) ?? continue
+        exports_entries(doc, value, dir, mut out)
+    }
+}
+
+fn package_entries(dir: str, mut out: Vec<Entry>) needs { ground_core.connectivity.Tree } {
+    let content = ground_core.connectivity.Tree.text(raw_join(dir, "package.json")) ?? return
+    let doc = try { ground_core.json.parse(content, false)? } catch { ground_core.json.Bad { .. } => return }
+    if doc.kind(doc.root) != ground_core.json.OBJECT { return }
+    if doc.string_at(doc.root, "main") is .Some(main) {
+        let path = raw_join(dir, main)
+        if kind(path) != 0u8 { out.push(entry(path, "package.json main", "package.json main: ${main}")) }
+    }
+    if doc.get(doc.root, "bin") is .Some(bin) {
+        if doc.string(bin) is .Some(text) {
+            let path = raw_join(dir, text)
+            if kind(path) != 0u8 { out.push(entry(path, "package.json bin", "package.json bin: ${text}")) }
+        } else if doc.kind(bin) == ground_core.json.OBJECT {
+            for name in doc.keys(bin) {
+                let text = doc.string_at(bin, name) ?? continue
+                let path = raw_join(dir, text)
+                if kind(path) != 0u8 { out.push(entry(path, "package.json bin", "package.json bin.${name}: ${text}")) }
+            }
+        }
+    }
+    if doc.get(doc.root, "exports") is .Some(exports) { exports_entries(doc, exports, dir, mut out) }
+}
+
+fn relative(root: str, path: str) -> str { ground_core.paths.strip_prefix(path, root) ?? path.clone() }
+
+// The file that a config file names with a local path. `.None` for a path out of the directory
+// of the config file, a file that is not a module, and a file that is not there.
+fn local_reference(config_path: str, reference: str) -> Option<str> needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    if reference.starts_with("/") || std.text.split(reference, "/").contains("..") { return .None }
+    let dir = ground_core.paths.parent(config_path) ?? return .None
+    let candidate = raw_join(dir, reference)
+    let real_dir = ground_core.environment.Paths.resolve(if dir == "" { "." } else { dir }) ?? return .None
+    let real = ground_core.environment.Paths.resolve(candidate) ?? return .None
+    if !ground_core.paths.starts_with(real, real_dir) { return .None }
+    if !is_module(candidate) || kind(candidate) != ground_core.connectivity.FILE { return .None }
+    .Some(candidate)
+}
+
+struct Reference { field: str, id: str }
+
+fn assertion_values(doc: ground_core.json.Doc, case: u64, field: str, mut out: Vec<Reference>) {
+    let assertions = doc.get(case, "assert") ?? return
+    for assertion in doc.items(assertions) {
+        if doc.string_at(assertion, "value") is .Some(value) { out.push(Reference { field: field.clone(), id: value }) }
+    }
+}
+
+fn promptfoo_entries(root: str, config_path: str, mut out: Vec<Entry>) needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    let content = ground_core.connectivity.Tree.text(config_path) ?? return
+    let doc = try { ground_core.yaml.parse(content)? } catch { ground_core.yaml.Bad { .. } => return }
+    if doc.kind(doc.root) != ground_core.json.OBJECT { return }
+    let references: Vec<Reference> = []
+    for field in ["providers", "prompts"] {
+        let list = doc.get(doc.root, field) ?? continue
+        for item in doc.items(list) {
+            if doc.string_at(item, "id") is .Some(id) { references.push(Reference { field: "${field}[].id", id: id }) }
+        }
+    }
+    if doc.get(doc.root, "defaultTest") is .Some(case) { assertion_values(doc, case, "defaultTest.assert[].value", mut references) }
+    if doc.get(doc.root, "tests") is .Some(tests) {
+        for case in doc.items(tests) { assertion_values(doc, case, "tests[].assert[].value", mut references) }
+    }
+    for r in references {
+        if !r.id.starts_with("file://") { continue }
+        let path = local_reference(config_path, r.id[7..].clone()) ?? continue
+        out.push(entry(path, "Promptfoo file reference", "Promptfoo ${r.field} in ${relative(root, config_path)}: ${r.id}"))
+    }
+}
+
+fn wrangler_entry(root: str, config_path: str, mut out: Vec<Entry>) needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    let content = ground_core.connectivity.Tree.text(config_path) ?? return
+    let main = ""
+    if config_path.ends_with(".toml") {
+        let doc = try { ground_core.toml.parse(content)? } catch { ground_core.toml.Bad { .. } => return }
+        main = doc.text(ground_core.toml.ROOT, "main") ?? return
+    } else {
+        let doc = try { ground_core.json.parse(content, false)? } catch { ground_core.json.Bad { .. } => return }
+        if doc.kind(doc.root) != ground_core.json.OBJECT { return }
+        main = doc.string_at(doc.root, "main") ?? return
+    }
+    let path = local_reference(config_path, main) ?? return
+    out.push(entry(path, "Cloudflare Worker", "${relative(root, config_path)} main: ${main}"))
+}
+
+fn trim(s: str) -> str {
+    let from: u64 = 0
+    let to = s.len()
+    while from < to && (s.byte(from) == 32u8 || (s.byte(from) >= 9u8 && s.byte(from) <= 13u8)) { from = from + 1 }
+    while to > from && (s.byte(to - 1) == 32u8 || (s.byte(to - 1) >= 9u8 && s.byte(to - 1) <= 13u8)) { to = to - 1 }
+    s[from..to].clone()
+}
+
+fn quoted_after(text: str, single: bool) -> Option<str> {
+    let quote = if single { "'" } else { "\"" }
+    let start = text.find(quote) ?? return .None
+    let rest = text[start + 1..].clone()
+    let end = rest.find(quote) ?? return .None
+    .Some(rest[0..end].clone())
+}
+
+fn import_path(line: str) -> Option<str> {
+    let at = line.find("from") ?? return .None
+    let after = line[at + 4..].clone()
+    quoted_after(after, after.contains("'"))
+}
+
+fn require_path(line: str) -> Option<str> {
+    let at = line.find("require(") ?? return .None
+    let rest = line[at + 8..].clone()
+    quoted_after(rest, rest.starts_with("'"))
+}
+
+// The file of a relative import: the path itself, with an extension, or its index file.
+fn resolve(dir: str, import: str) -> Option<str> needs { ground_core.connectivity.Tree } {
+    let base = raw_join(dir, import)
+    for end in ["", ".ts", ".tsx", ".js", ".jsx", ".svelte"] {
+        let path = "${base}${end}"
+        if kind(path) != 0u8 { return .Some(path) }
+    }
+    for index in ["index.ts", "index.tsx", "index.js", "index.svelte"] {
+        let path = raw_join(base, index)
+        if kind(path) != 0u8 { return .Some(path) }
+    }
+    .None
+}
+
+fn add_import(dir: str, found: Option<str>, mut out: Vec<str>) needs { ground_core.connectivity.Tree } {
+    let path = found ?? return
+    if !path.starts_with(".") { return }
+    let resolved = resolve(dir, path) ?? return
+    let clean = ground_core.paths.clean(resolved)
+    if !out.contains(clean) { out.push(clean) }
+}
+
+fn imports_of(content: str, file: str) -> Vec<str> needs { ground_core.connectivity.Tree } {
+    let out: Vec<str> = []
+    let dir = ground_core.paths.parent(file) ?? "."
+    for raw in ground_core.connectivity.lines(content) {
+        let line = trim(raw)
+        if (line.starts_with("import") || line.contains("} from")) && line.contains("from") { add_import(dir, import_path(line), mut out) }
+        if line.starts_with("export") && line.contains("from") { add_import(dir, import_path(line), mut out) }
+        if line.contains("require(") { add_import(dir, require_path(line), mut out) }
+    }
+    out
+}
+
+pub fn analyze(directory: str, config: ground_core.config.Config) -> Report needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    let files: Vec<Found> = []
+    walk(directory, false, mut files)
+    let modules: Vec<str> = []
+    for f in files {
+        if !f.in_venv && is_module(f.path) { modules.push(f.path.clone()) }
+    }
+
+    let entries: Vec<Entry> = []
+    package_entries(directory, mut entries)
+    for f in files {
+        if detect(f.path, f.name) is .Some(e) { entries.push(move e) }
+    }
+    if config.manual.len() > 0 {
+        for path in modules {
+            if config.is_manual_entry(directory, path) {
+                entries.push(entry(path, "Ground manual entry point", "Ground entry_points.manual: ${relative(directory, path)}"))
+            }
+        }
+    }
+    for f in files {
+        if f.name.starts_with("promptfooconfig") && (f.name.ends_with(".yaml") || f.name.ends_with(".yml")) { promptfoo_entries(directory, f.path, mut entries) }
+    }
+    for f in files {
+        if f.name == "wrangler.toml" || f.name == "wrangler.json" { wrangler_entry(directory, f.path, mut entries) }
+    }
+
+    // The import graph of the modules, and a walk of it from the entry points.
+    let index: Map<str, u64> = Map.new()
+    for i in 0..modules.len() { index.insert(ground_core.paths.clean(modules[i]), i) }
+    let reached: Map<str, bool> = Map.new()
+    for path in modules { reached.insert(ground_core.paths.clean(path), false) }
+    let seen: Map<str, bool> = Map.new()
+    let queue: Vec<str> = []
+    for e in entries {
+        let clean = ground_core.paths.clean(e.path)
+        if !seen.contains(clean) {
+            seen.insert(clean.clone(), true)
+            queue.push(clean)
+        }
+    }
+    let at: u64 = 0
+    while at < queue.len() {
+        let current = queue[at].clone()
+        at = at + 1
+        if reached.contains(current) { reached.insert(current.clone(), true) }
+        let i = index.lookup(current) ?? continue
+        let content = ground_core.connectivity.Tree.text(modules[i]) ?? continue
+        for import in imports_of(content, modules[i]) {
+            if !seen.contains(import) {
+                seen.insert(import.clone(), true)
+                queue.push(import.clone())
+            }
+        }
+    }
+    Report { entries: entries, reached: reached }
+}

@@ -1,0 +1,231 @@
+namespace ground_core.diff
+
+// The line similarity of Ground: the ratio of the `similar` crate (2.7.0) for a patience diff of
+// lines. The anchors come from the same Myers search as in that crate, so the count of equal
+// lines is the same.
+
+// One run of equal items: `len` items from `old` and from `new`.
+@derive(Copy)
+pub struct Run { old: u64, new: u64, len: u64 }
+
+// The text split after each line end ("\n", "\r\n" or a lone "\r"); each line keeps its end.
+pub fn lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = text.len()
+    let last: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let c = text.byte(i)
+        if c == 13u8 {
+            if i + 1 < n && text.byte(i + 1) == 10u8 {
+                out.push(text[last..i + 2].clone())
+                i = i + 2
+            } else {
+                out.push(text[last..i + 1].clone())
+                i = i + 1
+            }
+            last = i
+        } else if c == 10u8 {
+            out.push(text[last..i + 1].clone())
+            i = i + 1
+            last = i
+        } else {
+            i = i + 1
+        }
+    }
+    if last < n { out.push(text[last..n].clone()) }
+    out
+}
+
+// Gives each different line one number, so the diff compares numbers.
+pub fn intern(mut ids: Map<str, u32>, lines: Vec<str>) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(lines.len())
+    for line in lines {
+        let known = ids.lookup(line)
+        if known is .Some(found) {
+            out.push(found)
+        } else {
+            let next = ids.len().to_u32()
+            ids.insert(line.clone(), next)
+            out.push(next)
+        }
+    }
+    out
+}
+
+fn prefix_len(a: [u32], a_lo: u64, a_hi: u64, b: [u32], b_lo: u64, b_hi: u64) -> u64 {
+    if a_lo >= a_hi || b_lo >= b_hi { return 0 }
+    let n: u64 = 0
+    while a_lo + n < a_hi && b_lo + n < b_hi && a[a_lo + n] == b[b_lo + n] { n = n + 1 }
+    n
+}
+
+fn suffix_len(a: [u32], a_lo: u64, a_hi: u64, b: [u32], b_lo: u64, b_hi: u64) -> u64 {
+    if a_lo >= a_hi || b_lo >= b_hi { return 0 }
+    let n: u64 = 0
+    while a_lo + n < a_hi && b_lo + n < b_hi && a[a_hi - 1 - n] == b[b_hi - 1 - n] { n = n + 1 }
+    n
+}
+
+fn max_d(n: u64, m: u64) -> u64 { (n + m + 1) / 2 + 1 }
+
+fn at(v: Vec<u64>, off: i64, k: i64) -> i64 { v[(k + off).to_u64()].to_i64() }
+
+@derive(Copy)
+struct Snake { found: bool, x: u64, y: u64 }
+
+fn middle_snake(a: [u32], a_lo: u64, a_hi: u64, b: [u32], b_lo: u64, b_hi: u64, mut vf: Vec<u64>, mut vb: Vec<u64>, off: i64) -> Snake {
+    let n = (a_hi - a_lo).to_i64()
+    let m = (b_hi - b_lo).to_i64()
+    let delta = n - m
+    let odd = (delta % 2) != 0
+    vf[(1 + off).to_u64()] = 0
+    vb[(1 + off).to_u64()] = 0
+    let d_max = max_d(n.to_u64(), m.to_u64()).to_i64()
+    let d: i64 = 0
+    while d < d_max {
+        let k = d
+        while k >= 0 - d {
+            let x = if k == 0 - d || (k != d && at(vf, off, k - 1) < at(vf, off, k + 1)) {
+                at(vf, off, k + 1)
+            } else {
+                at(vf, off, k - 1) + 1
+            }
+            let y = x - k
+            let x0 = x
+            let y0 = y
+            if x < n && y < m {
+                x = x + prefix_len(a, a_lo + x.to_u64(), a_hi, b, b_lo + y.to_u64(), b_hi).to_i64()
+            }
+            vf[(k + off).to_u64()] = x.to_u64()
+            let kd = k - delta
+            let kd_abs = if kd < 0 { 0 - kd } else { kd }
+            if odd && kd_abs <= d - 1 {
+                if x + at(vb, off, 0 - kd) >= n {
+                    return Snake { found: true, x: a_lo + x0.to_u64(), y: b_lo + y0.to_u64() }
+                }
+            }
+            k = k - 2
+        }
+        k = d
+        while k >= 0 - d {
+            let x = if k == 0 - d || (k != d && at(vb, off, k - 1) < at(vb, off, k + 1)) {
+                at(vb, off, k + 1)
+            } else {
+                at(vb, off, k - 1) + 1
+            }
+            let y = x - k
+            if x < n && y < m {
+                let adv = suffix_len(a, a_lo, a_lo + (n - x).to_u64(), b, b_lo, b_lo + (m - y).to_u64()).to_i64()
+                x = x + adv
+                y = y + adv
+            }
+            vb[(k + off).to_u64()] = x.to_u64()
+            let kd = k - delta
+            let kd_abs = if kd < 0 { 0 - kd } else { kd }
+            if !odd && kd_abs <= d {
+                if x + at(vf, off, 0 - kd) >= n {
+                    return Snake { found: true, x: a_lo + (n - x).to_u64(), y: b_lo + (m - y).to_u64() }
+                }
+            }
+            k = k - 2
+        }
+        d = d + 1
+    }
+    Snake { found: false, x: 0, y: 0 }
+}
+
+fn conquer(a: [u32], a_lo: u64, a_hi: u64, b: [u32], b_lo: u64, b_hi: u64, mut vf: Vec<u64>, mut vb: Vec<u64>, off: i64, mut out: Vec<Run>) {
+    let pre = prefix_len(a, a_lo, a_hi, b, b_lo, b_hi)
+    if pre > 0 { out.push(Run { old: a_lo, new: b_lo, len: pre }) }
+    let a0 = a_lo + pre
+    let b0 = b_lo + pre
+    let suf = suffix_len(a, a0, a_hi, b, b0, b_hi)
+    let a1 = a_hi - suf
+    let b1 = b_hi - suf
+    if a0 < a1 && b0 < b1 {
+        let s = middle_snake(a, a0, a1, b, b0, b1, mut vf, mut vb, off)
+        if s.found {
+            conquer(a, a0, s.x, b, b0, s.y, mut vf, mut vb, off, mut out)
+            conquer(a, s.x, a1, b, s.y, b1, mut vf, mut vb, off, mut out)
+        }
+    }
+    if suf > 0 { out.push(Run { old: a1, new: b1, len: suf }) }
+}
+
+// The runs of equal items of a Myers diff of `a[a_lo..a_hi]` and `b[b_lo..b_hi]`, in order.
+pub fn myers(a: [u32], a_lo: u64, a_hi: u64, b: [u32], b_lo: u64, b_hi: u64, mut out: Vec<Run>) {
+    let md = max_d(a_hi - a_lo, b_hi - b_lo)
+    let vf: Vec<u64> = Vec.with_capacity(2 * md)
+    let vb: Vec<u64> = Vec.with_capacity(2 * md)
+    for _ in 0..2 * md {
+        vf.push(0)
+        vb.push(0)
+    }
+    conquer(a, a_lo, a_hi, b, b_lo, b_hi, mut vf, mut vb, md.to_i64(), mut out)
+}
+
+fn equal_count(a: [u32], a_lo: u64, a_hi: u64, b: [u32], b_lo: u64, b_hi: u64) -> u64 {
+    let runs: Vec<Run> = []
+    myers(a, a_lo, a_hi, b, b_lo, b_hi, mut runs)
+    let total: u64 = 0
+    for r in runs { total = total + r.len }
+    total
+}
+
+// The positions of the items that occur one time only, in order.
+fn unique(xs: [u32]) -> Vec<u64> {
+    let count: Map<u32, u32> = Map.new()
+    for x in xs {
+        let c = count.lookup(x) ?? 0u32
+        count.insert(x, if c < 2 { c + 1 } else { c })
+    }
+    let out: Vec<u64> = []
+    for i in 0..xs.len() {
+        if (count.lookup(xs[i]) ?? 0u32) == 1 { out.push(i) }
+    }
+    out
+}
+
+// The count of equal items that a patience diff of `old` and `new` gives.
+pub fn patience_matches(old: [u32], new: [u32]) -> u64 {
+    let oi = unique(old)
+    let ni = unique(new)
+    let ua: Vec<u32> = Vec.with_capacity(oi.len())
+    for i in oi { ua.push(old[i]) }
+    let ub: Vec<u32> = Vec.with_capacity(ni.len())
+    for i in ni { ub.push(new[i]) }
+    let anchors: Vec<Run> = []
+    myers(ua, 0, ua.len(), ub, 0, ub.len(), mut anchors)
+    let oc: u64 = 0
+    let nc: u64 = 0
+    let total: u64 = 0
+    for run in anchors {
+        for j in 0..run.len {
+            let o_end = oi[run.old + j]
+            let n_end = ni[run.new + j]
+            let start = oc
+            while oc < o_end && nc < n_end && new[nc] == old[oc] {
+                oc = oc + 1
+                nc = nc + 1
+            }
+            total = total + (oc - start)
+            total = total + equal_count(old, oc, o_end, new, nc, n_end)
+            oc = o_end
+            nc = n_end
+        }
+    }
+    total + equal_count(old, oc, old.len(), new, nc, new.len())
+}
+
+// `TextDiff::ratio` for lines: a 32-bit result, as the crate gives.
+pub fn line_ratio(a: str, b: str) -> f64 {
+    let ids: Map<str, u32> = Map.new()
+    let old = intern(mut ids, lines(a))
+    let new = intern(mut ids, lines(b))
+    let len = old.len() + new.len()
+    if len == 0 { return 1.0 }
+    let matches = patience_matches(old, new)
+    let r: f32 = 2.0f32 * matches.to_f32() / len.to_f32()
+    r.to_f64()
+}

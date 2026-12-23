@@ -1,0 +1,72 @@
+namespace ground_core.confidence
+
+// A confidence score for a finding: a prior and weighted evidence, joined in log-odds. The
+// rules and the texts are those of the Rust engine.
+
+pub struct Factor { name: str, description: str, weight: f64 }
+
+pub struct Score {
+    score: f64
+    safe_to_auto_fix: bool
+    action: str
+    factors: Vec<Factor>
+    explanation: str
+}
+
+fn factor(name: str, description: str, weight: f64) -> Factor {
+    Factor { name: name.clone(), description: description.clone(), weight: weight }
+}
+
+// The descriptions of the factors on one side, the strongest first, three at most.
+fn top(factors: Vec<Factor>, positive: bool) -> Vec<str> {
+    let picked: Vec<u64> = []
+    for i in 0..factors.len() {
+        let w = factors[i].weight
+        if (positive && w > 0.0) || (!positive && w < 0.0) { picked.push(i) }
+    }
+    // An insertion sort keeps the order of equal weights.
+    for i in 1..picked.len() {
+        let j = i
+        while j > 0 {
+            let a = factors[picked[j - 1]].weight
+            let b = factors[picked[j]].weight
+            if (positive && b > a) || (!positive && b < a) { picked.swap(j - 1, j) } else { break }
+            j = j - 1
+        }
+    }
+    let out: Vec<str> = []
+    for i in picked {
+        if out.len() < 3 { out.push(factors[i].description.clone()) }
+    }
+    out
+}
+
+pub fn build(base_rate: f64, factors: Vec<Factor>) -> Score {
+    let total = 0.0
+    for f in factors { total = total + f.weight }
+    let log_odds = std.f64.ln(base_rate / (1.0 - base_rate))
+    let score = 1.0 / (1.0 + std.f64.exp(0.0 - (log_odds + total)))
+    if score < 0.001 { score = 0.001 }
+    if score > 0.999 { score = 0.999 }
+    let action = if score >= 0.9 { "auto-fix" } else if score >= 0.7 { "flag-for-review" } else if score >= 0.5 { "investigate" } else { "skip" }
+    let percent = ""
+    std.text.push_f64_ties_even(mut percent, score * 100.0, 0u8)
+    let parts: Vec<str> = ["Confidence: ${percent}% - ${action}"]
+    let good = top(factors, true)
+    if good.len() > 0 { parts.push("Evidence for: ${std.text.join(good, ", ")}") }
+    let bad = top(factors, false)
+    if bad.len() > 0 { parts.push("Evidence against: ${std.text.join(bad, ", ")}") }
+    let kept: Vec<Factor> = []
+    for f in factors { kept.push(factor(f.name, f.description, f.weight)) }
+    Score { score: score, safe_to_auto_fix: score >= 0.9, action: action, factors: kept, explanation: std.text.join(parts, ". ") }
+}
+
+// The confidence that a module with no importer and no known import is an orphan.
+pub fn orphan(is_test: bool, is_config: bool, framework_entry: bool) -> Score {
+    let factors: Vec<Factor> = [factor("no_incoming_imports", "No other modules import this", 0.8)]
+    if is_test { factors.push(factor("is_test_file", "Test files are entry points by convention", 0.0 - 1.2)) }
+    if is_config { factors.push(factor("is_config_file", "Config files are loaded by tooling", 0.0 - 1.0)) }
+    if framework_entry { factors.push(factor("framework_implicit_entry", "Framework convention entry point", 0.0 - 1.5)) }
+    factors.push(factor("no_outgoing_imports", "Doesn't import anything (likely standalone)", 0.3))
+    build(0.3, factors)
+}
