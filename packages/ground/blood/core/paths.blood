@@ -1,0 +1,131 @@
+namespace ground_core.paths
+
+// Path text as the Rust standard library reads it: a path is a list of parts, an empty part and
+// a `.` after the first part do not count.
+
+// The path with no empty part and no `.` after the first part.
+pub fn clean(path: str) -> str {
+    let absolute = path.starts_with("/")
+    let out: Vec<str> = []
+    for part in std.text.split(path, "/") {
+        if part == "" { continue }
+        if part == "." && (absolute || out.len() > 0) { continue }
+        out.push(part.clone())
+    }
+    let joined = std.text.join(out, "/")
+    if absolute { "/${joined}" } else { joined }
+}
+
+pub fn equal(a: str, b: str) -> bool { clean(a) == clean(b) }
+
+// The directory of a path. `.None` for the root and for the empty path.
+pub fn parent(path: str) -> Option<str> {
+    let c = clean(path)
+    if c == "" || c == "/" { return .None }
+    let cut = c.rfind("/") ?? c.len()
+    if cut == c.len() { return .Some("") }
+    if cut == 0 { return .Some("/") }
+    .Some(c[0..cut].clone())
+}
+
+// The path and each directory above it, the path first.
+pub fn ancestors(path: str) -> Vec<str> {
+    let out: Vec<str> = [clean(path)]
+    let current = clean(path)
+    while parent(current) is .Some(above) {
+        out.push(above.clone())
+        current = above.clone()
+    }
+    out
+}
+
+// `child` in `dir`. An absolute `child` stays as it is.
+pub fn join(dir: str, child: str) -> str {
+    if child.starts_with("/") || dir == "" { return child.clone() }
+    if dir.ends_with("/") { "${dir}${child}" } else { "${dir}/${child}" }
+}
+
+// The last part. "" when the path ends in `..` or has no part.
+pub fn file_name(path: str) -> str {
+    let c = clean(path)
+    let cut = c.rfind("/") ?? c.len()
+    let name = if cut == c.len() { c.clone() } else { c[cut + 1..c.len()].clone() }
+    if name == ".." || name == "." { "" } else { name }
+}
+
+// The text after the last dot of the file name. "" when the name has no dot after its start.
+pub fn extension(path: str) -> str {
+    let name = file_name(path)
+    let dot = name.rfind(".") ?? 0
+    if dot == 0 { return "" }
+    name[dot + 1..name.len()].clone()
+}
+
+// The path with the extension of its file name changed to `to`.
+pub fn with_extension(path: str, to: str) -> str {
+    let name = file_name(path)
+    if name == "" { return path.clone() }
+    let c = clean(path)
+    let dot = name.rfind(".") ?? 0
+    let stem = if dot == 0 { name.clone() } else { name[0..dot].clone() }
+    "${c[0..c.len() - name.len()]}${stem}.${to}"
+}
+
+// True when the parts of `base` are the first parts of `path`.
+pub fn starts_with(path: str, base: str) -> bool {
+    let a = clean(path)
+    let b = clean(base)
+    if b == "" || a == b { return true }
+    if b == "/" { return a.starts_with("/") }
+    a.starts_with("${b}/")
+}
+
+// The path from `base`. `.None` when `path` is not in `base`.
+pub fn strip_prefix(path: str, base: str) -> Option<str> {
+    if !starts_with(path, base) { return .None }
+    let a = clean(path)
+    let b = clean(base)
+    if a == b { return .Some("") }
+    if b == "" { return .Some(a) }
+    if b == "/" { return .Some(a[1..a.len()].clone()) }
+    .Some(a[b.len() + 1..a.len()].clone())
+}
+
+fn less_text(a: str, b: str) -> bool {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..n {
+        if a.byte(i) != b.byte(i) { return a.byte(i) < b.byte(i) }
+    }
+    a.len() < b.len()
+}
+
+// The order of two paths, part by part.
+pub fn less(a: str, b: str) -> bool {
+    let x = std.text.split(clean(a), "/")
+    let y = std.text.split(clean(b), "/")
+    let n = if x.len() < y.len() { x.len() } else { y.len() }
+    for i in 0..n {
+        if x[i] != y[i] { return less_text(x[i], y[i]) }
+    }
+    x.len() < y.len()
+}
+
+// The paths in order, each one time.
+pub fn sorted(list: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in list {
+        let known = false
+        for o in out {
+            if equal(o, item) { known = true }
+        }
+        if !known { out.push(item.clone()) }
+    }
+    for i in 1..out.len() {
+        let j = i
+        while j > 0 && less(out[j], out[j - 1]) {
+            out.swap(j, j - 1)
+            j = j - 1
+        }
+    }
+    out
+}

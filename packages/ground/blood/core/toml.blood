@@ -1,0 +1,548 @@
+namespace ground_core.toml
+
+// A reader for TOML 1.0, for `wrangler.toml`. It keeps strings, arrays and tables; a number, a
+// boolean or a date is checked and kept as the text of a `Scalar`. A document that is not valid TOML
+// gives `Bad`, as the `toml` crate of the Rust engine does.
+
+@derive(Copy)
+pub struct Bad { at: u64 }
+
+pub enum Val {
+    Str { value: str }
+    // A boolean, a number or a date: the text as written.
+    Scalar { text: str }
+    Array { items: Vec<Val> }
+    Table { id: u64 }
+    // An array of tables made with `[[name]]` headers.
+    Tables { ids: Vec<u64> }
+}
+
+// How a table was made. A table from an inline value is closed. A table from dotted keys takes
+// more dotted keys but no header. A table that was only a step in a header path takes one header.
+const STEP: u8 = 0u8
+const HEADER: u8 = 1u8
+const DOTTED: u8 = 2u8
+const INLINE: u8 = 3u8
+
+struct Table { keys: Vec<str>, vals: Vec<Val>, made: u8 }
+
+pub struct Doc { priv tables: Vec<Table> }
+
+pub const ROOT: u64 = 0
+
+struct P { src: str, at: u64 }
+
+fn done(p: P) -> bool { p.at >= p.src.len() }
+fn peek(p: P) -> u8 { if p.at < p.src.len() { p.src.byte(p.at) } else { 0u8 } }
+fn peek_at(p: P, offset: u64) -> u8 { if p.at + offset < p.src.len() { p.src.byte(p.at + offset) } else { 0u8 } }
+fn bad(p: P) -> Bad { Bad { at: p.at } }
+fn control(c: u8) -> bool { (c < 32u8 && c != 9u8) || c == 127u8 }
+
+fn skip_ws(mut p: P) {
+    while !done(p) && (peek(p) == 32u8 || peek(p) == 9u8) { p.at = p.at + 1 }
+}
+
+fn newline(mut p: P) -> bool {
+    if peek(p) == 10u8 { p.at = p.at + 1; return true }
+    if peek(p) == 13u8 && peek_at(p, 1) == 10u8 { p.at = p.at + 2; return true }
+    false
+}
+
+fn skip_comment(mut p: P) fails { Bad } {
+    while !done(p) {
+        let c = peek(p)
+        if c == 10u8 || c == 13u8 { break }
+        if control(c) { fail bad(p) }
+        p.at = p.at + 1
+    }
+}
+
+// The rest of a line: spaces, a comment, then the line end or the end of the text.
+fn end_line(mut p: P) fails { Bad } {
+    skip_ws(mut p)
+    if peek(p) == 35u8 && !done(p) { skip_comment(mut p)? }
+    if done(p) { return }
+    if !newline(mut p) { fail bad(p) }
+}
+
+// Spaces, line ends and comments, as an array permits between its items.
+fn skip_blank(mut p: P) fails { Bad } {
+    while !done(p) {
+        skip_ws(mut p)
+        if peek(p) == 35u8 { skip_comment(mut p)? }
+        else if !newline(mut p) { break }
+    }
+}
+
+fn hex(mut p: P, digits: u64) -> u32 fails { Bad } {
+    let x: u32 = 0
+    for _ in 0..digits {
+        let c = peek(p)
+        let d: u32 = if c >= 48u8 && c <= 57u8 { c.to_u32() - 48 }
+            else if c >= 97u8 && c <= 102u8 { c.to_u32() - 87 }
+            else if c >= 65u8 && c <= 70u8 { c.to_u32() - 55 }
+            else { fail bad(p) }
+        x = x * 16 + d
+        p.at = p.at + 1
+    }
+    x
+}
+
+fn push_utf8(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 128 { out.push_byte(cp.to_u8()) }
+    else if cp < 2048 {
+        out.push_byte((192 + cp / 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    } else if cp < 65536 {
+        out.push_byte((224 + cp / 4096).to_u8())
+        out.push_byte((128 + (cp / 64) % 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    } else {
+        out.push_byte((240 + cp / 262144).to_u8())
+        out.push_byte((128 + (cp / 4096) % 64).to_u8())
+        out.push_byte((128 + (cp / 64) % 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    }
+}
+
+// An escape in a basic string. `p` is at the backslash.
+fn escape(mut p: P, mut out: std.bytes.Bytes) fails { Bad } {
+    let c = peek_at(p, 1)
+    p.at = p.at + 2
+    if c == 98u8 { out.push_byte(8u8) }
+    else if c == 116u8 { out.push_byte(9u8) }
+    else if c == 110u8 { out.push_byte(10u8) }
+    else if c == 102u8 { out.push_byte(12u8) }
+    else if c == 114u8 { out.push_byte(13u8) }
+    else if c == 34u8 { out.push_byte(34u8) }
+    else if c == 92u8 { out.push_byte(92u8) }
+    else if c == 117u8 || c == 85u8 {
+        let cp = hex(mut p, if c == 117u8 { 4 } else { 8 })?
+        if cp > 1114111 || (cp >= 55296 && cp <= 57343) { fail bad(p) }
+        push_utf8(mut out, cp)
+    } else {
+        p.at = p.at - 1
+        fail bad(p)
+    }
+}
+
+fn text_of(move out: std.bytes.Bytes, at: u64) -> str fails { Bad } {
+    try { out.to_str()? } catch { _ => fail Bad { at: at } }
+}
+
+// A string on one line. `quote` is 34 for a basic string and 39 for a literal string.
+fn line_string(mut p: P, quote: u8) -> str fails { Bad } {
+    p.at = p.at + 1
+    let out = std.bytes.Bytes.new()
+    while true {
+        if done(p) { fail bad(p) }
+        let c = peek(p)
+        if c == quote { p.at = p.at + 1; break }
+        if c == 92u8 && quote == 34u8 { escape(mut p, mut out)?; continue }
+        if control(c) { fail bad(p) }
+        out.push_byte(c)
+        p.at = p.at + 1
+    }
+    text_of(move out, p.at)?
+}
+
+// A string between three quotes. `p` is at the first quote.
+fn block_string(mut p: P, quote: u8) -> str fails { Bad } {
+    p.at = p.at + 3
+    let _ = newline(mut p)
+    let out = std.bytes.Bytes.new()
+    while true {
+        if done(p) { fail bad(p) }
+        let c = peek(p)
+        if c == quote {
+            let n: u64 = 0
+            while peek_at(p, n) == quote && p.at + n < p.src.len() { n = n + 1 }
+            if n > 5 { fail bad(p) }
+            let kept = if n >= 3 { n - 3 } else { n }
+            for _ in 0..kept { out.push_byte(quote) }
+            p.at = p.at + n
+            if n >= 3 { break }
+            continue
+        }
+        if c == 92u8 && quote == 34u8 {
+            // A backslash at the end of a line removes the line end and the spaces after it.
+            let q: u64 = 1
+            while peek_at(p, q) == 32u8 || peek_at(p, q) == 9u8 { q = q + 1 }
+            if peek_at(p, q) == 10u8 || (peek_at(p, q) == 13u8 && peek_at(p, q + 1) == 10u8) {
+                p.at = p.at + q
+                while !done(p) && (peek(p) == 32u8 || peek(p) == 9u8 || peek(p) == 10u8 || peek(p) == 13u8) { p.at = p.at + 1 }
+                continue
+            }
+            escape(mut p, mut out)?
+            continue
+        }
+        if c == 13u8 && peek_at(p, 1) != 10u8 { fail bad(p) }
+        if control(c) && c != 10u8 && c != 13u8 { fail bad(p) }
+        out.push_byte(c)
+        p.at = p.at + 1
+    }
+    text_of(move out, p.at)?
+}
+
+fn string(mut p: P) -> str fails { Bad } {
+    let quote = peek(p)
+    if peek_at(p, 1) == quote && peek_at(p, 2) == quote { return block_string(mut p, quote)? }
+    line_string(mut p, quote)?
+}
+
+fn bare(c: u8) -> bool {
+    (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 95u8 || c == 45u8
+}
+
+fn key_part(mut p: P) -> str fails { Bad } {
+    let c = peek(p)
+    if c == 34u8 || c == 39u8 {
+        if peek_at(p, 1) == c && peek_at(p, 2) == c { fail bad(p) }
+        return line_string(mut p, c)?
+    }
+    let start = p.at
+    while !done(p) && bare(peek(p)) { p.at = p.at + 1 }
+    if p.at == start { fail bad(p) }
+    p.src[start..p.at].clone()
+}
+
+// A key with its dots. Spaces around each part are permitted.
+fn key_path(mut p: P) -> Vec<str> fails { Bad } {
+    let out: Vec<str> = []
+    while true {
+        skip_ws(mut p)
+        out.push(key_part(mut p)?)
+        skip_ws(mut p)
+        if peek(p) != 46u8 { break }
+        p.at = p.at + 1
+    }
+    out
+}
+
+fn digit(c: u8) -> bool { c >= 48u8 && c <= 57u8 }
+
+// Digits with single underscores between them, from `from`. Gives the position after them, or
+// `from` when there is no digit.
+fn digits(t: str, from: u64) -> u64 {
+    let i = from
+    while i < t.len() {
+        let c = t.byte(i)
+        if digit(c) { i = i + 1 }
+        else if c == 95u8 && i > from && i + 1 < t.len() && digit(t.byte(i + 1)) { i = i + 1 }
+        else { break }
+    }
+    i
+}
+
+fn radix_ok(t: str, radix: u8) -> bool {
+    if t.len() < 3 { return false }
+    let last_underscore = true
+    for i in 2..t.len() {
+        let c = t.byte(i)
+        if c == 95u8 {
+            if last_underscore { return false }
+            last_underscore = true
+            continue
+        }
+        let ok = if radix == 120u8 { digit(c) || (c >= 97u8 && c <= 102u8) || (c >= 65u8 && c <= 70u8) }
+            else if radix == 111u8 { c >= 48u8 && c <= 55u8 }
+            else { c == 48u8 || c == 49u8 }
+        if !ok { return false }
+        last_underscore = false
+    }
+    !last_underscore
+}
+
+fn number_ok(t: str) -> bool {
+    let i: u64 = 0
+    if i < t.len() && (t.byte(i) == 43u8 || t.byte(i) == 45u8) { i = i + 1 }
+    let rest: view str = t[i..t.len()]
+    if rest == "inf" || rest == "nan" { return true }
+    let whole = digits(t, i)
+    if whole == i { return false }
+    if t.byte(i) == 48u8 && whole > i + 1 { return false }
+    i = whole
+    if i < t.len() && t.byte(i) == 46u8 {
+        let frac = digits(t, i + 1)
+        if frac == i + 1 { return false }
+        i = frac
+    }
+    if i < t.len() && (t.byte(i) == 101u8 || t.byte(i) == 69u8) {
+        i = i + 1
+        if i < t.len() && (t.byte(i) == 43u8 || t.byte(i) == 45u8) { i = i + 1 }
+        let exp = digits(t, i)
+        if exp == i { return false }
+        i = exp
+    }
+    i == t.len()
+}
+
+fn date_start(t: str) -> bool {
+    t.len() >= 10 && digit(t.byte(0)) && digit(t.byte(1)) && digit(t.byte(2)) && digit(t.byte(3)) && t.byte(4) == 45u8
+        && digit(t.byte(5)) && digit(t.byte(6)) && t.byte(7) == 45u8 && digit(t.byte(8)) && digit(t.byte(9))
+}
+
+fn time_start(t: str, at: u64) -> bool {
+    t.len() >= at + 8 && digit(t.byte(at)) && digit(t.byte(at + 1)) && t.byte(at + 2) == 58u8
+        && digit(t.byte(at + 3)) && digit(t.byte(at + 4)) && t.byte(at + 5) == 58u8 && digit(t.byte(at + 6)) && digit(t.byte(at + 7))
+}
+
+// The part of a date-time after the seconds: a fraction, then `Z` or an offset.
+fn time_rest_ok(t: str, from: u64, offset_permitted: bool) -> bool {
+    let i = from
+    if i < t.len() && t.byte(i) == 46u8 {
+        let start = i + 1
+        i = start
+        while i < t.len() && digit(t.byte(i)) { i = i + 1 }
+        if i == start { return false }
+    }
+    if i == t.len() { return true }
+    if !offset_permitted { return false }
+    let c = t.byte(i)
+    if c == 90u8 || c == 122u8 { return i + 1 == t.len() }
+    if c != 43u8 && c != 45u8 { return false }
+    t.len() == i + 6 && digit(t.byte(i + 1)) && digit(t.byte(i + 2)) && t.byte(i + 3) == 58u8 && digit(t.byte(i + 4)) && digit(t.byte(i + 5))
+}
+
+fn date_time_ok(t: str) -> bool {
+    if date_start(t) {
+        if t.len() == 10 { return true }
+        let sep = t.byte(10)
+        if sep != 84u8 && sep != 116u8 && sep != 32u8 { return false }
+        return time_start(t, 11) && time_rest_ok(t, 19, true)
+    }
+    time_start(t, 0) && time_rest_ok(t, 8, false)
+}
+
+fn scalar_char(c: u8) -> bool {
+    digit(c) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 95u8 || c == 43u8 || c == 45u8 || c == 46u8 || c == 58u8
+}
+
+// A boolean, a number or a date. Only checked: the value is not kept.
+fn scalar(mut p: P) fails { Bad } {
+    let start = p.at
+    while !done(p) && scalar_char(peek(p)) { p.at = p.at + 1 }
+    // A date and a time can have one space between them.
+    if p.at - start == 10 && peek(p) == 32u8 && digit(peek_at(p, 1)) && digit(peek_at(p, 2)) && peek_at(p, 3) == 58u8 {
+        p.at = p.at + 1
+        while !done(p) && scalar_char(peek(p)) { p.at = p.at + 1 }
+    }
+    let t: view str = p.src[start..p.at]
+    if t == "true" || t == "false" { return }
+    let ok = if t.starts_with("0x") { radix_ok(t, 120u8) }
+        else if t.starts_with("0o") { radix_ok(t, 111u8) }
+        else if t.starts_with("0b") { radix_ok(t, 98u8) }
+        else { number_ok(t) || date_time_ok(t) }
+    if !ok { p.at = start; fail bad(p) }
+}
+
+fn new_table(mut doc: Doc, made: u8) -> u64 {
+    doc.tables.push(Table { keys: [], vals: [], made: made })
+    doc.tables.len() - 1
+}
+
+fn index_of(doc: Doc, table: u64, key: str) -> Option<u64> {
+    let keys = doc.tables[table].keys
+    for i in 0..keys.len() {
+        if keys[i] == key { return .Some(i) }
+    }
+    .None
+}
+
+fn put(mut doc: Doc, table: u64, key: str, move v: Val) {
+    doc.tables[table].keys.push(key.clone())
+    doc.tables[table].vals.push(move v)
+}
+
+// Puts a value at a key with dots, from `table`. A key that is there already is an error.
+fn insert(mut doc: Doc, table: u64, path: Vec<str>, move v: Val, at: u64) fails { Bad } {
+    let t = table
+    for i in 0..path.len() - 1 {
+        if index_of(doc, t, path[i]) is .Some(j) {
+            let .Table { id } = doc.tables[t].vals[j] else { fail Bad { at: at } }
+            if doc.tables[id].made != DOTTED { fail Bad { at: at } }
+            t = id
+        } else {
+            let id = new_table(mut doc, DOTTED)
+            put(mut doc, t, path[i], Val.Table { id: id })
+            t = id
+        }
+    }
+    let last = path[path.len() - 1]
+    if index_of(doc, t, last).is_some() { fail Bad { at: at } }
+    put(mut doc, t, last, move v)
+}
+
+fn array(mut p: P, mut doc: Doc) -> Val fails { Bad } {
+    p.at = p.at + 1
+    let items: Vec<Val> = []
+    while true {
+        skip_blank(mut p)?
+        if peek(p) == 93u8 { p.at = p.at + 1; break }
+        items.push(value(mut p, mut doc)?)
+        skip_blank(mut p)?
+        if peek(p) == 44u8 { p.at = p.at + 1; continue }
+        if peek(p) == 93u8 { p.at = p.at + 1; break }
+        fail bad(p)
+    }
+    Val.Array { items: items }
+}
+
+fn inline_table(mut p: P, mut doc: Doc) -> Val fails { Bad } {
+    p.at = p.at + 1
+    let id = new_table(mut doc, DOTTED)
+    skip_ws(mut p)
+    if peek(p) == 125u8 {
+        p.at = p.at + 1
+    } else {
+        while true {
+            let path = key_path(mut p)?
+            if peek(p) != 61u8 { fail bad(p) }
+            p.at = p.at + 1
+            skip_ws(mut p)
+            let at = p.at
+            let v = value(mut p, mut doc)?
+            insert(mut doc, id, path, move v, at)?
+            skip_ws(mut p)
+            if peek(p) == 44u8 { p.at = p.at + 1; continue }
+            if peek(p) == 125u8 { p.at = p.at + 1; break }
+            fail bad(p)
+        }
+    }
+    doc.tables[id].made = INLINE
+    Val.Table { id: id }
+}
+
+fn value(mut p: P, mut doc: Doc) -> Val fails { Bad } {
+    if done(p) { fail bad(p) }
+    let c = peek(p)
+    if c == 34u8 || c == 39u8 { return Val.Str { value: string(mut p)? } }
+    if c == 91u8 { return array(mut p, mut doc)? }
+    if c == 123u8 { return inline_table(mut p, mut doc)? }
+    let start = p.at
+    scalar(mut p)?
+    Val.Scalar { text: p.src[start..p.at].clone() }
+}
+
+// A `[name]` or `[[name]]` line. Gives the table that the next keys go in.
+fn header(mut p: P, mut doc: Doc) -> u64 fails { Bad } {
+    let at = p.at
+    let many = peek_at(p, 1) == 91u8
+    p.at = p.at + (if many { 2 } else { 1 })
+    let path = key_path(mut p)?
+    if peek(p) != 93u8 { fail bad(p) }
+    p.at = p.at + 1
+    if many {
+        if peek(p) != 93u8 { fail bad(p) }
+        p.at = p.at + 1
+    }
+    end_line(mut p)?
+    let t = ROOT
+    for i in 0..path.len() - 1 {
+        if index_of(doc, t, path[i]) is .Some(j) {
+            match doc.tables[t].vals[j] {
+                Val.Table { id } => {
+                    if doc.tables[id].made == INLINE { fail Bad { at: at } }
+                    t = id
+                },
+                Val.Tables { ids } => { t = ids[ids.len() - 1] },
+                _ => fail Bad { at: at },
+            }
+        } else {
+            let id = new_table(mut doc, STEP)
+            put(mut doc, t, path[i], Val.Table { id: id })
+            t = id
+        }
+    }
+    let last = path[path.len() - 1]
+    let .Some(j) = index_of(doc, t, last) else {
+        let id = new_table(mut doc, HEADER)
+        if many { put(mut doc, t, last, Val.Tables { ids: [id] }) } else { put(mut doc, t, last, Val.Table { id: id }) }
+        return id
+    }
+    if many {
+        let .Tables { ids } = doc.tables[t].vals[j] else { fail Bad { at: at } }
+        let more = ids.clone()
+        let id = new_table(mut doc, HEADER)
+        more.push(id)
+        doc.tables[t].vals[j] = Val.Tables { ids: more }
+        return id
+    }
+    let .Table { id } = doc.tables[t].vals[j] else { fail Bad { at: at } }
+    if doc.tables[id].made != STEP { fail Bad { at: at } }
+    doc.tables[id].made = HEADER
+    id
+}
+
+pub fn parse(text: str) -> Doc fails { Bad } {
+    let p = P { src: text.clone(), at: 0 }
+    if text.len() >= 3 && text.byte(0) == 239u8 && text.byte(1) == 187u8 && text.byte(2) == 191u8 { p.at = 3 }
+    let doc = Doc { tables: [] }
+    let current = new_table(mut doc, HEADER)
+    while true {
+        skip_ws(mut p)
+        if done(p) { break }
+        let c = peek(p)
+        if c == 35u8 || c == 10u8 || c == 13u8 { end_line(mut p)?; continue }
+        if c == 91u8 { current = header(mut p, mut doc)?; continue }
+        let path = key_path(mut p)?
+        if peek(p) != 61u8 { fail bad(p) }
+        p.at = p.at + 1
+        skip_ws(mut p)
+        let at = p.at
+        let v = value(mut p, mut doc)?
+        end_line(mut p)?
+        insert(mut doc, current, path, move v, at)?
+    }
+    doc
+}
+
+pub fn Doc.get(doc: Doc, table: u64, key: str) -> Option<Val> {
+    let .Some(i) = index_of(doc, table, key) else { return .None }
+    .Some(doc.tables[table].vals[i].clone())
+}
+
+pub fn Doc.text(doc: Doc, table: u64, key: str) -> Option<str> {
+    if doc.get(table, key) is .Some(.Str { value }) { .Some(value) } else { .None }
+}
+
+pub fn Doc.table(doc: Doc, table: u64, key: str) -> Option<u64> {
+    if doc.get(table, key) is .Some(.Table { id }) { .Some(id) } else { .None }
+}
+
+// The items of an array. An array of tables gives one `Table` for each table. Empty when the
+// key is not an array.
+pub fn Doc.items(doc: Doc, table: u64, key: str) -> Vec<Val> {
+    let out: Vec<Val> = []
+    match doc.get(table, key) {
+        .Some(.Array { items }) => { return items },
+        .Some(.Tables { ids }) => { for id in ids { out.push(Val.Table { id: id }) } },
+        _ => {},
+    }
+    out
+}
+
+// The value of an integer that is not negative. `.None` for all other values.
+pub fn Val.count(v: Val) -> Option<u64> {
+    let .Scalar { text } = v else { return .None }
+    let radix: u64 = if text.starts_with("0x") { 16 } else if text.starts_with("0o") { 8 } else if text.starts_with("0b") { 2 } else { 10 }
+    let i: u64 = if radix != 10 { 2 } else { 0 }
+    let negative = false
+    if radix == 10 && text.len() > 0 && (text.byte(0) == 43u8 || text.byte(0) == 45u8) {
+        negative = text.byte(0) == 45u8
+        i = 1
+    }
+    if i >= text.len() { return .None }
+    let n: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        i = i + 1
+        if c == 95u8 { continue }
+        let d: u64 = if digit(c) { (c - 48u8).to_u64() } else if c >= 97u8 && c <= 102u8 { (c - 87u8).to_u64() } else if c >= 65u8 && c <= 70u8 { (c - 55u8).to_u64() } else { return .None }
+        if d >= radix { return .None }
+        if n > (9223372036854775807 - d) / radix { return .None }
+        n = n * radix + d
+    }
+    if negative && n != 0 { return .None }
+    .Some(n)
+}

@@ -1,0 +1,392 @@
+namespace ground_cli
+
+// The `find drift`, `find adoption-ratio` and `find explain` commands.
+
+struct DriftOptions { path: str, category: str, extensions: Option<str>, format: str, verbose: bool, worst: u64 }
+
+// The options after `find drift` or `find adoption-ratio`.
+fn drift_options(w: Vec<str>, adoption: bool) -> DriftOptions fails { Failure } {
+    let out = DriftOptions { path: ".", category: "all", extensions: .None, format: "text", verbose: false, worst: 10 }
+    let known: Vec<str> = if adoption { ["--worst", "--format"] } else { ["--category", "--below-threshold", "--extensions", "--format"] }
+    let paths: u64 = 0
+    let i: u64 = 2
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        if adoption && (a == "--verbose" || a == "-v") { out.verbose = true; continue }
+        let name = ""
+        let value = ""
+        for option in known {
+            if a == option {
+                value = next_value(w, i, option, known)?
+                name = option.clone()
+                i = i + 1
+            } else if a.starts_with("${option}=") {
+                name = option.clone()
+                value = a[option.len() + 1..a.len()].clone()
+            }
+        }
+        if name == "--format" { out.format = value }
+        else if name == "--category" { out.category = value }
+        else if name == "--extensions" { out.extensions = .Some(value) }
+        else if name == "--worst" { out.worst = count_value(value, "--worst <WORST>")? }
+        else if name == "--below-threshold" {
+            let _ = try { std.num.parse_f64(value)? } catch {
+                std.Malformed { .. } => fail bad_value(value, "--below-threshold <BELOW_THRESHOLD>", "invalid float literal"),
+            }
+        }
+        else if a.starts_with("-") || paths == 1 { fail usage("unexpected argument '${a}' found") }
+        else {
+            out.path = a
+            paths = 1
+        }
+    }
+    out
+}
+
+fn icon(ratio: f64) -> str { if ratio >= 90.0 { "✅" } else if ratio >= 70.0 { "⚠️" } else { "❌" } }
+
+fn worst_list(mut d: ground_core.json.Doc, report: ground_core.patterns.Report, limit: u64) -> u64 {
+    let items: Vec<u64> = []
+    for worst in report.worst {
+        if items.len() == limit { break }
+        let file = d.text(worst.file)
+        let ratio = d.float(worst.ratio)
+        items.push(d.array([file, ratio]))
+    }
+    d.array(items)
+}
+
+fn find_drift(w: Vec<str>) -> ClaimResult needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host, ground_core.syntax.Parser } fails { Failure } {
+    let o = drift_options(w, false)?
+    let out = "Finding design system drift in ${o.path}\n"
+    let extensions: Option<Vec<str>> = .None
+    if o.extensions is .Some(list) {
+        out.push("  Filtering to: ${list}\n")
+        let names: Vec<str> = []
+        for name in std.text.split(list, ",") { names.push(ground_core.usage.trim(name)) }
+        extensions = .Some(names)
+    }
+    out.push("\n")
+    let report = try { ground_core.patterns.analyze(o.path, extensions)? } catch {
+        ground_core.styles.Stopped { message } => fail stopped(ground_core.styles.Stopped { message: message }, out),
+    }
+    let all = o.category == "all"
+    let shown: Vec<u64> = []
+    for i in 0..report.violations.len() {
+        if all || report.violations[i].category == o.category { shown.push(i) }
+    }
+    if o.format == "json" {
+        let d = ground_core.json.new()
+        let root = d.object()
+        d.put_count(root, "files_analyzed", report.files)
+        d.put_float(root, "overall_adoption_ratio", report.ratio)
+        d.put_count(root, "violations_count", shown.len())
+        let items: Vec<u64> = []
+        for i in shown {
+            let v = report.violations[i]
+            let item = d.object()
+            d.put_text(item, "category", v.category)
+            d.put_count(item, "line", v.line)
+            d.put_count(item, "column", v.column)
+            d.put_text(item, "property", v.property)
+            d.put_text(item, "value", v.value)
+            d.put_text(item, "message", v.message)
+            if v.suggestion is .Some(s) { d.put_text(item, "suggestion", s) } else { d.put_null(item, "suggestion") }
+            d.put_text(item, "severity", "Warning")
+            items.push(item)
+        }
+        let list = d.array(items)
+        d.put(root, "violations", list)
+        let worst = worst_list(mut d, report, 10)
+        d.put(root, "worst_files", worst)
+        return ClaimResult { text: "${out}${d.show(root, true)}\n", code: 0 }
+    }
+    let what = if all { "design system" } else { o.category.clone() }
+    if shown.len() == 0 {
+        out.push("✓ No ${what} drift detected!\n")
+        out.push("  Overall adoption: ${fixed1(report.ratio)}%\n")
+        return ClaimResult { text: out, code: 0 }
+    }
+    out.push("⚠ Found ${shown.len()} ${what} violations:\n\n")
+    // The Rust engine prints the categories in the order of a hash map; here they are in
+    // the order of their names.
+    let categories: Vec<str> = []
+    for i in shown {
+        let name = report.violations[i].category
+        if !categories.contains(name) { categories.push(name.clone()) }
+    }
+    categories.sort()
+    for category in categories {
+        let count: u64 = 0
+        for i in shown { if report.violations[i].category == category { count = count + 1 } }
+        out.push("  ${category} (${count} violations):\n")
+        let printed: u64 = 0
+        for i in shown {
+            let v = report.violations[i]
+            if v.category != category { continue }
+            if printed == 5 { break }
+            printed = printed + 1
+            out.push("    • file:${v.line} - ${v.property} = ${v.value}\n")
+            if v.suggestion is .Some(s) { out.push("      → ${s}\n") }
+        }
+        if count > 5 { out.push("    ... and ${count - 5} more\n") }
+        out.push("\n")
+    }
+    out.push("Summary:\n")
+    out.push("  Files analyzed: ${report.files}\n")
+    out.push("  Overall adoption: ${fixed1(report.ratio)}%\n")
+    out.push("  Total violations: ${shown.len()}\n")
+    if report.worst.len() > 0 {
+        out.push("\nWorst offending files:\n")
+        let printed: u64 = 0
+        for worst in report.worst {
+            if printed == 5 { break }
+            printed = printed + 1
+            out.push("  • ${worst.file} (${fixed1(worst.ratio)}%)\n")
+        }
+    }
+    ClaimResult { text: out, code: 0 }
+}
+
+fn find_adoption_ratio(w: Vec<str>) -> ClaimResult needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host, ground_core.syntax.Parser } fails { Failure } {
+    let o = drift_options(w, true)?
+    let out = "Calculating token adoption ratio for ${o.path}\n\n"
+    let report = try { ground_core.patterns.analyze(o.path, .None)? } catch {
+        ground_core.styles.Stopped { message } => fail stopped(ground_core.styles.Stopped { message: message }, out),
+    }
+    if o.format == "json" {
+        let d = ground_core.json.new()
+        let root = d.object()
+        d.put_count(root, "files_analyzed", report.files)
+        d.put_float(root, "overall_adoption_ratio", report.ratio)
+        d.put_text(root, "overall_health", ground_core.patterns.health(report.ratio))
+        let summary = d.object()
+        for c in report.summary {
+            let item = d.object()
+            d.put_count(item, "total", c.total)
+            d.put_count(item, "compliant", c.compliant)
+            d.put_float(item, "ratio", c.ratio())
+            d.put(summary, c.name, item)
+        }
+        d.put(root, "category_summary", summary)
+        let worst = worst_list(mut d, report, o.worst)
+        d.put(root, "worst_files", worst)
+        return ClaimResult { text: "${out}${d.show(root, true)}\n", code: 0 }
+    }
+    out.push("${icon(report.ratio)} Overall Adoption: ${fixed1(report.ratio)}%\n\n")
+    out.push("Category Breakdown:\n")
+    for c in report.summary {
+        out.push("  ${icon(c.ratio())} ${c.name}: ${fixed1(c.ratio())}% (${c.compliant}/${c.total} compliant)\n")
+    }
+    if o.verbose {
+        out.push("\nPer-file breakdown:\n")
+        for e in report.evidence {
+            if e.total > 0 { out.push("  ${icon(e.ratio())} ${e.file} - ${fixed1(e.ratio())}%\n") }
+        }
+    }
+    if report.worst.len() > 0 {
+        out.push("\nWorst Offending Files (bottom ${o.worst}):\n")
+        let printed: u64 = 0
+        for worst in report.worst {
+            if printed == o.worst { break }
+            printed = printed + 1
+            out.push("  ${icon(worst.ratio)} ${worst.file} - ${fixed1(worst.ratio)}%\n")
+        }
+    }
+    out.push("\nThresholds: 90%+ Healthy, 70-89% Warning, <70% Critical\n")
+    out.push("Files analyzed: ${report.files}\n")
+    ClaimResult { text: out, code: 0 }
+}
+
+fn find_explain(w: Vec<str>) -> ClaimResult needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } fails { Failure } {
+    let file = ""
+    let format = "text"
+    let known: Vec<str> = ["--format"]
+    let paths: u64 = 0
+    let i: u64 = 2
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        if a == "--format" {
+            format = next_value(w, i, "--format", known)?
+            i = i + 1
+        } else if a.starts_with("--format=") { format = a[9..a.len()].clone() }
+        else if a.starts_with("-") || paths == 1 { fail usage("unexpected argument '${a}' found") }
+        else {
+            file = a
+            paths = 1
+        }
+    }
+    if paths == 0 { fail usage("the following required arguments were not provided:\n  <FILE>\n\nUsage: ground find explain <FILE>") }
+    let cut = file.rfind("/") ?? 0
+    let dir = if file == "/" || file == "" { "." } else if cut == 0 { if file.starts_with("/") { "/" } else { "" } } else { file[0..cut].clone() }
+    let registry = try { ground_core.patterns.registry(dir)? } catch { ground_core.patterns.Bad { .. } => ground_core.patterns.empty() }
+    let context = registry.context_of(file)
+    let ignored = registry.ignores(file)
+    let drift = registry.drift_of(file)
+    if format == "json" {
+        let d = ground_core.json.new()
+        let root = d.object()
+        d.put_text(root, "file", file)
+        if context is .Some(index) {
+            let c = registry.contexts[index]
+            let item = d.object()
+            d.put_text(item, "name", c.name)
+            d.put_text(item, "reason", c.reason)
+            let paths_list = d.texts(c.paths)
+            d.put(item, "matched_paths", paths_list)
+            d.put(root, "context", item)
+        } else { d.put_null(root, "context") }
+        d.put_bool(root, "ignored", ignored)
+        if drift is .Some(index) {
+            let k = registry.known_drift[index]
+            let item = d.object()
+            d.put_text(item, "issue", k.issue)
+            d.put_text(item, "status", k.status)
+            d.put_text(item, "priority", k.priority)
+            d.put_text(item, "reason", k.reason)
+            d.put(root, "known_drift", item)
+        } else { d.put_null(root, "known_drift") }
+        return ClaimResult { text: "${d.show(root, true)}\n", code: 0 }
+    }
+    let out = "📋 File Context Explanation\n\nFile: ${file}\n\n"
+    if context is .Some(index) {
+        let c = registry.contexts[index]
+        out.push("📌 Context: ${c.name}\n\n   Reason: ${c.reason}\n\n   Matched patterns:\n")
+        for pattern in c.paths { out.push("     - ${pattern}\n") }
+        out.push("\n   → This file's violations are tracked but not flagged as errors.\n")
+    } else if ignored {
+        out.push("🚫 Status: Ignored\n\n")
+        out.push("   This file matches an ignore_paths pattern in .ground/project-specific.yml\n")
+        out.push("   → Design system analysis is skipped for this file.\n")
+    } else if drift is .Some(index) {
+        let k = registry.known_drift[index]
+        out.push("📝 Status: Known Drift\n\n   Issue: ${k.issue}\n   Priority: ${k.priority}\n   Reason: ${k.reason}\n\n")
+        out.push("   → This file is tracked for future cleanup.\n")
+    } else {
+        out.push("✅ Status: Standard Analysis\n\n")
+        out.push("   This file has no special context or exclusions.\n")
+        out.push("   → All design system rules apply normally.\n")
+    }
+    ClaimResult { text: out, code: 0 }
+}
+
+fn find_patterns(w: Vec<str>) -> ClaimResult needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } fails { Failure } {
+    let path = "."
+    let format = "text"
+    let min: u64 = 3
+    let known: Vec<str> = ["--min-occurrences", "--format"]
+    let paths: u64 = 0
+    let i: u64 = 2
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        let name = ""
+        let value = ""
+        for option in known {
+            if a == option {
+                value = next_value(w, i, option, known)?
+                name = option.clone()
+                i = i + 1
+            } else if a.starts_with("${option}=") {
+                name = option.clone()
+                value = a[option.len() + 1..a.len()].clone()
+            }
+        }
+        if name == "--format" { format = value }
+        else if name == "--min-occurrences" { min = count_value(value, "--min-occurrences <MIN_OCCURRENCES>")? }
+        else if a.starts_with("-") || paths == 1 { fail usage("unexpected argument '${a}' found") }
+        else {
+            path = a
+            paths = 1
+        }
+    }
+    let out = "Mining patterns in ${path} (min occurrences: ${min})...\n\n"
+    let report = try { ground_core.patterns.mine(path, min)? } catch {
+        ground_core.styles.Stopped { message } => fail stopped(ground_core.styles.Stopped { message: message }, out),
+    }
+    if format == "json" {
+        let d = ordered()
+        let root = d.object()
+        d.put_count(root, "files_analyzed", report.files)
+        let patterns: Vec<u64> = []
+        for m in report.patterns {
+            let item = d.object()
+            d.put_text(item, "category", m.category)
+            d.put_text(item, "property", m.property)
+            d.put_text(item, "value", m.value)
+            d.put_count(item, "occurrences", m.occurrences)
+            let files = d.texts(m.files)
+            d.put(item, "files", files)
+            d.put_bool(item, "should_tokenize", m.tokenize)
+            patterns.push(item)
+        }
+        let pattern_list = d.array(patterns)
+        d.put(root, "discovered_patterns", pattern_list)
+        let clusters: Vec<u64> = []
+        for c in report.clusters {
+            let item = d.object()
+            d.put_text(item, "category", c.category)
+            d.put_text(item, "representative", c.representative)
+            let values = d.texts(c.values)
+            d.put(item, "values", values)
+            d.put_count(item, "total_occurrences", c.total)
+            clusters.push(item)
+        }
+        let cluster_list = d.array(clusters)
+        d.put(root, "value_clusters", cluster_list)
+        let suggestions: Vec<u64> = []
+        for s in report.suggestions {
+            let item = d.object()
+            d.put_text(item, "name", s.name)
+            d.put_text(item, "value", s.value)
+            d.put_text(item, "category", s.category)
+            d.put_count(item, "impact_files", s.impact_files)
+            d.put_count(item, "occurrences", s.occurrences)
+            d.put_float(item, "confidence", s.confidence)
+            suggestions.push(item)
+        }
+        let suggestion_list = d.array(suggestions)
+        d.put(root, "suggested_tokens", suggestion_list)
+        return ClaimResult { text: "${out}${d.show(root, true)}\n", code: 0 }
+    }
+    out.push("Files analyzed: ${report.files}\n\n")
+    if report.patterns.len() > 0 {
+        out.push("📊 Discovered Patterns (values used ${min}+ times):\n\n")
+        let shown: u64 = 0
+        for m in report.patterns {
+            if shown == 15 { break }
+            shown = shown + 1
+            out.push("  ${if m.tokenize { "🎯" } else { "  " }} ${m.property} = ${m.value} (${m.occurrences} occurrences)\n")
+        }
+        if report.patterns.len() > 15 { out.push("  ... and ${report.patterns.len() - 15} more patterns\n") }
+    }
+    if report.clusters.len() > 0 {
+        out.push("\n🔗 Value Clusters (similar values grouped):\n\n")
+        let shown: u64 = 0
+        for c in report.clusters {
+            if shown == 10 { break }
+            shown = shown + 1
+            out.push("  ${c.category}: ${c.representative} (${c.total} occurrences, ${c.values.len()} variants)\n")
+        }
+    }
+    if report.suggestions.len() > 0 {
+        out.push("\n💡 Suggested New Tokens:\n\n")
+        let shown: u64 = 0
+        for s in report.suggestions {
+            if shown == 10 { break }
+            shown = shown + 1
+            let bar = if s.confidence >= 0.9 { "█████" } else if s.confidence >= 0.7 { "████░" } else if s.confidence >= 0.5 { "███░░" } else { "██░░░" }
+            out.push("  ${s.category} ${s.name}: ${s.value} (${s.occurrences} occurrences, confidence: ${bar})\n")
+        }
+        out.push("\nTo add a suggested token to Canon:\n")
+        out.push("  1. Review the value against packages/canon/src/lib/styles/tokens.css\n")
+        out.push("  2. Update .ground/design-patterns.yml\n")
+    }
+    if report.patterns.len() == 0 {
+        out.push("No patterns found with ${min} or more occurrences.\n")
+        out.push("Try lowering --min-occurrences or scanning a larger directory.\n")
+    }
+    ClaimResult { text: out, code: 0 }
+}

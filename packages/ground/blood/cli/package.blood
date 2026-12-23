@@ -1,0 +1,9 @@
+/// The `ground` command: files, the registry database and the terminal.
+Package {
+    name: "ground_cli"
+    version: "0.1.0"
+    entry: "ground_cli.main"
+    // No C symbols: this only admits `std.os.Libc`, for a directory read in the order of the OS.
+    ffi: Ffi { symbols: [] }
+    deps: [Dep { name: "ground_core", source: .Path { path: "../core" } }, Dep { name: "ground_ts", source: .Path { path: "../ts" }, allow_ffi: true }, Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
+}

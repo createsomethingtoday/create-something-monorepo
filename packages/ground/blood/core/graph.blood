@@ -1,0 +1,440 @@
+namespace ground_core.graph
+
+// The imports and exports of each file below a directory, with the rules that bind an import to
+// a file: package exports, path aliases, relative paths. Then the exports of one module that no
+// file in the directory imports. The rules are those of the Rust engine.
+
+pub struct Alias { pattern: str, target: str }
+
+pub struct Imported { name: str, from_module: str, line: u64 }
+
+pub struct File {
+    path: str
+    ok_exports: bool
+    exports: Vec<ground_core.imports.Export>
+    ok_imports: bool
+    imports: Vec<Imported>
+    edges: Vec<ground_core.imports.Edge>
+}
+
+pub struct Graph {
+    files: Vec<File>
+    // Module names from package manifests, and the path of each.
+    specs: Vec<str>
+    targets: Vec<str>
+    aliases: Vec<Alias>
+    root: str
+    parse_errors: u64
+}
+
+pub struct Bad { message: str }
+
+fn kind(path: str) -> u8 needs { ground_core.connectivity.Tree } { ground_core.connectivity.Tree.kind(path) }
+fn is_file(path: str) -> bool needs { ground_core.connectivity.Tree } { kind(path) == ground_core.connectivity.FILE }
+fn join(dir: str, child: str) -> str { ground_core.paths.join(dir, child) }
+
+fn skipped(name: str) -> bool {
+    name.starts_with(".") || name == "node_modules" || name == "target" || name == "dist" || name == "build" || name == "coverage"
+}
+
+fn source_file(path: str) -> bool {
+    let e = ground_core.paths.extension(path)
+    e == "ts" || e == "tsx" || e == "js" || e == "jsx" || e == "svelte"
+}
+
+// The source files below `dir`, in the order of the OS.
+fn visit(dir: str, mut files: Vec<str>, mut open: Vec<str>) needs { ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Bad } {
+    let canonical = ground_core.environment.Paths.resolve(dir) ?? fail Bad { message: "Cannot inspect ${dir}: No such file or directory (os error 2)" }
+    if open.contains(canonical) { fail Bad { message: "Directory cycle prevents complete graph discovery: ${dir}" } }
+    open.push(canonical)
+    for name in ground_core.connectivity.Tree.list(dir) {
+        if skipped(name) { continue }
+        let path = join(dir, name)
+        let k = kind(path)
+        if k == 0u8 { fail Bad { message: "Cannot inspect ${path}: No such file or directory (os error 2)" } }
+        if k == ground_core.connectivity.DIR { visit(path, mut files, mut open)? }
+        else if source_file(path) { files.push(path) }
+    }
+    let _ = open.pop() ?? ""
+}
+
+// ---- path aliases
+
+// The `paths` of a `tsconfig.json` or `jsconfig.json` in `dir`.
+fn configured(content: str, dir: str) -> Vec<Alias> needs { ground_core.environment.Paths } {
+    let out: Vec<Alias> = []
+    let doc = try { ground_core.json.parse(content, true)? } catch { ground_core.json.Bad { .. } => return out }
+    let options = doc.get(doc.root, "compilerOptions") ?? return out
+    let base = doc.string_at(options, "baseUrl") ?? "."
+    let table = doc.get(options, "paths") ?? return out
+    let directory = ground_core.environment.Paths.resolve(dir) ?? dir.clone()
+    for pattern in doc.keys(table) {
+        let targets = doc.get(table, pattern) ?? continue
+        let items = doc.items(targets)
+        if items.len() == 0 { continue }
+        let target = doc.string(items[0]) ?? continue
+        while target.starts_with("./") { target = target[2..target.len()].clone() }
+        out.push(Alias { pattern: pattern.clone(), target: join(join(directory, base), target) })
+    }
+    out
+}
+
+// The aliases of `root` and of each directory above it in the path as given.
+fn detect_aliases(root: str) -> Vec<Alias> needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    let aliases: Vec<Alias> = []
+    let dir = root.clone()
+    loop {
+        if kind(join(dir, "svelte.config.js")) != 0u8 || kind(join(dir, "svelte.config.ts")) != 0u8 {
+            let known = false
+            for a in aliases {
+                if a.pattern == "$$lib" { known = true }
+            }
+            if !known {
+                let base = ground_core.environment.Paths.resolve(dir) ?? dir.clone()
+                aliases.push(Alias { pattern: "$$lib", target: join(base, "src/lib") })
+            }
+        }
+        for name in ["tsconfig.json", "jsconfig.json"] {
+            let path = join(dir, name)
+            if kind(path) == 0u8 { continue }
+            let content = ground_core.connectivity.Tree.text(path) ?? continue
+            for a in configured(content, dir) { aliases.push(Alias { pattern: a.pattern.clone(), target: a.target.clone() }) }
+        }
+        let above = ground_core.paths.parent(dir) ?? break
+        dir = above
+    }
+    aliases
+}
+
+fn resolve_alias(g: Graph, spec: str) -> Option<str> {
+    for alias in g.aliases {
+        if alias.pattern == spec { return .Some(alias.target.clone()) }
+        if spec.starts_with("${alias.pattern}/") {
+            return .Some("${alias.target}${spec[alias.pattern.len()..spec.len()]}")
+        }
+        if alias.pattern.ends_with("/*") {
+            let prefix = alias.pattern.clone()
+            while prefix.ends_with("/*") { prefix = prefix[0..prefix.len() - 2].clone() }
+            if spec.starts_with("${prefix}/") {
+                let target = alias.target.clone()
+                while target.ends_with("/*") { target = target[0..target.len() - 2].clone() }
+                return .Some("${target}/${spec[prefix.len() + 1..spec.len()]}")
+            }
+        }
+    }
+    .None
+}
+
+// ---- package manifests
+
+fn put(mut g: Graph, spec: str, target: str) {
+    for i in 0..g.specs.len() {
+        if g.specs[i] == spec {
+            g.targets[i] = target.clone()
+            return
+        }
+    }
+    g.specs.push(spec.clone())
+    g.targets.push(target.clone())
+}
+
+// The file of one `exports` entry: a string, or the first known condition that gives one.
+fn export_target(doc: ground_core.json.Doc, value: u64, depth: u64) -> Option<str> {
+    if doc.kind(value) == ground_core.json.STRING { return doc.string(value) }
+    if doc.kind(value) != ground_core.json.OBJECT || depth > 64 { return .None }
+    for condition in ["types", "svelte", "import", "default", "require"] {
+        let inner = doc.get(value, condition) ?? continue
+        if export_target(doc, inner, depth + 1) is .Some(found) { return .Some(found) }
+    }
+    .None
+}
+
+// The module names of the workspace packages and of each package that holds a scanned file.
+fn workspace_resolution(mut g: Graph, files: Vec<str>) needs { ground_core.connectivity.Tree } {
+    let packages = ground_core.monorepo.package_paths(g.root)
+    let checked: Map<str, bool> = Map.new()
+    for file in files {
+        let above = ground_core.paths.ancestors(file)
+        for i in 1..above.len() {
+            let dir = above[i].clone()
+            if !ground_core.paths.starts_with(dir, g.root) { break }
+            if !checked.contains(dir) { checked.insert(dir.clone(), is_file(join(dir, "package.json"))) }
+            if checked.lookup(dir) ?? false {
+                packages.push(dir)
+                break
+            }
+        }
+    }
+    for package in ground_core.paths.sorted(packages) {
+        let content = ground_core.connectivity.Tree.text(join(package, "package.json")) ?? continue
+        let doc = try { ground_core.json.parse(content, false)? } catch { ground_core.json.Bad { .. } => continue }
+        let name = doc.string_at(doc.root, "name") ?? continue
+        if doc.get(doc.root, "exports") is .Some(exports) {
+            if doc.kind(exports) == ground_core.json.STRING {
+                put(mut g, name, join(package, doc.string(exports) ?? ""))
+            } else if doc.kind(exports) == ground_core.json.OBJECT {
+                for subpath in doc.keys(exports) {
+                    let value = doc.get(exports, subpath) ?? continue
+                    let target = export_target(doc, value, 0) ?? continue
+                    if subpath == "." { put(mut g, name, join(package, target)) }
+                    else if subpath.starts_with("./") { put(mut g, "${name}/${subpath[2..subpath.len()]}", join(package, target)) }
+                }
+            }
+            continue
+        }
+        for field in ["svelte", "module", "main", "types"] {
+            if doc.string_at(doc.root, field) is .Some(target) {
+                put(mut g, name, join(package, target))
+                break
+            }
+        }
+    }
+}
+
+// ---- the graph
+
+// Finds the files and the resolution inputs of `root`. With `hash`, reads each file into `texts`
+// and gives the key of all inputs: the root as given and as resolved, each path and its bytes,
+// the aliases and the module names. "" when there is no key (no `hash`, or a file is not text).
+fn scan(root: str, hash: bool, mut g: Graph, mut paths: Vec<str>, mut texts: Vec<str>) -> str needs { ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Bad } {
+    let open: Vec<str> = []
+    visit(root, mut paths, mut open)?
+    workspace_resolution(mut g, paths)
+    if !hash { return "" }
+    let all = "graph-v1\n${root}\n${ground_core.environment.Paths.resolve(root) ?? ""}\n"
+    for path in paths {
+        let .Some(source) = ground_core.connectivity.Tree.text(path) else { return "" }
+        all.push("${path}\n${source.len()} ${ground_core.similarity.content_hash(source)}\n")
+        texts.push(source)
+    }
+    for a in g.aliases { all.push("alias ${a.pattern}\n${a.target}\n") }
+    let names: Vec<str> = []
+    for i in 0..g.specs.len() { names.push("${g.specs[i]}\n${g.targets[i]}") }
+    for name in ground_core.paths.sorted(names) { all.push("module ${name}\n") }
+    ground_core.similarity.content_hash(all)
+}
+
+fn fresh(root: str) -> Graph needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    Graph { files: [], specs: [], targets: [], aliases: detect_aliases(root), root: root.clone(), parse_errors: 0 }
+}
+
+pub fn build(root: str, mut cache: Cache) -> Graph needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Bad } {
+    let g = fresh(root)
+    let paths: Vec<str> = []
+    let texts: Vec<str> = []
+    let key = scan(root, cache.enabled, mut g, mut paths, mut texts)?
+    if key != "" {
+        if held_graph(mut cache, key) is .Some(found) { return found }
+    }
+    for at in 0..paths.len() {
+        let path = paths[at].clone()
+        let file = File { path: path.clone(), ok_exports: false, exports: [], ok_imports: false, imports: [], edges: [] }
+        // With a key, parse the bytes that the key was made from.
+        let read: Option<str> = if key != "" { .Some(texts[at].clone()) } else { ground_core.connectivity.Tree.text(path) }
+        let .Some(source) = read else {
+            g.parse_errors = g.parse_errors + 1
+            g.files.push(file)
+            continue
+        }
+        let facts = file_facts(mut cache, path, source)
+        if !facts.ok_exports { g.parse_errors = g.parse_errors + 1 }
+        file.ok_exports = facts.ok_exports
+        file.ok_imports = facts.ok_imports
+        for e in facts.exports {
+            file.exports.push(ground_core.imports.Export { name: e.name.clone(), is_reexport: e.is_reexport, source: e.source.clone(), line: e.line })
+        }
+        for e in facts.edges {
+            file.edges.push(ground_core.imports.Edge { source: e.source.clone(), imported: e.imported.clone(), exported: e.exported.clone() })
+        }
+        for i in facts.imports {
+            for s in i.symbols { file.imports.push(Imported { name: s.clone(), from_module: i.source.clone(), line: i.line }) }
+        }
+        g.files.push(file)
+    }
+    if key != "" {
+        let now = fresh(root)
+        let now_paths: Vec<str> = []
+        let now_texts: Vec<str> = []
+        if scan(root, true, mut now, mut now_paths, mut now_texts)? != key {
+            fail Bad { message: "Source or resolution inputs changed during graph construction; retry analysis" }
+        }
+        let complete = g.parse_errors == 0
+        for f in g.files {
+            if !f.ok_imports { complete = false }
+        }
+        if complete { keep_graph(mut cache, key, g) }
+    }
+    g
+}
+
+fn paths_equal(a: str, b: str) -> bool needs { ground_core.environment.Paths } {
+    let x = ground_core.environment.Paths.resolve(a) ?? ""
+    let y = ground_core.environment.Paths.resolve(b) ?? ""
+    if x != "" && y != "" { x == y } else { ground_core.paths.equal(a, b) }
+}
+
+fn strip_module_extension(path: str) -> str {
+    for e in [".d.ts", ".d.mts", ".d.cts", ".svelte", ".tsx", ".jsx", ".mts", ".cts", ".ts", ".js", ".css", ".scss", ".json"] {
+        if path.ends_with(e) { return path[0..path.len() - e.len()].clone() }
+    }
+    path.clone()
+}
+
+// True when a published file of a package is `source`, or is the built form of `source`
+// (`dist/x.js` for `src/x.ts` or `src/lib/x.ts`).
+fn target_matches(published: str, source: str) -> bool needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    if paths_equal(published, source) { return true }
+    let root = ""
+    let found = false
+    for dir in ground_core.paths.ancestors(published) {
+        if is_file(join(dir, "package.json")) {
+            root = dir.clone()
+            found = true
+            break
+        }
+    }
+    if !found { return false }
+    let relative = ground_core.paths.strip_prefix(published, root) ?? return false
+    if !relative.starts_with("dist/") { return false }
+    let stem = strip_module_extension(relative[5..relative.len()].clone())
+    for source_root in ["src/lib", "src"] {
+        for e in ["ts", "tsx", "js", "jsx", "svelte", "css", "scss", "json"] {
+            if paths_equal(join(join(root, source_root), "${stem}.${e}"), source) { return true }
+        }
+    }
+    false
+}
+
+fn with(path: str, to: str) -> str { ground_core.paths.with_extension(path, to) }
+
+fn one_of(candidates: Vec<str>, canonical: str) -> bool needs { ground_core.environment.Paths } {
+    for c in candidates {
+        if (ground_core.environment.Paths.resolve(c) ?? "") == canonical { return true }
+    }
+    false
+}
+
+// True when the module name `spec`, written in `importer`, is the file `target`.
+pub fn resolves_to(g: Graph, spec: str, target: str, importer: str) -> bool needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    for i in 0..g.specs.len() {
+        if g.specs[i] == spec && target_matches(g.targets[i], target) { return true }
+    }
+    for i in 0..g.specs.len() {
+        if !g.specs[i].ends_with("/*") { continue }
+        let lead = g.specs[i][0..g.specs[i].len() - 1].clone()
+        if !spec.starts_with(lead) { continue }
+        let expanded = std.text.replace(g.targets[i], "*", spec[lead.len()..spec.len()].clone())
+        if target_matches(expanded, target) { return true }
+    }
+    let aliased = resolve_alias(g, spec)
+    let has_alias = false
+    let module = spec.clone()
+    if aliased is .Some(found) {
+        has_alias = true
+        module = found.clone()
+    }
+    let canonical = ground_core.environment.Paths.resolve(target) ?? return false
+    if module.starts_with("./") || module.starts_with("../") {
+        if ground_core.paths.parent(importer) is .Some(dir) {
+            let r = join(dir, module)
+            if one_of([r.clone(), with(r, "ts"), with(r, "tsx"), with(r, "js"), with(r, "jsx"), with(r, "svelte"), join(r, "index.ts"), join(r, "index.js")], canonical) { return true }
+        }
+    }
+    if has_alias || (!module.starts_with(".") && !module.starts_with("/")) {
+        let r = join(g.root, module)
+        if one_of([r.clone(), with(r, "ts"), with(r, "tsx"), with(r, "js"), with(r, "svelte"), join(r, "index.ts"), join(r, "index.js")], canonical) { return true }
+    }
+    false
+}
+
+// ---- unused exports of one module
+
+pub struct Dead { name: str, line: u64, context: str }
+
+pub struct Report { dead: Vec<Dead>, total: u64 }
+
+struct Pair { file: str, name: str }
+
+fn key(file: str, name: str) -> str { "${file}\n${name}" }
+
+// The bindings that the name `name` of the barrel `file` gives: a declaration of the file wins
+// over `export *`; two different origins through `export *` stay two.
+fn exposed(g: Graph, file: str, name: str, mut visiting: Vec<str>) -> Vec<str> needs { ground_core.connectivity.Tree, ground_core.environment.Paths } {
+    let own = ground_core.environment.Paths.resolve(file) ?? file.clone()
+    let origins: Vec<str> = []
+    if visiting.contains(key(own, name)) { return origins }
+    visiting.push(key(own, name))
+    for f in g.files {
+        if !ground_core.paths.equal(f.path, file) { continue }
+        let explicit = false
+        for edge in f.edges {
+            if edge.exported == name { explicit = true }
+        }
+        for edge in f.edges {
+            if !(edge.exported == name || (!explicit && edge.exported == "*" && name != "default")) { continue }
+            if edge.source == "" {
+                if !origins.contains(key(own, edge.imported)) { origins.push(key(own, edge.imported)) }
+                continue
+            }
+            let imported = if edge.imported == "*" { name.clone() } else { edge.imported.clone() }
+            for target in g.files {
+                if !resolves_to(g, edge.source, target.path, file) { continue }
+                for origin in exposed(g, target.path, imported, mut visiting) {
+                    if !origins.contains(origin) { origins.push(origin.clone()) }
+                }
+            }
+        }
+        break
+    }
+    let _ = visiting.pop() ?? ""
+    origins
+}
+
+// The exports of `module` that no file below `scope` imports, directly or through a barrel.
+// `exports` are the exports of the module.
+pub fn unused(module: str, exports: Vec<ground_core.imports.Export>, scope: str, mut cache: Cache) -> Report needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.syntax.Parser } fails { Bad } {
+    let g = build(scope, mut cache)?
+    let complete = g.parse_errors == 0
+    for f in g.files {
+        if !f.ok_imports { complete = false }
+    }
+    if !complete { fail Bad { message: "Incomplete source parsing in search scope; cannot establish unused exports" } }
+    let original = ground_core.environment.Paths.resolve(module) ?? module.clone()
+    let report = Report { dead: [], total: exports.len() }
+    for e in exports {
+        if e.is_reexport { continue }
+        let pending: Vec<Pair> = [Pair { file: module.clone(), name: e.name.clone() }]
+        let visited: Vec<str> = []
+        let used = false
+        while pending.len() > 0 && !used {
+            let item = pending.pop() ?? Pair { file: "", name: "" }
+            if visited.contains(key(item.file, item.name)) { continue }
+            visited.push(key(item.file, item.name))
+            for f in g.files {
+                if used || ground_core.paths.equal(f.path, item.file) { continue }
+                for i in f.imports {
+                    if i.name == item.name && resolves_to(g, i.from_module, item.file, f.path) {
+                        used = true
+                        break
+                    }
+                }
+            }
+            if used { break }
+            for f in g.files {
+                for edge in f.edges {
+                    if edge.source == "" { continue }
+                    if !(edge.imported == item.name || (edge.imported == "*" && item.name != "default")) { continue }
+                    if !resolves_to(g, edge.source, item.file, f.path) { continue }
+                    let name = if edge.exported == "*" { item.name.clone() } else { edge.exported.clone() }
+                    let visiting: Vec<str> = []
+                    let bindings = exposed(g, f.path, name, mut visiting)
+                    if bindings.len() == 1 && bindings[0] == key(original, e.name) {
+                        pending.push(Pair { file: f.path.clone(), name: name })
+                    }
+                }
+            }
+        }
+        if !used { report.dead.push(Dead { name: e.name.clone(), line: e.line, context: "export ${e.name}" }) }
+    }
+    report
+}

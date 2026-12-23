@@ -1,0 +1,1025 @@
+namespace ground_core.patterns
+
+// Design system drift: the registry files of `.ground/`, and the count of style declarations
+// that use tokens. The rules read lines of CSS and of TSX; they keep the behavior of the Rust
+// engine, with its approximations.
+
+// ---- registry
+
+pub struct Context { name: str, reason: str, paths: Vec<str> }
+pub struct Drift { file: str, issue: str, status: str, priority: str, reason: str }
+
+pub struct Registry { ignore_paths: Vec<str>, known_drift: Vec<Drift>, contexts: Vec<Context> }
+
+// The registry files cannot be read as the engine expects them.
+pub struct Bad { why: str }
+
+pub fn empty() -> Registry { Registry { ignore_paths: [], known_drift: [], contexts: [] } }
+
+fn bad(why: str) -> Bad { Bad { why: why.clone() } }
+
+fn is_dir(path: str) -> bool needs { ground_core.connectivity.Tree } { ground_core.connectivity.Tree.kind(path) == ground_core.connectivity.DIR }
+fn exists(path: str) -> bool needs { ground_core.connectivity.Tree } { ground_core.connectivity.Tree.kind(path) != 0u8 }
+
+fn join(dir: str, name: str) -> str { if dir == "" { name.clone() } else if dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" } }
+
+// The `.ground` directory of `start` or of the nearest directory above it.
+fn ground_dir(start: str) -> str needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } {
+    let absolute = if start.starts_with("/") { start.clone() } else { join(ground_core.host.Host.cwd(), start) }
+    let current = ground_core.environment.Paths.resolve(absolute) ?? ground_core.paths.clean(absolute)
+    for dir in ground_core.paths.ancestors(current) {
+        let candidate = join(dir, ".ground")
+        if is_dir(candidate) { return candidate }
+    }
+    join(start, ".ground")
+}
+
+fn document(path: str) -> ground_core.json.Doc needs { ground_core.host.Host } fails { Bad } {
+    let read = ground_core.host.Host.read(path)
+    if read.error != "" { fail bad("not read") }
+    let doc = try { ground_core.yaml.parse(read.text)? } catch { ground_core.yaml.Bad { .. } => fail bad("yaml") }
+    let k = doc.kind(doc.root)
+    if k != ground_core.json.OBJECT && k != ground_core.json.NULL { fail bad("type") }
+    doc
+}
+
+// A field that is a map. `.None` when it is absent or null.
+fn section(d: ground_core.json.Doc, object: u64, name: str) -> Option<u64> fails { Bad } {
+    if d.kind(object) != ground_core.json.OBJECT { return .None }
+    let id = d.get(object, name) ?? return .None
+    let k = d.kind(id)
+    if k == ground_core.json.NULL { return .None }
+    if k != ground_core.json.OBJECT { fail bad("type") }
+    .Some(id)
+}
+
+// A string. A plain null, number or boolean is read as its text, as `serde_yaml` does.
+fn string(d: ground_core.json.Doc, id: u64) -> str fails { Bad } {
+    let k = d.kind(id)
+    if k == ground_core.json.STRING { return d.string(id) ?? "" }
+    if k == ground_core.json.ARRAY || k == ground_core.json.OBJECT { fail bad("type") }
+    d.source(id)
+}
+
+fn string_field(d: ground_core.json.Doc, object: u64, name: str, required: bool) -> str fails { Bad } {
+    let id = d.get(object, name) ?? {
+        if required { fail bad("missing") }
+        return ""
+    }
+    string(d, id)?
+}
+
+fn strings_field(d: ground_core.json.Doc, object: u64, name: str) -> Vec<str> fails { Bad } {
+    let out: Vec<str> = []
+    let id = d.get(object, name) ?? return out
+    // A null is an empty list, as in `serde_yaml`.
+    if d.kind(id) == ground_core.json.NULL { return out }
+    if d.kind(id) != ground_core.json.ARRAY { fail bad("type") }
+    for item in d.items(id) { out.push(string(d, item)?) }
+    out
+}
+
+fn list_field(d: ground_core.json.Doc, object: u64, name: str) -> Vec<u64> fails { Bad } {
+    let id = d.get(object, name) ?? return []
+    if d.kind(id) == ground_core.json.NULL { return [] }
+    if d.kind(id) != ground_core.json.ARRAY { fail bad("type") }
+    let items = d.items(id)
+    for item in items { if d.kind(item) != ground_core.json.OBJECT { fail bad("type") } }
+    items
+}
+
+fn check_thresholds(d: ground_core.json.Doc) fails { Bad } {
+    let enforcement = section(d, d.root, "enforcement")? ?? return
+    let adoption = section(d, enforcement, "adoption_ratio")? ?? return
+    let thresholds = section(d, adoption, "thresholds")? ?? return
+    for name in ["healthy", "warning", "critical"] {
+        let id = d.get(thresholds, name) ?? continue
+        let k = d.kind(id)
+        if k != ground_core.json.NUMBER && k != ground_core.json.NULL { fail bad("type") }
+    }
+}
+
+fn load_specific(d: ground_core.json.Doc, mut r: Registry) fails { Bad } {
+    if section(d, d.root, "design_patterns")? is .Some(design) {
+        r.ignore_paths = strings_field(d, design, "ignore_paths")?
+        if section(d, design, "known_drift")? is .Some(known) {
+            for item in list_field(d, known, "critical")? {
+                r.known_drift.push(Drift {
+                    file: string_field(d, item, "file", true)?
+                    issue: string_field(d, item, "issue", true)?
+                    status: string_field(d, item, "status", false)?
+                    priority: string_field(d, item, "priority", false)?
+                    reason: string_field(d, item, "reason", false)?
+                })
+            }
+            for item in list_field(d, known, "unmigrated")? {
+                r.known_drift.push(Drift {
+                    file: string_field(d, item, "package", false)?
+                    issue: string_field(d, item, "issue", false)?
+                    status: "tracked"
+                    priority: "low"
+                    reason: string_field(d, item, "reason", false)?
+                })
+            }
+        }
+    }
+    // The Rust engine reads the contexts from a hash map; the order of the file is used here.
+    if section(d, d.root, "contexts")? is .Some(contexts) {
+        for name in d.keys_in_order(contexts) {
+            let id = d.get(contexts, name) ?? continue
+            if d.kind(id) != ground_core.json.OBJECT { fail bad("type") }
+            r.contexts.push(Context { name: name.clone(), reason: string_field(d, id, "reason", true)?, paths: strings_field(d, id, "paths")? })
+        }
+    }
+}
+
+// The registry of the `.ground` directory for `dir`.
+pub fn registry(dir: str) -> Registry needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } fails { Bad } {
+    let ground = ground_dir(dir)
+    let r = empty()
+    let design = join(ground, "design-patterns.yml")
+    if exists(design) { check_thresholds(document(design)?)? }
+    let specific = join(ground, "project-specific.yml")
+    if exists(specific) { load_specific(document(specific)?, mut r)? }
+    r
+}
+
+fn strip_start(s: str, cut: str) -> str {
+    let out = s.clone()
+    while cut != "" && out.starts_with(cut) { out = out[cut.len()..].clone() }
+    out
+}
+
+fn strip_end(s: str, cut: str) -> str {
+    let out = s.clone()
+    while cut != "" && out.ends_with(cut) { out = out[0..out.len() - cut.len()].clone() }
+    out
+}
+
+pub fn Registry.ignores(r: Registry, path: str) -> bool {
+    for pattern in r.ignore_paths {
+        if path.contains(strip_end(strip_start(pattern, "**/"), "/**")) { return true }
+    }
+    false
+}
+
+// The index of the first context with a pattern for `path`.
+pub fn Registry.context_of(r: Registry, path: str) -> Option<u64> {
+    for i in 0..r.contexts.len() {
+        for pattern in r.contexts[i].paths {
+            let clean = strip_start(pattern, "**/")
+            if clean.ends_with("/**") {
+                if path.contains(strip_end(clean, "/**")) { return .Some(i) }
+            } else if clean.contains("*") {
+                let matched = true
+                let from: u64 = 0
+                for part in std.text.split(clean, "*") {
+                    if part == "" { continue }
+                    let at = path.find_from(part, from) ?? {
+                        matched = false
+                        break
+                    }
+                    from = at + part.len()
+                }
+                if matched { return .Some(i) }
+            } else if path.contains(clean) {
+                return .Some(i)
+            }
+        }
+    }
+    .None
+}
+
+pub fn Registry.drift_of(r: Registry, path: str) -> Option<u64> {
+    for i in 0..r.known_drift.len() {
+        if path.contains(r.known_drift[i].file) { return .Some(i) }
+    }
+    .None
+}
+
+// ---- violations
+
+pub struct Violation { category: str, line: u64, column: u64, property: str, value: str, message: str, suggestion: Option<str> }
+
+fn copy(v: Violation) -> Violation {
+    Violation { category: v.category.clone(), line: v.line, column: v.column, property: v.property.clone(), value: v.value.clone(), message: v.message.clone(), suggestion: if v.suggestion is .Some(s) { .Some(s.clone()) } else { .None } }
+}
+
+fn trim(s: str) -> str { ground_core.usage.trim(s) }
+fn lower(s: str) -> str { std.text.ascii_lower_str(s) }
+fn is_digit(c: u8) -> bool { c >= 48u8 && c <= 57u8 }
+fn is_hex(c: u8) -> bool { is_digit(c) || (c >= 97u8 && c <= 102u8) || (c >= 65u8 && c <= 70u8) }
+
+fn leading_digits(s: str) -> str {
+    let n: u64 = 0
+    while n < s.len() && is_digit(s.byte(n)) { n = n + 1 }
+    s[0..n].clone()
+}
+
+struct Declaration { property: str, value: str, column: u64 }
+
+fn declarations(line: str) -> Vec<Declaration> {
+    let out: Vec<Declaration> = []
+    for piece in std.text.split(line, ";") {
+        let part = trim(piece)
+        let colon = part.find_from(":", 0) ?? continue
+        let property = lower(trim(part[0..colon].clone()))
+        let value = trim(part[colon + 1..].clone())
+        if property == "" || value == "" { continue }
+        let column = (line.find_from(part, 0) ?? 0) + 1
+        out.push(Declaration { property: property, value: value, column: column })
+    }
+    out
+}
+
+fn hex_color(value: str) -> Option<str> {
+    let hash = value.find_from("#", 0) ?? return .None
+    let end = hash + 1
+    while end < value.len() && is_hex(value.byte(end)) { end = end + 1 }
+    let n = end - hash - 1
+    if n == 3 || n == 6 || n == 8 { return .Some(value[hash..end].clone()) }
+    .None
+}
+
+fn violation(category: str, line: u64, d: Declaration, value: str, message: str, suggestion: str) -> Violation {
+    Violation { category: category.clone(), line: line, column: d.column, property: d.property.clone(), value: value.clone(), message: message.clone(), suggestion: .Some(suggestion.clone()) }
+}
+
+fn color_violation(d: Declaration, line: u64) -> Option<Violation> {
+    let p = d.property
+    if p != "color" && p != "background-color" && p != "background" && p != "fill" && p != "stroke" && p != "border-color" && p != "border-top-color" && p != "border-right-color" && p != "border-bottom-color" && p != "border-left-color" && p != "outline-color" { return .None }
+    if d.value.contains("var(--color-") || d.value.contains("var(--data-") { return .None }
+    let v = lower(d.value)
+    if v == "transparent" || v == "inherit" || v == "initial" || v == "unset" || v == "currentcolor" || v == "none" { return .None }
+    let fix = "Replace with var(--color-fg) or appropriate token"
+    if hex_color(d.value) is .Some(hex) { return .Some(violation("colors", line, d, hex, "Hardcoded hex color. Use Canon color tokens (--color-*)", fix)) }
+    if d.value.contains("rgb") { return .Some(violation("colors", line, d, d.value, "Hardcoded rgb() color. Use Canon color tokens (--color-*)", fix)) }
+    if d.value.contains("hsl") { return .Some(violation("colors", line, d, d.value, "Hardcoded hsl() color. Use Canon color tokens (--color-*)", fix)) }
+    .None
+}
+
+fn step_token(digits: str, steps: Vec<u64>, names: Vec<str>, family: str) -> str {
+    let px = try { std.text.parse_u64(digits)? } catch {
+        std.Malformed { .. } => return "Replace with var(--${family}-*) token",
+        std.Overflow { .. } => return "Replace with var(--${family}-*) token",
+    }
+    if px > 4294967295 { return "Replace with var(--${family}-*) token" }
+    for i in 0..steps.len() {
+        if px <= steps[i] { return "Replace with var(${names[i]})" }
+    }
+    "Replace with var(${names[names.len() - 1]})"
+}
+
+fn spacing_token(digits: str) -> str {
+    step_token(digits, [4, 8, 16, 24, 32, 48], ["--space-xs", "--space-sm", "--space-md", "--space-lg", "--space-xl", "--space-2xl", "--space-3xl"], "space")
+}
+
+fn typography_token(digits: str) -> str {
+    step_token(digits, [12, 16, 20, 24, 32, 48], ["--text-body-sm", "--text-body", "--text-body-lg", "--text-h4", "--text-h3", "--text-h2", "--text-h1"], "text")
+}
+
+fn spacing_violation(d: Declaration, line: u64) -> Option<Violation> {
+    let p = d.property
+    if p != "margin" && p != "padding" && p != "gap" && p != "row-gap" && p != "column-gap" && p != "margin-top" && p != "margin-right" && p != "margin-bottom" && p != "margin-left" && p != "padding-top" && p != "padding-right" && p != "padding-bottom" && p != "padding-left" { return .None }
+    if d.value.contains("var(--space-") { return .None }
+    if d.value == "0" || d.value == "auto" || d.value == "inherit" { return .None }
+    for part in ground_core.tokens.fields(d.value) {
+        if !part.ends_with("px") || part == "0px" { continue }
+        let digits = leading_digits(part)
+        if digits == "" || digits == "0" { continue }
+        return .Some(violation("spacing", line, d, d.value, "Hardcoded spacing. Use Canon spacing tokens (--space-*)", spacing_token(digits)))
+    }
+    .None
+}
+
+fn typography_violation(d: Declaration, line: u64) -> Option<Violation> {
+    let p = d.property
+    if p != "font-size" && p != "line-height" && p != "letter-spacing" { return .None }
+    if d.value.contains("var(--text-") || d.value.contains("var(--leading-") || d.value.contains("var(--tracking-") { return .None }
+    if d.value == "inherit" || d.value == "normal" { return .None }
+    if d.value.ends_with("px") {
+        let digits = leading_digits(d.value)
+        if digits != "" { return .Some(violation("typography", line, d, d.value, "Hardcoded typography. Use Canon typography tokens (--text-*)", typography_token(digits))) }
+    }
+    if d.value.contains("rem") && !d.value.contains("var(") {
+        return .Some(violation("typography", line, d, d.value, "Hardcoded rem value. Use Canon typography tokens (--text-*)", "Replace with var(--text-body) or appropriate token"))
+    }
+    .None
+}
+
+fn radius_violation(d: Declaration, line: u64) -> Option<Violation> {
+    if d.property != "border-radius" || d.value.contains("var(--radius-") { return .None }
+    if d.value == "0" || d.value == "inherit" || d.value == "50%" || !d.value.contains("px") { return .None }
+    .Some(violation("radii", line, d, d.value, "Hardcoded border-radius. Use Canon radius tokens (--radius-*)", "Replace with var(--radius-md) or appropriate token"))
+}
+
+fn shadow_violation(d: Declaration, line: u64) -> Option<Violation> {
+    if d.property != "box-shadow" || d.value.contains("var(--shadow-") { return .None }
+    if d.value == "none" || d.value == "inherit" || !d.value.contains("px") { return .None }
+    .Some(violation("shadows", line, d, d.value, "Hardcoded box-shadow. Use Canon shadow tokens (--shadow-*)", "Replace with var(--shadow-md) or appropriate token"))
+}
+
+fn css_violations(css: str, mut out: Vec<Violation>) {
+    let in_comment = false
+    let number: u64 = 0
+    for line in ground_core.connectivity.lines(css) {
+        number = number + 1
+        let trimmed = trim(line)
+        if trimmed.contains("/*") { in_comment = true }
+        if trimmed.contains("*/") {
+            in_comment = false
+            continue
+        }
+        if in_comment || trimmed.starts_with("//") { continue }
+        for d in declarations(line) {
+            if color_violation(d, number) is .Some(v) { out.push(v) }
+            if spacing_violation(d, number) is .Some(v) { out.push(v) }
+            if typography_violation(d, number) is .Some(v) { out.push(v) }
+            if radius_violation(d, number) is .Some(v) { out.push(v) }
+            if shadow_violation(d, number) is .Some(v) { out.push(v) }
+        }
+    }
+}
+
+// ---- declaration counts
+
+// A text that Rust reads as an `f64`.
+fn is_float(text: str) -> bool {
+    let s = if text.starts_with("+") || text.starts_with("-") { text[1..].clone() } else { text.clone() }
+    let word = lower(s)
+    if word == "inf" || word == "infinity" || word == "nan" { return true }
+    let i: u64 = 0
+    let digits: u64 = 0
+    while i < s.len() && is_digit(s.byte(i)) { i = i + 1; digits = digits + 1 }
+    if i < s.len() && s.byte(i) == 46u8 {
+        i = i + 1
+        while i < s.len() && is_digit(s.byte(i)) { i = i + 1; digits = digits + 1 }
+    }
+    if digits == 0 { return false }
+    if i < s.len() && (s.byte(i) == 101u8 || s.byte(i) == 69u8) {
+        i = i + 1
+        if i < s.len() && (s.byte(i) == 43u8 || s.byte(i) == 45u8) { i = i + 1 }
+        let exponent: u64 = 0
+        while i < s.len() && is_digit(s.byte(i)) { i = i + 1; exponent = exponent + 1 }
+        if exponent == 0 { return false }
+    }
+    i == s.len()
+}
+
+fn has_any(line: str, words: Vec<str>) -> bool {
+    for w in words { if line.contains(w) { return true } }
+    false
+}
+
+fn compliant(line: str, tokens: Vec<str>) -> bool {
+    if has_any(line, tokens) || line.contains("var(--") { return true }
+    if has_any(line, ["transparent", "inherit", "currentColor", "none", ": 0;", ": 0 ", ": auto", "%"]) { return true }
+    if has_any(line, ["top:", "bottom:", "left:", "right:", "inset:", "opacity:", "transform:"]) { return true }
+    if (line.contains("width:") || line.contains("height:")) && !line.contains("fill") && has_any(line, ["4px", "5px", "6px", "7px", "8px", "10px", "12px"]) { return true }
+    if has_any(line, ["0.25rem", "0.3rem", "0.375rem", "0.45rem", "0.5rem", "0.55rem", "0.6rem", "0.65rem", "0.7rem", "0.75rem", "0.8rem", "0.85rem", "0.875rem", "0.9rem", "0.913rem", "0.95rem", "1rem", "1.05rem", "1.1rem", "1.125rem", "1.2rem", "1.25rem", "1.3rem", "1.4rem", "1.5rem", "1.6rem", "1.618rem", "1.75rem", "1.8rem", "1.9rem", "2rem", "2.25rem", "2.5rem", "2.618rem", "3rem", "3.5rem", "4rem", "4.236rem"]) { return true }
+    if line.contains("line-height") {
+        let parts = std.text.split(line, ":")
+        if parts.len() == 2 {
+            let value = trim(parts[1])
+            while value.ends_with(";") { value = value[0..value.len() - 1].clone() }
+            if is_float(value) { return true }
+        }
+    }
+    if line.contains("em") && !line.contains("rem") { return true }
+    has_any(line, ["1px", "2px", "3px", "4px", "5px", "6px", "7px", "8px", "9px", "10px", "-1px", "-2px", "-3px", "-4px", "rgba(", "blur("])
+}
+
+pub struct Category { name: str, total: u64, compliant: u64 }
+
+pub fn Category.ratio(c: Category) -> f64 { if c.total > 0 { (c.compliant.to_f64() / c.total.to_f64()) * 100.0 } else { 100.0 } }
+
+fn count_category(css: str, name: str, properties: Vec<str>, tokens: Vec<str>, colors: bool) -> Category {
+    let out = Category { name: name.clone(), total: 0, compliant: 0 }
+    for line in ground_core.connectivity.lines(css) {
+        let low = lower(line)
+        for property in properties {
+            if !low.contains(property) { continue }
+            if colors && (trim(line).starts_with(":") || line.contains("::")) { continue }
+            out.total = out.total + 1
+            if compliant(line, tokens) { out.compliant = out.compliant + 1 }
+        }
+    }
+    out
+}
+
+fn count_declarations(css: str, mut out: Vec<Category>) {
+    out.push(count_category(css, "colors", ["color:", "background-color:", "border-color:", "fill:", "stroke:"], ["var(--color-", "var(--data-"], true))
+    out.push(count_category(css, "spacing", ["margin:", "padding:", "gap:", "margin-top:", "margin-right:", "margin-bottom:", "margin-left:", "padding-top:", "padding-right:", "padding-bottom:", "padding-left:"], ["var(--space-"], false))
+    out.push(count_category(css, "typography", ["font-size:", "line-height:", "letter-spacing:"], ["var(--text-", "var(--leading-", "var(--tracking-", "var(--font-"], false))
+}
+
+// ---- TSX
+
+fn trim_set(s: str, set: str) -> str {
+    let from: u64 = 0
+    let to = s.len()
+    while from < to && set.contains(s[from..from + 1].clone()) { from = from + 1 }
+    while to > from && set.contains(s[to - 1..to].clone()) { to = to - 1 }
+    s[from..to].clone()
+}
+
+// The hard-coded rem values in the text of a variable with "style" in it.
+fn style_object(text: str, row: u64, column: u64, mut out: Vec<Violation>) {
+    for line in ground_core.connectivity.lines(text) {
+        if !line.contains("rem") || line.contains("BRAND_") { continue }
+        if has_any(line, ["0.25rem", "0.5rem", "0.75rem", "1rem", "1.5rem", "2rem"]) { continue }
+        let colon = line.find_from(":", 0) ?? continue
+        let property = trim_set(trim(line[0..colon].clone()), "'\"")
+        let value = trim_set(trim(line[colon + 1..].clone()), ",'\"")
+        if !value.contains("rem") { continue }
+        out.push(Violation { category: "spacing", line: row, column: column, property: property, value: value.clone(), message: "Hardcoded value '${value}' in style object", suggestion: .Some("Use BRAND_SPACING.* constant") })
+    }
+}
+
+fn tree_violations(content: str, mut out: Vec<Violation>) needs { ground_core.syntax.Parser } {
+    let nodes = ground_core.syntax.parse(ground_core.syntax.TSX, content) ?? return
+    let row: u64 = 1
+    let line_start: u64 = 0
+    let at: u64 = 0
+    for node in nodes {
+        if node.kind != "variable_declarator" { continue }
+        while at < node.start {
+            if content.byte(at) == 10u8 {
+                row = row + 1
+                line_start = at + 1
+            }
+            at = at + 1
+        }
+        let text = content[node.start..node.end].clone()
+        if text.contains("Style") || text.contains("style") { style_object(text, row, node.start - line_start + 1, mut out) }
+    }
+}
+
+fn parses_i32(s: str) -> Option<i64> {
+    let negative = s.starts_with("-")
+    let digits = if negative || s.starts_with("+") { s[1..].clone() } else { s.clone() }
+    if digits == "" || leading_digits(digits) != digits { return .None }
+    let n = (std.text.parse_u64(digits) ?? return .None).to_i64()
+    if n > 2147483648 || (n == 2147483648 && !negative) { return .None }
+    .Some(if negative { 0 - n } else { n })
+}
+
+fn hard_coded(content: str, mut out: Vec<Violation>) {
+    let in_config = false
+    let depth: i64 = 0
+    let number: u64 = 0
+    for line in ground_core.connectivity.lines(content) {
+        number = number + 1
+        let trimmed = trim(line)
+        if trimmed.starts_with("//") || trimmed.starts_with("import") { continue }
+        if line.contains("appearance:") || line.contains("appearance =") {
+            in_config = true
+            depth = 0
+        }
+        if has_any(line, ["colorPrimary:", "colorBackground:", "colorText:", "colorDanger:"]) { continue }
+        if line.contains("theme:") && line.contains("{") {
+            in_config = true
+            depth = 0
+        }
+        if in_config {
+            for i in 0..line.len() {
+                let c = line.byte(i)
+                if c == 123u8 { depth = depth + 1 }
+                if c == 125u8 { depth = depth - 1 }
+            }
+            if depth <= 0 { in_config = false }
+            continue
+        }
+        if line.contains("#") && !line.contains("BRAND_COLORS") && !line.contains("//") {
+            let in_style = line.contains("style={{") || line.contains("style={") || (line.contains("style:") && !line.contains("fontFamily"))
+            let i: u64 = 0
+            while i < line.len() {
+                if line.byte(i) != 35u8 {
+                    i = i + 1
+                    continue
+                }
+                let end = i + 1
+                while end < line.len() && is_hex(line.byte(end)) { end = end + 1 }
+                let hex = line[i..end].clone()
+                if hex.len() >= 4 && hex.len() <= 9 && in_style {
+                    out.push(Violation { category: "colors", line: number, column: 1, property: "inline", value: hex.clone(), message: "Hardcoded color '${hex}'", suggestion: .Some("Use BRAND_COLORS.* constant") })
+                }
+                i = end
+            }
+        }
+        if !line.contains("className") { continue }
+        for pattern in ["bg-[#", "text-[#", "border-[#", "fill-[#", "stroke-[#"] {
+            let start = line.find_from(pattern, 0) ?? continue
+            let from = start + pattern.len()
+            let end = line.find_from("]", from) ?? continue
+            let hex = line[from..end].clone()
+            out.push(Violation { category: "tailwind_colors", line: number, column: 1, property: "className", value: "${pattern}${hex}]", message: "Tailwind arbitrary color '${hex}' - use design token class", suggestion: .Some("Use bg-black, bg-zinc-900, or CSS variable") })
+        }
+        for pattern in ["p-[", "m-[", "px-[", "py-[", "mx-[", "my-[", "gap-[", "space-x-[", "space-y-["] {
+            let start = line.find_from(pattern, 0) ?? continue
+            let from = start + pattern.len()
+            let end = line.find_from("]", from) ?? continue
+            let value = line[from..end].clone()
+            if !value.ends_with("px") || value.contains("calc") { continue }
+            let n = parses_i32(strip_end(value, "px")) ?? continue
+            if n <= 10 { continue }
+            out.push(Violation { category: "tailwind_spacing", line: number, column: 1, property: "className", value: "${pattern}${value}]", message: "Tailwind arbitrary spacing '${value}' - use standard utility", suggestion: .Some("Use p-4, m-2, gap-4, etc.") })
+        }
+    }
+}
+
+fn script_file(file: str, extension: str, content: str, mut violations: Vec<Violation>) -> Category needs { ground_core.syntax.Parser } {
+    let out = Category { name: "tsx_design_system", total: 0, compliant: 0 }
+    let tsx = extension == "tsx"
+    let jsx = content.contains("</") && has_any(content, ["<div", "<span", "<button", "<p>", "<h1", "<form", "<input", "<label"])
+    let ui = tsx || jsx || has_any(content, ["from 'react'", "from \"react\"", "import React", "className=", "style={"])
+    if !ui && extension == "ts" { return out }
+    if file.contains(".d.ts") || file.contains("config") || file.contains(".test.") { return out }
+    if tsx { tree_violations(content, mut violations) }
+    for prefix in ["BRAND_COLORS", "BRAND_SPACING", "BRAND_TYPOGRAPHY", "BRAND_RADIUS", "BRAND_ANIMATION", "BRAND_BUTTON_STYLES", "BRAND_CARD_STYLES", "BRAND_INPUT_STYLES", "BRAND_OPACITY", "BRAND_HOVER_HANDLERS", "BRAND_TRANSITIONS"] {
+        out.compliant = out.compliant + std.text.count(content, prefix)
+    }
+    let before = violations.len()
+    hard_coded(content, mut violations)
+    out.total = out.compliant + (violations.len() - before)
+    out
+}
+
+// ---- report
+
+pub struct Evidence { file: str, violations: Vec<Violation>, categories: Vec<Category>, total: u64, compliant: u64 }
+
+pub fn Evidence.ratio(e: Evidence) -> f64 { if e.total > 0 { (e.compliant.to_f64() / e.total.to_f64()) * 100.0 } else { 100.0 } }
+
+pub fn health(ratio: f64) -> str { if ratio >= 90.0 { "Healthy" } else if ratio >= 70.0 { "Warning" } else { "Critical" } }
+
+pub struct Worst { file: str, ratio: f64 }
+
+pub struct Report {
+    files: u64
+    ratio: f64
+    violations: Vec<Violation>
+    evidence: Vec<Evidence>
+    worst: Vec<Worst>
+    // In the order of the names.
+    summary: Vec<Category>
+}
+
+// The evidence of one file. `.None` when the file cannot be read.
+pub fn file_evidence(file: str) -> Option<Evidence> needs { ground_core.host.Host, ground_core.syntax.Parser } {
+    let read = ground_core.host.Host.read(file)
+    if read.error != "" { return .None }
+    let content = read.text
+    let out = Evidence { file: file.clone(), violations: [], categories: [], total: 0, compliant: 0 }
+    let extension = ground_core.paths.extension(file)
+    if extension == "svelte" {
+        if ground_core.styles.style_block(content) is .Some(css) {
+            css_violations(css, mut out.violations)
+            count_declarations(css, mut out.categories)
+        }
+    } else if extension == "tsx" || extension == "ts" {
+        let category = script_file(file, extension, content, mut out.violations)
+        out.categories.push(category)
+    } else if extension == "css" {
+        css_violations(content, mut out.violations)
+        count_declarations(content, mut out.categories)
+    }
+    for c in out.categories {
+        out.total = out.total + c.total
+        out.compliant = out.compliant + c.compliant
+    }
+    .Some(out)
+}
+
+pub fn analyze(root: str, extensions: Option<Vec<str>>) -> Report needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host, ground_core.syntax.Parser } fails { ground_core.styles.Stopped } {
+    let loaded: Option<Registry> = try { .Some(registry(root)?) } catch { Bad { .. } => .None }
+    let files = ground_core.styles.discover(root, extensions)?
+    let evidence: Vec<Evidence> = []
+    for file in files {
+        if loaded is .Some(r) { if r.ignores(file) { continue } }
+        if file_evidence(file) is .Some(e) { evidence.push(e) }
+    }
+    let violations: Vec<Violation> = []
+    let total: u64 = 0
+    let ok: u64 = 0
+    let worst: Vec<Worst> = []
+    let summary: Vec<Category> = []
+    for e in evidence {
+        for v in e.violations { violations.push(copy(v)) }
+        total = total + e.total
+        ok = ok + e.compliant
+        if e.total > 0 {
+            // Keep the list in the order of the ratios; equal ratios stay in the order of the files.
+            let ratio = e.ratio()
+            let at = worst.len()
+            while at > 0 && worst[at - 1].ratio > ratio { at = at - 1 }
+            let _ = try worst.insert(at, Worst { file: e.file.clone(), ratio: ratio })
+        }
+        for c in e.categories {
+            let found = false
+            for i in 0..summary.len() {
+                if summary[i].name == c.name {
+                    summary[i].total = summary[i].total + c.total
+                    summary[i].compliant = summary[i].compliant + c.compliant
+                    found = true
+                }
+            }
+            if !found {
+                let at = summary.len()
+                while at > 0 && summary[at - 1].name > c.name { at = at - 1 }
+                let _ = try summary.insert(at, Category { name: c.name.clone(), total: c.total, compliant: c.compliant })
+            }
+        }
+    }
+    while worst.len() > 10 { let _ = try worst.pop() }
+    let ratio = if total > 0 { (ok.to_f64() / total.to_f64()) * 100.0 } else { 100.0 }
+    Report { files: evidence.len(), ratio: ratio, violations: violations, evidence: evidence, worst: worst, summary: summary }
+}
+
+// ---- mining
+
+pub struct Mined { category: str, property: str, value: str, occurrences: u64, files: Vec<str>, tokenize: bool }
+pub struct Cluster { category: str, representative: str, values: Vec<str>, total: u64 }
+pub struct Suggested { name: str, value: str, category: str, impact_files: u64, occurrences: u64, confidence: f64 }
+
+pub struct Mining { files: u64, patterns: Vec<Mined>, clusters: Vec<Cluster>, suggestions: Vec<Suggested> }
+
+// The files of each value, in the order in which the values were first seen. The Rust engine
+// keeps them in hash maps, so the order of its equal counts changes from run to run.
+struct Seen { values: Vec<str>, files: Vec<Vec<str>>, index: Map<str, u64> }
+
+fn seen() -> Seen { Seen { values: [], files: [], index: Map.new() } }
+
+fn note(mut s: Seen, value: str, file: str) {
+    if s.index.lookup(value) is .Some(i) {
+        s.files[i].push(file.clone())
+        return
+    }
+    s.index.insert(value.clone(), s.values.len())
+    s.values.push(value.clone())
+    let first: Vec<str> = [file.clone()]
+    s.files.push(first)
+}
+
+fn px_of(value: str) -> Option<u64> {
+    let n = std.text.parse_u64(leading_digits(value)) ?? return .None
+    if n > 4294967295 { return .None }
+    .Some(n)
+}
+
+fn bucket(px: u64) -> u64 { if px <= 4 { 4 } else if px <= 8 { 8 } else if px <= 16 { 16 } else if px <= 24 { 24 } else if px <= 32 { 32 } else if px <= 48 { 48 } else { 64 } }
+
+fn gather(s: Seen, category: str, property: str, min: u64, mut out: Vec<Mined>) {
+    for i in 0..s.values.len() {
+        let n = s.files[i].len()
+        if n < min || s.values[i].contains("var(") { continue }
+        let first: Vec<str> = []
+        for f in s.files[i] {
+            if first.len() == 5 { break }
+            first.push(f.clone())
+        }
+        out.push(Mined { category: category.clone(), property: property.clone(), value: s.values[i].clone(), occurrences: n, files: first, tokenize: n >= 5 })
+    }
+}
+
+struct Named { name: str, confidence: f64 }
+
+fn token_name(category: str, value: str) -> Named {
+    if category == "colors" {
+        let low = lower(value)
+        if low.contains("fff") { return Named { name: "--color-bg-light", confidence: 0.7 } }
+        if low.contains("000") { return Named { name: "--color-fg-dark", confidence: 0.7 } }
+        let rest = value[1..].clone()
+        let end: u64 = 0
+        let taken: u64 = 0
+        while end < rest.len() && taken < 3 {
+            end = end + std.text.decode_char(rest, end).len
+            taken = taken + 1
+        }
+        return Named { name: "--color-custom-${rest[0..end]}", confidence: 0.7 }
+    }
+    if category == "spacing" {
+        let px = px_of(value) ?? return Named { name: "--space-custom", confidence: 0.5 }
+        let names: Vec<str> = ["--space-xs", "--space-sm", "--space-md", "--space-lg", "--space-xl", "--space-2xl", "--space-3xl"]
+        let steps: Vec<u64> = [4, 8, 16, 24, 32, 48]
+        for i in 0..steps.len() { if px <= steps[i] { return Named { name: names[i].clone(), confidence: 0.9 } } }
+        return Named { name: "--space-3xl", confidence: 0.9 }
+    }
+    if category == "typography" {
+        let px = px_of(value) ?? return Named { name: "--text-custom", confidence: 0.5 }
+        let names: Vec<str> = ["--text-body-sm", "--text-body", "--text-body-lg", "--text-h4", "--text-h3", "--text-h2", "--text-h1"]
+        let steps: Vec<u64> = [12, 16, 20, 24, 32, 48]
+        for i in 0..steps.len() { if px <= steps[i] { return Named { name: names[i].clone(), confidence: 0.85 } } }
+        return Named { name: "--text-h1", confidence: 0.85 }
+    }
+    Named { name: "--${category}-custom", confidence: 0.3 }
+}
+
+pub fn mine(root: str, min: u64) -> Mining needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } fails { ground_core.styles.Stopped } {
+    let all = ground_core.styles.discover(root, .None)?
+    let loaded: Option<Registry> = try { .Some(registry(root)?) } catch { Bad { .. } => .None }
+    let colors = seen()
+    let spacing = seen()
+    let typography = seen()
+    let count: u64 = 0
+    for file in all {
+        if loaded is .Some(r) { if r.ignores(file) { continue } }
+        count = count + 1
+        let read = ground_core.host.Host.read(file)
+        if read.error != "" { continue }
+        let css = ground_core.styles.style_block(read.text) ?? continue
+        for line in ground_core.connectivity.lines(css) {
+            for d in declarations(line) {
+                let p = d.property
+                if p == "color" || p == "background-color" || p == "background" || p == "fill" || p == "stroke" || p == "border-color" {
+                    if hex_color(d.value) is .Some(hex) { note(mut colors, hex, file) }
+                    else if d.value.contains("rgb") || d.value.contains("hsl") { note(mut colors, d.value, file) }
+                }
+                if p == "margin" || p == "padding" || p == "gap" || p == "margin-top" || p == "margin-right" || p == "margin-bottom" || p == "margin-left" || p == "padding-top" || p == "padding-right" || p == "padding-bottom" || p == "padding-left" {
+                    for part in ground_core.tokens.fields(d.value) {
+                        if part.ends_with("px") && part != "0px" { note(mut spacing, part, file) }
+                    }
+                }
+                if p == "font-size" && (d.value.ends_with("px") || d.value.ends_with("rem")) { note(mut typography, d.value, file) }
+            }
+        }
+    }
+    let found: Vec<Mined> = []
+    gather(colors, "colors", "color", min, mut found)
+    gather(spacing, "spacing", "margin/padding", min, mut found)
+    gather(typography, "typography", "font-size", min, mut found)
+    // The most frequent first; equal counts keep their order.
+    let order: Vec<u64> = []
+    for i in 0..found.len() {
+        let at = order.len()
+        while at > 0 && found[order[at - 1]].occurrences < found[i].occurrences { at = at - 1 }
+        let _ = try order.insert(at, i)
+    }
+    let patterns: Vec<Mined> = []
+    for i in order {
+        let m = found[i]
+        patterns.push(Mined { category: m.category.clone(), property: m.property.clone(), value: m.value.clone(), occurrences: m.occurrences, files: m.files.clone(), tokenize: m.tokenize })
+    }
+
+    let unsorted: Vec<Cluster> = []
+    let limits: Vec<u64> = [4, 8, 16, 24, 32, 48, 64]
+    for limit in limits {
+        let values: Vec<str> = []
+        let total: u64 = 0
+        let representative = ""
+        let most: u64 = 0
+        for m in patterns {
+            if m.category != "spacing" { continue }
+            let px = px_of(m.value) ?? continue
+            if bucket(px) != limit { continue }
+            values.push(m.value.clone())
+            total = total + m.occurrences
+            if m.occurrences >= most {
+                most = m.occurrences
+                representative = m.value.clone()
+            }
+        }
+        if values.len() >= 2 { unsorted.push(Cluster { category: "spacing", representative: representative, values: values, total: total }) }
+    }
+    let color_count: u64 = 0
+    for m in patterns {
+        if m.category != "colors" { continue }
+        if color_count == 5 { break }
+        color_count = color_count + 1
+        if m.occurrences >= 5 {
+            let only: Vec<str> = [m.value.clone()]
+            unsorted.push(Cluster { category: "colors", representative: m.value.clone(), values: only, total: m.occurrences })
+        }
+    }
+    let cluster_order: Vec<u64> = []
+    for i in 0..unsorted.len() {
+        let at = cluster_order.len()
+        while at > 0 && unsorted[cluster_order[at - 1]].total < unsorted[i].total { at = at - 1 }
+        let _ = try cluster_order.insert(at, i)
+    }
+    let clusters: Vec<Cluster> = []
+    for i in cluster_order {
+        let c = unsorted[i]
+        clusters.push(Cluster { category: c.category.clone(), representative: c.representative.clone(), values: c.values.clone(), total: c.total })
+    }
+
+    let raw: Vec<Suggested> = []
+    for m in patterns {
+        if !m.tokenize { continue }
+        let named = token_name(m.category, m.value)
+        raw.push(Suggested { name: named.name, value: m.value.clone(), category: m.category.clone(), impact_files: m.files.len(), occurrences: m.occurrences, confidence: named.confidence })
+    }
+    for c in clusters {
+        if c.total < 10 { continue }
+        let known = false
+        for s in raw { if s.value == c.representative { known = true } }
+        if known { continue }
+        let named = token_name(c.category, c.representative)
+        raw.push(Suggested { name: "${named.name}-cluster", value: c.representative.clone(), category: c.category.clone(), impact_files: c.values.len(), occurrences: c.total, confidence: named.confidence * 0.9 })
+    }
+    let suggestion_order: Vec<u64> = []
+    for i in 0..raw.len() {
+        let score = raw[i].occurrences.to_f64() * raw[i].confidence
+        let at = suggestion_order.len()
+        while at > 0 && raw[suggestion_order[at - 1]].occurrences.to_f64() * raw[suggestion_order[at - 1]].confidence < score { at = at - 1 }
+        let _ = try suggestion_order.insert(at, i)
+    }
+    let suggestions: Vec<Suggested> = []
+    for i in suggestion_order {
+        if suggestions.len() == 20 { break }
+        let s = raw[i]
+        suggestions.push(Suggested { name: s.name.clone(), value: s.value.clone(), category: s.category.clone(), impact_files: s.impact_files, occurrences: s.occurrences, confidence: s.confidence })
+    }
+    Mining { files: count, patterns: patterns, clusters: clusters, suggestions: suggestions }
+}
+
+// ---- suggestions for one file
+
+pub struct Mapping { from_value: str, to_token: str, confidence: f64, lines: Vec<u64>, reason: str }
+pub struct Similar { file: str, similarity: f64, tokens: Vec<str> }
+pub struct Suggestions { violations: u64, mappings: Vec<Mapping>, similar: Vec<Similar>, recommendation: str }
+
+struct Token { name: str, confidence: f64 }
+
+fn hex_pair(s: str, at: u64) -> u64 {
+    let n: u64 = 0
+    for i in at..at + 2 {
+        let c = s.byte(i)
+        let digit = if is_digit(c) { c.to_u64() - 48 } else if c >= 97u8 && c <= 102u8 { c.to_u64() - 87 } else if c >= 65u8 && c <= 70u8 { c.to_u64() - 55 } else { return 0 }
+        n = n * 16 + digit
+    }
+    n
+}
+
+fn color_token(value: str) -> Token {
+    let low = lower(value)
+    if low == "#fff" || low == "#ffffff" { return Token { name: "var(--color-bg)", confidence: 0.95 } }
+    if low == "#000" || low == "#000000" { return Token { name: "var(--color-fg)", confidence: 0.95 } }
+    if value.starts_with("#") && value.len() == 7 {
+        let r = hex_pair(value, 1)
+        let g = hex_pair(value, 3)
+        let b = hex_pair(value, 5)
+        let max = if r > g { if r > b { r } else { b } } else if g > b { g } else { b }
+        let min = if r < g { if r < b { r } else { b } } else if g < b { g } else { b }
+        if max - min < 20 {
+            let brightness = (r + g + b) / 3
+            if brightness <= 50 { return Token { name: "var(--color-fg)", confidence: 0.85 } }
+            if brightness <= 100 { return Token { name: "var(--color-fg-muted)", confidence: 0.8 } }
+            if brightness <= 150 { return Token { name: "var(--color-border)", confidence: 0.75 } }
+            if brightness <= 200 { return Token { name: "var(--color-bg-subtle)", confidence: 0.75 } }
+            return Token { name: "var(--color-bg)", confidence: 0.85 }
+        }
+    }
+    Token { name: "var(--color-fg)", confidence: 0.6 }
+}
+
+fn spacing_step(px: u64) -> Token {
+    if px <= 6 { Token { name: "var(--space-xs)", confidence: 0.9 } }
+    else if px <= 12 { Token { name: "var(--space-sm)", confidence: 0.85 } }
+    else if px <= 20 { Token { name: "var(--space-md)", confidence: 0.9 } }
+    else if px <= 34 { Token { name: "var(--space-lg)", confidence: 0.85 } }
+    else if px <= 55 { Token { name: "var(--space-xl)", confidence: 0.8 } }
+    else if px <= 90 { Token { name: "var(--space-2xl)", confidence: 0.75 } }
+    else { Token { name: "var(--space-3xl)", confidence: 0.7 } }
+}
+
+fn typography_step(px: u64) -> Token {
+    if px <= 11 { Token { name: "var(--text-body-sm)", confidence: 0.85 } }
+    else if px <= 14 { Token { name: "var(--text-body)", confidence: 0.9 } }
+    else if px <= 17 { Token { name: "var(--text-body-lg)", confidence: 0.85 } }
+    else if px <= 21 { Token { name: "var(--text-h4)", confidence: 0.9 } }
+    else if px <= 28 { Token { name: "var(--text-h3)", confidence: 0.85 } }
+    else if px <= 40 { Token { name: "var(--text-h2)", confidence: 0.8 } }
+    else if px <= 56 { Token { name: "var(--text-h1)", confidence: 0.8 } }
+    else { Token { name: "var(--text-display-xl)", confidence: 0.7 } }
+}
+
+fn mapping(category: str, value: str, lines: Vec<u64>) -> Mapping {
+    let token = Token { name: "var(--unknown)", confidence: 0.3 }
+    let reason = "Unknown category"
+    if category == "colors" {
+        token = color_token(value)
+        reason = "Color ${value} maps to Canon color token based on value analysis"
+    } else if category == "spacing" {
+        if px_of(value) is .Some(px) {
+            token = spacing_step(px)
+            reason = "${px}px is closest to ${token.name} in Canon's φ-based spacing scale"
+        } else {
+            token = Token { name: "var(--space-md)", confidence: 0.5 }
+            reason = "Unable to parse spacing value"
+        }
+    } else if category == "typography" {
+        if px_of(value) is .Some(px) {
+            token = typography_step(px)
+            reason = "${px}px maps to ${token.name} in Canon's typography scale"
+        } else {
+            token = Token { name: "var(--text-body)", confidence: 0.5 }
+            reason = "Unable to parse typography value"
+        }
+    } else if category == "radii" {
+        token = Token { name: "var(--radius-md)", confidence: 0.8 }
+        reason = "Use Canon radius tokens for consistency"
+    } else if category == "shadows" {
+        token = Token { name: "var(--shadow-md)", confidence: 0.8 }
+        reason = "Use Canon shadow tokens for elevation"
+    }
+    Mapping { from_value: value.clone(), to_token: token.name, confidence: token.confidence, lines: lines.clone(), reason: reason }
+}
+
+// The names in `var(...)` of the text, each one time.
+fn tokens_used(content: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    loop {
+        let start = content.find_from("var(--", at) ?? break
+        let from = start + 4
+        let end = content.find_from(")", from) ?? break
+        let token = content[from..end].clone()
+        if !out.contains(token) { out.push(token) }
+        at = from
+    }
+    out
+}
+
+// Suggestions for the hard-coded values of one file. With `with_similar`, the Svelte files of
+// the same directory that use tokens that this file does not. Equal confidences are in the
+// order of the first use of the value (the Rust engine gives the order of a hash map).
+pub fn suggest(file: str, with_similar: bool) -> Suggestions needs { ground_core.host.Host, ground_core.syntax.Parser } fails { ground_core.styles.Stopped } {
+    let read = ground_core.host.Host.read(file)
+    if read.error != "" { fail ground_core.styles.Stopped { message: "IO error: ${read.error}" } }
+    let evidence = file_evidence(file) ?? fail ground_core.styles.Stopped { message: "IO error: ${read.error}" }
+    let values: Vec<str> = []
+    let categories: Vec<str> = []
+    let lines: Vec<Vec<u64>> = []
+    for v in evidence.violations {
+        let at = values.len()
+        for i in 0..values.len() {
+            if values[i] == v.value { at = i }
+        }
+        if at == values.len() {
+            values.push(v.value.clone())
+            categories.push(v.category.clone())
+            lines.push([])
+        }
+        lines[at].push(v.line)
+    }
+    let mappings: Vec<Mapping> = []
+    for i in 0..values.len() {
+        let m = mapping(categories[i], values[i], lines[i])
+        let at = mappings.len()
+        while at > 0 && mappings[at - 1].confidence < m.confidence { at = at - 1 }
+        let _ = try mappings.insert(at, m)
+    }
+    let similar: Vec<Similar> = []
+    if with_similar {
+        let mine = tokens_used(read.text)
+        let cut = file.rfind("/") ?? file.len()
+        let dir = if cut == file.len() { "" } else if cut == 0 { "/" } else { file[0..cut].clone() }
+        let names: Vec<str> = if dir == "" { [] } else { ground_core.host.Host.entries(dir) ?? [] }
+        for name in names {
+            let path = join(dir, name)
+            if !path.ends_with(".svelte") || name == ".svelte" || path == file { continue }
+            let other = ground_core.host.Host.read(path)
+            if other.error != "" { continue }
+            let theirs = tokens_used(other.text)
+            let shared: u64 = 0
+            let missing: Vec<str> = []
+            for t in theirs {
+                if mine.contains(t) { shared = shared + 1 } else { missing.push(t.clone()) }
+            }
+            let union = mine.len() + theirs.len() - shared
+            let similarity = if union == 0 { 0.0 } else { shared.to_f64() / union.to_f64() }
+            if !(similarity > 0.3) || missing.len() == 0 { continue }
+            let at = similar.len()
+            while at > 0 && similar[at - 1].similarity < similarity { at = at - 1 }
+            let _ = try similar.insert(at, Similar { file: path, similarity: similarity, tokens: missing })
+        }
+        while similar.len() > 5 { let _ = try similar.pop() }
+    }
+    let count = evidence.violations.len()
+    let recommendation = "✅ This file is fully Canon-compliant. No changes needed."
+    if count > 0 {
+        let adoption = evidence.ratio()
+        let percent = ""
+        std.text.push_f64_ties_even(mut percent, adoption, 0u8)
+        recommendation = if adoption >= 90.0 { "File has ${percent}% Canon adoption (healthy)." } else if adoption >= 70.0 { "File has ${percent}% Canon adoption (needs attention)." } else { "⚠️ File has ${percent}% Canon adoption (critical - prioritize fixes)." }
+        recommendation.push(" Found ${count} hardcoded values to fix.")
+        let sure: u64 = 0
+        for m in mappings {
+            if m.confidence >= 0.8 { sure = sure + 1 }
+        }
+        if sure > 0 { recommendation.push(" ${sure} have high-confidence token mappings.") }
+        if similar.len() > 0 {
+            let best = similar[0]
+            let cut = best.file.rfind("/") ?? best.file.len()
+            let short = if cut == best.file.len() { best.file.clone() } else { best.file[cut + 1..best.file.len()].clone() }
+            let first: Vec<str> = []
+            for t in best.tokens {
+                if first.len() == 3 { break }
+                first.push(t.clone())
+            }
+            recommendation.push(" Similar file ${short} uses tokens you're missing: ${std.text.join(first, ", ")}")
+        }
+    }
+    Suggestions { violations: count, mappings: mappings, similar: similar, recommendation: recommendation }
+}

@@ -1,0 +1,31 @@
+namespace ground_core.environment_tests
+
+// The expected values are those of the Rust engine for the same text.
+
+test "an import path is the text between the first quote and the next same quote" {
+    assert (ground_core.environment.quoted("'./a' x") ?? "-") == "./a"
+    assert (ground_core.environment.quoted("`./b`") ?? "-") == "./b"
+    assert ground_core.environment.quoted(" './a'").is_none()
+    assert ground_core.environment.quoted("\"./a").is_none()
+}
+
+test "only relative imports are followed, in the order of the lines" {
+    let found = ground_core.environment.imports_of("import { a } from \"./a.js\"\r\nimport x from 'pkg'\n  export * from `../b`\nconst c = await import('./c'); require(\"./d\")\nimport y from  './e' // from './never'\nimport('fs')\n")
+    assert std.text.join(found, " ") == "./a.js ../b ./c ./d ./e"
+}
+
+test "the directory and the file name are those of the path as given" {
+    assert (ground_core.monorepo.parent("a/b.ts") ?? "-") == "a"
+    assert (ground_core.monorepo.parent("a") ?? "-") == ""
+    assert (ground_core.monorepo.parent("/a/") ?? "-") == "/"
+    assert ground_core.monorepo.parent("").is_none()
+    assert ground_core.monorepo.parent("/").is_none()
+    assert ground_core.monorepo.file_name("a/b.ts") == "b.ts"
+    assert ground_core.monorepo.file_name("a/..") == "unknown"
+}
+
+test "the task command has the priority of the similarity" {
+    assert ground_core.monorepo.linear_command("x/a.ts", "y/b\"c.ts", 0.96, "96") == "pnpm linear:create -- --title \"DRY violation: a.ts vs b\\\"c.ts (96% similar)\" --label \"refactor\" --label \"dry\" --label \"ground-detected\" --priority \"urgent\""
+    assert ground_core.monorepo.linear_command("a", "b", 0.85, "85").ends_with("--priority \"normal\"")
+    assert ground_core.monorepo.linear_command("a", "b", 0.9, "90").ends_with("--priority \"high\"")
+}

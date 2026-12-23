@@ -1,0 +1,639 @@
+// The `ground-mcp` server: JSON-RPC, one message on each line of standard input, one answer on
+// each line of standard output. The answers are those of the Rust server. `_meta.ground_cache`
+// gives the counts of the cache of this build (`ground_core.graph.Cache`).
+namespace ground_cli
+
+struct Server {
+    db: str
+    desire_log: str
+    pairs: Map<str, bool>
+    symbols: Map<str, bool>
+    graphs: Vec<ground_core.graph.Graph>
+    cache: ground_core.graph.Cache
+}
+
+const CAPABILITIES: str = r#"{"capabilities":{"prompts":{"listChanged":false},"resources":{"listChanged":false,"subscribe":false},"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"ground","version":"#
+const EXPLORER: str = "ui://ground/duplicate-explorer"
+const MCP_HELP: str = "Ground MCP Server - Grounded claims for code\n\nUsage: ground-mcp [OPTIONS]\n\nOptions:\n      --no-cache               Disable process-local parsed records and graph reuse\n      --db <DB>                Path to registry database [default: .ground/registry.db]\n      --workspace <WORKSPACE>  Workspace root directory (for resolving relative paths)\n  -h, --help                   Print help\n"
+
+fn quote(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, s)
+    out.to_str() ?? "\"\""
+}
+
+fn two(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+// A line on standard error with the time of day, as the Rust server writes it.
+fn log(text: str) needs { std.sys.Clock, std.sys.Stdio } {
+    let day = std.time.wall_ns() / 1000000 % 86400000
+    let milli = day % 1000
+    let fraction = if milli < 10 { "00${milli}" } else if milli < 100 { "0${milli}" } else { "${milli}" }
+    std.sys.Stdio.eprintln("[ground ${two(day / 3600000)}:${two(day / 60000 % 60)}:${two(day / 1000 % 60)}.${fraction}] ${text}")
+}
+
+fn seconds(ms: u64) -> str {
+    let s = ""
+    std.text.push_f64_ties_even(mut s, ms.to_f64() / 1000.0, 2u8)
+    s
+}
+
+fn reply(id: str, result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":${id},\"result\":${result}}" }
+
+fn reply_error(id: str, code: str, message: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":${id},\"error\":{\"code\":${code},\"message\":${quote(message)}}}"
+}
+
+fn cache_meta(c: ground_core.graph.Cache) -> str {
+    "{\"ground_cache\":{\"enabled\":${c.enabled},\"entries\":${c.order.len()},\"evictions\":${c.evictions},\"graph_hits\":${c.graph_hits},\"max_entries\":${ground_core.graph.MAX_ENTRIES},\"max_payload_bytes\":${ground_core.graph.MAX_BYTES},\"misses\":${c.misses},\"parse_hits\":${c.parse_hits},\"payload_bytes\":${c.payload_bytes}}}"
+}
+
+// `meta` is the text of `_meta`, or "" for an answer that has none.
+fn tool_text(text: str, failed: bool, meta: str) -> str {
+    let out = "{"
+    if meta != "" { out.push("\"_meta\":${meta},") }
+    out.push("\"content\":[{\"text\":${quote(text)},\"type\":\"text\"}]")
+    if failed { out.push(",\"isError\":true") }
+    out.push("}")
+    out
+}
+
+fn member(d: ground_core.json.Doc, id: Option<u64>, name: str) -> Option<u64> {
+    let at = id ?? return .None
+    d.get(at, name)
+}
+
+fn member_str(d: ground_core.json.Doc, id: Option<u64>, name: str) -> Option<str> {
+    let at = member(d, id, name) ?? return .None
+    d.string(at)
+}
+
+fn without_prefix(message: str) -> str {
+    if message.starts_with("Error: ") { message["Error: ".len()..message.len()].clone() } else { message.clone() }
+}
+
+fn done(move d: ground_core.json.Doc, root: u64) -> ground_core.tools.Outcome {
+    d.root = root
+    ground_core.tools.Outcome { ok: true, doc: d, error: "" }
+}
+
+// ---- the tools that record evidence
+
+fn before(a: str, b: str) -> bool {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..n {
+        if a.byte(i) != b.byte(i) { return a.byte(i) < b.byte(i) }
+    }
+    a.len() < b.len()
+}
+
+fn mcp_compare(mut s: Server, a: ground_core.json.Doc) -> ground_core.tools.Outcome needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } {
+    let file_a = ground_core.tools.arg_str(a, "file_a") ?? return ground_core.tools.refused("Missing: file_a")
+    let file_b = ground_core.tools.arg_str(a, "file_b") ?? return ground_core.tools.refused("Missing: file_b")
+    let key = if before(file_a, file_b) { "${file_a}|${file_b}" } else { "${file_b}|${file_a}" }
+    let cached = s.pairs.contains(key)
+    let e = try { measure_similarity(s.db, file_a, file_b)? } catch {
+        Failure { message, .. } => return ground_core.tools.refused("Comparison failed: ${without_prefix(message)}")
+    }
+    s.pairs.insert(key, true)
+    let threshold = ground_core.claims.DRY_SIMILARITY
+    let duplicate = e.similarity >= threshold
+    let d = ground_core.json.new()
+    let root = d.object()
+    d.put_bool(root, "compared", true)
+    d.put_float(root, "similarity", e.similarity)
+    d.put_text(root, "similarity_percent", "${percent(e.similarity, 1)}%")
+    d.put_bool(root, "is_duplicate", duplicate)
+    d.put_float(root, "threshold", threshold)
+    d.put_text(root, "evidence_id", e.id)
+    d.put_bool(root, "cached_hint", cached)
+    d.put_text(root, "message", if duplicate {
+        "These look like duplicates (${percent(e.similarity, 1)}% similar). You can now claim this with ground_claim_duplicate."
+    } else {
+        "Not duplicates (${percent(e.similarity, 1)}% similar, need ${percent(threshold, 0)}%)."
+    })
+    done(move d, root)
+}
+
+fn mcp_count_uses(mut s: Server, a: ground_core.json.Doc) -> ground_core.tools.Outcome needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random } {
+    let symbol = ground_core.tools.arg_str(a, "symbol") ?? return ground_core.tools.refused("Missing: symbol")
+    let path = ground_core.tools.arg_str(a, "search_path") ?? "."
+    let cached = s.symbols.contains(symbol)
+    let e = try { measure_uses(s.db, symbol, path)? } catch {
+        Failure { message, .. } => return ground_core.tools.refused("Count failed: ${without_prefix(message)}")
+    }
+    s.symbols.insert(symbol.clone(), true)
+    let c = e.counts
+    let dead = c.usages == 0 && c.type_only == 0 && c.definitions == 0
+    let type_only = c.type_only > 0 && c.usages == 0
+    let unused = c.definitions > 0 && c.usages == 0 && c.type_only == 0
+    let d = ground_core.json.new()
+    let root = d.object()
+    d.put_bool(root, "counted", true)
+    d.put_text(root, "symbol", symbol)
+    d.put_count(root, "total_occurrences", c.total)
+    d.put_count(root, "definitions", c.definitions)
+    d.put_count(root, "actual_uses", c.usages)
+    d.put_count(root, "type_only_uses", c.type_only)
+    d.put_bool(root, "is_dead_code", dead)
+    d.put_bool(root, "is_type_only", type_only)
+    d.put_bool(root, "is_exported_but_unused", unused)
+    d.put_text(root, "evidence_id", e.id)
+    d.put_bool(root, "cached_hint", cached)
+    let locations: Vec<u64> = []
+    for l in e.locations {
+        if locations.len() == 10 { break }
+        let item = d.object()
+        d.put_text(item, "file", l.file)
+        d.put_count(item, "line", l.line)
+        d.put_bool(item, "is_definition", l.kind == ground_core.usage.Kind.Definition)
+        d.put_text(item, "usage_type", l.kind.name())
+        d.put_text(item, "context", l.context)
+        locations.push(item)
+    }
+    let list = d.array(locations)
+    d.put(root, "locations", list)
+    d.put_text(root, "message", if dead {
+        "'${symbol}' isn't used anywhere. You can now claim this with ground_claim_dead_code."
+    } else if type_only {
+        "'${symbol}' is used ${c.type_only} time(s) as a type only (no runtime usage). This is valid for types/interfaces."
+    } else if unused {
+        "'${symbol}' is defined ${c.definitions} time(s) but never actually used. It may be exported but never imported elsewhere."
+    } else {
+        "'${symbol}' has ${c.usages} actual use(s), ${c.type_only} type-only use(s), and ${c.definitions} definition site(s)."
+    })
+    done(move d, root)
+}
+
+fn mcp_check_connections(s: Server, a: ground_core.json.Doc) -> ground_core.tools.Outcome needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.connectivity.Tree } {
+    let module = ground_core.tools.arg_str(a, "module_path") ?? return ground_core.tools.refused("Missing: module_path")
+    let e = try { measure_connections(s.db, module)? } catch {
+        Failure { message, .. } => return ground_core.tools.refused("Check failed: ${without_prefix(message)}")
+    }
+    let c = e.connections
+    let total = c.total()
+    let d = ground_core.json.new()
+    let root = d.object()
+    d.put_bool(root, "checked", true)
+    d.put_text(root, "module", module)
+    let counts = d.object()
+    d.put_count(counts, "incoming", c.imported_by.len())
+    d.put_count(counts, "outgoing", c.imports.len())
+    d.put_count(counts, "total", total)
+    d.put(root, "connections", counts)
+    d.put_bool(root, "is_orphan", total == 0)
+    if c.architecture is .Some(arch) {
+        let item = d.object()
+        d.put_text(item, "type", arch.kind)
+        let routes = d.texts(arch.routes)
+        d.put(item, "routes", routes)
+        let crons = d.texts(arch.crons)
+        d.put(item, "crons", crons)
+        d.put_count(item, "bindings", arch.bindings.len())
+        d.put_count(item, "connections", arch.total)
+        d.put(root, "architectural", item)
+    } else { d.put_null(root, "architectural") }
+    d.put_text(root, "evidence_id", e.id)
+    d.put_text(root, "message", if c.architecture_total() > 0 {
+        "This is a Cloudflare Worker with ${c.architecture_total()} architectural connections."
+    } else if total == 0 {
+        "Nothing connects to this. You can now claim this with ground_claim_orphan."
+    } else {
+        "${total} things connect to this (${c.imported_by.len()} incoming, ${c.imports.len()} outgoing)."
+    })
+    done(move d, root)
+}
+
+// The answer for a claim. A blocked claim is an answer, not a failure of the tool.
+fn claim_answer(c: Claimed, count_name: str, recorded: str, check_first: str, otherwise: str) -> ground_core.tools.Outcome {
+    let d = ground_core.json.new()
+    let root = d.object()
+    if c.ok {
+        d.put_bool(root, "claimed", true)
+        d.put_text(root, "claim_id", c.id)
+        d.put_count(root, count_name, c.count)
+        d.put_text(root, "evidence_id", c.evidence_id)
+        d.put_text(root, "message", recorded)
+    } else {
+        d.put_bool(root, "claimed", false)
+        d.put_bool(root, "blocked", true)
+        d.put_text(root, "reason", c.reason)
+        d.put_text(root, "suggestion", if c.no_evidence { check_first } else { otherwise })
+        d.put_text(root, "message", "Claim blocked: ${c.reason}")
+    }
+    done(move d, root)
+}
+
+fn mcp_claim_dead_code(s: Server, a: ground_core.json.Doc) -> ground_core.tools.Outcome needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Random } {
+    let symbol = ground_core.tools.arg_str(a, "symbol") ?? return ground_core.tools.refused("Missing: symbol")
+    let reason = ground_core.tools.arg_str(a, "reason") ?? return ground_core.tools.refused("Missing: reason")
+    let c = try { dead_code_claim(s.db, symbol, reason)? } catch {
+        Failure { message, .. } => Claimed { ok: false, reason: without_prefix(message) }
+    }
+    claim_answer(c, "uses", "Claim recorded: '${symbol}' has ${c.count} uses", "You need to count uses first with ground_count_uses.", "Make sure you've counted uses and it's actually unused.")
+}
+
+fn mcp_claim_orphan(s: Server, a: ground_core.json.Doc) -> ground_core.tools.Outcome needs { std.sys.Fs, std.sys.Clock, std.sys.Random, ground_core.connectivity.Tree } {
+    let module = ground_core.tools.arg_str(a, "module_path") ?? return ground_core.tools.refused("Missing: module_path")
+    let reason = ground_core.tools.arg_str(a, "reason") ?? return ground_core.tools.refused("Missing: reason")
+    let c = try { orphan_claim(s.db, module, reason)? } catch {
+        Failure { message, .. } => Claimed { ok: false, reason: without_prefix(message) }
+    }
+    claim_answer(c, "connections", "Claim recorded: ${module} has ${c.count} connections", "You need to check connections first with ground_check_connections.", "Make sure you've checked connections and it's actually orphaned.")
+}
+
+fn call_tool(mut s: Server, name: str, a: ground_core.json.Doc) -> ground_core.tools.Outcome needs { ground_core.host.Host, std.sys.Fs, std.os.Libc, ground_core.connectivity.Tree, ground_core.environment.Paths, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } {
+    if name == "ground_compare" { return mcp_compare(mut s, a) }
+    if name == "ground_count_uses" { return mcp_count_uses(mut s, a) }
+    if name == "ground_check_connections" { return mcp_check_connections(s, a) }
+    if name == "ground_claim_dead_code" { return mcp_claim_dead_code(s, a) }
+    if name == "ground_claim_orphan" { return mcp_claim_orphan(s, a) }
+    if name == "ground_build_graph" { return ground_core.tools.build_graph(a, mut s.graphs, mut s.cache) }
+    if name == "ground_query_dead" { return ground_core.tools.query_dead(a, s.graphs) }
+    let result = ground_core.tools.call(name, a, mut s.cache) ?? return ground_core.tools.refused("Unknown tool: ${name}")
+    if name == "ground_check_environment" && result.ok {
+        // The Rust server gives each environment check a new id; it records nothing.
+        let id = try { new_id()? } catch { Failure { .. } => "" }
+        result.doc.put_text(result.doc.root, "evidence_id", id)
+    }
+    result
+}
+
+// ---- desire paths: the calls that failed, as a record of the tools that agents look for
+
+// The arguments as an object of texts. A long text is cut; a name that can hold a secret
+// gives no value. The keys are in byte order (the Rust server gives the order of a hash map).
+fn desire_arguments(a: ground_core.json.Doc) -> str {
+    let out = "{"
+    if a.kind(a.root) != ground_core.json.OBJECT { return "{}" }
+    let first = true
+    for key in a.keys(a.root) {
+        let id = a.get(a.root, key) ?? continue
+        let low = std.text.ascii_lower_str(key)
+        let value = if low.contains("password") || low.contains("secret") || low.contains("token") || low.contains("key") {
+            "[REDACTED]"
+        } else if a.string(id) is .Some(text) {
+            if text.len() > 100 {
+                // The Rust server cuts at byte 100; this cut moves back to the start of a character.
+                let cut: u64 = 100
+                while cut > 0 && text.byte(cut) >= 128u8 && text.byte(cut) < 192u8 { cut = cut - 1 }
+                "${text[0..cut]}..."
+            } else { text.clone() }
+        } else { a.show(id, false) }
+        if !first { out.push(",") }
+        first = false
+        out.push("${quote(key)}:${quote(value)}")
+    }
+    out.push("}")
+    out
+}
+
+fn desire_record(s: Server, tool: str, a: ground_core.json.Doc, reason: str) needs { std.sys.Clock, ground_ts.Abi } {
+    let at = ground_core.clock.rfc3339(std.time.wall_ns(), false)
+    let line = "{\"timestamp\":${quote(at)},\"tool_name\":${quote(tool)},\"arguments\":${desire_arguments(a)},\"failure_reason\":${reason},\"session_id\":null}\n"
+    let _ = ground_ts.append(s.desire_log, line)
+}
+
+struct Attempt { tool: str, unknown: bool }
+
+// One line of the log. `.None` for a line that is not a record.
+fn attempt_of(line: str) -> Option<Attempt> {
+    let d = try { ground_core.json.parse(line, false)? } catch { ground_core.json.Bad { .. } => return .None }
+    let root: Option<u64> = .Some(d.root)
+    let _at = member_str(d, root, "timestamp") ?? return .None
+    let tool = member_str(d, root, "tool_name") ?? return .None
+    let arguments = member(d, root, "arguments") ?? return .None
+    if d.kind(arguments) != ground_core.json.OBJECT { return .None }
+    for key in d.keys(arguments) {
+        let value = d.get(arguments, key) ?? return .None
+        if d.kind(value) != ground_core.json.STRING { return .None }
+    }
+    if member(d, root, "session_id") is .Some(session) {
+        if d.kind(session) != ground_core.json.STRING && d.kind(session) != ground_core.json.NULL { return .None }
+    }
+    let reason = member(d, root, "failure_reason") ?? return .None
+    if d.string(reason) is .Some(word) {
+        if word != "UnknownTool" && word != "PathNotFound" && word != "PermissionDenied" { return .None }
+        return .Some(Attempt { tool: tool, unknown: word == "UnknownTool" })
+    }
+    let keys = d.keys(reason)
+    if keys.len() != 1 || (keys[0] != "InvalidArguments" && keys[0] != "OperationFailed") { return .None }
+    let detail = d.get(reason, keys[0]) ?? return .None
+    if d.kind(detail) != ground_core.json.STRING { return .None }
+    .Some(Attempt { tool: tool, unknown: false })
+}
+
+struct Wanted { pattern: str, description: str, confidence: f64 }
+
+fn wanted(pattern: str, description: str, confidence: f64) -> Wanted { Wanted { pattern: pattern.clone(), description: description.clone(), confidence: confidence } }
+
+// The report of the log. Tools with equal counts are in the order of their first attempt
+// (the Rust server gives the order of a hash map).
+fn desire_report(s: Server) -> str needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(s.desire_log)? } catch { _ => "" }
+    let total: u64 = 0
+    let names: Vec<str> = []
+    let counts: Vec<u64> = []
+    for line in std.text.split(text, "\n") {
+        let attempt = attempt_of(line) ?? continue
+        total = total + 1
+        if !attempt.unknown { continue }
+        let at = names.len()
+        for i in 0..names.len() {
+            if names[i] == attempt.tool { at = i }
+        }
+        if at == names.len() {
+            names.push(attempt.tool.clone())
+            counts.push(0)
+        }
+        counts[at] = counts[at] + 1
+    }
+    let order: Vec<u64> = []
+    for i in 0..names.len() {
+        let at = order.len()
+        while at > 0 && counts[order[at - 1]] < counts[i] { at = at - 1 }
+        let _ = try order.insert(at, i)
+    }
+    let patterns: Vec<Wanted> = [
+        wanted("refactor", "Automated code refactoring", 0.8), wanted("rename", "Rename symbols across codebase", 0.85),
+        wanted("extract", "Extract code into separate function/module", 0.75), wanted("inline", "Inline function calls", 0.7),
+        wanted("format", "Format code according to style guide", 0.6), wanted("lint", "Run linting checks", 0.6),
+        wanted("test", "Generate or run tests", 0.7), wanted("doc", "Generate documentation", 0.65),
+        wanted("dependency", "Analyze dependencies", 0.75), wanted("import", "Manage imports", 0.7),
+        wanted("unused", "Find unused code", 0.8), wanted("complexity", "Analyze code complexity", 0.7),
+        wanted("security", "Security analysis", 0.75), wanted("migrate", "Migration assistance", 0.7)
+    ]
+    let suggested: Vec<u64> = []
+    let descriptions: Vec<str> = []
+    let confidences: Vec<f64> = []
+    for i in order {
+        let low = std.text.ascii_lower_str(names[i])
+        for p in patterns {
+            if !low.contains(p.pattern) { continue }
+            let share = counts[i].to_f64() / 10.0
+            let confidence = p.confidence * (if share < 1.0 { share } else { 1.0 })
+            let at = suggested.len()
+            while at > 0 && confidences[at - 1] < confidence { at = at - 1 }
+            let _ = try suggested.insert(at, i)
+            let _ = try descriptions.insert(at, p.description.clone())
+            let _ = try confidences.insert(at, confidence)
+            break
+        }
+    }
+    let d = ground_core.json.new()
+    d.ordered = true
+    let root = d.object()
+    d.put_count(root, "total_entries", total)
+    let unknown: Vec<u64> = []
+    for i in order {
+        if unknown.len() == 20 { break }
+        let item = d.object()
+        d.put_text(item, "name", names[i])
+        d.put_count(item, "count", counts[i])
+        d.put_null(item, "last_seen")
+        unknown.push(item)
+    }
+    let unique = unknown.len()
+    let unknown_list = d.array(unknown)
+    d.put(root, "unknown_tools", unknown_list)
+    let suggestions: Vec<u64> = []
+    for k in 0..suggested.len() {
+        let item = d.object()
+        d.put_text(item, "name", names[suggested[k]])
+        d.put_text(item, "description", descriptions[k])
+        d.put_count(item, "attempt_count", counts[suggested[k]])
+        d.put_float(item, "confidence", confidences[k])
+        suggestions.push(item)
+    }
+    let suggestion_list = d.array(suggestions)
+    d.put(root, "suggestions", suggestion_list)
+    let top = if suggested.len() == 0 { "none" } else { "${names[suggested[0]]} (confidence: ${percent(confidences[0], 0)}%)" }
+    d.put_text(root, "summary", if total == 0 {
+        "No desire path data yet. Agents haven't attempted unknown tools."
+    } else {
+        "Analyzed ${total} entries. ${unique} unique unknown tools attempted. Top suggestion: ${top}"
+    })
+    d.show(root, true)
+}
+
+// ---- the messages
+
+fn short_path(path: str) -> str {
+    let parts = std.text.split(path, "/")
+    if parts.len() <= 2 { return path.clone() }
+    ".../${parts[parts.len() - 2]}/${parts[parts.len() - 1]}"
+}
+
+// The arguments in the log line of a call.
+fn summary(name: str, a: ground_core.json.Doc) -> str {
+    let directory = short_path(ground_core.tools.arg_str(a, "directory") ?? ".")
+    if name == "ground_count_uses" { return " (symbol=${ground_core.tools.arg_str(a, "symbol") ?? "?"}, path=${short_path(ground_core.tools.arg_str(a, "search_path") ?? ".")})" }
+    if name == "ground_find_dead_exports" || name == "ground_check_connections" { return " (module=${short_path(ground_core.tools.arg_str(a, "module_path") ?? "?")})" }
+    if name == "ground_find_duplicate_functions" {
+        return if ground_core.tools.arg_bool(a, "cross_package", false) { " (dir=${directory}, cross_package=true)" } else { " (dir=${directory})" }
+    }
+    if name == "ground_analyze" || name == "ground_find_orphans" || name == "ground_find_drift" || name == "ground_adoption_ratio" || name == "ground_mine_patterns" { return " (dir=${directory})" }
+    if name == "ground_compare" { return " (${short_path(ground_core.tools.arg_str(a, "file_a") ?? "?")} vs ${short_path(ground_core.tools.arg_str(a, "file_b") ?? "?")})" }
+    if name == "ground_check_environment" { return " (entry=${short_path(ground_core.tools.arg_str(a, "entry_point") ?? "?")})" }
+    if name == "ground_suggest_pattern" { return " (file=${short_path(ground_core.tools.arg_str(a, "file") ?? "?")})" }
+    ""
+}
+
+fn prompt(name: str, path: str) -> Option<str> {
+    let description = ""
+    let text = ""
+    if name == "refactor_planning" {
+        description = "Refactoring plan for ${path}"
+        text = ground_cli.mcp_static.REFACTOR_PLANNING
+    } else if name == "architecture_health_score" {
+        description = "Architecture health score for ${path}"
+        text = ground_cli.mcp_static.ARCHITECTURE_HEALTH_SCORE
+    } else if name == "workers_safety_review" {
+        description = "Cloudflare Workers safety review for ${path}"
+        text = ground_cli.mcp_static.WORKERS_SAFETY_REVIEW
+    } else { return .None }
+    let filled = std.text.replace(text, ground_cli.mcp_static.PATH_MARK, path)
+    .Some("{\"description\":${quote(description)},\"messages\":[{\"content\":{\"text\":${quote(filled)},\"type\":\"text\"},\"role\":\"user\"}]}")
+}
+
+fn call(mut s: Server, id: str, req: ground_core.json.Doc, params: Option<u64>) -> str needs { ground_core.host.Host, std.sys.Fs, std.os.Libc, std.sys.Stdio, ground_ts.Abi, ground_core.connectivity.Tree, ground_core.environment.Paths, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } {
+    let name = member_str(req, params, "name") ?? ""
+    let a = ground_core.json.new()
+    if member(req, params, "arguments") is .Some(given) { a.root = a.graft(req, given) } else { a.root = a.object() }
+    let start = ground_core.host.Host.now_ms()
+    if name == "ground_desire_paths" {
+        log("ground_desire_paths starting")
+        let report = desire_report(s)
+        log("ground_desire_paths completed in ${seconds(ground_core.host.Host.now_ms() - start)}s")
+        return reply(id, tool_text(report, false, ""))
+    }
+    log("${name} starting${summary(name, a)}")
+    let result = call_tool(mut s, name, a)
+    let took = seconds(ground_core.host.Host.now_ms() - start)
+    if result.ok {
+        log("${name} completed in ${took}s")
+        return reply(id, tool_text(result.doc.show(result.doc.root, true), false, cache_meta(s.cache)))
+    }
+    let error = result.error
+    if error.contains("Unknown tool") {
+        desire_record(s, name, a, "\"UnknownTool\"")
+        log("Desire path logged: unknown tool ${name}")
+    } else if error.contains("not found") || error.contains("No such file") {
+        desire_record(s, name, a, "\"PathNotFound\"")
+    } else if error.contains("invalid") || error.contains("Invalid") {
+        desire_record(s, name, a, "{\"InvalidArguments\":${quote(error)}}")
+    }
+    log("${name} failed in ${took}s: ${error}")
+    reply(id, tool_text(error, true, cache_meta(s.cache)))
+}
+
+// The id of a request as serde_json writes it again: a number with a fraction or an exponent
+// in its shortest form. A number in an array or an object keeps the text of the request.
+fn id_text(req: ground_core.json.Doc, at: u64) -> str {
+    let raw = req.show(at, false)
+    if req.kind(at) != ground_core.json.NUMBER || !(raw.contains(".") || raw.contains("e") || raw.contains("E")) { return raw }
+    let x = try { std.num.parse_f64(raw)? } catch { std.Malformed { .. } => return raw }
+    std.json.encode(x)
+}
+
+// The answer to one line. `.None` for a message that gets no answer.
+fn answer(mut s: Server, line: str) -> Option<str> needs { ground_core.host.Host, std.sys.Fs, std.os.Libc, std.sys.Stdio, ground_ts.Abi, ground_core.connectivity.Tree, ground_core.environment.Paths, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } {
+    // The texts of a parse failure are those of serde_json for a missing field only; for all
+    // other failures the text names the column where this reader stopped.
+    let req = try { ground_core.json.parse(line, false)? } catch {
+        ground_core.json.Bad { at } => return .Some(reply_error("null", "-32700", "Parse error: expected value at line 1 column ${at + 1}"))
+    }
+    let end = std.text.trim(line).len()
+    if req.kind(req.root) != ground_core.json.OBJECT {
+        return .Some(reply_error("null", "-32700", "Parse error: invalid type, expected struct Request at line 1 column ${end}"))
+    }
+    let root: Option<u64> = .Some(req.root)
+    for field in ["jsonrpc", "method"] {
+        let at = member(req, root, field) ?? return .Some(reply_error("null", "-32700", "Parse error: missing field `${field}` at line 1 column ${end}"))
+        if req.kind(at) != ground_core.json.STRING {
+            return .Some(reply_error("null", "-32700", "Parse error: invalid type for `${field}`, expected a string at line 1 column ${end}"))
+        }
+    }
+    let method = member_str(req, root, "method") ?? ""
+    let id = if member(req, root, "id") is .Some(at) { id_text(req, at) } else { "null" }
+    let params = member(req, root, "params")
+    if method == "notifications/initialized" { return .None }
+    if method == "initialize" { return .Some(reply(id, "${CAPABILITIES}${quote(ground_cli.build.VERSION)}}}")) }
+    if method == "tools/list" { return .Some(reply(id, ground_cli.mcp_static.TOOLS)) }
+    if method == "resources/list" { return .Some(reply(id, ground_cli.mcp_static.RESOURCES)) }
+    if method == "prompts/list" { return .Some(reply(id, ground_cli.mcp_static.PROMPTS)) }
+    if method == "resources/read" {
+        let uri = member_str(req, params, "uri") ?? ""
+        if uri != EXPLORER { return .Some(reply_error(id, "-32002", "Resource not found: ${uri}")) }
+        return .Some(reply(id, "{\"contents\":[{\"mimeType\":\"text/html\",\"text\":${quote(ground_cli.mcp_static.DUPLICATE_EXPLORER)},\"uri\":${quote(EXPLORER)}}]}"))
+    }
+    if method == "prompts/get" {
+        let name = member_str(req, params, "name") ?? ""
+        let path = member_str(req, member(req, params, "arguments"), "path") ?? "."
+        let found = prompt(name, path) ?? return .Some(reply_error(id, "-32002", "Prompt not found: ${name}"))
+        return .Some(reply(id, found))
+    }
+    if method == "tools/call" { return .Some(call(mut s, id, req, params)) }
+    .Some(reply_error(id, "-32601", "Method not found: ${method}"))
+}
+
+fn serve_line(mut s: Server, raw: str) needs { ground_core.host.Host, std.sys.Fs, std.os.Libc, std.sys.Stdio, ground_ts.Abi, ground_core.connectivity.Tree, ground_core.environment.Paths, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } {
+    let line = if raw.ends_with("\r") { raw[0..raw.len() - 1].clone() } else { raw.clone() }
+    if std.text.trim(line) == "" { return }
+    let out = answer(mut s, line) ?? return
+    let _ = try std.sys.Stdio.write_out("${out}\n")
+}
+
+struct McpArgs { db: str = ".ground/registry.db", workspace: str = "", help: bool = false, cache: bool = true }
+
+fn mcp_args(raw: Vec<str>) -> McpArgs fails { Failure } {
+    let out = McpArgs {}
+    let i: u64 = 0
+    while i < raw.len() {
+        let a = raw[i].clone()
+        if a == "--no-cache" { out.cache = false }
+        else if a == "-h" || a == "--help" { out.help = true }
+        else if a.starts_with("--db=") { out.db = a[5..a.len()].clone() }
+        else if a.starts_with("--workspace=") { out.workspace = a[12..a.len()].clone() }
+        else if a == "--db" || a == "--workspace" {
+            if i + 1 >= raw.len() {
+                let value = if a == "--db" { "<DB>" } else { "<WORKSPACE>" }
+                fail Failure { message: "error: a value is required for '${a} ${value}' but none was supplied\n\nFor more information, try '--help'.", code: 2 } }
+            if a == "--db" { out.db = raw[i + 1].clone() } else { out.workspace = raw[i + 1].clone() }
+            i = i + 1
+        } else {
+            fail Failure { message: "error: unexpected argument '${a}' found\n\nUsage: ground-mcp [OPTIONS]\n\nFor more information, try '--help'.", code: 2 }
+        }
+        i = i + 1
+    }
+    out
+}
+
+fn serve(raw: Vec<str>) -> u8 needs { ground_core.host.Host, std.sys.Fs, std.os.Libc, std.sys.Stdio, ground_ts.Abi, ground_core.connectivity.Tree, ground_core.environment.Paths, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } {
+    let args = try { mcp_args(raw)? } catch {
+        Failure { message, code, .. } => {
+            std.sys.Stdio.eprintln(message)
+            return code
+        }
+    }
+    if args.help {
+        let _ = try std.sys.Stdio.write_out(MCP_HELP)
+        return 0
+    }
+    if args.workspace != "" {
+        if !(kind_at(args.workspace) is .Dir) { log("Warning: Workspace path does not exist: ${args.workspace}") }
+        else if ground_ts.change_dir(args.workspace) { log("Workspace: ${args.workspace}") }
+        else { log("Warning: Could not change to workspace ${args.workspace}") }
+    }
+    let db = try { open_registry(args.db)? } catch {
+        Failure { message, .. } => {
+            log("Failed to initialize: ${without_prefix(message)}")
+            return 1
+        }
+    }
+    db.close()
+    let parent = std.path.parent(args.db) ?? ""
+    let s = Server {
+        db: args.db.clone()
+        desire_log: if parent == "" { "desire_paths.jsonl" } else { "${parent}/desire_paths.jsonl" }
+        pairs: Map.new()
+        symbols: Map.new()
+        graphs: []
+        cache: ground_core.graph.new_cache(args.cache)
+    }
+    log("MCP server started (db: ${s.db}, MCP Apps enabled, desire paths: ${s.desire_log})")
+    let buf = std.bytes.Bytes.new()
+    let scanned: u64 = 0
+    loop {
+        let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { .. } => 0 }
+        let from: u64 = 0
+        for i in scanned..buf.len() {
+            if buf.byte(i) != 10u8 { continue }
+            let line: Option<str> = try { .Some(buf.to_str_range(from, i)?) } catch { std.Malformed { .. } => .None }
+            from = i + 1
+            if line is .Some(text) { serve_line(mut s, text) } else { std.sys.Stdio.eprintln("Read error: stream did not contain valid UTF-8") }
+        }
+        if n == 0 {
+            // The end of the input: the last line can come with no line end.
+            if from < buf.len() {
+                let line: Option<str> = try { .Some(buf.to_str_range(from, buf.len())?) } catch { std.Malformed { .. } => .None }
+                if line is .Some(text) { serve_line(mut s, text) }
+            }
+            break
+        }
+        let rest = buf.len() - from
+        if from > 0 {
+            buf.copy_within(0, from, rest)
+            buf.truncate(rest)
+        }
+        scanned = rest
+    }
+    0
+}
+
+// The server with the real file tree. The program root gives the machine: see `mcp/main.blood`.
+pub fn mcp_run(raw: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Stdio, std.sys.FsSys, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random, ground_ts.Abi } {
+    provide { ground_ts.TreeSitter, FileTree, RealPaths, RealHost } {
+        serve(raw)
+    }
+}

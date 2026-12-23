@@ -1,0 +1,188 @@
+namespace ground_core.framework
+
+// The framework of a directory (SvelteKit, Next.js, Cloudflare, ...) from its files, and the
+// files that the framework loads with no import. The rules are those of the Rust engine.
+
+pub struct Detection {
+    primary: str
+    confidence: f64
+    evidence: Vec<str>
+    // Patterns of files that the framework loads by itself.
+    implicit: Vec<str>
+    // File names, or patterns, of entry files.
+    entries: Vec<str>
+}
+
+fn exists(dir: str, name: str) -> bool needs { ground_core.connectivity.Tree } {
+    ground_core.connectivity.Tree.kind(ground_core.paths.join(dir, name)) != 0u8
+}
+
+fn text(dir: str, name: str) -> Option<str> needs { ground_core.connectivity.Tree } {
+    ground_core.connectivity.Tree.text(ground_core.paths.join(dir, name))
+}
+
+fn package_has(dir: str, part: str) -> bool needs { ground_core.connectivity.Tree } {
+    let content = text(dir, "package.json") ?? return false
+    content.contains(part)
+}
+
+fn implicit_of(name: str) -> Vec<str> {
+    if name == "SvelteKit" { return ["**/+page.svelte", "**/+page.ts", "**/+page.server.ts", "**/+server.ts", "**/+layout.svelte", "**/+layout.ts", "**/+layout.server.ts", "**/+error.svelte", "src/hooks.server.ts", "src/hooks.client.ts", "src/app.html", "src/app.css"] }
+    if name == "Next.js (Pages)" { return ["pages/**/*.tsx", "pages/api/**/*.ts", "pages/_app.tsx", "pages/_document.tsx", "middleware.ts"] }
+    if name == "Next.js (App)" { return ["app/**/page.tsx", "app/**/layout.tsx", "app/**/loading.tsx", "app/**/error.tsx", "app/**/route.ts", "middleware.ts"] }
+    if name == "Cloudflare Worker" { return ["src/index.ts", "index.ts"] }
+    if name == "Cloudflare Pages" { return ["functions/**/*.ts", "functions/_middleware.ts"] }
+    if name == "Vite" { return ["src/main.ts", "index.html"] }
+    if name == "Remix" { return ["app/routes/**/*.tsx", "app/root.tsx", "app/entry.client.tsx", "app/entry.server.tsx"] }
+    if name == "Express" { return ["index.ts", "server.ts", "app.ts"] }
+    ["index.ts"]
+}
+
+fn entries_of(name: str) -> Vec<str> {
+    if name == "SvelteKit" { return ["+page.svelte", "+page.ts", "+page.server.ts", "+server.ts", "+layout.svelte", "hooks.server.ts", "hooks.client.ts"] }
+    if name == "Next.js (Pages)" { return ["pages/**/*.tsx", "pages/**/*.ts", "middleware.ts"] }
+    if name == "Next.js (App)" { return ["page.tsx", "layout.tsx", "route.ts", "middleware.ts"] }
+    if name == "Cloudflare Worker" { return ["index.ts", "worker.ts"] }
+    if name == "Cloudflare Pages" { return ["functions/**/*.ts"] }
+    if name == "Vite" { return ["main.ts", "main.tsx"] }
+    if name == "Remix" { return ["routes/**/*.tsx", "root.tsx"] }
+    if name == "Express" { return ["index.ts", "server.ts", "app.ts"] }
+    ["index.ts", "main.ts"]
+}
+
+pub fn detect(dir: str) -> Detection needs { ground_core.connectivity.Tree } {
+    let found: Vec<str> = []
+    let evidence: Vec<str> = []
+
+    let before = evidence.len()
+    if exists(dir, "svelte.config.js") { evidence.push("Found svelte.config.js") }
+    if exists(dir, "svelte.config.ts") { evidence.push("Found svelte.config.ts") }
+    if exists(dir, "src/routes") { evidence.push("Found src/routes directory") }
+    if package_has(dir, "@sveltejs/kit") { evidence.push("Found @sveltejs/kit in dependencies") }
+    if exists(dir, "src/hooks.server.ts") || exists(dir, "src/hooks.client.ts") { evidence.push("Found SvelteKit hooks") }
+    let svelte = evidence.len() > before
+    if svelte { found.push("SvelteKit") }
+
+    before = evidence.len()
+    for name in ["next.config.js", "next.config.ts", "next.config.mjs"] {
+        if exists(dir, name) { evidence.push("Found ${name}") }
+    }
+    if exists(dir, "pages") || exists(dir, "src/pages") { evidence.push("Found pages directory") }
+    let app_router = exists(dir, "app") || exists(dir, "src/app")
+    if app_router { evidence.push("Found app directory (App Router)") }
+    if package_has(dir, "\"next\"") { evidence.push("Found next in dependencies") }
+    if evidence.len() > before { found.push(if app_router { "Next.js (App)" } else { "Next.js (Pages)" }) }
+
+    before = evidence.len()
+    let pages = false
+    if exists(dir, "wrangler.toml") {
+        evidence.push("Found wrangler.toml")
+        if text(dir, "wrangler.toml") is .Some(content) {
+            if content.contains("pages_build_output_dir") || content.contains("[site]") {
+                pages = true
+                evidence.push("Detected Cloudflare Pages configuration")
+            }
+        }
+    }
+    if exists(dir, "wrangler.json") || exists(dir, "wrangler.jsonc") { evidence.push("Found wrangler.json") }
+    if exists(dir, "functions") {
+        pages = true
+        evidence.push("Found functions directory (Pages)")
+    }
+    if package_has(dir, "wrangler") { evidence.push("Found wrangler in dependencies") }
+    if evidence.len() > before { found.push(if pages { "Cloudflare Pages" } else { "Cloudflare Worker" }) }
+
+    before = evidence.len()
+    for name in ["vite.config.js", "vite.config.ts", "vite.config.mjs"] {
+        if exists(dir, name) { evidence.push("Found ${name}") }
+    }
+    if package_has(dir, "\"vite\"") { evidence.push("Found vite in dependencies") }
+    if evidence.len() > before && !svelte { found.push("Vite") }
+
+    before = evidence.len()
+    if exists(dir, "remix.config.js") { evidence.push("Found remix.config.js") }
+    if exists(dir, "app/routes") { evidence.push("Found app/routes directory") }
+    if package_has(dir, "@remix-run") { evidence.push("Found @remix-run in dependencies") }
+    if evidence.len() > before { found.push("Remix") }
+
+    before = evidence.len()
+    if package_has(dir, "\"express\"") { evidence.push("Found express in dependencies") }
+    for entry in ["index.ts", "index.js", "server.ts", "server.js", "app.ts", "app.js"] {
+        if !exists(dir, entry) { continue }
+        if text(dir, entry) is .Some(content) {
+            if content.contains("express()") || content.contains("app.listen") { evidence.push("Found Express patterns in ${entry}") }
+        }
+    }
+    if evidence.len() > before { found.push("Express") }
+
+    let primary = if found.len() > 0 { found[0].clone() } else { "Plain TypeScript/JavaScript" }
+    let confidence = 0.0
+    if found.len() > 0 {
+        let base = evidence.len().to_f64() / 5.0
+        if base > 1.0 { base = 1.0 }
+        let config = false
+        let deps = false
+        let structure = false
+        for e in evidence {
+            if e.contains("config") { config = true }
+            if e.contains("dependencies") { deps = true }
+            if e.contains("directory") || e.contains("routes") { structure = true }
+        }
+        let boost = if config && deps && structure { 0.3 } else if config && deps { 0.2 } else if config { 0.1 } else { 0.0 }
+        confidence = base + boost
+        if confidence > 1.0 { confidence = 1.0 }
+    }
+    Detection { primary: primary.clone(), confidence: confidence, evidence: evidence, implicit: implicit_of(primary), entries: entries_of(primary) }
+}
+
+fn trim_slashes(s: str) -> str {
+    let from: u64 = 0
+    let to = s.len()
+    while from < to && s.byte(from) == 47u8 { from = from + 1 }
+    while to > from && s.byte(to - 1) == 47u8 { to = to - 1 }
+    s[from..to].clone()
+}
+
+// The simple pattern match of the Rust engine: a `**/` start matches an end of the path, `**`
+// and `*` split the pattern into parts that must come in order.
+pub fn glob_match(pattern: str, path: str) -> bool {
+    if pattern.starts_with("**/") {
+        let suffix = pattern[3..].clone()
+        if path.ends_with(suffix) { return true }
+        return glob_match(suffix, path)
+    }
+    let deep = pattern.contains("**")
+    if deep || pattern.contains("*") {
+        let parts = std.text.split(pattern, if deep { "**" } else { "*" })
+        let remaining = path.clone()
+        for i in 0..parts.len() {
+            let part = if deep { trim_slashes(parts[i]) } else { parts[i].clone() }
+            if part == "" { continue }
+            if i == 0 {
+                if !remaining.starts_with(part) { return false }
+                remaining = remaining[part.len()..].clone()
+            } else if i == parts.len() - 1 {
+                if !remaining.ends_with(part) { return false }
+            } else {
+                let at = remaining.find(part) ?? return false
+                if !deep && remaining[0..at].contains("/") { return false }
+                remaining = remaining[at + part.len()..].clone()
+            }
+        }
+        return true
+    }
+    path == pattern || path.ends_with("/${pattern}")
+}
+
+// True when the framework loads the file at `path` by itself.
+pub fn Detection.is_implicit_entry(d: Detection, path: str) -> bool {
+    for pattern in d.implicit {
+        if glob_match(pattern, path) { return true }
+    }
+    let name = ground_core.paths.file_name(path)
+    if name == "" { return false }
+    for pattern in d.entries {
+        if name == pattern || glob_match(pattern, path) { return true }
+    }
+    false
+}

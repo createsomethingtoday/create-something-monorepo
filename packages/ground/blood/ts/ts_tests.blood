@@ -1,0 +1,41 @@
+namespace ground_ts
+
+test "parses typescript" {
+    provide { Abi } {
+        let t = table(TYPESCRIPT, "function f(a: string) { return a }\n")
+        assert t is .Some(_)
+        if t is .Some(v) {
+            assert v.len() % RECORD == 0
+            assert v.len() / RECORD > 5
+            let sym = v[0].to_u32() + v[1].to_u32() * 256
+            assert kind_name(TYPESCRIPT, sym) == "program"
+        }
+    }
+}
+
+test "the real parser gives the scores of the Rust engine" {
+    provide { Abi, TreeSitter } {
+        let a = "function validateEmail(email: string): boolean {\n    const regex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;\n    return regex.test(email);\n}\nexport { validateEmail };\n"
+        let b = a.replace("regex", "pattern")
+        let s = ground_core.similarity.scores(a, b, "ts")
+        assert (s.ast_similarity ?? 0.0) == 1.0
+        assert s.line_similarity == 0.6000000238418579
+        assert s.token_overlap == 0.7647058823529411
+        assert s.similarity == 0.8011764789328856
+        let other = "const config = {\n  name: \"app\",\n};\nexport default config;\n"
+        let t = ground_core.similarity.scores(a, other, "ts")
+        assert (t.ast_similarity ?? 0.0) == 0.27402712500984827
+        assert t.similarity == 0.17211085000393933
+        assert ground_core.similarity.scores(a, b, "txt").ast_similarity.is_none()
+    }
+}
+
+test "each language has a parser" {
+    provide { Abi, TreeSitter } {
+        assert ground_core.syntax.parse(ground_core.syntax.TSX, "const x = <a/>;") is .Some(_)
+        assert ground_core.syntax.parse(ground_core.syntax.JAVASCRIPT, "let x = 1") is .Some(_)
+        assert ground_core.syntax.parse(ground_core.syntax.RUST, "fn main() {}") is .Some(_)
+        assert ground_core.syntax.parse(ground_core.syntax.PYTHON, "def f():\n    pass\n") is .Some(_)
+        assert ground_core.syntax.parse(99, "x").is_none()
+    }
+}

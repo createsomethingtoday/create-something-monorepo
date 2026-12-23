@@ -1,0 +1,72 @@
+namespace ground_core.exceptions_tests
+
+// The expected values are those of the `glob` crate and of the Rust engine for the same input.
+
+fn matches(pattern: str, path: str) -> bool {
+    let p = try { ground_core.glob.compile(pattern)? } catch { ground_core.glob.Bad { .. } => return false }
+    p.matches(path)
+}
+
+fn valid(pattern: str) -> bool {
+    let ok = try ground_core.glob.compile(pattern)
+    ok.is_ok()
+}
+
+test "two stars are a whole part of the path, one star also goes through a slash" {
+    assert matches("**/tests/**", "src/tests/a.ts")
+    assert matches("**/tests/**", "tests/a.ts")
+    assert !matches("**/tests/**", "src/tests")
+    assert !matches("**/tests/**", "src/mytests/a.ts")
+    assert matches("src/*.ts", "src/deep/a.ts")
+    assert matches("src/?.ts", "src/a.ts")
+    assert !matches("src/?.ts", "src/ab.ts")
+    assert matches("src/[a-c]x[!0-9].ts", "src/bxy.ts")
+    assert !matches("src/[a-c]x[!0-9].ts", "src/bx1.ts")
+    assert matches("src/x[[]1]/*", "src/x[1]/q.ts")
+}
+
+test "a pattern with stars in a wrong place is not valid" {
+    assert !valid("***")
+    assert !valid("a**")
+    assert !valid("**a")
+    assert !valid("a[")
+    assert valid("**")
+    assert valid("a/**/b")
+}
+
+fn side(path: str, content: str) -> ground_core.exceptions.Side { ground_core.exceptions.Side { path: path.clone(), content: content.clone() } }
+
+fn text(lines: u64) -> str {
+    let out = ""
+    for i in 0..lines { out.push("const value${i} = ${i}\n") }
+    out
+}
+
+test "the default rules accept a pair by path, file name, name pair, size and re-exports" {
+    let c = ground_core.exceptions.defaults()
+    let long = text(20)
+    assert !ground_core.exceptions.accepted(c, side("src/a.ts", long), side("src/b.ts", long))
+    assert ground_core.exceptions.accepted(c, side("src/tests/a.ts", long), side("src/b.ts", long))
+    assert ground_core.exceptions.accepted(c, side("src/vite.config.ts", long), side("src/b.ts", long))
+    assert ground_core.exceptions.accepted(c, side("src/Email/x.ts", long), side("src/privacy/x.ts", long))
+    assert ground_core.exceptions.accepted(c, side("src/a.ts", text(15)), side("src/b.ts", text(3)))
+    assert !ground_core.exceptions.accepted(c, side("src/a.ts", text(16)), side("src/b.ts", text(3)))
+    let reexport = "// a\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nexport * from './a'\nexport { b } from './b'\n"
+    assert ground_core.exceptions.accepted(c, side("src/a.ts", reexport), side("src/b.ts", reexport))
+}
+
+test "a configuration with a wrong value gives the defaults" {
+    assert ground_core.exceptions.config(.Some("boilerplate_max_lines = 0x04\nignore_paths = []\n")).boilerplate_max_lines == 4
+    assert ground_core.exceptions.config(.Some("boilerplate_max_lines = 0x04\nignore_paths = []\n")).ignore_paths.len() == 0
+    assert ground_core.exceptions.config(.Some("boilerplate_max_lines = -1\nignore_paths = []\n")).ignore_paths.len() == 10
+    assert ground_core.exceptions.config(.Some("ignore_paths = \"x\"\n")).ignore_paths.len() == 10
+    assert ground_core.exceptions.config(.Some("ignore_paths = [\n")).boilerplate_max_lines == 15
+    assert ground_core.exceptions.config(.None).ignore_files.len() == 15
+}
+
+test "the smart threshold comes from the kind of the two files" {
+    assert ground_core.exceptions.smart_threshold("src/routes/api/a/+server.ts", "src/routes/api/b/+server.ts", 0.75) == 0.70
+    assert ground_core.exceptions.smart_threshold("src/lib/ui/a.ts", "src/x/b.ts", 0.5) == 0.80
+    assert ground_core.exceptions.smart_threshold("src/config/a.ts", "x/vite.config.ts", 0.5) == 0.85
+    assert ground_core.exceptions.smart_threshold("src/a.ts", "src/b.ts", 0.5) == 0.5
+}

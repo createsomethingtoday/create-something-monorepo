@@ -1,0 +1,58 @@
+namespace ground_ts
+
+extern service Abi {
+    fn parse(lang: u32, src: [u8]) -> i64 = "gts_parse";
+    fn take(mut out: [u8]) -> i64 = "gts_take";
+    fn kind_name(lang: u32, symbol: u32, mut out: [u8]) -> i64 = "gts_kind_name";
+    fn field_name(lang: u32, field: u32, mut out: [u8]) -> i64 = "gts_field_name";
+    fn chdir(path: [u8]) -> i64 = "gts_chdir";
+    fn append(path: [u8], data: [u8]) -> i64 = "gts_append";
+}
+
+// Makes `path` the working directory of the process. False when that is not possible.
+pub fn change_dir(path: str) -> bool needs { Abi } { Abi.chdir(path) == 0 }
+
+// Adds `text` to the end of a file; makes the file when there is none.
+pub fn append(path: str, text: str) -> bool needs { Abi } { Abi.append(path, text) == 0 }
+
+pub const TYPESCRIPT: u32 = 0
+pub const TSX: u32 = 1
+pub const JAVASCRIPT: u32 = 2
+pub const RUST: u32 = 3
+pub const PYTHON: u32 = 4
+
+pub const RECORD: u64 = 32
+
+// The flat table of one parse: 32 bytes for each node, in document order. `.None` when the
+// language is unknown or the parser gives no tree.
+pub fn table(lang: u32, source: str) -> Option<Vec<u8>> needs { Abi } {
+    let n = Abi.parse(lang, source)
+    if n < 0 { return .None }
+    let b = std.bytes.Bytes.zeroed(n.to_u64())
+    let _ = Abi.take(mut b.slice_mut(0, b.len()))
+    .Some(std.bytes.Bytes.into_vec(move b))
+}
+
+pub fn kind_name(lang: u32, symbol: u32) -> str needs { Abi } {
+    let b = std.bytes.Bytes.zeroed(256)
+    let n = Abi.kind_name(lang, symbol, mut b.slice_mut(0, 256))
+    if n < 0 || n > 256 { return "" }
+    let v = b.view_of()
+    std.text.from_utf8_slice(v[0..n.to_u64()]) ?? ""
+}
+
+pub fn field_name(lang: u32, id: u32) -> str needs { Abi } {
+    if id == 0 { return "" }
+    let b = std.bytes.Bytes.zeroed(256)
+    let n = Abi.field_name(lang, id, mut b.slice_mut(0, 256))
+    if n < 0 || n > 256 { return "" }
+    let v = b.view_of()
+    std.text.from_utf8_slice(v[0..n.to_u64()]) ?? ""
+}
+
+// The real parser for `ground_core`.
+pub layer TreeSitter: ground_core.syntax.Parser needs { Abi } {
+    fn table(lang: u32, source: str) -> Option<Vec<u8>> { ground_ts.table(lang, source) }
+    fn kind(lang: u32, symbol: u32) -> str { ground_ts.kind_name(lang, symbol) }
+    fn field(lang: u32, id: u32) -> str { ground_ts.field_name(lang, id) }
+}

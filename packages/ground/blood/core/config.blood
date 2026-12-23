@@ -1,0 +1,327 @@
+namespace ground_core.config
+
+// The policy file of a repository (`.ground.yml`), as the Rust engine reads it: found in the
+// directory of the analysis or above it, checked, and joined with the files it extends.
+
+pub struct Pair { a: str, b: str }
+
+pub struct Config {
+    functions: Vec<str>
+    exports: Vec<str>
+    paths: Vec<str>
+    pairs: Vec<Pair>
+    manual: Vec<str>
+    extends: Vec<str>
+    similarity: u64
+    min_lines: u64
+    max_age: Option<u64> = .None
+    format: str = "text"
+    suggestions: bool = true
+    group_by: str = "file"
+    // The policy file, or "" for the default policy.
+    source: str = ""
+}
+
+// `message` starts with "IO error: " or "Parse error: ".
+pub struct Bad { message: str }
+
+pub fn default() -> Config {
+    Config { functions: [], exports: [], paths: [], pairs: [], manual: [], extends: [], similarity: 80, min_lines: 5 }
+}
+
+fn parse_error(text: str) -> Bad { Bad { message: "Parse error: ${text}" } }
+
+fn at(path: str, text: str) -> Bad { parse_error(if path == "" { text.clone() } else { "${path}: ${text}" }) }
+
+fn found(d: ground_core.json.Doc, id: u64) -> str {
+    let k = d.kind(id)
+    if k == ground_core.json.NULL { return "unit value" }
+    if k == ground_core.json.BOOL { return "boolean `${d.raw(id)}`" }
+    if k == ground_core.json.NUMBER { return if d.raw(id).contains(".") { "floating point `${d.raw(id)}`" } else { "integer `${d.raw(id)}`" } }
+    if k == ground_core.json.STRING { return "string ${d.show(id, false)}" }
+    if k == ground_core.json.ARRAY { "sequence" } else { "map" }
+}
+
+fn one_of(names: Vec<str>) -> str {
+    if names.len() == 1 { return "`${names[0]}`" }
+    let quoted: Vec<str> = []
+    for n in names { quoted.push("`${n}`") }
+    if names.len() == 2 { return std.text.join(quoted, " or ") }
+    "one of ${std.text.join(quoted, ", ")}"
+}
+
+// The value at `name`, with nulls and missing keys as `.None`. All keys must be in `known`.
+fn fields(d: ground_core.json.Doc, id: u64, path: str, known: Vec<str>, what: str) -> bool fails { Bad } {
+    let k = d.kind(id)
+    if k == ground_core.json.NULL { return false }
+    if k != ground_core.json.OBJECT { fail at(path, "invalid type: ${found(d, id)}, expected struct ${what}") }
+    for key in d.keys(id) {
+        if !known.contains(key) { fail at(path, "unknown field `${key}`, expected ${one_of(known)}") }
+    }
+    true
+}
+
+fn field(d: ground_core.json.Doc, id: u64, name: str) -> Option<u64> {
+    let v = d.get(id, name) ?? return .None
+    .Some(v)
+}
+
+// A string. A plain number or boolean is read as its text, as `serde_yaml` does.
+fn string(d: ground_core.json.Doc, id: u64, path: str) -> str fails { Bad } {
+    let k = d.kind(id)
+    if k == ground_core.json.STRING { return d.string(id) ?? "" }
+    if k == ground_core.json.BOOL || k == ground_core.json.NUMBER { return d.source(id) }
+    fail at(path, "invalid type: ${found(d, id)}, expected a string")
+}
+
+fn strings(d: ground_core.json.Doc, object: u64, name: str, path: str) -> Vec<str> fails { Bad } {
+    let out: Vec<str> = []
+    let id = field(d, object, name) ?? return out
+    let here = if path == "" { name.clone() } else { "${path}.${name}" }
+    if d.kind(id) != ground_core.json.ARRAY { fail at(here, "invalid type: ${found(d, id)}, expected a sequence") }
+    let items = d.items(id)
+    for i in 0..items.len() { out.push(string(d, items[i], "${here}[${i}]")?) }
+    out
+}
+
+fn count(d: ground_core.json.Doc, object: u64, name: str, path: str, kind: str, default: u64) -> u64 fails { Bad } {
+    let id = field(d, object, name) ?? return default
+    let here = "${path}.${name}"
+    if d.kind(id) == ground_core.json.NUMBER && !d.raw(id).contains(".") && !d.raw(id).starts_with("-") {
+        return std.text.parse_u64(d.raw(id)) ?? fail at(here, "invalid type: ${found(d, id)}, expected ${kind}")
+    }
+    fail at(here, "invalid type: ${found(d, id)}, expected ${kind}")
+}
+
+fn variant(d: ground_core.json.Doc, object: u64, name: str, allowed: Vec<str>, default: str) -> str fails { Bad } {
+    let id = field(d, object, name) ?? return default.clone()
+    let value = string(d, id, "report.${name}")?
+    if !allowed.contains(value) { fail at("report.${name}", "unknown variant `${value}`, expected ${one_of(allowed)}") }
+    value
+}
+
+fn check_pattern(field_name: str, pattern: str, hint: bool) fails { Bad } {
+    let _ = try { ground_core.glob.compile(pattern)? } catch {
+        ground_core.glob.Bad { at: position, why } => {
+            let reason = if why == 0u8 { "wildcards are either regular `*` or recursive `**`" } else if why == 1u8 { "recursive wildcards must form a single path component" } else { "invalid range pattern" }
+            let tail = if hint { "; escape a literal opening bracket as [[]" } else { "" }
+            fail parse_error("invalid ${field_name} pattern ${std.json.encode(pattern)}: Pattern syntax error near position ${position}: ${reason}${tail}")
+        }
+    }
+}
+
+// The policy in the text of one file, checked. The files it extends are not read here.
+pub fn read(text: str) -> Config fails { Bad } {
+    let d = try { ground_core.yaml.parse(text)? } catch {
+        ground_core.yaml.Bad { line } => fail parse_error("unsupported YAML at line ${line}"),
+    }
+    let c = default()
+    let version = "1"
+    if fields(d, d.root, "", ["version", "extends", "ignore", "entry_points", "thresholds", "report"], "GroundConfig")? {
+        if field(d, d.root, "version") is .Some(v) { version = string(d, v, "version")? }
+        c.extends = strings(d, d.root, "extends", "")?
+        if field(d, d.root, "ignore") is .Some(ignore) {
+            if fields(d, ignore, "ignore", ["functions", "exports", "paths", "duplicate_pairs"], "IgnoreConfig")? {
+                c.functions = strings(d, ignore, "functions", "ignore")?
+                c.exports = strings(d, ignore, "exports", "ignore")?
+                c.paths = strings(d, ignore, "paths", "ignore")?
+                if field(d, ignore, "duplicate_pairs") is .Some(pairs) {
+                    if d.kind(pairs) != ground_core.json.ARRAY { fail at("ignore.duplicate_pairs", "invalid type: ${found(d, pairs)}, expected a sequence") }
+                    let items = d.items(pairs)
+                    for i in 0..items.len() {
+                        let here = "ignore.duplicate_pairs[${i}]"
+                        if d.kind(items[i]) != ground_core.json.ARRAY { fail at(here, "invalid type: ${found(d, items[i])}, expected an array of length 2") }
+                        let two = d.items(items[i])
+                        if two.len() < 2 { fail at(here, "invalid length ${two.len()}, expected an array of length 2") }
+                        if two.len() > 2 { fail at(here, "invalid length ${two.len()}, expected sequence of 2 elements") }
+                        c.pairs.push(Pair { a: string(d, two[0], "${here}[0]")?, b: string(d, two[1], "${here}[1]")? })
+                    }
+                }
+            }
+        }
+        if field(d, d.root, "entry_points") is .Some(entries) {
+            if fields(d, entries, "entry_points", ["manual"], "EntryPointConfig")? { c.manual = strings(d, entries, "manual", "entry_points")? }
+        }
+        if field(d, d.root, "thresholds") is .Some(thresholds) {
+            if fields(d, thresholds, "thresholds", ["duplicate_similarity", "min_function_lines", "max_dead_export_age_days"], "ThresholdConfig")? {
+                c.similarity = count(d, thresholds, "duplicate_similarity", "thresholds", "u32", 80)?
+                c.min_lines = count(d, thresholds, "min_function_lines", "thresholds", "usize", 5)?
+                if field(d, thresholds, "max_dead_export_age_days") is .Some(age) {
+                    if d.kind(age) != ground_core.json.NULL { c.max_age = .Some(count(d, thresholds, "max_dead_export_age_days", "thresholds", "u32", 0)?) }
+                }
+            }
+        }
+        if field(d, d.root, "report") is .Some(report) {
+            if fields(d, report, "report", ["format", "include_suggestions", "group_by"], "ReportConfig")? {
+                c.format = variant(d, report, "format", ["text", "markdown", "json"], "text")?
+                c.group_by = variant(d, report, "group_by", ["file", "type", "severity", "package", "app"], "file")?
+                if field(d, report, "include_suggestions") is .Some(flag) {
+                    if d.kind(flag) != ground_core.json.BOOL { fail at("report.include_suggestions", "invalid type: ${found(d, flag)}, expected a boolean") }
+                    c.suggestions = d.raw(flag) == "true"
+                }
+            }
+        }
+    }
+    if version != "1" { fail parse_error("unsupported version ${std.json.encode(version)}; expected \"1\"") }
+    if c.similarity > 100 { fail parse_error("thresholds.duplicate_similarity must be between 0 and 100; got ${c.similarity}") }
+    for p in c.paths { check_pattern("ignore.paths", p, true)? }
+    for p in c.functions { check_pattern("ignore.functions", p, true)? }
+    for p in c.exports { check_pattern("ignore.exports", p, true)? }
+    for pair in c.pairs {
+        for p in [pair.a.clone(), pair.b.clone()] {
+            if p.contains("*") || p.contains("?") { check_pattern("ignore.duplicate_pairs", p, false)? }
+        }
+    }
+    c
+}
+
+fn exists(path: str) -> bool needs { ground_core.host.Host } { ground_core.host.Host.entry_kind(path) != ground_core.host.NONE }
+
+fn dedup(list: Vec<str>) -> Vec<str> {
+    let sorted = list.clone()
+    sorted.sort()
+    let out: Vec<str> = []
+    for s in sorted {
+        if out.len() == 0 || out[out.len() - 1] != s { out.push(s.clone()) }
+    }
+    out
+}
+
+// The policy of the file at `path`, joined with the files it extends.
+pub fn load(path: str, depth: u64) -> Config needs { ground_core.host.Host } fails { Bad } {
+    if depth > 10 { fail parse_error("Config extends depth exceeded 10 (circular reference?)") }
+    if !exists(path) { fail Bad { message: "IO error: configuration does not exist: ${path}" } }
+    let got = ground_core.host.Host.read(path)
+    if got.error != "" { fail Bad { message: "IO error: ${got.error}" } }
+    let c = read(got.text)?
+    if c.extends.len() == 0 { return c }
+    let base = ground_core.paths.parent(path) ?? "."
+    for extend in c.extends {
+        let other_path = ground_core.paths.join(base, extend)
+        if !exists(other_path) { fail Bad { message: "IO error: extended configuration does not exist: ${other_path}" } }
+        let other = load(other_path, depth + 1)?
+        for s in other.functions { c.functions.push(s.clone()) }
+        for s in other.exports { c.exports.push(s.clone()) }
+        for s in other.paths { c.paths.push(s.clone()) }
+        for p in other.pairs { c.pairs.push(Pair { a: p.a.clone(), b: p.b.clone() }) }
+        for s in other.manual { c.manual.push(s.clone()) }
+        c.functions = dedup(c.functions)
+        c.exports = dedup(c.exports)
+        c.paths = dedup(c.paths)
+        c.manual = dedup(c.manual)
+    }
+    c.extends = []
+    c
+}
+
+// The policy for an analysis that starts at `start`: the first policy file in its directory or
+// above it. The default policy when there is none.
+pub fn load_for_path(start: str) -> Config needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Bad } {
+    let current = if ground_core.connectivity.Tree.kind(start) == ground_core.connectivity.FILE { ground_core.paths.parent(start) ?? start.clone() }
+        else if start.starts_with("/") { start.clone() }
+        else { ground_core.paths.join(ground_core.host.Host.cwd(), start) }
+    if ground_core.environment.Paths.resolve(current) is .Some(real) { current = real }
+    for dir in ground_core.paths.ancestors(current) {
+        for name in [".ground.yml", ".ground.yaml", "ground.yml", "ground.yaml"] {
+            let candidate = ground_core.paths.join(dir, name)
+            if ground_core.connectivity.Tree.kind(candidate) != 0u8 {
+                let c = load(candidate, 0)?
+                c.source = candidate
+                return c
+            }
+        }
+    }
+    default()
+}
+
+fn matches(pattern: str, text: str) -> bool {
+    let p = try { ground_core.glob.compile(pattern)? } catch { ground_core.glob.Bad { .. } => return false }
+    p.matches(text)
+}
+
+fn ignored(patterns: Vec<str>, name: str) -> bool {
+    for pattern in patterns {
+        if pattern.contains("*") {
+            if matches(pattern, name) { return true }
+        } else if pattern == name { return true }
+    }
+    false
+}
+
+pub fn Config.ignores_function(c: Config, name: str) -> bool { ignored(c.functions, name) }
+pub fn Config.ignores_export(c: Config, name: str) -> bool { ignored(c.exports, name) }
+
+pub fn Config.ignores_path(c: Config, path: str) -> bool {
+    for pattern in c.paths {
+        if matches(pattern, path) { return true }
+    }
+    false
+}
+
+pub fn Config.ignores_pair(c: Config, a: str, b: str) -> bool {
+    for pair in c.pairs {
+        if (pair.a == a && pair.b == b) || (pair.a == b && pair.b == a) { return true }
+        if (a.ends_with(pair.a) && b.ends_with(pair.b)) || (a.ends_with(pair.b) && b.ends_with(pair.a)) { return true }
+        if pair.a.contains("*") || pair.b.contains("*") {
+            let pa = try { ground_core.glob.compile(pair.a)? } catch { ground_core.glob.Bad { .. } => continue }
+            let pb = try { ground_core.glob.compile(pair.b)? } catch { ground_core.glob.Bad { .. } => continue }
+            if (pa.matches(a) && pb.matches(b)) || (pa.matches(b) && pb.matches(a)) { return true }
+        }
+    }
+    false
+}
+
+// True when `path` is a manual entry point of the analysis at `root`.
+pub fn Config.is_manual_entry(c: Config, root: str, path: str) -> bool {
+    let relative = ground_core.paths.strip_prefix(path, root) ?? return false
+    for entry in c.manual {
+        if entry == "" || entry.contains("*") || entry.contains("?") { continue }
+        if std.text.split(entry, "/").contains("..") { continue }
+        let trimmed = entry.clone()
+        while trimmed.starts_with("./") { trimmed = trimmed[2..].clone() }
+        if trimmed == relative { return true }
+    }
+    false
+}
+
+pub fn Config.threshold(c: Config) -> f64 { c.similarity.to_f64() / 100.0 }
+
+// The policy as the Rust engine writes it to JSON; the policy hash is the SHA-256 of this text.
+pub fn Config.policy_json(c: Config) -> str {
+    let d = ground_core.json.new()
+    d.ordered = true
+    let root = d.object()
+    d.put_text(root, "version", "1")
+    let extends = d.texts(c.extends)
+    d.put(root, "extends", extends)
+    let ignore = d.object()
+    let functions = d.texts(c.functions)
+    d.put(ignore, "functions", functions)
+    let exports = d.texts(c.exports)
+    d.put(ignore, "exports", exports)
+    let paths = d.texts(c.paths)
+    d.put(ignore, "paths", paths)
+    let pairs: Vec<u64> = []
+    for p in c.pairs {
+        let two: Vec<str> = [p.a.clone(), p.b.clone()]
+        pairs.push(d.texts(two))
+    }
+    let pair_list = d.array(pairs)
+    d.put(ignore, "duplicate_pairs", pair_list)
+    d.put(root, "ignore", ignore)
+    let entries = d.object()
+    let manual = d.texts(c.manual)
+    d.put(entries, "manual", manual)
+    d.put(root, "entry_points", entries)
+    let thresholds = d.object()
+    d.put_count(thresholds, "duplicate_similarity", c.similarity)
+    d.put_count(thresholds, "min_function_lines", c.min_lines)
+    if c.max_age is .Some(days) { d.put_count(thresholds, "max_dead_export_age_days", days) } else { d.put_null(thresholds, "max_dead_export_age_days") }
+    d.put(root, "thresholds", thresholds)
+    let report = d.object()
+    d.put_text(report, "format", c.format)
+    d.put_bool(report, "include_suggestions", c.suggestions)
+    d.put_text(report, "group_by", c.group_by)
+    d.put(root, "report", report)
+    d.show(root, false)
+}

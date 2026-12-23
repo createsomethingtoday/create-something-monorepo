@@ -1,0 +1,6 @@
+/// Ground core: the computations and the claim rules. No FFI and no host access of its own.
+Package {
+    name: "ground_core"
+    version: "0.1.0"
+    caps: []
+}

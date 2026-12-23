@@ -1,0 +1,8 @@
+// The program root of `ground-mcp`. All behavior is in `ground_cli` (cli/mcp.blood).
+namespace ground_mcp
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.sys.FsSys, ground_ts.Abi } {
+        ground_cli.mcp_run(std.os.args())
+    }
+}

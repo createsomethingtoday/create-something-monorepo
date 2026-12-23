@@ -1,0 +1,226 @@
+namespace ground_core.tree
+
+// A syntax tree as a list of nodes in document order, with the parent of each node and the end
+// of its subtree. Also the TypeScript parse of the Rust engine, which repairs one grammar gap.
+
+pub struct N {
+    kind: str
+    // The field of this node in its parent. "" when it has none.
+    field: str
+    named: bool
+    has_error: bool
+    start: u64
+    end: u64
+    // The line of the start. The first line is 0.
+    row: u64
+    // The index of the parent. The root has its own index.
+    parent: u64
+    // The index of the first node after the subtree of this node.
+    after: u64
+}
+
+pub struct Tree { nodes: Vec<N> }
+
+fn u16_at(t: [u8], i: u64) -> u32 { t[i].to_u32() + t[i + 1].to_u32() * 256 }
+fn u32_at(t: [u8], i: u64) -> u64 {
+    t[i].to_u64() + t[i + 1].to_u64() * 256 + t[i + 2].to_u64() * 65536 + t[i + 3].to_u64() * 16777216
+}
+
+pub fn build(lang: u32, source: str) -> Option<Tree> needs { ground_core.syntax.Parser } {
+    let got = ground_core.syntax.Parser.table(lang, source)
+    let .Some(table) = got else { return .None }
+    let kinds: Map<u32, str> = Map.new()
+    let fields: Map<u32, str> = Map.new()
+    let nodes: Vec<N> = Vec.with_capacity(table.len() / 32)
+    let depths: Vec<u64> = Vec.with_capacity(table.len() / 32)
+    let open: Vec<u64> = []
+    let i: u64 = 0
+    while i + 32 <= table.len() {
+        let at = nodes.len()
+        let symbol = u16_at(table, i)
+        let flags = u16_at(table, i + 2)
+        let field = u16_at(table, i + 4)
+        let depth = u32_at(table, i + 8)
+        if !kinds.contains(symbol) { kinds.insert(symbol, ground_core.syntax.Parser.kind(lang, symbol)) }
+        if !fields.contains(field) { fields.insert(field, ground_core.syntax.Parser.field(lang, field)) }
+        while open.len() > 0 && depths[open[open.len() - 1]] >= depth {
+            nodes[open[open.len() - 1]].after = at
+            let _ = open.pop() ?? 0
+        }
+        nodes.push(N {
+            kind: kinds.lookup(symbol) ?? ""
+            field: fields.lookup(field) ?? ""
+            named: flags % 2 == 1
+            has_error: (flags / 16) % 2 == 1
+            start: u32_at(table, i + 12)
+            end: u32_at(table, i + 16)
+            row: u32_at(table, i + 28)
+            parent: if open.len() > 0 { open[open.len() - 1] } else { at }
+            after: at + 1
+        })
+        depths.push(depth)
+        open.push(at)
+        i = i + 32
+    }
+    for j in open { nodes[j].after = nodes.len() }
+    if nodes.len() == 0 { return .None }
+    .Some(Tree { nodes: nodes })
+}
+
+pub fn Tree.children(t: Tree, i: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let j = i + 1
+    while j < t.nodes[i].after {
+        out.push(j)
+        j = t.nodes[j].after
+    }
+    out
+}
+
+// The first child with the field `name`.
+pub fn Tree.field(t: Tree, i: u64, name: str) -> Option<u64> {
+    let j = i + 1
+    while j < t.nodes[i].after {
+        if t.nodes[j].field == name { return .Some(j) }
+        j = t.nodes[j].after
+    }
+    .None
+}
+
+pub fn Tree.kind_of_field(t: Tree, i: u64, name: str) -> str {
+    if t.field(i, name) is .Some(j) { t.nodes[j].kind.clone() } else { "" }
+}
+
+pub fn Tree.text(t: Tree, source: str, i: u64) -> str { source[t.nodes[i].start..t.nodes[i].end].clone() }
+
+pub fn Tree.has_error(t: Tree) -> bool { t.nodes[0].has_error }
+
+// The line of a byte position. The first line is 1.
+pub fn line_at(source: str, position: u64) -> u64 {
+    let line: u64 = 1
+    for i in 0..position {
+        if source.byte(i) == 10u8 { line = line + 1 }
+    }
+    line
+}
+
+// `text` with each byte that is not a line end changed to a space.
+pub fn blank(text: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        b.push_byte(if c == 10u8 || c == 13u8 { c } else { 32u8 })
+    }
+    b.to_str() ?? ""
+}
+
+@derive(Copy)
+struct Span { start: u64, end: u64 }
+
+// True when the call `i` is `import("text")` with one string argument and no error.
+fn import_call(t: Tree, i: u64) -> bool {
+    let n = t.nodes[i]
+    if n.kind != "call_expression" || n.has_error || t.kind_of_field(i, "function") != "import" { return false }
+    let .Some(arguments) = t.field(i, "arguments") else { return false }
+    let count: u64 = 0
+    let ok = true
+    for a in t.children(arguments) {
+        let x = t.nodes[a]
+        if !x.named || x.kind == "comment" { continue }
+        count = count + 1
+        if x.kind != "string" || x.has_error { ok = false }
+    }
+    ok && count == 1
+}
+
+fn same(found: Option<u64>, i: u64) -> bool { if found is .Some(j) { j == i } else { false } }
+
+// The `import("x")` calls that are the object of a member chain in a type position.
+fn type_import_spans(t: Tree) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for i in 0..t.nodes.len() {
+        if !t.nodes[i].named || !import_call(t, i) { continue }
+        let member = i
+        while t.nodes[member].parent != member {
+            let parent = t.nodes[member].parent
+            if t.nodes[parent].kind != "member_expression" || !same(t.field(parent, "object"), member) { break }
+            member = parent
+        }
+        let parent = t.nodes[member].parent
+        if parent == member || member == i { continue }
+        let kind = t.nodes[parent].kind
+        if kind == "type_annotation" || (kind == "type_alias_declaration" && same(t.field(parent, "value"), member)) {
+            out.push(Span { start: t.nodes[i].start, end: t.nodes[i].end })
+        }
+    }
+    out
+}
+
+fn typeof_import_spans(t: Tree) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for i in 0..t.nodes.len() {
+        if !t.nodes[i].named || !import_call(t, i) { continue }
+        let parent = t.nodes[i].parent
+        if parent == i || t.nodes[parent].kind != "unary_expression" || t.kind_of_field(parent, "operator") != "typeof" { continue }
+        out.push(Span { start: t.nodes[i].start, end: t.nodes[i].end })
+    }
+    out
+}
+
+fn is_call_type_query(t: Tree, start: u64) -> bool {
+    // The deepest node that holds the byte at `start`.
+    let found: u64 = t.nodes.len()
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].start <= start && t.nodes[i].end >= start + 1 { found = i }
+    }
+    if found == t.nodes.len() { return false }
+    let id = t.nodes[found]
+    if id.kind != "identifier" || id.start != start || id.end != start + 1 { return false }
+    let node = id.parent
+    if node == found || t.nodes[node].kind != "type_query" { return false }
+    while t.nodes[node].parent != node {
+        let parent = t.nodes[node].parent
+        let kind = t.nodes[parent].kind
+        if t.nodes[node].kind == "type_arguments" && kind == "call_expression" {
+            return !t.nodes[parent].has_error && same(t.field(parent, "type_arguments"), node) && t.field(parent, "arguments").is_some()
+        }
+        if kind == "statement_block" || kind == "program" || kind == "binary_expression" || kind == "arguments" { return false }
+        node = parent
+    }
+    false
+}
+
+// `text` with the span changed to `I` and spaces: an identifier in place of the import call.
+fn project(text: str, source: str, s: Span) -> str {
+    "${text[0..s.start]}I${blank(source[s.start + 1..s.end].clone())}${text[s.end..text.len()]}"
+}
+
+// The TypeScript parse. The grammar cannot attach type arguments to a member of an import type
+// (`import('svelte').Snippet<[string]>`). For a tree with errors only, each such import call
+// in a type position is changed to an identifier and the whole text is parsed again. The
+// caller refuses each error that stays.
+pub fn typescript(lang: u32, source: str) -> Option<Tree> needs { ground_core.syntax.Parser } {
+    let tree = build(lang, source) ?? return .None
+    let projected = source.clone()
+    while tree.has_error() {
+        let spans = type_import_spans(tree)
+        if spans.len() == 0 {
+            let recovered = false
+            for s in typeof_import_spans(tree) {
+                let trial = project(projected, source, s)
+                let candidate = build(lang, trial) ?? return .None
+                if is_call_type_query(candidate, s.start) {
+                    projected = trial
+                    tree = candidate
+                    recovered = true
+                    break
+                }
+            }
+            if recovered { continue }
+            break
+        }
+        for s in spans { projected = project(projected, source, s) }
+        tree = build(lang, projected) ?? return .None
+    }
+    .Some(tree)
+}

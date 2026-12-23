@@ -1,0 +1,215 @@
+namespace ground_core.claims
+
+// The claim gate: a claim is made from evidence, or it is refused. There is no other way to
+// make a `DryViolation`.
+
+pub const DRY_SIMILARITY: f64 = 0.80
+pub const RAMS_MIN_USAGE: u64 = 1
+pub const HEIDEGGER_MIN_CONNECTIONS: u64 = 1
+
+pub enum Rejected {
+    NoEvidence { claim_type: str, suggestion: str }
+    BelowThreshold { actual: f64, required: f64 }
+    EvidenceContradicts { reason: str }
+    StaleEvidence { reason: str }
+}
+
+pub fn Rejected.text(r: Rejected) -> str {
+    match r {
+        Rejected.NoEvidence { claim_type, suggestion } => "No evidence found for ${claim_type}. ${suggestion}",
+        Rejected.BelowThreshold { actual, required } => {
+            let s = "Evidence below threshold: "
+            std.text.push_f64_ties_even(mut s, actual, 2)
+            s.push(" < ")
+            std.text.push_f64_ties_even(mut s, required, 2)
+            s
+        },
+        Rejected.EvidenceContradicts { reason } => "Evidence contradicts claim: ${reason}",
+        Rejected.StaleEvidence { reason } => "Evidence is stale: ${reason}. Recompute the evidence before making this claim",
+    }
+}
+
+pub struct DryViolation {
+    priv id: str
+    file_a: str
+    file_b: str
+    similarity: f64
+    reason: str
+    evidence_id: str
+    claimed_at: str
+}
+
+pub fn DryViolation.id(c: DryViolation) -> str { c.id.clone() }
+
+// A path as Rust writes it with `{:?}`: in quotes, with escapes.
+pub fn quoted(path: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(34u8)
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c == 34u8 { out.push_str("\\\"") }
+        else if c == 92u8 { out.push_str("\\\\") }
+        else if c == 10u8 { out.push_str("\\n") }
+        else if c == 13u8 { out.push_str("\\r") }
+        else if c == 9u8 { out.push_str("\\t") }
+        else { out.push_byte(c) }
+    }
+    out.push_byte(34u8)
+    out.to_str() ?? ""
+}
+
+fn abs(x: f64) -> f64 { if x < 0.0 { 0.0 - x } else { x } }
+
+fn same_option(a: Option<f64>, b: Option<f64>) -> bool {
+    if a is .Some(x) {
+        if b is .Some(y) { x == y } else { false }
+    } else { b.is_none() }
+}
+
+// The files as they are now: the computation done again, and the hash of each file.
+pub struct Current {
+    scores: ground_core.similarity.Scores
+    hash_a: str
+    hash_b: str
+}
+
+// What the caller asks for, with the id and the time for the new claim.
+pub struct Request {
+    file_a: str
+    file_b: str
+    reason: str
+    claim_id: str
+    claimed_at: str
+}
+
+// The decision for a duplicate claim. `stored` is the evidence in the registry for this pair
+// of files.
+pub fn dry_violation(stored: Option<ground_core.evidence.Similarity>, now: Current, ask: Request) -> DryViolation fails { Rejected } {
+    let .Some(evidence) = stored else {
+        fail Rejected.NoEvidence {
+            claim_type: "DRY violation"
+            suggestion: "Run: ground compare ${quoted(ask.file_a)} ${quoted(ask.file_b)}"
+        }
+    }
+    let epsilon: f64 = 2.220446049250313e-16
+    let hashes_match = (now.hash_a == evidence.hash_a && now.hash_b == evidence.hash_b)
+        || (now.hash_a == evidence.hash_b && now.hash_b == evidence.hash_a)
+    let same_numbers = abs(now.scores.similarity - evidence.similarity) < epsilon
+        && abs(now.scores.token_overlap - evidence.token_overlap) < epsilon
+        && abs(now.scores.line_similarity - evidence.line_similarity) < epsilon
+        && same_option(now.scores.ast_similarity, evidence.ast_similarity)
+    if !hashes_match || !same_numbers {
+        fail Rejected.StaleEvidence {
+            reason: "content or current-engine computation changed for ${quoted(ask.file_a)} or ${quoted(ask.file_b)}"
+        }
+    }
+    if evidence.similarity < DRY_SIMILARITY {
+        fail Rejected.BelowThreshold { actual: evidence.similarity, required: DRY_SIMILARITY }
+    }
+    DryViolation {
+        id: ask.claim_id.clone()
+        file_a: evidence.file_a.clone()
+        file_b: evidence.file_b.clone()
+        similarity: evidence.similarity
+        reason: ask.reason.clone()
+        evidence_id: evidence.id.clone()
+        claimed_at: ask.claimed_at.clone()
+    }
+}
+
+pub struct NoExistence {
+    priv id: str
+    symbol: str
+    usage_count: u64
+    reason: str
+    evidence_id: str
+    claimed_at: str
+}
+
+pub fn NoExistence.id(c: NoExistence) -> str { c.id.clone() }
+
+pub fn no_usage_evidence(symbol: str) -> Rejected {
+    Rejected.NoEvidence { claim_type: "existence", suggestion: "Run: ground count uses ${symbol}" }
+}
+
+// What the caller asks for in a dead-code or orphan claim, with the id and the time for the new claim.
+pub struct ClaimRequest {
+    reason: str
+    claim_id: str
+    claimed_at: str
+}
+
+fn same_locations(a: Vec<ground_core.usage.Location>, b: Vec<ground_core.usage.Location>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if !a[i].same(b[i]) { return false }
+    }
+    true
+}
+
+// The decision for a dead-code claim. `stored` is the newest use count in the registry for
+// the symbol. `now` is the search done again on the same path.
+pub fn no_existence(stored: ground_core.evidence.Usage, now: Vec<ground_core.usage.Location>, ask: ClaimRequest) -> NoExistence fails { Rejected } {
+    let current = ground_core.usage.counts(now)
+    let was = stored.counts
+    let same = current.total == was.total && current.definitions == was.definitions
+        && current.usages == was.usages && current.type_only == was.type_only
+        && same_locations(now, stored.locations)
+    if !same {
+        fail Rejected.StaleEvidence {
+            reason: "search results changed for '${stored.symbol}' under ${quoted(stored.search_path)}"
+        }
+    }
+    if was.usages >= RAMS_MIN_USAGE {
+        fail Rejected.EvidenceContradicts {
+            reason: "'${stored.symbol}' has ${was.usages} actual usages (plus ${was.definitions} definitions), which meets the minimum of ${RAMS_MIN_USAGE}"
+        }
+    }
+    NoExistence {
+        id: ask.claim_id.clone()
+        symbol: stored.symbol.clone()
+        usage_count: was.usages
+        reason: ask.reason.clone()
+        evidence_id: stored.id.clone()
+        claimed_at: ask.claimed_at.clone()
+    }
+}
+
+pub struct NoConnection {
+    priv id: str
+    module_path: str
+    connection_count: u64
+    reason: str
+    evidence_id: str
+    claimed_at: str
+}
+
+pub fn NoConnection.id(c: NoConnection) -> str { c.id.clone() }
+
+// `module` is the path as the caller gave it.
+pub fn no_connectivity_evidence(module: str) -> Rejected {
+    Rejected.NoEvidence { claim_type: "disconnection", suggestion: "Run: ground check connections ${quoted(module)}" }
+}
+
+// The decision for an orphan claim. `stored` is the newest analysis in the registry for the
+// module. `now` is the analysis done again. `module` is the path as the caller gave it.
+pub fn no_connection(stored: ground_core.evidence.Connectivity, now: ground_core.connectivity.Connections, module: str, ask: ClaimRequest) -> NoConnection fails { Rejected } {
+    let was = stored.connections
+    if !now.same(was) {
+        fail Rejected.StaleEvidence { reason: "connectivity changed for ${quoted(module)}" }
+    }
+    let total = was.total()
+    if total >= HEIDEGGER_MIN_CONNECTIONS {
+        fail Rejected.EvidenceContradicts {
+            reason: "'${stored.module_path}' has ${total} connections (${was.imported_by.len()} in, ${was.imports.len()} out), meeting minimum of ${HEIDEGGER_MIN_CONNECTIONS}"
+        }
+    }
+    NoConnection {
+        id: ask.claim_id.clone()
+        module_path: stored.module_path.clone()
+        connection_count: total
+        reason: ask.reason.clone()
+        evidence_id: stored.id.clone()
+        claimed_at: ask.claimed_at.clone()
+    }
+}

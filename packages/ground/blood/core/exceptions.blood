@@ -1,0 +1,138 @@
+namespace ground_core.exceptions
+
+// The duplicate findings that are accepted: by path, by file name, by a pair of names, or
+// because the two files are small or only re-export. The rules and the defaults are those of
+// the Rust engine.
+
+pub struct Config {
+    ignore_paths: Vec<str>
+    ignore_files: Vec<str>
+    acceptable_patterns: Vec<str>
+    boilerplate_max_lines: u64
+    small_file_max_bytes: u64
+}
+
+pub fn defaults() -> Config {
+    Config {
+        ignore_paths: ["**/test/**", "**/tests/**", "**/__tests__/**", "**/fixtures/**", "**/__fixtures__/**", "**/__mocks__/**", "**/examples/**", "**/generated/**", "**/dist/**", "**/.svelte-kit/**"]
+        ignore_files: ["vite.config.ts", "vite.config.js", "svelte.config.js", "tailwind.config.js", "tailwind.config.ts", "postcss.config.js", "postcss.config.cjs", "tsconfig.json", "mdsvex.config.js", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", ".prettierrc", ".eslintrc.js", ".eslintrc.cjs"]
+        acceptable_patterns: ["TableBody:TableHeader", "TableHead:TableCell", "CardContent:CardHeader", "CardHeader:CardFooter", "archive:rollback", "archive:restore", "privacy:email", "privacy:notifications", "email:notifications"]
+        boilerplate_max_lines: 15
+        small_file_max_bytes: 300
+    }
+}
+
+@derive(Copy)
+struct Wrong {}
+
+fn strings(doc: ground_core.toml.Doc, key: str, move default: Vec<str>) -> Vec<str> fails { Wrong } {
+    let .Some(v) = doc.get(ground_core.toml.ROOT, key) else { return default }
+    let .Array { items } = v else { fail Wrong {} }
+    let out: Vec<str> = []
+    for item in items {
+        let .Str { value } = item else { fail Wrong {} }
+        out.push(value.clone())
+    }
+    out
+}
+
+fn count(doc: ground_core.toml.Doc, key: str, default: u64) -> u64 fails { Wrong } {
+    let .Some(v) = doc.get(ground_core.toml.ROOT, key) else { return default }
+    v.count() ?? fail Wrong {}
+}
+
+fn read(text: str) -> Config fails { Wrong, ground_core.toml.Bad } {
+    let doc = ground_core.toml.parse(text)?
+    let d = defaults()
+    Config {
+        ignore_paths: strings(doc, "ignore_paths", move d.ignore_paths)?
+        ignore_files: strings(doc, "ignore_files", move d.ignore_files)?
+        acceptable_patterns: strings(doc, "acceptable_patterns", move d.acceptable_patterns)?
+        boilerplate_max_lines: count(doc, "boilerplate_max_lines", d.boilerplate_max_lines)?
+        small_file_max_bytes: count(doc, "small_file_max_bytes", d.small_file_max_bytes)?
+    }
+}
+
+// The configuration from the text of `.ground/config.toml`. A file that is not valid, or that
+// has a value of the wrong type, gives the defaults.
+pub fn config(text: Option<str>) -> Config {
+    let .Some(t) = text else { return defaults() }
+    try { read(t)? } catch {
+        Wrong {} => defaults(),
+        ground_core.toml.Bad { .. } => defaults(),
+    }
+}
+
+fn name_of(path: str) -> str { ground_core.monorepo.file_name_or(path, "") }
+
+fn reexport_only(content: str) -> bool {
+    let kept: u64 = 0
+    for raw in ground_core.connectivity.lines(content) {
+        let line = ground_core.usage.trim(raw)
+        if line == "" || line.starts_with("//") || line.starts_with("/*") || line.starts_with("*") { continue }
+        kept = kept + 1
+        if !(line.starts_with("export ") || line.starts_with("export{") || line.starts_with("export type") || line.starts_with("export *") || line.starts_with("module.exports") || line.ends_with("*/")) { return false }
+    }
+    kept > 0 && kept <= 10
+}
+
+// One file of a pair: the path as found and the text ("" when it cannot be read).
+pub struct Side { path: str, content: str }
+
+// True when the pair is accepted and is not a finding.
+pub fn accepted(c: Config, a: Side, b: Side) -> bool {
+    let file_a = a.path
+    let file_b = b.path
+    let content_a = a.content
+    let content_b = b.content
+    for text in c.ignore_paths {
+        let pattern = try { ground_core.glob.compile(text)? } catch { ground_core.glob.Bad { .. } => continue }
+        if pattern.matches(file_a) || pattern.matches(file_b) { return true }
+    }
+    let name_a = name_of(file_a)
+    let name_b = name_of(file_b)
+    for name in c.ignore_files {
+        if name_a == name || name_b == name { return true }
+    }
+    let low_a = std.text.lower(file_a)
+    let low_b = std.text.lower(file_b)
+    for pair in c.acceptable_patterns {
+        let colon = pair.find(":") ?? continue
+        let left = std.text.lower(pair[0..colon].clone())
+        let right = std.text.lower(pair[colon + 1..pair.len()].clone())
+        if (low_a.contains(left) && low_b.contains(right)) || (low_a.contains(right) && low_b.contains(left)) { return true }
+    }
+    let lines_a = ground_core.connectivity.lines(content_a).len()
+    let lines_b = ground_core.connectivity.lines(content_b).len()
+    if lines_a <= c.boilerplate_max_lines && lines_b <= c.boilerplate_max_lines { return true }
+    reexport_only(content_a) && reexport_only(content_b)
+}
+
+@derive(Copy, Eq)
+enum Kind { Ui, Api, Configuration, Shared, Default }
+
+fn kind_of(path: str) -> Kind {
+    let p = std.text.lower(path)
+    if p.contains("/components/ui/") || p.contains("/lib/ui/") || p.contains("/ui/components/") { return .Ui }
+    if p.contains("/routes/api/") || p.contains("/api/") || p.contains("+server.ts") || p.contains("+server.js") { return .Api }
+    if p.contains("/config/") || p.contains(".config.") || p.ends_with("config.ts") || p.ends_with("config.js") { return .Configuration }
+    if p.contains("/lib/") || p.contains("/utils/") || p.contains("/shared/") || p.contains("/common/") { return .Shared }
+    .Default
+}
+
+// The threshold for a pair from the kind of each file.
+pub fn smart_threshold(file_a: str, file_b: str, default: f64) -> f64 {
+    let a = kind_of(file_a)
+    let b = kind_of(file_b)
+    if a == b && a != Kind.Default {
+        return match a {
+            .Ui => 0.80,
+            .Api => 0.70,
+            .Configuration => 0.85,
+            _ => 0.75,
+        }
+    }
+    if a == Kind.Ui || b == Kind.Ui { return 0.80 }
+    if a == Kind.Api || b == Kind.Api { return 0.70 }
+    default
+}

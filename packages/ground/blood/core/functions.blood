@@ -1,0 +1,449 @@
+namespace ground_core.functions
+
+// Duplicate functions (the function level of DRY): the named functions of a file, the
+// normalized text of each, and the pairs with the same name in different files. The rules are
+// those of the Rust engine, line for line.
+
+pub struct Function {
+    name: str
+    normalized_body: str
+    source: str
+    start_line: u64
+    end_line: u64
+    parameters: Vec<str>
+    return_type: Option<str>
+    is_exported: bool
+    is_async: bool
+}
+
+// Why a file gives no functions. The text is that of the Rust engine.
+pub struct ParseError { message: str }
+
+// ---- Svelte
+
+fn tag_end(source: str, start: u64) -> Option<u64> {
+    let quote: u8 = 0u8
+    for i in start + 1..source.len() {
+        let b = source.byte(i)
+        if quote != 0u8 {
+            if b == quote { quote = 0u8 }
+        } else if b == 39u8 || b == 34u8 {
+            quote = b
+        } else if b == 62u8 {
+            return .Some(i + 1)
+        }
+    }
+    .None
+}
+
+fn tag_is(opening: str, name: str) -> bool {
+    if !opening.starts_with("<${name}") { return false }
+    let at = name.len() + 1
+    if at >= opening.len() { return false }
+    opening.byte(at) == 62u8 || ground_core.tokens.is_space(std.text.decode_char(opening, at).c)
+}
+
+fn space_byte(c: u8) -> bool { c == 32u8 || (c >= 9u8 && c <= 13u8) }
+
+fn trim_bytes(s: str) -> str {
+    let a: u64 = 0
+    let b = s.len()
+    while a < b && space_byte(s.byte(a)) { a = a + 1 }
+    while b > a && space_byte(s.byte(b - 1)) { b = b - 1 }
+    s[a..b].clone()
+}
+
+// The position of the first space, or of `=`, at or after `from`. The length when there is none.
+fn name_end(s: str, from: u64, equals: bool) -> u64 {
+    let i = from
+    while i < s.len() && !space_byte(s.byte(i)) && !(equals && s.byte(i) == 61u8) { i = i + 1 }
+    i
+}
+
+// A script tag for the module: the attribute `module`, or `context="module"`.
+fn is_module_script(opening: str) -> bool {
+    let rest = opening.clone()
+    while rest.starts_with("<script") { rest = rest[7..rest.len()].clone() }
+    while rest.ends_with(">") { rest = rest[0..rest.len() - 1].clone() }
+    rest = trim_bytes(rest)
+    while rest != "" {
+        let end = name_end(rest, 0, true)
+        let name = rest[0..end].clone()
+        rest = trim_bytes(rest[end..rest.len()])
+        let has_value = false
+        let value = ""
+        if rest.starts_with("=") {
+            has_value = true
+            rest = trim_bytes(rest[1..rest.len()])
+            let q: u8 = if rest == "" { 0u8 } else { rest.byte(0) }
+            if q == 39u8 || q == 34u8 {
+                rest = rest[1..rest.len()].clone()
+                let stop = rest.find(if q == 39u8 { "'" } else { "\"" }) ?? rest.len()
+                value = rest[0..stop].clone()
+                rest = if stop + 1 <= rest.len() { trim_bytes(rest[stop + 1..rest.len()]) } else { "" }
+            } else {
+                let stop = name_end(rest, 0, false)
+                value = rest[0..stop].clone()
+                rest = trim_bytes(rest[stop..rest.len()])
+            }
+        }
+        if (name == "module" && !has_value) || (name == "context" && has_value && value == "module") { return true }
+        if name == "" { break }
+    }
+    false
+}
+
+// The scripts of a Svelte file at their own positions, with all other text changed to spaces.
+// `.None` when the file has no script. Comments, quoted attributes and styles are passed over.
+// `module_only` keeps only the module scripts.
+pub fn svelte_scripts(source: str, module_only: bool) -> Option<str> fails { ParseError } {
+    let n = source.len()
+    let out = ""
+    let copied: u64 = 0
+    let found = false
+    let cursor: u64 = 0
+    while cursor < n {
+        let start = source.find_from("<", cursor) ?? n
+        if start == n { break }
+        let rest: view str = source[start..n]
+        if rest.starts_with("<!--") {
+            let end = source.find_from("-->", start + 4) ?? fail ParseError { message: "Unclosed Svelte HTML comment" }
+            cursor = end + 3
+            continue
+        }
+        let next: u8 = if start + 1 < n { source.byte(start + 1) } else { 0u8 }
+        let letter = (next >= 65u8 && next <= 90u8) || (next >= 97u8 && next <= 122u8)
+        if !(letter || next == 47u8 || next == 33u8) {
+            cursor = start + 1
+            continue
+        }
+        let .Some(end) = tag_end(source, start) else {
+            if rest.starts_with("<script") { fail ParseError { message: "Unclosed Svelte script tag" } }
+            break
+        }
+        let opening = source[start..end].clone()
+        let is_script = tag_is(opening, "script")
+        let is_style = tag_is(opening, "style")
+        cursor = end
+        if !is_script && !is_style { continue }
+        let closing = if is_script { "</script>" } else { "</style>" }
+        let content_end = source.find_from(closing, end) ?? fail ParseError { message: "Svelte tag has no closing ${closing}" }
+        if is_script && (!module_only || is_module_script(opening)) {
+            out.push(ground_core.tree.blank(source[copied..end].clone()))
+            out.push(source[end..content_end].clone())
+            copied = content_end
+            found = true
+        }
+        cursor = content_end + closing.len()
+    }
+    if !found { return .None }
+    out.push(ground_core.tree.blank(source[copied..n].clone()))
+    .Some(out)
+}
+
+// ---- extraction
+
+// The text without comments, with one space between words.
+pub fn normalize(source: str) -> str {
+    let kept: Vec<str> = []
+    for line in ground_core.connectivity.lines(source) {
+        let cut = line.find("//") ?? line.len()
+        let text = ground_core.usage.trim(line[0..cut].clone())
+        if text != "" { kept.push(text) }
+    }
+    let joined = std.text.join(kept, "\n")
+    // Of each part between two `/*`, only the text after its last `*/` stays.
+    let out = ""
+    for part in std.text.split(joined, "/*") {
+        let close = part.rfind("*/") ?? part.len()
+        if close == part.len() { out.push(part) } else { out.push(part[close + 2..part.len()].clone()) }
+    }
+    std.text.join(ground_core.tokens.fields(out), " ")
+}
+
+fn parameters(t: ground_core.tree.Tree, source: str, i: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(list) = t.field(i, "parameters") else { return out }
+    for child in t.children(list) {
+        let kind = t.nodes[child].kind
+        if kind != "identifier" && kind != "required_parameter" && kind != "optional_parameter" { continue }
+        let text = t.text(source, t.field(child, "pattern") ?? child)
+        let colon = text.find(":") ?? text.len()
+        let name = ground_core.usage.trim(text[0..colon].clone())
+        if name != "" && name != "(" && name != ")" && name != "," { out.push(name) }
+    }
+    out
+}
+
+fn exported(t: ground_core.tree.Tree, i: u64) -> bool {
+    let parent = t.nodes[i].parent
+    parent != i && t.nodes[parent].kind == "export_statement"
+}
+
+fn return_type(t: ground_core.tree.Tree, source: str, i: u64) -> Option<str> {
+    if t.field(i, "return_type") is .Some(r) { .Some(t.text(source, r)) } else { .None }
+}
+
+fn trim_start(s: str) -> str {
+    let a: u64 = 0
+    while a < s.len() {
+        let d = std.text.decode_char(s, a)
+        if !ground_core.tokens.is_space(d.c) { break }
+        a = a + d.len
+    }
+    s[a..s.len()].clone()
+}
+
+// The function of the node `i`, whose parts come from the node `from`.
+fn made(t: ground_core.tree.Tree, source: str, i: u64, from: u64, name: str, is_async: bool) -> Function {
+    let text = t.text(source, i)
+    Function {
+        name: name.clone()
+        normalized_body: normalize(text)
+        source: text
+        start_line: ground_core.tree.line_at(source, t.nodes[i].start)
+        end_line: ground_core.tree.line_at(source, t.nodes[i].end)
+        parameters: parameters(t, source, from)
+        return_type: return_type(t, source, from)
+        is_exported: exported(t, i)
+        is_async: is_async
+    }
+}
+
+fn named_function(t: ground_core.tree.Tree, source: str, i: u64) -> Option<Function> {
+    let .Some(name_node) = t.field(i, "name") else { return .None }
+    let name = t.text(source, name_node)
+    if name == "anonymous" { return .None }
+    .Some(made(t, source, i, i, name, trim_start(t.text(source, i)).starts_with("async")))
+}
+
+// `const name = () => {}`: the first declarator decides. A declarator with no value ends the
+// search, as in the Rust engine.
+fn variable_function(t: ground_core.tree.Tree, source: str, i: u64) -> Option<Function> {
+    for child in t.children(i) {
+        if t.nodes[child].kind != "variable_declarator" { continue }
+        let .Some(name_node) = t.field(child, "name") else { return .None }
+        let .Some(value) = t.field(child, "value") else { return .None }
+        let kind = t.nodes[value].kind
+        if kind == "arrow_function" || kind == "function" {
+            return .Some(made(t, source, i, value, t.text(source, name_node), t.text(source, i).contains("async")))
+        }
+    }
+    .None
+}
+
+fn from_tree(t: ground_core.tree.Tree, source: str) -> Vec<Function> {
+    let out: Vec<Function> = []
+    for i in 0..t.nodes.len() {
+        let kind = t.nodes[i].kind
+        if kind == "function_declaration" || kind == "function" || kind == "arrow_function" || kind == "method_definition" {
+            if named_function(t, source, i) is .Some(f) { out.push(move f) }
+        }
+        if kind == "lexical_declaration" || kind == "variable_declaration" {
+            if variable_function(t, source, i) is .Some(f) { out.push(move f) }
+        }
+    }
+    out
+}
+
+fn lower(s: str) -> str { std.text.ascii_lower_str(s) }
+
+// The named functions of a file, from its extension and its text. A file in another language
+// gives none.
+pub fn extract(extension: str, content: str) -> Vec<Function> needs { ground_core.syntax.Parser } fails { ParseError } {
+    let e = lower(extension)
+    let errors = ParseError { message: "Syntax errors prevent complete function analysis" }
+    if e == "ts" || e == "tsx" {
+        let lang = if extension == "tsx" { ground_core.syntax.TSX } else { ground_core.syntax.TYPESCRIPT }
+        let tree = ground_core.tree.typescript(lang, content) ?? fail ParseError { message: "Failed to parse" }
+        if tree.has_error() { fail errors }
+        return from_tree(tree, content)
+    }
+    if e == "js" || e == "jsx" || e == "mjs" {
+        let tree = ground_core.tree.build(ground_core.syntax.JAVASCRIPT, content) ?? fail ParseError { message: "Failed to parse" }
+        if tree.has_error() { fail errors }
+        return from_tree(tree, content)
+    }
+    if e == "svelte" {
+        let .Some(scripts) = svelte_scripts(content, false)? else { return [] }
+        let tree = ground_core.tree.typescript(ground_core.syntax.TYPESCRIPT, scripts) ?? fail ParseError { message: "Failed to parse Svelte script" }
+        if tree.has_error() { fail errors }
+        return from_tree(tree, scripts)
+    }
+    []
+}
+
+// ---- comparison
+
+pub fn is_test_file(path: str) -> bool {
+    for part in [".test.", ".spec.", "_test.", "_spec.", "/__tests__/", "/__mocks__/", "/test/", "/tests/", "/fixtures/", "/mocks/"] {
+        if path.contains(part) { return true }
+    }
+    let name = ground_core.monorepo.file_name_or(path, "")
+    if name.starts_with("test_") || name.starts_with("spec_") { return true }
+    for end in [".test.ts", ".test.tsx", ".test.js", ".test.jsx", ".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx", "_test.rs", "_test.py"] {
+        if name.ends_with(end) { return true }
+    }
+    false
+}
+
+fn words(body: str) -> Vec<str> { if body == "" { [] } else { std.text.split(body, " ") } }
+
+// The share of equal words at equal positions (70%) and the nearness of the lengths (30%).
+pub fn similarity(a: str, b: str) -> f64 {
+    if a == "" && b == "" { return 1.0 }
+    if a == "" || b == "" { return 0.0 }
+    let x = words(a)
+    let y = words(b)
+    let longest = if x.len() > y.len() { x.len() } else { y.len() }
+    let shortest = if x.len() > y.len() { y.len() } else { x.len() }
+    let matches: u64 = 0
+    for i in 0..shortest {
+        if x[i] == y[i] { matches = matches + 1 }
+    }
+    let max = longest.to_f64()
+    let penalty = 1.0 - (longest - shortest).to_f64() / max
+    matches.to_f64() / max * 0.7 + penalty * 0.3
+}
+
+pub struct FileFunctions { path: str, functions: Vec<Function> }
+
+pub struct Duplicate {
+    file_a: str
+    file_b: str
+    function_name: str
+    similarity: f64
+    start_a: u64
+    end_a: u64
+    start_b: u64
+    end_b: u64
+}
+
+// Two functions of one file with different names and near-equal bodies.
+pub struct Intra {
+    file: str
+    name_a: str
+    name_b: str
+    similarity: f64
+    start_a: u64
+    end_a: u64
+    start_b: u64
+    end_b: u64
+    suggested: str
+}
+
+pub struct Report { duplicates: Vec<Duplicate>, intra: Vec<Intra>, total_functions: u64 }
+
+// `intra` also compares the functions of one file; `focus` (one flag for each file) keeps only
+// the pairs with a function of a flagged file.
+pub struct Options { min_lines: Option<u64>, intra: bool, intra_threshold: f64, focus: Option<Vec<bool>> }
+
+struct Entry { file: u64, name: str, body: str, start: u64, end: u64 }
+
+fn digit_or_underscore(c: u8) -> bool { c == 95u8 || (c >= 48u8 && c <= 57u8) }
+
+// A name for the shared part of two functions, from the start or the end that their names share.
+pub fn suggest_extraction_name(a: str, b: str) -> str {
+    let shortest = if a.len() < b.len() { a.len() } else { b.len() }
+    let prefix: u64 = 0
+    while prefix < shortest && a.byte(prefix) == b.byte(prefix) { prefix = prefix + 1 }
+    if prefix >= 3 {
+        let end = prefix
+        while end > 0 && digit_or_underscore(a.byte(end - 1)) { end = end - 1 }
+        if end >= 3 { return "${a[0..end]}Core" }
+    }
+    let suffix: u64 = 0
+    while suffix < shortest && a.byte(a.len() - 1 - suffix) == b.byte(b.len() - 1 - suffix) { suffix = suffix + 1 }
+    if suffix >= 3 {
+        let from = a.len() - suffix
+        while from < a.len() && digit_or_underscore(a.byte(from)) { from = from + 1 }
+        if a.len() - from >= 3 {
+            return "do${std.text.ascii_upper_str(a[from..from + 1].clone())}${a[from + 1..]}"
+        }
+    }
+    let x = lower(a)
+    let y = lower(b)
+    let patterns = [["validate", "check", "validateOrCheck"], ["get", "fetch", "retrieve"], ["update", "set", "modify"], ["create", "make", "build"], ["process", "handle", "handleOrProcess"], ["format", "transform", "convert"], ["parse", "extract", "parseOrExtract"]]
+    for p in patterns {
+        if (x.contains(p[0]) && y.contains(p[1])) || (x.contains(p[1]) && y.contains(p[0])) { return p[2].clone() }
+    }
+    "sharedLogic"
+}
+
+// The pairs of functions with the same name in two different files and a similarity of
+// `threshold` or more. A function with fewer lines than `min_lines` is left out.
+pub fn analyze(files: Vec<FileFunctions>, threshold: f64, o: Options) -> Report {
+    let all: Vec<Entry> = []
+    for f in 0..files.len() {
+        for function in files[f].functions {
+            let long_enough = if o.min_lines is .Some(min) { function.end_line - function.start_line + 1 >= min } else { true }
+            if long_enough { all.push(Entry { file: f, name: function.name.clone(), body: function.normalized_body.clone(), start: function.start_line, end: function.end_line }) }
+        }
+    }
+    // The functions with one name, in the order found.
+    let group_of: Map<str, u64> = Map.new()
+    let groups: Vec<Vec<u64>> = []
+    // The functions of one file.
+    let of_file: Vec<Vec<u64>> = []
+    for _f in 0..files.len() { of_file.push([]) }
+    for i in 0..all.len() {
+        let at = group_of.lookup(all[i].name) ?? groups.len()
+        if at == groups.len() {
+            group_of.insert(all[i].name.clone(), at)
+            groups.push([])
+        }
+        groups[at].push(i)
+        of_file[all[i].file].push(i)
+    }
+    let focused = false
+    let focus: Vec<bool> = []
+    if o.focus is .Some(flags) {
+        focused = true
+        focus = flags.clone()
+    }
+    let out: Vec<Duplicate> = []
+    let intra: Vec<Intra> = []
+    for i in 0..all.len() {
+        if focused && !focus[all[i].file] { continue }
+        let group = groups[group_of.lookup(all[i].name) ?? 0]
+        // The candidates in rising order, each one time: the name group, then the file group
+        // joined in.
+        let candidates: Vec<u64> = []
+        if o.intra {
+            let mine = of_file[all[i].file]
+            let g: u64 = 0
+            let m: u64 = 0
+            while g < group.len() || m < mine.len() {
+                let take_group = m >= mine.len() || (g < group.len() && group[g] <= mine[m])
+                let next = if take_group { group[g] } else { mine[m] }
+                if take_group { g = g + 1 } else { m = m + 1 }
+                if candidates.len() == 0 || candidates[candidates.len() - 1] != next { candidates.push(next) }
+            }
+        } else {
+            candidates = group.clone()
+        }
+        for j in candidates {
+            let skip = if focused { i == j || (focus[all[j].file] && j < i) } else { j <= i }
+            if skip { continue }
+            let same_file = all[i].file == all[j].file
+            let same_name = all[i].name == all[j].name
+            if !same_file && same_name {
+                let s = similarity(all[i].body, all[j].body)
+                if s >= threshold {
+                    out.push(Duplicate { file_a: files[all[i].file].path.clone(), file_b: files[all[j].file].path.clone(), function_name: all[i].name.clone(), similarity: s, start_a: all[i].start, end_a: all[i].end, start_b: all[j].start, end_b: all[j].end })
+                }
+            }
+            if o.intra && same_file && !same_name {
+                let s = similarity(all[i].body, all[j].body)
+                if s >= o.intra_threshold {
+                    intra.push(Intra { file: files[all[i].file].path.clone(), name_a: all[i].name.clone(), name_b: all[j].name.clone(), similarity: s, start_a: all[i].start, end_a: all[i].end, start_b: all[j].start, end_b: all[j].end, suggested: suggest_extraction_name(all[i].name, all[j].name) })
+                }
+            }
+        }
+    }
+    Report { duplicates: out, intra: intra, total_functions: all.len() }
+}
+
+pub fn duplicates(files: Vec<FileFunctions>, threshold: f64, min_lines: Option<u64>) -> Report {
+    analyze(files, threshold, Options { min_lines: min_lines, intra: false, intra_threshold: 0.85, focus: .None })
+}

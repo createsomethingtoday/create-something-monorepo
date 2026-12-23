@@ -18,7 +18,7 @@ export function validateGroundGaConfig(config) {
     issues
   );
   issue(
-    /^\d+\.\d+\.\d+$/.test(config?.package?.version ?? ''),
+    /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(config?.package?.version ?? ''),
     'Ground package version is invalid',
     issues
   );

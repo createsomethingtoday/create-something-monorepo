@@ -1,0 +1,46 @@
+namespace ground_core.similarity
+
+// The similarity of two source texts (the DRY level): line diff, token overlap and, for a
+// language with a parser, the structure of the syntax tree.
+
+@derive(Copy)
+pub struct Scores {
+    similarity: f64
+    token_overlap: f64
+    line_similarity: f64
+    ast_similarity: Option<f64>
+}
+
+fn ast_similarity(a: str, b: str, extension: str) -> Option<f64> needs { ground_core.syntax.Parser } {
+    let .Some(lang) = ground_core.syntax.language_for_similarity(extension) else { return .None }
+    let .Some(tree_a) = ground_core.syntax.parse(lang, a) else { return .None }
+    let .Some(tree_b) = ground_core.syntax.parse(lang, b) else { return .None }
+    let fa = ground_core.fingerprint.of_tree(tree_a, a)
+    let fb = ground_core.fingerprint.of_tree(tree_b, b)
+    .Some(ground_core.fingerprint.compare(fa, fb))
+}
+
+// `extension` is the extension of the first file, without the dot.
+pub fn scores(a: str, b: str, extension: str) -> Scores needs { ground_core.syntax.Parser } {
+    let line = ground_core.diff.line_ratio(a, b)
+    let token = ground_core.tokens.overlap(a, b)
+    let ast = ast_similarity(a, b, extension)
+    let similarity = if ast is .Some(s) {
+        (s * 0.40) + (line * 0.35) + (token * 0.25)
+    } else {
+        (line * 0.60) + (token * 0.40)
+    }
+    Scores { similarity, token_overlap: token, line_similarity: line, ast_similarity: ast }
+}
+
+// SHA-256 of the text, in lower-case hex.
+pub fn content_hash(text: str) -> str {
+    let digest = std.crypto.sha256(text)
+    let hex = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(64)
+    for i in 0..32u64 {
+        out.push_byte(hex.byte((digest[i] / 16u8).to_u64()))
+        out.push_byte(hex.byte((digest[i] % 16u8).to_u64()))
+    }
+    out.to_str() ?? ""
+}

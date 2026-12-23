@@ -1,0 +1,323 @@
+namespace ground_core.styles
+
+// Checks of CSS text in `.css`, `.svelte`, `.ts` and `.tsx` files: selector specificity, motion
+// tokens and custom properties. The rules read lines; they do not parse CSS.
+
+pub struct Stopped { message: str }
+
+fn is_dir(path: str) -> bool needs { ground_core.connectivity.Tree } { ground_core.connectivity.Tree.kind(path) == ground_core.connectivity.DIR }
+
+fn skipped(name: str) -> bool {
+    name.starts_with(".") || name == "node_modules" || name == "dist" || name == "venv" || name == "build" || name == "target"
+}
+
+fn walk(dir: str, mut files: Vec<str>, extensions: Option<Vec<str>>) needs { ground_core.connectivity.Tree, ground_core.host.Host } fails { Stopped } {
+    if !is_dir(dir) { return }
+    let names = ground_core.host.Host.entries(dir) ?? fail Stopped { message: "IO error: Permission denied (os error 13)" }
+    for name in names {
+        if skipped(name) { continue }
+        let path = if dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" }
+        if is_dir(path) {
+            walk(path, mut files, extensions)?
+            continue
+        }
+        let dot = name.rfind(".") ?? continue
+        if dot == 0 { continue }
+        let extension = name[dot + 1..name.len()].clone()
+        let wanted = if extensions is .Some(allowed) { allowed.contains(extension) } else { extension == "svelte" || extension == "tsx" || extension == "ts" || extension == "css" }
+        if wanted { files.push(path) }
+    }
+}
+
+// The files to check below `root`, in the order of the OS.
+pub fn discover(root: str, extensions: Option<Vec<str>>) -> Vec<str> needs { ground_core.connectivity.Tree, ground_core.host.Host } fails { Stopped } {
+    let files: Vec<str> = []
+    walk(root, mut files, extensions)?
+    files
+}
+
+// The text in the first `<style>` element.
+pub fn style_block(content: str) -> Option<str> {
+    let start = content.find_from("<style", 0) ?? return .None
+    let open = (content.find_from(">", start) ?? return .None) + 1
+    let end = content.find_from("</style>", open) ?? return .None
+    .Some(content[open..end].clone())
+}
+
+// The CSS text of a file: all of it, or the style block of a Svelte file.
+pub fn css_of(file: str) -> Option<str> needs { ground_core.host.Host } {
+    let read = ground_core.host.Host.read(file)
+    if read.error != "" { return .None }
+    if ground_core.paths.extension(file) == "svelte" { return style_block(read.text) }
+    .Some(read.text)
+}
+
+fn trim(s: str) -> str { ground_core.usage.trim(s) }
+
+fn strip_end(s: str, c: u8) -> str {
+    let n = s.len()
+    while n > 0 && s.byte(n - 1) == c { n = n - 1 }
+    s[0..n].clone()
+}
+
+fn count_byte(s: str, c: u8) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() { if s.byte(i) == c { n = n + 1 } }
+    n
+}
+
+// ---- specificity
+
+pub struct Issue { selector: str, a: u64, b: u64, c: u64, score: u64, file: str, line: u64, suggestion: str }
+
+pub struct Specificity { high: Vec<Issue>, average: f64, files: u64, selectors: u64 }
+
+struct Weight { a: u64, b: u64, c: u64 }
+
+fn is_letter(c: u8) -> bool { (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c >= 128u8 }
+
+fn weight(selector: str) -> Weight {
+    let a = count_byte(selector, 35u8)
+    let b = count_byte(selector, 46u8) + count_byte(selector, 91u8)
+    let n = selector.len()
+    for i in 0..n {
+        if selector.byte(i) == 58u8 && i + 1 < n && is_letter(selector.byte(i + 1)) { b = b + 1 }
+    }
+    let c = std.text.count(selector, "::")
+    for word in ground_core.tokens.fields(selector) {
+        let from: u64 = 0
+        while from < word.len() && word.byte(from) == 62u8 { from = from + 1 }
+        while from < word.len() && word.byte(from) == 43u8 { from = from + 1 }
+        while from < word.len() && word.byte(from) == 126u8 { from = from + 1 }
+        if from == word.len() { continue }
+        let first = word.byte(from)
+        if first != 46u8 && first != 35u8 && first != 58u8 && first != 91u8 && first != 42u8 { c = c + 1 }
+    }
+    Weight { a: a, b: b, c: c }
+}
+
+fn specificity_fix(selector: str, w: Weight) -> str {
+    if w.a > 0 { "Consider using a class instead of ID selector for lower specificity" }
+    else if w.b > 2 { "Consider using a single class with BEM naming (e.g., .component__element)" }
+    else if selector.contains(" ") && !selector.contains(">") { "Consider using direct child selector (>) or a single class" }
+    else { "Selector specificity is moderately high" }
+}
+
+pub fn specificity(root: str, threshold: u64) -> Specificity needs { ground_core.connectivity.Tree, ground_core.host.Host } fails { Stopped } {
+    let files = discover(root, .None)?
+    let high: Vec<Issue> = []
+    let total: u64 = 0
+    let selectors: u64 = 0
+    for file in files {
+        let css = css_of(file) ?? continue
+        let number: u64 = 0
+        for line in ground_core.connectivity.lines(css) {
+            number = number + 1
+            let trimmed = trim(line)
+            if !trimmed.ends_with("{") || trimmed.starts_with("@") { continue }
+            let selector = trim(strip_end(trimmed, 123u8))
+            if selector == "" || selector.starts_with("/*") { continue }
+            let w = weight(selector)
+            let score = w.a * 100 + w.b * 10 + w.c
+            total = total + score
+            selectors = selectors + 1
+            if score > threshold {
+                high.push(Issue { selector: selector.clone(), a: w.a, b: w.b, c: w.c, score: score, file: file.clone(), line: number, suggestion: specificity_fix(selector, w) })
+            }
+        }
+    }
+    let average = if selectors > 0 { total.to_f64() / selectors.to_f64() } else { 0.0 }
+    Specificity { high: high, average: average, files: files.len(), selectors: selectors }
+}
+
+// ---- animations
+
+pub struct Motion { property: str, value: str, file: str, line: u64, suggestion: str }
+
+pub struct Animations { violations: Vec<Motion>, total: u64, compliant: u64, ratio: f64, files: u64 }
+
+fn motion_token(value: str) -> str {
+    if value.contains("100ms") || value.contains("0.1s") { "Use var(--duration-instant) for 100ms" }
+    else if value.contains("200ms") || value.contains("0.2s") { "Use var(--duration-micro) for 200ms" }
+    else if value.contains("300ms") || value.contains("0.3s") { "Use var(--duration-standard) for 300ms" }
+    else if value.contains("500ms") || value.contains("0.5s") { "Use var(--duration-complex) for 500ms" }
+    else if value.contains("700ms") || value.contains("0.7s") { "Use var(--duration-slow) for 700ms" }
+    else if value.contains("ease-in-out") { "Use var(--ease-standard) for ease-in-out" }
+    else if value.contains("ease-out") { "Use var(--ease-decelerate) for ease-out" }
+    else if value.contains("ease-in") { "Use var(--ease-accelerate) for ease-in" }
+    else { "Replace timing values with Canon duration/easing tokens" }
+}
+
+pub fn animations(root: str) -> Animations needs { ground_core.connectivity.Tree, ground_core.host.Host } fails { Stopped } {
+    let files = discover(root, .None)?
+    let violations: Vec<Motion> = []
+    let total: u64 = 0
+    let compliant: u64 = 0
+    for file in files {
+        let css = css_of(file) ?? continue
+        let number: u64 = 0
+        for line in ground_core.connectivity.lines(css) {
+            number = number + 1
+            let trimmed = trim(line)
+            let colon = trimmed.find_from(":", 0) ?? continue
+            // A longer property name also starts with the shorter one; each match counts.
+            for property in ["transition", "transition-duration", "transition-delay", "animation", "animation-duration", "animation-delay"] {
+                if !trimmed.starts_with(property) { continue }
+                total = total + 1
+                if trimmed.contains("var(--duration-") || trimmed.contains("var(--ease-") || trimmed.contains("var(--cascade-") || trimmed.contains("var(--view-transition-") || trimmed.contains("inherit") || trimmed.contains("none") {
+                    compliant = compliant + 1
+                    continue
+                }
+                let value = trim(strip_end(trimmed[colon + 1..trimmed.len()].clone(), 59u8))
+                violations.push(Motion { property: property.clone(), value: value.clone(), file: file.clone(), line: number, suggestion: motion_token(value) })
+            }
+        }
+    }
+    let ratio = if total > 0 { (compliant.to_f64() / total.to_f64()) * 100.0 } else { 100.0 }
+    Animations { violations: violations, total: total, compliant: compliant, ratio: ratio, files: files.len() }
+}
+
+// ---- custom properties
+
+pub struct Defined { name: str, value: str, file: str, line: u64 }
+pub struct Usage { name: str, file: str, line: u64, context: str }
+pub struct Undefined { name: str, file: str, line: u64, suggestion: Option<str> }
+
+pub struct Properties {
+    defined: Vec<Defined>
+    usages: Vec<Usage>
+    unused: Vec<str>
+    undefined: Vec<Undefined>
+    files: u64
+    defined_ratio: f64
+    coverage_ratio: f64
+    status: str
+}
+
+// The `--name: value` lines in `:root` blocks.
+fn definitions(css: str, file: str, mut out: Vec<Defined>) {
+    let in_root = false
+    let depth: i64 = 0
+    let number: u64 = 0
+    for line in ground_core.connectivity.lines(css) {
+        number = number + 1
+        let trimmed = trim(line)
+        if trimmed.contains(":root") && trimmed.contains("{") {
+            in_root = true
+            depth = 1
+            continue
+        }
+        if !in_root { continue }
+        depth = depth + count_byte(trimmed, 123u8).to_i64() - count_byte(trimmed, 125u8).to_i64()
+        if depth <= 0 {
+            in_root = false
+            continue
+        }
+        let colon = trimmed.find_from(":", 0) ?? continue
+        let property = trim(trimmed[0..colon].clone())
+        if !property.starts_with("--") { continue }
+        let stop = trimmed.find_from(";", 0) ?? trimmed.len()
+        // A `;` before the `:` gives a range that Rust cannot cut; no such line is known.
+        let value = if stop > colon { trim(trimmed[colon + 1..stop].clone()) } else { "" }
+        out.push(Defined { name: property, value: value, file: file.clone(), line: number })
+    }
+}
+
+fn is_ascii_space(c: u8) -> bool { c == 32u8 || (c >= 9u8 && c <= 13u8) }
+
+fn is_name_byte(c: u8) -> bool { (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 95u8 || c == 45u8 }
+
+// The names in `var(--name` of each line.
+fn usages(css: str, file: str, mut out: Vec<Usage>) {
+    let number: u64 = 0
+    for line in ground_core.connectivity.lines(css) {
+        number = number + 1
+        let n = line.len()
+        let at: u64 = 0
+        loop {
+            let start = line.find_from("var", at) ?? break
+            let i = start + 3
+            while i < n && is_ascii_space(line.byte(i)) { i = i + 1 }
+            at = start + 1
+            if i >= n || line.byte(i) != 40u8 { continue }
+            i = i + 1
+            while i < n && is_ascii_space(line.byte(i)) { i = i + 1 }
+            if i + 2 >= n || line.byte(i) != 45u8 || line.byte(i + 1) != 45u8 || !is_name_byte(line.byte(i + 2)) { continue }
+            let end = i + 2
+            while end < n && is_name_byte(line.byte(end)) { end = end + 1 }
+            out.push(Usage { name: line[i..end].clone(), file: file.clone(), line: number, context: trim(line) })
+            at = end
+        }
+    }
+}
+
+fn chars(s: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    let at: u64 = 0
+    while at < s.len() {
+        let d = std.text.decode_char(s, at)
+        out.push(d.c)
+        at = at + d.len
+    }
+    out
+}
+
+// The defined name most like `name`. For equal distances the first definition wins; the Rust
+// engine takes them from a hash set, so its choice between equal ones changes from run to run.
+fn similar(name: str, defined: Vec<Defined>) -> Option<str> {
+    let prefix = if name.len() > 8 { name[0..8].clone() } else { name.clone() }
+    let name_chars = chars(name)
+    let best: Option<str> = .None
+    let best_distance: u64 = 0
+    for d in defined {
+        let head = if d.name.len() > 8 { d.name[0..8].clone() } else { d.name.clone() }
+        if !d.name.starts_with(prefix) && !name.starts_with(head) { continue }
+        let other = chars(d.name)
+        let common: u64 = 0
+        let shared = if name_chars.len() < other.len() { name_chars.len() } else { other.len() }
+        for i in 0..shared { if name_chars[i] == other[i] { common = common + 1 } }
+        let longest = if name.len() > d.name.len() { name.len() } else { d.name.len() }
+        let distance = longest - common
+        if best is .None || distance < best_distance {
+            best = .Some(d.name.clone())
+            best_distance = distance
+        }
+    }
+    best
+}
+
+pub fn properties(root: str, tokens: Option<str>) -> Properties needs { ground_core.connectivity.Tree, ground_core.host.Host } fails { Stopped } {
+    let all: Vec<Defined> = []
+    let used: Vec<Usage> = []
+    let files = discover(root, .None)?
+    if tokens is .Some(path) {
+        let read = ground_core.host.Host.read(path)
+        if read.error == "" { definitions(read.text, path, mut all) }
+    }
+    for file in files {
+        let css = css_of(file) ?? continue
+        definitions(css, file, mut all)
+        usages(css, file, mut used)
+    }
+    let defined: Vec<Defined> = []
+    let defined_names: Map<str, bool> = Map.new()
+    for d in all {
+        if defined_names.contains(d.name) { continue }
+        defined_names.insert(d.name.clone(), true)
+        defined.push(Defined { name: d.name.clone(), value: d.value.clone(), file: d.file.clone(), line: d.line })
+    }
+    let used_names: Map<str, bool> = Map.new()
+    for u in used { used_names.insert(u.name.clone(), true) }
+
+    let unused: Vec<str> = []
+    for d in defined { if !used_names.contains(d.name) { unused.push(d.name.clone()) } }
+    let undefined: Vec<Undefined> = []
+    for u in used {
+        if defined_names.contains(u.name) { continue }
+        undefined.push(Undefined { name: u.name.clone(), file: u.file.clone(), line: u.line, suggestion: similar(u.name, defined) })
+    }
+    let defined_ratio = if used.len() > 0 { ((used.len() - undefined.len()).to_f64() / used.len().to_f64()) * 100.0 } else { 100.0 }
+    let coverage_ratio = if defined.len() > 0 { ((defined.len() - unused.len()).to_f64() / defined.len().to_f64()) * 100.0 } else { 100.0 }
+    let status = if defined_ratio >= 95.0 && coverage_ratio >= 80.0 { "Healthy" } else if defined_ratio >= 80.0 && coverage_ratio >= 60.0 { "Warning" } else { "Critical" }
+    Properties { defined: defined, usages: used, unused: unused, undefined: undefined, files: files.len(), defined_ratio: defined_ratio, coverage_ratio: coverage_ratio, status: status }
+}

@@ -1,0 +1,31 @@
+namespace ground_core.host
+
+// The door to the machine for the tool handlers: what the file tree service does not give.
+// `ground_cli` gives the real one.
+
+// The text of a file, or the reason it cannot be read in the words of the OS.
+pub struct Read { text: str, error: str = "" }
+
+// The result of a command. `started` is false when the OS could not start it; `error` has the reason.
+pub struct Run { started: bool, ok: bool, out: str, err: str, error: str = "" }
+
+pub const NONE: u8 = 0u8
+pub const FILE: u8 = 1u8
+pub const DIR: u8 = 2u8
+pub const LINK: u8 = 3u8
+
+pub service Host {
+    fn read(path: str) -> Read
+    // The entry names of a directory in the order of the OS. `.None` when it cannot be read.
+    fn entries(dir: str) -> Option<Vec<str>>
+    // The kind of the entry itself; a link is not followed.
+    fn entry_kind(path: str) -> u8
+    // The working directory.
+    fn cwd() -> str
+    // The home directory. "" when not known.
+    fn home() -> str
+    // A clock in milliseconds for durations.
+    fn now_ms() -> u64
+    // Runs a program in a directory and waits for it.
+    fn run(program: str, args: Vec<str>, dir: str) -> Run
+}

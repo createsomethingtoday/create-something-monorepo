@@ -1,0 +1,153 @@
+namespace ground_core.fingerprint
+
+// The structural fingerprint of a syntax tree and the comparison of two of them.
+
+pub struct Fingerprint {
+    node_types: Map<str, u64>
+    depth_histogram: Vec<u64>
+    node_count: u64
+    signatures: Vec<str>
+    control_flow: Vec<str>
+}
+
+fn is_function_like(k: str) -> bool {
+    k == "function_declaration" || k == "function_expression" || k == "arrow_function"
+        || k == "method_definition" || k == "function_item" || k == "function_definition"
+        || k == "generator_function_declaration"
+}
+
+fn is_control_flow(k: str) -> bool {
+    k == "if_statement" || k == "if_expression" || k == "for_statement" || k == "for_expression"
+        || k == "for_in_statement" || k == "while_statement" || k == "while_expression"
+        || k == "do_statement" || k == "switch_statement" || k == "match_expression"
+        || k == "try_statement" || k == "catch_clause" || k == "return_statement"
+}
+
+// "name(N params)" from the direct children of node `at`; `.None` when it has no name child.
+fn signature(nodes: Vec<ground_core.syntax.Node>, at: u64, source: str) -> Option<str> {
+    let depth = nodes[at].depth
+    let name: Option<str> = .None
+    let params: Vec<str> = []
+    let i = at + 1
+    while i < nodes.len() && nodes[i].depth > depth {
+        if nodes[i].depth == depth + 1 {
+            let k = nodes[i].kind
+            if k == "identifier" || k == "property_identifier" {
+                if name.is_none() && nodes[i].end <= source.len() && source.is_char_boundary(nodes[i].start) && source.is_char_boundary(nodes[i].end) {
+                    name = .Some(source[nodes[i].start..nodes[i].end].clone())
+                }
+            } else if k == "formal_parameters" || k == "parameters" {
+                let p = ""
+                std.text.push_u64(mut p, nodes[i].named_children)
+                p.push(" params")
+                params.push(move p)
+            }
+        }
+        i = i + 1
+    }
+    let .Some(n) = name else { return .None }
+    let s = n.clone()
+    s.push("(")
+    s.push(std.text.join(params, ", "))
+    s.push(")")
+    .Some(s)
+}
+
+pub fn of_tree(nodes: Vec<ground_core.syntax.Node>, source: str) -> Fingerprint {
+    let fp = Fingerprint { node_types: Map.new(), depth_histogram: [], node_count: 0, signatures: [], control_flow: [] }
+    for i in 0..nodes.len() {
+        let kind = nodes[i].kind.clone()
+        let depth = nodes[i].depth
+        fp.node_count = fp.node_count + 1
+        let seen = fp.node_types.lookup(kind) ?? 0u64
+        fp.node_types.insert(kind.clone(), seen + 1)
+        while fp.depth_histogram.len() <= depth { fp.depth_histogram.push(0) }
+        fp.depth_histogram[depth] = fp.depth_histogram[depth] + 1
+        if is_function_like(kind) {
+            if signature(nodes, i, source) is .Some(sig) { fp.signatures.push(sig) }
+        }
+        if is_control_flow(kind) { fp.control_flow.push(move kind) }
+    }
+    fp
+}
+
+// Cosine similarity of the counts for each node kind.
+fn type_similarity(a: Map<str, u64>, b: Map<str, u64>) -> f64 {
+    if a.len() == 0 && b.len() == 0 { return 1.0 }
+    let dot: f64 = 0.0
+    let ma: f64 = 0.0
+    let mb: f64 = 0.0
+    for k in a.keys_view() {
+        let va = (a.lookup(k) ?? 0u64).to_f64()
+        let vb = (b.lookup(k) ?? 0u64).to_f64()
+        dot = dot + va * vb
+        ma = ma + va * va
+    }
+    for k in b.keys_view() {
+        let vb = (b.lookup(k) ?? 0u64).to_f64()
+        mb = mb + vb * vb
+    }
+    let magnitude = ma.sqrt() * mb.sqrt()
+    if magnitude == 0.0 { return 1.0 }
+    dot / magnitude
+}
+
+fn histogram_similarity(a: Vec<u64>, b: Vec<u64>) -> f64 {
+    let n = std.num.max(a.len(), b.len())
+    if n == 0 { return 1.0 }
+    let both: u64 = 0
+    let either: u64 = 0
+    for i in 0..n {
+        let va = if i < a.len() { a[i] } else { 0 }
+        let vb = if i < b.len() { b[i] } else { 0 }
+        both = both + std.num.min(va, vb)
+        either = either + std.num.max(va, vb)
+    }
+    if either == 0 { return 1.0 }
+    both.to_f64() / either.to_f64()
+}
+
+fn set_similarity(a: Vec<str>, b: Vec<str>) -> f64 {
+    if a.len() == 0 && b.len() == 0 { return 1.0 }
+    let sa: Set<str> = Set.new()
+    for x in a { let _ = sa.insert(x.clone()) }
+    let sb: Set<str> = Set.new()
+    for x in b { let _ = sb.insert(x.clone()) }
+    let both: u64 = 0
+    for x in sa.items_view() {
+        if sb.contains(x) { both = both + 1 }
+    }
+    let either = sa.len() + sb.len() - both
+    if either == 0 { return 1.0 }
+    both.to_f64() / either.to_f64()
+}
+
+// Longest common subsequence, divided by the longer length.
+fn sequence_similarity(a: Vec<str>, b: Vec<str>) -> f64 {
+    let m = a.len()
+    let n = b.len()
+    if m == 0 && n == 0 { return 1.0 }
+    if m == 0 || n == 0 { return 0.0 }
+    let prev: Vec<u64> = Vec.with_capacity(n + 1)
+    let cur: Vec<u64> = Vec.with_capacity(n + 1)
+    for _ in 0..n + 1 {
+        prev.push(0)
+        cur.push(0)
+    }
+    for i in 1..=m {
+        for j in 1..=n {
+            cur[j] = if a[i - 1] == b[j - 1] { prev[j - 1] + 1 } else { std.num.max(prev[j], cur[j - 1]) }
+        }
+        for j in 0..=n { prev[j] = cur[j] }
+    }
+    prev[n].to_f64() / std.num.max(m, n).to_f64()
+}
+
+// The structural similarity of two fingerprints, 0.0 to 1.0.
+pub fn compare(a: Fingerprint, b: Fingerprint) -> f64 {
+    let t = type_similarity(a.node_types, b.node_types)
+    let d = histogram_similarity(a.depth_histogram, b.depth_histogram)
+    let s = set_similarity(a.signatures, b.signatures)
+    let c = sequence_similarity(a.control_flow, b.control_flow)
+    t * 0.3 + d * 0.2 + s * 0.3 + c * 0.2
+}

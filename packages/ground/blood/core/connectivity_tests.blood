@@ -1,0 +1,218 @@
+namespace ground_core.connectivity_tests
+
+// The expected values are those of the Rust engine for the same files on disk.
+
+const PACKAGE: str = "{\"name\":\"p\",\"main\":\"dist/main.js\",\"bin\":{\"tool\":\"./src/cli.ts\",\"alt\":\"src/cli.ts\"},\"exports\":{\".\":{\"import\":\"./dist/util.js\"},\"./lonely\":\"./src/lonely.ts\"},\"scripts\":{\"build\":\"node scripts/build.js && echo done\"}}"
+const MAIN: str = "import { helper } from './util'\nconst data = require(\"./data.json\")\nimport fs from 'fs'\n"
+const CLI: str = "import { helper } from \"./util.js\"\nexport { x } from \"../src/main\"\n"
+const VIEW: str = "<script>\n  let $$ignored = 1\n</script>\n<div use:tooltip={opts}>{$$counter} \\$$escaped</div>\n"
+const MANIFEST: str = "{\"manifest_version\":3,\"background\":{\"service_worker\":\"bg.js\"},\"action\":{\"default_popup\":\"ui/popup.html\"},\"content_scripts\":[{\"js\":[\"content.js\"]},{\"js\":[\"./ui/inject.js\"]}],\"web_accessible_resources\":[{\"resources\":[\"ui/inject.js\"]}]}"
+const WRANGLER: str = r#"name = "worker"   # comment
+compatibility_date = 2026-01-01
+route = "example.com/*"
+routes = ["a.example.com/*", { pattern = "b.example.com/*", zone_name = "example.com" }]
+kv_namespaces = [
+  { binding = "CACHE", id = "abc" },  # trailing
+  { id = "noname" },
+]
+
+[triggers]
+crons = ["0 * * * *", '*/5 * * * *']
+
+[[d1_databases]]
+binding = "DB"
+database_id = "d1-id"
+
+[[services]]
+binding = "AUTH"
+service = "auth-worker"
+
+[[services]]
+binding = "SELF"
+
+[durable_objects]
+bindings = [{ name = "ROOM", class_name = "Room" }]
+
+[[queues.producers]]
+binding = "JOBS"
+queue = "jobs"
+
+[[queues.consumers]]
+queue = "jobs"
+
+[[tail_consumers]]
+service = "logger"
+
+[env.production]
+route = "prod.example.com/*"
+[[env.production.kv_namespaces]]
+binding = "PROD"
+
+[vars]
+TEXT = """
+multi
+line"""
+N = 1_000
+"#
+
+fn file_text(path: str) -> Option<str> {
+    if path == "/p/package.json" { return .Some(PACKAGE) }
+    if path == "/p/src/main.ts" { return .Some(MAIN) }
+    if path == "/p/src/cli.ts" { return .Some(CLI) }
+    if path == "/p/src/View.svelte" { return .Some(VIEW) }
+    if path == "/x/manifest.json" { return .Some(MANIFEST) }
+    if path == "/x/ui/popup.html" { return .Some("<html>\n<script src=\"./popup.js\"></script>\n</html>\n") }
+    if ground_core.connectivity.file_name(path).contains(".") && !path.contains("nope") && (path.starts_with("/p/src/") || path.starts_with("/x/")) { return .Some("export const one = 1\n") }
+    .None
+}
+
+// A small tree: a package in /p and a browser extension in /x.
+layer Files: ground_core.connectivity.Tree {
+    fn text(path: str) -> Option<str> { file_text(path) }
+    fn kind(path: str) -> u8 {
+        if path == "/" || path == "/p" || path == "/p/src" || path == "/x" || path == "/x/ui" { return ground_core.connectivity.DIR }
+        if path.ends_with(".yaml") || path.ends_with(".lock") || path.ends_with(".toml") || path.ends_with(".mod") || path.ends_with(".jsonc") || path.ends_with("/.git") || path.ends_with("lerna.json") || path.ends_with("package-lock.json") { return 0u8 }
+        if path == "/x/package.json" || path == "/x/ui/package.json" || path == "/x/ui/manifest.json" || path == "/p/src/package.json" || path == "/p/manifest.json" || path == "/p/src/manifest.json" { return 0u8 }
+        if file_text(path).is_some() { ground_core.connectivity.FILE } else { 0u8 }
+    }
+    fn list(dir: str) -> Vec<str> {
+        if dir == "/p" { return ["package.json", "src", "node_modules", ".cache"] }
+        if dir == "/p/src" { return ["main.ts", "util.ts", "cli.ts", "View.svelte", "tooltip.ts", "counter.ts", "ignored.ts", "escaped.ts", "lonely.ts", "notes.md"] }
+        if dir == "/x" { return ["manifest.json", "bg.js", "content.js", "other.js", "ui"] }
+        if dir == "/x/ui" { return ["popup.html", "popup.js", "inject.js"] }
+        []
+    }
+}
+
+fn check(module: str) -> ground_core.connectivity.Connections needs { ground_core.connectivity.Tree } {
+    ground_core.connectivity.analyze(module, ground_core.connectivity.Tree.text(module) ?? "")
+}
+
+fn entries(c: ground_core.connectivity.Connections) -> str {
+    if c.architecture is .Some(a) { "${a.kind}: ${std.text.join(a.routes, " | ")}" } else { "none" }
+}
+
+test "the relative imports of a module are joined to its directory, as they are written" {
+    let imports = ground_core.connectivity.imports_of("/p/src/main.ts", MAIN)
+    assert imports.len() == 2 && imports[0] == "/p/src/./util" && imports[1] == "/p/src/./data.json"
+}
+
+test "a file imports a module by its name, with or without an extension" {
+    assert ground_core.connectivity.imports_module(MAIN, "util")
+    assert ground_core.connectivity.imports_module(CLI, "util")
+    assert ground_core.connectivity.imports_module(CLI, "main")
+    assert ground_core.connectivity.imports_module("} from '../util/index.js'", "util")
+    assert !ground_core.connectivity.imports_module(MAIN, "fs2")
+    assert !ground_core.connectivity.imports_module("// see util for details", "util")
+}
+
+test "a Svelte action or store subscription is a connection" {
+    assert ground_core.connectivity.imports_module(VIEW, "tooltip")
+    assert ground_core.connectivity.imports_module(VIEW, "counter")
+    assert !ground_core.connectivity.imports_module(VIEW, "ignored")
+    assert !ground_core.connectivity.imports_module(VIEW, "escaped")
+}
+
+test "importers are found from the project root, in the order of the directory" {
+    provide { Files } {
+        let util = check("/p/src/util.ts")
+        assert util.imported_by.len() == 2 && util.imported_by[0] == "/p/src/main.ts" && util.imported_by[1] == "/p/src/cli.ts"
+        assert entries(util) == "package-entry: exports[.].import: ./dist/util.js"
+        let main = check("/p/src/main.ts")
+        assert main.imported_by.len() == 1 && main.imports.len() == 2 && main.total() == 4
+        assert entries(main) == "package-entry: main: dist/main.js"
+        let tooltip = check("/p/src/tooltip.ts")
+        assert tooltip.imported_by.len() == 1 && tooltip.imported_by[0] == "/p/src/View.svelte" && tooltip.architecture.is_none()
+        assert check("/p/src/ignored.ts").total() == 0
+    }
+}
+
+test "package.json entries are read with the keys in byte order" {
+    provide { Files } {
+        assert entries(check("/p/src/cli.ts")) == "package-entry: bin.alt: src/cli.ts | bin.tool: ./src/cli.ts"
+        assert entries(check("/p/src/lonely.ts")) == "package-entry: exports[./lonely]: ./src/lonely.ts"
+    }
+    assert ground_core.connectivity.script_references("node scripts/build.js && echo done", "build.js", "scripts/build.js")
+    // Without an extension, only the bare name is a reference: a path to it is not.
+    assert ground_core.connectivity.script_references("tsx ./cli", "cli.ts", "src/cli.ts")
+    assert !ground_core.connectivity.script_references("tsx ./src/cli", "cli.ts", "src/cli.ts")
+    assert !ground_core.connectivity.script_references("tsc -p .", "cli.ts", "src/cli.ts")
+    assert ground_core.connectivity.package_path_matches("./dist/util.js", "src/util.ts", "util")
+    assert !ground_core.connectivity.package_path_matches("./dist/other.js", "src/util.ts", "util")
+}
+
+test "a browser extension manifest gives its entry points" {
+    provide { Files } {
+        assert entries(check("/x/bg.js")) == "browser-extension: background.service_worker: bg.js"
+        assert entries(check("/x/content.js")) == "browser-extension: content_scripts[0].js: content.js"
+        assert entries(check("/x/ui/popup.js")) == "browser-extension: ui/popup.html → <script src=\"./popup.js\">"
+        assert entries(check("/x/ui/inject.js")) == "browser-extension: content_scripts[1].js: ./ui/inject.js | web_accessible_resources[].resources: ui/inject.js"
+        assert check("/x/other.js").total() == 0
+    }
+}
+
+test "wrangler.toml gives the routes, the crons and the bindings of a Worker" {
+    let .Some(a) = ground_core.connectivity.worker(WRANGLER) else { assert false; return }
+    assert std.text.join(a.routes, " ") == "example.com/* a.example.com/* b.example.com/*"
+    assert std.text.join(a.crons, "|") == "0 * * * *|*/5 * * * *"
+    let names = ""
+    for b in a.bindings { names.push("${b.kind}:${b.name}:${b.resource ?? "-"} ") }
+    assert names == "kv:CACHE:abc kv:unknown:noname d1:DB:d1-id service:AUTH:auth-worker service:SELF:SELF durable_object:ROOM:Room queue_producer:JOBS:jobs queue_consumer:jobs:jobs tail:tail:logger "
+    assert std.text.join(a.service_bindings, " ") == "auth-worker SELF"
+    assert a.total == 14
+    assert ground_core.connectivity.worker("name = \"w\"\n").is_none()
+}
+
+fn valid(text: str) -> bool {
+    try { let _ = ground_core.toml.parse(text)?; true } catch { ground_core.toml.Bad { .. } => false }
+}
+
+test "TOML that is not valid is refused" {
+    assert valid("a = 1\nb.c = \"x\"\nb.d = [1, 2,]\n[t]\nx = { y = 1 }\n[[u]]\n[[u]]\n[u.v]\n")
+    assert valid("d = 1979-05-27T07:32:00Z\ne = 1979-05-27 07:32:00.5\nf = 0xFF\ng = -inf\nh = 'a\\b'\n\"quoted key\" = true\n")
+    assert !valid("a = 1\na = 2\n")
+    assert !valid("[t]\n[t]\n")
+    assert !valid("a = word\n")
+    assert !valid("a = 01\n")
+    assert !valid("a = \"open\n")
+    assert !valid("a = { b = 1 }\na.c = 2\n")
+    assert !valid("a = [1, 2\n")
+    assert !valid("a = 1 b = 2\n")
+    assert !valid("[t\n")
+}
+
+fn record(c: ground_core.connectivity.Connections) -> ground_core.evidence.Connectivity {
+    ground_core.evidence.Connectivity { id: "id-1", module_path: "/p/src/a.ts", connections: c.clone(), computed_at: "t" }
+}
+
+fn alone() -> ground_core.connectivity.Connections {
+    ground_core.connectivity.Connections { imported_by: [], imports: [], architecture: .None }
+}
+
+fn imported() -> ground_core.connectivity.Connections {
+    ground_core.connectivity.Connections { imported_by: ["/p/src/b.ts"], imports: [], architecture: .None }
+}
+
+fn decide(stored: ground_core.connectivity.Connections, now: ground_core.connectivity.Connections) -> str {
+    try {
+        let ask = ground_core.claims.ClaimRequest { reason: "not used", claim_id: "claim-1", claimed_at: "t" }
+        let c = ground_core.claims.no_connection(record(stored), now, "src/a.ts", ask)?
+        "claim ${c.id()} for ${c.module_path} with ${c.connection_count} connections"
+    } catch { e => e.text() }
+}
+
+test "the orphan claim needs an analysis that is current and shows no connection" {
+    assert decide(alone(), alone()) == "claim claim-1 for /p/src/a.ts with 0 connections"
+    assert decide(imported(), imported()) == "Evidence contradicts claim: '/p/src/a.ts' has 1 connections (1 in, 0 out), meeting minimum of 1"
+    assert decide(alone(), imported()) == "Evidence is stale: connectivity changed for \"src/a.ts\". Recompute the evidence before making this claim"
+    assert ground_core.claims.no_connectivity_evidence("src/a.ts").text() == "No evidence found for disconnection. Run: ground check connections \"src/a.ts\""
+}
+
+test "the connectivity record has the JSON text of the Rust engine" {
+    let json = ground_core.evidence.connectivity_to_json(record(imported()))
+    assert json == "{\"id\":\"id-1\",\"module_path\":\"/p/src/a.ts\",\"is_connected\":true,\"incoming_connections\":1,\"outgoing_connections\":0,\"imported_by\":[\"/p/src/b.ts\"],\"imports\":[],\"architectural\":null,\"computed_at\":\"t\"}"
+    let .Some(a) = ground_core.connectivity.worker(WRANGLER) else { assert false; return }
+    let full = ground_core.evidence.connectivity_to_json(record(ground_core.connectivity.Connections { imported_by: [], imports: ["/p/src/./b"], architecture: .Some(a) }))
+    let back = try { ground_core.evidence.connectivity_from_json(full)? } catch { _ => record(alone()) }
+    assert ground_core.evidence.connectivity_to_json(back) == full
+}

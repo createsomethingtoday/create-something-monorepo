@@ -1,0 +1,257 @@
+namespace ground_core.environment
+
+// Environment safety: the Workers-only and Node.js-only APIs that an entry point can reach
+// through its relative imports. The rules are those of the Rust engine, line for line.
+
+// The door to the real paths. `ground_cli` gives the real one.
+pub service Paths {
+    // The absolute path with links resolved. `.None` when there is no such file.
+    fn resolve(path: str) -> Option<str>
+}
+
+struct Api { text: str, about: str }
+
+fn workers_apis() -> Vec<Api> {
+    [
+        Api { text: "caches.default", about: "Cache API - Workers only" },
+        Api { text: "caches.open", about: "Cache API - Workers only" },
+        Api { text: "env.KV", about: "KV namespace binding" },
+        Api { text: "env.R2", about: "R2 bucket binding" },
+        Api { text: "env.D1", about: "D1 database binding" },
+        Api { text: "env.AI", about: "Workers AI binding" },
+        Api { text: "env.VECTORIZE", about: "Vectorize binding" },
+        Api { text: "env.QUEUE", about: "Queue binding" },
+        Api { text: "env.DO", about: "Durable Object binding" },
+        Api { text: "ctx.waitUntil", about: "Execution context - Workers only" },
+        Api { text: "waitUntil(", about: "Execution context - Workers only" },
+        Api { text: "ctx.passThroughOnException", about: "Execution context - Workers only" },
+        Api { text: "HTMLRewriter", about: "HTMLRewriter - Workers only" },
+        Api { text: "WebSocketPair", about: "WebSocketPair - Workers only" },
+    ]
+}
+
+fn node_apis() -> Vec<Api> {
+    [
+        Api { text: "require('fs')", about: "Node.js fs module" },
+        Api { text: "require('path')", about: "Node.js path module - use import instead" },
+        Api { text: "require('child_process')", about: "Node.js child_process" },
+        Api { text: "process.env", about: "Node.js process.env - use env bindings in Workers" },
+        Api { text: "__dirname", about: "Node.js __dirname - not available in Workers" },
+        Api { text: "__filename", about: "Node.js __filename - not available in Workers" },
+        Api { text: "Buffer.from", about: "Node.js Buffer - use Uint8Array in Workers" },
+    ]
+}
+
+@derive(Copy, Eq)
+pub enum Runtime { Node, Workers, Unknown }
+
+pub fn Runtime.name(r: Runtime) -> str {
+    match r {
+        .Node => "Node.js",
+        .Workers => "Cloudflare Workers",
+        .Unknown => "Unknown",
+    }
+}
+
+// One use of an API. `module` is the index of the file in `Evidence.modules`.
+pub struct ApiUse {
+    api: str
+    about: str
+    module: u64
+    line: u64
+    runtime: Runtime
+}
+
+pub struct Warning {
+    message: str
+    chain: Vec<str>
+    api: str
+    suggestion: str
+}
+
+pub struct Evidence {
+    entry: str
+    runtime: Runtime
+    modules: Vec<str>
+    uses: Vec<ApiUse>
+    warnings: Vec<Warning>
+}
+
+pub fn Evidence.safe(e: Evidence) -> bool { e.warnings.len() == 0 }
+
+// Why the analysis stopped. `missing` is true when the entry point is not there; if not, `path`
+// is a reachable file that cannot be read as text.
+pub struct Stopped { missing: bool, path: str }
+
+fn exists(path: str) -> bool needs { ground_core.connectivity.Tree } { ground_core.connectivity.Tree.kind(path) != 0u8 }
+
+fn runtime_of(entry: str) -> Runtime needs { ground_core.connectivity.Tree } {
+    let current = ground_core.connectivity.parent(entry)
+    while current is .Some(dir) {
+        if exists(ground_core.usage.join(dir, "wrangler.toml")) || exists(ground_core.usage.join(dir, "wrangler.jsonc")) { return .Workers }
+        let manifest = ground_core.usage.join(dir, "package.json")
+        if exists(manifest) {
+            if ground_core.connectivity.Tree.text(manifest) is .Some(text) {
+                if text.contains("\"bin\"") { return .Node }
+            }
+        }
+        current = ground_core.connectivity.parent(dir)
+    }
+    .Unknown
+}
+
+// The text between the quote at the start of `s` and the next same quote.
+pub fn quoted(s: str) -> Option<str> {
+    let quote = if s.starts_with("'") { "'" } else if s.starts_with("\"") { "\"" } else if s.starts_with("`") { "`" } else { return .None }
+    let end = s.find_from(quote, 1) ?? s.len()
+    if end == s.len() { return .None }
+    .Some(s[1..end].clone())
+}
+
+// The text after `from`: the part between the first `from` and the second one.
+fn from_path(line: str) -> Option<str> {
+    let first = line.find("from") ?? line.len()
+    if first == line.len() { return .None }
+    let start = first + 4
+    let end = line.find_from("from", start) ?? line.len()
+    quoted(ground_core.usage.trim(line[start..end].clone()))
+}
+
+fn call_path(line: str, call: str) -> Option<str> {
+    let at = line.find(call) ?? line.len()
+    if at == line.len() { return .None }
+    quoted(line[at + call.len()..line.len()].clone())
+}
+
+fn keep_relative(found: Option<str>, mut out: Vec<str>) {
+    if found is .Some(path) {
+        if path.starts_with(".") { out.push(path.clone()) }
+    }
+}
+
+// The relative import paths of a file, in the order of the lines.
+pub fn imports_of(content: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in ground_core.connectivity.lines(content) {
+        let line = ground_core.usage.trim(raw)
+        if line.starts_with("import") && line.contains("from") { keep_relative(from_path(line), mut out) }
+        if line.starts_with("export") && line.contains("from") { keep_relative(from_path(line), mut out) }
+        keep_relative(call_path(line, "import("), mut out)
+        keep_relative(call_path(line, "require("), mut out)
+    }
+    out
+}
+
+fn without_js(path: str) -> str {
+    let out = path.clone()
+    while out.ends_with(".js") { out = out[0..out.len() - 3].clone() }
+    out
+}
+
+// The file that an import path gives. A directory counts as a file here, as in the Rust engine.
+fn resolve_import(from_file: str, import_path: str) -> Option<str> needs { ground_core.connectivity.Tree, Paths } {
+    let dir = ground_core.connectivity.parent(from_file) ?? return .None
+    let bare = without_js(import_path)
+    for ext in [".ts", ".tsx", ".js", ".jsx", ".mjs", ""] {
+        let candidate = ground_core.usage.join(dir, "${bare}${ext}")
+        if exists(candidate) { return Paths.resolve(candidate) }
+        let index = ground_core.usage.join(ground_core.usage.join(dir, bare), "index${ext}")
+        if exists(index) { return Paths.resolve(index) }
+    }
+    let base = ground_core.usage.join(dir, import_path)
+    if exists(base) { return Paths.resolve(base) }
+    .None
+}
+
+fn position(list: Vec<str>, item: str) -> Option<u64> {
+    for i in 0..list.len() {
+        if list[i] == item { return .Some(i) }
+    }
+    .None
+}
+
+fn scan(content: str, module: u64, mut out: Vec<ApiUse>) {
+    let workers = workers_apis()
+    let node = node_apis()
+    let number: u64 = 0
+    for line in ground_core.connectivity.lines(content) {
+        number = number + 1
+        for api in workers {
+            if line.contains(api.text) { out.push(ApiUse { api: api.text.clone(), about: api.about.clone(), module: module, line: number, runtime: .Workers }) }
+        }
+        for api in node {
+            if line.contains(api.text) { out.push(ApiUse { api: api.text.clone(), about: api.about.clone(), module: module, line: number, runtime: .Node }) }
+        }
+    }
+}
+
+fn first_part(api: str) -> str {
+    let dot = api.find(".") ?? api.len()
+    api[0..dot].clone()
+}
+
+fn warning(entry: Runtime, used: ApiUse, move chain: Vec<str>) -> Option<Warning> {
+    if entry == Runtime.Node && used.runtime == Runtime.Workers {
+        return .Some(Warning {
+            message: "Workers-only API '${used.api}' reachable from Node.js entry point"
+            chain: chain
+            api: used.api.clone()
+            suggestion: "Options:\n  - Use conditional exports in package.json\n  - Lazy-load with: const { ${first_part(used.api)} } = await import('./workers-only.js')\n  - Split into separate /node and /workers entry points"
+        })
+    }
+    if entry == Runtime.Workers && used.runtime == Runtime.Node {
+        return .Some(Warning {
+            message: "Node.js-only API '${used.api}' reachable from Workers entry point"
+            chain: chain
+            api: used.api.clone()
+            suggestion: "Options:\n  - Use Workers-compatible alternative\n  - Polyfill the Node.js API\n  - Use conditional imports"
+        })
+    }
+    .None
+}
+
+// The reachable files in breadth-first order, the APIs they use, and a warning for each API of
+// the other runtime.
+pub fn analyze(entry_point: str) -> Evidence needs { ground_core.connectivity.Tree, Paths } fails { Stopped } {
+    let entry = Paths.resolve(entry_point) ?? fail Stopped { missing: true, path: entry_point.clone() }
+    let runtime = runtime_of(entry)
+    // `modules` is the queue and the result. `found_by[i]` is the file that first imports
+    // `modules[i]`: the shortest import chain goes through it.
+    let modules: Vec<str> = [entry.clone()]
+    let found_by: Vec<u64> = [0]
+    let contents: Vec<str> = []
+    let next: u64 = 0
+    while next < modules.len() {
+        let current = modules[next].clone()
+        let content = ground_core.connectivity.Tree.text(current) ?? fail Stopped { missing: false, path: current.clone() }
+        for import_path in imports_of(content) {
+            if resolve_import(current, import_path) is .Some(resolved) {
+                if position(modules, resolved).is_none() {
+                    modules.push(resolved.clone())
+                    found_by.push(next)
+                }
+            }
+        }
+        contents.push(move content)
+        next = next + 1
+    }
+    let uses: Vec<ApiUse> = []
+    for i in 0..modules.len() { scan(contents[i], i, mut uses) }
+    let warnings: Vec<Warning> = []
+    for used in uses {
+        let back: Vec<str> = []
+        let at = used.module
+        while at != 0 {
+            back.push(modules[at].clone())
+            at = found_by[at]
+        }
+        let chain: Vec<str> = [entry.clone()]
+        let i = back.len()
+        while i > 0 {
+            i = i - 1
+            chain.push(back[i].clone())
+        }
+        if warning(runtime, used, move chain) is .Some(w) { warnings.push(move w) }
+    }
+    Evidence { entry: entry, runtime: runtime, modules: modules, uses: uses, warnings: warnings }
+}
