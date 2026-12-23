@@ -28,5 +28,15 @@ export default declareComponent(GradingRubric, {
       defaultValue: true,
       tooltip: 'Open at the criterion in the URL hash, so one criterion can be linked.',
     }),
+    agentTools: props.Boolean({
+      name: 'Agent Tools',
+      defaultValue: true,
+      tooltip: 'Offer the rubric to AI agents in the browser as a read-only WebMCP tool.',
+    }),
+    markdownUrl: props.Text({
+      name: 'Markdown URL',
+      defaultValue: 'https://templates.webflow.com/templates-api/api/templates/grading-rubric',
+      tooltip: 'Address of the Markdown version, for the "View as Markdown" link. Leave it empty to hide the link.',
+    }),
   },
 });
