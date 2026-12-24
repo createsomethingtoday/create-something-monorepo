@@ -532,6 +532,84 @@ describe('GET /api/v1/creator/*', () => {
 			expect(list.data.map((item: { name: string }) => item.name)).toContain('Alpha Two');
 		});
 
+		describe('reply gate on a changed websiteUrl', () => {
+			const NEW_URL = 'https://new-site.webflow.io';
+			const gateFetch = vi.fn();
+			const inReview = (rawStatus: string) => {
+				const real = airtable.table.bind(airtable);
+				vi.spyOn(airtable, 'table').mockImplementation(((name: string) =>
+					name === TABLES.ASSET_VERSIONS
+						? {
+								...real(name),
+								select: () => ({
+									all: async () => [
+										{ id: 'recVer1', fields: { fldn2ImbgwKfCdWWA: 1, flde8Huk5NRIdm2wZ: rawStatus } }
+									]
+								})
+							}
+						: real(name)) as never);
+			};
+			const gateEnv = (policy: string, enforceAssets?: string) =>
+				Object.assign(env, {
+					REPLY_GATE_URL: 'https://validation.example',
+					REPLY_GATE_TOKEN: 'gate-secret',
+					REPLY_GATE_POLICY: policy,
+					REPLY_GATE_ENFORCE_ASSETS: enforceAssets
+				});
+
+			beforeEach(() => {
+				vi.stubGlobal('fetch', gateFetch);
+				gateFetch.mockReset();
+				gateFetch.mockResolvedValue(
+					new Response(JSON.stringify({ status: 'stale', decision: 'hold', blocking: [] }), { status: 200 })
+				);
+				vi.spyOn(console, 'log').mockImplementation(() => {});
+				inReview('📤Changes Requested');
+			});
+			afterEach(() => vi.unstubAllGlobals());
+
+			it('enforce: answers 409 with the gate text as the error, and writes nothing', async () => {
+				gateEnv('enforce');
+				const { apiKey } = await createKey(EMAIL_A, WRITE);
+
+				const response = await patch(ASSET_A1, apiKey, { websiteUrl: NEW_URL });
+				const body = await read(response);
+
+				expect(response.status).toBe(409);
+				expect(body).toMatchObject({
+					code: 'REPLY_GATE_HOLD',
+					error:
+						'Your change was not saved. That site was published after its last Validator run. Run the Validator again on the published site, then send your change again.'
+				});
+				expect(airtable.callsTo('update', TABLES.ASSETS)).toHaveLength(0);
+				expect(airtable.callsTo('create', TABLES.ASSET_VERSIONS)).toHaveLength(0);
+			});
+
+			it('per-asset enforce under shadow holds a listed asset only', async () => {
+				const { apiKey } = await createKey(EMAIL_A, WRITE);
+
+				gateEnv('shadow', ASSET_A1);
+				expect((await patch(ASSET_A1, apiKey, { websiteUrl: NEW_URL })).status).toBe(409);
+				expect(airtable.callsTo('update', TABLES.ASSETS)).toHaveLength(0);
+
+				gateEnv('shadow', 'recOtherAsset0001');
+				expect((await patch(ASSET_A1, apiKey, { websiteUrl: NEW_URL })).status).toBe(200);
+				expect(airtable.callsTo('update', TABLES.ASSETS)).toHaveLength(1);
+			});
+
+			it('shadow and off save the change, and off makes no gate call', async () => {
+				const { apiKey } = await createKey(EMAIL_A, WRITE);
+
+				gateEnv('shadow');
+				expect((await patch(ASSET_A1, apiKey, { websiteUrl: NEW_URL })).status).toBe(200);
+
+				gateFetch.mockClear();
+				gateEnv('off');
+				expect((await patch(ASSET_A1, apiKey, { websiteUrl: 'https://third-site.webflow.io' })).status).toBe(200);
+				expect(gateFetch).not.toHaveBeenCalled();
+			});
+		});
+
 		it('refuses a key that has no write permission', async () => {
 			const { apiKey } = await createKey(EMAIL_A);
 

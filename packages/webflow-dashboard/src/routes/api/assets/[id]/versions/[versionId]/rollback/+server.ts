@@ -1,8 +1,10 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getAirtableClient } from '$lib/server/airtable';
+import { replyGateHoldResponse, replyGateUrlChangeHold } from '$lib/server/reply-gate';
 import { invalidateAssetsCache } from '$lib/server/assets-cache';
 import { APP_UPDATE_GUIDANCE, isAppAssetType } from '$lib/utils/asset-actions';
+import { REPLY_GATE_URL_CLEARED_MESSAGE, REPLY_GATE_URL_ROLLBACK_NO_URL_MESSAGE } from '$lib/utils/reply-gate';
 
 // POST - Rollback to a specific version
 export const POST: RequestHandler = async ({ params, locals, platform }) => {
@@ -40,6 +42,23 @@ export const POST: RequestHandler = async ({ params, locals, platform }) => {
 	}
 	if (!version.snapshot) {
 		throw error(409, 'This version has no stored snapshot to roll back to');
+	}
+
+	// A rollback writes the stored URL back, so it passes the same URL gate as a URL edit.
+	// A null URL in the snapshot clears the site. A snapshot with no URL field leaves it alone.
+	const snapshotUrl = version.snapshot.websiteUrl;
+	const rollbackHold = await replyGateUrlChangeHold(
+		platform.env,
+		airtable,
+		params.id,
+		existingAsset.websiteUrl,
+		snapshotUrl === undefined ? undefined : (snapshotUrl ?? '')
+	);
+	if (rollbackHold) {
+		// An empty snapshot URL is held as a cleared URL. On this route it gets its own text, not the edit text.
+		const message =
+			rollbackHold.message === REPLY_GATE_URL_CLEARED_MESSAGE ? REPLY_GATE_URL_ROLLBACK_NO_URL_MESSAGE : rollbackHold.message;
+		return replyGateHoldResponse({ ...rollbackHold, message });
 	}
 
 	const asset = await airtable.rollbackAssetToVersion(
