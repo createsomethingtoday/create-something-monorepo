@@ -57,7 +57,6 @@ pub fn equal(a: str, b: str) -> bool { clean(a) == clean(b) }
 // directory name. The parts of `dir` stay as they are.
 pub fn onto(dir: str, rel: str) -> str {
     if absolute(rel) { return clean(rel) }
-    let absolute = dir.starts_with("/")
     let out: Vec<str> = []
     for part in std.text.split(clean(dir), "/") {
         if part != "" { out.push(part.clone()) }
