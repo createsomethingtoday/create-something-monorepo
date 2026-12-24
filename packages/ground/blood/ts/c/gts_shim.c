@@ -124,7 +124,22 @@ int64_t gts_field_name(uint32_t lang, uint32_t field, uint8_t *out, size_t cap) 
 
 // Two calls for the MCP server that the Blood library does not have.
 #include <fcntl.h>
+#ifdef _WIN32
+// The Windows C library has these calls with other names. A path is in the ANSI code page.
+#include <direct.h>
+#include <io.h>
+#define chdir _chdir
+#define open _open
+#define write _write
+#define close _close
+#define O_WRONLY (_O_WRONLY | _O_BINARY)
+#define O_CREAT _O_CREAT
+#define O_APPEND _O_APPEND
+typedef int gts_count;
+#else
 #include <unistd.h>
+typedef ssize_t gts_count;
+#endif
 
 // Makes `path` the working directory. Gives 0, or -1 when that is not possible.
 int64_t gts_chdir(const uint8_t *path, size_t len) {
@@ -146,7 +161,9 @@ int64_t gts_append(const uint8_t *path, size_t len, const uint8_t *data, size_t 
     if (fd < 0) return -1;
     size_t done = 0;
     while (done < size) {
-        ssize_t n = write(fd, data + done, size - done);
+        size_t part = size - done;
+        if (part > 1u << 30) part = 1u << 30;
+        gts_count n = write(fd, data + done, (unsigned)part);
         if (n <= 0) { close(fd); return -1; }
         done += (size_t)n;
     }
