@@ -1081,7 +1081,11 @@ fn init(db_path: str) -> str needs { std.sys.Fs } fails { Failure } {
 fn usage(text: str) -> Failure { Failure { message: "error: ${text}\n\nFor more information, try '--help'.", code: 2 } }
 
 fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, std.os.Libc, ground_core.connectivity.Tree, ground_core.environment.Paths, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } fails { Failure } {
-    let args = parse_args(raw)?
+    // `raw` has the arguments as the user gave them. A path argument is read in the form of this
+    // package; the reason of a claim is free text and stays as it is.
+    let args = parse_args(ground_core.paths.native_all(raw))?
+    let plain = parse_args(raw)?.words
+    let reason = if plain.len() > 0 { plain[plain.len() - 1].clone() } else { "" }
     if args.version { return ClaimResult { text: "ground ${ground_cli.build.VERSION}\n", code: 0 } }
     if args.help || args.words.len() == 0 { return ClaimResult { text: HELP, code: if args.help { 0 } else { 2 } } }
     let w = args.words
@@ -1098,7 +1102,7 @@ fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, 
     }
     if command == "claim" && w.len() > 1 && w[1] == "duplicate" {
         if w.len() != 5 { fail usage("usage: ground claim duplicate <FILE_A> <FILE_B> <REASON>") }
-        return claim_duplicate(args.db, Pair { a: w[2].clone(), b: w[3].clone() }, w[4])?
+        return claim_duplicate(args.db, Pair { a: w[2].clone(), b: w[3].clone() }, reason)?
     }
     if command == "count" && w.len() > 1 && w[1] == "uses" {
         if w.len() != 3 && w.len() != 4 { fail usage("usage: ground count uses <SYMBOL> [PATH]") }
@@ -1145,11 +1149,11 @@ fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, 
     }
     if command == "claim" && w.len() > 1 && w[1] == "orphan" {
         if w.len() != 4 { fail usage("usage: ground claim orphan <MODULE> <REASON>") }
-        return claim_orphan(args.db, w[2], w[3])?
+        return claim_orphan(args.db, w[2], reason)?
     }
     if command == "claim" && w.len() > 1 && w[1] == "dead-code" {
         if w.len() != 4 { fail usage("usage: ground claim dead-code <SYMBOL> <REASON>") }
-        return claim_dead_code(args.db, w[2], w[3])?
+        return claim_dead_code(args.db, w[2], reason)?
     }
     fail Failure { message: "error: 'ground ${std.text.join(w, " ")}' is not in the Blood build yet; use the Rust build for this command", code: 2 }
 }
@@ -1162,7 +1166,7 @@ pub fn main() -> u8 {
 // The command with the real file tree. `main` gives the machine.
 fn command() -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Stdio, std.sys.FsSys, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random, ground_ts.Abi, std.Unsafe } {
     provide { ground_ts.TreeSitter, FileTree, RealPaths, RealHost } {
-        let result = try { run(ground_core.paths.native_all(std.os.args()))? } catch {
+        let result = try { run(std.os.args())? } catch {
             Failure { message, code, out } => {
                 if out != "" { let _ = try std.sys.Stdio.write_out(out) }
                 std.sys.Stdio.eprintln(message)
