@@ -2,6 +2,8 @@
 // Text taken from the live page on 2026-12-22. Changes to the words: two spellings,
 // the product name "PageSpeed Insights", sentence case in names, current guideline links.
 // "Responsive design" had the same text in two tabs of that page; it is here one time.
+// 2026-12-23, review team decision: one PageSpeed score range per level for all four metrics
+// (51-70, 71-89, 90-100), and "one round" in the Satisfactory note.
 
 export type RubricLevelKey = 'satisfactory' | 'good' | 'exceptional';
 export type RubricRun = string | { text: string; href: string };
@@ -27,7 +29,7 @@ export interface RubricLevel {
 }
 
 export const RUBRIC_LEVELS: RubricLevel[] = [
-  { key: 'satisfactory', name: 'Satisfactory', note: 'Eligible for feedback and revision.' },
+  { key: 'satisfactory', name: 'Satisfactory', note: 'Eligible for one round of feedback and revision.' },
   {
     key: 'good',
     name: 'Good',
@@ -399,21 +401,21 @@ export const RUBRIC_GROUPS: RubricGroup[] = [
           ],
           "good": [
             [
-              "SEO score of 70-90 on ",
+              "SEO score of 71-89 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
               }
             ],
             [
-              "Performance score of 51-70 on ",
+              "Performance score of 71-89 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
               }
             ],
             [
-              "Best practices score of 51-70 on ",
+              "Best practices score of 71-89 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
@@ -429,14 +431,14 @@ export const RUBRIC_GROUPS: RubricGroup[] = [
               }
             ],
             [
-              "Performance score of 70-90 on ",
+              "Performance score of 90-100 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
               }
             ],
             [
-              "Best practices score of 70-90 on ",
+              "Best practices score of 90-100 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
@@ -467,7 +469,7 @@ export const RUBRIC_GROUPS: RubricGroup[] = [
           ],
           "good": [
             [
-              "Accessibility score of 70-90 on ",
+              "Accessibility score of 71-89 on ",
               {
                 "text": "PageSpeed Insights",
                 "href": "https://pagespeed.web.dev/"
