@@ -27,18 +27,24 @@
 		type ThumbnailJobFile,
 		type ThumbnailJobView
 	} from '$lib/utils/thumbnail-maker-client';
+	import type { ThumbnailMakerSetting } from '$lib/utils/uploader-interactions';
 
 	interface Props {
 		assetId: string;
 		disabled?: boolean;
 		onuse?: (images: { mainUrl: string; hoverUrl: string }) => void;
-		/** The setting, when it is known. The form keeps its upload control only when the maker is off. */
-		onenabled?: (enabled: boolean) => void;
+		/**
+		 * The setting, when the request ends. The form keeps its upload control only
+		 * when the server says the maker is off; a failed request stays 'unknown'.
+		 */
+		onsetting?: (setting: ThumbnailMakerSetting) => void;
 	}
 
-	let { assetId, disabled = false, onuse, onenabled }: Props = $props();
+	let { assetId, disabled = false, onuse, onsetting }: Props = $props();
 
 	let enabled = $state(false);
+	/** The settings request failed: the picker says so, because the form shows no upload control. */
+	let settingFailed = $state(false);
 	let phase = $state<'idle' | 'working' | 'ready' | 'adding' | 'added'>('idle');
 	let job = $state<ThumbnailJobView | null>(null);
 	let message = $state<string | null>(null);
@@ -52,7 +58,8 @@
 	onMount(() => {
 		void thumbnailMakerSettings(assetId).then((settings) => {
 			enabled = settings.enabled;
-			onenabled?.(settings.enabled);
+			settingFailed = !settings.known;
+			onsetting?.(!settings.known ? 'unknown' : settings.enabled ? 'on' : 'off');
 			// The edit form opened: the server gives the run of this listing, or starts one.
 			if (settings.autoStart) void make(true);
 		});
@@ -320,6 +327,8 @@
 			{/if}
 		</dialog>
 	</div>
+{:else if settingFailed}
+	<p class="hint error" role="alert">{THUMBNAIL_MAKER_TEXT.unavailable}</p>
 {/if}
 
 <style>
