@@ -154,6 +154,22 @@ jobs:
             "${{ matrix.name }}" \
             "$RUNNER_TEMP/ground-${{ matrix.name }}-smoke.json"
 
+      - name: TEMPORARY print the diff output on Windows
+        if: matrix.name == 'win32-x64'
+        run: |
+          bin="$PWD/packages/ground/blood/build/ground.exe"
+          dir=$(mktemp -d)
+          cd "$dir"
+          git init -q
+          mkdir -p packages/one
+          echo '{"name":"one"}' > packages/one/package.json
+          echo 'export const value = 1;' > packages/one/entry.ts
+          git add .
+          git -c user.name=t -c user.email=t@example.test commit -qm base
+          echo 'export const value = 2;' > packages/one/entry.ts
+          pwd; pwd -W; git rev-parse --show-toplevel
+          "$bin" diff packages/one --base HEAD --checks duplicates,orphans || true
+
       - name: Seeded trial, execution, incremental and review gates
         run: |
           native=packages/ground/blood/build
