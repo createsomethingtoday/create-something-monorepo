@@ -8,8 +8,17 @@ namespace ground_core.paths
 
 // A path from outside in the form that this package reads. No change on the other systems.
 pub fn native(path: str) -> str {
-    // The OS can put the long-path mark `\\?\` before a full path.
-    if std.os.windows() { std.text.replace(std.text.replace(path, "\\", "/"), "//?/", "") } else { path.clone() }
+    if !std.os.windows() { return path.clone() }
+    let slashed = std.text.replace(path, "\\", "/")
+    // The OS can put the long-path mark `\\?\` before a full path. A network share has the mark
+    // `\\?\UNC\server\share`: it keeps its root `//server/share`.
+    if slashed.starts_with("//?/UNC/") { return "//${slashed[8..slashed.len()]}" }
+    std.text.replace(slashed, "//?/", "")
+}
+
+// The root of a path: `/`, `//` for a network share in a Windows build, or "" for a relative path.
+fn root_of(path: str) -> str {
+    if std.os.windows() && path.starts_with("//") { "//" } else if path.starts_with("/") { "/" } else { "" }
 }
 
 // The arguments of the program in that form.
@@ -39,7 +48,7 @@ pub fn clean(path: str) -> str {
     }
     let joined = std.text.join(out, "/")
     if out.len() == 1 && drive(joined) && path.len() > 2 { return "${joined}/" }
-    if absolute { "/${joined}" } else { joined }
+    "${root_of(path)}${joined}"
 }
 
 pub fn equal(a: str, b: str) -> bool { clean(a) == clean(b) }
@@ -63,7 +72,7 @@ pub fn onto(dir: str, rel: str) -> str {
         }
     }
     let joined = std.text.join(out, "/")
-    if absolute { "/${joined}" } else { joined }
+    "${root_of(dir)}${joined}"
 }
 
 // The directory of a path. `.None` for the root and for the empty path.
@@ -72,6 +81,8 @@ pub fn parent(path: str) -> Option<str> {
     if c == "" || c == "/" { return .None }
     let cut = c.rfind("/") ?? c.len()
     if cut == c.len() { return .Some("") }
+    // The name of the server is the top of a network share path.
+    if root_of(c) == "//" && cut <= 1 { return .None }
     if cut == 0 { return .Some("/") }
     if cut == 2 && drive(c[0..2]) { return if c.len() == 3 { .None } else { .Some(c[0..3].clone()) } }
     .Some(c[0..cut].clone())

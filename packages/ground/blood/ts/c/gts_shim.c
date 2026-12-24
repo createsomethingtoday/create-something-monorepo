@@ -125,39 +125,53 @@ int64_t gts_field_name(uint32_t lang, uint32_t field, uint8_t *out, size_t cap) 
 // Two calls for the MCP server that the Blood library does not have.
 #include <fcntl.h>
 #ifdef _WIN32
-// The Windows C library has these calls with other names. A path is in the ANSI code page.
+// The Windows C library has these calls with other names. A path from Blood is UTF-8; the calls
+// with a narrow path read it in the ANSI code page, so each path goes to the wide call as UTF-16.
 #include <direct.h>
 #include <io.h>
-#define chdir _chdir
-#define open _open
+#include <wchar.h>
 #define write _write
 #define close _close
-#define O_WRONLY (_O_WRONLY | _O_BINARY)
-#define O_CREAT _O_CREAT
-#define O_APPEND _O_APPEND
 typedef int gts_count;
+typedef wchar_t gts_char;
+// The Win32 call that changes UTF-8 to UTF-16 (code page 65001, error on text that is not UTF-8).
+__declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned int page, unsigned long flags, const char *text, int size, wchar_t *out, int cap);
+static int gts_name(const uint8_t *path, size_t len, gts_char *name, size_t cap) {
+    if (len == 0 || len >= cap) return -1;
+    int n = MultiByteToWideChar(65001u, 8ul, (const char *)path, (int)len, name, (int)cap - 1);
+    if (n <= 0) return -1;
+    name[n] = 0;
+    return 0;
+}
+static int gts_enter(const gts_char *name) { return _wchdir(name); }
+static int gts_open_append(const gts_char *name) { return _wopen(name, _O_WRONLY | _O_BINARY | _O_CREAT | _O_APPEND, 0644); }
 #else
 #include <unistd.h>
 typedef ssize_t gts_count;
+typedef char gts_char;
+static int gts_name(const uint8_t *path, size_t len, gts_char *name, size_t cap) {
+    if (len >= cap) return -1;
+    memcpy(name, path, len);
+    name[len] = 0;
+    return 0;
+}
+static int gts_enter(const gts_char *name) { return chdir(name); }
+static int gts_open_append(const gts_char *name) { return open(name, O_WRONLY | O_CREAT | O_APPEND, 0644); }
 #endif
 
 // Makes `path` the working directory. Gives 0, or -1 when that is not possible.
 int64_t gts_chdir(const uint8_t *path, size_t len) {
-    char name[4096];
-    if (len >= sizeof name) return -1;
-    memcpy(name, path, len);
-    name[len] = 0;
-    return chdir(name) == 0 ? 0 : -1;
+    gts_char name[4096];
+    if (gts_name(path, len, name, 4096) != 0) return -1;
+    return gts_enter(name) == 0 ? 0 : -1;
 }
 
 // Adds `data` to the end of the file at `path`; makes the file when there is none. Gives 0,
 // or -1 when that is not possible.
 int64_t gts_append(const uint8_t *path, size_t len, const uint8_t *data, size_t size) {
-    char name[4096];
-    if (len >= sizeof name) return -1;
-    memcpy(name, path, len);
-    name[len] = 0;
-    int fd = open(name, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    gts_char name[4096];
+    if (gts_name(path, len, name, 4096) != 0) return -1;
+    int fd = gts_open_append(name);
     if (fd < 0) return -1;
     size_t done = 0;
     while (done < size) {
