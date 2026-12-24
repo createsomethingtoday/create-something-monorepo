@@ -1,4 +1,4 @@
 Workspace {
     members: ["core", "ts", "cli", "mcp"]
-    toolchain: "0.0.19"
+    toolchain: "0.0.22"
 }

@@ -13,8 +13,8 @@
     "releaseReceipt": "ground-calibration-receipt.json",
     "fixtureExecution": {
       "receiptSchema": "ground-calibration-execution-receipt.v1",
-      "manifest": "packages/ground/Cargo.toml",
-      "testTarget": "ga_calibration",
+      "manifest": "packages/ground/blood/workspace.blood",
+      "testTarget": "packages/ground/blood/tools/calibration.test.mjs",
       "minimumPassedTests": 12
     },
     "minimumCompleteReceipts": 14,

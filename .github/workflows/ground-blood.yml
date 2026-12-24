@@ -1,5 +1,4 @@
-# Build the Blood port of Ground on each platform that Blood supports and run the release gates
-# against it. This workflow publishes nothing; the release still uses ground-release.yml.
+# Build the Blood port of Ground on each release platform and run the release gates against it. This workflow publishes nothing; the release still uses ground-release.yml.
 name: Ground Blood Build
 
 on:
@@ -17,13 +16,52 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BLOOD_VERSION: '0.0.19'
-  # The commit of the v0.0.19 tag of anomalyco/blood. Change it together with BLOOD_VERSION.
-  BLOOD_INSTALLER_SHA: 2d107f137191b2c89b36998034017627a48fbf34
+  BLOOD_VERSION: '0.0.22'
+  # The commit of the v0.0.22 tag of anomalyco/blood. Change it together with BLOOD_VERSION.
+  BLOOD_INSTALLER_SHA: 0d07ddcf89721ce27cff19f8a346029fc0f28937
 
 jobs:
+  # Blood has no compiler that runs on an Intel Mac. An Apple Silicon runner builds the Intel
+  # binaries; the darwin-x64 row below gates them on an Intel Mac.
+  cross-darwin-x64:
+    name: Build darwin-x64 on Apple Silicon
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install Rust toolchain (for the tree-sitter sources that Cargo resolves)
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+
+      - name: Install Blood
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/blood-install.sh" \
+            "https://raw.githubusercontent.com/anomalyco/blood/${BLOOD_INSTALLER_SHA}/tools/install/install.sh"
+          sh "$RUNNER_TEMP/blood-install.sh" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build for x86_64-apple-darwin
+        env:
+          GROUND_TARGET: x86_64-apple-darwin
+        run: |
+          cargo fetch --manifest-path packages/ground/Cargo.toml
+          sh packages/ground/blood/tools/vendor-tree-sitter.sh
+          (cd packages/ground/blood && blood --version && blood pkg fetch)
+          sh packages/ground/blood/tools/build.sh
+
+      - name: Upload the Intel binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ground-blood-cross-darwin-x64
+          retention-days: 7
+          path: |
+            packages/ground/blood/build/ground
+            packages/ground/blood/build/ground-mcp
+
   build:
     name: Build and gate ${{ matrix.name }}
+    needs: cross-darwin-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -32,16 +70,32 @@ jobs:
         include:
           - os: macos-15
             name: darwin-arm64
+          - os: macos-15-intel
+            name: darwin-x64
+            prebuilt: true
           - os: ubuntu-24.04
             name: linux-x64
           - os: ubuntu-24.04-arm
             name: linux-arm64
+          - os: windows-latest
+            name: win32-x64
+            exe: .exe
+
+    defaults:
+      run:
+        shell: bash
 
     steps:
+      # The Blood sources and the fixtures need LF line ends.
+      - name: Keep LF line ends (Windows)
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false && git config --global core.eol lf
+
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install Rust toolchain (for the tree-sitter sources that Cargo resolves)
+        if: ${{ !matrix.prebuilt }}
         uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
 
       - name: Setup pnpm
@@ -59,38 +113,64 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Install Blood
+        if: ${{ !matrix.prebuilt && runner.os != 'Windows' }}
         run: |
           curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/blood-install.sh" \
             "https://raw.githubusercontent.com/anomalyco/blood/${BLOOD_INSTALLER_SHA}/tools/install/install.sh"
           sh "$RUNNER_TEMP/blood-install.sh" --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Install Blood (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'blood-install.ps1'
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/$env:BLOOD_INSTALLER_SHA/tools/install/install.ps1" -OutFile $installer
+          $root = Join-Path $env:RUNNER_TEMP 'blood'
+          & $installer -Version $env:BLOOD_VERSION -InstallRoot $root -NoPathUpdate
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $root 'bin')
+
       - name: Vendor tree-sitter sources
+        if: ${{ !matrix.prebuilt }}
         run: |
           cargo fetch --manifest-path packages/ground/Cargo.toml
           sh packages/ground/blood/tools/vendor-tree-sitter.sh
 
       - name: Check and test
+        if: ${{ !matrix.prebuilt }}
         working-directory: packages/ground/blood
         run: |
           blood --version
-          blood pkg fetch
+          # Temporary: when the lock file does not match, print the lock that this compiler writes.
+          blood pkg fetch || { blood pkg lock || blood pkg update || true; cat package.lock; exit 1; }
           blood check
           blood test
 
       - name: Build
+        if: ${{ !matrix.prebuilt }}
         run: sh packages/ground/blood/tools/build.sh
+
+      - name: Download the Intel binaries
+        if: ${{ matrix.prebuilt }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ground-blood-cross-darwin-x64
+          path: packages/ground/blood/build
+
+      - name: Make the Intel binaries executable
+        if: ${{ matrix.prebuilt }}
+        run: chmod +x packages/ground/blood/build/ground packages/ground/blood/build/ground-mcp
 
       - name: Calibration fixtures
         run: node --test packages/ground/blood/tools/calibration.test.mjs
         env:
-          GROUND_MCP_BINARY: packages/ground/blood/build/ground-mcp
+          GROUND_MCP_BINARY: packages/ground/blood/build/ground-mcp${{ matrix.exe }}
 
       - name: Release smoke
         run: |
           node packages/ground/npm/pilot/smoke-native-release.mjs \
-            packages/ground/blood/build/ground \
-            packages/ground/blood/build/ground-mcp \
+            "packages/ground/blood/build/ground${{ matrix.exe }}" \
+            "packages/ground/blood/build/ground-mcp${{ matrix.exe }}" \
             "${{ matrix.name }}" \
             "$RUNNER_TEMP/ground-${{ matrix.name }}-smoke.json"
 
@@ -100,7 +180,7 @@ jobs:
           node scripts/ground-seeded-trial.mjs --native-dir "$native" --output "$RUNNER_TEMP/ground-seeded-trial.json"
           node scripts/ground-execution-verify.mjs --native-dir "$native" --output "$RUNNER_TEMP/ground-execution.json"
           node scripts/ground-incremental-verify.mjs --native-dir "$native" --output "$RUNNER_TEMP/ground-incremental.json"
-          GROUND_TEST_BINARY="$PWD/$native/ground" node --test scripts/test/ground-review-native.test.mjs
+          GROUND_TEST_BINARY="$PWD/$native/ground${{ matrix.exe }}" node --test scripts/test/ground-review-native.test.mjs
 
       - name: Upload binaries
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -108,5 +188,5 @@ jobs:
           name: ground-blood-${{ matrix.name }}
           retention-days: 7
           path: |
-            packages/ground/blood/build/ground
-            packages/ground/blood/build/ground-mcp
+            packages/ground/blood/build/ground${{ matrix.exe }}
+            packages/ground/blood/build/ground-mcp${{ matrix.exe }}

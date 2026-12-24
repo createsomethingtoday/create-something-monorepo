@@ -25,7 +25,7 @@ fn join(dir: str, name: str) -> str { if dir == "" { name.clone() } else if dir.
 
 // The `.ground` directory of `start` or of the nearest directory above it.
 fn ground_dir(start: str) -> str needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } {
-    let absolute = if start.starts_with("/") { start.clone() } else { join(ground_core.host.Host.cwd(), start) }
+    let absolute = if ground_core.paths.absolute(start) { start.clone() } else { join(ground_core.host.Host.cwd(), start) }
     let current = ground_core.environment.Paths.resolve(absolute) ?? ground_core.paths.clean(absolute)
     for dir in ground_core.paths.ancestors(current) {
         let candidate = join(dir, ".ground")

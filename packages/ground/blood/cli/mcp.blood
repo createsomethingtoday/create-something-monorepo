@@ -634,6 +634,6 @@ fn serve(raw: Vec<str>) -> u8 needs { ground_core.host.Host, std.sys.Fs, std.os.
 // The server with the real file tree. The program root gives the machine: see `mcp/main.blood`.
 pub fn mcp_run(raw: Vec<str>) -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Stdio, std.sys.FsSys, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random, ground_ts.Abi } {
     provide { ground_ts.TreeSitter, FileTree, RealPaths, RealHost } {
-        serve(raw)
+        serve(ground_core.paths.native_all(raw))
     }
 }
