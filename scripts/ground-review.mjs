@@ -521,17 +521,12 @@ export function buildReceipt({
     )
   );
   const changedSet = new Set(files);
-  if (process.env.GROUND_REVIEW_DEBUG) console.error(JSON.stringify({ debug: 'roots', root, files, packageRoots })); // TEMPORARY
   const targets = packageRoots.map((path) => {
     const requiresCompletionEvidence = exceedsGroundScanLimit(resolve(root, path));
     const result = parseGroundJson(
       run(groundBinary, ['diff', path, '--base', baseSha, '--checks', CHECKS.join(',')], root, { groundOutcome: true })
     );
     const duplicateCompletion = result.check_coverage?.duplicates;
-    if (process.env.GROUND_REVIEW_DEBUG) { // TEMPORARY
-      console.error(JSON.stringify({ debug: 'target', root, path, files, canonicalRoot: canonicalPath(root),
-        reported: (result.check_coverage?.duplicates?.analyzed_changed_files ?? []).map((file) => [file, receiptPath(root, file)]) }, null, 1));
-    }
     let duplicateStatus = normalizeCheckCompletion(duplicateCompletion);
     const orphanCompletion = result.check_coverage?.orphans;
     let orphanStatus = normalizeCheckCompletion(orphanCompletion);

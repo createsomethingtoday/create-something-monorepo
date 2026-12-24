@@ -1167,6 +1167,19 @@ fn diff_report(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 need
     if !top.ok { fail stop("Failed to find git repository: ${std.text.trim(top.err)}") }
     // The same form as `root`: on Windows git and the OS can give one folder two spellings.
     let repo = canonical_or(ground_core.paths.native(std.text.trim(top.out)))
+    if std.os.windows() {
+        // git gives the long name of a folder and the OS can give the short one (`RUNNER~1`): take
+        // the repository folder from `root`, with the path of the directory below the repository.
+        let below = git(directory, ["rev-parse", "--show-prefix"])
+        if below.started && below.ok {
+            let tail = ground_core.paths.clean(std.text.trim(below.out))
+            if tail == "" {
+                repo = root.clone()
+            } else if root.len() > tail.len() + 1 && root[root.len() - tail.len() - 1..] == "/${tail}" {
+                repo = root[0..root.len() - tail.len() - 1].clone()
+            }
+        }
+    }
     let changed = changed_files(repo, base)?
     let config = load_config(directory)?
 
