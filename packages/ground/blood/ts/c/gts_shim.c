@@ -170,3 +170,19 @@ int64_t gts_append(const uint8_t *path, size_t len, const uint8_t *data, size_t 
     close(fd);
     return 0;
 }
+
+// Blood 0.0.22 calls `fstat`, `lstat` and `fstatat` by their plain names. In an Intel Mac build
+// those names are the old calls, which fill a `struct stat` with a different layout, so each file
+// looks like "not a file, not a directory" with length 0. These three definitions take the plain
+// names and send each call to the current one. Remove them when Blood binds the current names.
+#if defined(__APPLE__) && defined(__x86_64__)
+extern int gts_fstat_now(int fd, void *st) __asm("_fstat$INODE64");
+extern int gts_lstat_now(const char *path, void *st) __asm("_lstat$INODE64");
+extern int gts_fstatat_now(int fd, const char *path, void *st, int flag) __asm("_fstatat$INODE64");
+int gts_fstat_plain(int fd, void *st) __asm("_fstat");
+int gts_lstat_plain(const char *path, void *st) __asm("_lstat");
+int gts_fstatat_plain(int fd, const char *path, void *st, int flag) __asm("_fstatat");
+int gts_fstat_plain(int fd, void *st) { return gts_fstat_now(fd, st); }
+int gts_lstat_plain(const char *path, void *st) { return gts_lstat_now(path, st); }
+int gts_fstatat_plain(int fd, const char *path, void *st, int flag) { return gts_fstatat_now(fd, path, st, flag); }
+#endif
