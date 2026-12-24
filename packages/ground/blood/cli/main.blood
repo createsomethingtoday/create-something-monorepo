@@ -1156,7 +1156,12 @@ fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, 
 
 pub fn main() -> u8 {
     // `std.Unsafe`: a directory read reaches an indirect call in a Windows build.
-    provide { std.Unsafe, std.sys.Host, std.os.Libc, ground_ts.Abi, ground_ts.TreeSitter, FileTree, RealPaths, RealHost } {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, std.sys.FsSys, ground_ts.Abi } { command() }
+}
+
+// The command with the real file tree. `main` gives the machine.
+fn command() -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Stdio, std.sys.FsSys, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random, ground_ts.Abi, std.Unsafe } {
+    provide { ground_ts.TreeSitter, FileTree, RealPaths, RealHost } {
         let result = try { run(ground_core.paths.native_all(std.os.args()))? } catch {
             Failure { message, code, out } => {
                 if out != "" { let _ = try std.sys.Stdio.write_out(out) }
