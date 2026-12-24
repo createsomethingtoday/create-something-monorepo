@@ -786,7 +786,7 @@ fn find_dead_code(db_path: str, symbol: str, path: str) -> str needs { std.sys.F
 layer RealPaths: ground_core.environment.Paths needs { std.sys.Fs } {
     fn resolve(path: str) -> Option<str> {
         if kind_at(path) is .Other { return .None }
-        try { .Some(std.sys.Fs.resolve(path)?) } catch { std.sys.IoError { .. } => .None }
+        try { .Some(ground_core.paths.native(std.sys.Fs.resolve(path)?)) } catch { std.sys.IoError { .. } => .None }
     }
 }
 
@@ -808,8 +808,12 @@ layer RealHost: ground_core.host.Host needs { std.sys.Fs, std.os.Libc, std.sys.F
         let info = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return ground_core.host.NONE }
         if info.kind is .File { ground_core.host.FILE } else if info.kind is .Dir { ground_core.host.DIR } else if info.kind is .Symlink { ground_core.host.LINK } else { ground_core.host.NONE }
     }
-    fn cwd() -> str { try { std.sys.cwd()? } catch { std.sys.IoError { .. } => "." } }
-    fn home() -> str { std.sys.Env.var_non_empty("HOME") ?? "" }
+    fn cwd() -> str { try { ground_core.paths.native(std.sys.cwd()?) } catch { std.sys.IoError { .. } => "." } }
+    fn home() -> str {
+        // Windows has the home directory in USERPROFILE.
+        let name = if std.os.windows() { "USERPROFILE" } else { "HOME" }
+        ground_core.paths.native(std.sys.Env.var_non_empty(name) ?? "")
+    }
     fn now_ms() -> u64 { std.sys.Clock.now() / 1000000 }
     fn run(program: str, args: Vec<str>, dir: str) -> ground_core.host.Run {
         let cmd = std.sys.command(program)
@@ -978,7 +982,7 @@ fn claim_dead_code(db_path: str, symbol: str, reason: str) -> ClaimResult needs 
 
 // The analysis of a module. Gives the resolved path and the connections.
 fn connections_of(module: str) -> ground_core.evidence.Connectivity needs { std.sys.Fs, ground_core.connectivity.Tree } fails { Failure } {
-    let resolved = try { std.sys.Fs.resolve(module)? } catch {
+    let resolved = try { ground_core.paths.native(std.sys.Fs.resolve(module)?) } catch {
         std.sys.IoError { .. } => fail Failure { message: "Error: Computation error: File not found: ${module}", code: 1 }
     }
     if kind_at(resolved) is .Other { fail Failure { message: "Error: Computation error: File not found: ${module}", code: 1 } }
@@ -1032,7 +1036,7 @@ fn orphan_claim(db_path: str, module: str, reason: str) -> Claimed needs { std.s
     let db = open_registry(db_path)?
     defer bsqlite.Database.close(move db)
     // The evidence is recorded under the resolved path of the module.
-    let recorded = try { std.sys.Fs.resolve(module)? } catch { std.sys.IoError { .. } => module.clone() }
+    let recorded = try { ground_core.paths.native(std.sys.Fs.resolve(module)?) } catch { std.sys.IoError { .. } => module.clone() }
     let found = try { ground_cli.registry.connectivity(mut db, recorded)? } catch {
         ground_cli.registry.RegistryError { message } => return Claimed { ok: false, reason: "Registry error: ${message}" }
     }
@@ -1077,7 +1081,11 @@ fn init(db_path: str) -> str needs { std.sys.Fs } fails { Failure } {
 fn usage(text: str) -> Failure { Failure { message: "error: ${text}\n\nFor more information, try '--help'.", code: 2 } }
 
 fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, std.os.Libc, ground_core.connectivity.Tree, ground_core.environment.Paths, std.sys.Clock, std.sys.Random, ground_core.syntax.Parser } fails { Failure } {
-    let args = parse_args(raw)?
+    // `raw` has the arguments as the user gave them. A path argument is read in the form of this
+    // package; the reason of a claim is free text and stays as it is.
+    let args = parse_args(ground_core.paths.native_all(raw))?
+    let plain = parse_args(raw)?.words
+    let reason = if plain.len() > 0 { plain[plain.len() - 1].clone() } else { "" }
     if args.version { return ClaimResult { text: "ground ${ground_cli.build.VERSION}\n", code: 0 } }
     if args.help || args.words.len() == 0 { return ClaimResult { text: HELP, code: if args.help { 0 } else { 2 } } }
     let w = args.words
@@ -1094,7 +1102,7 @@ fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, 
     }
     if command == "claim" && w.len() > 1 && w[1] == "duplicate" {
         if w.len() != 5 { fail usage("usage: ground claim duplicate <FILE_A> <FILE_B> <REASON>") }
-        return claim_duplicate(args.db, Pair { a: w[2].clone(), b: w[3].clone() }, w[4])?
+        return claim_duplicate(args.db, Pair { a: w[2].clone(), b: w[3].clone() }, reason)?
     }
     if command == "count" && w.len() > 1 && w[1] == "uses" {
         if w.len() != 3 && w.len() != 4 { fail usage("usage: ground count uses <SYMBOL> [PATH]") }
@@ -1141,17 +1149,23 @@ fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, 
     }
     if command == "claim" && w.len() > 1 && w[1] == "orphan" {
         if w.len() != 4 { fail usage("usage: ground claim orphan <MODULE> <REASON>") }
-        return claim_orphan(args.db, w[2], w[3])?
+        return claim_orphan(args.db, w[2], reason)?
     }
     if command == "claim" && w.len() > 1 && w[1] == "dead-code" {
         if w.len() != 4 { fail usage("usage: ground claim dead-code <SYMBOL> <REASON>") }
-        return claim_dead_code(args.db, w[2], w[3])?
+        return claim_dead_code(args.db, w[2], reason)?
     }
     fail Failure { message: "error: 'ground ${std.text.join(w, " ")}' is not in the Blood build yet; use the Rust build for this command", code: 2 }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, ground_ts.Abi, ground_ts.TreeSitter, FileTree, RealPaths, RealHost } {
+    // `std.Unsafe`: a directory read reaches an indirect call in a Windows build.
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, std.sys.FsSys, ground_ts.Abi } { command() }
+}
+
+// The command with the real file tree. `main` gives the machine.
+fn command() -> u8 needs { std.sys.Fs, std.os.Libc, std.sys.Stdio, std.sys.FsSys, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random, ground_ts.Abi, std.Unsafe } {
+    provide { ground_ts.TreeSitter, FileTree, RealPaths, RealHost } {
         let result = try { run(std.os.args())? } catch {
             Failure { message, code, out } => {
                 if out != "" { let _ = try std.sys.Stdio.write_out(out) }

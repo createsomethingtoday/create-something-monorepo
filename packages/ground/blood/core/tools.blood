@@ -19,9 +19,13 @@ pub fn arg(a: ground_core.json.Doc, name: str) -> Option<u64> {
     a.get(a.root, name)
 }
 
+// The arguments that are paths. A Windows build reads them with `/` between the parts.
+const PATH_ARGUMENTS: Vec<str> = ["directory", "directories", "file", "file_a", "file_b", "module_path", "search_path", "search_scope", "entry_point", "entry_points", "config", "target_module", "focus_files"]
+
 pub fn arg_str(a: ground_core.json.Doc, name: str) -> Option<str> {
     let id = arg(a, name) ?? return .None
-    a.string(id)
+    let text = a.string(id) ?? return .None
+    if PATH_ARGUMENTS.contains(name) { .Some(ground_core.paths.native(text)) } else { .Some(text) }
 }
 
 pub fn arg_bool(a: ground_core.json.Doc, name: str, default: bool) -> bool {
@@ -52,7 +56,7 @@ fn arg_strs(a: ground_core.json.Doc, name: str) -> Option<Vec<str>> {
     if a.kind(id) != ground_core.json.ARRAY { return .None }
     let out: Vec<str> = []
     for item in a.items(id) {
-        if a.string(item) is .Some(s) { out.push(s) }
+        if a.string(item) is .Some(s) { out.push(if PATH_ARGUMENTS.contains(name) { ground_core.paths.native(s) } else { s }) }
     }
     .Some(out)
 }
@@ -124,7 +128,7 @@ fn workspace_candidates() -> Vec<str> needs { ground_core.connectivity.Tree, gro
 // An absolute path for `path`: in the working directory, or in a project of the home directory
 // that has it.
 pub fn resolve_path(path: str) -> str needs { ground_core.connectivity.Tree, ground_core.environment.Paths, ground_core.host.Host } {
-    if path.starts_with("/") { return path.clone() }
+    if ground_core.paths.absolute(path) { return path.clone() }
     let here = raw_join(ground_core.host.Host.cwd(), path)
     if kind(here) != 0u8 { return canonical_or(here) }
     for root in workspace_candidates() {
@@ -136,7 +140,7 @@ pub fn resolve_path(path: str) -> str needs { ground_core.connectivity.Tree, gro
 
 // `child` in `dir` with no change to the text of `child`, as `PathBuf::join` gives it.
 fn raw_join(dir: str, child: str) -> str {
-    if child.starts_with("/") { return child.clone() }
+    if ground_core.paths.absolute(child) { return child.clone() }
     if dir.ends_with("/") { "${dir}${child}" } else { "${dir}/${child}" }
 }
 
@@ -437,7 +441,11 @@ fn duplicate_functions(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> 
     let same: Vec<u64> = []
     let cross: Vec<u64> = []
     let ignored: u64 = 0
+    // The lists below can be long: the deadline also limits the time to make them.
+    let listed: u64 = 0
     for dup in report.duplicates {
+        listed = listed + 1
+        if listed % 256 == 0 && ground_core.host.Host.now_ms() >= deadline { return timed_out(mut d, scan) }
         if config.ignores_function(dup.function_name) || config.ignores_pair(dup.file_a, dup.file_b) {
             ignored = ignored + 1
             continue
@@ -457,6 +465,8 @@ fn duplicate_functions(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> 
     }
     let intra: Vec<u64> = []
     for dup in report.intra {
+        listed = listed + 1
+        if listed % 256 == 0 && ground_core.host.Host.now_ms() >= deadline { return timed_out(mut d, scan) }
         if config.ignores_function(dup.name_a) || config.ignores_function(dup.name_b) {
             ignored = ignored + 1
             continue
@@ -957,7 +967,7 @@ fn batch(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { gr
         let failed = false
         let complete = true
         for entry in entry_points {
-            let resolved = if entry.starts_with("/") { entry.clone() }
+            let resolved = if ground_core.paths.absolute(entry) { entry.clone() }
                 else if is_dir(directory) { raw_join(directory, entry) }
                 else { raw_join(ground_core.paths.parent(directory) ?? ".", entry) }
             let sub = ground_core.json.new()
@@ -1155,7 +1165,21 @@ fn diff_report(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 need
     let top = git(directory, ["rev-parse", "--show-toplevel"])
     if !top.started { fail stop("Failed to find git repository: Failed to run git rev-parse: ${top.error}") }
     if !top.ok { fail stop("Failed to find git repository: ${std.text.trim(top.err)}") }
-    let repo = std.text.trim(top.out)
+    // The same form as `root`: on Windows git and the OS can give one folder two spellings.
+    let repo = canonical_or(ground_core.paths.native(std.text.trim(top.out)))
+    if std.os.windows() {
+        // git gives the long name of a folder and the OS can give the short one (`RUNNER~1`): take
+        // the repository folder from `root`, with the path of the directory below the repository.
+        let below = git(directory, ["rev-parse", "--show-prefix"])
+        if below.started && below.ok {
+            let tail = ground_core.paths.clean(std.text.trim(below.out))
+            if tail == "" {
+                repo = root.clone()
+            } else if root.len() > tail.len() + 1 && root[root.len() - tail.len() - 1..] == "/${tail}" {
+                repo = root[0..root.len() - tail.len() - 1].clone()
+            }
+        }
+    }
     let changed = changed_files(repo, base)?
     let config = load_config(directory)?
 
@@ -1375,7 +1399,8 @@ fn arg_f64(a: ground_core.json.Doc, name: str) -> Option<f64> {
 fn field_str(a: ground_core.json.Doc, object: u64, name: str) -> Option<str> {
     if a.kind(object) != ground_core.json.OBJECT { return .None }
     let id = a.get(object, name) ?? return .None
-    a.string(id)
+    let text = a.string(id) ?? return .None
+    if PATH_ARGUMENTS.contains(name) { .Some(ground_core.paths.native(text)) } else { .Some(text) }
 }
 
 fn suggest_fix(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 needs { ground_core.connectivity.Tree } fails { Stop } {

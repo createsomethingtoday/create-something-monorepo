@@ -365,7 +365,8 @@ function canonicalPath(path) {
     suffix.unshift(basename(cursor));
     cursor = parent;
   }
-  return join(realpathSync(cursor), ...suffix);
+  // The native call also expands a Windows short name such as `RUNNER~1`.
+  return join(realpathSync.native(cursor), ...suffix);
 }
 
 function receiptPath(root, path) {

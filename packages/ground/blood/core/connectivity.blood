@@ -105,7 +105,7 @@ pub fn stem(name: str) -> str {
 
 // `child` in the directory `dir`. An absolute `child` stays as it is.
 pub fn join(dir: str, child: str) -> str {
-    if child.starts_with("/") { return child.clone() }
+    if ground_core.paths.absolute(child) { return child.clone() }
     ground_core.usage.join(dir, child)
 }
 

@@ -59,7 +59,7 @@ function fixtureExecution(sourceSha, overrides = {}) {
     manifest: config.calibration.fixtureExecution.manifest,
     test_target: config.calibration.fixtureExecution.testTarget,
     command:
-      'cargo test --manifest-path packages/ground/Cargo.toml --test ga_calibration -- --nocapture',
+      'node --test --test-reporter=tap packages/ground/blood/tools/calibration.test.mjs',
     result: {
       completed: true,
       exit_code: 0,
@@ -197,7 +197,7 @@ test('the exact-tag release fails closed on calibration and preserves its receip
   assert.match(groundReleaseWorkflow, /ground-calibration-execution-receipt\.mjs/);
   assert.match(
     groundReleaseWorkflow,
-    /cargo test --manifest-path packages\/ground\/Cargo\.toml --test ga_calibration/
+    /node --test --test-reporter=tap packages\/ground\/blood\/tools\/calibration\.test\.mjs/
   );
   assert.match(groundReleaseWorkflow, /ground-calibration-execution-receipt\.json/);
   assert.match(groundReleaseWorkflow, /continue-on-error:\s*true/);

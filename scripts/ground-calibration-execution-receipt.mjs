@@ -23,28 +23,28 @@ function parseArgs(argv) {
 
 function usage() {
   console.log(`Usage:
-  node scripts/ground-calibration-execution-receipt.mjs --config <config.json> --source-sha <sha> --exit-code <code> --log <cargo.log> --output <receipt.json>
+  node scripts/ground-calibration-execution-receipt.mjs --config <config.json> --source-sha <sha> --exit-code <code> --log <test.log> --output <receipt.json>
 
 Converts the exact-tag Ground calibration test result into a source-bound,
 machine-readable receipt. The governed verifier makes the promotion decision.
 `);
 }
 
-export function parseCargoTestSummary(log) {
-  const matches = [
-    ...log.matchAll(
-      /test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out/g
-    )
-  ];
-  const match = matches.at(-1);
-  if (!match) return null;
+// Reads the last TAP summary that `node --test --test-reporter=tap` prints.
+export function parseTestSummary(log) {
+  const last = (name) => {
+    const match = [...log.matchAll(new RegExp(`^# ${name} (\\d+)$`, 'gm'))].at(-1);
+    return match ? Number(match[1]) : null;
+  };
+  const [tests, passed, failed, cancelled, skipped, todo] = ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'].map(last);
+  if ([tests, passed, failed, cancelled, skipped, todo].includes(null)) return null;
   return {
-    status: match[1],
-    passed: Number(match[2]),
-    failed: Number(match[3]),
-    ignored: Number(match[4]),
-    measured: Number(match[5]),
-    filtered_out: Number(match[6])
+    status: failed === 0 && cancelled === 0 && passed === tests - skipped - todo ? 'ok' : 'FAILED',
+    passed,
+    failed: failed + cancelled,
+    ignored: skipped + todo,
+    measured: 0,
+    filtered_out: 0
   };
 }
 
@@ -82,9 +82,9 @@ export async function main(argv = process.argv) {
 
   const fixture = config?.calibration?.fixtureExecution;
   if (!fixture) throw new Error('Ground calibration fixture execution policy is missing');
-  const command = `cargo test --manifest-path ${fixture.manifest} --test ${fixture.testTarget} -- --nocapture`;
+  const command = `node --test --test-reporter=tap ${fixture.testTarget}`;
   const log = await readFile(resolve(options.log), 'utf8');
-  const summary = parseCargoTestSummary(log);
+  const summary = parseTestSummary(log);
   const ready =
     exitCode === 0 &&
     summary?.status === 'ok' &&

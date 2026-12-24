@@ -101,12 +101,13 @@ export function validateGroundGaConfig(config) {
     issues
   );
   issue(
-    config?.calibration?.fixtureExecution?.manifest === 'packages/ground/Cargo.toml',
+    config?.calibration?.fixtureExecution?.manifest === 'packages/ground/blood/workspace.blood',
     'Ground calibration fixture manifest is required',
     issues
   );
   issue(
-    config?.calibration?.fixtureExecution?.testTarget === 'ga_calibration',
+    config?.calibration?.fixtureExecution?.testTarget ===
+      'packages/ground/blood/tools/calibration.test.mjs',
     'Ground calibration fixture target is required',
     issues
   );
@@ -211,7 +212,7 @@ export function evaluateGroundCalibration(config, calibration) {
 
 export function evaluateGroundCalibrationExecution(config, execution, sourceSha) {
   const fixture = config.calibration.fixtureExecution;
-  const expectedCommand = `cargo test --manifest-path ${fixture.manifest} --test ${fixture.testTarget} -- --nocapture`;
+  const expectedCommand = `node --test --test-reporter=tap ${fixture.testTarget}`;
   const reasons = [];
   record(
     reasons,

@@ -218,7 +218,7 @@ pub fn load(path: str, depth: u64) -> Config needs { ground_core.host.Host } fai
 // above it. The default policy when there is none.
 pub fn load_for_path(start: str) -> Config needs { ground_core.host.Host, ground_core.connectivity.Tree, ground_core.environment.Paths } fails { Bad } {
     let current = if ground_core.connectivity.Tree.kind(start) == ground_core.connectivity.FILE { ground_core.paths.parent(start) ?? start.clone() }
-        else if start.starts_with("/") { start.clone() }
+        else if ground_core.paths.absolute(start) { start.clone() }
         else { ground_core.paths.join(ground_core.host.Host.cwd(), start) }
     if ground_core.environment.Paths.resolve(current) is .Some(real) { current = real }
     for dir in ground_core.paths.ancestors(current) {

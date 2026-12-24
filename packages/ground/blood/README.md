@@ -2,7 +2,7 @@
 
 The rewrite of Ground in Blood (`anomalyco/blood`), one slice at a time. The
 Rust package in `packages/ground` stays the released engine and is the oracle for each slice.
-Blood is pre-alpha (0.0.19): this build is for development only.
+Blood is pre-alpha (0.0.22): this build is for development only.
 
 ## Layout
 
@@ -21,7 +21,7 @@ Blood is pre-alpha (0.0.19): this build is for development only.
 ## Build and test
 
 ```sh
-export PATH="$HOME/.blood/bin:$PATH"          # blood 0.0.19
+export PATH="$HOME/.blood/bin:$PATH"          # blood 0.0.22
 (cd .. && cargo fetch)                        # the tree-sitter sources come from the crates
 sh tools/vendor-tree-sitter.sh
 blood check && blood test

@@ -124,32 +124,79 @@ int64_t gts_field_name(uint32_t lang, uint32_t field, uint8_t *out, size_t cap) 
 
 // Two calls for the MCP server that the Blood library does not have.
 #include <fcntl.h>
+#ifdef _WIN32
+// The Windows C library has these calls with other names. A path from Blood is UTF-8; the calls
+// with a narrow path read it in the ANSI code page, so each path goes to the wide call as UTF-16.
+#include <direct.h>
+#include <io.h>
+#include <wchar.h>
+#define write _write
+#define close _close
+typedef int gts_count;
+typedef wchar_t gts_char;
+// The Win32 call that changes UTF-8 to UTF-16 (code page 65001, error on text that is not UTF-8).
+__declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned int page, unsigned long flags, const char *text, int size, wchar_t *out, int cap);
+static int gts_name(const uint8_t *path, size_t len, gts_char *name, size_t cap) {
+    if (len == 0 || len >= cap) return -1;
+    int n = MultiByteToWideChar(65001u, 8ul, (const char *)path, (int)len, name, (int)cap - 1);
+    if (n <= 0) return -1;
+    name[n] = 0;
+    return 0;
+}
+static int gts_enter(const gts_char *name) { return _wchdir(name); }
+static int gts_open_append(const gts_char *name) { return _wopen(name, _O_WRONLY | _O_BINARY | _O_CREAT | _O_APPEND, 0644); }
+#else
 #include <unistd.h>
+typedef ssize_t gts_count;
+typedef char gts_char;
+static int gts_name(const uint8_t *path, size_t len, gts_char *name, size_t cap) {
+    if (len >= cap) return -1;
+    memcpy(name, path, len);
+    name[len] = 0;
+    return 0;
+}
+static int gts_enter(const gts_char *name) { return chdir(name); }
+static int gts_open_append(const gts_char *name) { return open(name, O_WRONLY | O_CREAT | O_APPEND, 0644); }
+#endif
 
 // Makes `path` the working directory. Gives 0, or -1 when that is not possible.
 int64_t gts_chdir(const uint8_t *path, size_t len) {
-    char name[4096];
-    if (len >= sizeof name) return -1;
-    memcpy(name, path, len);
-    name[len] = 0;
-    return chdir(name) == 0 ? 0 : -1;
+    gts_char name[4096];
+    if (gts_name(path, len, name, 4096) != 0) return -1;
+    return gts_enter(name) == 0 ? 0 : -1;
 }
 
 // Adds `data` to the end of the file at `path`; makes the file when there is none. Gives 0,
 // or -1 when that is not possible.
 int64_t gts_append(const uint8_t *path, size_t len, const uint8_t *data, size_t size) {
-    char name[4096];
-    if (len >= sizeof name) return -1;
-    memcpy(name, path, len);
-    name[len] = 0;
-    int fd = open(name, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    gts_char name[4096];
+    if (gts_name(path, len, name, 4096) != 0) return -1;
+    int fd = gts_open_append(name);
     if (fd < 0) return -1;
     size_t done = 0;
     while (done < size) {
-        ssize_t n = write(fd, data + done, size - done);
+        size_t part = size - done;
+        if (part > 1u << 30) part = 1u << 30;
+        gts_count n = write(fd, data + done, (unsigned)part);
         if (n <= 0) { close(fd); return -1; }
         done += (size_t)n;
     }
     close(fd);
     return 0;
 }
+
+// Blood 0.0.22 calls `fstat`, `lstat` and `fstatat` by their plain names. In an Intel Mac build
+// those names are the old calls, which fill a `struct stat` with a different layout, so each file
+// looks like "not a file, not a directory" with length 0. These three definitions take the plain
+// names and send each call to the current one. Remove them when Blood binds the current names.
+#if defined(__APPLE__) && defined(__x86_64__)
+extern int gts_fstat_now(int fd, void *st) __asm("_fstat$INODE64");
+extern int gts_lstat_now(const char *path, void *st) __asm("_lstat$INODE64");
+extern int gts_fstatat_now(int fd, const char *path, void *st, int flag) __asm("_fstatat$INODE64");
+int gts_fstat_plain(int fd, void *st) __asm("_fstat");
+int gts_lstat_plain(const char *path, void *st) __asm("_lstat");
+int gts_fstatat_plain(int fd, const char *path, void *st, int flag) __asm("_fstatat");
+int gts_fstat_plain(int fd, void *st) { return gts_fstat_now(fd, st); }
+int gts_lstat_plain(const char *path, void *st) { return gts_lstat_now(path, st); }
+int gts_fstatat_plain(int fd, const char *path, void *st, int flag) { return gts_fstatat_now(fd, path, st, flag); }
+#endif

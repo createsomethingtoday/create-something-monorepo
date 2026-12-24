@@ -3,6 +3,40 @@ namespace ground_core.paths
 // Path text as the Rust standard library reads it: a path is a list of parts, an empty part and
 // a `.` after the first part do not count.
 
+// On Windows a path keeps its drive (`C:/Users/x`) and has `/` between its parts: `native` gives
+// that form to a path from outside (an argument, the working directory). A drive root is `C:/`.
+
+// A path from outside in the form that this package reads. No change on the other systems.
+pub fn native(path: str) -> str {
+    if !std.os.windows() { return path.clone() }
+    let slashed = std.text.replace(path, "\\", "/")
+    // The OS can put the long-path mark `\\?\` before a full path. A network share has the mark
+    // `\\?\UNC\server\share`: it keeps its root `//server/share`.
+    if slashed.starts_with("//?/UNC/") { return "//${slashed[8..slashed.len()]}" }
+    std.text.replace(slashed, "//?/", "")
+}
+
+// The root of a path: `/`, `//` for a network share in a Windows build, or "" for a relative path.
+fn root_of(path: str) -> str {
+    if std.os.windows() && path.starts_with("//") { "//" } else if path.starts_with("/") { "/" } else { "" }
+}
+
+// The arguments of the program in that form.
+pub fn native_all(list: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in list { out.push(native(item)) }
+    out
+}
+
+// True for the name of a Windows drive (`C:`) in a Windows build.
+fn drive(part: str) -> bool { std.os.windows() && part.len() == 2 && part.byte(1) == 58u8 }
+
+// True for a path from a root: `/x`, and `C:/x` in a Windows build.
+pub fn absolute(path: str) -> bool {
+    if path.starts_with("/") { return true }
+    path.len() >= 3 && drive(path[0..2]) && path.byte(2) == 47u8
+}
+
 // The path with no empty part and no `.` after the first part.
 pub fn clean(path: str) -> str {
     let absolute = path.starts_with("/")
@@ -13,7 +47,8 @@ pub fn clean(path: str) -> str {
         out.push(part.clone())
     }
     let joined = std.text.join(out, "/")
-    if absolute { "/${joined}" } else { joined }
+    if out.len() == 1 && drive(joined) && path.len() > 2 { return "${joined}/" }
+    "${root_of(path)}${joined}"
 }
 
 pub fn equal(a: str, b: str) -> bool { clean(a) == clean(b) }
@@ -21,8 +56,7 @@ pub fn equal(a: str, b: str) -> bool { clean(a) == clean(b) }
 // The path of the relative import `rel` from `dir`. A `..` of the import removes the last
 // directory name. The parts of `dir` stay as they are.
 pub fn onto(dir: str, rel: str) -> str {
-    if rel.starts_with("/") { return clean(rel) }
-    let absolute = dir.starts_with("/")
+    if absolute(rel) { return clean(rel) }
     let out: Vec<str> = []
     for part in std.text.split(clean(dir), "/") {
         if part != "" { out.push(part.clone()) }
@@ -37,7 +71,7 @@ pub fn onto(dir: str, rel: str) -> str {
         }
     }
     let joined = std.text.join(out, "/")
-    if absolute { "/${joined}" } else { joined }
+    "${root_of(dir)}${joined}"
 }
 
 // The directory of a path. `.None` for the root and for the empty path.
@@ -46,7 +80,10 @@ pub fn parent(path: str) -> Option<str> {
     if c == "" || c == "/" { return .None }
     let cut = c.rfind("/") ?? c.len()
     if cut == c.len() { return .Some("") }
+    // The name of the server is the top of a network share path.
+    if root_of(c) == "//" && cut <= 1 { return .None }
     if cut == 0 { return .Some("/") }
+    if cut == 2 && drive(c[0..2]) { return if c.len() == 3 { .None } else { .Some(c[0..3].clone()) } }
     .Some(c[0..cut].clone())
 }
 
@@ -63,7 +100,7 @@ pub fn ancestors(path: str) -> Vec<str> {
 
 // `child` in `dir`. An absolute `child` stays as it is.
 pub fn join(dir: str, child: str) -> str {
-    if child.starts_with("/") || dir == "" { return child.clone() }
+    if absolute(child) || dir == "" { return child.clone() }
     if dir.ends_with("/") { "${dir}${child}" } else { "${dir}/${child}" }
 }
 
@@ -98,7 +135,7 @@ pub fn starts_with(path: str, base: str) -> bool {
     let a = clean(path)
     let b = clean(base)
     if b == "" || a == b { return true }
-    if b == "/" { return a.starts_with("/") }
+    if b.ends_with("/") { return a.starts_with(b) }
     a.starts_with("${b}/")
 }
 
@@ -109,7 +146,7 @@ pub fn strip_prefix(path: str, base: str) -> Option<str> {
     let b = clean(base)
     if a == b { return .Some("") }
     if b == "" { return .Some(a) }
-    if b == "/" { return .Some(a[1..a.len()].clone()) }
+    if b.ends_with("/") { return .Some(a[b.len()..a.len()].clone()) }
     .Some(a[b.len() + 1..a.len()].clone())
 }
 

@@ -17,7 +17,7 @@ struct Found { path: str, name: str, in_venv: bool }
 fn kind(path: str) -> u8 needs { ground_core.connectivity.Tree } { ground_core.connectivity.Tree.kind(path) }
 
 fn raw_join(dir: str, child: str) -> str {
-    if child.starts_with("/") { return child.clone() }
+    if ground_core.paths.absolute(child) { return child.clone() }
     if dir == "" { return child.clone() }
     if dir.ends_with("/") { "${dir}${child}" } else { "${dir}/${child}" }
 }
