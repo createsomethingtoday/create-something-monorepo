@@ -20,7 +20,7 @@ pub fn arg(a: ground_core.json.Doc, name: str) -> Option<u64> {
 }
 
 // The arguments that are paths. A Windows build reads them with `/` between the parts.
-const PATH_ARGUMENTS: Vec<str> = ["directory", "directories", "file", "file_a", "file_b", "module_path", "search_path", "search_scope", "entry_point", "entry_points", "config", "target_module"]
+const PATH_ARGUMENTS: Vec<str> = ["directory", "directories", "file", "file_a", "file_b", "module_path", "search_path", "search_scope", "entry_point", "entry_points", "config", "target_module", "focus_files"]
 
 pub fn arg_str(a: ground_core.json.Doc, name: str) -> Option<str> {
     let id = arg(a, name) ?? return .None
