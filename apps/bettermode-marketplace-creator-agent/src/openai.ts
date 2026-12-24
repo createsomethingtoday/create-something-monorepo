@@ -1,12 +1,16 @@
-// OpenAI Chat Completions client. We use Chat Completions (not Responses)
+// Chat Completions client. We use Chat Completions (not Responses)
 // because it has the broadest model support and the response shape is stable.
+//
+// Requests go through OpenRouter, which serves the OpenAI Chat Completions
+// shape. `OPENAI_API_KEY` holds the Webflow OpenRouter key and model ids take
+// the `openai/` prefix. Do not put a direct OpenAI key in this Worker.
 
 import type { BettermodePost } from './bettermode';
 import type { CreatorContext } from './airtable';
 import type { ThreadState } from './thread';
 import { REGENERATE_HINT, SYSTEM_PROMPT } from './voice-canon';
 
-const DEFAULT_BASE = 'https://api.openai.com/v1';
+const DEFAULT_BASE = 'https://openrouter.ai/api/v1';
 
 export type OpenAIConfig = {
   apiKey: string;
@@ -25,8 +29,8 @@ export function openaiConfig(env: {
   return {
     apiKey: env.OPENAI_API_KEY,
     apiBase: env.OPENAI_API_BASE || DEFAULT_BASE,
-    defaultModel: env.OPENAI_MODEL_DEFAULT || 'gpt-4o-mini',
-    richModel: env.OPENAI_MODEL_RICH || 'gpt-4o',
+    defaultModel: env.OPENAI_MODEL_DEFAULT || 'openai/gpt-4o-mini',
+    richModel: env.OPENAI_MODEL_RICH || 'openai/gpt-4o',
   };
 }
 

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { classifyUrls, classifyUrlsDeterministic } from '../../src/url-classifier.js';
 const protocol = JSON.parse(fs.readFileSync(new URL('./protocol.json', import.meta.url), 'utf8'));
 const reference = process.env.EVAL_BASELINE === 'openai';
-const baselineKey = reference ? 'WEBFLOW_OPENAI_API_KEY' : 'WEBFLOW_GROQ_API_KEY';
+const baselineKey = reference ? 'OPENROUTER_API_KEY' : 'WEBFLOW_GROQ_API_KEY';
 if (!process.env.TYPESAFE_API_KEY?.trim()) throw new Error('Missing TYPESAFE_API_KEY');
 if (!process.env[baselineKey]?.trim()) throw new Error(`Missing ${baselineKey}`);
 const fetchOriginal = globalThis.fetch;
@@ -31,9 +31,9 @@ for (let rep = 0; rep < protocol.repetitions; rep++) {
           : reference
             ? {
                 useLLM: true,
-                apiKey: process.env.WEBFLOW_OPENAI_API_KEY,
-                baseUrl: 'https://api.openai.com/v1',
-                model: 'gpt-4o-mini'
+                apiKey: process.env.OPENROUTER_API_KEY,
+                baseUrl: 'https://openrouter.ai/api/v1',
+                model: 'openai/gpt-4o-mini'
               }
             : {
                 useLLM: true,
