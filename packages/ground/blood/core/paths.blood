@@ -8,7 +8,8 @@ namespace ground_core.paths
 
 // A path from outside in the form that this package reads. No change on the other systems.
 pub fn native(path: str) -> str {
-    if std.os.windows() { std.text.replace(path, "\\", "/") } else { path.clone() }
+    // The OS can put the long-path mark `\\?\` before a full path.
+    if std.os.windows() { std.text.replace(std.text.replace(path, "\\", "/"), "//?/", "") } else { path.clone() }
 }
 
 // The arguments of the program in that form.

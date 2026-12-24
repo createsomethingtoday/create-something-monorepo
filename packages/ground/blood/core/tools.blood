@@ -1165,7 +1165,8 @@ fn diff_report(a: ground_core.json.Doc, mut d: ground_core.json.Doc) -> u64 need
     let top = git(directory, ["rev-parse", "--show-toplevel"])
     if !top.started { fail stop("Failed to find git repository: Failed to run git rev-parse: ${top.error}") }
     if !top.ok { fail stop("Failed to find git repository: ${std.text.trim(top.err)}") }
-    let repo = std.text.trim(top.out)
+    // The same form as `root`: on Windows git and the OS can give one folder two spellings.
+    let repo = canonical_or(ground_core.paths.native(std.text.trim(top.out)))
     let changed = changed_files(repo, base)?
     let config = load_config(directory)?
 
