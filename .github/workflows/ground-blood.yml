@@ -47,8 +47,7 @@ jobs:
         run: |
           cargo fetch --manifest-path packages/ground/Cargo.toml
           sh packages/ground/blood/tools/vendor-tree-sitter.sh
-          # Temporary: when the lock file does not match, print the lock that this compiler writes.
-          (cd packages/ground/blood && blood --version && { blood pkg fetch || { blood pkg lock || blood pkg update || true; cat package.lock; exit 1; }; })
+          (cd packages/ground/blood && blood --version && blood pkg fetch)
           sh packages/ground/blood/tools/build.sh
 
       - name: Upload the Intel binaries
@@ -135,8 +134,7 @@ jobs:
         working-directory: packages/ground/blood
         run: |
           blood --version
-          # Temporary: when the lock file does not match, print the lock that this compiler writes.
-          blood pkg fetch || { blood pkg lock || blood pkg update || true; cat package.lock; exit 1; }
+          blood pkg fetch
           blood check
           blood test
 
