@@ -154,6 +154,31 @@ jobs:
             "${{ matrix.name }}" \
             "$RUNNER_TEMP/ground-${{ matrix.name }}-smoke.json"
 
+      - name: TEMPORARY print the review wrapper values on Windows
+        if: matrix.name == 'win32-x64'
+        run: |
+          export GROUND_BINARY="$PWD/packages/ground/blood/build/ground.exe"
+          wrapper="$PWD/scripts/ground-review.mjs"
+          cat > "$RUNNER_TEMP/fixture.mjs" <<'EOF'
+          import { spawnSync } from 'node:child_process';
+          import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join, dirname } from 'node:path';
+          const root = mkdtempSync(join(tmpdir(), 'ground-native-review-'));
+          console.log(JSON.stringify({ root, real: realpathSync(root), native: realpathSync.native(root) }));
+          const run = (c, a) => spawnSync(c, a, { cwd: root, encoding: 'utf8', env: { ...process.env, GROUND_REVIEW_DEBUG: '1' } });
+          const write = (p, v) => { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), v); };
+          run('git', ['init', '-q']);
+          write('.gitignore', '.ground/\n');
+          for (const name of ['one', 'two']) { write(`packages/${name}/package.json`, JSON.stringify({ name })); write(`packages/${name}/entry.ts`, 'export const value = 1;\n'); }
+          run('git', ['add', '.']);
+          console.log(run('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-qm', 'base']).stderr);
+          write('packages/one/entry.ts', 'export const value = 2;\n');
+          const r = run(process.execPath, [process.argv[2], '--base', 'HEAD', '--format', 'json']);
+          console.log('STATUS', r.status); console.log('STDERR', r.stderr); console.log('STDOUT', r.stdout);
+          EOF
+          node "$RUNNER_TEMP/fixture.mjs" "$wrapper" || true
+
       - name: Seeded trial, execution, incremental and review gates
         run: |
           native=packages/ground/blood/build
