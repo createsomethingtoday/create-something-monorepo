@@ -20,6 +20,9 @@ esac
 target=${GROUND_TARGET:-$host}
 cross=""
 [ "$target" = "$host" ] || cross="--target $target"
+# Blood 0.0.22 cannot write x86-64 Mach-O objects one unit at a time (a relocation that the
+# object format does not have). Full LTO writes one object, which does not have that relocation.
+[ "$cross" = "--target x86_64-apple-darwin" ] && cross="$cross --lto full"
 exe=""
 case "$target" in *-windows-*) exe=.exe ;; esac
 info=cli/build_info.blood
