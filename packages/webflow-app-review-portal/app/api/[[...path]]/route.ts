@@ -63,7 +63,13 @@ async function handle(request: Request) {
         return toolData(await rpc('tools/call', { name, arguments: args }));
       };
       if (method === 'GET' && path[0] === 'queue')
-        return json(await call('app_review_list_queue', { limit: 100 }));
+        // The review queue is the open work. The statuses are named: the answer does not depend on the default of the tool.
+        return json(
+          await call('app_review_list_queue', {
+            statuses: ['ready_to_review', 'in_review', 'changes_requested', 'on_hold'],
+            limit: 100
+          })
+        );
       if (method === 'GET' && path[0] === 'assets' && path[1])
         return json(
           await call('app_review_get_asset', {
