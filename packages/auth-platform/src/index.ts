@@ -13,6 +13,7 @@ export const IDENTITY_APPLICATION_AUDIENCES = {
   mcpSession: 'mcp-session',
   onaAgents: 'ona-agents',
   space: 'space',
+  substrateBlood: 'substrate-blood',
   templates: 'templates',
   workway: 'workway',
 } as const;
