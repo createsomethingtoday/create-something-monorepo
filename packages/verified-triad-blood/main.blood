@@ -232,6 +232,8 @@ priv fn cmd_audit(args: Vec<str>) -> u8
 
     let docs: Vec<SourceDoc> = []
     for f in files {
+        let info = std.sys.Fs.stat(f) catch { std.sys.IoError { .. } => continue }
+        if info.len > MAX_FILE_BYTES { continue }
         let text = std.sys.Fs.read_text(f) catch {
             std.sys.IoError { .. } => continue
             std.Malformed { .. } => continue

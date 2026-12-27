@@ -4,7 +4,7 @@
 
 This is the Phase 1 shadow/parity pilot of [Verified Triad (Zig)](../verified-triad-zig) authorized under [ADR: Phased Adoption of the Blood Language](../../docs/internal/ADR_BLOOD_LANGUAGE_PHASED_ADOPTION_2026-12-27.md).
 
-## Measured Comparison: Rust vs Zig vs Blood (`v0.0.25`)
+## Initial Benchmark at e73f48b6c: Rust vs Zig vs Blood (`v0.0.25`)
 
 | Metric | Rust | Zig | Blood (`v0.0.25`, Apple Silicon) |
 |---|---|---|---|
