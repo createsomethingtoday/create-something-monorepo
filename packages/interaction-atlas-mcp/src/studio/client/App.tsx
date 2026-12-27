@@ -79,7 +79,13 @@ import {
   type TopologyBoardSectionKey
 } from './layout.js';
 import { FastTopologyCanvas } from './FastTopologyCanvas.js';
+import { OperatingBundlePanel } from './OperatingBundlePanel.js';
 import type { CanvasKernelViewport } from '@create-something/canvas-kernel';
+import type {
+  OperatingBundleEvaluationSummary,
+  OperatingBundlePlanResult,
+  OperatingBundleZoomFrame
+} from '@create-something/database-layer/operating-bundle';
 
 type Palette = Record<AtlasCanvasNodeKind, AtlasPaletteItem[]>;
 
@@ -1723,6 +1729,7 @@ function Inspector({
   onClose,
   onRemoveNode,
   onSave,
+  onZoomNode,
   open,
   palette,
   selectedNode,
@@ -1734,6 +1741,7 @@ function Inspector({
   onClose: () => void;
   onRemoveNode: (nodeId: string) => void;
   onSave: () => void;
+  onZoomNode?: (node: AtlasCanvasNode) => void;
   open: boolean;
   palette: Palette | null;
   selectedNode: AtlasCanvasNode | null;
@@ -1825,6 +1833,23 @@ function Inspector({
               <Trash2 aria-hidden="true" />
               <span>Remove node</span>
             </button>
+            {selectedNode.provenance ? (
+              <div className="operating-bundle-node-provenance">
+                <span className="status-chip">
+                  {selectedNode.provenance.kind} · {selectedNode.provenance.verification}
+                </span>
+              </div>
+            ) : null}
+            {selectedNode.zoomRef && onZoomNode ? (
+              <button
+                className="subtle-button"
+                onClick={() => onZoomNode(selectedNode)}
+                type="button"
+              >
+                <Workflow aria-hidden="true" />
+                <span>Zoom into {selectedNode.zoomRef.label}</span>
+              </button>
+            ) : null}
             <div className="sync-panel">
               <div className="section-title compact">
                 <span className="title-lockup">
@@ -2212,6 +2237,19 @@ function AtlasStudio(): React.ReactElement {
   const [transcriptProject, setTranscriptProject] = useState<TranscriptEditorProject | null>(null);
   const [databaseOpen, setDatabaseOpen] = useState(false);
   const [databaseView, setDatabaseView] = useState<DatabasePanelView>('records');
+  const [bundlePanelOpen, setBundlePanelOpen] = useState(false);
+  const [bundleJson, setBundleJson] = useState('');
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleError, setBundleError] = useState<string | null>(null);
+  const [bundleEvaluation, setBundleEvaluation] = useState<OperatingBundleEvaluationSummary | null>(
+    null
+  );
+  const [bundlePlan, setBundlePlan] = useState<OperatingBundlePlanResult | null>(null);
+  const [bundleZoom, setBundleZoom] = useState<OperatingBundleZoomFrame | null>(null);
+  const [bundleZoomCanvas, setBundleZoomCanvas] = useState<{
+    nodes: AtlasCanvasNode[];
+    edges: AtlasCanvasEdge[];
+  } | null>(null);
   const [presenterMode, setPresenterMode] = useState(false);
   const [presenterNotice, setPresenterNotice] = useState<string | null>(null);
   const [topologyLens, setTopologyLens] = useState<TopologyLens>('all');
@@ -2275,9 +2313,22 @@ function AtlasStudio(): React.ReactElement {
     () => intersectNodeIdSets(visibleNodeIds, storyVisibleNodeIds),
     [storyVisibleNodeIds, visibleNodeIds]
   );
+  const displayedSession = useMemo(() => {
+    if (!session) return null;
+    if (bundleZoom && bundleZoom.path.length > 0 && bundleZoomCanvas) {
+      return {
+        ...session,
+        canvas: bundleZoomCanvas
+      };
+    }
+    return session;
+  }, [bundleZoom, bundleZoomCanvas, session]);
   const selectedNode = useMemo(
-    () => session?.canvas.nodes.find((node) => node.id === selectedNodeId) ?? null,
-    [selectedNodeId, session]
+    () =>
+      (displayedSession?.canvas.nodes.find((node) => node.id === selectedNodeId) ??
+        session?.canvas.nodes.find((node) => node.id === selectedNodeId)) ??
+      null,
+    [displayedSession, selectedNodeId, session]
   );
   const counts = `${session?.canvas.nodes.length ?? 0} nodes / ${session?.canvas.edges.length ?? 0} edges`;
   const visibleCounts =
@@ -2605,6 +2656,127 @@ function AtlasStudio(): React.ReactElement {
       focusNodeOnCanvas(nodeId);
     },
     [focusNodeOnCanvas]
+  );
+
+  const loadBundleExample = useCallback(async () => {
+    setBundleBusy(true);
+    setBundleError(null);
+    try {
+      const example = await requestJson<unknown>('/api/operating-bundle/example');
+      setBundleJson(JSON.stringify(example, null, 2));
+    } catch (cause) {
+      setBundleError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBundleBusy(false);
+    }
+  }, []);
+
+  const loadSessionBundleState = useCallback(async () => {
+    if (!sessionId) return;
+    try {
+      const state = await requestJson<{
+        bundle: unknown | null;
+        evaluation: OperatingBundleEvaluationSummary | null;
+        plan: OperatingBundlePlanResult | null;
+        zoom: OperatingBundleZoomFrame | null;
+      }>(`/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle`);
+      if (state.bundle) {
+        setBundleJson(JSON.stringify(state.bundle, null, 2));
+        setBundleEvaluation(state.evaluation);
+        setBundlePlan(state.plan);
+        setBundleZoom(state.zoom);
+        setBundleZoomCanvas(null);
+      }
+    } catch (cause) {
+      setBundleError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [sessionId]);
+
+  const evaluateBundle = useCallback(
+    async (options: { apply?: boolean; setBaseline?: boolean } = {}) => {
+      setBundleBusy(true);
+      setBundleError(null);
+      try {
+        const parsed = JSON.parse(bundleJson) as unknown;
+        const endpoint = options.apply
+          ? `/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/import`
+          : `/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/evaluate`;
+        const body = options.apply
+          ? { bundle: parsed, setBaseline: Boolean(options.setBaseline) }
+          : {
+              bundle: parsed,
+              zoomPath: bundleZoom?.path ?? [],
+              apply: false,
+              setBaseline: Boolean(options.setBaseline)
+            };
+        const result = await requestJson<{
+          session?: AtlasSession;
+          evaluation: OperatingBundleEvaluationSummary;
+          plan: OperatingBundlePlanResult | null;
+          zoom: OperatingBundleZoomFrame;
+          canvas?: { nodes: AtlasCanvasNode[]; edges: AtlasCanvasEdge[] };
+        }>(endpoint, {
+          method: 'POST',
+          body: JSON.stringify(body)
+        });
+        if (result.session) applySession(result.session, 'local');
+        setBundleEvaluation(result.evaluation);
+        setBundlePlan(result.plan);
+        setBundleZoom(result.zoom);
+        if (result.canvas && result.zoom.path.length > 0) {
+          setBundleZoomCanvas(result.canvas);
+        } else if (options.apply) {
+          setBundleZoomCanvas(null);
+        }
+        if (result.plan?.affectedNodeIds.length) {
+          setActiveNodeIds(new Set(result.plan.affectedNodeIds));
+        }
+      } catch (cause) {
+        setBundleError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setBundleBusy(false);
+      }
+    },
+    [applySession, bundleJson, bundleZoom?.path, sessionId]
+  );
+
+  const zoomToBundlePath = useCallback(
+    async (path: string[]) => {
+      setBundleBusy(true);
+      setBundleError(null);
+      try {
+        const query = path.length ? `?path=${encodeURIComponent(path.join(','))}` : '';
+        const result = await requestJson<{
+          frame: OperatingBundleZoomFrame;
+          canvas: { nodes: AtlasCanvasNode[]; edges: AtlasCanvasEdge[] };
+          evaluation: OperatingBundleEvaluationSummary;
+          plan: OperatingBundlePlanResult | null;
+        }>(`/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/zoom${query}`);
+        setBundleZoom(result.frame);
+        setBundleEvaluation(result.evaluation);
+        setBundlePlan(result.plan);
+        setBundleZoomCanvas(path.length > 0 ? result.canvas : null);
+        setSelectedNodeId(null);
+        setFastFitRequest((value) => value + 1);
+      } catch (cause) {
+        setBundleError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setBundleBusy(false);
+      }
+    },
+    [sessionId]
+  );
+
+  const zoomSelectedNode = useCallback(
+    (node: AtlasCanvasNode) => {
+      if (!node.zoomRef) return;
+      const basePath = bundleZoom?.path ?? [];
+      void zoomToBundlePath([...basePath, node.zoomRef.token]);
+      setBundlePanelOpen(true);
+      setDatabaseOpen(false);
+      setTranscriptEditorOpen(false);
+    },
+    [bundleZoom?.path, zoomToBundlePath]
   );
 
   const onPaneClick = useCallback(() => {
@@ -3085,10 +3257,27 @@ function AtlasStudio(): React.ReactElement {
             onClick={() => {
               setDatabaseOpen((value) => !value);
               setTranscriptEditorOpen(false);
+              setBundlePanelOpen(false);
             }}
             title={databaseOpen ? 'Hide database layer' : 'Show database layer'}
           >
             Database
+          </IconButton>
+          <IconButton
+            active={bundlePanelOpen}
+            icon={Braces}
+            onClick={() => {
+              setBundlePanelOpen((value) => {
+                const next = !value;
+                if (next && !bundleJson) void loadSessionBundleState();
+                return next;
+              });
+              setDatabaseOpen(false);
+              setTranscriptEditorOpen(false);
+            }}
+            title={bundlePanelOpen ? 'Hide operating bundle' : 'Show operating bundle'}
+          >
+            Bundle
           </IconButton>
           <IconButton
             active={transcriptEditorOpen}
@@ -3096,6 +3285,7 @@ function AtlasStudio(): React.ReactElement {
             onClick={() => {
               setTranscriptEditorOpen((value) => !value);
               setDatabaseOpen(false);
+              setBundlePanelOpen(false);
               void loadTranscriptProject();
             }}
             title={transcriptEditorOpen ? 'Hide transcript cuts' : 'Show transcript cuts'}
@@ -3139,7 +3329,11 @@ function AtlasStudio(): React.ReactElement {
         </div>
       </header>
 
-      <main className={`studio-main ${databaseOpen || transcriptEditorOpen ? 'database-open' : ''}`}>
+      <main
+        className={`studio-main ${
+          databaseOpen || transcriptEditorOpen || bundlePanelOpen ? 'database-open' : ''
+        }`}
+      >
         <div
           ref={canvasStageRef}
           className={`canvas-stage ${activePresenterStory ? 'presenter-mode' : ''} ${
@@ -3157,9 +3351,25 @@ function AtlasStudio(): React.ReactElement {
                 onPaneClick={onPaneClick}
                 onViewportChange={handleCanvasViewportChange}
                 selectedNodeId={selectedNodeId}
-                session={session}
-                visibleNodeIds={canvasVisibleNodeIds}
+                session={displayedSession ?? session}
+                visibleNodeIds={bundleZoom && bundleZoom.path.length > 0 ? null : canvasVisibleNodeIds}
               />
+              {bundleZoom && bundleZoom.path.length > 0 ? (
+                <div className="operating-bundle-canvas-bar canvas-overlay bottom-left">
+                  <button
+                    onClick={() => void zoomToBundlePath(bundleZoom.path.slice(0, -1))}
+                    type="button"
+                  >
+                    Back to parent
+                  </button>
+                  <button onClick={() => void zoomToBundlePath([])} type="button">
+                    Root
+                  </button>
+                  <span>
+                    {bundleZoom.breadcrumbs.map((crumb) => crumb.label).join(' › ')}
+                  </span>
+                </div>
+              ) : null}
               <div className="canvas-kicker canvas-overlay top-left">
                 <Workflow aria-hidden="true" />
                 <strong>Workflow map</strong>
@@ -3255,6 +3465,7 @@ function AtlasStudio(): React.ReactElement {
           onClose={() => setInspectorOpen(false)}
           onRemoveNode={(nodeId) => void removeSelectedNode(nodeId)}
           onSave={saveDraft}
+          onZoomNode={zoomSelectedNode}
           open={inspectorOpen}
           palette={palette}
           selectedNode={selectedNode}
@@ -3286,6 +3497,26 @@ function AtlasStudio(): React.ReactElement {
             onSelectNode={selectDatabaseNode}
             session={session}
             visibleNodeIds={visibleNodeIds}
+          />
+        ) : null}
+        {bundlePanelOpen ? (
+          <OperatingBundlePanel
+            bundleJson={bundleJson}
+            busy={bundleBusy}
+            error={bundleError}
+            evaluation={bundleEvaluation}
+            onApplyToCanvas={() => void evaluateBundle({ apply: true, setBaseline: false })}
+            onChangeBundleJson={setBundleJson}
+            onClose={() => setBundlePanelOpen(false)}
+            onEvaluate={() => void evaluateBundle({ apply: false, setBaseline: false })}
+            onLoadExample={() => void loadBundleExample()}
+            onSelectNode={selectDatabaseNode}
+            onSetBaseline={() => void evaluateBundle({ apply: true, setBaseline: true })}
+            onUploadFile={(text) => setBundleJson(text)}
+            onZoomTo={(path) => void zoomToBundlePath(path)}
+            plan={bundlePlan}
+            sessionId={sessionId}
+            zoom={bundleZoom}
           />
         ) : null}
         {transcriptEditorOpen ? (

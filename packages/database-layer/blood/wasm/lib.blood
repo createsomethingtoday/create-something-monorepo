@@ -1,0 +1,151 @@
+namespace operating_bundle_wasm
+
+fn write_out(text: str, mut out: [u8]) -> i32 {
+    let n = text.len()
+    if n > out.len() {
+        return -(n.to_i32())
+    }
+    for i in 0u64..n {
+        out[i] = text.byte(i)
+    }
+    n.to_i32()
+}
+
+fn err_envelope(err: operating_bundle_core.BundleError) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"ok\":false,\"code\":")
+    operating_bundle_core.push_json_str(mut b, err.code)
+    b.push_str(",\"path\":")
+    operating_bundle_core.push_json_str(mut b, err.path)
+    b.push_str(",\"error\":")
+    operating_bundle_core.push_json_str(mut b, err.message)
+    b.push_byte(125u8)
+    try { std.bytes.Bytes.into_str(move b)? } catch { std.Malformed { .. } => "{\"ok\":false,\"code\":\"INTERNAL\",\"path\":\"$\",\"error\":\"utf8\"}" }
+}
+
+fn ok_envelope(raw_json: str) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"ok\":true,\"result\":")
+    b.push_str(raw_json)
+    b.push_byte(125u8)
+    try { std.bytes.Bytes.into_str(move b)? } catch { std.Malformed { .. } => "{\"ok\":false,\"code\":\"INTERNAL\",\"path\":\"$\",\"error\":\"utf8\"}" }
+}
+
+fn decode_utf8(input: [u8]) -> str fails { operating_bundle_core.BundleError } {
+    try { std.text.from_utf8_slice(input)? } catch {
+        std.Malformed { .. } => fail operating_bundle_core.make_err("INVALID_JSON", "$", "Input is not valid UTF-8."),
+    }
+}
+
+fn parse_req_obj(input: [u8]) -> std.json.Value fails { operating_bundle_core.BundleError } {
+    let text = decode_utf8(input)?
+    let val = try { std.json.Value.parse(text)? } catch {
+        std.json.Bad { .. } => fail operating_bundle_core.make_err("INVALID_JSON", "$", "Invalid JSON request."),
+    }
+    if !val.is_object() {
+        fail operating_bundle_core.make_err("INVALID_VALUE", "$", "Expected JSON object request.")
+    }
+    val
+}
+
+fn opt_str_list(v: std.json.Value, key: str) -> Vec<str> fails { operating_bundle_core.BundleError } {
+    let .Some(arr) = v.get_view(key) else { return Vec.new<str>() }
+    operating_bundle_core.parse_str_array(arr.to_owned(), "$.${key}", false, 0u64)?
+}
+
+fn run_evaluate(input: [u8]) -> str fails { operating_bundle_core.BundleError } {
+    let text = decode_utf8(input)?
+    let bundle = operating_bundle_core.parse_bundle(text)?
+    let ev = operating_bundle_core.evaluate_bundle(bundle, "blood_wasm")?
+    operating_bundle_core.evaluation_summary_json(ev)
+}
+
+fn run_plan(input: [u8]) -> str fails { operating_bundle_core.BundleError } {
+    let req = parse_req_obj(input)?
+    let .Some(base_v) = req.get_view("baseline") else {
+        fail operating_bundle_core.make_err("MISSING_FIELD", "$.baseline", "Missing baseline.")
+    }
+    let .Some(prop_v) = req.get_view("proposed") else {
+        fail operating_bundle_core.make_err("MISSING_FIELD", "$.proposed", "Missing proposed.")
+    }
+    let prot = opt_str_list(req, "protectedNodeIds")?
+    let include_decl = operating_bundle_core.opt_bool(req, "includeDeclaredProtected", true, "$")?
+    let base = operating_bundle_core.parse_bundle_value(base_v.to_owned())?
+    let prop = operating_bundle_core.parse_bundle_value(prop_v.to_owned())?
+    let plan = operating_bundle_core.plan_bundle_change(base, prop, prot.view_of(), include_decl)?
+    operating_bundle_core.plan_result_json(plan)
+}
+
+fn resolve_req_frame(
+    req: std.json.Value,
+) -> (operating_bundle_core.OperatingBundle, operating_bundle_core.ZoomFrame) fails { operating_bundle_core.BundleError } {
+    let .Some(bv) = req.get_view("bundle") else {
+        fail operating_bundle_core.make_err("MISSING_FIELD", "$.bundle", "Missing bundle.")
+    }
+    let bundle = operating_bundle_core.parse_bundle_value(bv.to_owned())?
+    let ev = operating_bundle_core.evaluate_bundle(bundle, "blood_wasm")?
+    let zoom_path = opt_str_list(req, "zoomPath")?
+    let prot = opt_str_list(req, "protectedNodeIds")?
+    let include_decl = operating_bundle_core.opt_bool(req, "includeDeclaredProtected", true, "$")?
+    if req.get_view("baseline") is .Some(base_v) {
+        let base = operating_bundle_core.parse_bundle_value(base_v.to_owned())?
+        let plan = operating_bundle_core.plan_bundle_change(base, bundle, prot.view_of(), include_decl)?
+        let frame = operating_bundle_core.resolve_zoom(bundle, zoom_path.view_of(), ev, true, plan.affected_node_ids.view_of(), plan.protected_violations.view_of())?
+        return (move bundle, move frame)
+    }
+    let empty_s = Vec.new<str>()
+    let empty_v = Vec.new<operating_bundle_core.ProtectedViolation>()
+    let frame = operating_bundle_core.resolve_zoom(bundle, zoom_path.view_of(), ev, false, empty_s.view_of(), empty_v.view_of())?
+    (move bundle, move frame)
+}
+
+fn run_zoom(input: [u8]) -> str fails { operating_bundle_core.BundleError } {
+    let req = parse_req_obj(input)?
+    let (_, frame) = resolve_req_frame(req)?
+    operating_bundle_core.zoom_frame_json(frame)
+}
+
+fn run_project_atlas(input: [u8]) -> str fails { operating_bundle_core.BundleError } {
+    let req = parse_req_obj(input)?
+    let now = operating_bundle_core.opt_nonempty_str(req, "now", "$")? ?? "2026-12-26T00:00:00.000Z"
+    let (_, frame) = resolve_req_frame(req)?
+    operating_bundle_core.project_atlas_canvas_json(frame, now)
+}
+
+fn run_project_draw(input: [u8]) -> str fails { operating_bundle_core.BundleError } {
+    let req = parse_req_obj(input)?
+    let now = operating_bundle_core.opt_nonempty_str(req, "now", "$")? ?? "2026-12-26T00:00:00.000Z"
+    let doc_id = operating_bundle_core.opt_str(req, "documentId", "$")? ?? ""
+    let (bundle, frame) = resolve_req_frame(req)?
+    operating_bundle_core.project_draw_document_json(bundle, frame, doc_id, now)
+}
+
+@export("ob_evaluate")
+pub fn ob_evaluate(input: [u8], mut out: [u8]) -> i32 {
+    let payload = try { ok_envelope(run_evaluate(input)?) } catch { err => err_envelope(err) }
+    write_out(payload, mut out)
+}
+
+@export("ob_plan")
+pub fn ob_plan(input: [u8], mut out: [u8]) -> i32 {
+    let payload = try { ok_envelope(run_plan(input)?) } catch { err => err_envelope(err) }
+    write_out(payload, mut out)
+}
+
+@export("ob_zoom")
+pub fn ob_zoom(input: [u8], mut out: [u8]) -> i32 {
+    let payload = try { ok_envelope(run_zoom(input)?) } catch { err => err_envelope(err) }
+    write_out(payload, mut out)
+}
+
+@export("ob_project_atlas")
+pub fn ob_project_atlas(input: [u8], mut out: [u8]) -> i32 {
+    let payload = try { ok_envelope(run_project_atlas(input)?) } catch { err => err_envelope(err) }
+    write_out(payload, mut out)
+}
+
+@export("ob_project_draw")
+pub fn ob_project_draw(input: [u8], mut out: [u8]) -> i32 {
+    let payload = try { ok_envelope(run_project_draw(input)?) } catch { err => err_envelope(err) }
+    write_out(payload, mut out)
+}

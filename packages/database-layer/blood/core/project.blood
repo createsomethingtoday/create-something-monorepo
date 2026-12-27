@@ -1,0 +1,267 @@
+namespace operating_bundle_core
+
+@derive(Copy)
+struct LayoutRect {
+    pub x: u64,
+    pub y: u64,
+    pub width: u64,
+    pub height: u64,
+}
+
+fn tier_column(tier: str) -> u64 {
+    if tier == "Database" { return 0u64 }
+    if tier == "Mixed" { return 1u64 }
+    if tier == "Automation" { return 2u64 }
+    if tier == "Judgment" { return 3u64 }
+    1u64
+}
+
+fn layout_frame_nodes(frame: ZoomFrame) -> (Map<str, LayoutRect>, u64, u64) {
+    let positions = Map.new<str, LayoutRect>()
+    let width: u64 = 280u64
+    let height: u64 = 148u64
+    let col_gap: u64 = 110u64
+    let row_gap: u64 = 52u64
+    let max_x: u64 = 480u64
+    let max_y: u64 = 360u64
+    let col_index: u64 = 0u64
+
+    for col_key in 0u64..4u64 {
+        let ids = Vec.new<str>()
+        for n in frame.nodes {
+            if tier_column(n.tier) == col_key { ids.push(n.id.clone()) }
+        }
+        if ids.len() == 0u64 { continue }
+        sort_strs(mut ids)
+        for row_idx in 0u64..ids.len() {
+            let x = 80u64 + col_index * (width + col_gap)
+            let y = 200u64 + row_idx * (height + row_gap)
+            if x + width > max_x { max_x = x + width }
+            if y + height > max_y { max_y = y + height }
+            positions.insert(ids[row_idx].clone(), LayoutRect { x: x, y: y, width: width, height: height })
+        }
+        col_index = col_index + 1u64
+    }
+    (move positions, max_x, max_y)
+}
+
+pub fn sanitize_id(raw: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(raw.len())
+    for i in 0u64..raw.len() {
+        let c = raw.byte(i)
+        let ok = (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) ||
+                 (c >= 48u8 && c <= 57u8) || c == 46u8 || c == 95u8 || c == 58u8 || c == 45u8
+        if ok { b.push_byte(c) } else { b.push_byte(45u8) }
+    }
+    try { std.bytes.Bytes.into_str(move b)? } catch { std.Malformed { .. } => "item" }
+}
+
+fn slice_max_len(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    let end = s.floor_char_boundary(max_bytes)
+    let out: str = s[0u64..end]
+    out
+}
+
+fn ascii_upper(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let c = s.byte(i)
+        if c >= 97u8 && c <= 122u8 { b.push_byte(c - 32u8) } else { b.push_byte(c) }
+    }
+    try { std.bytes.Bytes.into_str(move b)? } catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn project_atlas_canvas_json(frame: ZoomFrame, now: str) -> str {
+    let (positions, _, _) = layout_frame_nodes(frame)
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"frame\":")
+    b.push_str(zoom_frame_json(frame))
+    b.push_str(",\"nodes\":[")
+    let node_ids = Set.new<str>()
+    for i in 0u64..frame.nodes.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let n = frame.nodes[i]
+        node_ids.insert(n.id.clone())
+        let rect = positions.lookup(n.id) ?? LayoutRect { x: 80u64, y: 200u64, width: 280u64, height: 148u64 }
+        b.push_str("{\"id\":")
+        push_json_str(mut b, n.id)
+        b.push_str(",\"kind\":")
+        push_json_str(mut b, n.kind)
+        b.push_str(",\"label\":")
+        push_json_str(mut b, n.label)
+        b.push_str(",\"x\":${std.text.show(rect.x)},\"y\":${std.text.show(rect.y)},\"width\":${std.text.show(rect.width)},\"height\":${std.text.show(rect.height)},\"owner\":")
+        push_json_str(mut b, n.owner)
+        b.push_str(",\"status\":")
+        push_json_str(mut b, n.gate)
+        if n.notes.len() > 0u64 {
+            b.push_str(",\"notes\":")
+            push_json_str(mut b, n.notes)
+        }
+        if n.evidence.len() > 0u64 {
+            b.push_str(",\"evidence\":")
+            push_json_str(mut b, n.evidence)
+        }
+        if n.zoom_target is .Some(zt) {
+            b.push_str(",\"zoomRef\":")
+            push_zoom_target_json(mut b, zt)
+        }
+        b.push_str(",\"provenance\":{\"kind\":\"declared\",\"verification\":")
+        push_json_str(mut b, n.verification)
+        b.push_str("},\"affected\":")
+        if n.affected { b.push_str("true") } else { b.push_str("false") }
+        b.push_str(",\"protectedViolation\":")
+        if n.protected_violation { b.push_str("true") } else { b.push_str("false") }
+        b.push_str(",\"createdBy\":\"agent\",\"updatedAt\":")
+        push_json_str(mut b, now)
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"edges\":[")
+    let wrote_edge = false
+    for e in frame.edges {
+        if !node_ids.contains(e.source) || !node_ids.contains(e.target) { continue }
+        if wrote_edge { b.push_byte(44u8) }
+        wrote_edge = true
+        b.push_str("{\"id\":")
+        push_json_str(mut b, e.id)
+        b.push_str(",\"source\":")
+        push_json_str(mut b, e.source)
+        b.push_str(",\"target\":")
+        push_json_str(mut b, e.target)
+        b.push_str(",\"label\":")
+        push_json_str(mut b, e.label)
+        if e.has_evidence {
+            b.push_str(",\"evidence\":")
+            push_json_str(mut b, e.evidence)
+        }
+        b.push_str(",\"createdBy\":\"agent\",\"updatedAt\":")
+        push_json_str(mut b, now)
+        b.push_byte(125u8)
+    }
+    b.push_str("]}")
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+pub fn project_draw_document_json(
+    bundle: OperatingBundle,
+    frame: ZoomFrame,
+    doc_id: str,
+    now: str,
+) -> str {
+    let (positions, max_x, max_y) = layout_frame_nodes(frame)
+    let safe_doc_id = if doc_id.len() > 0u64 {
+        slice_max_len(doc_id, 240u64)
+    } else {
+        slice_max_len("bundle-${sanitize_id(bundle.id)}", 240u64)
+    }
+
+    let crumb_labels = Vec.new<str>()
+    for c in frame.breadcrumbs { crumb_labels.push(c.label.clone()) }
+    let breadcrumb_text = std.text.join(crumb_labels, " › ")
+
+    let in_labels = Vec.new<str>()
+    for p in frame.inputs { in_labels.push("${p.id} (${p.schema})") }
+    let out_labels = Vec.new<str>()
+    for p in frame.outputs { out_labels.push("${p.id} (${p.schema})") }
+
+    let header_lines = Vec.new<str>()
+    header_lines.push("${bundle.title} — ${frame.title}")
+    header_lines.push("Path: ${breadcrumb_text}")
+    header_lines.push("Provenance: declared · Verification: ${frame.verification} · Authority: read_only")
+    header_lines.push(if in_labels.len() > 0u64 { "IN: ${std.text.join(in_labels, ", ")}" } else { "IN: none" })
+    header_lines.push(if out_labels.len() > 0u64 { "OUT: ${std.text.join(out_labels, ", ")}" } else { "OUT: none" })
+    if frame.unresolved.len() > 0u64 {
+        header_lines.push("UNRESOLVED: ${std.text.join(clone_strs(frame.unresolved.view_of()), ", ")}")
+    }
+    let header_w: u64 = if max_x - 80u64 > 640u64 { max_x - 80u64 } else { 640u64 }
+
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"version\":\"create-something.mapping-canvas.v1\",\"id\":")
+    push_json_str(mut b, safe_doc_id)
+    b.push_str(",\"title\":")
+    push_json_str(mut b, slice_max_len("${bundle.title} · ${frame.title}", 240u64))
+    b.push_str(",\"background\":\"#000000\",\"createdAt\":")
+    push_json_str(mut b, now)
+    b.push_str(",\"updatedAt\":")
+    push_json_str(mut b, now)
+    b.push_str(",\"viewport\":{\"x\":0,\"y\":0,\"zoom\":1},\"objects\":[")
+
+    // Header note.
+    b.push_str("{\"id\":\"ob-header\",\"kind\":\"note\",\"createdAt\":")
+    push_json_str(mut b, now)
+    b.push_str(",\"name\":\"Operating Bundle Header\",\"x\":80,\"y\":36,\"width\":${std.text.show(header_w)},\"height\":124,\"text\":")
+    push_json_str(mut b, std.text.join(header_lines, "\n"))
+    b.push_byte(125u8)
+
+    let note_ids = Map.new<str, str>()
+    let child_ids = Vec.new<str>()
+    for n in frame.nodes {
+        let rect = positions.lookup(n.id) ?? LayoutRect { x: 80u64, y: 200u64, width: 280u64, height: 148u64 }
+        let note_id = "ob-node-${sanitize_id(n.id)}"
+        note_ids.insert(n.id.clone(), note_id.clone())
+        child_ids.push(note_id.clone())
+
+        let lines = Vec.new<str>()
+        lines.push("[${ascii_upper(n.gate)}] ${n.label}")
+        lines.push("${n.tier} · ${n.surface} · ${n.owner}")
+        lines.push("verification: ${n.verification}")
+        if n.inputs.len() > 0u64 {
+            let names = Vec.new<str>()
+            for p in n.inputs { names.push(p.label.clone()) }
+            lines.push("IN: ${std.text.join(names, ", ")}")
+        }
+        if n.outputs.len() > 0u64 {
+            let names = Vec.new<str>()
+            for p in n.outputs { names.push(p.label.clone()) }
+            lines.push("OUT: ${std.text.join(names, ", ")}")
+        }
+        if n.zoom_target is .Some(zt) { lines.push("[ZOOM → ${zt.label}]") }
+        if n.protected_violation { lines.push("[PROTECTED VIOLATION]") }
+        else if n.affected { lines.push("[AFFECTED]") }
+
+        b.push_str(",{\"id\":")
+        push_json_str(mut b, note_id)
+        b.push_str(",\"kind\":\"note\",\"createdAt\":")
+        push_json_str(mut b, now)
+        b.push_str(",\"name\":")
+        push_json_str(mut b, slice_max_len(n.label, 120u64))
+        b.push_str(",\"x\":${std.text.show(rect.x)},\"y\":${std.text.show(rect.y)},\"width\":${std.text.show(rect.width)},\"height\":${std.text.show(rect.height)},\"text\":")
+        push_json_str(mut b, std.text.join(lines, "\n"))
+        b.push_byte(125u8)
+    }
+
+    if child_ids.len() > 0u64 {
+        b.push_str(",{\"id\":\"ob-boundary-group\",\"kind\":\"group\",\"createdAt\":")
+        push_json_str(mut b, now)
+        b.push_str(",\"x\":56,\"y\":176,\"width\":${std.text.show(max_x - 32u64)},\"height\":${std.text.show(max_y - 152u64)},\"label\":")
+        push_json_str(mut b, slice_max_len("${frame.level}: ${frame.title}", 120u64))
+        b.push_str(",\"childIds\":")
+        push_json_str_array(mut b, child_ids.view_of())
+        b.push_byte(125u8)
+    }
+
+    // Note-to-note connectors only — guarantees zero connector-to-connector cycles.
+    let seen_conn = Set.new<str>()
+    for e in frame.edges {
+        let .Some(from_id) = note_ids.lookup(e.source) else { continue }
+        let .Some(to_id) = note_ids.lookup(e.target) else { continue }
+        if from_id == to_id { continue }
+        let cid = "ob-edge-${sanitize_id(e.id)}"
+        if seen_conn.contains(cid) { continue }
+        seen_conn.insert(cid.clone())
+        b.push_str(",{\"id\":")
+        push_json_str(mut b, cid)
+        b.push_str(",\"kind\":\"connector\",\"createdAt\":")
+        push_json_str(mut b, now)
+        b.push_str(",\"fromId\":")
+        push_json_str(mut b, from_id)
+        b.push_str(",\"toId\":")
+        push_json_str(mut b, to_id)
+        b.push_str(",\"label\":")
+        push_json_str(mut b, slice_max_len(e.label, 120u64))
+        b.push_byte(125u8)
+    }
+
+    b.push_str("]}")
+    std.bytes.Bytes.into_str_lossy(move b)
+}

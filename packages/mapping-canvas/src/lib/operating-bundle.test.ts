@@ -1,0 +1,156 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createDocument, isDocument, normalizeDocument, type CanvasDocument } from './document';
+import { applyCanvasOperations } from './paired-session';
+import { createDrawWebMcpTools } from './webmcp';
+import {
+  RELEASE_PROMOTION_EXAMPLE_BUNDLE,
+  evaluateDrawOperatingBundle,
+  isOperatingBundleJson,
+  projectBundleToDrawDocument
+} from './operating-bundle';
+
+function makeController(initial: CanvasDocument = createDocument()) {
+  let document = initial;
+  let bundleState: { bundle: typeof RELEASE_PROMOTION_EXAMPLE_BUNDLE | null; baseline: typeof RELEASE_PROMOTION_EXAMPLE_BUNDLE | null; zoomPath: string[] } = {
+    bundle: null,
+    baseline: null,
+    zoomPath: []
+  };
+  return {
+    read: () => document,
+    getState: () => ({ document, selectedIds: [], tool: 'select' as const, canUndo: false, canRedo: false }),
+    applyOperations: async (operations: Parameters<typeof applyCanvasOperations>[1]) => {
+      const before = document;
+      const after = applyCanvasOperations(document, operations);
+      if (!after) throw new Error('Operations rejected');
+      document = after;
+      return { before, after };
+    },
+    select: vi.fn(),
+    setTool: vi.fn(),
+    undo: vi.fn(),
+    redo: vi.fn(),
+    reset: vi.fn(),
+    animate: vi.fn(),
+    getOperatingBundleState: () => bundleState,
+    setOperatingBundleState: (next: typeof bundleState) => { bundleState = next; }
+  };
+}
+
+describe('Draw operating bundle adapter & WebMCP tools', () => {
+  it('recognizes, evaluates, and projects the worked example into a valid CanvasDocument', () => {
+    expect(isOperatingBundleJson(RELEASE_PROMOTION_EXAMPLE_BUNDLE)).toBe(true);
+    expect(isOperatingBundleJson(createDocument())).toBe(false);
+
+    const evaluated = evaluateDrawOperatingBundle(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    expect(evaluated.evaluation.verification).toBe('simulated');
+    expect(evaluated.evaluation.authority).toBe('read_only');
+    expect(evaluated.simulation.passedCount).toBe(3);
+    expect(evaluated.simulation.allPassed).toBe(true);
+
+    const doc = projectBundleToDrawDocument(evaluated.bundle, {
+      zoomPath: ['node:release-promotion-slice'],
+      evaluation: evaluated.evaluation
+    });
+    expect(isDocument(doc)).toBe(true);
+    const normalized = normalizeDocument(doc);
+    expect(normalized).not.toBeNull();
+    expect(normalized!.objects.length).toBe(doc.objects.length);
+  });
+
+  it('fails closed on spoofed verification and computes modeled impact closure', () => {
+    const spoofed = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    (spoofed.provenance as { verification: string }).verification = 'verified';
+    expect(() => evaluateDrawOperatingBundle(spoofed)).toThrow(/SPOOFED_VERIFICATION/);
+
+    const proposed = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    const ci = proposed.subgraphs!['slice:release-promotion'].nodes.find((n) => n.id === 'node:release-ci')!;
+    ci.owner = 'platform-security';
+    const evaluated = evaluateDrawOperatingBundle(proposed, {
+      baseline: RELEASE_PROMOTION_EXAMPLE_BUNDLE,
+      zoomPath: ['node:release-promotion-slice']
+    });
+    expect(evaluated.plan?.requiresReview).toBe(true);
+    expect(evaluated.plan?.protectedContractsSatisfied).toBe(false);
+    expect(evaluated.plan?.protectedViolations.some((v) => v.id === 'node:production-deployer')).toBe(true);
+  });
+
+  it('supports load, zoom, and read-only evaluate WebMCP tools with replace confirmation guard', async () => {
+    const controller = makeController();
+    const tools = createDrawWebMcpTools(controller);
+    const loadTool = tools.find((t) => t.name === 'draw_load_operating_bundle')!;
+    const zoomTool = tools.find((t) => t.name === 'draw_zoom_operating_bundle')!;
+    const evalTool = tools.find((t) => t.name === 'draw_evaluate_operating_bundle')!;
+
+    // Empty canvas loads without REPLACE CANVAS confirmation.
+    const loaded = (await loadTool.execute({ bundle: RELEASE_PROMOTION_EXAMPLE_BUNDLE })) as {
+      ok: boolean;
+      evaluation: { verification: string };
+      zoom: { level: string };
+    };
+    expect(loaded.ok).toBe(true);
+    expect(loaded.evaluation.verification).toBe('simulated');
+    expect(loaded.zoom.level).toBe('topology');
+    expect(isDocument(controller.read())).toBe(true);
+
+    // Non-empty canvas refuses replacement without exact confirmation.
+    await expect(loadTool.execute({ bundle: RELEASE_PROMOTION_EXAMPLE_BUNDLE })).rejects.toThrow(/REPLACE CANVAS/);
+
+    // Zoom across subgraph -> workflow updates the canvas projection cleanly.
+    const slice = (await zoomTool.execute({ zoomPath: ['node:release-promotion-slice'] })) as {
+      ok: boolean;
+      zoom: { level: string; nodes: unknown[] };
+    };
+    expect(slice.ok).toBe(true);
+    expect(slice.zoom.level).toBe('subgraph');
+    expect(slice.zoom.nodes.length).toBe(4);
+    expect(isDocument(controller.read())).toBe(true);
+
+    const wf = (await zoomTool.execute({ zoomPath: ['node:release-promotion-slice', 'node:release-ci'] })) as {
+      ok: boolean;
+      zoom: { level: string };
+    };
+    expect(wf.zoom.level).toBe('workflow');
+
+    // Read-only evaluate does not mutate the canvas.
+    const beforeEval = controller.read();
+    const proposed = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    proposed.subgraphs!['slice:release-promotion'].nodes.find((n) => n.id === 'node:release-ci')!.owner = 'other-owner';
+    const evalRes = (await evalTool.execute({ bundle: proposed })) as {
+      authority: string;
+      plan: { protectedContractsSatisfied: boolean };
+    };
+    expect(evalRes.authority).toBe('read_only');
+    expect(evalRes.plan.protectedContractsSatisfied).toBe(false);
+    expect(controller.read()).toEqual(beforeEval);
+  });
+
+  it('blocks draw_zoom_operating_bundle from replacing a non-empty canvas without an active bundle', async () => {
+    const initial = {
+      ...createDocument(),
+      objects: [
+        {
+          id: 'existing-note',
+          kind: 'note' as const,
+          createdAt: '2026-12-26T00:00:00.000Z',
+          x: 0,
+          y: 0,
+          width: 180,
+          height: 100,
+          text: 'Keep me'
+        }
+      ]
+    };
+    const controller = makeController(initial);
+    const tools = createDrawWebMcpTools(controller);
+    const zoomTool = tools.find((t) => t.name === 'draw_zoom_operating_bundle')!;
+
+    await expect(
+      zoomTool.execute({
+        zoomPath: ['node:release-promotion-slice'],
+        bundle: RELEASE_PROMOTION_EXAMPLE_BUNDLE
+      })
+    ).rejects.toThrow(/draw_load_operating_bundle.*REPLACE CANVAS/);
+    expect(controller.read()).toEqual(initial);
+  });
+});

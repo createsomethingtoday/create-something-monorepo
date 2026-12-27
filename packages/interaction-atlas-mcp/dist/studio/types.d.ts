@@ -1,4 +1,5 @@
 import type { SharedCanvasState } from '@create-something/canvas-kernel/shared-canvas-state';
+import type { OperatingBundleV1, OperatingBundleVerificationStage, OperatingBundleZoomTarget } from '@create-something/database-layer/operating-bundle';
 export type AtlasCanvasNodeKind = 'actor' | 'human' | 'ai' | 'system' | 'data' | 'constraint' | 'touchpoint';
 export type AtlasCanvasNodeStatus = 'run' | 'wait' | 'stop' | 'unknown';
 export type AtlasSessionActor = 'operator' | 'agent' | 'system';
@@ -114,6 +115,11 @@ export type AtlasCanvasNode = {
     governanceRecords?: AtlasGovernanceRecordRef[];
     bindings?: AtlasPrimitiveBinding[];
     sync?: AtlasNodeSync;
+    zoomRef?: OperatingBundleZoomTarget;
+    provenance?: {
+        kind: 'declared' | 'derived' | 'observed';
+        verification: OperatingBundleVerificationStage;
+    };
     createdBy: AtlasSessionActor;
     updatedAt: string;
 };
@@ -182,6 +188,13 @@ export type AtlasSessionCanvas = {
     nodes: AtlasCanvasNode[];
     edges: AtlasCanvasEdge[];
 };
+/** A pointer only: the private media manifest is stored outside the canvas session. */
+export type AtlasMediaProjectRef = {
+    schema: 'create-something/atlas-transcript-editor@1';
+    projectId: string;
+    currentRevisionId: string;
+    updatedAt: string;
+};
 export type AtlasSession = {
     version: 1;
     id: string;
@@ -196,8 +209,11 @@ export type AtlasSession = {
     observations: AtlasObservation[];
     story?: AtlasStoryState;
     canvasState?: SharedCanvasState;
+    mediaProject?: AtlasMediaProjectRef;
     proposals?: AtlasWritebackProposal[];
     suggestions: AtlasSuggestion[];
+    operatingBundle?: OperatingBundleV1;
+    operatingBundleBaseline?: OperatingBundleV1;
 };
 export type AtlasPaletteItem = {
     id: string;

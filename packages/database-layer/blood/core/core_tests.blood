@@ -1,0 +1,233 @@
+namespace operating_bundle_core
+
+fn minimal_bundle_json() -> str {
+    r#"{
+      "schemaVersion": "create-something/operating-bundle.v1",
+      "id": "bundle:test:minimal",
+      "title": "Minimal Test Bundle",
+      "client": "CREATE SOMETHING",
+      "owner": "platform-lead",
+      "root": {
+        "id": "graph:root",
+        "title": "Root",
+        "rootNodeIds": ["node:a"],
+        "inputs": [{"id": "port:in", "label": "In", "schema": "in.v1", "required": true}],
+        "outputs": [{"id": "port:out", "label": "Out", "schema": "out.v1", "required": true}],
+        "nodes": [
+          {
+            "id": "node:a",
+            "title": "Slice Host",
+            "owner": "platform-lead",
+            "path": ".",
+            "tier": "Mixed",
+            "surface": "repo",
+            "gate": "run",
+            "inputs": [{"id": "port:in", "label": "In", "schema": "in.v1", "required": true}],
+            "outputs": [{"id": "port:out", "label": "Out", "schema": "out.v1", "required": true}],
+            "subgraphRef": "sub:1",
+            "workflowRef": "wf:1",
+            "evidenceGraphRef": "ev:1"
+          }
+        ],
+        "edges": [],
+        "boundaryBindings": {
+          "inputs": [{"portId": "port:in", "targetNodeId": "node:a", "targetPortId": "port:in"}],
+          "outputs": [{"sourceNodeId": "node:a", "sourcePortId": "port:out", "portId": "port:out"}]
+        }
+      },
+      "subgraphs": {
+        "sub:1": {
+          "id": "graph:sub:1",
+          "title": "Sub Slice",
+          "rootNodeIds": ["node:ci"],
+          "inputs": [{"id": "port:in", "label": "In", "schema": "in.v1", "required": true}],
+          "outputs": [{"id": "port:out", "label": "Out", "schema": "out.v1", "required": true}],
+          "nodes": [
+            {
+              "id": "node:ci",
+              "title": "CI",
+              "owner": "ops",
+              "path": "ci",
+              "tier": "Automation",
+              "surface": "worker",
+              "gate": "run",
+              "inputs": [{"id": "port:in", "label": "In", "schema": "in.v1", "required": true}],
+              "outputs": [{"id": "port:mid", "label": "Mid", "schema": "mid.v1", "required": true}],
+              "workflowRef": "wf:1"
+            },
+            {
+              "id": "node:prod",
+              "title": "Prod",
+              "owner": "mgr",
+              "path": "prod",
+              "tier": "Automation",
+              "surface": "worker",
+              "gate": "wait",
+              "protected": true,
+              "inputs": [{"id": "port:mid", "label": "Mid", "schema": "mid.v1", "required": true}],
+              "outputs": [{"id": "port:out", "label": "Out", "schema": "out.v1", "required": true}],
+              "evidenceGraphRef": "ev:1"
+            }
+          ],
+          "edges": [
+            {"id": "edge:ci-prod", "source": "node:ci", "target": "node:prod", "relation": "runs", "sourcePort": "port:mid", "targetPort": "port:mid"}
+          ],
+          "boundaryBindings": {
+            "inputs": [{"portId": "port:in", "targetNodeId": "node:ci", "targetPortId": "port:in"}],
+            "outputs": [{"sourceNodeId": "node:prod", "sourcePortId": "port:out", "portId": "port:out"}]
+          }
+        }
+      },
+      "workflows": {
+        "wf:1": {
+          "id": "wf:1",
+          "definition": {
+            "schemaVersion": "workflow_definition.v0.1",
+            "workflowId": "test.release",
+            "version": "0.1.0",
+            "title": "Test Release",
+            "owners": {"workflow": "ops", "policy": "sec", "technical": "ops"},
+            "actors": [{"id": "bot", "title": "Bot"}, {"id": "mgr", "title": "Mgr"}],
+            "states": [{"id": "cand", "title": "Cand"}, {"id": "ver", "title": "Ver"}, {"id": "prod", "title": "Prod", "terminal": true}],
+            "objects": [{"id": "artifact", "title": "Artifact", "sourceSystemId": "src", "requiredFields": ["sha"]}],
+            "actions": [
+              {"id": "verify", "title": "Verify", "authority": "bot", "autonomy": "auto_allow", "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["id"]}},
+              {"id": "promote", "title": "Promote", "authority": "mgr", "autonomy": "approval_required", "approval": {"required": true, "owner": "mgr"}, "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["id"]}},
+              {"id": "bypass", "title": "Bypass", "authority": "mgr", "autonomy": "blocked", "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["id"]}}
+            ],
+            "transitions": [
+              {"id": "t1", "from": "cand", "to": "ver", "actionId": "verify"},
+              {"id": "t2", "from": "ver", "to": "prod", "actionId": "promote"}
+            ]
+          },
+          "cases": {
+            "schemaVersion": "workflow_replay_manifest.v0.1",
+            "workflowId": "test.release",
+            "cases": [
+              {"caseId": "c1", "title": "Pass", "initialState": "cand", "actionId": "verify", "actorId": "bot", "evidence": {"sha": "abc"}, "approvals": [], "expectedOutcome": "pass", "expectedState": "ver"},
+              {"caseId": "c2", "title": "Wait", "initialState": "ver", "actionId": "promote", "actorId": "mgr", "evidence": {"sha": "abc"}, "approvals": [], "expectedOutcome": "approval_required", "expectedState": "ver"},
+              {"caseId": "c3", "title": "Stop", "initialState": "cand", "actionId": "bypass", "actorId": "mgr", "evidence": {"sha": "abc"}, "approvals": [], "expectedOutcome": "blocked", "expectedState": "cand"}
+            ]
+          }
+        }
+      },
+      "evidenceGraphs": {
+        "ev:1": {"id": "ev:1", "evidenceRef": "fixture:none"}
+      }
+    }"#
+}
+
+test "sha256_str_hex matches standard empty and abc vectors" {
+    assert sha256_str_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert sha256_str_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+
+test "canonical_json sorts object keys recursively and preserves array order" {
+    let v = std.json.Value.parse(r#"{"z":1,"a":[{"d":2,"c":3},true,null]}"#)?
+    assert canonical_json(v) == r#"{"a":[{"c":3,"d":2},true,null],"z":1}"#
+}
+
+test "parse_bundle evaluates simulated, zooms 4 levels, and projects Atlas and Draw JSON" {
+    let bundle = parse_bundle(minimal_bundle_json())?
+    let ev = evaluate_bundle(bundle, "blood_native")?
+    assert ev.verification == "simulated"
+    assert ev.passed_count == 3u64
+    assert ev.failed_count == 0u64
+    assert ev.node_count == 3u64
+    assert ev.unresolved.contains("runtime_to_substrate")
+
+    let empty = Vec.new<str>()
+    let empty_v = Vec.new<ProtectedViolation>()
+    let root_frame = resolve_zoom(bundle, empty.view_of(), ev, false, empty.view_of(), empty_v.view_of())?
+    assert root_frame.level == "topology"
+
+    let zp1 = ["node:a"]
+    let sub_frame = resolve_zoom(bundle, zp1, ev, false, empty.view_of(), empty_v.view_of())?
+    assert sub_frame.level == "subgraph"
+    assert sub_frame.nodes.len() == 2u64
+
+    let zp2 = ["node:a", "node:ci"]
+    let wf_frame = resolve_zoom(bundle, zp2, ev, false, empty.view_of(), empty_v.view_of())?
+    assert wf_frame.level == "workflow"
+
+    let zp3 = ["node:a", "node:prod"]
+    let ev_frame = resolve_zoom(bundle, zp3, ev, false, empty.view_of(), empty_v.view_of())?
+    assert ev_frame.level == "evidence"
+
+    let atlas = project_atlas_canvas_json(sub_frame, "2026-12-26T00:00:00.000Z")
+    assert atlas.contains("\"nodes\":[")
+    assert atlas.contains("\"provenance\":{\"kind\":\"declared\"")
+
+    let draw = project_draw_document_json(bundle, sub_frame, "test-doc", "2026-12-26T00:00:00.000Z")
+    assert draw.contains("\"version\":\"create-something.mapping-canvas.v1\"")
+    assert draw.contains("\"id\":\"ob-header\"")
+    assert draw.contains("\"id\":\"ob-boundary-group\"")
+    assert draw.contains("\"kind\":\"connector\"")
+}
+
+test "parser rejects spoofed provenance and verification fail-closed" {
+    let bad_prov = minimal_bundle_json().replace(
+        "\"id\": \"bundle:test:minimal\",",
+        "\"id\": \"bundle:test:minimal\", \"provenance\": {\"kind\": \"observed\", \"verification\": \"unverified\"},",
+    )
+    let got_prov = try { let _ = parse_bundle(bad_prov)?; "" } catch { BundleError { code, .. } => code }
+    assert got_prov == "SPOOFED_PROVENANCE"
+
+    let bad_ver = minimal_bundle_json().replace(
+        "\"id\": \"bundle:test:minimal\",",
+        "\"id\": \"bundle:test:minimal\", \"provenance\": {\"kind\": \"declared\", \"verification\": \"verified\"},",
+    )
+    let got_ver = try { let _ = parse_bundle(bad_ver)?; "" } catch { BundleError { code, .. } => code }
+    assert got_ver == "SPOOFED_VERIFICATION"
+}
+
+test "plan_bundle_change propagates across zoom boundaries and flags protected violations" {
+    let base = parse_bundle(minimal_bundle_json())?
+    let prop_json = minimal_bundle_json().replace("\"owner\": \"ops\",", "\"owner\": \"sec-ops\",")
+    let prop = parse_bundle(prop_json)?
+    let empty = Vec.new<str>()
+    let plan = plan_bundle_change(base, prop, empty.view_of(), true)?
+    assert plan.requires_review == true
+    assert plan.protected_contracts_satisfied == false
+    assert plan.affected_node_ids.contains("node:prod")
+    assert plan.protected_violations.len() == 1u64
+}
+
+test "workflow-less bundle stays unverified" {
+    let txt = r#"{
+      "schemaVersion": "create-something/operating-bundle.v1",
+      "id": "b:empty",
+      "title": "Empty",
+      "client": "CS",
+      "owner": "ops",
+      "root": {
+        "id": "g:root",
+        "title": "Root",
+        "rootNodeIds": ["n:1"],
+        "nodes": [{"id": "n:1", "title": "One", "owner": "ops", "path": ".", "tier": "Database", "surface": "doc", "gate": "unknown"}],
+        "edges": []
+      }
+    }"#
+    let bundle = parse_bundle(txt)?
+    let ev = evaluate_bundle(bundle, "blood_native")?
+    assert ev.verification == "unverified"
+    assert (ev.node_verification.lookup("n:1") ?? "") == "unverified"
+}
+
+test "signed evidence graph promotes to verified and tampered digest fails closed" {
+    let body = "{\"authority\":\"read_only\",\"edges\":[],\"nodes\":[{\"actionId\":\"verify\",\"canonicalId\":\"verify\",\"id\":\"n1\",\"kind\":\"task\",\"owner\":\"control\",\"sourceId\":\"s1\",\"status\":\"completed\",\"verification\":\"signed_artifacts_and_runtime_chain\"}],\"schemaVersion\":\"execution_evidence_graph.v0.1\",\"sources\":[{\"id\":\"s1\",\"verification\":\"signed_artifacts_and_runtime_chain\"}],\"unresolved\":[\"runtime_to_substrate\"]}"
+    let digest = "sha256:${sha256_str_hex(body)}"
+    let graph_json = body.replace("\"unresolved\":[\"runtime_to_substrate\"]}", "\"digest\":\"${digest}\",\"unresolved\":[\"runtime_to_substrate\"]}")
+    let valid_txt = minimal_bundle_json().replace(
+        "\"ev:1\": {\"id\": \"ev:1\", \"evidenceRef\": \"fixture:none\"}",
+        "\"ev:1\": {\"id\": \"ev:1\", \"graph\": ${graph_json}}",
+    )
+    let ev = evaluate_bundle(parse_bundle(valid_txt)?, "blood_native")?
+    assert ev.verification == "verified"
+    assert (ev.node_verification.lookup("node:prod") ?? "") == "verified"
+    assert ev.unresolved.contains("runtime_to_substrate")
+
+    let tampered_txt = valid_txt.replace(digest, "sha256:0000000000000000000000000000000000000000000000000000000000000000")
+    let err_code = try { let _ = evaluate_bundle(parse_bundle(tampered_txt)?, "blood_native")?; "" } catch { BundleError { code, .. } => code }
+    assert err_code == "INVALID_VALUE"
+}

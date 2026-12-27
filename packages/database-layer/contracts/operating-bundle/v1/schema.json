@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://createsomething.agency/contracts/operating-bundle/v1/schema.json",
+  "title": "CREATE SOMETHING Operating Bundle v1",
+  "description": "Single-file, recursive operating graph bundle unifying Substrate ontology topology, nested operating-slice subgraphs, typed boundary ports, policy gates, workflow definitions/cases, and read-only execution evidence graph references. Authored bundles must remain provenance.kind='declared' and provenance.verification='unverified'; promotion is computed solely by read-only evaluators.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "title", "client", "owner", "root"],
+  "properties": {
+    "schemaVersion": {
+      "const": "create-something/operating-bundle.v1"
+    },
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "client": { "type": "string", "minLength": 1 },
+    "owner": { "type": "string", "minLength": 1 },
+    "summary": { "type": "string" },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "verification"],
+      "properties": {
+        "kind": { "const": "declared" },
+        "verification": { "const": "unverified" },
+        "sourceLabel": { "type": "string", "minLength": 1 },
+        "author": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "minLength": 1 }
+      }
+    },
+    "protectedNodeIds": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "root": { "$ref": "#/$defs/GraphSpec" },
+    "subgraphs": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/GraphSpec" }
+    },
+    "workflows": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/WorkflowEntry" }
+    },
+    "evidenceGraphs": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/EvidenceRef" }
+    }
+  },
+  "$defs": {
+    "Tier": {
+      "enum": ["Database", "Automation", "Judgment", "Mixed"]
+    },
+    "Surface": {
+      "enum": ["repo", "client", "app", "package", "worker", "mcp", "agent", "config", "policy", "guide", "doc"]
+    },
+    "CoverageStatus": {
+      "enum": ["mapped", "needs_atlas", "needs_substrate"]
+    },
+    "Relation": {
+      "enum": ["contains", "depends_on", "runs", "client_overlay", "governs", "documents", "renders", "configures"]
+    },
+    "GateState": {
+      "enum": ["run", "wait", "stop", "unknown"]
+    },
+    "NodeKind": {
+      "enum": ["actor", "human", "ai", "system", "data", "constraint", "touchpoint"]
+    },
+    "Port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "schema"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "schema": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "evidenceKey": { "type": "string", "minLength": 1 }
+      }
+    },
+    "PolicyGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "owner", "requiredReceipts"],
+      "properties": {
+        "state": { "$ref": "#/$defs/GateState" },
+        "owner": { "type": "string", "minLength": 1 },
+        "policyRef": { "type": "string", "minLength": 1 },
+        "requiredReceipts": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "recoveryPath": { "type": "string" }
+      }
+    },
+    "Node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "owner", "path", "tier", "surface", "gate"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "owner": { "type": "string", "minLength": 1 },
+        "path": { "type": "string" },
+        "tier": { "$ref": "#/$defs/Tier" },
+        "surface": { "$ref": "#/$defs/Surface" },
+        "status": { "$ref": "#/$defs/CoverageStatus" },
+        "kind": { "$ref": "#/$defs/NodeKind" },
+        "summary": { "type": "string" },
+        "gate": { "$ref": "#/$defs/GateState" },
+        "inputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Port" }
+        },
+        "outputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Port" }
+        },
+        "subgraphRef": { "type": "string", "minLength": 1 },
+        "workflowRef": { "type": "string", "minLength": 1 },
+        "evidenceGraphRef": { "type": "string", "minLength": 1 },
+        "protected": { "type": "boolean" }
+      }
+    },
+    "Edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "target", "relation"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "target": { "type": "string", "minLength": 1 },
+        "relation": { "$ref": "#/$defs/Relation" },
+        "sourcePort": { "type": "string", "minLength": 1 },
+        "targetPort": { "type": "string", "minLength": 1 },
+        "evidence": { "type": "string" }
+      }
+    },
+    "BoundaryInputBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["portId", "targetNodeId", "targetPortId"],
+      "properties": {
+        "portId": { "type": "string", "minLength": 1 },
+        "targetNodeId": { "type": "string", "minLength": 1 },
+        "targetPortId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "BoundaryOutputBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceNodeId", "sourcePortId", "portId"],
+      "properties": {
+        "sourceNodeId": { "type": "string", "minLength": 1 },
+        "sourcePortId": { "type": "string", "minLength": 1 },
+        "portId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "GraphSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "rootNodeIds", "nodes", "edges"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string" },
+        "rootNodeIds": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "inputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Port" }
+        },
+        "outputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Port" }
+        },
+        "policyGate": { "$ref": "#/$defs/PolicyGate" },
+        "nodes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Node" }
+        },
+        "edges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Edge" }
+        },
+        "boundaryBindings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "inputs": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/BoundaryInputBinding" }
+            },
+            "outputs": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/BoundaryOutputBinding" }
+            }
+          }
+        }
+      }
+    },
+    "WorkflowPortInputBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["portId", "objectOrEventId"],
+      "properties": {
+        "portId": { "type": "string", "minLength": 1 },
+        "objectOrEventId": { "type": "string", "minLength": 1 },
+        "evidenceKey": { "type": "string", "minLength": 1 }
+      }
+    },
+    "WorkflowPortOutputBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["portId", "actionId"],
+      "properties": {
+        "portId": { "type": "string", "minLength": 1 },
+        "actionId": { "type": "string", "minLength": 1 },
+        "receiptField": { "type": "string", "minLength": 1 }
+      }
+    },
+    "WorkflowEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "definition"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "definition": { "type": "object" },
+        "cases": { "type": "object" },
+        "portBindings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "inputs": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/WorkflowPortInputBinding" }
+            },
+            "outputs": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/WorkflowPortOutputBinding" }
+            }
+          }
+        }
+      }
+    },
+    "EvidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "graph": { "type": "object" },
+        "evidenceRef": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

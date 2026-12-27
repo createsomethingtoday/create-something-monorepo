@@ -37,6 +37,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @create-something/database-layer build
       - run: node --test apps/draw-native/scripts/mac-release.test.mjs
       - run: pnpm --dir packages/mapping-canvas check
       - run: pnpm --dir packages/mapping-canvas test -- --run
@@ -80,6 +81,7 @@ jobs:
           chmod 600 "$key_dir/AuthKey_${APPLE_API_KEY}.p8"
           echo "APPLE_API_KEY_PATH=$key_dir/AuthKey_${APPLE_API_KEY}.p8" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @create-something/database-layer build
       - run: pnpm --dir apps/draw-native prepare:canvas
       - run: cargo test --manifest-path apps/draw-native/src-tauri/Cargo.toml --lib
       - run: pnpm --dir packages/mapping-canvas verify:native-ui

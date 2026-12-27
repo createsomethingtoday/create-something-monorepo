@@ -1,0 +1,7 @@
+/// Operating Bundle core: parser, ontology composition, SHA-256 digests, impact planner,
+/// workflow replay simulator, evidence verifier, recursive zoom, and Atlas/Draw projectors.
+Package {
+    name: "operating_bundle_core"
+    version: "0.1.0"
+    caps: []
+}

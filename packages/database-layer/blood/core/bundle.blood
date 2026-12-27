@@ -1,0 +1,957 @@
+namespace operating_bundle_core
+
+pub const OPERATING_BUNDLE_SCHEMA: str = "create-something/operating-bundle.v1"
+
+pub struct Provenance {
+    pub kind: str,
+    pub verification: str,
+    pub source_label: Option<str>,
+    pub author: Option<str>,
+    pub created_at: Option<str>,
+}
+
+pub struct Port {
+    pub id: str,
+    pub label: str,
+    pub schema: str,
+    pub required: bool,
+    pub evidence_key: Option<str>,
+}
+
+pub struct PolicyGate {
+    pub state: str,
+    pub owner: str,
+    pub policy_ref: Option<str>,
+    pub required_receipts: Vec<str>,
+    pub recovery_path: Option<str>,
+}
+
+pub struct BundleNode {
+    pub id: str,
+    pub title: str,
+    pub owner: str,
+    pub path: str,
+    pub tier: str,
+    pub surface: str,
+    pub status: str,
+    pub kind: Option<str>,
+    pub summary: Option<str>,
+    pub gate: str,
+    pub inputs: Vec<Port>,
+    pub outputs: Vec<Port>,
+    pub subgraph_ref: Option<str>,
+    pub workflow_ref: Option<str>,
+    pub evidence_graph_ref: Option<str>,
+    pub is_protected: bool,
+}
+
+pub struct BundleEdge {
+    pub id: str,
+    pub source: str,
+    pub target: str,
+    pub relation: str,
+    pub source_port: Option<str>,
+    pub target_port: Option<str>,
+    pub has_evidence: bool,
+    pub evidence: str,
+}
+
+pub struct BoundaryInputBinding {
+    pub port_id: str,
+    pub target_node_id: str,
+    pub target_port_id: str,
+}
+
+pub struct BoundaryOutputBinding {
+    pub source_node_id: str,
+    pub source_port_id: str,
+    pub port_id: str,
+}
+
+pub struct GraphSpec {
+    pub id: str,
+    pub title: str,
+    pub summary: str,
+    pub root_node_ids: Vec<str>,
+    pub inputs: Vec<Port>,
+    pub outputs: Vec<Port>,
+    pub policy_gate: Option<PolicyGate>,
+    pub nodes: Vec<BundleNode>,
+    pub edges: Vec<BundleEdge>,
+    pub input_bindings: Vec<BoundaryInputBinding>,
+    pub output_bindings: Vec<BoundaryOutputBinding>,
+}
+
+pub struct WorkflowPortInputBinding {
+    pub port_id: str,
+    pub object_or_event_id: str,
+    pub evidence_key: Option<str>,
+}
+
+pub struct WorkflowPortOutputBinding {
+    pub port_id: str,
+    pub action_id: str,
+    pub receipt_field: Option<str>,
+}
+
+pub struct WorkflowEntry {
+    pub id: str,
+    pub definition: std.json.Value,
+    pub cases: Option<std.json.Value>,
+    pub input_bindings: Vec<WorkflowPortInputBinding>,
+    pub output_bindings: Vec<WorkflowPortOutputBinding>,
+}
+
+pub struct EvidenceRef {
+    pub id: str,
+    pub graph: Option<std.json.Value>,
+    pub evidence_ref: Option<str>,
+}
+
+pub struct OperatingBundle {
+    pub id: str,
+    pub title: str,
+    pub client: str,
+    pub owner: str,
+    pub summary: Option<str>,
+    pub provenance: Provenance,
+    pub protected_node_ids: Vec<str>,
+    pub root: GraphSpec,
+    pub subgraph_keys: Vec<str>,
+    pub subgraphs: Map<str, GraphSpec>,
+    pub workflow_keys: Vec<str>,
+    pub workflows: Map<str, WorkflowEntry>,
+    pub evidence_keys: Vec<str>,
+    pub evidence_graphs: Map<str, EvidenceRef>,
+}
+
+// JSON Value inspection helpers (closed-schema checks).
+pub fn is_valid_gate(g: str) -> bool {
+    g == "run" || g == "wait" || g == "stop" || g == "unknown"
+}
+
+pub fn is_valid_node_kind(k: str) -> bool {
+    k == "actor" || k == "human" || k == "ai" || k == "system" ||
+    k == "data" || k == "constraint" || k == "touchpoint"
+}
+
+pub fn obj_keys(v: std.json.Value) -> Vec<str> {
+    let out = Vec.new<str>()
+    match v {
+        .Object { keys, .. } => {
+            for i in 0u64..std.buf.len(keys) {
+                out.push(std.buf.get(keys, i).clone())
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    out
+}
+
+pub fn obj_has(v: std.json.Value, key: str) -> bool {
+    v.get_view(key).is_some()
+}
+
+fn slice_contains_str(items: [str], needle: str) -> bool {
+    for x in items { if x == needle { return true } }
+    false
+}
+
+pub fn check_closed_keys(
+    v: std.json.Value,
+    path: str,
+    allowed: [str],
+    required: [str],
+) fails { BundleError } {
+    if !v.is_object() {
+        fail make_err("INVALID_VALUE", path, "Expected object.")
+    }
+    let keys = obj_keys(v)
+    for k in keys {
+        if !slice_contains_str(allowed, k) {
+            fail make_err("UNKNOWN_FIELD", "${path}.${k}", "Unknown field \"${k}\".")
+        }
+    }
+    for req in required {
+        if !obj_has(v, req) {
+            fail make_err("MISSING_FIELD", "${path}.${req}", "Missing required field \"${req}\".")
+        }
+    }
+}
+
+pub fn req_nonempty_str(v: std.json.Value, key: str, path: str) -> str fails { BundleError } {
+    let .Some(fv) = v.get_view(key) else {
+        fail make_err("MISSING_FIELD", "${path}.${key}", "Missing required field \"${key}\".")
+    }
+    let .Some(s) = fv.as_str() else {
+        fail make_err("INVALID_VALUE", "${path}.${key}", "Expected nonempty string.")
+    }
+    if s.trim().len() == 0u64 {
+        fail make_err("INVALID_VALUE", "${path}.${key}", "Expected nonempty string.")
+    }
+    s
+}
+
+pub fn req_str(v: std.json.Value, key: str, path: str) -> str fails { BundleError } {
+    let .Some(fv) = v.get_view(key) else {
+        fail make_err("MISSING_FIELD", "${path}.${key}", "Missing required field \"${key}\".")
+    }
+    let .Some(s) = fv.as_str() else {
+        fail make_err("INVALID_VALUE", "${path}.${key}", "Expected string.")
+    }
+    s
+}
+
+pub fn opt_nonempty_str(v: std.json.Value, key: str, path: str) -> Option<str> fails { BundleError } {
+    let .Some(fv) = v.get_view(key) else { return .None }
+    let .Some(s) = fv.as_str() else {
+        fail make_err("INVALID_VALUE", "${path}.${key}", "Expected nonempty string.")
+    }
+    if s.trim().len() == 0u64 {
+        fail make_err("INVALID_VALUE", "${path}.${key}", "Expected nonempty string.")
+    }
+    .Some(s)
+}
+
+pub fn opt_str(v: std.json.Value, key: str, path: str) -> Option<str> fails { BundleError } {
+    let .Some(fv) = v.get_view(key) else { return .None }
+    let .Some(s) = fv.as_str() else {
+        fail make_err("INVALID_VALUE", "${path}.${key}", "Expected string.")
+    }
+    .Some(s)
+}
+
+pub fn opt_bool(v: std.json.Value, key: str, fallback: bool, path: str) -> bool fails { BundleError } {
+    let .Some(fv) = v.get_view(key) else { return fallback }
+    let .Some(b) = fv.as_bool() else {
+        fail make_err("INVALID_VALUE", "${path}.${key}", "Expected boolean.")
+    }
+    b
+}
+
+pub fn parse_str_array(
+    v: std.json.Value,
+    path: str,
+    unique: bool,
+    min_items: u64,
+) -> Vec<str> fails { BundleError } {
+    if !v.is_array() {
+        fail make_err("INVALID_VALUE", path, "Expected array of strings.")
+    }
+    let n = v.len()
+    if n < min_items {
+        fail make_err("INVALID_VALUE", path, "Expected at least ${std.text.show(min_items)} item(s).")
+    }
+    let out = Vec.with_capacity<str>(n)
+    let seen = Set.new<str>()
+    for i in 0u64..n {
+        let .Some(ev) = v.at_view(i) else { fail make_err("INVALID_VALUE", path, "Missing array item.") }
+        let .Some(s) = ev.as_str() else {
+            fail make_err("INVALID_VALUE", "${path}[${std.text.show(i)}]", "Expected nonempty string.")
+        }
+        if s.trim().len() == 0u64 {
+            fail make_err("INVALID_VALUE", "${path}[${std.text.show(i)}]", "Expected nonempty string.")
+        }
+        if unique && seen.contains(s) {
+            fail make_err("DUPLICATE_ID", path, "Array values must be unique.")
+        }
+        seen.insert(s.clone())
+        out.push(move s)
+    }
+    out
+}
+
+fn parse_ports(v: std.json.Value, key: str, path: str) -> Vec<Port> fails { BundleError } {
+    let out = Vec.new<Port>()
+    let .Some(arr) = v.get_view(key) else { return out }
+    let p = "${path}.${key}"
+    if !arr.is_array() { fail make_err("INVALID_VALUE", p, "Expected array of ports.") }
+    let allowed = ["id", "label", "schema", "required", "evidenceKey"]
+    let required = ["id", "label", "schema"]
+    let seen = Set.new<str>()
+    for i in 0u64..arr.len() {
+        let ip = "${p}[${std.text.show(i)}]"
+        let .Some(item) = arr.at_view(i) else { fail make_err("INVALID_VALUE", ip, "Missing port.") }
+        check_closed_keys(item.to_owned(), ip, allowed, required)?
+        let id = req_nonempty_str(item.to_owned(), "id", ip)?
+        if seen.contains(id) {
+            fail make_err("DUPLICATE_ID", "${ip}.id", "Duplicate port \"${id}\".")
+        }
+        seen.insert(id.clone())
+        out.push(Port {
+            id: move id,
+            label: req_nonempty_str(item.to_owned(), "label", ip)?,
+            schema: req_nonempty_str(item.to_owned(), "schema", ip)?,
+            required: opt_bool(item.to_owned(), "required", true, ip)?,
+            evidence_key: opt_nonempty_str(item.to_owned(), "evidenceKey", ip)?,
+        })
+    }
+    out
+}
+
+fn parse_policy_gate(v: std.json.Value, path: str) -> PolicyGate fails { BundleError } {
+    let allowed = ["state", "owner", "policyRef", "requiredReceipts", "recoveryPath"]
+    let required = ["state", "owner", "requiredReceipts"]
+    check_closed_keys(v, path, allowed, required)?
+    let state = req_nonempty_str(v, "state", path)?
+    if !is_valid_gate(state) {
+        fail make_err("INVALID_VALUE", "${path}.state", "Invalid gate state \"${state}\".")
+    }
+    let .Some(rr) = v.get_view("requiredReceipts") else {
+        fail make_err("MISSING_FIELD", "${path}.requiredReceipts", "Missing requiredReceipts.")
+    }
+    PolicyGate {
+        state: move state,
+        owner: req_nonempty_str(v, "owner", path)?,
+        policy_ref: opt_nonempty_str(v, "policyRef", path)?,
+        required_receipts: parse_str_array(rr.to_owned(), "${path}.requiredReceipts", false, 0u64)?,
+        recovery_path: opt_str(v, "recoveryPath", path)?,
+    }
+}
+
+fn parse_node(v: std.json.Value, path: str) -> BundleNode fails { BundleError } {
+    let allowed = [
+        "id", "title", "owner", "path", "tier", "surface", "status", "kind", "summary",
+        "gate", "inputs", "outputs", "subgraphRef", "workflowRef", "evidenceGraphRef", "protected"
+    ]
+    let required = ["id", "title", "owner", "path", "tier", "surface", "gate"]
+    check_closed_keys(v, path, allowed, required)?
+    let tier = req_nonempty_str(v, "tier", path)?
+    if !is_valid_tier(tier) {
+        fail make_err("INVALID_ONTOLOGY_TERM", "${path}.tier", "Unknown ontology tier \"${tier}\".")
+    }
+    let surface = req_nonempty_str(v, "surface", path)?
+    if !is_valid_surface(surface) {
+        fail make_err("INVALID_ONTOLOGY_TERM", "${path}.surface", "Unknown ontology surface \"${surface}\".")
+    }
+    let status = opt_nonempty_str(v, "status", path)? ?? "mapped"
+    if !is_valid_status(status) {
+        fail make_err("INVALID_ONTOLOGY_TERM", "${path}.status", "Unknown ontology status \"${status}\".")
+    }
+    let gate = req_nonempty_str(v, "gate", path)?
+    if !is_valid_gate(gate) {
+        fail make_err("INVALID_VALUE", "${path}.gate", "Unknown gate state \"${gate}\".")
+    }
+    let kind = opt_nonempty_str(v, "kind", path)?
+    if kind is .Some(k) {
+        if !is_valid_node_kind(k) {
+            fail make_err("INVALID_VALUE", "${path}.kind", "Unknown node kind \"${k}\".")
+        }
+    }
+    BundleNode {
+        id: req_nonempty_str(v, "id", path)?,
+        title: req_nonempty_str(v, "title", path)?,
+        owner: req_nonempty_str(v, "owner", path)?,
+        path: req_str(v, "path", path)?,
+        tier: move tier,
+        surface: move surface,
+        status: move status,
+        kind: move kind,
+        summary: opt_str(v, "summary", path)?,
+        gate: move gate,
+        inputs: parse_ports(v, "inputs", path)?,
+        outputs: parse_ports(v, "outputs", path)?,
+        subgraph_ref: opt_nonempty_str(v, "subgraphRef", path)?,
+        workflow_ref: opt_nonempty_str(v, "workflowRef", path)?,
+        evidence_graph_ref: opt_nonempty_str(v, "evidenceGraphRef", path)?,
+        is_protected: opt_bool(v, "protected", false, path)?,
+    }
+}
+
+fn parse_edge(v: std.json.Value, path: str) -> BundleEdge fails { BundleError } {
+    let allowed = ["id", "source", "target", "relation", "sourcePort", "targetPort", "evidence"]
+    let required = ["id", "source", "target", "relation"]
+    check_closed_keys(v, path, allowed, required)?
+    let relation = req_nonempty_str(v, "relation", path)?
+    if relation_direction(relation).len() == 0u64 {
+        fail make_err("INVALID_ONTOLOGY_TERM", "${path}.relation", "Unknown ontology relation \"${relation}\".")
+    }
+    let ev = opt_str(v, "evidence", path)?
+    let has_ev = ev.is_some()
+    BundleEdge {
+        id: req_nonempty_str(v, "id", path)?,
+        source: req_nonempty_str(v, "source", path)?,
+        target: req_nonempty_str(v, "target", path)?,
+        relation: move relation,
+        source_port: opt_nonempty_str(v, "sourcePort", path)?,
+        target_port: opt_nonempty_str(v, "targetPort", path)?,
+        has_evidence: has_ev,
+        evidence: ev ?? "",
+    }
+}
+
+fn node_has_port(ports: [Port], id: str) -> bool {
+    for p in ports { if p.id == id { return true } }
+    false
+}
+
+fn parse_graph_spec(v: std.json.Value, path: str) -> GraphSpec fails { BundleError } {
+    let allowed = ["id", "title", "summary", "rootNodeIds", "inputs", "outputs", "policyGate", "nodes", "edges", "boundaryBindings"]
+    let required = ["id", "title", "rootNodeIds", "nodes", "edges"]
+    check_closed_keys(v, path, allowed, required)?
+
+    let .Some(nodes_arr) = v.get_view("nodes") else { fail make_err("MISSING_FIELD", "${path}.nodes", "Missing nodes.") }
+    if !nodes_arr.is_array() { fail make_err("INVALID_VALUE", "${path}.nodes", "Expected array of nodes.") }
+    let nodes = Vec.new<BundleNode>()
+    let node_map = Map.new<str, u64>()
+    for i in 0u64..nodes_arr.len() {
+        let .Some(nv) = nodes_arr.at_view(i) else { fail make_err("INVALID_VALUE", path, "Missing node.") }
+        let node = parse_node(nv.to_owned(), "${path}.nodes[${std.text.show(i)}]")?
+        if node_map.contains(node.id) {
+            fail make_err("DUPLICATE_ID", "${path}.nodes", "Duplicate node \"${node.id}\".")
+        }
+        node_map.insert(node.id.clone(), i)
+        nodes.push(move node)
+    }
+
+    let .Some(roots_val) = v.get_view("rootNodeIds") else { fail make_err("MISSING_FIELD", "${path}.rootNodeIds", "Missing rootNodeIds.") }
+    let root_node_ids = parse_str_array(roots_val.to_owned(), "${path}.rootNodeIds", true, 1u64)?
+    for rid in root_node_ids {
+        if !node_map.contains(rid) {
+            fail make_err("UNKNOWN_REF", "${path}.rootNodeIds", "Unknown root node \"${rid}\".")
+        }
+    }
+
+    let .Some(edges_arr) = v.get_view("edges") else { fail make_err("MISSING_FIELD", "${path}.edges", "Missing edges.") }
+    if !edges_arr.is_array() { fail make_err("INVALID_VALUE", "${path}.edges", "Expected array of edges.") }
+    let edges = Vec.new<BundleEdge>()
+    let edge_ids = Set.new<str>()
+    for i in 0u64..edges_arr.len() {
+        let .Some(ev) = edges_arr.at_view(i) else { fail make_err("INVALID_VALUE", path, "Missing edge.") }
+        let edge = parse_edge(ev.to_owned(), "${path}.edges[${std.text.show(i)}]")?
+        if edge_ids.contains(edge.id) {
+            fail make_err("DUPLICATE_ID", "${path}.edges", "Duplicate edge \"${edge.id}\".")
+        }
+        edge_ids.insert(edge.id.clone())
+        let .Some(sidx) = node_map.lookup(edge.source) else {
+            fail make_err("UNKNOWN_REF", "${path}.edges.${edge.id}.source", "Unknown source node \"${edge.source}\".")
+        }
+        let .Some(tidx) = node_map.lookup(edge.target) else {
+            fail make_err("UNKNOWN_REF", "${path}.edges.${edge.id}.target", "Unknown target node \"${edge.target}\".")
+        }
+        if edge.source_port is .Some(sp) {
+            if !node_has_port(nodes[sidx].outputs.view_of(), sp) {
+                fail make_err("INVALID_PORT_BINDING", "${path}.edges.${edge.id}.sourcePort", "Port \"${sp}\" does not exist on source node \"${edge.source}\" outputs.")
+            }
+        }
+        if edge.target_port is .Some(tp) {
+            if !node_has_port(nodes[tidx].inputs.view_of(), tp) {
+                fail make_err("INVALID_PORT_BINDING", "${path}.edges.${edge.id}.targetPort", "Port \"${tp}\" does not exist on target node \"${edge.target}\" inputs.")
+            }
+        }
+        edges.push(move edge)
+    }
+
+    let inputs = parse_ports(v, "inputs", path)?
+    let outputs = parse_ports(v, "outputs", path)?
+    let input_ids = Set.new<str>()
+    for p in inputs { input_ids.insert(p.id.clone()) }
+    let output_ids = Set.new<str>()
+    for p in outputs { output_ids.insert(p.id.clone()) }
+
+    let input_bindings = Vec.new<BoundaryInputBinding>()
+    let output_bindings = Vec.new<BoundaryOutputBinding>()
+    if v.get_view("boundaryBindings") is .Some(bbv) {
+        let bb = bbv.to_owned()
+        let bpath = "${path}.boundaryBindings"
+        check_closed_keys(bb, bpath, ["inputs", "outputs"], Vec.new<str>().view_of())?
+        if bb.get_view("inputs") is .Some(in_arr) {
+            if !in_arr.is_array() { fail make_err("INVALID_VALUE", "${bpath}.inputs", "Expected array.") }
+            for i in 0u64..in_arr.len() {
+                let ip = "${bpath}.inputs[${std.text.show(i)}]"
+                let .Some(item) = in_arr.at_view(i) else { fail make_err("INVALID_VALUE", ip, "Missing binding.") }
+                let obj = item.to_owned()
+                check_closed_keys(obj, ip, ["portId", "targetNodeId", "targetPortId"], ["portId", "targetNodeId", "targetPortId"])?
+                let pid = req_nonempty_str(obj, "portId", ip)?
+                let tid = req_nonempty_str(obj, "targetNodeId", ip)?
+                let tpid = req_nonempty_str(obj, "targetPortId", ip)?
+                if !input_ids.contains(pid) {
+                    fail make_err("INVALID_PORT_BINDING", "${bpath}.inputs", "Unknown boundary input port \"${pid}\".")
+                }
+                let .Some(tidx) = node_map.lookup(tid) else {
+                    fail make_err("INVALID_PORT_BINDING", "${bpath}.inputs", "Unknown inner target \"${tid}.${tpid}\".")
+                }
+                if !node_has_port(nodes[tidx].inputs.view_of(), tpid) {
+                    fail make_err("INVALID_PORT_BINDING", "${bpath}.inputs", "Unknown inner target \"${tid}.${tpid}\".")
+                }
+                input_bindings.push(BoundaryInputBinding { port_id: move pid, target_node_id: move tid, target_port_id: move tpid })
+            }
+        }
+        if bb.get_view("outputs") is .Some(out_arr) {
+            if !out_arr.is_array() { fail make_err("INVALID_VALUE", "${bpath}.outputs", "Expected array.") }
+            for i in 0u64..out_arr.len() {
+                let op = "${bpath}.outputs[${std.text.show(i)}]"
+                let .Some(item) = out_arr.at_view(i) else { fail make_err("INVALID_VALUE", op, "Missing binding.") }
+                let obj = item.to_owned()
+                check_closed_keys(obj, op, ["sourceNodeId", "sourcePortId", "portId"], ["sourceNodeId", "sourcePortId", "portId"])?
+                let sid = req_nonempty_str(obj, "sourceNodeId", op)?
+                let spid = req_nonempty_str(obj, "sourcePortId", op)?
+                let pid = req_nonempty_str(obj, "portId", op)?
+                if !output_ids.contains(pid) {
+                    fail make_err("INVALID_PORT_BINDING", "${bpath}.outputs", "Unknown boundary output port \"${pid}\".")
+                }
+                let .Some(sidx) = node_map.lookup(sid) else {
+                    fail make_err("INVALID_PORT_BINDING", "${bpath}.outputs", "Unknown inner source \"${sid}.${spid}\".")
+                }
+                if !node_has_port(nodes[sidx].outputs.view_of(), spid) {
+                    fail make_err("INVALID_PORT_BINDING", "${bpath}.outputs", "Unknown inner source \"${sid}.${spid}\".")
+                }
+                output_bindings.push(BoundaryOutputBinding { source_node_id: move sid, source_port_id: move spid, port_id: move pid })
+            }
+        }
+    }
+
+    let gate: Option<PolicyGate> = if v.get_view("policyGate") is .Some(pg) {
+        .Some(parse_policy_gate(pg.to_owned(), "${path}.policyGate")?)
+    } else { .None }
+
+    GraphSpec {
+        id: req_nonempty_str(v, "id", path)?,
+        title: req_nonempty_str(v, "title", path)?,
+        summary: opt_str(v, "summary", path)? ?? "",
+        root_node_ids: move root_node_ids,
+        inputs: move inputs,
+        outputs: move outputs,
+        policy_gate: move gate,
+        nodes: move nodes,
+        edges: move edges,
+        input_bindings: move input_bindings,
+        output_bindings: move output_bindings,
+    }
+}
+
+fn parse_provenance(v: std.json.Value) -> Provenance fails { BundleError } {
+    let .Some(pv_view) = v.get_view("provenance") else {
+        return Provenance { kind: "declared", verification: "unverified", source_label: .None, author: .None, created_at: .None }
+    }
+    let pv = pv_view.to_owned()
+    check_closed_keys(
+        pv,
+        "$.provenance",
+        ["kind", "verification", "sourceLabel", "author", "createdAt"],
+        ["kind", "verification"],
+    )?
+    let kind = req_nonempty_str(pv, "kind", "$.provenance")?
+    if kind != "declared" {
+        fail make_err("SPOOFED_PROVENANCE", "$.provenance.kind", "Authored bundles must use provenance.kind=\"declared\"; received \"${kind}\".")
+    }
+    let verification = req_nonempty_str(pv, "verification", "$.provenance")?
+    if verification != "unverified" {
+        fail make_err("SPOOFED_VERIFICATION", "$.provenance.verification", "Authored bundles must use provenance.verification=\"unverified\"; received \"${verification}\".")
+    }
+    Provenance {
+        kind: "declared",
+        verification: "unverified",
+        source_label: opt_nonempty_str(pv, "sourceLabel", "$.provenance")?,
+        author: opt_nonempty_str(pv, "author", "$.provenance")?,
+        created_at: opt_nonempty_str(pv, "createdAt", "$.provenance")?,
+    }
+}
+
+fn parse_workflow_entry(key: str, v: std.json.Value, path: str) -> WorkflowEntry fails { BundleError } {
+    check_closed_keys(v, path, ["id", "definition", "cases", "portBindings"], ["id", "definition"])?
+    let id = req_nonempty_str(v, "id", path)?
+    if id != key {
+        fail make_err("INVALID_VALUE", "${path}.id", "Workflow id \"${id}\" must match map key \"${key}\".")
+    }
+    let .Some(def_view) = v.get_view("definition") else {
+        fail make_err("MISSING_FIELD", "${path}.definition", "Missing definition.")
+    }
+    let def = def_view.to_owned()
+    if !def.is_object() {
+        fail make_err("INVALID_VALUE", "${path}.definition", "Workflow definition must be an object.")
+    }
+    let cases: Option<std.json.Value> = if v.get_view("cases") is .Some(cv) {
+        let c = cv.to_owned()
+        if !c.is_object() { fail make_err("INVALID_VALUE", "${path}.cases", "Workflow cases must be an object.") }
+        .Some(move c)
+    } else { .None }
+
+    let input_bindings = Vec.new<WorkflowPortInputBinding>()
+    let output_bindings = Vec.new<WorkflowPortOutputBinding>()
+    if v.get_view("portBindings") is .Some(pbv) {
+        let pb = pbv.to_owned()
+        let ppath = "${path}.portBindings"
+        check_closed_keys(pb, ppath, ["inputs", "outputs"], Vec.new<str>().view_of())?
+        let obj_or_ev = Set.new<str>()
+        if def.get_view("objects") is .Some(objs) && objs.is_array() {
+            for i in 0u64..objs.len() {
+                if objs.at_view(i) is .Some(item) {
+                    if item.get_view("id") is .Some(idv) {
+                        if idv.as_str() is .Some(s) { obj_or_ev.insert(move s) }
+                    }
+                }
+            }
+        }
+        if def.get_view("events") is .Some(evs) && evs.is_array() {
+            for i in 0u64..evs.len() {
+                if evs.at_view(i) is .Some(item) {
+                    if item.get_view("id") is .Some(idv) {
+                        if idv.as_str() is .Some(s) { obj_or_ev.insert(move s) }
+                    }
+                }
+            }
+        }
+        let actions_map = Map.new<str, Set<str>>()
+        if def.get_view("actions") is .Some(acts) && acts.is_array() {
+            for i in 0u64..acts.len() {
+                if acts.at_view(i) is .Some(item) {
+                    if item.get_view("id") is .Some(idv) {
+                        if idv.as_str() is .Some(aid) {
+                            let rfields = Set.new<str>()
+                            if item.get_view("receipt") is .Some(rcpt) {
+                                if rcpt.get_view("requiredFields") is .Some(rfv) && rfv.is_array() {
+                                    for j in 0u64..rfv.len() {
+                                        if rfv.at_view(j) is .Some(fv) {
+                                            if fv.as_str() is .Some(fs) { rfields.insert(move fs) }
+                                        }
+                                    }
+                                }
+                            }
+                            actions_map.insert(move aid, move rfields)
+                        }
+                    }
+                }
+            }
+        }
+        if pb.get_view("inputs") is .Some(in_arr) {
+            if !in_arr.is_array() { fail make_err("INVALID_VALUE", "${ppath}.inputs", "Expected array.") }
+            for i in 0u64..in_arr.len() {
+                let ip = "${ppath}.inputs[${std.text.show(i)}]"
+                let .Some(item) = in_arr.at_view(i) else { fail make_err("INVALID_VALUE", ip, "Missing binding.") }
+                let obj = item.to_owned()
+                check_closed_keys(obj, ip, ["portId", "objectOrEventId", "evidenceKey"], ["portId", "objectOrEventId"])?
+                let pid = req_nonempty_str(obj, "portId", ip)?
+                let oe = req_nonempty_str(obj, "objectOrEventId", ip)?
+                if !obj_or_ev.contains(oe) {
+                    fail make_err("INVALID_PORT_BINDING", "${ip}.objectOrEventId", "Workflow \"${id}\" has no object or event \"${oe}\".")
+                }
+                input_bindings.push(WorkflowPortInputBinding { port_id: move pid, object_or_event_id: move oe, evidence_key: opt_nonempty_str(obj, "evidenceKey", ip)? })
+            }
+        }
+        if pb.get_view("outputs") is .Some(out_arr) {
+            if !out_arr.is_array() { fail make_err("INVALID_VALUE", "${ppath}.outputs", "Expected array.") }
+            for i in 0u64..out_arr.len() {
+                let op = "${ppath}.outputs[${std.text.show(i)}]"
+                let .Some(item) = out_arr.at_view(i) else { fail make_err("INVALID_VALUE", op, "Missing binding.") }
+                let obj = item.to_owned()
+                check_closed_keys(obj, op, ["portId", "actionId", "receiptField"], ["portId", "actionId"])?
+                let pid = req_nonempty_str(obj, "portId", op)?
+                let aid = req_nonempty_str(obj, "actionId", op)?
+                let .Some(rfields) = actions_map.lookup(aid) else {
+                    fail make_err("INVALID_PORT_BINDING", "${op}.actionId", "Workflow \"${id}\" has no action \"${aid}\".")
+                }
+                let rf = opt_nonempty_str(obj, "receiptField", op)?
+                if rf is .Some(rfield) {
+                    if !rfields.contains(rfield) {
+                        fail make_err("INVALID_PORT_BINDING", "${op}.receiptField", "Action \"${aid}\" does not declare receipt field \"${rfield}\".")
+                    }
+                }
+                output_bindings.push(WorkflowPortOutputBinding { port_id: move pid, action_id: move aid, receipt_field: move rf })
+            }
+        }
+    }
+
+    WorkflowEntry {
+        id: move id,
+        definition: move def,
+        cases: move cases,
+        input_bindings: move input_bindings,
+        output_bindings: move output_bindings,
+    }
+}
+
+fn check_acyclic_dfs(
+    key: str,
+    graph: GraphSpec,
+    subgraphs: Map<str, GraphSpec>,
+    mut visiting: Set<str>,
+    mut visited: Set<str>,
+    stack: [str],
+) fails { BundleError } {
+    if visiting.contains(key) {
+        fail make_err("SUBGRAPH_CYCLE", "$.subgraphs.${key}", "Cyclic subgraph reference involving \"${key}\".")
+    }
+    if visited.contains(key) { return }
+    visiting.insert(key.clone())
+    let next_stack = Vec.new<str>()
+    for s in stack { next_stack.push(s.clone()) }
+    next_stack.push(key.clone())
+    for node in graph.nodes {
+        if node.subgraph_ref is .Some(sref) {
+            if subgraphs.lookup(sref) is .Some(target) {
+                check_acyclic_dfs(sref, target, subgraphs, mut visiting, mut visited, next_stack.view_of())?
+            }
+        }
+    }
+    let _ = visiting.remove(key)
+    let _ = visited.insert(key.clone())
+}
+
+fn validate_graph_refs(
+    label: str,
+    graph: GraphSpec,
+    subgraphs: Map<str, GraphSpec>,
+    workflows: Map<str, WorkflowEntry>,
+    evidence_graphs: Map<str, EvidenceRef>,
+    mut all_node_ids: Set<str>,
+) fails { BundleError } {
+    for node in graph.nodes {
+        all_node_ids.insert(node.id.clone())
+        if node.subgraph_ref is .Some(sref) {
+            let .Some(target) = subgraphs.lookup(sref) else {
+                fail make_err("UNKNOWN_REF", "${label}.nodes.${node.id}.subgraphRef", "Unknown subgraph \"${sref}\".")
+            }
+            for port in node.inputs {
+                if port.required && !node_has_port(target.inputs.view_of(), port.id) {
+                    fail make_err("PORT_COMPATIBILITY_MISMATCH", "${label}.nodes.${node.id}.inputs.${port.id}", "Required input port \"${port.id}\" is missing from subgraph \"${sref}\" boundary inputs.")
+                }
+            }
+            for port in node.outputs {
+                if port.required && !node_has_port(target.outputs.view_of(), port.id) {
+                    fail make_err("PORT_COMPATIBILITY_MISMATCH", "${label}.nodes.${node.id}.outputs.${port.id}", "Required output port \"${port.id}\" is missing from subgraph \"${sref}\" boundary outputs.")
+                }
+            }
+        }
+        if node.workflow_ref is .Some(wref) {
+            if !workflows.contains(wref) {
+                fail make_err("UNKNOWN_REF", "${label}.nodes.${node.id}.workflowRef", "Unknown workflow \"${wref}\".")
+            }
+        }
+        if node.evidence_graph_ref is .Some(eref) {
+            if !evidence_graphs.contains(eref) {
+                fail make_err("UNKNOWN_REF", "${label}.nodes.${node.id}.evidenceGraphRef", "Unknown evidence graph \"${eref}\".")
+            }
+        }
+    }
+}
+
+pub fn parse_bundle_value(raw: std.json.Value) -> OperatingBundle fails { BundleError } {
+    let allowed = [
+        "schemaVersion", "id", "title", "client", "owner", "summary",
+        "provenance", "protectedNodeIds", "root", "subgraphs", "workflows", "evidenceGraphs"
+    ]
+    let required = ["schemaVersion", "id", "title", "client", "owner", "root"]
+    check_closed_keys(raw, "$", allowed, required)?
+    let schema = req_nonempty_str(raw, "schemaVersion", "$")?
+    if schema != OPERATING_BUNDLE_SCHEMA {
+        fail make_err("INVALID_SCHEMA_VERSION", "$.schemaVersion", "Expected \"${OPERATING_BUNDLE_SCHEMA}\"; received \"${schema}\".")
+    }
+    let provenance = parse_provenance(raw)?
+    let .Some(root_view) = raw.get_view("root") else { fail make_err("MISSING_FIELD", "$.root", "Missing root.") }
+    let root = parse_graph_spec(root_view.to_owned(), "$.root")?
+
+    let subgraph_keys = Vec.new<str>()
+    let subgraphs = Map.new<str, GraphSpec>()
+    if raw.get_view("subgraphs") is .Some(sv) {
+        let sobj = sv.to_owned()
+        if !sobj.is_object() { fail make_err("INVALID_VALUE", "$.subgraphs", "Expected object map.") }
+        let keys = obj_keys(sobj)
+        for k in keys {
+            if sobj.get_view(k) is .Some(gv) {
+                let g = parse_graph_spec(gv.to_owned(), "$.subgraphs.${k}")?
+                subgraph_keys.push(k.clone())
+                subgraphs.insert(k.clone(), move g)
+            }
+        }
+        sort_strs(mut subgraph_keys)
+    }
+
+    let workflow_keys = Vec.new<str>()
+    let workflows = Map.new<str, WorkflowEntry>()
+    if raw.get_view("workflows") is .Some(wv) {
+        let wobj = wv.to_owned()
+        if !wobj.is_object() { fail make_err("INVALID_VALUE", "$.workflows", "Expected object map.") }
+        let keys = obj_keys(wobj)
+        for k in keys {
+            if wobj.get_view(k) is .Some(ev) {
+                let entry = parse_workflow_entry(k, ev.to_owned(), "$.workflows.${k}")?
+                workflow_keys.push(k.clone())
+                workflows.insert(k.clone(), move entry)
+            }
+        }
+        sort_strs(mut workflow_keys)
+    }
+
+    let evidence_keys = Vec.new<str>()
+    let evidence_graphs = Map.new<str, EvidenceRef>()
+    if raw.get_view("evidenceGraphs") is .Some(evv) {
+        let eobj = evv.to_owned()
+        if !eobj.is_object() { fail make_err("INVALID_VALUE", "$.evidenceGraphs", "Expected object map.") }
+        let keys = obj_keys(eobj)
+        for k in keys {
+            if eobj.get_view(k) is .Some(item) {
+                let epath = "$.evidenceGraphs.${k}"
+                let eo = item.to_owned()
+                check_closed_keys(eo, epath, ["id", "graph", "evidenceRef"], ["id"])?
+                let eid = req_nonempty_str(eo, "id", epath)?
+                if eid != k {
+                    fail make_err("INVALID_VALUE", "${epath}.id", "Evidence id \"${eid}\" must match map key \"${k}\".")
+                }
+                let eg: Option<std.json.Value> = if eo.get_view("graph") is .Some(gv) {
+                    let g = gv.to_owned()
+                    if !g.is_object() { fail make_err("INVALID_VALUE", "${epath}.graph", "Evidence graph must be an object.") }
+                    .Some(move g)
+                } else { .None }
+                let eref = opt_nonempty_str(eo, "evidenceRef", epath)?
+                evidence_keys.push(k.clone())
+                evidence_graphs.insert(k.clone(), EvidenceRef { id: move eid, graph: move eg, evidence_ref: move eref })
+            }
+        }
+        sort_strs(mut evidence_keys)
+    }
+
+    let all_node_ids = Set.new<str>()
+    validate_graph_refs("$.root", root, subgraphs, workflows, evidence_graphs, mut all_node_ids)?
+    for k in subgraph_keys {
+        if subgraphs.lookup(k) is .Some(sg) {
+            validate_graph_refs("$.subgraphs.${k}", sg, subgraphs, workflows, evidence_graphs, mut all_node_ids)?
+        }
+    }
+
+    let visiting = Set.new<str>()
+    let visited = Set.new<str>()
+    let empty_stack = Vec.new<str>()
+    check_acyclic_dfs("__root__", root, subgraphs, mut visiting, mut visited, empty_stack.view_of())?
+    for k in subgraph_keys {
+        if subgraphs.lookup(k) is .Some(sg) {
+            check_acyclic_dfs(k, sg, subgraphs, mut visiting, mut visited, empty_stack.view_of())?
+        }
+    }
+
+    let protected_node_ids = Vec.new<str>()
+    if raw.get_view("protectedNodeIds") is .Some(pv) {
+        let pids = parse_str_array(pv.to_owned(), "$.protectedNodeIds", true, 0u64)?
+        for pid in pids {
+            if !all_node_ids.contains(pid) {
+                fail make_err("UNKNOWN_REF", "$.protectedNodeIds", "Protected node \"${pid}\" does not exist in bundle.")
+            }
+            protected_node_ids.push(pid.clone())
+        }
+    }
+
+    OperatingBundle {
+        id: req_nonempty_str(raw, "id", "$")?,
+        title: req_nonempty_str(raw, "title", "$")?,
+        client: req_nonempty_str(raw, "client", "$")?,
+        owner: req_nonempty_str(raw, "owner", "$")?,
+        summary: opt_str(raw, "summary", "$")?,
+        provenance: move provenance,
+        protected_node_ids: move protected_node_ids,
+        root: move root,
+        subgraph_keys: move subgraph_keys,
+        subgraphs: move subgraphs,
+        workflow_keys: move workflow_keys,
+        workflows: move workflows,
+        evidence_keys: move evidence_keys,
+        evidence_graphs: move evidence_graphs,
+    }
+}
+
+pub fn parse_bundle(text: str) -> OperatingBundle fails { BundleError } {
+    let val = try { std.json.Value.parse(text)? } catch {
+        std.json.Bad { .. } => fail make_err("INVALID_JSON", "$", "Invalid JSON document."),
+    }
+    parse_bundle_value(val)?
+}
+
+fn graph_to_ontology_module(graph: GraphSpec, subgraphs: Map<str, GraphSpec>) -> OntologyModule {
+    let nodes = Vec.new<OntologyNode>()
+    for n in graph.nodes {
+        nodes.push(OntologyNode {
+            id: n.id.clone(),
+            title: n.title.clone(),
+            owner: n.owner.clone(),
+            path: n.path.clone(),
+            tier: n.tier.clone(),
+            surface: n.surface.clone(),
+            status: n.status.clone(),
+        })
+    }
+    let edges = Vec.new<OntologyEdge>()
+    for e in graph.edges {
+        edges.push(OntologyEdge {
+            id: e.id.clone(),
+            source: e.source.clone(),
+            target: e.target.clone(),
+            relation: e.relation.clone(),
+            has_evidence: e.has_evidence,
+            evidence: e.evidence.clone(),
+        })
+    }
+    // Emit cross-boundary containment edges so ontology:plan propagates across zoom levels.
+    for n in graph.nodes {
+        if n.subgraph_ref is .Some(sref) {
+            if subgraphs.lookup(sref) is .Some(target) {
+                for sroot in target.root_node_ids {
+                    edges.push(OntologyEdge {
+                        id: "edge:contains:${n.id}:${sroot}",
+                        source: n.id.clone(),
+                        target: sroot.clone(),
+                        relation: "contains",
+                        has_evidence: true,
+                        evidence: "subgraphRef:${sref}",
+                    })
+                }
+            }
+        }
+    }
+    let roots = Vec.new<str>()
+    for r in graph.root_node_ids { roots.push(r.clone()) }
+    sort_strs(mut roots)
+    OntologyModule {
+        id: graph.id.clone(),
+        root_node_ids: move roots,
+        nodes: move nodes,
+        edges: move edges,
+    }
+}
+
+pub fn bundle_to_ontology_modules(bundle: OperatingBundle) -> Vec<OntologyModule> {
+    let mods = Vec.new<OntologyModule>()
+    mods.push(graph_to_ontology_module(bundle.root, bundle.subgraphs))
+    for k in bundle.subgraph_keys {
+        if bundle.subgraphs.lookup(k) is .Some(sg) {
+            mods.push(graph_to_ontology_module(sg, bundle.subgraphs))
+        }
+    }
+    mods
+}
+
+pub fn collect_protected_node_ids(bundle: OperatingBundle) -> Vec<str> {
+    let ids = Set.new<str>()
+    for id in bundle.protected_node_ids { ids.insert(id.clone()) }
+    for n in bundle.root.nodes {
+        if n.is_protected { ids.insert(n.id.clone()) }
+    }
+    for k in bundle.subgraph_keys {
+        if bundle.subgraphs.lookup(k) is .Some(sg) {
+            for n in sg.nodes {
+                if n.is_protected { ids.insert(n.id.clone()) }
+            }
+        }
+    }
+    let out = Vec.new<str>()
+    for id in ids.items_view() { out.push(id.clone()) }
+    sort_strs(mut out)
+    out
+}
+
+pub fn plan_bundle_change(
+    baseline: OperatingBundle,
+    proposed: OperatingBundle,
+    extra_protected: [str],
+    include_declared_protected: bool,
+) -> PlanResult fails { BundleError } {
+    let base_mods = bundle_to_ontology_modules(baseline)
+    let next_mods = bundle_to_ontology_modules(proposed)
+    let base_composed = compose_topology(base_mods.view_of())?
+    let next_composed = compose_topology(next_mods.view_of())?
+    let prot = Vec.new<str>()
+    if include_declared_protected {
+        for p in collect_protected_node_ids(baseline) { push_unique_str(mut prot, p) }
+    }
+    for p in extra_protected { push_unique_str(mut prot, p) }
+    sort_strs(mut prot)
+    plan_topology_change(base_composed, next_composed, prot.view_of())?
+}

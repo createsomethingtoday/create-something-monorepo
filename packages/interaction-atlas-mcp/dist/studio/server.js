@@ -1,20 +1,44 @@
 import http from 'node:http';
-import { watch } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, watch } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
+import { compileTranscriptSrt, createTranscriptEditorProject, findTranscriptCleanupCandidates } from '@create-something/atlas-composition';
 import { getAtlasStudioPalette } from './atlas.js';
 import { renderStudioHtml } from './html.js';
+import { inspectLocalVideoSource } from './media-intake.js';
+import { createAcceptedOverlayPreviewPlan } from './media-overlay-preview.js';
+import { renderAcceptedTranscript } from './media-render.js';
+import { createCodexAppServerStdioRpc } from './codex-app-server-rpc.js';
+import { dispatchManagedCodexProposal } from './codex-app-server-proposal.js';
+import { prepareManagedCodexProposal } from './managed-codex-proposal.js';
 import { healSessionProductionBindings } from './production-bindings.js';
 import { createWritebackProposal, exportWritebackProposalHandoffForSession, reviewWritebackProposalAction } from './writeback-proposals.js';
-import { acceptSuggestion, addEdge, addNode, addObservation, createSession, exportClientHandoffMarkdown, exportSessionMarkdown, getSessionPath, listSessions, readSession, removeNode, updateNode, updateEdge, updateNodes } from './store.js';
+import { acceptSuggestion, addEdge, addNode, addObservation, createSession, exportClientHandoffMarkdown, exportSessionMarkdown, getSessionPath, listSessions, readSession, readTranscriptEditorProject, removeNode, updateNode, updateEdge, updateNodes, writeTranscriptEditorProject } from './store.js';
+import { createAtlasMediaProject, getAtlasMediaProjectPath, initializeAtlasMediaProject, parseTimestampedTranscript, readAtlasMediaProject, writeAtlasMediaProject } from './media-project.js';
+import { inspectAtlasLocalSourceAsset, renderAndPersistAtlasMediaProject } from './media-render.js';
+import { createCodexTranscriptProposalRunner, getCodexManagedAccountStatus } from './codex-transcript-proposal.js';
+import { applyApprovedTranscriptEdit, decideTranscriptEdit, exportEditedTranscriptSrt, proposeTranscriptEdit } from '@create-something/atlas-composition';
 import { activateStoryApiStep, addStoryApiQuestion, advanceStoryApiStep, clearStory, focusStory, getStory, storySessionPayload } from './story-api.js';
 import { tidyNodeUpdates } from './client/layout.js';
 import { readSharedCanvasState, updateSharedCanvasState } from './canvas-state.js';
 import { buildAtlasDatabaseHealth } from './database-health.js';
+import { inspectAtlasGovernedInteraction } from './governed-interaction.js';
+import { evaluateSessionOperatingBundle, exportSessionOperatingBundleDrawJson, getSessionOperatingBundle, importSessionOperatingBundle, loadExampleOperatingBundle, zoomSessionOperatingBundle } from './operating-bundle.js';
 const gzipAsync = promisify(gzip);
+const SECURITY_HEADERS = {
+    'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+};
+function isLoopbackHost(host) {
+    const normalized = host.trim().toLowerCase();
+    return normalized === 'localhost' || normalized === '::1' || normalized.startsWith('127.');
+}
 async function readJson(request) {
     const chunks = [];
     for await (const chunk of request) {
@@ -26,6 +50,7 @@ async function readJson(request) {
 }
 function sendJson(response, status, payload) {
     response.writeHead(status, {
+        ...SECURITY_HEADERS,
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store'
     });
@@ -34,12 +59,45 @@ function sendJson(response, status, payload) {
 function storyApiSource(request) {
     return request.headers['x-atlas-story-source'] === 'tauri' ? 'tauri' : 'http';
 }
-function sendText(response, status, text, contentType = 'text/plain') {
+function sendText(response, status, text, contentType = 'text/plain', headers = {}) {
     response.writeHead(status, {
+        ...SECURITY_HEADERS,
+        ...headers,
         'content-type': `${contentType}; charset=utf-8`,
         'cache-control': 'no-store'
     });
     response.end(text);
+}
+async function sendLocalRenderOutput(request, response, outputPath) {
+    const details = await stat(outputPath);
+    const range = request.headers.range?.match(/bytes=(\d*)-(\d*)/);
+    const start = range?.[1] ? Number(range[1]) : 0;
+    const end = range?.[2] ? Number(range[2]) : details.size - 1;
+    if (start < 0 || end < start || end >= details.size) {
+        response.writeHead(416, { ...SECURITY_HEADERS, 'content-range': `bytes */${details.size}` }).end();
+        return;
+    }
+    const headers = {
+        ...SECURITY_HEADERS,
+        'accept-ranges': 'bytes',
+        'cache-control': 'no-store',
+        'content-length': end - start + 1,
+        'content-type': localMediaContentType(outputPath)
+    };
+    if (range)
+        headers['content-range'] = `bytes ${start}-${end}/${details.size}`;
+    response.writeHead(range ? 206 : 200, headers);
+    createReadStream(outputPath, { start, end }).pipe(response);
+}
+function localMediaContentType(mediaPath) {
+    switch (path.extname(mediaPath).toLowerCase()) {
+        case '.m4a': return 'audio/mp4';
+        case '.mp3': return 'audio/mpeg';
+        case '.wav': return 'audio/wav';
+        case '.mov': return 'video/quicktime';
+        case '.webm': return 'video/webm';
+        default: return 'video/mp4';
+    }
 }
 function studioClientAssetPath(filename) {
     const studioDistDir = path.dirname(fileURLToPath(import.meta.url));
@@ -50,7 +108,7 @@ async function getStudioAssetVersion() {
         const info = await stat(studioClientAssetPath(filename));
         return `${filename}:${info.size}:${Math.trunc(info.mtimeMs)}`;
     }));
-    return Buffer.from(assets.join('|')).toString('base64url').slice(0, 16);
+    return createHash('sha256').update(assets.join('|')).digest('base64url').slice(0, 16);
 }
 async function sendAsset(request, response, cache, filename, contentType) {
     let asset = cache.get(filename);
@@ -66,6 +124,7 @@ async function sendAsset(request, response, cache, filename, contentType) {
     const acceptsGzip = /\bgzip\b/.test(request.headers['accept-encoding'] ?? '');
     const body = acceptsGzip ? asset.gzipBody : asset.body;
     const headers = {
+        ...SECURITY_HEADERS,
         'cache-control': 'public, max-age=31536000, immutable',
         'content-length': body.byteLength,
         'content-type': asset.contentType,
@@ -77,7 +136,14 @@ async function sendAsset(request, response, cache, filename, contentType) {
     response.end(body);
 }
 function badRequest(response, error) {
-    sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) });
+    const diagnostic = error && typeof error === 'object'
+        ? error
+        : undefined;
+    sendJson(response, 400, {
+        error: error instanceof Error ? error.message : String(error),
+        ...(typeof diagnostic?.code === 'string' ? { code: diagnostic.code } : {}),
+        ...(typeof diagnostic?.path === 'string' ? { path: diagnostic.path } : {}),
+    });
 }
 function sendEvent(response, event, payload) {
     response.write(`event: ${event}\n`);
@@ -85,6 +151,7 @@ function sendEvent(response, event, payload) {
 }
 export async function startStudioServer(options) {
     const cwd = options.cwd ?? process.cwd();
+    const codexTranscriptProposalRunner = options.codexTranscriptProposalRunner ?? createCodexTranscriptProposalRunner();
     let defaultSessionId = options.sessionId;
     const assetCache = new Map();
     const assetVersion = await getStudioAssetVersion().catch(() => 'dev');
@@ -180,12 +247,18 @@ export async function startStudioServer(options) {
             const url = new URL(request.url ?? '/', `http://${request.headers.host ?? `${options.host}:${options.port}`}`);
             const method = request.method ?? 'GET';
             if (method === 'GET' && url.pathname === '/favicon.ico') {
-                response.writeHead(204, { 'cache-control': 'public, max-age=86400' });
+                response.writeHead(204, {
+                    ...SECURITY_HEADERS,
+                    'cache-control': 'public, max-age=86400',
+                });
                 response.end();
                 return;
             }
             if (method === 'GET' && (url.pathname === '/' || url.pathname === '/sessions')) {
-                response.writeHead(302, { location: `/sessions/${defaultSessionId}` });
+                response.writeHead(302, {
+                    ...SECURITY_HEADERS,
+                    location: `/sessions/${defaultSessionId}`,
+                });
                 response.end();
                 return;
             }
@@ -213,8 +286,27 @@ export async function startStudioServer(options) {
                 sendJson(response, 200, getAtlasStudioPalette());
                 return;
             }
+            if (method === 'GET' && url.pathname === '/api/governed-interaction') {
+                if (!options.governedInteractionPath) {
+                    sendJson(response, 404, {
+                        error: 'No governed interaction bundle is configured for this runtime.',
+                    });
+                    return;
+                }
+                const interaction = JSON.parse(await readFile(options.governedInteractionPath, 'utf8'));
+                sendJson(response, 200, inspectAtlasGovernedInteraction(interaction));
+                return;
+            }
+            if (method === 'GET' && url.pathname === '/api/operating-bundle/example') {
+                sendJson(response, 200, await loadExampleOperatingBundle());
+                return;
+            }
             if (method === 'GET' && url.pathname === '/api/sessions') {
                 sendJson(response, 200, await listSessions(cwd));
+                return;
+            }
+            if (method === 'GET' && url.pathname === '/api/codex-account') {
+                sendJson(response, 200, await getCodexManagedAccountStatus());
                 return;
             }
             if (method === 'POST' && url.pathname === '/api/sessions') {
@@ -238,9 +330,336 @@ export async function startStudioServer(options) {
                 sendText(response, 200, exportSessionMarkdown(session), 'text/markdown');
                 return;
             }
+            const transcriptCaptionsMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/captions\.srt$/);
+            if (method === 'GET' && transcriptCaptionsMatch) {
+                const project = await readTranscriptEditorProject(decodeURIComponent(transcriptCaptionsMatch[1] ?? ''), cwd);
+                const captions = compileTranscriptSrt(project);
+                sendText(response, 200, captions, 'application/x-subrip', {
+                    'x-atlas-caption-sha256': createHash('sha256').update(captions).digest('hex')
+                });
+                return;
+            }
+            const managedCodexProposalPrepareMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/codex-proposal\/prepare$/);
+            if (method === 'POST' && managedCodexProposalPrepareMatch) {
+                if (!isLoopbackHost(options.host)) {
+                    sendJson(response, 403, {
+                        error: 'Managed Codex proposal preparation is available only when Atlas Studio is bound to a loopback host.'
+                    });
+                    return;
+                }
+                const sessionId = decodeURIComponent(managedCodexProposalPrepareMatch[1] ?? '');
+                const project = await readTranscriptEditorProject(sessionId, cwd);
+                const body = await readJson(request);
+                sendJson(response, 200, prepareManagedCodexProposal(project, body));
+                return;
+            }
+            const managedCodexProposalDispatchMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/codex-proposal\/dispatch$/);
+            if (method === 'POST' && managedCodexProposalDispatchMatch) {
+                if (!isLoopbackHost(options.host)) {
+                    sendJson(response, 403, { error: 'Managed Codex proposal dispatch is available only when Atlas Studio is bound to a loopback host.' });
+                    return;
+                }
+                const sessionId = decodeURIComponent(managedCodexProposalDispatchMatch[1] ?? '');
+                const project = await readTranscriptEditorProject(sessionId, cwd);
+                const preparation = await readJson(request);
+                const rpc = options.codexAppServerRpcFactory?.() ?? createCodexAppServerStdioRpc();
+                const result = await dispatchManagedCodexProposal(project, preparation, rpc);
+                sendJson(response, 200, await writeTranscriptEditorProject(sessionId, result.project, cwd));
+                return;
+            }
+            const transcriptCleanupMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/cleanup-candidates$/);
+            if (method === 'GET' && transcriptCleanupMatch) {
+                const rawMinPauseUs = url.searchParams.get('minPauseUs');
+                const minPauseUs = rawMinPauseUs === null ? undefined : Number(rawMinPauseUs);
+                if (minPauseUs !== undefined && (!Number.isInteger(minPauseUs) || minPauseUs <= 0)) {
+                    throw new Error('Cleanup discovery requires a positive integer minPauseUs query parameter.');
+                }
+                const project = await readTranscriptEditorProject(decodeURIComponent(transcriptCleanupMatch[1] ?? ''), cwd);
+                sendJson(response, 200, findTranscriptCleanupCandidates(project, {
+                    fillerTerms: url.searchParams.getAll('fillerTerm'),
+                    minPauseUs
+                }));
+                return;
+            }
+            const overlayPreviewPlanMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/overlay-preview-plan$/);
+            if (method === 'GET' && overlayPreviewPlanMatch) {
+                const sessionId = decodeURIComponent(overlayPreviewPlanMatch[1] ?? '');
+                const project = await readTranscriptEditorProject(sessionId, cwd);
+                sendJson(response, 200, createAcceptedOverlayPreviewPlan(project));
+                return;
+            }
+            const transcriptProjectMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project$/);
+            if (method === 'GET' && transcriptProjectMatch) {
+                try {
+                    sendJson(response, 200, await readTranscriptEditorProject(decodeURIComponent(transcriptProjectMatch[1] ?? ''), cwd));
+                }
+                catch (error) {
+                    if (error && typeof error === 'object' && error.code === 'ENOENT') {
+                        sendJson(response, 404, { error: 'No transcript project exists for this Atlas session.' });
+                        return;
+                    }
+                    throw error;
+                }
+                return;
+            }
+            if (method === 'PUT' && transcriptProjectMatch) {
+                const sessionId = decodeURIComponent(transcriptProjectMatch[1] ?? '');
+                const body = await readJson(request);
+                sendJson(response, 200, await writeTranscriptEditorProject(sessionId, body, cwd));
+                return;
+            }
+            const transcriptRenderMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/render$/);
+            if (method === 'POST' && transcriptRenderMatch) {
+                if (!isLoopbackHost(options.host)) {
+                    sendJson(response, 403, { error: 'Local rendering is available only when Atlas Studio is bound to a loopback host.' });
+                    return;
+                }
+                const sessionId = decodeURIComponent(transcriptRenderMatch[1] ?? '');
+                const project = await readTranscriptEditorProject(sessionId, cwd);
+                const body = await readJson(request);
+                const result = await renderAcceptedTranscript(project, {
+                    outputPath: body.outputPath,
+                    fps: body.fps,
+                    requestedAt: new Date().toISOString()
+                });
+                await writeTranscriptEditorProject(sessionId, result.project, cwd);
+                sendJson(response, 200, result);
+                return;
+            }
+            const transcriptProposalMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/proposals\/([^/]+)$/);
+            if (method === 'PATCH' && transcriptProposalMatch) {
+                const sessionId = decodeURIComponent(transcriptProposalMatch[1] ?? '');
+                const proposalId = decodeURIComponent(transcriptProposalMatch[2] ?? '');
+                const project = await readTranscriptEditorProject(sessionId, cwd);
+                const body = await readJson(request);
+                const next = decideTranscriptEdit(project, proposalId, body);
+                sendJson(response, 200, await writeTranscriptEditorProject(sessionId, next, cwd));
+                return;
+            }
+            const transcriptProposalApplyMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/proposals\/([^/]+)\/apply$/);
+            if (method === 'POST' && transcriptProposalApplyMatch) {
+                const sessionId = decodeURIComponent(transcriptProposalApplyMatch[1] ?? '');
+                const proposalId = decodeURIComponent(transcriptProposalApplyMatch[2] ?? '');
+                const project = await readTranscriptEditorProject(sessionId, cwd);
+                const body = await readJson(request);
+                const next = applyApprovedTranscriptEdit(project, { ...body, proposalId });
+                sendJson(response, 200, await writeTranscriptEditorProject(sessionId, next, cwd));
+                return;
+            }
+            const transcriptProposalsMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/proposals$/);
+            if (method === 'POST' && transcriptProposalsMatch) {
+                const sessionId = decodeURIComponent(transcriptProposalsMatch[1] ?? '');
+                const project = await readTranscriptEditorProject(sessionId, cwd);
+                const body = await readJson(request);
+                const next = proposeTranscriptEdit(project, body);
+                sendJson(response, 200, await writeTranscriptEditorProject(sessionId, next, cwd));
+                return;
+            }
+            const transcriptIntakeMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript-project\/intake$/);
+            if (method === 'POST' && transcriptIntakeMatch) {
+                if (!isLoopbackHost(options.host)) {
+                    sendJson(response, 403, {
+                        error: 'Local media intake is available only when Atlas Studio is bound to a loopback host.'
+                    });
+                    return;
+                }
+                const sessionId = decodeURIComponent(transcriptIntakeMatch[1] ?? '');
+                const body = await readJson(request);
+                if (!Array.isArray(body.transcriptSegments)) {
+                    throw new Error('Local media intake requires timestamped transcript segments.');
+                }
+                const sourceAsset = await inspectLocalVideoSource({
+                    id: body.assetId,
+                    filePath: body.filePath
+                });
+                const project = createTranscriptEditorProject({
+                    id: body.projectId,
+                    atlasSessionId: sessionId,
+                    sourceAsset,
+                    transcriptSegments: body.transcriptSegments.map((segment) => ({
+                        ...segment,
+                        assetId: sourceAsset.id
+                    })),
+                    createdAt: new Date().toISOString()
+                });
+                sendJson(response, 201, await writeTranscriptEditorProject(sessionId, project, cwd));
+                return;
+            }
             const sessionMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)$/);
             if (method === 'GET' && sessionMatch) {
                 sendJson(response, 200, await readSession(decodeURIComponent(sessionMatch[1] ?? ''), cwd));
+                return;
+            }
+            const mediaProjectMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project$/);
+            const mediaProjectCaptionsMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/captions\.srt$/);
+            if (method === 'GET' && mediaProjectCaptionsMatch) {
+                const project = await readAtlasMediaProject(decodeURIComponent(mediaProjectCaptionsMatch[1] ?? ''), cwd);
+                sendText(response, 200, exportEditedTranscriptSrt(project), 'application/x-subrip');
+                return;
+            }
+            if (method === 'GET' && mediaProjectMatch) {
+                sendJson(response, 200, await readAtlasMediaProject(decodeURIComponent(mediaProjectMatch[1] ?? ''), cwd));
+                return;
+            }
+            if (method === 'POST' && mediaProjectMatch) {
+                const body = await readJson(request);
+                sendJson(response, 201, await createAtlasMediaProject(decodeURIComponent(mediaProjectMatch[1] ?? ''), body, cwd));
+                return;
+            }
+            if (method === 'PUT' && mediaProjectMatch) {
+                const body = await readJson(request);
+                sendJson(response, 200, await writeAtlasMediaProject(decodeURIComponent(mediaProjectMatch[1] ?? ''), body, cwd));
+                return;
+            }
+            const mediaProjectImportMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/import$/);
+            if (method === 'POST' && mediaProjectImportMatch) {
+                const body = await readJson(request);
+                const sourcePath = body.sourcePath?.trim();
+                if (!sourcePath)
+                    throw new Error('A local source path is required.');
+                const transcript = body.transcript?.trim();
+                if (!transcript)
+                    throw new Error('A timestamped transcript is required.');
+                const sessionId = decodeURIComponent(mediaProjectImportMatch[1] ?? '');
+                const sourceAsset = await inspectAtlasLocalSourceAsset(sourcePath);
+                sendJson(response, 201, await initializeAtlasMediaProject(sessionId, {
+                    id: body.id?.trim() || `media_${Date.now().toString(36)}`,
+                    createdAt: new Date().toISOString(),
+                    sourceAsset,
+                    transcriptSegments: parseTimestampedTranscript(transcript),
+                    includeTitleOverlay: Boolean(body.includeTitleOverlay)
+                }, cwd));
+                return;
+            }
+            const mediaRenderMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/render$/);
+            if (method === 'POST' && mediaRenderMatch) {
+                const body = await readJson(request);
+                sendJson(response, 201, await renderAndPersistAtlasMediaProject(decodeURIComponent(mediaRenderMatch[1] ?? ''), {
+                    requestId: body.requestId?.trim() || `render_${Date.now().toString(36)}`,
+                    requestedAt: body.requestedAt?.trim() || new Date().toISOString(),
+                    width: body.width,
+                    height: body.height,
+                    fps: body.fps
+                }, cwd));
+                return;
+            }
+            const mediaSourceOutputMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/source\/([^/]+)$/);
+            if (method === 'GET' && mediaSourceOutputMatch) {
+                const sessionId = decodeURIComponent(mediaSourceOutputMatch[1] ?? '');
+                const sourceAssetId = decodeURIComponent(mediaSourceOutputMatch[2] ?? '');
+                const project = await readAtlasMediaProject(sessionId, cwd);
+                const sourceAsset = project.sourceAssets.find((asset) => asset.id === sourceAssetId);
+                if (!sourceAsset?.uri.startsWith('file://')) {
+                    sendJson(response, 404, { error: 'No local source asset exists for this project.' });
+                    return;
+                }
+                await sendLocalRenderOutput(request, response, fileURLToPath(sourceAsset.uri));
+                return;
+            }
+            const mediaRenderOutputMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/renders\/([^/]+)\.mp4$/);
+            if (method === 'GET' && mediaRenderOutputMatch) {
+                const sessionId = decodeURIComponent(mediaRenderOutputMatch[1] ?? '');
+                const receiptId = decodeURIComponent(mediaRenderOutputMatch[2] ?? '');
+                const project = await readAtlasMediaProject(sessionId, cwd);
+                const receipt = project.receipts.find((candidate) => candidate.id === receiptId && candidate.status === 'completed');
+                if (!receipt?.request.output.path) {
+                    sendJson(response, 404, { error: 'No completed local render exists for this receipt.' });
+                    return;
+                }
+                const allowedRoot = path.join(path.dirname(getAtlasMediaProjectPath(project.id, cwd)), 'renders');
+                const relativeOutput = path.relative(allowedRoot, receipt.request.output.path);
+                if (relativeOutput.startsWith('..') || path.isAbsolute(relativeOutput)) {
+                    throw new Error('Render output is outside the private project render directory.');
+                }
+                await sendLocalRenderOutput(request, response, receipt.request.output.path);
+                return;
+            }
+            const mediaManualProposalMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/manual-transcript-proposals$/);
+            if (method === 'POST' && mediaManualProposalMatch) {
+                const body = await readJson(request);
+                const selectedIds = new Set(body.transcriptSegmentIds ?? []);
+                if (!selectedIds.size)
+                    throw new Error('Select at least one complete transcript segment before proposing a removal.');
+                const sessionId = decodeURIComponent(mediaManualProposalMatch[1] ?? '');
+                const project = await readAtlasMediaProject(sessionId, cwd);
+                const revision = project.revisions.find((candidate) => candidate.id === project.currentRevisionId);
+                if (!revision)
+                    throw new Error('The local media project has no current revision.');
+                const operations = revision.cutList.map((operation) => operation.kind === 'keep' && operation.transcriptSegmentIds.length === 1 && selectedIds.has(operation.transcriptSegmentIds[0])
+                    ? { ...operation, kind: 'remove', reason: 'Operator selected this transcript clip for removal.' }
+                    : operation);
+                const next = proposeTranscriptEdit(project, {
+                    id: body.id?.trim() || `manual_${Date.now().toString(36)}`,
+                    baseRevisionId: revision.id,
+                    proposedBy: 'operator-transcript-selection',
+                    rationale: 'Operator-selected transcript removal awaiting review.',
+                    operations
+                });
+                sendJson(response, 201, await writeAtlasMediaProject(sessionId, next, cwd));
+                return;
+            }
+            const mediaCodexProposalMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/codex-proposals$/);
+            if (method === 'POST' && mediaCodexProposalMatch) {
+                const body = await readJson(request);
+                if (body.operatorConfirmedPrivateContent !== true) {
+                    throw new Error('Operator confirmation is required before private transcript content is sent to managed Codex.');
+                }
+                const sessionId = decodeURIComponent(mediaCodexProposalMatch[1] ?? '');
+                const project = await readAtlasMediaProject(sessionId, cwd);
+                const proposal = await codexTranscriptProposalRunner.propose(project, {
+                    id: body.id?.trim() || `codex_${Date.now().toString(36)}`,
+                    operatorPrompt: body.operatorPrompt?.trim() || '',
+                    requestedAt: body.requestedAt?.trim() || new Date().toISOString(),
+                    operatorConfirmedPrivateContent: body.operatorConfirmedPrivateContent === true
+                });
+                sendJson(response, 201, await writeAtlasMediaProject(sessionId, proposeTranscriptEdit(project, proposal), cwd));
+                return;
+            }
+            const mediaProposalDecisionMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/proposals\/([^/]+)$/);
+            if (method === 'PATCH' && mediaProposalDecisionMatch) {
+                const body = await readJson(request);
+                if (body.decision !== 'approved' && body.decision !== 'rejected')
+                    throw new Error('Expected proposal decision approved or rejected.');
+                const sessionId = decodeURIComponent(mediaProposalDecisionMatch[1] ?? '');
+                const project = await readAtlasMediaProject(sessionId, cwd);
+                const decided = decideTranscriptEdit(project, decodeURIComponent(mediaProposalDecisionMatch[2] ?? ''), {
+                    decision: body.decision,
+                    decidedAt: body.decidedAt?.trim() || new Date().toISOString(),
+                    decidedBy: body.decidedBy?.trim() || 'operator',
+                    note: body.note
+                });
+                // A rejection is also a durable editorial decision: retain the accepted
+                // cut list in a new immutable revision, without applying the proposal.
+                const next = body.decision === 'rejected'
+                    ? {
+                        ...decided,
+                        currentRevisionId: `revision-${decided.revisions.length + 1}`,
+                        revisions: [
+                            ...decided.revisions,
+                            {
+                                ...decided.revisions.find((revision) => revision.id === decided.currentRevisionId),
+                                id: `revision-${decided.revisions.length + 1}`,
+                                parentRevisionId: decided.currentRevisionId,
+                                createdAt: body.decidedAt?.trim() || new Date().toISOString(),
+                                createdBy: 'operator'
+                            }
+                        ]
+                    }
+                    : decided;
+                sendJson(response, 200, await writeAtlasMediaProject(sessionId, next, cwd));
+                return;
+            }
+            const mediaProposalApplyMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/media-project\/proposals\/([^/]+)\/apply$/);
+            if (method === 'POST' && mediaProposalApplyMatch) {
+                const body = await readJson(request);
+                const sessionId = decodeURIComponent(mediaProposalApplyMatch[1] ?? '');
+                const project = await readAtlasMediaProject(sessionId, cwd);
+                sendJson(response, 200, await writeAtlasMediaProject(sessionId, applyApprovedTranscriptEdit(project, {
+                    proposalId: decodeURIComponent(mediaProposalApplyMatch[2] ?? ''),
+                    revisionId: body.revisionId?.trim() || `revision_${Date.now().toString(36)}`,
+                    appliedAt: body.appliedAt?.trim() || new Date().toISOString(),
+                    appliedBy: 'operator'
+                }), cwd));
                 return;
             }
             const canvasStateMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/canvas-state$/);
@@ -256,6 +675,39 @@ export async function startStudioServer(options) {
             const databaseHealthMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/database-health$/);
             if (method === 'GET' && databaseHealthMatch) {
                 sendJson(response, 200, buildAtlasDatabaseHealth(await readSession(decodeURIComponent(databaseHealthMatch[1] ?? ''), cwd)));
+                return;
+            }
+            const operatingBundleMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/operating-bundle$/);
+            if (method === 'GET' && operatingBundleMatch) {
+                sendJson(response, 200, await getSessionOperatingBundle(decodeURIComponent(operatingBundleMatch[1] ?? ''), cwd));
+                return;
+            }
+            const operatingBundleImportMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/operating-bundle\/import$/);
+            if (method === 'POST' && operatingBundleImportMatch) {
+                const body = await readJson(request);
+                const payload = body && typeof body === 'object' && 'bundle' in body ? body.bundle : body;
+                const setBaseline = body && typeof body === 'object' && 'setBaseline' in body
+                    ? Boolean(body.setBaseline)
+                    : true;
+                sendJson(response, 200, await importSessionOperatingBundle(decodeURIComponent(operatingBundleImportMatch[1] ?? ''), payload, { cwd, setBaseline }));
+                return;
+            }
+            const operatingBundleEvaluateMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/operating-bundle\/evaluate$/);
+            if (method === 'POST' && operatingBundleEvaluateMatch) {
+                const body = await readJson(request);
+                sendJson(response, 200, await evaluateSessionOperatingBundle(decodeURIComponent(operatingBundleEvaluateMatch[1] ?? ''), body, { cwd }));
+                return;
+            }
+            const operatingBundleZoomMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/operating-bundle\/zoom$/);
+            if (method === 'GET' && operatingBundleZoomMatch) {
+                const zoomPath = (url.searchParams.get('path') ?? '').split(',').filter(Boolean);
+                sendJson(response, 200, await zoomSessionOperatingBundle(decodeURIComponent(operatingBundleZoomMatch[1] ?? ''), zoomPath, { cwd }));
+                return;
+            }
+            const operatingBundleDrawMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/operating-bundle\/draw\.json$/);
+            if (method === 'GET' && operatingBundleDrawMatch) {
+                const zoomPath = (url.searchParams.get('path') ?? '').split(',').filter(Boolean);
+                sendJson(response, 200, await exportSessionOperatingBundleDrawJson(decodeURIComponent(operatingBundleDrawMatch[1] ?? ''), zoomPath, { cwd }));
                 return;
             }
             const healMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/heal$/);
@@ -306,6 +758,7 @@ export async function startStudioServer(options) {
             if (method === 'GET' && eventsMatch) {
                 const sessionId = decodeURIComponent(eventsMatch[1] ?? '');
                 response.writeHead(200, {
+                    ...SECURITY_HEADERS,
                     'content-type': 'text/event-stream; charset=utf-8',
                     'cache-control': 'no-cache, no-transform',
                     connection: 'keep-alive',

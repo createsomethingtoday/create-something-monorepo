@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import {
+  OperatingBundleValidationError,
+  operatingBundleToOntologyModules,
+  parseOperatingBundle
+} from '../dist/operating-bundle.js';
+import {
+  initOperatingBundleBloodWasmSync,
+  bloodEvaluateOperatingBundle,
+  bloodPlanOperatingBundleChange,
+  bloodZoomOperatingBundle,
+  bloodProjectAtlasCanvas,
+  bloodProjectDrawDocument
+} from '../dist/operating-bundle-blood.js';
+import { composeTopology, topologyDigest, planTopologyChange } from '../scripts/lib/ontology.mjs';
+import {
+  compileWorkflowDefinition,
+  replayWorkflow
+} from '@createsomething/workflow-compiler';
+import { projectExecutionEvidence } from '../../../scripts/graph-engineering/evidence.mjs';
+import { createFixture } from '../../../scripts/graph-engineering/fixtures.mjs';
+
+const exampleUrl = new URL(
+  '../contracts/operating-bundle/v1/examples/release-promotion.operating-bundle.json',
+  import.meta.url
+);
+const distWasmPath = fileURLToPath(new URL('../dist/wasm/operating-bundle.wasm', import.meta.url));
+const drawWasmPath = fileURLToPath(
+  new URL('../../mapping-canvas/static/wasm/operating-bundle.wasm', import.meta.url)
+);
+const nativeCliPath = fileURLToPath(new URL('../blood/build/operating-bundle-cli', import.meta.url));
+const loadExample = () => JSON.parse(fs.readFileSync(exampleUrl, 'utf8'));
+
+test('Blood Wasm artifacts exist, are valid WebAssembly, and load cleanly', () => {
+  for (const wasmPath of [distWasmPath, drawWasmPath]) {
+    const bytes = fs.readFileSync(wasmPath);
+    assert.ok(bytes.byteLength > 0, `${wasmPath} must be non-empty`);
+    assert.ok(WebAssembly.validate(bytes), `${wasmPath} must be valid WebAssembly`);
+  }
+  const loaded = initOperatingBundleBloodWasmSync(fs.readFileSync(distWasmPath));
+  assert.equal(loaded, true);
+});
+
+test('Blood Wasm topologyDigest and ontology plan match ontology.mjs byte-for-byte', () => {
+  initOperatingBundleBloodWasmSync(fs.readFileSync(distWasmPath));
+  const baseline = loadExample();
+  const parsedBase = parseOperatingBundle(baseline);
+  const composedBase = composeTopology(operatingBundleToOntologyModules(parsedBase));
+  const nodeDigest = topologyDigest(composedBase);
+
+  const bloodEval = bloodEvaluateOperatingBundle(baseline);
+  assert.equal(bloodEval.simulation.engine, 'blood_wasm');
+  assert.equal(bloodEval.authority, 'read_only');
+  assert.equal(bloodEval.provenance, 'declared');
+  assert.equal(bloodEval.verification, 'simulated');
+  assert.equal(bloodEval.topologyDigest, nodeDigest);
+
+  const proposed = loadExample();
+  proposed.subgraphs['slice:release-promotion'].nodes.find((n) => n.id === 'node:release-ci').owner =
+    'platform-security';
+  const parsedProp = parseOperatingBundle(proposed);
+  const composedProp = composeTopology(operatingBundleToOntologyModules(parsedProp));
+  const nodePlan = planTopologyChange(composedBase, composedProp, {
+    protectedNodeIds: ['node:production-deployer', 'node:release-policy']
+  });
+  const bloodPlan = bloodPlanOperatingBundleChange(baseline, proposed);
+
+  assert.equal(bloodPlan.baselineDigest, nodePlan.baselineDigest);
+  assert.equal(bloodPlan.proposedDigest, nodePlan.proposedDigest);
+  assert.deepEqual(bloodPlan.changedRootNodeIds, nodePlan.changedRootNodeIds);
+  assert.deepEqual(bloodPlan.changedNodeIds, nodePlan.changedNodeIds);
+  assert.deepEqual(bloodPlan.changedEdgeIds, nodePlan.changedEdgeIds);
+  assert.deepEqual(bloodPlan.affectedNodeIds, nodePlan.affectedNodeIds);
+  assert.deepEqual(bloodPlan.protectedViolations, nodePlan.protectedViolations);
+  assert.equal(bloodPlan.protectedContractsSatisfied, false);
+});
+
+test('Blood Wasm workflow replay matches workflow-compiler case-for-case', () => {
+  initOperatingBundleBloodWasmSync(fs.readFileSync(distWasmPath));
+  const example = loadExample();
+  const bloodEval = bloodEvaluateOperatingBundle(example);
+  const wfEntry = example.workflows['wf:release-promotion'];
+  const compiled = compileWorkflowDefinition(wfEntry.definition);
+  const replayed = replayWorkflow(compiled, wfEntry.cases);
+
+  assert.equal(bloodEval.simulation.workflows.length, 1);
+  const bloodCases = bloodEval.simulation.workflows[0].cases;
+  assert.equal(bloodCases.length, replayed.report.cases.length);
+  for (let i = 0; i < bloodCases.length; i += 1) {
+    assert.equal(bloodCases[i].caseId, replayed.report.cases[i].caseId);
+    assert.equal(bloodCases[i].observedOutcome, replayed.report.cases[i].observedOutcome);
+    assert.equal(bloodCases[i].stateAfter, replayed.report.cases[i].stateAfter);
+    assert.equal(bloodCases[i].reasonCode, replayed.report.cases[i].reasonCode);
+    assert.equal(bloodCases[i].expectationMatched, replayed.report.cases[i].expectationMatched);
+  }
+});
+
+test('Blood Wasm verifies signed execution_evidence_graph.v0.1 SHA-256 and rejects tampering', async () => {
+  initOperatingBundleBloodWasmSync(fs.readFileSync(distWasmPath));
+  const { input, trustedPublicKey } = await createFixture();
+  const evidenceGraph = await projectExecutionEvidence(input, { trustedPublicKey });
+  const marketplaceDef = JSON.parse(
+    fs.readFileSync(
+      new URL('../../workflow-compiler/fixtures/marketplace/workflow.json', import.meta.url),
+      'utf8'
+    )
+  );
+  marketplaceDef.schemaVersion = 'workflow_definition.v0.3';
+
+  const bundleInput = {
+    schemaVersion: 'create-something/operating-bundle.v1',
+    id: 'bundle:marketplace-blood-verified',
+    title: 'Marketplace Blood Evidence',
+    client: 'CREATE SOMETHING',
+    owner: 'review-ops',
+    root: {
+      id: 'graph:marketplace',
+      title: 'Marketplace Root',
+      rootNodeIds: ['node:marketplace'],
+      nodes: [
+        {
+          id: 'node:marketplace',
+          title: 'Marketplace Submission',
+          owner: 'review-ops',
+          path: 'packages/workflow-compiler/fixtures/marketplace',
+          tier: 'Automation',
+          surface: 'worker',
+          gate: 'wait',
+          workflowRef: 'wf:marketplace',
+          evidenceGraphRef: 'ev:marketplace'
+        }
+      ],
+      edges: []
+    },
+    workflows: {
+      'wf:marketplace': { id: 'wf:marketplace', definition: marketplaceDef }
+    },
+    evidenceGraphs: {
+      'ev:marketplace': {
+        id: 'ev:marketplace',
+        evidenceRef: 'fixture:marketplace-signed-run',
+        graph: evidenceGraph
+      }
+    }
+  };
+
+  const bloodEval = bloodEvaluateOperatingBundle(bundleInput);
+  assert.equal(bloodEval.authority, 'read_only');
+  assert.equal(bloodEval.verification, 'verified');
+  assert.equal(bloodEval.nodeVerification['node:marketplace'], 'verified');
+  assert.ok(bloodEval.unresolved.includes('runtime_to_substrate'));
+  assert.equal(bloodEval.evidence[0].digestValid, true);
+  assert.equal(bloodEval.evidence[0].hasSignedRuntimeChain, true);
+
+  const tampered = structuredClone(bundleInput);
+  tampered.evidenceGraphs['ev:marketplace'].graph.unresolved.push('tampered');
+  assert.throws(
+    () => bloodEvaluateOperatingBundle(tampered),
+    (err) => err instanceof OperatingBundleValidationError && /digest mismatch/i.test(err.message)
+  );
+});
+
+test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match contract', () => {
+  initOperatingBundleBloodWasmSync(fs.readFileSync(distWasmPath));
+  const spoofedProv = loadExample();
+  spoofedProv.provenance.kind = 'observed';
+  assert.throws(
+    () => bloodEvaluateOperatingBundle(spoofedProv),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'SPOOFED_PROVENANCE'
+  );
+
+  const spoofedVer = loadExample();
+  spoofedVer.provenance.verification = 'verified';
+  assert.throws(
+    () => bloodEvaluateOperatingBundle(spoofedVer),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'SPOOFED_VERIFICATION'
+  );
+
+  const unknownField = loadExample();
+  unknownField.sneaky = 1;
+  assert.throws(
+    () => bloodEvaluateOperatingBundle(unknownField),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'UNKNOWN_FIELD'
+  );
+
+  const example = loadExample();
+  const zoom = bloodZoomOperatingBundle(example, { zoomPath: ['node:release-promotion-slice'] });
+  assert.equal(zoom.level, 'subgraph');
+  assert.equal(zoom.nodes.length, 4);
+
+  const atlas = bloodProjectAtlasCanvas(example, { zoomPath: ['node:release-promotion-slice'] });
+  assert.equal(atlas.nodes.length, 4);
+  assert.ok(atlas.nodes.every((n) => n.provenance.kind === 'declared'));
+
+  const draw = bloodProjectDrawDocument(example, { zoomPath: ['node:release-promotion-slice'] });
+  assert.equal(draw.version, 'create-something.mapping-canvas.v1');
+  assert.ok(draw.objects.some((o) => o.kind === 'note' && o.id === 'ob-header'));
+  assert.ok(draw.objects.some((o) => o.kind === 'group' && o.id === 'ob-boundary-group'));
+  assert.ok(draw.objects.some((o) => o.kind === 'connector'));
+});
+
+test('Native Blood CLI executes check and matches Wasm topologyDigest', () => {
+  if (!fs.existsSync(nativeCliPath)) return;
+  initOperatingBundleBloodWasmSync(fs.readFileSync(distWasmPath));
+  const exampleFile = fileURLToPath(exampleUrl);
+  const cliOut = JSON.parse(execFileSync(nativeCliPath, ['check', exampleFile], { encoding: 'utf8' }));
+  const wasmOut = bloodEvaluateOperatingBundle(loadExample());
+  assert.equal(cliOut.simulation.engine, 'blood_native');
+  assert.equal(cliOut.verification, 'simulated');
+  assert.equal(cliOut.topologyDigest, wasmOut.topologyDigest);
+});

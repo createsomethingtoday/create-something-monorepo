@@ -1,0 +1,755 @@
+namespace operating_bundle_core
+
+pub fn autonomy_to_gate(autonomy: str) -> str {
+    if autonomy == "auto_allow" { return "run" }
+    if autonomy == "approval_required" || autonomy == "manual_only" { return "wait" }
+    if autonomy == "blocked" { return "stop" }
+    "unknown"
+}
+
+fn has_evidence_val(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Str { value } => value.len() > 0u64,
+        .List { items } => std.buf.len(items) > 0u64,
+        .Bool { .. } | .Number { .. } | .Object { .. } => true,
+    }
+}
+
+fn ascii_lower(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let c = s.byte(i)
+        if c >= 65u8 && c <= 90u8 { b.push_byte(c + 32u8) } else { b.push_byte(c) }
+    }
+    try { std.bytes.Bytes.into_str(move b)? } catch { std.Malformed { .. } => s.clone() }
+}
+
+fn matcher_satisfied(actual: Option<std.json.Value>, matcher: std.json.Value) -> bool {
+    let .Some(av) = actual else { return false }
+    let .Some(actual_str) = av.as_str() else { return false }
+    let kind = if matcher.get_view("kind") is .Some(kv) { kv.as_str() ?? "" } else { "" }
+    let .Some(vals) = matcher.get_view("values") else { return false }
+    if !vals.is_array() { return false }
+    if kind == "contains_case_insensitive" {
+        let lower = ascii_lower(actual_str)
+        for i in 0u64..vals.len() {
+            if vals.at_view(i) is .Some(item) {
+                if item.as_str() is .Some(s) {
+                    if lower.contains(ascii_lower(s)) { return true }
+                }
+            }
+        }
+        return false
+    }
+    for i in 0u64..vals.len() {
+        if vals.at_view(i) is .Some(item) {
+            if item.as_str() is .Some(s) {
+                if actual_str == s { return true }
+            }
+        }
+    }
+    false
+}
+
+pub struct ActionGateSummary {
+    pub action_id: str,
+    pub title: str,
+    pub autonomy: str,
+    pub gate: str,
+    pub authority: str,
+    pub required_evidence: Vec<str>,
+    pub receipt_fields: Vec<str>,
+}
+
+pub struct ReplayCaseSummary {
+    pub case_id: str,
+    pub title: str,
+    pub action_id: str,
+    pub actor_id: str,
+    pub state_before: str,
+    pub state_after: str,
+    pub observed_outcome: str,
+    pub expected_outcome: str,
+    pub expected_state: str,
+    pub expectation_matched: bool,
+    pub reason_code: str,
+    pub missing_evidence: Vec<str>,
+}
+
+pub struct WorkflowSimulation {
+    pub workflow_ref: str,
+    pub workflow_id: str,
+    pub compiled: bool,
+    pub error: str,
+    pub action_gates: Vec<ActionGateSummary>,
+    pub cases: Vec<ReplayCaseSummary>,
+    pub passed_count: u64,
+    pub failed_count: u64,
+    pub all_passed: bool,
+}
+
+fn sort_cases(mut cases: Vec<ReplayCaseSummary>) {
+    let n = cases.len()
+    if n <= 1u64 { return }
+    for i in 1u64..n {
+        loop (k: u64 = i) {
+            if k == 0u64 { break }
+            if !str_lt(cases[k].case_id, cases[k - 1u64].case_id) { break }
+            let l = cases[k - 1u64].clone()
+            let r = cases[k].clone()
+            cases[k - 1u64] = move r
+            cases[k] = move l
+            continue(k - 1u64)
+        }
+    }
+}
+
+fn json_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(arr) = v.get_view(key) else { return out }
+    if !arr.is_array() { return out }
+    for i in 0u64..arr.len() {
+        if arr.at_view(i) is .Some(item) {
+            if item.as_str() is .Some(s) { out.push(move s) }
+        }
+    }
+    out
+}
+
+fn find_transition_target(def: std.json.Value, initial_state: str, action_id: str) -> Option<str> {
+    let .Some(arr) = def.get_view("transitions") else { return .None }
+    if !arr.is_array() { return .None }
+    for i in 0u64..arr.len() {
+        if arr.at_view(i) is .Some(item) {
+            let from_s = if item.get_view("from") is .Some(fv) { fv.as_str() ?? "" } else { "" }
+            let act_s = if item.get_view("actionId") is .Some(av) { av.as_str() ?? "" } else { "" }
+            if from_s == initial_state && act_s == action_id {
+                if item.get_view("to") is .Some(tv) {
+                    if tv.as_str() is .Some(to_s) { return .Some(move to_s) }
+                }
+            }
+        }
+    }
+    .None
+}
+
+pub fn simulate_workflows(bundle: OperatingBundle) -> (Vec<WorkflowSimulation>, u64, u64, bool, Map<str, Set<str>>) {
+    let results = Vec.new<WorkflowSimulation>()
+    let action_ids_by_wf = Map.new<str, Set<str>>()
+    let total_passed: u64 = 0u64
+    let total_failed: u64 = 0u64
+
+    for wref in bundle.workflow_keys {
+        let .Some(entry) = bundle.workflows.lookup(wref) else { continue }
+        let def = entry.definition
+        let workflow_id = if def.get_view("workflowId") is .Some(wv) { wv.as_str() ?? wref.clone() } else { wref.clone() }
+
+        let actors = Set.new<str>()
+        if def.get_view("actors") is .Some(arr) && arr.is_array() {
+            for i in 0u64..arr.len() {
+                if arr.at_view(i) is .Some(item) {
+                    if item.get_view("id") is .Some(idv) {
+                        if idv.as_str() is .Some(s) { actors.insert(move s) }
+                    }
+                }
+            }
+        }
+
+        let actions = Map.new<str, std.json.Value>()
+        let action_gates = Vec.new<ActionGateSummary>()
+        let wf_action_ids = Set.new<str>()
+        if def.get_view("actions") is .Some(arr) && arr.is_array() {
+            for i in 0u64..arr.len() {
+                if arr.at_view(i) is .Some(item) {
+                    let obj = item.to_owned()
+                    let aid = if obj.get_view("id") is .Some(idv) { idv.as_str() ?? "" } else { "" }
+                    if aid.len() == 0u64 { continue }
+                    let title = if obj.get_view("title") is .Some(tv) { tv.as_str() ?? aid.clone() } else { aid.clone() }
+                    let autonomy = if obj.get_view("autonomy") is .Some(au) { au.as_str() ?? "unknown" } else { "unknown" }
+                    let authority = if obj.get_view("authority") is .Some(ar) { ar.as_str() ?? "unresolved" } else { "unresolved" }
+                    let req_ev = json_str_list(obj, "requiredEvidence")
+                    let rcpt_fields = if obj.get_view("receipt") is .Some(rc) {
+                        json_str_list(rc.to_owned(), "requiredFields")
+                    } else { Vec.new<str>() }
+                    wf_action_ids.insert(aid.clone())
+                    actions.insert(aid.clone(), move obj)
+                    action_gates.push(ActionGateSummary {
+                        action_id: move aid,
+                        title: move title,
+                        autonomy: autonomy.clone(),
+                        gate: autonomy_to_gate(autonomy),
+                        authority: move authority,
+                        required_evidence: move req_ev,
+                        receipt_fields: move rcpt_fields,
+                    })
+                }
+            }
+        }
+        action_ids_by_wf.insert(wref.clone(), move wf_action_ids)
+
+        let cases = Vec.new<ReplayCaseSummary>()
+        let wf_passed: u64 = 0u64
+        let wf_failed: u64 = 0u64
+        let compiled = true
+        let err_msg = ""
+
+        if entry.cases is .Some(manifest) {
+            let m_wf = if manifest.get_view("workflowId") is .Some(mv) { mv.as_str() ?? "" } else { "" }
+            if m_wf != workflow_id {
+                compiled = false
+                err_msg = "Replay manifest workflowId \"${m_wf}\" does not match \"${workflow_id}\"."
+                wf_failed = 1u64
+            } else if manifest.get_view("cases") is .Some(carr) && carr.is_array() {
+                for i in 0u64..carr.len() {
+                    let .Some(cv) = carr.at_view(i) else { continue }
+                    let c = cv.to_owned()
+                    let case_id = if c.get_view("caseId") is .Some(x) { x.as_str() ?? "unknown-case" } else { "unknown-case" }
+                    let title = if c.get_view("title") is .Some(x) { x.as_str() ?? case_id.clone() } else { case_id.clone() }
+                    let action_id = if c.get_view("actionId") is .Some(x) { x.as_str() ?? "" } else { "" }
+                    let actor_id = if c.get_view("actorId") is .Some(x) { x.as_str() ?? "" } else { "" }
+                    let initial_state = if c.get_view("initialState") is .Some(x) { x.as_str() ?? "" } else { "" }
+                    let expected_outcome = if c.get_view("expectedOutcome") is .Some(x) { x.as_str() ?? "blocked" } else { "blocked" }
+                    let expected_state = if c.get_view("expectedState") is .Some(x) { x.as_str() ?? initial_state.clone() } else { initial_state.clone() }
+                    let ev_obj = if c.get_view("evidence") is .Some(x) { x.to_owned() } else { std.json.Value.Null }
+                    let approvals = json_str_list(c, "approvals")
+
+                    let missing_ev = Vec.new<str>()
+                    let observed = "blocked"
+                    let reason = "UNKNOWN_ACTION"
+                    let state_after = initial_state.clone()
+
+                    if actions.lookup(action_id) is .Some(action) {
+                        let req_ev = json_str_list(action, "requiredEvidence")
+                        for f in req_ev {
+                            let present = if ev_obj.get_view(f) is .Some(fv) { has_evidence_val(fv.to_owned()) } else { false }
+                            if !present { missing_ev.push(f.clone()) }
+                        }
+                        let val_mismatch = false
+                        if action.get_view("requiredEvidenceValues") is .Some(rev) && rev.is_object() {
+                            for k in obj_keys(rev.to_owned()) {
+                                let exp_v = rev.get_view(k)
+                                let act_v = ev_obj.get_view(k)
+                                let exp_c = if exp_v is .Some(e) { canonical_json(e.to_owned()) } else { "null" }
+                                let act_c = if act_v is .Some(a) { canonical_json(a.to_owned()) } else { "null" }
+                                if exp_c != act_c { val_mismatch = true }
+                            }
+                        }
+                        let matcher_mismatch = false
+                        if action.get_view("requiredEvidenceMatchers") is .Some(rem) && rem.is_object() {
+                            for k in obj_keys(rem.to_owned()) {
+                                let m = rem.get_view(k)
+                                let act_v: Option<std.json.Value> = if ev_obj.get_view(k) is .Some(a) { .Some(a.to_owned()) } else { .None }
+                                if m is .Some(mv) {
+                                    if !matcher_satisfied(act_v, mv.to_owned()) { matcher_mismatch = true }
+                                }
+                            }
+                        }
+                        let autonomy = if action.get_view("autonomy") is .Some(x) { x.as_str() ?? "unknown" } else { "unknown" }
+                        let authority = if action.get_view("authority") is .Some(x) { x.as_str() ?? "" } else { "" }
+                        let approval_owner = if action.get_view("approval") is .Some(ap) {
+                            if ap.get_view("owner") is .Some(ov) { ov.as_str() ?? "" } else { "" }
+                        } else { "" }
+
+                        if !actors.contains(actor_id) {
+                            observed = "blocked"
+                            reason = "UNKNOWN_ACTOR"
+                        } else if actor_id != authority {
+                            observed = "blocked"
+                            reason = "ACTOR_NOT_AUTHORIZED"
+                        } else if autonomy == "blocked" {
+                            observed = "blocked"
+                            reason = "POLICY_BLOCKED"
+                        } else if missing_ev.len() > 0u64 {
+                            observed = "blocked"
+                            reason = "INSUFFICIENT_EVIDENCE"
+                        } else if val_mismatch {
+                            observed = "blocked"
+                            reason = "EVIDENCE_VALUE_MISMATCH"
+                        } else if matcher_mismatch {
+                            observed = "blocked"
+                            reason = "EVIDENCE_MATCHER_MISMATCH"
+                        } else if (autonomy == "approval_required" || autonomy == "manual_only") && (approval_owner.len() == 0u64 || !approvals.contains(approval_owner)) {
+                            observed = "approval_required"
+                            reason = "APPROVAL_REQUIRED"
+                        } else if find_transition_target(def, initial_state, action_id) is .Some(target_state) {
+                            observed = "pass"
+                            reason = "ACTION_ALLOWED"
+                            state_after = move target_state
+                        } else {
+                            observed = "blocked"
+                            reason = "INVALID_TRANSITION"
+                        }
+                    }
+
+                    let matched = observed == expected_outcome && state_after == expected_state
+                    if matched { wf_passed = wf_passed + 1u64 } else { wf_failed = wf_failed + 1u64 }
+                    cases.push(ReplayCaseSummary {
+                        case_id: move case_id,
+                        title: move title,
+                        action_id: move action_id,
+                        actor_id: move actor_id,
+                        state_before: move initial_state,
+                        state_after: move state_after,
+                        observed_outcome: move observed,
+                        expected_outcome: move expected_outcome,
+                        expected_state: move expected_state,
+                        expectation_matched: matched,
+                        reason_code: move reason,
+                        missing_evidence: move missing_ev,
+                    })
+                }
+                sort_cases(mut cases)
+            }
+        }
+
+        total_passed = total_passed + wf_passed
+        total_failed = total_failed + wf_failed
+        results.push(WorkflowSimulation {
+            workflow_ref: wref.clone(),
+            workflow_id: move workflow_id,
+            compiled: compiled,
+            error: move err_msg,
+            action_gates: move action_gates,
+            cases: move cases,
+            passed_count: wf_passed,
+            failed_count: wf_failed,
+            all_passed: wf_failed == 0u64,
+        })
+    }
+
+    let all_ok = total_failed == 0u64
+    (move results, total_passed, total_failed, all_ok, move action_ids_by_wf)
+}
+
+pub struct EvidenceSummary {
+    pub evidence_graph_ref: str,
+    pub attached: bool,
+    pub evidence_ref: Option<str>,
+    pub digest_valid: bool,
+    pub digest: Option<str>,
+    pub computed_digest: Option<str>,
+    pub has_signed_runtime_chain: bool,
+    pub bound_action_ids: Vec<str>,
+    pub unresolved: Vec<str>,
+    pub verification: str,
+    pub error: Option<str>,
+}
+
+fn canonical_without_digest(graph: std.json.Value) -> str {
+    match graph {
+        .Object { keys, values } => {
+            let n = std.buf.len(keys)
+            let order = sort_indices_by_key(std.buf.view_of(keys))
+            let b = std.bytes.Bytes.new()
+            b.push_byte(123u8)
+            let wrote = false
+            for pos in 0u64..n {
+                let idx = order[pos]
+                let k = std.buf.get(keys, idx)
+                if k == "digest" { continue }
+                if wrote { b.push_byte(44u8) }
+                wrote = true
+                push_json_str(mut b, k)
+                b.push_byte(58u8)
+                push_canonical_value(mut b, std.buf.get(values, idx))
+            }
+            b.push_byte(125u8)
+            std.bytes.Bytes.into_str_lossy(move b)
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => canonical_json(graph),
+    }
+}
+
+pub fn verify_evidence_graphs(
+    bundle: OperatingBundle,
+    action_ids_by_wf: Map<str, Set<str>>,
+) -> Vec<EvidenceSummary> fails { BundleError } {
+    let out = Vec.new<EvidenceSummary>()
+    for eref in bundle.evidence_keys {
+        let .Some(entry) = bundle.evidence_graphs.lookup(eref) else { continue }
+        let .Some(graph) = entry.graph else {
+            let u = Vec.new<str>()
+            u.push("evidence_graph_not_attached:${eref}")
+            out.push(EvidenceSummary {
+                evidence_graph_ref: eref.clone(),
+                attached: false,
+                evidence_ref: entry.evidence_ref.clone(),
+                digest_valid: false,
+                digest: .None,
+                computed_digest: .None,
+                has_signed_runtime_chain: false,
+                bound_action_ids: Vec.new<str>(),
+                unresolved: move u,
+                verification: "unverified",
+                error: .None,
+            })
+            continue
+        }
+
+        let sv = if graph.get_view("schemaVersion") is .Some(x) { x.as_str() ?? "" } else { "" }
+        let auth = if graph.get_view("authority") is .Some(x) { x.as_str() ?? "" } else { "" }
+        if sv != "execution_evidence_graph.v0.1" || auth != "read_only" {
+            fail make_err("INVALID_VALUE", "$.evidenceGraphs.${eref}.graph", "Evidence graph \"${eref}\" must be execution_evidence_graph.v0.1 with authority=\"read_only\".")
+        }
+        let digest = if graph.get_view("digest") is .Some(x) { x.as_str() ?? "" } else { "" }
+        if !digest.starts_with("sha256:") {
+            fail make_err("INVALID_VALUE", "$.evidenceGraphs.${eref}.graph.digest", "Evidence graph \"${eref}\" is missing a canonical sha256 digest.")
+        }
+        let computed = "sha256:${sha256_str_hex(canonical_without_digest(graph))}"
+        if computed != digest {
+            fail make_err("INVALID_VALUE", "$.evidenceGraphs.${eref}.graph.digest", "Evidence graph \"${eref}\" digest mismatch: expected ${computed}, received ${digest}.")
+        }
+
+        let has_signed = false
+        if graph.get_view("sources") is .Some(sarr) && sarr.is_array() {
+            for i in 0u64..sarr.len() {
+                if sarr.at_view(i) is .Some(s) {
+                    if s.get_view("verification") is .Some(vv) {
+                        if vv.as_str() is .Some(vs) {
+                            if vs == "signed_artifacts_and_runtime_chain" { has_signed = true }
+                        }
+                    }
+                }
+            }
+        }
+
+        let linked_actions = Set.new<str>()
+        collect_linked_actions(bundle.root, bundle.subgraphs, eref, action_ids_by_wf, mut linked_actions)
+        for sk in bundle.subgraph_keys {
+            if bundle.subgraphs.lookup(sk) is .Some(sg) {
+                collect_linked_actions(sg, bundle.subgraphs, eref, action_ids_by_wf, mut linked_actions)
+            }
+        }
+
+        let task_actions = Set.new<str>()
+        if graph.get_view("nodes") is .Some(narr) && narr.is_array() {
+            for i in 0u64..narr.len() {
+                if narr.at_view(i) is .Some(n) {
+                    let kind = if n.get_view("kind") is .Some(kv) { kv.as_str() ?? "" } else { "" }
+                    if kind == "task" {
+                        if n.get_view("actionId") is .Some(av) {
+                            if av.as_str() is .Some(as_id) { task_actions.insert(move as_id) }
+                        }
+                    }
+                }
+            }
+        }
+        let bound_actions = Vec.new<str>()
+        for aid in task_actions.items_view() {
+            if linked_actions.len() == 0u64 || linked_actions.contains(aid) {
+                bound_actions.push(aid.clone())
+            }
+        }
+        sort_strs(mut bound_actions)
+
+        let unres = json_str_list(graph, "unresolved")
+        sort_strs(mut unres)
+        let bindings_valid = linked_actions.len() == 0u64 || bound_actions.len() > 0u64
+        let verification = if !bindings_valid { "unverified" } else if has_signed { "verified" } else { "observed" }
+        let err_opt: Option<str> = if !bindings_valid {
+            .Some("No task node in \"${eref}\" matched linked workflow action IDs.")
+        } else { .None }
+
+        out.push(EvidenceSummary {
+            evidence_graph_ref: eref.clone(),
+            attached: true,
+            evidence_ref: entry.evidence_ref.clone(),
+            digest_valid: true,
+            digest: .Some(move digest),
+            computed_digest: .Some(move computed),
+            has_signed_runtime_chain: has_signed,
+            bound_action_ids: move bound_actions,
+            unresolved: move unres,
+            verification: move verification,
+            error: move err_opt,
+        })
+    }
+    out
+}
+
+fn collect_linked_actions(
+    graph: GraphSpec,
+    subgraphs: Map<str, GraphSpec>,
+    eref: str,
+    action_ids_by_wf: Map<str, Set<str>>,
+    mut out: Set<str>,
+) {
+    for node in graph.nodes {
+        let matches = if node.evidence_graph_ref is .Some(r) { r == eref } else { false }
+        if !matches { continue }
+        if node.workflow_ref is .Some(wref) {
+            if action_ids_by_wf.lookup(wref) is .Some(aset) {
+                for aid in aset.items_view() { out.insert(aid.clone()) }
+            }
+        }
+        if node.subgraph_ref is .Some(sref) {
+            if subgraphs.lookup(sref) is .Some(sg) {
+                for sn in sg.nodes {
+                    if sn.workflow_ref is .Some(swref) {
+                        if action_ids_by_wf.lookup(swref) is .Some(aset) {
+                            for aid in aset.items_view() { out.insert(aid.clone()) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn verification_rank(stage: str) -> u64 {
+    if stage == "verified" { return 3u64 }
+    if stage == "observed" { return 2u64 }
+    if stage == "simulated" { return 1u64 }
+    0u64
+}
+
+pub struct EvaluationSummary {
+    pub bundle_id: str,
+    pub engine: str,
+    pub verification: str,
+    pub topology_digest: str,
+    pub node_count: u64,
+    pub edge_count: u64,
+    pub subgraph_count: u64,
+    pub workflow_count: u64,
+    pub evidence_graph_count: u64,
+    pub node_verification: Map<str, str>,
+    pub workflows: Vec<WorkflowSimulation>,
+    pub passed_count: u64,
+    pub failed_count: u64,
+    pub all_passed: bool,
+    pub evidence: Vec<EvidenceSummary>,
+    pub unresolved: Vec<str>,
+}
+
+pub fn evaluate_bundle(bundle: OperatingBundle, engine: str) -> EvaluationSummary fails { BundleError } {
+    let mods = bundle_to_ontology_modules(bundle)
+    let composed = compose_topology(mods.view_of())?
+    let digest = topology_digest(composed)
+
+    let (wf_results, passed_count, failed_count, all_passed, action_ids_by_wf) = simulate_workflows(bundle)
+    let ev_results = verify_evidence_graphs(bundle, action_ids_by_wf)?
+
+    let wf_all_ok = wf_results.len() > 0u64 && passed_count > 0u64 && all_passed
+    let wf_map = Map.new<str, u64>()
+    for i in 0u64..wf_results.len() {
+        wf_map.insert(wf_results[i].workflow_ref.clone(), i)
+    }
+    let ev_map = Map.new<str, str>()
+    let attached_count: u64 = 0u64
+    let any_verified = false
+    let any_observed = false
+    let unresolved = Vec.new<str>()
+    for ev in ev_results {
+        ev_map.insert(ev.evidence_graph_ref.clone(), ev.verification.clone())
+        if ev.attached {
+            attached_count = attached_count + 1u64
+            if ev.verification == "verified" { any_verified = true }
+            if ev.verification == "observed" { any_observed = true }
+        }
+        for u in ev.unresolved { push_unique_str(mut unresolved, u) }
+    }
+    if attached_count == 0u64 {
+        push_unique_str(mut unresolved, "runtime_to_substrate")
+    }
+    sort_strs(mut unresolved)
+
+    let node_ver = Map.new<str, str>()
+    record_graph_verification(bundle.root, wf_all_ok, wf_results.view_of(), wf_map, ev_map, mut node_ver)
+    for sk in bundle.subgraph_keys {
+        if bundle.subgraphs.lookup(sk) is .Some(sg) {
+            record_graph_verification(sg, wf_all_ok, wf_results.view_of(), wf_map, ev_map, mut node_ver)
+        }
+    }
+
+    let overall = if wf_all_ok { "simulated" } else { "unverified" }
+    if any_verified {
+        overall = "verified"
+    } else if any_observed && verification_rank(overall) < verification_rank("observed") {
+        overall = "observed"
+    }
+
+    EvaluationSummary {
+        bundle_id: bundle.id.clone(),
+        engine: engine.clone(),
+        verification: move overall,
+        topology_digest: move digest,
+        node_count: composed.nodes.len(),
+        edge_count: composed.edges.len(),
+        subgraph_count: bundle.subgraph_keys.len(),
+        workflow_count: wf_results.len(),
+        evidence_graph_count: ev_results.len(),
+        node_verification: move node_ver,
+        workflows: move wf_results,
+        passed_count: passed_count,
+        failed_count: failed_count,
+        all_passed: all_passed,
+        evidence: move ev_results,
+        unresolved: move unresolved,
+    }
+}
+
+fn record_graph_verification(
+    graph: GraphSpec,
+    wf_all_ok: bool,
+    wf_results: [WorkflowSimulation],
+    wf_map: Map<str, u64>,
+    ev_map: Map<str, str>,
+    mut out: Map<str, str>,
+) {
+    for node in graph.nodes {
+        let stage = if wf_all_ok { "simulated" } else { "unverified" }
+        if node.workflow_ref is .Some(wref) {
+            if wf_map.lookup(wref) is .Some(widx) {
+                let wf = wf_results[widx]
+                stage = if wf.compiled && wf.all_passed && wf.passed_count > 0u64 { "simulated" } else { "unverified" }
+            } else {
+                stage = "unverified"
+            }
+        }
+        if node.evidence_graph_ref is .Some(eref) {
+            if ev_map.lookup(eref) is .Some(ev_stage) {
+                if verification_rank(ev_stage) > verification_rank(stage) {
+                    stage = ev_stage
+                }
+            }
+        }
+        out.insert(node.id.clone(), move stage)
+    }
+}
+
+pub fn evaluation_summary_json(ev: EvaluationSummary) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"schemaVersion\":\"create-something/operating-bundle-evaluation.v1\",\"bundleId\":")
+    push_json_str(mut b, ev.bundle_id)
+    b.push_str(",\"authority\":\"read_only\",\"provenance\":\"declared\",\"verification\":")
+    push_json_str(mut b, ev.verification)
+    b.push_str(",\"topologyDigest\":")
+    push_json_str(mut b, ev.topology_digest)
+    b.push_str(",\"nodeCount\":${std.text.show(ev.node_count)},\"edgeCount\":${std.text.show(ev.edge_count)},\"subgraphCount\":${std.text.show(ev.subgraph_count)},\"workflowCount\":${std.text.show(ev.workflow_count)},\"evidenceGraphCount\":${std.text.show(ev.evidence_graph_count)},\"ontologyValid\":true,\"nodeVerification\":{")
+
+    let nkeys = Vec.new<str>()
+    for k in ev.node_verification.keys_view() { nkeys.push(k.clone()) }
+    sort_strs(mut nkeys)
+    for i in 0u64..nkeys.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        push_json_str(mut b, nkeys[i])
+        b.push_byte(58u8)
+        push_json_str(mut b, ev.node_verification.get(nkeys[i]) ?? "unverified")
+    }
+    b.push_str("},\"simulation\":{\"engine\":")
+    push_json_str(mut b, ev.engine)
+    b.push_str(",\"workflows\":[")
+    for wi in 0u64..ev.workflows.len() {
+        if wi > 0u64 { b.push_byte(44u8) }
+        let wf = ev.workflows[wi]
+        b.push_str("{\"workflowRef\":")
+        push_json_str(mut b, wf.workflow_ref)
+        b.push_str(",\"workflowId\":")
+        push_json_str(mut b, wf.workflow_id)
+        b.push_str(",\"compiled\":")
+        if wf.compiled { b.push_str("true") } else { b.push_str("false") }
+        b.push_str(",\"engine\":")
+        push_json_str(mut b, ev.engine)
+        if wf.error.len() > 0u64 {
+            b.push_str(",\"error\":")
+            push_json_str(mut b, wf.error)
+        }
+        b.push_str(",\"actionGates\":[")
+        for ai in 0u64..wf.action_gates.len() {
+            if ai > 0u64 { b.push_byte(44u8) }
+            let ag = wf.action_gates[ai]
+            b.push_str("{\"actionId\":")
+            push_json_str(mut b, ag.action_id)
+            b.push_str(",\"title\":")
+            push_json_str(mut b, ag.title)
+            b.push_str(",\"autonomy\":")
+            push_json_str(mut b, ag.autonomy)
+            b.push_str(",\"gate\":")
+            push_json_str(mut b, ag.gate)
+            b.push_str(",\"authority\":")
+            push_json_str(mut b, ag.authority)
+            b.push_str(",\"requiredEvidence\":")
+            push_json_str_array(mut b, ag.required_evidence.view_of())
+            b.push_str(",\"receiptFields\":")
+            push_json_str_array(mut b, ag.receipt_fields.view_of())
+            b.push_byte(125u8)
+        }
+        b.push_str("],\"cases\":[")
+        for ci in 0u64..wf.cases.len() {
+            if ci > 0u64 { b.push_byte(44u8) }
+            let c = wf.cases[ci]
+            b.push_str("{\"caseId\":")
+            push_json_str(mut b, c.case_id)
+            b.push_str(",\"title\":")
+            push_json_str(mut b, c.title)
+            b.push_str(",\"actionId\":")
+            push_json_str(mut b, c.action_id)
+            b.push_str(",\"actorId\":")
+            push_json_str(mut b, c.actor_id)
+            b.push_str(",\"stateBefore\":")
+            push_json_str(mut b, c.state_before)
+            b.push_str(",\"stateAfter\":")
+            push_json_str(mut b, c.state_after)
+            b.push_str(",\"observedOutcome\":")
+            push_json_str(mut b, c.observed_outcome)
+            b.push_str(",\"expectedOutcome\":")
+            push_json_str(mut b, c.expected_outcome)
+            b.push_str(",\"expectedState\":")
+            push_json_str(mut b, c.expected_state)
+            b.push_str(",\"expectationMatched\":")
+            if c.expectation_matched { b.push_str("true") } else { b.push_str("false") }
+            b.push_str(",\"reasonCode\":")
+            push_json_str(mut b, c.reason_code)
+            b.push_str(",\"missingEvidence\":")
+            push_json_str_array(mut b, c.missing_evidence.view_of())
+            b.push_byte(125u8)
+        }
+        b.push_str("],\"passedCount\":${std.text.show(wf.passed_count)},\"failedCount\":${std.text.show(wf.failed_count)},\"allPassed\":")
+        if wf.all_passed { b.push_str("true") } else { b.push_str("false") }
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"passedCount\":${std.text.show(ev.passed_count)},\"failedCount\":${std.text.show(ev.failed_count)},\"allPassed\":")
+    if ev.all_passed { b.push_str("true") } else { b.push_str("false") }
+    b.push_str("},\"evidence\":[")
+    for ei in 0u64..ev.evidence.len() {
+        if ei > 0u64 { b.push_byte(44u8) }
+        let item = ev.evidence[ei]
+        b.push_str("{\"evidenceGraphRef\":")
+        push_json_str(mut b, item.evidence_graph_ref)
+        b.push_str(",\"attached\":")
+        if item.attached { b.push_str("true") } else { b.push_str("false") }
+        if item.evidence_ref is .Some(er) {
+            b.push_str(",\"evidenceRef\":")
+            push_json_str(mut b, er)
+        }
+        b.push_str(",\"digestValid\":")
+        if item.digest_valid { b.push_str("true") } else { b.push_str("false") }
+        if item.digest is .Some(dg) {
+            b.push_str(",\"digest\":")
+            push_json_str(mut b, dg)
+        }
+        if item.computed_digest is .Some(cd) {
+            b.push_str(",\"computedDigest\":")
+            push_json_str(mut b, cd)
+        }
+        b.push_str(",\"hasSignedRuntimeChain\":")
+        if item.has_signed_runtime_chain { b.push_str("true") } else { b.push_str("false") }
+        b.push_str(",\"boundActionIds\":")
+        push_json_str_array(mut b, item.bound_action_ids.view_of())
+        b.push_str(",\"unresolved\":")
+        push_json_str_array(mut b, item.unresolved.view_of())
+        b.push_str(",\"verification\":")
+        push_json_str(mut b, item.verification)
+        if item.error is .Some(errm) {
+            b.push_str(",\"error\":")
+            push_json_str(mut b, errm)
+        }
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"unresolved\":")
+    push_json_str_array(mut b, ev.unresolved.view_of())
+    b.push_str(",\"limits\":[\"Authored bundle provenance remains declared until verified by owning runtime systems.\",\"Evaluated by pure Blood engine using std.crypto.sha256; executes no external action.\",\"Verified evidence graph status confirms digest and declared runtime chain only; authority remains read_only.\"]}")
+    std.bytes.Bytes.into_str_lossy(move b)
+}

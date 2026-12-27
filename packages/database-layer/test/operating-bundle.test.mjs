@@ -1,0 +1,385 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import {
+  ONTOLOGY_V1_CONTRACT,
+  OPERATING_BUNDLE_SCHEMA,
+  OperatingBundleValidationError,
+  parseOperatingBundle,
+  planOperatingBundleChangeBrowser,
+  simulateOperatingBundleWorkflowsBrowser,
+  resolveOperatingBundleZoom,
+  projectOperatingBundleToAtlasCanvas,
+  projectOperatingBundleToDrawDocument
+} from '../dist/operating-bundle.js';
+import {
+  evaluateOperatingBundle,
+  planOperatingBundleChange,
+  evidenceDigest
+} from '../scripts/lib/operating-bundle-runtime.mjs';
+import { projectExecutionEvidence } from '../../../scripts/graph-engineering/evidence.mjs';
+import { createFixture } from '../../../scripts/graph-engineering/fixtures.mjs';
+
+const exampleUrl = new URL(
+  '../contracts/operating-bundle/v1/examples/release-promotion.operating-bundle.json',
+  import.meta.url
+);
+const contractUrl = new URL('../ontology/v1/contract.json', import.meta.url);
+const browserSourceUrl = new URL('../src/operating-bundle.ts', import.meta.url);
+const cliPath = fileURLToPath(new URL('../scripts/operating-bundle.mjs', import.meta.url));
+
+const loadExample = () => JSON.parse(fs.readFileSync(exampleUrl, 'utf8'));
+
+test('ONTOLOGY_V1_CONTRACT matches ontology/v1/contract.json verbatim and stays browser-safe', () => {
+  const contract = JSON.parse(fs.readFileSync(contractUrl, 'utf8'));
+  assert.equal(ONTOLOGY_V1_CONTRACT.version, contract.version);
+  assert.equal(ONTOLOGY_V1_CONTRACT.namespace, contract.namespace);
+  assert.deepEqual([...ONTOLOGY_V1_CONTRACT.tiers], contract.tiers);
+  assert.deepEqual([...ONTOLOGY_V1_CONTRACT.surfaces], contract.surfaces);
+  assert.deepEqual([...ONTOLOGY_V1_CONTRACT.statuses], contract.statuses);
+  assert.deepEqual(ONTOLOGY_V1_CONTRACT.relations, contract.relations);
+
+  const source = fs.readFileSync(browserSourceUrl, 'utf8');
+  assert.equal(/from\s+['"]node:/.test(source), false, 'browser-safe module must not import node:*');
+  assert.equal(/require\(\s*['"]node:/.test(source), false, 'browser-safe module must not require node:*');
+});
+
+test('release-promotion operating bundle evaluates to simulated with read_only authority', () => {
+  const example = loadExample();
+  const { bundle, evaluation } = evaluateOperatingBundle(example);
+
+  assert.equal(bundle.schemaVersion, OPERATING_BUNDLE_SCHEMA);
+  assert.equal(evaluation.authority, 'read_only');
+  assert.equal(evaluation.provenance, 'declared');
+  assert.equal(evaluation.verification, 'simulated');
+  assert.equal(evaluation.ontologyValid, true);
+  assert.equal(evaluation.nodeCount, 7);
+  assert.equal(evaluation.subgraphCount, 1);
+  assert.equal(evaluation.workflowCount, 1);
+  assert.equal(evaluation.simulation.engine, 'blood_wasm');
+  assert.equal(evaluation.simulation.passedCount, 3);
+  assert.equal(evaluation.simulation.failedCount, 0);
+  assert.equal(evaluation.simulation.allPassed, true);
+  assert.ok(evaluation.unresolved.includes('evidence_graph_not_attached:ev:release-promotion-sample'));
+  assert.ok(evaluation.unresolved.includes('runtime_to_substrate'));
+});
+
+test('parser defaults provenance and fails closed on spoofed provenance, verification, unknown fields, and ontology terms', () => {
+  const withoutProvenance = loadExample();
+  delete withoutProvenance.provenance;
+  const parsed = parseOperatingBundle(withoutProvenance);
+  assert.deepEqual(parsed.provenance, { kind: 'declared', verification: 'unverified' });
+
+  const spoofedKind = loadExample();
+  spoofedKind.provenance.kind = 'observed';
+  assert.throws(
+    () => parseOperatingBundle(spoofedKind),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'SPOOFED_PROVENANCE'
+  );
+
+  const spoofedVerification = loadExample();
+  spoofedVerification.provenance.verification = 'verified';
+  assert.throws(
+    () => parseOperatingBundle(spoofedVerification),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'SPOOFED_VERIFICATION'
+  );
+
+  const unknownField = loadExample();
+  unknownField.extraSecret = true;
+  assert.throws(
+    () => parseOperatingBundle(unknownField),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'UNKNOWN_FIELD'
+  );
+
+  const badTier = loadExample();
+  badTier.root.nodes[0].tier = 'Infrastructure';
+  assert.throws(
+    () => parseOperatingBundle(badTier),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'INVALID_ONTOLOGY_TERM'
+  );
+
+  const badRelation = loadExample();
+  badRelation.root.edges[0].relation = 'calls';
+  assert.throws(
+    () => parseOperatingBundle(badRelation),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'INVALID_ONTOLOGY_TERM'
+  );
+});
+
+test('parser rejects subgraph cycles, invalid port bindings, and incompatible parent/subgraph boundary ports', () => {
+  const cyclic = loadExample();
+  cyclic.subgraphs['slice:release-promotion'].nodes.push({
+    id: 'node:self-loop',
+    title: 'Loop',
+    owner: 'platform-lead',
+    path: '.',
+    tier: 'Automation',
+    surface: 'worker',
+    gate: 'unknown',
+    inputs: [{ id: 'port:candidate-packet', label: 'Candidate', schema: 'release_candidate.v1', required: true }],
+    outputs: [{ id: 'port:release-receipt', label: 'Receipt', schema: 'release_receipt.v1', required: true }],
+    subgraphRef: 'slice:release-promotion'
+  });
+  assert.throws(
+    () => parseOperatingBundle(cyclic),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'SUBGRAPH_CYCLE'
+  );
+
+  const badPort = loadExample();
+  badPort.root.edges[0].sourcePort = 'port:missing';
+  assert.throws(
+    () => parseOperatingBundle(badPort),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'INVALID_PORT_BINDING'
+  );
+
+  const mismatchedBoundary = loadExample();
+  mismatchedBoundary.subgraphs['slice:release-promotion'].outputs = [];
+  mismatchedBoundary.subgraphs['slice:release-promotion'].boundaryBindings.outputs = [];
+  assert.throws(
+    () => parseOperatingBundle(mismatchedBoundary),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'PORT_COMPATIBILITY_MISMATCH'
+  );
+
+  const badWorkflowBinding = loadExample();
+  badWorkflowBinding.workflows['wf:release-promotion'].portBindings.outputs[0].receiptField = 'nonexistent';
+  assert.throws(
+    () => parseOperatingBundle(badWorkflowBinding),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'INVALID_PORT_BINDING'
+  );
+});
+
+test('tampered execution_evidence_graph.v0.1 digest fails closed', () => {
+  const tampered = loadExample();
+  const baseGraph = {
+    schemaVersion: 'execution_evidence_graph.v0.1',
+    authority: 'read_only',
+    sources: [],
+    nodes: [],
+    edges: [],
+    unresolved: ['runtime_to_substrate']
+  };
+  tampered.evidenceGraphs['ev:release-promotion-sample'].graph = {
+    ...baseGraph,
+    digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  };
+  assert.throws(() => evaluateOperatingBundle(tampered), /digest mismatch/i);
+
+  const validObserved = loadExample();
+  const observedGraph = {
+    schemaVersion: 'execution_evidence_graph.v0.1',
+    authority: 'read_only',
+    sources: [{ id: 's1', verification: 'schema_validated' }],
+    nodes: [{ id: 'n1', kind: 'task', canonicalId: 'verify', actionId: 'verify_release', status: 'completed', owner: 'symphony', sourceId: 's1', verification: 'schema_validated' }],
+    edges: [],
+    unresolved: ['runtime_to_substrate']
+  };
+  validObserved.evidenceGraphs['ev:release-promotion-sample'].graph = {
+    ...observedGraph,
+    digest: evidenceDigest(observedGraph)
+  };
+  const { evaluation } = evaluateOperatingBundle(validObserved);
+  assert.equal(evaluation.verification, 'observed');
+  assert.equal(evaluation.nodeVerification['node:release-promotion-slice'], 'observed');
+  assert.equal(evaluation.nodeVerification['node:production-deployer'], 'observed');
+});
+
+test('recursive zoom spans topology, subgraph, workflow, and evidence levels', () => {
+  const { bundle, evaluation } = evaluateOperatingBundle(loadExample());
+
+  const rootFrame = resolveOperatingBundleZoom(bundle, [], evaluation);
+  assert.equal(rootFrame.level, 'topology');
+  assert.equal(rootFrame.breadcrumbs.length, 1);
+  assert.equal(rootFrame.nodes.length, 3);
+
+  const sliceFrame = resolveOperatingBundleZoom(bundle, ['node:release-promotion-slice'], evaluation);
+  assert.equal(sliceFrame.level, 'subgraph');
+  assert.equal(sliceFrame.breadcrumbs.length, 2);
+  assert.equal(sliceFrame.nodes.length, 4);
+  assert.deepEqual(sliceFrame.boundary.alignmentIssues, []);
+
+  const wfFrame = resolveOperatingBundleZoom(
+    bundle,
+    ['node:release-promotion-slice', 'node:release-ci'],
+    evaluation
+  );
+  assert.equal(wfFrame.level, 'workflow');
+  assert.equal(wfFrame.breadcrumbs.length, 3);
+  assert.ok(wfFrame.nodes.some((n) => n.id === 'action:verify_release'));
+  assert.ok(wfFrame.nodes.some((n) => n.id === 'action:promote_release' && n.gate === 'wait'));
+  assert.ok(wfFrame.nodes.some((n) => n.id === 'action:bypass_release_policy' && n.gate === 'stop'));
+
+  const evFrame = resolveOperatingBundleZoom(
+    bundle,
+    ['node:release-promotion-slice', 'node:production-deployer'],
+    evaluation
+  );
+  assert.equal(evFrame.level, 'evidence');
+  assert.ok(evFrame.unresolved.includes('evidence_graph_not_attached:ev:release-promotion-sample'));
+
+  const atlasProjection = projectOperatingBundleToAtlasCanvas(bundle, {
+    zoomPath: ['node:release-promotion-slice'],
+    evaluation
+  });
+  assert.equal(atlasProjection.nodes.length, 4);
+  assert.ok(atlasProjection.nodes.every((n) => n.provenance.kind === 'declared'));
+
+  const drawDoc = projectOperatingBundleToDrawDocument(bundle, {
+    zoomPath: ['node:release-promotion-slice'],
+    evaluation
+  });
+  assert.equal(drawDoc.version, 'create-something.mapping-canvas.v1');
+  assert.ok(drawDoc.objects.some((o) => o.kind === 'note' && o.id === 'ob-header'));
+  assert.ok(drawDoc.objects.some((o) => o.kind === 'group' && o.id === 'ob-boundary-group'));
+  const noteIds = new Set(drawDoc.objects.filter((o) => o.kind === 'note').map((o) => o.id));
+  for (const obj of drawDoc.objects) {
+    if (obj.kind === 'connector') {
+      assert.ok(noteIds.has(obj.fromId), 'connector fromId must reference note');
+      assert.ok(noteIds.has(obj.toId), 'connector toId must reference note');
+    }
+  }
+});
+
+test('browser planner matches Node ontology planner across zoom boundaries and flags protected violations', () => {
+  const baseline = loadExample();
+  const proposed = loadExample();
+  proposed.subgraphs['slice:release-promotion'].nodes.find((n) => n.id === 'node:release-ci').summary =
+    'Updated CI check summary.';
+  // Mutate an ontology-tracked field to trigger modeled propagation.
+  proposed.subgraphs['slice:release-promotion'].nodes.find((n) => n.id === 'node:release-ci').owner =
+    'platform-security';
+
+  const nodePlan = planOperatingBundleChange(baseline, proposed);
+  const browserPlan = planOperatingBundleChangeBrowser(baseline, proposed);
+
+  assert.equal(nodePlan.authority, 'review_only');
+  assert.equal(browserPlan.authority, 'review_only');
+  assert.deepEqual(browserPlan.changedRootNodeIds, nodePlan.changedRootNodeIds);
+  assert.deepEqual(browserPlan.changedNodeIds, nodePlan.changedNodeIds);
+  assert.deepEqual(browserPlan.changedEdgeIds, nodePlan.changedEdgeIds);
+  assert.deepEqual(browserPlan.affectedNodeIds, nodePlan.affectedNodeIds);
+  assert.deepEqual(browserPlan.protectedViolations, nodePlan.protectedViolations);
+  assert.equal(nodePlan.requiresReview, true);
+  assert.equal(nodePlan.protectedContractsSatisfied, false);
+  assert.ok(nodePlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+});
+
+test('browser workflow simulator matches workflow-compiler replayWorkflow on release-promotion fixture', () => {
+  const { bundle, evaluation } = evaluateOperatingBundle(loadExample());
+  const browserSim = simulateOperatingBundleWorkflowsBrowser(bundle);
+
+  assert.equal(browserSim.allPassed, evaluation.simulation.allPassed);
+  assert.equal(browserSim.passedCount, evaluation.simulation.passedCount);
+  assert.equal(browserSim.failedCount, evaluation.simulation.failedCount);
+
+  const nodeCases = evaluation.simulation.workflows[0].cases;
+  const browserCases = browserSim.workflows[0].cases;
+  assert.equal(browserCases.length, nodeCases.length);
+  for (let i = 0; i < nodeCases.length; i += 1) {
+    assert.equal(browserCases[i].caseId, nodeCases[i].caseId);
+    assert.equal(browserCases[i].observedOutcome, nodeCases[i].observedOutcome);
+    assert.equal(browserCases[i].stateAfter, nodeCases[i].stateAfter);
+    assert.equal(browserCases[i].reasonCode, nodeCases[i].reasonCode);
+    assert.equal(browserCases[i].expectationMatched, nodeCases[i].expectationMatched);
+  }
+});
+
+test('signed execution_evidence_graph.v0.1 promotes bound node to verified while keeping read_only and unresolved', async () => {
+  const { input, trustedPublicKey } = await createFixture();
+  const evidenceGraph = await projectExecutionEvidence(input, { trustedPublicKey });
+  const marketplaceDef = JSON.parse(
+    fs.readFileSync(
+      new URL('../../workflow-compiler/fixtures/marketplace/workflow.json', import.meta.url),
+      'utf8'
+    )
+  );
+  marketplaceDef.schemaVersion = 'workflow_definition.v0.3';
+
+  const bundleInput = {
+    schemaVersion: OPERATING_BUNDLE_SCHEMA,
+    id: 'bundle:marketplace-verified-sample',
+    title: 'Marketplace Evidence Sample',
+    client: 'CREATE SOMETHING',
+    owner: 'review-ops',
+    root: {
+      id: 'graph:marketplace',
+      title: 'Marketplace Root',
+      rootNodeIds: ['node:marketplace'],
+      nodes: [
+        {
+          id: 'node:marketplace',
+          title: 'Marketplace Submission',
+          owner: 'review-ops',
+          path: 'packages/workflow-compiler/fixtures/marketplace',
+          tier: 'Automation',
+          surface: 'worker',
+          gate: 'wait',
+          workflowRef: 'wf:marketplace',
+          evidenceGraphRef: 'ev:marketplace'
+        }
+      ],
+      edges: []
+    },
+    workflows: {
+      'wf:marketplace': {
+        id: 'wf:marketplace',
+        definition: marketplaceDef
+      }
+    },
+    evidenceGraphs: {
+      'ev:marketplace': {
+        id: 'ev:marketplace',
+        evidenceRef: 'fixture:marketplace-signed-run',
+        graph: evidenceGraph
+      }
+    }
+  };
+
+  const { bundle, evaluation } = evaluateOperatingBundle(bundleInput);
+  assert.equal(evaluation.authority, 'read_only');
+  assert.equal(evaluation.provenance, 'declared');
+  assert.equal(evaluation.verification, 'verified');
+  assert.equal(evaluation.nodeVerification['node:marketplace'], 'verified');
+  assert.ok(evaluation.unresolved.includes('runtime_to_substrate'));
+  assert.equal(evaluation.evidence[0].hasSignedRuntimeChain, true);
+  assert.ok(evaluation.evidence[0].boundActionIds.includes('validate_submission'));
+
+  const evFrame = resolveOperatingBundleZoom(bundle, ['evidence:ev:marketplace'], evaluation);
+  assert.equal(evFrame.level, 'evidence');
+  assert.equal(evFrame.verification, 'verified');
+  assert.ok(evFrame.unresolved.includes('runtime_to_substrate'));
+});
+
+test('workflow-less and case-less bundles remain unverified rather than simulated', () => {
+  const withoutWorkflows = loadExample();
+  delete withoutWorkflows.workflows;
+  for (const graph of [withoutWorkflows.root, ...Object.values(withoutWorkflows.subgraphs ?? {})]) {
+    for (const node of graph.nodes) delete node.workflowRef;
+  }
+  const resNoWf = evaluateOperatingBundle(withoutWorkflows);
+  assert.equal(resNoWf.evaluation.verification, 'unverified');
+  assert.ok(Object.values(resNoWf.evaluation.nodeVerification).every((stage) => stage === 'unverified'));
+
+  const withoutCases = loadExample();
+  delete withoutCases.workflows['wf:release-promotion'].cases;
+  const resNoCases = evaluateOperatingBundle(withoutCases);
+  assert.equal(resNoCases.evaluation.verification, 'unverified');
+  assert.equal(resNoCases.evaluation.nodeVerification['node:release-ci'], 'unverified');
+  assert.ok(Object.values(resNoCases.evaluation.nodeVerification).every((stage) => stage === 'unverified'));
+});
+
+test('operating-bundle CLI check and zoom return clean JSON output', () => {
+  const checkOut = JSON.parse(execFileSync('node', [cliPath, 'check'], { encoding: 'utf8' }));
+  assert.equal(checkOut.verification, 'simulated');
+  assert.equal(checkOut.authority, 'read_only');
+
+  const zoomOut = JSON.parse(
+    execFileSync('node', [cliPath, 'zoom', fileURLToPath(exampleUrl), 'node:release-promotion-slice'], {
+      encoding: 'utf8'
+    })
+  );
+  assert.equal(zoomOut.level, 'subgraph');
+  assert.equal(zoomOut.nodes.length, 4);
+});
