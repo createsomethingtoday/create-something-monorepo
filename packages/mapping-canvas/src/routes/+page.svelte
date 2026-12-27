@@ -102,6 +102,7 @@
   let operatingBundleBaseline = $state<OperatingBundleV1 | null>(null);
   let operatingBundleZoomPath = $state<string[]>([]);
   let operatingBundleResult = $state<DrawOperatingBundleEvaluation | null>(null);
+  let appliedOperatingBundle = $state<OperatingBundleV1 | null>(null);
   let appliedOperatingBundleDocId = $state<string | null>(null);
   let shortcutsDialog: HTMLDialogElement;
   let importErrorDialog: HTMLDialogElement;
@@ -212,7 +213,10 @@
         bundle: activeOperatingBundle,
         baseline: operatingBundleBaseline,
         zoomPath: operatingBundleZoomPath,
-        appliedDocumentId: appliedOperatingBundleDocId
+        appliedDocumentId:
+          appliedOperatingBundle !== null && appliedOperatingBundle === activeOperatingBundle
+            ? appliedOperatingBundleDocId
+            : null
       }),
       setOperatingBundleState: (next) => {
         const bundleChanged =
@@ -223,6 +227,7 @@
         operatingBundleBaseline = next.baseline;
         operatingBundleZoomPath = next.zoomPath;
         appliedOperatingBundleDocId = next.appliedDocumentId ?? null;
+        appliedOperatingBundle = next.appliedDocumentId ? next.bundle : null;
         if (!next.bundle) {
           operatingBundleResult = null;
           bundleError = null;
@@ -1394,16 +1399,21 @@
     operatingBundleBaseline = null;
     operatingBundleZoomPath = [];
     operatingBundleResult = null;
+    appliedOperatingBundle = null;
     appliedOperatingBundleDocId = null;
     bundleError = null;
   }
-  async function commitProjectedBundle(projected: CanvasDocument, options: { preserveDocumentId?: boolean } = {}) {
+  async function commitProjectedBundle(
+    projected: CanvasDocument,
+    options: { preserveDocumentId?: boolean; bundle?: OperatingBundleV1 | null } = {}
+  ) {
     await coordinateDocumentReplacement(async () => {
       const previous = history.present, managed = currentManagedShare();
       const keepId = (Boolean(options.preserveDocumentId) && appliedOperatingBundleDocId === previous.id) || projected.id === previous.id;
       const next = keepId ? { ...projected, id: previous.id, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...projected, id: crypto.randomUUID(), updatedAt: new Date().toISOString() };
       const committed = await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'import');
       appliedOperatingBundleDocId = committed.id;
+      appliedOperatingBundle = options.bundle ?? activeOperatingBundle;
       selectedIds = [];
       if (nativeRole === 'web') await writeCanvasDocument(committed); else queueSave(committed);
       restoreManagedShareAfterReplacement(managed, previous, committed);
@@ -1433,7 +1443,7 @@
           baseline,
           ...(preserveDocumentId ? { documentId: history.present.id } : {})
         });
-        await commitProjectedBundle(projected, { preserveDocumentId });
+        await commitProjectedBundle(projected, { preserveDocumentId, bundle: evaluated.bundle });
       } else {
         status = `Operating bundle evaluated · ${evaluated.evaluation.verification} · review_only`;
       }
@@ -1449,7 +1459,11 @@
       operatingBundleZoomPath = evaluated.zoom.path;
       operatingBundleResult = evaluated;
       bundleError = null;
-      const isAppliedToCurrentDoc = appliedOperatingBundleDocId !== null && appliedOperatingBundleDocId === history.present.id;
+      const isAppliedToCurrentDoc =
+        appliedOperatingBundle !== null &&
+        appliedOperatingBundle === activeOperatingBundle &&
+        appliedOperatingBundleDocId !== null &&
+        appliedOperatingBundleDocId === history.present.id;
       if (isAppliedToCurrentDoc) {
         const projected = projectBundleToDrawDocument(evaluated.bundle, {
           zoomPath: evaluated.zoom.path,
@@ -1458,7 +1472,7 @@
           baseline: operatingBundleBaseline,
           documentId: history.present.id
         });
-        await commitProjectedBundle(projected, { preserveDocumentId: true });
+        await commitProjectedBundle(projected, { preserveDocumentId: true, bundle: evaluated.bundle });
       } else {
         status = `Previewing ${evaluated.zoom.title} (${evaluated.zoom.level}) · click Apply to canvas to project`;
       }
