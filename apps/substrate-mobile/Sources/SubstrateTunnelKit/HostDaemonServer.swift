@@ -122,7 +122,19 @@ public struct PeerAccessContext: Sendable {
     )
 }
 
+/// Executors must cooperate with task cancellation and must never substitute demo replies.
+public protocol LiveBotExecutor: Sendable {
+    func reply(botId: String, turns: [ChatTurn]) async throws -> String
+}
+
 public actor HostRpcDispatcher {
+    private struct ActiveReply {
+        let token: UUID
+        let sessionId: String
+        let task: Task<String, Error>
+    }
+    private let executor: (any LiveBotExecutor)?
+    private var activeReplies: [String: ActiveReply] = [:]
     private let hostId: String
     private let hostLabel: String
     private let daemonBuild: String
@@ -135,7 +147,8 @@ public actor HostRpcDispatcher {
     private var approvals: [ApprovalTicket]
     private var cancelledChats: Set<String> = []
 
-    public init(seed: HostBackendSeed = .sample(), initialLeaseEpoch: Int = 1) {
+    public init(seed: HostBackendSeed = .sample(), initialLeaseEpoch: Int = 1, executor: (any LiveBotExecutor)? = nil) {
+        self.executor = executor
         self.hostId = seed.hostId
         self.hostLabel = seed.hostLabel
         self.daemonBuild = seed.daemonBuild
@@ -159,6 +172,20 @@ public actor HostRpcDispatcher {
             return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "capability_denied:\(request.method)"))
         }
 
+        guard !Task.isCancelled else {
+            return RPCResponse(id: request.id, error: RPCError(code: -32800, message: "cancelled"))
+        }
+        // A live host exposes only the narrow chat write surface, even over its local socket.
+        if executor != nil {
+            if ["approval.decide", "handoff.transfer"].contains(request.method) {
+                return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "live_write_denied"))
+            }
+            if ["chat.send", "chat.stop"].contains(request.method),
+               context.capabilityTier != .operatorTier {
+                return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "capability_denied:\(request.method)"))
+            }
+        }
+
         do {
             switch request.method {
             case "status.get":
@@ -166,7 +193,11 @@ public actor HostRpcDispatcher {
                     .filter { context.policy.allows(spaceId: $0.spaceId) }
                     .map(\.spaceId)
                 let visibleApprovals = approvals.filter { context.policy.allows(spaceId: $0.spaceId) }
-                let activeTurns = inbox.filter { context.policy.allows(spaceId: $0.spaceId) && $0.state == .working }.count
+                let activeTurns = executor == nil
+                    ? inbox.filter { context.policy.allows(spaceId: $0.spaceId) && $0.state == .working }.count
+                    : activeReplies.keys.filter { id in
+                        chats.contains { $0.chatId == id && context.policy.allows(spaceId: $0.spaceId) }
+                    }.count
                 let summary = HostStatusSummary(
                     hostId: hostId,
                     hostLabel: hostLabel,
@@ -240,6 +271,10 @@ public actor HostRpcDispatcher {
                     return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "space_denied:\(spaceId)"))
                 }
                 let chatId = request.params["chatId"]?.stringValue ?? "chat_\(botId)_1"
+                if let executor {
+                    return await sendLive(request, context: context, executor: executor,
+                                          spaceId: spaceId, botId: botId, chatId: chatId, text: text)
+                }
                 let now = Int64(Date().timeIntervalSince1970 * 1000)
                 let userTurn = ChatTurn(role: .user, markdown: text, createdAt: now)
                 let replyText = "[\(hostLabel) · \(botId)] Received via E2EE `substrate-rpc/v1`: \(text)"
@@ -261,6 +296,11 @@ public actor HostRpcDispatcher {
                         status: .replied
                     )
                 }
+                if !chats.contains(where: { $0.chatId == chatId }) {
+                    chats.append(ChatSummary(chatId: chatId, spaceId: spaceId, botId: botId,
+                        title: String(text.prefix(64)), turnCount: history.count, updatedAt: now + 50,
+                        contextUsageRatio: 0.03, status: .replied))
+                }
                 cancelledChats.remove(chatId)
                 return RPCResponse(id: request.id, result: try JSONValue.fromEncodable(assistantTurn))
 
@@ -271,6 +311,15 @@ public actor HostRpcDispatcher {
                 }
                 guard context.policy.allows(spaceId: chat.spaceId) else {
                     return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "space_denied:\(chat.spaceId)"))
+                }
+                if executor != nil {
+                    guard chat.spaceId == "create-something",
+                          bots.contains(where: { $0.botId == chat.botId && $0.spaceId == chat.spaceId }),
+                          request.params["botId"]?.stringValue.map({ $0 == chat.botId }) ?? true,
+                          request.params["spaceId"]?.stringValue.map({ $0 == chat.spaceId }) ?? true else {
+                        return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "live_chat_denied"))
+                    }
+                    cancelReply(chatId)
                 }
                 cancelledChats.insert(chatId)
                 return RPCResponse(id: request.id, result: .object(["stopped": .bool(true), "chatId": .string(chatId)]))
@@ -382,6 +431,87 @@ public actor HostRpcDispatcher {
             }
         } catch {
             return RPCResponse(id: request.id, error: RPCError(code: -32603, message: "internal_error"))
+        }
+    }
+
+    /// Called by the transport when a peer leaves or loses its policy grant.
+    public func cancelSession(_ sessionId: String) {
+        let chatIds = activeReplies.filter { $0.value.sessionId == sessionId }.map(\.key)
+        for chatId in chatIds { cancelReply(chatId) }
+    }
+
+    private func cancelReply(_ chatId: String) {
+        activeReplies.removeValue(forKey: chatId)?.task.cancel()
+        updateChat(chatId, status: .idle)
+    }
+
+    private func updateChat(_ chatId: String, status: BotAvailability) {
+        guard let index = chats.firstIndex(where: { $0.chatId == chatId }) else { return }
+        let old = chats[index]
+        chats[index] = ChatSummary(chatId: old.chatId, spaceId: old.spaceId, botId: old.botId,
+            title: old.title, turnCount: transcripts[chatId]?.count ?? 0,
+            updatedAt: Int64(Date().timeIntervalSince1970 * 1000),
+            contextUsageRatio: old.contextUsageRatio, status: status)
+    }
+
+    private func sendLive(_ request: RPCRequest, context: PeerAccessContext,
+                          executor: any LiveBotExecutor, spaceId: String, botId: String,
+                          chatId: String, text: String) async -> RPCResponse {
+        guard text.utf8.count <= 32 * 1024 else {
+            return RPCResponse(id: request.id, error: RPCError(code: -32602, message: "message_too_large"))
+        }
+        guard spaceId == "create-something",
+              bots.contains(where: { $0.botId == botId && $0.spaceId == spaceId }) else {
+            return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "live_bot_denied"))
+        }
+        if let chat = chats.first(where: { $0.chatId == chatId }) {
+            guard chat.spaceId == spaceId && chat.botId == botId else {
+                return RPCResponse(id: request.id, error: RPCError(code: -32602, message: "bot_chat_mismatch"))
+            }
+        } else {
+            guard chatId == "chat_\(botId)_1" else {
+                return RPCResponse(id: request.id, error: RPCError(code: -32004, message: "chat_not_found"))
+            }
+        }
+        guard activeReplies[chatId] == nil else {
+            return RPCResponse(id: request.id, error: RPCError(code: -32010, message: "chat_busy"))
+        }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        if !chats.contains(where: { $0.chatId == chatId }) {
+            chats.append(ChatSummary(chatId: chatId, spaceId: spaceId, botId: botId,
+                title: String(text.prefix(64)), turnCount: 0, updatedAt: now,
+                contextUsageRatio: 0, status: .working))
+        }
+        transcripts[chatId, default: []].append(ChatTurn(role: .user, markdown: text, createdAt: now))
+        updateChat(chatId, status: .working)
+        let turns = transcripts[chatId] ?? []
+        let token = UUID()
+        let task = Task { try await executor.reply(botId: botId, turns: turns) }
+        activeReplies[chatId] = ActiveReply(token: token, sessionId: context.sessionId, task: task)
+        do {
+            let reply = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            // A cancelled executor may still return. Never publish its late completion.
+            guard activeReplies[chatId]?.token == token, !task.isCancelled, !Task.isCancelled else {
+                throw CancellationError()
+            }
+            let turn = ChatTurn(role: .assistant, markdown: reply,
+                                createdAt: Int64(Date().timeIntervalSince1970 * 1000))
+            transcripts[chatId, default: []].append(turn)
+            activeReplies.removeValue(forKey: chatId)
+            updateChat(chatId, status: .replied)
+            return RPCResponse(id: request.id, result: try JSONValue.fromEncodable(turn))
+        } catch {
+            if activeReplies[chatId]?.token == token {
+                activeReplies.removeValue(forKey: chatId)
+                updateChat(chatId, status: .idle)
+            }
+            let cancelled = error is CancellationError || task.isCancelled || Task.isCancelled
+            return RPCResponse(id: request.id, error: RPCError(code: cancelled ? -32800 : -32603,
+                message: cancelled ? "cancelled" : "executor_failed"))
         }
     }
 }

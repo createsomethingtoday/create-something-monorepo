@@ -299,6 +299,7 @@ public actor RelayPeerClient {
 
 public actor RelayHostBridge {
     private struct ActivePeerState {
+        let generation = UUID()
         let context: PeerAccessContext
         let cipher: E2EESessionCipher
         var lastIncomingSeq: Int = 0
@@ -312,6 +313,9 @@ public actor RelayHostBridge {
     private let leaseEpoch: Int
     private let dispatcher: HostRpcDispatcher
     private var peers: [String: ActivePeerState] = [:]
+    private var requests: [UUID: (sessionId: String, task: Task<Void, Never>)] = [:]
+    private var isRunning = false
+    private var isClosed = false
     public private(set) var lastCloseCode: Int?
 
     public init(
@@ -365,25 +369,38 @@ public actor RelayHostBridge {
         await dispatcher.updateLeaseEpoch(leaseEpoch)
         if let connected = replyObj["connectedPeers"] as? [[String: Any]] {
             for peerObj in connected {
-                try registerPeer(peerObj)
+                try await registerPeer(peerObj)
             }
         }
     }
 
     public func runLoop() async {
-        while true {
+        // Only this loop receives after authentication; dispatch tasks never receive.
+        guard !isRunning && !isClosed else { return }
+        isRunning = true
+        await withTaskCancellationHandler {
+            await receiveLoop()
+        } onCancel: {
+            Task { await self.close() }
+        }
+        isRunning = false
+    }
+
+    private func receiveLoop() async {
+        while !Task.isCancelled && !isClosed {
             do {
                 let raw = try await connection.receive()
+                guard !isClosed else { break }
                 guard let obj = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
                       let type = obj["type"] as? String else {
                     continue
                 }
                 switch type {
                 case "peer_joined":
-                    try registerPeer(obj)
+                    try await registerPeer(obj)
                 case "peer_left", "peer_revoked":
                     if let sid = obj["sessionId"] as? String {
-                        peers.removeValue(forKey: sid)
+                        await removePeer(sid)
                     }
                 case "cipher":
                     guard let sessionId = obj["sessionId"] as? String else { continue }
@@ -400,9 +417,23 @@ public actor RelayHostBridge {
                 break
             }
         }
+        await removeAllPeers()
     }
 
-    private func registerPeer(_ obj: [String: Any]) throws {
+    private func removePeer(_ sessionId: String) async {
+        peers.removeValue(forKey: sessionId)
+        let pending = requests.filter { $0.value.sessionId == sessionId }
+        // Keep ownership until each cancelled task unwinds and removes itself.
+        for request in pending.values { request.task.cancel() }
+        await dispatcher.cancelSession(sessionId)
+    }
+
+    private func removeAllPeers() async {
+        let sessionIds = Array(peers.keys)
+        for sessionId in sessionIds { await removePeer(sessionId) }
+    }
+
+    private func registerPeer(_ obj: [String: Any]) async throws {
         guard let sessionId = obj["sessionId"] as? String,
               let deviceId = obj["deviceId"] as? String,
               let peerX25519 = obj["x25519PublicKey"] as? String,
@@ -418,6 +449,7 @@ public actor RelayHostBridge {
             remoteX25519PublicKeyB64: peerX25519,
             sessionId: sessionId
         )
+        if peers[sessionId] != nil { await removePeer(sessionId) }
         peers[sessionId] = ActivePeerState(
             context: PeerAccessContext(
                 sessionId: sessionId,
@@ -437,26 +469,48 @@ public actor RelayHostBridge {
         guard let frame = try? JSONDecoder().decode(OpaqueCipherFrame.self, from: Data(raw.utf8)),
               frame.sessionId == sessionId, frame.seq > peer.lastIncomingSeq,
               let request = try? peer.cipher.open(RPCRequest.self, frame: frame) else {
-            peers.removeValue(forKey: sessionId)
+            await removePeer(sessionId)
             return
         }
+        // Commit inbound replay state before suspending or spawning any work.
         peer.lastIncomingSeq = frame.seq
-        let response = await dispatcher.dispatch(request, context: peer.context)
+        peers[sessionId] = peer
+        let id = UUID()
+        let context = peer.context
+        let generation = peer.generation
+        let task = Task {
+            let response = await dispatcher.dispatch(request, context: context)
+            if !Task.isCancelled {
+                do {
+                    try await sendResponse(response, request: request, sessionId: sessionId, generation: generation)
+                } catch {
+                    if peers[sessionId]?.generation == generation { await removePeer(sessionId) }
+                }
+            }
+            requests.removeValue(forKey: id)
+        }
+        requests[id] = (sessionId, task)
+    }
+
+    private func sendResponse(_ response: RPCResponse, request: RPCRequest,
+                              sessionId: String, generation: UUID) async throws {
+        // Never resurrect a disconnected/replaced peer from a dispatch snapshot.
+        guard var peer = peers[sessionId], peer.generation == generation else { return }
         let outSeq = peer.nextOutgoingSeq
         peer.nextOutgoingSeq += 1
-        peers[frame.sessionId] = peer
+        peers[sessionId] = peer
         let sealedReply: OpaqueCipherFrame
         do {
-            sealedReply = try peer.cipher.seal(response, sessionId: frame.sessionId, seq: outSeq)
+            sealedReply = try peer.cipher.seal(response, sessionId: sessionId, seq: outSeq)
         } catch ProtocolValidationError.frameTooLarge {
             // Keep the connection and sequence intact for the next request.
             let failure = RPCResponse(id: request.id,
                                       error: RPCError(code: -32013, message: "response_too_large"))
             do {
-                sealedReply = try peer.cipher.seal(failure, sessionId: frame.sessionId, seq: outSeq)
+                sealedReply = try peer.cipher.seal(failure, sessionId: sessionId, seq: outSeq)
             } catch ProtocolValidationError.frameTooLarge {
                 // Even the ID alone exhausts the frame. Isolate this session.
-                peers.removeValue(forKey: frame.sessionId)
+                await removePeer(sessionId)
                 return
             }
         }
@@ -465,6 +519,8 @@ public actor RelayHostBridge {
     }
 
     public func close() async {
+        isClosed = true
         await connection.close(code: 1000, reason: "host_closed")
+        await removeAllPeers()
     }
 }

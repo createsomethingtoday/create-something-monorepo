@@ -31,16 +31,40 @@ Saved archives and workspace state are loaded by the existing snapshot loader;
 they are a startup snapshot, with loader-derived timestamps and status fields,
 not live agent telemetry. Restart to refresh them.
 
-Relay peers are always restricted to Observer and CREATE SOMETHING, even if an
-older registration grants Operator or Webflow access. The SDK supplies encrypted
-RPC reads. Live send, stop, approval decisions and handoff return capability
-errors because the SDK snapshot dispatcher has no real execution backend. There
-are no sample hosts or fabricated chat replies in relay mode. Local socket mode
-now requires a roster too; its existing operator dispatcher remains unchanged.
+## Live Codex chat (opt-in)
+
+Add `--live-bots` to the pairing command to request Operator access for the
+new device. Include the flag again on each reconnect to enable chat. Existing
+Observers remain read-only. Restart without the flag to disable execution for
+all peers. Both modes exclude Webflow, approval decisions and handoff.
+The separate local socket dispatcher is for fixtures and uses simulated replies.
+
+Live mode requires an Apple Silicon Mac, signed Codex 0.180.0 installed via
+`~/.local/bin/codex` and an existing ChatGPT file login. Only unpaused Codex
+bots with roster instructions can reply. One turn runs at a time under
+`sandbox-exec` with a temporary profile, no workspace or shell tools and a
+90-second execution limit. The host sends the selected bot’s instructions
+and up to 24 recent turns (64 KiB of text) to Codex using the host account.
+Tunnel encryption ends at the host. Only enable this for trusted Operators
+and conversations approved for that provider. Messages are limited to 32 KiB.
+
+Stop disconnects the mobile peer. Reconnect and refresh to verify the outcome.
+An accepted user message may remain after cancellation or failure. New turns
+live in host memory only and never overwrite Blood archives. Long histories
+may exceed the relay response limit.
+
+To verify with one real request, run from the Swift package directory:
+
+```sh
+SUBSTRATE_LIVE_ROSTER=/path/to/roster swift test --filter liveCodexRoundTrip
+```
+
+This uses Canon with empty history, a random challenge and an in-memory
+encrypted transport. It does not register a device or exercise the public relay.
 
 The process sends heartbeats and exits with failure on disconnection. It does not
 install a service, auto-reconnect, deploy the Worker, configure the domain, or
 recover a Keychain lease epoch that is behind the server. Running concurrent
 daemons for one host can supersede each other; keep one owner per host. Actual
 runtime, pairing and Keychain checks require a separately authorized invocation
-against an available relay. No builds or live registration were performed here.
+against an available relay.
