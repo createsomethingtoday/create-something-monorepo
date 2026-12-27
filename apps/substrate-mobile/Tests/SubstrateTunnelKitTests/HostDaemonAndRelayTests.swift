@@ -67,7 +67,15 @@ func unixSocketDaemonRoundtrip() async throws {
 func e2eeHostPeerBridgeRoundtrip() async throws {
     let hostKeys = DeviceKeyPair()
     let peerKeys = DeviceKeyPair()
-    let dispatcher = HostRpcDispatcher(seed: .sample())
+    let sample = HostBackendSeed.sample()
+    let huge = String(repeating: "x", count: 300_000)
+    let dispatcher = HostRpcDispatcher(seed: HostBackendSeed(
+        hostId: sample.hostId, hostLabel: sample.hostLabel, spaces: sample.spaces, bots: sample.bots,
+        chats: sample.chats, transcripts: [
+            "chat_canon_1": [ChatTurn(role: .assistant, markdown: huge, createdAt: 1)],
+            "chat_flick_1": [ChatTurn(role: .assistant, markdown: String(repeating: "\n", count: 110_000), createdAt: 2)]
+        ],
+        inbox: sample.inbox, approvals: sample.approvals))
 
     let (hostClientPipe, hostServerPipe) = InMemoryWebSocketPipe.makePair()
     let (peerClientPipe, peerServerPipe) = InMemoryWebSocketPipe.makePair()
@@ -130,6 +138,20 @@ func e2eeHostPeerBridgeRoundtrip() async throws {
             try? await peerServerPipe.send(text: toPeer)
         }
     }
+
+    let deadline = Task {
+        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        await peerServerPipe.close(code: 1001, reason: "missing reply")
+    }
+    defer { deadline.cancel() }
+    let large = try await peerClient.call(RPCRequest(id: "big", method: "chats.history",
+        params: ["chatId": .string("chat_canon_1")]))
+    #expect(large.id == "big" && large.error?.message == "response_too_large")
+
+    // Escaping expands this history only after the preflight size bound.
+    let escaped = try await peerClient.call(RPCRequest(id: "escaped", method: "chats.history",
+        params: ["chatId": .string("chat_flick_1")]))
+    #expect(escaped.id == "escaped" && escaped.error?.message == "response_too_large")
 
     // Allowed read succeeds over E2EE.
     let spacesRes = try await peerClient.call(RPCRequest(id: "s1", method: "spaces.list"))

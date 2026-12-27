@@ -211,6 +211,16 @@ public actor HostRpcDispatcher {
                     return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "space_denied:\(chat.spaceId)"))
                 }
                 let turns = transcripts[chatId] ?? []
+                if !context.isLocalTrusted {
+                    // Bound work before converting a large archive to a JSON value.
+                    var remaining = 192 * 1024
+                    for turn in turns {
+                        remaining -= turn.markdown.utf8.count + turn.id.utf8.count + 32
+                        if remaining < 0 {
+                            return RPCResponse(id: request.id, error: RPCError(code: -32013, message: "response_too_large"))
+                        }
+                    }
+                }
                 return RPCResponse(id: request.id, result: try JSONValue.fromEncodable(turns))
 
             case "inbox.list":

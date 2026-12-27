@@ -121,6 +121,7 @@ export class HostRelayDO {
   private readonly nowFn: () => number;
 
   private activeHost: ActiveHostSession | null = null;
+  private readonly accessVersions = new Map<string, number>();
   private readonly peers = new Map<string, ActivePeerSession>();
   private readonly metrics: RelayMetrics = {
     framesRelayed: 0,
@@ -227,6 +228,8 @@ export class HostRelayDO {
         return jsonResponse({ error: 'invalid_device_id' }, 400);
       }
       const targetDeviceId = body.deviceId;
+      // Reject admissions still awaiting registry reads or signature checks.
+      this.accessVersions.set(targetDeviceId, (this.accessVersions.get(targetDeviceId) ?? 0) + 1);
       let disconnected = 0;
 
       if (this.activeHost && !this.activeHost.closed && this.activeHost.deviceId === targetDeviceId) {
@@ -626,6 +629,7 @@ export class HostRelayDO {
       return null;
     }
 
+    const version = this.accessVersions.get(auth.deviceId);
     const device = await this.deviceLookup(bound.ownerSub, auth.deviceId);
     if (
       !device ||
@@ -656,6 +660,11 @@ export class HostRelayDO {
     }
 
     return this.state.blockConcurrencyWhile(async () => {
+      if (version !== this.accessVersions.get(auth.deviceId)) {
+        pending.closed = true;
+        safeClose(pending.socket, CLOSE_CODES.FORBIDDEN_OR_REVOKED, 'policy_changed');
+        return null;
+      }
       const lastEpoch = await this.getLastLeaseEpoch();
       if (auth.leaseEpoch <= lastEpoch) {
         pending.closed = true;
@@ -746,6 +755,7 @@ export class HostRelayDO {
       return null;
     }
 
+    const version = this.accessVersions.get(auth.deviceId);
     const device = await this.deviceLookup(bound.ownerSub, auth.deviceId);
     if (!device || device.role !== 'peer' || device.revokedAt !== undefined ||
         device.ownerSub !== bound.ownerSub || (device.hostId && device.hostId !== bound.hostId)) {
@@ -770,6 +780,11 @@ export class HostRelayDO {
       return null;
     }
 
+    if (version !== this.accessVersions.get(auth.deviceId)) {
+      pending.closed = true;
+      safeClose(pending.socket, CLOSE_CODES.FORBIDDEN_OR_REVOKED, 'policy_changed');
+      return null;
+    }
     if (this.peers.has(auth.sessionId)) {
       pending.closed = true;
       this.metrics.rejectedFrames += 1;

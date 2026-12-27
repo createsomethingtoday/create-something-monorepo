@@ -421,7 +421,9 @@ public final class SubstrateAppModel {
             let response = try await rpc.call(request)
             guard revision == connectionRevision else { throw CancellationError() }
             if let error = response.error {
-                errorBanner = error.message
+                errorBanner = error.message == "response_too_large"
+                    ? "This response is too large for the tunnel. Open it on the host."
+                    : error.message
             } else if response.result == nil {
                 throw RelayTransportError.protocolError("missing_rpc_result")
             } else if let result = response.result {

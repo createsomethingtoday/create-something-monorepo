@@ -383,59 +383,62 @@ test('monotonic leaseEpoch takeover supersedes prior host (4409) and rejects sta
   }
 });
 
-test('instant revocation closes revoked peer (4403) without disrupting other peers', async () => {
-  const ctx = await setupPairedTopology();
+for (const operation of ['revoke', 'policy'] as const) {
+  test(`${operation} disconnects only the affected peer before acknowledgment`, async () => {
+    const ctx = await setupPairedTopology();
 
-  const hostWs = await openRelaySocket(ctx.worker, ctx.harness.env, ctx.hostId, 'host');
-  await authenticateHostSocket(hostWs, {
-    hostId: ctx.hostId,
-    deviceId: ctx.hostDeviceId,
-    leaseEpoch: 1,
-    keys: ctx.hostKeys,
+    const hostWs = await openRelaySocket(ctx.worker, ctx.harness.env, ctx.hostId, 'host');
+    await authenticateHostSocket(hostWs, {
+      hostId: ctx.hostId,
+      deviceId: ctx.hostDeviceId,
+      leaseEpoch: 1,
+      keys: ctx.hostKeys,
+    });
+
+    const macWs = await openRelaySocket(ctx.worker, ctx.harness.env, ctx.hostId, 'peer');
+    await authenticatePeerSocket(macWs, {
+      hostId: ctx.hostId,
+      deviceId: ctx.macPeerDeviceId,
+      sessionId: 'mac-stays',
+      keys: ctx.macPeerKeys,
+    });
+    await hostWs.nextJson();
+
+    const iosWs = await openRelaySocket(ctx.worker, ctx.harness.env, ctx.hostId, 'peer');
+    await authenticatePeerSocket(iosWs, {
+      hostId: ctx.hostId,
+      deviceId: ctx.iosPeerDeviceId,
+      sessionId: 'ios-revoked',
+      keys: ctx.iosPeerKeys,
+    });
+    await hostWs.nextJson();
+
+    const revokeRes = await ctx.worker.fetch(
+      new Request(`https://relay.createsomething.space/v1/devices/${ctx.iosPeerDeviceId}/${operation}`, {
+        method: operation === 'policy' ? 'PATCH' : 'POST',
+        ...(operation === 'policy' ? { body: JSON.stringify({ allowedSpaces: ['other-space'] }) } : {}),
+        headers: { Authorization: `Bearer ${ctx.ownerJwt}` },
+      }),
+      ctx.harness.env,
+    );
+    assert.equal(revokeRes.status, 200);
+    const revokeData = (await revokeRes.json()) as { disconnectedSockets: number };
+    assert.equal(revokeData.disconnectedSockets, 1);
+
+    const iosClose = await iosWs.waitForClose();
+    assert.equal(iosClose.code, CLOSE_CODES.FORBIDDEN_OR_REVOKED);
+
+    const peerRevokedEvt = await hostWs.nextJson<{ type: string; sessionId: string; deviceId: string }>();
+    assert.equal(peerRevokedEvt.type, 'peer_revoked');
+    assert.equal(peerRevokedEvt.sessionId, 'ios-revoked');
+    assert.equal(peerRevokedEvt.deviceId, ctx.iosPeerDeviceId);
+
+    // Mac peer stays connected and healthy.
+    macWs.send(JSON.stringify({ type: 'ping' }));
+    const pong = await macWs.nextJson<{ type: string }>();
+    assert.equal(pong.type, 'pong');
   });
-
-  const macWs = await openRelaySocket(ctx.worker, ctx.harness.env, ctx.hostId, 'peer');
-  await authenticatePeerSocket(macWs, {
-    hostId: ctx.hostId,
-    deviceId: ctx.macPeerDeviceId,
-    sessionId: 'mac-stays',
-    keys: ctx.macPeerKeys,
-  });
-  await hostWs.nextJson();
-
-  const iosWs = await openRelaySocket(ctx.worker, ctx.harness.env, ctx.hostId, 'peer');
-  await authenticatePeerSocket(iosWs, {
-    hostId: ctx.hostId,
-    deviceId: ctx.iosPeerDeviceId,
-    sessionId: 'ios-revoked',
-    keys: ctx.iosPeerKeys,
-  });
-  await hostWs.nextJson();
-
-  const revokeRes = await ctx.worker.fetch(
-    new Request(`https://relay.createsomething.space/v1/devices/${ctx.iosPeerDeviceId}/revoke`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${ctx.ownerJwt}` },
-    }),
-    ctx.harness.env,
-  );
-  assert.equal(revokeRes.status, 200);
-  const revokeData = (await revokeRes.json()) as { disconnectedSockets: number };
-  assert.equal(revokeData.disconnectedSockets, 1);
-
-  const iosClose = await iosWs.waitForClose();
-  assert.equal(iosClose.code, CLOSE_CODES.FORBIDDEN_OR_REVOKED);
-
-  const peerRevokedEvt = await hostWs.nextJson<{ type: string; sessionId: string; deviceId: string }>();
-  assert.equal(peerRevokedEvt.type, 'peer_revoked');
-  assert.equal(peerRevokedEvt.sessionId, 'ios-revoked');
-  assert.equal(peerRevokedEvt.deviceId, ctx.iosPeerDeviceId);
-
-  // Mac peer stays connected and healthy.
-  macWs.send(JSON.stringify({ type: 'ping' }));
-  const pong = await macWs.nextJson<{ type: string }>();
-  assert.equal(pong.type, 'pong');
-});
+}
 
 test('oversized cipher frame closes sender with 4413 FRAME_TOO_LARGE', async () => {
   const ctx = await setupPairedTopology();

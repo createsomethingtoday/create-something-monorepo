@@ -445,7 +445,7 @@ export class DeviceRegistryDO {
         };
         devices[deviceId] = updated;
         await this.saveDevices(devices);
-        return jsonResponse({ device: updated });
+        return jsonResponse({ device: updated, hostIds: this.ownedHostIds(devices, existing.ownerSub) });
       });
     }
 

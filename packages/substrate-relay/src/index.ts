@@ -72,6 +72,30 @@ function extractBearer(request: Request): string | null {
   return match && match[1] ? match[1] : null;
 }
 
+async function invalidateSessions(env: RelayEnv, deviceId: string, result: Response, revoked: boolean) {
+  if (!result.ok) return withSecurityHeaders(result);
+  const { device, hostIds } = await result.json() as { device: unknown; hostIds: string[] };
+  // Registry writes are idempotent. A retry also repeats every notification.
+  const notifications = await Promise.allSettled(hostIds.map(async hostId => {
+    const relay = env.HOST_RELAY.get(env.HOST_RELAY.idFromName(hostId));
+    const res = await relay.fetch('https://relay.internal/internal/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId }),
+    });
+    if (!res.ok) throw new Error('relay_unavailable');
+    const { disconnected } = await res.json() as { disconnected: number };
+    if (!Number.isSafeInteger(disconnected)) throw new Error('invalid_receipt');
+    return disconnected;
+  }));
+  let disconnectedSockets = 0;
+  for (const receipt of notifications) {
+    if (receipt.status === 'rejected') return json({ error: 'session_invalidation_pending' }, 503);
+    disconnectedSockets += receipt.value;
+  }
+  return json({ device, disconnectedSockets, ...(revoked ? { revokedOnHosts: hostIds.length } : {}) });
+}
+
 export function createRelayWorker(deps: RelayWorkerDeps = {}) {
   const verifier = deps.identityVerifier ?? new IdentityVerifier(deps.nowFn ? { nowFn: deps.nowFn } : {});
 
@@ -417,7 +441,7 @@ export function createRelayWorker(deps: RelayWorkerDeps = {}) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
-        return withSecurityHeaders(res);
+        return invalidateSessions(env, deviceId, res, false);
       }
 
       const revokeMatch = /^\/v1\/devices\/([^/]+)\/revoke$/.exec(pathname);
@@ -428,28 +452,7 @@ export function createRelayWorker(deps: RelayWorkerDeps = {}) {
           `https://registry.internal/internal/devices/${encodeURIComponent(deviceId)}/revoke`,
           { method: 'POST' },
         );
-        if (!revokeRes.ok) {
-          return withSecurityHeaders(revokeRes);
-        }
-        const revokedData = (await revokeRes.json()) as { device: unknown; hostIds: string[] };
-        let totalDisconnected = 0;
-        for (const hostId of revokedData.hostIds) {
-          const relay = env.HOST_RELAY.get(env.HOST_RELAY.idFromName(hostId));
-          const notifyRes = await relay.fetch('https://relay.internal/internal/revoke', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ deviceId }),
-          });
-          if (notifyRes.ok) {
-            const payload = (await notifyRes.json()) as { disconnected?: number };
-            totalDisconnected += payload.disconnected ?? 0;
-          }
-        }
-        return json({
-          device: revokedData.device,
-          revokedOnHosts: revokedData.hostIds.length,
-          disconnectedSockets: totalDisconnected,
-        });
+        return invalidateSessions(env, deviceId, revokeRes, true);
       }
 
       return json({ error: 'not_found' }, 404);
