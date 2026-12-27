@@ -56,8 +56,18 @@ export type DrawController = {
   publishSnapshot?: (input: { expiresAt?: string }) => Promise<{ shareId: string; url: string; revision: number; expiresAt?: string | null }>;
   updateSnapshot?: (input: { expectedShareRevision: number }) => Promise<{ shareId: string; url: string; revision: number }>;
   revokeSnapshot?: () => Promise<void>;
-  getOperatingBundleState?: () => { bundle: OperatingBundleV1 | null; baseline: OperatingBundleV1 | null; zoomPath: string[] };
-  setOperatingBundleState?: (next: { bundle: OperatingBundleV1; baseline: OperatingBundleV1 | null; zoomPath: string[] }) => void;
+  getOperatingBundleState?: () => {
+    bundle: OperatingBundleV1 | null;
+    baseline: OperatingBundleV1 | null;
+    zoomPath: string[];
+    appliedDocumentId?: string | null;
+  };
+  setOperatingBundleState?: (next: {
+    bundle: OperatingBundleV1 | null;
+    baseline: OperatingBundleV1 | null;
+    zoomPath: string[];
+    appliedDocumentId: string | null;
+  }) => void;
 };
 
 export type DrawWebMcpTool = {
@@ -861,6 +871,40 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
     return receipt(controller, kind, ids, preserveViewport);
   };
   const activity = createAgentActivity(() => controller.getState().document.id, value => controller.activity?.(value));
+  let fallbackBundleState: {
+    bundle: OperatingBundleV1 | null;
+    baseline: OperatingBundleV1 | null;
+    zoomPath: string[];
+    appliedDocumentId: string | null;
+  } = {
+    bundle: null,
+    baseline: null,
+    zoomPath: [],
+    appliedDocumentId: null
+  };
+  const readBundleState = () => (controller.getOperatingBundleState ? controller.getOperatingBundleState() : fallbackBundleState);
+  const writeBundleState = (next: {
+    bundle: OperatingBundleV1 | null;
+    baseline: OperatingBundleV1 | null;
+    zoomPath: string[];
+    appliedDocumentId: string | null;
+  }) => {
+    fallbackBundleState = next;
+    controller.setOperatingBundleState?.(next);
+  };
+  const revokeBundleAuthorization = () => {
+    const current = readBundleState();
+    if (current.appliedDocumentId !== null && current.appliedDocumentId !== undefined) {
+      writeBundleState({
+        bundle: current.bundle,
+        baseline: current.baseline,
+        zoomPath: current.zoomPath,
+        appliedDocumentId: null
+      });
+    } else {
+      fallbackBundleState = { ...fallbackBundleState, appliedDocumentId: null };
+    }
+  };
   const tools: DrawWebMcpTool[] = [
     {
       name: 'draw_get_state', title: 'Inspect Draw canvas',
@@ -1501,6 +1545,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
         if (typeof input.title === 'string') operations.push({ type: 'set_title', title: input.title });
         const before = controller.getState().document;
         const result = await controller.applyOperations(operations, drawRevision(before));
+        revokeBundleAuthorization();
         const changed = changedObjectIds(result.before, result.after);
         const beforeOrder = result.before.objects.map(({ id }) => id), afterOrder = result.after.objects.map(({ id }) => id);
         const ids = JSON.stringify(beforeOrder) === JSON.stringify(afterOrder) ? changed : [...new Set([...changed, ...beforeOrder, ...afterOrder])];
@@ -1520,6 +1565,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
         if (operations.some((operation) => operation && typeof operation === 'object' && (operation as { type?: unknown }).type === 'replace_objects') && input.confirmation !== REPLACE_CONFIRMATION) throw new Error(`Whole-canvas replacement requires confirmation exactly "${REPLACE_CONFIRMATION}".`);
         const typed = operations as CanvasOperation[];
         const { before, after } = await controller.applyOperations(typed, currentRevision);
+        if (typed.some((op) => op.type === 'replace_objects')) revokeBundleAuthorization();
         const ids = [...new Set([...affectedIds(typed), ...changedObjectIds(before, after)])];
         return finish(transitionKind(before, typed), ids, before, after, typed.some(({ type }) => type === 'set_viewport'));
       }
@@ -1555,7 +1601,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
       name: 'draw_reset', title: 'Reset Draw canvas', description: `Clear the canvas and begin a new local document. Requires confirmation exactly "${RESET_CONFIRMATION}".`,
       inputSchema: { type: 'object', required: ['confirmation'], additionalProperties: false, properties: { confirmation: { type: 'string', const: RESET_CONFIRMATION } } },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-      execute: async (input) => { if (input.confirmation !== RESET_CONFIRMATION) throw new Error(`Reset requires confirmation exactly "${RESET_CONFIRMATION}".`); await controller.reset(); return receipt(controller, 'reset', []); }
+      execute: async (input) => { if (input.confirmation !== RESET_CONFIRMATION) throw new Error(`Reset requires confirmation exactly "${RESET_CONFIRMATION}".`); await controller.reset(); writeBundleState({ bundle: null, baseline: null, zoomPath: [], appliedDocumentId: null }); return receipt(controller, 'reset', []); }
     }
   ];
   const wrapped = tools.map(tool => ({ ...tool, execute: async (input: Record<string, unknown>) => {
@@ -1583,16 +1629,6 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
     execute: async input => activity.task(input, new Set(controller.getState().document.objects.map(object => object.id)))
   });
   wrapped.push(fastExecutionTool(wrapped, controller, tools.find(tool => tool.name === 'draw_inspect')!.execute));
-  let fallbackBundleState: { bundle: OperatingBundleV1 | null; baseline: OperatingBundleV1 | null; zoomPath: string[] } = {
-    bundle: null,
-    baseline: null,
-    zoomPath: []
-  };
-  const readBundleState = () => controller.getOperatingBundleState ? controller.getOperatingBundleState() : fallbackBundleState;
-  const writeBundleState = (next: { bundle: OperatingBundleV1; baseline: OperatingBundleV1 | null; zoomPath: string[] }) => {
-    fallbackBundleState = next;
-    controller.setOperatingBundleState?.(next);
-  };
   wrapped.push(
     {
       name: 'draw_load_operating_bundle',
@@ -1637,7 +1673,8 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
         writeBundleState({
           bundle: evaluated.bundle,
           baseline: setBaseline ? evaluated.bundle : (previous.baseline ?? evaluated.bundle),
-          zoomPath: evaluated.zoom.path
+          zoomPath: evaluated.zoom.path,
+          appliedDocumentId: after.id
         });
         const receiptResult = finish('update', projected.objects.map((o) => o.id), before, after, false);
         return {
@@ -1666,9 +1703,14 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
       execute: async (input) => {
         const state = readBundleState();
         const currentDoc = controller.getState().document;
-        if (!state.bundle && currentDoc.objects.length > 0) {
+        const bundleAppliedToCurrentDoc =
+          Boolean(state.bundle) &&
+          typeof state.appliedDocumentId === 'string' &&
+          state.appliedDocumentId.length > 0 &&
+          state.appliedDocumentId === currentDoc.id;
+        if (!bundleAppliedToCurrentDoc && currentDoc.objects.length > 0) {
           throw new Error(
-            `Replacing a non-empty canvas without an active bundle requires calling draw_load_operating_bundle with confirmation "${REPLACE_CONFIRMATION}".`
+            `Replacing a non-empty canvas without a bundle applied to the current document requires calling draw_load_operating_bundle with confirmation "${REPLACE_CONFIRMATION}".`
           );
         }
         const sourceBundle = input.bundle ?? state.bundle;
@@ -1694,7 +1736,8 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
         writeBundleState({
           bundle: evaluated.bundle,
           baseline: state.baseline,
-          zoomPath: evaluated.zoom.path
+          zoomPath: evaluated.zoom.path,
+          appliedDocumentId: after.id
         });
         finish('update', projected.objects.map((o) => o.id), before, after, false);
         return {

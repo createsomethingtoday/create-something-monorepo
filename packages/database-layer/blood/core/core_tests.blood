@@ -310,3 +310,43 @@ test "Draw projection generates collision-free IDs for node/a vs node-a and edge
         }
     }
 }
+
+test "parser rejects port schema mismatches on edges, boundary bindings, and parent/subgraph ports" {
+    let sub_in_mismatch = minimal_bundle_json()
+        .replace(
+            "\"inputs\": [{\"id\": \"port:in\", \"label\": \"In\", \"schema\": \"in.v1\", \"required\": true}],\n          \"outputs\": [{\"id\": \"port:out\"",
+            "\"inputs\": [{\"id\": \"port:in\", \"label\": \"In\", \"schema\": \"other.v99\", \"required\": true}],\n          \"outputs\": [{\"id\": \"port:out\"",
+        )
+        .replace(
+            "\"id\": \"node:ci\",\n              \"title\": \"CI\",\n              \"owner\": \"ops\",\n              \"path\": \"ci\",\n              \"tier\": \"Automation\",\n              \"surface\": \"worker\",\n              \"gate\": \"run\",\n              \"inputs\": [{\"id\": \"port:in\", \"label\": \"In\", \"schema\": \"in.v1\", \"required\": true}],",
+            "\"id\": \"node:ci\",\n              \"title\": \"CI\",\n              \"owner\": \"ops\",\n              \"path\": \"ci\",\n              \"tier\": \"Automation\",\n              \"surface\": \"worker\",\n              \"gate\": \"run\",\n              \"inputs\": [{\"id\": \"port:in\", \"label\": \"In\", \"schema\": \"other.v99\", \"required\": true}],",
+        )
+    let got_sub_in = try { let _ = parse_bundle(sub_in_mismatch)?; "" } catch { BundleError { code, .. } => code }
+    assert got_sub_in == "PORT_COMPATIBILITY_MISMATCH"
+
+    let sub_out_mismatch = minimal_bundle_json()
+        .replace(
+            "\"outputs\": [{\"id\": \"port:out\", \"label\": \"Out\", \"schema\": \"out.v1\", \"required\": true}],\n          \"nodes\": [",
+            "\"outputs\": [{\"id\": \"port:out\", \"label\": \"Out\", \"schema\": \"other.v99\", \"required\": true}],\n          \"nodes\": [",
+        )
+        .replace(
+            "\"outputs\": [{\"id\": \"port:out\", \"label\": \"Out\", \"schema\": \"out.v1\", \"required\": true}],\n              \"evidenceGraphRef\": \"ev:1\"",
+            "\"outputs\": [{\"id\": \"port:out\", \"label\": \"Out\", \"schema\": \"other.v99\", \"required\": true}],\n              \"evidenceGraphRef\": \"ev:1\"",
+        )
+    let got_sub_out = try { let _ = parse_bundle(sub_out_mismatch)?; "" } catch { BundleError { code, .. } => code }
+    assert got_sub_out == "PORT_COMPATIBILITY_MISMATCH"
+
+    let binding_mismatch = minimal_bundle_json().replace(
+        "\"inputs\": [{\"id\": \"port:in\", \"label\": \"In\", \"schema\": \"in.v1\", \"required\": true}],\n          \"outputs\": [{\"id\": \"port:out\"",
+        "\"inputs\": [{\"id\": \"port:in\", \"label\": \"In\", \"schema\": \"other.v99\", \"required\": true}],\n          \"outputs\": [{\"id\": \"port:out\"",
+    )
+    let got_binding = try { let _ = parse_bundle(binding_mismatch)?; "" } catch { BundleError { code, .. } => code }
+    assert got_binding == "PORT_COMPATIBILITY_MISMATCH"
+
+    let edge_mismatch = minimal_bundle_json().replace(
+        "\"outputs\": [{\"id\": \"port:mid\", \"label\": \"Mid\", \"schema\": \"mid.v1\", \"required\": true}],",
+        "\"outputs\": [{\"id\": \"port:mid\", \"label\": \"Mid\", \"schema\": \"wrong.v2\", \"required\": true}],",
+    )
+    let got_edge = try { let _ = parse_bundle(edge_mismatch)?; "" } catch { BundleError { code, .. } => code }
+    assert got_edge == "PORT_COMPATIBILITY_MISMATCH"
+}

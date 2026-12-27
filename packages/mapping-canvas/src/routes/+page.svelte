@@ -208,15 +208,29 @@
       publishSnapshot: publishSnapshotForAgent,
       updateSnapshot: updateSnapshotForAgent,
       revokeSnapshot: revokeSnapshotForAgent,
-      getOperatingBundleState: () => ({ bundle: activeOperatingBundle, baseline: operatingBundleBaseline, zoomPath: operatingBundleZoomPath }),
+      getOperatingBundleState: () => ({
+        bundle: activeOperatingBundle,
+        baseline: operatingBundleBaseline,
+        zoomPath: operatingBundleZoomPath,
+        appliedDocumentId: appliedOperatingBundleDocId
+      }),
       setOperatingBundleState: (next) => {
+        const bundleChanged =
+          next.bundle !== activeOperatingBundle ||
+          next.baseline !== operatingBundleBaseline ||
+          JSON.stringify(next.zoomPath) !== JSON.stringify(operatingBundleZoomPath);
         activeOperatingBundle = next.bundle;
         operatingBundleBaseline = next.baseline;
         operatingBundleZoomPath = next.zoomPath;
-        appliedOperatingBundleDocId = history.present.id;
-        bundleJson = JSON.stringify(next.bundle, null, 2);
-        operatingBundleResult = evaluateDrawOperatingBundle(next.bundle, { baseline: next.baseline, zoomPath: next.zoomPath });
-        bundleError = null;
+        appliedOperatingBundleDocId = next.appliedDocumentId ?? null;
+        if (!next.bundle) {
+          operatingBundleResult = null;
+          bundleError = null;
+        } else if (bundleChanged || !operatingBundleResult) {
+          bundleJson = JSON.stringify(next.bundle, null, 2);
+          operatingBundleResult = evaluateDrawOperatingBundle(next.bundle, { baseline: next.baseline, zoomPath: next.zoomPath });
+          bundleError = null;
+        }
       }
     });
     if (!nativeShell && new URLSearchParams(window.location.search).get('registryPilot') === '1') {
@@ -659,6 +673,7 @@
       selectedIds = [];
       await writeCanvasDocument(next);
       restoreManagedShareAfterReplacement(managed, previous, next);
+      clearOperatingBundleState();
     });
   }
 
@@ -1374,6 +1389,14 @@
     context.restore(); const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png')); if (!blob) throw new Error('PNG export failed'); download(blob, 'image/png', 'png'); status = 'Viewport PNG exported';
   }
   function canImportCanvas() { return ready && nativeRole !== 'companion' && !sharing && !replacingDocument && !agentMutationActive && !hostBatches.isRecovering && !drawing && !transformGesture && !pinch && !pendingTouchAction && !resizingGroupId && !resizeOrigin && !movingObjectId && !dragOrigin && !wheelTimer && !noteInput.hasPending(); }
+  function clearOperatingBundleState() {
+    activeOperatingBundle = null;
+    operatingBundleBaseline = null;
+    operatingBundleZoomPath = [];
+    operatingBundleResult = null;
+    appliedOperatingBundleDocId = null;
+    bundleError = null;
+  }
   async function commitProjectedBundle(projected: CanvasDocument, options: { preserveDocumentId?: boolean } = {}) {
     await coordinateDocumentReplacement(async () => {
       const previous = history.present, managed = currentManagedShare();
@@ -1462,7 +1485,7 @@
       }
       const parsed = await readCanvasImport(() => Promise.resolve(rawText), () => history.present, () => !canImportCanvas());
       if (!parsed || !canImportCanvas() || history.present !== importTarget) { status = 'Canvas changed while reading the file · choose Import again'; return; }
-      await coordinateDocumentReplacement(async () => { const previous = history.present, managed = currentManagedShare(); const next = parsed.id === previous.id ? { ...parsed, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...parsed, id: crypto.randomUUID(), updatedAt: new Date().toISOString() }; const committed = await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'import'); selectedIds = []; if (nativeRole === 'web') await writeCanvasDocument(committed); else queueSave(committed); restoreManagedShareAfterReplacement(managed, previous, committed); status = 'Canvas imported'; }); }
+      await coordinateDocumentReplacement(async () => { const previous = history.present, managed = currentManagedShare(); const next = parsed.id === previous.id ? { ...parsed, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...parsed, id: crypto.randomUUID(), updatedAt: new Date().toISOString() }; const committed = await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'import'); selectedIds = []; if (nativeRole === 'web') await writeCanvasDocument(committed); else queueSave(committed); restoreManagedShareAfterReplacement(managed, previous, committed); clearOperatingBundleState(); status = 'Canvas imported'; }); }
     catch (error) {
       if (error instanceof SyntaxError || (error instanceof Error && error.message === 'This file is not a supported mapping canvas document.')) {
         status = 'Import failed · choose a Draw JSON file';
@@ -1473,10 +1496,10 @@
   }
   async function resetCanvas() {
     if (sharing || replacingDocument) return;
-    if (nativeRole === 'companion') { if (!companionResetArmed) { companionResetArmed = true; clearTimeout(companionResetTimer); companionResetTimer = setTimeout(() => companionResetArmed = false, 5000); status = 'Tap Confirm reset to clear the Mac canvas'; return; } companionResetArmed = false; clearTimeout(companionResetTimer); const current = document; const next = { ...document, title: 'Untitled mapping session', objects: [], viewport: { x: 0, y: 0, zoom: 1 }, updatedAt: new Date().toISOString() }; history = commit(history, next); selectedIds = []; const operations: CanvasOperation[] = [{ type: 'replace_objects', objects: [] }]; if (current.title !== next.title) operations.push({ type: 'set_title', title: next.title }); if (JSON.stringify(current.viewport) !== JSON.stringify(next.viewport)) operations.push({ type: 'set_viewport', viewport: next.viewport }); sendNative(operations, true); status = 'Clear requested from iPhone'; return; }
+    if (nativeRole === 'companion') { if (!companionResetArmed) { companionResetArmed = true; clearTimeout(companionResetTimer); companionResetTimer = setTimeout(() => companionResetArmed = false, 5000); status = 'Tap Confirm reset to clear the Mac canvas'; return; } companionResetArmed = false; clearTimeout(companionResetTimer); const current = document; const next = { ...document, title: 'Untitled mapping session', objects: [], viewport: { x: 0, y: 0, zoom: 1 }, updatedAt: new Date().toISOString() }; history = commit(history, next); selectedIds = []; clearOperatingBundleState(); const operations: CanvasOperation[] = [{ type: 'replace_objects', objects: [] }]; if (current.title !== next.title) operations.push({ type: 'set_title', title: next.title }); if (JSON.stringify(current.viewport) !== JSON.stringify(next.viewport)) operations.push({ type: 'set_viewport', viewport: next.viewport }); sendNative(operations, true); status = 'Clear requested from iPhone'; return; }
     if (!confirm(nativeRole === 'host' ? 'Reset the Mac-authoritative canvas? Export first if you need a copy.' : share ? 'Start a new local canvas? The published link stays with this retained project, which you can reopen through Motion.' : 'Reset this local canvas? Export first if you need a copy.')) return;
     clearTimeout(saveTimer); saveTimer = undefined; status = 'Resetting canvas…';
-    try { await coordinateDocumentReplacement(async () => { const previous = history.present, managed = currentManagedShare(), next = createDocument(); await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'reset'); selectedIds = []; if (nativeRole === 'web') await writeCanvasDocument(next); else queueSave(next); restoreManagedShareAfterReplacement(managed, previous, next); status = nativeRole === 'host' ? 'New Mac session document' : 'New local session'; }); }
+    try { await coordinateDocumentReplacement(async () => { const previous = history.present, managed = currentManagedShare(), next = createDocument(); await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'reset'); selectedIds = []; if (nativeRole === 'web') await writeCanvasDocument(next); else queueSave(next); restoreManagedShareAfterReplacement(managed, previous, next); clearOperatingBundleState(); status = nativeRole === 'host' ? 'New Mac session document' : 'New local session'; }); }
     catch (error) { status = error instanceof Error ? error.message : 'Reset conflicted with an iPhone change'; }
   }
 

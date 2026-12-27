@@ -481,12 +481,20 @@ pub fn resolve_zoom(
     let alignment = Vec.new<str>()
     if has_parent && current_level == "subgraph" {
         for p in parent_inputs {
-            if !node_has_port(current_graph.inputs.view_of(), p.id) {
+            if find_port(current_graph.inputs.view_of(), p.id) is .Some(sp) {
+                if sp.schema != p.schema {
+                    alignment.push("Input port \"${p.id}\" schema \"${p.schema}\" on ${parent_id} does not match \"${sp.schema}\" on ${current_ref_id}")
+                }
+            } else {
                 alignment.push("Input port \"${p.id}\" on ${parent_id} is not exposed on ${current_ref_id}")
             }
         }
         for p in parent_outputs {
-            if !node_has_port(current_graph.outputs.view_of(), p.id) {
+            if find_port(current_graph.outputs.view_of(), p.id) is .Some(sp) {
+                if sp.schema != p.schema {
+                    alignment.push("Output port \"${p.id}\" schema \"${p.schema}\" on ${parent_id} does not match \"${sp.schema}\" on ${current_ref_id}")
+                }
+            } else {
                 alignment.push("Output port \"${p.id}\" on ${parent_id} is not exposed on ${current_ref_id}")
             }
         }

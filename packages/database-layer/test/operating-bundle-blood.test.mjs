@@ -188,6 +188,51 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
     (err) => err instanceof OperatingBundleValidationError && err.code === 'UNKNOWN_FIELD'
   );
 
+  const boundaryInputDiverged = loadExample();
+  boundaryInputDiverged.subgraphs['slice:release-promotion'].inputs[0].schema = 'completely-different.v99';
+  assert.throws(
+    () => bloodEvaluateOperatingBundle(boundaryInputDiverged),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'PORT_COMPATIBILITY_MISMATCH'
+  );
+
+  const parentSubInputMismatch = loadExample();
+  parentSubInputMismatch.subgraphs['slice:release-promotion'].inputs[0].schema = 'completely-different.v99';
+  parentSubInputMismatch.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:source-control'
+  ).inputs[0].schema = 'completely-different.v99';
+  assert.throws(
+    () => bloodEvaluateOperatingBundle(parentSubInputMismatch),
+    (err) =>
+      err instanceof OperatingBundleValidationError &&
+      err.code === 'PORT_COMPATIBILITY_MISMATCH' &&
+      /does not match subgraph/.test(err.message)
+  );
+
+  const parentSubOutputMismatch = loadExample();
+  parentSubOutputMismatch.subgraphs['slice:release-promotion'].outputs[0].schema = 'completely-different.v99';
+  parentSubOutputMismatch.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).outputs[0].schema = 'completely-different.v99';
+  assert.throws(
+    () => bloodEvaluateOperatingBundle(parentSubOutputMismatch),
+    (err) =>
+      err instanceof OperatingBundleValidationError &&
+      err.code === 'PORT_COMPATIBILITY_MISMATCH' &&
+      /does not match subgraph/.test(err.message)
+  );
+
+  const edgeSchemaMismatch = loadExample();
+  edgeSchemaMismatch.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:release-ci'
+  ).outputs[0].schema = 'incompatible_verification.v99';
+  assert.throws(
+    () => bloodEvaluateOperatingBundle(edgeSchemaMismatch),
+    (err) =>
+      err instanceof OperatingBundleValidationError &&
+      err.code === 'PORT_COMPATIBILITY_MISMATCH' &&
+      /incompatible input port/.test(err.message)
+  );
+
   const example = loadExample();
   const zoom = bloodZoomOperatingBundle(example, { zoomPath: ['node:release-promotion-slice'] });
   assert.equal(zoom.level, 'subgraph');

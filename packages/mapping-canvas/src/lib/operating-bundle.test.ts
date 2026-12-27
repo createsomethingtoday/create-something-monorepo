@@ -19,13 +19,25 @@ import {
 
 function makeController(initial: CanvasDocument = createDocument()) {
   let document = initial;
-  let bundleState: { bundle: typeof RELEASE_PROMOTION_EXAMPLE_BUNDLE | null; baseline: typeof RELEASE_PROMOTION_EXAMPLE_BUNDLE | null; zoomPath: string[] } = {
+  let bundleState: {
+    bundle: typeof RELEASE_PROMOTION_EXAMPLE_BUNDLE | null;
+    baseline: typeof RELEASE_PROMOTION_EXAMPLE_BUNDLE | null;
+    zoomPath: string[];
+    appliedDocumentId: string | null;
+  } = {
     bundle: null,
     baseline: null,
-    zoomPath: []
+    zoomPath: [],
+    appliedDocumentId: null
   };
   return {
     read: () => document,
+    setPreviewBundle: (bundle: typeof RELEASE_PROMOTION_EXAMPLE_BUNDLE) => {
+      bundleState = { ...bundleState, bundle, baseline: bundle, zoomPath: [], appliedDocumentId: null };
+    },
+    switchDocument: (next: CanvasDocument) => {
+      document = next;
+    },
     getState: () => ({ document, selectedIds: [], tool: 'select' as const, canUndo: false, canRedo: false }),
     applyOperations: async (operations: Parameters<typeof applyCanvasOperations>[1]) => {
       const before = document;
@@ -38,7 +50,9 @@ function makeController(initial: CanvasDocument = createDocument()) {
     setTool: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
-    reset: vi.fn(),
+    reset: vi.fn(async () => {
+      document = createDocument();
+    }),
     animate: vi.fn(),
     getOperatingBundleState: () => bundleState,
     setOperatingBundleState: (next: typeof bundleState) => { bundleState = next; }
@@ -160,6 +174,63 @@ describe('Draw operating bundle adapter & WebMCP tools', () => {
       })
     ).rejects.toThrow(/draw_load_operating_bundle.*REPLACE CANVAS/);
     expect(controller.read()).toEqual(initial);
+  });
+
+  it('binds draw_zoom_operating_bundle authorization to the document where the bundle was applied', async () => {
+    const keepNote = {
+      id: 'existing-note',
+      kind: 'note' as const,
+      createdAt: '2026-12-26T00:00:00.000Z',
+      x: 0,
+      y: 0,
+      width: 180,
+      height: 100,
+      text: 'Keep me'
+    };
+    // 1. Preview-only bundle (appliedDocumentId === null) must not authorize replacing an existing drawing.
+    const previewDoc = { ...createDocument(), objects: [keepNote] };
+    const previewController = makeController(previewDoc);
+    previewController.setPreviewBundle(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    const previewTools = createDrawWebMcpTools(previewController);
+    const previewZoom = previewTools.find((t) => t.name === 'draw_zoom_operating_bundle')!;
+    await expect(previewZoom.execute({ zoomPath: ['node:release-promotion-slice'] })).rejects.toThrow(
+      /draw_load_operating_bundle.*REPLACE CANVAS/
+    );
+    expect(previewController.read()).toEqual(previewDoc);
+
+    // 2. Switching to another non-empty document or resetting invalidates prior authorization.
+    const controller = makeController();
+    const tools = createDrawWebMcpTools(controller);
+    const loadTool = tools.find((t) => t.name === 'draw_load_operating_bundle')!;
+    const zoomTool = tools.find((t) => t.name === 'draw_zoom_operating_bundle')!;
+    const resetTool = tools.find((t) => t.name === 'draw_reset')!;
+    const replaceTool = tools.find((t) => t.name === 'draw_replace_canvas')!;
+
+    await loadTool.execute({ bundle: RELEASE_PROMOTION_EXAMPLE_BUNDLE });
+    const otherDoc = { ...createDocument(), objects: [keepNote] };
+    controller.switchDocument(otherDoc);
+    await expect(zoomTool.execute({ zoomPath: ['node:release-promotion-slice'] })).rejects.toThrow(
+      /draw_load_operating_bundle.*REPLACE CANVAS/
+    );
+    expect(controller.read()).toEqual(otherDoc);
+
+    await loadTool.execute({ bundle: RELEASE_PROMOTION_EXAMPLE_BUNDLE, confirmation: 'REPLACE CANVAS' });
+    await resetTool.execute({ confirmation: 'RESET CANVAS' });
+    const postResetDoc = { ...controller.read(), objects: [keepNote] };
+    controller.switchDocument(postResetDoc);
+    await expect(zoomTool.execute({ zoomPath: ['node:release-promotion-slice'] })).rejects.toThrow(
+      /draw_load_operating_bundle.*REPLACE CANVAS/
+    );
+    expect(controller.read()).toEqual(postResetDoc);
+
+    // 3. Replacing the canvas with draw_replace_canvas revokes bundle zoom authorization.
+    await loadTool.execute({ bundle: RELEASE_PROMOTION_EXAMPLE_BUNDLE, confirmation: 'REPLACE CANVAS' });
+    await replaceTool.execute({ objects: [keepNote], title: 'Manual replacement', confirmation: 'REPLACE CANVAS' });
+    const replacedDoc = controller.read();
+    await expect(zoomTool.execute({ zoomPath: ['node:release-promotion-slice'] })).rejects.toThrow(
+      /draw_load_operating_bundle.*REPLACE CANVAS/
+    );
+    expect(controller.read()).toEqual(replacedDoc);
   });
 
   it('preserves protected violation flags and rejects malformed workflows under Blood Wasm', () => {

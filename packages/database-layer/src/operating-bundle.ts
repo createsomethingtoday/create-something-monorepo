@@ -889,29 +889,45 @@ function parseGraphSpec(value: unknown, path: string): OperatingBundleGraphSpec 
     if (!targetNode) {
       throw new OperatingBundleValidationError('UNKNOWN_REF', `${path}.edges.${edge.id}.target`, `Unknown target node "${edge.target}".`);
     }
-    if (edge.sourcePort !== undefined && !(sourceNode.outputs ?? []).some((port) => port.id === edge.sourcePort)) {
+    const sourcePortObj =
+      edge.sourcePort !== undefined
+        ? (sourceNode.outputs ?? []).find((port) => port.id === edge.sourcePort)
+        : undefined;
+    if (edge.sourcePort !== undefined && !sourcePortObj) {
       throw new OperatingBundleValidationError(
         'INVALID_PORT_BINDING',
         `${path}.edges.${edge.id}.sourcePort`,
         `Port "${edge.sourcePort}" does not exist on source node "${sourceNode.id}" outputs.`
       );
     }
-    if (edge.targetPort !== undefined && !(targetNode.inputs ?? []).some((port) => port.id === edge.targetPort)) {
+    const targetPortObj =
+      edge.targetPort !== undefined
+        ? (targetNode.inputs ?? []).find((port) => port.id === edge.targetPort)
+        : undefined;
+    if (edge.targetPort !== undefined && !targetPortObj) {
       throw new OperatingBundleValidationError(
         'INVALID_PORT_BINDING',
         `${path}.edges.${edge.id}.targetPort`,
         `Port "${edge.targetPort}" does not exist on target node "${targetNode.id}" inputs.`
       );
     }
+    if (sourcePortObj && targetPortObj && sourcePortObj.schema !== targetPortObj.schema) {
+      throw new OperatingBundleValidationError(
+        'PORT_COMPATIBILITY_MISMATCH',
+        `${path}.edges.${edge.id}`,
+        `Edge "${edge.id}" connects output port "${edge.sourcePort}" (schema "${sourcePortObj.schema}") to incompatible input port "${edge.targetPort}" (schema "${targetPortObj.schema}").`
+      );
+    }
   }
   const inputs = parsePorts(row.inputs, `${path}.inputs`);
   const outputs = parsePorts(row.outputs, `${path}.outputs`);
-  const inputPortIds = new Set(inputs.map((port) => port.id));
-  const outputPortIds = new Set(outputs.map((port) => port.id));
+  const inputPortsById = new Map(inputs.map((port) => [port.id, port]));
+  const outputPortsById = new Map(outputs.map((port) => [port.id, port]));
   const boundaryBindings = parseBoundaryBindings(row.boundaryBindings, `${path}.boundaryBindings`);
   if (boundaryBindings?.inputs) {
     for (const binding of boundaryBindings.inputs) {
-      if (!inputPortIds.has(binding.portId)) {
+      const boundaryPort = inputPortsById.get(binding.portId);
+      if (!boundaryPort) {
         throw new OperatingBundleValidationError(
           'INVALID_PORT_BINDING',
           `${path}.boundaryBindings.inputs`,
@@ -919,18 +935,27 @@ function parseGraphSpec(value: unknown, path: string): OperatingBundleGraphSpec 
         );
       }
       const targetNode = nodeMap.get(binding.targetNodeId);
-      if (!targetNode || !(targetNode.inputs ?? []).some((port) => port.id === binding.targetPortId)) {
+      const innerPort = (targetNode?.inputs ?? []).find((port) => port.id === binding.targetPortId);
+      if (!targetNode || !innerPort) {
         throw new OperatingBundleValidationError(
           'INVALID_PORT_BINDING',
           `${path}.boundaryBindings.inputs`,
           `Unknown inner target "${binding.targetNodeId}.${binding.targetPortId}".`
         );
       }
+      if (boundaryPort.schema !== innerPort.schema) {
+        throw new OperatingBundleValidationError(
+          'PORT_COMPATIBILITY_MISMATCH',
+          `${path}.boundaryBindings.inputs`,
+          `Boundary input port "${binding.portId}" schema "${boundaryPort.schema}" does not match inner port "${binding.targetNodeId}.${binding.targetPortId}" schema "${innerPort.schema}".`
+        );
+      }
     }
   }
   if (boundaryBindings?.outputs) {
     for (const binding of boundaryBindings.outputs) {
-      if (!outputPortIds.has(binding.portId)) {
+      const boundaryPort = outputPortsById.get(binding.portId);
+      if (!boundaryPort) {
         throw new OperatingBundleValidationError(
           'INVALID_PORT_BINDING',
           `${path}.boundaryBindings.outputs`,
@@ -938,11 +963,19 @@ function parseGraphSpec(value: unknown, path: string): OperatingBundleGraphSpec 
         );
       }
       const sourceNode = nodeMap.get(binding.sourceNodeId);
-      if (!sourceNode || !(sourceNode.outputs ?? []).some((port) => port.id === binding.sourcePortId)) {
+      const innerPort = (sourceNode?.outputs ?? []).find((port) => port.id === binding.sourcePortId);
+      if (!sourceNode || !innerPort) {
         throw new OperatingBundleValidationError(
           'INVALID_PORT_BINDING',
           `${path}.boundaryBindings.outputs`,
           `Unknown inner source "${binding.sourceNodeId}.${binding.sourcePortId}".`
+        );
+      }
+      if (boundaryPort.schema !== innerPort.schema) {
+        throw new OperatingBundleValidationError(
+          'PORT_COMPATIBILITY_MISMATCH',
+          `${path}.boundaryBindings.outputs`,
+          `Boundary output port "${binding.portId}" schema "${boundaryPort.schema}" does not match inner port "${binding.sourceNodeId}.${binding.sourcePortId}" schema "${innerPort.schema}".`
         );
       }
     }
@@ -1238,23 +1271,41 @@ export function parseOperatingBundle(input: unknown): OperatingBundleV1 {
             `Unknown subgraph "${node.subgraphRef}".`
           );
         }
-        const subInputIds = new Set((target.inputs ?? []).map((port) => port.id));
-        const subOutputIds = new Set((target.outputs ?? []).map((port) => port.id));
+        const subInputsById = new Map((target.inputs ?? []).map((port) => [port.id, port]));
+        const subOutputsById = new Map((target.outputs ?? []).map((port) => [port.id, port]));
         for (const port of node.inputs ?? []) {
-          if (port.required !== false && !subInputIds.has(port.id)) {
+          const subPort = subInputsById.get(port.id);
+          if (!subPort) {
+            if (port.required !== false) {
+              throw new OperatingBundleValidationError(
+                'PORT_COMPATIBILITY_MISMATCH',
+                `${label}.nodes.${node.id}.inputs.${port.id}`,
+                `Required input port "${port.id}" is missing from subgraph "${node.subgraphRef}" boundary inputs.`
+              );
+            }
+          } else if (subPort.schema !== port.schema) {
             throw new OperatingBundleValidationError(
               'PORT_COMPATIBILITY_MISMATCH',
               `${label}.nodes.${node.id}.inputs.${port.id}`,
-              `Required input port "${port.id}" is missing from subgraph "${node.subgraphRef}" boundary inputs.`
+              `Input port "${port.id}" schema "${port.schema}" does not match subgraph "${node.subgraphRef}" boundary input schema "${subPort.schema}".`
             );
           }
         }
         for (const port of node.outputs ?? []) {
-          if (port.required !== false && !subOutputIds.has(port.id)) {
+          const subPort = subOutputsById.get(port.id);
+          if (!subPort) {
+            if (port.required !== false) {
+              throw new OperatingBundleValidationError(
+                'PORT_COMPATIBILITY_MISMATCH',
+                `${label}.nodes.${node.id}.outputs.${port.id}`,
+                `Required output port "${port.id}" is missing from subgraph "${node.subgraphRef}" boundary outputs.`
+              );
+            }
+          } else if (subPort.schema !== port.schema) {
             throw new OperatingBundleValidationError(
               'PORT_COMPATIBILITY_MISMATCH',
               `${label}.nodes.${node.id}.outputs.${port.id}`,
-              `Required output port "${port.id}" is missing from subgraph "${node.subgraphRef}" boundary outputs.`
+              `Output port "${port.id}" schema "${port.schema}" does not match subgraph "${node.subgraphRef}" boundary output schema "${subPort.schema}".`
             );
           }
         }
@@ -2289,13 +2340,17 @@ export function resolveOperatingBundleZoom(
 
   const alignmentIssues: string[] = [];
   if (parentNode && currentLevel === 'subgraph') {
-    const subIn = new Set((currentGraph.inputs ?? []).map((p) => p.id));
-    const subOut = new Set((currentGraph.outputs ?? []).map((p) => p.id));
+    const subIn = new Map((currentGraph.inputs ?? []).map((p) => [p.id, p]));
+    const subOut = new Map((currentGraph.outputs ?? []).map((p) => [p.id, p]));
     for (const p of parentNode.inputs ?? []) {
-      if (!subIn.has(p.id)) alignmentIssues.push(`Input port "${p.id}" on ${parentNode.id} is not exposed on ${currentRefId}`);
+      const sp = subIn.get(p.id);
+      if (!sp) alignmentIssues.push(`Input port "${p.id}" on ${parentNode.id} is not exposed on ${currentRefId}`);
+      else if (sp.schema !== p.schema) alignmentIssues.push(`Input port "${p.id}" schema "${p.schema}" on ${parentNode.id} does not match "${sp.schema}" on ${currentRefId}`);
     }
     for (const p of parentNode.outputs ?? []) {
-      if (!subOut.has(p.id)) alignmentIssues.push(`Output port "${p.id}" on ${parentNode.id} is not exposed on ${currentRefId}`);
+      const sp = subOut.get(p.id);
+      if (!sp) alignmentIssues.push(`Output port "${p.id}" on ${parentNode.id} is not exposed on ${currentRefId}`);
+      else if (sp.schema !== p.schema) alignmentIssues.push(`Output port "${p.id}" schema "${p.schema}" on ${parentNode.id} does not match "${sp.schema}" on ${currentRefId}`);
     }
   }
   const boundInputs = new Set((currentGraph.boundaryBindings?.inputs ?? []).map((b) => b.portId));

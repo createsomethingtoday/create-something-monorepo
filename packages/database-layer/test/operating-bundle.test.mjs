@@ -151,6 +151,57 @@ test('parser rejects subgraph cycles, invalid port bindings, and incompatible pa
   );
 });
 
+test('parser rejects port schema mismatches on parent/subgraph boundaries, boundary bindings, and edges', () => {
+  // Codex exact reproduction: subgraph boundary input schema diverged from parent & inner node.
+  const boundaryInputDiverged = loadExample();
+  boundaryInputDiverged.subgraphs['slice:release-promotion'].inputs[0].schema = 'completely-different.v99';
+  assert.throws(
+    () => parseOperatingBundle(boundaryInputDiverged),
+    (err) => err instanceof OperatingBundleValidationError && err.code === 'PORT_COMPATIBILITY_MISMATCH'
+  );
+
+  // Internally consistent subgraph whose boundary input schema mismatches parent node.
+  const parentSubInputMismatch = loadExample();
+  parentSubInputMismatch.subgraphs['slice:release-promotion'].inputs[0].schema = 'completely-different.v99';
+  parentSubInputMismatch.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:source-control'
+  ).inputs[0].schema = 'completely-different.v99';
+  assert.throws(
+    () => parseOperatingBundle(parentSubInputMismatch),
+    (err) =>
+      err instanceof OperatingBundleValidationError &&
+      err.code === 'PORT_COMPATIBILITY_MISMATCH' &&
+      /does not match subgraph/.test(err.message)
+  );
+
+  // Internally consistent subgraph whose boundary output schema mismatches parent node.
+  const parentSubOutputMismatch = loadExample();
+  parentSubOutputMismatch.subgraphs['slice:release-promotion'].outputs[0].schema = 'completely-different.v99';
+  parentSubOutputMismatch.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).outputs[0].schema = 'completely-different.v99';
+  assert.throws(
+    () => parseOperatingBundle(parentSubOutputMismatch),
+    (err) =>
+      err instanceof OperatingBundleValidationError &&
+      err.code === 'PORT_COMPATIBILITY_MISMATCH' &&
+      /does not match subgraph/.test(err.message)
+  );
+
+  // Edge connecting incompatible output/input port schemas.
+  const edgeSchemaMismatch = loadExample();
+  edgeSchemaMismatch.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:release-ci'
+  ).outputs[0].schema = 'incompatible_verification.v99';
+  assert.throws(
+    () => parseOperatingBundle(edgeSchemaMismatch),
+    (err) =>
+      err instanceof OperatingBundleValidationError &&
+      err.code === 'PORT_COMPATIBILITY_MISMATCH' &&
+      /incompatible input port/.test(err.message)
+  );
+});
+
 test('tampered execution_evidence_graph.v0.1 digest fails closed', () => {
   const tampered = loadExample();
   const baseGraph = {

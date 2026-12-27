@@ -380,9 +380,9 @@ fn parse_edge(v: std.json.Value, path: str) -> BundleEdge fails { BundleError } 
     }
 }
 
-fn node_has_port(ports: [Port], id: str) -> bool {
-    for p in ports { if p.id == id { return true } }
-    false
+pub fn find_port(ports: [Port], id: str) -> Option<Port> {
+    for p in ports { if p.id == id { return .Some(p.clone()) } }
+    .None
 }
 
 fn parse_graph_spec(v: std.json.Value, path: str) -> GraphSpec fails { BundleError } {
@@ -429,14 +429,23 @@ fn parse_graph_spec(v: std.json.Value, path: str) -> GraphSpec fails { BundleErr
         let .Some(tidx) = node_map.lookup(edge.target) else {
             fail make_err("UNKNOWN_REF", "${path}.edges.${edge.id}.target", "Unknown target node \"${edge.target}\".")
         }
-        if edge.source_port is .Some(sp) {
-            if !node_has_port(nodes[sidx].outputs.view_of(), sp) {
+        let src_port: Option<Port> = if edge.source_port is .Some(sp) {
+            let .Some(found) = find_port(nodes[sidx].outputs.view_of(), sp) else {
                 fail make_err("INVALID_PORT_BINDING", "${path}.edges.${edge.id}.sourcePort", "Port \"${sp}\" does not exist on source node \"${edge.source}\" outputs.")
             }
-        }
-        if edge.target_port is .Some(tp) {
-            if !node_has_port(nodes[tidx].inputs.view_of(), tp) {
+            .Some(move found)
+        } else { .None }
+        let tgt_port: Option<Port> = if edge.target_port is .Some(tp) {
+            let .Some(found) = find_port(nodes[tidx].inputs.view_of(), tp) else {
                 fail make_err("INVALID_PORT_BINDING", "${path}.edges.${edge.id}.targetPort", "Port \"${tp}\" does not exist on target node \"${edge.target}\" inputs.")
+            }
+            .Some(move found)
+        } else { .None }
+        if src_port is .Some(sp_obj) {
+            if tgt_port is .Some(tp_obj) {
+                if sp_obj.schema != tp_obj.schema {
+                    fail make_err("PORT_COMPATIBILITY_MISMATCH", "${path}.edges.${edge.id}", "Edge \"${edge.id}\" connects output port \"${sp_obj.id}\" (schema \"${sp_obj.schema}\") to incompatible input port \"${tp_obj.id}\" (schema \"${tp_obj.schema}\").")
+                }
             }
         }
         edges.push(move edge)
@@ -444,10 +453,6 @@ fn parse_graph_spec(v: std.json.Value, path: str) -> GraphSpec fails { BundleErr
 
     let inputs = parse_ports(v, "inputs", path)?
     let outputs = parse_ports(v, "outputs", path)?
-    let input_ids = Set.new<str>()
-    for p in inputs { input_ids.insert(p.id.clone()) }
-    let output_ids = Set.new<str>()
-    for p in outputs { output_ids.insert(p.id.clone()) }
 
     let input_bindings = Vec.new<BoundaryInputBinding>()
     let output_bindings = Vec.new<BoundaryOutputBinding>()
@@ -465,14 +470,17 @@ fn parse_graph_spec(v: std.json.Value, path: str) -> GraphSpec fails { BundleErr
                 let pid = req_nonempty_str(obj, "portId", ip)?
                 let tid = req_nonempty_str(obj, "targetNodeId", ip)?
                 let tpid = req_nonempty_str(obj, "targetPortId", ip)?
-                if !input_ids.contains(pid) {
+                let .Some(bport) = find_port(inputs.view_of(), pid) else {
                     fail make_err("INVALID_PORT_BINDING", "${bpath}.inputs", "Unknown boundary input port \"${pid}\".")
                 }
                 let .Some(tidx) = node_map.lookup(tid) else {
                     fail make_err("INVALID_PORT_BINDING", "${bpath}.inputs", "Unknown inner target \"${tid}.${tpid}\".")
                 }
-                if !node_has_port(nodes[tidx].inputs.view_of(), tpid) {
+                let .Some(iport) = find_port(nodes[tidx].inputs.view_of(), tpid) else {
                     fail make_err("INVALID_PORT_BINDING", "${bpath}.inputs", "Unknown inner target \"${tid}.${tpid}\".")
+                }
+                if bport.schema != iport.schema {
+                    fail make_err("PORT_COMPATIBILITY_MISMATCH", "${bpath}.inputs", "Boundary input port \"${pid}\" schema \"${bport.schema}\" does not match inner port \"${tid}.${tpid}\" schema \"${iport.schema}\".")
                 }
                 input_bindings.push(BoundaryInputBinding { port_id: move pid, target_node_id: move tid, target_port_id: move tpid })
             }
@@ -487,14 +495,17 @@ fn parse_graph_spec(v: std.json.Value, path: str) -> GraphSpec fails { BundleErr
                 let sid = req_nonempty_str(obj, "sourceNodeId", op)?
                 let spid = req_nonempty_str(obj, "sourcePortId", op)?
                 let pid = req_nonempty_str(obj, "portId", op)?
-                if !output_ids.contains(pid) {
+                let .Some(bport) = find_port(outputs.view_of(), pid) else {
                     fail make_err("INVALID_PORT_BINDING", "${bpath}.outputs", "Unknown boundary output port \"${pid}\".")
                 }
                 let .Some(sidx) = node_map.lookup(sid) else {
                     fail make_err("INVALID_PORT_BINDING", "${bpath}.outputs", "Unknown inner source \"${sid}.${spid}\".")
                 }
-                if !node_has_port(nodes[sidx].outputs.view_of(), spid) {
+                let .Some(iport) = find_port(nodes[sidx].outputs.view_of(), spid) else {
                     fail make_err("INVALID_PORT_BINDING", "${bpath}.outputs", "Unknown inner source \"${sid}.${spid}\".")
+                }
+                if bport.schema != iport.schema {
+                    fail make_err("PORT_COMPATIBILITY_MISMATCH", "${bpath}.outputs", "Boundary output port \"${pid}\" schema \"${bport.schema}\" does not match inner port \"${sid}.${spid}\" schema \"${iport.schema}\".")
                 }
                 output_bindings.push(BoundaryOutputBinding { source_node_id: move sid, source_port_id: move spid, port_id: move pid })
             }
@@ -703,12 +714,20 @@ fn validate_graph_refs(
                 fail make_err("UNKNOWN_REF", "${label}.nodes.${node.id}.subgraphRef", "Unknown subgraph \"${sref}\".")
             }
             for port in node.inputs {
-                if port.required && !node_has_port(target.inputs.view_of(), port.id) {
+                if find_port(target.inputs.view_of(), port.id) is .Some(sub_port) {
+                    if sub_port.schema != port.schema {
+                        fail make_err("PORT_COMPATIBILITY_MISMATCH", "${label}.nodes.${node.id}.inputs.${port.id}", "Input port \"${port.id}\" schema \"${port.schema}\" does not match subgraph \"${sref}\" boundary input schema \"${sub_port.schema}\".")
+                    }
+                } else if port.required {
                     fail make_err("PORT_COMPATIBILITY_MISMATCH", "${label}.nodes.${node.id}.inputs.${port.id}", "Required input port \"${port.id}\" is missing from subgraph \"${sref}\" boundary inputs.")
                 }
             }
             for port in node.outputs {
-                if port.required && !node_has_port(target.outputs.view_of(), port.id) {
+                if find_port(target.outputs.view_of(), port.id) is .Some(sub_port) {
+                    if sub_port.schema != port.schema {
+                        fail make_err("PORT_COMPATIBILITY_MISMATCH", "${label}.nodes.${node.id}.outputs.${port.id}", "Output port \"${port.id}\" schema \"${port.schema}\" does not match subgraph \"${sref}\" boundary output schema \"${sub_port.schema}\".")
+                    }
+                } else if port.required {
                     fail make_err("PORT_COMPATIBILITY_MISMATCH", "${label}.nodes.${node.id}.outputs.${port.id}", "Required output port \"${port.id}\" is missing from subgraph \"${sref}\" boundary outputs.")
                 }
             }
