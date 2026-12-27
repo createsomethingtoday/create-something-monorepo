@@ -1383,11 +1383,12 @@ export function operatingBundleToOntologyModules(bundle: OperatingBundleV1): Ont
       relation: edge.relation,
       ...(edge.evidence !== undefined ? { evidence: edge.evidence } : {})
     }));
-    // Emit explicit cross-boundary containment edges so ontology:plan propagates across zoom levels.
+    // Emit explicit cross-boundary containment and output-dependency edges so ontology:plan propagates in both directions across zoom levels.
     for (const node of graph.nodes) {
       if (!node.subgraphRef) continue;
       const targetGraph = subgraphs[node.subgraphRef];
       if (!targetGraph) continue;
+      const rootSet = new Set(targetGraph.rootNodeIds);
       for (const subRootId of targetGraph.rootNodeIds) {
         edges.push({
           id: `edge:contains:${node.id}:${subRootId}`,
@@ -1395,6 +1396,34 @@ export function operatingBundleToOntologyModules(bundle: OperatingBundleV1): Ont
           target: subRootId,
           relation: 'contains',
           evidence: `subgraphRef:${node.subgraphRef}`
+        });
+      }
+      const boundInTargets = [
+        ...new Set(
+          (targetGraph.boundaryBindings?.inputs ?? [])
+            .map((ib) => ib.targetNodeId)
+            .filter((tid) => !rootSet.has(tid))
+        )
+      ].sort();
+      for (const tid of boundInTargets) {
+        edges.push({
+          id: `edge:boundary-input:${node.id}:${tid}`,
+          source: node.id,
+          target: tid,
+          relation: 'contains',
+          evidence: `boundaryInput:${node.subgraphRef}`
+        });
+      }
+      const boundOutSources = [
+        ...new Set((targetGraph.boundaryBindings?.outputs ?? []).map((ob) => ob.sourceNodeId))
+      ].sort();
+      for (const sid of boundOutSources) {
+        edges.push({
+          id: `edge:boundary-output:${node.id}:${sid}`,
+          source: node.id,
+          target: sid,
+          relation: 'depends_on',
+          evidence: `boundaryOutput:${node.subgraphRef}`
         });
       }
     }

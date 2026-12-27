@@ -16,15 +16,6 @@ fn has_evidence_val(v: std.json.Value) -> bool {
     }
 }
 
-fn ascii_lower(s: str) -> str {
-    let b = std.bytes.Bytes.with_capacity(s.len())
-    for i in 0u64..s.len() {
-        let c = s.byte(i)
-        if c >= 65u8 && c <= 90u8 { b.push_byte(c + 32u8) } else { b.push_byte(c) }
-    }
-    try { std.bytes.Bytes.into_str(move b)? } catch { std.Malformed { .. } => s.clone() }
-}
-
 fn matcher_satisfied(actual: Option<std.json.Value>, matcher: std.json.Value) -> bool {
     let .Some(av) = actual else { return false }
     let .Some(actual_str) = av.as_str() else { return false }
@@ -32,11 +23,11 @@ fn matcher_satisfied(actual: Option<std.json.Value>, matcher: std.json.Value) ->
     let .Some(vals) = matcher.get_view("values") else { return false }
     if !vals.is_array() { return false }
     if kind == "contains_case_insensitive" {
-        let lower = ascii_lower(actual_str)
+        let lower = unicode_lower(actual_str)
         for i in 0u64..vals.len() {
             if vals.at_view(i) is .Some(item) {
                 if item.as_str() is .Some(s) {
-                    if lower.contains(ascii_lower(s)) { return true }
+                    if lower.contains(unicode_lower(s)) { return true }
                 }
             }
         }

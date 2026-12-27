@@ -898,11 +898,13 @@ fn graph_to_ontology_module(graph: GraphSpec, subgraphs: Map<str, GraphSpec>) ->
             evidence: e.evidence.clone(),
         })
     }
-    // Emit cross-boundary containment edges so ontology:plan propagates across zoom levels.
+    // Emit cross-boundary containment and output-dependency edges so ontology:plan propagates in both directions across zoom levels.
     for n in graph.nodes {
         if n.subgraph_ref is .Some(sref) {
             if subgraphs.lookup(sref) is .Some(target) {
+                let root_set = Set.new<str>()
                 for sroot in target.root_node_ids {
+                    root_set.insert(sroot.clone())
                     edges.push(OntologyEdge {
                         id: "edge:contains:${n.id}:${sroot}",
                         source: n.id.clone(),
@@ -910,6 +912,38 @@ fn graph_to_ontology_module(graph: GraphSpec, subgraphs: Map<str, GraphSpec>) ->
                         relation: "contains",
                         has_evidence: true,
                         evidence: "subgraphRef:${sref}",
+                    })
+                }
+                let bound_in_targets = Vec.new<str>()
+                for ib in target.input_bindings {
+                    if !root_set.contains(ib.target_node_id) {
+                        push_unique_str(mut bound_in_targets, ib.target_node_id)
+                    }
+                }
+                sort_strs(mut bound_in_targets)
+                for tid in bound_in_targets {
+                    edges.push(OntologyEdge {
+                        id: "edge:boundary-input:${n.id}:${tid}",
+                        source: n.id.clone(),
+                        target: tid.clone(),
+                        relation: "contains",
+                        has_evidence: true,
+                        evidence: "boundaryInput:${sref}",
+                    })
+                }
+                let bound_out_sources = Vec.new<str>()
+                for ob in target.output_bindings {
+                    push_unique_str(mut bound_out_sources, ob.source_node_id)
+                }
+                sort_strs(mut bound_out_sources)
+                for sid in bound_out_sources {
+                    edges.push(OntologyEdge {
+                        id: "edge:boundary-output:${n.id}:${sid}",
+                        source: n.id.clone(),
+                        target: sid.clone(),
+                        relation: "depends_on",
+                        has_evidence: true,
+                        evidence: "boundaryOutput:${sref}",
                     })
                 }
             }

@@ -423,6 +423,46 @@ test "policy-gate change on protected node triggers impact and protected violati
     assert rewired_plan.protected_violations.len() == 1u64
 }
 
+test "nested bound output change propagates back to owning wrapper and external protected consumer" {
+    let with_consumer = minimal_bundle_json()
+        .replace(
+            "\"edges\": [],",
+            "\"edges\": [{\"id\": \"edge:consumer-dep\", \"source\": \"node:consumer\", \"target\": \"node:a\", \"relation\": \"depends_on\"}],",
+        )
+        .replace(
+            "\"evidenceGraphRef\": \"ev:1\"\n          }\n        ],",
+            "\"evidenceGraphRef\": \"ev:1\"\n          },\n          {\"id\": \"node:consumer\", \"title\": \"External Consumer\", \"owner\": \"ops\", \"path\": \"consumer\", \"tier\": \"Automation\", \"surface\": \"worker\", \"gate\": \"wait\", \"protected\": true}\n        ],",
+        )
+    let base = parse_bundle(with_consumer)?
+    let changed = parse_bundle(with_consumer.replace("\"owner\": \"mgr\",", "\"owner\": \"other-mgr\","))?
+    let empty = Vec.new<str>()
+    let plan = plan_bundle_change(base, changed, empty.view_of(), true)?
+    assert plan.requires_review == true
+    assert plan.protected_contracts_satisfied == false
+    assert plan.affected_node_ids.contains("node:a")
+    assert plan.affected_node_ids.contains("node:consumer")
+    let saw_consumer = false
+    for v in plan.protected_violations {
+        if v.id == "node:consumer" { saw_consumer = true }
+    }
+    assert saw_consumer == true
+}
+
+test "unicode_lower matches non-ASCII case-insensitive evidence matchers" {
+    assert unicode_lower("RÉUSSI") == "réussi"
+    assert unicode_lower("ÜBER-ΠΡΟΓΡΑΜΜΑ") == "über-προγραμμα"
+    let with_matcher = minimal_bundle_json()
+        .replace(
+            "\"requiredEvidence\": [\"sha\"], \"receipt\": {\"requiredFields\": [\"id\"]}}",
+            "\"requiredEvidence\": [\"sha\"], \"requiredEvidenceMatchers\": {\"sha\": {\"kind\": \"contains_case_insensitive\", \"values\": [\"réussi\"]}}, \"receipt\": {\"requiredFields\": [\"id\"]}}",
+        )
+        .replace("\"evidence\": {\"sha\": \"abc\"}", "\"evidence\": {\"sha\": \"RÉUSSI-001\"}")
+    let ev = evaluate_bundle(parse_bundle(with_matcher)?, "blood_native")?
+    assert ev.verification == "simulated"
+    assert ev.passed_count == 3u64
+    assert ev.failed_count == 0u64
+}
+
 test "workflow zoom target preserves owning node token and uses per-workflow verification" {
     let base_bundle = parse_bundle(minimal_bundle_json())?
     let base_ev = evaluate_bundle(base_bundle, "blood_native")?

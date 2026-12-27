@@ -359,6 +359,51 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.ok(rewirePlan.affectedNodeIds.includes('node:production-deployer'));
   assert.ok(rewirePlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
 
+  // Blood Wasm propagates bound inner output changes back to owning wrapper and external protected consumer.
+  const withConsumer = loadExample();
+  withConsumer.root.nodes.push({
+    id: 'node:external-consumer',
+    title: 'External Protected Consumer',
+    owner: 'platform-lead',
+    path: 'consumer',
+    tier: 'Automation',
+    surface: 'worker',
+    status: 'mapped',
+    gate: 'wait',
+    protected: true
+  });
+  withConsumer.root.edges.push({
+    id: 'edge:root:consumer-depends-on-slice',
+    source: 'node:external-consumer',
+    target: 'node:release-promotion-slice',
+    relation: 'depends_on'
+  });
+  const innerChanged = structuredClone(withConsumer);
+  innerChanged.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).owner = 'other-release-owner';
+  const upPlan = bloodPlanOperatingBundleChange(withConsumer, innerChanged);
+  assert.equal(upPlan.requiresReview, true);
+  assert.equal(upPlan.protectedContractsSatisfied, false);
+  assert.ok(upPlan.affectedNodeIds.includes('node:release-promotion-slice'));
+  assert.ok(upPlan.affectedNodeIds.includes('node:external-consumer'));
+  assert.ok(upPlan.protectedViolations.some((v) => v.id === 'node:external-consumer'));
+
+  // Blood Wasm Unicode case-insensitive matcher matches JS/workflow-compiler (RÉUSSI vs réussi).
+  const unicodeBundle = loadExample();
+  const verifyAction = unicodeBundle.workflows['wf:release-promotion'].definition.actions.find(
+    (a) => a.id === 'verify_release'
+  );
+  verifyAction.requiredEvidenceMatchers = {
+    test_receipt: { kind: 'contains_case_insensitive', values: ['réussi'] }
+  };
+  unicodeBundle.workflows['wf:release-promotion'].cases.cases[0].evidence.test_receipt =
+    'RÉUSSI-release-001';
+  const unicodeEval = bloodEvaluateOperatingBundle(unicodeBundle);
+  assert.equal(unicodeEval.verification, 'simulated');
+  assert.equal(unicodeEval.simulation.passedCount, 3);
+  assert.equal(unicodeEval.simulation.failedCount, 0);
+
   // Blood Wasm workflow zoom uses per-workflow verification (untested workflow stays unverified).
   const multiWf = loadExample();
   const untestedDef = structuredClone(multiWf.workflows['wf:release-promotion'].definition);

@@ -374,6 +374,39 @@ test('browser planner matches Node ontology planner across zoom boundaries and f
     assert.ok(plan.affectedNodeIds.includes('node:production-deployer'));
     assert.ok(plan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
   }
+
+  // Nested bound-output change must propagate back through wrapper to protected root-level consumer.
+  const withConsumer = loadExample();
+  withConsumer.root.nodes.push({
+    id: 'node:external-consumer',
+    title: 'External Protected Consumer',
+    owner: 'platform-lead',
+    path: 'consumer',
+    tier: 'Automation',
+    surface: 'worker',
+    status: 'mapped',
+    gate: 'wait',
+    protected: true
+  });
+  withConsumer.root.edges.push({
+    id: 'edge:root:consumer-depends-on-slice',
+    source: 'node:external-consumer',
+    target: 'node:release-promotion-slice',
+    relation: 'depends_on'
+  });
+  const innerChanged = structuredClone(withConsumer);
+  innerChanged.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).owner = 'other-release-owner';
+  const nodeUpPlan = planOperatingBundleChange(withConsumer, innerChanged);
+  const browserUpPlan = planOperatingBundleChangeBrowser(withConsumer, innerChanged);
+  for (const plan of [nodeUpPlan, browserUpPlan]) {
+    assert.equal(plan.requiresReview, true);
+    assert.equal(plan.protectedContractsSatisfied, false);
+    assert.ok(plan.affectedNodeIds.includes('node:release-promotion-slice'));
+    assert.ok(plan.affectedNodeIds.includes('node:external-consumer'));
+    assert.ok(plan.protectedViolations.some((v) => v.id === 'node:external-consumer'));
+  }
 });
 
 test('workflow zoom preserves owning node token/ports and uses per-workflow verification', () => {
