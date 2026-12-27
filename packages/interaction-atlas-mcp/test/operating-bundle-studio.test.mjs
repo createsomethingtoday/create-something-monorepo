@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { createSession } from '../dist/studio/store.js';
 import { startStudioServer } from '../dist/studio/server.js';
@@ -212,6 +214,20 @@ test('Atlas Studio serves operating-bundle example, import, live plan/simulate, 
       (o) => o.kind === 'note' && o.id === 'ob-node-node:production-deployer'
     );
     assert.ok(deployerNote && deployerNote.text.includes('[PROTECTED VIOLATION]'));
+
+    // Atlas CLI bundle-check exits non-zero when workflow simulation fails even without --baseline.
+    const failingReplay = structuredClone(example);
+    failingReplay.workflows['wf:release-promotion'].cases.cases[0].expectedOutcome = 'blocked';
+    const failPath = path.join(root, 'failing-replay.json');
+    await writeFile(failPath, JSON.stringify(failingReplay), 'utf8');
+    const cliPath = fileURLToPath(new URL('../dist/studio/cli.js', import.meta.url));
+    const cliResult = spawnSync('node', [cliPath, 'bundle-check', '--file', failPath], {
+      encoding: 'utf8'
+    });
+    assert.equal(cliResult.status, 1);
+    const cliParsed = JSON.parse(cliResult.stdout);
+    assert.equal(cliParsed.evaluation.simulation.allPassed, false);
+    assert.equal(cliParsed.evaluation.simulation.failedCount, 1);
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

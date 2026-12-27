@@ -339,7 +339,11 @@ async function main(): Promise<void> {
           2
         )
       );
-      if (result.plan && !result.plan.protectedContractsSatisfied) {
+      if (
+        (result.plan && !result.plan.protectedContractsSatisfied) ||
+        !result.evaluation.simulation.allPassed ||
+        result.evaluation.simulation.failedCount > 0
+      ) {
         process.exitCode = 1;
       }
       return;
