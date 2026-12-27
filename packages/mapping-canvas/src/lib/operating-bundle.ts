@@ -90,6 +90,7 @@ export function evaluateDrawOperatingBundle(
       })
     : null;
 
+  const wfByRef = new Map(simulation.workflows.map((wf) => [wf.workflowRef, wf]));
   const verification =
     simulation.workflows.length > 0 && simulation.passedCount > 0 && simulation.allPassed
       ? 'simulated'
@@ -98,7 +99,13 @@ export function evaluateDrawOperatingBundle(
   const allGraphs = [bundle.root, ...Object.values(bundle.subgraphs ?? {})];
   for (const graph of allGraphs) {
     for (const node of graph.nodes) {
-      nodeVerification[node.id] = verification;
+      let stage: OperatingBundleEvaluationSummary['verification'] = verification;
+      if (node.workflowRef) {
+        const wf = wfByRef.get(node.workflowRef);
+        stage =
+          wf && wf.compiled && wf.allPassed && wf.passedCount > 0 ? 'simulated' : 'unverified';
+      }
+      nodeVerification[node.id] = stage;
     }
   }
   const unresolved: string[] = [];

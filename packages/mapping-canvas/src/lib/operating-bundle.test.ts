@@ -12,6 +12,7 @@ import { createDrawWebMcpTools } from './webmcp';
 import {
   RELEASE_PROMOTION_EXAMPLE_BUNDLE,
   evaluateDrawOperatingBundle,
+  isDrawOperatingBundleBloodActive,
   isOperatingBundleJson,
   operatingBundleDrawNodeId,
   projectBundleToDrawDocument
@@ -95,6 +96,31 @@ describe('Draw operating bundle adapter & WebMCP tools', () => {
     expect(evaluated.plan?.requiresReview).toBe(true);
     expect(evaluated.plan?.protectedContractsSatisfied).toBe(false);
     expect(evaluated.plan?.protectedViolations.some((v) => v.id === 'node:production-deployer')).toBe(true);
+  });
+
+  it('computes fallback node verification per workflow before Wasm loads', () => {
+    expect(isDrawOperatingBundleBloodActive()).toBe(false);
+    const multiWf = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    const untestedDef = structuredClone(multiWf.workflows!['wf:release-promotion'].definition);
+    untestedDef.workflowId = 'software.release.untested';
+    multiWf.workflows!['wf:untested'] = { id: 'wf:untested', definition: untestedDef };
+    multiWf.subgraphs!['slice:release-promotion'].nodes.find(
+      (n) => n.id === 'node:production-deployer'
+    )!.workflowRef = 'wf:untested';
+
+    const evaluated = evaluateDrawOperatingBundle(multiWf, {
+      zoomPath: ['node:release-promotion-slice']
+    });
+    expect(evaluated.evaluation.simulation.engine).toBe('browser_preview');
+    expect(evaluated.evaluation.verification).toBe('simulated');
+    expect(evaluated.evaluation.nodeVerification['node:release-ci']).toBe('simulated');
+    expect(evaluated.evaluation.nodeVerification['node:production-deployer']).toBe('unverified');
+    expect(
+      evaluated.zoom.nodes.find((n) => n.id === 'node:production-deployer')?.verification
+    ).toBe('unverified');
+    expect(evaluated.zoom.nodes.find((n) => n.id === 'node:release-ci')?.verification).toBe(
+      'simulated'
+    );
   });
 
   it('supports load, zoom, and read-only evaluate WebMCP tools with replace confirmation guard', async () => {

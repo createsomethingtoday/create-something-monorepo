@@ -383,6 +383,17 @@ test "policy-gate change on protected node triggers impact and protected violati
     assert plan.changed_node_ids.contains("node:prod")
     assert plan.affected_node_ids.contains("node:prod")
     assert plan.protected_violations.len() == 1u64
+
+    let wf_weakened_json = minimal_bundle_json().replace(
+        "\"autonomy\": \"approval_required\", \"approval\": {\"required\": true, \"owner\": \"mgr\"}",
+        "\"autonomy\": \"auto_allow\"",
+    )
+    let wf_plan = plan_bundle_change(base, parse_bundle(wf_weakened_json)?, empty.view_of(), true)?
+    assert wf_plan.requires_review == true
+    assert wf_plan.protected_contracts_satisfied == false
+    assert wf_plan.changed_node_ids.contains("node:ci")
+    assert wf_plan.affected_node_ids.contains("node:prod")
+    assert wf_plan.protected_violations.len() == 1u64
 }
 
 test "workflow zoom target preserves owning node token and uses per-workflow verification" {

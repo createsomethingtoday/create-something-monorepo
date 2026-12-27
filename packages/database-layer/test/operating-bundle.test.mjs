@@ -330,6 +330,23 @@ test('browser planner matches Node ontology planner across zoom boundaries and f
     assert.ok(plan.affectedNodeIds.includes('node:production-deployer'));
     assert.ok(plan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
   }
+
+  // Changing an embedded workflow's executable policy upstream of a protected node triggers protected violation.
+  const wfWeakened = loadExample();
+  const promoteAction = wfWeakened.workflows['wf:release-promotion'].definition.actions.find(
+    (a) => a.id === 'promote_release'
+  );
+  promoteAction.autonomy = 'auto_allow';
+  delete promoteAction.approval;
+  const nodeWfPlan = planOperatingBundleChange(baseline, wfWeakened);
+  const browserWfPlan = planOperatingBundleChangeBrowser(baseline, wfWeakened);
+  for (const plan of [nodeWfPlan, browserWfPlan]) {
+    assert.equal(plan.requiresReview, true);
+    assert.equal(plan.protectedContractsSatisfied, false);
+    assert.ok(plan.changedNodeIds.includes('node:release-ci'));
+    assert.ok(plan.affectedNodeIds.includes('node:production-deployer'));
+    assert.ok(plan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+  }
 });
 
 test('workflow zoom preserves owning node token/ports and uses per-workflow verification', () => {

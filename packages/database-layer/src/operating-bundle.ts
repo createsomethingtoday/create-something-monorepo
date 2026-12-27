@@ -1484,7 +1484,18 @@ function collectPolicyGateChangedNodes(
   const nextSigs = new Map<string, string>();
   const recordNodes = (graph: OperatingBundleGraphSpec, out: Map<string, string>) => {
     for (const node of graph.nodes) {
-      out.set(node.id, `${node.gate}|${node.protected ? '1' : '0'}`);
+      out.set(
+        node.id,
+        canonicalOperatingBundleJson({
+          gate: node.gate,
+          protected: Boolean(node.protected),
+          workflowRef: node.workflowRef ?? null,
+          subgraphRef: node.subgraphRef ?? null,
+          evidenceGraphRef: node.evidenceGraphRef ?? null,
+          inputs: node.inputs ?? [],
+          outputs: node.outputs ?? []
+        })
+      );
     }
   };
   recordNodes(baseline.root, baseSigs);
@@ -1500,14 +1511,31 @@ function collectPolicyGateChangedNodes(
     }
   }
 
+  const baseGraphs = [baseline.root, ...Object.values(baseline.subgraphs ?? {})];
+  const nextGraphs = [proposed.root, ...Object.values(proposed.subgraphs ?? {})];
+
+  const allWorkflowKeys = new Set<string>([
+    ...Object.keys(baseline.workflows ?? {}),
+    ...Object.keys(proposed.workflows ?? {})
+  ]);
+  for (const wfKey of allWorkflowKeys) {
+    const leftWf = baseline.workflows?.[wfKey] ?? null;
+    const rightWf = proposed.workflows?.[wfKey] ?? null;
+    if (canonicalOperatingBundleJson(leftWf) !== canonicalOperatingBundleJson(rightWf)) {
+      for (const g of [...baseGraphs, ...nextGraphs]) {
+        for (const n of g.nodes) {
+          if (n.workflowRef === wfKey) changed.add(n.id);
+        }
+      }
+    }
+  }
+
   const gateSig = (gate: OperatingBundlePolicyGate | undefined) =>
     gate ? canonicalOperatingBundleJson(gate) : 'none';
   if (gateSig(baseline.root.policyGate) !== gateSig(proposed.root.policyGate)) {
     for (const rid of baseline.root.rootNodeIds) changed.add(rid);
     for (const rid of proposed.root.rootNodeIds) changed.add(rid);
   }
-  const baseGraphs = [baseline.root, ...Object.values(baseline.subgraphs ?? {})];
-  const nextGraphs = [proposed.root, ...Object.values(proposed.subgraphs ?? {})];
   for (const [key, bsg] of Object.entries(baseline.subgraphs ?? {})) {
     const nsg = proposed.subgraphs?.[key];
     if (!nsg) continue;

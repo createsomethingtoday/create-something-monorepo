@@ -272,6 +272,20 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.ok(gatePlan.changedNodeIds.includes('node:production-deployer'));
   assert.ok(gatePlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
 
+  // Blood Wasm embedded workflow change upstream of a protected node triggers protected violation.
+  const wfWeakened = loadExample();
+  const promoteAction = wfWeakened.workflows['wf:release-promotion'].definition.actions.find(
+    (a) => a.id === 'promote_release'
+  );
+  promoteAction.autonomy = 'auto_allow';
+  delete promoteAction.approval;
+  const wfPlan = bloodPlanOperatingBundleChange(example, wfWeakened);
+  assert.equal(wfPlan.requiresReview, true);
+  assert.equal(wfPlan.protectedContractsSatisfied, false);
+  assert.ok(wfPlan.changedNodeIds.includes('node:release-ci'));
+  assert.ok(wfPlan.affectedNodeIds.includes('node:production-deployer'));
+  assert.ok(wfPlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+
   // Blood Wasm workflow zoom uses per-workflow verification (untested workflow stays unverified).
   const multiWf = loadExample();
   const untestedDef = structuredClone(multiWf.workflows['wf:release-promotion'].definition);

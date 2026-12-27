@@ -973,10 +973,79 @@ fn policy_gate_signature(pg: Option<PolicyGate>) -> str {
     std.bytes.Bytes.into_str_lossy(move b)
 }
 
+fn ports_signature(ports: [Port]) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(91u8)
+    for i in 0u64..ports.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let p = ports[i]
+        b.push_str("{\"evidenceKey\":")
+        if p.evidence_key is .Some(ek) { push_json_str(mut b, ek) } else { b.push_str("null") }
+        b.push_str(",\"id\":")
+        push_json_str(mut b, p.id)
+        b.push_str(",\"label\":")
+        push_json_str(mut b, p.label)
+        b.push_str(",\"required\":")
+        if p.required { b.push_str("true") } else { b.push_str("false") }
+        b.push_str(",\"schema\":")
+        push_json_str(mut b, p.schema)
+        b.push_byte(125u8)
+    }
+    b.push_byte(93u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+fn workflow_entry_signature(entry: WorkflowEntry) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"cases\":")
+    if entry.cases is .Some(c) { b.push_str(canonical_json(c)) } else { b.push_str("null") }
+    b.push_str(",\"definition\":")
+    b.push_str(canonical_json(entry.definition))
+    b.push_str(",\"inputs\":[")
+    for i in 0u64..entry.input_bindings.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let ib = entry.input_bindings[i]
+        b.push_str("{\"evidenceKey\":")
+        if ib.evidence_key is .Some(ek) { push_json_str(mut b, ek) } else { b.push_str("null") }
+        b.push_str(",\"objectOrEventId\":")
+        push_json_str(mut b, ib.object_or_event_id)
+        b.push_str(",\"portId\":")
+        push_json_str(mut b, ib.port_id)
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"outputs\":[")
+    for i in 0u64..entry.output_bindings.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let ob = entry.output_bindings[i]
+        b.push_str("{\"actionId\":")
+        push_json_str(mut b, ob.action_id)
+        b.push_str(",\"portId\":")
+        push_json_str(mut b, ob.port_id)
+        b.push_str(",\"receiptField\":")
+        if ob.receipt_field is .Some(rf) { push_json_str(mut b, rf) } else { b.push_str("null") }
+        b.push_byte(125u8)
+    }
+    b.push_str("]}")
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
 fn record_node_policy_sigs(graph: GraphSpec, mut out: Map<str, str>) {
     for n in graph.nodes {
         let prot_flag = if n.is_protected { "1" } else { "0" }
-        out.insert(n.id.clone(), "${n.gate}|${prot_flag}")
+        let wf = n.workflow_ref ?? ""
+        let sg = n.subgraph_ref ?? ""
+        let ev = n.evidence_graph_ref ?? ""
+        let ins = ports_signature(n.inputs.view_of())
+        let outs = ports_signature(n.outputs.view_of())
+        out.insert(n.id.clone(), "${n.gate}|${prot_flag}|${wf}|${sg}|${ev}|${ins}|${outs}")
+    }
+}
+
+fn collect_workflow_owners(graph: GraphSpec, wf_key: str, mut out: Vec<str>) {
+    for n in graph.nodes {
+        if n.workflow_ref is .Some(wref) {
+            if wref == wf_key { push_unique_str(mut out, n.id) }
+        }
     }
 }
 
@@ -1009,6 +1078,32 @@ fn collect_policy_gate_changed_nodes(baseline: OperatingBundle, proposed: Operat
         let l = base_sigs.get(k) ?? ""
         if next_sigs.lookup(k) is .Some(r) {
             if l != r { push_unique_str(mut changed, k) }
+        }
+    }
+
+    let all_wf_keys = Set.new<str>()
+    for k in baseline.workflow_keys { all_wf_keys.insert(k.clone()) }
+    for k in proposed.workflow_keys { all_wf_keys.insert(k.clone()) }
+    for wf_key in all_wf_keys.items_view() {
+        let bsig = if baseline.workflows.lookup(wf_key) is .Some(bwf) {
+            workflow_entry_signature(bwf)
+        } else { "none" }
+        let nsig = if proposed.workflows.lookup(wf_key) is .Some(nwf) {
+            workflow_entry_signature(nwf)
+        } else { "none" }
+        if bsig != nsig {
+            collect_workflow_owners(baseline.root, wf_key, mut changed)
+            collect_workflow_owners(proposed.root, wf_key, mut changed)
+            for sk in baseline.subgraph_keys {
+                if baseline.subgraphs.lookup(sk) is .Some(sg) {
+                    collect_workflow_owners(sg, wf_key, mut changed)
+                }
+            }
+            for sk in proposed.subgraph_keys {
+                if proposed.subgraphs.lookup(sk) is .Some(sg) {
+                    collect_workflow_owners(sg, wf_key, mut changed)
+                }
+            }
         }
     }
 
