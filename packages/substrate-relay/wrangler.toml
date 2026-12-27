@@ -1,0 +1,42 @@
+# Substrate Relay Worker
+# Zero-knowledge WebSocket relay and pairing control plane for Substrate Blood
+# device-to-device tunnels and the native SwiftUI iOS companion app.
+#
+name = "substrate-relay"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+account_id = "9645bd52e640b8a4f40a3a55ff1dd75a"
+
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "relay.createsomething.space", custom_domain = true }]
+
+[vars]
+ENVIRONMENT = "production"
+IDENTITY_ISSUER = "https://id.createsomething.space"
+IDENTITY_AUDIENCE = "substrate-blood"
+ALLOW_ANY_AUTHENTICATED = "false"
+ALLOWED_EMAILS = "micah@createsomething.io"
+#
+# Configure APNs push gateway secrets when enabling Phase 3 live iOS pushes:
+# APNS_TEAM_ID = ""
+# APNS_KEY_ID = ""
+# APNS_PRIVATE_KEY_P8 = "" (wrangler secret put APNS_PRIVATE_KEY_P8)
+APNS_TOPIC = "agency.createsomething.substrate.mobile"
+APNS_SANDBOX = "true" # set "false" for production App Store / TestFlight builds
+
+[[durable_objects.bindings]]
+name = "DEVICE_REGISTRY"
+class_name = "DeviceRegistryDO"
+
+[[durable_objects.bindings]]
+name = "PAIRING_INBOX"
+class_name = "PairingInboxDO"
+
+[[durable_objects.bindings]]
+name = "HOST_RELAY"
+class_name = "HostRelayDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceRegistryDO", "PairingInboxDO", "HostRelayDO"]

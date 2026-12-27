@@ -1,0 +1,3 @@
+"SUBSTRATE_TURN_COMPLETED" = "Your reply is ready.";
+"SUBSTRATE_NEEDS_APPROVAL" = "A request needs your approval.";
+"SUBSTRATE_TURN_FAILED" = "A task could not finish.";
