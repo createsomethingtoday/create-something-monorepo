@@ -350,3 +350,21 @@ test "parser rejects port schema mismatches on edges, boundary bindings, and par
     let got_edge = try { let _ = parse_bundle(edge_mismatch)?; "" } catch { BundleError { code, .. } => code }
     assert got_edge == "PORT_COMPATIBILITY_MISMATCH"
 }
+
+test "malformed replay cases fail validation instead of counting as passing expectations" {
+    let null_case = minimal_bundle_json().replace(
+        "\"cases\": [\n              {\"caseId\": \"c1\", \"title\": \"Pass\", \"initialState\": \"cand\", \"actionId\": \"verify\", \"actorId\": \"bot\", \"evidence\": {\"sha\": \"abc\"}, \"approvals\": [], \"expectedOutcome\": \"pass\", \"expectedState\": \"ver\"},\n              {\"caseId\": \"c2\", \"title\": \"Wait\", \"initialState\": \"ver\", \"actionId\": \"promote\", \"actorId\": \"mgr\", \"evidence\": {\"sha\": \"abc\"}, \"approvals\": [], \"expectedOutcome\": \"approval_required\", \"expectedState\": \"ver\"},\n              {\"caseId\": \"c3\", \"title\": \"Stop\", \"initialState\": \"cand\", \"actionId\": \"bypass\", \"actorId\": \"mgr\", \"evidence\": {\"sha\": \"abc\"}, \"approvals\": [], \"expectedOutcome\": \"blocked\", \"expectedState\": \"cand\"}\n            ]",
+        "\"cases\": [null]",
+    )
+    let ev_null = evaluate_bundle(parse_bundle(null_case)?, "blood_native")?
+    assert ev_null.verification == "unverified"
+    assert ev_null.passed_count == 0u64
+    assert ev_null.workflows[0u64].compiled == false
+    assert ev_null.workflows[0u64].cases.len() == 0u64
+
+    let empty_obj_case = null_case.replace("\"cases\": [null]", "\"cases\": [{}]")
+    let ev_empty = evaluate_bundle(parse_bundle(empty_obj_case)?, "blood_native")?
+    assert ev_empty.verification == "unverified"
+    assert ev_empty.passed_count == 0u64
+    assert ev_empty.workflows[0u64].compiled == false
+}

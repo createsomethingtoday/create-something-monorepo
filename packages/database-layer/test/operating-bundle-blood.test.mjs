@@ -233,6 +233,18 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
       /incompatible input port/.test(err.message)
   );
 
+  // Malformed replay cases ([null], [{}]) must fail validation instead of promoting to simulated.
+  for (const badCases of [[null], [{}]]) {
+    const malformedCases = loadExample();
+    malformedCases.workflows['wf:release-promotion'].cases.cases = badCases;
+    const malformedEval = bloodEvaluateOperatingBundle(malformedCases);
+    assert.equal(malformedEval.verification, 'unverified');
+    assert.equal(malformedEval.simulation.passedCount, 0);
+    assert.equal(malformedEval.simulation.allPassed, false);
+    assert.equal(malformedEval.simulation.workflows[0].compiled, false);
+    assert.equal(malformedEval.simulation.workflows[0].cases.length, 0);
+  }
+
   const example = loadExample();
   const zoom = bloodZoomOperatingBundle(example, { zoomPath: ['node:release-promotion-slice'] });
   assert.equal(zoom.level, 'subgraph');

@@ -102,6 +102,53 @@ test('Atlas Studio serves operating-bundle example, import, live plan/simulate, 
     assert.ok(evaluated.plan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
     assert.equal(evaluated.evaluation.simulation.allPassed, true);
 
+    // Navigating zoom with an unapplied candidate preserves the candidate's plan and protected violation
+    // without mutating the persisted session operating bundle.
+    const candidateZoomRes = await fetch(
+      `${baseUrl}/api/sessions/${encodeURIComponent(session.id)}/operating-bundle/evaluate`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          bundle: proposed,
+          zoomPath: ['node:release-promotion-slice'],
+          apply: false
+        })
+      }
+    );
+    assert.equal(candidateZoomRes.status, 200);
+    const candidateZoom = await candidateZoomRes.json();
+    assert.equal(candidateZoom.zoom.level, 'subgraph');
+    assert.equal(candidateZoom.plan.protectedContractsSatisfied, false);
+    assert.ok(
+      candidateZoom.plan.protectedViolations.some((v) => v.id === 'node:production-deployer')
+    );
+    assert.equal(
+      candidateZoom.zoom.nodes.find((n) => n.id === 'node:release-ci').owner,
+      'security-review'
+    );
+    assert.equal(
+      candidateZoom.zoom.nodes.find((n) => n.id === 'node:production-deployer').protectedViolation,
+      true
+    );
+
+    // Malformed replay cases ([null]) must fail validation instead of promoting to simulated.
+    const badReplay = structuredClone(example);
+    badReplay.workflows['wf:release-promotion'].cases.cases = [null];
+    const badReplayRes = await fetch(
+      `${baseUrl}/api/sessions/${encodeURIComponent(session.id)}/operating-bundle/evaluate`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ bundle: badReplay, apply: false })
+      }
+    );
+    assert.equal(badReplayRes.status, 200);
+    const badReplayEval = await badReplayRes.json();
+    assert.equal(badReplayEval.evaluation.verification, 'unverified');
+    assert.equal(badReplayEval.evaluation.simulation.passedCount, 0);
+    assert.equal(badReplayEval.evaluation.simulation.workflows[0].compiled, false);
+
     // Recursive zoom across subgraph and workflow levels.
     const sliceRes = await fetch(
       `${baseUrl}/api/sessions/${encodeURIComponent(session.id)}/operating-bundle/zoom?path=${encodeURIComponent('node:release-promotion-slice')}`

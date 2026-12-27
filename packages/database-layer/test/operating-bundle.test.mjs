@@ -419,6 +419,38 @@ test('workflow-less and case-less bundles remain unverified rather than simulate
   assert.equal(resNoCases.evaluation.verification, 'unverified');
   assert.equal(resNoCases.evaluation.nodeVerification['node:release-ci'], 'unverified');
   assert.ok(Object.values(resNoCases.evaluation.nodeVerification).every((stage) => stage === 'unverified'));
+
+  // Malformed replay cases ([null], [{}], bad expectedOutcome) must fail validation rather than passing.
+  for (const badCases of [
+    [null],
+    [{}],
+    [
+      {
+        caseId: 'c1',
+        title: 'Bad outcome',
+        initialState: 'candidate',
+        actionId: 'verify_release',
+        actorId: 'release-runtime',
+        evidence: {},
+        approvals: [],
+        expectedOutcome: 'maybe',
+        expectedState: 'candidate'
+      }
+    ]
+  ]) {
+    const malformed = loadExample();
+    malformed.workflows['wf:release-promotion'].cases.cases = badCases;
+    const sim = simulateOperatingBundleWorkflowsBrowser(parseOperatingBundle(malformed));
+    assert.equal(sim.allPassed, false);
+    assert.equal(sim.passedCount, 0);
+    assert.equal(sim.workflows[0].compiled, false);
+    assert.equal(sim.workflows[0].cases.length, 0);
+
+    const evaluated = evaluateOperatingBundle(malformed);
+    assert.equal(evaluated.evaluation.verification, 'unverified');
+    assert.equal(evaluated.evaluation.simulation.passedCount, 0);
+    assert.equal(evaluated.evaluation.simulation.workflows[0].compiled, false);
+  }
 });
 
 test('operating-bundle CLI check and zoom return clean JSON output', () => {

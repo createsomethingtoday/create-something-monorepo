@@ -2239,6 +2239,7 @@ function AtlasStudio(): React.ReactElement {
   const [databaseView, setDatabaseView] = useState<DatabasePanelView>('records');
   const [bundlePanelOpen, setBundlePanelOpen] = useState(false);
   const [bundleJson, setBundleJson] = useState('');
+  const [bundleCandidate, setBundleCandidate] = useState<unknown | null>(null);
   const [bundleBusy, setBundleBusy] = useState(false);
   const [bundleError, setBundleError] = useState<string | null>(null);
   const [bundleEvaluation, setBundleEvaluation] = useState<OperatingBundleEvaluationSummary | null>(
@@ -2682,6 +2683,7 @@ function AtlasStudio(): React.ReactElement {
       }>(`/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle`);
       if (state.bundle) {
         setBundleJson(JSON.stringify(state.bundle, null, 2));
+        setBundleCandidate(null);
         setBundleEvaluation(state.evaluation);
         setBundlePlan(state.plan);
         setBundleZoom(state.zoom);
@@ -2711,6 +2713,7 @@ function AtlasStudio(): React.ReactElement {
             };
         const result = await requestJson<{
           session?: AtlasSession;
+          bundle?: unknown;
           evaluation: OperatingBundleEvaluationSummary;
           plan: OperatingBundlePlanResult | null;
           zoom: OperatingBundleZoomFrame;
@@ -2720,6 +2723,7 @@ function AtlasStudio(): React.ReactElement {
           body: JSON.stringify(body)
         });
         if (result.session) applySession(result.session, 'local');
+        setBundleCandidate(options.apply ? null : (result.bundle ?? parsed));
         setBundleEvaluation(result.evaluation);
         setBundlePlan(result.plan);
         setBundleZoom(result.zoom);
@@ -2728,8 +2732,10 @@ function AtlasStudio(): React.ReactElement {
         } else if (options.apply) {
           setBundleZoomCanvas(null);
         }
-        if (result.plan?.affectedNodeIds.length) {
+        if (result.plan) {
           setActiveNodeIds(new Set(result.plan.affectedNodeIds));
+        } else if (options.apply) {
+          setActiveNodeIds(new Set());
         }
       } catch (cause) {
         setBundleError(cause instanceof Error ? cause.message : String(cause));
@@ -2745,17 +2751,44 @@ function AtlasStudio(): React.ReactElement {
       setBundleBusy(true);
       setBundleError(null);
       try {
-        const query = path.length ? `?path=${encodeURIComponent(path.join(','))}` : '';
-        const result = await requestJson<{
-          frame: OperatingBundleZoomFrame;
-          canvas: { nodes: AtlasCanvasNode[]; edges: AtlasCanvasEdge[] };
-          evaluation: OperatingBundleEvaluationSummary;
-          plan: OperatingBundlePlanResult | null;
-        }>(`/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/zoom${query}`);
-        setBundleZoom(result.frame);
-        setBundleEvaluation(result.evaluation);
-        setBundlePlan(result.plan);
-        setBundleZoomCanvas(path.length > 0 ? result.canvas : null);
+        if (bundleCandidate !== null) {
+          const result = await requestJson<{
+            bundle?: unknown;
+            evaluation: OperatingBundleEvaluationSummary;
+            plan: OperatingBundlePlanResult | null;
+            zoom: OperatingBundleZoomFrame;
+            canvas: { nodes: AtlasCanvasNode[]; edges: AtlasCanvasEdge[] };
+          }>(`/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/evaluate`, {
+            method: 'POST',
+            body: JSON.stringify({
+              bundle: bundleCandidate,
+              zoomPath: path,
+              apply: false
+            })
+          });
+          setBundleZoom(result.zoom);
+          setBundleEvaluation(result.evaluation);
+          setBundlePlan(result.plan);
+          setBundleZoomCanvas(path.length > 0 ? result.canvas : null);
+          if (result.plan) {
+            setActiveNodeIds(new Set(result.plan.affectedNodeIds));
+          }
+        } else {
+          const query = path.length ? `?path=${encodeURIComponent(path.join(','))}` : '';
+          const result = await requestJson<{
+            frame: OperatingBundleZoomFrame;
+            canvas: { nodes: AtlasCanvasNode[]; edges: AtlasCanvasEdge[] };
+            evaluation: OperatingBundleEvaluationSummary;
+            plan: OperatingBundlePlanResult | null;
+          }>(`/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/zoom${query}`);
+          setBundleZoom(result.frame);
+          setBundleEvaluation(result.evaluation);
+          setBundlePlan(result.plan);
+          setBundleZoomCanvas(path.length > 0 ? result.canvas : null);
+          if (result.plan) {
+            setActiveNodeIds(new Set(result.plan.affectedNodeIds));
+          }
+        }
         setSelectedNodeId(null);
         setFastFitRequest((value) => value + 1);
       } catch (cause) {
@@ -2764,7 +2797,7 @@ function AtlasStudio(): React.ReactElement {
         setBundleBusy(false);
       }
     },
-    [sessionId]
+    [bundleCandidate, sessionId]
   );
 
   const zoomSelectedNode = useCallback(

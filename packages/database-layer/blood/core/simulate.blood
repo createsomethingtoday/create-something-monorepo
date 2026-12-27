@@ -185,6 +185,117 @@ priv fn collect_unique_ids(def: std.json.Value, key: str, require_nonempty: bool
     (move ids, .None)
 }
 
+fn is_valid_expected_outcome(o: str) -> bool {
+    o == "pass" || o == "approval_required" || o == "blocked"
+}
+
+fn replay_key_allowed(k: str, allowed: [str]) -> bool {
+    for a in allowed { if a == k { return true } }
+    false
+}
+
+fn validate_replay_manifest(manifest: std.json.Value, workflow_id: str) -> Option<str> {
+    if !manifest.is_object() {
+        return .Some("Replay manifest must be an object.")
+    }
+    let allowed_manifest = ["schemaVersion", "workflowId", "cases"]
+    for k in obj_keys(manifest) {
+        if !replay_key_allowed(k, allowed_manifest) {
+            return .Some("Replay manifest contains unknown field \"${k}\".")
+        }
+    }
+    let .Some(sv) = req_wf_str(manifest, "schemaVersion") else {
+        return .Some("Replay manifest is missing schemaVersion.")
+    }
+    if sv != "workflow_replay_manifest.v0.1" {
+        return .Some("Expected workflow_replay_manifest.v0.1; received \"${sv}\".")
+    }
+    let .Some(m_wf) = req_wf_str(manifest, "workflowId") else {
+        return .Some("Replay manifest is missing workflowId.")
+    }
+    if m_wf != workflow_id {
+        return .Some("Replay manifest workflowId \"${m_wf}\" does not match \"${workflow_id}\".")
+    }
+    let .Some(carr) = manifest.get_view("cases") else {
+        return .Some("Replay manifest is missing cases array.")
+    }
+    if !carr.is_array() {
+        return .Some("Replay manifest \"cases\" must be an array.")
+    }
+    let allowed_case = [
+        "caseId", "title", "initialState", "actionId", "actorId",
+        "evidence", "approvals", "expectedOutcome", "expectedState"
+    ]
+    let seen_case_ids = Set.new<str>()
+    for i in 0u64..carr.len() {
+        let idx = std.text.show(i)
+        let .Some(cv) = carr.at_view(i) else {
+            return .Some("Replay case[${idx}] is missing.")
+        }
+        if !cv.is_object() {
+            return .Some("Replay case[${idx}] must be an object.")
+        }
+        let c = cv.to_owned()
+        for k in obj_keys(c) {
+            if !replay_key_allowed(k, allowed_case) {
+                return .Some("Replay case[${idx}] contains unknown field \"${k}\".")
+            }
+        }
+        let .Some(cid) = req_wf_str(c, "caseId") else {
+            return .Some("Replay case[${idx}].caseId must be a non-empty string.")
+        }
+        if seen_case_ids.contains(cid) {
+            return .Some("Duplicate replay caseId \"${cid}\".")
+        }
+        seen_case_ids.insert(move cid)
+        if req_wf_str(c, "title").is_none() {
+            return .Some("Replay case[${idx}].title must be a non-empty string.")
+        }
+        if req_wf_str(c, "initialState").is_none() {
+            return .Some("Replay case[${idx}].initialState must be a non-empty string.")
+        }
+        if req_wf_str(c, "actionId").is_none() {
+            return .Some("Replay case[${idx}].actionId must be a non-empty string.")
+        }
+        if req_wf_str(c, "actorId").is_none() {
+            return .Some("Replay case[${idx}].actorId must be a non-empty string.")
+        }
+        let .Some(ev_val) = c.get_view("evidence") else {
+            return .Some("Replay case[${idx}].evidence must be an object.")
+        }
+        if !ev_val.is_object() {
+            return .Some("Replay case[${idx}].evidence must be an object.")
+        }
+        let .Some(ap_val) = c.get_view("approvals") else {
+            return .Some("Replay case[${idx}].approvals must be an array of strings.")
+        }
+        if !ap_val.is_array() {
+            return .Some("Replay case[${idx}].approvals must be an array of strings.")
+        }
+        for j in 0u64..ap_val.len() {
+            let .Some(av) = ap_val.at_view(j) else {
+                return .Some("Replay case[${idx}].approvals[${std.text.show(j)}] must be a non-empty string.")
+            }
+            let .Some(s) = av.as_str() else {
+                return .Some("Replay case[${idx}].approvals[${std.text.show(j)}] must be a non-empty string.")
+            }
+            if s.trim().len() == 0u64 {
+                return .Some("Replay case[${idx}].approvals[${std.text.show(j)}] must be a non-empty string.")
+            }
+        }
+        let .Some(exp_out) = req_wf_str(c, "expectedOutcome") else {
+            return .Some("Replay case[${idx}].expectedOutcome must be pass, approval_required, or blocked.")
+        }
+        if !is_valid_expected_outcome(exp_out) {
+            return .Some("Replay case[${idx}].expectedOutcome \"${exp_out}\" is invalid.")
+        }
+        if req_wf_str(c, "expectedState").is_none() {
+            return .Some("Replay case[${idx}].expectedState must be a non-empty string.")
+        }
+    }
+    .None
+}
+
 fn validate_workflow_definition(def: std.json.Value) -> Option<str> {
     let .Some(sv) = req_wf_str(def, "schemaVersion") else {
         return .Some("Workflow definition is missing schemaVersion.")
@@ -413,10 +524,9 @@ pub fn simulate_workflows(bundle: OperatingBundle) -> (Vec<WorkflowSimulation>, 
             err_msg = move reason
             wf_failed = 1u64
         } else if entry.cases is .Some(manifest) {
-            let m_wf = if manifest.get_view("workflowId") is .Some(mv) { mv.as_str() ?? "" } else { "" }
-            if m_wf != workflow_id {
+            if validate_replay_manifest(manifest, workflow_id) is .Some(merr) {
                 compiled = false
-                err_msg = "Replay manifest workflowId \"${m_wf}\" does not match \"${workflow_id}\"."
+                err_msg = move merr
                 wf_failed = 1u64
             } else if manifest.get_view("cases") is .Some(carr) && carr.is_array() {
                 for i in 0u64..carr.len() {

@@ -1756,6 +1756,78 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
   return null;
 }
 
+const WORKFLOW_REPLAY_OUTCOMES = new Set(['pass', 'approval_required', 'blocked']);
+const REPLAY_MANIFEST_KEYS = new Set(['schemaVersion', 'workflowId', 'cases']);
+const REPLAY_CASE_KEYS = new Set([
+  'caseId',
+  'title',
+  'initialState',
+  'actionId',
+  'actorId',
+  'evidence',
+  'approvals',
+  'expectedOutcome',
+  'expectedState'
+]);
+
+function validateReplayManifestBrowser(manifest: unknown, workflowId: string): string | null {
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    return 'Replay manifest must be an object.';
+  }
+  const row = manifest as Record<string, unknown>;
+  for (const key of Object.keys(row)) {
+    if (!REPLAY_MANIFEST_KEYS.has(key)) {
+      return `Replay manifest contains unknown field "${key}".`;
+    }
+  }
+  if (!nonEmptyStr(row.schemaVersion)) {
+    return 'Replay manifest is missing schemaVersion.';
+  }
+  if (row.schemaVersion !== 'workflow_replay_manifest.v0.1') {
+    return `Expected workflow_replay_manifest.v0.1; received "${row.schemaVersion}".`;
+  }
+  if (!nonEmptyStr(row.workflowId)) {
+    return 'Replay manifest is missing workflowId.';
+  }
+  if (row.workflowId !== workflowId) {
+    return `Replay manifest workflowId "${row.workflowId}" does not match "${workflowId}".`;
+  }
+  if (!Array.isArray(row.cases)) {
+    return 'Replay manifest "cases" must be an array.';
+  }
+  const seenCaseIds = new Set<string>();
+  for (let i = 0; i < row.cases.length; i += 1) {
+    const item = row.cases[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return `Replay case[${i}] must be an object.`;
+    }
+    const c = item as Record<string, unknown>;
+    for (const key of Object.keys(c)) {
+      if (!REPLAY_CASE_KEYS.has(key)) {
+        return `Replay case[${i}] contains unknown field "${key}".`;
+      }
+    }
+    if (!nonEmptyStr(c.caseId)) return `Replay case[${i}].caseId must be a non-empty string.`;
+    if (seenCaseIds.has(c.caseId)) return `Duplicate replay caseId "${c.caseId}".`;
+    seenCaseIds.add(c.caseId);
+    if (!nonEmptyStr(c.title)) return `Replay case[${i}].title must be a non-empty string.`;
+    if (!nonEmptyStr(c.initialState)) return `Replay case[${i}].initialState must be a non-empty string.`;
+    if (!nonEmptyStr(c.actionId)) return `Replay case[${i}].actionId must be a non-empty string.`;
+    if (!nonEmptyStr(c.actorId)) return `Replay case[${i}].actorId must be a non-empty string.`;
+    if (!c.evidence || typeof c.evidence !== 'object' || Array.isArray(c.evidence)) {
+      return `Replay case[${i}].evidence must be an object.`;
+    }
+    if (!Array.isArray(c.approvals) || c.approvals.some((a) => !nonEmptyStr(a))) {
+      return `Replay case[${i}].approvals must be an array of non-empty strings.`;
+    }
+    if (!nonEmptyStr(c.expectedOutcome) || !WORKFLOW_REPLAY_OUTCOMES.has(c.expectedOutcome)) {
+      return `Replay case[${i}].expectedOutcome must be pass, approval_required, or blocked.`;
+    }
+    if (!nonEmptyStr(c.expectedState)) return `Replay case[${i}].expectedState must be a non-empty string.`;
+  }
+  return null;
+}
+
 /** Browser-safe simulation preview aligned with `@createsomething/workflow-compiler#replayWorkflow`. */
 export function simulateOperatingBundleWorkflowsBrowser(
   bundle: OperatingBundleV1
@@ -1829,13 +1901,14 @@ export function simulateOperatingBundleWorkflowsBrowser(
     let wfFailed = 0;
     const manifest = entry.cases;
     if (manifest) {
-      if (manifest.workflowId !== workflowId) {
+      const manifestError = validateReplayManifestBrowser(manifest, workflowId);
+      if (manifestError) {
         workflows.push({
           workflowRef,
           workflowId,
           compiled: false,
           engine: 'browser_preview',
-          error: `Replay manifest workflowId "${String(manifest.workflowId)}" does not match "${workflowId}".`,
+          error: manifestError,
           actionGates,
           cases: [],
           passedCount: 0,
@@ -1845,19 +1918,17 @@ export function simulateOperatingBundleWorkflowsBrowser(
         failedCount += 1;
         continue;
       }
-      const manifestCases = Array.isArray(manifest.cases) ? manifest.cases : [];
-      for (const item of manifestCases) {
-        if (!item || typeof item !== 'object') continue;
-        const c = item as Record<string, unknown>;
-        const caseId = String(c.caseId ?? 'unknown-case');
-        const title = String(c.title ?? caseId);
-        const actionId = String(c.actionId ?? '');
-        const actorId = String(c.actorId ?? '');
-        const initialState = String(c.initialState ?? '');
-        const expectedOutcome = (c.expectedOutcome ?? 'blocked') as 'pass' | 'approval_required' | 'blocked';
-        const expectedState = String(c.expectedState ?? initialState);
-        const evidence = (c.evidence && typeof c.evidence === 'object' ? c.evidence : {}) as Record<string, unknown>;
-        const approvals = Array.isArray(c.approvals) ? c.approvals.map(String) : [];
+      const manifestCases = manifest.cases as Record<string, unknown>[];
+      for (const c of manifestCases) {
+        const caseId = String(c.caseId);
+        const title = String(c.title);
+        const actionId = String(c.actionId);
+        const actorId = String(c.actorId);
+        const initialState = String(c.initialState);
+        const expectedOutcome = c.expectedOutcome as 'pass' | 'approval_required' | 'blocked';
+        const expectedState = String(c.expectedState);
+        const evidence = c.evidence as Record<string, unknown>;
+        const approvals = c.approvals as string[];
 
         const action = actions.get(actionId);
         const requiredEvidence =

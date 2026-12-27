@@ -277,6 +277,14 @@ describe('Draw operating bundle adapter & WebMCP tools', () => {
     expect(malformedEval.evaluation.verification).toBe('unverified');
     expect(malformedEval.simulation.workflows[0].compiled).toBe(false);
     expect(malformedEval.simulation.workflows[0].allPassed).toBe(false);
+
+    const malformedCases = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    (malformedCases.workflows!['wf:release-promotion'].cases as { cases: unknown[] }).cases = [null];
+    const malformedCasesEval = evaluateDrawOperatingBundle(malformedCases);
+    expect(malformedCasesEval.evaluation.verification).toBe('unverified');
+    expect(malformedCasesEval.simulation.passedCount).toBe(0);
+    expect(malformedCasesEval.simulation.workflows[0].compiled).toBe(false);
+    expect(malformedCasesEval.simulation.workflows[0].allPassed).toBe(false);
   });
 
   it('generates collision-free projected Draw object IDs in both Blood Wasm and TS', () => {
