@@ -18,6 +18,7 @@ import {
   bloodProjectDrawDocument
 } from '../dist/operating-bundle-blood.js';
 import { composeTopology, topologyDigest, planTopologyChange } from '../scripts/lib/ontology.mjs';
+import { evidenceDigest } from '../scripts/lib/operating-bundle-runtime.mjs';
 import {
   compileWorkflowDefinition,
   replayWorkflow
@@ -103,7 +104,37 @@ test('Blood Wasm workflow replay matches workflow-compiler case-for-case', () =>
 test('Blood Wasm verifies signed execution_evidence_graph.v0.1 SHA-256 and rejects tampering', async () => {
   initOperatingBundleBloodWasmSync(fs.readFileSync(distWasmPath));
   const { input, trustedPublicKey } = await createFixture();
-  const evidenceGraph = await projectExecutionEvidence(input, { trustedPublicKey });
+  const baseEvidenceGraph = await projectExecutionEvidence(input, { trustedPublicKey });
+  const mixedBody = {
+    ...baseEvidenceGraph,
+    sources: [
+      ...baseEvidenceGraph.sources,
+      { id: 'symphony-review', verification: 'schema_validated' }
+    ],
+    nodes: [
+      ...baseEvidenceGraph.nodes,
+      {
+        id: 'symphony-review:review_run:rev-1',
+        kind: 'review_run',
+        canonicalId: 'rev-1',
+        status: 'completed',
+        owner: 'symphony',
+        sourceId: 'symphony-review',
+        verification: 'schema_validated'
+      },
+      {
+        id: 'symphony-review:linear_issue_reference:CRE-2885',
+        kind: 'linear_issue_reference',
+        canonicalId: 'CRE-2885',
+        status: 'unknown',
+        owner: 'symphony',
+        sourceId: 'symphony-review',
+        verification: 'declared_reference'
+      }
+    ]
+  };
+  delete mixedBody.digest;
+  const evidenceGraph = { ...mixedBody, digest: evidenceDigest(mixedBody) };
   const marketplaceDef = JSON.parse(
     fs.readFileSync(
       new URL('../../workflow-compiler/fixtures/marketplace/workflow.json', import.meta.url),
@@ -156,6 +187,27 @@ test('Blood Wasm verifies signed execution_evidence_graph.v0.1 SHA-256 and rejec
   assert.ok(bloodEval.unresolved.includes('runtime_to_substrate'));
   assert.equal(bloodEval.evidence[0].digestValid, true);
   assert.equal(bloodEval.evidence[0].hasSignedRuntimeChain, true);
+
+  // Per-record verification in evidence zoom frames must not inflate declared_reference or schema_validated records.
+  const bloodEvFrame = bloodZoomOperatingBundle(bundleInput, { zoomPath: ['evidence:ev:marketplace'] });
+  assert.equal(bloodEvFrame.verification, 'verified');
+  assert.equal(
+    bloodEvFrame.nodes.find((n) => n.label.startsWith('task:'))?.verification,
+    'verified'
+  );
+  assert.equal(
+    bloodEvFrame.nodes.find((n) => n.label.startsWith('review_run:'))?.verification,
+    'observed'
+  );
+  assert.equal(
+    bloodEvFrame.nodes.find((n) => n.label.startsWith('linear_issue_reference:'))?.verification,
+    'unverified'
+  );
+  const bloodDrawEv = bloodProjectDrawDocument(bundleInput, { zoomPath: ['evidence:ev:marketplace'] });
+  const issueDrawNote = bloodDrawEv.objects.find(
+    (o) => o.kind === 'note' && o.text.includes('linear_issue_reference:')
+  );
+  assert.ok(issueDrawNote && issueDrawNote.text.includes('verification: unverified'));
 
   const tampered = structuredClone(bundleInput);
   tampered.evidenceGraphs['ev:marketplace'].graph.unresolved.push('tampered');

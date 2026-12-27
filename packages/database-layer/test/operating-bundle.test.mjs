@@ -461,7 +461,37 @@ test('browser workflow simulator matches workflow-compiler replayWorkflow on rel
 
 test('signed execution_evidence_graph.v0.1 promotes bound node to verified while keeping read_only and unresolved', async () => {
   const { input, trustedPublicKey } = await createFixture();
-  const evidenceGraph = await projectExecutionEvidence(input, { trustedPublicKey });
+  const baseEvidenceGraph = await projectExecutionEvidence(input, { trustedPublicKey });
+  const mixedBody = {
+    ...baseEvidenceGraph,
+    sources: [
+      ...baseEvidenceGraph.sources,
+      { id: 'symphony-review', verification: 'schema_validated' }
+    ],
+    nodes: [
+      ...baseEvidenceGraph.nodes,
+      {
+        id: 'symphony-review:review_run:rev-1',
+        kind: 'review_run',
+        canonicalId: 'rev-1',
+        status: 'completed',
+        owner: 'symphony',
+        sourceId: 'symphony-review',
+        verification: 'schema_validated'
+      },
+      {
+        id: 'symphony-review:linear_issue_reference:CRE-2885',
+        kind: 'linear_issue_reference',
+        canonicalId: 'CRE-2885',
+        status: 'unknown',
+        owner: 'symphony',
+        sourceId: 'symphony-review',
+        verification: 'declared_reference'
+      }
+    ]
+  };
+  delete mixedBody.digest;
+  const evidenceGraph = { ...mixedBody, digest: evidenceDigest(mixedBody) };
   const marketplaceDef = JSON.parse(
     fs.readFileSync(
       new URL('../../workflow-compiler/fixtures/marketplace/workflow.json', import.meta.url),
@@ -523,6 +553,12 @@ test('signed execution_evidence_graph.v0.1 promotes bound node to verified while
   assert.equal(evFrame.level, 'evidence');
   assert.equal(evFrame.verification, 'verified');
   assert.ok(evFrame.unresolved.includes('runtime_to_substrate'));
+  const taskNode = evFrame.nodes.find((n) => n.label.startsWith('task:'));
+  const reviewNode = evFrame.nodes.find((n) => n.label.startsWith('review_run:'));
+  const issueNode = evFrame.nodes.find((n) => n.label.startsWith('linear_issue_reference:'));
+  assert.equal(taskNode?.verification, 'verified');
+  assert.equal(reviewNode?.verification, 'observed');
+  assert.equal(issueNode?.verification, 'unverified');
 });
 
 test('workflow-less and case-less bundles remain unverified rather than simulated', () => {

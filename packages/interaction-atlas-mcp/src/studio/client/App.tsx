@@ -1732,6 +1732,7 @@ function Inspector({
   onZoomNode,
   open,
   palette,
+  readOnly = false,
   selectedNode,
   sessionId
 }: {
@@ -1744,6 +1745,7 @@ function Inspector({
   onZoomNode?: (node: AtlasCanvasNode) => void;
   open: boolean;
   palette: Palette | null;
+  readOnly?: boolean;
   selectedNode: AtlasCanvasNode | null;
   sessionId: string;
 }): React.ReactElement {
@@ -1778,6 +1780,7 @@ function Inspector({
             <label>
               <span>Label</span>
               <input
+                disabled={readOnly}
                 onChange={(event) => onChangeDraft({ ...draft, label: event.target.value })}
                 value={draft.label}
               />
@@ -1785,6 +1788,7 @@ function Inspector({
             <label>
               <span>Owner</span>
               <input
+                disabled={readOnly}
                 onChange={(event) => onChangeDraft({ ...draft, owner: event.target.value })}
                 value={draft.owner}
               />
@@ -1792,6 +1796,7 @@ function Inspector({
             <label>
               <span>Status</span>
               <select
+                disabled={readOnly}
                 onChange={(event) =>
                   onChangeDraft({
                     ...draft,
@@ -1810,6 +1815,7 @@ function Inspector({
             <label>
               <span>Notes</span>
               <textarea
+                disabled={readOnly}
                 onChange={(event) => onChangeDraft({ ...draft, notes: event.target.value })}
                 value={draft.notes}
               />
@@ -1817,22 +1823,32 @@ function Inspector({
             <label>
               <span>Evidence</span>
               <textarea
+                disabled={readOnly}
                 onChange={(event) => onChangeDraft({ ...draft, evidence: event.target.value })}
                 value={draft.evidence}
               />
             </label>
-            <button className="primary" onClick={onSave} type="button">
-              <Check aria-hidden="true" />
-              <span>Save node</span>
-            </button>
-            <button
-              className="subtle-button danger"
-              onClick={() => onRemoveNode(selectedNode.id)}
-              type="button"
-            >
-              <Trash2 aria-hidden="true" />
-              <span>Remove node</span>
-            </button>
+            {readOnly ? (
+              <p className="empty">
+                Read-only zoom preview · edit the operating bundle JSON or return to the root canvas
+                to modify nodes.
+              </p>
+            ) : (
+              <>
+                <button className="primary" onClick={onSave} type="button">
+                  <Check aria-hidden="true" />
+                  <span>Save node</span>
+                </button>
+                <button
+                  className="subtle-button danger"
+                  onClick={() => onRemoveNode(selectedNode.id)}
+                  type="button"
+                >
+                  <Trash2 aria-hidden="true" />
+                  <span>Remove node</span>
+                </button>
+              </>
+            )}
             {selectedNode.provenance ? (
               <div className="operating-bundle-node-provenance">
                 <span className="status-chip">
@@ -2314,22 +2330,27 @@ function AtlasStudio(): React.ReactElement {
     () => intersectNodeIdSets(visibleNodeIds, storyVisibleNodeIds),
     [storyVisibleNodeIds, visibleNodeIds]
   );
+  const isZoomedBundleView = Boolean(bundleZoom && bundleZoom.path.length > 0 && bundleZoomCanvas);
   const displayedSession = useMemo(() => {
     if (!session) return null;
-    if (bundleZoom && bundleZoom.path.length > 0 && bundleZoomCanvas) {
+    if (isZoomedBundleView && bundleZoomCanvas) {
       return {
         ...session,
         canvas: bundleZoomCanvas
       };
     }
     return session;
-  }, [bundleZoom, bundleZoomCanvas, session]);
+  }, [bundleZoomCanvas, isZoomedBundleView, session]);
   const selectedNode = useMemo(
     () =>
       (displayedSession?.canvas.nodes.find((node) => node.id === selectedNodeId) ??
         session?.canvas.nodes.find((node) => node.id === selectedNodeId)) ??
       null,
     [displayedSession, selectedNodeId, session]
+  );
+  const isSelectedNodeReadOnly = Boolean(
+    selectedNode &&
+      (isZoomedBundleView || !session?.canvas.nodes.some((node) => node.id === selectedNode.id))
   );
   const counts = `${session?.canvas.nodes.length ?? 0} nodes / ${session?.canvas.edges.length ?? 0} edges`;
   const visibleCounts =
@@ -2966,7 +2987,7 @@ function AtlasStudio(): React.ReactElement {
   );
 
   const saveDraft = useCallback(() => {
-    if (!selectedNode || !draft) return;
+    if (!selectedNode || !draft || isSelectedNodeReadOnly) return;
     void patchNode(selectedNode.id, {
       evidence: draft.evidence,
       label: draft.label,
@@ -2974,12 +2995,14 @@ function AtlasStudio(): React.ReactElement {
       owner: draft.owner,
       status: draft.status
     });
-  }, [draft, patchNode, selectedNode]);
+  }, [draft, isSelectedNodeReadOnly, patchNode, selectedNode]);
 
   const removeSelectedNode = useCallback(
     async (nodeId: string) => {
+      if (isZoomedBundleView) return;
       const node = session?.canvas.nodes.find((item) => item.id === nodeId);
-      const label = node?.label ?? nodeId;
+      if (!node) return;
+      const label = node.label ?? nodeId;
       if (
         !window.confirm(`Remove "${label}" from this canvas? Connected edges will also be removed.`)
       ) {
@@ -2999,12 +3022,12 @@ function AtlasStudio(): React.ReactElement {
       setInspectorOpen(false);
       setError(null);
     },
-    [applySession, session, sessionId]
+    [applySession, isZoomedBundleView, session, sessionId]
   );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!selectedNodeId || isEditableTarget(event.target)) return;
+      if (!selectedNodeId || isSelectedNodeReadOnly || isEditableTarget(event.target)) return;
       if (event.key !== 'Delete' && event.key !== 'Backspace') return;
       event.preventDefault();
       void removeSelectedNode(selectedNodeId);
@@ -3012,7 +3035,7 @@ function AtlasStudio(): React.ReactElement {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [removeSelectedNode, selectedNodeId]);
+  }, [isSelectedNodeReadOnly, removeSelectedNode, selectedNodeId]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -3540,6 +3563,7 @@ function AtlasStudio(): React.ReactElement {
           onZoomNode={zoomSelectedNode}
           open={inspectorOpen}
           palette={palette}
+          readOnly={isSelectedNodeReadOnly}
           selectedNode={selectedNode}
           sessionId={sessionId}
         />

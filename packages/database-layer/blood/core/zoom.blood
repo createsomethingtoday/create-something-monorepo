@@ -272,6 +272,16 @@ fn build_workflow_frame(
     }
 }
 
+fn map_evidence_tag(tag: str) -> str {
+    if tag == "signed_artifacts_and_runtime_chain" { return "verified" }
+    if tag == "schema_validated" { return "observed" }
+    "unverified"
+}
+
+fn min_verification(a: str, b: str) -> str {
+    if verification_rank(a) <= verification_rank(b) { a.clone() } else { b.clone() }
+}
+
 fn build_evidence_frame(
     bundle: OperatingBundle,
     eref: str,
@@ -327,6 +337,19 @@ fn build_evidence_frame(
         }
     }
 
+    let source_ver = Map.new<str, str>()
+    if graph.get_view("sources") is .Some(sarr) && sarr.is_array() {
+        for i in 0u64..sarr.len() {
+            if sarr.at_view(i) is .Some(s) {
+                let sid = if s.get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let sv = if s.get_view("verification") is .Some(x) { x.as_str() ?? "" } else { "" }
+                if sid.len() > 0u64 && sv.len() > 0u64 {
+                    source_ver.insert(move sid, move sv)
+                }
+            }
+        }
+    }
+
     let nodes = Vec.new<ZoomNode>()
     let node_ids = Set.new<str>()
     if graph.get_view("nodes") is .Some(narr) && narr.is_array() {
@@ -336,6 +359,18 @@ fn build_evidence_frame(
                 let kind_l = if item.get_view("kind") is .Some(x) { x.as_str() ?? "record" } else { "record" }
                 let status_l = if item.get_view("status") is .Some(x) { x.as_str() ?? "unknown" } else { "unknown" }
                 let canon = if item.get_view("canonicalId") is .Some(x) { x.as_str() ?? id.clone() } else { id.clone() }
+                let src_id = if item.get_view("sourceId") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let raw_tag: Option<str> = if item.get_view("verification") is .Some(x) { x.as_str() } else { .None }
+                let src_tag: Option<str> = if src_id.len() > 0u64 { source_ver.lookup(src_id) } else { .None }
+                let rec_stage = if raw_tag is .Some(rt) {
+                    map_evidence_tag(rt)
+                } else if src_tag is .Some(st) {
+                    map_evidence_tag(st)
+                } else { "unverified" }
+                let bounded_src = if src_tag is .Some(st) {
+                    min_verification(rec_stage, map_evidence_tag(st))
+                } else { move rec_stage }
+                let node_ver = min_verification(bounded_src, verification)
                 let ngate = if status_l == "waiting_approval" || status_l == "pending" { "wait" }
                     else if status_l == "failed" || status_l == "blocked" { "stop" }
                     else if status_l == "unknown" { "unknown" } else { "run" }
@@ -351,13 +386,13 @@ fn build_evidence_frame(
                     surface: if kind_l == "receipt" { "doc" } else { "worker" },
                     status: if status_l == "unknown" { "needs_substrate" } else { "mapped" },
                     owner: if item.get_view("owner") is .Some(x) { x.as_str() ?? bundle.owner.clone() } else { bundle.owner.clone() },
-                    path: if item.get_view("sourceId") is .Some(x) { x.as_str() ?? eref.clone() } else { eref.clone() },
+                    path: if src_id.len() > 0u64 { move src_id } else { eref.clone() },
                     gate: move ngate,
-                    verification: verification.clone(),
+                    verification: move node_ver,
                     inputs: Vec.new<Port>(),
                     outputs: Vec.new<Port>(),
                     zoom_target: .None,
-                    evidence: if item.get_view("verification") is .Some(x) { x.as_str() ?? "" } else { "" },
+                    evidence: raw_tag ?? "",
                     notes: "",
                     is_protected: false,
                     affected: false,

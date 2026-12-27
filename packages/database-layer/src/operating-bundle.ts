@@ -2386,6 +2386,31 @@ function buildEvidenceFrame(
     };
   }
 
+  const rawSources = Array.isArray(graph.sources) ? graph.sources : [];
+  const sourceVerificationById = new Map<string, string>();
+  for (const item of rawSources) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.id === 'string' && typeof row.verification === 'string') {
+      sourceVerificationById.set(row.id, row.verification);
+    }
+  }
+  const verificationRank = (stage: OperatingBundleVerificationStage): number => {
+    if (stage === 'verified') return 3;
+    if (stage === 'observed') return 2;
+    if (stage === 'simulated') return 1;
+    return 0;
+  };
+  const mapEvidenceTag = (tag: string | undefined): OperatingBundleVerificationStage => {
+    if (tag === 'signed_artifacts_and_runtime_chain') return 'verified';
+    if (tag === 'schema_validated') return 'observed';
+    return 'unverified';
+  };
+  const minVerification = (
+    a: OperatingBundleVerificationStage,
+    b: OperatingBundleVerificationStage
+  ): OperatingBundleVerificationStage => (verificationRank(a) <= verificationRank(b) ? a : b);
+
   const rawNodes = Array.isArray(graph.nodes) ? graph.nodes : [];
   const rawEdges = Array.isArray(graph.edges) ? graph.edges : [];
   const unresolved = Array.isArray(graph.unresolved) ? graph.unresolved.map(String) : [];
@@ -2396,6 +2421,13 @@ function buildEvidenceFrame(
       const id = String(item.id ?? 'unknown');
       const kindLabel = String(item.kind ?? 'record');
       const statusLabel = String(item.status ?? 'unknown');
+      const sourceId = typeof item.sourceId === 'string' ? item.sourceId : '';
+      const rawTag = typeof item.verification === 'string' ? item.verification : undefined;
+      const sourceTag = sourceVerificationById.get(sourceId);
+      const recordStage = rawTag !== undefined ? mapEvidenceTag(rawTag) : mapEvidenceTag(sourceTag);
+      const boundedBySource =
+        sourceTag !== undefined ? minVerification(recordStage, mapEvidenceTag(sourceTag)) : recordStage;
+      const nodeVerification = minVerification(boundedBySource, verification);
       const nodeGate: OperatingBundleGateState =
         statusLabel === 'waiting_approval' || statusLabel === 'pending'
           ? 'wait'
@@ -2423,7 +2455,7 @@ function buildEvidenceFrame(
         path: String(item.sourceId ?? evidenceRefId),
         gate: nodeGate,
         provenance: 'declared',
-        verification,
+        verification: nodeVerification,
         inputs: [],
         outputs: [],
         evidence: String(item.verification ?? '')

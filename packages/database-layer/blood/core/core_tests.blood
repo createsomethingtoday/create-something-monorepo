@@ -216,17 +216,28 @@ test "workflow-less bundle stays unverified" {
 }
 
 test "signed evidence graph promotes to verified and tampered digest fails closed" {
-    let body = "{\"authority\":\"read_only\",\"edges\":[],\"nodes\":[{\"actionId\":\"verify\",\"canonicalId\":\"verify\",\"id\":\"n1\",\"kind\":\"task\",\"owner\":\"control\",\"sourceId\":\"s1\",\"status\":\"completed\",\"verification\":\"signed_artifacts_and_runtime_chain\"}],\"schemaVersion\":\"execution_evidence_graph.v0.1\",\"sources\":[{\"id\":\"s1\",\"verification\":\"signed_artifacts_and_runtime_chain\"}],\"unresolved\":[\"runtime_to_substrate\"]}"
+    let body = "{\"authority\":\"read_only\",\"edges\":[],\"nodes\":[{\"actionId\":\"verify\",\"canonicalId\":\"verify\",\"id\":\"n1\",\"kind\":\"task\",\"owner\":\"control\",\"sourceId\":\"s1\",\"status\":\"completed\",\"verification\":\"signed_artifacts_and_runtime_chain\"},{\"canonicalId\":\"rev-1\",\"id\":\"n2\",\"kind\":\"review_run\",\"owner\":\"symphony\",\"sourceId\":\"s2\",\"status\":\"completed\",\"verification\":\"schema_validated\"},{\"canonicalId\":\"CRE-1\",\"id\":\"n3\",\"kind\":\"linear_issue_reference\",\"owner\":\"symphony\",\"sourceId\":\"s2\",\"status\":\"unknown\",\"verification\":\"declared_reference\"}],\"schemaVersion\":\"execution_evidence_graph.v0.1\",\"sources\":[{\"id\":\"s1\",\"verification\":\"signed_artifacts_and_runtime_chain\"},{\"id\":\"s2\",\"verification\":\"schema_validated\"}],\"unresolved\":[\"runtime_to_substrate\"]}"
     let digest = "sha256:${sha256_str_hex(body)}"
     let graph_json = body.replace("\"unresolved\":[\"runtime_to_substrate\"]}", "\"digest\":\"${digest}\",\"unresolved\":[\"runtime_to_substrate\"]}")
     let valid_txt = minimal_bundle_json().replace(
         "\"ev:1\": {\"id\": \"ev:1\", \"evidenceRef\": \"fixture:none\"}",
         "\"ev:1\": {\"id\": \"ev:1\", \"graph\": ${graph_json}}",
     )
-    let ev = evaluate_bundle(parse_bundle(valid_txt)?, "blood_native")?
+    let valid_bundle = parse_bundle(valid_txt)?
+    let ev = evaluate_bundle(valid_bundle, "blood_native")?
     assert ev.verification == "verified"
     assert (ev.node_verification.lookup("node:prod") ?? "") == "verified"
     assert ev.unresolved.contains("runtime_to_substrate")
+
+    let empty_s = Vec.new<str>()
+    let empty_v = Vec.new<ProtectedViolation>()
+    let ev_frame = resolve_zoom(valid_bundle, ["evidence:ev:1"], ev, false, empty_s.view_of(), empty_v.view_of())?
+    assert ev_frame.verification == "verified"
+    for n in ev_frame.nodes {
+        if n.id == "n1" { assert n.verification == "verified" }
+        if n.id == "n2" { assert n.verification == "observed" }
+        if n.id == "n3" { assert n.verification == "unverified" }
+    }
 
     let tampered_txt = valid_txt.replace(digest, "sha256:0000000000000000000000000000000000000000000000000000000000000000")
     let err_code = try { let _ = evaluate_bundle(parse_bundle(tampered_txt)?, "blood_native")?; "" } catch { BundleError { code, .. } => code }
