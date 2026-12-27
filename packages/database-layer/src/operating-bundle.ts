@@ -1476,6 +1476,54 @@ export function composeOperatingBundleTopology(bundle: OperatingBundleV1): Ontol
   };
 }
 
+function collectPolicyGateChangedNodes(
+  baseline: OperatingBundleV1,
+  proposed: OperatingBundleV1
+): string[] {
+  const baseSigs = new Map<string, string>();
+  const nextSigs = new Map<string, string>();
+  const recordNodes = (graph: OperatingBundleGraphSpec, out: Map<string, string>) => {
+    for (const node of graph.nodes) {
+      out.set(node.id, `${node.gate}|${node.protected ? '1' : '0'}`);
+    }
+  };
+  recordNodes(baseline.root, baseSigs);
+  for (const sg of Object.values(baseline.subgraphs ?? {})) recordNodes(sg, baseSigs);
+  recordNodes(proposed.root, nextSigs);
+  for (const sg of Object.values(proposed.subgraphs ?? {})) recordNodes(sg, nextSigs);
+
+  const changed = new Set<string>();
+  for (const [id, left] of baseSigs.entries()) {
+    const right = nextSigs.get(id);
+    if (right !== undefined && left !== right) {
+      changed.add(id);
+    }
+  }
+
+  const gateSig = (gate: OperatingBundlePolicyGate | undefined) =>
+    gate ? canonicalOperatingBundleJson(gate) : 'none';
+  if (gateSig(baseline.root.policyGate) !== gateSig(proposed.root.policyGate)) {
+    for (const rid of baseline.root.rootNodeIds) changed.add(rid);
+    for (const rid of proposed.root.rootNodeIds) changed.add(rid);
+  }
+  const baseGraphs = [baseline.root, ...Object.values(baseline.subgraphs ?? {})];
+  const nextGraphs = [proposed.root, ...Object.values(proposed.subgraphs ?? {})];
+  for (const [key, bsg] of Object.entries(baseline.subgraphs ?? {})) {
+    const nsg = proposed.subgraphs?.[key];
+    if (!nsg) continue;
+    if (gateSig(bsg.policyGate) !== gateSig(nsg.policyGate)) {
+      for (const rid of bsg.rootNodeIds) changed.add(rid);
+      for (const rid of nsg.rootNodeIds) changed.add(rid);
+      for (const g of [...baseGraphs, ...nextGraphs]) {
+        for (const n of g.nodes) {
+          if (n.subgraphRef === key) changed.add(n.id);
+        }
+      }
+    }
+  }
+  return [...changed].sort();
+}
+
 /**
  * Browser-safe parity mirror of `packages/database-layer/scripts/lib/ontology.mjs#planTopologyChange`.
  * Uses FNV-1a when synchronous digests are needed; Node runtime supplies SHA-256 digests.
@@ -1493,7 +1541,10 @@ export function planOperatingBundleChangeBrowser(
   const changedRootNodeIds = [...new Set([...base.rootNodeIds, ...next.rootNodeIds])]
     .filter((id) => base.rootNodeIds.includes(id) !== next.rootNodeIds.includes(id))
     .sort();
-  const changedNodes = new Set<string>(changedRootNodeIds);
+  const changedNodes = new Set<string>([
+    ...changedRootNodeIds,
+    ...collectPolicyGateChangedNodes(baseline, proposed)
+  ]);
   const changedEdges = new Set<string>();
 
   const diffRecords = <T extends { id: string }>(
@@ -2060,7 +2111,7 @@ function zoomTargetForNode(node: OperatingBundleNode): OperatingBundleZoomTarget
     return {
       kind: 'workflow',
       ref: node.workflowRef,
-      token: `workflow:${node.workflowRef}`,
+      token: node.id,
       label: `${node.workflowRef} workflow`
     };
   }
@@ -2068,11 +2119,20 @@ function zoomTargetForNode(node: OperatingBundleNode): OperatingBundleZoomTarget
     return {
       kind: 'evidence',
       ref: node.evidenceGraphRef,
-      token: `evidence:${node.evidenceGraphRef}`,
+      token: node.id,
       label: `${node.evidenceGraphRef} evidence`
     };
   }
   return undefined;
+}
+
+function workflowVerificationStage(
+  evaluation: OperatingBundleEvaluationSummary | undefined,
+  workflowRef: string
+): OperatingBundleVerificationStage {
+  const wf = evaluation?.simulation.workflows.find((item) => item.workflowRef === workflowRef);
+  if (!wf) return 'unverified';
+  return wf.compiled && wf.allPassed && wf.passedCount > 0 ? 'simulated' : 'unverified';
 }
 
 function buildWorkflowFrame(
@@ -2356,14 +2416,21 @@ export function resolveOperatingBundleZoom(
       const wfPorts = parentNode
         ? { inputs: parentNode.inputs ?? [], outputs: parentNode.outputs ?? [] }
         : { inputs: currentGraph.inputs ?? [], outputs: currentGraph.outputs ?? [] };
-      return buildWorkflowFrame(bundle, wfRef, nextPath, breadcrumbs, verification, wfPorts);
+      return buildWorkflowFrame(
+        bundle,
+        wfRef,
+        nextPath,
+        breadcrumbs,
+        workflowVerificationStage(evaluation, wfRef),
+        wfPorts
+      );
     }
     if (token.startsWith('evidence:')) {
       const evRef = token.slice('evidence:'.length);
       const nextPath = [...currentPath, token];
       breadcrumbs.push({ label: evRef, path: nextPath, level: 'evidence' });
       const evSummary = evaluation?.evidence.find((e) => e.evidenceGraphRef === evRef);
-      return buildEvidenceFrame(bundle, evRef, nextPath, breadcrumbs, evSummary?.verification ?? verification);
+      return buildEvidenceFrame(bundle, evRef, nextPath, breadcrumbs, evSummary?.verification ?? 'unverified');
     }
 
     const node = currentGraph.nodes.find((candidate) => candidate.id === token);
@@ -2386,10 +2453,17 @@ export function resolveOperatingBundleZoom(
     }
     if (node.workflowRef && bundle.workflows?.[node.workflowRef]) {
       breadcrumbs.push({ label: `${node.title} workflow`, path: nextPath, level: 'workflow' });
-      return buildWorkflowFrame(bundle, node.workflowRef, nextPath, breadcrumbs, verification, {
-        inputs: node.inputs ?? [],
-        outputs: node.outputs ?? []
-      });
+      return buildWorkflowFrame(
+        bundle,
+        node.workflowRef,
+        nextPath,
+        breadcrumbs,
+        workflowVerificationStage(evaluation, node.workflowRef),
+        {
+          inputs: node.inputs ?? [],
+          outputs: node.outputs ?? []
+        }
+      );
     }
     if (node.evidenceGraphRef && bundle.evidenceGraphs?.[node.evidenceGraphRef]) {
       breadcrumbs.push({ label: `${node.title} evidence`, path: nextPath, level: 'evidence' });
@@ -2399,7 +2473,7 @@ export function resolveOperatingBundleZoom(
         node.evidenceGraphRef,
         nextPath,
         breadcrumbs,
-        evSummary?.verification ?? verification
+        evSummary?.verification ?? 'unverified'
       );
     }
     throw new OperatingBundleValidationError(

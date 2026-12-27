@@ -424,6 +424,16 @@ pub fn plan_topology_change(
     next: OntologyModule,
     protected_node_ids: [str],
 ) -> PlanResult fails { BundleError } {
+    let empty_seeds = Vec.new<str>()
+    plan_topology_change_with_seeds(base, next, protected_node_ids, empty_seeds.view_of())?
+}
+
+pub fn plan_topology_change_with_seeds(
+    base: OntologyModule,
+    next: OntologyModule,
+    protected_node_ids: [str],
+    extra_changed_nodes: [str],
+) -> PlanResult fails { BundleError } {
     let base_roots = Set.new<str>()
     for r in base.root_node_ids { base_roots.insert(r.clone()) }
     let next_roots = Set.new<str>()
@@ -440,6 +450,7 @@ pub fn plan_topology_change(
 
     let changed_nodes = Set.new<str>()
     for r in changed_roots { changed_nodes.insert(r.clone()) }
+    for seed in extra_changed_nodes { changed_nodes.insert(seed.clone()) }
 
     let left_nodes = Map.new<str, str>()
     for n in base.nodes { left_nodes.insert(n.id.clone(), n.canonical_json()) }

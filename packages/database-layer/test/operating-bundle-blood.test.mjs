@@ -249,6 +249,51 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   const zoom = bloodZoomOperatingBundle(example, { zoomPath: ['node:release-promotion-slice'] });
   assert.equal(zoom.level, 'subgraph');
   assert.equal(zoom.nodes.length, 4);
+  const ciZoomNode = zoom.nodes.find((n) => n.id === 'node:release-ci');
+  assert.equal(ciZoomNode.zoomTarget.token, 'node:release-ci');
+  const wfZoom = bloodZoomOperatingBundle(example, {
+    zoomPath: ['node:release-promotion-slice', ciZoomNode.zoomTarget.token]
+  });
+  assert.equal(wfZoom.level, 'workflow');
+  assert.deepEqual(
+    wfZoom.boundary.inputs.map((p) => p.id),
+    ['port:candidate-ref']
+  );
+  assert.equal(wfZoom.boundary.alignmentIssues.length, 2);
+
+  // Blood Wasm policy-gate change on a protected node triggers protected violation.
+  const gateWeakened = loadExample();
+  gateWeakened.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).gate = 'run';
+  const gatePlan = bloodPlanOperatingBundleChange(example, gateWeakened);
+  assert.equal(gatePlan.requiresReview, true);
+  assert.equal(gatePlan.protectedContractsSatisfied, false);
+  assert.ok(gatePlan.changedNodeIds.includes('node:production-deployer'));
+  assert.ok(gatePlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+
+  // Blood Wasm workflow zoom uses per-workflow verification (untested workflow stays unverified).
+  const multiWf = loadExample();
+  const untestedDef = structuredClone(multiWf.workflows['wf:release-promotion'].definition);
+  untestedDef.workflowId = 'software.release.untested';
+  untestedDef.title = 'Untested Release Step';
+  multiWf.workflows['wf:untested'] = {
+    id: 'wf:untested',
+    definition: untestedDef
+  };
+  multiWf.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).workflowRef = 'wf:untested';
+  const untestedNodeZoom = bloodZoomOperatingBundle(multiWf, {
+    zoomPath: ['node:release-promotion-slice', 'node:production-deployer']
+  });
+  assert.equal(untestedNodeZoom.verification, 'unverified');
+  assert.ok(untestedNodeZoom.nodes.every((n) => n.verification === 'unverified'));
+  const untestedTokenZoom = bloodZoomOperatingBundle(multiWf, {
+    zoomPath: ['workflow:wf:untested']
+  });
+  assert.equal(untestedTokenZoom.verification, 'unverified');
+  assert.ok(untestedTokenZoom.nodes.every((n) => n.verification === 'unverified'));
 
   const atlas = bloodProjectAtlasCanvas(example, { zoomPath: ['node:release-promotion-slice'] });
   assert.equal(atlas.nodes.length, 4);

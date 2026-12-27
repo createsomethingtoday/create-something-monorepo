@@ -368,3 +368,61 @@ test "malformed replay cases fail validation instead of counting as passing expe
     assert ev_empty.passed_count == 0u64
     assert ev_empty.workflows[0u64].compiled == false
 }
+
+test "policy-gate change on protected node triggers impact and protected violation" {
+    let base = parse_bundle(minimal_bundle_json())?
+    let prop_json = minimal_bundle_json().replace(
+        "\"id\": \"node:prod\",\n              \"title\": \"Prod\",\n              \"owner\": \"mgr\",\n              \"path\": \"prod\",\n              \"tier\": \"Automation\",\n              \"surface\": \"worker\",\n              \"gate\": \"wait\",",
+        "\"id\": \"node:prod\",\n              \"title\": \"Prod\",\n              \"owner\": \"mgr\",\n              \"path\": \"prod\",\n              \"tier\": \"Automation\",\n              \"surface\": \"worker\",\n              \"gate\": \"run\",",
+    )
+    let prop = parse_bundle(prop_json)?
+    let empty = Vec.new<str>()
+    let plan = plan_bundle_change(base, prop, empty.view_of(), true)?
+    assert plan.requires_review == true
+    assert plan.protected_contracts_satisfied == false
+    assert plan.changed_node_ids.contains("node:prod")
+    assert plan.affected_node_ids.contains("node:prod")
+    assert plan.protected_violations.len() == 1u64
+}
+
+test "workflow zoom target preserves owning node token and uses per-workflow verification" {
+    let base_bundle = parse_bundle(minimal_bundle_json())?
+    let base_ev = evaluate_bundle(base_bundle, "blood_native")?
+    let empty_s = Vec.new<str>()
+    let empty_v = Vec.new<ProtectedViolation>()
+    let sub_frame = resolve_zoom(base_bundle, ["node:a"], base_ev, false, empty_s.view_of(), empty_v.view_of())?
+    let ci_token = ""
+    for n in sub_frame.nodes {
+        if n.id == "node:ci" {
+            if n.zoom_target is .Some(zt) { ci_token = zt.token.clone() }
+        }
+    }
+    assert ci_token == "node:ci"
+
+    let two_wf_json = minimal_bundle_json()
+        .replace(
+            "\"evidenceGraphRef\": \"ev:1\"\n            }\n          ],",
+            "\"workflowRef\": \"wf:untested\",\n              \"evidenceGraphRef\": \"ev:1\"\n            }\n          ],",
+        )
+        .replace(
+            "\"evidenceGraphs\": {",
+            "\"workflows_placeholder\": true, \"evidenceGraphs\": {",
+        )
+        .replace(
+            "}\n      },\n      \"workflows_placeholder\": true,",
+            "},\n        \"wf:untested\": {\n          \"id\": \"wf:untested\",\n          \"definition\": {\n            \"schemaVersion\": \"workflow_definition.v0.1\",\n            \"workflowId\": \"test.untested\",\n            \"version\": \"0.1.0\",\n            \"title\": \"Untested Workflow\",\n            \"owners\": {\"workflow\": \"ops\", \"policy\": \"sec\", \"technical\": \"ops\"},\n            \"actors\": [{\"id\": \"mgr\", \"title\": \"Mgr\"}],\n            \"states\": [{\"id\": \"draft\", \"title\": \"Draft\"}],\n            \"actions\": [{\"id\": \"noop\", \"title\": \"Noop\", \"authority\": \"mgr\", \"autonomy\": \"auto_allow\"}],\n            \"transitions\": []\n          }\n        }\n      },",
+        )
+    let two_bundle = parse_bundle(two_wf_json)?
+    let two_ev = evaluate_bundle(two_bundle, "blood_native")?
+    assert two_ev.verification == "simulated"
+    let pass_frame = resolve_zoom(two_bundle, ["node:a", "node:ci"], two_ev, false, empty_s.view_of(), empty_v.view_of())?
+    assert pass_frame.verification == "simulated"
+
+    let untested_via_node = resolve_zoom(two_bundle, ["node:a", "node:prod"], two_ev, false, empty_s.view_of(), empty_v.view_of())?
+    assert untested_via_node.verification == "unverified"
+    for n in untested_via_node.nodes { assert n.verification == "unverified" }
+
+    let untested_via_token = resolve_zoom(two_bundle, ["workflow:wf:untested"], two_ev, false, empty_s.view_of(), empty_v.view_of())?
+    assert untested_via_token.verification == "unverified"
+    for n in untested_via_token.nodes { assert n.verification == "unverified" }
+}

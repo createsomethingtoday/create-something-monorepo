@@ -956,6 +956,92 @@ pub fn collect_protected_node_ids(bundle: OperatingBundle) -> Vec<str> {
     out
 }
 
+fn policy_gate_signature(pg: Option<PolicyGate>) -> str {
+    let .Some(gate) = pg else { return "none" }
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"owner\":")
+    push_json_str(mut b, gate.owner)
+    b.push_str(",\"policyRef\":")
+    if gate.policy_ref is .Some(pr) { push_json_str(mut b, pr) } else { b.push_str("null") }
+    b.push_str(",\"recoveryPath\":")
+    if gate.recovery_path is .Some(rp) { push_json_str(mut b, rp) } else { b.push_str("null") }
+    b.push_str(",\"requiredReceipts\":")
+    push_json_str_array(mut b, gate.required_receipts.view_of())
+    b.push_str(",\"state\":")
+    push_json_str(mut b, gate.state)
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+fn record_node_policy_sigs(graph: GraphSpec, mut out: Map<str, str>) {
+    for n in graph.nodes {
+        let prot_flag = if n.is_protected { "1" } else { "0" }
+        out.insert(n.id.clone(), "${n.gate}|${prot_flag}")
+    }
+}
+
+fn collect_subgraph_hosts(graph: GraphSpec, target_ref: str, mut out: Vec<str>) {
+    for n in graph.nodes {
+        if n.subgraph_ref is .Some(sref) {
+            if sref == target_ref { push_unique_str(mut out, n.id) }
+        }
+    }
+}
+
+fn collect_policy_gate_changed_nodes(baseline: OperatingBundle, proposed: OperatingBundle) -> Vec<str> {
+    let base_sigs = Map.new<str, str>()
+    let next_sigs = Map.new<str, str>()
+    record_node_policy_sigs(baseline.root, mut base_sigs)
+    for k in baseline.subgraph_keys {
+        if baseline.subgraphs.lookup(k) is .Some(sg) {
+            record_node_policy_sigs(sg, mut base_sigs)
+        }
+    }
+    record_node_policy_sigs(proposed.root, mut next_sigs)
+    for k in proposed.subgraph_keys {
+        if proposed.subgraphs.lookup(k) is .Some(sg) {
+            record_node_policy_sigs(sg, mut next_sigs)
+        }
+    }
+
+    let changed = Vec.new<str>()
+    for k in base_sigs.keys_view() {
+        let l = base_sigs.get(k) ?? ""
+        if next_sigs.lookup(k) is .Some(r) {
+            if l != r { push_unique_str(mut changed, k) }
+        }
+    }
+
+    if policy_gate_signature(baseline.root.policy_gate) != policy_gate_signature(proposed.root.policy_gate) {
+        for rid in baseline.root.root_node_ids { push_unique_str(mut changed, rid) }
+        for rid in proposed.root.root_node_ids { push_unique_str(mut changed, rid) }
+    }
+    for sk in baseline.subgraph_keys {
+        if baseline.subgraphs.lookup(sk) is .Some(bsg) {
+            if proposed.subgraphs.lookup(sk) is .Some(nsg) {
+                if policy_gate_signature(bsg.policy_gate) != policy_gate_signature(nsg.policy_gate) {
+                    for rid in bsg.root_node_ids { push_unique_str(mut changed, rid) }
+                    for rid in nsg.root_node_ids { push_unique_str(mut changed, rid) }
+                    collect_subgraph_hosts(baseline.root, sk, mut changed)
+                    collect_subgraph_hosts(proposed.root, sk, mut changed)
+                    for osk in baseline.subgraph_keys {
+                        if baseline.subgraphs.lookup(osk) is .Some(osg) {
+                            collect_subgraph_hosts(osg, sk, mut changed)
+                        }
+                    }
+                    for osk in proposed.subgraph_keys {
+                        if proposed.subgraphs.lookup(osk) is .Some(osg) {
+                            collect_subgraph_hosts(osg, sk, mut changed)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    sort_strs(mut changed)
+    changed
+}
+
 pub fn plan_bundle_change(
     baseline: OperatingBundle,
     proposed: OperatingBundle,
@@ -966,11 +1052,12 @@ pub fn plan_bundle_change(
     let next_mods = bundle_to_ontology_modules(proposed)
     let base_composed = compose_topology(base_mods.view_of())?
     let next_composed = compose_topology(next_mods.view_of())?
+    let policy_seeds = collect_policy_gate_changed_nodes(baseline, proposed)
     let prot = Vec.new<str>()
     if include_declared_protected {
         for p in collect_protected_node_ids(baseline) { push_unique_str(mut prot, p) }
     }
     for p in extra_protected { push_unique_str(mut prot, p) }
     sort_strs(mut prot)
-    plan_topology_change(base_composed, next_composed, prot.view_of())?
+    plan_topology_change_with_seeds(base_composed, next_composed, prot.view_of(), policy_seeds.view_of())?
 }

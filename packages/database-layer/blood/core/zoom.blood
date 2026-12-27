@@ -77,10 +77,10 @@ fn node_zoom_target(n: BundleNode) -> Option<ZoomTarget> {
         return .Some(ZoomTarget { kind: "subgraph", ref_id: sref.clone(), token: n.id.clone(), label: "${n.title} slice" })
     }
     if n.workflow_ref is .Some(wref) {
-        return .Some(ZoomTarget { kind: "workflow", ref_id: wref.clone(), token: "workflow:${wref}", label: "${wref} workflow" })
+        return .Some(ZoomTarget { kind: "workflow", ref_id: wref.clone(), token: n.id.clone(), label: "${wref} workflow" })
     }
     if n.evidence_graph_ref is .Some(eref) {
-        return .Some(ZoomTarget { kind: "evidence", ref_id: eref.clone(), token: "evidence:${eref}", label: "${eref} evidence" })
+        return .Some(ZoomTarget { kind: "evidence", ref_id: eref.clone(), token: n.id.clone(), label: "${eref} evidence" })
     }
     .None
 }
@@ -97,11 +97,24 @@ fn clone_strs(items: [str]) -> Vec<str> {
     out
 }
 
+fn find_wf_verification(ev: EvaluationSummary, wref: str) -> str {
+    for item in ev.workflows {
+        if item.workflow_ref == wref {
+            return if item.compiled && item.all_passed && item.passed_count > 0u64 {
+                "simulated"
+            } else {
+                "unverified"
+            }
+        }
+    }
+    "unverified"
+}
+
 fn find_ev_verification(ev: EvaluationSummary, eref: str) -> str {
     for item in ev.evidence {
         if item.evidence_graph_ref == eref { return item.verification.clone() }
     }
-    ev.verification.clone()
+    "unverified"
 }
 
 fn build_workflow_frame(
@@ -431,7 +444,7 @@ pub fn resolve_zoom(
             breadcrumbs.push(ZoomBreadcrumb { label: wf_ref.clone(), path: clone_strs(current_path.view_of()), level: "workflow" })
             let pin = if has_parent { parent_inputs.view_of() } else { current_graph.inputs.view_of() }
             let pout = if has_parent { parent_outputs.view_of() } else { current_graph.outputs.view_of() }
-            return build_workflow_frame(bundle, wf_ref, current_path, breadcrumbs, eval.verification, pin, pout)?
+            return build_workflow_frame(bundle, wf_ref, current_path, breadcrumbs, find_wf_verification(eval, wf_ref), pin, pout)?
         }
         if token.starts_with("evidence:") {
             let ev_ref: str = token[9u64..token.len()].clone()
@@ -466,7 +479,7 @@ pub fn resolve_zoom(
         if node.workflow_ref is .Some(wref) {
             if bundle.workflows.contains(wref) {
                 breadcrumbs.push(ZoomBreadcrumb { label: "${node.title} workflow", path: clone_strs(current_path.view_of()), level: "workflow" })
-                return build_workflow_frame(bundle, wref, current_path, breadcrumbs, eval.verification, node.inputs.view_of(), node.outputs.view_of())?
+                return build_workflow_frame(bundle, wref, current_path, breadcrumbs, find_wf_verification(eval, wref), node.inputs.view_of(), node.outputs.view_of())?
             }
         }
         if node.evidence_graph_ref is .Some(eref) {

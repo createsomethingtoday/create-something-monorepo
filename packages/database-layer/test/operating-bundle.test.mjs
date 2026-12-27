@@ -315,6 +315,84 @@ test('browser planner matches Node ontology planner across zoom boundaries and f
   assert.equal(nodePlan.requiresReview, true);
   assert.equal(nodePlan.protectedContractsSatisfied, false);
   assert.ok(nodePlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+
+  // Changing a protected node's explicit policy gate must trigger impact & protected violation.
+  const gateWeakened = loadExample();
+  gateWeakened.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).gate = 'run';
+  const nodeGatePlan = planOperatingBundleChange(baseline, gateWeakened);
+  const browserGatePlan = planOperatingBundleChangeBrowser(baseline, gateWeakened);
+  for (const plan of [nodeGatePlan, browserGatePlan]) {
+    assert.equal(plan.requiresReview, true);
+    assert.equal(plan.protectedContractsSatisfied, false);
+    assert.ok(plan.changedNodeIds.includes('node:production-deployer'));
+    assert.ok(plan.affectedNodeIds.includes('node:production-deployer'));
+    assert.ok(plan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+  }
+});
+
+test('workflow zoom preserves owning node token/ports and uses per-workflow verification', () => {
+  const { bundle, evaluation } = evaluateOperatingBundle(loadExample());
+  const sliceFrame = resolveOperatingBundleZoom(bundle, ['node:release-promotion-slice'], evaluation);
+  const ciNode = sliceFrame.nodes.find((n) => n.id === 'node:release-ci');
+  assert.equal(ciNode.zoomTarget?.token, 'node:release-ci');
+
+  const wfFromToken = resolveOperatingBundleZoom(
+    bundle,
+    ['node:release-promotion-slice', ciNode.zoomTarget.token],
+    evaluation
+  );
+  assert.equal(wfFromToken.level, 'workflow');
+  assert.deepEqual(
+    wfFromToken.boundary.inputs.map((p) => p.id),
+    ['port:candidate-ref']
+  );
+  assert.deepEqual(
+    wfFromToken.boundary.outputs.map((p) => p.id),
+    ['port:verified-artifact']
+  );
+  assert.equal(wfFromToken.boundary.alignmentIssues.length, 2);
+
+  // Bundle with one passing workflow and one untested workflow: untested workflow frame must stay unverified.
+  const multiWf = loadExample();
+  const untestedDef = structuredClone(multiWf.workflows['wf:release-promotion'].definition);
+  untestedDef.workflowId = 'software.release.untested';
+  untestedDef.title = 'Untested Release Step';
+  multiWf.workflows['wf:untested'] = {
+    id: 'wf:untested',
+    definition: untestedDef
+  };
+  multiWf.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).workflowRef = 'wf:untested';
+
+  const multiEval = evaluateOperatingBundle(multiWf);
+  assert.equal(multiEval.evaluation.verification, 'simulated');
+  assert.equal(multiEval.evaluation.nodeVerification['node:production-deployer'], 'unverified');
+
+  const untestedViaNode = resolveOperatingBundleZoom(
+    multiEval.bundle,
+    ['node:release-promotion-slice', 'node:production-deployer'],
+    multiEval.evaluation
+  );
+  assert.equal(untestedViaNode.verification, 'unverified');
+  assert.ok(untestedViaNode.nodes.every((n) => n.verification === 'unverified'));
+
+  const untestedViaToken = resolveOperatingBundleZoom(
+    multiEval.bundle,
+    ['workflow:wf:untested'],
+    multiEval.evaluation
+  );
+  assert.equal(untestedViaToken.verification, 'unverified');
+  assert.ok(untestedViaToken.nodes.every((n) => n.verification === 'unverified'));
+
+  const passingViaNode = resolveOperatingBundleZoom(
+    multiEval.bundle,
+    ['node:release-promotion-slice', 'node:release-ci'],
+    multiEval.evaluation
+  );
+  assert.equal(passingViaNode.verification, 'simulated');
 });
 
 test('browser workflow simulator matches workflow-compiler replayWorkflow on release-promotion fixture', () => {
