@@ -1,5 +1,6 @@
 import {
   OPERATING_BUNDLE_SCHEMA,
+  operatingBundleDrawNodeId,
   parseOperatingBundle,
   planOperatingBundleChangeBrowser,
   projectOperatingBundleToDrawDocument,
@@ -11,6 +12,8 @@ import {
   type OperatingBundleV1,
   type OperatingBundleZoomFrame
 } from '@create-something/database-layer/operating-bundle';
+
+export { operatingBundleDrawNodeId };
 import {
   bloodEvaluateOperatingBundle,
   bloodPlanOperatingBundleChange,

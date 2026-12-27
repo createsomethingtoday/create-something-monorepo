@@ -2,6 +2,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { initOperatingBundleBloodWasmSync } from '@create-something/database-layer/operating-bundle/blood';
+import {
+  parseOperatingBundle,
+  projectOperatingBundleToDrawDocument
+} from '@create-something/database-layer/operating-bundle';
 import { createDocument, isDocument, normalizeDocument, type CanvasDocument } from './document';
 import { applyCanvasOperations } from './paired-session';
 import { createDrawWebMcpTools } from './webmcp';
@@ -9,6 +13,7 @@ import {
   RELEASE_PROMOTION_EXAMPLE_BUNDLE,
   evaluateDrawOperatingBundle,
   isOperatingBundleJson,
+  operatingBundleDrawNodeId,
   projectBundleToDrawDocument
 } from './operating-bundle';
 
@@ -201,5 +206,51 @@ describe('Draw operating bundle adapter & WebMCP tools', () => {
     expect(malformedEval.evaluation.verification).toBe('unverified');
     expect(malformedEval.simulation.workflows[0].compiled).toBe(false);
     expect(malformedEval.simulation.workflows[0].allPassed).toBe(false);
+  });
+
+  it('generates collision-free projected Draw object IDs in both Blood Wasm and TS', () => {
+    const wasmBytes = readFileSync(
+      fileURLToPath(new URL('../../static/wasm/operating-bundle.wasm', import.meta.url))
+    );
+    expect(initOperatingBundleBloodWasmSync(wasmBytes)).toBe(true);
+    expect(operatingBundleDrawNodeId('node/a')).toBe('ob-node-node_2fa');
+    expect(operatingBundleDrawNodeId('node-a')).toBe('ob-node-node-a');
+    expect(operatingBundleDrawNodeId('node_2fa')).toBe('ob-node-node_5f2fa');
+
+    const collisionBundle = parseOperatingBundle({
+      schemaVersion: 'create-something/operating-bundle.v1',
+      id: 'bundle:collision-test',
+      title: 'Collision Test',
+      client: 'CREATE SOMETHING',
+      owner: 'ops',
+      root: {
+        id: 'graph:root',
+        title: 'Root',
+        rootNodeIds: ['node/a'],
+        nodes: [
+          { id: 'node/a', title: 'Slash', owner: 'ops', path: 'a', tier: 'Database', surface: 'doc', gate: 'run' },
+          { id: 'node-a', title: 'Dash', owner: 'ops', path: 'b', tier: 'Automation', surface: 'worker', gate: 'run' },
+          { id: 'node_2fa', title: 'Escaped', owner: 'ops', path: 'c', tier: 'Judgment', surface: 'policy', gate: 'wait' }
+        ],
+        edges: [
+          { id: 'edge/1', source: 'node/a', target: 'node-a', relation: 'runs' },
+          { id: 'edge-1', source: 'node-a', target: 'node_2fa', relation: 'runs' }
+        ]
+      }
+    });
+
+    const wasmDoc = projectBundleToDrawDocument(collisionBundle, { now: '2026-12-26T00:00:00.000Z' });
+    const tsDoc = projectOperatingBundleToDrawDocument(collisionBundle, { now: '2026-12-26T00:00:00.000Z' });
+
+    for (const doc of [wasmDoc, tsDoc]) {
+      expect(isDocument(doc)).toBe(true);
+      const ids = doc.objects.map((o) => o.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).toContain('ob-node-node_2fa');
+      expect(ids).toContain('ob-node-node-a');
+      expect(ids).toContain('ob-node-node_5f2fa');
+      expect(ids).toContain('ob-edge-edge_2f1');
+      expect(ids).toContain('ob-edge-edge-1');
+    }
   });
 });

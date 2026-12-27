@@ -2463,6 +2463,63 @@ function gateBadge(gate: OperatingBundleGateState): string {
   return `[${gate.toUpperCase()}]`;
 }
 
+const DRAW_ID_HEX = '0123456789abcdef';
+const utf8Encoder = new TextEncoder();
+
+export function encodeOperatingBundleDrawIdPart(raw: string): string {
+  const bytes = utf8Encoder.encode(raw);
+  let out = '';
+  for (const byte of bytes) {
+    const ok =
+      (byte >= 65 && byte <= 90) ||
+      (byte >= 97 && byte <= 122) ||
+      (byte >= 48 && byte <= 57) ||
+      byte === 46 ||
+      byte === 58 ||
+      byte === 45;
+    if (ok) {
+      out += String.fromCharCode(byte);
+    } else {
+      out += `_${DRAW_ID_HEX[byte >> 4]}${DRAW_ID_HEX[byte & 0x0f]}`;
+    }
+  }
+  return out;
+}
+
+export function operatingBundleDrawNodeId(nodeId: string): string {
+  const base = `ob-node-${encodeOperatingBundleDrawIdPart(nodeId)}`;
+  return base.length <= 240 ? base : `${base.slice(0, 231)}-${fnv1a32Hex(nodeId)}`;
+}
+
+function fnv1a32Hex(input: string): string {
+  const bytes = utf8Encoder.encode(input);
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+function allocateUniqueDrawId(prefix: string, raw: string, used: Set<string>): string {
+  let base = `${prefix}${encodeOperatingBundleDrawIdPart(raw)}`;
+  if (base.length > 240) {
+    base = `${base.slice(0, 231)}-${fnv1a32Hex(raw)}`;
+  }
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  for (let suffix = 2; ; suffix += 1) {
+    const sfx = String(suffix);
+    const cand = `${base.slice(0, 240 - sfx.length - 1)}~${sfx}`;
+    if (!used.has(cand)) {
+      used.add(cand);
+      return cand;
+    }
+  }
+}
+
 export function projectOperatingBundleToDrawDocument(
   bundle: OperatingBundleV1,
   options: {
@@ -2476,7 +2533,7 @@ export function projectOperatingBundleToDrawDocument(
   const frame = resolveOperatingBundleZoom(bundle, options.zoomPath ?? [], options.evaluation, options.plan);
   const positions = layoutFrameNodes(frame);
   const timestamp = options.now ?? new Date().toISOString();
-  const docId = (options.documentId ?? `bundle-${bundle.id.replace(/[^A-Za-z0-9._:-]/g, '-')}`).slice(0, 240);
+  const docId = (options.documentId ?? `bundle-${encodeOperatingBundleDrawIdPart(bundle.id)}`).slice(0, 240);
   const objects: ProjectedDrawObject[] = [];
 
   const maxX = Math.max(480, ...[...positions.values()].map((p) => p.x + p.width));
@@ -2507,11 +2564,12 @@ export function projectOperatingBundleToDrawDocument(
     text: headerLines.join('\n')
   });
 
+  const usedIds = new Set<string>(['ob-header', 'ob-boundary-group']);
   const noteIdByNodeId = new Map<string, string>();
   const childIds: string[] = [];
   for (const node of frame.nodes) {
     const rect = positions.get(node.id) ?? { x: 80, y: 200, width: 280, height: 148 };
-    const noteId = `ob-node-${node.id.replace(/[^A-Za-z0-9._:-]/g, '-')}`;
+    const noteId = allocateUniqueDrawId('ob-node-', node.id, usedIds);
     noteIdByNodeId.set(node.id, noteId);
     childIds.push(noteId);
 
@@ -2554,14 +2612,11 @@ export function projectOperatingBundleToDrawDocument(
   }
 
   // Note-to-note connectors only — guarantees zero connector-to-connector cycles.
-  const seenConnectorIds = new Set<string>();
   for (const edge of frame.edges) {
     const fromId = noteIdByNodeId.get(edge.source);
     const toId = noteIdByNodeId.get(edge.target);
     if (!fromId || !toId || fromId === toId) continue;
-    const connectorId = `ob-edge-${edge.id.replace(/[^A-Za-z0-9._:-]/g, '-')}`;
-    if (seenConnectorIds.has(connectorId)) continue;
-    seenConnectorIds.add(connectorId);
+    const connectorId = allocateUniqueDrawId('ob-edge-', edge.id, usedIds);
     objects.push({
       id: connectorId,
       kind: 'connector',

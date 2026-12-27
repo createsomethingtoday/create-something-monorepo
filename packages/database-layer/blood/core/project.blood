@@ -45,15 +45,64 @@ fn layout_frame_nodes(frame: ZoomFrame) -> (Map<str, LayoutRect>, u64, u64) {
     (move positions, max_x, max_y)
 }
 
-pub fn sanitize_id(raw: str) -> str {
+pub fn encode_draw_id_part(raw: str) -> str {
+    let digits = "0123456789abcdef"
     let b = std.bytes.Bytes.with_capacity(raw.len())
     for i in 0u64..raw.len() {
         let c = raw.byte(i)
         let ok = (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) ||
-                 (c >= 48u8 && c <= 57u8) || c == 46u8 || c == 95u8 || c == 58u8 || c == 45u8
-        if ok { b.push_byte(c) } else { b.push_byte(45u8) }
+                 (c >= 48u8 && c <= 57u8) || c == 46u8 || c == 58u8 || c == 45u8
+        if ok {
+            b.push_byte(c)
+        } else {
+            let v = c.to_u64()
+            b.push_byte(95u8) // _
+            b.push_byte(digits.byte(v / 16u64))
+            b.push_byte(digits.byte(v % 16u64))
+        }
     }
-    try { std.bytes.Bytes.into_str(move b)? } catch { std.Malformed { .. } => "item" }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+pub fn fnv1a_32_hex(s: str) -> str {
+    let digits = "0123456789abcdef"
+    let h: u64 = 2166136261u64
+    for i in 0u64..s.len() {
+        let x: u64 = h ^ s.byte(i).to_u64()
+        h = (x * 16777619u64) % 4294967296u64
+    }
+    let b = std.bytes.Bytes.with_capacity(8u64)
+    for shift in 0u64..8u64 {
+        let nib = (h >> ((7u64 - shift) * 4u64)) % 16u64
+        b.push_byte(digits.byte(nib))
+    }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+priv fn allocate_unique_draw_id(prefix: str, raw: str, mut used: Set<str>) -> str {
+    let encoded = encode_draw_id_part(raw)
+    let base = "${prefix}${encoded}"
+    if base.len() > 240u64 {
+        base = "${slice_max_len(base, 231u64)}-${fnv1a_32_hex(raw)}"
+    }
+    if !used.contains(base) {
+        used.insert(base.clone())
+        return move base
+    }
+    loop (suffix: u64 = 2u64) {
+        let sfx = std.text.show(suffix)
+        let keep = 240u64 - sfx.len() - 1u64
+        let cand = "${slice_max_len(base, keep)}~${sfx}"
+        if !used.contains(cand) {
+            used.insert(cand.clone())
+            return move cand
+        }
+        continue(suffix + 1u64)
+    }
+}
+
+pub fn sanitize_id(raw: str) -> str {
+    encode_draw_id_part(raw)
 }
 
 fn slice_max_len(s: str, max_bytes: u64) -> str {
@@ -152,7 +201,7 @@ pub fn project_draw_document_json(
     let safe_doc_id = if doc_id.len() > 0u64 {
         slice_max_len(doc_id, 240u64)
     } else {
-        slice_max_len("bundle-${sanitize_id(bundle.id)}", 240u64)
+        slice_max_len("bundle-${encode_draw_id_part(bundle.id)}", 240u64)
     }
 
     let crumb_labels = Vec.new<str>()
@@ -193,11 +242,14 @@ pub fn project_draw_document_json(
     push_json_str(mut b, std.text.join(header_lines, "\n"))
     b.push_byte(125u8)
 
+    let used_ids = Set.new<str>()
+    used_ids.insert("ob-header")
+    used_ids.insert("ob-boundary-group")
     let note_ids = Map.new<str, str>()
     let child_ids = Vec.new<str>()
     for n in frame.nodes {
         let rect = positions.lookup(n.id) ?? LayoutRect { x: 80u64, y: 200u64, width: 280u64, height: 148u64 }
-        let note_id = "ob-node-${sanitize_id(n.id)}"
+        let note_id = allocate_unique_draw_id("ob-node-", n.id, mut used_ids)
         note_ids.insert(n.id.clone(), note_id.clone())
         child_ids.push(note_id.clone())
 
@@ -241,14 +293,11 @@ pub fn project_draw_document_json(
     }
 
     // Note-to-note connectors only — guarantees zero connector-to-connector cycles.
-    let seen_conn = Set.new<str>()
     for e in frame.edges {
         let .Some(from_id) = note_ids.lookup(e.source) else { continue }
         let .Some(to_id) = note_ids.lookup(e.target) else { continue }
         if from_id == to_id { continue }
-        let cid = "ob-edge-${sanitize_id(e.id)}"
-        if seen_conn.contains(cid) { continue }
-        seen_conn.insert(cid.clone())
+        let cid = allocate_unique_draw_id("ob-edge-", e.id, mut used_ids)
         b.push_str(",{\"id\":")
         push_json_str(mut b, cid)
         b.push_str(",\"kind\":\"connector\",\"createdAt\":")

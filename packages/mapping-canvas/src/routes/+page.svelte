@@ -18,6 +18,7 @@
     RELEASE_PROMOTION_EXAMPLE_BUNDLE,
     evaluateDrawOperatingBundle,
     isOperatingBundleJson,
+    operatingBundleDrawNodeId,
     projectBundleToDrawDocument,
     warmDrawOperatingBundleBloodWasm,
     type DrawOperatingBundleEvaluation
@@ -101,6 +102,7 @@
   let operatingBundleBaseline = $state<OperatingBundleV1 | null>(null);
   let operatingBundleZoomPath = $state<string[]>([]);
   let operatingBundleResult = $state<DrawOperatingBundleEvaluation | null>(null);
+  let appliedOperatingBundleDocId = $state<string | null>(null);
   let shortcutsDialog: HTMLDialogElement;
   let importErrorDialog: HTMLDialogElement;
   let drawingColor = $state<DrawingColor>(DEFAULT_DRAWING_COLOR);
@@ -211,6 +213,7 @@
         activeOperatingBundle = next.bundle;
         operatingBundleBaseline = next.baseline;
         operatingBundleZoomPath = next.zoomPath;
+        appliedOperatingBundleDocId = history.present.id;
         bundleJson = JSON.stringify(next.bundle, null, 2);
         operatingBundleResult = evaluateDrawOperatingBundle(next.bundle, { baseline: next.baseline, zoomPath: next.zoomPath });
         bundleError = null;
@@ -1374,9 +1377,10 @@
   async function commitProjectedBundle(projected: CanvasDocument, options: { preserveDocumentId?: boolean } = {}) {
     await coordinateDocumentReplacement(async () => {
       const previous = history.present, managed = currentManagedShare();
-      const keepId = Boolean(options.preserveDocumentId) || projected.id === previous.id;
+      const keepId = (Boolean(options.preserveDocumentId) && appliedOperatingBundleDocId === previous.id) || projected.id === previous.id;
       const next = keepId ? { ...projected, id: previous.id, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...projected, id: crypto.randomUUID(), updatedAt: new Date().toISOString() };
       const committed = await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'import');
+      appliedOperatingBundleDocId = committed.id;
       selectedIds = [];
       if (nativeRole === 'web') await writeCanvasDocument(committed); else queueSave(committed);
       restoreManagedShareAfterReplacement(managed, previous, committed);
@@ -1388,7 +1392,6 @@
     bundleError = null;
     try {
       const raw = JSON.parse(rawText) as unknown;
-      const hadActiveBundle = Boolean(activeOperatingBundle);
       const setBaseline = options.setBaseline ?? !operatingBundleBaseline;
       const baseline = setBaseline ? null : operatingBundleBaseline;
       const zoomPath = options.zoomPath ?? operatingBundleZoomPath;
@@ -1399,7 +1402,7 @@
       operatingBundleResult = evaluated;
       bundlePanelOpen = true;
       if (options.apply) {
-        const preserveDocumentId = !setBaseline && hadActiveBundle;
+        const preserveDocumentId = appliedOperatingBundleDocId !== null && appliedOperatingBundleDocId === history.present.id;
         const projected = projectBundleToDrawDocument(evaluated.bundle, {
           zoomPath: evaluated.zoom.path,
           evaluation: evaluated.evaluation,
@@ -1423,20 +1426,21 @@
       operatingBundleZoomPath = evaluated.zoom.path;
       operatingBundleResult = evaluated;
       bundleError = null;
+      const preserveDocumentId = appliedOperatingBundleDocId !== null && appliedOperatingBundleDocId === history.present.id;
       const projected = projectBundleToDrawDocument(evaluated.bundle, {
         zoomPath: evaluated.zoom.path,
         evaluation: evaluated.evaluation,
         plan: evaluated.plan,
         baseline: operatingBundleBaseline,
-        documentId: history.present.id
+        ...(preserveDocumentId ? { documentId: history.present.id } : {})
       });
-      await commitProjectedBundle(projected, { preserveDocumentId: true });
+      await commitProjectedBundle(projected, { preserveDocumentId });
     } catch (error) {
       bundleError = error instanceof Error ? error.message : 'Zoom failed';
     }
   }
   function selectOperatingBundleNode(nodeId: string) {
-    const targetId = `ob-node-${nodeId.replace(/[^A-Za-z0-9._:-]/g, '-')}`;
+    const targetId = operatingBundleDrawNodeId(nodeId);
     if (document.objects.some((object) => object.id === targetId)) {
       selectedIds = [targetId];
       tool = 'select';

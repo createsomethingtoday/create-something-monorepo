@@ -245,3 +245,68 @@ test "malformed workflow definition without states fails compilation and stays u
     assert ev.workflows[0u64].cases.len() == 0u64
     assert ev.verification == "unverified"
 }
+
+test "Draw projection generates collision-free IDs for node/a vs node-a and edge/1 vs edge-1" {
+    let txt = r#"{
+      "schemaVersion": "create-something/operating-bundle.v1",
+      "id": "b:collision",
+      "title": "Collision Check",
+      "client": "CS",
+      "owner": "ops",
+      "root": {
+        "id": "g:root",
+        "title": "Root",
+        "rootNodeIds": ["node/a"],
+        "nodes": [
+          {"id": "node/a", "title": "Slash", "owner": "ops", "path": "a", "tier": "Database", "surface": "doc", "gate": "run"},
+          {"id": "node-a", "title": "Dash", "owner": "ops", "path": "b", "tier": "Automation", "surface": "worker", "gate": "run"},
+          {"id": "node_2fa", "title": "Escaped", "owner": "ops", "path": "c", "tier": "Judgment", "surface": "policy", "gate": "wait"}
+        ],
+        "edges": [
+          {"id": "edge/1", "source": "node/a", "target": "node-a", "relation": "runs"},
+          {"id": "edge-1", "source": "node-a", "target": "node_2fa", "relation": "runs"}
+        ]
+      }
+    }"#
+    let bundle = parse_bundle(txt)?
+    let ev = evaluate_bundle(bundle, "blood_native")?
+    let empty_s = Vec.new<str>()
+    let empty_v = Vec.new<ProtectedViolation>()
+    let frame = resolve_zoom(bundle, empty_s.view_of(), ev, false, empty_s.view_of(), empty_v.view_of())?
+    let draw = project_draw_document_json(bundle, frame, "", "2026-12-26T00:00:00.000Z")
+    let doc = std.json.Value.parse(draw)?
+    let .Some(objs) = doc.get_view("objects") else { assert false; return }
+    let ids = Set.new<str>()
+    for i in 0u64..objs.len() {
+        let .Some(item) = objs.at_view(i) else { assert false; return }
+        let .Some(idv) = item.get_view("id") else { assert false; return }
+        let .Some(id) = idv.as_str() else { assert false; return }
+        assert !ids.contains(id)
+        ids.insert(move id)
+    }
+    assert ids.contains("ob-node-node_2fa")
+    assert ids.contains("ob-node-node-a")
+    assert ids.contains("ob-node-node_5f2fa")
+    assert ids.contains("ob-edge-edge_2f1")
+    assert ids.contains("ob-edge-edge-1")
+    for i in 0u64..objs.len() {
+        let .Some(item) = objs.at_view(i) else { continue }
+        let kind = if item.get_view("kind") is .Some(kv) { kv.as_str() ?? "" } else { "" }
+        if kind == "connector" {
+            let from_id = if item.get_view("fromId") is .Some(fv) { fv.as_str() ?? "" } else { "" }
+            let to_id = if item.get_view("toId") is .Some(tv) { tv.as_str() ?? "" } else { "" }
+            assert ids.contains(from_id)
+            assert ids.contains(to_id)
+        }
+        if kind == "group" {
+            if item.get_view("childIds") is .Some(cids) {
+                assert cids.len() == 3u64
+                for j in 0u64..cids.len() {
+                    if cids.at_view(j) is .Some(cidv) {
+                        if cidv.as_str() is .Some(cid) { assert ids.contains(cid) }
+                    }
+                }
+            }
+        }
+    }
+}
